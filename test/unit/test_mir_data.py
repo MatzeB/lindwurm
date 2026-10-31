@@ -8,7 +8,7 @@ from io import StringIO
 import pytest
 
 from cg_test import CGContext, cg_function
-from isel.generic_ops import I_Add, LLVMSource
+from isel.generic_ops import I_Add, LLVMSourceProperties
 from isel.llvm2mir import llvm2mir as transfer_pass
 from llvm_ir.constants import Constant
 from llvm_ir.function import Function
@@ -42,7 +42,7 @@ def _payloads(body: str) -> list[object]:
     return [
         operation.properties.value
         for operation in function.entry()
-        if isinstance(operation.properties, LLVMSource)
+        if isinstance(operation.properties, LLVMSourceProperties)
     ]
 
 
@@ -94,7 +94,7 @@ def test_driver_writes_data_before_the_functions_that_need_it() -> None:
         (payload,) = [
             operation.properties.value
             for operation in function.entry()
-            if isinstance(operation.properties, LLVMSource)
+            if isinstance(operation.properties, LLVMSourceProperties)
             and isinstance(operation.properties.value, GlobalVariable)
         ]
         assert reparsed.data.symbols[payload.name] is payload
@@ -171,7 +171,7 @@ def test_verifier_rejects_parts_of_llvm_functions() -> None:
     check_function(check, function)
     assert not check.errors
     add = next(op for op in function.entry() if op.name is I_Add)
-    add.properties = LLVMSource(llvm_function.basic_blocks[0].instructions[0])
+    add.properties = LLVMSourceProperties(llvm_function.basic_blocks[0].instructions[0])
     check_function(check, function)
     assert any("part of an LLVM function" in error for error in check.errors)
 

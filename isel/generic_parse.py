@@ -22,7 +22,7 @@ from isel.generic_ops import (
     DEFAULT_GLOBAL_ATTRIBUTES,
     GenericAttributes,
     LegalizedScalarType,
-    LLVMSource,
+    LLVMSourceProperties,
     LLVMValueType,
 )
 from isel.generic_print import implied_num_arguments, type_text
@@ -46,7 +46,7 @@ from llvm_ir.instructions import (
 from llvm_ir.thread_local import ThreadLocalMode
 from llvm_parse.fragments import Fragments, continue_module, module_fragments
 from llvm_parse.parser import parse as parse_llvm_module
-from mir.mioperation import FixedRegisterResult
+from mir.mioperation import FixedRegisterResult, MIOperationProperties
 from mir.parse import Parser
 from mir.scan import (
     AT,
@@ -457,9 +457,9 @@ def _parse_constant(parse: Parser, name: OperationName) -> object:
             f"'{spelling} [{'7' if name is ops.I_IConst else '0x1.8p+0'}]'"
         )
     if name is ops.I_IConst:
-        result: object = ops.IntConstant(parse.expect_number("the value"))
+        result: object = ops.IConstProperties(parse.expect_number("the value"))
     else:
-        result = ops.FloatConstant(_parse_float(parse))
+        result = ops.FConstProperties(_parse_float(parse))
     parse.expect(RBRACKET)
     return result
 
@@ -534,7 +534,7 @@ def parse_properties(parse: Parser, name: OperationName) -> object:
         if values:
             raise parse.fail("g.metadata_as_value takes no attributes")
         # Its textual form retains the metadata type, without debug payloads.
-        return LLVMSource(MetadataAsValue(lt.typ_metadata, None))
+        return LLVMSourceProperties(MetadataAsValue(lt.typ_metadata, None))
     if name in (ops.I_Constant, ops.I_Global, ops.I_ThreadLocal):
         key = "global" if name in (ops.I_Global, ops.I_ThreadLocal) else "constant"
         if key not in values or not isinstance(values[key], str):
@@ -549,7 +549,7 @@ def parse_properties(parse: Parser, name: OperationName) -> object:
                     raise parse.fail(
                         f"the attributes of @{pool.name} are in the constant pool"
                     )
-                return LLVMSource(pool)
+                return LLVMSourceProperties(pool)
             if (
                 name in (ops.I_Global, ops.I_ThreadLocal)
                 and data is not None
@@ -597,7 +597,7 @@ def parse_properties(parse: Parser, name: OperationName) -> object:
                     f"{type(payload).__name__} is defined by "
                     f"{format_operation_name(native)}, not by g.constant"
                 )
-            return LLVMSource(payload)
+            return LLVMSourceProperties(payload)
         except ValueError as error:
             raise parse.fail(str(error)) from error
     if "operation_bits" in values:
@@ -619,7 +619,7 @@ def parse_properties(parse: Parser, name: OperationName) -> object:
         values["flags"] = bits
     if name in (ops.I_UndefValue, ops.I_PoisonValue) and not values:
         # As llvm2mir makes them: nothing to say beyond the type.
-        return None
+        return MIOperationProperties()
     probabilities = values.pop("probabilities", None)
     if name in (ops.I_BuiltinCall, ops.I_BuiltinCallBr):
         callee_name = values.pop("callee_name", None)

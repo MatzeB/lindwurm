@@ -40,7 +40,7 @@ from isel.generic_ops import (
     I_UDiv,
     I_Xor,
     I_ZExt,
-    LLVMSource,
+    LLVMSourceProperties,
 )
 from llvm_ir.attributes import Attribute
 from llvm_ir.constants import (
@@ -126,7 +126,9 @@ def global_value(term: Term) -> GlobalValue | None:
     if owner is not None and owner.name is I_Global:
         assert isinstance(owner, Operation)
         source = owner.properties
-        if isinstance(source, LLVMSource) and isinstance(source.value, GlobalValue):
+        if isinstance(source, LLVMSourceProperties) and isinstance(
+            source.value, GlobalValue
+        ):
             return source.value
     return None
 
@@ -571,7 +573,9 @@ def is_alloc_like_call(term: Term) -> bool:
         return False
     assert isinstance(callee, Operation)
     source = callee.properties
-    if not isinstance(source, LLVMSource) or not isinstance(source.value, Function):
+    if not isinstance(source, LLVMSourceProperties) or not isinstance(
+        source.value, Function
+    ):
         return False
     function = source.value
     attributes = list(function.attributes)

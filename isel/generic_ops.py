@@ -32,8 +32,8 @@ from mir.symbol import SymbolName
 from .abi_extensions import ABIExtension
 
 
-@dataclass(slots=True, frozen=True)
-class IntConstant:
+@dataclass(slots=True, unsafe_hash=True)
+class IConstProperties(MIOperationProperties):
     """Signed integer value to materialize in the result's carrier type.
 
     Narrow iN constants retain their signed source value (i1 stays 0 or 1),
@@ -43,20 +43,18 @@ class IntConstant:
     value: int
 
 
-@dataclass(slots=True, frozen=True)
-class FloatConstant:
+@dataclass(slots=True, unsafe_hash=True)
+class FConstProperties(MIOperationProperties):
     """Exact encoding; the result type identifies the floating-point format."""
 
     bits: int
 
 
 @dataclass(slots=True)
-class LLVMSource:
+class LLVMSourceProperties(MIOperationProperties):
     """Information not represented by MIR's SSA operands and CFG edges."""
 
     value: LLVMValue = field(repr=False)
-    # As `MIOperationProperties.successor_probabilities`, for a terminator.
-    successor_probabilities: tuple[int, ...] | None = field(default=None, repr=False)
 
     def symbol_references(
         self, _kind: OperationName
@@ -205,22 +203,22 @@ I_Or = _name("or")
 I_Xor = _name("xor")
 
 # Undef and poison have no payload; their result carries their type.
-I_UndefValue = _name("undef", properties_type=type(None))
-I_PoisonValue = _name("poison", properties_type=type(None))
-I_IConst = _name("iconst", properties_type=IntConstant)
-I_FConst = _name("fconst", properties_type=FloatConstant)
+I_UndefValue = _name("undef", properties_type=MIOperationProperties)
+I_PoisonValue = _name("poison", properties_type=MIOperationProperties)
+I_IConst = _name("iconst", properties_type=IConstProperties)
+I_FConst = _name("fconst", properties_type=FConstProperties)
 
 
 # Other constants and globals remain opaque definitions in the entry block.
-I_Constant = _name("constant", properties_type=LLVMSource)
-I_Global = _name("global", properties_type=LLVMSource)
+I_Constant = _name("constant", properties_type=LLVMSourceProperties)
+I_Global = _name("global", properties_type=LLVMSourceProperties)
 # The address of a thread-local variable in the running thread, its payload
 # the variable as for I_Global. Unlike a global's, this is no link-time
 # constant, and targets expand it into their TLS access sequences before
 # selection. It is pure: a thread's variables stay where they are while a
 # function runs (LLVM's llvm.threadlocal.address is the same value).
-I_ThreadLocal = _name("thread_local", properties_type=LLVMSource)
-I_MetadataAsValue = _name("metadata_as_value", properties_type=LLVMSource)
+I_ThreadLocal = _name("thread_local", properties_type=LLVMSourceProperties)
+I_MetadataAsValue = _name("metadata_as_value", properties_type=LLVMSourceProperties)
 
 
 def generic_operation_spelling(operation: OperationName) -> str:
@@ -320,14 +318,14 @@ def constant_operation_name(value: Constant) -> OperationName:
     return I_Constant
 
 
-def constant_properties(value: Constant) -> object:
+def constant_properties(value: Constant) -> MIOperationProperties:
     """The properties of the definition of `value` by the opcode
-    `constant_operation_name()` gives: none for undef and poison, the value
+    `constant_operation_name()` gives: empty for undef and poison, the value
     or encoding for an integer or floating-point value, else the payload."""
     if isinstance(value, UndefValue):
-        return None
+        return MIOperationProperties()
     if isinstance(value, ConstantInt):
-        return IntConstant(value.value)
+        return IConstProperties(value.value)
     if isinstance(value, ConstantFP):
-        return FloatConstant(value.bits)
-    return LLVMSource(value)
+        return FConstProperties(value.bits)
+    return LLVMSourceProperties(value)

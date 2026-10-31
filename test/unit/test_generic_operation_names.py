@@ -7,6 +7,7 @@ import pytest
 from ir.ir import KEEP, TERMINATOR, Operation
 from isel import generic_ops as g
 from llvm_ir.instructions import MetadataAsValue
+from llvm_ir.types import typ_metadata
 from mir.block_address import BLOCK_ADDRESS_BRANCH
 from mir.jump_table import JUMP_TABLE_DISPATCH
 from mir.mioperation import (
@@ -26,6 +27,7 @@ def test_generic_operation_names_are_machine_pseudos() -> None:
     for opcode in g.GENERIC_OPERATION_NAMES.values():
         assert isinstance(opcode, MIOperationName)
         assert opcode.asmstring is None
+        assert issubclass(opcode.properties_type, MIOperationProperties)
         # Generic values still use semantic types, not register operand specs.
         assert not opcode.has_trait(MI_OPERATION)
     assert g.I_JumpTable.traits == {TERMINATOR, JUMP_TABLE_DISPATCH}
@@ -34,16 +36,49 @@ def test_generic_operation_names_are_machine_pseudos() -> None:
         assert opcode.traits == {KEEP}
 
 
+@pytest.mark.parametrize("factory", [False, True])
+@pytest.mark.parametrize("properties_type", [object, int, str, type(None)])
+def test_opcode_rejects_non_machine_property_classes(
+    factory: bool, properties_type: type
+) -> None:
+    with pytest.raises(
+        TypeError, match="properties_type must derive from MIOperationProperties"
+    ):
+        if factory:
+            mioperation_name("invalid", None, properties_type, ())
+        else:
+            MIOperationName("invalid", None, properties_type, [])
+
+
+def test_generic_properties_inherit_independent_machine_state() -> None:
+    first = (
+        g.IConstProperties(7),
+        g.FConstProperties(0),
+        g.LLVMSourceProperties(MetadataAsValue(typ_metadata, None)),
+    )
+    second = (
+        g.IConstProperties(7),
+        g.FConstProperties(0),
+        g.LLVMSourceProperties(MetadataAsValue(typ_metadata, None)),
+    )
+    for left, right in zip(first, second, strict=True):
+        assert isinstance(left, MIOperationProperties)
+        left.operand_constraints.append(None)
+        left.successor_probabilities = (1,)
+        assert not right.operand_constraints
+        assert right.successor_probabilities is None
+
+
 def test_generic_operation_property_types() -> None:
     special = {
-        g.I_IConst: g.IntConstant,
-        g.I_FConst: g.FloatConstant,
-        g.I_Constant: g.LLVMSource,
-        g.I_Global: g.LLVMSource,
-        g.I_ThreadLocal: g.LLVMSource,
-        g.I_MetadataAsValue: g.LLVMSource,
-        g.I_UndefValue: type(None),
-        g.I_PoisonValue: type(None),
+        g.I_IConst: g.IConstProperties,
+        g.I_FConst: g.FConstProperties,
+        g.I_Constant: g.LLVMSourceProperties,
+        g.I_Global: g.LLVMSourceProperties,
+        g.I_ThreadLocal: g.LLVMSourceProperties,
+        g.I_MetadataAsValue: g.LLVMSourceProperties,
+        g.I_UndefValue: MIOperationProperties,
+        g.I_PoisonValue: MIOperationProperties,
     }
     for opcode in g.GENERIC_OPERATION_NAMES.values():
         assert opcode.properties_type is special.get(opcode, g.GenericAttributes)
@@ -62,7 +97,7 @@ def test_verifier_rejects_wrong_generic_properties(instruction: str) -> None:
 """)
     )[0]
     operation = function.entry().operations[0]
-    operation.properties = g.FloatConstant(0)
+    operation.properties = g.FConstProperties(0)
     ctx = MIVerifyContext()
     check_function(ctx, function)
     assert isinstance(operation.name, MIOperationName)
@@ -84,7 +119,7 @@ def test_metadata_placeholder_has_its_declared_property_type() -> None:
 """)
     )[0]
     operation = function.entry().operations[0]
-    assert isinstance(operation.properties, g.LLVMSource)
+    assert isinstance(operation.properties, g.LLVMSourceProperties)
     assert isinstance(operation.properties.value, MetadataAsValue)
     assert operation.properties.value.metadata is None
     ctx = MIVerifyContext()

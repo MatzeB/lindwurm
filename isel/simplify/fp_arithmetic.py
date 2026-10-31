@@ -23,7 +23,7 @@ from isel.generic_ops import (
     I_FRem,
     I_FSub,
     I_MetadataAsValue,
-    LLVMSource,
+    LLVMSourceProperties,
 )
 from llvm_ir.constants import Constant, PoisonValue
 from llvm_ir.instructions import (
@@ -489,7 +489,7 @@ def _metadata_string(term: Term) -> str | None:
     if operation is None:
         return None
     source = operation.properties
-    if not isinstance(source, LLVMSource) or not isinstance(
+    if not isinstance(source, LLVMSourceProperties) or not isinstance(
         source.value, MetadataAsValue
     ):
         return None

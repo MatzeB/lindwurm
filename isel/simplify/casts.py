@@ -30,7 +30,7 @@ from isel.generic_ops import (
     I_Trunc,
     I_UIToFP,
     I_ZExt,
-    LLVMSource,
+    LLVMSourceProperties,
 )
 from llvm_ir.constants import (
     Constant,
@@ -424,7 +424,7 @@ def _ptradd_parts(value: Value) -> tuple[Value, Value] | None:
     operands = operation.operands
     if name is I_GetElementPtr:
         source = operation.properties
-        assert isinstance(source, LLVMSource)
+        assert isinstance(source, LLVMSourceProperties)
         gep = source.value
         assert isinstance(gep, GetElementPtr)
         if len(operands) != 2 or gep.source_element_type != IntegerType(8):

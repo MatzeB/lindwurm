@@ -420,7 +420,7 @@ would not import. The `.t` files need bash, `cc` and grep (`grep -qw flag
   against the type it is expected to have, the way LLVM's
   `convertValIDToValue()` does.
 - **Generic MIR constants have native forms**: an integer is `I_IConst`
-  (`IntConstant`), a floating-point value `I_FConst` (`FloatConstant`),
+  (`IConstProperties`), a floating-point value `I_FConst` (`FConstProperties`),
   undef and poison `I_UndefValue` and `I_PoisonValue`, from LLVM-to-MIR
   transfer on; `I_Constant` keeps an LLVM payload only for the others
   (vectors, aggregates, null, constant expressions). Make constants through

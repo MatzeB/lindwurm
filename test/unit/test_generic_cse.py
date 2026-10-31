@@ -108,7 +108,8 @@ def test_exact_scalar_types_and_encodings() -> None:
 
 def test_native_integer_carrier_bits_are_not_discarded() -> None:
     operations = [
-        Operation(ops.I_IConst, INVALID_BLOCK, ops.IntConstant(n)) for n in (-1, 255)
+        Operation(ops.I_IConst, INVALID_BLOCK, ops.IConstProperties(n))
+        for n in (-1, 255)
     ]
     for operation in operations:
         operation.add_result(LegalizedScalarType(IntegerType(8), 32))

@@ -63,8 +63,8 @@ names in `isel/generic_ops.py` currently correspond to many LLVM instruction
 classes: `Add` becomes `I_Add`, for example. Undef and poison become distinct
 `I_UndefValue` and `I_PoisonValue` operations with no operands or payload; their
 single result carries the type. An integer constant is an `I_IConst`, whose
-`IntConstant` holds its value, and a floating-point constant an `I_FConst`,
-whose `FloatConstant` holds its encoding; neither keeps an LLVM payload, from
+`IConstProperties` holds its value, and a floating-point constant an `I_FConst`,
+whose `FConstProperties` holds its encoding; neither keeps an LLVM payload, from
 the transfer on. Other constants, vectors, aggregates, null pointers and
 constant expressions, use `I_Constant`, and LLVM global values use `I_Global`;
 either operation holds its source object without copying the
@@ -516,7 +516,7 @@ The base policy leaves pointers unchanged; targets opt in through
 `pointer_carrier_bits()`.
 
 Integer constants are `I_IConst` from the transfer on; type legalization
-only gives their results a carrier. The `IntConstant` properties hold the
+only gives their results a carrier. Their `IConstProperties` hold the
 parser-normalized signed integer (i1 remains 0 or 1), with no LLVM payload;
 the result retains its logical and carrier type. Selection must materialize
 that signed value in the carrier, since extension proofs rely on it. Masks
@@ -525,7 +525,7 @@ carrier keeps its `LLVMValueType` (`lower_wide_integers` splits such values
 before), and aggregate or constant-expression payloads remain opaque.
 
 Floating-point constants are `I_FConst` from the transfer on, whose
-`FloatConstant` properties retain the exact encoding. Their value type stays
+`FConstProperties` retain the exact encoding. Their value type stays
 `LLVMValueType`: choosing a materialization does not change the
 floating-point representation. A target registers an `I_FConst` handler in
 the same policy dictionary. The driver redispatches when a handler changes
@@ -977,9 +977,12 @@ removed from the emitted stream. An empty assembly string is a valid empty
 template; it is not the sentinel for missing lowering.
 
 Generic opcodes retain semantic operands. Their property type defaults to
-`GenericAttributes`; integer and floating constants use `IntConstant` and
-`FloatConstant`, other constant/global/metadata payloads use `LLVMSource`, and
-undef/poison have no properties (`NoneType`). The verifier checks those types.
+`GenericAttributes`; integer and floating constants use `IConstProperties` and
+`FConstProperties`. Other constant/global/metadata payloads use
+`LLVMSourceProperties`. Undef/poison use empty `MIOperationProperties` with
+no semantic payload. All property classes derive from `MIOperationProperties`,
+which owns operand constraints and successor probabilities; opcode construction
+checks that inheritance, and the verifier checks each operation's property type.
 They do not acquire the `MI_OPERATION` trait, which marks operations whose
 operand constraints and fixed register/state specs are enforced.
 Parsing and selection distinguish those roles by the trait, rather than the

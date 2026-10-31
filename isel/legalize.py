@@ -29,7 +29,7 @@ from mir.mifunction import MIFunction
 from . import generic_ops as ops
 from . import matchers as g
 from .abi_extensions import ExtensionKind
-from .generic_ops import LegalizedScalarType, LLVMSource, LLVMValueType
+from .generic_ops import LegalizedScalarType, LLVMSourceProperties, LLVMValueType
 
 
 def legalize_scalar_types(
@@ -121,7 +121,7 @@ def _legalize_null_pointer(
 ) -> bool:
     assert not operation.operands and len(operation.results) == 1
     source = operation.properties
-    assert isinstance(source, LLVMSource)
+    assert isinstance(source, LLVMSourceProperties)
     typ = operation.results[0].type
     if not isinstance(source.value, ConstantPointerNull) or not isinstance(
         typ, LegalizedScalarType
@@ -129,7 +129,7 @@ def _legalize_null_pointer(
         return False
     assert isinstance(typ.source_type, PointerType)
     operation.name = ops.I_IConst
-    operation.properties = ops.IntConstant(0)
+    operation.properties = ops.IConstProperties(0)
     return True
 
 
@@ -137,7 +137,6 @@ def _legalize_undefined(
     _function: MIFunction, operation: Operation, _policy: ScalarLegalizationPolicy
 ) -> bool:
     assert not operation.operands and len(operation.results) == 1
-    assert operation.properties is None
     if not isinstance(operation.results[0].type, LegalizedScalarType):
         return False
     operation.name = ARBITRARY
@@ -188,7 +187,7 @@ def _masked_value(anchor: Operation, value: Value, typ: LegalizedScalarType) -> 
         folded = Operation(
             ops.I_IConst,
             block,
-            ops.IntConstant(constant & ((1 << typ.source_type.bits) - 1)),
+            ops.IConstProperties(constant & ((1 << typ.source_type.bits) - 1)),
         )
         result = folded.add_result(typ)
         block.operations.insert(index, folded)
@@ -196,7 +195,7 @@ def _masked_value(anchor: Operation, value: Value, typ: LegalizedScalarType) -> 
     mask = Operation(
         ops.I_IConst,
         block,
-        ops.IntConstant((1 << typ.source_type.bits) - 1),
+        ops.IConstProperties((1 << typ.source_type.bits) - 1),
     )
     mask_result = mask.add_result(
         LegalizedScalarType(IntegerType(typ.carrier_bits), typ.carrier_bits)
@@ -386,7 +385,7 @@ class ScalarLegalizationPolicy:
 def legalize_operation(
     function: MIFunction, operation: Operation, policy: ScalarLegalizationPolicy
 ) -> bool:
-    """Redispatch when a rewrite changes opcode, e.g. Constant -> FloatConstant."""
+    """Redispatch when a rewrite changes opcode, e.g. g.constant -> g.fconst."""
     changed = False
     seen: set[OperationName] = set()
     while (rule := policy.legalizers.get(operation.name)) is not None:

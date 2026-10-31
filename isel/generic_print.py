@@ -20,7 +20,7 @@ from isel.generic_ops import (
     DEFAULT_GLOBAL_ATTRIBUTES,
     GenericAttributes,
     LegalizedScalarType,
-    LLVMSource,
+    LLVMSourceProperties,
     LLVMValueType,
 )
 from isel.generic_symbols import SYMBOL_PREFIXES
@@ -229,13 +229,13 @@ def in_module_data(operation: Operation, symbol: GlobalValue) -> bool:
 def print_attributes(out: PrintContext, operation: Operation) -> None:
     source = operation.properties
     # A constant's value or encoding is its only property, so it has no key.
-    if isinstance(source, ops.IntConstant):
+    if isinstance(source, ops.IConstProperties):
         out.write(f" [{source.value}]")
         return
-    if isinstance(source, ops.FloatConstant):
+    if isinstance(source, ops.FConstProperties):
         out.write(f" [{_float_spelling(operation, source.bits)}]")
         return
-    if isinstance(source, LLVMSource) and isinstance(
+    if isinstance(source, LLVMSourceProperties) and isinstance(
         source.value, (Constant, InlineAsm)
     ):
         text = StringIO()

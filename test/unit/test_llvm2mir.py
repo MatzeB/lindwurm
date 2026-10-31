@@ -25,7 +25,7 @@ from isel.generic_ops import (
     I_Store,
     I_UDiv,
     I_URem,
-    LLVMSource,
+    LLVMSourceProperties,
 )
 from isel.generic_rewrite import rewrite_generic_mir
 from isel.llvm2mir import LLVM_TO_GENERIC
@@ -44,6 +44,7 @@ from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
 from mir.arbitrary import ARBITRARY
 from mir.mifunction import get_value_name
+from mir.mioperation import MIOperationProperties
 from mir.mistate import StateType
 from mir.print import print_function
 from mir.state_join import STATE_JOIN
@@ -147,7 +148,7 @@ def test_constants_and_globals_are_opaque_values() -> None:
     constants = [op for op in function.entry() if op.name is I_Constant]
     globals = [op for op in function.entry() if op.name is I_Global]
     assert len(constants) == len(globals) == 1
-    assert isinstance(constants[0].properties, LLVMSource)
+    assert isinstance(constants[0].properties, LLVMSourceProperties)
     assert isinstance(constants[0].properties.value, ConstantExpr)
     assert constants[0].operands == []
     assert globals[0].operands == []
@@ -177,14 +178,15 @@ def test_undef_and_poison_have_distinct_native_definitions() -> None:
         assert isinstance(operand.owner, Operation)
         definition = operand.owner
         assert definition.name is name
-        assert definition.properties is None and not definition.operands
+        assert type(definition.properties) is MIOperationProperties
+        assert not definition.operands
         assert g.value_type(operand) == IntegerType(32)
         assert g.payload(operand) is operand
         # Scratch builders use the same representation as frontend transfer.
         scratch = as_value(function.entry(), constant_class(IntegerType(32)))
         assert isinstance(scratch.owner, Operation)
         assert scratch.owner.name is name
-        assert scratch.owner.properties is None
+        assert type(scratch.owner.properties) is MIOperationProperties
     assert not rewrite_generic_mir(function)
     ctx = MIVerifyContext()
     check_function(ctx, function)

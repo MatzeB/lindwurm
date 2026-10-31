@@ -75,7 +75,9 @@ def test_memory_flags_gep_and_constant_payloads() -> None:
     assert g.attr(gep, "inbounds") is True
     assert g.attr(gep, "source_element_type") == IntegerType(32)
     constants = [op.properties for op in _ops(function, ops.I_IConst)]
-    assert sorted(c.value for c in constants if isinstance(c, ops.IntConstant)) == [
+    assert sorted(
+        c.value for c in constants if isinstance(c, ops.IConstProperties)
+    ) == [
         -7,
         42,
     ]
@@ -232,7 +234,7 @@ def test_fconst_prints_its_value(typ: str, spelling: str, bits: int) -> None:
     text = f"func @f {{\n  ^entry:\n    %x:llvm<{typ}> = g.fconst [{spelling}]\n}}\n"
     (function,) = parse_mir_fragment(StringIO(text))
     (constant,) = _ops(function, ops.I_FConst)
-    assert isinstance(constant.properties, ops.FloatConstant)
+    assert isinstance(constant.properties, ops.FConstProperties)
     assert constant.properties.bits == bits
     assert _text(function) == text
 

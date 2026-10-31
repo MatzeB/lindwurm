@@ -13,7 +13,7 @@ from isel import matchers as g
 from isel.abi_extensions import ExtensionKind
 from isel.generic_ops import (
     LegalizedScalarType,
-    LLVMSource,
+    LLVMSourceProperties,
     LLVMValueType,
 )
 from isel.generic_print import print_context, print_type
@@ -379,12 +379,12 @@ def test_integer_constants_have_no_llvm_payload(
     assert module is not None
     function = llvm2mir(module.functions[0])
     constant = next(op for op in function.entry() if op.name is ops.I_IConst)
-    assert constant.properties == ops.IntConstant(expected)
+    assert constant.properties == ops.IConstProperties(expected)
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION)
     # The carrier is the result's type; the definition stays as it is.
     assert not legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     assert constant.name is ops.I_IConst
-    assert constant.properties == ops.IntConstant(expected)
+    assert constant.properties == ops.IConstProperties(expected)
     value = constant.results[0]
     assert known_extended(value, ExtensionKind.ZERO, 64) is zero_extended
     assert known_extended(value, ExtensionKind.SIGN, 64) is sign_extended
@@ -418,7 +418,7 @@ def test_pointer_constants_follow_target_type_legalization(
         assert value.type == LegalizedScalarType(PointerType(0), 64)
         if literal == "null":
             assert constant.name is ops.I_IConst
-            assert constant.properties == ops.IntConstant(0)
+            assert constant.properties == ops.IConstProperties(0)
             assert g.int_constant(value) == 0
         else:
             assert constant.name is ARBITRARY
@@ -803,7 +803,7 @@ def test_verifier_rejects_scalar_constant_payloads(constant: Constant) -> None:
     function = llvm2mir(module.functions[0])
     definition = next(op for op in function.entry() if op.name is ops.I_IConst)
     definition.name = ops.I_Constant
-    definition.properties = LLVMSource(constant)
+    definition.properties = LLVMSourceProperties(constant)
     ctx = MIVerifyContext()
     check_function(ctx, function)
     assert any("have their own opcodes" in error for error in ctx.errors)

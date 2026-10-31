@@ -7,7 +7,11 @@ from dataclasses import fields, is_dataclass
 from ir.ir import Operation, OperationName
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_ops import GenericAttributes, LegalizedScalarType, LLVMSource
+from isel.generic_ops import (
+    GenericAttributes,
+    LegalizedScalarType,
+    LLVMSourceProperties,
+)
 from isel.legalize import ScalarLegalizationPolicy
 from isel.wide_integers import WideIntegerPolicy
 from llvm_ir.constants import ConstantFP, ConstantInt, ConstantVector
@@ -118,7 +122,7 @@ def _legalize_float_constant(
     function: MIFunction, operation: Operation, _policy: ScalarLegalizationPolicy
 ) -> bool:
     assert not operation.operands and len(operation.results) == 1
-    assert isinstance(operation.properties, ops.FloatConstant)
+    assert isinstance(operation.properties, ops.FConstProperties)
     typ = g.value_type(operation.results[0])
     if typ not in (typ_float, typ_double):
         return False
@@ -128,7 +132,7 @@ def _legalize_float_constant(
         return False
     entry = _float_pool_entry(function, typ, bits)
     block = operation.block
-    address = Operation(ops.I_Global, block, LLVMSource(entry))
+    address = Operation(ops.I_Global, block, LLVMSourceProperties(entry))
     pointer = address.add_result(LegalizedScalarType(PointerType(0), 64))
     arbitrary = Operation(ARBITRARY, block, ArbitraryProperties())
     state = arbitrary.add_result(type_state)

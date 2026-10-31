@@ -199,9 +199,17 @@ class MIOperationName(OperationName):
     # None marks a pseudo instruction that must be lowered, rewritten or
     # removed before emission (or handled explicitly by the target emitter).
     asmstring: str | None
+    # A MIOperationProperties subclass with an opcode-specific constructor.
     properties_type: type
     operands_results: list[MIOperandSpec]
     control_flow: ControlFlowShape = ControlFlowShape.NONE
+
+    def __post_init__(self) -> None:
+        if not issubclass(self.properties_type, MIOperationProperties):
+            raise TypeError(
+                f"{self.name}: properties_type must derive from "
+                f"MIOperationProperties, got {self.properties_type}"
+            )
 
     def __repr__(self) -> str:
         return self.name
@@ -226,8 +234,6 @@ def mioperation_name(
     text_name: str | None = None,
     **kwargs: MIOperandSpec,
 ) -> MIOperationName:
-    if properties_type is None:
-        properties_type = MIOperationProperties
     operands_results: list[MIOperandSpec] = []
     for key, value in kwargs.items():
         if not key.startswith(("OP_", "RES_")):

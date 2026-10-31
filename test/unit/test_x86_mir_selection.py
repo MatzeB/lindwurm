@@ -9,7 +9,7 @@ import pytest
 
 from ir.ir import Operation, OperationName, OpOperand, Value
 from isel import generic_ops as ops
-from isel.generic_ops import LegalizedScalarType, LLVMSource
+from isel.generic_ops import LegalizedScalarType, LLVMSourceProperties
 from isel.generic_rewrite import rewrite_generic_mir
 from isel.isel import Forward
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
@@ -91,7 +91,7 @@ def test_selection_uses_current_opcode_and_operands() -> None:
     add.name = ops.I_Xor
     constant = add.operands[1].value
     assert isinstance(constant.owner, Operation)
-    constant.owner.properties = ops.IntConstant(99)
+    constant.owner.properties = ops.IConstProperties(99)
     # The source's SSA can differ after transfer. It is only provenance now.
     set_operand(
         source.basic_blocks[0].instructions[0], 1, ConstantInt(IntegerType(32), 123)
@@ -401,12 +401,12 @@ def test_constant_pointer_expression_expands_to_native_address_terms() -> None:
         "@g = internal global i64 0\ndefine ptr @f() { ret ptr @g }"
     )
     (reference,) = _operations(function, ops.I_Global)
-    assert isinstance(reference.properties, LLVMSource)
+    assert isinstance(reference.properties, LLVMSourceProperties)
     constant = PtrAddConstantExpr(
         reference.properties.value, ConstantInt(IntegerType(64), 24)
     )
     reference.name = ops.I_Constant
-    reference.properties = LLVMSource(constant)
+    reference.properties = LLVMSourceProperties(constant)
     assert lower_x86_mir(function, x86_policy(source))
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION)
     legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
@@ -489,7 +489,7 @@ def test_expanded_null_constants_enter_integer_dispatch(
         if isinstance(typ, LegalizedScalarType) and isinstance(
             typ.source_type, PointerType
         ):
-            assert operation.properties == ops.IntConstant(0)
+            assert operation.properties == ops.IConstProperties(0)
             seen.append(typ.carrier_bits)
         return original(ctx, operation)
 
@@ -678,7 +678,7 @@ def test_trap_uses_state_dependency_in_unscheduled_mir() -> None:
     """)
     (call,) = _operations(function, ops.I_BuiltinCall)
     # Pure operations may intervene in storage order.
-    constant = Operation(ops.I_IConst, function.entry(), ops.IntConstant(1))
+    constant = Operation(ops.I_IConst, function.entry(), ops.IConstProperties(1))
     constant.add_result(LegalizedScalarType(IntegerType(32), 32))
     function.entry().operations.insert(
         function.entry().operations.index(call) + 1, constant

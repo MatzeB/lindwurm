@@ -12,7 +12,7 @@ from collections.abc import Sequence
 
 from ir.ir import Operation
 from isel.call_properties import builtin_name
-from isel.generic_ops import I_BuiltinCall, I_Global, LLVMSource
+from isel.generic_ops import I_BuiltinCall, I_Global, LLVMSourceProperties
 from llvm_ir.constants import Constant
 from llvm_ir.function import Function
 from llvm_ir.types import Type as LLVMType
@@ -38,7 +38,9 @@ def called_intrinsic(term: Term) -> str | None:
     if target is None:
         return None
     source = target.properties
-    if not isinstance(source, LLVMSource) or not isinstance(source.value, Function):
+    if not isinstance(source, LLVMSourceProperties) or not isinstance(
+        source.value, Function
+    ):
         return None
     name = source.value.name
     return intrinsic_base(name) if name.startswith("llvm.") else None

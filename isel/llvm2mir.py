@@ -68,7 +68,7 @@ from mir.mistate import type_state
 from mir.state_join import join_states
 
 from . import generic_ops as ops
-from .generic_ops import GenericAttributes, LLVMSource, LLVMValueType
+from .generic_ops import GenericAttributes, LLVMSourceProperties, LLVMValueType
 from .generic_print import OMIT_FIELDS, is_default_attribute
 from .state import (
     StateJoinRef,
@@ -465,7 +465,7 @@ class _Transfer:
             entry,
             ops.constant_properties(source)
             if isinstance(source, Constant)
-            else LLVMSource(source),
+            else LLVMSourceProperties(source),
         )
         entry.operations.insert(0, operation)
         result = operation.add_result(LLVMValueType(source.type))
@@ -734,7 +734,7 @@ def llvm2mir(
                 values[instruction] = transfer.value(instruction.arguments[0])
                 continue
             operation = Operation(
-                _operation_name(instruction), block, LLVMSource(instruction)
+                _operation_name(instruction), block, LLVMSourceProperties(instruction)
             )
             block.operations.append(operation)
             operations[instruction] = operation
@@ -821,7 +821,7 @@ def llvm2mir(
     # printed form (doc/mir_self_contained.md).
     for instruction, operation in operations.items():
         source = operation.properties
-        assert isinstance(source, LLVMSource)
+        assert isinstance(source, LLVMSourceProperties)
         properties = GenericAttributes(
             attributes=instruction_attributes(operation, instruction),
             kind=operation.name,

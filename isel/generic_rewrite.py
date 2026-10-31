@@ -56,7 +56,7 @@ from .address_arguments import factor_address_arguments
 from .byte_combine import combine_byte_accesses, rewrite_bswap
 from .constant_selects import fold_constant_select, split_factor
 from .demanded_bits import demanded_low_bits, signed_low_bits
-from .generic_ops import GenericAttributes, LLVMSource, LLVMValueType
+from .generic_ops import GenericAttributes, LLVMSourceProperties, LLVMValueType
 from .relative_loads import rewrite_relative_load
 from .rewrite import set_attribute
 from .rewriter import RewriteContext
@@ -116,7 +116,7 @@ class GenericRewriteContext(RewriteContext):
         return result
 
     def constant(self, anchor: Operation, typ: IntegerType, value: int) -> Value:
-        operation = Operation(ops.I_IConst, anchor.block, ops.IntConstant(value))
+        operation = Operation(ops.I_IConst, anchor.block, ops.IConstProperties(value))
         result = operation.add_result(LLVMValueType(typ))
         block = anchor.block
         block.operations.insert(block.operations.index(anchor), operation)
@@ -133,7 +133,9 @@ class GenericRewriteContext(RewriteContext):
         constant = ConstantVector(
             typ, [ConstantInt(type=lane, value=value)] * typ.num_elements
         )
-        operation = Operation(ops.I_Constant, anchor.block, LLVMSource(constant))
+        operation = Operation(
+            ops.I_Constant, anchor.block, LLVMSourceProperties(constant)
+        )
         result = operation.add_result(LLVMValueType(typ))
         block = anchor.block
         block.operations.insert(block.operations.index(anchor), operation)
@@ -437,7 +439,7 @@ def _known_defined(operand: Value) -> bool:
         return False
     assert isinstance(producer, Operation)
     source = producer.properties
-    if name is ops.I_Constant and isinstance(source, LLVMSource):
+    if name is ops.I_Constant and isinstance(source, LLVMSourceProperties):
         return isinstance(
             source.value,
             (
@@ -1841,7 +1843,7 @@ def _vector_constant(anchor: Operation, typ: VectorType, lanes: list[int]) -> Va
         typ,
         [ConstantInt(type=lane, value=signed_low_bits(v, lane.bits)) for v in lanes],
     )
-    operation = Operation(ops.I_Constant, anchor.block, LLVMSource(constant))
+    operation = Operation(ops.I_Constant, anchor.block, LLVMSourceProperties(constant))
     result = operation.add_result(LLVMValueType(typ))
     anchor.block.operations.insert(anchor.block.operations.index(anchor), operation)
     return result

@@ -63,7 +63,7 @@ def test_exact_bits_and_load_state(typ: Type, width: int, kind: str) -> None:
     operation = next(
         op for block in function for op in block if op.name is ops.I_FConst
     )
-    assert operation.properties == ops.FloatConstant(bits)
+    assert operation.properties == ops.FConstProperties(bits)
     result = operation.results[0]
     policy = X86ScalarLegalization()
     legalize_scalar_types(function, policy)
@@ -73,7 +73,7 @@ def test_exact_bits_and_load_state(typ: Type, width: int, kind: str) -> None:
     assert g.value_type(result) is typ
     if kind == "zero":
         assert operation.name is ops.I_FConst
-        assert operation.properties == ops.FloatConstant(0)
+        assert operation.properties == ops.FConstProperties(0)
         assert not function.constant_pool
     else:
         assert operation.name is ops.I_Load
@@ -112,7 +112,7 @@ def test_target_can_override_float_constant_rule() -> None:
     policy.set_legalizer(ops.I_FConst, keep)
     assert not legalize_scalar_operations(function, policy)
     assert len(seen) == 1
-    assert seen[0].properties == ops.FloatConstant(0x3FF8000000000000)
+    assert seen[0].properties == ops.FConstProperties(0x3FF8000000000000)
     assert not function.constant_pool
 
 

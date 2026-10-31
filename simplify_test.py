@@ -165,7 +165,7 @@ def _removable(operation: Operation) -> bool:
         return True
     if operation.name is ops.I_Load:
         source = operation.properties
-        load = source.value if isinstance(source, ops.LLVMSource) else None
+        load = source.value if isinstance(source, ops.LLVMSourceProperties) else None
         return (
             load is not None
             and not getattr(load, "volatile", False)
@@ -180,7 +180,9 @@ def _removable(operation: Operation) -> bool:
         return False
     assert isinstance(callee, Operation)
     source = callee.properties
-    if not isinstance(source, ops.LLVMSource) or not isinstance(source.value, Function):
+    if not isinstance(source, ops.LLVMSourceProperties) or not isinstance(
+        source.value, Function
+    ):
         return False
     function = source.value
     name = function.name

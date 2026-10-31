@@ -47,12 +47,12 @@ below).
   through `MIFunction.source_signature`, set only by `restore_context`, or
   through `ABIPlan.source`, set by `plan_x86_abi`, which the driver hands
   `StageContext.source`.
-- Payloads (`LLVMSource`) of `g.global`, `g.thread_local` and
+- Payloads (`LLVMSourceProperties`) of `g.global`, `g.thread_local` and
   `g.constant`. These are LLVM `GlobalValue`s, callee `Function`s among
   them, and constants whose operands are such globals. Integers,
   floating-point values, undef and poison have no payload: `g.iconst`,
   `g.fconst`, `g.undef` and `g.poison` define them.
-- Origin chains. `GenericAttributes.source`, `LLVMSource.value` and
+- Origin chains. `GenericAttributes.source`, `LLVMSourceProperties.value` and
   `GeneratedSource.origin` lead to the LLVM instruction an operation came
   from. `g.attr()` falls through to its fields.
 - Driver arguments. `state.layout` is a `DataLayout` from the LLVM module
@@ -102,8 +102,8 @@ printer writes, so a capture compiles differently from the pipeline:
   read the fast-math flags of the `llvm.fmuladd` call, and a `g.ptr_add`
   split off a GEP reads the GEP's `inbounds`/`nuw`. The printer drops both.
 - `generic_rewrite._known_defined` reads `return_attributes` only from a
-  bare `LLVMSource(Call)`, so on parsed MIR a `freeze` of a noundef call
-  result stays.
+  bare `LLVMSourceProperties(Call)`, so on parsed MIR a `freeze` of a noundef
+  call result stays.
 - `select_probabilities` walks the LLVM condition. Parsed MIR has no origin,
   so its select diamonds get no probabilities.
 - A global inside a constant payload prints as a bare `@x`. Its TLS mode,
@@ -249,8 +249,8 @@ That is a snapshot, not a link. The fields are those the printer writes
 today: `flags`, `align`, `ordering`, `volatile`, call attributes, GEP flags,
 predicates. A derived operation gets what its builder gives it and nothing
 by fall-through: `expand_fmuladd` passes the flags on explicitly, and the
-GEP split sets the flags its parts have. `LLVMSource` holds only payloads,
-`GeneratedSource` is gone, and `g.attr()` reads attributes kept for an
+GEP split sets the flags its parts have. `LLVMSourceProperties` holds only
+payloads, `GeneratedSource` is gone, and `g.attr()` reads attributes kept for an
 operation of the same kind only, as the printer writes them.
 
 Metadata stays behind except where a pass interprets it, and there it
@@ -357,7 +357,7 @@ data, a single-pass `.mi` test shows that reading. Captures checked into
    attributes: `unpredictable`, `nonnull`, `range`, and the probabilities
    of a select. `g.attr()` honors `kind` as the printer does. Legalization
    and generic rewrites record what they decide as attributes, as the
-   parser reads them, so `GeneratedSource` is gone; `LLVMSource` holds
+   parser reads them, so `GeneratedSource` is gone; `LLVMSourceProperties` holds
    payloads only. `_known_defined`, `_rewrite_gep`, the simplifier's value
    tracking and ranges read MIR (`g.gep_of()` stands a GEP in for LLVM's
    offset arithmetic). No code changed for the test inputs.

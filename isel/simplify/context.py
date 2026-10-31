@@ -27,7 +27,7 @@ from ir.ir import Type as IRType
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import (
-    FloatConstant,
+    FConstProperties,
     I_BuiltinCall,
     I_Constant,
     I_FConst,
@@ -36,9 +36,9 @@ from isel.generic_ops import (
     I_PoisonValue,
     I_UndefValue,
     I_Xor,
-    IntConstant,
+    IConstProperties,
     LegalizedScalarType,
-    LLVMSource,
+    LLVMSourceProperties,
     LLVMValueType,
 )
 from isel.legalize import ScalarLegalizationPolicy
@@ -169,13 +169,13 @@ def constant_value(value: Value) -> Constant | None:
     name = operation.name
     if name is I_Constant or name is I_Global:
         assert isinstance(operation, Operation)
-        assert isinstance(operation.properties, LLVMSource)
+        assert isinstance(operation.properties, LLVMSourceProperties)
         constant = operation.properties.value
         assert isinstance(constant, Constant)
         return constant
     if name is I_IConst:
         assert isinstance(operation, Operation)
-        assert isinstance(operation.properties, IntConstant)
+        assert isinstance(operation.properties, IConstProperties)
         integer = operation.properties.value
         typ = logical_type(value.type)
         if isinstance(typ, PointerType):
@@ -185,7 +185,7 @@ def constant_value(value: Value) -> Constant | None:
         return ConstantInt(type=typ, value=integer)
     if name is I_FConst:
         assert isinstance(operation, Operation)
-        assert isinstance(operation.properties, FloatConstant)
+        assert isinstance(operation.properties, FConstProperties)
         typ = logical_type(value.type)
         assert typ is not None
         return ConstantFP(type=typ, bits=operation.properties.bits)

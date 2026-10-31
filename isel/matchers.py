@@ -26,7 +26,7 @@ from isel.generic_ops import DEFAULT_ATTRIBUTES as _DEFAULT_ATTRIBUTES
 from isel.generic_ops import (
     GenericAttributes,
     LegalizedScalarType,
-    LLVMSource,
+    LLVMSourceProperties,
     LLVMValueType,
 )
 from llvm_ir.constants import Constant, ConstantInt
@@ -60,7 +60,7 @@ def payload(value: Value) -> object:
     owner = value.owner
     if owner.name is ops.I_Constant or owner.name is ops.I_Global:
         assert isinstance(owner, Operation)
-        assert isinstance(owner.properties, LLVMSource)
+        assert isinstance(owner.properties, LLVMSourceProperties)
         return owner.properties.value
     return value
 
@@ -71,7 +71,7 @@ def thread_local_variable(value: Value) -> GlobalValue | None:
     if owner.name is not ops.I_ThreadLocal:
         return None
     assert isinstance(owner, Operation)
-    assert isinstance(owner.properties, LLVMSource)
+    assert isinstance(owner.properties, LLVMSourceProperties)
     variable = owner.properties.value
     assert isinstance(variable, GlobalValue)
     return variable
@@ -88,7 +88,7 @@ def int_constant(value: Value) -> int | None:
     if operation.name is not ops.I_IConst:
         return None
     assert isinstance(operation, Operation)
-    assert isinstance(operation.properties, ops.IntConstant)
+    assert isinstance(operation.properties, ops.IConstProperties)
     return operation.properties.value
 
 
@@ -98,7 +98,7 @@ def float_constant_bits(value: Value) -> int | None:
     if operation.name is not ops.I_FConst:
         return None
     assert isinstance(operation, Operation)
-    assert isinstance(operation.properties, ops.FloatConstant)
+    assert isinstance(operation.properties, ops.FConstProperties)
     return operation.properties.bits
 
 
@@ -123,7 +123,7 @@ def value_type(value: Value) -> Type:
     if value.owner.name in ops.CALL_OPERATIONS:
         return attr(value.owner, "function_type").return_type
     source = value.owner.properties
-    assert isinstance(source, LLVMSource), value.owner
+    assert isinstance(source, LLVMSourceProperties), value.owner
     return source.value.type
 
 
@@ -165,7 +165,7 @@ def attr(value: Value | Operation, name: str, default: Any = None) -> Any:
             ) and hasattr(source, name):
                 return getattr(source, name)
         source = source.source
-    if isinstance(source, LLVMSource):
+    if isinstance(source, LLVMSourceProperties):
         # A payload: a constant, a global of the module's data, inline asm.
         source = source.value
     return getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
