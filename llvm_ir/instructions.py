@@ -51,6 +51,31 @@ class Predicate(Enum):
     FCMP_FALSE = 21
 
 
+# Unsigned relations have both integer and unordered floating-point meanings.
+ICMP_PREDICATES: frozenset[Predicate] = frozenset(
+    (
+        Predicate.EQ,
+        Predicate.NE,
+        Predicate.SLT,
+        Predicate.SGT,
+        Predicate.SLE,
+        Predicate.SGE,
+        Predicate.ULT,
+        Predicate.UGT,
+        Predicate.ULE,
+        Predicate.UGE,
+    )
+)
+FCMP_PREDICATES: frozenset[Predicate] = frozenset(Predicate) - {
+    Predicate.EQ,
+    Predicate.NE,
+    Predicate.SLT,
+    Predicate.SGT,
+    Predicate.SLE,
+    Predicate.SGE,
+}
+
+
 # Promises an instruction makes about its operands; the result is poison where
 # one does not hold. They never change a result that is not poison, so whoever
 # does not want to use them may ignore them.

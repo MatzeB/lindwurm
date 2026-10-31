@@ -66,6 +66,7 @@ from llvm_ir.instructions import (
     ALLOWED_FLAGS,
     ATOMIC_RMW_OPERATIONS,
     FAST_MATH_FLAGS,
+    FCMP_PREDICATES,
     FLAG_AFN,
     FLAG_ARCP,
     FLAG_CONTRACT,
@@ -80,6 +81,7 @@ from llvm_ir.instructions import (
     FLAG_NUW,
     FLAG_REASSOC,
     FLAG_SAMESIGN,
+    ICMP_PREDICATES,
     Add,
     AddrSpaceCast,
     Alloca,
@@ -834,31 +836,6 @@ BINOPS = {
     id_or: Or,
     id_xor: Xor,
 }
-
-INTEGER_ONLY_PREDICATES = frozenset(
-    (
-        Predicate.EQ,
-        Predicate.NE,
-        Predicate.SLT,
-        Predicate.SGT,
-        Predicate.SLE,
-        Predicate.SGE,
-    )
-)
-FLOAT_ONLY_PREDICATES = frozenset(
-    (
-        Predicate.OEQ,
-        Predicate.ONE,
-        Predicate.OLT,
-        Predicate.OGT,
-        Predicate.OLE,
-        Predicate.OGE,
-        Predicate.ORD,
-        Predicate.UNO,
-        Predicate.UEQ,
-        Predicate.UNE,
-    )
-)
 
 ATOMIC_ORDERINGS = {
     id_unordered: AtomicOrdering.UNORDERED,
@@ -2489,7 +2466,7 @@ class Parser:
         pred = PREDICATES.get(t)
         if is_fcmp and (t is id_true or t is id_false):
             pred = Predicate.FCMP_TRUE if t is id_true else Predicate.FCMP_FALSE
-        elif pred in (INTEGER_ONLY_PREDICATES if is_fcmp else FLOAT_ONLY_PREDICATES):
+        elif pred not in (FCMP_PREDICATES if is_fcmp else ICMP_PREDICATES):
             # `ult`, `ugt`, `ule` and `uge` mean something to both; the rest
             # belongs to one of them.
             pred = None
