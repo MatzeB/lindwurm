@@ -104,7 +104,6 @@ pays depends on register pressure, not on calls alone; the allocation
 policy that would let it be selected everywhere is in TODO.md
 ("Spilling under real pressure").
 
-||||||| parent of 3d2146cd (x86: lowering rules and generic rewrites in one fixpoint)
 ## 2026-10-31: BMI1 selections, executed instructions
 
 `claude11_bmi1` (`ddd97928`..`26b3240b`, now main) against its base
