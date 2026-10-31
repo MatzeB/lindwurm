@@ -41,7 +41,6 @@ from ir.mutate import (
 )
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.calls import build_call_properties, specialize_call
 from isel.generic_ops import (
     BuiltinCallProperties,
     CompareProperties,
@@ -51,7 +50,14 @@ from isel.generic_ops import (
 )
 from isel.generic_print import type_text
 from isel.masked_memory import MaskedKind, masked_kind, masked_parts, masked_signature
-from isel.rewrite_utils import as_value, emit_before, insert_before, replace_pure
+from isel.rewrite_utils import (
+    as_value,
+    emit,
+    emit_before,
+    insert_before,
+    memory_attributes,
+    replace_pure,
+)
 from llvm_ir.constants import (
     BINARY_OPCODES,
     CAST_OPCODES,
@@ -84,7 +90,6 @@ from llvm_ir.types import (
 )
 from llvm_ir.values import Value as LLVMValue
 from mir.mifunction import MIFunction
-from mir.mioperation import MIOperationName
 from mir.mistate import optional_input_state, state_result, type_state
 from mir.state_join import join_states
 
@@ -563,26 +568,19 @@ def _emit(
 ) -> Operation:
     # Attributes describe the new instruction; LLVM source is provenance.
     attrs: dict[str, object] = dict(attributes or {})
-    if align is not None:
-        attrs.update(align=align, volatile=False, ordering=None)
-    properties = (
-        build_call_properties(name, attrs, anchor.properties)
-        if isinstance(name, MIOperationName)
-        and issubclass(name.properties_type, ops.CallProperties)
-        else ops.generic_properties(name, attrs, anchor)
+    attrs.update(memory_attributes(align))
+    operation = emit(
+        anchor.block,
+        name,
+        typ,
+        inputs,
+        state=state,
+        before=anchor,
+        source=anchor,
+        **attrs,
     )
-    operation = Operation(name, anchor.block, properties)
-    for value in inputs:
-        operation.add_operand(value)
-    if typ is not typ_void:
-        operation.add_result(LLVMValueType(typ))
     if state is not None:
-        operation.add_operand(state)
-        result = operation.add_result(type_state)
-        ctx.states.setdefault(anchor, []).append(result)
-    anchor.block.operations.insert(anchor.block.operations.index(anchor), operation)
-
-    specialize_call(operation)
+        ctx.states.setdefault(anchor, []).append(state_result(operation))
     return operation
 
 

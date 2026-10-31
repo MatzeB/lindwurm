@@ -63,7 +63,7 @@ from .constant_selects import fold_constant_select, split_factor
 from .demanded_bits import demanded_low_bits, signed_low_bits
 from .generic_ops import LLVMSourceProperties, LLVMValueType
 from .relative_loads import rewrite_relative_load
-from .rewrite import RewriteContext
+from .rewrite import RewriteContext, Rewrites, apply_rewrites
 from .simplify.floating import is_fp_two
 from .store_merging import merge_constant_stores
 
@@ -2045,36 +2045,54 @@ def _covers(block: Block, kept: Value, replaced: Value) -> bool:
     )
 
 
-REWRITE_RULES = (
-    _rewrite_double_fmul,
-    _rewrite_gep,
-    _peel_ptradd_offset,
-    _rewrite_narrow_ptradd,
-    _rewrite_abs,
-    _rewrite_freeze,
-    _fold_constant_cast,
-    _mask_odd_truncation,
-    _fold_shifted_mask_scale,
-    _narrow_masked_shift,
-    _merge_comparisons,
-    _fold_constant_select,
-    _narrow_demanded_multiply,
-    _fold_negation,
-    _sign_extend_in_register,
-    _narrow_loaded_bits,
-    _narrow_shifted_load,
-    _fold_masked_extension,
-    _narrow_extended_comparison,
-    _extend_load_for_its_users,
-    _extend_through_add,
-    _fold_extension_chain,
-    _combine_constant_adds,
-    _distribute_multiply,
-    _split_multiply,
-    _rewrite_relative_load,
-    _rewrite_widen_signed_byte_compose,
-    _rewrite_bswap,
-)
+def _generic_rewrites() -> Rewrites[GenericRewriteContext]:
+    """The rules keyed by the operations, or the intrinsics, each rewrites.
+
+    Rules of one key keep the order in which they are tried; a rule declines
+    every operation outside its keys, so the chains choose as one ordered
+    list of all of them would.
+    """
+    rewrites = Rewrites[GenericRewriteContext]()
+    on = rewrites.on_operation
+    on(ops.I_FMul, _rewrite_double_fmul)
+    on(ops.I_GetElementPtr, _rewrite_gep)
+    on(ops.I_PtrAdd, _peel_ptradd_offset)
+    on(ops.I_PtrAdd, _rewrite_narrow_ptradd)
+    rewrites.on_call_prefix("llvm.abs.", _rewrite_abs)
+    on(ops.I_Freeze, _rewrite_freeze)
+    for name in (ops.I_ZExt, ops.I_SExt, ops.I_Trunc):
+        on(name, _fold_constant_cast)
+    on(ops.I_ZExt, _mask_odd_truncation)
+    for name in (ops.I_Shl, ops.I_Mul):
+        on(name, _fold_shifted_mask_scale)
+    on(ops.I_And, _narrow_masked_shift)
+    for name in (ops.I_And, ops.I_Or, ops.I_Select):
+        on(name, _merge_comparisons)
+    on(ops.I_Select, _fold_constant_select)
+    on(ops.I_Mul, _narrow_demanded_multiply)
+    for name in (ops.I_Mul, ops.I_Sub, ops.I_Add):
+        on(name, _fold_negation)
+    on(ops.I_AShr, _sign_extend_in_register)
+    on(ops.I_Load, _narrow_loaded_bits)
+    on(ops.I_LShr, _narrow_shifted_load)
+    on(ops.I_And, _fold_masked_extension)
+    on(ops.I_ICmp, _narrow_extended_comparison)
+    for name in (ops.I_SExt, ops.I_ZExt):
+        on(name, _extend_load_for_its_users)
+    on(ops.I_SExt, _extend_through_add)
+    for name in (ops.I_SExt, ops.I_ZExt, ops.I_Trunc):
+        on(name, _fold_extension_chain)
+    on(ops.I_Add, _combine_constant_adds)
+    on(ops.I_Mul, _distribute_multiply)
+    on(ops.I_Mul, _split_multiply)
+    rewrites.on_call_prefix("llvm.load.relative.", _rewrite_relative_load)
+    for name in (ops.I_SExt, ops.I_ZExt):
+        on(name, _rewrite_widen_signed_byte_compose)
+    rewrites.on_call_prefix("llvm.bswap.", _rewrite_bswap)
+    return rewrites
+
+
+_REWRITES = _generic_rewrites()
 
 
 def rewrite_generic_mir(
@@ -2116,16 +2134,7 @@ def rewrite_generic_mir(
     )
     changed = _merge_offset_arguments(ctx)
     changed |= _merge_congruent_arguments(ctx)
-    again = True
-    while again:
-        again = False
-        for block in function:
-            for operation in list(block.operations):
-                for rule in REWRITE_RULES:
-                    if rule(ctx, operation):
-                        changed = True
-                        again = True
-                        break
+    changed |= apply_rewrites(function, _REWRITES, ctx, fixpoint=True)
     if fold_pointer_offsets:
         changed |= factor_address_arguments(function)
     changed |= _scale_vector_inductions(ctx)

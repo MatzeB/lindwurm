@@ -1999,9 +1999,8 @@ Left, and why:
 - Call preparation now shares one call snapshot with family priorities.
   `lower_x86_mir` also uses the shared `isel/rewrite.py` runner with
   operation/callee keys and complete fixpoint rescans; every local rule has
-  a key, with no unkeyed fallback. Optional follow-up: audit
-  `rewrite_generic_mir`'s rule domains and register them per opcode,
-  preserving its existing first-match order and rescans. Tail-return duplication and unread-load removal stay separate.
+  a key, with no unkeyed fallback, and so does `rewrite_generic_mir`.
+  Tail-return duplication and unread-load removal stay separate.
 
 ## Leads 2026-10-22 SPEC (claude_2)
 

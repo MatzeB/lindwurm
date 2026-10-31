@@ -59,10 +59,9 @@ from ir.ir import (
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.calls import build_call_properties, specialize_call
 from isel.generic_ops import BuiltinCallProperties, LLVMValueType
 from isel.masked_memory import masked_kind, masked_parts, set_masked_mask
-from isel.rewrite_utils import as_value, insert_before
+from isel.rewrite_utils import as_value, emit_before, insert_before
 from isel.vector_legalize import vector_components
 from llvm_ir.constants import (
     Constant,
@@ -85,7 +84,6 @@ from llvm_ir.types import (
     typ_i1,
 )
 from mir.mifunction import MIFunction
-from mir.mioperation import MIOperationName
 from mir.mistate import type_state
 
 from .rewrite_utils import declare_function
@@ -429,12 +427,8 @@ def _emit(
     attributes: dict[str, object] | None = None,
 ) -> Value:
     attrs = dict(attributes or {})
-    properties = (
-        build_call_properties(name, attrs, anchor.properties)
-        if isinstance(name, MIOperationName)
-        and issubclass(name.properties_type, ops.CallProperties)
-        else ops.generic_properties(name, attrs, anchor)
-    )
+    operation = emit_before(anchor, name, typ, inputs, **attrs)
+    properties = operation.properties
     if (
         isinstance(
             properties,
@@ -449,15 +443,9 @@ def _emit(
         )
         and "flags" not in attrs
     ):
+        # A new mask operation keeps none of its source's flags.
         properties.flags = 0
-    operation = Operation(name, anchor.block, properties)
-    for value in inputs:
-        operation.add_operand(value)
-    result = operation.add_result(LLVMValueType(typ))
-    anchor.block.operations.insert(anchor.block.operations.index(anchor), operation)
-
-    specialize_call(operation)
-    return result
+    return operation.results[0]
 
 
 def _constant(anchor: Operation, constant: Constant) -> Value:

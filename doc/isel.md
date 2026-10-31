@@ -1364,8 +1364,15 @@ replacements are in `isel/rewrite_utils.py`, the state-edge queries in
 The x86 `lower_x86_mir` pass uses operation and intrinsic keys with fixpoint
 mode, retaining its dynamic-stack/FMA preparation and TLS finishing steps.
 Its opcode/callee audit is in doc/x86_isel.md, "Generic expansion boundary".
-The later `rewrite_generic_mir` still uses its existing ordered rule loop;
-its `GenericRewriteContext` derives from the shared base.
+The later `rewrite_generic_mir` registers its rules the same way
+(`_generic_rewrites()` in isel/generic_rewrite.py) and runs them in fixpoint
+mode with a `GenericRewriteContext`, which derives from the shared base.
+Each rule is keyed by the operations its guard accepts, and `llvm.abs.`,
+`llvm.load.relative.` and `llvm.bswap.` by callee prefix; rules sharing a key
+keep the order of the single list they were tried in before, so the first
+match is the same. The context's own `emit()` and `replace()` stay: unlike
+`isel/rewrite_utils.py`'s builders they take no provenance from the anchor
+and hand the old value's name to the replacement.
 
 ### Call preparation
 
