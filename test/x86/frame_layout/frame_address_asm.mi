@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // frame_address.ll in assembly: each function sets up a frame record, its
 // frame address is RBP, and the CFI says where the caller's RBP went.
 target triple = "x86_64-unknown-linux-gnu"

@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // Frame layout puts the most frequently accessed bytes next to the stack
 // pointer (doc/x86_stack_coloring.md, "Frame layout"): %hot, read and written
 // in the loop, gets offset 0 and an 8-bit displacement although %big is

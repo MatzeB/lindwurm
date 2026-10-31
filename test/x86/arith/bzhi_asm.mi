@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // Keep: llvm.x86.bmi.bzhi, which only code compiled for BMI2 calls, is
 // BZHI as llc selects it. bzhi.ll is the input.
 target triple = "x86_64-unknown-linux-gnu"

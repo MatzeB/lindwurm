@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // Keep: a load that only extensions widen loads each chunk they take on its
 // own, into one vpmovsx/vpmovzx from memory per result register, as llc does;
 // a computed or otherwise used vector gives its quarters and eighths by

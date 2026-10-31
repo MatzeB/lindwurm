@@ -1,0 +1,187 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=full
+// The memory-only path bypasses frame setup; the ordinary call keeps a frame.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @slow(ptr)
+declare i32 @memcmp(ptr, ptr, i64)
+declare i32 @other_compare(ptr, ptr)
+declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
+declare void @llvm.masked.store.v2i32.p0(<2 x i32>, ptr, i32, <2 x i1>)
+declare void @tail_memset(ptr, i1) #0
+declare void @tail_masked_store(ptr, i1, i32) #0
+declare i32 @tail_memcmp(ptr, ptr, i1) #0
+attributes #0 = { nounwind "target-cpu"="x86-64" }
+}
+g = import generic
+func @tail_memset {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %out:llvm<ptr>, %fast:llvm<i1>):
+    %slow:llvm<ptr> = g.global [@slow]
+    %1:llvm<i1> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [24]
+    %3:llvm<i8> = g.iconst [0]
+    g.br [probabilities=(0x40000000, 0x40000000)] %fast
+    > ^clear %0
+    > ^call %0
+  ^clear(%4:state):
+    %5:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=8, is_string=false)), (), (), ()), callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">, tail_kind=$g.tail_call.tail] %out, %3, %2, %1, %4
+    g.br
+    > ^done %5
+  ^call(%6:state):
+    %7:state = g.call [function_type=llvm<"void (ptr)">] %slow, %out, %6
+    g.br
+    > ^done %7
+  ^done(%8:state):
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// .text
+// .globl	tail_memset
+// .p2align	4, 0x90
+// .type	tail_memset,@function
+// tail_memset:
+// 	testb	$1, %sil
+// 	jne	.LBB0_2
+// 	pushq	%rax
+// 	callq	slow@PLT
+// 	popq	%rax
+// 	retq
+// .LBB0_2:
+// 	xorps	%xmm0, %xmm0
+// 	movups	%xmm0, (%rdi)
+// 	movq	$0, 16(%rdi)
+// 	retq
+// .Lfunc_end0:
+// .size	tail_memset, .Lfunc_end0-tail_memset
+// ```
+func @tail_masked_store {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %out:llvm<ptr>, %fast:llvm<i1>, %bits:llvm<i32>):
+    %slow:llvm<ptr> = g.global [@slow]
+    %1:llvm<i32> = g.iconst [4]
+    %2:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 11, i32 22>"]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [0]
+    %5:llvm<<2 x i1>> = g.poison
+    %6:llvm<i32> = g.iconst [1]
+    %first:llvm<i1> = g.trunc %bits
+    %shift:llvm<i32> = g.lshr %bits, %6
+    %second:llvm<i1> = g.trunc %shift
+    %partial:llvm<<2 x i1>> = g.insert_element %5, %first, %4
+    %mask:llvm<<2 x i1>> = g.insert_element %partial, %second, %3
+    g.br [probabilities=(0x40000000, 0x40000000)] %fast
+    > ^store %0
+    > ^call %0
+  ^store(%7:state):
+    %8:state = g.builtin_call [callee_name="llvm.masked.store.v2i32.p0", function_type=llvm<"void (<2 x i32>, ptr, i32, <2 x i1>)">, tail_kind=$g.tail_call.tail] %2, %out, %1, %mask, %7
+    g.br
+    > ^done %8
+  ^call(%9:state):
+    %10:state = g.call [function_type=llvm<"void (ptr)">] %slow, %out, %9
+    g.br
+    > ^done %10
+  ^done(%11:state):
+    g.return
+    > ^exit %11
+  ^exit(%12:state):
+}
+// ```output
+// .text
+// .globl	tail_masked_store
+// .p2align	4, 0x90
+// .type	tail_masked_store,@function
+// tail_masked_store:
+// 	testb	$1, %sil
+// 	jne	.LBB1_2
+// 	pushq	%rax
+// 	callq	slow@PLT
+// 	popq	%rax
+// 	retq
+// .LBB1_2:
+// 	movl	%edx, %eax
+// 	shll	$31, %eax
+// 	sarl	$31, %eax
+// 	movd	%eax, %xmm0
+// 	andps	.Lconst.tail_masked_store.v128.ffffffffffffffff00000000ffffffff(%rip), %xmm0
+// 	shrl	$1, %edx
+// 	shll	$31, %edx
+// 	sarl	$31, %edx
+// 	movd	%edx, %xmm1
+// 	andps	.Lconst.tail_masked_store.v128.000000000000000000000000ffffffff(%rip), %xmm1
+// 	pslldq	$4, %xmm1
+// 	orps	%xmm1, %xmm0
+// 	movmskps	%xmm0, %eax
+// 	andl	$3, %eax
+// 	testb	$1, %al
+// 	je	.LBB1_4
+// 	movl	$11, (%rdi)
+// .LBB1_4:
+// 	shrl	$1, %eax
+// 	testb	$1, %al
+// 	jne	.LBB1_6
+// 	retq
+// .LBB1_6:
+// 	movl	$22, 4(%rdi)
+// 	retq
+// .Lfunc_end1:
+// .size	tail_masked_store, .Lfunc_end1-tail_masked_store
+// .section	.rodata
+// .p2align	4
+// .type	.Lconst.tail_masked_store.v128.000000000000000000000000ffffffff,@object
+// .Lconst.tail_masked_store.v128.000000000000000000000000ffffffff:
+// 	.quad	4294967295
+// 	.zero	8
+// .size	.Lconst.tail_masked_store.v128.000000000000000000000000ffffffff, 16
+// .section	.rodata
+// .p2align	4
+// .type	.Lconst.tail_masked_store.v128.ffffffffffffffff00000000ffffffff,@object
+// .Lconst.tail_masked_store.v128.ffffffffffffffff00000000ffffffff:
+// 	.quad	4294967295
+// 	.quad	18446744073709551615
+// .size	.Lconst.tail_masked_store.v128.ffffffffffffffff00000000ffffffff, 16
+// ```
+func @tail_memcmp {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %left:llvm<ptr>, %right:llvm<ptr>, %fast:llvm<i1>):
+    %other_compare:llvm<ptr> = g.global [@other_compare]
+    %1:llvm<i64> = g.iconst [1]
+    %memcmp:llvm<ptr> = g.global [@memcmp]
+    g.br [probabilities=(0x40000000, 0x40000000)] %fast
+    > ^compare %0
+    > ^call %0
+  ^compare(%2:state):
+    %result:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">, tail_kind=$g.tail_call.tail] %memcmp, %left, %right, %1, %2
+    g.br
+    > ^done %3, %result
+  ^call(%4:state):
+    %other:llvm<i32>, %5:state = g.call [function_type=llvm<"i32 (ptr, ptr)">] %other_compare, %left, %right, %4
+    g.br
+    > ^done %5, %other
+  ^done(%6:state, %value:llvm<i32>):
+    g.return
+    > ^exit %6, %value
+  ^exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	tail_memcmp
+// .p2align	4, 0x90
+// .type	tail_memcmp,@function
+// tail_memcmp:
+// 	testb	$1, %dl
+// 	jne	.LBB2_2
+// 	pushq	%rax
+// 	callq	other_compare@PLT
+// 	popq	%rcx
+// 	retq
+// .LBB2_2:
+// 	movzbl	(%rdi), %eax
+// 	movzbl	(%rsi), %esi
+// 	subl	%esi, %eax
+// 	retq
+// .Lfunc_end2:
+// .size	tail_memcmp, .Lfunc_end2-tail_memcmp
+// ```

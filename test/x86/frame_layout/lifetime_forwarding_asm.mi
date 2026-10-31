@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // A block that ends the lifetime of a stack object and jumps on emits
 // nothing but its jump. Layout forwards it like an empty block
 // (doc/block_layout.md, "Forwarding"): the branch after the second call of

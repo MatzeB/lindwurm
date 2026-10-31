@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // Keep: where a chunk of an extension's source would take fewer than 32
 // bits, a loaded source's lanes load on their own extended
 // (`_chunk_by_lanes()` in isel/vector_legalize.py): the last lane of

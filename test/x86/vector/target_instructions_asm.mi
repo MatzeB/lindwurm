@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // Target intrinsics that are one instruction (TARGET_INSTRUCTIONS in
 // x86/isel/vector.py): the SSE form, VEX with AVX, the YMM form for AVX2's
 // 256-bit ones, which a graph of 256-bit vectors keeps in YMM registers;

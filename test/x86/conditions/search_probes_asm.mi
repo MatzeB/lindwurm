@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // The searches of search_probes.ll: each probe compares the key in memory,
 // once for all users of the comparison, and lower_bound computes its next
 // bounds behind the branch, on the side that needs them. pair_fp's selects

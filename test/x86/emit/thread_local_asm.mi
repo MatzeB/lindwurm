@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // Keep: TLS relocation/section spelling, resolver calls and MIR roundtrips.
 //
 //

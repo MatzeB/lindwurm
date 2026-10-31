@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls --asm=full
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=full
 // Keep: landing-pad allocation, cleanup restoration and resume emission.
 //
 //

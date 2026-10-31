@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls --asm=full
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=full
 // Keep: LLVM-only strength reduction and final nested memory addresses.
 //
 // The row pointers are loaded anew for each pair, then receive the recurring

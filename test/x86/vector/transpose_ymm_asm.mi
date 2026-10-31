@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // The columns of whole YMM registers, a transpose of 8x8 dwords and of 4x4
 // doubles: interleaves within the 128-bit halves, vpunpck[lh]dq and the qword
 // step, then vperm2i128/vperm2f128 joining halves (doc/vector_legalization.md,

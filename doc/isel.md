@@ -1358,16 +1358,16 @@ its `GenericRewriteContext` derives from the shared base.
 
 ### Call preparation
 
-`isel/rewriter.py:rewrite_calls(function, rewrites)` is the single call
-preparation pass over unscheduled generic MIR, before vector and scalar
-legalization. Targets construct a `Rewrites` registry and choose which
+`isel/rewriter.py:rewrite_calls(function, rewrites)` runs a call-preparation
+snapshot over unscheduled generic MIR, before vector and scalar legalization. Targets construct a `Rewrites` registry and choose which
 families and policies to register. The registry has exact callee keys
 (`on_call`) and overloaded-intrinsic prefixes (`on_call_prefix`). An exact
 key wins; otherwise the longest matching prefix wins. Callbacks for that key
 run in registration order until one returns True. Declining the selected key
 does not fall back to a less specific key.
 
-The runner snapshots direct `I_Call` operations and resolves each callee once.
+The runner snapshots ordinary direct calls and builtin calls and resolves
+each callee once.
 Indirect or unregistered calls remain untouched; invalidated snapshot entries
 are skipped, and newly emitted calls are not revisited. A callback receives
 `RewriteContext` with the function, cached callee lookups and lazy shared
@@ -1380,8 +1380,8 @@ Callbacks normally follow snapshot program order. Optional ascending family
 priorities preserve the old expansion order where block splits and names
 matter. Between families, pending calls are bucketed by their current block:
 an earlier rewrite may have moved them, but another operation scan is not
-needed. Within a family, the snapshot order remains intact. All families
-share the lazy name allocator, so later families see already reserved names.
+needed. Within a family, the snapshot order remains intact. Families in a snapshot share the lazy name allocator; the next stage's
+allocator includes the names already present in the function.
 
 The supplied registration helpers cover scalar math libcalls, memory
 comparisons, ordinary/inline memory intrinsics and masked accesses. Their
@@ -1389,8 +1389,17 @@ existing `FastSqrt`, `MemCmpPolicy`, `MemoryLoweringPolicy` and
 `MaskedMemoryLegality` hooks still decide eligibility and expansion. Targets
 can register a subset or their own callbacks. Common value/state construction,
 alignment and constant-source helpers live in `isel/rewrite.py` rather than a
-sibling pass. Tail-return duplication follows this pass separately; unread-load
-removal and masked-mask lowering after vector legalization remain separate too.
+sibling pass.
+
+The x86 pipeline uses two named stages in `x86/isel/call_rewrites.py`:
+`x86_rewrite_libcalls` registers scalar math libcalls followed by memcmp, then
+`duplicate_returns_for_tail_calls` runs, then `x86_rewrite_memory_calls`
+registers ordinary/inline memory intrinsics followed by masked accesses.
+Return duplication must see the cold sqrt calls created by libcall rewriting
+and tail-marked memory calls before their expansion erases those calls. Memcmp
+expansion precedes duplication, so its new blocks and results are already in
+place. Unread-load removal and masked-mask lowering after vector legalization
+remain separate.
 
 ## Small memory intrinsics
 
@@ -1398,8 +1407,9 @@ removal and masked-mask lowering after vector legalization remain separate too.
 `llvm.memcpy`, `llvm.memmove` and `llvm.memset` calls in address space zero.
 It rewrites unscheduled generic MIR immediately after `llvm2mir`, before vector
 and scalar legalization, as a registered call rewrite.
-`--stop-after=isel.rewriter.rewrite_calls` exposes the result of the
-registered families. The original LLVM function remains unchanged.
+`--stop-after=x86.isel.call_rewrites.x86_rewrite_memory_calls` exposes
+expanded memory operations. `x86.isel.call_rewrites.x86_rewrite_libcalls`
+is the earlier libcall/memcmp boundary. The original LLVM function remains unchanged.
 The target supplies a `MemoryLoweringPolicy`: a byte limit, copy/set store
 budgets, and a descending tuple of `MemOpAccess(type, minimum_alignment)`.
 Types can be integer scalars or fixed integer vectors of any power-of-two byte

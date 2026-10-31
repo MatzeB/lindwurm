@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // `llvm.is.fpclass` tests the bits of its operand (isel/expand.py, as LLVM's
 // expandIS_FPCLASS()): the magnitude against the patterns that bound zero, the
 // subnormals, the normals, infinity and the NaNs, a quiet NaN from the quiet

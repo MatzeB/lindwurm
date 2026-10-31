@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // Sign extensions of sums of two values, and a load that a sign extension
 // and a `zext nneg` both read (isel/generic_rewrite.py).
 target triple = "x86_64-unknown-linux-gnu"

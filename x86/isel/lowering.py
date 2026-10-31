@@ -9,7 +9,6 @@ from __future__ import annotations
 from isel.generic_rewrite import rewrite_generic_mir
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
-from isel.rewriter import rewrite_calls
 from isel.tail_returns import duplicate_returns_for_tail_calls
 from isel.unread_loads import remove_unread_loads
 from isel.wide_integers import lower_wide_integers
@@ -19,7 +18,7 @@ from mir.mimodule import MIModule
 from x86.isel import x86_select_instructions
 from x86.isel.abi_phases import materialize_x86_abi, plan_x86_abi
 from x86.isel.branch_conditions import split_x86_conditions
-from x86.isel.call_rewrites import x86_call_rewrites
+from x86.isel.call_rewrites import x86_rewrite_libcalls, x86_rewrite_memory_calls
 from x86.isel.legalize import X86_SCALAR_LEGALIZATION, X86_WIDE_INTEGERS
 from x86.isel.lower_generic import lower_x86_mir
 from x86.isel.lower_selects import lower_x86_selects
@@ -48,8 +47,9 @@ def lower_to_x86(
     )
     x86_strength_reduce(source, policy)
     function = llvm2mir(source, module=module, parallel_loads=parallel_loads)
-    rewrite_calls(function, x86_call_rewrites(policy, parallel_loads))
+    x86_rewrite_libcalls(function, policy)
     duplicate_returns_for_tail_calls(function)
+    x86_rewrite_memory_calls(function, policy, parallel_loads)
     legalize_x86_vectors(function, policy, parallel_loads=parallel_loads)
     if remove_unread:
         remove_unread_loads(function)

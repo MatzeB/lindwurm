@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls --check-regalloc
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc
 // SQLite's patternCompare searches for the next candidate character: read
 // a UTF-8 character, fold ASCII to lower case through a table, stop at the
 // end or the wanted one. The ASCII arms load the character and the folded

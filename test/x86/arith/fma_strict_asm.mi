@@ -1,4 +1,4 @@
-// RUN: --check-regalloc --start-before=isel.rewriter.rewrite_calls
+// RUN: --check-regalloc --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // llvm.fma rounds once, unlike llvm.fmuladd: without FMA3 a call of fma() or
 // fmaf(), a tail call for a scalar and one call per lane for a vector, never
 // mulsd and addsd; with FMA3 one vfmadd, packed for vectors, with negated

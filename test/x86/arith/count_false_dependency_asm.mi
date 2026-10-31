@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // Keep: a 32-bit lzcnt on x86-64-v3 gets the zeroing xorl of its whole
 // register in front, as llc writes it (x86/false_dependencies.py).
 // count_false_dependency.ll is the input.

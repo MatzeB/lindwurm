@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // An alias is its aliasee's address under another name, `name = target+offset`
 // after every definition, with the linkage and visibility directives of a
 // definition and `.type @function` for a function, as llc writes it

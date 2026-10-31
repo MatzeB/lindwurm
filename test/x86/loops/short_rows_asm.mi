@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // Short rows of a sparse matrix, from test/x86/loops/short_rows.ll, run to
 // emission (AMGmk's hypre_CSRMatrixMatvec and hypre_BoomerAMGSeqRelax). The
 // row's bounds load sign-extended and compare through their low halves, the

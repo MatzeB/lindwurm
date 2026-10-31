@@ -1,4 +1,4 @@
-// RUN: --run-pass=isel.rewriter.rewrite_calls
+// RUN: --run-pass=x86.isel.call_rewrites.x86_rewrite_memory_calls
 // Gathers kept as `g.gather` on a CPU with fast AVX2 gathers, from
 // gather.ll (isel/gather.py). The pointers come apart into a scalar base
 // and an index: @column's rows are qword offsets times 128 with the column

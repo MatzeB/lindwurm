@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // A carry chain whose first link reads memory, `add (%rdi)` then `adc`,
 // with calls after it in the state chain (OpenSSL's curve448
 // ossl_curve448_scalar_decode, reduced): the calls read the link's state, and

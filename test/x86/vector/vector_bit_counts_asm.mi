@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // Keep: vector ctpop, ctlz and cttz on SSE2 stay packed, as llc selects them
 // (bit_count() in x86/isel/_isel_vectors.py): bytes count their bits in
 // pairs, nibbles and bytes; words add their high byte, quadwords sum their

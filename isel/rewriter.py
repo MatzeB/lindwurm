@@ -5,8 +5,8 @@ whole function to a fixpoint. First match wins; a call's exact/longest-prefix
 chain precedes its operation chain. Declining callbacks must not mutate MIR.
 Contexts share lazy block names and cache the current direct callee.
 
-rewrite_calls retains call preparation's original whole-call snapshot and
-family priorities: emitted calls are not revisited, even in new blocks.
+rewrite_calls takes one whole-call snapshot per invocation and applies family
+priorities: emitted calls are not revisited, even in new blocks.
 Library eligibility helpers retain prototype, linkage and builtin restrictions.
 """
 
@@ -293,7 +293,7 @@ def rewrite_calls(function: MIFunction, rewrites: Rewrites[RewriteContext]) -> b
 
     Unlike run's lowering scans, this never visits emitted calls, even in
     blocks created by earlier callbacks. Block-only rebucketing preserves
-    the original family ordering after splits without another operation walk.
+    family ordering after splits without another operation walk.
     """
     ctx = RewriteContext(function)
     families: dict[int, list[_Call[RewriteContext]]] = {}

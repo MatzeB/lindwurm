@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls --asm=full
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=full
 // Keep: final UD2 emission and frame/return liveness across the whole pipeline.
 //
 // `unreachable` becomes `ud2`, a terminator without an outgoing edge. Nothing is

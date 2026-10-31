@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // An i8 switch whose cases, 120 to 127 and -128 to -125, lie together as
 // unsigned values, 120 to 131 (doc/switch_lowering.md, "Selector
 // extension"): it is planned on the zero-extended selector, one jump table

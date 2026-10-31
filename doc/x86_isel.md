@@ -2126,14 +2126,16 @@ this hook.
 
 ## Memory intrinsic policy
 
-`x86/isel/call_rewrites.py:x86_call_rewrites()` selects the generic call
-preparation callbacks: scalar math libcalls, memory comparisons, ordinary
-memory intrinsics, then masked accesses. Those family priorities preserve
-block creation order with one call snapshot. It binds `x86_fast_sqrt`, the
-policies below and `masked_memory_legality`; the generic dispatcher has no
-x86 instruction or feature knowledge. The pass-driver pipeline and the
-`lower_to_x86()` convenience driver use the same table. Tail-return duplication
-follows separately. See doc/isel.md, "Call rewrites", for the registry contract.
+`x86/isel/call_rewrites.py` supplies two preparation stages using the generic
+call snapshot runner. `x86_rewrite_libcalls` selects scalar math libcalls then
+memcmp; `duplicate_returns_for_tail_calls` runs next;
+`x86_rewrite_memory_calls` selects ordinary/inline memory intrinsics then
+masked accesses. This order preserves cold sqrt tail calls and duplicates
+returns while tail memory calls are still present. Each registry binds
+`x86_fast_sqrt`, the policies below or `masked_memory_legality`; the generic
+dispatcher has no x86 instruction or feature knowledge. The pass-driver
+pipeline and `lower_to_x86()` convenience driver use the same stages.
+See doc/isel.md, "Call preparation", for the registry contract.
 
 `x86/isel/memops.py` translates `X86Policy` into the generic MIR expansion policy.
 `memory_inline_max_stores` defaults to 8 for memcpy/memmove;

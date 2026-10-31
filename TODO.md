@@ -1964,17 +1964,18 @@ the verification after it (`verify_mir()`, on in `llpc` and
 share in general: each collects its own operations, iterates to a fixpoint, or walks in
 postorder, over the dominator tree or backwards, and each needs what the one
 before left. Merged passes (doc/passes.md) therefore run them as before and
-verify once. Call preparation now shares one snapshot and a target-selected
-registry in `isel.rewriter.rewrite_calls`; family priorities preserve the
-previous block creation order. Other merged passes keep their stages for `--run-pass`, `--start-*`,
+verify once. Each call-preparation boundary uses a snapshot and a
+target-selected registry in `isel.rewriter.rewrite_calls`; family priorities
+preserve block creation order within each boundary. Other merged passes keep their stages for `--run-pass`, `--start-*`,
 `--stop-*` and `--print-*`, which most of their `.mi` tests use.
 
 Merged:
 
-- `rewrite_calls` and `duplicate_returns_for_tail_calls`. The former replaces
-  the four call-scanning passes with registered callbacks and shared helpers.
-  The latter stays separate after all call rewrites and reads their remaining
-  tail calls, including cold `sqrt` calls. `remove_unread_loads` also remains
+- `x86_rewrite_libcalls`, `duplicate_returns_for_tail_calls`, then
+  `x86_rewrite_memory_calls`. Registered callbacks and shared helpers cover
+  scalar libcalls and memcmp before return duplication, and memory intrinsics
+  and masked accesses after it. Return duplication sees cold `sqrt` calls and
+  unexpanded tail memory calls. `remove_unread_loads` also remains
   separate; it does not dispatch calls.
 - `remove_unread_loads` and `cse_constants` (uses backwards, dominator tree).
 - `lower_x86_mir` to `split_x86_conditions`: each needs what the one before

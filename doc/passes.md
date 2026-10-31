@@ -136,15 +136,18 @@ the dominator tree, uses backwards), and each needs what the one before it
 left. Fusing their loops would change the order in which they create and
 name blocks, and the assembly with it. A merged pass therefore runs its
 passes one after the other, unchanged, and verifies once, after the last.
-Call preparation is an exception: `isel.rewriter.rewrite_calls` collects
-direct calls once and dispatches registered callbacks. Its family priorities
-preserve expansion and block naming order; that is one pass, not a merged
-group of the former call-scanning passes (doc/isel.md, "Registered rewrites").
-The registry, general operation runner and call-preparation runner all live
-in `isel/rewriter.py`. The operation runner uses per-block snapshots and can
-repeat whole-function scans to a fixpoint; `isel.rewriter.rewrite_calls`
-retains its single call snapshot and family scheduling. Captures use that
-qualified stage name; there is no separate call-rewrite adapter module.
+The x86 call-preparation stages each use `isel.rewriter.rewrite_calls` to
+collect calls and dispatch registered callbacks. `x86_rewrite_libcalls` runs
+scalar libcalls and memcmp; `duplicate_returns_for_tail_calls` follows it;
+`x86_rewrite_memory_calls` then expands memory intrinsics and masked accesses.
+This boundary lets return duplication see the cold sqrt calls and intact
+memory calls with tail markers. Family priorities preserve expansion and
+block-naming order within each snapshot (doc/isel.md, "Registered rewrites").
+The registry and its generic runners live in `isel/rewriter.py`; the x86
+stages and policy selection live in `x86/isel/call_rewrites.py`. The operation
+runner uses per-block snapshots and can repeat whole-function scans to a
+fixpoint; each call-preparation stage uses a single call snapshot.
+Captures name the appropriate x86 stage.
 `lower_x86_mir` uses the general runner in fixpoint mode between its existing
 pre/post steps; its stage name and position stay unchanged. Opcode keys
 preserve the old first-match order for overlapping rules (doc/x86_isel.md).
@@ -167,8 +170,8 @@ still verified first:
 Every pass keeps its own stage, name and index, so `--run-pass`,
 `--start-*`, `--stop-*`, `--print-*` and captures are unchanged.
 
-The merged passes are `rewrite_calls` with the separate
-`duplicate_returns_for_tail_calls`, `remove_unread_loads` with `cse_constants`, the
+The merged passes are `x86_rewrite_libcalls`,
+`duplicate_returns_for_tail_calls` and `x86_rewrite_memory_calls`, `remove_unread_loads` with `cse_constants`, the
 generic lowering (`lower_x86_mir` to `split_x86_conditions`), the ABI and
 scalar legalization (`plan_x86_abi` to `legalize_scalar_operations`),
 `x86_layout_frame` with `x86_prologue_epilogue`, and what runs after the
@@ -182,7 +185,7 @@ change of types between them.
 `llvm2mir` includes infinite-loop normalization before its after-hooks and
 verification run. There is no separate `end_infinite_loops` stage: a capture
 stopped after transfer already contains the never-taken exits and resumes at
-`rewrite_calls`. Standalone MIR parsing leaves its input CFG as
+`x86_rewrite_libcalls`. Standalone MIR parsing leaves its input CFG as
 written.
 
 ## Order before selection
@@ -198,8 +201,9 @@ removed, and by the checks in the last column.
 |---|---|---|---|
 | `x86_strength_reduce` (LLVM IR) | LLVM GEPs in loops | loop addresses as byte offsets | runs before the transfer |
 | `llvm2mir` | an LLVM function | unscheduled generic MIR with state and never-taken exits for infinite loops; GEPs, constant expressions, memory intrinsics and `<N x i1>` masks still there | every reachable block reaches an end (doc/infinite_loops.md) |
-| `rewrite_calls` | generic MIR, memory intrinsics and `<N x i1>` masks from the transfer | target-registered scalar libcalls, memory comparisons, memory intrinsics and masked accesses rewritten; rejected/target-legal calls retained | registry callbacks check eligibility and plan before mutation |
-| `duplicate_returns_for_tail_calls` | the cold calls of the pass before | a `tail` call in its returning block, for `_match_tail_call()` | order |
+| `x86_rewrite_libcalls` | generic MIR from the transfer | scalar libcalls and memcmp rewritten; remaining cold libcalls retained | registry callbacks check eligibility and plan before mutation |
+| `duplicate_returns_for_tail_calls` | cold sqrt calls and intact tail memory/masked calls | a `tail` call in its returning block, before its expansion | order between the two rewrite stages |
+| `x86_rewrite_memory_calls` | tail-return duplication complete | memory intrinsics and masked accesses expanded; rejected/target-legal calls retained | registry callbacks check eligibility and plan before mutation |
 | `legalize_x86_vectors` | the above; within it: `lower_wide_integer_bitcasts()` first (the generic legalizer cannot scalarize a cast that changes lane count), then the mask pass, then `lower_masked_memory_masks()`, then `legalize_vectors()` | i128-vector bitcasts as `<2 x i64>` with integer pairs; masks as integer lanes; every vector a legal piece, except at function and call boundaries | order within `legalize_x86_vectors()`; `lower_wide_integers` names a leftover wide bitcast |
 | `cse_constants` | — | shared constants and globals, which switch lowering compares by SSA identity | order (a missed sharing costs code, not correctness) |
 | `lower_x86_switches` | integer selectors of 1 to 64 bits | no `switch` left | raises on wider selectors |

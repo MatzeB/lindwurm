@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls --function=fib --function=steps --function=wraps --function=two_entries --function=left
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --function=fib --function=steps --function=wraps --function=two_entries --function=left
 // Keep: LLVM strength reduction and final counter/exit register flow.
 //
 //

@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls --check-regalloc --asm=full
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc --asm=full
 // Keep: address protection, two schedulers and allocation interact.
 //
 // Here with the pressure scheduler and address protection, the defaults.

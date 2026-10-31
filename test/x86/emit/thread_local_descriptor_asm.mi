@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls --function=gd_load --function=gd_address --function=ld_sum --function=ld_address
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --function=gd_load --function=gd_address --function=ld_sum --function=ld_address
 // TLS descriptors, Fuchsia's default and --enable-tlsdesc elsewhere, as llc's
 // -enable-tlsdesc: `leaq x@tlsdesc(%rip), %rax` and `callq *x@tlscall(%rax)`,
 // which the linker may rewrite together, return the variable's offset from

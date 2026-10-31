@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // Keep: frem calls libm's fmod, or fmodf for a float
 // (x86/isel/lower_generic.py), on the ARBITRARY state like LLVM's libcall
 // from the entry chain; returned directly, the call is a tail jump. A vector

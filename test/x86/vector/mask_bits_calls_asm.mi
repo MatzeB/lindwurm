@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // Calls of other intrinsics joined by or and shl as the movmsk chunks of a
 // mask's bits are (mask_bits_calls.ll), run to emission: the join of
 // 256-bit movmsk pairs leaves them alone.

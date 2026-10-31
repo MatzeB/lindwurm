@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // The columns of a matrix, strided shuffles of a value split into pieces, are
 // a tree of interleaves that the columns share: punpckldq/punpckhdq of the
 // rows, then punpcklqdq and its high counterpart, and for words punpcklwd and

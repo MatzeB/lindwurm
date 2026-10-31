@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // narrow_returns.ll in assembly: i8 and i16 results leave the bits above
 // them as they are, a returned comparison is its setcc byte, and zeroext
 // and signext i1 results are extended in AL, in fastcc functions too.

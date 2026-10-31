@@ -1,0 +1,211 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --stop-after=x86.isel.call_rewrites.x86_rewrite_memory_calls
+// Duplicate tail memory returns before expansion; expand memcmp before duplication.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @slow(ptr)
+declare i32 @memcmp(ptr, ptr, i64)
+declare i32 @other_compare(ptr, ptr)
+declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
+declare void @llvm.masked.store.v2i32.p0(<2 x i32>, ptr, i32, <2 x i1>)
+declare void @tail_memset(ptr, i1) #0
+declare void @tail_masked_store(ptr, i1, i32) #0
+declare i32 @tail_memcmp(ptr, ptr, i1) #0
+attributes #0 = { nounwind "target-cpu"="x86-64" }
+}
+g = import generic
+func @tail_memset {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %out:llvm<ptr>, %fast:llvm<i1>):
+    %slow:llvm<ptr> = g.global [@slow]
+    %1:llvm<i1> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [24]
+    %3:llvm<i8> = g.iconst [0]
+    g.br [probabilities=(0x40000000, 0x40000000)] %fast
+    > ^clear %0
+    > ^call %0
+  ^clear(%4:state):
+    %5:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=8, is_string=false)), (), (), ()), callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">, tail_kind=$g.tail_call.tail] %out, %3, %2, %1, %4
+    g.br
+    > ^done %5
+  ^call(%6:state):
+    %7:state = g.call [function_type=llvm<"void (ptr)">] %slow, %out, %6
+    g.br
+    > ^done %7
+  ^done(%8:state):
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// func @tail_memset {
+//   attributes nounwind "target-cpu"="x86-64"
+//   ^entry(%0:state, %out:llvm<ptr>, %fast:llvm<i1>):
+//     %slow:llvm<ptr> = g.global [@slow]
+//     %1:llvm<i1> = g.iconst [0]
+//     %2:llvm<i64> = g.iconst [24]
+//     %3:llvm<i8> = g.iconst [0]
+//     g.br [probabilities=(0x40000000, 0x40000000)] %fast
+//     > ^clear %0
+//     > ^call %0
+//   ^clear(%4:state):
+//     %5:llvm<i32> = g.iconst [0]
+//     %6:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 0, i32 0, i32 0>"]
+//     %7:state = g.store [align=8] %6, %out, %4
+//     %8:llvm<i64> = g.iconst [0]
+//     %9:llvm<i64> = g.iconst [16]
+//     %10:llvm<ptr> = g.ptr_add %out, %9
+//     %11:state = g.store [align=8] %8, %10, %4
+//     %12:state = g.state_join %7:state, %11:state
+//     g.return
+//     > ^exit %12
+//   ^call(%13:state):
+//     %14:state = g.call [function_type=llvm<"void (ptr)">] %slow, %out, %13
+//     g.br
+//     > ^done %14
+//   ^done(%15:state):
+//     g.return
+//     > ^exit %15
+//   ^exit(%16:state):
+// }
+// ```
+func @tail_masked_store {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %out:llvm<ptr>, %fast:llvm<i1>, %bits:llvm<i32>):
+    %slow:llvm<ptr> = g.global [@slow]
+    %1:llvm<i32> = g.iconst [4]
+    %2:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 11, i32 22>"]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [0]
+    %5:llvm<<2 x i1>> = g.poison
+    %6:llvm<i32> = g.iconst [1]
+    %first:llvm<i1> = g.trunc %bits
+    %shift:llvm<i32> = g.lshr %bits, %6
+    %second:llvm<i1> = g.trunc %shift
+    %partial:llvm<<2 x i1>> = g.insert_element %5, %first, %4
+    %mask:llvm<<2 x i1>> = g.insert_element %partial, %second, %3
+    g.br [probabilities=(0x40000000, 0x40000000)] %fast
+    > ^store %0
+    > ^call %0
+  ^store(%7:state):
+    %8:state = g.builtin_call [callee_name="llvm.masked.store.v2i32.p0", function_type=llvm<"void (<2 x i32>, ptr, i32, <2 x i1>)">, tail_kind=$g.tail_call.tail] %2, %out, %1, %mask, %7
+    g.br
+    > ^done %8
+  ^call(%9:state):
+    %10:state = g.call [function_type=llvm<"void (ptr)">] %slow, %out, %9
+    g.br
+    > ^done %10
+  ^done(%11:state):
+    g.return
+    > ^exit %11
+  ^exit(%12:state):
+}
+// ```output
+// func @tail_masked_store {
+//   attributes nounwind "target-cpu"="x86-64"
+//   ^entry(%0:state, %out:llvm<ptr>, %fast:llvm<i1>, %bits:llvm<i32>):
+//     %slow:llvm<ptr> = g.global [@slow]
+//     %1:llvm<i32> = g.iconst [4]
+//     %2:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 11, i32 22>"]
+//     %3:llvm<i64> = g.iconst [1]
+//     %4:llvm<i64> = g.iconst [0]
+//     %5:llvm<<2 x i1>> = g.poison
+//     %6:llvm<i32> = g.iconst [1]
+//     %first:llvm<i1> = g.trunc %bits
+//     %shift:llvm<i32> = g.lshr %bits, %6
+//     %second:llvm<i1> = g.trunc %shift
+//     %partial:llvm<<2 x i1>> = g.insert_element %5, %first, %4
+//     %mask:llvm<<2 x i1>> = g.insert_element %partial, %second, %3
+//     g.br [probabilities=(0x40000000, 0x40000000)] %fast
+//     > ^store %0
+//     > ^call %0
+//   ^store(%7:state):
+//     %8:llvm<i32> = g.iconst [0]
+//     %9:llvm<i1> = g.extract_element %mask, %8
+//     %10:llvm<i1> = g.freeze %9
+//     g.br %10
+//     > ^masked.lane0 %7
+//     > ^masked.next0 %7
+//   ^masked.lane0(%11:state):
+//     %12:llvm<i32> = g.iconst [11]
+//     %13:state = g.store [align=4] %12, %out, %11
+//     g.br
+//     > ^masked.next0 %13
+//   ^masked.next0(%14:state):
+//     %15:llvm<i32> = g.iconst [1]
+//     %16:llvm<i1> = g.extract_element %mask, %15
+//     %17:llvm<i1> = g.freeze %16
+//     g.br %17
+//     > ^masked.lane1 %14
+//     > ^masked.end %14
+//   ^masked.lane1(%18:state):
+//     %19:llvm<i64> = g.iconst [4]
+//     %20:llvm<ptr> = g.ptr_add %out, %19
+//     %21:llvm<i32> = g.iconst [22]
+//     %22:state = g.store [align=4] %21, %20, %18
+//     g.br
+//     > ^masked.end %22
+//   ^masked.end(%23:state):
+//     g.return
+//     > ^exit %23
+//   ^call(%24:state):
+//     %25:state = g.call [function_type=llvm<"void (ptr)">] %slow, %out, %24
+//     g.br
+//     > ^done %25
+//   ^done(%26:state):
+//     g.return
+//     > ^exit %26
+//   ^exit(%27:state):
+// }
+// ```
+func @tail_memcmp {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %left:llvm<ptr>, %right:llvm<ptr>, %fast:llvm<i1>):
+    %other_compare:llvm<ptr> = g.global [@other_compare]
+    %1:llvm<i64> = g.iconst [1]
+    %memcmp:llvm<ptr> = g.global [@memcmp]
+    g.br [probabilities=(0x40000000, 0x40000000)] %fast
+    > ^compare %0
+    > ^call %0
+  ^compare(%2:state):
+    %result:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">, tail_kind=$g.tail_call.tail] %memcmp, %left, %right, %1, %2
+    g.br
+    > ^done %3, %result
+  ^call(%4:state):
+    %other:llvm<i32>, %5:state = g.call [function_type=llvm<"i32 (ptr, ptr)">] %other_compare, %left, %right, %4
+    g.br
+    > ^done %5, %other
+  ^done(%6:state, %value:llvm<i32>):
+    g.return
+    > ^exit %6, %value
+  ^exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// func @tail_memcmp {
+//   attributes nounwind "target-cpu"="x86-64"
+//   ^entry(%0:state, %left:llvm<ptr>, %right:llvm<ptr>, %fast:llvm<i1>):
+//     %other_compare:llvm<ptr> = g.global [@other_compare]
+//     %1:llvm<i64> = g.iconst [1]
+//     %memcmp:llvm<ptr> = g.global [@memcmp]
+//     g.br [probabilities=(0x40000000, 0x40000000)] %fast
+//     > ^compare %0
+//     > ^call %0
+//   ^compare(%2:state):
+//     %3:llvm<i8>, %4:state = g.load [align=1] %left, %2
+//     %5:llvm<i32> = g.zext %3
+//     %6:llvm<i8>, %7:state = g.load [align=1] %right, %2
+//     %8:llvm<i32> = g.zext %6
+//     %9:llvm<i32> = g.sub %5, %8
+//     %10:state = g.state_join %4:state, %7:state
+//     g.br
+//     > ^done %10, %9
+//   ^call(%11:state):
+//     %other:llvm<i32>, %12:state = g.call [function_type=llvm<"i32 (ptr, ptr)">] %other_compare, %left, %right, %11
+//     g.br
+//     > ^done %12, %other
+//   ^done(%13:state, %value:llvm<i32>):
+//     g.return
+//     > ^exit %13, %value
+//   ^exit(%14:state, %15:llvm<i32>):
+// }
+// ```

@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // Saturating arithmetic (isel/vector_saturation.py). zlib's fill_window
 // after the vectorizer, usub.sat of zero-extended words truncated back: the
 // subtrahend clamped to a word and packed, then vpsubusw (slide_avx2); on

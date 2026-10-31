@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // masked_memory_avx1.ll with AVX alone, run to emission: integer lanes take
 // vmaskmovps, and 256-bit vectors go in two XMM halves, the second at
 // displacement 16, each under its half of the mask.

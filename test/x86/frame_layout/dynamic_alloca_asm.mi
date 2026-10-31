@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls --asm=full
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=full
 // Allocas of a run-time size or outside the entry block copy RSP, subtract
 // their size, copy the difference into RSP and the new RSP out as the pointer;
 // the frame pointer addresses the frame and restores RSP at the return. Two

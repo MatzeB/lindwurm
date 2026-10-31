@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls --function=lib_bump --function=lib_ld_zero_sum --function=lib_gd_address --function=lib_ie_address --function=lib_cold --function=lib_tail
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --function=lib_bump --function=lib_ld_zero_sum --function=lib_gd_address --function=lib_ie_address --function=lib_cold --function=lib_tail
 // A shared library ("PIC Level", no "PIE Level"). lib_bump reaches the
 // exported @lib_gd with general dynamic, the 16-byte data16/rex64 sequence
 // the linker relaxes in place; @lib_ld and @lib_ld_zero are the library's own

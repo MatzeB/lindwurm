@@ -104,7 +104,7 @@ def _dump(source: str, stop: str, *, capture: bool, before: bool) -> str:
 @pytest.mark.parametrize(
     "boundary",
     (
-        "isel.rewriter.rewrite_calls",
+        "x86.isel.call_rewrites.x86_rewrite_libcalls",
         "x86.isel.abi_phases.plan_x86_abi",
         "x86.isel.abi_phases.materialize_x86_abi",
         ISEL,

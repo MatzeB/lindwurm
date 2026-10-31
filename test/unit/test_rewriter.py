@@ -25,7 +25,7 @@ from mir.mifunction import MIFunction
 from mir.print import print_file
 from mir.verify import MIVerifyContext, check_function
 from test.mir.fixtures import transfer_to_mir
-from x86.isel.call_rewrites import x86_call_rewrites
+from x86.isel.call_rewrites import x86_rewrite_libcalls, x86_rewrite_memory_calls
 from x86.isel.lower_generic import x86_fast_sqrt
 from x86.isel.memops import (
     masked_memory_legality,
@@ -275,7 +275,8 @@ def test_family_priority_matches_separate_snapshots_after_block_splits() -> None
     register_masked_memory(masked, masked_memory_legality(policy))
     for rewrites in (scalar, comparison, memory, masked):
         rewrite_calls(separate, rewrites)
-    assert rewrite_calls(combined, x86_call_rewrites(policy))
+    assert x86_rewrite_libcalls(combined, policy)
+    assert x86_rewrite_memory_calls(combined, policy)
     _verify(separate)
     _verify(combined)
     assert _text(combined) == _text(separate)

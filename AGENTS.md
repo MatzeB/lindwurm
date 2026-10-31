@@ -92,7 +92,8 @@ commit they measure. Other notes: `analysis/README.md`,
 ## Compilation pipeline
 
 The active `cg_test.py` path starts with `parse` → `x86_strength_reduce` (LLVM IR) → `llvm2mir` →
-[`rewrite_calls` → `duplicate_returns_for_tail_calls`] → `legalize_x86_vectors` →
+[`x86_rewrite_libcalls` → `duplicate_returns_for_tail_calls` →
+`x86_rewrite_memory_calls`] → `legalize_x86_vectors` →
 [`remove_unread_loads` → `cse_constants`] → `lower_x86_switches` → [`lower_x86_mir` →
 `rewrite_generic_mir` → `lower_wide_integers` → `lower_x86_selects` → `split_x86_conditions`] →
 [`plan_x86_abi` → `legalize_scalar_types` → `materialize_x86_abi` → `legalize_scalar_operations`], then:
@@ -108,10 +109,12 @@ The active `cg_test.py` path starts with `parse` → `x86_strength_reduce` (LLVM
 
 `llvm2mir` separates ordinary, builtin and inline-assembly calls (including
 explicit builtin/assembly branch-call kinds), and normalizes infinite loops
-before returning; there is no separate normalization stage. `isel/rewriter.py:rewrite_calls` dispatches scalar
-libcalls, memory comparisons, memory intrinsics and masked accesses through
-the target's registry (`x86/isel/call_rewrites.py`). Tail-return duplication
-and unread-load removal remain separate passes. `isel/rewriter.py` supplies
+before returning; there is no separate normalization stage. The two stages in
+`x86/isel/call_rewrites.py` use `isel/rewriter.py:rewrite_calls` with separate
+registries: scalar libcalls then memcmp, followed by tail-return duplication,
+then memory intrinsics and masked accesses. Return duplication sees the cold
+sqrt calls and tail memory calls before expansion. Unread-load removal remains
+separate. `isel/rewriter.py` supplies
 ordered operation/callee rules and optional whole-function fixpoint scans;
 `lower_x86_mir` uses `x86_lowering_rewrites(policy)` with that runner.
 See `cg_test.py:cg_function()`

@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // Shuffles of 256-bit vectors from ymm_shuffle.ll with AVX2, run to
 // emission (x86/isel/ymm_shuffle.py): even and odd lanes as vshufpd/vshufps
 // and vpermpd/vpermq, a lane carried over from the vector before as

@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // Vectors of qwords converted to pointers (Bullet's btSoftBody, whose
 // pointersToIndices scatters such pointers): vector legalization keeps the
 // cast of qword lanes, a bitcast, and selection forwards it as it does a

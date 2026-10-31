@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // A constant GEP with a vector result becomes the vector of its lanes, each
 // the scalar GEP of that lane's operands (_lower_constant() in
 // x86/isel/lower_generic.py): a vector of indices into a global, a splat

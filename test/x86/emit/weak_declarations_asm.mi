@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.rewriter.rewrite_calls
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // Keep: an extern_weak function declaration is `.weak`, a hidden or
 // protected one `.hidden` or `.protected`, as llc writes them at the end of
 // the module (x86/emit_data.py). weak_declarations.ll is the input.
