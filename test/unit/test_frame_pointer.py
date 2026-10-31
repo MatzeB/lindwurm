@@ -21,7 +21,14 @@ from mir.verify import MIVerifyContext, check_function
 from mir.verify_registers import assigned_register
 from test.mir.fixtures import parse_mir_fragment
 from x86.frame import stack_addresses, x86_layout_frame
-from x86.gen.instructions import I_LEA64r, I_MOV64mr, I_MOV64rm
+from x86.gen.instructions import (
+    I_LEA64r,
+    I_MOV64mr,
+    I_MOV64rm,
+    LEA64rProperties,
+    MOV64mrProperties,
+    MOV64rmProperties,
+)
 from x86.gen.registers import R_RBP, R_RSP
 from x86.isel.lowering import lower_to_x86
 from x86.passes import x86_place_operations, x86_schedule, x86_split_critical_edges
@@ -99,14 +106,15 @@ def test_policy_and_frame_record(
     if framed:
         setup, restore = rbp_defs
         save = next(op for op in function.entry().operations if op.name is I_MOV64mr)
-        assert save.properties.dst.address.offset == function.frame_size - 8
-        assert setup.properties.src.address.offset == function.frame_size - 8
+        saved = save.props(MOV64mrProperties).dst.address
+        setup_address = setup.props(LEA64rProperties).src.address
+        restored = restore.props(MOV64rmProperties).src
+        assert saved is not None and saved.offset == function.frame_size - 8
+        assert setup_address is not None
+        assert setup_address.offset == function.frame_size - 8
         assert assigned_register(save.operands[1].value) is R_RBP
-        assert restore.properties.src.address.offset == 0
-        assert (
-            assigned_register(restore.operands[restore.properties.src.base].value)
-            is R_RBP
-        )
+        assert restored.address is not None and restored.address.offset == 0
+        assert assigned_register(restore.operands[restored.base].value) is R_RBP
     out = StringIO()
     print_function(print_context(out), function)
     (roundtrip,) = parse_mir_fragment(StringIO(out.getvalue()))

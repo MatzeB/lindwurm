@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from io import StringIO
+from typing import cast
 
 import pytest
 
@@ -14,6 +15,7 @@ from test.mir.fixtures import parse_mir_fragment
 from x86.cse import X86CSE
 from x86.flags import recompute_flags
 from x86.gen.instructions import I_CMP32rr, I_SUB32rr
+from x86.operands import ConditionProperties
 from x86.regalloc import UNSPILLABLE_REGISTERS
 
 
@@ -75,7 +77,7 @@ def test_comparison_takes_the_flags_of_a_swapped_subtraction() -> None:
     ]
     branch = entry.operations[-1]
     # b < a is a > ^b, tested on the flags of a - b.
-    assert branch.properties.cond.name == "GREATER"
+    assert cast(ConditionProperties, branch.properties).cond.name == "GREATER"
     assert branch.operands[0].value is entry.operations[0].results[1]
 
 

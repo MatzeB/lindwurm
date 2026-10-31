@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -13,7 +14,7 @@ from mir.verify import MIVerifyContext, check_function
 from x86.combine import x86_combine
 from x86.cse import X86CSE
 from x86.isel.lowering import lower_to_x86
-from x86.operands import AddressProperties
+from x86.operands import AddressProperties, MemorySourceProperties
 from x86.passes import x86_place_operations, x86_schedule, x86_split_critical_edges
 from x86.placement import clone_properties
 from x86.policy import x86_policy
@@ -61,7 +62,7 @@ def _computations(function: MIFunction) -> list[Operation]:
         for operation in block:
             if operation.name.name != "LEA64_32r":
                 continue
-            address = operation.properties.src
+            address = cast(MemorySourceProperties, operation.properties).src
             assert isinstance(address, AddressProperties)
             if (
                 address.scale == 1
@@ -93,7 +94,10 @@ def test_copies_cover_join_without_changing_cfg(name: str) -> None:
     join = next(block for block in function.blocks if get_value_name(block) == "join")
     assert len(join.arguments) == 2  # state and merged computation
     assert computations[0].results[0].type is not computations[1].results[0].type
-    addresses = [operation.properties.src for operation in computations]
+    addresses = [
+        cast(MemorySourceProperties, operation.properties).src
+        for operation in computations
+    ]
     assert all(isinstance(address, AddressProperties) for address in addresses)
     assert addresses[0] is not addresses[1]
     x86_schedule(function)

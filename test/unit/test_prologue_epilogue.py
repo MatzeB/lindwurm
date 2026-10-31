@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from io import StringIO
 from pathlib import Path
+from typing import cast
 from unittest.mock import patch
 
 import pytest
@@ -40,6 +41,7 @@ from x86.gen.instructions import (
 )
 from x86.gen.registers import R_EFLAGS, R_R15, R_RSP
 from x86.isel.lowering import lower_to_x86
+from x86.operands import ImmediateSource2Properties
 from x86.passes import x86_place_operations, x86_schedule, x86_split_critical_edges
 from x86.policy import x86_policy
 from x86.print import print_context
@@ -134,7 +136,10 @@ def test_lowering_exposes_adjustments_and_preserves_roundtrip(
     assert len(prologues) == int(framed)
     assert len(epilogues) == (exits if framed else 0)
     for adjustment in (*prologues, *epilogues):
-        assert adjustment.properties.src2 == function.frame_size
+        assert (
+            cast(ImmediateSource2Properties, adjustment.properties).src2
+            == function.frame_size
+        )
         assert assigned_register(adjustment.operands[0].value) is R_RSP
         assert assigned_register(adjustment.results[0]) is R_RSP
         assert assigned_register(adjustment.results[1]) is R_EFLAGS
@@ -321,9 +326,11 @@ def test_pushes_and_pops_replace_spills_and_reloads(name: str) -> None:
     assert (setup_block is function.entry()) == (name != "wrapped")
     # The pushes fill the slots and the pops empty them: nothing else does.
     assert not any(op.name in (I_MOV64mr, I_MOV64rm) for op in operations)
-    assert [op.properties.src2 for op in operations if op.name is I_SUB64ri32] == (
-        [rest] if rest else []
-    )
+    assert [
+        cast(ImmediateSource2Properties, op.properties).src2
+        for op in operations
+        if op.name is I_SUB64ri32
+    ] == ([rest] if rest else [])
     # Each teardown ends its block: before the return or tail call, or with
     # shrink-wrapping on the edge back to the return the paths share. What
     # the block hands on in a pushed register is what its pop restored.

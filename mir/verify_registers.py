@@ -20,6 +20,7 @@ one tied to it, the address registers of memory operands included.
 from __future__ import annotations
 
 from collections import deque
+from typing import cast
 
 from ir.ir import Block, Operation, OpOperand, Value, successor_blocks
 from ir.verify import VerifyContext, context_block, context_operation
@@ -28,7 +29,7 @@ from mir.registers import assigned_register as assigned_register
 
 from .arbitrary import is_arbitrary
 from .mifunction import MIFunction
-from .mioperation import MI_CLOBBERS, RegisterClassResult
+from .mioperation import MI_CLOBBERS, ClobberProperties, RegisterClassResult
 
 
 def _live_outs(
@@ -176,7 +177,9 @@ def check_register_lifetimes(ctx: VerifyContext, function: MIFunction) -> None:
                     _check_overlap(ctx, live | defined, registers, order, "at outputs")
                     live.difference_update(defined)
                     if operation.has_trait(MI_CLOBBERS):
-                        clobbers = operation.properties.clobbers
+                        clobbers = cast(
+                            ClobberProperties, operation.properties
+                        ).clobbers
                         for value in sorted(live, key=order.__getitem__):
                             register = registers[value]
                             if clobbers & register.register_units:

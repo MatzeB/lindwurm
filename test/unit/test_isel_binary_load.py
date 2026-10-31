@@ -8,6 +8,7 @@ import shutil
 import subprocess
 from io import StringIO
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -16,7 +17,7 @@ from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from passes.run import PassRunContext
 from test.mir.fixtures import parse_mir_fragment
-from x86.operands import AddressProperties
+from x86.operands import AddressProperties, ImmediateSource2Properties
 
 SHAPES = [
     ("float", "2.5", "SS"),
@@ -108,7 +109,7 @@ def test_ordered_load_wins_over_constant(
     function = _select(source)
     name = f"{'V' if avx else ''}{machine}{suffix}rm"
     (binary,) = [op for op in function.entry().operations if op.name.name == name]
-    address = binary.properties.src2
+    address = cast(ImmediateSource2Properties, binary.properties).src2
     assert isinstance(address, AddressProperties)
     assert address.base >= 0  # The pointer argument, not the constant pool.
     store = next(
@@ -135,7 +136,7 @@ def test_noncommutative_operand_order(
         for op in function.entry().operations
         if op.name.name == f"{machine}{suffix}rm"
     ]
-    address = binary.properties.src2
+    address = cast(ImmediateSource2Properties, binary.properties).src2
     assert isinstance(address, AddressProperties)
     assert (address.base >= 0) is constant_first
     if not constant_first:
@@ -155,7 +156,7 @@ def test_restricted_ordered_load_memory_operand(
     (binary,) = [
         op for op in function.entry().operations if op.name.name == f"ADD{suffix}rm"
     ]
-    address = binary.properties.src2
+    address = cast(ImmediateSource2Properties, binary.properties).src2
     assert isinstance(address, AddressProperties)
     if case == "volatile" and suffix == "SD":
         # Scalar add retains this read at its original state position.
@@ -178,7 +179,7 @@ def test_preference_preserves_packed_alignment_check(avx: bool, align: int) -> N
         for op in function.entry().operations
         if op.name.name == f"{'V' if avx else ''}ADD{suffix}rm"
     ]
-    address = binary.properties.src2
+    address = cast(ImmediateSource2Properties, binary.properties).src2
     assert isinstance(address, AddressProperties)
     assert (address.base >= 0) is (avx or align == 16)
     _compile(source)
@@ -194,7 +195,7 @@ def test_packed_integer_load_preference(opcode: str, machine: str) -> None:
     (binary,) = [
         op for op in function.entry().operations if op.name.name == f"{machine}rm"
     ]
-    address = binary.properties.src2
+    address = cast(ImmediateSource2Properties, binary.properties).src2
     assert isinstance(address, AddressProperties)
     assert address.base >= 0
     _compile(source)

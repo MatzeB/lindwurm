@@ -25,6 +25,8 @@ The rules of `x86_extension_rule()` for `isel/extension.py`:
 
 from __future__ import annotations
 
+from typing import cast
+
 from ir.ir import INVALID_VALUE, Operation, Value
 from isel.extension import Extension, ExtensionKind, Extensions, KnownExtensions
 from mir.mioperation import FixedRegisterResult, RegisterClassResult
@@ -59,7 +61,11 @@ from .gen.instructions import (
 )
 from .gen.registers import X86SubReg
 from .instruction_lists import BITWISE, EXTENSIONS, REGISTER_EXTENSIONS
-from .operands import AddressProperties
+from .operands import (
+    AddressProperties,
+    ImmediateSource2Properties,
+    MemorySourceProperties,
+)
 
 ZERO = ExtensionKind.ZERO
 SIGN = ExtensionKind.SIGN
@@ -185,12 +191,14 @@ def x86_extension_rule(result: Value, known: KnownExtensions) -> Extensions:
         if isinstance(value, int):
             facts.append(_constant(value, 32 if name is I_MOV32ri else 64))
     elif name in (I_AND32ri, I_AND64ri32) and result is operation.results[0]:
-        mask = properties.src2 & ((1 << (32 if name is I_AND32ri else 64)) - 1)
+        mask = cast(ImmediateSource2Properties, properties).src2 & (
+            (1 << (32 if name is I_AND32ri else 64)) - 1
+        )
         if name is I_AND32ri or mask < 1 << 31:
             facts.append(Extension(mask.bit_length(), ZERO))
     elif name in (I_SHR32ri, I_SHR64ri) and result is operation.results[0]:
         width = 32 if name is I_SHR32ri else 64
-        count = properties.src2 % width
+        count = cast(ImmediateSource2Properties, properties).src2 % width
         bits = _zero_bits(known, _operand(result, 0), width)
         if bits is not None:
             bits = max(bits - count, 0)
@@ -200,12 +208,14 @@ def x86_extension_rule(result: Value, known: KnownExtensions) -> Extensions:
             facts.append(Extension(bits, ZERO))
     elif name in (I_SHL32ri, I_SHL64ri) and result is operation.results[0]:
         width = 32 if name is I_SHL32ri else 64
-        count = properties.src2 % width
+        count = cast(ImmediateSource2Properties, properties).src2 % width
         bits = _zero_bits(known, _operand(result, 0), width)
         if bits is not None and bits + count < width:
             facts.append(Extension(bits + count, ZERO))
-    elif name in (I_LEA64_32r, I_LEA64r) and _scaled_index(properties.src):
-        address = properties.src
+    elif name in (I_LEA64_32r, I_LEA64r) and _scaled_index(
+        cast(MemorySourceProperties, properties).src
+    ):
+        address = cast(MemorySourceProperties, properties).src
         width = 32 if name is I_LEA64_32r else 64
         bits = _zero_bits(known, _operand(result, address.index), width)
         if bits is not None and bits + address.scale < width:
@@ -216,7 +226,7 @@ def x86_extension_rule(result: Value, known: KnownExtensions) -> Extensions:
         facts.append(Extension(bits, ZERO))
     elif name in (I_SAR32ri, I_SAR64ri) and result is operation.results[0]:
         width = 32 if name is I_SAR32ri else 64
-        count = properties.src2 % width
+        count = cast(ImmediateSource2Properties, properties).src2 % width
         if count:
             facts.append(Extension(width - count, SIGN, width))
     return tuple(facts)

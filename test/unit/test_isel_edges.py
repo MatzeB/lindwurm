@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from io import StringIO
+from typing import cast
 
 import pytest
 
@@ -25,10 +26,19 @@ from mir.mioperation import (
 from mir.mistack import frame_setup
 from mir.mistate import type_state
 from mir.verify import MIVerifyContext, check_function
-from x86.gen.instructions import I_JCC_1, I_JMP_1, I_RET64, I_TAILJMPd64
+from x86.gen.instructions import (
+    I_JCC_1,
+    I_JMP_1,
+    I_RET64,
+    I_TAILJMPd64,
+    TAILJMPd64Properties,
+)
 from x86.gen.registers import R_RAX
 from x86.isel.lowering import lower_to_x86
-from x86.operands import BranchTargetOperand
+from x86.operands import (
+    BranchTargetOperand,
+    ImmediateSourceProperties,
+)
 from x86.policy import x86_policy
 
 
@@ -127,7 +137,10 @@ def test_diamond_phi_and_implicit_branch_target() -> None:
     assert len(join.arguments) == 2
     assert left.outs[0].operands[1].value is entry.arguments[1]
     constant = right.outs[0].operands[1].value
-    assert isinstance(constant.owner, Operation) and constant.owner.properties.src == 7
+    assert (
+        isinstance(constant.owner, Operation)
+        and cast(ImmediateSourceProperties, constant.owner.properties).src == 7
+    )
     assert join.outs[0].operands[1].value is join.arguments[1]
 
 
@@ -213,7 +226,7 @@ def test_tailcall_outputs_and_callee_saves_are_on_exit_edge(
     entry = function.entry()
     tail = entry.terminator()
     assert tail.name is I_TAILJMPd64
-    assert tail.properties.dst.symbol_or_stackaddress == "callee"
+    assert tail.props(TAILJMPd64Properties).dst.symbol_or_stackaddress == "callee"
     assert len(tail.operands) == 3
     assert tail.operands[2].value is frame_setup(function)
     assert tail.operands[0].value is entry.arguments[0]
@@ -271,7 +284,8 @@ def test_multiple_phis_keep_argument_order_and_pointer_values() -> None:
         count_value = edge.operands[1].value
         assert (
             isinstance(count_value.owner, Operation)
-            and count_value.owner.properties.src == count
+            and cast(ImmediateSourceProperties, count_value.owner.properties).src
+            == count
         )
         pointer = edge.operands[2].value
         if name == "left":
@@ -279,7 +293,7 @@ def test_multiple_phis_keep_argument_order_and_pointer_values() -> None:
         else:
             assert (
                 isinstance(pointer.owner, Operation)
-                and pointer.owner.properties.src == 0
+                and cast(ImmediateSourceProperties, pointer.owner.properties).src == 0
             )
     assert join.outs[0].operands[1].value is join.arguments[2]
     state = join.outs[0].operands[0].value

@@ -3,10 +3,17 @@ liveness stepped backward across one operation."""
 
 from __future__ import annotations
 
+from typing import cast
+
 from ir.ir import Operation, Value
 from mir.register import Register, RegisterUnits
 
-from .mioperation import MI_CLOBBERS, FixedRegisterResult, RegisterClassResult
+from .mioperation import (
+    MI_CLOBBERS,
+    ClobberProperties,
+    FixedRegisterResult,
+    RegisterClassResult,
+)
 
 
 def assigned_register(value: Value) -> Register | None:
@@ -34,7 +41,7 @@ def step_backward(operation: Operation, live_units: RegisterUnits) -> RegisterUn
         if register is not None:
             live_units &= ~register.register_units
     if operation.has_trait(MI_CLOBBERS):
-        live_units &= ~operation.properties.clobbers
+        live_units &= ~cast(ClobberProperties, operation.properties).clobbers
     for operand in operation.operands:
         register = assigned_register(operand.value)
         if register is not None:

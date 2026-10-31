@@ -87,7 +87,7 @@ def arbitrary_value(function: MIFunction, register_class: RegisterClass) -> Valu
     for operation in entry.operations:
         if (
             operation.name is ARBITRARY
-            and operation.properties.register_class is register_class
+            and operation.props(ArbitraryProperties).register_class is register_class
         ):
             return operation.results[0]
     operation = Operation(ARBITRARY, entry, ArbitraryProperties(register_class))

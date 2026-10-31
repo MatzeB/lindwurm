@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from itertools import starmap
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from analysis.register_pressure import PressureBank, instruction_pressure
 from ir.ir import TERMINATOR, Block, BlockEdge, Operation, Value
@@ -20,6 +20,7 @@ from mir.arbitrary import is_arbitrary
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import (
     MI_CLOBBERS,
+    ClobberProperties,
     FixedRegisterResult,
     RegisterClassOperand,
     clobbered_register_units,
@@ -364,7 +365,7 @@ def _problem(
         banks_clobbered = 0
         if operation.has_trait(MI_CLOBBERS):
             for bank_index, bank in enumerate(banks):
-                if bank.mask(operation.properties.clobbers):
+                if bank.mask(cast(ClobberProperties, operation.properties).clobbers):
                     banks_clobbered |= 1 << bank_index
         clobbered_banks.append(banks_clobbered)
     live = 0

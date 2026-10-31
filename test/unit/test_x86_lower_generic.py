@@ -10,6 +10,7 @@ from isel.rewrite import input_state
 from llvm_parse.parser import parse
 from mir.verify import MIVerifyContext, check_function
 from test.mir.fixtures import transfer_to_mir as llvm2mir
+from x86.gen.instructions import LEA64rProperties
 from x86.isel.abi_phases import ABIPlan, plan_x86_abi
 from x86.isel.lower_generic import lower_x86_mir
 from x86.isel.lowering import lower_to_x86
@@ -68,7 +69,8 @@ def test_nested_constant_expressions_are_lowered_before_selection() -> None:
     assert not context.errors
     addresses = [op for block in selected for op in block if op.name.name == "LEA64r"]
     assert len(addresses) == 1
-    assert addresses[0].properties.src.address.offset == 24
+    address = addresses[0].props(LEA64rProperties).src.address
+    assert address is not None and address.offset == 24
 
 
 def test_intrinsic_names_on_indirect_callees_do_not_trigger_expansion() -> None:

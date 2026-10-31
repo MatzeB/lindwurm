@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from io import StringIO
+from typing import cast
 
 import pytest
 
@@ -11,10 +12,10 @@ from mir.mifunction import MIFunction
 from mir.mistack import StackObject
 from mir.verify import MIVerifyContext, check_function
 from x86.frame import x86_layout_frame
-from x86.gen.instructions import I_LEA64r, I_MOV64mr, I_MOV64rm
+from x86.gen.instructions import I_LEA64r, I_MOV64mr, I_MOV64rm, LEA64rProperties
 from x86.isel.lowering import lower_to_x86
 from x86.lifetime import LIFETIME_END, LIFETIME_START
-from x86.operands import AddressProperties
+from x86.operands import AddressProperties, MemorySourceProperties
 from x86.policy import x86_policy
 
 
@@ -35,7 +36,7 @@ def _slots(function: MIFunction) -> list[StackObject]:
         for operation in block.operations:
             if operation.name is not I_LEA64r:
                 continue
-            properties = operation.properties.src
+            properties = cast(MemorySourceProperties, operation.properties).src
             assert isinstance(properties, AddressProperties)
             address = properties.address
             if (
@@ -96,9 +97,10 @@ def test_explicit_module_layout_controls_size_and_gep_stride() -> None:
     assert slot.size_bytes == 24
     assert slot.alignment == 8
     offsets = [
-        op.properties.src.address.offset
+        address.offset
         for op in function.entry().operations
-        if op.name is I_LEA64r and op.properties.src.address is not None
+        if op.name is I_LEA64r
+        and (address := op.props(LEA64rProperties).src.address) is not None
     ]
     assert sorted(offsets) == [0, 8]
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import Enum
+from typing import Protocol
 
 from ir.ir import (
     INVALID_BLOCK,
@@ -509,3 +510,36 @@ def add_state_op(
     operand = add_mi_operand(operation, type_state)
     operand.set(value)
     return operand
+
+
+# Typed views of fields shared by generated instruction property classes.
+# Use after opcode/spec dispatch has established the field contract; the MIR
+# verifier checks each operation against its opcode's concrete properties type.
+
+
+class ConditionProperties(Protocol):
+    cond: CCODE
+
+
+class ImmediateSourceProperties(Protocol):
+    src: int | ConstantAddress
+
+
+class ImmediateSource2Properties(Protocol):
+    src2: int
+
+
+class MemorySourceProperties(Protocol):
+    src: AddressProperties
+
+
+class MemorySource1Properties(Protocol):
+    src1: AddressProperties
+
+
+class MemoryDestinationProperties(Protocol):
+    dst: AddressProperties
+
+
+class DirectCallProperties(Protocol):
+    dst: ConstantAddress

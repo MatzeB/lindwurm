@@ -8,13 +8,20 @@ memory-immediate and RIP-relative accesses. See doc/x86_macro_fusion.md.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import cast
 
 from ir.ir import Operation
 from mir.mioperation import FixedRegisterResult, MIOperationName
 
 from .gen.features import X86Feature
 from .gen.registers import R_EFLAGS
-from .operands import CCODE, AddressOperand, AddressProperties, RelocationType
+from .operands import (
+    CCODE,
+    AddressOperand,
+    AddressProperties,
+    ConditionProperties,
+    RelocationType,
+)
 
 _KINDS = {
     f"{prefix}{bits}{form}": kind
@@ -81,7 +88,7 @@ class X86MacroFusion:
                     RelocationType.STACK_ADDRESS,
                 ):
                     return False
-        condition = second.properties.cond
+        condition = cast(ConditionProperties, second.properties).cond
         assert isinstance(condition, CCODE)
         if self.features & X86Feature.TuningBranchFusion:
             return first.name.name.startswith(("CMP", "TEST"))

@@ -8,6 +8,7 @@ import shutil
 import subprocess
 from io import StringIO
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -35,6 +36,9 @@ from x86.operands import (
     CCODE,
     AddressProperties,
     ConstantAddress,
+    ImmediateSource2Properties,
+    MemoryDestinationProperties,
+    MemorySourceProperties,
     RelocationType,
     add_address_op,
     add_reg_op,
@@ -137,7 +141,7 @@ def test_unfold_preserves_width_address_operands_and_state(
         load.name.name
         == {8: "MOVZX32rm8", 16: "MOVZX32rm16", 32: "MOV32rm", 64: "MOV64rm"}[bits]
     )
-    address = load.properties.src
+    address = cast(MemorySourceProperties, load.properties).src
     assert isinstance(address, AddressProperties)
     assert address.address == ConstantAddress(13)
     assert address.scale == 2
@@ -159,7 +163,9 @@ def test_unfold_preserves_width_address_operands_and_state(
         else [loaded, other]
     )
     if kind == "mi":
-        assert compare.properties.src2 == -(1 << (min(bits, 32) - 1))
+        assert cast(ImmediateSource2Properties, compare.properties).src2 == -(
+            1 << (min(bits, 32) - 1)
+        )
     assert x86_prepare_flag_rematerialization(flags) is None
     trap = _new(block, ins.I_TRAP)
     add_state_op(trap, ins.I_TRAP.OP_state, state)
@@ -538,7 +544,7 @@ def test_narrow_rmw_unfold_preserves_width_state_and_address(
     original = _memory_compare(block, state, pointer, other, bits, f"{stem}_{kind}")
     # The unsigned spelling of -1 is what selection puts in narrow immediates.
     if kind == "mi":
-        original.properties.src2 = (1 << bits) - 1
+        cast(ImmediateSource2Properties, original.properties).src2 = (1 << bits) - 1
     use = _setcc(block, original.results[1])
     later = _memory_compare(block, original.results[0], pointer, other, 32, "CMP_mi")
     flags = x86_prepare_flag_rematerialization(original.results[1])
@@ -549,14 +555,19 @@ def test_narrow_rmw_unfold_preserves_width_state_and_address(
     assert store.name.name == f"MOV{bits}mr"
     assert compute.operands[0].value is load.results[1]
     if kind == "mi":
-        assert compute.properties.src2 == (1 << bits) - 1
+        assert (
+            cast(ImmediateSource2Properties, compute.properties).src2 == (1 << bits) - 1
+        )
     else:
         assert compute.operands[1].value is other
     assert store.operands[0].value is load.results[0]
     assert store.operands[1].value is compute.results[0]
     assert later.operands[0].value is store.results[0]
     assert use.operands[0].value is flags
-    for op, address in ((load, load.properties.src), (store, store.properties.dst)):
+    for op, address in (
+        (load, cast(MemorySourceProperties, load.properties).src),
+        (store, cast(MemoryDestinationProperties, store.properties).dst),
+    ):
         assert address.address == ConstantAddress(13)
         assert address.scale == 2
         assert op.operands[address.base].value is pointer

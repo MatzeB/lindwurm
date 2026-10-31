@@ -426,6 +426,7 @@ from ..operands import (
     AddressOperand,
     AddressProperties,
     ConstantAddress,
+    MemorySourceProperties,
     RelocationType,
     add_address_op,
     add_reg_op,
@@ -2572,7 +2573,7 @@ def _lea_to_add(lea: Operation, bits: int) -> Operation | None:
     displacement, so that its flags can be had. It takes the LEA's place;
     None where the LEA does more, scaling or adding three things."""
     op_width = 64 if lea.name is I_LEA64r else 32
-    properties = lea.properties.src
+    properties = cast(MemorySourceProperties, lea.properties).src
     address = properties.address
     if (
         # An operand still waiting on the worklist would be filled in on the

@@ -6,6 +6,7 @@ from io import StringIO
 
 import pytest
 
+from isel.generic_ops import GenericAttributes
 from mir.parse import ParseError
 from test.mir.fixtures import parse_mir_fragment
 
@@ -27,4 +28,7 @@ def test_null_is_the_none_attribute_value() -> None:
 }
 """
     (function,) = parse_mir_fragment(StringIO(source))
-    assert function.entry().operations[0].properties.attributes["symbol"] is None
+    assert (
+        function.entry().operations[0].props(GenericAttributes).attributes["symbol"]
+        is None
+    )

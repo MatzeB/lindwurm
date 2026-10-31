@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from ir.ir import Block, Operation, OperationName, Value
 from isel.extension import (
     Extension,
@@ -51,19 +53,24 @@ def test_implies_all() -> None:
 DEFINE = OperationName("define")
 
 
+@dataclass(slots=True)
+class _ExtensionProperties:
+    facts: Extensions
+
+
 def _rule(result: Value, _known: KnownExtensions) -> Extensions:
     assert isinstance(result.owner, Operation)
-    return result.owner.properties
+    return result.owner.props(_ExtensionProperties).facts
 
 
 def test_block_arguments_meet_their_edges_and_stop_at_cycles() -> None:
     function = MIFunction(container=None)
     entry, loop, exit_block = (Block(parent=function) for _ in range(3))
     function.blocks.extend((entry, loop, exit_block))
-    narrow = Operation(DEFINE, entry, (Extension(8, ZERO),))
+    narrow = Operation(DEFINE, entry, _ExtensionProperties((Extension(8, ZERO),)))
     entry.operations.append(narrow)
     narrow_value = narrow.add_result(type_state)
-    wide = Operation(DEFINE, loop, (Extension(16, ZERO),))
+    wide = Operation(DEFINE, loop, _ExtensionProperties((Extension(16, ZERO),)))
     loop.operations.append(wide)
     wide_value = wide.add_result(type_state)
     argument = loop.add_argument(type_state)
@@ -78,7 +85,7 @@ def test_block_arguments_meet_their_edges_and_stop_at_cycles() -> None:
     function = MIFunction(container=None)
     entry, loop = Block(parent=function), Block(parent=function)
     function.blocks.extend((entry, loop))
-    start = Operation(DEFINE, entry, (Extension(8, ZERO),))
+    start = Operation(DEFINE, entry, _ExtensionProperties((Extension(8, ZERO),)))
     entry.operations.append(start)
     start_value = start.add_result(type_state)
     carried = loop.add_argument(type_state)
@@ -91,7 +98,7 @@ def test_block_argument_inference_can_wait_for_complete_cfg() -> None:
     function = MIFunction(container=None)
     entry, loop = Block(parent=function), Block(parent=function)
     function.blocks.extend((entry, loop))
-    start = Operation(DEFINE, entry, (Extension(8, ZERO),))
+    start = Operation(DEFINE, entry, _ExtensionProperties((Extension(8, ZERO),)))
     entry.operations.append(start)
     argument = loop.add_argument(type_state)
     entry.add_successor(loop, [start.add_result(type_state)])
@@ -100,7 +107,7 @@ def test_block_argument_inference_can_wait_for_complete_cfg() -> None:
     assert selection.facts(argument) == ()
 
     # The backedge is not there yet, rather than an edge with unset operands.
-    update = Operation(DEFINE, loop, (Extension(16, ZERO),))
+    update = Operation(DEFINE, loop, _ExtensionProperties((Extension(16, ZERO),)))
     loop.operations.append(update)
     loop.add_successor(loop, [update.add_result(type_state)])
     assert selection.facts(argument) == ()

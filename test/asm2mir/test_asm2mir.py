@@ -7,6 +7,7 @@ import shutil
 import subprocess
 from io import StringIO
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -28,9 +29,21 @@ from mir.register import Register
 from scheduler.block_layout import layout_blocks
 from test.mir.fixtures import parse_mir_fragment
 from x86.emit import x86_emit_function
-from x86.gen.instructions import I_JCC_1, I_RET64, I_MOV32rr
+from x86.gen.instructions import (
+    I_JCC_1,
+    I_RET64,
+    I_MOV32rr,
+    JCC_1Properties,
+    MOV32rmProperties,
+)
 from x86.gen.registers import R_RAX, R_RDI, R_RDX, R_RSI, X86SubReg
-from x86.operands import CCODE, ConstantAddress, RelocationType
+from x86.operands import (
+    CCODE,
+    ConditionProperties,
+    ConstantAddress,
+    ImmediateSourceProperties,
+    RelocationType,
+)
 from x86.print import print_context
 
 TEST_DIR = Path(__file__).parent
@@ -97,7 +110,9 @@ def test_condition_emission(suffix: str) -> None:
     layout_blocks(function)
     x86_emit_function(out, function.name, function)
     reparsed = parse_assembly(StringIO(out.getvalue()))[0]
-    assert reparsed.entry().terminator().properties.cond is CONDITIONS[suffix]
+    assert (
+        reparsed.entry().terminator().props(JCC_1Properties).cond is CONDITIONS[suffix]
+    )
 
 
 def test_euclid_phi_and_implicit_operands() -> None:
@@ -194,7 +209,7 @@ def test_backedge_to_function_label_keeps_loop_carried_register() -> None:
 def test_conditional_move_dependencies(source: str) -> None:
     function = _parse(f"movl $42, %eax\ntestl %esi, %esi\ncmovsl {source}, %eax\nretq")
     move, test, cmov, _ = function.entry().operations
-    assert cmov.properties.cond is CCODE.SIGN
+    assert cast(ConditionProperties, cmov.properties).cond is CCODE.SIGN
     assert any(operand.value is test.results[0] for operand in cmov.operands)
     result = cmov.results[-1]
     assert isinstance(result.type, RegisterClassResult)
@@ -215,7 +230,9 @@ def test_conditional_move_dependencies(source: str) -> None:
 )
 def test_symbolic_immediate_roundtrip(instruction: str) -> None:
     function = _parse(instruction + "\nretq")
-    value = function.entry().operations[0].properties.src
+    value = cast(
+        ImmediateSourceProperties, function.entry().operations[0].properties
+    ).src
     assert isinstance(value, ConstantAddress)
     assert value.symbol_or_stackaddress == "object"
     out = StringIO()
@@ -228,7 +245,10 @@ def test_symbolic_immediate_roundtrip(instruction: str) -> None:
     )
     assert "$renamed" in assembly.getvalue()
     imported = parse_assembly(StringIO(assembly.getvalue()))[0]
-    immediate = imported.entry().operations[0].properties.src
+    immediate = cast(
+        ImmediateSourceProperties, imported.entry().operations[0].properties
+    ).src
+    assert isinstance(immediate, ConstantAddress)
     assert immediate.symbol_or_stackaddress == "renamed"
     assert immediate.offset == value.offset
 
@@ -271,10 +291,11 @@ def test_memory_state_and_address_operands() -> None:
     assert store.operands[0].value is load.results[0]
     assert store.operands[1].value is add.results[0]
     assert returning.block.outs[0].operands[0].value is store.results[0]
-    assert load.properties.src.scale == 2
-    assert load.properties.src.base == 1
-    assert load.properties.src.index == 2
-    assert load.properties.src.address.offset == 4
+    memory = load.props(MOV32rmProperties).src
+    assert memory.scale == 2
+    assert memory.base == 1
+    assert memory.index == 2
+    assert memory.address is not None and memory.address.offset == 4
     symbolic = address("object@GOTPCREL+8(%rip)")
     assert symbolic.constant.relocation is RelocationType.GOTPCREL
     assert symbolic.constant.symbol_or_stackaddress == "object"

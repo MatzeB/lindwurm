@@ -11,6 +11,7 @@ lowering, before block layout. See doc/x86_vectors.md, "vzeroupper".
 from __future__ import annotations
 
 from collections.abc import Iterable
+from typing import cast
 
 from analysis.block_frequency import (
     BlockFrequencyInfo,
@@ -34,6 +35,7 @@ from mir.mifunction import (
 )
 from mir.mioperation import (
     IS_CALL,
+    ClobberProperties,
     ControlFlowShape,
     FixedRegisterResult,
     MIOperationName,
@@ -99,7 +101,7 @@ def _clears_ymm(operation: Operation) -> bool:
         return True
     if not name.has_trait(IS_CALL):
         return False
-    clobbers = operation.properties.clobbers
+    clobbers = cast(ClobberProperties, operation.properties).clobbers
     return all(clobbers & register.register_units for register in CLS_VR256.members)
 
 

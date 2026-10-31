@@ -10,13 +10,14 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, field
-from typing import TextIO
+from typing import TextIO, cast
 
 from ir.ir import Block, Operation, Type, Value
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction, get_value_name
 from mir.mioperation import (
     MI_CLOBBERS,
+    ClobberProperties,
     FixedRegisterOperand,
     FixedRegisterResult,
     RegisterClassOperand,
@@ -118,7 +119,7 @@ def instruction_pressure(
         if (domain := bank.domain(result.type)) and not is_arbitrary(result)
     }
     clobbers = (
-        bank.mask(operation.properties.clobbers)
+        bank.mask(cast(ClobberProperties, operation.properties).clobbers)
         if operation.has_trait(MI_CLOBBERS)
         else 0
     )

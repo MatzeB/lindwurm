@@ -20,6 +20,7 @@ Pure operations whose values only one side passes on move into that side.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import cast
 
 from graph.loops import Loop, compute_loopinfo
 from ir.ir import (
@@ -63,7 +64,7 @@ from .gen.instructions import (
 )
 from .gen.registers import R_EFLAGS, X86SubReg
 from .latency import MISPREDICTION_PENALTY, instruction_latency
-from .operands import CCODE, add_reg_op
+from .operands import CCODE, ConditionProperties, add_reg_op
 
 _CMOVS = (I_CMOV16rr, I_CMOV32rr, I_CMOV64rr)
 
@@ -90,7 +91,7 @@ _ITERATIONS = 2
 
 
 def _condition(cmov: Operation) -> CCODE:
-    condition = cmov.properties.cond
+    condition = cast(ConditionProperties, cmov.properties).cond
     assert isinstance(condition, CCODE)
     return condition
 

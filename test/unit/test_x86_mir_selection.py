@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from io import StringIO
+from typing import cast
 
 import pytest
 
@@ -38,6 +39,8 @@ from x86.gen.instructions import (
     I_MOV32rm,
     I_XOR32ri,
     I_XOR32rm,
+    LEA64rProperties,
+    MOV32miProperties,
 )
 from x86.gen.registers import R_RAX, R_RCX, R_RDI, R_RDX, R_RSI
 from x86.isel import VALUE_RULES, x86_select_instructions
@@ -48,6 +51,7 @@ from x86.isel.legalize import X86_SCALAR_LEGALIZATION
 from x86.isel.lower_generic import lower_x86_mir
 from x86.isel.lower_switch import lower_x86_switches
 from x86.isel.vector_legalize import legalize_x86_vectors
+from x86.operands import ImmediateSource2Properties
 from x86.policy import x86_policy
 
 
@@ -98,7 +102,7 @@ def test_selection_uses_current_opcode_and_operands() -> None:
     )
     selected = _select(source, function)
     (xor,) = _operations(selected, I_XOR32ri)
-    assert xor.properties.src2 == 99
+    assert cast(ImmediateSource2Properties, xor.properties).src2 == 99
 
 
 def test_selection_preserves_rewired_state() -> None:
@@ -116,7 +120,9 @@ def test_selection_preserves_rewired_state() -> None:
     second.operands[-1].set(entry_state)
     function.exit().ins[0].operands[0].set(first.results[-1])
     selected = _select(source, function)
-    stores = {op.properties.src: op for op in _operations(selected, I_MOV32mi)}
+    stores = {
+        op.props(MOV32miProperties).src: op for op in _operations(selected, I_MOV32mi)
+    }
     assert stores[2].operands[0].value is selected.entry().arguments[0]
     assert stores[1].operands[0].value is stores[2].results[0]
     assert selected.exit().ins[0].operands[0].value is stores[1].results[0]
@@ -412,7 +418,8 @@ def test_constant_pointer_expression_expands_to_native_address_terms() -> None:
     legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     selected = _select(source, function)
     (lea,) = _operations(selected, I_LEA64r)
-    address = lea.properties.src.address
+    address = lea.props(LEA64rProperties).src.address
+    assert address is not None
     assert address.symbol_or_stackaddress == "g" and address.offset == 24
 
 

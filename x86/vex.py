@@ -18,6 +18,7 @@ from mir.arbitrary import ARBITRARY, ArbitraryProperties
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     MIOperationName,
+    MIOperationProperties,
     ReadRegister,
     RegisterClassOperand,
     RegisterClassResult,
@@ -50,11 +51,11 @@ def _retarget(operation: Operation, vex: MIOperationName) -> None:
     properties = vex.properties_type(
         **{
             field.name: copy(getattr(operation.properties, field.name))
-            for field in fields(operation.properties)
+            for field in fields(operation.props(MIOperationProperties))
             if field.init
         }
     )
-    for field in fields(operation.properties):
+    for field in fields(operation.props(MIOperationProperties)):
         assert hasattr(properties, field.name)
         setattr(properties, field.name, copy(getattr(operation.properties, field.name)))
     operation.properties = properties

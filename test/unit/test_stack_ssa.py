@@ -11,6 +11,7 @@ from ir.ir import Block, Operation, Value
 from ir.mutate import invalidate_operation
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
+from mir.mioperation import operand_constraints
 from mir.mistack import StackObject
 from mir.print import print_function
 from mir.stack_model import StackContentsType, StackModel
@@ -288,7 +289,7 @@ def test_verifier_rejects_contents_from_a_different_slot() -> None:
     load = function.entry().operations[2]
     value = load.operands[-1].value
     assert isinstance(value.type, StackContentsType)
-    load.properties.operand_constraints[-1] = StackContentsType(
+    operand_constraints(load)[-1] = StackContentsType(
         StackObject(8, 8, model=StackModel.CONTENTS_SSA)
     )
     context = MIVerifyContext()

@@ -26,6 +26,7 @@ from mir.mioperation import (
     RegisterClassResult,
     add_mi_operand,
     mioperation_name,
+    operand_constraints,
 )
 from mir.register import Register, RegisterClass, RegisterUnits
 from regalloc.flow import FlowInfo, compute_flow
@@ -270,9 +271,7 @@ def test_long_tied_chain_is_iterative() -> None:
     value = original = _argument(block)
     for _ in range(1500):
         operation = _use(block, value)
-        operation.properties.operand_constraints[0] = RegisterClassOperand(
-            CLS, tied_to=0
-        )
+        operand_constraints(operation)[0] = RegisterClassOperand(CLS, tied_to=0)
         value = operation.add_result(RegisterClassResult(CLS, tied_to=0))
     _use(block, value, fixed=R3)
     cursor = _flow(fn).cursor(block)

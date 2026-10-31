@@ -279,6 +279,12 @@ def operand_constraints(
     return []
 
 
+class ClobberProperties(Protocol):
+    """The explicit clobber mask of an operation with MI_CLOBBERS."""
+
+    clobbers: RegisterUnits
+
+
 def clobbered_register_units(operation: MIOperation) -> RegisterUnits:
     """Physical register units overwritten by an operation."""
     result = 0

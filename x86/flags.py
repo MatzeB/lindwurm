@@ -37,6 +37,8 @@ from .operands import (
     AddressOperand,
     AddressProperties,
     ImmediateOperand,
+    ImmediateSource2Properties,
+    MemorySource1Properties,
     add_address_op,
     add_reg_op,
     add_reg_res,
@@ -158,7 +160,7 @@ def x86_prepare_flag_rematerialization(flags: Value) -> Value | None:
     immediate = isinstance(compare_opcode.OP_src2, ImmediateOperand)
     other: Value | None = None
     if immediate:
-        constant = operation.properties.src2
+        constant = cast(ImmediateSource2Properties, operation.properties).src2
         assert isinstance(constant, int)
         properties = compare_opcode.properties_type(src2=constant)
     else:
@@ -358,7 +360,7 @@ def _unfold_read_modify_write(operation: Operation, flags: Value) -> Value | Non
     if len(operation.results) != 2 or flags is not operation.results[1]:
         return None
     load_opcode, register_opcode, store_opcode = UNFOLD_READ_MODIFY_WRITE[opcode]
-    address = operation.properties.src1
+    address = cast(MemorySource1Properties, operation.properties).src1
     assert isinstance(address, AddressProperties)
     state_spec = opcode.OP_state
     assert isinstance(state_spec, ReadState)
@@ -384,7 +386,7 @@ def _unfold_read_modify_write(operation: Operation, flags: Value) -> Value | Non
     loaded = add_reg_res(load, load_opcode.RES_dst)
 
     if isinstance(register_opcode.OP_src2, ImmediateOperand):
-        constant = operation.properties.src2
+        constant = cast(ImmediateSource2Properties, operation.properties).src2
         assert isinstance(constant, int)
         compute = Operation(
             register_opcode,

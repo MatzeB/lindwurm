@@ -34,6 +34,7 @@ block-exit facts and advances a backward cursor.
 from __future__ import annotations
 
 from dataclasses import fields
+from typing import cast
 
 from ir.ir import INVALID_BLOCK, Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
@@ -42,6 +43,7 @@ from mir.arbitrary import arbitrary_value
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import (
     MIOperationName,
+    MIOperationProperties,
     RegisterClassOperand,
     RegisterClassResult,
     add_mi_operand,
@@ -85,6 +87,8 @@ from .gen.instructions import (
     I_SUB32rr,
     I_SUB64ri32,
     I_SUB64rr,
+    LEA64rProperties,
+    MOV32riProperties,
 )
 from .gen.registers import (
     CLS_GR64,
@@ -105,6 +109,8 @@ from .operands import (
     CCODE,
     AddressProperties,
     ConstantAddress,
+    ImmediateSource2Properties,
+    MemorySourceProperties,
     RelocationType,
     add_reg_op,
     add_reg_res,
@@ -137,7 +143,7 @@ def _match_lea(
 ) -> Replacement | None:
     if len(operation.results) != 1:
         return None
-    address = operation.properties.src
+    address = cast(MemorySourceProperties, operation.properties).src
     assert isinstance(address, AddressProperties)
     constant = address.address
     if constant is not None and (
@@ -223,7 +229,9 @@ def _match_incdec(operation: Operation) -> Replacement | None:
         ):
             return None
     # Selection represents 32-bit negative immediates by their unsigned bits.
-    amount = (operation.properties.src2 + (1 << 31)) % (1 << 32) - (1 << 31)
+    amount = (
+        cast(ImmediateSource2Properties, operation.properties).src2 + (1 << 31)
+    ) % (1 << 32) - (1 << 31)
     if name in (I_SUB32ri, I_SUB64ri32):
         amount = -amount
     if amount not in (-1, 1):
@@ -381,7 +389,7 @@ def _match_zero(
     operation: Operation, flags_liveness: RegisterLivenessQuery
 ) -> Replacement | None:
     """`movl $0, %r`, which MOV32r0 (`xorl %r, %r`) does in fewer bytes."""
-    if operation.name is not I_MOV32ri or operation.properties.src != 0:
+    if operation.name is not I_MOV32ri or operation.props(MOV32riProperties).src != 0:
         return None
     live = flags_liveness.live_after(operation)
     if live:
@@ -422,11 +430,14 @@ def _slot_adjustment(operation: Operation) -> int:
     if operation.name in (I_ADD64ri32, I_SUB64ri32):
         if len(operation.results) != 3:
             return 0
-        if operation.properties.src2 != SLOT_SIZE or operation.results[1].uses:
+        if (
+            cast(ImmediateSource2Properties, operation.properties).src2 != SLOT_SIZE
+            or operation.results[1].uses
+        ):
             return 0
         size = SLOT_SIZE if operation.name is I_ADD64ri32 else -SLOT_SIZE
     elif operation.name is I_LEA64r:
-        address = operation.properties.src
+        address = operation.props(LEA64rProperties).src
         constant = address.address
         if (
             len(operation.results) != 2
@@ -601,7 +612,7 @@ def _fold_shared_lea(operation: Operation) -> bool:
     """
     if operation.name is not I_LEA64r or not 2 <= len(operation.results[0].uses) <= 8:
         return False
-    address = operation.properties.src
+    address = operation.props(LEA64rProperties).src
     if address.base < 0 or address.index < 0 or address.segment is not None:
         return False
     if address.address is not None and (
@@ -642,7 +653,7 @@ def _fold_shared_lea(operation: Operation) -> bool:
             )
         ):
             return False
-        for field in fields(user.properties):
+        for field in fields(user.props(MIOperationProperties)):
             memory = getattr(user.properties, field.name)
             if (
                 type(memory) is AddressProperties
@@ -707,7 +718,7 @@ def _copy_lea(operation: Operation) -> Operation:
     """
     if operation.name is not I_LEA64r or len(operation.results) != 1:
         return operation
-    address = operation.properties.src
+    address = operation.props(LEA64rProperties).src
     if address.base < 0 or address.index != -1 or address.segment is not None:
         return operation
     constraints = operand_constraints(operation)

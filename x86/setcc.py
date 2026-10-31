@@ -138,7 +138,9 @@ def _fixup(extension: Operation, liveness: RegisterLivenessQuery) -> bool:
     add_reg_res(zero, I_MOV32r0.RES_EFLAGS)
     insert_before(producer, zero)
     wide = Operation(
-        I_SETCC32r, INVALID_BLOCK, SETCCrProperties(cond=setcc.properties.cond)
+        I_SETCC32r,
+        INVALID_BLOCK,
+        SETCCrProperties(cond=setcc.props(SETCCrProperties).cond),
     )
     add_reg_op(wide, I_SETCC32r.OP_zero, zero_result)
     add_reg_op(wide, I_SETCC32r.OP_EFLAGS, flags)
@@ -208,7 +210,9 @@ def widen_setcc(function: MIFunction) -> bool:
             add_reg_res(zero, I_MOV32r0.RES_EFLAGS)
             insert_before(producer, zero)
             wide = Operation(
-                I_SETCC32r, INVALID_BLOCK, SETCCrProperties(cond=setcc.properties.cond)
+                I_SETCC32r,
+                INVALID_BLOCK,
+                SETCCrProperties(cond=setcc.props(SETCCrProperties).cond),
             )
             add_reg_op(wide, I_SETCC32r.OP_zero, zero_result)
             add_reg_op(wide, I_SETCC32r.OP_EFLAGS, flags)

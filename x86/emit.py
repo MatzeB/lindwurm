@@ -71,6 +71,7 @@ from .gen.instructions import (
     I_TLS_base_addr64,
     I_TLS_desc64,
     I_TLSCall_64,
+    TLS_desc64Properties,
 )
 from .gen.registers import (
     CLS_GR8,
@@ -891,7 +892,7 @@ def _emit_operation(
             _operand_register(operation, 3, X86SubReg.sub_32bit),
         )
     if operation_name is I_TLS_desc64:
-        address = operation.properties.sym.address
+        address = operation.props(TLS_desc64Properties).sym.address
         assert isinstance(address, ConstantAddress)
         symbol = address.symbol_or_stackaddress
         assert isinstance(symbol, str)

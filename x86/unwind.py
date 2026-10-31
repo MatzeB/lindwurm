@@ -35,6 +35,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from enum import Enum
 from functools import partial
+from typing import cast
 
 from graph.dfs import postorder
 from ir.ir import TERMINATOR, Block, Operation, Value, successor_blocks
@@ -64,7 +65,7 @@ from .gen.instructions import (
     I_SUB64ri32,
 )
 from .gen.registers import CLS_GR64, R_RBP, R_RSP
-from .operands import AddressOperand, AddressProperties
+from .operands import AddressOperand, AddressProperties, ImmediateSource2Properties
 from .policy import function_policy
 from .traits import MAY_STORE
 
@@ -186,7 +187,7 @@ def _defined_offset(operation: Operation, frame: _Frame) -> int | None:
         )
         if source is None:
             return None
-        size = operation.properties.src2
+        size = cast(ImmediateSource2Properties, operation.properties).src2
         return source + size if name is I_ADD64ri32 else source - size
     if name is I_LEA64r:
         return _slot(operation, "src", frame)

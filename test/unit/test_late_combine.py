@@ -6,6 +6,7 @@ import shutil
 import subprocess
 from io import StringIO
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -17,9 +18,14 @@ from mir.verify import MIVerifyContext, check_function
 from scheduler.block_layout import layout_blocks
 from test.mir.fixtures import parse_mir_fragment
 from x86.emit import x86_emit_function
+from x86.gen.instructions import LEA64rProperties
 from x86.gen.registers import R_RCX
 from x86.late_combine import x86_late_combine
-from x86.operands import CCODE, ConstantAddress
+from x86.operands import (
+    CCODE,
+    ConstantAddress,
+    ImmediateSource2Properties,
+)
 from x86.parse import parse_mir
 from x86.policy import X86Policy
 from x86.print import print_context
@@ -86,7 +92,7 @@ def test_incdec_and_roundtrip(bits: int, amount: int, opcode: str) -> None:
 def test_ineligible_lea(case: str) -> None:
     function = _simple(64, 1)
     lea = function.entry().operations[0]
-    address = lea.properties.src
+    address = lea.props(LEA64rProperties).src
     if case == "different_register":
         constraint = lea.results[0].type
         assert isinstance(constraint, RegisterClassResult)
@@ -199,7 +205,9 @@ def test_lea_immediate_without_incdec(bits: int, amount: int) -> None:
     subtract = -2147483648 < amount < 0
     family = "SUB" if subtract else "ADD"
     assert operation.name.name == f"{family}{bits}{'ri' if bits == 32 else 'ri32'}"
-    assert operation.properties.src2 == (-amount if subtract else amount)
+    assert cast(ImmediateSource2Properties, operation.properties).src2 == (
+        -amount if subtract else amount
+    )
 
 
 @pytest.mark.parametrize("bits", [32, 64])
@@ -226,9 +234,9 @@ def test_lea_register_add(bits: int, destination: str) -> None:
 def test_lea_doubled_index() -> None:
     function = _simple(64, 0)
     lea = function.entry().operations[0]
-    lea.properties.src.base = -1
-    lea.properties.src.index = 0
-    lea.properties.src.scale = 1
+    lea.props(LEA64rProperties).src.base = -1
+    lea.props(LEA64rProperties).src.index = 0
+    lea.props(LEA64rProperties).src.scale = 1
     _verify(function)
     x86_late_combine(function)
     _verify(function)

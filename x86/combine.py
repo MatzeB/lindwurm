@@ -89,7 +89,11 @@ from .gen.instructions import (
     I_SUB64ri32,
     I_VEXTRACTI128rri,
     I_VINSERTI128rri,
+    MOV8mrProperties,
     MOV32riProperties,
+    SETCCrProperties,
+    VEXTRACTI128rriProperties,
+    VINSERTI128rriProperties,
 )
 from .gen.registers import (
     CLS_GR64_ABCD,
@@ -102,6 +106,9 @@ from .instruction_lists import FULL_STORES, REGISTER_EXTENSIONS
 from .operands import (
     AddressOperand,
     AddressProperties,
+    ImmediateSource2Properties,
+    ImmediateSourceProperties,
+    MemorySourceProperties,
     RelocationType,
     add_address_op,
     add_high_byte_op,
@@ -192,7 +199,9 @@ def _extension_guarantee(operation: Operation) -> Extensions | None:
         if operation.results[1].uses:
             return None
         width = 32 if name is I_AND32ri else 64
-        mask = operation.properties.src2 & ((1 << width) - 1)
+        mask = cast(ImmediateSource2Properties, operation.properties).src2 & (
+            (1 << width) - 1
+        )
         if mask == 0 or mask & (mask + 1) or (width == 64 and mask >= 1 << 31):
             return None
         return (Extension(mask.bit_length(), ExtensionKind.ZERO),)
@@ -230,7 +239,7 @@ def _combine_mask(operation: Operation) -> Operation | None:
         return None
     source = operation.operands[0].value
     if name in (I_AND32ri, I_AND64ri32):
-        mask = operation.properties.src2
+        mask = cast(ImmediateSource2Properties, operation.properties).src2
     else:
         mask = None
         for index in (1, 0):
@@ -240,7 +249,7 @@ def _combine_mask(operation: Operation) -> Operation | None:
                 I_MOV64ri,
                 I_MOV64ri32,
             ):
-                mask = constant.properties.src
+                mask = cast(ImmediateSourceProperties, constant.properties).src
                 source = operation.operands[1 - index].value
                 break
     if mask not in (255, 65535):
@@ -266,7 +275,7 @@ def _high_byte_source(value: Value) -> Value | None:
     if (
         not isinstance(shift, Operation)
         or shift.name not in _HIGH_BYTE_SHIFTS
-        or shift.properties.src2 != 8
+        or cast(ImmediateSource2Properties, shift.properties).src2 != 8
         or len(value.uses) != 1
         or shift.results[1].uses
     ):
@@ -324,7 +333,7 @@ def _combine_high_byte_store(operation: Operation, source: Value) -> Operation |
     add_state_op(combined, op.OP_state, operand_value(operation, I_MOV8mr.OP_state))
     block = operation.block
     add_high_byte_op(combined, op.OP_src, _in_class(high, CLS_GR64_ABCD, block))
-    address = operation.properties.dst
+    address = operation.props(MOV8mrProperties).dst
     base = operation.operands[address.base].value if address.base >= 0 else None
     index = operation.operands[address.index].value if address.index >= 0 else None
     if base is not None:
@@ -359,7 +368,7 @@ def _combine_compared_lea(operation: Operation) -> Operation | None:
     name = operation.name
     if name not in (I_LEA32r, I_LEA64_32r, I_LEA64r):
         return None
-    address = operation.properties.src
+    address = cast(MemorySourceProperties, operation.properties).src
     if len(operation.operands) != 1 or address.segment is not None:
         return None
     if not (
@@ -388,7 +397,7 @@ def _combine_compared_lea(operation: Operation) -> Operation | None:
             or not comparison.results[0].uses
         ):
             continue
-        immediate = comparison.properties.src2
+        immediate = cast(ImmediateSource2Properties, comparison.properties).src2
         if wide:
             # A 64-bit CMP sign-extends its 32-bit encoded immediate.
             signed = (immediate + (1 << 31)) % (1 << 32) - (1 << 31)
@@ -439,11 +448,13 @@ def _combine_byte_store(operation: Operation) -> Operation | None:
     setcc = source.owner
     op = I_SETCCm
     combined = new_mi_operation(
-        op, operation.block, op.properties_type(cond=setcc.properties.cond)
+        op,
+        operation.block,
+        op.properties_type(cond=setcc.props(SETCCrProperties).cond),
     )
     add_state_op(combined, op.OP_state, operand_value(operation, I_MOV8mr.OP_state))
     add_reg_op(combined, op.OP_EFLAGS, operand_value(setcc, I_SETCCr.OP_EFLAGS))
-    address = operation.properties.dst
+    address = operation.props(MOV8mrProperties).dst
     base = operation.operands[address.base].value if address.base >= 0 else None
     index = operation.operands[address.index].value if address.index >= 0 else None
     add_address_op(
@@ -574,27 +585,30 @@ def _combine_low_half(operation: Operation) -> None:
     the upper half anyway, so its result becomes the 256-bit value, written
     through its XMM register, as LLVM's SUBREG_TO_REG."""
     op = operation.name
-    if op is I_VEXTRACTI128rri and operation.properties.src2 == 0:
+    if op is I_VEXTRACTI128rri and operation.props(VEXTRACTI128rriProperties).src2 == 0:
         source = operand_value(operation, I_VEXTRACTI128rri.OP_src1)
         for use in list(result(operation, I_VEXTRACTI128rri.RES_dst).uses):
             if _reads_low_half(use):
                 _read_low_half(use, source)
         return
-    if op is I_VINSERTI128rri and operation.properties.src3 == 1:
+    if op is I_VINSERTI128rri and operation.props(VINSERTI128rriProperties).src3 == 1:
         # The upper half put back where it came from.
         whole = operand_value(operation, I_VINSERTI128rri.OP_src1)
         half = operand_value(operation, I_VINSERTI128rri.OP_src2).owner
         if (
             isinstance(half, Operation)
             and half.name is I_VEXTRACTI128rri
-            and half.properties.src2 == 1
+            and half.props(VEXTRACTI128rriProperties).src2 == 1
             and operand_value(half, I_VEXTRACTI128rri.OP_src1) is whole
             and _whole_operand(operation, I_VINSERTI128rri.OP_src1)
         ):
             replace_uses_with(result(operation, I_VINSERTI128rri.RES_dst), whole)
             invalidate_operation(operation)
         return
-    if op is not I_VINSERTI128rri or operation.properties.src3 != 0:
+    if (
+        op is not I_VINSERTI128rri
+        or operation.props(VINSERTI128rriProperties).src3 != 0
+    ):
         return
     zero = operand_value(operation, I_VINSERTI128rri.OP_src1).owner
     low = operand_value(operation, I_VINSERTI128rri.OP_src2)

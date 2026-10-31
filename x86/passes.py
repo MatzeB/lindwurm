@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from functools import partial
-from typing import Literal
+from typing import Literal, cast
 
 from ir.ir import Operation
 from ir_transform.placement import place_operations
@@ -74,6 +74,7 @@ from x86.isel.vector_legalize import legalize_x86_vectors
 from x86.late_combine import x86_late_combine
 from x86.macro_fusion import X86MacroFusion
 from x86.mutate import can_commute, fold_constant_loads, make_jump
+from x86.operands import DirectCallProperties
 from x86.placement import clone_properties
 from x86.policy import X86Policy, function_policy, policy_attribute
 from x86.prologue_epilogue import x86_prologue_epilogue
@@ -218,7 +219,7 @@ def x86_calls_itself(function: MIFunction, operation: Operation) -> bool:
     name = operation.name
     if name is not I_CALL64pcrel32 and name is not I_CALL64pcrel32_INVOKE:
         return False
-    destination = operation.properties.dst
+    destination = cast(DirectCallProperties, operation.properties).dst
     return destination.symbol_or_stackaddress == function.name
 
 

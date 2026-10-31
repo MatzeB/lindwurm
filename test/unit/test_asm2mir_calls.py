@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from io import StringIO
+from typing import cast
 
 import pytest
 
@@ -8,7 +9,7 @@ from asm2mir import parse_assembly
 from asm2mir.matcher import match_instruction
 from asm2mir.operands import AssemblyError
 from ir.ir import OpOperand
-from mir.mioperation import FixedRegisterResult
+from mir.mioperation import ClobberProperties, FixedRegisterResult
 from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
 from mir.verify_registers import assigned_register
@@ -52,7 +53,10 @@ def test_calls_define_clobbered_registers_and_thread_memory() -> None:
     assert R_EFLAGS in outputs
     assert R_RBX not in outputs
     assert R_RSP not in outputs
-    assert all(first.properties.clobbers & reg.register_units for reg in outputs)
+    assert all(
+        cast(ClobberProperties, first.properties).clobbers & reg.register_units
+        for reg in outputs
+    )
     assert first.operands[0].value is function.entry().arguments[0]
     assert second.operands[0].value is first.results[0]
     inputs = {

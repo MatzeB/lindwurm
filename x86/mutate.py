@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from copy import copy
 from dataclasses import fields
-from typing import Protocol, cast
+from typing import cast
 
 from graph.loops import Loop, compute_loopinfo
 from ir.ir import (
@@ -108,6 +108,7 @@ from .operands import (
     CCODE,
     CCODE_INVERTED,
     AddressOperand,
+    ConditionProperties,
     ConstantAddress,
     RelocationType,
     add_address_op,
@@ -128,10 +129,6 @@ def invert_ccode(ccode: CCODE) -> CCODE:
 
 def negate_ccode(ccode: CCODE) -> CCODE:
     return CCODE(ccode.value ^ CCODE.NEGATED.value)
-
-
-class CondProperties(Protocol):
-    cond: CCODE
 
 
 def _condition_users(value: Value) -> list[Operation] | None:
@@ -155,10 +152,12 @@ def can_invert_ccode_uses(value: Value) -> bool:
     greater, a single test, into an ordered less, which needs two."""
     users = _condition_users(value)
     return users is not None and all(
-        user.properties.cond in CCODE_INVERTED
+        cast(ConditionProperties, user.properties).cond in CCODE_INVERTED
         and (
             user.name is I_JCC_1
-            or not ccode_needs_parity(CCODE_INVERTED[user.properties.cond])
+            or not ccode_needs_parity(
+                CCODE_INVERTED[cast(ConditionProperties, user.properties).cond]
+            )
         )
         for user in users
     )
@@ -171,7 +170,9 @@ def invert_ccode_uses(value: Value) -> None:
     if users is None:
         raise Exception(f"invert_ccode_uses failed: {value} has unsupported uses")
     for user in users:
-        user.properties.cond = invert_ccode(user.properties.cond)
+        cast(ConditionProperties, user.properties).cond = invert_ccode(
+            cast(ConditionProperties, user.properties).cond
+        )
 
 
 def _commutation(ops: frozenset[MIOperationName]) -> tuple[int, int]:
@@ -193,7 +194,7 @@ _NATURAL_COMMUTATION = CommutationInfo(*_commutation(NATURALLY_COMMUTATIVE))
 class CommutateCMov(CommutationInfo):
     def commute(self, operation: Operation) -> None:
         super().commute(operation)
-        properties = cast(CondProperties, operation.properties)
+        properties = cast(ConditionProperties, operation.properties)
         properties.cond = negate_ccode(properties.cond)
 
 

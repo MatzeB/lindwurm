@@ -24,6 +24,7 @@ from mir.mioperation import (
     ResultConstraintType,
     add_mi_operand,
     mioperation_name,
+    operand_constraints,
 )
 from mir.mistate import type_state
 from passes.run import PassRunContext, pass_name
@@ -160,7 +161,7 @@ def test_repeated_reads_count_once_but_distinct_fixed_copies_count_twice() -> No
     value = block.add_argument(RegisterClassResult(CLS_GR64))
     op = _use(block, value, value, value)
     assert x86_register_pressure(fn).maximum["GPR"] == 1
-    op.properties.operand_constraints[:2] = [
+    operand_constraints(op)[:2] = [
         FixedRegisterOperand(R_RAX),
         FixedRegisterOperand(R_RDX),
     ]

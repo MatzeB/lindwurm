@@ -41,11 +41,13 @@ from __future__ import annotations
 
 from collections.abc import Hashable
 from dataclasses import dataclass, field
+from typing import cast
 
 from ir.ir import Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from ir_transform.cse import StructuralCSE, replace_operation_with
 from mir.mioperation import MIOperationName, ReadRegister, RegisterClassResult
+from x86.operands import ImmediateSource2Properties
 
 from .instruction_lists import COMPARISON_OF_SUBTRACTION
 from .mutate import can_invert_ccode_uses, invert_ccode_uses
@@ -92,7 +94,7 @@ class X86CSE:
         values = [operand.value for operand in operation.operands]
         if isinstance(subtraction.OP_src2, ReadRegister):
             return ("subtraction", subtraction, frozenset(values))
-        immediate = operation.properties.src2
+        immediate = cast(ImmediateSource2Properties, operation.properties).src2
         return ("subtraction", subtraction, values[0], immediate)
 
     def merge(self, existing: Operation, new: Operation) -> Operation | None:
