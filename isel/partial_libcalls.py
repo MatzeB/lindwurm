@@ -48,7 +48,7 @@ from ir.ir import Operation
 from ir.mutate import replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.call_properties import specialize_call
+from isel.calls import specialize_call
 from isel.generic_ops import LLVMValueType
 from isel.rewrite import (
     as_value,

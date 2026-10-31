@@ -21,7 +21,7 @@ from dataclasses import dataclass, fields
 from typing import Any
 
 from ir.ir import Block, Operation, OperationName, Value
-from isel.call_properties import call_kind, callee_properties
+from isel.calls import call_kind, callee_properties
 from isel.infinite_loops import end_infinite_loops
 from llvm_analysis.branch_probability import (
     llvm_branch_probabilities,

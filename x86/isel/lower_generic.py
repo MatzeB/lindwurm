@@ -22,7 +22,8 @@ from ir.ir import Operation, OperationName, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.call_properties import BuiltinCallProperties, callee_properties
+from isel.call_properties import BuiltinCallProperties
+from isel.calls import callee_properties
 from isel.expand import (
     expand_abs_difference,
     expand_byte_funnel_shift,

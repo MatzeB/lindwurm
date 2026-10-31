@@ -41,7 +41,7 @@ from ir.mutate import (
 )
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.call_properties import specialize_call
+from isel.calls import specialize_call
 from isel.generic_ops import GenericAttributes, LLVMValueType
 from isel.generic_print import type_text
 from isel.masked_memory import MaskedKind, masked_kind, masked_parts, masked_signature

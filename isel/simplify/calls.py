@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from ir.ir import Operation
-from isel.call_properties import builtin_name
+from isel.calls import builtin_name
 from isel.generic_ops import I_BuiltinCall, I_Global, LLVMSourceProperties
 from llvm_ir.constants import Constant
 from llvm_ir.function import Function
