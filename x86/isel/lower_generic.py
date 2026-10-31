@@ -42,7 +42,6 @@ from isel.rewrite import (
     declare_function,
     emit,
     emit_before,
-    input_state,
     insert_before,
     replace_call,
     replace_pure,
@@ -81,7 +80,7 @@ from llvm_ir.types import (
 )
 from mir.arbitrary import arbitrary_state
 from mir.mifunction import MIFunction
-from mir.mistate import type_state
+from mir.mistate import input_state, type_state
 from x86.gen.features import X86Feature
 from x86.generic_ops import I_FloatAbs, I_FloatNeg, I_FloatOr, I_FloatSign, I_FPToUI64
 from x86.instruction_lists import ROUNDING_IMMEDIATES

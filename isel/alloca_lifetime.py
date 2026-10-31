@@ -13,11 +13,10 @@ from ir.ir import Operation, OpOperand, Value
 from isel.generic_ops import BuiltinCallProperties
 from llvm_ir.function import Function
 from mir.mifunction import MIFunction
-from mir.mistate import type_state
+from mir.mistate import optional_input_state, type_state
 
 from . import generic_ops as ops
 from . import matchers as g
-from .mir_state import input_state
 
 _DEAD = 1
 _LIVE = 2
@@ -71,7 +70,7 @@ def _events(pointer: Value, size: int) -> dict[Operation, str] | None:
                     return None
                 pending.append(result)
                 continue
-            if input_state(operation) is None:
+            if optional_input_state(operation) is None:
                 return None
             if (name is ops.I_Load and use.number == 0) or (
                 name is ops.I_Store and use.number == 1

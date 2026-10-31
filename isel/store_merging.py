@@ -16,13 +16,13 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import MemoryAccessProperties
-from isel.rewrite import emit_before, input_state
+from isel.rewrite import emit_before
 from llvm_ir.constants import ConstantInt
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.globals import GlobalValue
 from llvm_ir.types import IntegerType, PointerType, typ_void
 from mir.mifunction import MIFunction
-from mir.mistate import type_state
+from mir.mistate import input_state, type_state
 
 
 def base_offset(pointer: Value, layout: DataLayout) -> tuple[Value, int]:

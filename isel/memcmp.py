@@ -44,7 +44,6 @@ from isel.rewrite import (
     constant_source,
     declare_function,
     emit,
-    input_state,
     insert_before,
 )
 from isel.rewriter import RewriteContext, Rewrites
@@ -65,7 +64,7 @@ from llvm_ir.types import (
 )
 from mir.arbitrary import arbitrary_state
 from mir.mifunction import MIFunction
-from mir.mistate import type_state
+from mir.mistate import input_state, type_state
 from mir.state_join import join_states
 
 I8 = IntegerType(8)

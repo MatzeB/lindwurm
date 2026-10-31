@@ -50,15 +50,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import specialize_call
 from isel.generic_ops import LLVMValueType
-from isel.rewrite import (
-    as_value,
-    declare_function,
-    emit,
-    emit_before,
-    insert_before,
-    state_operand,
-    state_result,
-)
+from isel.rewrite import as_value, declare_function, emit, emit_before, insert_before
 from isel.rewriter import (
     RewriteContext,
     Rewrites,
@@ -74,7 +66,7 @@ from mir.mifunction import (
     get_value_name,
     set_successor_probabilities,
 )
-from mir.mistate import type_state
+from mir.mistate import state_operand, state_result, type_state
 
 FastSqrt = Callable[[Type], bool]
 

@@ -70,7 +70,6 @@ from isel.masked_memory import MaskedKind, masked_kind
 from isel.mir_bounds import unsigned_upper_bound
 from isel.mir_state import (
     contract_load_state,
-    input_state,
     load_fold_crosses_barrier,
     load_fold_would_cycle,
     previous_effects,
@@ -135,7 +134,7 @@ from mir.mioperation import (
 )
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import StateType as StateType
-from mir.mistate import type_state
+from mir.mistate import optional_input_state, type_state
 from mir.register import Register, RegisterClass
 from mir.registers import assigned_register
 from mir.state_join import STATE_JOIN
@@ -577,7 +576,7 @@ def _set_or_enqueue_state(ctx: X86ISel, operand: Operand, reference: Value) -> N
 
 
 def _state_input(ctx: X86ISel, instruction: Operation) -> Value:
-    state = input_state(instruction)
+    state = optional_input_state(instruction)
     return state if state is not None else isel_arbitrary_state(ctx)
 
 
@@ -1330,7 +1329,7 @@ class _MemoryAccess:
     ctx: X86ISel
     anchor: Operation
     state: Value | None = None
-    input_state: Value | None = field(default=None, repr=False)
+    optional_input_state: Value | None = field(default=None, repr=False)
 
     def address(
         self,
@@ -1361,8 +1360,8 @@ class _MemoryAccess:
                 self.ctx,
                 operation,
                 op.OP_state,
-                self.input_state
-                if self.input_state is not None
+                self.optional_input_state
+                if self.optional_input_state is not None
                 else _state_input(self.ctx, self.anchor),
             )
         else:
@@ -1836,7 +1835,9 @@ def _isel_builtin(
         pointer = source_operands[-1]
         # Old captures can contain transparent markers, with no ordering
         # against accesses. Those cannot authorize storage reuse.
-        if input_state(llvm_call) is not None and _is_static_alloca(ctx, pointer):
+        if optional_input_state(llvm_call) is not None and _is_static_alloca(
+            ctx, pointer
+        ):
             slot = _alloca_slot(ctx, g.operation(pointer))
             size = (
                 g.int_constant(source_operands[0]) if len(source_operands) == 2 else -1
@@ -2009,7 +2010,7 @@ def _isel_call(
 
     # Outbound stores and the call share the contracted input: retain sibling
     # loads, excluding the target-load output which CALL itself will define.
-    stack_access = _MemoryAccess(ctx, anchor, input_state=state_input)
+    stack_access = _MemoryAccess(ctx, anchor, optional_input_state=state_input)
     # With a dynamic stack, the arrays start at RSP, where the outgoing
     # argument area would be: each call allocates its own instead.
     area_size = 0
@@ -3402,7 +3403,7 @@ def _isel_return(ctx: X86ISel, llvm_return: Operation) -> None:
             block_end = source_block.outs[0].operands[0].value
         else:
             block_end = _state_input(ctx, llvm_return)
-        access = _MemoryAccess(ctx, llvm_return, input_state=block_end)
+        access = _MemoryAccess(ctx, llvm_return, optional_input_state=block_end)
         (source_value,) = [
             operand.value for operand in g.value_block(llvm_return).outs[0].operands[1:]
         ]
@@ -6268,7 +6269,7 @@ class _ReadModifyWrite:
     value: Value
     name: str
     other: Value
-    input_state: Value = field(repr=False)
+    optional_input_state: Value = field(repr=False)
 
 
 def _zero_comparison(llvm_icmp: Operation, value: Value) -> CCODE | None:
@@ -6415,7 +6416,7 @@ def _isel_read_modify_write(ctx: X86ISel, match: _ReadModifyWrite) -> Value:
         properties = op.properties_type()
     block = isel_parent(ctx, llvm_store)
     operation = new_mi_operation(op, block, properties)
-    _isel_state_op(ctx, operation, op.OP_state, match.input_state)
+    _isel_state_op(ctx, operation, op.OP_state, match.optional_input_state)
     if imm is None:
         _isel_reg_op(ctx, operation, op.OP_src2, match.other)
     # An address the load and store alone use is computed for this one

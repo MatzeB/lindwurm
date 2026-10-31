@@ -713,8 +713,10 @@ before selection, so ordinary legalization and ABI planning see their results.
 Because input and output both contain MIR values, paths accepting either check
 which function owns a value before deciding whether it needs selection.
 
-`isel/mir_state.py` reads explicit state operands, block state arguments, and
-edge state values. Selection materializes existing `StateJoin` nodes and
+`mir/mistate.py` finds an operation's state edges: `state_operand()`,
+`input_state()` and `state_result()` require exactly one, and
+`optional_input_state()` also accepts a pure operation. `isel/mir_state.py`
+reads explicit state operands, block state arguments, and edge state values. Selection materializes existing `StateJoin` nodes and
 maps effect outputs onto selected state results. It does not infer an order
 from the old LLVM instruction list. Load contraction walks the actual MIR
 data/state dependencies and refuses a contraction that would introduce a cycle.
@@ -1348,7 +1350,8 @@ loops' order rather than using a worklist. Callbacks must converge.
 `callee(op)`/`callee_name(op)` lookups. Successful rewrites invalidate the
 callee cache. Passes can derive contexts with layout or policy state, and
 bind callback parameters with `functools.partial`. Library eligibility helpers
-live alongside the registry; value/state builders remain in `isel/rewrite.py`.
+live alongside the registry; value builders and replacements remain in
+`isel/rewrite.py`, the state-edge queries are in `mir/mistate.py`.
 
 The x86 `lower_x86_mir` pass uses operation and intrinsic keys with fixpoint
 mode, retaining its dynamic-stack/FMA preparation and TLS finishing steps.

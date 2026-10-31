@@ -19,13 +19,13 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import BuiltinCallProperties, MemoryAccessProperties
-from isel.rewrite import emit_before, input_state, replace_pure
+from isel.rewrite import emit_before, replace_pure
 from isel.store_merging import base_offset
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.globals import GlobalValue
 from llvm_ir.types import IntegerType, typ_void
 from mir.mifunction import MIFunction
-from mir.mistate import type_state
+from mir.mistate import input_state, type_state
 
 
 def rewrite_bswap(call: Operation) -> bool:

@@ -38,7 +38,7 @@ from isel.generic_ops import (
     LLVMValueType,
     MemoryAccessProperties,
 )
-from isel.rewrite import as_value, emit, emit_before, input_state, replace_pure
+from isel.rewrite import as_value, emit, emit_before, replace_pure
 from llvm_ir.constants import (
     Constant,
     ConstantExpr,
@@ -50,7 +50,7 @@ from llvm_ir.data_layout import DataLayout
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, Type, VectorType, typ_void
 from mir.mifunction import MIFunction
-from mir.mistate import type_state
+from mir.mistate import input_state, type_state
 from mir.state_join import join_states
 
 I1 = IntegerType(1)

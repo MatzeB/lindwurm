@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any, TypedDict
 
-from ir.ir import TERMINATOR, Block, Operation, OperationName, OpOperand, Value
+from ir.ir import TERMINATOR, Block, Operation, OperationName, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -31,7 +31,7 @@ from llvm_ir.globals import GlobalVariable
 from llvm_ir.linkage import Linkage
 from llvm_ir.types import FunctionType, PointerType, Type, typ_void
 from mir.mioperation import MIOperationName
-from mir.mistate import StateType, type_state
+from mir.mistate import input_state, type_state
 
 
 def emit_before(
@@ -62,10 +62,6 @@ def replace_pure(operation: Operation, replacement: Value | Operation) -> None:
         else:
             replace_uses_with(old, result)
     invalidate_operation(operation)
-
-
-def input_state(operation: Operation) -> Value:
-    return state_operand(operation).value
 
 
 def replace_call(original: Operation, call: Operation) -> None:
@@ -208,18 +204,6 @@ def constant_source(
         if address is not None:
             return address[0], address[1] + offset
     return None
-
-
-def state_operand(operation: Operation) -> OpOperand:
-    """The unique input state operand, including its mutable use."""
-    (operand,) = (o for o in operation.operands if isinstance(o.value.type, StateType))
-    return operand
-
-
-def state_result(operation: Operation) -> Value:
-    """The unique state result of an effectful operation."""
-    (result,) = (r for r in operation.results if isinstance(r.type, StateType))
-    return result
 
 
 def argument_alignment(call: Operation, index: int) -> int:

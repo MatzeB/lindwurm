@@ -13,11 +13,11 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel.generic_ops import BuiltinCallProperties
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType, PointerType
-from mir.mistate import type_state
+from mir.mistate import input_state, type_state
 
 from . import generic_ops as ops
 from . import matchers as g
-from .rewrite import emit_before, input_state
+from .rewrite import emit_before
 
 
 def _index(anchor: Operation, value: Value, index_type: IntegerType) -> Value:

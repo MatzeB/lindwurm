@@ -6,8 +6,8 @@ from io import StringIO
 
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.rewrite import input_state
 from llvm_parse.parser import parse
+from mir.mistate import input_state
 from mir.verify import MIVerifyContext, check_function
 from test.mir.fixtures import transfer_to_mir as llvm2mir
 from x86.gen.instructions import LEA64rProperties

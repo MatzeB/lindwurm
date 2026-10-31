@@ -60,7 +60,7 @@ from llvm_ir.types import (
     Type,
     VectorType,
 )
-from mir.mistate import StateType, type_state
+from mir.mistate import input_state, state_result, type_state
 
 _SCALES = (1, 2, 4, 8)
 
@@ -383,7 +383,7 @@ def form_gather(
     address = _decompose(pointers, layout, bits, emitter)
     base = _base(emitter, address, bits)
     index, scale = _index(emitter, address, typ.num_elements, bits)
-    (state,) = (o.value for o in call.operands if isinstance(o.value.type, StateType))
+    state = input_state(call)
     gather = Operation(
         ops.I_Gather,
         call.block,
@@ -396,7 +396,6 @@ def form_gather(
     operations = call.block.operations
     operations.insert(operations.index(call), gather)
     replace_uses_with(call.results[0], value)
-    (old_state,) = (r for r in call.results if isinstance(r.type, StateType))
-    replace_uses_with(old_state, new_state)
+    replace_uses_with(state_result(call), new_state)
     invalidate_operation(call)
     _remove_unread(pointers)

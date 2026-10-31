@@ -27,7 +27,6 @@ from isel.rewrite import (
     as_value,
     constant_source,
     emit,
-    input_state,
     insert_before,
     memory_attributes,
 )
@@ -44,7 +43,7 @@ from llvm_ir.data_layout import DataLayout
 from llvm_ir.instructions import TailCallKind
 from llvm_ir.types import IntegerType, PointerType, Type, VectorType, typ_void
 from mir.mifunction import MIFunction
-from mir.mistate import type_state
+from mir.mistate import input_state, type_state
 from mir.state_join import join_states
 
 

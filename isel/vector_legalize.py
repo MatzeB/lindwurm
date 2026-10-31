@@ -85,7 +85,7 @@ from llvm_ir.types import (
 from llvm_ir.values import Value as LLVMValue
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationName
-from mir.mistate import type_state
+from mir.mistate import optional_input_state, state_result, type_state
 from mir.state_join import join_states
 
 from .rewrite import declare_function
@@ -340,12 +340,6 @@ def rejects(
             if policy.type_action(typ, layout) is TypeAction.SCALARIZE:
                 return True
     return False
-
-
-def _state_input(operation: Operation) -> Value | None:
-    states = [v.value for v in operation.operands if v.value.type is type_state]
-    assert len(states) <= 1
-    return states[0] if states else None
 
 
 def _index(value: Value) -> int:
@@ -618,7 +612,7 @@ def _load_state(ctx: Context, operation: Operation) -> Value | None:
     previous = ctx.states.get(operation)
     if previous and not ctx.parallel_loads:
         return previous[-1]
-    return _state_input(operation)
+    return optional_input_state(operation)
 
 
 def _get_piece(ctx: Context, value: Value, number: int) -> Value:
@@ -839,7 +833,7 @@ def _piece(ctx: Context, value: Value, number: int, lanes: bool) -> Value:
             for v in inputs
         ):
             raise ValueError("Cannot scalarize a vector cast that changes lane count")
-        state = _state_input(anchor)
+        state = optional_input_state(anchor)
         if state is not None and ctx.states.get(anchor):
             state = ctx.states[anchor][-1]
         result = _emit(
@@ -1120,7 +1114,7 @@ def _masked_part(
     arguments.append(mask_piece)
     if passthru is not None:
         arguments.append(_get_piece(ctx, passthru, number))
-    state = _state_input(anchor)
+    state = optional_input_state(anchor)
     if state is not None and ctx.states.get(anchor):
         state = ctx.states[anchor][-1]
     call = _emit(
@@ -1342,7 +1336,7 @@ def _chunked(
             # split load do.
             state = _load_state(ctx, anchor)
         else:
-            state = _state_input(anchor)
+            state = optional_input_state(anchor)
             if state is not None and ctx.states.get(anchor):
                 state = ctx.states[anchor][-1]
         chunks.append(
@@ -1437,7 +1431,7 @@ def _chunk_by_lanes(
             else v
             for v in inputs
         ]
-        state = _state_input(anchor)
+        state = optional_input_state(anchor)
         if state is not None and ctx.states.get(anchor):
             state = ctx.states[anchor][-1]
         scalar = _emit(
@@ -1618,7 +1612,7 @@ def _scalar_call(
         attributes["argument_attributes"] = ()
     function_type = FunctionType(typ, tuple(g.value_type(v) for v in arguments), False)
     callee = declare_function(anchor, name, function_type)
-    state = _state_input(anchor)
+    state = optional_input_state(anchor)
     if state is not None and ctx.states.get(anchor):
         state = ctx.states[anchor][-1]
     return _emit(
@@ -2121,7 +2115,7 @@ def _rewrite(ctx: Context, operation: Operation) -> None:
         vector, ptr = inputs
         vector_type = g.value_type(vector)
         assert isinstance(vector_type, VectorType)
-        state = _state_input(operation)
+        state = optional_input_state(operation)
         assert state is not None
         offset = 0
         start = 0
@@ -2153,7 +2147,9 @@ def _rewrite(ctx: Context, operation: Operation) -> None:
         # Users take the parts they need. Unrolled operations, and those in
         # the state chain other than loads, make them all, so that each
         # part keeps its turn.
-        if lanes or (_state_input(operation) is not None and name is not ops.I_Load):
+        if lanes or (
+            optional_input_state(operation) is not None and name is not ops.I_Load
+        ):
             for n in range(len(_part_types(ctx, typ, lanes))):
                 _piece(ctx, operation.results[0], n, lanes)
         return
@@ -2513,7 +2509,7 @@ def _run(ctx: Context, component: list[Operation], arguments: list[Value]) -> bo
             replacement = join_states(
                 operation.block,
                 outputs if parallel else outputs[-1:],
-                fallback=_state_input(operation),
+                fallback=optional_input_state(operation),
             )
             replace_uses_with(states[0], replacement)
     # Disconnect the old graph before removing vector arguments and cycles,
@@ -2548,12 +2544,14 @@ def _finish_narrowed(ctx: Context, rewritten: set[Operation]) -> None:
         if load in rewritten:
             continue
         chunks = ctx.states.get(load, [])
-        (state,) = (r for r in load.results if r.type is type_state)
+        state = state_result(load)
         uses = list(state.uses)
         if load.results[0].uses:
             replacement = join_states(load.block, [state, *chunks])
         else:
-            replacement = join_states(load.block, chunks, fallback=_state_input(load))
+            replacement = join_states(
+                load.block, chunks, fallback=optional_input_state(load)
+            )
         for use in uses:
             use.set(replacement)
         if not load.results[0].uses:

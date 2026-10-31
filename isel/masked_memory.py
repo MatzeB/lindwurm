@@ -54,14 +54,7 @@ from isel import matchers as g
 from isel.calls import callee_properties
 from isel.gather import form_gather
 from isel.generic_ops import BuiltinCallProperties, LLVMValueType
-from isel.rewrite import (
-    as_value,
-    declare_function,
-    emit,
-    memory_attributes,
-    state_operand,
-    state_result,
-)
+from isel.rewrite import as_value, declare_function, emit, memory_attributes
 from isel.rewriter import RewriteContext, Rewrites, rewrite_calls
 from isel.split_block import BlockNames, split_after
 from llvm_ir.constants import (
@@ -86,6 +79,7 @@ from llvm_ir.types import (
     typ_void,
 )
 from mir.mifunction import MIFunction
+from mir.mistate import state_operand, state_result
 from mir.state_join import join_states
 
 

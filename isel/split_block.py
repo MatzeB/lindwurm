@@ -14,11 +14,10 @@ from __future__ import annotations
 
 from ir.ir import INVALID_BLOCK, Block, Operation, OpOperand, Value
 from ir.mutate import set_edge_source
-from isel.rewrite import state_operand, state_result
 from mir.arbitrary import is_arbitrary
 from mir.jump_table import block_jump_table, set_block_jump_table
 from mir.mifunction import MIFunction, move_successor_probabilities, set_value_name
-from mir.mistate import StateType, type_state
+from mir.mistate import StateType, state_operand, state_result, type_state
 from mir.state_join import join_states
 
 

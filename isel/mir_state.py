@@ -12,21 +12,8 @@ from ir.ir import Operation, Value
 from isel import generic_ops
 from mir.arbitrary import ARBITRARY
 from mir.mifunction import MIFunction
-from mir.mistate import type_state
+from mir.mistate import optional_input_state, type_state
 from mir.state_join import STATE_JOIN, join_states
-
-
-def input_state(operation: Operation) -> Value | None:
-    """Read the explicit state operand, if the operation has one."""
-    inputs = [
-        operand.value
-        for operand in operation.operands
-        if operand.value.type is type_state
-    ]
-    if not inputs:
-        return None
-    (state,) = inputs
-    return state
 
 
 def load_fold_crosses_barrier(
@@ -43,7 +30,7 @@ def load_fold_crosses_barrier(
     """
     if consumer.block is not load.block:
         return True
-    incoming = input_state(load)
+    incoming = optional_input_state(load)
     assert incoming is not None
     previous = previous_effect.get(consumer)
     while previous is not load:
@@ -52,7 +39,7 @@ def load_fold_crosses_barrier(
             or previous.name is not generic_ops.I_Load
             or previous.props(generic_ops.MemoryAccessProperties).ordering is not None
             or previous.props(generic_ops.MemoryAccessProperties).volatile
-            or input_state(previous) is not incoming
+            or optional_input_state(previous) is not incoming
         ):
             return True
         previous = previous_effect.get(previous)
@@ -111,13 +98,13 @@ def previous_effects(graph: MIFunction) -> dict[Operation, Operation | None]:
 
 def contract_load_state(load: Operation, consumer: Operation) -> Value | None:
     """The consumer input with a folded load replaced by that load's input."""
-    reference = input_state(consumer)
+    reference = optional_input_state(consumer)
     assert reference is not None
     outputs = [value for value in load.results if value.type is type_state]
     if not outputs:
         return reference
     (output,) = outputs
-    incoming = input_state(load)
+    incoming = optional_input_state(load)
     assert incoming is not None
     pending = [reference]
     retained: list[Value] = []

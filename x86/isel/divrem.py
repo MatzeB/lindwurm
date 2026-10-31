@@ -16,10 +16,9 @@ from ir.ir import Operation, OperationName, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import MemoryAccessProperties
-from isel.mir_state import input_state
 from llvm_ir.types import IntegerType
 from mir.mifunction import MIFunction
-from mir.mistate import type_state
+from mir.mistate import optional_input_state, type_state
 
 
 @dataclass(slots=True, frozen=True)
@@ -57,7 +56,7 @@ def _follows(first: Operation, incoming: Value | None) -> bool:
             or not _ordinary_memory(owner)
         ):
             return False
-        incoming = input_state(owner)
+        incoming = optional_input_state(owner)
     return False
 
 
@@ -71,8 +70,8 @@ def _compatible(first: Operation, second: Operation) -> bool:
         for a, b in zip(g.data_inputs(first), g.data_inputs(second), strict=True)
     ):
         return False
-    before = input_state(first)
-    between = input_state(second)
+    before = optional_input_state(first)
+    between = optional_input_state(second)
     if before is between:
         return True
     return _follows(first, between)
