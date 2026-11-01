@@ -527,6 +527,33 @@ def _is_landing_block(block: BasicBlock) -> bool:
     return False
 
 
+def _redirect_incoming(phi: Phi, source: BasicBlock, block: BasicBlock) -> None:
+    """`SplitCriticalEdge()`'s phi update with merged identical edges: the
+    first entry from `source` comes from `block` instead, in its place, and
+    each further one is removed the way `PHINode::removeIncomingValue()`
+    does it, by moving the last entry into its slot. Keeping the entry in
+    place lets `_rewrite_phi()` go on with the entries after it."""
+    blocks = phi.operands[1::2]
+    first = next(n for n, incoming in enumerate(blocks) if incoming is source)
+    set_operand(phi, 2 * first + 1, block)
+    if not any(incoming is source for incoming in blocks[first + 1 :]):
+        return
+    operands = list(phi.operands)
+    while (
+        position := next(
+            (n for n in range(1, len(operands), 2) if operands[n] is source), None
+        )
+    ) is not None:
+        operands[position - 1 : position + 1] = operands[-2:]
+        del operands[-2:]
+    for position, operand in enumerate(phi.operands):
+        operand.uses[:] = [
+            u for u in operand.uses if not (u.user is phi and u.index == position)
+        ]
+    phi.operands = operands
+    phi.__post_init__()
+
+
 class _Instance:
     """LLVM's `LSRInstance` for one loop."""
 
@@ -3123,7 +3150,6 @@ class _Instance:
                 and not _is_landing_block(phi.parent)
             ):
                 block = self._split_edge(block, phi.parent)
-                index = phi.operands.index(block) - 1
             value = inserted.get(block)
             if value is None:
                 terminator = block.terminator()
@@ -3149,23 +3175,7 @@ class _Instance:
                 set_operand(terminator, index, block)
         block.instructions.append(Br(block, [target]))
         for phi in [inst for inst in target.instructions if isinstance(inst, Phi)]:
-            operands = list(phi.operands)
-            kept: list[Value] = []
-            moved: Value | None = None
-            for position in range(0, len(operands), 2):
-                if operands[position + 1] is source:
-                    moved = operands[position]
-                else:
-                    kept += [operands[position], operands[position + 1]]
-            assert moved is not None
-            for position, operand in enumerate(phi.operands):
-                operand.uses[:] = [
-                    u
-                    for u in operand.uses
-                    if not (u.user is phi and u.index == position)
-                ]
-            phi.operands = [*kept, moved, block]
-            phi.__post_init__()
+            _redirect_incoming(phi, source, block)
         manager = self.recurrences.manager
         for loop in manager.loops.values():
             if source in loop.blocks and target in loop.blocks:

@@ -420,6 +420,15 @@ instructions and dead phi cycles, moving reused counters' increments to the
 increment position, and merging congruent phis. The LCSSA phis added for the
 analysis are folded back.
 
+A split edge's phi entry keeps its place, as in `SplitCriticalEdge()`, so
+that `RewriteForPHI`'s walk over the entries goes on with the next one: a
+phi reading the counter on two critical edges gets both rewritten
+(test/x86/loops/lsr_critical_phi.ll). Since LLVM 23 that split preserves
+LCSSA: an exit block reached from two blocks of the loop becomes two, and
+the second edge's entry is then a new LCSSA phi rather than the counter, so
+LLVM rewrites only the first edge there and keeps the old counter live for
+the other. We split the edges without the extra block and rewrite both.
+
 `rewriteLoopExitValues()` in LSR's mode follows: an exit phi reading a
 counter that the loop uses for nothing but its own update gets the value
 computed from the exit count instead, where that is cheap, and the counter
