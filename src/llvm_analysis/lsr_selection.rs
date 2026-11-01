@@ -87,6 +87,8 @@ struct RatedFormula {
 struct Use {
     registers: HashSet<usize>,
     formulas: Vec<RatedFormula>,
+    /// Index of each remaining formula in the candidate plan's list.
+    original: Vec<usize>,
 }
 struct Problem {
     uses: Vec<Use>,
@@ -262,16 +264,88 @@ fn problem(
         if formulas.is_empty() {
             return Err(SelectionError::InvalidFormula);
         }
+        let original = (0..formulas.len()).collect();
         uses.push(Use {
             registers: inventory,
             formulas,
+            original,
         });
     }
-    Ok(Problem {
+    let mut problem = Problem {
         uses,
         registers,
         available: i64::from(policy.number_of_registers()) - 1,
-    })
+    };
+    filter_out_undesirable_dedicated_registers(&mut problem, |a, b| policy.cost_less(a, b));
+    Ok(problem)
+}
+/// `FilterOutUndesirableDedicatedRegisters`: of the formulas of a use that
+/// share the same registers with other uses (the same number of times each),
+/// only the cheapest one on its own stays, in the place of the first. Python
+/// runs it before every search.
+fn filter_out_undesirable_dedicated_registers(
+    problem: &mut Problem,
+    less: impl Fn(Cost, Cost) -> bool,
+) {
+    for index in 0..problem.uses.len() {
+        let others: HashSet<usize> = problem
+            .uses
+            .iter()
+            .enumerate()
+            .filter(|&(other, _)| other != index)
+            .flat_map(|(_, use_)| use_.registers.iter().copied())
+            .collect();
+        let mut formulas = std::mem::take(&mut problem.uses[index].formulas);
+        let mut original = std::mem::take(&mut problem.uses[index].original);
+        let mut best: HashMap<Vec<(usize, usize)>, usize> = HashMap::new();
+        let mut position = 0;
+        while position < formulas.len() {
+            let mut cost = formulas[position].local;
+            let mut seen = HashSet::new();
+            let mut shared = HashMap::<usize, usize>::new();
+            for &id in &formulas[position].registers {
+                if seen.insert(id) {
+                    cost = plus(cost, problem.registers[id]);
+                }
+                if others.contains(&id) {
+                    *shared.entry(id).or_default() += 1;
+                }
+            }
+            let cost = spill(problem, 0, cost);
+            let mut key: Vec<_> = shared.into_iter().collect();
+            key.sort_unstable();
+            match best.get(&key).copied() {
+                None => {
+                    best.insert(key, position);
+                    position += 1;
+                    continue;
+                }
+                Some(first) => {
+                    let mut best_cost = formulas[first].local;
+                    let mut seen = HashSet::new();
+                    for &id in &formulas[first].registers {
+                        if seen.insert(id) {
+                            best_cost = plus(best_cost, problem.registers[id]);
+                        }
+                    }
+                    if less(cost, spill(problem, 0, best_cost)) {
+                        formulas.swap(position, first);
+                        original.swap(position, first);
+                    }
+                }
+            }
+            // LLVM's DeleteFormula: the last formula takes the place.
+            formulas.swap_remove(position);
+            original.swap_remove(position);
+        }
+        let use_ = &mut problem.uses[index];
+        use_.registers = formulas
+            .iter()
+            .flat_map(|formula| formula.registers.iter().copied())
+            .collect();
+        use_.formulas = formulas;
+        use_.original = original;
+    }
 }
 /// `_rate_register`: one register on its own, with the step it needs.
 fn register_cost(
@@ -533,11 +607,17 @@ pub fn select_formulas(
     options: SelectionOptions,
 ) -> Result<Option<Selection>, SelectionError> {
     let problem = problem(analysis, plan, policy)?;
-    Ok(
-        solve(&problem, options, |a, b| policy.cost_less(a, b)).map(|answer| Selection {
-            header: plan.header(),
-            selected: answer
+        Ok(
+        solve(&problem, options, |a, b| policy.cost_less(a, b)).map(|answer| {
+            let indices: Vec<_> = answer
                 .indices
+                .iter()
+                .enumerate()
+                .map(|(i, &index)| problem.uses[i].original[index])
+                .collect();
+            Selection {
+            header: plan.header(),
+            selected: indices
                 .iter()
                 .enumerate()
                 .map(|(i, &index)| {
@@ -547,10 +627,11 @@ pub fn select_formulas(
                     )
                 })
                 .collect(),
-            indices: answer.indices,
+            indices,
             cost: answer.cost,
             status: answer.status,
             examined: answer.examined,
+            }
         }),
     )
 }
@@ -561,6 +642,7 @@ mod tests {
     use crate::llvm_analysis::lsr_policy::X86StrengthReductionPolicy;
     fn use_(choices: &[&[usize]]) -> Use {
         Use {
+            original: (0..choices.len()).collect(),
             registers: choices.iter().flat_map(|r| r.iter().copied()).collect(),
             formulas: choices
                 .iter()
@@ -636,6 +718,7 @@ mod tests {
                         })
                         .collect();
                     uses.push(Use {
+                        original: (0..formulas.len()).collect(),
                         registers: formulas
                             .iter()
                             .flat_map(|f| f.registers.iter().copied())

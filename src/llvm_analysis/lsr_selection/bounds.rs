@@ -117,6 +117,7 @@ mod tests {
                         registers: vec![0, 0],
                         local: maximum,
                     }],
+                    original: vec![0],
                 })
                 .collect(),
         };
@@ -156,6 +157,7 @@ mod tests {
                             .iter()
                             .flat_map(|f| f.registers.iter().copied())
                             .collect(),
+                        original: (0..formulas.len()).collect(),
                         formulas,
                     }
                 })
