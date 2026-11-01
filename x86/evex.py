@@ -27,6 +27,7 @@ from typing import cast
 from ir.ir import Operation
 from mir.mifunction import MIFunction
 from mir.mioperation import (
+    FixedRegisterOperand,
     MIOperationName,
     MIOperationProperties,
     ReadRegister,
@@ -175,9 +176,10 @@ def x86_use_evex_forms(function: MIFunction, policy: X86Policy) -> None:
         for operation in block.operations:
             if not _extended(operation):
                 continue
+            # Without a pair the instruction is EVEX already, as VPMULLQ.
             evex = forms.get(operation.name)
-            assert evex is not None, f"{operation.name.name} has no EVEX form"
-            _retarget(operation, evex)
+            if evex is not None:
+                _retarget(operation, evex)
 
 
 def _retarget(operation: Operation, evex: MIOperationName) -> None:
@@ -200,9 +202,18 @@ def _retarget(operation: Operation, evex: MIOperationName) -> None:
 
 def _extended(operation: Operation) -> bool:
     """Whether an operand or result of `operation` is in xmm16 to xmm31."""
-    values = [*operation.results, *(operand.value for operand in operation.operands)]
-    for value in values:
-        register = assigned_register(value)
-        if register is not None and register.register_units & _EXTENDED_UNITS:
-            return True
-    return False
+    registers = [
+        assigned_register(value)
+        for value in (*operation.results, *(o.value for o in operation.operands))
+    ]
+    # An undefined source has its register in its constraint only
+    # (x86/false_dependencies.py).
+    registers += [
+        constraint.expected_register
+        for constraint in operand_constraints(operation)
+        if isinstance(constraint, FixedRegisterOperand)
+    ]
+    return any(
+        register is not None and register.register_units & _EXTENDED_UNITS
+        for register in registers
+    )

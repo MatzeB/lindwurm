@@ -210,9 +210,14 @@ def _pick_undef_source(function: MIFunction, operation: Operation) -> Register |
             return None
     # Highest first, as llc: a callee writes the low registers, and its
     # writes do not count here.
+    # xmm16 to xmm31 (x86/evex.py) only where the destination needs EVEX
+    # anyway: the source alone would cost the longer encoding.
+    candidates = constraint.register_class.members
+    if register in CLS_VR128:
+        candidates = [member for member in candidates if member in CLS_VR128]
     best, best_distance = register, -1
     destination_distance = -1
-    for candidate in reversed(constraint.register_class.members):
+    for candidate in reversed(candidates):
         distance = distance_to_last_write(
             function, operation, candidate.register_units, UNDEF_REGISTER_CLEARANCE
         )

@@ -1,8 +1,9 @@
 // RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc
 // Keep: loop invariants in xmm16 to xmm31 (ymm16 to ymm31) under AVX-512,
-// spilled around a call, and out of the reach of vroundss, which has no
-// EVEX form. evex_registers.ll is the input; cg.evex_registers.t runs
-// evex_registers_check.ll.
+// spilled around a call, out of the reach of vroundss, which has no EVEX
+// form, and in vpmullq, which is EVEX already; the undefined source of
+// vcvtsi2ss stays below xmm16. evex_registers.ll is the input;
+// cg.evex_registers.t runs evex_registers_check.ll.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -12,6 +13,8 @@ declare void @poly(ptr, ptr, ptr, i64) #0
 declare void @poly_call(ptr, ptr, ptr, i64) #0
 declare void @floor_mixed(ptr, ptr, ptr, i64) #0
 declare void @poly8(ptr, ptr, ptr, i64) #0
+declare void @mullq(ptr, ptr, ptr, i64) #0
+declare void @convert(ptr, ptr, i64) #0
 attributes #0 = { "target-features"="+avx2,+avx512f,+avx512vl,+avx512dq,+avx512bw,+sse4.1" "min-legal-vector-width"="256" }
 }
 g = import generic
@@ -837,6 +840,193 @@ func @poly8 {
 // 	decq	%rcx
 // 	jne	.LBB3_1
 // 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mullq {
+  attributes "target-features"="+avx2,+avx512f,+avx512vl,+avx512dq,+avx512bw,+sse4.1"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>, %c:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [32]
+    %4:llvm<i64> = g.iconst [-1]
+    %5:llvm<i64> = g.iconst [544]
+    %6:llvm<i64> = g.iconst [512]
+    %7:llvm<i64> = g.iconst [480]
+    %8:llvm<i64> = g.iconst [448]
+    %9:llvm<i64> = g.iconst [416]
+    %10:llvm<i64> = g.iconst [384]
+    %11:llvm<i64> = g.iconst [352]
+    %12:llvm<i64> = g.iconst [320]
+    %13:llvm<i64> = g.iconst [288]
+    %14:llvm<i64> = g.iconst [256]
+    %15:llvm<i64> = g.iconst [224]
+    %16:llvm<i64> = g.iconst [192]
+    %17:llvm<i64> = g.iconst [160]
+    %18:llvm<i64> = g.iconst [128]
+    %19:llvm<i64> = g.iconst [96]
+    %20:llvm<i64> = g.iconst [64]
+    %21:llvm<i64> = g.iconst [32]
+    %c0:llvm<<4 x i64>>, %22:state = g.load [align=8] %c, %0
+    %p1:llvm<ptr> = g.ptr_add %c, %21
+    %c1:llvm<<4 x i64>>, %23:state = g.load [align=8] %p1, %0
+    %p2:llvm<ptr> = g.ptr_add %c, %20
+    %c2:llvm<<4 x i64>>, %24:state = g.load [align=8] %p2, %0
+    %p3:llvm<ptr> = g.ptr_add %c, %19
+    %c3:llvm<<4 x i64>>, %25:state = g.load [align=8] %p3, %0
+    %p4:llvm<ptr> = g.ptr_add %c, %18
+    %c4:llvm<<4 x i64>>, %26:state = g.load [align=8] %p4, %0
+    %p5:llvm<ptr> = g.ptr_add %c, %17
+    %c5:llvm<<4 x i64>>, %27:state = g.load [align=8] %p5, %0
+    %p6:llvm<ptr> = g.ptr_add %c, %16
+    %c6:llvm<<4 x i64>>, %28:state = g.load [align=8] %p6, %0
+    %p7:llvm<ptr> = g.ptr_add %c, %15
+    %c7:llvm<<4 x i64>>, %29:state = g.load [align=8] %p7, %0
+    %p8:llvm<ptr> = g.ptr_add %c, %14
+    %c8:llvm<<4 x i64>>, %30:state = g.load [align=8] %p8, %0
+    %p9:llvm<ptr> = g.ptr_add %c, %13
+    %c9:llvm<<4 x i64>>, %31:state = g.load [align=8] %p9, %0
+    %p10:llvm<ptr> = g.ptr_add %c, %12
+    %c10:llvm<<4 x i64>>, %32:state = g.load [align=8] %p10, %0
+    %p11:llvm<ptr> = g.ptr_add %c, %11
+    %c11:llvm<<4 x i64>>, %33:state = g.load [align=8] %p11, %0
+    %p12:llvm<ptr> = g.ptr_add %c, %10
+    %c12:llvm<<4 x i64>>, %34:state = g.load [align=8] %p12, %0
+    %p13:llvm<ptr> = g.ptr_add %c, %9
+    %c13:llvm<<4 x i64>>, %35:state = g.load [align=8] %p13, %0
+    %p14:llvm<ptr> = g.ptr_add %c, %8
+    %c14:llvm<<4 x i64>>, %36:state = g.load [align=8] %p14, %0
+    %p15:llvm<ptr> = g.ptr_add %c, %7
+    %c15:llvm<<4 x i64>>, %37:state = g.load [align=8] %p15, %0
+    %p16:llvm<ptr> = g.ptr_add %c, %6
+    %c16:llvm<<4 x i64>>, %38:state = g.load [align=8] %p16, %0
+    %p17:llvm<ptr> = g.ptr_add %c, %5
+    %c17:llvm<<4 x i64>>, %39:state = g.load [align=8] %p17, %0
+    %40:state = g.state_join %22:state, %23:state, %24:state, %25:state, %26:state, %27:state, %28:state, %29:state, %30:state, %31:state, %32:state, %33:state, %34:state, %35:state, %36:state, %37:state, %38:state, %39:state
+    g.br
+    > ^loop %40, %1, %n
+  ^loop(%41:state, %lsr.iv1:llvm<i64>, %lsr.iv:llvm<i64>):
+    %scevgep1:llvm<ptr> = g.ptr_add %in, %lsr.iv1
+    %x:llvm<<4 x i64>>, %42:state = g.load [align=8] %scevgep1, %41
+    %m0:llvm<<4 x i64>> = g.mul %x, %c17
+    %a0:llvm<<4 x i64>> = g.add %m0, %c16
+    %m1:llvm<<4 x i64>> = g.mul %a0, %c15
+    %a1:llvm<<4 x i64>> = g.add %m1, %c14
+    %m2:llvm<<4 x i64>> = g.mul %a1, %c13
+    %a2:llvm<<4 x i64>> = g.add %m2, %c12
+    %m3:llvm<<4 x i64>> = g.mul %a2, %c11
+    %a3:llvm<<4 x i64>> = g.add %m3, %c10
+    %m4:llvm<<4 x i64>> = g.mul %a3, %c9
+    %a4:llvm<<4 x i64>> = g.add %m4, %c8
+    %m5:llvm<<4 x i64>> = g.mul %a4, %c7
+    %a5:llvm<<4 x i64>> = g.add %m5, %c6
+    %m6:llvm<<4 x i64>> = g.mul %a5, %c5
+    %a6:llvm<<4 x i64>> = g.add %m6, %c4
+    %m7:llvm<<4 x i64>> = g.mul %a6, %c3
+    %a7:llvm<<4 x i64>> = g.add %m7, %c2
+    %m8:llvm<<4 x i64>> = g.mul %a7, %c1
+    %a8:llvm<<4 x i64>> = g.add %m8, %c0
+    %scevgep:llvm<ptr> = g.ptr_add %out, %lsr.iv1
+    %43:state = g.store [align=8] %a8, %scevgep, %42
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %4
+    %lsr.iv.next1:llvm<i64> = g.add %lsr.iv1, %3
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %2
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %43
+    > ^loop %43, %lsr.iv.next1, %lsr.iv.next
+  ^exit(%44:state):
+    g.return
+    > ^abi_exit %44
+  ^abi_exit(%45:state):
+}
+// ```output
+// mullq:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	vmovups	(%rdx), %ymm0
+// 	vmovups	32(%rdx), %ymm1
+// 	vmovups	64(%rdx), %ymm2
+// 	vmovups	96(%rdx), %ymm3
+// 	vmovups	128(%rdx), %ymm4
+// 	vmovups	160(%rdx), %ymm5
+// 	vmovups	192(%rdx), %ymm6
+// 	vmovups	224(%rdx), %ymm7
+// 	vmovups	256(%rdx), %ymm8
+// 	vmovups	288(%rdx), %ymm9
+// 	vmovups	320(%rdx), %ymm10
+// 	vmovups	352(%rdx), %ymm11
+// 	vmovups	384(%rdx), %ymm12
+// 	vmovups	416(%rdx), %ymm13
+// 	vmovups	448(%rdx), %ymm14
+// 	vmovups	480(%rdx), %ymm15
+// 	vmovups	512(%rdx), %ymm16
+// 	vmovups	544(%rdx), %ymm17
+// 	.p2align	4
+// .LBB4_1:
+// 	vpmullq	(%rsi,%rax), %ymm17, %ymm18
+// 	vpaddq	%ymm16, %ymm18, %ymm18
+// 	vpmullq	%ymm15, %ymm18, %ymm18
+// 	vpaddq	%ymm14, %ymm18, %ymm18
+// 	vpmullq	%ymm13, %ymm18, %ymm18
+// 	vpaddq	%ymm12, %ymm18, %ymm18
+// 	vpmullq	%ymm11, %ymm18, %ymm18
+// 	vpaddq	%ymm10, %ymm18, %ymm18
+// 	vpmullq	%ymm9, %ymm18, %ymm18
+// 	vpaddq	%ymm8, %ymm18, %ymm18
+// 	vpmullq	%ymm7, %ymm18, %ymm18
+// 	vpaddq	%ymm6, %ymm18, %ymm18
+// 	vpmullq	%ymm5, %ymm18, %ymm18
+// 	vpaddq	%ymm4, %ymm18, %ymm18
+// 	vpmullq	%ymm3, %ymm18, %ymm18
+// 	vpaddq	%ymm2, %ymm18, %ymm18
+// 	vpmullq	%ymm1, %ymm18, %ymm18
+// 	vpaddq	%ymm0, %ymm18, %ymm18
+// 	vmovups	%ymm18, (%rdi,%rax)
+// 	addq	$32, %rax
+// 	decq	%rcx
+// 	jne	.LBB4_1
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @convert {
+  attributes "target-features"="+avx2,+avx512f,+avx512vl,+avx512dq,+avx512bw,+sse4.1"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [2]
+    g.br
+    > ^loop %0, %1
+  ^loop(%5:state, %i:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %scevgep1:llvm<ptr> = g.ptr_add %in, %lsr.shl1
+    %x:llvm<i32>, %6:state = g.load %scevgep1, %5
+    %f:llvm<float> = g.sitofp %x
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %out, %lsr.shl
+    %7:state = g.store %f, %scevgep, %6
+    %i.next:llvm<i64> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %i.next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %7
+    > ^loop %7, %i.next
+  ^exit(%8:state):
+    g.return
+    > ^abi_exit %8
+  ^abi_exit(%9:state):
+}
+// ```output
+// convert:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	.p2align	4
+// .LBB5_1:
+// 	vcvtsi2ssl	(%rsi,%rax,4), %xmm15, %xmm0
+// 	vmovss	%xmm0, (%rdi,%rax,4)
+// 	incq	%rax
+// 	cmpq	%rax, %rdx
+// 	jne	.LBB5_1
 // 	retq
 // 	.cfi_endproc
 // ```

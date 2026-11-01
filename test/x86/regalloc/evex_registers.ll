@@ -376,4 +376,99 @@ exit:
   ret void
 }
 
+; Eighteen invariant vectors multiplied in by vpmullq, an instruction that
+; is EVEX already and takes ymm16 to ymm31 without a VEX pair.
+define void @mullq(ptr %out, ptr %in, ptr %c, i64 %n) #0 {
+entry:
+  %c0 = load <4 x i64>, ptr %c, align 8
+  %p1 = getelementptr <4 x i64>, ptr %c, i64 1
+  %c1 = load <4 x i64>, ptr %p1, align 8
+  %p2 = getelementptr <4 x i64>, ptr %c, i64 2
+  %c2 = load <4 x i64>, ptr %p2, align 8
+  %p3 = getelementptr <4 x i64>, ptr %c, i64 3
+  %c3 = load <4 x i64>, ptr %p3, align 8
+  %p4 = getelementptr <4 x i64>, ptr %c, i64 4
+  %c4 = load <4 x i64>, ptr %p4, align 8
+  %p5 = getelementptr <4 x i64>, ptr %c, i64 5
+  %c5 = load <4 x i64>, ptr %p5, align 8
+  %p6 = getelementptr <4 x i64>, ptr %c, i64 6
+  %c6 = load <4 x i64>, ptr %p6, align 8
+  %p7 = getelementptr <4 x i64>, ptr %c, i64 7
+  %c7 = load <4 x i64>, ptr %p7, align 8
+  %p8 = getelementptr <4 x i64>, ptr %c, i64 8
+  %c8 = load <4 x i64>, ptr %p8, align 8
+  %p9 = getelementptr <4 x i64>, ptr %c, i64 9
+  %c9 = load <4 x i64>, ptr %p9, align 8
+  %p10 = getelementptr <4 x i64>, ptr %c, i64 10
+  %c10 = load <4 x i64>, ptr %p10, align 8
+  %p11 = getelementptr <4 x i64>, ptr %c, i64 11
+  %c11 = load <4 x i64>, ptr %p11, align 8
+  %p12 = getelementptr <4 x i64>, ptr %c, i64 12
+  %c12 = load <4 x i64>, ptr %p12, align 8
+  %p13 = getelementptr <4 x i64>, ptr %c, i64 13
+  %c13 = load <4 x i64>, ptr %p13, align 8
+  %p14 = getelementptr <4 x i64>, ptr %c, i64 14
+  %c14 = load <4 x i64>, ptr %p14, align 8
+  %p15 = getelementptr <4 x i64>, ptr %c, i64 15
+  %c15 = load <4 x i64>, ptr %p15, align 8
+  %p16 = getelementptr <4 x i64>, ptr %c, i64 16
+  %c16 = load <4 x i64>, ptr %p16, align 8
+  %p17 = getelementptr <4 x i64>, ptr %c, i64 17
+  %c17 = load <4 x i64>, ptr %p17, align 8
+  br label %loop
+
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]
+  %pin = getelementptr <4 x i64>, ptr %in, i64 %i
+  %x = load <4 x i64>, ptr %pin, align 8
+  %m0 = mul <4 x i64> %x, %c17
+  %a0 = add <4 x i64> %m0, %c16
+  %m1 = mul <4 x i64> %a0, %c15
+  %a1 = add <4 x i64> %m1, %c14
+  %m2 = mul <4 x i64> %a1, %c13
+  %a2 = add <4 x i64> %m2, %c12
+  %m3 = mul <4 x i64> %a2, %c11
+  %a3 = add <4 x i64> %m3, %c10
+  %m4 = mul <4 x i64> %a3, %c9
+  %a4 = add <4 x i64> %m4, %c8
+  %m5 = mul <4 x i64> %a4, %c7
+  %a5 = add <4 x i64> %m5, %c6
+  %m6 = mul <4 x i64> %a5, %c5
+  %a6 = add <4 x i64> %m6, %c4
+  %m7 = mul <4 x i64> %a6, %c3
+  %a7 = add <4 x i64> %m7, %c2
+  %m8 = mul <4 x i64> %a7, %c1
+  %a8 = add <4 x i64> %m8, %c0
+  %pout = getelementptr <4 x i64>, ptr %out, i64 %i
+  store <4 x i64> %a8, ptr %pout, align 8
+  %i.next = add i64 %i, 1
+  %done = icmp eq i64 %i.next, %n
+  br i1 %done, label %exit, label %loop
+
+exit:
+  ret void
+}
+
+; The source of vcvtsi2ss that only the upper lanes come from, which the
+; false dependency breaking picks, stays in xmm0 to xmm15 with the
+; destination there: xmm16 to xmm31 would need the EVEX opcode.
+define void @convert(ptr %out, ptr %in, i64 %n) #0 {
+entry:
+  br label %loop
+
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]
+  %pin = getelementptr i32, ptr %in, i64 %i
+  %x = load i32, ptr %pin
+  %f = sitofp i32 %x to float
+  %pout = getelementptr float, ptr %out, i64 %i
+  store float %f, ptr %pout
+  %i.next = add i64 %i, 1
+  %done = icmp eq i64 %i.next, %n
+  br i1 %done, label %exit, label %loop
+
+exit:
+  ret void
+}
+
 attributes #0 = { "target-features"="+avx2,+avx512f,+avx512vl,+avx512dq,+avx512bw,+sse4.1" "min-legal-vector-width"="256" }

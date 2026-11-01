@@ -239,7 +239,10 @@ same from the other side, in three steps:
   edge passes to a block argument, back to xmm0 to xmm15, a tied operand
   with its result.
 - Last of all, `x86_use_evex_forms()` gives an instruction that allocation
-  put in xmm16 to xmm31 its EVEX opcode. The assembly is the same:
+  put in xmm16 to xmm31 its EVEX opcode, counting the source a conversion's
+  undefined upper lanes were fixed to (doc/false_dependencies.md). An
+  instruction without a pair there, such as `vpmullq`, is EVEX already and
+  stays as it is. The assembly is the same:
   `vaddss %xmm17, %xmm1, %xmm2` is what the assembler encodes as EVEX.
   False dependencies are broken with `vpxord` there (AVX512_128_SET0),
   which needs only VL where an EVEX `vxorps` would need DQ.

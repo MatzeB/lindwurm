@@ -81,7 +81,11 @@ their results only (above): a callee writes its own registers from the bottom
 of the class, so a low register the caller never writes may well have been
 written just before the return. Misc/mandel converts a column right after the
 `hypot` of the previous point and took `%xmm4` as the cold source, which
-`hypot` writes: every point waited for the previous one. A conversion into the low half
+`hypot` writes: every point waited for the previous one. On AVX-512 the
+class includes xmm16 to xmm31 (`x86/evex.py`, doc/x86_vectors.md); the
+search stays below them while the destination does, since a source there
+would need the longer EVEX encoding, and `x86_use_evex_forms()` gives the
+EVEX opcode to a conversion whose fixed source is up there. A conversion into the low half
 of a YMM value writes the XMM register inside the YMM one it is assigned
 (`x.vr256<sub_xmm>`), and that XMM register is its destination here. A register untouched in the loop
 can supply all its conversions without a zero in each iteration. The distance
