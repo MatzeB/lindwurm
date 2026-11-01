@@ -5,8 +5,9 @@ the one block outside the loop that enters it and branches nowhere else; a
 single latch; and exit blocks that only the loop reaches. It adds blocks as
 `SplitBlockPredecessors()` does, with phis taking the values that arrive
 along the edges moved; where those are all one value, constants equal by
-their contents included, the phi takes it and the new block gets none. It counts edges, not blocks: a predecessor that
-branches to the header twice still needs a preheader or latch of its own. It
+their contents included, the phi takes it and the new block gets none. It
+counts edges, not blocks: a predecessor that branches to the header twice
+still needs a preheader or latch of its own. It
 declines where a predecessor ends in something other than `br` or `switch`,
 whose edges it cannot move, and checks that before it changes anything.
 

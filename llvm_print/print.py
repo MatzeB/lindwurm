@@ -1525,7 +1525,6 @@ def print_alias_or_ifunc(
     out.write("\n")
 
 
-
 def _print_group_reference(out: _PrintContext, group: AttributeGroup) -> None:
     """` #N`, unless the group has no attributes: LLVM reads a reference to
     a group never defined as one without any, and prints none."""
