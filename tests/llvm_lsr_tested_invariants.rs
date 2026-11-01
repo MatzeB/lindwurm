@@ -278,6 +278,7 @@ fn the_primary_pipeline_preserves_the_previously_tested_remainder() {
 }
 
 #[test]
+#[ignore = "Pins reuse of a guarded value built from an enclosing recurrence; Python excludes every node with a recurrence"]
 fn guarded_enclosing_reads_keep_phase_and_guard_context_in_the_cache() {
     let nested = &SOURCE[SOURCE.find("define i8 @nested(").unwrap()..];
     let source = format!(

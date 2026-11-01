@@ -208,7 +208,10 @@ impl ExpressionExpander<'_, '_, '_> {
     }
     pub(super) fn tested_value(&self, key: Key) -> Result<Option<ValueId>, ExpansionError> {
         let post = &self.options[key.options].post_increment;
-        if matches!(self.nodes.node(key.node).kind, Kind::Counter { header, .. } if post.contains(&header))
+        // Python only remembers nodes without a recurrence, an enclosing
+        // loop's included.
+        if self.nodes.contains_counter(key.node)
+            || matches!(self.nodes.node(key.node).kind, Kind::Counter { header, .. } if post.contains(&header))
             || self.nodes.children_read_post_increment(key.node, post)
         {
             return Ok(None);
