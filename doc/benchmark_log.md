@@ -83,7 +83,7 @@ BMI2, 12 files change in 15 functions, 14 shorter (static instructions):
 OpenSSL's `ossl_x25519` (3,126 to 2,783), curve448's `ossl_gf_mul` (-44),
 `ossl_gf_sqr` (-24) and `ossl_gf_mulw_unsigned` (-18) and `fe51_mul`
 (-15) by MULX, zlib's `inflate` (-42) by BZHI, zstd's `ZSTD_XXH32_digest`
-and ClamAV's `LAME_decrypt` (-4 each). curve448's `sc_montmul` is 4 longer
+and ClamAV's `LAME_decrypt` (-4 each) by RORX from memory. curve448's `sc_montmul` is 4 longer
 with two more spill slots: each limb of one factor is copied into RDX for
 the products it shares with the other factor's limbs, as in llc's code
 (TODO.md, "BMI2: what is left").
