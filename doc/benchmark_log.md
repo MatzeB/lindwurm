@@ -48,6 +48,104 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-11-01: round lead — signed dword indices for AES gathers
+
+Implementation `a7831942`, branch `codex_2_round_leads`, against main
+`92ce147d`; llc 23.1.0 `-O3`, the same clang 23.1.0 `-O3 -march=native`
+IR, compilerbench `243e31d`. DynamoRIO instruction counts only, no perf or
+wall-time measurements; `nice -n 19 taskset -c 4-15`, `-j 4`. The compiler
+content hashes are `cc8b542eda9b86af` before and `f96053db51bd2d84` after;
+regenerated tables match, and only `isel/gather.py` differs. The AES IR
+SHA-256 is `30570dee4a3b3e6f21e0af8c8831ab1919af8fddb72690aa6e03b2967e62abc8`,
+identical to the saved lead input.
+
+The index GEP reads `zext nneg <4 x i32>` byte indices. Gather formation
+retained the qword type, so the selector correctly picked `vpgatherqd`
+and vector legalization materialized `vpmovzxdq`. A negative source lane
+is poison under `nneg`; using its signed dword representation preserves
+all defined addresses. Shared sign-bit analysis also proves other bounded
+indices safe. Unrestricted unsigned i32 indices remain qwords.
+
+One extracted hot-round lookup, from `cg_test.py`'s assembly:
+
+```asm
+# Before: byte extraction, widening, qword-index gather.
+vpsrld       $16, %xmm4, %xmm0
+vandps       %xmm3, %xmm0, %xmm0
+vpshufd      $78, %xmm0, %xmm0
+vpmovzxdq    %xmm0, %ymm0
+# mask/destination setup omitted
+vpgatherqd   %xmm5, (%r11,%ymm0,4), %xmm2
+
+# After: the same extracted dword goes straight to vpgatherdd.
+vpsrld       $16, %xmm4, %xmm0
+vandps       %xmm3, %xmm0, %xmm0
+vpshufd      $78, %xmm0, %xmm0
+# mask/destination setup omitted
+vpgatherdd   %xmm5, (%r11,%xmm0,4), %xmm2
+```
+
+llc combines the byte selection, zero fill and lane permutation into
+`vpshufb` before `vpgatherdd`; that remaining extraction opportunity is in
+TODO.md. This change fixes index width without an AES-specific rule.
+The extracted function's static count is 212 to 203 instructions, versus
+llc's 190. It loses eight widenings and its `vzeroupper`; the gather forms
+change from qword to dword indices.
+
+All 22 OpenSSL workloads pass their committed references in all three
+configurations; all 699 units compile. Executed main-image instructions,
+including executed alignment nops:
+
+| Scope | Before | After | llc | After - before |
+| --- | ---: | ---: | ---: | ---: |
+| OpenSSL, sum of workloads | 164,180,379,386 | 161,968,481,264 | 156,827,838,711 | -2,211,898,122 (-1.347%) |
+| aes-256-cbc: AES_encrypt | 2,217,778,388 | 2,009,370,167 | 1,722,317,334 | -208,408,221 |
+| aes-256-cbc: AES_decrypt | 2,190,246,540 | 1,981,838,880 | 1,679,057,940 | -208,407,660 |
+| aes-128-cbc: AES_encrypt | 1,714,454,228 | 1,568,961,527 | 1,368,417,534 | -145,492,701 |
+| aes-256-gcm: AES_encrypt | 4,990,069,628 | 4,521,144,677 | 3,875,266,914 | -468,924,951 |
+
+The full functions-longer ledger has **no growing or missing functions**.
+Only `AES_encrypt` (-1,857,987,642), `AES_decrypt` (-353,899,800) and
+`AES_set_decrypt_key` (-10,680) change across the workloads; every other
+function's executed count is identical. The class delta is entirely vector
+instructions. Whole-process Ir is 164,992,990,973 to 162,781,092,816; its
+additional difference of 35 instructions is outside the executable.
+
+Static bytes, excluding alignment padding, counted once for the common
+OpenSSL executable rather than once per workload:
+
+| Scope | Before | After | llc |
+| --- | ---: | ---: | ---: |
+| All objects | 1,925,450 | 1,925,321 | 1,533,952 |
+| AES_encrypt | 970 | 927 | 889 |
+| AES_decrypt | 915 | 872 | 828 |
+| AES_set_decrypt_key | 388 | 345 | 349 |
+
+Assembly guard: 180 cached LLVM benchmark units are byte-identical. Of the
+699 OpenSSL units, 698 are byte-identical; only `crypto/aes/aes_core.c`
+changes, in the three functions above. Hand-written `.ll`/`.mi` fixtures
+cover `nneg`, known byte bounds, signed negative indices and unrestricted
+unsigned values above the signed dword limit, with scalar volatile-read
+oracles compiled independently by llpc and llc. Lint and the full tests
+pass (9,416 passed, 517 skipped); existing goldens are unchanged.
+
+Preparation initially used the ordinary bench CLI. It reassembled every
+unit for every workload. The completed run used an archived analysis
+wrapper to memoize only linking, static counts and object-size metadata:
+for each configuration, independently built CBC and CTR executables and
+all 699 objects agreed byte for byte; reused links require the exact
+ordered assembly hashes. The new run uses the same assembly artifacts and
+environment identities. Native output checks and DynamoRIO collection are
+unchanged; no units from another compiler are substituted. Full executable
+and object hashes are retained in `link-cache-proof.json`.
+
+Reports and scripts: `~/bench_reports_keep/codex2_round_leads/lead1/`, with
+the branch summary at `~/bench_reports_keep/codex2_round_leads.md`. The
+125-workload default LLVM run was queued but **never started**: the user
+asked to leave broad runs for small fixes to the orchestrator. Subsequent
+leads use focused reproductions and affected workloads unless requested
+otherwise. These are instruction-count gains, not cycle measurements.
+
 ## 2026-11-01: full round, llpc against llc -O3 on main 919dcbac
 
 The second full round of the LLVM 23 series, the first with the

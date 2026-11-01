@@ -881,6 +881,10 @@ vector of absolute row addresses.
   of its low dword reproduces the original value. This covers masked byte
   indices without an explicit `nneg` promise. An unrestricted unsigned
   i32 index must remain a qword: its bit 31 is data, not a sign bit.
+  Choose the width while forming `g.gather`, before vector legalization
+  fixes the register pieces. The selector picks its gather form from that
+  index type; narrowing after splitting would retain the unnecessary
+  extensions and could miss the wider dword-index chunks.
   A difference of two zero-extended integers narrower than i32 also fits
   a signed dword index. Its extensions and subtraction stay in i32;
   arbitrary unsigned i32 differences still require qword indices.
