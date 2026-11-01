@@ -48,6 +48,144 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-11-01: round lead — memory additions retain carry flags
+
+Implementation `bb05a17b`, `codex_2_round_leads`, after `5dcc20b4`. Compiler
+content changes from `f96053db51bd2d84` to `7c70f9cb88d0f10e`; LLVM 23.1.0,
+the same extracted OpenSSL `bn_mul_add_words` IR as the investigation below.
+No allocator changes. The scaled-mask CMOV prototype below remains rejected.
+
+A stored sum observed only through carry now becomes ADD on memory. The
+matcher accepts unsigned comparisons of the sum with an addend, including
+reversed and no-carry forms; the loaded addend may also feed those flag-only
+comparisons. `_add_carry_flags()` asks for the memory form before selecting
+a register ADD. The existing state-contraction and scheduler unfolding hooks
+preserve ordering and reconstruct flags when needed. Extra value uses,
+atomic/volatile accesses and intervening stores still prevent contraction;
+this addition covers native 32- and 64-bit arithmetic, not promoted byte/word
+carries or SUB borrow.
+
+The focused test with an inline `clc` confirms that repair preserves the
+original addends, writes the result, then recomputes register ADD flags
+after the clobber.
+A separate case observes both CF and ZF from the memory update. New
+hand-written `.ll`/`.mi` tests check stored values, carries, mirrored/inverted
+conditions, partial-width stores, extra uses and barriers against wider
+arithmetic; both llpc and independently compiled llc oracles pass.
+`--check-regalloc` also passes on the extracted function.
+
+As requested after the broad-run scope change, validation uses only the
+extracted function and the fixed LLVM driver from the preceding experiment:
+20,000 calls at each limb count, a fixed multiplier/data and an independent
+i128 multiplication/addition oracle. Standard bench.py, baseline/current/llc,
+DynamoRIO, `-e ''`, `nice -n 19 taskset -c 4-15`, `-j 1`. No timings, default
+set or full OpenSSL workload rerun. Executed function counts include padding:
+
+| Limbs | Baseline | Memory ADD | llc | Change |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 1,180,000 | 1,100,000 | 980,000 | -80,000 (-6.78%) |
+| 3 | 2,260,000 | 2,120,000 | 1,960,000 | -140,000 (-6.19%) |
+| 4 | 2,620,000 | 2,460,000 | 2,340,000 | -160,000 (-6.11%) |
+| 64 | 34,120,000 | 31,560,000 | 30,840,000 | -2,560,000 (-7.50%) |
+
+Every result and returned carry matches the oracle in all configurations.
+Only `bn_mul_add_words` changes executed count; no function grows in any
+focused case. At 64 limbs its non-stack loads halve from 2,560,000 to
+1,280,000; 1,280,000 separate stores become as many RMW operations. Static
+instructions fall from 240 to 224 and bytes from 831 to 773 (llc: 201, 706).
+`bench_diff.py compile` confirms the extracted function's class changes.
+
+Lint and full tests pass (9,422 passed, 521 skipped). The only existing
+golden change is the hand-written `carry_idiom_asm.mi` loop's load/ADD/store
+becoming ADD on memory; new captures also cover flag repair and nonfolding
+boundaries. The broad benchmark decision stays with the orchestrator: these
+focused results establish the mechanism, not suite-wide performance.
+
+Evidence, frozen compiler identities, native oracle, assembly and reports:
+`~/bench_reports_keep/codex2_round_leads/lead2/rmw/`. Remaining scaled-mask
+selection needs a profitability rule that accounts for its live constant and
+entry preservation; the rejected trial below records that cost boundary.
+
+## 2026-11-01: round lead — scaled carry CMOV trial not retained
+
+After `5dcc20b4`, with compiler content `f96053db51bd2d84`, the current
+OpenSSL `bn_mul_add_words` still has the saved round's gap. Reusing the
+already completed modexp profile, it executes 17,390,559,759 instructions
+versus llc's 15,703,690,953 (+10.7%). The earlier carry-idiom work already
+selects the ordinary carry additions as ADC; this is not a missing ADC
+for every comparison.
+
+The extracted function, compiled by `cg_test.py` and llc 23.1.0 `-O3`,
+shows two remaining mechanisms:
+
+```asm
+# llpc's scaled carry: three instructions in the loop.
+xorl   %r15d, %r15d
+addq   %r14, %r11
+setb   %r15b
+# unrelated product/high-half work
+shlq   $32, %r15
+
+# llc: a shared mask register and two instructions per scaled carry.
+addq   %r11, %r15
+movl   $0, %r12d
+cmovbq %r8, %r12
+
+# Stored sum and its carry, llpc versus llc.
+# llpc
+movq   (%rdi), %rbx
+addq   %rbx, %r9
+adcq   %r15, %r14
+movq   %r9, (%rdi)
+# llc
+addq   %rax, (%rdi)
+adcq   %r12, %r11
+```
+
+The baseline stored-sum fold fails eligibility: `_match_read_modify_write()` permits
+only comparisons with zero among the sum's other readers, and demands a
+single-use loaded value. The carry comparison reads an addend instead.
+Furthermore `_add_carry_flags()` selects the sum as a register ADD before
+such a store can claim it. A proper change needs CF-aware RMW matching and
+flag selection, including scheduler repair for a producer with no register
+sum; dropping users from the eligibility checks would not establish safety.
+
+A general selector prototype matched a single-use zero-extended integer
+comparison shifted into the upper dword, using CMOV on CF or its inverse.
+It kept arbitrary boolean inputs, shared extensions, small shifts and signed
+conditions on the existing path. Hand-written runtime cases, the existing
+carry oracle, and `--check-regalloc` on the extracted function passed.
+The full prototype run had only the expected literal assembly mismatch in
+`carry_idiom_asm.mi` (9,421 passed, 520 skipped); its changed golden was not
+retained.
+
+Focused counts only: the extracted function plus a hand-written LLVM IR
+driver, 20,000 calls per input size, a fixed multiplier and data, checked
+against an independent i128 multiplication/addition oracle. One standard
+bench.py invocation per size, baseline/prototype/llc, DynamoRIO under
+`nice -n 19 taskset -c 4-15`, `-j 1`, `-e ''`. No whole-suite or default-set
+run, no timing. Function counts include executed padding:
+
+| Limbs | Baseline | CMOV prototype | llc | Prototype - baseline |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 1,180,000 | 1,240,000 | 980,000 | +60,000 (+5.08%) |
+| 3 | 2,260,000 | 2,320,000 | 1,960,000 | +60,000 (+2.65%) |
+| 4 | 2,620,000 | 2,580,000 | 2,340,000 | -40,000 (-1.53%) |
+| 64 | 34,120,000 | 32,880,000 | 30,840,000 | -1,240,000 (-3.63%) |
+
+All outputs and returned carries match the oracle in all configurations.
+The prototype makes the mask loop-invariant, removing a shift per limb,
+but its live register adds a callee-save and setup costs. Static instructions
+increase from 240 to 241 and bytes from 831 to 866 (llc: 201, 706).
+Long-input instruction savings therefore do not justify a blanket rewrite:
+short inputs regress, and the register/entry cost needs a profitability rule.
+No allocator changes or OpenSSL-specific size heuristic were attempted.
+
+The CMOV prototype is **reverted**, returning to compiler content
+`f96053db51bd2d84` before the separate memory-add change above. TODO.md keeps
+the scaled-mask profitability lead; the memory-add follow-up is independent. Reproducers, the rejected patch, frozen identities and all
+focused reports are in `~/bench_reports_keep/codex2_round_leads/lead2/`.
+
 ## 2026-11-01: round lead — signed dword indices for AES gathers
 
 Implementation `a7831942`, branch `codex_2_round_leads`, against main
