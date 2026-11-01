@@ -30,6 +30,7 @@ from isel.expand import (
     expand_abs_difference,
     expand_byte_funnel_shift,
     expand_constant_expression,
+    expand_deposit_extract,
     expand_fmuladd,
     expand_integer_intrinsic,
     expand_is_fpclass,
@@ -267,6 +268,22 @@ def _lower_ctpop(ctx: RewriteContext, operation: Operation, policy: X86Policy) -
         # `popcnt` (`_ctpop()` in x86/isel/_isel_intrinsics.py).
         return False
     return _expand_intrinsic(ctx, operation, expand_integer_intrinsic)
+
+
+def _lower_deposit_extract(
+    ctx: RewriteContext, operation: Operation, policy: X86Policy
+) -> bool:
+    name = callee_name(operation)
+    typ = g.call_properties(operation).function_type.return_type
+    if (
+        X86Feature.FeatureBMI2 in policy.features
+        and isinstance(typ, IntegerType)
+        and typ.bits in (8, 16, 32, 64)
+        and name.endswith(f".i{typ.bits}")
+    ):
+        # `pdep`/`pext` (`_deposit_extract()` in x86/isel/_isel_intrinsics.py).
+        return False
+    return _expand_intrinsic(ctx, operation, expand_deposit_extract)
 
 
 def _expand_intrinsic(
@@ -1019,6 +1036,10 @@ def x86_lowering_rules(policy: X86Policy) -> tuple[RewriteRule[RewriteContext], 
         R_LOWER_MINMAX,
         RewriteRule(
             partial(_lower_ctpop, policy=policy), callee_prefixes=("llvm.ctpop.",)
+        ),
+        RewriteRule(
+            partial(_lower_deposit_extract, policy=policy),
+            callee_prefixes=("llvm.pdep.", "llvm.pext."),
         ),
         R_EXPAND_BITREVERSE,
         R_EXPAND_SATURATING,

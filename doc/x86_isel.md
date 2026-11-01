@@ -1262,6 +1262,24 @@ for one variable, which it does, where llc calls again.
   the memory operand. `llvm.x86.bmi.bzhi.32`/`.64`, which only code
   compiled for BMI2 calls, is `bzhi`, and `llvm.x86.bmi.bextr.32`/`.64`,
   for BMI, is `bextr`.
+- **`llvm.pdep` and `llvm.pext`**, into which LLVM 23 upgrades the
+  `llvm.x86.bmi.pdep`/`pext` intrinsics, are BMI2's `pdep` and `pext` of
+  i32 and i64. As LLVM promotes them, i8 and i16 use the 32-bit forms: PDEP
+  deposits the source's low bits at the mask's set bits in order, so mask
+  bits above the width only fill result bits nobody reads and the operands
+  go in as they are; PEXT packs the selected bits from the bottom, where a
+  stray mask bit above the width would land among the low ones, so its mask
+  is zero-extended. A full-width load of the mask that only the call reads
+  is the memory operand, the call moving to the load's state; the source has
+  no memory form. LLVM's `TuningSlowPDEP`/`TuningSlowPEXT` (Excavator, Zen 1
+  and 2, where both are microcoded and take a time that grows with the
+  mask's set bits) only stop it from vectorizing them: scalar calls still
+  get the instructions, and so they do here. Without BMI2,
+  x86/isel/lower_generic.py expands them as LLVM's `expandPDEP()` and
+  `expandPEXT()` do (Hacker's Delight 7-4 and 7-5, in isel/expand.py):
+  log2(width) rounds that each move the bits that travel an odd multiple of
+  a power of two, their masks from the parallel suffix XOR of the mask's
+  complement (LLVM's `clmul(x, -1)`); the code is as long as llc's.
 - **Lowest-bit and highest-bit-index idioms**: for scalar i32/i64,
   `x & (x - 1)` selects BMI's BLSR when the decrement has one use. Both
   AND operand orders, `add x, -1` (either order) and `sub x, 1` match.

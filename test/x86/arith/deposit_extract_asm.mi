@@ -1,0 +1,673 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc
+// Keep: pdep and pext as BMI2 PDEP and PEXT, of i8 and i16 in 32 bits, with
+// a full-width mask load folded; without BMI2, LLVM's expansion.
+// deposit_extract.ll is the input; cg.deposit_extract.t runs
+// deposit_extract_check.ll.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i8 @pdep8(i8, i8) #0
+declare i16 @pdep16(i16, i16) #0
+declare i32 @pdep32(i32, i32) #0
+declare i64 @pdep64(i64, i64) #0
+declare i8 @pext8(i8, i8) #0
+declare i16 @pext16(i16, i16) #0
+declare i32 @pext32(i32, i32) #0
+declare i64 @pext64(i64, i64) #0
+declare i8 @pdep8_soft(i8, i8) #1
+declare i64 @pdep64_soft(i64, i64) #1
+declare i32 @pext32_soft(i32, i32) #1
+declare i32 @pdep32_mask_load(i32, ptr) #0
+declare i64 @pext64_mask_load(i64, ptr) #0
+declare i64 @pdep64_source_load(ptr, i64) #0
+declare i16 @pext16_mask_load(i16, ptr) #0
+declare i64 @pext64_store_between(i64, ptr) #0
+declare i32 @pext32_volatile_mask(i32, ptr) #0
+declare i32 @pext32_constant_mask(i32) #0
+declare i8 @llvm.pdep.i8(i8, i8)
+declare i16 @llvm.pdep.i16(i16, i16)
+declare i32 @llvm.pdep.i32(i32, i32)
+declare i64 @llvm.pdep.i64(i64, i64)
+declare i8 @llvm.pext.i8(i8, i8)
+declare i16 @llvm.pext.i16(i16, i16)
+declare i32 @llvm.pext.i32(i32, i32)
+declare i64 @llvm.pext.i64(i64, i64)
+attributes #0 = { nounwind "target-features"="+bmi2" }
+attributes #1 = { nounwind }
+}
+g = import generic
+func @pdep8 {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i8>, %m:llvm<i8>):
+    %1:state = g.arbitrary [state]
+    %r:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.pdep.i8", function_type=llvm<"i8 (i8, i8)">] %x, %m, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i8>):
+}
+// ```output
+// pdep8:
+// 	pdepl	%esi, %edi, %eax
+// 	retq
+// ```
+func @pdep16 {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i16>, %m:llvm<i16>):
+    %1:state = g.arbitrary [state]
+    %r:llvm<i16>, %2:state = g.builtin_call [callee_name="llvm.pdep.i16", function_type=llvm<"i16 (i16, i16)">] %x, %m, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i16>):
+}
+// ```output
+// pdep16:
+// 	pdepl	%esi, %edi, %eax
+// 	retq
+// ```
+func @pdep32 {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i32>, %m:llvm<i32>):
+    %1:state = g.arbitrary [state]
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.pdep.i32", function_type=llvm<"i32 (i32, i32)">] %x, %m, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// pdep32:
+// 	pdepl	%esi, %edi, %eax
+// 	retq
+// ```
+func @pdep64 {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i64>, %m:llvm<i64>):
+    %1:state = g.arbitrary [state]
+    %r:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.pdep.i64", function_type=llvm<"i64 (i64, i64)">] %x, %m, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// pdep64:
+// 	pdepq	%rsi, %rdi, %rax
+// 	retq
+// ```
+func @pext8 {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i8>, %m:llvm<i8>):
+    %1:state = g.arbitrary [state]
+    %r:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.pext.i8", function_type=llvm<"i8 (i8, i8)">] %x, %m, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i8>):
+}
+// ```output
+// pext8:
+// 	movzbl	%sil, %esi
+// 	pextl	%esi, %edi, %eax
+// 	retq
+// ```
+func @pext16 {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i16>, %m:llvm<i16>):
+    %1:state = g.arbitrary [state]
+    %r:llvm<i16>, %2:state = g.builtin_call [callee_name="llvm.pext.i16", function_type=llvm<"i16 (i16, i16)">] %x, %m, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i16>):
+}
+// ```output
+// pext16:
+// 	movzwl	%si, %esi
+// 	pextl	%esi, %edi, %eax
+// 	retq
+// ```
+func @pext32 {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i32>, %m:llvm<i32>):
+    %1:state = g.arbitrary [state]
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.pext.i32", function_type=llvm<"i32 (i32, i32)">] %x, %m, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// pext32:
+// 	pextl	%esi, %edi, %eax
+// 	retq
+// ```
+func @pext64 {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i64>, %m:llvm<i64>):
+    %1:state = g.arbitrary [state]
+    %r:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.pext.i64", function_type=llvm<"i64 (i64, i64)">] %x, %m, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// pext64:
+// 	pextq	%rsi, %rdi, %rax
+// 	retq
+// ```
+func @pdep8_soft {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i8>, %m:llvm<i8>):
+    %1:state = g.arbitrary [state]
+    %r:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.pdep.i8", function_type=llvm<"i8 (i8, i8)">] %x, %m, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i8>):
+}
+// ```output
+// pdep8_soft:
+// 	movl	%esi, %eax
+// 	notl	%eax
+// 	shll	$1, %eax
+// 	movl	%eax, %ecx
+// 	shll	$1, %ecx
+// 	xorl	%eax, %ecx
+// 	movl	%ecx, %edx
+// 	shll	$2, %edx
+// 	xorl	%edx, %ecx
+// 	movl	%ecx, %edx
+// 	shll	$4, %edx
+// 	xorl	%edx, %ecx
+// 	movl	%ecx, %edx
+// 	notl	%edx
+// 	andl	%edx, %eax
+// 	movl	%eax, %edx
+// 	shll	$1, %edx
+// 	xorl	%eax, %edx
+// 	movl	%edx, %r8d
+// 	shll	$2, %r8d
+// 	xorl	%r8d, %edx
+// 	movl	%edx, %r8d
+// 	shll	$4, %r8d
+// 	xorl	%r8d, %edx
+// 	movl	%edx, %r8d
+// 	notl	%r8d
+// 	andl	%r8d, %eax
+// 	movl	%eax, %r8d
+// 	shll	$1, %r8d
+// 	xorl	%r8d, %eax
+// 	movl	%eax, %r8d
+// 	shll	$2, %r8d
+// 	xorl	%r8d, %eax
+// 	movl	%eax, %r8d
+// 	shll	$4, %r8d
+// 	xorl	%r8d, %eax
+// 	andl	%esi, %ecx
+// 	movzbl	%cl, %r8d
+// 	shrl	$1, %r8d
+// 	movl	%esi, %r9d
+// 	xorl	%ecx, %r9d
+// 	orl	%r8d, %r9d
+// 	andl	%r9d, %edx
+// 	xorl	%edx, %r9d
+// 	movzbl	%dl, %r8d
+// 	shrl	$2, %r8d
+// 	orl	%r8d, %r9d
+// 	andl	%r9d, %eax
+// 	movl	%eax, %r8d
+// 	notl	%r8d
+// 	andl	%edi, %r8d
+// 	shll	$4, %edi
+// 	andl	%edi, %eax
+// 	orl	%r8d, %eax
+// 	movl	%edx, %edi
+// 	notl	%edi
+// 	andl	%eax, %edi
+// 	shll	$2, %eax
+// 	andl	%edx, %eax
+// 	orl	%edi, %eax
+// 	movl	%ecx, %edx
+// 	notl	%edx
+// 	andl	%eax, %edx
+// 	shll	$1, %eax
+// 	andl	%ecx, %eax
+// 	orl	%edx, %eax
+// 	andl	%esi, %eax
+// 	retq
+// ```
+func @pdep64_soft {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i64>, %m:llvm<i64>):
+    %1:state = g.arbitrary [state]
+    %r:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.pdep.i64", function_type=llvm<"i64 (i64, i64)">] %x, %m, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// pdep64_soft:
+// 	pushq	%rbx
+// 	movq	%rsi, %rax
+// 	notq	%rax
+// 	addq	%rax, %rax
+// 	leaq	(%rax,%rax), %rcx
+// 	xorq	%rax, %rcx
+// 	leaq	(,%rcx,4), %rdx
+// 	xorq	%rdx, %rcx
+// 	movq	%rcx, %rdx
+// 	shlq	$4, %rdx
+// 	xorq	%rdx, %rcx
+// 	movq	%rcx, %rdx
+// 	shlq	$8, %rdx
+// 	xorq	%rdx, %rcx
+// 	movq	%rcx, %rdx
+// 	shlq	$16, %rdx
+// 	xorq	%rdx, %rcx
+// 	movq	%rcx, %rdx
+// 	shlq	$32, %rdx
+// 	xorq	%rdx, %rcx
+// 	movq	%rcx, %rdx
+// 	notq	%rdx
+// 	andq	%rdx, %rax
+// 	leaq	(%rax,%rax), %rdx
+// 	xorq	%rax, %rdx
+// 	leaq	(,%rdx,4), %r8
+// 	xorq	%r8, %rdx
+// 	movq	%rdx, %r8
+// 	shlq	$4, %r8
+// 	xorq	%r8, %rdx
+// 	movq	%rdx, %r8
+// 	shlq	$8, %r8
+// 	xorq	%r8, %rdx
+// 	movq	%rdx, %r8
+// 	shlq	$16, %r8
+// 	xorq	%r8, %rdx
+// 	movq	%rdx, %r8
+// 	shlq	$32, %r8
+// 	xorq	%r8, %rdx
+// 	movq	%rdx, %r8
+// 	notq	%r8
+// 	andq	%r8, %rax
+// 	leaq	(%rax,%rax), %r8
+// 	xorq	%rax, %r8
+// 	leaq	(,%r8,4), %r9
+// 	xorq	%r9, %r8
+// 	movq	%r8, %r9
+// 	shlq	$4, %r9
+// 	xorq	%r9, %r8
+// 	movq	%r8, %r9
+// 	shlq	$8, %r9
+// 	xorq	%r9, %r8
+// 	movq	%r8, %r9
+// 	shlq	$16, %r9
+// 	xorq	%r9, %r8
+// 	movq	%r8, %r9
+// 	shlq	$32, %r9
+// 	xorq	%r9, %r8
+// 	movq	%r8, %r9
+// 	notq	%r9
+// 	andq	%r9, %rax
+// 	leaq	(%rax,%rax), %r9
+// 	xorq	%rax, %r9
+// 	leaq	(,%r9,4), %r10
+// 	xorq	%r10, %r9
+// 	movq	%r9, %r10
+// 	shlq	$4, %r10
+// 	xorq	%r10, %r9
+// 	movq	%r9, %r10
+// 	shlq	$8, %r10
+// 	xorq	%r10, %r9
+// 	movq	%r9, %r10
+// 	shlq	$16, %r10
+// 	xorq	%r10, %r9
+// 	movq	%r9, %r10
+// 	shlq	$32, %r10
+// 	xorq	%r10, %r9
+// 	movq	%r9, %r10
+// 	notq	%r10
+// 	andq	%r10, %rax
+// 	leaq	(%rax,%rax), %r10
+// 	xorq	%rax, %r10
+// 	leaq	(,%r10,4), %r11
+// 	xorq	%r11, %r10
+// 	movq	%r10, %r11
+// 	shlq	$4, %r11
+// 	xorq	%r11, %r10
+// 	movq	%r10, %r11
+// 	shlq	$8, %r11
+// 	xorq	%r11, %r10
+// 	movq	%r10, %r11
+// 	shlq	$16, %r11
+// 	xorq	%r11, %r10
+// 	movq	%r10, %r11
+// 	shlq	$32, %r11
+// 	xorq	%r11, %r10
+// 	movq	%r10, %r11
+// 	notq	%r11
+// 	andq	%r11, %rax
+// 	leaq	(%rax,%rax), %r11
+// 	xorq	%r11, %rax
+// 	leaq	(,%rax,4), %r11
+// 	xorq	%r11, %rax
+// 	movq	%rax, %r11
+// 	shlq	$4, %r11
+// 	xorq	%r11, %rax
+// 	movq	%rax, %r11
+// 	shlq	$8, %r11
+// 	xorq	%r11, %rax
+// 	movq	%rax, %r11
+// 	shlq	$16, %r11
+// 	xorq	%r11, %rax
+// 	movq	%rax, %r11
+// 	shlq	$32, %r11
+// 	xorq	%r11, %rax
+// 	andq	%rsi, %rcx
+// 	movq	%rsi, %r11
+// 	xorq	%rcx, %r11
+// 	movq	%rcx, %rbx
+// 	shrq	$1, %rbx
+// 	orq	%rbx, %r11
+// 	andq	%r11, %rdx
+// 	xorq	%rdx, %r11
+// 	movq	%rdx, %rbx
+// 	shrq	$2, %rbx
+// 	orq	%rbx, %r11
+// 	andq	%r11, %r8
+// 	xorq	%r8, %r11
+// 	movq	%r8, %rbx
+// 	shrq	$4, %rbx
+// 	orq	%rbx, %r11
+// 	andq	%r11, %r9
+// 	xorq	%r9, %r11
+// 	movq	%r9, %rbx
+// 	shrq	$8, %rbx
+// 	orq	%rbx, %r11
+// 	andq	%r11, %r10
+// 	xorq	%r10, %r11
+// 	movq	%r10, %rbx
+// 	shrq	$16, %rbx
+// 	orq	%rbx, %r11
+// 	andq	%r11, %rax
+// 	movq	%rax, %r11
+// 	notq	%r11
+// 	andq	%rdi, %r11
+// 	shlq	$32, %rdi
+// 	andq	%rdi, %rax
+// 	orq	%r11, %rax
+// 	movq	%r10, %rdi
+// 	notq	%rdi
+// 	andq	%rax, %rdi
+// 	shlq	$16, %rax
+// 	andq	%r10, %rax
+// 	orq	%rdi, %rax
+// 	movq	%r9, %rdi
+// 	notq	%rdi
+// 	andq	%rax, %rdi
+// 	shlq	$8, %rax
+// 	andq	%r9, %rax
+// 	orq	%rdi, %rax
+// 	movq	%r8, %rdi
+// 	notq	%rdi
+// 	andq	%rax, %rdi
+// 	shlq	$4, %rax
+// 	andq	%r8, %rax
+// 	orq	%rdi, %rax
+// 	movq	%rdx, %rdi
+// 	notq	%rdi
+// 	andq	%rax, %rdi
+// 	shlq	$2, %rax
+// 	andq	%rdx, %rax
+// 	orq	%rdi, %rax
+// 	movq	%rcx, %rdx
+// 	notq	%rdx
+// 	andq	%rax, %rdx
+// 	addq	%rax, %rax
+// 	andq	%rcx, %rax
+// 	orq	%rdx, %rax
+// 	andq	%rsi, %rax
+// 	popq	%rbx
+// 	retq
+// ```
+func @pext32_soft {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i32>, %m:llvm<i32>):
+    %1:state = g.arbitrary [state]
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.pext.i32", function_type=llvm<"i32 (i32, i32)">] %x, %m, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// pext32_soft:
+// 	movl	%esi, %eax
+// 	notl	%eax
+// 	addl	%eax, %eax
+// 	leal	(%rax,%rax), %ecx
+// 	xorl	%eax, %ecx
+// 	leal	(,%rcx,4), %edx
+// 	xorl	%edx, %ecx
+// 	movl	%ecx, %edx
+// 	shll	$4, %edx
+// 	xorl	%edx, %ecx
+// 	movl	%ecx, %edx
+// 	shll	$8, %edx
+// 	xorl	%edx, %ecx
+// 	movl	%ecx, %edx
+// 	shll	$16, %edx
+// 	xorl	%edx, %ecx
+// 	movl	%ecx, %edx
+// 	notl	%edx
+// 	andl	%edx, %eax
+// 	leal	(%rax,%rax), %edx
+// 	xorl	%eax, %edx
+// 	leal	(,%rdx,4), %r8d
+// 	xorl	%r8d, %edx
+// 	movl	%edx, %r8d
+// 	shll	$4, %r8d
+// 	xorl	%r8d, %edx
+// 	movl	%edx, %r8d
+// 	shll	$8, %r8d
+// 	xorl	%r8d, %edx
+// 	movl	%edx, %r8d
+// 	shll	$16, %r8d
+// 	xorl	%r8d, %edx
+// 	movl	%edx, %r8d
+// 	notl	%r8d
+// 	andl	%r8d, %eax
+// 	leal	(%rax,%rax), %r8d
+// 	xorl	%eax, %r8d
+// 	leal	(,%r8,4), %r9d
+// 	xorl	%r9d, %r8d
+// 	movl	%r8d, %r9d
+// 	shll	$4, %r9d
+// 	xorl	%r9d, %r8d
+// 	movl	%r8d, %r9d
+// 	shll	$8, %r9d
+// 	xorl	%r9d, %r8d
+// 	movl	%r8d, %r9d
+// 	shll	$16, %r9d
+// 	xorl	%r9d, %r8d
+// 	movl	%r8d, %r9d
+// 	notl	%r9d
+// 	andl	%r9d, %eax
+// 	leal	(%rax,%rax), %r9d
+// 	xorl	%eax, %r9d
+// 	leal	(,%r9,4), %r10d
+// 	xorl	%r10d, %r9d
+// 	movl	%r9d, %r10d
+// 	shll	$4, %r10d
+// 	xorl	%r10d, %r9d
+// 	movl	%r9d, %r10d
+// 	shll	$8, %r10d
+// 	xorl	%r10d, %r9d
+// 	movl	%r9d, %r10d
+// 	shll	$16, %r10d
+// 	xorl	%r10d, %r9d
+// 	movl	%r9d, %r10d
+// 	notl	%r10d
+// 	andl	%r10d, %eax
+// 	leal	(%rax,%rax), %r10d
+// 	xorl	%r10d, %eax
+// 	leal	(,%rax,4), %r10d
+// 	xorl	%r10d, %eax
+// 	movl	%eax, %r10d
+// 	shll	$4, %r10d
+// 	xorl	%r10d, %eax
+// 	movl	%eax, %r10d
+// 	shll	$8, %r10d
+// 	xorl	%r10d, %eax
+// 	movl	%eax, %r10d
+// 	shll	$16, %r10d
+// 	xorl	%r10d, %eax
+// 	andl	%esi, %ecx
+// 	movl	%esi, %r10d
+// 	xorl	%ecx, %r10d
+// 	movl	%ecx, %r11d
+// 	shrl	$1, %r11d
+// 	orl	%r11d, %r10d
+// 	andl	%r10d, %edx
+// 	xorl	%edx, %r10d
+// 	movl	%edx, %r11d
+// 	shrl	$2, %r11d
+// 	orl	%r11d, %r10d
+// 	andl	%r10d, %r8d
+// 	xorl	%r8d, %r10d
+// 	movl	%r8d, %r11d
+// 	shrl	$4, %r11d
+// 	orl	%r11d, %r10d
+// 	andl	%r10d, %r9d
+// 	xorl	%r9d, %r10d
+// 	movl	%r9d, %r11d
+// 	shrl	$8, %r11d
+// 	orl	%r11d, %r10d
+// 	andl	%r10d, %eax
+// 	andl	%esi, %edi
+// 	andl	%edi, %ecx
+// 	xorl	%ecx, %edi
+// 	shrl	$1, %ecx
+// 	orl	%ecx, %edi
+// 	andl	%edi, %edx
+// 	xorl	%edx, %edi
+// 	shrl	$2, %edx
+// 	orl	%edx, %edi
+// 	andl	%edi, %r8d
+// 	xorl	%r8d, %edi
+// 	shrl	$4, %r8d
+// 	orl	%r8d, %edi
+// 	andl	%edi, %r9d
+// 	xorl	%r9d, %edi
+// 	shrl	$8, %r9d
+// 	orl	%r9d, %edi
+// 	andl	%edi, %eax
+// 	xorl	%eax, %edi
+// 	shrl	$16, %eax
+// 	orl	%edi, %eax
+// 	retq
+// ```
+func @pdep32_mask_load {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i32>, %p:llvm<ptr>):
+    %1:state = g.arbitrary [state]
+    %m:llvm<i32>, %2:state = g.load %p, %0
+    %r:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.pdep.i32", function_type=llvm<"i32 (i32, i32)">] %x, %m, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// pdep32_mask_load:
+// 	pdepl	(%rsi), %edi, %eax
+// 	retq
+// ```
+func @pext64_mask_load {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i64>, %p:llvm<ptr>):
+    %1:state = g.arbitrary [state]
+    %m:llvm<i64>, %2:state = g.load %p, %0
+    %r:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.pext.i64", function_type=llvm<"i64 (i64, i64)">] %x, %m, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// pext64_mask_load:
+// 	pextq	(%rsi), %rdi, %rax
+// 	retq
+// ```
+func @pdep64_source_load {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %p:llvm<ptr>, %m:llvm<i64>):
+    %1:state = g.arbitrary [state]
+    %x:llvm<i64>, %2:state = g.load %p, %0
+    %r:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.pdep.i64", function_type=llvm<"i64 (i64, i64)">] %x, %m, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// pdep64_source_load:
+// 	movq	(%rdi), %rdi
+// 	pdepq	%rsi, %rdi, %rax
+// 	retq
+// ```
+func @pext16_mask_load {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i16>, %p:llvm<ptr>):
+    %1:state = g.arbitrary [state]
+    %m:llvm<i16>, %2:state = g.load %p, %0
+    %r:llvm<i16>, %3:state = g.builtin_call [callee_name="llvm.pext.i16", function_type=llvm<"i16 (i16, i16)">] %x, %m, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%4:state, %5:llvm<i16>):
+}
+// ```output
+// pext16_mask_load:
+// 	movzwl	(%rsi), %esi
+// 	pextl	%esi, %edi, %eax
+// 	retq
+// ```
+func @pext64_store_between {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i64>, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:state = g.arbitrary [state]
+    %m:llvm<i64>, %3:state = g.load %p, %0
+    %4:state = g.store %1, %p, %3
+    %r:llvm<i64>, %5:state = g.builtin_call [callee_name="llvm.pext.i64", function_type=llvm<"i64 (i64, i64)">] %x, %m, %2
+    g.return
+    > ^exit %4, %r
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// pext64_store_between:
+// 	pextq	(%rsi), %rdi, %rax
+// 	movq	$0, (%rsi)
+// 	retq
+// ```
+func @pext32_volatile_mask {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i32>, %p:llvm<ptr>):
+    %1:state = g.arbitrary [state]
+    %m:llvm<i32>, %2:state = g.load [volatile=true] %p, %0
+    %r:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.pext.i32", function_type=llvm<"i32 (i32, i32)">] %x, %m, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// pext32_volatile_mask:
+// 	movl	(%rsi), %esi
+// 	pextl	%esi, %edi, %eax
+// 	retq
+// ```
+func @pext32_constant_mask {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [61680]
+    %2:state = g.arbitrary [state]
+    %r:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.pext.i32", function_type=llvm<"i32 (i32, i32)">] %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// pext32_constant_mask:
+// 	movl	$61680, %eax
+// 	pextl	%eax, %edi, %eax
+// 	retq
+// ```

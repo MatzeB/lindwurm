@@ -36,6 +36,14 @@ have them, and the baseline ISA otherwise. The forms follow LLVM's:
   LLVM drops it without PREFETCHI.
 - `x86.bmi.bzhi.32`/`.64` is BZHI: only code compiled for BMI2 calls it.
 - `x86.bmi.bextr.32`/`.64` is BEXTR, for code compiled for BMI.
+- `pdep` and `pext` are BMI2's PDEP and PEXT, of i8 and i16 in 32 bits as
+  LLVM promotes them: PDEP deposits the low source bits at the mask's set
+  bits, so mask bits above the width only fill result bits nobody reads;
+  PEXT packs the selected bits from the bottom, and a stray mask bit above
+  the width would land among the low ones, so its mask is zero-extended. A
+  load of the mask of the full width that only the call reads is the
+  memory operand. Without BMI2 x86/isel/lower_generic.py has expanded them
+  (isel/expand.py).
 
 Where zero is poison for `ctlz` or `cttz`, the fallback is an ARBITRARY value.
 """
@@ -95,6 +103,13 @@ _PREFETCH = {
 }
 _BZHI = {32: insn.I_BZHI32rr, 64: insn.I_BZHI64rr}
 _BEXTR = {32: insn.I_BEXTR32rr, 64: insn.I_BEXTR64rr}
+# PDEP and PEXT by register width, register and memory mask.
+_DEPOSIT_EXTRACT = {
+    ("pdep", 32): (insn.I_PDEP32rr, insn.I_PDEP32rm),
+    ("pdep", 64): (insn.I_PDEP64rr, insn.I_PDEP64rm),
+    ("pext", 32): (insn.I_PEXT32rr, insn.I_PEXT32rm),
+    ("pext", 64): (insn.I_PEXT64rr, insn.I_PEXT64rm),
+}
 
 # The instruction and the condition of its overflow, by intrinsic and width.
 _OVERFLOW: dict[str, tuple[dict[int, MIOperationName], CCODE]] = {
@@ -457,6 +472,41 @@ def _bextr(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
     return _combine(_BEXTR[bits], isel_parent(ctx, llvm_call), source, control)
 
 
+def _deposit_extract(ctx: X86ISel, llvm_call: Operation, name: str, base: str) -> Value:
+    """`llvm.pdep.iN(src, mask)` or `llvm.pext.iN(src, mask)`."""
+    bits = _integer_bits(g.call_properties(llvm_call).function_type.return_type, name)
+    if (
+        name != f"llvm.{base}.i{bits}"
+        or X86Feature.FeatureBMI2 not in ctx.policy.features
+    ):
+        raise ValueError(f"Invalid {base} intrinsic {name}")
+    block = isel_parent(ctx, llvm_call)
+    source, mask = g.call_arguments(llvm_call)
+    register, memory = _DEPOSIT_EXTRACT[base, max(bits, 32)]
+    match = None
+    if bits in (32, 64) and is_arbitrary(isel._state_input(ctx, llvm_call)):
+        match = isel._match_load_address_operand(ctx, mask, hoist_consumer=llvm_call)
+    if match is not None:
+        load, address = match
+        if (load.props(MemoryAccessProperties).memory_bits or bits) == bits:
+            operation = new_mi_operation(memory, block)
+            isel._isel_state_op(
+                ctx, operation, memory.OP_state, isel._state_input(ctx, load)
+            )
+            isel._isel_reg_op(ctx, operation, memory.OP_src1, source)
+            isel._isel_address_op(ctx, operation, memory.OP_src2, address)
+            isel_map_state(ctx, load, add_state_res(operation, memory.RES_state))
+            return add_reg_res(operation, memory.RES_dst)
+    if base == "pext" and bits < 32:
+        selected_mask = isel._isel_extended(ctx, block, mask, bits, 32, signed=False)
+    else:
+        selected_mask = _selected(ctx, mask)
+    operation = new_mi_operation(register, block)
+    add_reg_op(operation, register.OP_src1, _selected(ctx, source))
+    add_reg_op(operation, register.OP_src2, selected_mask)
+    return add_reg_res(operation, register.RES_dst)
+
+
 def select_intrinsic(
     ctx: X86ISel, llvm_call: Operation, name: str
 ) -> tuple[Value | Forward, Value | None] | None:
@@ -497,6 +547,8 @@ def select_intrinsic(
         result = _bzhi(ctx, llvm_call, name)
     elif name in ("llvm.x86.bmi.bextr.32", "llvm.x86.bmi.bextr.64"):
         result = _bextr(ctx, llvm_call, name)
+    elif base in ("pdep", "pext"):
+        result = _deposit_extract(ctx, llvm_call, name, base)
     else:
         return None
     isel_map_value(ctx, llvm_call, result)

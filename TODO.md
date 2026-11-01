@@ -435,6 +435,15 @@ register fixes `ab` but contradicts
 the edges' copies weighed against the reloads and the register's
 pressure, not a blanket rule.
 
+## BMI2: what is left
+
+The BMI2 selections are described in doc/x86_isel.md and measured in
+doc/benchmark_log.md.
+
+- Vector `llvm.pdep`/`llvm.pext` (clang's `__builtin_elementwise_pdep`) are
+  not selected: LLVM unrolls them to scalar PDEP/PEXT under BMI2, and else
+  expands them lane-wise. Scalar ones are done.
+
 ## Division by constants: what is left
 
 `_divide_by_constant()` replaces every division and remainder by a non-zero

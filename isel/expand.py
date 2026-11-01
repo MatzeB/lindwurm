@@ -8,7 +8,7 @@ that precondition. Callee/type checks still select among the expansion families.
 
 from __future__ import annotations
 
-from ir.ir import Operation, Value
+from ir.ir import Operation, OperationName, Value
 from isel import generic_ops
 from isel import matchers as g
 from isel.generic_ops import BuiltinCallProperties
@@ -131,6 +131,125 @@ def _population_count(
         result = emit_before(anchor, generic_ops.I_Add, typ, (lower, upper))
         shift *= 2
     return result
+
+
+def expand_deposit_extract(value: Operation) -> Operation | None:
+    """`llvm.pdep` and `llvm.pext` of a scalar integer up to 64 bits in
+    shifts, ANDs and XORs, as LLVM's expandPDEP() and expandPEXT() do
+    (Hacker's Delight 7-4 and 7-5).
+
+    `pext` compresses the selected bits towards bit 0 in log2(width)
+    rounds, moving the bits that have to go an odd multiple of the round's
+    distance; `pdep` computes the same move masks first, then runs the
+    rounds backwards, from the farthest distance down, moving bits up. A
+    move mask comes from the parallel suffix of the mask's complement, the
+    XOR of all bits below each bit (LLVM's `clmul(x, -1)`), which takes
+    log2(width) shifts and XORs. Operands read more than once are frozen.
+    """
+    typ = g.call_properties(value).function_type.return_type
+    if not isinstance(typ, IntegerType):
+        return None
+    name = value.props(BuiltinCallProperties).callee_name
+    stem = name.rsplit(".", 1)[0]
+    if name != f"{stem}.i{typ.bits}" or stem not in ("llvm.pdep", "llvm.pext"):
+        return None
+    arguments = g.call_arguments(value)
+    if (
+        not 1 <= typ.bits <= 64
+        or len(arguments) != 2
+        or any(g.value_type(v) != typ for v in arguments)
+        or g.call_properties(value).function_type.variable_arguments
+    ):
+        raise ValueError(f"Unsupported integer intrinsic {name}")
+    source, mask = (
+        emit_before(value, generic_ops.I_Freeze, typ, (argument,))
+        for argument in arguments
+    )
+    if stem == "llvm.pext":
+        return _extract_bits(value, source, mask, typ)
+    return _deposit_bits(value, source, mask, typ)
+
+
+def _not(anchor: Operation, operand: Operation, typ: IntegerType) -> Operation:
+    return emit_before(anchor, generic_ops.I_Xor, typ, (operand, ConstantInt(typ, -1)))
+
+
+def _binary(
+    anchor: Operation,
+    name: OperationName,
+    lhs: Operation,
+    rhs: Operation | int,
+    typ: IntegerType,
+) -> Operation:
+    operand = ConstantInt(typ, rhs) if isinstance(rhs, int) else rhs
+    return emit_before(anchor, name, typ, (lhs, operand))
+
+
+def _parallel_suffix(
+    anchor: Operation, operand: Operation, typ: IntegerType
+) -> Operation:
+    """Each bit the XOR of itself and all bits below it."""
+    result = operand
+    shift = 1
+    while shift < typ.bits:
+        shifted = _binary(anchor, generic_ops.I_Shl, result, shift, typ)
+        result = _binary(anchor, generic_ops.I_Xor, result, shifted, typ)
+        shift *= 2
+    return result
+
+
+def _move_masks(
+    anchor: Operation, mask: Operation, typ: IntegerType, shifts: list[int]
+) -> list[Operation]:
+    """The bits of `mask` that move by each of `shifts`, the powers of two
+    below the width, in compression towards bit 0."""
+    marks = _binary(
+        anchor, generic_ops.I_Shl, _not(anchor, mask, typ), 1, typ
+    )  # the zeros of the mask, counted at the bit above each
+    moves = []
+    for i, shift in enumerate(shifts):
+        prefix = _parallel_suffix(anchor, marks, typ)
+        move = _binary(anchor, generic_ops.I_And, prefix, mask, typ)
+        moves.append(move)
+        if i + 1 < len(shifts):
+            kept = _binary(anchor, generic_ops.I_Xor, mask, move, typ)
+            moved = _binary(anchor, generic_ops.I_LShr, move, shift, typ)
+            mask = _binary(anchor, generic_ops.I_Or, kept, moved, typ)
+            marks = _binary(
+                anchor, generic_ops.I_And, marks, _not(anchor, prefix, typ), typ
+            )
+    return moves
+
+
+def _shifts(typ: IntegerType) -> list[int]:
+    return [1 << i for i in range((typ.bits - 1).bit_length())]
+
+
+def _extract_bits(
+    anchor: Operation, source: Operation, mask: Operation, typ: IntegerType
+) -> Operation:
+    result = _binary(anchor, generic_ops.I_And, source, mask, typ)
+    shifts = _shifts(typ)
+    for shift, move in zip(shifts, _move_masks(anchor, mask, typ, shifts), strict=True):
+        moving = _binary(anchor, generic_ops.I_And, result, move, typ)
+        kept = _binary(anchor, generic_ops.I_Xor, result, moving, typ)
+        moved = _binary(anchor, generic_ops.I_LShr, moving, shift, typ)
+        result = _binary(anchor, generic_ops.I_Or, kept, moved, typ)
+    return result
+
+
+def _deposit_bits(
+    anchor: Operation, source: Operation, mask: Operation, typ: IntegerType
+) -> Operation:
+    shifts = _shifts(typ)
+    moves = _move_masks(anchor, mask, typ, shifts)
+    result = source
+    for shift, move in reversed(list(zip(shifts, moves, strict=True))):
+        shifted = _binary(anchor, generic_ops.I_Shl, result, shift, typ)
+        kept = _binary(anchor, generic_ops.I_And, result, _not(anchor, move, typ), typ)
+        moved = _binary(anchor, generic_ops.I_And, shifted, move, typ)
+        result = _binary(anchor, generic_ops.I_Or, kept, moved, typ)
+    return _binary(anchor, generic_ops.I_And, result, mask, typ)
 
 
 def _select(
