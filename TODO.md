@@ -3153,3 +3153,60 @@ oracles. They should not enter the default measurement set via an implicit
 argument rewrite. No eligible SingleSource/MultiSource program is missing
 from the current catalog; successful policy-skipped runs do not justify
 removing their documented suitability exclusions.
+
+## Strength reduction: ideas not taken (2026-11-01)
+
+The Rust port's comparison listed ways our LSR output could improve
+(`~/python_improvements.md`, triaged on `claude_2_lsr_ideas`; the report is
+`~/bench_reports_keep/claude2_lsr_ideas.md`). These are left, with reasons:
+
+- **Reuse program values for an expression** (SCEVExpander's
+  `ExprValueMap` with `canReuseInstruction()`, which drops the flags that
+  could make the value poison). Ours reuses only nearby identical
+  instructions, six back in the insertion block, and invariants a
+  dominating branch tested. Two other ideas wait for this:
+  - **`_min_max()` compares operands by identity** (`llvm_analysis/
+    recurrence.py`): `select (icmp sgt %x, 3), %x, 3` has two `3`s and is
+    no `smax` to us, though it is to SCEV. Recognizing it alone made
+    heapsort's `main` build a second `smax` in the preheader instead of
+    reading `%wide_trip_count62`, which LLVM reuses.
+  - **LoopSimplify form for enclosing loops before LSR**, as llc's pass
+    order gives it: expansion hoists into the outermost loop where a value
+    is invariant, and without a preheader of its own that is a block that
+    also branches past the loop (queens). In a new preheader the
+    six-instruction window finds nothing, so values are rebuilt there
+    (`zext %r` beside `%r64`). Queens' assembly kept its instruction
+    count: MIR placement already sinks the speculated instructions.
+  - **An outer recurrence the program computes** (`%rem = sub nsw 99, %k`
+    in test/x86/loops/lsr_epilogue_resume.ll, `{99,+,-1}<outer>`) gets a
+    new `lsr.iv` phi, as in LLVM 23. Reusing `%rem` means dropping its
+    `nsw`, which our nearby reuse refuses for flagged instructions.
+- **A reused phi whose description relies on `nsw`** (`_reusable_phi`:
+  start `sext (add nsw %lo, 1)` described as `sext %lo + 1`) serves uses
+  where it is poison and the expression is defined. LLVM reuses the same
+  way. Dropping flags does not help: without `nsw` the phi computes a
+  different value. Being sound means not reusing such a phi for uses that
+  do not derive from it; no input has shown the case.
+- **Post-increment start `a - s`** (`@rows_ok` in
+  test/x86/loops/invariant_phis_check.ll): the same as LLVM 23. Starting
+  at `a` and reading before the increment saves a `sub` before the loop
+  but keeps the old and new counter live together in it, which costs a
+  copy per iteration with two-address `add`.
+- **Integer counters for a global base** (`phi ptr [null, ...]` with
+  `ptrtoint`, test/x86/loops/short_rows.ll): the same as LLVM 23, and
+  `ptrtoint` selects to nothing; the loop addresses `(%base,%iv)` either
+  way.
+- **Deterministic tie-breaks** in `_narrow_by_picking_winner_regs` and
+  `delete_formula`: both follow LLVM, whose `RegUses` is an insertion
+  ordered `SetVector` and whose `DeleteFormula` swaps with the last
+  formula. A different order would lose parity with LLVM's decisions in
+  ties, which `scripts/lsr_compare.py` relies on.
+- **Folding constant expressions while reading, and a strict mode that
+  checks what LLVM's verifier checks**: the reader keeps the text as
+  written on purpose (`llvm_parse/parser.py:parse()`); neither changes
+  code.
+- **Unique constants, as LLVM's context does**, instead of comparing them
+  by contents where it matters (`_same`, `_same_value`,
+  `loop_simplify._value_key`): a task of its own. About 350 places build
+  constants, and shared constants with our list-scanning use removal would
+  turn quadratic unless constants stop recording uses.
