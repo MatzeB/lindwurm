@@ -7,20 +7,26 @@ fn main() {
     let mut unverified = false;
     let mut dce = false;
     let mut merge_blocks = false;
+    let mut options = llvm_parse::ParseOptions::default();
     loop {
         match args.peek().map(String::as_str) {
             Some("--print") => print = true,
             Some("--unverified") => unverified = true,
             Some("--dce") => dce = true,
             Some("--merge-blocks") => merge_blocks = true,
+            // Keep intrinsic declarations as written, as Python does by default.
+            Some("--no-llvm-intrinsic-attributes") => options.llvm_intrinsic_attributes = false,
+            Some("--llvm-intrinsic-attributes") => options.llvm_intrinsic_attributes = true,
             _ => break,
         }
         args.next();
     }
-    let parse = if unverified {
-        llvm_parse::parse_module_unverified
-    } else {
-        llvm_parse::parse_module
+    let parse = |source: &str| {
+        if unverified {
+            llvm_parse::parse_module_unverified(source)
+        } else {
+            llvm_parse::parse_module_with_options(source, options)
+        }
     };
     let print_module = if unverified {
         llvm_print::print_module_unverified

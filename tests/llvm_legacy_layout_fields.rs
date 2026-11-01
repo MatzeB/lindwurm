@@ -29,6 +29,13 @@ fn module_layout_canonicalizes_legacy_spelling_and_drives_typed_size_and_gep_que
     let offset = decompose_gep(&module, gep, &layout).unwrap();
     assert_eq!(offset.constant.to_string(), "48");
     assert!(offset.terms.is_empty());
+    // Printing keeps the specification as written; setting the layout again
+    // prints its canonical spelling.
+    let written = module.target_data_layout_text().unwrap().to_owned();
+    assert!(stable(&module).contains(&written));
+    let mut module = module;
+    let layout = module.target_data_layout().unwrap().clone();
+    module.set_target_data_layout(layout);
     let text = stable(&module);
     assert!(text.contains(&llvm_print::format_data_layout(
         module.target_data_layout().unwrap()

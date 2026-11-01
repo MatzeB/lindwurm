@@ -3901,7 +3901,36 @@ fn parse_instruction(
 /// not build or retain the older syntax module or instruction text.
 /// Legacy typed pointers are upgraded to opaque pointers throughout the module.
 pub fn parse_module(input: &str) -> Result<Module, ParseError> {
-    parse_module_impl(input, true)
+    parse_module_impl(input, true, ParseOptions::default())
+}
+
+/// Reader switches. They change what the module says, not what is accepted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ParseOptions {
+    /// Replace the attributes of every known intrinsic declaration with
+    /// LLVM's (function, return and parameter attributes), as LLVM's reader
+    /// does and Python's `parse(llvm_intrinsic_attributes=True)` does for the
+    /// function attributes. Off, a declaration keeps the attributes it was
+    /// written with, as Python's default does. (The conversion of legacy
+    /// intrinsic spellings installs LLVM's attributes on the new declaration
+    /// either way, and so are the `immarg` markers of immediate parameters,
+    /// which call checking relies on.)
+    pub llvm_intrinsic_attributes: bool,
+}
+impl Default for ParseOptions {
+    fn default() -> Self {
+        Self {
+            llvm_intrinsic_attributes: true,
+        }
+    }
+}
+
+/// [`parse_module`] with explicit reader switches.
+pub fn parse_module_with_options(
+    input: &str,
+    options: ParseOptions,
+) -> Result<Module, ParseError> {
+    parse_module_impl(input, true, options)
 }
 
 /// Construct a linked graph without running the final semantic verifier.
@@ -3909,7 +3938,7 @@ pub fn parse_module(input: &str) -> Result<Module, ParseError> {
 /// Known instruction-result metadata contracts are deferred until completion;
 /// invalid contracts remain inspectable here, with checked native edits restored.
 pub fn parse_module_unverified(input: &str) -> Result<Module, ParseError> {
-    parse_module_impl(input, false)
+    parse_module_impl(input, false, ParseOptions::default())
 }
 
 /// Find the end of one metadata definition without consuming an adjacent
@@ -4295,7 +4324,11 @@ fn value_source_statements(input: &str) -> Result<Vec<(usize, String)>, ParseErr
     Ok(statements)
 }
 
-fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
+fn parse_module_impl(
+    input: &str,
+    verify: bool,
+    options: ParseOptions,
+) -> Result<Module, ParseError> {
     let mut graph = Module::new();
     graph.defer_type_names();
     graph.defer_instruction_metadata_contracts(true);
@@ -4377,7 +4410,7 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
                         .ok_or_else(|| error(line, "invalid target datalayout"))?;
                     let layout = super::parse_data_layout(&specification)
                         .map_err(|err| error(line, err.to_string()))?;
-                    graph.set_target_data_layout(layout);
+                    graph.set_target_data_layout_with_text(layout, specification);
                 }
                 "triple" => graph.set_target_triple(
                     decode_llvm_bytes(value).ok_or_else(|| error(line, "invalid target triple"))?,
@@ -5227,9 +5260,11 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
     graph
         .upgrade_legacy_trailing_intrinsics()
         .map_err(|err| error(1, format!("{err:?}")))?;
-    graph
-        .normalize_intrinsic_attributes()
-        .map_err(|err| error(1, format!("{err:?}")))?;
+    if options.llvm_intrinsic_attributes {
+        graph
+            .normalize_intrinsic_attributes()
+            .map_err(|err| error(1, format!("{err:?}")))?;
+    }
     if verify {
         graph
             .bind_type_names()

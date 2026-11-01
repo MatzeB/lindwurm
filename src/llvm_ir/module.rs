@@ -2319,6 +2319,8 @@ pub struct Module {
     items: Vec<ModuleItem>,
     source_filename: Option<Vec<u8>>,
     target_data_layout: Option<super::DataLayout>,
+    /// The directive as written, printed back while the layout is unchanged.
+    target_data_layout_text: Option<String>,
     target_triple: Option<Vec<u8>>,
     module_asm: Vec<Vec<u8>>,
     comdats: Vec<NamedComdat>,
@@ -2365,6 +2367,7 @@ impl Module {
             items: Vec::new(),
             source_filename: None,
             target_data_layout: None,
+            target_data_layout_text: None,
             target_triple: None,
             module_asm: Vec::new(),
             comdats: Vec::new(),
@@ -2914,6 +2917,7 @@ impl Module {
     /// Remove an explicit layout and its module directive. Other item order is unchanged.
     pub fn clear_target_data_layout(&mut self) -> Option<super::DataLayout> {
         let old = self.target_data_layout.take();
+        self.target_data_layout_text = None;
         self.items
             .retain(|item| !matches!(item, ModuleItem::TargetDataLayout));
         old
@@ -2939,6 +2943,19 @@ impl Module {
             self.items.push(ModuleItem::TargetDataLayout);
         }
         self.target_data_layout = Some(value.into_target_layout());
+        self.target_data_layout_text = None;
+    }
+
+    /// Set the layout together with the specification it was parsed from, which
+    /// the printer writes back verbatim, as LLVM does, until the layout changes.
+    pub fn set_target_data_layout_with_text(&mut self, value: super::DataLayout, text: String) {
+        self.set_target_data_layout(value);
+        self.target_data_layout_text = Some(text);
+    }
+
+    /// The layout specification as it was read, if the layout is unchanged since.
+    pub fn target_data_layout_text(&self) -> Option<&str> {
+        self.target_data_layout_text.as_deref()
     }
 
     pub fn set_target_triple(&mut self, value: Vec<u8>) {

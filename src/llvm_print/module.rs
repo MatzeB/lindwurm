@@ -723,7 +723,11 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                 writeln!(
                     out,
                     "target datalayout = {}",
-                    format_llvm_string(&super::format_data_layout(value))
+                    format_llvm_string(
+                        &module
+                            .target_data_layout_text()
+                            .map_or_else(|| super::format_data_layout(value), str::to_owned)
+                    )
                 )
                 .unwrap();
                 continue;

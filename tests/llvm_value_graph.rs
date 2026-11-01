@@ -2783,10 +2783,7 @@ fn module_directives_and_comdats_are_ordered_properties() {
     let mut module = llvm_parse::parse_module(source).unwrap();
     assert_eq!(
         llvm_print::print_module(&module).unwrap(),
-        source.replace(
-            "target datalayout = \"e-p:64:64\"",
-            "target datalayout = \"\""
-        )
+        source
     );
     assert_eq!(module.source_filename(), Some(b"demo\".c".as_slice()));
     assert_eq!(

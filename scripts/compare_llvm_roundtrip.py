@@ -29,6 +29,11 @@ def main() -> int:
         default=Path(__file__).resolve().parent.parent / "target/debug/examples/llvm_roundtrip",
     )
     options.add_argument("--require-python", action="store_true")
+    options.add_argument(
+        "--keep-declared-intrinsic-attributes",
+        action="store_true",
+        help="Python's default (and Rust's --no-llvm-intrinsic-attributes): intrinsic declarations keep their written attributes instead of LLVM's",
+    )
     options.add_argument("--max-files", type=int)
     options.add_argument("--python-timeout", type=float, default=5.0)
     args = options.parse_args()
@@ -48,7 +53,8 @@ def main() -> int:
         signal.setitimer(signal.ITIMER_REAL, args.python_timeout)
         try:
             with contextlib.redirect_stderr(StringIO()), contextlib.redirect_stdout(StringIO()):
-                module = parse(StringIO(source))
+                # Rust follows LLVM's reader and assigns intrinsic attributes.
+                module = parse(StringIO(source), llvm_intrinsic_attributes=not args.keep_declared_intrinsic_attributes)
                 if module is None:
                     raise ValueError("Python parser returned no module")
                 output = StringIO()
@@ -77,7 +83,12 @@ def main() -> int:
             counts["python_unsupported"] += 1
             continue
         result = subprocess.run(
-            [str(args.rust_binary), "--print", str(path)],
+            [
+                str(args.rust_binary),
+                "--print",
+                *(["--no-llvm-intrinsic-attributes"] if args.keep_declared_intrinsic_attributes else []),
+                str(path),
+            ],
             capture_output=True,
             text=True,
             check=False,
