@@ -785,7 +785,9 @@ class _Instance:
 
     def _optimize_loop_term_cond(self) -> None:
         """`OptimizeLoopTermCond()`: in a rotated loop, the exit test reads the
-        counter after the increment, with the compare next to its branch."""
+        counter after the increment, with the compare next to its branch.
+        As in LLVM since 22, the branch condition can be any instruction
+        that reads the counter; only a compare moves."""
         latch = self.latch
         exiting = [
             block

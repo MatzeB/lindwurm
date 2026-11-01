@@ -317,7 +317,9 @@ What remains different:
 - **GEPs.** LSR runs on GEPs, we on their lowering, which occasionally
   splits a use differently.
 - **Joined exit tests.** `OptimizeLoopTermCond` takes an exit test only
-  where the compare is the branch condition. The vectorizer's early exits
+  where it is the branch condition: since LLVM 22 any instruction that
+  reads the counter (#165590, for `get_active_lane_mask`), before that only
+  a compare, and we follow 22. The vectorizer's early exits
   branch on `or (icmp ne mask, 0), (icmp eq i.next, n)`, and LLVM leaves
   the counter's compare a use before the increment, normalized to the old
   value; where the exit block reads the counter too, the old and the
@@ -428,6 +430,13 @@ LCSSA: an exit block reached from two blocks of the loop becomes two, and
 the second edge's entry is then a new LCSSA phi rather than the counter, so
 LLVM rewrites only the first edge there and keeps the old counter live for
 the other. We split the edges without the extra block and rewrite both.
+
+Like LLVM's, the rewrite is not careful about poison where it rebases a
+counter: a use of `{0,+,%step}` before the increment can read the register
+`{-%step,+,%step}` after it, which starts at `0 - %step`, and with a
+poison `%step` the first value read is poison where the program read 0,
+even into a `noundef` argument. LLVM 23's `opt -passes=loop-reduce`
+rewrites such a loop the same way, so we keep it.
 
 `rewriteLoopExitValues()` in LSR's mode follows: an exit phi reading a
 counter that the loop uses for nothing but its own update gets the value
