@@ -3162,14 +3162,16 @@ The Rust port's comparison listed ways our LSR output could improve
 
 - **Reuse program values for an expression** (SCEVExpander's
   `ExprValueMap` with `canReuseInstruction()`, which drops the flags that
-  could make the value poison). Ours reuses only nearby identical
-  instructions, six back in the insertion block, and invariants a
-  dominating branch tested. Two other ideas wait for this:
-  - **`_min_max()` compares operands by identity** (`llvm_analysis/
-    recurrence.py`): `select (icmp sgt %x, 3), %x, 3` has two `3`s and is
-    no `smax` to us, though it is to SCEV. Recognizing it alone made
-    heapsort's `main` build a second `smax` in the preheader instead of
-    reading `%wide_trip_count62`, which LLVM reuses.
+  could make the value poison). Ours reuses nearby identical instructions,
+  six back in the insertion block, invariants a dominating branch tested,
+  and, for the registers of an exit compare's formula, a flag-free value
+  found by walking up from the expression's leaves, else the compare's own
+  operand (`_compared_invariant()`, claude_3_lsr_open; with it `_min_max()`
+  takes selects against constants, which alone made heapsort's `main`
+  rebuild its trip count). Other expansions still build anew: reusing a
+  value elsewhere needs its flags dropped or its whole chain flag-free,
+  and a map from descriptions to values rather than the bounded walk.
+  Two ideas wait for that:
   - **LoopSimplify form for enclosing loops before LSR**, as llc's pass
     order gives it: expansion hoists into the outermost loop where a value
     is invariant, and without a preheader of its own that is a block that

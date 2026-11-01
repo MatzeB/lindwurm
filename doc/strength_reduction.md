@@ -433,6 +433,20 @@ A counter used in a block that the entry does not reach, or by a phi on an
 edge from one, has no place in the dominator tree; such operands become
 poison instead of an expansion, where LLVM expands them like any other.
 
+Only the loop being reduced gets LoopSimplify form; an enclosing loop's
+"preheader" is the single block outside it that enters its header, and may
+branch past the loop too (the middle loop of test/inputs/queens.ll). LLVM
+hoists only into a dedicated preheader, since llc's LoopSimplify gives every
+loop one. Ours therefore speculates invariant arithmetic on the path that
+skips the loop. That is safe: the expander builds `add`, `sub`, `mul`,
+shifts, casts, a compare and `select`, and `udiv` only by a constant, all
+without poison-generating flags, so nothing it hoists traps or adds poison.
+Nor does it cost an instruction on that path in the end: only the loop
+reads them, and MIR placement sinks them to the cheapest block above their
+uses (doc/placement.md), in queens the split edge that enters the middle
+loop. A preheader made for the enclosing loops waits for value reuse, as
+TODO.md says.
+
 Only natural loops count for hoisting, those whose header dominates all
 their blocks, which are the only loops LLVM knows. Our loop analysis also
 calls an irreducible cycle a loop; what goes in front of its header does not
