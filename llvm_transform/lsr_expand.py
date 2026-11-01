@@ -47,6 +47,7 @@ from llvm_analysis.recurrence import (
     Quotient,
     Rec,
     Term,
+    same_value,
     type_bits,
     wrap,
 )
@@ -154,7 +155,8 @@ class PtrToIntNode(Node):
     operand: Node
 
 
-def _contains_recurrence(node: Node) -> bool:
+def contains_recurrence(node: Node) -> bool:
+    """Whether a recurrence of some loop occurs in `node`."""
     pending = [node]
     while pending:
         current = pending.pop()
@@ -167,6 +169,18 @@ def _contains_recurrence(node: Node) -> bool:
         ):
             pending.append(current.operand)
     return False
+
+
+def unknown_values(node: Node) -> set[Value]:
+    """The values `node` takes as they are, its leaves but constants."""
+    found: set[Value] = set()
+    pending = [node]
+    while pending:
+        current = pending.pop()
+        if isinstance(current, UnknownNode):
+            found.add(current.value)
+        pending.extend(_children(current))
+    return found
 
 
 def _children(node: Node) -> tuple[Node, ...]:
@@ -463,10 +477,10 @@ class Expander:
                 and not candidate.flags
                 and (result is None or candidate.type == result)
                 and (
-                    all(map(_same_value, candidate.operands, operands))
+                    all(map(same_value, candidate.operands, operands))
                     or (
                         swapped is not None
-                        and all(map(_same_value, candidate.operands, swapped))
+                        and all(map(same_value, candidate.operands, swapped))
                     )
                 )
             ):
@@ -520,7 +534,7 @@ class Expander:
         Recurrences depend on the requested pre/post-increment interpretation
         and are deliberately excluded.
         """
-        if not _contains_recurrence(node):
+        if not contains_recurrence(node):
             self._available.setdefault(node, []).append((value, guard))
 
     def _insertion_point(self, node: Node, before: Instruction) -> Instruction:
@@ -948,14 +962,3 @@ def _fold(kind: type, lhs: int, rhs: int, bits: int) -> int | None:
 
 
 _COMMUTATIVE = (Add, Mul)
-
-
-def _same_value(a: Value, b: Value) -> bool:
-    if a is b:
-        return True
-    return (
-        isinstance(a, ConstantInt)
-        and isinstance(b, ConstantInt)
-        and a.type == b.type
-        and a.value == b.value
-    )

@@ -107,7 +107,9 @@ from llvm_transform.lsr_expand import (
     MulNode,
     Node,
     UnknownNode,
+    contains_recurrence,
     node_of,
+    unknown_values,
 )
 from llvm_transform.lsr_formula import (
     Cost,
@@ -3020,18 +3022,24 @@ class _Instance:
         )
         operands: list[Node] = []
         for reg in formula.base_regs:
-            operands.append(
-                unknown(
-                    expander.expand(node_of(reg, header, self.expander.manager), before)
-                )
+            node = node_of(reg, header, self.expander.manager)
+            kept = (
+                self._compared_invariant(fixup, node)
+                if use.kind is UseKind.ICMP_ZERO
+                else None
             )
+            operands.append(unknown(kept or expander.expand(node, before)))
         compare_scaled: Value | None = None
         if formula.scale:
             scaled_reg = formula.scaled_reg
             assert scaled_reg is not None
-            scaled = expander.expand(
-                node_of(scaled_reg, header, self.expander.manager), before
+            scaled_node = node_of(scaled_reg, header, self.expander.manager)
+            kept = (
+                self._compared_invariant(fixup, scaled_node)
+                if use.kind is UseKind.ICMP_ZERO
+                else None
             )
+            scaled = kept or expander.expand(scaled_node, before)
             if use.kind is UseKind.ICMP_ZERO:
                 if formula.scale == 1:
                     operands.append(unknown(scaled))
@@ -3046,12 +3054,12 @@ class _Instance:
                 ):
                     flushed = expander.expand(total(operands, type), before)
                     operands = [unknown(flushed)]
-                scaled_node: Node = unknown(scaled)
+                scaled_term: Node = unknown(scaled)
                 if formula.scale != 1:
                     scaled_bits = type_bits(scaled.type)
                     assert scaled_bits is not None
-                    scaled_node = MulNode(scaled.type, formula.scale, scaled_node)
-                operands.append(scaled_node)
+                    scaled_term = MulNode(scaled.type, formula.scale, scaled_term)
+                operands.append(scaled_term)
         if formula.base_global is not None:
             if operands:
                 flushed = expander.expand(total(operands, integer), before)
@@ -3100,6 +3108,80 @@ class _Instance:
                 value = expander.convert(constant, operand_type, before)
             set_operand(compare, other, value)
         return full
+
+    def _compared_node(self, value: Value) -> Node | None:
+        """The description of `value`, an operand of an exit compare, where
+        it is an instruction outside the loop without recurrences."""
+        if not isinstance(value, Instruction) or value.parent in self.blocks:
+            return None
+        expression = self.recurrences.describe(value)
+        if expression is None or not expression.is_invariant():
+            return None
+        node = node_of(expression, self.loop.header, self.expander.manager)
+        return None if contains_recurrence(node) else node
+
+    def _compared_invariant(self, fixup: Fixup, node: Node) -> Value | None:
+        """An existing value that computes `node`, for the compare of
+        `fixup`, as `FindValueInExprValueMap()` finds one by its SCEV before
+        the expander builds anything; a rebuilt expression lacks the
+        original's flags, so the scan for identical instructions misses it.
+        As there in LSR's mode, an expression with a recurrence is always
+        built. The first such value in program order that dominates the
+        compare and computes `node` without poison-generating flags serves,
+        as LLVM's first value of the SCEV does (`_existing_value()`).
+        Failing that, the compare keeps its own operand where that computes
+        `node`: it reads it there now, so that adds no poison either."""
+        if contains_recurrence(node):
+            return None
+        compare = fixup.user
+        assert isinstance(compare, ICmp)
+        existing = self._existing_value(node, compare)
+        if existing is not None:
+            return existing
+        for operand in compare.operands:
+            if self._compared_node(operand) == node:
+                return operand
+        return None
+
+    def _existing_value(self, node: Node, compare: ICmp) -> Instruction | None:
+        """An instruction outside the loop, available at `compare`, that
+        computes `node` from its leaves without poison-generating flags;
+        the first in program order. Our analysis keeps no map from
+        descriptions to values, so the search walks up from the leaves
+        through their users, at most four deep and 64 values."""
+        leaves = unknown_values(node)
+        found: list[Instruction] = []
+        seen: set[Instruction] = set()
+        frontier: list[Value] = list(leaves)
+        for _ in range(4):
+            upper: list[Value] = []
+            for value in frontier:
+                for use in value.uses:
+                    user = use.user
+                    if not isinstance(user, Instruction) or user in seen:
+                        continue
+                    if len(seen) >= 64:
+                        break
+                    seen.add(user)
+                    if user.parent is None or user.parent in self.blocks:
+                        continue
+                    upper.append(user)
+                    if (
+                        user.type == node.type
+                        and self._compared_node(user) == node
+                        and self.expander.dominates(user, compare)
+                        and _flag_free(user, leaves)
+                    ):
+                        found.append(user)
+            frontier = upper
+        if not found:
+            return None
+        blocks = {block: index for index, block in enumerate(compare.parent.parent)}
+        positions = [
+            (blocks[value.parent], value.parent.instructions.index(value), number)
+            for number, value in enumerate(found)
+        ]
+        return found[min(positions)[2]]
 
     def _rewrite(
         self, use: LSRUse, fixup: Fixup, formula: Formula, dead: list[Value]
@@ -3514,6 +3596,33 @@ def _delete_dead_phis(header: BasicBlock) -> None:
                 instruction._parent = None
             _delete_dead(feeding)
             changed = True
+
+
+def _flag_free(value: Instruction, leaves: set[Value]) -> bool:
+    """Whether `value` computes its description from `leaves` without
+    poison-generating flags or `inbounds`, so that it is poison only where
+    an expansion of the description is; `canReuseInstruction()` drops such
+    flags instead. A walk of more than 16 values gives up, as LLVM's."""
+    pending: list[Value] = [value]
+    seen: set[Value] = set()
+    while pending:
+        current = pending.pop()
+        if current in seen or current in leaves or isinstance(current, Constant):
+            continue
+        seen.add(current)
+        if len(seen) > 16 or not isinstance(current, Instruction):
+            return False
+        if current.flags or (
+            isinstance(current, GetElementPtr)
+            and (current.inbounds or current.nusw or current.nuw)
+        ):
+            return False
+        pending.extend(
+            operand
+            for operand in current.operands
+            if not isinstance(operand, BasicBlock)
+        )
+    return True
 
 
 def _dead_cycle(phi: Phi) -> list[Instruction] | None:

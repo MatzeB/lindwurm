@@ -594,6 +594,10 @@ entry:
   %cmp = icmp ult i32 %a, %b
   %min = select i1 %cmp, i32 %a, i32 %b
   %nested = call i32 @llvm.smax.i32(i32 %max, i32 5)
+  %gt = icmp sgt i32 %a1, 3
+  %sel_max = select i1 %gt, i32 %a1, i32 3
+  %lt = icmp slt i32 %b, 7
+  %sel_min = select i1 %lt, i32 7, i32 %b
   br label %loop
 loop:
   %i = phi i32 [ 0, %entry ], [ %i.next, %loop ]
@@ -614,6 +618,10 @@ declare i32 @llvm.smax.i32(i32, i32)
     assert result["min"] == "(%a umin %b)"
     assert result["nested"] == "(5 smax (%a + 1))"
     assert result["wide"] == "(zext ((2 smax (%a + 1))) to i64)"
+    # A select of the compared values, the constants included: the parser
+    # makes a new object for each occurrence of a constant, LLVM one.
+    assert result["sel_max"] == "(3 smax (%a + 1))"
+    assert result["sel_min"] == "(7 smax %b)"
 
 
 def test_phi_one_iteration_late() -> None:

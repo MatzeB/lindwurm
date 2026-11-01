@@ -367,6 +367,23 @@ path, or before that branch, is insufficient when the original arithmetic
 has poison-generating flags. Recurrences retain their explicit expansion
 because the requested pre/post-increment interpretation can differ.
 
+A compare that the rewrite turns into a test against zero reads an existing
+value where one computes a register of its formula, as LLVM's expander
+finds a value by its SCEV (`FindValueInExprValueMap()`) before it builds
+anything: otherwise a rebuilt expression lacks the original's flags, the
+six-instruction scan never finds it, and the rewrite adds instructions, a
+second `sext` of a bound, or the trip count `zext (smax (%n + 1, 3))` of
+an `add nuw` (heapsort's `main`), which LLVM 23 keeps as written. Our
+analysis keeps no map from descriptions to values, so the search walks up
+from the expression's leaves through their users (four deep, 64 values)
+for instructions outside the loop that dominate the compare. The first in
+program order serves, as LLVM's first value of a SCEV does, if it computes
+the description without poison-generating flags; LLVM's
+`canReuseInstruction()` drops such flags instead. Failing that, the compare
+keeps its own operand: it read it there before, so that adds no poison.
+As in LLVM's LSR mode, an expression containing a recurrence is built,
+the bound of an inner loop that an outer counter computes for instance.
+
 A header phi whose back-edge value is a phi of the loop joining plain
 increments, one from each branch, is reused too, beyond LLVM's
 `isExpandedAddRecExprPHI`, which follows a single chain. SCEV describes no
@@ -390,8 +407,11 @@ operands either way round. SCEV orders a product's operands its own way
 and finds the program's `mul %a, %n` as the value it already knows for
 the product (`ExprValueMap`). Our order can be `%n * %a`, and without the
 swap a second product and its negation went before the loop
-(test/x86/loops/lsr_commuted_product.ll). Casts are searched for the same
-way.
+(test/x86/loops/lsr_commuted_product.ll). The analysis recognizes a
+`select` of its compared values as a minimum or maximum by the same
+comparison (`same_value()`), so `select (icmp sgt %x, 3), %x, 3` is
+`3 smax %x` as in SCEV, not an opaque value. Casts are searched for the
+same way.
 LLVM's expander creates its truncations and extensions anew and leaves
 them to SelectionDAG, whose nodes are unique within a block; without
 that, two expansions of `zext (trunc (lshr %n, 3)) << 3` would share

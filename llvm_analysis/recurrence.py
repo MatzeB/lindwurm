@@ -561,6 +561,20 @@ _MIN_MAX_PREDICATES = {
 _OPPOSITE = {"smax": "smin", "smin": "smax", "umax": "umin", "umin": "umax"}
 
 
+def same_value(a: Value, b: Value) -> bool:
+    """Whether `a` and `b` are the same value. LLVM uniques constants, so
+    one object stands for each; the parser makes a new one for every
+    occurrence, so two integer constants compare by type and value."""
+    if a is b:
+        return True
+    return (
+        isinstance(a, ConstantInt)
+        and isinstance(b, ConstantInt)
+        and a.type == b.type
+        and a.value == b.value
+    )
+
+
 def _min_max(value: Instruction) -> tuple[str, Value, Value] | None:
     """A minimum or maximum: a call of the intrinsics, or `select` of a
     compare of the two values, as SCEV recognizes them."""
@@ -578,9 +592,9 @@ def _min_max(value: Instruction) -> tuple[str, Value, Value] | None:
     if kind is None:
         return None
     lhs, rhs = compare.operands
-    if if_true is lhs and if_false is rhs:
+    if same_value(if_true, lhs) and same_value(if_false, rhs):
         return kind, lhs, rhs
-    if if_true is rhs and if_false is lhs:
+    if same_value(if_true, rhs) and same_value(if_false, lhs):
         return _OPPOSITE[kind], lhs, rhs
     return None
 
