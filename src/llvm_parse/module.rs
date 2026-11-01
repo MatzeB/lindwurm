@@ -4422,8 +4422,24 @@ fn parse_module_impl(
         if let Some(value) =
             strip_keyword(text, "module").and_then(|tail| strip_keyword(tail, "asm"))
         {
-            graph.add_module_asm(
+            let (options, value) = module_asm_options(value, line)?;
+            // The string may follow the options on the next line.
+            let continuation = match lines.pop_front() {
+                Some((_, next)) if value.is_empty() && !options.is_empty() => next,
+                Some(front) => {
+                    lines.push_front(front);
+                    String::new()
+                }
+                None => String::new(),
+            };
+            let value = if value.is_empty() {
+                strip_comment(&continuation).trim()
+            } else {
+                value
+            };
+            graph.add_module_asm_with_options(
                 decode_llvm_bytes(value).ok_or_else(|| error(line, "invalid module asm"))?,
+                options,
             );
             continue;
         }
@@ -5282,4 +5298,33 @@ fn parse_module_impl(
     }
     graph.discard_source_numbers();
     Ok(graph)
+}
+
+/// `(target_features: "+avx", target_cpu: "znver4")` after `module asm`, if
+/// present, and the text behind it.
+fn module_asm_options(
+    text: &str,
+    line: usize,
+) -> Result<(Vec<(String, Vec<u8>)>, &str), ParseError> {
+    let Some(mut rest) = text.trim_start().strip_prefix('(') else {
+        return Ok((Vec::new(), text));
+    };
+    let mut options = Vec::new();
+    loop {
+        rest = rest.trim_start();
+        if let Some(tail) = rest.strip_prefix(')') {
+            return Ok((options, tail.trim_start()));
+        }
+        let (key, tail) = rest
+            .split_once(':')
+            .ok_or_else(|| error(line, "expected 'name:' in module asm options"))?;
+        let tail = tail.trim_start();
+        let end = quoted_name_end(tail)
+            .ok_or_else(|| error(line, "expected string in module asm options"))?;
+        let value = decode_llvm_bytes(&tail[..end])
+            .ok_or_else(|| error(line, "invalid string in module asm options"))?;
+        options.push((key.trim().to_string(), value));
+        rest = tail[end..].trim_start();
+        rest = rest.strip_prefix(',').unwrap_or(rest);
+    }
 }

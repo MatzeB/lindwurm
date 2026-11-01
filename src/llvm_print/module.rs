@@ -739,7 +739,22 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
             }
             ModuleItem::ModuleAsm(index) => {
                 let value = module.module_asm().get(*index).ok_or(IrError::BrokenLink)?;
-                writeln!(out, "module asm {}", format_llvm_bytes(value)).unwrap();
+                let options = &module.module_asm_options()[*index];
+                if options.is_empty() {
+                    writeln!(out, "module asm {}", format_llvm_bytes(value)).unwrap();
+                } else {
+                    let options: Vec<_> = options
+                        .iter()
+                        .map(|(key, value)| format!("{key}: {}", format_llvm_bytes(value)))
+                        .collect();
+                    writeln!(
+                        out,
+                        "module asm({}) {}",
+                        options.join(", "),
+                        format_llvm_bytes(value)
+                    )
+                    .unwrap();
+                }
                 continue;
             }
             ModuleItem::Comdat(index) => {
