@@ -43,6 +43,7 @@ from mir.mioperation import (
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import type_state
 from mir.register import RegisterClass
+from mir.registers import assigned_register
 from mir.stack_model import StackModel
 from mir.traits import UNSCHEDULED
 from regalloc.check import (
@@ -59,11 +60,14 @@ from .gen import instructions
 from .gen.instructions import (
     I_JCC_1,
     I_JMP_1,
+    I_ADD32rm,
+    I_ADD64rm,
     I_CMP8mi,
     I_CMP16mi,
     I_CMP32mi,
     I_CMP64mi32,
     I_LEA64_32r,
+    I_LEA64r,
     I_MOV32mr,
     I_MOV32r0,
     I_MOV32r1,
@@ -95,7 +99,7 @@ from .gen.instructions import (
     I_XCHG64rr,
     MOV32riProperties,
 )
-from .gen.registers import CLS_GR64, CLS_VR128, CLS_VR256, X86SubReg
+from .gen.registers import CLS_GR64, CLS_VR128, CLS_VR256, R_EFLAGS, X86SubReg
 from .instruction_lists import (
     COMPARISONS,
     CONDITIONAL_MOVES,
@@ -108,8 +112,10 @@ from .operands import (
     CCODE,
     CCODE_INVERTED,
     AddressOperand,
+    AddressProperties,
     ConditionProperties,
     ConstantAddress,
+    MemorySourceProperties,
     RelocationType,
     add_address_op,
     add_reg_op,
@@ -646,7 +652,10 @@ _SELF_TEST_FOLDS = {
 
 
 def fold_reload(
-    operation: Operation, index: int, stack_address: StackObject
+    operation: Operation,
+    index: int,
+    stack_address: StackObject,
+    dying: frozenset[int] = frozenset(),
 ) -> tuple[MIOperation, dict[int, int]] | None:
     """Read operand `index` of `operation` from the stack slot instead.
 
@@ -660,6 +669,11 @@ def fold_reload(
     An integer comparison may swap operands to fold its left input when
     every flags consumer has a corresponding condition. Returned operand
     indices still refer to the original, unswapped operation.
+
+    `dying` holds the operands whose values `operation` reads last. A LEA
+    that adds two registers becomes an `add` from the slot into the other
+    register where that one dies here and nothing reads the flags across
+    it (`_fold_lea()`).
     """
     function = operation.block.parent
     assert isinstance(function, MIFunction)
@@ -670,8 +684,12 @@ def fold_reload(
     )
     state = frame_setup(function)
     folded = _fold_operand(operation, index, address, state)
-    if folded is not None or operation.name not in COMPARISONS:
+    if folded is not None:
         return folded
+    if operation.name in _LEA_ADDITIONS:
+        return _fold_lea(operation, index, address, state, dying)
+    if operation.name not in COMPARISONS:
+        return None
     commutations = can_commute(operation)
     if not commutations:
         return None
@@ -687,6 +705,110 @@ def fold_reload(
     replacement, moved = folded
     renamed = {swap.index0: swap.index1, swap.index1: swap.index0}
     return replacement, {renamed.get(old, old): new for old, new in moved.items()}
+
+
+# The LEA of two registers, and the addition reading one of them from memory.
+_LEA_ADDITIONS: dict[OperationName, MIOperationName] = {
+    I_LEA64_32r: I_ADD32rm,
+    I_LEA64r: I_ADD64rm,
+}
+
+
+def _fold_lea(
+    operation: Operation,
+    index: int,
+    address: ConstantAddress,
+    state: Value,
+    dying: frozenset[int],
+) -> tuple[MIOperation, dict[int, int]] | None:
+    """`lea (%a,%b), %r` with `%a` read from `address`: `add mem, %b` into
+    the register of `%b`, which must die here, as selection's LEA avoided a
+    copy of a value that lives on. The addition writes the flags the LEA
+    left alone, so nothing may read them across it. Late combining turns
+    the LEAs that end up in their operand's register into additions too."""
+    memory = _LEA_ADDITIONS.get(operation.name)
+    if memory is None:
+        return None
+    lea = cast(MemorySourceProperties, operation.properties).src
+    assert isinstance(lea, AddressProperties)
+    constant = lea.address
+    if (
+        len(operation.operands) != 2
+        or len(operation.results) != 1
+        or {lea.base, lea.index} != {0, 1}
+        or lea.scale != 0
+        or lea.segment is not None
+        or (
+            constant is not None
+            and (
+                constant.offset != 0
+                or constant.relocation is not RelocationType.ABSOLUTE
+                or constant.symbol_or_stackaddress is not None
+            )
+        )
+    ):
+        return None
+    other = 1 - index
+    kept = operation.operands[other].value
+    if other not in dying or kept is operation.operands[index].value:
+        return None
+    slot = address.symbol_or_stackaddress
+    width = 8 if memory is I_ADD64rm else 4
+    if isinstance(slot, StackObject) and width > slot.size_bytes:
+        return None
+    if _flags_read_across(operation):
+        return None
+    replacement: MIOperation = Operation(
+        name=memory, block=INVALID_BLOCK, properties=memory.properties_type()
+    )
+    moved: dict[int, int] = {}
+    for spec in memory.operands_results:
+        if isinstance(spec, ReadState):
+            add_state_op(replacement, spec, state)
+        elif isinstance(spec, ReadRegister):
+            add_reg_op(replacement, spec, kept)
+            moved[other] = spec.operand_index
+        elif isinstance(spec, AddressOperand):
+            add_address_op(replacement, spec, copy(address), None, None, 1)
+        elif isinstance(spec, (WriteState, AntiDependencyState)):
+            add_state_res(replacement, spec)
+        elif isinstance(spec, WriteRegister) and spec.tied_to is not None:
+            # The sum keeps its identity, a value the allocator knows.
+            result = operation.results[0]
+            result.owner = replacement
+            result.number = len(replacement.results)
+            replacement.results.append(result)
+            assert isinstance(result.type, RegisterClassResult)
+            result.type.tied_to = spec.tied_to
+            tied = operand_constraints(replacement)[spec.tied_to]
+            assert isinstance(tied, RegisterClassOperand)
+            tied.tied_to = result.number
+        elif isinstance(spec, WriteRegister):
+            add_reg_res(replacement, spec)
+    insert_before(operation, replacement)
+    operation.results.clear()
+    invalidate_operation(operation)
+    return replacement, moved
+
+
+def _flags_read_across(operation: Operation) -> bool:
+    """Whether flags defined before `operation` in its block, or on the way
+    in, are read after it."""
+    block = operation.block
+    operations = block.operations
+    position = operations.index(operation)
+    later = set(operations[position + 1 :])
+    earlier = [
+        *block.arguments,
+        *(result for before in operations[:position] for result in before.results),
+    ]
+    for value in earlier:
+        if assigned_register(value) is not R_EFLAGS:
+            continue
+        for use in value.uses:
+            if not isinstance(use, OpOperand) or use.owner in later:
+                return True
+    return False
 
 
 def _keep_low_half(
@@ -1176,6 +1298,14 @@ def replacement_operands(
         return []
     assert address is not None
     read = SlotRead(slot, address.size or None)
+    if _LEA_ADDITIONS.get(original) is memory:
+        # The LEA's two registers, either of them from the slot (_fold_lea()).
+        kept = next(
+            spec.operand_index
+            for spec in memory.operands_results
+            if isinstance(spec, ReadRegister)
+        )
+        return [(read, kept), (kept, read)]
     if _SELF_TEST_FOLDS.get(original) is memory:
         if getattr(operation.properties, "src2", None) != 0:
             return []
@@ -1221,6 +1351,12 @@ def replacement_operands(
             operation.results[cast(WriteRegister, memory.RES_EFLAGS).result_index]
         ):
             first, second = _COMMUTATE_CMP.index0, _COMMUTATE_CMP.index1
+            mapping[first], mapping[second] = mapping[second], mapping[first]
+            result.append(tuple(mapping))
+        elif original in NATURALLY_COMMUTATIVE:
+            # The allocator swaps a tied operand to fold it (_fold_reload()).
+            first = _NATURAL_COMMUTATION.index0
+            second = _NATURAL_COMMUTATION.index1
             mapping[first], mapping[second] = mapping[second], mapping[first]
             result.append(tuple(mapping))
     return result

@@ -65,8 +65,7 @@ func @cleanup {
 // .Leh0_3:
 // 	callq	may_throw@PLT
 // .Leh0_4:
-// 	movq	(%rsp), %rcx
-// 	addl	%ecx, %eax
+// 	addl	(%rsp), %eax
 // 	addq	$24, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq

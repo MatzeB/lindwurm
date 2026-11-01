@@ -141,16 +141,15 @@ func @boyer_moore scheduled {
 //     x.RET64
 //     > ^exit %33, %35, %6, %37, %39, %41, %43, %45, %47
 //   ^bb6(%48:state):
-//     %49:state, %50:x.gr64<sub_32bit>[x.rax] = x.MOV32rm [stack.1] %13:state
-//     %51:x.gr64<sub_32bit>[x.r12] = x.LEA64_32r [(#0,#1)] %81:x.gr64, %50:x.gr64
-//     %52:x.gr64<sub_32bit>[x.rcx] = x.LEA64_32r [(#0,#1)] %51:x.gr64, %85:x.gr64
+//     %49:state, %50:x.gr64<sub_32bit>[x.r12], %51:x.eflags = x.ADD32rm [stack.1] %13:state, %81:x.gr64<sub_32bit>
+//     %52:x.gr64<sub_32bit>[x.rax] = x.LEA64_32r [(#0,#1)] %50:x.gr64, %85:x.gr64
 //     %53:x.eflags = x.CMP32rr %52:x.gr64<sub_32bit>, %83:x.gr64<sub_32bit>
 //     x.JCC_1 [$x.greater, probabilities=(0x04000000, 0x7c000000)] %53:x.eflags
 //     > ^bb6_.loopexit
 //     > ^bb6_bb4
 //   ^bb6_bb4:
 //     x.JMP_1
-//     > ^bb4 %48, %51, %52
+//     > ^bb4 %48, %50, %52
 //   ^bb6_.loopexit:
 //     %54:x.gr64[x.rax] = x.MOV64ri32 [-1]
 //     %55:state, %56:x.gr64[x.rbx] = x.MOV64rm [stack] %13:state
@@ -161,7 +160,7 @@ func @boyer_moore scheduled {
 //     %65:state, %66:x.gr64[x.r15] = x.MOV64rm [stack.2] %13:state
 //     x.RET64
 //     > ^exit %48, %54, %6, %56, %58, %60, %62, %64, %66
-//   ^bb4(%67:state, %68:x.gr64[x.r12], %69:x.gr64<sub_32bit>[x.rcx]):
+//   ^bb4(%67:state, %68:x.gr64[x.r12], %69:x.gr64<sub_32bit>[x.rax]):
 //     %70:x.gr64<sub_32bit>[x.r10] = x.MOV32rr %69:x.gr64<sub_32bit>
 //     x.JMP_1
 //     > ^bb2 %67, %68, %70, %83, %84, %85, %86
@@ -199,12 +198,13 @@ func @boyer_moore scheduled {
 //     > ^bb3_bb4
 //   ^bb3_bb4:
 //     %98:x.gr64<sub_32bit>[x.r12] = x.MOV32rr %95:x.gr64<sub_32bit>
+//     %99:x.gr64<sub_32bit>[x.rax] = x.MOV32rr %96:x.gr64<sub_32bit>
 //     x.JMP_1
-//     > ^bb4 %94, %98, %96
+//     > ^bb4 %94, %98, %99
 //   ^bb3_bb5:
 //     x.JMP_1
 //     > ^bb5 %94
-//   ^exit(%99:state, %100:x.rax, %101:x.rsp, %102:x.rbx, %103:x.rbp, %104:x.r12, %105:x.r13, %106:x.r14, %107:x.r15):
+//   ^exit(%100:state, %101:x.rax, %102:x.rsp, %103:x.rbx, %104:x.rbp, %105:x.r12, %106:x.r13, %107:x.r14, %108:x.r15):
 //   frame {
 //     stack: size=8, align=8, does_not_escape=true, model=direct
 //     stack.0: size=8, align=8, does_not_escape=true, model=direct

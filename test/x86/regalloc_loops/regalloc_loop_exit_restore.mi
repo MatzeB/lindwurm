@@ -105,9 +105,8 @@ func @loop_exit_restore scheduled {
 //     x.JMP_1
 //     > ^outer %0, %2, %14, %23, %24, %25, %26, %27, %28, %29, %30, %31, %32, %12
 //   ^exit.0(%33:state):
-//     %34:state, %35:x.gr64[x.rsi] = x.MOV64rm [stack.6] %11:state
-//     %36:x.gr64[x.rax] = x.LEA64r [(#0,#1)] %61:x.gr64, %35:x.gr64
-//     %37:x.gr64[x.rax] = x.LEA64r [(#0,#1)] %36:x.gr64, %62:x.gr64
+//     %34:state, %35:x.gr64[x.rax], %36:x.eflags = x.ADD64rm [stack.6] %11:state, %61:x.gr64
+//     %37:x.gr64[x.rax] = x.LEA64r [(#0,#1)] %35:x.gr64, %62:x.gr64
 //     %38:x.gr64[x.rax] = x.LEA64r [(#0,#1)] %37:x.gr64, %63:x.gr64
 //     %39:x.gr64[x.rax] = x.LEA64r [(#0,#1)] %38:x.gr64, %64:x.gr64
 //     %40:x.gr64[x.rax] = x.LEA64r [(#0,#1)] %39:x.gr64, %65:x.gr64

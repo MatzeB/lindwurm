@@ -1068,6 +1068,10 @@ for one variable, which it does, where llc calls again.
   a memory operand, or the flag-setting form for flag reuse (below), where
   late combining can choose `inc`/`dec`. After allocation, late combining
   also rewrites LEA back into arithmetic where input and output share a register.
+  During allocation, a LEA adding two registers whose one value is in a
+  spill slot only becomes `add` from the slot into the other register, where
+  that one dies there and nothing reads flags across it
+  (`x86/mutate.py:_fold_lea()`).
   An `or disjoint` is an `add` to both, as in LLVM's address matching: its
   operands share no set bit, so nothing carries. Its flags agree with
   `or`'s (no carry, no overflow), so flag reuse need not tell them apart.

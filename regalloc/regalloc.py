@@ -270,9 +270,11 @@ class RegAllocContext:
     )
     # Read operand `index` of an operation from a stack slot instead of a
     # register: the operation in its memory form, which replaces it in place,
-    # and where each of its other operands went. None where it has none.
+    # and where each of its other operands went. None where it has none. The
+    # set holds the operands whose values the operation reads last.
     fold_reload: Callable[
-        [Operation, int, StackObject], tuple[MIOperation, dict[int, int]] | None
+        [Operation, int, StackObject, frozenset[int]],
+        tuple[MIOperation, dict[int, int]] | None,
     ] = field(default=lambda *_: None)
     # Registers a non-destructive copy of this value may use; None prohibits
     # preservation. In particular, a fixed incoming register is not its class.
@@ -4197,62 +4199,127 @@ def _fold_reload(
     fold hook must reject a partial fold that still needs the same reload.
     Repeated inputs must die here: otherwise folding merely moves their
     reload to a successor and can disturb boundary residency and spilling.
+
+    A tied operand has no memory form, as the result overwrites it. Where
+    the operation commutes it with an untied operand whose value dies here,
+    the two swap: the result overwrites that value instead, which costs
+    nothing, and the slot is read in the untied position. LLVM's
+    `foldMemoryOperand()` commutes the same way.
     """
-    ctx = state.ctx
     if operation.name.has_trait(UNSCHEDULED) or operation.name is ARBITRARY:
         return operation
-    operands = operation.operands
     block = operation.block
     later = block.operations[block.operations.index(operation) + 1 :]
-    for index, constraint in enumerate(operand_constraints(operation)):
+    constraints = operand_constraints(operation)
+    for index, constraint in enumerate(constraints):
         if (
             not isinstance(constraint, RegisterClassOperand)
             or constraint.tied_to is not None
         ):
             continue
-        value = operands[index].value
-        if is_arbitrary(value):
+        folded = _fold_operand_reload(state, last_uses, operation, index, later)
+        if folded is not None:
+            return folded
+    for commutation in state.ctx.can_commute(operation):
+        # Swapping back must restore the operation: only plain swaps.
+        if type(commutation) is not CommutationInfo:
             continue
-        original = _origin(ctx, value)
-        if (
-            original in state.register
-            or original not in state.in_memory
-            or original not in ctx.spill_infos
-            or _is_rematerializable(original)
+        for tied, untied in (
+            (commutation.index0, commutation.index1),
+            (commutation.index1, commutation.index0),
         ):
-            continue
-        same_value = [
-            operand for operand in operands if _origin(ctx, operand.value) is original
-        ]
-        if any(operand.value is not value for operand in same_value) or (
-            len(same_value) > 1
-            and not any(operand in last_uses for operand in same_value)
-        ):
-            continue
-        if any(
-            _origin(ctx, other.value) is original
-            for later_operation in later
-            for other in later_operation.operands
-        ):
-            continue
-        dying = [
-            (i, operand) for i, operand in enumerate(operands) if operand in last_uses
-        ]
-        folded = ctx.fold_reload(operation, index, ctx.spill_infos[original])
-        if folded is None:
-            continue
-        replacement, moved = folded
-        # Reading the slot may have set up the frame in front of everything.
-        state.instructions_inserted = True
-        if DEBUG:
-            print(f"  Folded the reload of {original}")
-        # The operands that were last uses are the replacement's now.
-        for old, operand in dying:
-            last_uses.discard(operand)
-            if old in moved:
-                last_uses.add(replacement.operands[moved[old]])
-        return replacement
+            tied_constraint = constraints[tied]
+            untied_constraint = constraints[untied]
+            if (
+                not isinstance(tied_constraint, RegisterClassOperand)
+                or tied_constraint.tied_to is None
+                or not isinstance(untied_constraint, RegisterClassOperand)
+                or untied_constraint.tied_to is not None
+                or operation.operands[untied] not in last_uses
+            ):
+                continue
+            _commute_reload(commutation, operation, last_uses)
+            folded = _fold_operand_reload(state, last_uses, operation, untied, later)
+            if folded is not None:
+                return folded
+            _commute_reload(commutation, operation, last_uses)
     return operation
+
+
+def _commute_reload(
+    commutation: CommutationInfo, operation: Operation, last_uses: set[OpOperand]
+) -> None:
+    """Swap the operands of `commutation`; whether an operand is a value's
+    last use goes with the value."""
+    first = operation.operands[commutation.index0]
+    second = operation.operands[commutation.index1]
+    assert isinstance(first, OpOperand)
+    assert isinstance(second, OpOperand)
+    first_dies = first in last_uses
+    second_dies = second in last_uses
+    commutation.commute(operation)
+    if first_dies != second_dies:
+        if first_dies:
+            last_uses.discard(first)
+            last_uses.add(second)
+        else:
+            last_uses.discard(second)
+            last_uses.add(first)
+
+
+def _fold_operand_reload(
+    state: RegAllocState,
+    last_uses: set[OpOperand],
+    operation: MIOperation,
+    index: int,
+    later: list[Operation],
+) -> MIOperation | None:
+    """`operation` with operand `index` read from its slot, where its value
+    is in memory only and nothing later in the block reads it, and the
+    target folds it; None otherwise (see `_fold_reload()`)."""
+    ctx = state.ctx
+    operands = operation.operands
+    value = operands[index].value
+    if is_arbitrary(value):
+        return None
+    original = _origin(ctx, value)
+    if (
+        original in state.register
+        or original not in state.in_memory
+        or original not in ctx.spill_infos
+        or _is_rematerializable(original)
+    ):
+        return None
+    same_value = [
+        operand for operand in operands if _origin(ctx, operand.value) is original
+    ]
+    if any(operand.value is not value for operand in same_value) or (
+        len(same_value) > 1 and not any(operand in last_uses for operand in same_value)
+    ):
+        return None
+    if any(
+        _origin(ctx, other.value) is original
+        for later_operation in later
+        for other in later_operation.operands
+    ):
+        return None
+    dying = [(i, operand) for i, operand in enumerate(operands) if operand in last_uses]
+    folded = ctx.fold_reload(
+        operation, index, ctx.spill_infos[original], frozenset(i for i, _ in dying)
+    )
+    if folded is None:
+        return None
+    replacement, moved = folded
+    # Reading the slot may have set up the frame in front of everything.
+    state.instructions_inserted = True
+    if DEBUG:
+        print(f"  Folded the reload of {original}")
+    # The operands that were last uses are the replacement's now.
+    for old, operand in dying:
+        last_uses.discard(operand)
+        if old in moved:
+            last_uses.add(replacement.operands[moved[old]])
+    return replacement
 
 
 def _allocate_block(

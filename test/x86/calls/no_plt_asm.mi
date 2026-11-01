@@ -143,8 +143,8 @@ func @tail_frame {
 // 	.cfi_def_cfa_offset 16
 // 	movq	%rdi, (%rsp)
 // 	callq	plain@PLT
-// 	movq	(%rsp), %rcx
-// 	leaq	(%rax,%rcx), %rdi
+// 	movq	%rax, %rdi
+// 	addq	(%rsp), %rdi
 // 	popq	%rax
 // 	.cfi_def_cfa_offset 8
 // 	jmpq	*sink@GOTPCREL(%rip)

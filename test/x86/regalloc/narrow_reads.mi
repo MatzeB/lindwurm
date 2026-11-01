@@ -108,9 +108,8 @@ func @truncated scheduled {
 //     %67:state, %68:x.gr64<sub_32bit>[x.rax], %69:x.eflags = x.XOR32rm [stack.5] %9:state, %65:x.gr64<sub_32bit>
 //     %70:state, %71:x.gr64<sub_32bit>[x.rax], %72:x.eflags = x.XOR32rm [stack.9] %9:state, %68:x.gr64<sub_32bit>
 //     %73:state, %74:x.gr64<sub_32bit>[x.rax], %75:x.eflags = x.XOR32rm [stack.8] %9:state, %71:x.gr64<sub_32bit>
-//     %76:state, %77:x.gr64<sub_32bit>[x.rcx] = x.MOV32rm [stack.7] %9:state
-//     %78:x.gr64<sub_32bit>[x.rax] = x.LEA64_32r [(#0,#1)] %74:x.gr64, %77:x.gr64
-//     %79:x.gr64<sub_32bit>[x.rax], %80:x.eflags = x.XOR32rr %78:x.gr64<sub_32bit>, %47:x.gr64<sub_32bit>
+//     %76:state, %77:x.gr64<sub_32bit>[x.rax], %78:x.eflags = x.ADD32rm [stack.7] %9:state, %74:x.gr64<sub_32bit>
+//     %79:x.gr64<sub_32bit>[x.rax], %80:x.eflags = x.XOR32rr %77:x.gr64<sub_32bit>, %47:x.gr64<sub_32bit>
 //     %81:state, %82:x.gr64[x.rcx] = x.MOV64rm [stack.6] %9:state
 //     %83:x.gr64[x.rcx] = x.LEA64r [1(#0)] %82:x.gr64
 //     %84:state, %85:x.gr64[x.rdx] = x.MOV64rm [@g@GOTPCREL] %8:state

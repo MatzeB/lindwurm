@@ -125,41 +125,41 @@ func @predictor_zero scheduled {
 //     %60:x.gr64<sub_32bit>[x.rsi] = x.MOVSX32rr16 %59:x.gr64<sub_16bit>
 //     %61:state = x.MOV32mr [stack.4] %10:state, %54:x.gr64<sub_32bit>
 //     %62:state, %63:x.rax = x.CALL64pcrel32 [@fmult@RIPREL, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %53:state, %58:x.rdi, %60:x.rsi, %10:state
-//     %64:state, %65:x.gr64<sub_32bit>[x.rcx] = x.MOV32rm [stack.4] %10:state
-//     %66:state = x.MOV64mr [stack.5] %10:state, %5:x.gr64
-//     %67:x.gr64<sub_32bit>[x.r12] = x.LEA64_32r [(#0,#1)] %63:x.gr64, %65:x.gr64
-//     %68:state, %69:x.vr128[x.xmm0] = x.VMOVUPSrm [stack.3] %10:state
-//     %70:x.gr64<sub_32bit>[x.rax] = x.VPEXTRWrri [2] %69:x.vr128
-//     %71:x.gr64<sub_32bit>[x.rdi] = x.MOVSX32rr16 %70:x.gr64<sub_16bit>
-//     %72:x.gr64<sub_32bit>[x.rsi] = x.MOV32rr %19:x.gr64<sub_32bit>
-//     %73:state, %74:x.rax = x.CALL64pcrel32 [@fmult@RIPREL, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %62:state, %71:x.rdi, %72:x.rsi, %10:state
-//     %75:x.gr64<sub_32bit>[x.r12] = x.LEA64_32r [(#0,#1)] %74:x.gr64, %67:x.gr64
-//     %76:state, %77:x.vr128[x.xmm0] = x.VMOVUPSrm [stack.3] %10:state
-//     %78:x.gr64<sub_32bit>[x.rax] = x.VPEXTRWrri [3] %77:x.vr128
-//     %79:x.gr64<sub_32bit>[x.rdi] = x.MOVSX32rr16 %78:x.gr64<sub_16bit>
-//     %80:x.gr64<sub_32bit>[x.rsi] = x.MOV32rr %16:x.gr64<sub_32bit>
-//     %81:state, %82:x.rax = x.CALL64pcrel32 [@fmult@RIPREL, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %73:state, %79:x.rdi, %80:x.rsi, %10:state
-//     %83:x.gr64<sub_32bit>[x.r12] = x.LEA64_32r [(#0,#1)] %82:x.gr64, %75:x.gr64
-//     %84:state, %85:x.vr128[x.xmm0] = x.VMOVUPSrm [stack.3] %10:state
-//     %86:x.gr64<sub_32bit>[x.rax] = x.VPEXTRWrri [4] %85:x.vr128
-//     %87:x.gr64<sub_32bit>[x.rdi] = x.MOVSX32rr16 %86:x.gr64<sub_16bit>
-//     %88:x.gr64<sub_32bit>[x.rsi] = x.MOV32rr %13:x.gr64<sub_32bit>
-//     %89:state, %90:x.rax = x.CALL64pcrel32 [@fmult@RIPREL, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %81:state, %87:x.rdi, %88:x.rsi, %10:state
-//     %91:x.gr64<sub_32bit>[x.r12] = x.LEA64_32r [(#0,#1)] %90:x.gr64, %83:x.gr64
-//     %92:state, %93:x.vr128[x.xmm0] = x.VMOVUPSrm [stack.3] %10:state
-//     %94:x.gr64<sub_32bit>[x.rax] = x.VPEXTRWrri [5] %93:x.vr128
-//     %95:x.gr64<sub_32bit>[x.rdi] = x.MOVSX32rr16 %94:x.gr64<sub_16bit>
-//     %96:state, %97:x.gr64[x.rax] = x.MOV64rm [stack.2] %10:state
-//     %98:state, %99:x.gr64<sub_32bit>[x.rsi] = x.MOVSX32rm16 [46(#1)] %89:state, %97:x.gr64
-//     %100:state, %101:x.rax = x.CALL64pcrel32 [@fmult@RIPREL, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %98:state, %95:x.rdi, %99:x.rsi, %10:state
-//     %102:x.gr64<sub_32bit>[x.rax] = x.LEA64_32r [(#0,#1)] %101:x.gr64, %91:x.gr64
-//     %103:state, %104:x.gr64[x.rbx] = x.MOV64rm [stack] %10:state
-//     %105:state, %106:x.gr64[x.r12] = x.MOV64rm [stack.5] %10:state
-//     %107:state, %108:x.gr64[x.r14] = x.MOV64rm [stack.0] %10:state
-//     %109:state, %110:x.gr64[x.r15] = x.MOV64rm [stack.1] %10:state
+//     %64:state = x.MOV64mr [stack.5] %10:state, %5:x.gr64
+//     %65:x.gr64<sub_32bit>[x.r12] = x.MOV32rr %63:x.gr64<sub_32bit>
+//     %66:state, %67:x.gr64<sub_32bit>[x.r12], %68:x.eflags = x.ADD32rm [stack.4] %10:state, %65:x.gr64<sub_32bit>
+//     %69:state, %70:x.vr128[x.xmm0] = x.VMOVUPSrm [stack.3] %10:state
+//     %71:x.gr64<sub_32bit>[x.rax] = x.VPEXTRWrri [2] %70:x.vr128
+//     %72:x.gr64<sub_32bit>[x.rdi] = x.MOVSX32rr16 %71:x.gr64<sub_16bit>
+//     %73:x.gr64<sub_32bit>[x.rsi] = x.MOV32rr %19:x.gr64<sub_32bit>
+//     %74:state, %75:x.rax = x.CALL64pcrel32 [@fmult@RIPREL, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %62:state, %72:x.rdi, %73:x.rsi, %10:state
+//     %76:x.gr64<sub_32bit>[x.r12] = x.LEA64_32r [(#0,#1)] %75:x.gr64, %67:x.gr64
+//     %77:state, %78:x.vr128[x.xmm0] = x.VMOVUPSrm [stack.3] %10:state
+//     %79:x.gr64<sub_32bit>[x.rax] = x.VPEXTRWrri [3] %78:x.vr128
+//     %80:x.gr64<sub_32bit>[x.rdi] = x.MOVSX32rr16 %79:x.gr64<sub_16bit>
+//     %81:x.gr64<sub_32bit>[x.rsi] = x.MOV32rr %16:x.gr64<sub_32bit>
+//     %82:state, %83:x.rax = x.CALL64pcrel32 [@fmult@RIPREL, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %74:state, %80:x.rdi, %81:x.rsi, %10:state
+//     %84:x.gr64<sub_32bit>[x.r12] = x.LEA64_32r [(#0,#1)] %83:x.gr64, %76:x.gr64
+//     %85:state, %86:x.vr128[x.xmm0] = x.VMOVUPSrm [stack.3] %10:state
+//     %87:x.gr64<sub_32bit>[x.rax] = x.VPEXTRWrri [4] %86:x.vr128
+//     %88:x.gr64<sub_32bit>[x.rdi] = x.MOVSX32rr16 %87:x.gr64<sub_16bit>
+//     %89:x.gr64<sub_32bit>[x.rsi] = x.MOV32rr %13:x.gr64<sub_32bit>
+//     %90:state, %91:x.rax = x.CALL64pcrel32 [@fmult@RIPREL, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %82:state, %88:x.rdi, %89:x.rsi, %10:state
+//     %92:x.gr64<sub_32bit>[x.r12] = x.LEA64_32r [(#0,#1)] %91:x.gr64, %84:x.gr64
+//     %93:state, %94:x.vr128[x.xmm0] = x.VMOVUPSrm [stack.3] %10:state
+//     %95:x.gr64<sub_32bit>[x.rax] = x.VPEXTRWrri [5] %94:x.vr128
+//     %96:x.gr64<sub_32bit>[x.rdi] = x.MOVSX32rr16 %95:x.gr64<sub_16bit>
+//     %97:state, %98:x.gr64[x.rax] = x.MOV64rm [stack.2] %10:state
+//     %99:state, %100:x.gr64<sub_32bit>[x.rsi] = x.MOVSX32rm16 [46(#1)] %90:state, %98:x.gr64
+//     %101:state, %102:x.rax = x.CALL64pcrel32 [@fmult@RIPREL, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %99:state, %96:x.rdi, %100:x.rsi, %10:state
+//     %103:x.gr64<sub_32bit>[x.rax] = x.LEA64_32r [(#0,#1)] %102:x.gr64, %92:x.gr64
+//     %104:state, %105:x.gr64[x.rbx] = x.MOV64rm [stack] %10:state
+//     %106:state, %107:x.gr64[x.r12] = x.MOV64rm [stack.5] %10:state
+//     %108:state, %109:x.gr64[x.r14] = x.MOV64rm [stack.0] %10:state
+//     %110:state, %111:x.gr64[x.r15] = x.MOV64rm [stack.1] %10:state
 //     x.RET64
-//     > ^exit %100, %102, %2, %104, %4, %106, %6, %108, %110
-//   ^exit(%111:state, %112:x.rax, %113:x.rsp, %114:x.rbx, %115:x.rbp, %116:x.r12, %117:x.r13, %118:x.r14, %119:x.r15):
+//     > ^exit %101, %103, %2, %105, %4, %107, %6, %109, %111
+//   ^exit(%112:state, %113:x.rax, %114:x.rsp, %115:x.rbx, %116:x.rbp, %117:x.r12, %118:x.r13, %119:x.r14, %120:x.r15):
 //   frame {
 //     stack: size=8, align=8, does_not_escape=true, model=direct
 //     stack.0: size=8, align=8, does_not_escape=true, model=direct

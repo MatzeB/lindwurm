@@ -3,6 +3,10 @@
 // uses. FMA reload folding preserves tied operands and its selected opcode.
 // bit folds the spilled bit test without a separate register reload.
 // low_half keeps an operand reading the XMM register inside a YMM one.
+// commuted reads its tied operand from the slot by swapping it with the dying
+// one; lea becomes an add from the slot into the other register, which dies,
+// and lea_kept and lea_flags keep the LEA where that one lives on or flags
+// are read across it.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 g = import generic
@@ -171,6 +175,132 @@ func @low_half scheduled {
 //   frame {
 //     stack: size=16, align=16, does_not_escape=true, model=direct
 //     stack.0: size=32, align=16, does_not_escape=true, model=direct
+//   }
+// }
+// ```
+// %b, spilled across the call, is the operand the result overwrites; the
+// call's result dies here, so the two swap and %b is read from the slot.
+func @commuted scheduled {
+  ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state = g.frame_setup %0:state
+    %10:state, %11:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %9:state
+    %12:x.vr128 = x.ADDSDrr %1:x.vr128, %11:x.vr128
+    x.RET64
+    > ^exit %10, %12, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%13:state, %14:x.xmm0, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+}
+// ```output
+// func @commuted scheduled registers_assigned {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.frame_setup %0:state
+//     %10:state = x.MOVUPSmr [stack] %9:state, %1:x.vr128
+//     %11:state, %12:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %9:state
+//     %13:state, %14:x.vr128[x.xmm0] = x.ADDSDrm [stack] %9:state, %12:x.vr128
+//     x.RET64
+//     > ^exit %11, %14, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%15:state, %16:x.xmm0, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+//   frame {
+//     stack: size=16, align=16, does_not_escape=true, model=direct
+//   }
+// }
+// ```
+// A LEA adding the spilled %a to the call's result, which dies: an add from
+// the slot into the result's register.
+func @lea scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state = g.frame_setup %0:state
+    %10:state, %11:x.rax = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %9:state
+    %12:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %1:x.gr64, %11:x.gr64
+    x.RET64
+    > ^exit %10, %12, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+}
+// ```output
+// func @lea scheduled registers_assigned {
+//   ^entry(%0:state, %1:x.rdi<sub_32bit>, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.frame_setup %0:state
+//     %10:state = x.MOV32mr [stack] %9:state, %1:x.gr64<sub_32bit>
+//     %11:state, %12:x.rax = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %9:state
+//     %13:state, %14:x.gr64<sub_32bit>[x.rax], %15:x.eflags = x.ADD32rm [stack] %9:state, %12:x.gr64<sub_32bit>
+//     x.RET64
+//     > ^exit %11, %14, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+//   frame {
+//     stack: size=4, align=4, does_not_escape=true, model=direct
+//   }
+// }
+// ```
+// The call's result is read again after the LEA: the LEA keeps it and reads
+// %a from a register.
+func @lea_kept scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state = g.frame_setup %0:state
+    %10:state, %11:x.rax = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %9:state
+    %12:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %1:x.gr64, %11:x.gr64
+    %13:x.gr64<sub_32bit>, %14:x.eflags = x.XOR32rr %12:x.gr64<sub_32bit>, %11:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %10, %13, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+}
+// ```output
+// func @lea_kept scheduled registers_assigned {
+//   ^entry(%0:state, %1:x.rdi<sub_32bit>, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.frame_setup %0:state
+//     %10:state = x.MOV32mr [stack] %9:state, %1:x.gr64<sub_32bit>
+//     %11:state, %12:x.rax = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %9:state
+//     %13:state, %14:x.gr64<sub_32bit>[x.rcx] = x.MOV32rm [stack] %9:state
+//     %15:x.gr64<sub_32bit>[x.rcx] = x.LEA64_32r [(#0,#1)] %14:x.gr64, %12:x.gr64
+//     %16:x.gr64<sub_32bit>[x.rax], %17:x.eflags = x.XOR32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
+//     x.RET64
+//     > ^exit %11, %16, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%18:state, %19:x.rax, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
+//   frame {
+//     stack: size=4, align=4, does_not_escape=true, model=direct
+//   }
+// }
+// ```
+// A test before the LEA is read by the branch after it: an add would
+// overwrite its flags.
+func @lea_flags scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state = g.frame_setup %0:state
+    %10:state, %11:x.rax = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %9:state
+    %12:x.eflags = x.TEST32rr %11:x.gr64<sub_32bit>, %11:x.gr64<sub_32bit>
+    %13:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %1:x.gr64, %11:x.gr64
+    x.JCC_1 [$x.equal] %12:x.eflags
+    > ^yes %10
+    > ^no %10
+  ^yes(%14:state):
+    x.RET64
+    > ^exit %14, %13, %2, %3, %4, %5, %6, %7, %8
+  ^no(%15:state):
+    %16:x.gr64<sub_32bit> = x.MOV32ri [2]
+    x.RET64
+    > ^exit %15, %16, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
+}
+// ```output
+// func @lea_flags scheduled registers_assigned {
+//   ^entry(%0:state, %1:x.rdi<sub_32bit>, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.frame_setup %0:state
+//     %10:state = x.MOV32mr [stack] %9:state, %1:x.gr64<sub_32bit>
+//     %11:state, %12:x.rax = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %9:state
+//     %13:x.eflags = x.TEST32rr %12:x.gr64<sub_32bit>, %12:x.gr64<sub_32bit>
+//     %14:state, %15:x.gr64<sub_32bit>[x.rcx] = x.MOV32rm [stack] %9:state
+//     %16:x.gr64<sub_32bit>[x.rax] = x.LEA64_32r [(#0,#1)] %15:x.gr64, %12:x.gr64
+//     x.JCC_1 [$x.equal] %13:x.eflags
+//     > ^yes %11
+//     > ^no %11
+//   ^yes(%17:state):
+//     x.RET64
+//     > ^exit %17, %16, %2, %3, %4, %5, %6, %7, %8
+//   ^no(%18:state):
+//     %19:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [2]
+//     x.RET64
+//     > ^exit %18, %19, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%20:state, %21:x.rax, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
+//   frame {
+//     stack: size=4, align=4, does_not_escape=true, model=direct
 //   }
 // }
 // ```

@@ -135,8 +135,9 @@ func @boyer_moore scheduled {
 // 	cmpl	%ebx, %ecx
 // 	jg	.LBB0_6
 // 	movl	%r10d, %r12d
+// 	movl	%ecx, %eax
 // .LBB0_4:
-// 	movl	%ecx, %r10d
+// 	movl	%eax, %r10d
 // .LBB0_5:
 // 	movslq	%r10d, %r10
 // 	movzbl	-1(%r15,%r10), %r10d
@@ -154,10 +155,9 @@ func @boyer_moore scheduled {
 // 	testl	%eax, %eax
 // 	je	.LBB0_11
 // .LBB0_8:
-// 	movl	(%rsp), %eax
-// 	addl	%eax, %r12d
-// 	leal	(%r12,%rbp), %ecx
-// 	cmpl	%ebx, %ecx
+// 	addl	(%rsp), %r12d
+// 	leal	(%r12,%rbp), %eax
+// 	cmpl	%ebx, %eax
 // 	jle	.LBB0_4
 // 	movq	$-1, %rax
 // 	addq	$24, %rsp

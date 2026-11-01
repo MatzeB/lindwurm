@@ -85,13 +85,13 @@ def _copy_cheaper(value: Value) -> bool:
 
 
 def _fold_reload(
-    operation: Operation, index: int, slot: StackObject
+    operation: Operation, index: int, slot: StackObject, dying: frozenset[int]
 ) -> tuple[MIOperation, dict[int, int]] | None:
     """A memory form reading operand `index` from `slot`, the trap after a
     noreturn call included (x86/trap.py)."""
     if operation.name is I_TRAP_KEEP:
         return fold_trap(operation, index, slot)
-    return fold_reload(operation, index, slot)
+    return fold_reload(operation, index, slot, dying)
 
 
 def _replacement_operands(

@@ -72,6 +72,9 @@ allocated function or a spill slot.
   the original's operands. Several target-certified mappings can describe
   commutation before folding; the checker accepts whichever preserves the
   original values. The target owns the corresponding condition changes.
+  The allocator commutes a naturally commutative operation to fold a reload
+  of its tied operand, and x86 folds one operand of a LEA into an `add` from
+  memory; both have their mappings.
 
 At a block entry, a location holds what every incoming edge agrees on. It
 also holds an original argument of that block if every edge carries the

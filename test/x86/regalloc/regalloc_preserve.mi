@@ -118,10 +118,9 @@ func @preserve_then_spill scheduled {
 //     %17:x.gr64<sub_32bit>[x.rsi] = x.MOV32ri [2]
 //     %18:x.gr64<sub_32bit>[x.rdx] = x.MOV32ri [3]
 //     %19:state, %20:x.rax = x.CALL64pcrel32 [@mix@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %15:x.rdi, %17:x.rsi, %18:x.rdx, %12:state
-//     %21:state, %22:x.gr64[x.rcx] = x.MOV64rm [stack] %12:state
-//     %23:x.gr64[x.rax] = x.LEA64r [(#0,#1)] %20:x.gr64, %22:x.gr64
+//     %21:state, %22:x.gr64[x.rax], %23:x.eflags = x.ADD64rm [stack] %12:state, %20:x.gr64
 //     x.RET64
-//     > ^exit %19, %23, %5, %6, %7, %8, %9, %10, %11
+//     > ^exit %19, %22, %5, %6, %7, %8, %9, %10, %11
 //   ^exit(%24:state, %25:x.rax, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
 //   frame {
 //     stack: size=8, align=8, does_not_escape=true, model=direct

@@ -250,8 +250,7 @@ func @clobbers {
 // 	#APP
 // 	imulq %rcx, %rax
 // 	#NO_APP
-// 	movq	(%rsp), %rcx
-// 	addq	%rcx, %rax
+// 	addq	(%rsp), %rax
 // 	addq	$24, %rsp
 // 	.cfi_def_cfa_offset 56
 // 	popq	%rbx

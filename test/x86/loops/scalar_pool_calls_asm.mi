@@ -524,8 +524,8 @@ func @pool_sse {
 // 	movaps	%xmm4, %xmm0
 // 	movups	%xmm1, (%rsp)
 // 	callq	touch@PLT
-// 	movups	(%rsp), %xmm1
-// 	addsd	%xmm0, %xmm1
+// 	movaps	%xmm0, %xmm1
+// 	addsd	(%rsp), %xmm1
 // 	incl	%r14d
 // 	cmpl	$2, %r14d
 // 	jb	.LBB6_1
