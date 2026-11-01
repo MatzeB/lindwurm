@@ -849,7 +849,7 @@ def print_call_site(out: _PrintContext, instruction: CallBase) -> None:
         out.write(" ")
         print_attributes(out, instruction.attributes)
     for group in instruction.attribute_groups:
-        out.write(f" #{group.number}")
+        _print_group_reference(out, group)
     if instruction.bundles:
         out.write(" [ ")
         for index, bundle in enumerate(instruction.bundles):
@@ -1307,7 +1307,7 @@ def print_function(
         out.write(" ")
         print_attributes(out, function.attributes)
     for group in function.attribute_groups:
-        out.write(f" #{group.number}")
+        _print_group_reference(out, group)
     if function.section is not None:
         out.write(f" section {format_string(function.section)}")
     if function.partition is not None:
@@ -1487,7 +1487,7 @@ def print_global_variable(
     if attachments:
         print_global_object_metadata(out, variable)
     for group in variable.attribute_groups:
-        out.write(f" #{group.number}")
+        _print_group_reference(out, group)
     if variable.attributes:
         out.write(" ")
         print_attributes(out, variable.attributes)
@@ -1523,6 +1523,14 @@ def print_alias_or_ifunc(
     if isinstance(global_value, GlobalIFunc) and attachments:
         print_global_object_metadata(out, global_value)
     out.write("\n")
+
+
+
+def _print_group_reference(out: _PrintContext, group: AttributeGroup) -> None:
+    """` #N`, unless the group has no attributes: LLVM reads a reference to
+    a group never defined as one without any, and prints none."""
+    if group.attributes:
+        out.write(f" #{group.number}")
 
 
 def print_attribute_group(out: _PrintContext, group: AttributeGroup) -> None:

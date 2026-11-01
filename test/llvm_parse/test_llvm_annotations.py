@@ -122,11 +122,11 @@ def test_undefined_metadata_reference_is_rejected(source: str) -> None:
 )
 def test_undefined_attribute_group_is_an_empty_one(source: str) -> None:
     # As in LLVM, whose validateEndOfModule() merges the groups it finds and
-    # skips the others; its own tests rely on that.
+    # skips the others; its own tests rely on that. Like LLVM, the printer
+    # then writes neither the group nor references to it.
     module = parse(StringIO(source))
     assert module is not None
     output = StringIO()
     print_module(print_context(output, module), module)
-    assert "#7" in output.getvalue()
-    assert "attributes #7" not in output.getvalue()
+    assert "#7" not in output.getvalue()
     assert parse(StringIO(output.getvalue())) is not None

@@ -41,7 +41,7 @@
     %addresses = ptrtoaddr <2 x ptr> %ps to <2 x i64>
     ret i64 %address
   }
-  declare void @references_undefined_group() #42
+  declare void @references_undefined_group()
   !0 = !{}
 
 Indices have to lead to a member, of the type that is inserted.
