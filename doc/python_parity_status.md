@@ -2,7 +2,7 @@
 
 State: Python `3b9f1be0` (`main`, includes the fixes of `claude2_lsr_bugs.md`),
 Rust `rusty`. Run `scripts/compare_x86_strength_reduce.py --ignore-local-names`
-over `~/dev/llparse/test/**/*.ll`: **474 of 502 files match** (up from 335 of
+over `~/dev/llparse/test/**/*.ll`: **478 of 502 files match** (up from 335 of
 476 when the sweep started). Ignored Rust tests that pinned Rust-only behaviour
 carry `#[ignore = "..."]` with the reason.
 
@@ -16,6 +16,9 @@ Rust port had avoided before:
 - Split critical-edge blocks are placed in front of their target.
 - `x86_strength_reduce` leaves functions with a non-64-bit index width alone;
   a function with only irreducible cycles still has its GEPs lowered.
+- `FilterOutUndesirableDedicatedRegisters` runs before the search, with
+  `DeleteFormula`'s swap-with-last order (the narrowing steps gated by the
+  complexity limit are still not ported).
 - New counter phis list the pipeline's original predecessors first, then blocks
   the pipeline created (Python reads the header's use list).
 
@@ -31,14 +34,13 @@ Parser-only, where Rust is stricter or follows LLVM (no LSR involved):
 `x86/address/gep_symbolic.ll`, `x86/frame_layout/lifetime_coloring.ll`,
 `unit/inputs/bench_{exec_fail,exec_image,processes,tail}.ll`.
 
-Open in Rust (formula choice or expansion shape; the cost totals of the loops
-checked so far agree, so these look like tie-breaks between equal-cost
-formulas): `x86/loops/lsr_epilogue_resume.ll` (Python picks byte-stride
-counters `{0,+,32}`, Rust element counters with `shl`; LLVM 23 agrees with
-Rust there), `x86/address/offset_tree_check.ll` (Rust folds an immediate into
-the counter start, Python keeps it in the address), `inputs/{heapsort,queens}.ll`,
-`x86/emit/q2.ll`, `x86/arith/{bit_idioms,fp_conversion_memory,frem}_check.ll`,
-`x86/calls/no_plt_check.ll` (Rust hoists `@sym + 8` as setup, Python keeps
-`@sym + reg - 8` in the address), `x86/conditions/cmov_conversion.ll`,
+Open in Rust (formula choice or expansion shape):
+`x86/loops/lsr_epilogue_resume.ll` (Python rebuilds the outer recurrence
+`{99,+,-1}<outer>` as a new phi where Rust reads the existing `sub`; Python
+picks byte-stride counters, Rust element counters; LLVM 23 agrees with Rust on
+the latter), `inputs/{heapsort,queens}.ll`, `x86/emit/q2.ll`,
+`x86/arith/fp_conversion_memory_check.ll` (Python keeps a byte-stride counter
+`{0,+,4}` compared with 4096, Rust scales an element counter),
+`x86/conditions/cmov_conversion.ll`,
 `x86/regalloc_loops/regalloc_loop_constants_check.ll`,
 `x86/vector/{odd_casts,transpose,variable_shifts}_check.ll`.
