@@ -439,7 +439,7 @@ Everything else raises `InlineAsmError` (TODO.md, item 8).
 ## Computed gotos
 
 An `indirectbr` jumps to a `blockaddress(@function, %label)`, the address
-of one of its function's blocks; selection makes it `JMP64r` with an edge
+of one of its function's blocks; selection makes it an indirect jump with an edge
 to each block it lists, a block listed twice getting a single edge. Where
 the address lands is a label, which MIR keeps as the text LLVM writes behind
 `%` (`mir/block_address.py`):
@@ -466,9 +466,20 @@ the address lands is a label, which MIR keeps as the text LLVM writes behind
   definition is transferred, a `blockaddress` names a `BlockLabel` rather
   than a block (`strip_definition()`, and the parser for MIR's data).
 
-Not done: folding the load of the target into `jmp *table(,%index,8)` as
-llc does, and duplicating the dispatch into each handler (llc's tail
-duplication of indirect branches), which predicts better.
+A sole target-table read becomes `JMP64m`, folding the read into
+`jmp *table(,%index,8)`. The ordinary load matcher excludes volatile/atomic
+reads, shared target values and intervening effects. Its output state must
+be unused or feed the outgoing edges directly: the jump's state result can
+then replace it without a state join depending on the terminator in its own
+block. Other shapes keep `JMP64r`; in particular, an intervening store must
+not change the target already read. Both forms retain the same outgoing
+edges, label ownership and probabilities.
+
+Not done: duplicating the dispatch into each handler (llc's tail duplication
+of indirect branches), which can improve prediction. Values used by only
+some handlers can also make the shared dispatch reload or rematerialize
+unneeded inputs; that requires placement and register-allocation evidence,
+not replacing LEA with ADD by itself.
 
 ## Addresses
 

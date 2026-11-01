@@ -249,6 +249,7 @@ from ..gen.instructions import (
     I_IMUL64rmi32,
     I_IMUL64rr,
     I_IMUL64rri32,
+    I_JMP64m,
     I_JMP64r,
     I_LEA64_32r,
     I_LEA64r,
@@ -3374,18 +3375,41 @@ def _isel_br(ctx: X86ISel, llvm_br: Operation) -> None:
 
 
 def _isel_indirect_br(ctx: X86ISel, llvm_indirect_br: Operation) -> None:
-    """`jmp *%reg` to a `blockaddress`, with an edge to every block it may
-    land in. The landing blocks carry their labels (mir/block_address.py)."""
+    """Jump to a `blockaddress`, retaining every possible landing edge.
+
+    A sole target read can be the jump's memory operand if no effect is
+    crossed and its output state goes directly to the successors. State
+    joins or other readers of that state would need a definition before the
+    terminator; keep those loads separate.
+    """
     source_block = g.value_block(llvm_indirect_br)
     assert source_block is not INVALID_BLOCK
     block = isel_block(ctx, source_block)
     assert len(g.data_inputs(llvm_indirect_br)) == 1
     for edge in source_block.outs:
         _isel_jumptarget(ctx, source_block, edge.dest)
-    properties = I_JMP64r.properties_type()
     set_successor_probabilities(block, successor_probabilities(source_block))
-    jump = new_mi_operation(I_JMP64r, block, properties)
-    _isel_reg_op(ctx, jump, I_JMP64r.OP_dst, llvm_indirect_br.operands[0].value)
+    target = llvm_indirect_br.operands[0].value
+    match = _match_load_address_operand(ctx, target)
+    if match is not None:
+        load, _ = match
+        edge_states = {edge.operands[0] for edge in source_block.outs}
+        if any(
+            use not in edge_states
+            for result in load.results
+            if result.type is type_state
+            for use in result.uses
+        ):
+            match = None
+    if match is not None:
+        load, address = match
+        jump = new_mi_operation(I_JMP64m, block)
+        _isel_state_op(ctx, jump, I_JMP64m.OP_state, _state_input(ctx, load))
+        _isel_address_op(ctx, jump, I_JMP64m.OP_dst, address)
+        isel_map_state(ctx, load, add_state_res(jump, I_JMP64m.RES_state))
+    else:
+        jump = new_mi_operation(I_JMP64r, block)
+        _isel_reg_op(ctx, jump, I_JMP64r.OP_dst, target)
 
 
 def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:

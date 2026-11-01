@@ -1,5 +1,34 @@
 # TODO
 
+## Round leads: CPython interpreter dispatch
+
+`_PyEval_EvalFrameDefault` in `cpython/unpack-list` has a shared computed-goto
+dispatch. Selection now folds eligible target reads into the memory jump;
+`test/x86/conditions/indirectbr_memory_asm.mi` and its runtime checker cover
+both targets, frozen addresses and the ordering/sharing boundaries. The
+dated round-leads entry in `doc/benchmark_log.md` records the instruction
+evidence and the separate `_sre` build blocker.
+
+- **Dispatch inputs needed by only some handlers, medium/large effort.**
+  Before each indirect jump, llpc reloads the tagged None/True/False values
+  from frame slots, rematerializes `_PyRuntime` and `_PyEval_ConversionFuncs`
+  with LEA, and zeroes a register. The hot STORE_FAST_STORE_FAST path needs
+  none of these values. The llc loop does not perform that dispatch setup.
+  Inspect demand placement and per-target value delivery before changing
+  eviction costs: eagerly satisfying the union of handler inputs is the
+  problem, and these RBP-relative accesses are actual frame-slot reads.
+  Avoid globally hoisting every constant or treating LEA as inherently worse
+  than ADD; replacing one arithmetic instruction with another does not
+  remove the extra executions.
+- **Decode-to-dispatch copies, medium effort.** After loading the next
+  opcode, llpc copies the shifted argument through one register and uses
+  another temporary to exchange the argument and Python-stack-pointer
+  assignments. llc decodes into its persistent argument register and reloads
+  the Python stack pointer directly into its persistent register. Examine
+  outgoing affinities and the order of copy/load assignment at this join;
+  do not apply an assembly text peephole that ignores live edge values or
+  the high bits of partial-register writes.
+
 ## Round leads: scaled bignum carry masks
 
 CF-aware memory additions are implemented in x86 selection, with
