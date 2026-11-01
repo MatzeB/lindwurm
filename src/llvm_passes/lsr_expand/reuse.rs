@@ -63,36 +63,26 @@ impl ExpansionInputs {
                 let Some(increment) = increment.filter(|_| agrees) else {
                     continue;
                 };
-                let mut current = increment;
-                let mut plain = false;
-                for _ in 0..8 {
-                    let ValueKind::Instruction(id) = module.value(current)?.kind else {
-                        break;
-                    };
-                    let update = module.instruction(id)?;
-                    let opcode = matches!(update.opcode, Opcode::Add | Opcode::Sub)
-                        && update.integer_flags() == Some(IntegerFlags::default());
-                    let byte_gep = update.opcode == Opcode::GetElementPtr
-                        && update.gep_properties().is_some_and(|p| {
-                            p.source_element_type == Type::Integer(8)
-                                && !p.inbounds
-                                && !p.nuw
-                                && !p.nusw
-                                && p.inrange.is_none()
-                        });
-                    if !(opcode || byte_gep) || update.operands().len() != 2 {
-                        break;
-                    }
-                    let step = input(module, update.operands()[1])?;
-                    if !dominance.value_available_before(step, entry)? {
-                        break;
-                    }
-                    current = input(module, update.operands()[0])?;
-                    if current == value {
-                        plain = true;
-                        break;
+                // A join of such updates from the loop's branches counts too:
+                // the recurrence analysis described the phi, so they agree.
+                let mut chains = vec![increment];
+                if let ValueKind::Instruction(join) = module.value(increment)?.kind
+                    && module.instruction(join)?.opcode == Opcode::Phi
+                    && module.instruction(join)?.parent != loop_.header()
+                    && loop_.contains(module.instruction(join)?.parent)
+                {
+                    chains.clear();
+                    for edge in module
+                        .instruction(join)?
+                        .phi_incomings()
+                        .ok_or(IrError::InvalidPhi)?
+                    {
+                        chains.push(input(module, edge.value)?);
                     }
                 }
+                let plain = chains.iter().all(|&start| {
+                    plain_chain(module, dominance, entry, value, start).unwrap_or(false)
+                });
                 if plain {
                     eligible.push((
                         loop_.header(),
@@ -438,6 +428,44 @@ impl ExpansionInputs {
         Ok(indexed)
     }
 }
+/// Whether `from` adds invariants to `phi` in at most eight plain steps.
+fn plain_chain(
+    module: &Module,
+    dominance: &crate::llvm_ir::DominanceInfo,
+    entry: InstructionId,
+    phi: ValueId,
+    from: ValueId,
+) -> Result<bool, IrError> {
+    let mut current = from;
+    for _ in 0..8 {
+        let ValueKind::Instruction(id) = module.value(current)?.kind else {
+            return Ok(false);
+        };
+        let update = module.instruction(id)?;
+        let opcode = matches!(update.opcode, Opcode::Add | Opcode::Sub)
+            && update.integer_flags().is_some();
+        let byte_gep = update.opcode == Opcode::GetElementPtr
+            && update.gep_properties().is_some_and(|p| {
+                p.source_element_type == Type::Integer(8)
+                    && !p.inbounds
+                    && !p.nuw
+                    && !p.nusw
+                    && p.inrange.is_none()
+            });
+        if !(opcode || byte_gep) || update.operands().len() != 2 {
+            return Ok(false);
+        }
+        let step = input(module, update.operands()[1])?;
+        if !dominance.value_available_before(step, entry)? {
+            return Ok(false);
+        }
+        current = input(module, update.operands()[0])?;
+        if current == phi {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
 fn candidate_preserves_definedness(
     candidate: &Candidate,
     start: NodeId,
@@ -470,8 +498,24 @@ fn candidate_preserves_definedness(
                 None,
                 nodes,
                 e.module,
+                &HashSet::new(),
             )?;
         }
+    }
+    // Reusing the counter clears the wrap flags of its plain update chain,
+    // as Python does, so those flags are no obstacle.
+    let mut chain = HashSet::new();
+    let mut current = candidate.counter.increment;
+    while current != candidate.counter.phi && chain.len() < 8 {
+        let ValueKind::Instruction(id) = e.module.value(current)?.kind else {
+            break;
+        };
+        let update = e.module.instruction(id)?;
+        if !matches!(update.opcode, Opcode::Add | Opcode::Sub) || update.operands().len() != 2 {
+            break;
+        }
+        chain.insert(current);
+        current = input(e.module, update.operands()[0])?;
     }
     safe &= dependencies_preserve_definedness(
         candidate.counter.increment,
@@ -479,6 +523,7 @@ fn candidate_preserves_definedness(
         Some(candidate.counter.phi),
         nodes,
         e.module,
+        &chain,
     )?;
     Ok(safe)
 }
@@ -518,6 +563,7 @@ fn dependencies_preserve_definedness(
     boundary: Option<ValueId>,
     nodes: &Nodes,
     module: &Module,
+    unflagged: &HashSet<ValueId>,
 ) -> Result<bool, ExpansionError> {
     let mut opaque: HashSet<_> = boundary.into_iter().collect();
     let mut pending = vec![root];
@@ -537,11 +583,12 @@ fn dependencies_preserve_definedness(
         if opaque.contains(&value) || !seen.insert(value) {
             continue;
         }
+        let value_id = value;
         let value = module.value(value)?;
         match value.kind {
             ValueKind::Instruction(id) => {
                 let instruction = module.instruction(id)?;
-                if !plain_properties(instruction) {
+                if !unflagged.contains(&value_id) && !plain_properties(instruction) {
                     return Ok(false);
                 }
                 // Freeze guarantees a non-poison result independently of its
@@ -729,4 +776,76 @@ fn structurally_congruent(module: &Module, left: ValueId, right: ValueId) -> Res
         pending.extend(a_inputs.into_iter().zip(b_inputs));
     }
     Ok(true)
+}
+
+/// The header counter `phi` as Python's `_reusable_phi` accepts it: a plain
+/// add/sub/byte-GEP update, or a join of such updates, whose steps dominate the
+/// preheader. Definedness is not examined: reading the counter itself is
+/// what the program already did, and its wrap flags are cleared on reuse.
+pub(super) fn plain_counter(
+    e: &InstructionEmitter<'_, '_>,
+    header: BlockId,
+    phi: ValueId,
+) -> Result<Option<ExistingCounter>, ExpansionError> {
+    let loop_ = e
+        .placement
+        .loops
+        .get(&header)
+        .ok_or(ExpansionError::NonCanonicalLoop(header))?;
+    let (Some(predecessor), Some(latch)) = (loop_.entry, loop_.latch) else {
+        return Ok(None);
+    };
+    let ValueKind::Instruction(id) = e.module.value(phi)?.kind else {
+        return Ok(None);
+    };
+    let instruction = e.module.instruction(id)?;
+    if instruction.opcode != Opcode::Phi || instruction.parent != header {
+        return Ok(None);
+    }
+    let function = e.module.block(header)?.parent;
+    let latch_value = e.module.block(latch)?.value;
+    let mut increment = None;
+    for incoming in instruction.phi_incomings().ok_or(IrError::InvalidPhi)? {
+        if input(e.module, incoming.predecessor)? == latch_value {
+            let next = input(e.module, incoming.value)?;
+            if increment.is_some_and(|previous| previous != next) {
+                return Ok(None);
+            }
+            increment = Some(next);
+        }
+    }
+    let Some(increment) = increment else {
+        return Ok(None);
+    };
+    let entry = *e
+        .module
+        .block(predecessor)?
+        .instructions()
+        .last()
+        .ok_or(IrError::BrokenLink)?;
+    let dominance = e.module.dominance_info(function)?;
+    let mut chains = vec![increment];
+    if let ValueKind::Instruction(join) = e.module.value(increment)?.kind
+        && e.module.instruction(join)?.opcode == Opcode::Phi
+        && e.module.instruction(join)?.parent != header
+        && loop_
+            .members
+            .contains(&e.module.instruction(join)?.parent)
+    {
+        chains.clear();
+        for edge in e
+            .module
+            .instruction(join)?
+            .phi_incomings()
+            .ok_or(IrError::InvalidPhi)?
+        {
+            chains.push(input(e.module, edge.value)?);
+        }
+    }
+    for start in chains {
+        if !plain_chain(e.module, &dominance, entry, phi, start)? {
+            return Ok(None);
+        }
+    }
+    Ok(Some(ExistingCounter { phi, increment }))
 }

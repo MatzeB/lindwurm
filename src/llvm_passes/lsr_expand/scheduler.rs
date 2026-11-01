@@ -2,7 +2,7 @@
 use super::expressions::{CounterFamily, Kind, NodeId, Nodes};
 use super::reuse::ExistingCounter;
 use super::*;
-use crate::llvm_analysis::recurrence::{Expression, ExpressionData, RecurrenceExpressions};
+use crate::llvm_analysis::recurrence::{Expression, ExpressionData, RecurrenceExpressions, Term};
 use std::borrow::Cow;
 mod application;
 mod chains;
@@ -68,6 +68,11 @@ pub struct ExpressionExpander<'m, 'd, 'l> {
     offset_sources: HashMap<CounterFamily, Vec<NodeId>>,
     offset_deltas: HashMap<(NodeId, NodeId), Option<NodeId>>,
     existing: HashMap<NodeId, ExistingCounter>,
+    /// Source counters the expansion read; their updates lose wrap flags.
+    reused: std::cell::RefCell<Vec<ExistingCounter>>,
+    /// Whether a counter whose update carries wrap flags may be read: only
+    /// solutions that clear those flags afterwards (`apply`) may.
+    flagged_reuse: bool,
     tested: HashMap<NodeId, Vec<super::tested::GuardedSource>>,
     post_shifted: HashMap<NodeId, (NodeId, bool)>,
 }
@@ -93,6 +98,8 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
             offset_sources: HashMap::new(),
             offset_deltas: HashMap::new(),
             existing,
+            reused: std::cell::RefCell::new(Vec::new()),
+            flagged_reuse: false,
             tested,
             post_shifted: HashMap::new(),
         };
@@ -121,16 +128,25 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
         let mut algebra =
             RecurrenceExpressions::for_expansion(self.emitter.module, self.emitter.layout, data);
         let start = algebra.add(&expression.start, &expression.step, 1);
-        self.data = Cow::Owned(algebra.into_data());
         let start = start?;
         // Reusing the unshifted source PHI is only safe if shifting does not
         // cancel a strict dependency of its initial value. Otherwise a poison
         // stride in that PHI could taint a defined first post-increment read.
-        let preserves_start = expression
-            .start
-            .terms()
-            .iter()
-            .all(|(term, _)| start.terms().iter().any(|(shifted, _)| term == shifted));
+        // Adding recurrences of one enclosing loop merges them into a single
+        // term, which keeps the dependency on that loop's iteration.
+        let loop_of = |nodes: &RecurrenceExpressions<'_>, term| match nodes.term(term) {
+            Ok(Term::Recurrence { header, .. }) => Some(*header),
+            _ => None,
+        };
+        let preserves_start = expression.start.terms().iter().all(|(term, _)| {
+            start.terms().iter().any(|(shifted, _)| {
+                term == shifted
+                    || loop_of(&algebra, *term).is_some_and(|header| {
+                        loop_of(&algebra, *shifted) == Some(header)
+                    })
+            })
+        });
+        self.data = Cow::Owned(algebra.into_data());
         expression.start = start;
         let shifted = self
             .nodes
@@ -295,7 +311,7 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                     // in the first value, or when the shifted recurrence is
                     // already available and avoids allocating another PHI.
                     if let Some((shifted, preserves_start)) = shifted
-                        && (!preserves_start || self.existing.contains_key(&shifted))
+                        && !preserves_start
                     {
                         let Kind::Counter { header, .. } = node.kind else {
                             unreachable!()

@@ -88,23 +88,26 @@ def main() -> int:
     from llvm_parse.parser import parse  # noqa: PLC0415
     from llvm_print.print import print_context, print_module  # noqa: PLC0415
     from isel.preparation import lower_geps  # noqa: PLC0415
-    from x86.emit_data import DEFAULT_DATA_LAYOUT  # noqa: PLC0415
+    from x86.target_info import resolve_module_target  # noqa: PLC0415
     from x86.policy import x86_policy  # noqa: PLC0415
     from x86.strength_reduction import x86_strength_reduce  # noqa: PLC0415
 
     def canonical(source: str, run_pass: bool, selected: str | None = None, operand_order: bool = False) -> str:
         with contextlib.redirect_stdout(StringIO()), contextlib.redirect_stderr(StringIO()):
-            module = parse(StringIO(source))
+            module = parse(StringIO(source), llvm_intrinsic_attributes=True)
             if module is None:
                 raise ValueError("Python parser returned no module")
             if run_pass:
-                layout = DataLayout(module.data_layout or DEFAULT_DATA_LAYOUT)
+                original_target = module.target_triple, module.data_layout
+                resolve_module_target(module)
                 for function in module.functions:
                     if function.basic_blocks and (selected is None or function.name == selected):
                         if args.stage == "geps":
-                            lower_geps(function, layout, scalar_only=True)
+                            lower_geps(function, scalar_only=True)
                         else:
-                            x86_strength_reduce(function, layout, x86_policy(function))
+                            x86_strength_reduce(function, x86_policy(function))
+            if run_pass:
+                module.target_triple, module.data_layout = original_target
             if args.ignore_local_names:
                 for function in module.functions:
                     for argument in function.arguments:
@@ -117,11 +120,18 @@ def main() -> int:
                 normalize_operand_order(module)
             output = StringIO()
             print_module(print_context(output, module), module)
-            return output.getvalue()
+            # Intrinsic declarations are a reader matter (LLVM replaces their
+            # argument attributes, Python keeps them); compare_llvm_roundtrip.py
+            # covers them. The layout line is covered there too.
+            return "".join(
+                line
+                for line in output.getvalue().splitlines(keepends=True)
+                if not (line.startswith("target datalayout") or (line.startswith("declare ") and "@llvm." in line))
+            )
 
     def definitions(source: str) -> list[str]:
         with contextlib.redirect_stdout(StringIO()), contextlib.redirect_stderr(StringIO()):
-            module = parse(StringIO(source))
+            module = parse(StringIO(source), llvm_intrinsic_attributes=True)
             if module is None:
                 raise ValueError("Python parser returned no module")
             return [function.name for function in module.functions if function.basic_blocks]

@@ -325,7 +325,8 @@ fn nonzero_start_and_nonunit_step_with_escaped_values_match_python() {
     let mut module = llvm_parse::parse(include_str!("fixtures/strength_reduce_lcssa.ll")).unwrap();
     let f = function(&module);
     let report = llparse::llvm_passes::x86_strength_reduce(&mut module, f).unwrap();
-    assert!(report.loops[0].scaled_address_reduced);
+    // The general formula solution makes the address counter, as in Python.
+    assert!(report.changed());
     assert_eq!(report.loops[0].temporary_phis, 1);
     assert_eq!(report.loops[0].removed_phis, 1);
     let text = llvm_print::print_module(&module).unwrap();

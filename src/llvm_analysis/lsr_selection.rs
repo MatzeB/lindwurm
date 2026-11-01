@@ -3,10 +3,12 @@ use super::{
     lsr_candidates::CandidatePlan,
     lsr_fixups::FixupGroup,
     lsr_formula::Formula,
-    lsr_policy::{AddressMode, Cost, StrengthReductionPolicy, am_completely_folded_range},
+    lsr_policy::{AddressMode, Cost, StrengthReductionPolicy, am_completely_folded, am_completely_folded_range},
+    lsr_uses::UseKind,
     lsr_registers::{Register, Registers},
-    recurrence::{LoopRecurrences, RecurrenceError},
+    recurrence::{LoopRecurrences, RecurrenceError, Term},
 };
+use crate::llvm_ir::Type;
 use std::collections::{HashMap, HashSet};
 mod bounds;
 
@@ -89,6 +91,20 @@ struct Use {
 struct Problem {
     uses: Vec<Use>,
     registers: Vec<Cost>,
+    /// General purpose registers left after the stack pointer.
+    available: i64,
+}
+/// Pressure beyond the available registers costs an instruction per register
+/// over the limit that this formula added.
+fn spill(problem: &Problem, previous: i64, mut rated: Cost) -> Cost {
+    if rated.num_regs > problem.available {
+        rated.insns = rated.insns.saturating_add(if previous > problem.available {
+            rated.num_regs - previous
+        } else {
+            rated.num_regs - problem.available
+        });
+    }
+    rated
 }
 fn plus(a: Cost, b: Cost) -> Cost {
     Cost {
@@ -102,10 +118,11 @@ fn plus(a: Cost, b: Cost) -> Cost {
         scale_cost: a.scale_cost.saturating_add(b.scale_cost),
     }
 }
-/// TODO: detailed setup/expansion/spill costs belong with the x86 backend.
-/// For now count each distinct register once, its current-loop counter update,
-/// and local additions/nonfolded scales. All increments are nonnegative, as
-/// required for pruning partial solutions against the best complete cost.
+/// Python's `Cost.RateFormula`, split into what depends on the formula alone
+/// and what depends on the registers a solution already holds. The latter are
+/// the registers' own costs; only the pressure beyond the available registers
+/// is charged while searching. A step that is itself a register is rated with
+/// its recurrence even where the solution holds it too.
 fn problem(
     analysis: &mut LoopRecurrences<'_>,
     plan: &CandidatePlan,
@@ -129,62 +146,117 @@ fn problem(
                 return Err(SelectionError::InvalidFormula);
             }
             let mut list = Vec::new();
-            for register in formula.registers() {
-                let id = *ids.entry(register.clone()).or_insert_with(|| {
-                    let id = registers.len();
-                    let addrec = i64::from(!register.has_zero_step());
-                    registers.push(if plan.chain_registers().contains(register) {
-                        Cost::default()
-                    } else {
-                        Cost {
-                            num_regs: 1,
-                            addrec_cost: addrec,
-                            insns: addrec,
-                            ..Default::default()
-                        }
-                    });
-                    id
-                });
+            // Python rates the scaled register before the base registers.
+            let ordered: Vec<_> = formula
+                .scaled
+                .iter()
+                .map(|scaled| &scaled.register)
+                .chain(formula.base_regs.iter())
+                .collect();
+            for register in ordered {
+                let id = match ids.get(register) {
+                    Some(&id) => id,
+                    None => {
+                        let id = registers.len();
+                        registers.push(if plan.chain_registers().contains(register) {
+                            Cost::default()
+                        } else {
+                            register_cost(analysis, plan.header(), register, policy)?
+                        });
+                        ids.insert(register.clone(), id);
+                        id
+                    }
+                };
                 list.push(id);
                 inventory.insert(id);
             }
+            let group = &use_.group;
+            let mode = AddressMode {
+                base_global: formula.base_global,
+                offset: formula.base_offset,
+                has_base_reg: formula.has_base_reg(),
+                scale: formula.scale(),
+            };
             let folded = am_completely_folded_range(
                 policy,
                 analysis.module(),
-                use_.group.min_offset..=use_.group.max_offset,
-                use_.group.kind,
-                use_.group.access.as_ref(),
-                AddressMode {
-                    base_global: formula.base_global,
-                    offset: formula.base_offset,
-                    has_base_reg: formula.has_base_reg(),
-                    scale: formula.scale(),
-                },
+                group.min_offset..=group.max_offset,
+                group.kind,
+                group.access.as_ref(),
+                mode,
             )?;
-            let additions = formula
-                .num_regs()
-                .saturating_sub(1 + usize::from(formula.scaled.is_some() && folded))
-                + usize::from(formula.unfolded_offset != 0);
-            let multiply = i64::from(!matches!(formula.scale(), 0 | 1) && !folded);
-            let additions = i64::try_from(additions).unwrap_or(i64::MAX);
-            let local = Cost {
-                insns: additions.saturating_add(multiply),
-                num_base_adds: additions,
-                scale_cost: multiply,
-                num_iv_muls: if formula
-                    .scaled
-                    .as_ref()
-                    .is_some_and(|r| !r.register.has_zero_step())
+            let parts = formula.num_regs();
+            let mut base_adds = if parts > 1 {
+                parts - (1 + usize::from(formula.scaled.is_some() && folded))
+            } else {
+                0
+            } + usize::from(formula.unfolded_offset != 0);
+            let mut imm_cost = 0;
+            for fixup in &group.fixups {
+                let offset = fixup.offset.wrapping_add(formula.base_offset);
+                if formula.base_global.is_some() {
+                    imm_cost += 64;
+                } else if offset != 0 {
+                    imm_cost += i64::from(
+                        (if offset >= 0 { offset } else { !offset })
+                            .checked_ilog2()
+                            .map_or(0, |bits| bits + 1)
+                            + 1,
+                    );
+                }
+                if group.kind == UseKind::Address
+                    && offset != 0
+                    && !am_completely_folded(
+                        policy,
+                        analysis.module(),
+                        UseKind::Address,
+                        group.access.as_ref(),
+                        AddressMode { offset, ..mode },
+                    )?
                 {
-                    multiply
-                } else {
-                    0
-                },
-                ..Default::default()
+                    base_adds += 1;
+                }
+            }
+            let scale_cost = if formula.scale() == 0 {
+                0
+            } else if !folded {
+                i64::from(formula.scale() != 1)
+            } else if group.kind != UseKind::Address {
+                0
+            } else {
+                let mut cost = 0;
+                for offset in [group.min_offset, group.max_offset] {
+                    cost = cost.max(
+                        policy
+                            .scaling_factor_cost(
+                                analysis.module(),
+                                group.access.as_ref(),
+                                AddressMode {
+                                    offset: formula.base_offset.wrapping_add(offset),
+                                    ..mode
+                                },
+                            )?
+                            .map_or(0, i64::from),
+                    );
+                }
+                cost
             };
+            let base_adds = i64::try_from(base_adds).unwrap_or(i64::MAX);
+            let mut insns = 0;
+            if group.kind == UseKind::IcmpZero {
+                insns += i64::from(!formula.has_zero_end() && !policy.can_macro_fuse_compare());
+            } else {
+                insns += base_adds;
+            }
             formulas.push(RatedFormula {
                 registers: list,
-                local,
+                local: Cost {
+                    insns,
+                    num_base_adds: base_adds,
+                    imm_cost,
+                    scale_cost,
+                    ..Default::default()
+                },
             });
         }
         if formulas.is_empty() {
@@ -195,7 +267,83 @@ fn problem(
             formulas,
         });
     }
-    Ok(Problem { uses, registers })
+    Ok(Problem {
+        uses,
+        registers,
+        available: i64::from(policy.number_of_registers()) - 1,
+    })
+}
+/// `_rate_register`: one register on its own, with the step it needs.
+fn register_cost(
+    analysis: &mut LoopRecurrences<'_>,
+    header: crate::llvm_ir::BlockId,
+    register: &Register,
+    policy: &impl StrengthReductionPolicy,
+) -> Result<Cost, SelectionError> {
+    let mut cost = Cost::default();
+    let mut registers = Registers::new(analysis, header)?;
+    if let Some(term) = registers.outer_recurrence(register)? {
+        // An enclosing loop's recurrence has no setup of its own, and is free
+        // where a PHI of that loop computes it already.
+        drop(registers);
+        let Term::Recurrence {
+            header: outer,
+            start,
+            step,
+        } = analysis.expressions().term(term)?.clone()
+        else {
+            return Err(SelectionError::InvalidFormula);
+        };
+        let module = analysis.module();
+        let mut phis = Vec::new();
+        for &id in module.block(outer)?.instructions() {
+            let instruction = module.instruction(id)?;
+            if instruction.opcode != crate::llvm_ir::Opcode::Phi {
+                break;
+            }
+            phis.extend(instruction.result);
+        }
+        let mut existing = false;
+        for phi in phis {
+            if let Some(described) = analysis.describe(outer, phi)?
+                && described.base == register.base
+                && described.start == start
+                && described.step == step
+            {
+                existing = true;
+                break;
+            }
+        }
+        cost.num_regs = i64::from(!existing);
+        return Ok(cost);
+    }
+    if !register.has_zero_step() {
+        cost.addrec_cost += 1;
+        cost.insns += 1;
+        if !register.step.is_constant() {
+            let step = Register {
+                ty: Type::Integer(register.step.bits()),
+                start: register.step.clone(),
+                step: registers_zero(&mut registers, register.step.bits())?,
+                base: None,
+            };
+            let inner = register_cost(analysis, header, &step, policy)?;
+            cost = plus(cost, inner);
+            registers = Registers::new(analysis, header)?;
+        }
+    }
+    cost.num_regs += 1;
+    cost.setup_cost = cost
+        .setup_cost
+        .saturating_add(registers.setup_cost(register, policy)?)
+        .min(1 << 16);
+    Ok(cost)
+}
+fn registers_zero(
+    registers: &mut Registers<'_, '_>,
+    bits: u32,
+) -> Result<crate::llvm_analysis::recurrence::Linear, SelectionError> {
+    Ok(registers.constant(bits, 0)?.start)
 }
 struct Answer {
     indices: Vec<usize>,
@@ -225,6 +373,7 @@ fn initial(problem: &Problem) -> (Vec<usize>, Cost) {
     let mut cost = Cost::default();
     for use_ in &problem.uses {
         let formula = &use_.formulas[0];
+        let previous = cost.num_regs;
         cost = plus(cost, formula.local);
         for &id in &formula.registers {
             if !present[id] {
@@ -232,6 +381,7 @@ fn initial(problem: &Problem) -> (Vec<usize>, Cost) {
                 cost = plus(cost, problem.registers[id]);
             }
         }
+        cost = spill(problem, previous, cost);
     }
     (vec![0; problem.uses.len()], cost)
 }
@@ -323,6 +473,7 @@ fn solve(
                         rated = plus(rated, problem.registers[id]);
                     }
                 }
+                let rated = spill(problem, cost.num_regs, rated);
                 if best.as_ref().is_some_and(|(_, cost)| !less(rated, *cost)) {
                     trim(&mut current, &mut present, mark);
                     continue;
@@ -425,6 +576,7 @@ mod tests {
     }
     fn pair() -> Problem {
         Problem {
+            available: i64::MAX,
             uses: vec![use_(&[&[0], &[1]]), use_(&[&[0], &[1]])],
             registers: vec![
                 Cost {
@@ -494,7 +646,11 @@ mod tests {
                 _ => panic!("unknown search fixture row"),
             }
         }
-        let problem = Problem { registers, uses };
+        let problem = Problem {
+            registers,
+            uses,
+            available: i64::MAX,
+        };
         let limited = solve(&problem, SelectionOptions::default(), less).unwrap();
         let complete = solve(
             &problem,
@@ -523,6 +679,7 @@ mod tests {
         assert_eq!(answer.examined, 6);
         assert_eq!(answer.status, SelectionStatus::Complete);
         let repeated = Problem {
+            available: i64::MAX,
             uses: vec![use_(&[&[0, 0], &[1]]), use_(&[&[0], &[1]])],
             registers: vec![
                 Cost {
@@ -561,6 +718,7 @@ mod tests {
     #[test]
     fn exhausted_reuse_heuristic_and_empty_inputs_are_explicit() {
         let problem = Problem {
+            available: i64::MAX,
             uses: vec![use_(&[&[0, 1]]), use_(&[&[0, 2], &[1, 3]])],
             registers: vec![
                 Cost {
@@ -577,6 +735,7 @@ mod tests {
         assert_eq!(fallback.status, SelectionStatus::LimitReached);
         let empty = solve(
             &Problem {
+                available: i64::MAX,
                 uses: vec![],
                 registers: vec![],
             },
@@ -591,6 +750,7 @@ mod tests {
     #[test]
     fn deep_use_lists_search_and_drop_without_recursive_frames() {
         let problem = Problem {
+            available: i64::MAX,
             uses: (0..8192).map(|_| use_(&[&[0]])).collect(),
             registers: vec![Cost {
                 insns: 1,

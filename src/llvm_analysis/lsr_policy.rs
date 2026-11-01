@@ -47,11 +47,21 @@ pub trait StrengthReductionPolicy {
     fn immediate_setup_cost(&self, value: i64, bits: u32) -> u32;
     fn cost_less(&self, a: Cost, b: Cost) -> bool;
 }
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// The generic x86-64 target tunes for compare and branch fusion.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct X86StrengthReductionPolicy {
     pub extended_gprs: bool,
     pub macro_fusion: bool,
     pub branch_fusion: bool,
+}
+impl Default for X86StrengthReductionPolicy {
+    fn default() -> Self {
+        Self {
+            extended_gprs: false,
+            macro_fusion: true,
+            branch_fusion: false,
+        }
+    }
 }
 impl StrengthReductionPolicy for X86StrengthReductionPolicy {
     fn legal_shadow_float_type(&self, ty: &Type) -> bool {

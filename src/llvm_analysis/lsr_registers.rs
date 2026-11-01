@@ -8,6 +8,7 @@ mod compare;
 mod decomposition;
 mod division;
 mod extension;
+mod setup;
 
 pub struct Registers<'a, 'm> {
     analysis: &'a mut LoopRecurrences<'m>,

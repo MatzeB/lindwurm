@@ -1,7 +1,7 @@
 use llparse::llvm_analysis::{
     lsr_policy::X86StrengthReductionPolicy, lsr_selection::SelectionOptions,
 };
-use llparse::llvm_ir::{BlockId, IrError, Module, Opcode};
+use llparse::llvm_ir::{BlockId, IrError, Module};
 use llparse::llvm_passes::{
     apply_lsr_solution_in_loop, prepare_lsr_phi_edges, run_lsr_pipeline, x86_default_data_layout,
 };
@@ -67,20 +67,13 @@ fn shared_unwind_fixups_prepare_each_pad_once_and_keep_original_slots() {
         Err(IrError::InvalidPhi)
     );
     assert_eq!(format!("{m:?}"), before);
-    let added = prepare_lsr_phi_edges(&mut m, f, &requests).unwrap();
-    assert_eq!(added.len(), 2);
-    for (index, &phi) in original[..2].iter().enumerate() {
-        assert_eq!(m.instruction(phi).unwrap().operands(), slots[index]);
-        for (pair, &edge) in slots[index].chunks(2).zip(&added) {
-            assert_eq!(m.phi_incoming_edge(pair[0]).unwrap().source, edge);
-        }
-    }
-    assert_eq!(m.instruction(original[2]).unwrap().opcode, Opcode::Phi);
+    // Python expands in front of the invoke: the unwind edges stay unsplit.
     assert!(
         prepare_lsr_phi_edges(&mut m, f, &requests)
             .unwrap()
             .is_empty()
     );
+    assert_eq!(format!("{m:?}"), before);
     llvm_check(&stable(&m));
 }
 
@@ -121,12 +114,10 @@ fn automatic_selection_and_default_pipeline_rebuild_after_unwind_preparation() {
                 )
                 .unwrap()
             };
-            assert_eq!(
-                report.prepared_edges.len(),
-                2,
+            assert!(
+                report.prepared_edges.is_empty(),
                 "pipeline={pipeline}: {report:?}"
             );
-            assert!(report.rewritten_slots > 0);
             let transformed = stable(&m);
             llvm_check(&transformed);
             let body = &transformed[transformed.find("define i32 @f").unwrap()..];
@@ -272,17 +263,12 @@ fn mixed_normal_and_unwind_requests_do_not_reuse_changed_predecessor_labels() {
             ]
         };
         let added = prepare_lsr_phi_edges(&mut m, f, &requests).unwrap();
-        assert_eq!(added.len(), 4);
+        assert_eq!(added.len(), 2);
         assert_eq!(m.instruction(normal).unwrap().operands(), normal_slots);
         assert_eq!(m.instruction(unwind).unwrap().operands(), unwind_slots);
         for slot in [normal_slots[0], normal_slots[2]] {
             let edge = m.phi_incoming_edge(slot).unwrap();
             assert_eq!(m.block(edge.source).unwrap().instructions().len(), 1);
-        }
-        for slot in [unwind_slots[0], unwind_slots[2]] {
-            let edge = m.phi_incoming_edge(slot).unwrap();
-            let first = m.block(edge.source).unwrap().instructions()[0];
-            assert_eq!(m.instruction(first).unwrap().opcode, Opcode::LandingPad);
         }
         assert!(
             prepare_lsr_phi_edges(&mut m, f, &requests)
@@ -306,8 +292,7 @@ fn widen_unwind_phi(m: &mut Module) {
     let phi = m.block(block(m, "handler")).unwrap().instructions()[0];
     let slot = m.instruction(phi).unwrap().operands()[0];
     let operand = m.operand(slot).unwrap().value.unwrap();
-    let added = prepare_lsr_phi_edges(m, f, &[slot]).unwrap();
-    assert_eq!(added.len(), 2);
+    assert!(prepare_lsr_phi_edges(m, f, &[slot]).unwrap().is_empty());
     let layout = x86_default_data_layout();
     let mut analysis = LoopRecurrences::new(m, f, layout).unwrap();
     let expression = analysis.describe_any(header, operand).unwrap().unwrap();
@@ -351,20 +336,6 @@ fn widen_unwind_phi(m: &mut Module) {
         .apply(&plan)
         .unwrap();
     assert_eq!(report.rewritten_slots, 1);
-    let body = m.block(added[0]).unwrap().instructions();
-    assert_eq!(m.instruction(body[0]).unwrap().opcode, Opcode::LandingPad);
-    assert!(
-        report
-            .inserted
-            .iter()
-            .any(|&id| m.instruction(id).unwrap().parent == added[0]
-                && m.instruction(id).unwrap().opcode == Opcode::Trunc)
-    );
-    for id in report.inserted {
-        if m.instruction(id).unwrap().parent == added[0] {
-            assert!(body.iter().position(|&i| i == id).unwrap() > 0);
-        }
-    }
     llvm_check(&stable(m));
 }
 

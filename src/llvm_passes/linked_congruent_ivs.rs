@@ -464,3 +464,157 @@ fn hoist_current_increment(
         .move_instruction_before_and_verify(id, anchor)
         .is_ok())
 }
+
+/// Whether `other` adds to `phi` what `first` does, in one step.
+fn same_increment(
+    module: &Module,
+    phi: ValueId,
+    first: ValueId,
+    other: ValueId,
+) -> Result<bool, IrError> {
+    let (ValueKind::Instruction(first_id), ValueKind::Instruction(other_id)) =
+        (module.value(first)?.kind, module.value(other)?.kind)
+    else {
+        return Ok(false);
+    };
+    let (a, b) = (module.instruction(first_id)?, module.instruction(other_id)?);
+    if !matches!(
+        a.opcode,
+        Opcode::Add | Opcode::Sub | Opcode::GetElementPtr
+    ) || a.opcode != b.opcode
+        || a.operands().len() != 2
+        || b.operands().len() != 2
+    {
+        return Ok(false);
+    }
+    let operand = |instruction: &crate::llvm_ir::Instruction, index: usize| {
+        module
+            .operand(instruction.operands()[index])
+            .map(|operand| operand.value)
+    };
+    if operand(a, 0)? != Some(phi) || operand(b, 0)? != Some(phi) {
+        return Ok(false);
+    }
+    let (Some(step), Some(other_step)) = (operand(a, 1)?, operand(b, 1)?) else {
+        return Ok(false);
+    };
+    if step == other_step {
+        return Ok(true);
+    }
+    let (x, y) = (module.value(step)?, module.value(other_step)?);
+    Ok(x.ty == y.ty
+        && matches!(
+            (&x.constant, &y.constant),
+            (Some(Constant::Integer(m)), Some(Constant::Integer(n))) if m == n
+        ))
+}
+
+/// Python's `Expander.sink_joined_increments()`, after dead code is gone. Uses
+/// of a reused counter plus its step read a branch's increment that dominates
+/// them; if only the join then reads the branches' equal increments, they
+/// become one sum at the join, as InstCombine's `foldPHIArgBinOpIntoPHI` does.
+pub(super) fn sink_joined_increments(
+    module: &mut Module,
+    joins: &[(ValueId, ValueId)],
+) -> Result<usize, IrError> {
+    let mut sunk = 0;
+    for &(phi, join) in joins {
+        let ValueKind::Instruction(join_id) = module.value(join)?.kind else {
+            continue;
+        };
+        if module.instruction(join_id).is_err() {
+            continue;
+        }
+        let mut incomings = Vec::<ValueId>::new();
+        for edge in module
+            .instruction(join_id)?
+            .phi_incomings()
+            .ok_or(IrError::InvalidPhi)?
+        {
+            let value = module
+                .operand(edge.value)?
+                .value
+                .ok_or(IrError::BrokenLink)?;
+            if !incomings.contains(&value) {
+                incomings.push(value);
+            }
+        }
+        let mut same = true;
+        for &incoming in &incomings {
+            same &= same_increment(module, phi, incomings[0], incoming)?;
+        }
+        if !same {
+            continue;
+        }
+        let function = module.block(module.instruction(join_id)?.parent)?.parent;
+        for &increment in &incomings {
+            // Uses of sums like this increment that it dominates read it.
+            let copies: Vec<_> = module
+                .value(phi)?
+                .uses()
+                .iter()
+                .filter_map(|&slot| match module.operand(slot).ok()?.owner {
+                    OperandOwner::Instruction(user) => Some(user),
+                    _ => None,
+                })
+                .collect();
+            for copy in copies {
+                let Ok(data) = module.instruction(copy) else {
+                    continue;
+                };
+                let Some(copy_value) = data.result else {
+                    continue;
+                };
+                if copy_value != increment
+                    && same_increment(module, phi, increment, copy_value)?
+                    && dominates_uses(module, increment, copy_value, function)?
+                {
+                    replace(module, copy_value, increment)?;
+                    module.erase_instruction(copy)?;
+                }
+            }
+        }
+        let only_join = incomings.iter().all(|&increment| {
+            module.value(increment).is_ok_and(|v| {
+                v.uses().iter().all(|&slot| {
+                    module
+                        .operand(slot)
+                        .is_ok_and(|o| o.owner == OperandOwner::Instruction(join_id))
+                })
+            })
+        });
+        if !only_join {
+            continue;
+        }
+        let ValueKind::Instruction(first) = module.value(incomings[0])?.kind else {
+            continue;
+        };
+        let block = module.instruction(join_id)?.parent;
+        let mut target = None;
+        for &id in module.block(block)?.instructions() {
+            if module.instruction(id)?.opcode != Opcode::Phi {
+                target = Some(id);
+                break;
+            }
+        }
+        let target = target.ok_or(IrError::BrokenLink)?;
+        // The edges' incoming values stop dominating until the join is gone.
+        module.move_instruction_before(first, target)?;
+        let assignments: Vec<_> = module
+            .value(join)?
+            .uses()
+            .iter()
+            .map(|&slot| (slot, incomings[0]))
+            .collect();
+        module.set_operands(&assignments)?;
+        module.erase_instruction(join_id)?;
+        for &other in &incomings[1..] {
+            if let ValueKind::Instruction(id) = module.value(other)?.kind {
+                module.erase_instruction(id)?;
+            }
+        }
+        module.verify()?;
+        sunk += 1;
+    }
+    Ok(sunk)
+}

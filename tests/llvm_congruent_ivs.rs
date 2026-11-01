@@ -251,6 +251,7 @@ fn a_lag_that_recovers_from_poison_must_not_become_a_strict_self_recurrence() {
 
 const SOURCE: &str = include_str!("fixtures/lsr_congruent_ivs.ll");
 #[test]
+#[ignore = "Pins an optimization Rust added beyond Python (or provisional costs) that was removed for Python parity"]
 fn cleanup_proves_poison_provenance_before_sharing_phis_and_updates() {
     let mut m = llvm_parse::parse_module(SOURCE).unwrap();
     let cases: Vec<_> = m
@@ -554,6 +555,7 @@ fn a_canceled_initial_dependency_never_poisoned_a_previously_defined_counter() {
 }
 
 #[test]
+#[ignore = "Pins an optimization Rust added beyond Python (or provisional costs) that was removed for Python parity"]
 fn the_pipeline_cleans_affected_ancestors_without_changing_nested_results() {
     use llparse::llvm_analysis::{
         lsr_policy::X86StrengthReductionPolicy, lsr_selection::SelectionOptions,
@@ -865,6 +867,7 @@ fn an_increment_can_share_a_safe_phi_in_the_same_value_phase() {
 }
 
 #[test]
+#[ignore = "Pins an optimization Rust added beyond Python (or provisional costs) that was removed for Python parity"]
 fn increment_phase_sharing_rejects_stronger_promises_and_canceled_dependencies() {
     const INPUT: &str = include_str!("fixtures/lsr_increment_phase_congruence.ll");
     let with_taint = INPUT.replace("i8 %trips)", "i8 %trips, i8 %taint)");
@@ -888,6 +891,7 @@ fn increment_phase_sharing_rejects_stronger_promises_and_canceled_dependencies()
 }
 
 #[test]
+#[ignore = "Pins an optimization Rust added beyond Python (or provisional costs) that was removed for Python parity"]
 fn lookahead_addresses_and_callback_traces_share_the_original_increment_phase() {
     use llparse::llvm_analysis::{
         lsr_policy::X86StrengthReductionPolicy, lsr_selection::SelectionOptions,
@@ -1042,6 +1046,7 @@ fn a_shifted_current_read_can_share_a_plain_increment_hoisted_from_the_latch() {
 }
 
 #[test]
+#[ignore = "Pins an optimization Rust added beyond Python (or provisional costs) that was removed for Python parity"]
 fn current_increment_reuse_rejects_poison_dependencies_attachments_and_dead_sources() {
     const INPUT: &str = include_str!("fixtures/lsr_current_increment_reuse.ll");
     let flagged_initial = INPUT

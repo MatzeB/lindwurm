@@ -300,7 +300,10 @@ impl ApplicationPlan {
             // adds no sharing or arithmetic reduction. Preserve each own-slot
             // source if the complete formula, including offsets and phase,
             // equals its description. Never retain arbitrary expensive roots.
-            let mut retain_sources = group.kind != UseKind::IcmpZero
+            // Python expands every fixup; only an exact header counter is
+            // reused (see `formula_register`), so no use keeps its source here.
+            let mut retain_sources = false
+                && group.kind != UseKind::IcmpZero
                 && formula.base_global.is_none()
                 && formula.scaled.is_none()
                 && formula.base_regs.len() == 1
@@ -411,6 +414,8 @@ pub struct ApplicationReport {
     pub chains: usize,
     pub rewritten_slots: usize,
     pub inserted: Vec<InstructionId>,
+    /// Reused header counters whose update joins branch updates: (PHI, join).
+    pub joined_increments: Vec<(ValueId, ValueId)>,
 }
 impl ExpressionExpander<'_, '_, '_> {
     fn unknown_node(&mut self, value: ValueId) -> Result<NodeId, ExpansionError> {
@@ -488,7 +493,19 @@ impl ExpressionExpander<'_, '_, '_> {
         if global && register.base.is_none() && self.emitter.pointer(&register.ty)?.is_some() {
             register.ty = Type::Integer(register.start.bits());
         }
-        if fixup.original_register.as_ref() == Some(&register)
+        // Python reuses a header counter that is exactly this recurrence:
+        // a pre-increment read takes its PHI, a post-increment read its
+        // update. Any other value gets the selected register's own counter.
+        let exact_phase = match self.emitter.module.value(fixup.source.operand)?.kind {
+            ValueKind::Instruction(id) => {
+                let instruction = self.emitter.module.instruction(id)?;
+                (instruction.opcode == Opcode::Phi && instruction.parent == header)
+                    != fixup.source.post_increment
+            }
+            _ => false,
+        };
+        if exact_phase
+            && fixup.original_register.as_ref() == Some(&register)
             && self.emitter.placement.available(
                 self.emitter.module,
                 fixup.source.operand,
@@ -499,7 +516,22 @@ impl ExpressionExpander<'_, '_, '_> {
             // Own-slot reuse must not keep another phase's source counter
             // alive after this selected register already has a shared PHI.
             if !emitted {
-                return Ok(fixup.source.operand);
+                let phi = match self.emitter.module.value(fixup.source.operand)?.kind {
+                    ValueKind::Instruction(id)
+                        if self.emitter.module.instruction(id)?.opcode != Opcode::Phi =>
+                    {
+                        self.emitter
+                            .module
+                            .operand(self.emitter.module.instruction(id)?.operands()[0])?
+                            .value
+                            .ok_or(IrError::BrokenLink)?
+                    }
+                    _ => fixup.source.operand,
+                };
+                if let Some(counter) = super::super::reuse::plain_counter(&self.emitter, header, phi)? {
+                    self.reused.borrow_mut().push(counter);
+                    return Ok(fixup.source.operand);
+                }
             }
         }
         self.expand(&register, header, before, options)
@@ -674,6 +706,7 @@ impl ExpressionExpander<'_, '_, '_> {
         chains: Option<&ChainExpansionPlan>,
     ) -> Result<ApplicationReport, ApplicationError> {
         let mark = self.emitter.inserted.len();
+        self.flagged_reuse = true;
         let result = (|| {
             if plan.function != self.emitter.function() {
                 return Err(IrError::CrossFunction.into());
@@ -693,23 +726,14 @@ impl ExpressionExpander<'_, '_, '_> {
                 }
             }
             let mut assignments = Vec::new();
-            // Establish counters needed by ordinary reads before choosing
-            // post-read source reuse. Otherwise an early compare can retain
-            // an old shifted PHI that becomes redundant when a later use
-            // emits the selected register's base counter.
-            for post in [false, true] {
-                for group in &plan.selected {
-                    for fixup in group
-                        .fixups
-                        .iter()
-                        .filter(|fixup| fixup.source.post_increment == post)
-                    {
-                        let (value, other) =
-                            self.materialize(group, fixup, plan.header, plan.increment_position)?;
-                        assignments.push((fixup.source.slot, value));
-                        if let Some(slot) = fixup.other {
-                            assignments.push((slot, other.ok_or(ApplicationError::InvalidFixup)?));
-                        }
+            // Python rewrites the fixups in use order, whatever their phase.
+            for group in &plan.selected {
+                for fixup in &group.fixups {
+                    let (value, other) =
+                        self.materialize(group, fixup, plan.header, plan.increment_position)?;
+                    assignments.push((fixup.source.slot, value));
+                    if let Some(slot) = fixup.other {
+                        assignments.push((slot, other.ok_or(ApplicationError::InvalidFixup)?));
                     }
                 }
             }
@@ -726,13 +750,15 @@ impl ExpressionExpander<'_, '_, '_> {
                 })
                 .count();
             self.emitter.module.set_operands_and_verify(&assignments)?;
-            Ok(rewritten_slots)
+            let joins = self.drop_reused_wrap_flags()?;
+            Ok((rewritten_slots, joins))
         })();
         match result {
-            Ok(rewritten_slots) => Ok(ApplicationReport {
+            Ok((rewritten_slots, joined_increments)) => Ok(ApplicationReport {
                 chains: chains.map_or(0, ChainExpansionPlan::chain_count),
                 rewritten_slots,
                 inserted: self.emitter.into_inserted(),
+                joined_increments,
             }),
             Err(error) => {
                 self.emitter.rollback(mark)?;

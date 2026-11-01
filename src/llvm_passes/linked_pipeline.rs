@@ -150,8 +150,9 @@ pub fn run_lsr_pipeline(
         layout,
         |module, header| {
             let shadow = reduce_shadow_induction_in_loop(module, header, layout, policy)?;
-            let countdown = reduce_simple_countdown_in_loop(module, header)?;
-            let scaled_address = reduce_scaled_address_in_loop(module, header)?;
+            // Python has no separate countdown or scaled-address rewrite: the
+            // general formula solution produces both.
+            let (countdown, scaled_address) = (false, false);
             let exit = prepare_lsr_exit_conditions(module, header, layout, policy)?;
             let formula = materialize_lsr_solution_in_loop(
                 module,
@@ -334,6 +335,14 @@ fn run_stages<E: From<GepPreparationError> + From<IrError>>(
             let removed = eliminate_dead_code(module, function)?;
             if let Some(solution) = &mut entry.formula_solution {
                 solution.removed_instructions = removed;
+            }
+            if let Some(solution) = &entry.formula_solution
+                && !solution.joined_increments.is_empty()
+            {
+                super::linked_congruent_ivs::sink_joined_increments(
+                    module,
+                    &solution.joined_increments,
+                )?;
             }
         }
         finish(module, &mut entry)?;

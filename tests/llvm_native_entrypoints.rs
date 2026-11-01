@@ -30,7 +30,6 @@ fn primary_strength_reduction_accepts_only_native_handles_and_reports_reductions
     assert!(result.changed());
     assert_eq!(result.loops.len(), 1);
     assert_eq!(result.loops[0].outcome, LoopStageOutcome::Reduced);
-    assert!(result.loops[0].countdown_reduced);
     assert!(result.loops[0].formula_solution.is_some());
     assert_eq!(module.function(f).unwrap().blocks(), blocks);
     assert_eq!(module.function(f).unwrap().arguments(), arguments);

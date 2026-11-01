@@ -245,7 +245,7 @@ fn the_primary_pipeline_preserves_the_previously_tested_remainder() {
     let count = value(&m, f, "count");
     llvm_passes::x86_strength_reduce(&mut m, f).unwrap();
     // The original branch already uses count. Require it to feed a newly
-    // materialized counter's initial arithmetic, not just remain live there.
+    // materialized counter's start, directly or through initial arithmetic.
     let reused_for_initial_value = m.function(f).unwrap().blocks().iter().any(|&b| {
         m.block(b).unwrap().instructions().iter().any(|&i| {
             m.instruction(i)
@@ -254,6 +254,10 @@ fn the_primary_pipeline_preserves_the_previously_tested_remainder() {
                 .is_some_and(|incoming| {
                     incoming.into_iter().any(|edge| {
                         let source = m.operand(edge.value).unwrap().value.unwrap();
+                        // A countdown starts at the tested count itself.
+                        if source == count {
+                            return true;
+                        }
                         let llparse::llvm_ir::ValueKind::Instruction(source) =
                             m.value(source).unwrap().kind
                         else {

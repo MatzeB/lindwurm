@@ -32,9 +32,113 @@ impl ExpressionExpander<'_, '_, '_> {
         preserves_start: bool,
         read: SourceRead,
     ) -> Result<Option<SourceReuse>, ExpansionError> {
+        let source = self.existing_source_unrecorded(key, preserves_start, read)?;
+        if source.is_some()
+            && let Some(&counter) = self.existing.get(&key.node)
+        {
+            self.reused.borrow_mut().push(counter);
+        }
+        Ok(source)
+    }
+    /// Python reuses a header counter whose update merely carries `nsw` or
+    /// `nuw` and clears the flags: the reused counter wraps like the
+    /// recurrence it computes. Do that once the whole expansion succeeded.
+    pub(super) fn drop_reused_wrap_flags(
+        &mut self,
+    ) -> Result<Vec<(ValueId, ValueId)>, ExpansionError> {
+        let reused = std::mem::take(&mut *self.reused.borrow_mut());
+        let mut joins: Vec<(ValueId, ValueId)> = Vec::new();
+        for counter in reused {
+            // A join of branch updates clears the flags along every one.
+            let mut starts = vec![counter.increment];
+            if let ValueKind::Instruction(id) = self.emitter.module.value(counter.increment)?.kind
+                && self.emitter.module.instruction(id)?.opcode == Opcode::Phi
+            {
+                starts.clear();
+                if !joins.iter().any(|&(_, join)| join == counter.increment) {
+                    joins.push((counter.phi, counter.increment));
+                }
+                for edge in self
+                    .emitter
+                    .module
+                    .instruction(id)?
+                    .phi_incomings()
+                    .ok_or(IrError::InvalidPhi)?
+                {
+                    starts.push(
+                        self.emitter
+                            .module
+                            .operand(edge.value)?
+                            .value
+                            .ok_or(IrError::BrokenLink)?,
+                    );
+                }
+            }
+            for start in starts {
+                let mut current = start;
+                while current != counter.phi {
+                    let ValueKind::Instruction(id) = self.emitter.module.value(current)?.kind
+                    else {
+                        break;
+                    };
+                    self.emitter.module.drop_poison_generating_flags(id)?;
+                    let slot = self.emitter.module.instruction(id)?.operands()[0];
+                    current = self
+                        .emitter
+                        .module
+                        .operand(slot)?
+                        .value
+                        .ok_or(IrError::BrokenLink)?;
+                }
+            }
+        }
+        Ok(joins)
+    }
+    fn update_has_wrap_flags(&self, counter: ExistingCounter) -> Result<bool, ExpansionError> {
+        let module = &*self.emitter.module;
+        let mut starts = vec![counter.increment];
+        if let ValueKind::Instruction(id) = module.value(counter.increment)?.kind
+            && module.instruction(id)?.opcode == Opcode::Phi
+        {
+            starts.clear();
+            for edge in module
+                .instruction(id)?
+                .phi_incomings()
+                .ok_or(IrError::InvalidPhi)?
+            {
+                starts.push(module.operand(edge.value)?.value.ok_or(IrError::BrokenLink)?);
+            }
+        }
+        for start in starts {
+            let mut current = start;
+            while current != counter.phi {
+                let ValueKind::Instruction(id) = module.value(current)?.kind else {
+                    break;
+                };
+                let update = module.instruction(id)?;
+                if update.has_poison_generating_flags() {
+                    return Ok(true);
+                }
+                current = module
+                    .operand(update.operands()[0])?
+                    .value
+                    .ok_or(IrError::BrokenLink)?;
+            }
+        }
+        Ok(false)
+    }
+    fn existing_source_unrecorded(
+        &self,
+        key: Key,
+        preserves_start: bool,
+        read: SourceRead,
+    ) -> Result<Option<SourceReuse>, ExpansionError> {
         let Some(&counter) = self.existing.get(&key.node) else {
             return Ok(None);
         };
+        if !self.flagged_reuse && self.update_has_wrap_flags(counter)? {
+            return Ok(None);
+        }
         let post = &self.options[key.options].post_increment;
         if !preserves_start || self.nodes.children_read_post_increment(key.node, post) {
             return Ok(None);

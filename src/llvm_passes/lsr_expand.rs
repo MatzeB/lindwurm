@@ -123,6 +123,9 @@ pub struct InstructionEmitter<'m, 'l> {
     placement: Placement,
     inserted: Vec<InstructionId>,
     counters: HashMap<RecurrenceRequest, EmittedCounter>,
+    /// Emit at the requested point itself, as Python does for a counter's
+    /// update: no hoisting, reuse of nearby instructions or folding.
+    exact: bool,
 }
 impl<'m, 'l> InstructionEmitter<'m, 'l> {
     pub fn new(
@@ -137,6 +140,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             placement,
             inserted: Vec::new(),
             counters: HashMap::new(),
+            exact: false,
         })
     }
     pub fn module(&self) -> &Module {
@@ -250,6 +254,9 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         for &value in values {
             self.available(value, before)?;
         }
+        if self.exact {
+            return Ok(before);
+        }
         self.placement.hoisted(self.module, before, values)
     }
     pub fn binary(
@@ -308,14 +315,16 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
                 self.module.add_constant_value(ty, Constant::Poison)?
             });
         }
-        if let Some(value) = self.cancel_offsets(opcode, lhs, rhs)? {
-            return Ok(value);
-        }
-        if let Some(value) = self.reusable_binary(opcode, lhs, rhs, &ty, at)? {
-            return Ok(value);
-        }
-        if let Some(value) = self.scan(before, opcode, lhs, rhs)? {
-            return Ok(value);
+        if !self.exact {
+            if let Some(value) = self.cancel_offsets(opcode, lhs, rhs)? {
+                return Ok(value);
+            }
+            if let Some(value) = self.reusable_binary(opcode, lhs, rhs, &ty, at)? {
+                return Ok(value);
+            }
+            if let Some(value) = self.scan(before, opcode, lhs, rhs)? {
+                return Ok(value);
+            }
         }
         self.emit(
             opcode,
@@ -371,31 +380,6 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         let bits = self.bits(&self.module.value(lhs)?.ty)?;
         let mask = (BigInt::from(1) << bits) - 1;
         Ok(((delta & mask) == BigInt::from(0)).then_some(base))
-    }
-    fn reusable_cast(
-        &self,
-        opcode: Opcode,
-        value: ValueId,
-        ty: &Type,
-        before: InstructionId,
-    ) -> Result<Option<ValueId>, ExpansionError> {
-        // Operand use-list hints do not determine which equivalent cast wins.
-        let mut candidates = Vec::new();
-        for &slot in self.module.value(value)?.uses() {
-            let crate::llvm_ir::OperandOwner::Instruction(id) = self.module.operand(slot)?.owner
-            else {
-                continue;
-            };
-            let instruction = self.module.instruction(id)?;
-            if instruction.opcode != opcode
-                || instruction.operands().len() != 1
-                || !reuse::plain_properties(instruction)
-            {
-                continue;
-            }
-            candidates.push(id);
-        }
-        self.first_available(candidates, ty, before)
     }
     fn reusable_binary(
         &self,
@@ -495,6 +479,34 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         ordered.sort_unstable_by_key(|&(block, position, _)| (block, position));
         Ok(ordered.first().map(|&(_, _, result)| result))
     }
+    fn scan_cast(
+        &self,
+        before: InstructionId,
+        opcode: Opcode,
+        value: ValueId,
+        ty: &Type,
+    ) -> Result<Option<ValueId>, ExpansionError> {
+        let block = self.module.instruction(before)?.parent;
+        let instructions = self.module.block(block)?.instructions();
+        let index = instructions
+            .iter()
+            .position(|&id| id == before)
+            .ok_or(IrError::BrokenLink)?;
+        for &candidate in instructions[index.saturating_sub(6)..index].iter().rev() {
+            let instruction = self.module.instruction(candidate)?;
+            if instruction.opcode == opcode
+                && instruction.operands().len() == 1
+                && reuse::plain_properties(instruction)
+                && self.module.operand(instruction.operands()[0])?.value == Some(value)
+                && instruction.result.is_some_and(|result| {
+                    self.module.value(result).is_ok_and(|v| &v.ty == ty)
+                })
+            {
+                return Ok(instruction.result);
+            }
+        }
+        Ok(None)
+    }
     fn scan(
         &self,
         before: InstructionId,
@@ -560,7 +572,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         ) {
             return Err(IrError::UnsupportedOpcode.into());
         }
-        let mut at = self.operands(before, &[value])?;
+        let at = self.operands(before, &[value])?;
         let from = self.module.value(value)?.ty.clone();
         if opcode == Opcode::PtrToInt
             && self
@@ -605,23 +617,9 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             };
             return Ok(self.module.add_integer_constant(ty, number)?);
         }
-        // Expansion requests arrive in use order, not instruction order.
-        // Place new casts at the block's first legal point when their source
-        // is already available, so a later request for an earlier user shares
-        // them without moving or rewriting an existing instruction.
-        let first = self
-            .placement
-            .first_insertion(self.module, self.module.instruction(at)?.parent)?;
-        match self.placement.anchor(self.module, first, false) {
-            Ok(()) => {
-                if self.placement.available(self.module, value, first)? {
-                    at = first;
-                }
-            }
-            Err(ExpansionError::InvalidAnchor(_)) => {}
-            Err(error) => return Err(error),
-        }
-        if let Some(result) = self.reusable_cast(opcode, value, &ty, before)? {
+        // Python's `_cast`: out of the loops the operand allows, reusing an
+        // identical cast among the six instructions just before.
+        if let Some(result) = self.scan_cast(at, opcode, value, &ty)? {
             return Ok(result);
         }
         self.emit(
@@ -722,7 +720,12 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         };
         let base = self.convert_inner(base, byte_type.clone(), at)?;
         at = self.operands(at, &[base, offset])?;
-        let result = if let Some(value) = self.scan(at, Opcode::GetElementPtr, base, offset)? {
+        let scanned = if self.exact {
+            None
+        } else {
+            self.scan(at, Opcode::GetElementPtr, base, offset)?
+        };
+        let result = if let Some(value) = scanned {
             value
         } else {
             self.emit(
@@ -875,8 +878,9 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         let ValueKind::Instruction(phi) = self.module.value(phi_value)?.kind else {
             unreachable!()
         };
+        self.exact = true;
         let increment_value = if pointer {
-            self.byte_gep_inner(phi_value, step, before)?
+            self.byte_gep_inner(phi_value, step, before)
         } else {
             self.binary_inner(
                 if request.direction == IncrementDirection::Subtract {
@@ -887,8 +891,10 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
                 phi_value,
                 step,
                 before,
-            )?
+            )
         };
+        self.exact = false;
+        let increment_value = increment_value?;
         let ValueKind::Instruction(increment) = self.module.value(increment_value)?.kind else {
             return Err(IrError::InvalidInstructionData.into());
         };
@@ -897,7 +903,10 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             increment_value,
             self.placement.terminator(self.module, latch)?,
         )?;
-        let predecessors = self.placement.loops[&request.header].predecessors.clone();
+        // Python reads the header's predecessors in use order, which lists the
+        // backedge before the preheader that loop preparation added.
+        let mut predecessors = self.placement.loops[&request.header].predecessors.clone();
+        predecessors.sort_by_key(|&predecessor| predecessor != latch);
         for predecessor in predecessors {
             self.module.append_phi_incoming(
                 phi,

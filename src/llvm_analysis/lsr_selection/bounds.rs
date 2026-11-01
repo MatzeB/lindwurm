@@ -108,6 +108,7 @@ mod tests {
     fn large_costs_saturate_and_negative_weights_disable_the_bound() {
         let maximum = cost([i64::MAX; 8]);
         let mut problem = Problem {
+            available: i64::MAX,
             registers: vec![maximum],
             uses: (0..3)
                 .map(|_| Use {
@@ -159,7 +160,11 @@ mod tests {
                     }
                 })
                 .collect();
-            let problem = Problem { registers, uses };
+            let problem = Problem {
+            registers,
+            uses,
+            available: i64::MAX,
+        };
             let bounds = LowerBounds::new(&problem).unwrap();
             for first in 0..=3 {
                 for mask in 0..16 {

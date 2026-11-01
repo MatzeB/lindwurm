@@ -340,7 +340,7 @@ fn newly_emitted_pre_and_post_reads_share_one_counter_and_execute_wrapping_steps
 }
 
 #[test]
-fn post_reads_reuse_an_existing_shifted_counter_without_allocating_a_base() {
+fn post_reads_of_a_shifted_recurrence_allocate_their_own_counter_as_in_python() {
     let mut m = llvm_parse::parse_module(
         "define i8 @f() {
 entry:
@@ -372,11 +372,13 @@ exit:
         post_increment: HashSet::from([header]),
         ..Default::default()
     };
-    assert_eq!(
+    // Python reuses only a counter that is exactly the recurrence; a shifted
+    // start gets a counter of its own, whose update is the post-increment read.
+    assert_ne!(
         expander.expand(&expression, header, ret, &options).unwrap(),
         iv
     );
-    assert!(expander.inserted().is_empty());
+    assert!(!expander.inserted().is_empty());
     let mut text = stable(expander.module());
     text.push_str("\ndefine i32 @main() {\n %r = call i8 @f()\n %ok = icmp eq i8 %r, -1\n %status = select i1 %ok, i32 0, i32 1\n ret i32 %status\n}\n");
     llvm_check(&text, true);

@@ -16,7 +16,7 @@ use crate::llvm_analysis::{
     lsr_uses::classify_counter_uses,
     recurrence::{LoopRecurrences, RecurrenceError},
 };
-use crate::llvm_ir::{BlockId, DataLayout, IrError, Module, OperandId};
+use crate::llvm_ir::{BlockId, DataLayout, IrError, Module, OperandId, ValueId};
 use std::collections::HashSet;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LsrSolutionError {
@@ -88,6 +88,8 @@ pub struct LsrSolutionReport {
     pub emitted_instructions: usize,
     pub removed_instructions: usize,
     pub prepared_edges: Vec<BlockId>,
+    /// Reused counters whose update joins branch updates: (PHI, join).
+    pub joined_increments: Vec<(ValueId, ValueId)>,
 }
 /// Generate candidates, select using provisional costs, apply one whole solution
 /// and remove dead instructions. Input loops must already have the required GEP,
@@ -309,6 +311,7 @@ fn select_and_materialize(
             emitted_instructions: 0,
             removed_instructions: 0,
             prepared_edges: vec![],
+            joined_increments: vec![],
         }));
     };
     let mut report = LsrSolutionReport {
@@ -328,6 +331,7 @@ fn select_and_materialize(
         emitted_instructions: 0,
         removed_instructions: 0,
         prepared_edges: vec![],
+            joined_increments: vec![],
     };
     if selection.selected().is_empty() && chain_count == 0 {
         return Ok(Materialization::Done(report));
@@ -371,5 +375,6 @@ fn select_and_materialize(
     report.chains = applied.chains;
     report.rewritten_slots = applied.rewritten_slots;
     report.emitted_instructions = applied.inserted.len();
+    report.joined_increments = applied.joined_increments;
     Ok(Materialization::Done(report))
 }

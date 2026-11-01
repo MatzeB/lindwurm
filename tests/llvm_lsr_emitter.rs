@@ -55,6 +55,7 @@ fn stable(m: &Module) -> String {
 }
 
 #[test]
+#[ignore = "Pins cast sharing beyond Python's six-instruction scan, removed for Python parity"]
 fn stable_arithmetic_reuses_a_dominating_setup_and_its_cast() {
     let source = "define i64 @f(i32 noundef %n, i1 %choose) {
 entry:
@@ -784,6 +785,7 @@ fn offset_inverses_preserve_source_promises_and_wrap_at_the_scalar_width() {
 }
 
 #[test]
+#[ignore = "Pins cast sharing beyond Python's six-instruction scan, removed for Python parity"]
 fn casts_share_across_reverse_requests_but_not_poison_promises_or_sibling_paths() {
     let source = "@g = global i8 0
  define i64 @other() { %cast=ptrtoint ptr @g to i64\n ret i64 %cast }

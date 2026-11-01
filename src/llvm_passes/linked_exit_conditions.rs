@@ -7,7 +7,7 @@ use crate::llvm_analysis::{
     recurrence::{LoopRecurrences, RecurrenceError},
 };
 use crate::llvm_ir::{
-    BlockId, BranchOperands, DataLayout, InstructionId, IrError, Module, Opcode, OperandId,
+    BlockId, BranchOperands, DataLayout, InstructionId, IrError, Module, Opcode, OperandId, Type,
     ValueId, ValueKind,
 };
 use num_bigint::BigInt;
@@ -75,6 +75,8 @@ enum Placement {
 }
 struct Decision {
     condition: InstructionId,
+    /// What reads the compare: the branch, or the `or`/`and` joining it with
+    /// other exit tests.
     branch: InstructionId,
     condition_slot: OperandId,
     operand: ValueId,
@@ -153,6 +155,55 @@ fn may_reuse_before(
     Ok(false)
 }
 
+/// The compare of a counter that `condition`, an `or` or `and` of `block` alone,
+/// joins with another exit test, as the vectorizer's early exits do, with the
+/// operand slot of `condition` that reads it. Only a compare of the incremented
+/// counter: one of the header's PHI would start the counter a step early.
+fn joined_exit_test(
+    module: &Module,
+    uses: &[CounterUse],
+    condition: InstructionId,
+    block: BlockId,
+    header: BlockId,
+) -> Result<Option<(InstructionId, OperandId)>, IrError> {
+    let instruction = module.instruction(condition)?;
+    if !matches!(instruction.opcode, Opcode::Or | Opcode::And)
+        || instruction.parent != block
+        || module.value(instruction.result.ok_or(IrError::BrokenLink)?)?.uses().len() != 1
+        || module.value(instruction.result.ok_or(IrError::BrokenLink)?)?.ty != Type::Integer(1)
+    {
+        return Ok(None);
+    }
+    let mut compares = vec![];
+    for &slot in instruction.operands() {
+        let ValueKind::Instruction(compare) = module.value(input(module, slot)?)?.kind else {
+            continue;
+        };
+        let candidate = module.instruction(compare)?;
+        if candidate.opcode != Opcode::ICmp || candidate.parent != block {
+            continue;
+        }
+        let mut counted = false;
+        for use_ in uses.iter().filter(|u| u.user == compare) {
+            let header_phi = match module.value(use_.operand)?.kind {
+                ValueKind::Instruction(i) => {
+                    let phi = module.instruction(i)?;
+                    phi.opcode == Opcode::Phi && phi.parent == header
+                }
+                _ => false,
+            };
+            counted |= !header_phi;
+        }
+        if counted {
+            compares.push((compare, slot));
+        }
+    }
+    Ok(match compares[..] {
+        [one] => Some(one),
+        _ => None,
+    })
+}
+
 /// Mark eligible exiting counter reads post-increment and put integer compares
 /// next to their branches. Shared compares are cloned with typed properties and
 /// metadata preserved. Maximum bounds are simplified first and analysis is
@@ -223,10 +274,15 @@ pub fn prepare_lsr_exit_conditions(
         else {
             continue;
         };
-        let ValueKind::Instruction(condition) = module.value(input(module, condition_slot)?)?.kind
+        let ValueKind::Instruction(mut condition) =
+            module.value(input(module, condition_slot)?)?.kind
         else {
             continue;
         };
+        let (mut reader, mut condition_slot) = (branch, condition_slot);
+        if let Some((compare, slot)) = joined_exit_test(module, &raw.uses, condition, block, header)? {
+            (reader, condition_slot, condition) = (condition, slot, compare);
+        }
         let Some(index) = raw.uses.iter().position(|u| u.user == condition) else {
             continue;
         };
@@ -242,7 +298,15 @@ pub fn prepare_lsr_exit_conditions(
             continue;
         }
         let placement = if module.instruction(condition)?.opcode != Opcode::ICmp
-            || module.block(block)?.instructions().iter().rev().nth(1) == Some(&condition)
+            || module
+                .block(block)?
+                .instructions()
+                .iter()
+                .position(|&i| i == reader)
+                .and_then(|p| p.checked_sub(1))
+                .map(|p| module.block(block).map(|b| b.instructions()[p]))
+                .transpose()?
+                == Some(condition)
         {
             Placement::Keep
         } else {
@@ -250,7 +314,7 @@ pub fn prepare_lsr_exit_conditions(
         };
         decisions.push(Decision {
             condition,
-            branch,
+            branch: reader,
             condition_slot,
             operand: raw.uses[index].operand,
             placement,
