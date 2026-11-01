@@ -374,6 +374,19 @@ impl<P: StrengthReductionPolicy> Generator<'_, '_, P> {
             else {
                 continue;
             };
+            // Python (and LLVM's exact-division round trip) never scales an
+            // opaque value by anything but -1.
+            if factor != -1 {
+                let mut opaque = false;
+                for register in base.registers() {
+                    opaque |= Registers::new(self.analysis, self.header)?
+                        .unknown_value(register)?
+                        .is_some();
+                }
+                if opaque {
+                    continue;
+                }
+            }
             // Prove the entire comparison, not its registers individually.
             // Independent nonwrapping products may still wrap when summed.
             if Registers::new(self.analysis, self.header)?

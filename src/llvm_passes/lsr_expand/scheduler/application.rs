@@ -484,13 +484,22 @@ impl ExpressionExpander<'_, '_, '_> {
         &mut self,
         register: &Register,
         fixup: &PreparedFixup,
+        global: bool,
         header: BlockId,
         before: InstructionId,
         options: &ExpansionOptions,
     ) -> Result<ValueId, ExpansionError> {
         // Python keeps the pointer type of the use for a counter added to a
         // global, so the counter starts at null and is added after `ptrtoint`.
-        let register = register.clone();
+        let mut register = register.clone();
+        // An invariant added to a global is an integer: `add`, not `inttoptr`.
+        if global
+            && register.base.is_none()
+            && register.has_zero_step()
+            && self.emitter.pointer(&register.ty)?.is_some()
+        {
+            register.ty = Type::Integer(register.start.bits());
+        }
         // Python reuses a header counter that is exactly this recurrence:
         // a pre-increment read takes its PHI, a post-increment read its
         // update. Any other value gets the selected register's own counter.
@@ -594,6 +603,7 @@ impl ExpressionExpander<'_, '_, '_> {
             let value = self.formula_register(
                 register,
                 fixup,
+                formula.base_global.is_some(),
                 header,
                 before,
                 &options,
@@ -605,6 +615,7 @@ impl ExpressionExpander<'_, '_, '_> {
             let value = self.formula_register(
                 &scaled.register,
                 fixup,
+                formula.base_global.is_some(),
                 header,
                 before,
                 &options,
