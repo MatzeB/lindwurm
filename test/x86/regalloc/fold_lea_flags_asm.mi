@@ -1,0 +1,116 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc
+// A reload is not folded into a LEA where flags live on across it: the
+// `add` from the slot would overwrite them. Here the TEST after the call
+// sets the flags for two branches, the second one in the next block, behind
+// the LEA of the loaded pointer and a value spilled across the call. The
+// LEA keeps reading both registers; folding the slot into an `add` left
+// the allocator spilling EFLAGS through a general register.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @count(ptr, i64)
+declare i64 @lea_flags_from_predecessor(ptr, i64, i64, i64, i64, i64, i64)
+}
+g = import generic
+func @lea_flags_from_predecessor {
+  ^entry(%0:state, %p:llvm<ptr>, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %f:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %count:llvm<ptr> = g.global [@count]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [1]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %p, %4
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %p, %3
+    %v1:llvm<i64>, %5:state = g.load %p1, %0
+    %v2:llvm<i64>, %6:state = g.load %p2, %0
+    %r:llvm<i64>, %7:state = g.call [function_type=llvm<"i64 (ptr, i64)">] %count, %p, %a, %8
+    %neg:llvm<i1> = g.icmp [pred=$g.slt] %r, %2
+    %8:state = g.state_join %5:state, %6:state
+    g.br [probabilities=(0x30000000, 0x50000000)] %neg
+    > ^fail %7
+    > ^next %7
+  ^next(%9:state):
+    %q:llvm<ptr>, %10:state = g.load %p, %9
+    %g:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %q, %v1
+    %s:llvm<i64> = g.ptrtoint %g
+    %zero:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    g.br [probabilities=(0x30000000, 0x50000000)] %zero
+    > ^none %10
+    > ^some %10
+  ^none(%11:state):
+    %t0:llvm<i64> = g.add %s, %b
+    %t1:llvm<i64> = g.add %t0, %c
+    %t2:llvm<i64> = g.add %t1, %d
+    %t3:llvm<i64> = g.add %t2, %e
+    %t4:llvm<i64> = g.add %t3, %f
+    %t5:llvm<i64> = g.add %t4, %v2
+    g.return
+    > ^exit %11, %t5
+  ^some(%12:state):
+    %u0:llvm<i64> = g.mul %s, %b
+    %u1:llvm<i64> = g.mul %u0, %c
+    %u2:llvm<i64> = g.mul %u1, %d
+    %u3:llvm<i64> = g.mul %u2, %e
+    %u4:llvm<i64> = g.mul %u3, %f
+    %u5:llvm<i64> = g.mul %u4, %v2
+    %u6:llvm<i64> = g.add %u5, %r
+    g.return
+    > ^exit %12, %u6
+  ^fail(%13:state):
+    g.return
+    > ^exit %13, %r
+  ^exit(%14:state, %15:llvm<i64>):
+}
+// ```output
+// lea_flags_from_predecessor:
+// 	.cfi_startproc
+// 	subq	$72, %rsp
+// 	.cfi_def_cfa_offset 80
+// 	movq	80(%rsp), %rax
+// 	movq	16(%rdi), %r10
+// 	movq	8(%rdi), %r11
+// 	movq	%r11, (%rsp)
+// 	movq	%r10, 8(%rsp)
+// 	movq	%r9, 16(%rsp)
+// 	movq	%r8, 24(%rsp)
+// 	movq	%rcx, 32(%rsp)
+// 	movq	%rdx, 40(%rsp)
+// 	movq	%rdi, 48(%rsp)
+// 	movq	%rax, 56(%rsp)
+// 	callq	count@PLT
+// 	testq	%rax, %rax
+// 	js	.LBB0_3
+// 	movq	48(%rsp), %rcx
+// 	movq	(%rcx), %rcx
+// 	movq	(%rsp), %rdx
+// 	leaq	(%rcx,%rdx), %rcx
+// 	je	.LBB0_4
+// 	imulq	40(%rsp), %rcx
+// 	imulq	32(%rsp), %rcx
+// 	imulq	24(%rsp), %rcx
+// 	imulq	16(%rsp), %rcx
+// 	imulq	56(%rsp), %rcx
+// 	imulq	8(%rsp), %rcx
+// 	addq	%rcx, %rax
+// 	addq	$72, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_3:
+// 	.cfi_def_cfa_offset 80
+// 	addq	$72, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_4:
+// 	.cfi_def_cfa_offset 80
+// 	addq	40(%rsp), %rcx
+// 	addq	32(%rsp), %rcx
+// 	addq	24(%rsp), %rcx
+// 	addq	16(%rsp), %rcx
+// 	addq	56(%rsp), %rcx
+// 	movq	%rcx, %rax
+// 	addq	8(%rsp), %rax
+// 	addq	$72, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

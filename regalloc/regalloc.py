@@ -271,9 +271,12 @@ class RegAllocContext:
     # Read operand `index` of an operation from a stack slot instead of a
     # register: the operation in its memory form, which replaces it in place,
     # and where each of its other operands went. None where it has none. The
-    # set holds the operands whose values the operation reads last.
+    # first set holds the operands whose values the operation reads last, the
+    # second the registers holding values that live on past it, wherever they
+    # are read: a memory form that writes a register the operation left alone
+    # must not overwrite one of those.
     fold_reload: Callable[
-        [Operation, int, StackObject, frozenset[int]],
+        [Operation, int, StackObject, frozenset[int], frozenset[Register]],
         tuple[MIOperation, dict[int, int]] | None,
     ] = field(default=lambda *_: None)
     # Registers a non-destructive copy of this value may use; None prohibits
@@ -4305,7 +4308,11 @@ def _fold_operand_reload(
         return None
     dying = [(i, operand) for i, operand in enumerate(operands) if operand in last_uses]
     folded = ctx.fold_reload(
-        operation, index, ctx.spill_infos[original], frozenset(i for i, _ in dying)
+        operation,
+        index,
+        ctx.spill_infos[original],
+        frozenset(i for i, _ in dying),
+        _registers_living_on(state, operation, last_uses),
     )
     if folded is None:
         return None
@@ -4320,6 +4327,23 @@ def _fold_operand_reload(
         if old in moved:
             last_uses.add(replacement.operands[moved[old]])
     return replacement
+
+
+def _registers_living_on(
+    state: RegAllocState, operation: MIOperation, last_uses: set[OpOperand]
+) -> frozenset[Register]:
+    """The registers whose values live on past `operation`: everything in a
+    register now but what `operation` reads last. A value live into the block
+    from a predecessor counts as well as one defined in it, and a value read
+    in a later block as well as one read later in this one."""
+    dying = {
+        _origin(state.ctx, operand.value)
+        for operand in operation.operands
+        if operand in last_uses
+    }
+    return frozenset(
+        register for value, register in state.register.items() if value not in dying
+    )
 
 
 def _allocate_block(

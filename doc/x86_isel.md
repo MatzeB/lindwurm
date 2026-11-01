@@ -1081,8 +1081,13 @@ for one variable, which it does, where llc calls again.
   also rewrites LEA back into arithmetic where input and output share a register.
   During allocation, a LEA adding two registers whose one value is in a
   spill slot only becomes `add` from the slot into the other register, where
-  that one dies there and nothing reads flags across it
-  (`x86/mutate.py:_fold_lea()`).
+  that one dies there and no flags live on across it
+  (`x86/mutate.py:_fold_lea()`). The allocator says which registers hold
+  values that live on past the LEA, so flags a predecessor computed for a
+  branch in this block or a later one count as well as those of the block.
+  A check of the block alone missed the first, and the allocator then had
+  to keep them through the `add`: it spilled EFLAGS through a general
+  register, which the verifier rejects.
   An `or disjoint` is an `add` to both, as in LLVM's address matching: its
   operands share no set bit, so nothing carries. Its flags agree with
   `or`'s (no carry, no overflow), so flag reuse need not tell them apart.

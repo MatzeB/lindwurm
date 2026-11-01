@@ -42,8 +42,7 @@ from mir.mioperation import (
 )
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import type_state
-from mir.register import RegisterClass
-from mir.registers import assigned_register
+from mir.register import Register, RegisterClass
 from mir.stack_model import StackModel
 from mir.traits import UNSCHEDULED
 from regalloc.check import (
@@ -703,6 +702,7 @@ def fold_reload(
     index: int,
     stack_address: StackObject,
     dying: frozenset[int] = frozenset(),
+    living_on: frozenset[Register] = frozenset(),
 ) -> tuple[MIOperation, dict[int, int]] | None:
     """Read operand `index` of `operation` from the stack slot instead.
 
@@ -717,10 +717,11 @@ def fold_reload(
     every flags consumer has a corresponding condition. Returned operand
     indices still refer to the original, unswapped operation.
 
-    `dying` holds the operands whose values `operation` reads last. A LEA
+    `dying` holds the operands whose values `operation` reads last, and
+    `living_on` the registers holding values that live on past it. A LEA
     that adds two registers becomes an `add` from the slot into the other
-    register where that one dies here and nothing reads the flags across
-    it (`_fold_lea()`).
+    register where that one dies here and no flags live on across it
+    (`_fold_lea()`).
     """
     function = operation.block.parent
     assert isinstance(function, MIFunction)
@@ -734,7 +735,7 @@ def fold_reload(
     if folded is not None:
         return folded
     if operation.name in _LEA_ADDITIONS:
-        return _fold_lea(operation, index, address, state, dying)
+        return _fold_lea(operation, index, address, state, dying, living_on)
     if operation.name not in COMPARISONS:
         return None
     commutations = can_commute(operation)
@@ -767,12 +768,15 @@ def _fold_lea(
     address: ConstantAddress,
     state: Value,
     dying: frozenset[int],
+    living_on: frozenset[Register],
 ) -> tuple[MIOperation, dict[int, int]] | None:
     """`lea (%a,%b), %r` with `%a` read from `address`: `add mem, %b` into
     the register of `%b`, which must die here, as selection's LEA avoided a
     copy of a value that lives on. The addition writes the flags the LEA
-    left alone, so nothing may read them across it. Late combining turns
-    the LEAs that end up in their operand's register into additions too."""
+    left alone, so no flags may live on across it, `living_on` says: not
+    those defined earlier in the block, nor those a predecessor computed
+    for a branch here or further on. Late combining turns the LEAs that end
+    up in their operand's register into additions too."""
     memory = _LEA_ADDITIONS.get(operation.name)
     if memory is None:
         return None
@@ -803,7 +807,7 @@ def _fold_lea(
     width = 8 if memory is I_ADD64rm else 4
     if isinstance(slot, StackObject) and width > slot.size_bytes:
         return None
-    if _flags_read_across(operation):
+    if R_EFLAGS in living_on:
         return None
     replacement: MIOperation = Operation(
         name=memory, block=INVALID_BLOCK, properties=memory.properties_type()
@@ -836,26 +840,6 @@ def _fold_lea(
     operation.results.clear()
     invalidate_operation(operation)
     return replacement, moved
-
-
-def _flags_read_across(operation: Operation) -> bool:
-    """Whether flags defined before `operation` in its block, or on the way
-    in, are read after it."""
-    block = operation.block
-    operations = block.operations
-    position = operations.index(operation)
-    later = set(operations[position + 1 :])
-    earlier = [
-        *block.arguments,
-        *(result for before in operations[:position] for result in before.results),
-    ]
-    for value in earlier:
-        if assigned_register(value) is not R_EFLAGS:
-            continue
-        for use in value.uses:
-            if not isinstance(use, OpOperand) or use.owner in later:
-                return True
-    return False
 
 
 def _keep_low_half(

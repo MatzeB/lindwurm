@@ -18,7 +18,7 @@ from mir.mioperation import (
     stand_in_type,
 )
 from mir.mistack import StackObject
-from mir.register import RegisterClass
+from mir.register import Register, RegisterClass
 from regalloc.check import OperandSource, ValueFlowHooks
 from regalloc.class_constraints import constrain_operand_classes
 from regalloc.liveness import compute_liveness
@@ -87,13 +87,17 @@ def _copy_cheaper(value: Value) -> bool:
 
 
 def _fold_reload(
-    operation: Operation, index: int, slot: StackObject, dying: frozenset[int]
+    operation: Operation,
+    index: int,
+    slot: StackObject,
+    dying: frozenset[int],
+    living_on: frozenset[Register],
 ) -> tuple[MIOperation, dict[int, int]] | None:
     """A memory form reading operand `index` from `slot`, the trap after a
     noreturn call included (x86/trap.py)."""
     if operation.name is I_TRAP_KEEP:
         return fold_trap(operation, index, slot)
-    return fold_reload(operation, index, slot, dying)
+    return fold_reload(operation, index, slot, dying, living_on)
 
 
 def _replacement_operands(
