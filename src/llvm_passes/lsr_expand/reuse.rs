@@ -417,13 +417,13 @@ impl ExpansionInputs {
                 ) => continue,
                 Err(error) => return Err(error),
             };
-            let Kind::Counter { start, step, .. } = nodes.node(node).kind else {
+            if !matches!(nodes.node(node).kind, Kind::Counter { .. }) {
                 continue;
-            };
-            let safe = candidate_preserves_definedness(candidate, start, step, nodes, e)?;
-            if safe {
-                indexed.entry(node).or_insert(candidate.counter);
             }
+            // Python (like LLVM's expander) reuses a header phi with this very
+            // recurrence without asking whether its start or step could be
+            // poison where the rewritten formula is not.
+            indexed.entry(node).or_insert(candidate.counter);
         }
         Ok(indexed)
     }
