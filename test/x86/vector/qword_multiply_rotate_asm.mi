@@ -180,8 +180,7 @@ func @rotl4_lanes {
 // ```output
 // rotl4_lanes:
 // 	.cfi_startproc
-// 	vmovups	.Lconst.rotl4_lanes.v256.0000000000000012000000000000000c00000000000000070000000000000001(%rip), %ymm1
-// 	vprolvq	%ymm1, %ymm0, %ymm0
+// 	vprolvq	.Lconst.rotl4_lanes.v256.0000000000000012000000000000000c00000000000000070000000000000001(%rip), %ymm0, %ymm0
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata

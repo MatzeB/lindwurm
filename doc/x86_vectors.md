@@ -317,8 +317,11 @@ Implemented operations:
   funnels with such a constant count, of word, dword or qword lanes, are
   two shifts by an immediate and an OR with SSE2, a count that is a
   multiple of the width one input. The rest go lane by lane. A rotate's
-  lane counts from a load fold into its memory form; constant counts do
-  not yet, the call being in the state chain.
+  lane counts from a load fold into its memory form, and so do constant
+  counts from the pool (`fold_constant_loads()` in x86/mutate.py), as
+  llc's do. EVEX forms such as VPROLVQ's have their 256-bit memory form
+  under `Z256` rather than with a `Y` (`_named_form()` in
+  x86/instruction_lists.py).
 - Packed integer add/subtract, and/or/xor, and 16-bit multiply. Bytes
   multiply as words: each half unpacked, PMULLW, the low bytes masked and
   packed back with PACKUSWB, as LLVM does. Low-32-bit

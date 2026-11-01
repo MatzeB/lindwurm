@@ -784,12 +784,17 @@ def _reload_folds() -> dict[
 
 def _named_form(op: MIOperationName | None, wide: bool) -> MIOperationName | None:
     """The VEX form of a 128-bit instruction, or with `wide` its 256-bit form
-    (a `Y` before the operand kinds), where one exists."""
+    (a `Y` before the operand kinds, `Z256` for `Z128` in an EVEX one),
+    where one exists."""
     if op is None:
         return None
     name = op.name
     stem = name.rstrip("rmi")
     form = name[len(stem) :]
+    if stem.endswith("Z128"):
+        stem = stem[:-4] + ("Z256" if wide else "Z128")
+        found = getattr(ins, f"I_{stem}{form}", None)
+        return found if isinstance(found, MIOperationName) else None
     if not stem.startswith("V"):
         stem = "V" + stem
     found = getattr(ins, f"I_{stem}{'Y' if wide else ''}{form}", None)
