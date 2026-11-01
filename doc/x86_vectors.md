@@ -875,6 +875,12 @@ vector of absolute row addresses.
   itself, and its stride the scale. Where the index is `sext <N x i32>`,
   the dword vector is used instead: the dword forms carry eight lanes in
   one YMM register (`vpgatherdd`), where qword indices need two.
+  The same applies to `zext nneg <N x i32>`: negative source lanes are
+  poison, so sign extension agrees with zero extension on defined lanes.
+  Known sign bits also permit truncating a wider index when sign extension
+  of its low dword reproduces the original value. This covers masked byte
+  indices without an explicit `nneg` promise. An unrestricted unsigned
+  i32 index must remain a qword: its bit 31 is data, not a sign bit.
   A difference of two zero-extended integers narrower than i32 also fits
   a signed dword index. Its extensions and subtraction stay in i32;
   arbitrary unsigned i32 differences still require qword indices.

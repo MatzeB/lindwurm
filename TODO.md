@@ -1179,6 +1179,17 @@ and `gather_narrow_indices_asm.mi`; no minimized fixture isolates the remaining
 lencod packing cost. Byte/independent shifts belong to vector legalization.
 See doc/x86_vectors.md, "Gathers".
 
+OpenSSL's `AES_encrypt` and `AES_decrypt` table indices now retain their
+dword representation when `zext nneg` or known sign bits prove it safe
+(`gather_bounded_indices_asm.mi`). The remaining byte-extraction lead is
+separate: the hot rounds use shifts, masks and `vpshufd`, where llc folds
+the byte selection, lane permutation and zero fill into `vpshufb`.
+A target combine should recognize the byte map and preserve poison/undef
+lanes, without making a gather-specific AES rule. Reproduce and price the
+shuffle constants' live ranges as well as the removed arithmetic before
+choosing it; the dated round-leads entry in `doc/benchmark_log.md` keeps the
+measurement boundary.
+
 **2. Masked memory shapes.** The target legality hook in
 `x86/isel/memops.py:_legal_masked_load_store()` retains supported whole
 XMM/YMM accesses and power-of-two multiples, which vector legalization

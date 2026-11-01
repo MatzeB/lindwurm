@@ -22,8 +22,10 @@ so a table-row vector never needs a vector of absolute addresses:
   indices, constant offsets;
 - a single vector index with a stride of 1, 2, 4 or 8 becomes the index,
   its stride the scale; an index sign-extended from i32 lanes keeps those,
-  whose gathers hold twice the lanes in a register. Differences of two
-  zero-extended integer lanes narrower than i32 also use i32 indices;
+  whose gathers hold twice the lanes in a register. Zero extensions with
+  nonnegative sources and values proven to fit signed i32 also narrow.
+  Differences of two zero-extended integer lanes narrower than i32 also
+  use i32 indices;
 - other vector indices are summed as byte offsets of i64 lanes, scale 1;
 - pointers that are no GEP of a scalar base become the index as integers,
   with no base.
@@ -41,8 +43,14 @@ from ir.ir import Operation, OperationName, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_ops import GatherProperties, GetElementPtrProperties, LLVMValueType
+from isel.generic_ops import (
+    CastProperties,
+    GatherProperties,
+    GetElementPtrProperties,
+    LLVMValueType,
+)
 from isel.rewrite_utils import as_value
+from isel.simplify.known_bits import num_sign_bits
 from llvm_ir.constants import (
     Constant,
     ConstantInt,
@@ -52,6 +60,7 @@ from llvm_ir.constants import (
 )
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.gep import signed_index
+from llvm_ir.instructions import FLAG_NNEG
 from llvm_ir.types import (
     ArrayType,
     IntegerType,
@@ -279,16 +288,30 @@ def _index(
         typ = g.value_type(value)
         assert isinstance(typ, VectorType)
         element = typ.element_type
-        if isinstance(element, IntegerType) and element.bits > 32:
-            narrowed = _narrow_difference(emitter, value)
-            if narrowed is not None:
-                return narrowed, stride
         if g.matches(value, ops.I_SExt):
             source = g.input_value(value, 0)
             source_type = g.value_type(source)
             assert isinstance(source_type, VectorType)
             if source_type.element_type == IntegerType(32):
                 return source, stride
+        if isinstance(element, IntegerType) and element.bits > 32:
+            narrowed = _narrow_difference(emitter, value)
+            if narrowed is not None:
+                return narrowed, stride
+            fits = num_sign_bits(value) > element.bits - 32
+            if g.matches(value, ops.I_ZExt):
+                source = g.input_value(value, 0)
+                source_type = g.value_type(source)
+                assert isinstance(source_type, VectorType)
+                if source_type.element_type == IntegerType(32) and (
+                    fits or g.operation(value).props(CastProperties).flags & FLAG_NNEG
+                ):
+                    # A negative source is poison: sext and zext agree on
+                    # every defined lane. Unrestricted unsigned i32 does not
+                    # fit the gather's signed dword index.
+                    return source, stride
+            if fits:
+                return _extended(emitter, value, 32), stride
         if isinstance(element, IntegerType) and element.bits <= 32:
             return _extended(emitter, value, 32), stride
         return _extended(emitter, value, bits), stride
