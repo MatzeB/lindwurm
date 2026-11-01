@@ -40,7 +40,6 @@ join:
 lpad:
   %e = landingpad { ptr, i32 }
           cleanup
-  %merged = phi { ptr, i32 } [ %e, %lpad ]
   br label %rethrow
 rethrow:
   %p = phi { ptr, i32 } [ %e, %lpad ]

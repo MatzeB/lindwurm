@@ -4389,7 +4389,20 @@ def parse(
 
     With `llvm_intrinsic_attributes`, every intrinsic declaration gets the
     function attributes LLVM gives it by its name in place of those it was
-    written with, as LLVM's reader does (llvm_ir/intrinsics.py).
+    written with, as LLVM's reader does (llvm_ir/intrinsics.py). Unlike
+    LLVM's reader, it keeps the argument and return attributes as written:
+    the table has no `immarg`, `captures(none)` or `range(...)`.
+
+    The module is what the text says, where LLVM's reader changes some of
+    it: constant expressions stay as written (LLVM folds `bitcast (float
+    1.0 to i32)` to `i32 1065353216` while reading), and attributes this
+    parser has no keyword for are kept as unknown ones, arguments and all,
+    where LLVM rejects them. Nor does it check all that LLVM's parser
+    checks, or any of what LLVM's verifier does: `uselistorder` directives
+    are dropped without comparing them with the use lists, and a phi below
+    a landing pad, or one naming a block that is not a predecessor, is read
+    without complaint. `uselistorder_bb`, which LLVM 23 no longer reads, is
+    still accepted and dropped.
     """
     scanner = Scanner(fp)
     scanner.begin()
