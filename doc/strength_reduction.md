@@ -385,7 +385,13 @@ join copy (SIBsim4's `exon_cores`), where a new phi increments once.
 Reuse of nearby identical instructions, LLVM's search of the six
 instructions before the insertion point in `InsertBinop`, compares
 constant operands by value: ours are not uniqued as LLVM's are, and by
-identity a constant never matches. Casts are searched for the same way.
+identity a constant never matches. An `add` or `mul` matches with its
+operands either way round. SCEV orders a product's operands its own way
+and finds the program's `mul %a, %n` as the value it already knows for
+the product (`ExprValueMap`). Our order can be `%n * %a`, and without the
+swap a second product and its negation went before the loop
+(test/x86/loops/lsr_commuted_product.ll). Casts are searched for the same
+way.
 LLVM's expander creates its truncations and extensions anew and leaves
 them to SelectionDAG, whose nodes are unique within a block; without
 that, two expansions of `zext (trunc (lshr %n, 3)) << 3` would share

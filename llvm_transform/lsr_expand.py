@@ -450,15 +450,25 @@ class Expander:
     ) -> Instruction | None:
         """`InsertBinop`'s search: an instruction of `kind` without flags on
         `operands`, of type `result` if given, among the six before
-        `before`. Constants match by value, as LLVM's uniqued ones do."""
+        `before`. Constants match by value, as LLVM's uniqued ones do. An
+        `add` or `mul` matches with its operands either way round: the
+        program's `mul %a, %n` is our `mul %n, %a`, which LLVM finds as the
+        value SCEV already knows for the product."""
         instructions = before.parent.instructions
         index = instructions.index(before)
+        swapped = operands[::-1] if kind in _COMMUTATIVE else None
         for candidate in reversed(instructions[max(0, index - 6) : index]):
             if (
                 type(candidate) is kind
                 and not candidate.flags
                 and (result is None or candidate.type == result)
-                and all(map(_same_value, candidate.operands, operands))
+                and (
+                    all(map(_same_value, candidate.operands, operands))
+                    or (
+                        swapped is not None
+                        and all(map(_same_value, candidate.operands, swapped))
+                    )
+                )
             ):
                 return candidate
         return None
@@ -935,6 +945,9 @@ def _fold(kind: type, lhs: int, rhs: int, bits: int) -> int | None:
     if kind is UDiv:
         return wrap((lhs & unsigned) // (rhs & unsigned), bits) if rhs else None
     return None
+
+
+_COMMUTATIVE = (Add, Mul)
 
 
 def _same_value(a: Value, b: Value) -> bool:
