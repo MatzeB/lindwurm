@@ -1,5 +1,24 @@
 # TODO
 
+## Round leads: scaled bignum carry masks
+
+CF-aware memory additions are implemented in x86 selection, with
+`test/x86/memory/rmw_carry_asm.mi` covering flag-only sums and scheduler
+reconstruction across a flag clobber. The remaining scaled-mask lead is
+independent of memory folding; the dated round-leads entries of
+`doc/benchmark_log.md` preserve both investigations.
+
+- **Scaled-carry masks, medium effort.** The generic constant-select rule
+  exposes a shifted zero-extended comparison; llpc uses SETcc and a shift
+  where llc shares a mask constant and uses CMOV. A general upper-dword CMOV
+  prototype passes the value checks but adds a live constant and another
+  callee-save. Focused short inputs regress while longer loops improve, so
+  that unconditional rule was rejected. Price constant reuse, loop placement
+  and entry preservation before enabling it; do not special-case OpenSSL's
+  runtime limb count. `test/x86/arith/carry_idiom.ll:carry_select` is the
+  smallest existing input. Temporary fixtures also checked inverted CF,
+  a high sign bit, shared booleans and non-CF fallback cases.
+
 ## CPython portable-interpreter compiler coverage
 
 The dated CPython suite entry in `doc/benchmark_log.md` preserves the frozen

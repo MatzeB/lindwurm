@@ -709,7 +709,8 @@ A store of `add`, `sub`, `and`, `or` or `xor` of a load from the same pointer
 becomes one instruction on memory, `orl $4, 24(%rdi)`
 (`_isel_read_modify_write()`), for 8 to 64 bits, where the store is the
 load's state successor, neither is atomic or volatile, and the loaded value
-has no other use; `sub` only with the loaded value on the left. The
+has no other use except the ADD carry comparisons described below; `sub`
+only with the loaded value on the left. The
 instruction takes the load's input state and stands for the states of both.
 An address only the load and the store use is opened as if it had one use.
 
@@ -720,7 +721,17 @@ asks, as flag reuse decides for a register: equal, not equal and the sign
 after `add` and `sub`, every comparison with zero after `and`, `or` and
 `xor`. Whichever of the store and a comparison is selected first makes the
 instruction; a comparison selected first would otherwise compute the value
-in a register and load it again. Where something between the instruction
+in a register and load it again.
+
+A 32- or 64-bit ADD also keeps its carry comparisons in the memory form:
+`sum <u addend`, its reversed form, and their no-carry inverses observe CF.
+The loaded addend may appear in those comparisons as well as in the ADD;
+other uses of the loaded value or register sum still prevent folding.
+`_add_carry_flags()` asks for the memory form before materializing a register
+sum, and the comparison shares its EFLAGS through `memory_flags`. This does
+not extend to promoted byte/word carries or borrow comparisons of SUB.
+
+Where something between the instruction
 and the flag user clobbers the flags, the scheduler's preparation hook
 (`x86_prepare_flag_rematerialization()`) turns the instruction back into
 load, register operation and store, and the register operation's flags can

@@ -1,0 +1,307 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @rmw_carry(ptr, i64)
+declare i64 @rmw_no_carry(ptr, i64)
+declare i64 @rmw_mirrored(ptr, i64)
+declare i64 @rmw_mirrored_no_carry(ptr, i64)
+declare i64 @rmw_carry32(ptr, i64)
+declare i64 @rmw_both_flags(ptr, i64)
+declare i64 @rmw_clobber(ptr, i64)
+declare i64 @rmw_old_used(ptr, i64)
+declare i64 @rmw_sum_used(ptr, i64)
+declare i64 @rmw_barrier(ptr, i64)
+declare i64 @rmw_volatile(ptr, i64)
+declare i64 @rmw_byte(ptr, i64)
+}
+g = import generic
+func @rmw_carry {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i64>):
+    %old:llvm<i64>, %1:state = g.load %p, %0
+    %sum:llvm<i64> = g.add %old, %x
+    %2:state = g.store %sum, %p, %1
+    %carry:llvm<i1> = g.icmp [pred=$g.ult] %sum, %old
+    %out:llvm<i64> = g.zext %carry
+    g.return
+    > ^exit %2, %out
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// rmw_carry:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	addq	%rsi, (%rdi)
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rmw_no_carry {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i64>):
+    %old:llvm<i64>, %1:state = g.load %p, %0
+    %sum:llvm<i64> = g.add %old, %x
+    %2:state = g.store %sum, %p, %1
+    %no_carry:llvm<i1> = g.icmp [pred=$g.uge] %sum, %x
+    %out:llvm<i64> = g.zext %no_carry
+    g.return
+    > ^exit %2, %out
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// rmw_no_carry:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	addq	%rsi, (%rdi)
+// 	setae	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rmw_mirrored {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i64>):
+    %old:llvm<i64>, %1:state = g.load %p, %0
+    %sum:llvm<i64> = g.add %x, %old
+    %2:state = g.store %sum, %p, %1
+    %carry:llvm<i1> = g.icmp [pred=$g.ugt] %old, %sum
+    %out:llvm<i64> = g.zext %carry
+    g.return
+    > ^exit %2, %out
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// rmw_mirrored:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	addq	%rsi, (%rdi)
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rmw_mirrored_no_carry {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i64>):
+    %old:llvm<i64>, %1:state = g.load %p, %0
+    %sum:llvm<i64> = g.add %x, %old
+    %2:state = g.store %sum, %p, %1
+    %no_carry:llvm<i1> = g.icmp [pred=$g.ule] %x, %sum
+    %out:llvm<i64> = g.zext %no_carry
+    g.return
+    > ^exit %2, %out
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// rmw_mirrored_no_carry:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	addq	%rsi, (%rdi)
+// 	setae	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rmw_carry32 {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i64>):
+    %word:llvm<i32> = g.trunc %x
+    %old:llvm<i32>, %1:state = g.load %p, %0
+    %sum:llvm<i32> = g.add %old, %word
+    %2:state = g.store %sum, %p, %1
+    %carry:llvm<i1> = g.icmp [pred=$g.ult] %sum, %old
+    %out:llvm<i64> = g.zext %carry
+    g.return
+    > ^exit %2, %out
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// rmw_carry32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	addl	%esi, (%rdi)
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rmw_both_flags {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [0]
+    %old:llvm<i64>, %3:state = g.load %p, %0
+    %sum:llvm<i64> = g.add %old, %x
+    %4:state = g.store %sum, %p, %3
+    %carry:llvm<i1> = g.icmp [pred=$g.ult] %sum, %old
+    %zero:llvm<i1> = g.icmp [pred=$g.eq] %sum, %2
+    %c:llvm<i64> = g.zext %carry
+    %z:llvm<i64> = g.zext %zero
+    %high:llvm<i64> = g.shl %z, %1
+    %out:llvm<i64> = g.or %c, %high
+    g.return
+    > ^exit %4, %out
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// rmw_both_flags:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	xorl	%ecx, %ecx
+// 	addq	%rsi, (%rdi)
+// 	sete	%al
+// 	leaq	(%rax,%rax), %rax
+// 	setb	%cl
+// 	orq	%rcx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rmw_clobber {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %old:llvm<i64>, %3:state = g.load %p, %0
+    %sum:llvm<i64> = g.add %old, %x
+    %4:state = g.store %sum, %p, %3
+    %carry:llvm<i1> = g.icmp [pred=$g.ult] %sum, %old
+    %5:state = g.inline_asm_call [asm_string=bytes("636c63"), constraints=bytes("7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"void ()">, side_effects=true] %4
+    g.br [probabilities=(0x40000000, 0x40000000)] %carry
+    > ^yes %5
+    > ^no %5
+  ^yes(%6:state):
+    g.return
+    > ^exit %6, %2
+  ^no(%7:state):
+    g.return
+    > ^exit %7, %1
+  ^exit(%8:state, %9:llvm<i64>):
+}
+// ```output
+// rmw_clobber:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	movq	%rax, %rcx
+// 	addq	%rsi, %rcx
+// 	movq	%rcx, (%rdi)
+// 	#APP
+// 	clc
+// 	#NO_APP
+// 	addq	%rsi, %rax
+// 	jb	.LBB6_2
+// 	xorl	%eax, %eax
+// 	retq
+// .LBB6_2:
+// 	movl	$1, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rmw_old_used {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i64>):
+    %old:llvm<i64>, %1:state = g.load %p, %0
+    %sum:llvm<i64> = g.add %old, %x
+    %2:state = g.store %sum, %p, %1
+    %carry:llvm<i1> = g.icmp [pred=$g.ult] %sum, %old
+    %bit:llvm<i64> = g.zext %carry
+    %out:llvm<i64> = g.xor %old, %bit
+    g.return
+    > ^exit %2, %out
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// rmw_old_used:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	xorl	%ecx, %ecx
+// 	addq	%rax, %rsi
+// 	movq	%rsi, (%rdi)
+// 	setb	%cl
+// 	xorq	%rcx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rmw_sum_used {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i64>):
+    %old:llvm<i64>, %1:state = g.load %p, %0
+    %sum:llvm<i64> = g.add %old, %x
+    %2:state = g.store %sum, %p, %1
+    %carry:llvm<i1> = g.icmp [pred=$g.ult] %sum, %old
+    %bit:llvm<i64> = g.zext %carry
+    %out:llvm<i64> = g.xor %sum, %bit
+    g.return
+    > ^exit %2, %out
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// rmw_sum_used:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	xorl	%ecx, %ecx
+// 	addq	%rsi, %rax
+// 	movq	%rax, (%rdi)
+// 	setb	%cl
+// 	xorq	%rcx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rmw_barrier {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [17]
+    %old:llvm<i64>, %2:state = g.load %p, %0
+    %sum:llvm<i64> = g.add %old, %x
+    %3:state = g.store [volatile=true] %1, %p, %2
+    %4:state = g.store %sum, %p, %3
+    %carry:llvm<i1> = g.icmp [pred=$g.ult] %sum, %old
+    %out:llvm<i64> = g.zext %carry
+    g.return
+    > ^exit %4, %out
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// rmw_barrier:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	addq	%rsi, %rax
+// 	movq	$17, (%rdi)
+// 	movq	%rax, (%rdi)
+// 	setb	%al
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rmw_volatile {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i64>):
+    %old:llvm<i64>, %1:state = g.load [volatile=true] %p, %0
+    %sum:llvm<i64> = g.add %old, %x
+    %2:state = g.store [volatile=true] %sum, %p, %1
+    %carry:llvm<i1> = g.icmp [pred=$g.ult] %sum, %old
+    %out:llvm<i64> = g.zext %carry
+    g.return
+    > ^exit %2, %out
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// rmw_volatile:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	addq	%rsi, %rax
+// 	movq	%rax, (%rdi)
+// 	setb	%al
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rmw_byte {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i64>):
+    %byte:llvm<i8> = g.trunc %x
+    %old:llvm<i8>, %1:state = g.load %p, %0
+    %sum:llvm<i8> = g.add %old, %byte
+    %2:state = g.store %sum, %p, %1
+    %carry:llvm<i1> = g.icmp [pred=$g.ult] %sum, %old
+    %out:llvm<i64> = g.zext %carry
+    g.return
+    > ^exit %2, %out
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// rmw_byte:
+// 	.cfi_startproc
+// 	movzbl	(%rdi), %eax
+// 	addl	%eax, %esi
+// 	movb	%sil, (%rdi)
+// 	cmpb	%al, %sil
+// 	setb	%al
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```

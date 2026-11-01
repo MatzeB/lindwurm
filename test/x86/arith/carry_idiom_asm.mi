@@ -361,12 +361,10 @@ func @mul_add_words {
 // 	addq	%r14, %r9
 // 	adcq	%r11, %r15
 // 	shlq	$32, %r12
-// 	movq	(%rdi,%r10,8), %r11
-// 	addq	%r11, %r9
+// 	addq	%r9, (%rdi,%r10,8)
 // 	adcq	%r12, %r15
 // 	shlq	$32, %rbx
 // 	cmpq	%rbx, %r14
-// 	movq	%r9, (%rdi,%r10,8)
 // 	adcq	$0, %r15
 // 	incq	%r10
 // 	movq	%r15, %r9

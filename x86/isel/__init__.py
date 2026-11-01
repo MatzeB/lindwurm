@@ -2779,7 +2779,11 @@ def _add_carry_flags(
     a, b = g.data_inputs(g.operation(total))
     if not (_same_operand(operand, a) or _same_operand(operand, b)):
         return None
-    flags = _reuse_flags(ctx, total, bits, ccode, carry=True)
+    # A stored sum need not exist in a register when CF is its only other
+    # observation. Claim its memory form before selecting the register ADD.
+    flags = _read_modify_write_flags(ctx, total)
+    if flags is None:
+        flags = _reuse_flags(ctx, total, bits, ccode, carry=True)
     if flags is None:
         return None
     return (CCODE.BELOW if carry_set else CCODE.ABOVE_EQUAL), flags
@@ -6989,8 +6993,9 @@ def _match_read_modify_write(
     that one instruction on memory can do: `add $1, (p)`. The store has to be
     its next ordered instruction, and neither may be atomic or volatile.
     State contraction retains any sibling loads in the store's input join. The
-    loaded value has no other use; the computed one none but comparisons
-    with zero in the store's block, which take the instruction's flags
+    loaded value has no other use except carry comparisons of an ADD; the
+    computed one none but comparisons with zero or those carry comparisons
+    in the store's block, which take the instruction's flags
     (`memory_flags`) where those say what they test. Memory operations use
     the logical width, so their ZF/SF are exact even for bytes and words;
     widened register arithmetic needs the separate `_reuse_flags()` checks."""
@@ -7023,6 +7028,8 @@ def _match_read_modify_write(
             or (g.value_block(user) is not g.value_block(llvm_store))
         ):
             return None
+        if name == "ADD" and source_type.bits in (32, 64) and _carry_sum(user) is value:
+            continue
         ccode = _zero_comparison(user, value)
         if ccode is None or (not logic and ccode not in ZERO_SIGN_CONDITIONS):
             return None
@@ -7033,7 +7040,6 @@ def _match_read_modify_write(
         or not _same_address(ctx, load.operands[0].value, llvm_ptr)
         or load.props(MemoryAccessProperties).ordering is not None
         or load.props(MemoryAccessProperties).volatile
-        or (len(g.data_uses(load)) != 1)
         or (g.result_value(load) in ctx.value_map)
         or (load in ctx.state_map and llvm_store not in ctx.state_map)
     ):
@@ -7044,6 +7050,20 @@ def _match_read_modify_write(
         lhs, rhs = rhs, lhs
     if lhs is not load_result or rhs is load_result:
         return None
+    for use in g.data_uses(load):
+        if not isinstance(use, OpOperand):
+            return None
+        user = use.owner
+        if user is operation:
+            continue
+        if (
+            name != "ADD"
+            or source_type.bits not in (32, 64)
+            or user.name is not generic_ops.I_ICmp
+            or user.block is not llvm_store.block
+            or _carry_sum(user) is not value
+        ):
+            return None
     incoming = contract_load_state(load, llvm_store)
     if incoming is None:
         return None
