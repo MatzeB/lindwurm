@@ -926,13 +926,29 @@ def _isel_funnel_shift(
             and X86Feature.FeatureBMI2 in ctx.policy.features
         ):
             # BMI2 has only a right rotate. Reverse a left rotate's count;
-            # unlike ROR/ROL, RORX has no destination tie or flag clobber.
+            # unlike ROR/ROL, RORX has no destination tie or flag clobber,
+            # and it reads a load of the rotated value from memory.
             op = (
                 x86_instructions.I_RORX32ri
                 if bits == 32
                 else x86_instructions.I_RORX64ri
             )
             amount = (-imm if left else imm) % bits
+            match = _match_rotated_load(ctx, source_value, destination, bits)
+            if match is not None:
+                llvm_load, address = match
+                op = (
+                    x86_instructions.I_RORX32mi
+                    if bits == 32
+                    else x86_instructions.I_RORX64mi
+                )
+                operation = new_mi_operation(op, block, op.properties_type(src2=amount))
+                _isel_state_op(
+                    ctx, operation, op.OP_state, _state_input(ctx, llvm_load)
+                )
+                _isel_address_op(ctx, operation, op.OP_src1, address)
+                isel_map_state(ctx, llvm_load, add_state_res(operation, op.RES_state))
+                return add_reg_res(operation, op.RES_dst)
             operation = new_mi_operation(op, block, op.properties_type(src2=amount))
             _isel_reg_op(ctx, operation, op.OP_src1, destination)
             return add_reg_res(operation, op.RES_dst)
@@ -974,6 +990,38 @@ def _isel_funnel_shift(
     result = add_reg_res(operation, op.RES_dst)
     add_reg_res(operation, op.RES_EFLAGS)
     return result
+
+
+def _match_rotated_load(
+    ctx: X86ISel, source_value: Operation, rotated: Value, bits: int
+) -> tuple[Operation, AddressMatch] | None:
+    """A load of `rotated` of the rotate's width that RORX reads from
+    memory, as llc folds it, volatile too: RORX reads it once, at its
+    width. The rotate reads it twice: the `fshl`/`fshr` call, which moves
+    to the load's state where it is off the state chain, or the two shifts
+    an `or` absorbs."""
+    if source_value.name is generic_ops.I_Or:
+        absorbed = tuple(g.operation(value) for value in g.data_inputs(source_value))
+    elif source_value.name is generic_ops.I_BuiltinCall and is_arbitrary(
+        _state_input(ctx, source_value)
+    ):
+        absorbed = (source_value,)
+    else:
+        return None
+    match = _match_load_address_operand(
+        ctx,
+        rotated,
+        hoist_consumer=source_value,
+        hoist_inputs=(rotated,),
+        preserve_volatile=True,
+        absorbed=absorbed,
+    )
+    if (
+        match is None
+        or (match[0].props(MemoryAccessProperties).memory_bits or bits) != bits
+    ):
+        return None
+    return match
 
 
 def _match_masked_count(source_value: Value, mask: int) -> Value | None:

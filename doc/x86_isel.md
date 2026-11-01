@@ -1384,7 +1384,11 @@ for one variable, which it does, where llc calls again.
   `rol`/`ror`/`shld`/`shrd` (`_match_or_funnel_shift()`), as do the
   `llvm.fshl`/`fshr` intrinsics. BMI2 selects `rorx` for constant 32- and
   64-bit rotates, reversing a left rotate's count modulo the width. This
-  exposes an independent destination without defining flags. Variable rotates
+  exposes an independent destination without defining flags. A load of the
+  rotated value of the rotate's width that only the rotate reads is its
+  memory operand, as llc folds it, volatile too since RORX reads it once at
+  its width: the intrinsic, off the state chain, moves to the load's state,
+  and the OR absorbs both shifts reading it (`_match_rotated_load()`). Variable rotates
   and funnels with distinct inputs keep their legacy forms. All BMI2 choices
   use the function's shared subtarget policy, including CPU defaults and
   explicit feature disables; they do not require AVX or BMI1. Bytes and
