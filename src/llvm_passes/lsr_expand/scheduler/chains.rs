@@ -289,6 +289,22 @@ fn foldable(
     Ok(false)
 }
 impl ExpressionExpander<'_, '_, '_> {
+    /// `x` for `x + 0`: the head of a chain is the counter, not a copy of it.
+    fn without_zero_add(&self, value: ValueId) -> Result<ValueId, ExpansionError> {
+        let module = &*self.emitter.module;
+        if let ValueKind::Instruction(id) = module.value(value)?.kind {
+            let instruction = module.instruction(id)?;
+            if instruction.opcode == Opcode::Add
+                && let [lhs, rhs] = instruction.operands()
+                && let (Some(lhs), Some(rhs)) =
+                    (module.operand(*lhs)?.value, module.operand(*rhs)?.value)
+                && self.emitter.integer(rhs)? == Some(num_bigint::BigInt::from(0))
+            {
+                return Ok(lhs);
+            }
+        }
+        Ok(value)
+    }
     fn chain_add(
         &mut self,
         source: ValueId,
@@ -321,7 +337,12 @@ impl ExpressionExpander<'_, '_, '_> {
             })
         })();
         self.data = Cow::Owned(algebra.into_data());
-        self.expand(&result?, header, before, &ExpansionOptions::default())
+        // Python adds a link's step right before the use that reads it.
+        let result = result?;
+        self.emitter.no_hoist = true;
+        let value = self.expand(&result, header, before, &ExpansionOptions::default());
+        self.emitter.no_hoist = false;
+        value
     }
     pub(super) fn materialize_chains(
         &mut self,
@@ -340,12 +361,19 @@ impl ExpressionExpander<'_, '_, '_> {
             let mut values = Vec::new();
             for step in &chain.steps {
                 let base = match step.base {
-                    Base::Source => chain.source,
+                    Base::Source => self.without_zero_add(chain.source)?,
                     Base::Step(index) => {
                         *values.get(index).ok_or(ChainExpansionError::InvalidChain)?
                     }
                 };
-                let (value, defined_delta) = if let Some(delta) = &step.delta {
+                // A link that adds nothing is its base.
+                let delta = step.delta.as_ref().filter(|delta| {
+                    !(delta.start.is_constant()
+                        && delta.start.constant().to_bigint() == num_bigint::BigInt::from(0)
+                        && delta.step.is_constant()
+                        && delta.step.constant().to_bigint() == num_bigint::BigInt::from(0))
+                });
+                let (value, defined_delta) = if let Some(delta) = delta {
                     let delta_value = self.expand(
                         delta,
                         plan.header,

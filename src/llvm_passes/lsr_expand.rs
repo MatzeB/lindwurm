@@ -113,11 +113,6 @@ impl EmittedCounter {
         self.increment
     }
 }
-/// Emits plain wrapping scalar instructions, with constant folding and inverse
-/// constant-offset cancellation. Binary operations scan six earlier instructions;
-/// casts share dominating plain casts and hoist when operands are available.
-/// Errors roll back newly inserted instructions/uses; interned constants may
-/// remain. No CFG edges or existing instruction operands are changed.
 thread_local! {
     /// Blocks numbered from here on were created by the running pipeline.
     static ORIGINAL_BLOCKS: std::cell::Cell<usize> = const { std::cell::Cell::new(usize::MAX) };
@@ -141,6 +136,11 @@ impl Drop for OriginalBlocks {
     }
 }
 
+/// Emits plain wrapping scalar instructions, with constant folding and inverse
+/// constant-offset cancellation. Binary operations scan six earlier instructions;
+/// casts share dominating plain casts and hoist when operands are available.
+/// Errors roll back newly inserted instructions/uses; interned constants may
+/// remain. No CFG edges or existing instruction operands are changed.
 pub struct InstructionEmitter<'m, 'l> {
     module: &'m mut Module,
     layout: &'l DataLayout,
@@ -150,6 +150,9 @@ pub struct InstructionEmitter<'m, 'l> {
     /// Emit at the requested point itself, as Python does for a counter's
     /// update: no hoisting, reuse of nearby instructions or folding.
     exact: bool,
+    /// Emit at the requested point rather than hoisting, but still reuse
+    /// nearby instructions.
+    no_hoist: bool,
 }
 impl<'m, 'l> InstructionEmitter<'m, 'l> {
     pub fn new(
@@ -165,6 +168,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             inserted: Vec::new(),
             counters: HashMap::new(),
             exact: false,
+            no_hoist: false,
         })
     }
     pub fn module(&self) -> &Module {
@@ -278,7 +282,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         for &value in values {
             self.available(value, before)?;
         }
-        if self.exact {
+        if self.exact || self.no_hoist {
             return Ok(before);
         }
         self.placement.hoisted(self.module, before, values)
@@ -339,12 +343,23 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
                 self.module.add_constant_value(ty, Constant::Poison)?
             });
         }
+        if !self.exact
+            && matches!(opcode, Opcode::Add | Opcode::Sub)
+            && self.integer(rhs)?.is_some_and(|n| {
+                let bits = self.bits(&ty).unwrap_or(64);
+                (n & ((BigInt::from(1) << bits) - 1)) == BigInt::from(0)
+            })
+        {
+            return Ok(lhs);
+        }
         if !self.exact {
-            if let Some(value) = self.cancel_offsets(opcode, lhs, rhs)? {
-                return Ok(value);
-            }
-            if let Some(value) = self.reusable_binary(opcode, lhs, rhs, &ty, at)? {
-                return Ok(value);
+            if !self.no_hoist {
+                if let Some(value) = self.cancel_offsets(opcode, lhs, rhs)? {
+                    return Ok(value);
+                }
+                if let Some(value) = self.reusable_binary(opcode, lhs, rhs, &ty, at)? {
+                    return Ok(value);
+                }
             }
             if let Some(value) = self.scan(before, opcode, lhs, rhs)? {
                 return Ok(value);

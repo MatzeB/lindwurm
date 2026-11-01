@@ -80,9 +80,14 @@ impl std::fmt::Display for SelectionError {
     }
 }
 impl std::error::Error for SelectionError {}
+#[derive(Default)]
 struct RatedFormula {
     registers: Vec<usize>,
     local: Cost,
+    /// The scaled register and its scale, for `NarrowSearchSpaceByFilterSameScaledReg`.
+    scaled: Option<(usize, i64)>,
+    /// How many of `registers` are base registers.
+    base_regs: usize,
 }
 struct Use {
     registers: HashSet<usize>,
@@ -251,6 +256,11 @@ fn problem(
                 insns += base_adds;
             }
             formulas.push(RatedFormula {
+                scaled: formula
+                    .scaled
+                    .as_ref()
+                    .map(|scaled| (list[0], scaled.scale.get())),
+                base_regs: formula.base_regs.len(),
                 registers: list,
                 local: Cost {
                     insns,
@@ -277,7 +287,201 @@ fn problem(
         available: i64::from(policy.number_of_registers()) - 1,
     };
     filter_out_undesirable_dedicated_registers(&mut problem, |a, b| policy.cost_less(a, b));
+    narrow_search_space(analysis, plan, policy, &ids, &mut problem)?;
     Ok(problem)
+}
+/// Python's `COMPLEXITY_LIMIT`.
+const COMPLEXITY_LIMIT: u64 = (1 << 16) - 1;
+fn complexity(problem: &Problem) -> u64 {
+    let mut power = 1_u64;
+    for use_ in &problem.uses {
+        let size = use_.formulas.len() as u64;
+        if size >= COMPLEXITY_LIMIT {
+            return COMPLEXITY_LIMIT;
+        }
+        power *= size;
+        if power >= COMPLEXITY_LIMIT {
+            break;
+        }
+    }
+    power
+}
+/// `NarrowSearchSpace` for a search space of `COMPLEXITY_LIMIT` or more
+/// combinations: filter again, keep one formula per scaled register, and pick
+/// winner registers until the space is small enough. Not ported: the steps
+/// that merge uses (supersets, collapsing unrolled code, merging uses outside
+/// the loop).
+fn narrow_search_space(
+    analysis: &mut LoopRecurrences<'_>,
+    plan: &CandidatePlan,
+    policy: &impl StrengthReductionPolicy,
+    ids: &HashMap<Register, usize>,
+    problem: &mut Problem,
+) -> Result<(), SelectionError> {
+    if complexity(problem) < COMPLEXITY_LIMIT {
+        return Ok(());
+    }
+    filter_out_undesirable_dedicated_registers(problem, |a, b| policy.cost_less(a, b));
+    narrow_by_filter_same_scaled_reg(problem, |a, b| policy.cost_less(a, b));
+    let by_id: HashMap<usize, &Register> = ids.iter().map(|(register, &id)| (id, register)).collect();
+    let order: Vec<usize> = plan
+        .register_uses()
+        .registers()
+        .iter()
+        .filter_map(|register| ids.get(register).copied())
+        .collect();
+    let mut taken = HashSet::new();
+    while complexity(problem) >= COMPLEXITY_LIMIT {
+        let count = |problem: &Problem, id: usize| {
+            problem.uses.iter().filter(|use_| use_.registers.contains(&id)).count()
+        };
+        let mut best: Option<(usize, usize)> = None;
+        for &id in &order {
+            if taken.contains(&id) {
+                continue;
+            }
+            let here = count(problem, id);
+            let Some((current, current_count)) = best else {
+                best = Some((id, here));
+                continue;
+            };
+            if here > current_count {
+                best = Some((id, here));
+            }
+            if here == current_count {
+                let first = problem.uses.iter().position(|use_| use_.registers.contains(&id));
+                if let Some(first) = first
+                    && plan.uses()[first].group.kind == UseKind::Address
+                    && simpler_base_for_target(
+                        analysis,
+                        policy,
+                        by_id[&current],
+                        by_id[&id],
+                        plan.uses()[first].group.access.as_ref(),
+                    )?
+                {
+                    best = Some((id, here));
+                }
+            }
+        }
+        let Some((winner, _)) = best else { break };
+        taken.insert(winner);
+        for use_ in &mut problem.uses {
+            if !use_.registers.contains(&winner) {
+                continue;
+            }
+            let mut position = 0;
+            while position < use_.formulas.len() {
+                if use_.formulas[position].registers.contains(&winner) {
+                    position += 1;
+                } else {
+                    use_.formulas.swap_remove(position);
+                    use_.original.swap_remove(position);
+                }
+            }
+            use_.registers = use_
+                .formulas
+                .iter()
+                .flat_map(|formula| formula.registers.iter().copied())
+                .collect();
+        }
+    }
+    Ok(())
+}
+fn simpler_base_for_target(
+    analysis: &mut LoopRecurrences<'_>,
+    policy: &impl StrengthReductionPolicy,
+    best: &Register,
+    register: &Register,
+    access: Option<&Type>,
+) -> Result<bool, SelectionError> {
+    if best.ty != register.ty || best.base != register.base || best.step != register.step {
+        return Ok(false);
+    }
+    let difference = analysis
+        .expressions_mut()
+        .add(&best.start, &register.start, -1)?;
+    if !difference.terms().is_empty() {
+        return Ok(false);
+    }
+    let value = num_traits::ToPrimitive::to_i64(&difference.constant().to_bigint()).unwrap_or(0);
+    let mode = |offset: i64| AddressMode {
+        has_base_reg: true,
+        offset,
+        ..Default::default()
+    };
+    Ok(
+        policy.legal_addressing_mode(analysis.module(), access, mode(value))?
+            && !policy.legal_addressing_mode(analysis.module(), access, mode(value.wrapping_neg()))?,
+    )
+}
+/// `NarrowSearchSpaceByFilterSameScaledReg`.
+fn narrow_by_filter_same_scaled_reg(problem: &mut Problem, less: impl Fn(Cost, Cost) -> bool) {
+    let count = problem.uses.len();
+    for index in 0..count {
+        let users: HashMap<usize, usize> = {
+            let mut users = HashMap::new();
+            for use_ in &problem.uses {
+                for &id in &use_.registers {
+                    *users.entry(id).or_default() += 1;
+                }
+            }
+            users
+        };
+        let rate = |problem: &Problem, formula: &RatedFormula| {
+            let mut cost = formula.local;
+            let mut seen = HashSet::new();
+            for &id in &formula.registers {
+                if seen.insert(id) {
+                    cost = plus(cost, problem.registers[id]);
+                }
+            }
+            spill(problem, 0, cost)
+        };
+        let weight = |formula: &RatedFormula| -> usize {
+            // Base registers follow the scaled register in `registers`.
+            let skip = usize::from(formula.scaled.is_some());
+            formula.registers[skip..]
+                .iter()
+                .take(formula.base_regs)
+                .map(|id| count + 1 - users.get(id).copied().unwrap_or(0))
+                .sum()
+        };
+        let mut formulas = std::mem::take(&mut problem.uses[index].formulas);
+        let mut original = std::mem::take(&mut problem.uses[index].original);
+        let mut best: HashMap<(usize, i64), usize> = HashMap::new();
+        let mut position = 0;
+        while position < formulas.len() {
+            let Some(key) = formulas[position].scaled else {
+                position += 1;
+                continue;
+            };
+            let Some(&first) = best.get(&key) else {
+                best.insert(key, position);
+                position += 1;
+                continue;
+            };
+            let (a, b) = (weight(&formulas[position]), weight(&formulas[first]));
+            let better = if a != b {
+                a < b
+            } else {
+                less(rate(problem, &formulas[position]), rate(problem, &formulas[first]))
+            };
+            if better {
+                formulas.swap(position, first);
+                original.swap(position, first);
+            }
+            formulas.swap_remove(position);
+            original.swap_remove(position);
+        }
+        let use_ = &mut problem.uses[index];
+        use_.registers = formulas
+            .iter()
+            .flat_map(|formula| formula.registers.iter().copied())
+            .collect();
+        use_.formulas = formulas;
+        use_.original = original;
+    }
 }
 /// `FilterOutUndesirableDedicatedRegisters`: of the formulas of a use that
 /// share the same registers with other uses (the same number of times each),
@@ -649,6 +853,7 @@ mod tests {
                 .map(|r| RatedFormula {
                     registers: r.to_vec(),
                     local: Cost::default(),
+                    ..Default::default()
                 })
                 .collect(),
         }
@@ -714,6 +919,7 @@ mod tests {
                                     .map(|r| r.parse().unwrap())
                                     .collect(),
                                 local: cost(local),
+                                ..Default::default()
                             }
                         })
                         .collect();

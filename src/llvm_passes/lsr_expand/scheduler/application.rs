@@ -528,7 +528,26 @@ impl ExpressionExpander<'_, '_, '_> {
                 };
                 if let Some(counter) = super::super::reuse::plain_counter(&self.emitter, header, phi)? {
                     self.reused.borrow_mut().push(counter);
-                    return Ok(fixup.source.operand);
+                    // `phi + 0` is the phi: Python reuses the phi itself.
+                    let adds_nothing = match self.emitter.module.value(fixup.source.operand)?.kind {
+                        ValueKind::Instruction(id) => {
+                            let instruction = self.emitter.module.instruction(id)?;
+                            instruction.opcode == Opcode::Add
+                                && instruction.operands().get(1).is_some_and(|&slot| {
+                                    self.emitter
+                                        .module
+                                        .operand(slot)
+                                        .ok()
+                                        .and_then(|operand| operand.value)
+                                        .is_some_and(|value| {
+                                            self.emitter.integer(value).ok().flatten()
+                                                == Some(num_bigint::BigInt::from(0))
+                                        })
+                                })
+                        }
+                        _ => false,
+                    };
+                    return Ok(if adds_nothing { phi } else { fixup.source.operand });
                 }
             }
         }

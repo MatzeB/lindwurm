@@ -116,6 +116,7 @@ mod tests {
                     formulas: vec![RatedFormula {
                         registers: vec![0, 0],
                         local: maximum,
+                        ..Default::default()
                     }],
                     original: vec![0],
                 })
@@ -150,6 +151,7 @@ mod tests {
                         .map(|_| RatedFormula {
                             registers: (0..1 + next() % 3).map(|_| (next() % 4) as usize).collect(),
                             local: cost(std::array::from_fn(|_| (next() % 3) as i64)),
+                            ..Default::default()
                         })
                         .collect();
                     Use {

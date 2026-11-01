@@ -2,7 +2,7 @@
 
 State: Python `3b9f1be0` (`main`, includes the fixes of `claude2_lsr_bugs.md`),
 Rust `rusty`. Run `scripts/compare_x86_strength_reduce.py --ignore-local-names`
-over `~/dev/llparse/test/**/*.ll`: **478 of 502 files match** (up from 335 of
+over `~/dev/llparse/test/**/*.ll`: **481 of 502 files match** (up from 335 of
 476 when the sweep started). Ignored Rust tests that pinned Rust-only behaviour
 carry `#[ignore = "..."]` with the reason.
 
@@ -17,8 +17,11 @@ Rust port had avoided before:
 - `x86_strength_reduce` leaves functions with a non-64-bit index width alone;
   a function with only irreducible cycles still has its GEPs lowered.
 - `FilterOutUndesirableDedicatedRegisters` runs before the search, with
-  `DeleteFormula`'s swap-with-last order (the narrowing steps gated by the
-  complexity limit are still not ported).
+  `DeleteFormula`'s swap-with-last order and, for large search spaces, the
+  winner-register and same-scaled-register narrowing (supersets, collapsing
+  unrolled code and merging uses outside the loop are not ported).
+- Chain links add onto the counter (not onto `x + 0`), are emitted at their use,
+  and still reuse a nearby identical instruction.
 - New counter phis list the pipeline's original predecessors first, then blocks
   the pipeline created (Python reads the header's use list).
 
@@ -39,8 +42,7 @@ Open in Rust (formula choice or expansion shape):
 `{99,+,-1}<outer>` as a new phi where Rust reads the existing `sub`; Python
 picks byte-stride counters, Rust element counters; LLVM 23 agrees with Rust on
 the latter), `inputs/{heapsort,queens}.ll`, `x86/emit/q2.ll`,
-`x86/arith/fp_conversion_memory_check.ll` (Python keeps a byte-stride counter
-`{0,+,4}` compared with 4096, Rust scales an element counter),
-`x86/conditions/cmov_conversion.ll`,
-`x86/regalloc_loops/regalloc_loop_constants_check.ll`,
 `x86/vector/{odd_casts,transpose,variable_shifts}_check.ll`.
+
+Python-side improvements found on the way are collected in
+`~/python_improvements.md`.
