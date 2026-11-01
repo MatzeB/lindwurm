@@ -48,6 +48,197 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-11-01: round lead — CPython computed-goto memory jump
+
+Implementation `75cde082`, after `3d326b97`, branch `codex_2_round_leads`.
+Compiler contents: baseline `7c70f9cb88d0f10e`, candidate
+`f99f85cc1af3e1e7`. LLVM 23.1.0, CPython 3.14.10 from
+`~/dev/compilerbench/cpython`, joined build
+`/nix/store/b3kpgxdgy4q50yl77yh88a9vbhvf6y79-cpython-bench-3.14.10`.
+Only `cpython/unpack-list` and a hand-written dispatch checker were run;
+DynamoRIO instruction counts, `-e ''`, `nice -n 19 taskset -c 4-15`, at most
+four build children. No timings, default LLVM set or full CPython round.
+
+**Analysis-only interpreter build:** current main fails to compile unit 195,
+`Modules/_sre/sre.c:sre_ucs1_match`: after allocation, MOV64mr/MOV64rm attempt
+to spill/reload EFLAGS through gr64 in `bb399`. The failure also reproduces
+at `5dcc20b4`, before the carry-memory addition change. The full round had
+compiled it at `919dcbac`; claude_3 owns the separate regression investigation.
+With the user's explicit approval, both analysis executables use llpc for
+all other 212 units and the same llc-built unit 195. Its assembly is byte
+identical to the preserved llc baseline, SHA-256
+`b5be1ddc44415987209e05158036c4edfdfedd2efaa075cdf4964223732994ac`.
+These are not complete llpc build/pass results or official whole-program
+compiler scores. No committed code depends on that substitution.
+
+The front end was not rerun: source paths, per-unit flags, common flags and
+clang identity were checked against the preserved 213-unit IR inventory.
+`ceval.c` is unit 73, SHA-256
+`b3384868af8bc80fc5976105f6f25e67e5a910507124c706ddb955ec23541b4d`.
+Every llpc unit uses its configuration's immutable compiler snapshot. The
+preserved llc unpack-list profile matches the full round's interpreter count
+exactly. Extracted-function assembly was diagnostic; the counts, sizes and
+loop comparisons here use the actual full unit/executable, since llc's
+extracted-function output differs from its whole-unit output.
+
+The highest-count dispatch in the real assembly reads the target into a
+register and jumps through it; llc uses the memory jump:
+
+```asm
+# llpc before, 282,848,537 executions of each instruction:
+movq  (%r13,%rsi,8), %rsi
+jmpq  *%rsi
+# llpc after:
+jmpq  *(%r13,%rsi,8)
+# llc's corresponding common dispatch:
+jmpq  *(%r14,%rcx,8)
+```
+
+The LLVM instruction table excluded JMP64m's indirect control-flow shape,
+and `_isel_indirect_br()` always selected JMP64r. Selection now uses the
+ordinary single-use load matcher and also requires the load's output state
+to feed outgoing edges directly or be unused. A state join in the same block
+must not depend on a terminator result. Intervening effects, volatile/atomic
+reads and shared target values keep their register form. The table is still
+read once: the memory-access class count does not decrease, nor does this
+fix address the register-copy or spill classes.
+
+Both analysis executables match the committed unpack-list reference.
+`_PyEval_EvalFrameDefault`, exclusive executed instructions including padding:
+
+| Configuration | Instructions | Static instructions | Static bytes |
+| --- | ---: | ---: | ---: |
+| llc | 11,089,222,508 | 16,438 | 64,066 |
+| llpc baseline, analysis build | 14,397,401,964 | 19,508 | 77,063 |
+| llpc memory jump, analysis build | 14,114,553,427 | 19,507 | 77,061 |
+
+Static columns exclude padding. The interpreter drops exactly 282,848,537
+instructions (-1.965%); its gap to llc changes from +29.83% to +27.28%, closing
+8.55% of the extra instructions. Excluding executed padding, its counts are
+14,357,272,581 and 14,074,424,044 (llc: 11,089,100,554). Its executed padding,
+branches, calls and all memory/move class counts are unchanged. Instruction
+counts do not establish a cycle or wall-time improvement.
+
+The assembly guard covers all 212 llpc-built cached CPython IR units. Only
+`ceval.c` differs, at the single load/jump pair above; all other functions
+and units retain identical assembly. The substituted llc unit is unchanged.
+This supplies the requested assembly-file coverage within the one affected
+program, without starting another benchmark set.
+
+Remaining dominant patterns, inspected at their executed addresses:
+
+| Baseline interpreter class | llc | llpc before/after |
+| --- | ---: | ---: |
+| Register copies | 608,956,208 | 1,856,655,689 |
+| RBP-relative reads | 2,964,883 | 1,011,913,672 |
+| RBP-relative stores | 283,911,825 | 121,926,011 |
+| LEA | 403,580,045 | 1,050,483,089 |
+| Zeroing | 774,828 | 283,330,402 |
+
+Both prologues establish a native RBP frame base. The prominent reads at
+`-32`, `-48` and `-40(%rbp)` are actual frame-slot accesses holding tagged
+None/True/False values, not evidence of RBP used as a general register.
+The shared dispatch executes each of these reads 282,845,689 times, together
+848,537,067 reads. At the same frequency it rematerializes `_PyRuntime`
+(a GOT load relaxed by the linker to LEA), forms `_PyEval_ConversionFuncs`,
+zeroes a register and copies the opcode. The two global-address operations
+alone account for 565,691,378 executed instructions. The hot
+STORE_FAST_STORE_FAST path does not consume those handler-specific values;
+llc does not perform this setup in its corresponding dispatch.
+
+```asm
+# llpc dispatch setup, unchanged by this fix:
+movq  %rax, %rsi
+xorl  %r9d, %r9d
+movq  _PyRuntime@GOTPCREL(%rip), %r11
+movq  -32(%rbp), %rdi
+movq  -48(%rbp), %r8
+movq  -40(%rbp), %rax
+leaq  _PyEval_ConversionFuncs(%rip), %r10
+# target read/jump follows
+```
+
+A second hot sequence contains five decode-to-dispatch copies, each executed
+200,023,397 times (1,000,116,985 instructions together). The llc path loads
+the stack pointer directly into its persistent register and decodes in its
+persistent argument register. The llpc path includes a temporary exchange
+of the two assignments:
+
+```asm
+# llpc, after fetching the next instruction:
+movzwl (%r14), %ecx
+movzbl %cl, %edx
+movl   %ecx, %r15d
+shrl   $8, %r15d
+movq   64(%rbx), %r12
+movl   %edx, %eax
+movq   %r12, %rcx
+movl   %r15d, %r12d
+movq   %rcx, %r15
+# llc's corresponding common tail:
+movq   64(%r9), %r10
+movzwl (%r12), %r11d
+movzbl %r11b, %ecx
+shrl   $8, %r11d
+movq   %r9, -48(%rbp)
+jmpq   *(%r14,%rcx,8)
+```
+
+These are weighted work at inspected instructions, not independently
+removable budgets. TODO.md records demand placement/per-handler input
+materialization and outgoing register affinities as separate leads; no
+allocator change or speculative LEA-to-ADD rewrite was made.
+
+**Other increased function counts:** all have byte-identical assembly.
+Their increases total 17,706 instructions; no function appears/disappears.
+The initial runs use different private runtime paths, and the Python driver
+uses absolute filenames in AST/compile operations. Allocation and hash-table
+work can therefore differ independently of generated instructions. A paired
+native-check invocation passes both references, but reused the profiler
+artifacts: it is not an independent same-path counter repeat. The exact
+cause of these small changes is not isolated; neither those increases nor
+the allocation-helper decreases are credited to this selector rule.
+
+| Function | Increased instructions |
+| --- | ---: |
+| `_Py_dict_lookup` | +5,784 |
+| `_PyObject_Realloc` | +2,873 |
+| `_PyObject_Malloc` | +2,361 |
+| `find_name_in_mro` | +1,420 |
+| `_PyObject_Calloc` | +1,209 |
+| `_PyObject_Free` | +1,154 |
+| `build_indices_generic` | +875 |
+| `_PyType_LookupStackRefAndVersion` | +817 |
+| `_Py_dict_lookup_threadsafe_stackref` | +512 |
+| `insert_combined_dict` | +414 |
+| `lookdict_index` | +176 |
+| `set_lookkey` | +33 |
+| `dictkeys_decref` | +24 |
+| `set_dealloc` | +18 |
+| `_Py_hashtable_set` | +14 |
+| `_PyMem_RawMalloc` | +8 |
+| `_PySet_NextEntry` | +6 |
+| `_PyMem_RawFree` | +4 |
+| `free@plt` | +2 |
+| `malloc@plt` | +2 |
+
+The hand-written LLVM checker exercises both targets for 20,000 iterations,
+plus an overwritten target on successive calls. Before/after/llc and an
+independent llc-compiled oracle pass. Only `memory_dispatch` and
+`frozen_dispatch` shrink, each from 100,000 to 80,000 executed instructions;
+all other checker functions retain their counts. Their static bytes change
+21 to 18 and 25 to 22. The executable's counted instructions change
+2,200,107 to 2,160,107 (llc: 2,300,109); no function grows. These checker totals
+are not CPython performance results. The joined-read, shared and volatile
+cases retain register jumps.
+
+Lint and full tests pass: 9,428 passed, 523 skipped. Existing goldens remain
+unchanged. The broader default-set/full-suite decision stays with the
+orchestrator. Reports, frozen identities, unit hashes, actual assembly,
+per-instruction rows and the focused runner are preserved under
+`~/bench_reports_keep/codex2_round_leads/lead3/`; the summary is
+`~/bench_reports_keep/codex2_round_leads.md`.
+
 ## 2026-11-01: round lead — memory additions retain carry flags
 
 Implementation `bb05a17b`, `codex_2_round_leads`, after `5dcc20b4`. Compiler
