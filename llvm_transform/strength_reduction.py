@@ -3482,14 +3482,23 @@ def _delete_dead(values: list[Value]) -> None:
 
 def _delete_dead_phis(header: BasicBlock) -> None:
     """`DeleteDeadPHIs`: phis nothing uses but themselves and a chain of
-    increments back to them."""
+    increments back to them, and then, as `RecursivelyDeleteDeadPHINode()`
+    does, what fed the cycle from outside and became dead with it."""
     changed = True
     while changed:
         changed = False
         for phi in [inst for inst in header.instructions if isinstance(inst, Phi)]:
-            cycle = _dead_cycle(phi)
+            # Deleting what fed an earlier cycle may have taken this phi.
+            cycle = None if phi._parent is None else _dead_cycle(phi)
             if cycle is None:
                 continue
+            members = set(cycle)
+            feeding = [
+                operand
+                for instruction in cycle
+                for operand in instruction.operands
+                if isinstance(operand, Instruction) and operand not in members
+            ]
             for instruction in cycle:
                 for index in range(len(instruction.operands)):
                     operand = instruction.operands[index]
@@ -3503,6 +3512,7 @@ def _delete_dead_phis(header: BasicBlock) -> None:
                 instruction.uses.clear()
                 instruction.parent.instructions.remove(instruction)
                 instruction._parent = None
+            _delete_dead(feeding)
             changed = True
 
 

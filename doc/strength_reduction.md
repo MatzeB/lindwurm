@@ -418,9 +418,10 @@ into such a "preheader", where it did not dominate the loop.
 critical edge where needed; an unwind edge, which LLVM splits with
 `SplitLandingPadPredecessors()`, stays, and the expansion goes in front of
 the invoke), `GenerateIVChain`, deletion of dead
-instructions and dead phi cycles, moving reused counters' increments to the
-increment position, and merging congruent phis. The LCSSA phis added for the
-analysis are folded back.
+instructions and dead phi cycles, together with what only fed them (an inner
+counter's start computed in the outer loop, test/x86/loops/lsr_dead_start.ll),
+moving reused counters' increments to the increment position, and merging
+congruent phis. The LCSSA phis added for the analysis are folded back.
 
 A split edge's phi entry keeps its place, as in `SplitCriticalEdge()`, so
 that `RewriteForPHI`'s walk over the entries goes on with the next one: a
