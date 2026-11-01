@@ -62,6 +62,7 @@ from .byte_combine import combine_byte_accesses, rewrite_bswap
 from .constant_selects import fold_constant_select, split_factor
 from .demanded_bits import demanded_low_bits, signed_low_bits
 from .generic_ops import LLVMSourceProperties, LLVMValueType
+from .invariant_phis import duplicate_over_invariant_phi
 from .relative_loads import rewrite_relative_load
 from .rewrite import RewriteContext, RewriteRule, Rewrites, apply_rewrites, rewrites_of
 from .simplify.floating import is_fp_two
@@ -2147,6 +2148,53 @@ def _covers(block: Block, kept: Value, replaced: Value) -> bool:
     )
 
 
+def _duplicate_over_invariant_phi(
+    ctx: GenericRewriteContext, operation: Operation
+) -> bool:
+    """An operation on a block argument of loop invariants, copied into the
+    edges that feed it (isel/invariant_phis.py)."""
+    block = operation.block
+    inputs = [operand.value for operand in operation.operands]
+    argument = duplicate_over_invariant_phi(operation, ctx.loops())
+    if argument is None:
+        return False
+    # The argument carries the operation's value now, and its name.
+    function = ctx.function
+    result = operation.results[0]
+    name = function.value_names.get(result)
+    ctx.replace(operation, argument)
+    if name is not None:
+        function.value_names[argument] = name
+        if result in function.numbered_values:
+            function.numbered_values.add(argument)
+        else:
+            function.numbered_values.discard(argument)
+    else:
+        function.value_names.pop(argument, None)
+    # An argument that an earlier copy made for the other operand goes once
+    # these copies take over its last use.
+    for value in dict.fromkeys(inputs):
+        if value is not argument and value.owner is block and not value.uses:
+            remove_block_argument(value)
+    return True
+
+
+R_DUPLICATE_OVER_INVARIANT_PHI = RewriteRule(
+    _duplicate_over_invariant_phi,
+    operations=(
+        ops.I_Add,
+        ops.I_Sub,
+        ops.I_Mul,
+        ops.I_And,
+        ops.I_Or,
+        ops.I_Xor,
+        ops.I_FAdd,
+        ops.I_FSub,
+        ops.I_FMul,
+    ),
+)
+
+
 # The rules every target can use, in the order rules sharing a key are
 # tried. R_FOLD_CONSTANT_SELECT is a target's choice: it follows them
 # (after R_MERGE_COMPARISONS, the other Select rule) where wanted.
@@ -2178,6 +2226,7 @@ GENERIC_RULES: tuple[RewriteRule[GenericRewriteContext], ...] = (
     R_RELATIVE_LOAD,
     R_WIDEN_SIGNED_BYTE_COMPOSE,
     R_BSWAP,
+    R_DUPLICATE_OVER_INVARIANT_PHI,
 )
 
 GENERIC_REWRITES = rewrites_of(*GENERIC_RULES)

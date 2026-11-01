@@ -178,6 +178,21 @@ created by the `llvm.abs` expansion in the same pass. Parameter definedness
 is the `noundef` attribute of the parameter in the function's declaration
 (`g.noundef_argument()`), for the entry argument it belongs to.
 
+An integer `add`, `sub`, `mul`, `and`, `or`, `xor`, or a floating-point
+`fadd`, `fsub`, `fmul`, that is the only user of a block argument fed loop
+invariants, different ones on different edges, moves into the edges: each
+edge's source computes a copy on the values that edge brings, and the
+argument takes the copies (`isel/invariant_phis.py`). That undoes LLVM
+SimplifyCFG's sinking of the operation shared by two paths. Both invariants
+stay live through the loop, so the argument shares a register with neither,
+and each way in paid a copy, from slot to slot once the invariants are
+spilled; now each pays the operation, which can read its invariant from the
+slot. Code placement moves the copies onto their edges after critical edge
+splitting. An edge that brings integer constants for both operands, as a
+GEP's scaled index does when the index is a constant on each path, gets
+the constant the operation computes rather than a copy: no later rule
+folds an operation of two constants.
+
 An extension or truncation of an integer constant becomes the constant of the
 new width, as SelectionDAG folds it when the node is created. LLVM IR rarely
 has one, but lowering makes them: a call to `memset` passes its `i8` fill
