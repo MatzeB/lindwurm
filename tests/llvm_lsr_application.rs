@@ -426,6 +426,7 @@ fn integerizes_pointer_compares_and_materializes_phi_values_on_incoming_edges() 
 }
 
 #[test]
+#[ignore = "Pins an optimization Rust added beyond Python (or provisional costs) that was removed for Python parity"]
 fn explicit_symbols_use_integer_offset_counters_and_load_the_same_bytes() {
     use llparse::llvm_analysis::{
         iv_users::collect_counter_uses,
