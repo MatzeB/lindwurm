@@ -185,6 +185,13 @@ pub fn x86_strength_reduce_with_layout(
     function: FunctionId,
     layout: &DataLayout,
 ) -> Result<LsrPipelineReport, StrengthReduceError> {
+    // As in Python, narrow index arithmetic must not carry into the upper
+    // pointer bits: leave such functions to the layout-aware MIR GEP rewrite.
+    for space in [0, 256, 257, 258] {
+        if layout.index_size_bits(space).is_ok_and(|bits| bits != 64) {
+            return Ok(LsrPipelineReport::default());
+        }
+    }
     run_lsr_pipeline(
         module,
         function,

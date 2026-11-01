@@ -164,6 +164,13 @@ macro_rules! handle {
 handle!(FunctionId);
 handle!(GlobalId);
 handle!(BlockId);
+
+impl BlockId {
+    /// Blocks are numbered in the order they were created.
+    pub(crate) fn creation_index(self) -> usize {
+        self.slot
+    }
+}
 handle!(InstructionId);
 handle!(ValueId);
 handle!(OperandId);

@@ -1,6 +1,7 @@
 //! Native instruction emission and placement for general LSR expansion.
 //! The expression-DAG scheduler is a separate layer; this emitter owns the
 //! exclusive module borrow so its CFG/dominance snapshot cannot go stale.
+use std::cell::Cell;
 use crate::llvm_analysis::recurrence::MinMaxKind;
 use crate::llvm_ir::{
     BlockId, CastProperties, Constant, DataLayout, FastMathFlags, FunctionId, GepProperties,
@@ -117,6 +118,29 @@ impl EmittedCounter {
 /// casts share dominating plain casts and hoist when operands are available.
 /// Errors roll back newly inserted instructions/uses; interned constants may
 /// remain. No CFG edges or existing instruction operands are changed.
+thread_local! {
+    /// Blocks numbered from here on were created by the running pipeline.
+    static ORIGINAL_BLOCKS: std::cell::Cell<usize> = const { std::cell::Cell::new(usize::MAX) };
+}
+
+/// Marks the blocks existing now as the function's original ones until the
+/// guard is dropped.
+pub(crate) struct OriginalBlocks(usize);
+impl OriginalBlocks {
+    pub(crate) fn mark(module: &Module, function: FunctionId) -> Result<Self, IrError> {
+        let mut limit = 0;
+        for &block in module.function(function)?.blocks() {
+            limit = limit.max(block.creation_index() + 1);
+        }
+        Ok(Self(ORIGINAL_BLOCKS.with(|cell| cell.replace(limit))))
+    }
+}
+impl Drop for OriginalBlocks {
+    fn drop(&mut self) {
+        ORIGINAL_BLOCKS.with(|cell| cell.set(self.0));
+    }
+}
+
 pub struct InstructionEmitter<'m, 'l> {
     module: &'m mut Module,
     layout: &'l DataLayout,
@@ -906,7 +930,11 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         // Python reads the header's predecessors in use order, which lists the
         // backedge before the preheader that loop preparation added.
         let mut predecessors = self.placement.loops[&request.header].predecessors.clone();
-        predecessors.sort_by_key(|&predecessor| predecessor != latch);
+        // Blocks the pipeline created come after the original ones.
+        let original = ORIGINAL_BLOCKS.with(Cell::get);
+        predecessors.sort_by_key(|&predecessor| {
+            (predecessor.creation_index() >= original, predecessor != latch)
+        });
         for predecessor in predecessors {
             self.module.append_phi_incoming(
                 phi,

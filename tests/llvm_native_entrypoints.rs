@@ -58,18 +58,25 @@ fn default_driver_respects_explicit_module_layout_and_matches_explicit_pipeline(
             llparse::llvm_analysis::lsr_selection::SelectionOptions::default(),
         )
         .unwrap();
+        let before = stable(&implicit);
         let result = x86_strength_reduce(&mut implicit, f).unwrap();
-        assert_eq!(result.changed(), expected.changed());
-        let text = stable(&implicit);
-        assert_eq!(text, stable(&explicit));
+        if prefix.is_empty() {
+            assert_eq!(result.changed(), expected.changed());
+            assert_eq!(stable(&implicit), stable(&explicit));
+        } else {
+            // As in Python, the primary driver leaves narrow-index layouts
+            // for the layout-aware MIR GEP rewrite.
+            assert!(!result.changed());
+            assert_eq!(stable(&implicit), before);
+        }
         if !prefix.is_empty() {
             let mut checked = 0;
-            for &block in implicit.function(f).unwrap().blocks() {
-                for &id in implicit.block(block).unwrap().instructions() {
-                    if let Some(gep) = implicit.instruction(id).unwrap().gep_operands() {
+            for &block in explicit.function(ef).unwrap().blocks() {
+                for &id in explicit.block(block).unwrap().instructions() {
+                    if let Some(gep) = explicit.instruction(id).unwrap().gep_operands() {
                         for &slot in gep.indices {
-                            let value = implicit.operand(slot).unwrap().value.unwrap();
-                            assert_eq!(implicit.value(value).unwrap().ty, Type::Integer(32));
+                            let value = explicit.operand(slot).unwrap().value.unwrap();
+                            assert_eq!(explicit.value(value).unwrap().ty, Type::Integer(32));
                             checked += 1;
                         }
                     }

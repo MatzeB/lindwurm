@@ -274,9 +274,16 @@ fn run_stages<E: From<GepPreparationError> + From<IrError>>(
 ) -> Result<LsrPipelineReport, E> {
     module.function(function)?;
     module.verify()?;
+    let _original = super::lsr_expand::OriginalBlocks::mark(module, function)?;
     let headers = innermost_headers(module, function)?;
     if headers.is_empty() {
-        return Ok(LsrPipelineReport::default());
+        // Python also lowers the GEPs of a function whose only loops are
+        // irreducible (no natural loop, but a cycle): there the strength
+        // reduction itself finds nothing to reduce.
+        return Ok(LsrPipelineReport {
+            gep_lowered: has_cycle(module, function)? && lower_scalar_geps(module, function, layout)?,
+            ..LsrPipelineReport::default()
+        });
     }
     let mut report = LsrPipelineReport {
         gep_lowered: lower_scalar_geps(module, function, layout)?,
@@ -383,4 +390,31 @@ fn innermost_headers(
         .filter(|l| !parents.contains(&l.header()))
         .map(|l| l.header())
         .collect())
+}
+
+/// Whether the control flow graph of `function` has a cycle.
+fn has_cycle(module: &Module, function: FunctionId) -> Result<bool, crate::llvm_ir::IrError> {
+    let Some(&entry) = module.function(function)?.blocks().first() else {
+        return Ok(false);
+    };
+    // 0 = new, 1 = on the stack, 2 = done.
+    let mut state: std::collections::HashMap<BlockId, u8> = std::collections::HashMap::new();
+    let mut stack = vec![(entry, module.successors(entry)?, 0)];
+    state.insert(entry, 1);
+    while let Some((block, successors, next)) = stack.pop() {
+        if let Some(&successor) = successors.get(next) {
+            stack.push((block, successors, next + 1));
+            match state.get(&successor).copied().unwrap_or(0) {
+                1 => return Ok(true),
+                0 => {
+                    state.insert(successor, 1);
+                    stack.push((successor, module.successors(successor)?, 0));
+                }
+                _ => {}
+            }
+        } else {
+            state.insert(block, 2);
+        }
+    }
+    Ok(false)
 }

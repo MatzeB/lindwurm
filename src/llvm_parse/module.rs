@@ -432,7 +432,10 @@ fn infer_intrinsic_declarations(
                 parameters.first().unwrap_or(&Type::Void)
             };
             let name = if overloaded {
-                format!("{name}.{}", intrinsic_type_suffix(overloaded_type))
+                // The suffix replaces one the name was written with.
+                let base = crate::llvm_ir::IntrinsicAttributes::lookup(&name)
+                    .map_or(name.as_str(), |known| known.name());
+                format!("{base}.{}", intrinsic_type_suffix(overloaded_type))
             } else {
                 name.clone()
             };
