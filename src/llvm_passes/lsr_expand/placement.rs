@@ -191,7 +191,7 @@ impl Placement {
                     break 'hoist;
                 }
             }
-            let Some(preheader) = loop_.preheader else {
+            let Some(preheader) = loop_.entry else {
                 break;
             };
             let target = self.terminator(module, preheader)?;
