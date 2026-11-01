@@ -53,7 +53,7 @@ func @walk scheduled {
   ^invoke(%26:state, %27:x.gr64):
     %28:state, %29:x.gr64 = x.MOV64rm [32(#1)] %26:state, %21:x.gr64
     %30:state = g.state_join %28:state, %26:state
-    %31:state, %32:x.rax = x.CALL64m [24(#1), 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %30:state, %21:x.gr64, %27:x.rdi, %21:x.rsi, %9:state
+    %31:state, %32:x.rax = x.CALL64m [24(#1), 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %30:state, %21:x.gr64, %27:x.rdi, %21:x.rsi, %9:state
     %33:state = x.MOV64mr [@last_tag@RIPREL] %31:state, %29:x.gr64
     x.JMP_1
     > ^join %33, %32
@@ -139,7 +139,7 @@ func @walk scheduled {
 //   ^invoke(%39:state, %40:x.gr64[x.rdi]):
 //     %41:state, %42:x.gr64[x.r15] = x.MOV64rm [32(#1)] %39:state, %34:x.gr64
 //     %43:state = g.state_join %41:state, %39:state
-//     %44:state, %45:x.rax = x.CALL64m [24(#1), 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %43:state, %34:x.gr64, %40:x.rdi, %34:x.rsi, %9:state
+//     %44:state, %45:x.rax = x.CALL64m [24(#1), 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %43:state, %34:x.gr64, %40:x.rdi, %34:x.rsi, %9:state
 //     %46:state = x.MOV64mr [@last_tag@RIPREL] %44:state, %42:x.gr64
 //     x.JMP_1
 //     > ^join %46, %45

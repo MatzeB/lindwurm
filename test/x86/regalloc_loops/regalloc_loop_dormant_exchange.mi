@@ -724,7 +724,7 @@ func @hot_across_call scheduled {
     %33:x.gr64, %34:x.eflags = x.XOR64rr %31:x.gr64, %17:x.gr64
     %35:x.gr64, %36:x.eflags = x.XOR64rr %33:x.gr64, %15:x.gr64
     %37:x.gr64, %38:x.eflags = x.XOR64rr %35:x.gr64, %13:x.gr64
-    %39:state, %40:x.rax = x.CALL64pcrel32 [@step@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %29:state, %37:x.rdi, %11:state
+    %39:state, %40:x.rax = x.CALL64pcrel32 [@step@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %29:state, %37:x.rdi, %11:state
     %41:x.gr64 = x.LEA64r [(#0,#1)] %28:x.gr64, %40:x.gr64
     %42:x.gr64 = x.LEA64r [1(#0)] %26:x.gr64
     %43:x.eflags = x.CMP64rr %42:x.gr64, %3:x.gr64
@@ -779,7 +779,7 @@ func @hot_across_call scheduled {
 //     %64:state, %65:x.gr64[x.rdi], %66:x.eflags = x.XOR64rm [stack.0] %11:state, %62:x.gr64
 //     %67:state = x.MOV64mr [stack.7] %11:state, %54:x.gr64
 //     %68:state = x.MOV64mr [stack.8] %11:state, %52:x.gr64
-//     %69:state, %70:x.rax = x.CALL64pcrel32 [@step@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %55:state, %65:x.rdi, %11:state
+//     %69:state, %70:x.rax = x.CALL64pcrel32 [@step@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %55:state, %65:x.rdi, %11:state
 //     %71:state = x.MOV64mr [stack.9] %11:state, %56:x.gr64
 //     %72:x.gr64[x.rbx] = x.MOV64rr %70:x.gr64
 //     %73:state, %74:x.gr64[x.rbx], %75:x.eflags = x.ADD64rm [stack.8] %11:state, %72:x.gr64

@@ -391,7 +391,7 @@ func @_mul_shared {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = g.frame_setup %0:state
 //     %11:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %13:x.gr64, %14:x.gr64
-//     %12:state, %13:x.rax = x.CALL64pcrel32 [@_identity@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %14:x.rdi, %10:state
+//     %12:state, %13:x.rax = x.CALL64pcrel32 [@_identity@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %14:x.rdi, %10:state
 //     %14:x.gr64<sub_32bit>, %15:x.eflags = x.IMUL32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
 //     x.RET64
 //     > ^exit %12, %11, %3, %4, %5, %6, %7, %8, %9

@@ -13,7 +13,7 @@ func @loop_count_call scheduled {
     x.JMP_1
     > ^loop %0, %11, %11
   ^exit.0(%12:state):
-    %13:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %12:state, %22:x.rdi, %10:state
+    %13:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %12:state, %22:x.rdi, %10:state
     x.RET64
     > ^exit %13, %22, %3, %4, %5, %6, %7, %8, %9
   ^loop(%14:state, %15:x.gr64, %16:x.gr64):
@@ -42,7 +42,7 @@ func @loop_count_call scheduled {
 //   ^exit.0(%13:state):
 //     %14:x.gr64[x.rdi] = x.MOV64rr %29:x.gr64
 //     %15:state = x.MOV64mr [stack] %10:state, %29:x.gr64
-//     %16:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %14:x.rdi, %10:state
+//     %16:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %14:x.rdi, %10:state
 //     %17:state, %18:x.gr64[x.rax] = x.MOV64rm [stack] %10:state
 //     x.RET64
 //     > ^exit %16, %18, %3, %4, %5, %6, %7, %8, %9

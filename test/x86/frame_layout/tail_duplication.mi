@@ -261,8 +261,8 @@ func @frame {
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:state = g.frame_setup %0:state
     %12:x.eflags = x.CMP64rr %14:x.gr64, %16:x.gr64
-    %13:state, %14:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %11:state
-    %15:state, %16:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %2:x.rdi, %11:state
+    %13:state, %14:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %11:state
+    %15:state, %16:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %2:x.rdi, %11:state
     x.JCC_1 [$x.equal] %12:x.eflags
     > ^t %15
     > ^e %15
@@ -275,7 +275,7 @@ func @frame {
     > ^done %19, %20
   ^e(%21:state):
     %22:x.gr64, %23:x.eflags = x.IMUL64rr %25:x.gr64, %16:x.gr64
-    %24:state, %25:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %21:state, %3:x.rdi, %11:state
+    %24:state, %25:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %21:state, %3:x.rdi, %11:state
     x.JMP_1
     > ^done %24, %22
   ^exit(%26:state, %27:x.rax, %28:x.rsp, %29:x.rbx, %30:x.rbp, %31:x.r12, %32:x.r13, %33:x.r14, %34:x.r15):
@@ -285,8 +285,8 @@ func @frame {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = g.frame_setup %0:state
 //     %12:x.eflags = x.CMP64rr %14:x.gr64, %16:x.gr64
-//     %13:state, %14:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %11:state
-//     %15:state, %16:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %2:x.rdi, %11:state
+//     %13:state, %14:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %11:state
+//     %15:state, %16:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %2:x.rdi, %11:state
 //     x.JCC_1 [$x.equal] %12:x.eflags
 //     > ^t %15
 //     > ^e %15
@@ -296,7 +296,7 @@ func @frame {
 //     > ^exit %17, %18, %4, %5, %6, %7, %8, %9, %10
 //   ^e(%19:state):
 //     %20:x.gr64, %21:x.eflags = x.IMUL64rr %23:x.gr64, %16:x.gr64
-//     %22:state, %23:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %19:state, %3:x.rdi, %11:state
+//     %22:state, %23:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %19:state, %3:x.rdi, %11:state
 //     x.RET64
 //     > ^exit %22, %20, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%24:state, %25:x.rax, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
@@ -356,7 +356,7 @@ func @join_with_call {
     > ^b %0
   ^done(%13:state, %14:x.gr64):
     %15:x.gr64 = x.LEA64r [(#0,#1)] %17:x.gr64, %14:x.gr64
-    %16:state, %17:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %14:x.rdi, %11:state
+    %16:state, %17:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %14:x.rdi, %11:state
     x.RET64
     > ^exit %16, %15, %4, %5, %6, %7, %8, %9, %10
   ^a(%18:state):
@@ -379,7 +379,7 @@ func @join_with_call {
 //     > ^b %0
 //   ^done(%13:state, %14:x.gr64):
 //     %15:x.gr64 = x.LEA64r [(#0,#1)] %17:x.gr64, %14:x.gr64
-//     %16:state, %17:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %14:x.rdi, %11:state
+//     %16:state, %17:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %14:x.rdi, %11:state
 //     x.RET64
 //     > ^exit %16, %15, %4, %5, %6, %7, %8, %9, %10
 //   ^a(%18:state):

@@ -37,7 +37,7 @@ func @checks {
     x.JMP_1
     > ^done %15
   ^fail2(%18:state):
-    %19:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %18:state, %27:x.rdi, %40:x.rsi, %11:state
+    %19:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %18:state, %27:x.rdi, %40:x.rsi, %11:state
     %20:x.gr64 = x.MOVSX64rr32 %1:x.gr64<sub_32bit>
     %21:x.gr64, %22:x.eflags = x.IMUL64rri32 [1717986919] %20:x.gr64
     %23:x.gr64, %24:x.eflags = x.SHR64ri [63] %21:x.gr64
@@ -53,7 +53,7 @@ func @checks {
     x.JMP_1
     > ^done %19
   ^fail1(%42:state):
-    %43:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %42:state, %51:x.rdi, %64:x.rsi, %11:state
+    %43:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %42:state, %51:x.rdi, %64:x.rsi, %11:state
     %44:x.gr64 = x.MOVSX64rr32 %1:x.gr64<sub_32bit>
     %45:x.gr64, %46:x.eflags = x.IMUL64rri32 [1717986919] %44:x.gr64
     %47:x.gr64, %48:x.eflags = x.SHR64ri [63] %45:x.gr64
@@ -95,7 +95,7 @@ func @checks {
 //     x.JMP_1
 //     > ^done %15
 //   ^fail2(%18:state):
-//     %19:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %18:state, %27:x.rdi, %31:x.rsi, %11:state
+//     %19:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %18:state, %27:x.rdi, %31:x.rsi, %11:state
 //     %20:x.gr64 = x.MOVSX64rr32 %1:x.gr64<sub_32bit>
 //     %21:x.gr64, %22:x.eflags = x.IMUL64rri32 [1717986919] %20:x.gr64
 //     %23:x.gr64, %24:x.eflags = x.SHR64ri [63] %21:x.gr64
@@ -106,7 +106,7 @@ func @checks {
 //     x.JMP_1
 //     > ^done %19
 //   ^fail1(%33:state):
-//     %34:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %33:state, %42:x.rdi, %46:x.rsi, %11:state
+//     %34:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %33:state, %42:x.rdi, %46:x.rsi, %11:state
 //     %35:x.gr64 = x.MOVSX64rr32 %1:x.gr64<sub_32bit>
 //     %36:x.gr64, %37:x.eflags = x.IMUL64rri32 [1717986919] %35:x.gr64
 //     %38:x.gr64, %39:x.eflags = x.SHR64ri [63] %36:x.gr64
@@ -133,7 +133,7 @@ func @either {
     x.RET64
     > ^exit %15, %1, %3, %4, %5, %6, %7, %8, %9
   ^left(%16:state):
-    %17:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %25:x.rdi, %13:x.rsi, %10:state
+    %17:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %25:x.rdi, %13:x.rsi, %10:state
     %18:x.gr64 = x.MOVSX64rr32 %1:x.gr64<sub_32bit>
     %19:x.gr64, %20:x.eflags = x.IMUL64rri32 [1717986919] %18:x.gr64
     %21:x.gr64, %22:x.eflags = x.SHR64ri [63] %19:x.gr64
@@ -142,7 +142,7 @@ func @either {
     x.JMP_1
     > ^done %17
   ^right(%27:state):
-    %28:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %27:state, %36:x.rdi, %14:x.rsi, %10:state
+    %28:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %27:state, %36:x.rdi, %14:x.rsi, %10:state
     %29:x.gr64 = x.MOVSX64rr32 %1:x.gr64<sub_32bit>
     %30:x.gr64, %31:x.eflags = x.IMUL64rri32 [1717986919] %29:x.gr64
     %32:x.gr64, %33:x.eflags = x.SHR64ri [63] %30:x.gr64
@@ -170,12 +170,12 @@ func @either {
 //     x.RET64
 //     > ^exit %22, %1, %3, %4, %5, %6, %7, %8, %9
 //   ^left(%23:state):
-//     %24:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %23:state, %20:x.rdi, %25:x.rsi, %10:state
+//     %24:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %23:state, %20:x.rdi, %25:x.rsi, %10:state
 //     %25:x.gr64<sub_32bit> = x.MOV32ri [1]
 //     x.JMP_1
 //     > ^done %24
 //   ^right(%26:state):
-//     %27:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %26:state, %20:x.rdi, %28:x.rsi, %10:state
+//     %27:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %26:state, %20:x.rdi, %28:x.rsi, %10:state
 //     %28:x.gr64<sub_32bit> = x.MOV32ri [2]
 //     x.JMP_1
 //     > ^done %27

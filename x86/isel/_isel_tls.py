@@ -22,7 +22,7 @@ from x86 import generic_ops as xg
 from .. import isel
 from ..calling_convention import CALL_CLOBBERS
 from ..gen import instructions as insn
-from ..gen.registers import CLS_VR128, R_EFLAGS, R_RAX, R_RDI
+from ..gen.registers import CLS_VR128X, R_EFLAGS, R_RAX, R_RDI
 from ..generic_ops import I_ThreadPointer, I_TLSDescriptor, I_TLSOffset
 from ..operands import (
     ConstantAddress,
@@ -41,7 +41,7 @@ _TLV_CLOBBERS: RegisterUnits = (
     R_RAX.register_units
     | R_RDI.register_units
     | R_EFLAGS.register_units
-    | CLS_VR128.register_units
+    | CLS_VR128X.register_units
 )
 
 # A TLS descriptor's function keeps every register but the RAX it returns the

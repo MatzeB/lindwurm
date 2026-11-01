@@ -35,7 +35,7 @@ func @fib scheduled {
     > ^exit %15, %16, %2, %3, %4, %5, %6, %7, %8
   ^loop(%17:state, %18:x.gr64, %19:x.gr64):
     %20:x.gr64 = x.LEA64r [-3(#0)] %18:x.gr64
-    %21:state, %22:x.rax = x.CALL64pcrel32 [@fib@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %17:state, %20:x.rdi, %9:state
+    %21:state, %22:x.rax = x.CALL64pcrel32 [@fib@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %17:state, %20:x.rdi, %9:state
     %23:x.gr64 = x.LEA64r [(#0,#1)] %22:x.gr64, %19:x.gr64
     %24:x.gr64 = x.LEA64r [-1(#0)] %18:x.gr64
     %25:x.eflags = x.CMP64ri32 [3] %24:x.gr64
@@ -74,7 +74,7 @@ func @fib scheduled {
 //     > ^exit %17, %18, %2, %20, %4, %5, %6, %7, %22
 //   ^loop(%23:state, %24:x.gr64[x.rbx], %25:x.gr64[x.r15]):
 //     %26:x.gr64[x.rdi] = x.LEA64r [-3(#0)] %24:x.gr64
-//     %27:state, %28:x.rax = x.CALL64pcrel32 [@fib@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %23:state, %26:x.rdi, %9:state
+//     %27:state, %28:x.rax = x.CALL64pcrel32 [@fib@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %23:state, %26:x.rdi, %9:state
 //     %29:x.gr64[x.r15] = x.LEA64r [(#0,#1)] %28:x.gr64, %25:x.gr64
 //     %30:x.gr64[x.rbx] = x.LEA64r [-1(#0)] %24:x.gr64
 //     %31:x.eflags = x.CMP64ri32 [3] %30:x.gr64

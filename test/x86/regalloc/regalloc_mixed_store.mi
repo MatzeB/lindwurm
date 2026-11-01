@@ -63,7 +63,7 @@ func @mixed scheduled {
     x.JMP_1
     > ^record %39
   ^grow(%41:state):
-    %42:state = x.CALL64pcrel32 [@grow@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %41:state, %14:state
+    %42:state = x.CALL64pcrel32 [@grow@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %41:state, %14:state
     x.JMP_1
     > ^grown %42
   ^loop(%43:state, %44:x.gr64):
@@ -146,7 +146,7 @@ func @mixed scheduled {
 //     %59:state = x.MOV32mr [stack.6] %14:state, %5:x.gr64<sub_32bit>
 //     %60:state = x.MOV64mr [stack.7] %14:state, %3:x.gr64
 //     %61:state = x.MOV64mr [stack.8] %14:state, %4:x.gr64
-//     %62:state = x.CALL64pcrel32 [@grow@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %53:state, %14:state
+//     %62:state = x.CALL64pcrel32 [@grow@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %53:state, %14:state
 //     %63:state, %64:x.gr64[x.rcx] = x.MOV64rm [stack.8] %14:state
 //     %65:state, %66:x.gr64[x.rdx] = x.MOV64rm [stack.7] %14:state
 //     %67:state, %68:x.gr64<sub_32bit>[x.r8] = x.MOV32rm [stack.6] %14:state

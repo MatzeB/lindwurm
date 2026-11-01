@@ -517,7 +517,7 @@ func @across_call {
 //     %10:state = g.frame_setup %0:state
 //     %11:x.vr128 = x.VADDSDrr %12:x.vr128, %14:x.vr128
 //     %12:x.vr128 = x.VMULSDrr %1:x.vr128, %2:x.vr128
-//     %13:state, %14:x.xmm0 = x.CALL64pcrel32 [@arithmetic_sd@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.xmm0, %2:x.xmm1, %10:state
+//     %13:state, %14:x.xmm0 = x.CALL64pcrel32 [@arithmetic_sd@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.xmm0, %2:x.xmm1, %10:state
 //     x.RET64
 //     > ^exit %13, %11, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%15:state, %16:x.xmm0, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):

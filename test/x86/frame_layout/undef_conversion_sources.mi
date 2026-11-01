@@ -192,7 +192,7 @@ func @convert_after_call scheduled registers_assigned frame_layouted frame_lower
     %10:x.vr128 = g.arbitrary [x.vr128]
     %11:state, %12:x.rsp = x.PUSH64r %0:state, %2:x.rsp, %9:x.gr64
     %13:state, %14:contents(stack) = x.MOV64mr [0(#2)] %11:state, %1:x.gr64, %12:x.gr64
-    %15:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %11:state
+    %15:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %11:state
     %16:x.gr64<sub_32bit>[x.rax], %17:x.eflags = x.MOV32r0
     %18:x.vr128[x.xmm0] = x.V_SET0
     %19:state, %20:x.gr64[x.rcx] = x.MOV64rm [0(#2)] %11:state, %14:contents(stack), %12:x.gr64
@@ -224,7 +224,7 @@ func @convert_after_call scheduled registers_assigned frame_layouted frame_lower
 //     %10:x.vr128 = g.arbitrary [x.vr128]
 //     %11:state, %12:x.rsp = x.PUSH64r %0:state, %2:x.rsp, %9:x.gr64
 //     %13:state, %14:contents(stack) = x.MOV64mr [0(#2)] %11:state, %1:x.gr64, %12:x.gr64
-//     %15:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %11:state
+//     %15:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %11:state
 //     %16:x.gr64<sub_32bit>[x.rax], %17:x.eflags = x.MOV32r0
 //     %18:x.vr128[x.xmm0] = x.V_SET0
 //     %19:state, %20:x.gr64[x.rcx] = x.MOV64rm [0(#2)] %11:state, %14:contents(stack), %12:x.gr64

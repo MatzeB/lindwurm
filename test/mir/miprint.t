@@ -15,7 +15,7 @@
       %11:x.eflags = x.CMP32rr %13:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
       %12:x.gr64<sub_32bit> = x.CMOV32rr [$x.less] %11:x.eflags, %15:x.gr64<sub_32bit>, %13:x.gr64<sub_32bit>
       %13:x.gr64<sub_32bit> = x.LEA64_32r [7(#0)] %17:x.gr64
-      %14:state, %15:x.rax = x.CALL64pcrel32 [@bar@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %18:x.rdi, %10:state
+      %14:state, %15:x.rax = x.CALL64pcrel32 [@bar@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %18:x.rdi, %10:state
       %16:state, %17:x.gr64<sub_32bit> = x.MOV32rm [(#1,#2,4)] %0:state, %1:x.gr64, %2:x.gr64
       %18:x.gr64<sub_32bit> = x.MOV32ri [42]
       x.RET64

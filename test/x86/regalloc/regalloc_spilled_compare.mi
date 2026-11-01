@@ -8,7 +8,7 @@ x = import x86
 func @signed_compare scheduled {
   ^entry(%s:state, %x:x.rdi, %sp:x.rsp, %saved0:x.rbx, %saved1:x.rbp, %saved2:x.r12, %saved3:x.r13, %saved4:x.r14, %saved5:x.r15):
     %frame:state = g.frame_setup %s:state
-    %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
+    %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
     %flags:x.eflags = x.CMP64rr %x:x.gr64, %rhs:x.gr64
     %unsigned:x.gr64<sub_8bit> = x.SETCCr [$x.above] %flags:x.eflags
     %equal:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %flags:x.eflags
@@ -32,7 +32,7 @@ func @signed_compare scheduled {
 //   ^entry(%s:state, %x:x.rdi, %sp:x.rsp, %saved0:x.rbx, %saved1:x.rbp, %saved2:x.r12, %saved3:x.r13, %saved4:x.r14, %saved5:x.r15):
 //     %frame:state = g.frame_setup %s:state
 //     %0:state = x.MOV64mr [stack] %frame:state, %x:x.gr64
-//     %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
+//     %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
 //     %1:state, %flags:x.eflags = x.CMP64rm [stack] %frame:state, %rhs:x.gr64
 //     %unsigned:x.gr64<sub_8bit>[x.rax] = x.SETCCr [$x.below] %flags:x.eflags
 //     %equal:x.gr64<sub_8bit>[x.rcx] = x.SETCCr [$x.equal] %flags:x.eflags
@@ -59,7 +59,7 @@ func @signed_compare scheduled {
 func @unsigned_compare32 scheduled {
   ^entry(%s:state, %x:x.rdi, %sp:x.rsp, %saved0:x.rbx, %saved1:x.rbp, %saved2:x.r12, %saved3:x.r13, %saved4:x.r14, %saved5:x.r15):
     %frame:state = g.frame_setup %s:state
-    %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
+    %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
     %flags:x.eflags = x.CMP32rr %x:x.gr64<sub_32bit>, %rhs:x.gr64<sub_32bit>
     %unsigned:x.gr64<sub_8bit> = x.SETCCr [$x.above] %flags:x.eflags
     %equal:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %flags:x.eflags
@@ -83,7 +83,7 @@ func @unsigned_compare32 scheduled {
 //   ^entry(%s:state, %x:x.rdi<sub_32bit>, %sp:x.rsp, %saved0:x.rbx, %saved1:x.rbp, %saved2:x.r12, %saved3:x.r13, %saved4:x.r14, %saved5:x.r15):
 //     %frame:state = g.frame_setup %s:state
 //     %0:state = x.MOV32mr [stack] %frame:state, %x:x.gr64<sub_32bit>
-//     %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
+//     %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
 //     %1:state, %flags:x.eflags = x.CMP32rm [stack] %frame:state, %rhs:x.gr64<sub_32bit>
 //     %unsigned:x.gr64<sub_8bit>[x.rax] = x.SETCCr [$x.below] %flags:x.eflags
 //     %equal:x.gr64<sub_8bit>[x.rcx] = x.SETCCr [$x.equal] %flags:x.eflags
@@ -111,7 +111,7 @@ func @unsigned_compare32 scheduled {
 func @sign_cannot_swap scheduled {
   ^entry(%s:state, %x:x.rdi, %sp:x.rsp, %saved0:x.rbx, %saved1:x.rbp, %saved2:x.r12, %saved3:x.r13, %saved4:x.r14, %saved5:x.r15):
     %frame:state = g.frame_setup %s:state
-    %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
+    %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
     %flags:x.eflags = x.CMP64rr %x:x.gr64, %rhs:x.gr64
     %unsigned:x.gr64<sub_8bit> = x.SETCCr [$x.above] %flags:x.eflags
     %equal:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %flags:x.eflags
@@ -135,7 +135,7 @@ func @sign_cannot_swap scheduled {
 //   ^entry(%s:state, %x:x.rdi, %sp:x.rsp, %saved0:x.rbx, %saved1:x.rbp, %saved2:x.r12, %saved3:x.r13, %saved4:x.r14, %saved5:x.r15):
 //     %frame:state = g.frame_setup %s:state
 //     %0:state = x.MOV64mr [stack] %frame:state, %x:x.gr64
-//     %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
+//     %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
 //     %1:state, %2:x.gr64[x.rcx] = x.MOV64rm [stack] %frame:state
 //     %flags:x.eflags = x.CMP64rr %2:x.gr64, %rhs:x.gr64
 //     %unsigned:x.gr64<sub_8bit>[x.rax] = x.SETCCr [$x.above] %flags:x.eflags
@@ -163,7 +163,7 @@ func @sign_cannot_swap scheduled {
 func @signed_compare16 scheduled {
   ^entry(%s:state, %x:x.rdi, %sp:x.rsp, %saved0:x.rbx, %saved1:x.rbp, %saved2:x.r12, %saved3:x.r13, %saved4:x.r14, %saved5:x.r15):
     %frame:state = g.frame_setup %s:state
-    %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
+    %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
     %flags:x.eflags = x.CMP16rr %x:x.gr64<sub_16bit>, %rhs:x.gr64<sub_16bit>
     %unsigned:x.gr64<sub_8bit> = x.SETCCr [$x.above] %flags:x.eflags
     %equal:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %flags:x.eflags
@@ -187,7 +187,7 @@ func @signed_compare16 scheduled {
 //   ^entry(%s:state, %x:x.rdi<sub_32bit>, %sp:x.rsp, %saved0:x.rbx, %saved1:x.rbp, %saved2:x.r12, %saved3:x.r13, %saved4:x.r14, %saved5:x.r15):
 //     %frame:state = g.frame_setup %s:state
 //     %0:state = x.MOV32mr [stack] %frame:state, %x:x.gr64<sub_32bit>
-//     %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
+//     %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
 //     %1:state, %2:x.gr64<sub_32bit>[x.rcx] = x.MOV32rm [stack] %frame:state
 //     %flags:x.eflags = x.CMP16rr %2:x.gr64<sub_16bit>, %rhs:x.gr64<sub_16bit>
 //     %unsigned:x.gr64<sub_8bit>[x.rax] = x.SETCCr [$x.above] %flags:x.eflags
@@ -215,7 +215,7 @@ func @signed_compare16 scheduled {
 func @signed_compare8 scheduled {
   ^entry(%s:state, %x:x.rdi, %sp:x.rsp, %saved0:x.rbx, %saved1:x.rbp, %saved2:x.r12, %saved3:x.r13, %saved4:x.r14, %saved5:x.r15):
     %frame:state = g.frame_setup %s:state
-    %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
+    %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
     %flags:x.eflags = x.CMP8rr %x:x.gr64<sub_8bit>, %rhs:x.gr64<sub_8bit>
     %unsigned:x.gr64<sub_8bit> = x.SETCCr [$x.above] %flags:x.eflags
     %equal:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %flags:x.eflags
@@ -239,7 +239,7 @@ func @signed_compare8 scheduled {
 //   ^entry(%s:state, %x:x.rdi<sub_32bit>, %sp:x.rsp, %saved0:x.rbx, %saved1:x.rbp, %saved2:x.r12, %saved3:x.r13, %saved4:x.r14, %saved5:x.r15):
 //     %frame:state = g.frame_setup %s:state
 //     %0:state = x.MOV32mr [stack] %frame:state, %x:x.gr64<sub_32bit>
-//     %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
+//     %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
 //     %1:state, %2:x.gr64<sub_32bit>[x.rcx] = x.MOV32rm [stack] %frame:state
 //     %flags:x.eflags = x.CMP8rr %2:x.gr64<sub_8bit>, %rhs:x.gr64<sub_8bit>
 //     %unsigned:x.gr64<sub_8bit>[x.rax] = x.SETCCr [$x.above] %flags:x.eflags

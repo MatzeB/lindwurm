@@ -50,7 +50,7 @@ func @across_call scheduled {
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:state = g.frame_setup %0:state
     %11:state, %12:x.gr64<sub_32bit> = x.MOVZX32rm16 [(#1)] %0:state, %1:x.gr64
-    %13:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %11:state, %12:x.rdi, %10:state
+    %13:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %11:state, %12:x.rdi, %10:state
     %14:state = x.MOV8mr_NOREX [(#2)] %13:state, %12:x.gr64_abcd<sub_8bit_hi>, %2:x.gr64_norex
     x.RET64
     > ^exit %14, %12, %3, %4, %5, %6, %7, %8, %9
@@ -64,7 +64,7 @@ func @across_call scheduled {
 //     %12:state, %13:x.gr64_abcd<sub_32bit>[x.rbx] = x.MOVZX32rm16 [(#1)] %0:state, %1:x.gr64
 //     %14:x.gr64<sub_32bit>[x.rdi] = x.MOV32rr %13:x.gr64<sub_32bit>
 //     %15:state = x.MOV64mr [stack.0] %10:state, %2:x.gr64
-//     %16:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %12:state, %14:x.rdi, %10:state
+//     %16:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %12:state, %14:x.rdi, %10:state
 //     %17:state, %18:x.gr64[x.rax] = x.MOV64rm [stack.0] %10:state
 //     %19:state = x.MOV8mr_NOREX [(#2)] %16:state, %13:x.gr64_abcd<sub_8bit_hi>, %18:x.gr64_norex
 //     %20:x.gr64<sub_32bit>[x.rax] = x.MOV32rr %13:x.gr64<sub_32bit>

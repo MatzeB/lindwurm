@@ -53,7 +53,7 @@ func @pressure_v8f32 scheduled {
     %88:state, %89:x.vr256 = x.VMOVUPSYrm [152(#1)] %0:state, %1:x.gr64
     %90:state, %91:x.vr256 = x.VMULPSYrm [76(#2)] %0:state, %89:x.vr256, %2:x.gr64
     %92:state = g.state_join %16:state, %18:state, %20:state, %22:state, %24:state, %26:state, %28:state, %30:state, %32:state, %34:state, %36:state, %38:state, %40:state, %42:state, %44:state, %46:state, %48:state, %50:state, %52:state, %54:state, %56:state, %58:state, %60:state, %62:state, %64:state, %66:state, %68:state, %70:state, %72:state, %74:state, %76:state, %78:state, %80:state, %82:state, %84:state, %86:state, %12:state, %14:state, %88:state, %90:state
-    %93:state = x.CALL64pcrel32 [@opaque@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %92:state, %11:state
+    %93:state = x.CALL64pcrel32 [@opaque@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %92:state, %11:state
     %94:state, %95:x.vr256 = x.VMOVUPSYrm [(#1)] %93:state, %3:x.gr64
     %96:x.vr256 = x.VADDPSYrr %15:x.vr256, %95:x.vr256
     %97:x.vr256 = x.VADDPSYrr %91:x.vr256, %95:x.vr256
@@ -166,7 +166,7 @@ func @pressure_v8f32 scheduled {
 //     %111:state = x.VMOVUPSYmr [stack.17] %11:state, %35:x.vr256
 //     %112:state = x.VMOVUPSYmr [stack.18] %11:state, %15:x.vr256
 //     %113:state = x.MOV64mr [stack.19] %11:state, %3:x.gr64
-//     %114:state = x.CALL64pcrel32 [@opaque@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %96:state, %11:state
+//     %114:state = x.CALL64pcrel32 [@opaque@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %96:state, %11:state
 //     %115:state, %116:x.gr64[x.rax] = x.MOV64rm [stack.19] %11:state
 //     %117:state, %118:x.vr256[x.ymm0] = x.VMOVUPSYrm [(#1)] %114:state, %116:x.gr64
 //     %119:state, %120:x.vr256[x.ymm1] = x.VMOVUPSYrm [stack.18] %11:state
@@ -274,7 +274,7 @@ func @call_v4i64 scheduled {
     %22:x.vr256 = x.VPMULUDQYrr %15:x.vr256, %13:x.vr256
     %23:x.vr256 = x.VPADDQYrr %22:x.vr256, %21:x.vr256
     %24:state = g.state_join %12:state, %14:state
-    %25:state = x.CALL64pcrel32 [@opaque@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %24:state, %11:state
+    %25:state = x.CALL64pcrel32 [@opaque@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %24:state, %11:state
     %26:state = x.VMOVUPSYmr [(#2)] %25:state, %23:x.vr256, %3:x.gr64
     x.RET64
     > ^exit %26, %4, %5, %6, %7, %8, %9, %10
@@ -298,7 +298,7 @@ func @call_v4i64 scheduled {
 //     %24:state = g.state_join %12:state, %14:state
 //     %25:state = x.VMOVUPSYmr [stack] %11:state, %23:x.vr256
 //     %26:state = x.MOV64mr [stack.0] %11:state, %3:x.gr64
-//     %27:state = x.CALL64pcrel32 [@opaque@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %24:state, %11:state
+//     %27:state = x.CALL64pcrel32 [@opaque@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %24:state, %11:state
 //     %28:state, %29:x.vr256[x.ymm0] = x.VMOVUPSYrm [stack] %11:state
 //     %30:state, %31:x.gr64[x.rax] = x.MOV64rm [stack.0] %11:state
 //     %32:state = x.VMOVUPSYmr [(#2)] %27:state, %29:x.vr256, %31:x.gr64

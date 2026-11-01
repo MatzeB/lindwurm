@@ -24,7 +24,7 @@ func @boundary_join scheduled {
     x.RET64
     > ^exit %13, %15, %3, %4, %5, %6, %7, %8, %9
   ^call(%16:state):
-    %17:state = x.CALL64pcrel32 [@boundary_clobber@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %10:state
+    %17:state = x.CALL64pcrel32 [@boundary_clobber@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %10:state
     %18:state, %19:x.gr64 = x.MOV64rm [@observed@GOTPCREL] %11:state
     %20:state = x.MOVSDmr [(#2)] %17:state, %1:x.vr128, %19:x.gr64
     %21:state, %22:x.vr128 = x.MOVSDrm [@const.boundary_join.f64.4014000000000000@RIPREL] %11:state
@@ -55,7 +55,7 @@ func @boundary_join scheduled {
 //     > ^exit %13, %16, %3, %4, %5, %6, %7, %8, %9
 //   ^call(%17:state):
 //     %18:state = x.MOVUPSmr [stack] %10:state, %1:x.vr128
-//     %19:state = x.CALL64pcrel32 [@boundary_clobber@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %17:state, %10:state
+//     %19:state = x.CALL64pcrel32 [@boundary_clobber@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %17:state, %10:state
 //     %20:state, %21:x.gr64[x.rax] = x.MOV64rm [@observed@GOTPCREL] %11:state
 //     %22:state, %23:x.vr128[x.xmm0] = x.MOVUPSrm [stack] %10:state
 //     %24:state = x.MOVSDmr [(#2)] %19:state, %23:x.vr128, %21:x.gr64
@@ -98,7 +98,7 @@ func @sibling_restores scheduled {
     > ^after %21
   ^body(%24:state):
     %25:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %22:x.gr64
-    %26:state = x.CALL64pcrel32 [@boundary_clobber@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %24:state, %11:state
+    %26:state = x.CALL64pcrel32 [@boundary_clobber@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %24:state, %11:state
     x.JMP_1
     > ^loop %26, %25
   ^exit(%27:state, %28:x.rax, %29:x.rsp, %30:x.rbx, %31:x.rbp, %32:x.r12, %33:x.r13, %34:x.r14, %35:x.r15):
@@ -139,7 +139,7 @@ func @sibling_restores scheduled {
 //     > ^after %38
 //   ^body(%42:state):
 //     %43:x.gr64<sub_32bit>[x.r15] = x.LEA64_32r [1(#0)] %39:x.gr64
-//     %44:state = x.CALL64pcrel32 [@boundary_clobber@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %42:state, %11:state
+//     %44:state = x.CALL64pcrel32 [@boundary_clobber@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %42:state, %11:state
 //     x.JMP_1
 //     > ^loop %44, %43, %40
 //   ^exit(%45:state, %46:x.rax, %47:x.rsp, %48:x.rbx, %49:x.rbp, %50:x.r12, %51:x.r13, %52:x.r14, %53:x.r15):

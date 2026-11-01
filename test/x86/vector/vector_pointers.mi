@@ -51,7 +51,7 @@ func @swap_loop {
 //   ^loop(%16:state, %17:x.gr64, %18:x.vr128):
 //     %19:x.gr64<sub_32bit>, %20:x.eflags = x.ADD32ri [4294967295] %17:x.gr64<sub_32bit>
 //     %21:x.vr128 = x.SHUFPDrri [1] %18:x.vr128, %18:x.vr128
-//     %22:state = x.CALL64pcrel32 [@clobber@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %11:state
+//     %22:state = x.CALL64pcrel32 [@clobber@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %11:state
 //     x.JCC_1 [$x.equal] %20:x.eflags
 //     > ^exit.0 %22
 //     > ^loop %22, %19, %21

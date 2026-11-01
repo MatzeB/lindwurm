@@ -14,9 +14,9 @@ func @independent_calls80 {
     %11:state, %12:x.st0 = x.X87_TO_ABI80 [fp80.scratch, fp80.scratch +16, fp80.scratch +32, fp80.scratch +34] %18:state, %13:x.vr128, %8:state, %8:state, %8:state, %8:state
     %13:x.vr128 = x.X87_FADD80 [fp80.scratch, fp80.scratch +16, fp80.scratch +32, fp80.scratch +34] %8:state, %16:x.vr128, %19:x.vr128, %8:state, %8:state, %8:state, %8:state
     %14:state = x.X87_STORE80 [fp80.scratch, fp80.scratch +16, fp80.scratch +32, fp80.scratch +34, stack.0] %9:state, %10:x.vr128, %8:state, %8:state, %8:state, %8:state, %8:state
-    %15:state, %16:x.vr128 = x.X87_CALL__CALL64pcrel32__0F80 [@sinl@PLT, 0x1e7ffff0c0000000200000000fc8010ff007f867ffffffffffffe001f80002f9000080003c0000c3, fp80.scratch, fp80.scratch +16, fp80.scratch +32, fp80.scratch +34] %14:state, %8:state, %8:state, %8:state, %8:state, %8:state
+    %15:state, %16:x.vr128 = x.X87_CALL__CALL64pcrel32__0F80 [@sinl@PLT, 0x1e7ffff0c0000000200000000ffffffff007f867ffffffffffffe001f80002f9000080003c0000c3, fp80.scratch, fp80.scratch +16, fp80.scratch +32, fp80.scratch +34] %14:state, %8:state, %8:state, %8:state, %8:state, %8:state
     %17:state = x.X87_STORE80 [fp80.scratch, fp80.scratch +16, fp80.scratch +32, fp80.scratch +34, stack.1] %15:state, %20:x.vr128, %8:state, %8:state, %8:state, %8:state, %8:state
-    %18:state, %19:x.vr128 = x.X87_CALL__CALL64pcrel32__0F80 [@sinl@PLT, 0x1e7ffff0c0000000200000000fc8010ff007f867ffffffffffffe001f80002f9000080003c0000c3, fp80.scratch, fp80.scratch +16, fp80.scratch +32, fp80.scratch +34] %17:state, %8:state, %8:state, %8:state, %8:state, %8:state
+    %18:state, %19:x.vr128 = x.X87_CALL__CALL64pcrel32__0F80 [@sinl@PLT, 0x1e7ffff0c0000000200000000ffffffff007f867ffffffffffffe001f80002f9000080003c0000c3, fp80.scratch, fp80.scratch +16, fp80.scratch +32, fp80.scratch +34] %17:state, %8:state, %8:state, %8:state, %8:state, %8:state
     %20:x.vr128 = x.V_SET0
     x.RET64
     > ^exit %11, %12, %1, %2, %3, %4, %5, %6, %7

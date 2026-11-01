@@ -60,7 +60,7 @@ func @stack_distinct {
 // func @stack_distinct {
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:state = g.frame_setup %0:state
-//     %9:state, %10:x.rax = x.CALL64pcrel32 [@check_two_slots@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %11:x.rdi, %12:x.rsi, %8:state
+//     %9:state, %10:x.rax = x.CALL64pcrel32 [@check_two_slots@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %11:x.rdi, %12:x.rsi, %8:state
 //     %11:x.gr64 = x.LEA64r [a] %8:state
 //     %12:x.gr64 = x.LEA64r [b] %8:state
 //     %13:state = x.MOV64mi32 [b, 29] %14:state, %8:state
@@ -103,7 +103,7 @@ func @stack_array {
 //     %10:state = g.state_join %14:state, %11:state
 //     %11:state, %12:x.gr64, %13:x.eflags = x.ADD64rm [slots +24] %16:state, %15:x.gr64, %9:state
 //     %14:state, %15:x.gr64 = x.MOV64rm [slots] %16:state, %9:state
-//     %16:state = x.CALL64pcrel32 [@fill_array@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %18:state, %17:x.rdi, %9:state
+//     %16:state = x.CALL64pcrel32 [@fill_array@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %18:state, %17:x.rdi, %9:state
 //     %17:x.gr64 = x.LEA64r [slots] %9:state
 //     %18:state = x.MOV64mr [slots +24] %0:state, %1:x.gr64, %9:state
 //     x.RET64
@@ -134,7 +134,7 @@ func @stack_record {
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:state = g.frame_setup %0:state
 //     %9:state, %10:x.gr64 = x.MOV64rm [record +8] %11:state, %8:state
-//     %11:state = x.CALL64pcrel32 [@fill_record@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %12:x.rdi, %8:state
+//     %11:state = x.CALL64pcrel32 [@fill_record@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %12:x.rdi, %8:state
 //     %12:x.gr64 = x.LEA64r [record] %8:state
 //     x.RET64
 //     > ^exit %9, %10, %1, %2, %3, %4, %5, %6, %7
@@ -164,7 +164,7 @@ func @stack_packed_record {
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:state = g.frame_setup %0:state
 //     %9:state, %10:x.gr64 = x.MOV64rm [record +1] %11:state, %8:state
-//     %11:state = x.CALL64pcrel32 [@fill_packed_record@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %12:x.rdi, %8:state
+//     %11:state = x.CALL64pcrel32 [@fill_packed_record@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %12:x.rdi, %8:state
 //     %12:x.gr64 = x.LEA64r [record] %8:state
 //     x.RET64
 //     > ^exit %9, %10, %1, %2, %3, %4, %5, %6, %7

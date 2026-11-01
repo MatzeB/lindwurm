@@ -56,7 +56,7 @@ func @boyer_moore scheduled {
   ^bb5(%29:state):
     %30:x.gr64 = x.MOVSX64rr32 %36:x.gr64<sub_32bit>
     %31:x.gr64 = x.LEA64r [(#0,#1)] %1:x.gr64, %30:x.gr64
-    %32:state, %33:x.rax = x.CALL64pcrel32 [@bcmp@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %29:state, %3:x.rdi, %31:x.rsi, %18:x.rdx, %13:state
+    %32:state, %33:x.rax = x.CALL64pcrel32 [@bcmp@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %29:state, %3:x.rdi, %31:x.rsi, %18:x.rdx, %13:state
     %34:x.eflags = x.CMP32rr %36:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
     x.JCC_1 [$x.less, probabilities=(0x42000000, 0x3e000000)] %34:x.eflags
     > ^bb5.cond.split %32
@@ -169,7 +169,7 @@ func @boyer_moore scheduled {
 //     %73:x.gr64[x.rsi] = x.LEA64r [(#0,#1)] %84:x.gr64, %72:x.gr64
 //     %74:state, %75:x.gr64[x.rdi] = x.MOV64rm [stack.6] %13:state
 //     %76:x.gr64[x.rdx] = x.MOV64rr %20:x.gr64
-//     %77:state, %78:x.rax = x.CALL64pcrel32 [@bcmp@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %71:state, %75:x.rdi, %73:x.rsi, %76:x.rdx, %13:state
+//     %77:state, %78:x.rax = x.CALL64pcrel32 [@bcmp@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %71:state, %75:x.rdi, %73:x.rsi, %76:x.rdx, %13:state
 //     %79:x.eflags = x.CMP32rr %81:x.gr64<sub_32bit>, %83:x.gr64<sub_32bit>
 //     x.JCC_1 [$x.less, probabilities=(0x42000000, 0x3e000000)] %79:x.eflags
 //     > ^bb5.cond.split %77

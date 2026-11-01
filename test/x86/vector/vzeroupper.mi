@@ -35,7 +35,7 @@ func @before_loop scheduled registers_assigned frame_layouted frame_lowered {
     > ^exit %33, %35, %4, %5, %6, %7, %31, %34
   ^loop(%36:state, %37:x.gr64[x.r15], %38:x.gr64[x.r14]):
     %39:x.gr64[x.rdi] = x.MOV64rr %37:x.gr64
-    %40:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %36:state, %39:x.rdi, %18:state
+    %40:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %36:state, %39:x.rdi, %18:state
     %41:x.gr64<sub_32bit>[x.r15], %42:x.eflags = x.INC32r %37:x.gr64<sub_32bit>
     %43:x.eflags = x.CMP32rr %38:x.gr64<sub_32bit>, %41:x.gr64<sub_32bit>
     x.JCC_1 [$x.equal] %43:x.eflags
@@ -78,7 +78,7 @@ func @before_loop scheduled registers_assigned frame_layouted frame_lowered {
 //     > ^exit %33, %35, %4, %5, %6, %7, %31, %34
 //   ^loop(%36:state, %37:x.gr64[x.r15], %38:x.gr64[x.r14]):
 //     %39:x.gr64[x.rdi] = x.MOV64rr %37:x.gr64
-//     %40:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %36:state, %39:x.rdi, %18:state
+//     %40:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %36:state, %39:x.rdi, %18:state
 //     %41:x.gr64<sub_32bit>[x.r15], %42:x.eflags = x.INC32r %37:x.gr64<sub_32bit>
 //     %43:x.eflags = x.CMP32rr %38:x.gr64<sub_32bit>, %41:x.gr64<sub_32bit>
 //     x.JCC_1 [$x.equal] %43:x.eflags
@@ -120,7 +120,7 @@ func @dirty_loop scheduled registers_assigned frame_layouted frame_lowered {
     %39:x.vr256[x.ymm0] = x.VPADDDYrr %38:x.vr256, %38:x.vr256
     %40:state = x.VMOVUPSYmr [(#2)] %37:state, %39:x.vr256, %35:x.gr64
     %41:x.gr64[x.rdi] = x.MOV64rr %34:x.gr64
-    %42:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %40:state, %41:x.rdi, %16:state
+    %42:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %40:state, %41:x.rdi, %16:state
     %43:x.gr64<sub_32bit>[x.r14], %44:x.eflags = x.INC32r %34:x.gr64<sub_32bit>
     %45:x.eflags = x.CMP32rr %36:x.gr64<sub_32bit>, %43:x.gr64<sub_32bit>
     x.JCC_1 [$x.equal] %45:x.eflags
@@ -161,7 +161,7 @@ func @dirty_loop scheduled registers_assigned frame_layouted frame_lowered {
 //     %40:state = x.VMOVUPSYmr [(#2)] %37:state, %39:x.vr256, %35:x.gr64
 //     %41:x.gr64[x.rdi] = x.MOV64rr %34:x.gr64
 //     x.VZEROUPPER
-//     %42:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %40:state, %41:x.rdi, %16:state
+//     %42:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %40:state, %41:x.rdi, %16:state
 //     %43:x.gr64<sub_32bit>[x.r14], %44:x.eflags = x.INC32r %34:x.gr64<sub_32bit>
 //     %45:x.eflags = x.CMP32rr %36:x.gr64<sub_32bit>, %43:x.gr64<sub_32bit>
 //     x.JCC_1 [$x.equal] %45:x.eflags
@@ -226,7 +226,7 @@ func @nested scheduled registers_assigned frame_layouted frame_lowered {
     > ^inner %58, %59
   ^inner(%61:state, %62:x.gr64[x.r13]):
     %63:x.gr64[x.rdi] = x.MOV64rr %62:x.gr64
-    %64:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %61:state, %63:x.rdi, %22:state
+    %64:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %61:state, %63:x.rdi, %22:state
     %65:x.gr64<sub_32bit>[x.r13], %66:x.eflags = x.INC32r %62:x.gr64<sub_32bit>
     %67:x.eflags = x.CMP32rr %54:x.gr64<sub_32bit>, %65:x.gr64<sub_32bit>
     x.JCC_1 [$x.equal] %67:x.eflags
@@ -290,7 +290,7 @@ func @nested scheduled registers_assigned frame_layouted frame_lowered {
 //     > ^inner %58, %59
 //   ^inner(%61:state, %62:x.gr64[x.r13]):
 //     %63:x.gr64[x.rdi] = x.MOV64rr %62:x.gr64
-//     %64:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %61:state, %63:x.rdi, %22:state
+//     %64:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %61:state, %63:x.rdi, %22:state
 //     %65:x.gr64<sub_32bit>[x.r13], %66:x.eflags = x.INC32r %62:x.gr64<sub_32bit>
 //     %67:x.eflags = x.CMP32rr %54:x.gr64<sub_32bit>, %65:x.gr64<sub_32bit>
 //     x.JCC_1 [$x.equal] %67:x.eflags
@@ -356,7 +356,7 @@ func @live_through scheduled registers_assigned frame_layouted frame_lowered {
     > ^latch %52
   ^calling(%57:state):
     %58:x.gr64[x.rdi] = x.MOV64rr %55:x.gr64
-    %59:state = x.CALL64pcrel32 [@sink@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %57:state, %58:x.rdi, %22:state
+    %59:state = x.CALL64pcrel32 [@sink@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %57:state, %58:x.rdi, %22:state
     x.JMP_1
     > ^latch %59
   ^exit(%60:state, %61:x.rsp, %62:x.rbx, %63:x.rbp, %64:x.r12, %65:x.r13, %66:x.r14, %67:x.r15):
@@ -414,7 +414,7 @@ func @live_through scheduled registers_assigned frame_layouted frame_lowered {
 //     > ^latch %52
 //   ^calling(%57:state):
 //     %58:x.gr64[x.rdi] = x.MOV64rr %55:x.gr64
-//     %59:state = x.CALL64pcrel32 [@sink@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %57:state, %58:x.rdi, %22:state
+//     %59:state = x.CALL64pcrel32 [@sink@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %57:state, %58:x.rdi, %22:state
 //     x.JMP_1
 //     > ^latch %59
 //   ^exit(%60:state, %61:x.rsp, %62:x.rbx, %63:x.rbp, %64:x.r12, %65:x.r13, %66:x.r14, %67:x.r15):

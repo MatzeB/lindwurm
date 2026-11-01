@@ -41,7 +41,7 @@ func @GetCode scheduled {
     %21:state, %22:x.gr64 = x.MOV64rm [(#1)] %18:state, %20:x.gr64
     %23:state = g.state_join %19:state, %21:state
     %24:state = x.MOV32mi [40(#1), 1024] %23:state, %22:x.gr64
-    %25:state = x.CALL64m [8(#1), 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %24:state, %22:x.gr64, %20:x.rdi, %62:x.rsi, %9:state
+    %25:state = x.CALL64m [8(#1), 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %24:state, %22:x.gr64, %20:x.rdi, %62:x.rsi, %9:state
     %26:state, %27:x.gr64<sub_32bit> = x.MOV32rm [348(#1)] %25:state, %1:x.gr64
     x.RET64
     > ^exit %26, %27, %2, %3, %4, %5, %6, %7, %8
@@ -51,7 +51,7 @@ func @GetCode scheduled {
     %32:state, %33:x.gr64 = x.MOV64rm [(#1)] %29:state, %31:x.gr64
     %34:state = g.state_join %30:state, %32:state
     %35:state = x.MOV32mi [40(#1), 1024] %34:state, %33:x.gr64
-    %36:state = x.CALL64m [8(#1), 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %35:state, %33:x.gr64, %31:x.rdi, %62:x.rsi, %9:state
+    %36:state = x.CALL64m [8(#1), 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %35:state, %33:x.gr64, %31:x.rdi, %62:x.rsi, %9:state
     %37:state, %38:x.gr64<sub_32bit> = x.MOV32rm [348(#1)] %36:state, %1:x.gr64
     x.RET64
     > ^exit %37, %38, %2, %3, %4, %5, %6, %7, %8
@@ -105,7 +105,7 @@ func @GetCode scheduled {
   ^bb6(%85:state):
     %86:x.gr64<sub_32bit> = x.MOV32rr %115:x.gr64<sub_32bit>
     %87:state, %88:x.gr64 = x.MOV64rm [24(#1)] %85:state, %1:x.gr64
-    %89:state, %90:x.rax = x.CALL64pcrel32 [@fread@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %87:state, %61:x.rdi, %63:x.rsi, %86:x.rdx, %88:x.rcx, %9:state
+    %89:state, %90:x.rax = x.CALL64pcrel32 [@fread@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %87:state, %61:x.rdi, %63:x.rsi, %86:x.rdx, %88:x.rcx, %9:state
     %91:x.eflags = x.CMP64rr %90:x.gr64, %86:x.gr64
     x.JCC_1 [$x.equal, probabilities=(0x40000000, 0x40000000)] %91:x.eflags
     > ^bb6_bb10
@@ -121,7 +121,7 @@ func @GetCode scheduled {
     %95:state, %96:x.gr64 = x.MOV64rm [(#1)] %92:state, %94:x.gr64
     %97:state = g.state_join %93:state, %95:state
     %98:state = x.MOV32mi [40(#1), 42] %97:state, %96:x.gr64
-    %99:state = x.CALL64m [(#1), 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %98:state, %96:x.gr64, %94:x.rdi, %9:state
+    %99:state = x.CALL64m [(#1), 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %98:state, %96:x.gr64, %94:x.rdi, %9:state
     x.JMP_1
     > ^bb8 %99
   ^bb8(%100:state):
@@ -140,7 +140,7 @@ func @GetCode scheduled {
     %109:state, %110:x.gr64<sub_32bit> = x.MOVZX32rm8 [63(#1,#2)] %108:state, %1:x.gr64, %104:x.gr64
     %111:state = x.MOV8mr [65(#2)] %109:state, %110:x.gr64<sub_8bit>, %1:x.gr64
     %112:state, %113:x.gr64 = x.MOV64rm [24(#1)] %111:state, %1:x.gr64
-    %114:state, %115:x.rax = x.CALL64pcrel32 [@getc@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %112:state, %113:x.rdi, %9:state
+    %114:state, %115:x.rax = x.CALL64pcrel32 [@getc@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %112:state, %113:x.rdi, %9:state
     %116:x.eflags = x.CMP32ri [4294967295] %115:x.gr64<sub_32bit>
     x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %116:x.eflags
     > ^bb4_bb7
@@ -182,7 +182,7 @@ func @GetCode scheduled {
 //     %27:state = g.state_join %23:state, %25:state
 //     %28:state = x.MOV32mi [40(#1), 1024] %27:state, %26:x.gr64
 //     %29:x.gr64[x.rsi] = x.MOV64ri32 [-1]
-//     %30:state = x.CALL64m [8(#1), 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %28:state, %26:x.gr64, %24:x.rdi, %29:x.rsi, %9:state
+//     %30:state = x.CALL64m [8(#1), 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %28:state, %26:x.gr64, %24:x.rdi, %29:x.rsi, %9:state
 //     %31:state, %32:x.gr64<sub_32bit>[x.rax] = x.MOV32rm [348(#1)] %30:state, %124:x.gr64
 //     %33:state, %34:x.gr64[x.rbx] = x.MOV64rm [stack.1] %9:state, %90:contents(stack.1)
 //     %35:state, %36:x.gr64[x.r15] = x.MOV64rm [stack.2] %9:state, %93:contents(stack.2)
@@ -196,7 +196,7 @@ func @GetCode scheduled {
 //     %45:state = g.state_join %41:state, %43:state
 //     %46:state = x.MOV32mi [40(#1), 1024] %45:state, %44:x.gr64
 //     %47:x.gr64[x.rsi] = x.MOV64ri32 [-1]
-//     %48:state = x.CALL64m [8(#1), 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %46:state, %44:x.gr64, %42:x.rdi, %47:x.rsi, %9:state
+//     %48:state = x.CALL64m [8(#1), 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %46:state, %44:x.gr64, %42:x.rdi, %47:x.rsi, %9:state
 //     %49:state, %50:x.gr64<sub_32bit>[x.rax] = x.MOV32rm [348(#1)] %48:state, %124:x.gr64
 //     %51:state, %52:x.gr64[x.rbx] = x.MOV64rm [stack.1] %9:state, %90:contents(stack.1)
 //     %53:state, %54:x.gr64[x.r14] = x.MOV64rm [stack] %9:state, %88:contents(stack)
@@ -265,7 +265,7 @@ func @GetCode scheduled {
 //     %132:x.gr64<sub_32bit>[x.rsi] = x.MOV32ri [1]
 //     %133:x.gr64<sub_32bit>[x.rdx] = x.MOV32rr %169:x.gr64<sub_32bit>
 //     %134:x.gr64<sub_32bit>[x.r12] = x.MOV32rr %166:x.gr64<sub_32bit>
-//     %135:state, %136:x.rax = x.CALL64pcrel32 [@fread@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %129:state, %131:x.rdi, %132:x.rsi, %133:x.rdx, %130:x.rcx, %9:state
+//     %135:state, %136:x.rax = x.CALL64pcrel32 [@fread@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %129:state, %131:x.rdi, %132:x.rsi, %133:x.rdx, %130:x.rcx, %9:state
 //     %137:x.eflags = x.CMP64rr %136:x.gr64, %169:x.gr64
 //     x.JCC_1 [$x.equal, probabilities=(0x40000000, 0x40000000)] %137:x.eflags
 //     > ^bb6_bb10
@@ -284,7 +284,7 @@ func @GetCode scheduled {
 //     %146:state = g.state_join %142:state, %144:state
 //     %147:state = x.MOV32mi [40(#1), 42] %146:state, %145:x.gr64
 //     %148:x.gr64<sub_32bit>[x.r14] = x.MOV32rr %141:x.gr64<sub_32bit>
-//     %149:state = x.CALL64m [(#1), 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %147:state, %145:x.gr64, %143:x.rdi, %9:state
+//     %149:state = x.CALL64m [(#1), 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %147:state, %145:x.gr64, %143:x.rdi, %9:state
 //     x.JMP_1
 //     > ^bb8 %149, %148
 //   ^bb8(%150:state, %151:x.gr64<sub_32bit>[x.r14]):
@@ -303,7 +303,7 @@ func @GetCode scheduled {
 //     %160:state, %161:x.gr64<sub_32bit>[x.rax] = x.MOVZX32rm8 [63(#1,#2)] %159:state, %124:x.gr64, %155:x.gr64
 //     %162:state = x.MOV8mr [65(#2)] %160:state, %161:x.gr64<sub_8bit>, %124:x.gr64
 //     %163:state, %164:x.gr64[x.rdi] = x.MOV64rm [24(#1)] %162:state, %124:x.gr64
-//     %165:state, %166:x.rax = x.CALL64pcrel32 [@getc@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %163:state, %164:x.rdi, %9:state
+//     %165:state, %166:x.rax = x.CALL64pcrel32 [@getc@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %163:state, %164:x.rdi, %9:state
 //     %167:x.eflags = x.CMP32ri [4294967295] %166:x.gr64<sub_32bit>
 //     x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %167:x.eflags
 //     > ^bb4_bb7

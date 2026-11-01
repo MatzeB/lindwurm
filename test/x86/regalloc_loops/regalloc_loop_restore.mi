@@ -14,12 +14,12 @@ func @sum scheduled {
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.xmm0, %4:x.rdx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
     %12:state = g.arbitrary [state]
     %13:state = g.frame_setup %0:state
-    %14:state, %15:x.rax = x.CALL64pcrel32 [@clock@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %13:state
+    %14:state, %15:x.rax = x.CALL64pcrel32 [@clock@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %13:state
     %16:x.gr64<sub_32bit> = x.MOV32ri [0]
     x.JMP_1
     > ^outer %14, %16
   ^exit.0(%17:state):
-    %18:state, %19:x.rax = x.CALL64pcrel32 [@clock@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %17:state, %13:state
+    %18:state, %19:x.rax = x.CALL64pcrel32 [@clock@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %17:state, %13:state
     x.RET64
     > ^exit %18, %24, %5, %6, %7, %8, %9, %10, %11
   ^inner(%20:state, %21:x.gr64, %22:x.vr128):
@@ -53,7 +53,7 @@ func @sum scheduled {
     x.JMP_1
     > ^outer %32, %33
   ^fail(%35:state):
-    %36:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %35:state, %24:x.xmm0, %13:state
+    %36:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %35:state, %24:x.xmm0, %13:state
     x.JMP_1
     > ^check %36
   ^exit(%37:state, %38:x.xmm0, %39:x.rsp, %40:x.rbx, %41:x.rbp, %42:x.r12, %43:x.r13, %44:x.r14, %45:x.r15):
@@ -70,7 +70,7 @@ func @sum scheduled {
 //     %15:state = x.MOVUPSmr [stack.0] %13:state, %3:x.vr128
 //     %16:state = x.MOV64mr [stack.1] %13:state, %2:x.gr64
 //     %17:state = x.MOV64mr [stack.2] %13:state, %1:x.gr64
-//     %18:state, %19:x.rax = x.CALL64pcrel32 [@clock@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %13:state
+//     %18:state, %19:x.rax = x.CALL64pcrel32 [@clock@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %13:state
 //     %20:state = x.MOV64mr [stack.3] %13:state, %11:x.gr64
 //     %21:state = x.MOV64mr [stack.4] %13:state, %10:x.gr64
 //     %22:state = x.MOV64mr [stack.5] %13:state, %7:x.gr64
@@ -83,7 +83,7 @@ func @sum scheduled {
 //     x.JMP_1
 //     > ^outer %18, %24, %28, %30, %32, %26
 //   ^exit.0(%33:state):
-//     %34:state, %35:x.rax = x.CALL64pcrel32 [@clock@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %33:state, %13:state
+//     %34:state, %35:x.rax = x.CALL64pcrel32 [@clock@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %33:state, %13:state
 //     %36:state, %37:x.vr128[x.xmm0] = x.MOVUPSrm [stack.7] %13:state
 //     %38:state, %39:x.gr64[x.rbx] = x.MOV64rm [stack.6] %13:state
 //     %40:state, %41:x.gr64[x.rbp] = x.MOV64rm [stack.5] %13:state
@@ -127,7 +127,7 @@ func @sum scheduled {
 //     > ^outer %65, %66, %55, %56, %57, %69
 //   ^fail(%70:state):
 //     %71:x.vr128[x.xmm0] = x.MOVAPSrr %50:x.vr128
-//     %72:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %70:state, %71:x.xmm0, %13:state
+//     %72:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %70:state, %71:x.xmm0, %13:state
 //     x.JMP_1
 //     > ^check %72
 //   ^exit(%73:state, %74:x.xmm0, %75:x.rsp, %76:x.rbx, %77:x.rbp, %78:x.r12, %79:x.r13, %80:x.r14, %81:x.r15):

@@ -21,6 +21,7 @@ from .gen.registers import (
     CLS_GR64,
     CLS_RST,
     CLS_VR128,
+    CLS_VR128X,
     CLS_VR256,
     R_EFLAGS,
     R_R8,
@@ -58,7 +59,7 @@ for register in GR_CALLEE_SAVED:
 CALL_CLOBBERS: RegisterUnits = (
     (CLS_GR64.register_units & ~GR_CALLEE_SAVED_UNITS)
     | R_EFLAGS.register_units
-    | CLS_VR128.register_units
+    | CLS_VR128X.register_units
 )
 
 

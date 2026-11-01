@@ -264,7 +264,7 @@ func @call_double {
 //     %11:state, %12:x.vr256 = x.VBROADCASTSDYrm [(#1)] %0:state, %1:x.gr64
 //     %13:x.vr128 = x.VEXTRACTI128rri [0] %12:x.vr256
 //     %14:state = x.VMOVUPSYmr [(#2)] %15:state, %12:x.vr256, %2:x.gr64
-//     %15:state = x.CALL64pcrel32 [@overwrite@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %11:state, %1:x.rdi, %10:state
+//     %15:state = x.CALL64pcrel32 [@overwrite@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %11:state, %1:x.rdi, %10:state
 //     x.RET64
 //     > ^exit %14, %13, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%16:state, %17:x.xmm0, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):

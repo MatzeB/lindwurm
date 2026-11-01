@@ -45,7 +45,7 @@ func @Ack scheduled {
     > ^latch %21, %14
   ^recurse(%25:state):
     %26:x.gr64<sub_32bit> = x.LEA64_32r [-1(#0)] %22:x.gr64
-    %27:state, %28:x.rax = x.CALL64pcrel32 [@Ack@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %25:state, %23:x.rdi, %26:x.rsi, %10:state
+    %27:state, %28:x.rax = x.CALL64pcrel32 [@Ack@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %25:state, %23:x.rdi, %26:x.rsi, %10:state
     x.JMP_1
     > ^latch %27, %28
   ^exit(%29:state, %30:x.rax, %31:x.rsp, %32:x.rbx, %33:x.rbp, %34:x.r12, %35:x.r13, %36:x.r14, %37:x.r15):
@@ -93,7 +93,7 @@ func @Ack scheduled {
 //   ^recurse(%30:state):
 //     %31:x.gr64<sub_32bit>[x.rsi] = x.LEA64_32r [-1(#0)] %26:x.gr64
 //     %32:x.gr64[x.rdi] = x.MOV64rr %27:x.gr64
-//     %33:state, %34:x.rax = x.CALL64pcrel32 [@Ack@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %30:state, %32:x.rdi, %31:x.rsi, %10:state
+//     %33:state, %34:x.rax = x.CALL64pcrel32 [@Ack@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %30:state, %32:x.rdi, %31:x.rsi, %10:state
 //     x.JMP_1
 //     > ^latch %33, %34
 //   ^exit(%35:state, %36:x.rax, %37:x.rsp, %38:x.rbx, %39:x.rbp, %40:x.r12, %41:x.r13, %42:x.r14, %43:x.r15):

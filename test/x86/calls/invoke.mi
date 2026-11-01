@@ -48,7 +48,7 @@ func @cleanup {
 //     %11:x.gr64 = g.arbitrary [x.gr64]
 //     %12:x.gr64<sub_32bit> = x.MOV32ri [2]
 //     %13:x.gr64<sub_32bit> = x.MOV32ri [1]
-//     %14:state, %15:x.rax = x.CALL64pcrel32_INVOKE [@may_throw@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %2:x.rdi, %10:state
+//     %14:state, %15:x.rax = x.CALL64pcrel32_INVOKE [@may_throw@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %2:x.rdi, %10:state
 //     > ^second %14, %15
 //     > ^lpad.pad.0 %14, %11
 //   ^done(%16:state, %17:x.rax):
@@ -56,12 +56,12 @@ func @cleanup {
 //     x.RET64
 //     > ^exit %16, %18, %3, %4, %5, %6, %7, %8, %9
 //   ^lpad(%19:state, %20:x.gr64, %21:x.gr64):
-//     %22:state = x.CALL64pcrel32 [@_Unwind_Resume@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %23:state, %21:x.rdi, %10:state
-//     %23:state, %24:x.rax = x.CALL64pcrel32 [@may_throw@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %25:state, %20:x.rdi, %10:state
-//     %25:state = x.CALL64pcrel32 [@destroy@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %19:state, %1:x.rdi, %10:state
+//     %22:state = x.CALL64pcrel32 [@_Unwind_Resume@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %23:state, %21:x.rdi, %10:state
+//     %23:state, %24:x.rax = x.CALL64pcrel32 [@may_throw@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %25:state, %20:x.rdi, %10:state
+//     %25:state = x.CALL64pcrel32 [@destroy@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %19:state, %1:x.rdi, %10:state
 //     %26:state = x.TRAP_KEEP %22:state, %5:x.gr64, %9:x.gr64, %8:x.gr64, %7:x.gr64, %6:x.gr64, %4:x.gr64
 //   ^second(%27:state, %28:x.rax):
-//     %29:state, %30:x.rax = x.CALL64pcrel32_INVOKE [@may_throw@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %27:state, %28:x.rdi, %10:state
+//     %29:state, %30:x.rax = x.CALL64pcrel32_INVOKE [@may_throw@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %27:state, %28:x.rdi, %10:state
 //     > ^done %29, %30
 //     > ^lpad.pad %29, %11
 //   ^lpad.pad(%31:state, %32:x.rax) landing_pad(cleanup):
@@ -117,10 +117,10 @@ func @shared_normal {
 //     x.RET64
 //     > ^exit %14, %15, %3, %4, %5, %6, %7, %8, %9
 //   ^rethrow(%16:state, %17:x.gr64):
-//     %18:state = x.CALL64pcrel32 [@_Unwind_Resume@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %17:x.rdi, %10:state
+//     %18:state = x.CALL64pcrel32 [@_Unwind_Resume@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %17:x.rdi, %10:state
 //     %19:state = x.TRAP_KEEP %18:state, %5:x.gr64, %9:x.gr64, %8:x.gr64, %7:x.gr64, %6:x.gr64, %4:x.gr64
 //   ^call(%20:state):
-//     %21:state, %22:x.rax = x.CALL64pcrel32_INVOKE [@may_throw@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %20:state, %2:x.rdi, %10:state
+//     %21:state, %22:x.rax = x.CALL64pcrel32_INVOKE [@may_throw@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %20:state, %2:x.rdi, %10:state
 //     > ^join %21, %22
 //     > ^lpad.pad %21, %12
 //   ^lpad.pad(%23:state, %24:x.rax) landing_pad(cleanup):

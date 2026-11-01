@@ -23,7 +23,7 @@ func @cold_arm scheduled registers_assigned frame_layouted frame_lowered {
     %21:x.gr64[x.rsp], %22:x.eflags, %23:state = x.SUB64ri32 [24] %3:x.gr64, %20:state
     %24:state, %25:contents(stack) = x.MOV64mr [0(#2)] %23:state, %1:x.gr64, %21:x.gr64
     %26:state, %27:contents(stack.0) = x.MOV64mr [8(#2)] %23:state, %2:x.gr64, %21:x.gr64
-    %28:state = x.CALL64pcrel32 [@c@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %20:state, %23:state
+    %28:state = x.CALL64pcrel32 [@c@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %20:state, %23:state
     %29:state, %30:x.gr64[x.rsi] = x.MOV64rm [8(#2)] %23:state, %27:contents(stack.0), %21:x.gr64
     %31:state, %32:x.gr64[x.rdi] = x.MOV64rm [0(#2)] %23:state, %25:contents(stack), %21:x.gr64
     %33:x.gr64[x.rsp], %34:x.eflags, %35:state = x.ADD64ri32 [24] %21:x.gr64, %28:state
@@ -61,7 +61,7 @@ func @cold_arm scheduled registers_assigned frame_layouted frame_lowered {
 //     %23:x.gr64[x.rsp], %24:x.eflags, %25:state = x.SUB64ri32 [24] %3:x.gr64, %22:state
 //     %26:state, %27:contents(stack) = x.MOV64mr [0(#2)] %25:state, %1:x.gr64, %23:x.gr64
 //     %28:state, %29:contents(stack.0) = x.MOV64mr [8(#2)] %25:state, %2:x.gr64, %23:x.gr64
-//     %30:state = x.CALL64pcrel32 [@c@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %22:state, %25:state
+//     %30:state = x.CALL64pcrel32 [@c@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %22:state, %25:state
 //     %31:state, %32:x.gr64[x.rsi] = x.MOV64rm [8(#2)] %25:state, %29:contents(stack.0), %23:x.gr64
 //     %33:state, %34:x.gr64[x.rdi] = x.MOV64rm [0(#2)] %25:state, %27:contents(stack), %23:x.gr64
 //     %35:x.gr64[x.rsp], %36:x.eflags, %37:state = x.ADD64ri32 [24] %23:x.gr64, %30:state

@@ -59,7 +59,7 @@ func @cold_loop_arms scheduled registers_assigned frame_layouted frame_lowered {
   ^normal(%66:state, %67:x.vr128[x.xmm3]):
     %68:x.vr128[x.xmm0] = x.VMOVAPSrr %67:x.vr128
     %69:state, %70:contents(stack.4) = x.VMOVUPSmr [0(#2)] %23:state, %67:x.vr128, %21:x.gr64
-    %71:state, %72:x.xmm0 = x.CALL64pcrel32 [@observe@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %66:state, %68:x.xmm0, %23:state
+    %71:state, %72:x.xmm0 = x.CALL64pcrel32 [@observe@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %66:state, %68:x.xmm0, %23:state
     %73:state, %74:x.vr128[x.xmm1] = x.VMOVSDrm [@const.cold_loop_arms.f64.4000000000000000@RIPREL] %10:state
     %75:x.eflags = x.VUCOMISDrr %74:x.vr128, %72:x.vr128
     x.JCC_1 [$x.float_above, probabilities=(0x7c000000, 0x04000000)] %75:x.eflags
@@ -101,7 +101,7 @@ func @cold_loop_arms scheduled registers_assigned frame_layouted frame_lowered {
     > ^normal %90, %88
   ^cold_recover(%92:state):
     %93:x.vr128[x.xmm0] = x.VMOVAPSrr %86:x.vr128
-    %94:state, %95:x.xmm0 = x.CALL64pcrel32 [@recover@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %92:state, %93:x.xmm0, %23:state
+    %94:state, %95:x.xmm0 = x.CALL64pcrel32 [@recover@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %92:state, %93:x.xmm0, %23:state
     %96:x.vr128[x.xmm3] = x.VMOVAPSrr %95:x.vr128
     x.JMP_1
     > ^normal %94, %96
@@ -165,7 +165,7 @@ func @cold_loop_arms scheduled registers_assigned frame_layouted frame_lowered {
 //   ^normal(%58:state, %59:x.vr128[x.xmm3]):
 //     %60:x.vr128[x.xmm0] = x.VMOVAPSrr %59:x.vr128
 //     %61:state, %62:contents(stack.4) = x.VMOVUPSmr [0(#2)] %23:state, %59:x.vr128, %21:x.gr64
-//     %63:state, %64:x.xmm0 = x.CALL64pcrel32 [@observe@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %58:state, %60:x.xmm0, %23:state
+//     %63:state, %64:x.xmm0 = x.CALL64pcrel32 [@observe@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %58:state, %60:x.xmm0, %23:state
 //     %65:state, %66:x.vr128[x.xmm1] = x.VMOVSDrm [@const.cold_loop_arms.f64.4000000000000000@RIPREL] %10:state
 //     %67:x.eflags = x.VUCOMISDrr %66:x.vr128, %64:x.vr128
 //     x.JCC_1 [$x.float_above, probabilities=(0x7c000000, 0x04000000)] %67:x.eflags
@@ -189,7 +189,7 @@ func @cold_loop_arms scheduled registers_assigned frame_layouted frame_lowered {
 //     > ^normal %77, %56
 //   ^cold_recover(%79:state):
 //     %80:x.vr128[x.xmm0] = x.VMOVAPSrr %54:x.vr128
-//     %81:state, %82:x.xmm0 = x.CALL64pcrel32 [@recover@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %79:state, %80:x.xmm0, %23:state
+//     %81:state, %82:x.xmm0 = x.CALL64pcrel32 [@recover@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %79:state, %80:x.xmm0, %23:state
 //     %83:x.vr128[x.xmm3] = x.VMOVAPSrr %82:x.vr128
 //     x.JMP_1
 //     > ^normal %81, %83
@@ -299,7 +299,7 @@ func @cold_loop_no_hot_call scheduled registers_assigned frame_layouted frame_lo
   ^cold_recover(%86:state):
     %87:state, %88:contents(stack.3) = x.VMOVUPSmr [16(#2)] %23:state, %81:x.vr128, %21:x.gr64
     %89:x.vr128[x.xmm0] = x.VMOVAPSrr %78:x.vr128
-    %90:state, %91:x.xmm0 = x.CALL64pcrel32 [@recover@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %86:state, %89:x.xmm0, %23:state
+    %90:state, %91:x.xmm0 = x.CALL64pcrel32 [@recover@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %86:state, %89:x.xmm0, %23:state
     %92:x.vr128[x.xmm3] = x.VMOVAPSrr %91:x.vr128
     %93:state, %94:x.vr128[x.xmm1] = x.VMOVSDrm [@const.cold_loop_no_hot_call.f64.4000000000000000@RIPREL] %10:state
     %95:state, %96:x.vr128[x.xmm0] = x.VMOVUPSrm [16(#2)] %23:state, %88:contents(stack.3), %21:x.gr64
@@ -344,7 +344,7 @@ func @cold_loop_no_hot_call scheduled registers_assigned frame_layouted frame_lo
 //   ^cold_recover(%34:state):
 //     %35:state, %36:contents(stack.3) = x.VMOVUPSmr [16(#2)] %23:state, %56:x.vr128, %21:x.gr64
 //     %37:x.vr128[x.xmm0] = x.VMOVAPSrr %53:x.vr128
-//     %38:state, %39:x.xmm0 = x.CALL64pcrel32 [@recover@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %34:state, %37:x.xmm0, %23:state
+//     %38:state, %39:x.xmm0 = x.CALL64pcrel32 [@recover@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %34:state, %37:x.xmm0, %23:state
 //     %40:x.vr128[x.xmm3] = x.VMOVAPSrr %39:x.vr128
 //     %41:state, %42:x.vr128[x.xmm1] = x.VMOVSDrm [@const.cold_loop_no_hot_call.f64.4000000000000000@RIPREL] %10:state
 //     %43:state, %44:x.vr128[x.xmm0] = x.VMOVUPSrm [16(#2)] %23:state, %36:contents(stack.3), %21:x.gr64

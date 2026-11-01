@@ -23,7 +23,7 @@ func @sieve_count scheduled {
     x.JMP_1
     > ^header %0, %14, %12
   ^exit.0(%15:state, %16:x.gr64):
-    %17:state = x.CALL64pcrel32 [@observe@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %15:state, %11:state
+    %17:state = x.CALL64pcrel32 [@observe@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %15:state, %11:state
     %18:state = x.MOV32mr [(#2)] %17:state, %16:x.gr64<sub_32bit>, %3:x.gr64
     x.RET64
     > ^exit %18, %4, %5, %6, %7, %8, %9, %10

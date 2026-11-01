@@ -25,7 +25,7 @@ func @call_extend {
 //     %9:state = g.frame_setup %0:state
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.ADD32rr %14:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
 //     %12:x.gr64<sub_32bit> = x.MOVSX32rr8 %10:x.gr64<sub_8bit>
-//     %13:state, %14:x.rax = x.CALL64pcrel32 [@callee@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %9:state
+//     %13:state, %14:x.rax = x.CALL64pcrel32 [@callee@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %9:state
 //     x.RET64
 //     > ^exit %13, %12, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):

@@ -49,7 +49,7 @@ func @normal {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.frame_setup %0:state
 //     %10:x.gr64 = x.LEA64r [1(#0)] %12:x.gr64
-//     %11:state, %12:x.rax = x.CALL64m [@sink@GOTPCREL, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %9:state
+//     %11:state, %12:x.rax = x.CALL64m [@sink@GOTPCREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %9:state
 //     x.RET64
 //     > ^exit %11, %10, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
@@ -156,7 +156,7 @@ func @tail_frame {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.frame_setup %0:state
 //     %10:x.gr64 = x.LEA64r [(#0,#1)] %12:x.gr64, %1:x.gr64
-//     %11:state, %12:x.rax = x.CALL64pcrel32 [@plain@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %9:state
+//     %11:state, %12:x.rax = x.CALL64pcrel32 [@plain@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %9:state
 //     %13:state, %14:x.rax = x.TAILJMPm64 [@sink@GOTPCREL] %11:state, %10:x.rdi, %9:state
 //     > ^exit %13, %14, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
@@ -208,14 +208,14 @@ func @invoked {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.frame_setup %0:state
 //     %10:x.gr64 = g.arbitrary [x.gr64]
-//     %11:state, %12:x.rax = x.CALL64m_INVOKE [@sink@GOTPCREL, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3, probabilities=(0x7ffff800, 0x00000800)] %0:state, %1:x.rdi, %9:state
+//     %11:state, %12:x.rax = x.CALL64m_INVOKE [@sink@GOTPCREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3, probabilities=(0x7ffff800, 0x00000800)] %0:state, %1:x.rdi, %9:state
 //     > ^done %11, %12
 //     > ^unwind.pad %11, %10
 //   ^done(%13:state, %14:x.rax):
 //     x.RET64
 //     > ^exit %13, %14, %2, %3, %4, %5, %6, %7, %8
 //   ^unwind(%15:state, %16:x.gr64):
-//     %17:state = x.CALL64m [@_Unwind_Resume@GOTPCREL, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %15:state, %16:x.rdi, %9:state
+//     %17:state = x.CALL64m [@_Unwind_Resume@GOTPCREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %15:state, %16:x.rdi, %9:state
 //     %18:state = x.TRAP_KEEP %17:state, %4:x.gr64, %8:x.gr64, %7:x.gr64, %6:x.gr64, %5:x.gr64, %3:x.gr64
 //   ^unwind.pad(%19:state, %20:x.rax) landing_pad(cleanup):
 //     x.JMP_1
@@ -240,7 +240,7 @@ func @copy {
 // func @copy {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = g.frame_setup %0:state
-//     %12:state, %13:x.rax = x.CALL64m [@memcpy@GOTPCREL, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %11:state
+//     %12:state, %13:x.rax = x.CALL64m [@memcpy@GOTPCREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %11:state
 //     x.RET64
 //     > ^exit %12, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%14:state, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
@@ -263,7 +263,7 @@ func @move {
 // func @move {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = g.frame_setup %0:state
-//     %12:state, %13:x.rax = x.CALL64m [@memmove@GOTPCREL, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %11:state
+//     %12:state, %13:x.rax = x.CALL64m [@memmove@GOTPCREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %11:state
 //     x.RET64
 //     > ^exit %12, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%14:state, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
@@ -287,7 +287,7 @@ func @fill {
 // func @fill {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = g.frame_setup %0:state
-//     %12:state, %13:x.rax = x.CALL64m [@memset@GOTPCREL, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %14:x.rsi, %3:x.rdx, %11:state
+//     %12:state, %13:x.rax = x.CALL64m [@memset@GOTPCREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %14:x.rsi, %3:x.rdx, %11:state
 //     %14:x.gr64<sub_32bit> = x.MOVZX32rr8 %2:x.gr64<sub_8bit>
 //     x.RET64
 //     > ^exit %12, %4, %5, %6, %7, %8, %9, %10

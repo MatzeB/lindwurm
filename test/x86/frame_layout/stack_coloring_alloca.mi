@@ -87,9 +87,9 @@ func @marked_locals scheduled registers_assigned {
   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
     %8:state = g.frame_setup %0:state
     %9:x.gr64[x.rdi] = x.LEA64r [a] %8:state
-    %10:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %9:x.rdi, %8:state
+    %10:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %9:x.rdi, %8:state
     %11:x.gr64[x.rdi] = x.LEA64r [b] %8:state
-    %12:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %10:state, %11:x.rdi, %8:state
+    %12:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %10:state, %11:x.rdi, %8:state
     x.RET64
     > ^exit %12, %1, %2, %3, %4, %5, %6, %7
   ^exit(%13:state, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
@@ -103,9 +103,9 @@ func @marked_locals scheduled registers_assigned {
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:state = g.frame_setup %0:state
 //     %9:x.gr64[x.rdi] = x.LEA64r [a] %8:state
-//     %10:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %9:x.rdi, %8:state
+//     %10:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %9:x.rdi, %8:state
 //     %11:x.gr64[x.rdi] = x.LEA64r [b] %8:state
-//     %12:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %10:state, %11:x.rdi, %8:state
+//     %12:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %10:state, %11:x.rdi, %8:state
 //     x.RET64
 //     > ^exit %12, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%13:state, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):

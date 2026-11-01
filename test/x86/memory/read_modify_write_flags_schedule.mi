@@ -12,7 +12,7 @@ func @decrement_then_call {
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:state = g.frame_setup %0:state
     %10:state, %11:x.eflags = x.ADD64mi32 [(#1), -1] %0:state, %1:x.gr64
-    %12:state = x.CALL64pcrel32 [@clobber@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %10:state, %9:state
+    %12:state = x.CALL64pcrel32 [@clobber@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %10:state, %9:state
     x.JCC_1 [$x.equal] %11:x.eflags
     > ^zero %12
     > ^other %12
@@ -33,7 +33,7 @@ func @decrement_then_call {
 //     %10:state, %11:x.gr64 = x.MOV64rm [(#1)] %0:state, %1:x.gr64
 //     %12:x.gr64, %13:x.eflags = x.ADD64ri32 [-1] %11:x.gr64
 //     %14:state = x.MOV64mr [(#2)] %10:state, %12:x.gr64, %1:x.gr64
-//     %15:state = x.CALL64pcrel32 [@clobber@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %14:state, %9:state
+//     %15:state = x.CALL64pcrel32 [@clobber@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %14:state, %9:state
 //     %16:x.gr64, %17:x.eflags = x.ADD64ri32 [-1] %11:x.gr64
 //     x.JCC_1 [$x.equal] %17:x.eflags
 //     > ^zero %15

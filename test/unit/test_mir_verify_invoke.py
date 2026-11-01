@@ -12,7 +12,7 @@ from mir.verify import MIVerifyContext, check_function
 from test.mir.fixtures import parse_mir_fragment
 
 CLOBBERS = (
-    "0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3"
+    "0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3"
 )
 
 MIR = f"""

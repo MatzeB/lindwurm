@@ -20,7 +20,7 @@ func @swap_loop scheduled {
     > ^exit %15, %4, %5, %6, %7, %8, %9, %10
   ^loop(%16:state, %17:x.gr64, %18:x.vr128):
     %19:x.vr128 = x.VSHUFPDrri [1] %18:x.vr128, %18:x.vr128
-    %20:state = x.CALL64pcrel32 [@clobber@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %11:state
+    %20:state = x.CALL64pcrel32 [@clobber@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %11:state
     %21:x.gr64<sub_32bit>, %22:x.eflags = x.ADD32ri [4294967295] %17:x.gr64<sub_32bit>
     x.JCC_1 [$x.equal] %22:x.eflags
     > ^exit.0 %20
@@ -51,7 +51,7 @@ func @swap_loop scheduled {
 //   ^loop(%25:state, %26:x.gr64<sub_32bit>[x.r15], %27:x.vr128[x.xmm0]):
 //     %28:x.vr128[x.xmm0] = x.VSHUFPDrri [1] %27:x.vr128, %27:x.vr128
 //     %29:state = x.VMOVUPSmr [stack.1] %11:state, %28:x.vr128
-//     %30:state = x.CALL64pcrel32 [@clobber@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %25:state, %11:state
+//     %30:state = x.CALL64pcrel32 [@clobber@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %25:state, %11:state
 //     %31:x.gr64<sub_32bit>[x.r15], %32:x.eflags = x.ADD32ri [4294967295] %26:x.gr64<sub_32bit>
 //     x.JCC_1 [$x.equal] %32:x.eflags
 //     > ^exit.0 %30

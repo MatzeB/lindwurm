@@ -80,7 +80,7 @@ func @nested_lookup scheduled {
     x.JMP_1
     > ^next %41
   ^bad2(%42:state):
-    %43:state, %44:x.rax = x.CALL64pcrel32 [@err@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %42:state, %13:x.rdi, %47:x.rsi, %10:state
+    %43:state, %44:x.rax = x.CALL64pcrel32 [@err@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %42:state, %13:x.rdi, %47:x.rsi, %10:state
     x.JMP_1
     > ^check %43
   ^"frame"(%45:state):
@@ -95,7 +95,7 @@ func @nested_lookup scheduled {
     x.JMP_1
     > ^next %50
   ^bad(%52:state):
-    %53:state, %54:x.rax = x.CALL64pcrel32 [@err@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %52:state, %12:x.rdi, %33:x.rsi, %10:state
+    %53:state, %54:x.rax = x.CALL64pcrel32 [@err@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %52:state, %12:x.rdi, %33:x.rsi, %10:state
     x.JMP_1
     > ^"frame" %53
   ^exit(%55:state, %56:x.rax, %57:x.rsp, %58:x.rbx, %59:x.rbp, %60:x.r12, %61:x.r13, %62:x.r14, %63:x.r15):
@@ -194,7 +194,7 @@ func @nested_lookup scheduled {
 //   ^bad2(%76:state):
 //     %77:x.gr64[x.rdi] = x.LEA64r [@msg2@RIPREL]
 //     %78:x.gr64[x.rsi] = x.MOV64rr %37:x.gr64
-//     %79:state, %80:x.rax = x.CALL64pcrel32 [@err@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %76:state, %77:x.rdi, %78:x.rsi, %10:state
+//     %79:state, %80:x.rax = x.CALL64pcrel32 [@err@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %76:state, %77:x.rdi, %78:x.rsi, %10:state
 //     x.JMP_1
 //     > ^check %79
 //   ^"frame"(%81:state):
@@ -211,7 +211,7 @@ func @nested_lookup scheduled {
 //   ^bad(%88:state):
 //     %89:x.gr64[x.rdi] = x.LEA64r [@msg1@RIPREL]
 //     %90:x.gr64[x.rsi] = x.MOV64rr %51:x.gr64
-//     %91:state, %92:x.rax = x.CALL64pcrel32 [@err@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %88:state, %89:x.rdi, %90:x.rsi, %10:state
+//     %91:state, %92:x.rax = x.CALL64pcrel32 [@err@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %88:state, %89:x.rdi, %90:x.rsi, %10:state
 //     x.JMP_1
 //     > ^"frame" %91
 //   ^exit(%93:state, %94:x.rax, %95:x.rsp, %96:x.rbx, %97:x.rbp, %98:x.r12, %99:x.r13, %100:x.r14, %101:x.r15):

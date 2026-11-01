@@ -29,7 +29,7 @@ func @loop_call_args scheduled {
     %26:x.vr128 = x.ADDSDrr %25:x.vr128, %1:x.vr128
     %27:x.vr128 = x.ADDSDrr %23:x.vr128, %23:x.vr128
     %28:x.vr128 = x.ADDSDrr %27:x.vr128, %2:x.vr128
-    %29:state, %30:x.xmm0 = x.CALL64pcrel32 [@hypot@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %18:state, %26:x.xmm0, %28:x.xmm1, %11:state
+    %29:state, %30:x.xmm0 = x.CALL64pcrel32 [@hypot@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %18:state, %26:x.xmm0, %28:x.xmm1, %11:state
     %31:x.eflags = x.UCOMISDrr %14:x.vr128, %30:x.vr128
     x.JCC_1 [$x.float_above] %31:x.eflags
     > ^loop.cond.split %29
@@ -91,7 +91,7 @@ func @loop_call_args scheduled {
 //     %46:x.vr128[x.xmm1] = x.MOVAPSrr %44:x.vr128
 //     %47:state = x.MOVUPSmr [stack.3] %11:state, %44:x.vr128
 //     %48:state = x.MOVUPSmr [stack.4] %11:state, %40:x.vr128
-//     %49:state, %50:x.xmm0 = x.CALL64pcrel32 [@hypot@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %26:state, %45:x.xmm0, %46:x.xmm1, %11:state
+//     %49:state, %50:x.xmm0 = x.CALL64pcrel32 [@hypot@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %26:state, %45:x.xmm0, %46:x.xmm1, %11:state
 //     %51:state, %52:x.vr128[x.xmm1] = x.MOVSDrm [@const.loop_call_args.f64.4010000000000000@RIPREL] %12:state
 //     %53:x.eflags = x.UCOMISDrr %52:x.vr128, %50:x.vr128
 //     x.JCC_1 [$x.float_above] %53:x.eflags

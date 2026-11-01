@@ -44,7 +44,7 @@ func @sum {
     x.JMP_1
     > ^next %27
   ^cold(%29:state):
-    %30:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %29:state, %16:x.rdi, %10:state
+    %30:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %29:state, %16:x.rdi, %10:state
     x.JMP_1
     > ^next %30
   ^exit(%31:state, %32:x.rax, %33:x.rsp, %34:x.rbx, %35:x.rbp, %36:x.r12, %37:x.r13, %38:x.r14, %39:x.r15):
@@ -83,7 +83,7 @@ func @sum {
 //     x.JMP_1
 //     > ^next %27
 //   ^cold(%29:state):
-//     %30:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %29:state, %14:x.rdi, %10:state
+//     %30:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %29:state, %14:x.rdi, %10:state
 //     x.JMP_1
 //     > ^next %30
 //   ^exit(%31:state, %32:x.rax, %33:x.rsp, %34:x.rbx, %35:x.rbp, %36:x.r12, %37:x.r13, %38:x.r14, %39:x.r15):

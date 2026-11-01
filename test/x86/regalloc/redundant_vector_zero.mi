@@ -177,7 +177,7 @@ func @join scheduled registers_assigned {
 func @call_clobber scheduled registers_assigned {
   ^entry(%s:state):
     %a:x.vr128[x.xmm0] = x.V_SET0
-    %cs:state = x.CALL64pcrel32 [@external@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state
+    %cs:state = x.CALL64pcrel32 [@external@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state
     %b:x.vr128[x.xmm0] = x.V_SET0
     x.RET64
     > ^exit %cs, %b
@@ -187,7 +187,7 @@ func @call_clobber scheduled registers_assigned {
 // func @call_clobber scheduled registers_assigned {
 //   ^entry(%s:state):
 //     %a:x.vr128[x.xmm0] = x.V_SET0
-//     %cs:state = x.CALL64pcrel32 [@external@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state
+//     %cs:state = x.CALL64pcrel32 [@external@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state
 //     %b:x.vr128[x.xmm0] = x.V_SET0
 //     x.RET64
 //     > ^exit %cs, %b

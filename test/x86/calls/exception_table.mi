@@ -13,22 +13,22 @@ func @rich scheduled registers_assigned frame_layouted frame_lowered blocks_layo
     %9:x.gr64 = g.arbitrary [x.gr64]
     %10:state, %11:x.rsp = x.PUSH64r %0:state, %2:x.rsp, %9:x.gr64
     %12:x.gr64<sub_32bit>[x.rdi] = x.MOV32ri [1]
-    %13:state = x.CALL64pcrel32_INVOKE [@may_throw@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3, probabilities=(0x7ffff800, 0x00000800)] %0:state, %12:x.rdi, %10:state
+    %13:state = x.CALL64pcrel32_INVOKE [@may_throw@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3, probabilities=(0x7ffff800, 0x00000800)] %0:state, %12:x.rdi, %10:state
     > ^a %13
     > ^lp1.pad %13, %9
   ^a(%14:state):
     %15:x.gr64<sub_32bit>[x.rdi] = x.MOV32ri [2]
-    %16:state = x.CALL64pcrel32_INVOKE [@may_throw@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3, probabilities=(0x7ffff800, 0x00000800)] %14:state, %15:x.rdi, %10:state
+    %16:state = x.CALL64pcrel32_INVOKE [@may_throw@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3, probabilities=(0x7ffff800, 0x00000800)] %14:state, %15:x.rdi, %10:state
     > ^b %16
     > ^lp2.pad %16, %9
   ^b(%17:state):
     %18:x.gr64<sub_32bit>[x.rdi] = x.MOV32ri [3]
-    %19:state = x.CALL64pcrel32_INVOKE [@may_throw@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3, probabilities=(0x7ffff800, 0x00000800)] %17:state, %18:x.rdi, %10:state
+    %19:state = x.CALL64pcrel32_INVOKE [@may_throw@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3, probabilities=(0x7ffff800, 0x00000800)] %17:state, %18:x.rdi, %10:state
     > ^c %19
     > ^lp3.pad %19, %9
   ^c(%20:state):
     %21:x.gr64<sub_32bit>[x.rdi] = x.MOV32ri [4]
-    %22:state = x.CALL64pcrel32_INVOKE [@may_throw@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3, probabilities=(0x7ffff800, 0x00000800)] %20:state, %21:x.rdi, %10:state
+    %22:state = x.CALL64pcrel32_INVOKE [@may_throw@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3, probabilities=(0x7ffff800, 0x00000800)] %20:state, %21:x.rdi, %10:state
     > ^d %22
     > ^lp4.pad %22
   ^d(%23:state):
@@ -53,9 +53,9 @@ func @rich scheduled registers_assigned frame_layouted frame_lowered blocks_layo
   ^lp2(%44:state, %45:x.gr64[x.rax]):
     %46:x.gr64<sub_32bit>[x.rdi] = x.MOV32ri [2]
     %47:state, %48:contents(stack) = x.MOV64mr [0(#2)] %10:state, %45:x.gr64, %11:x.gr64
-    %49:state = x.CALL64pcrel32 [@sink@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %44:state, %46:x.rdi, %10:state
+    %49:state = x.CALL64pcrel32 [@sink@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %44:state, %46:x.rdi, %10:state
     %50:state, %51:x.gr64[x.rdi] = x.MOV64rm [0(#2)] %10:state, %48:contents(stack), %11:x.gr64
-    %52:state = x.CALL64pcrel32 [@_Unwind_Resume@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %49:state, %51:x.rdi, %10:state
+    %52:state = x.CALL64pcrel32 [@_Unwind_Resume@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %49:state, %51:x.rdi, %10:state
     %53:state = x.TRAP_KEEP %52:state, %4:x.gr64, %8:x.gr64, %7:x.gr64, %6:x.gr64, %5:x.gr64, %3:x.gr64
   ^lp3.pad(%54:state, %55:x.rdx) landing_pad(filter [@_ZTIi, @_ZTIc]):
     x.JMP_1
@@ -90,25 +90,25 @@ func @rich scheduled registers_assigned frame_layouted frame_lowered blocks_layo
 //     %9:x.gr64 = g.arbitrary [x.gr64]
 //     %10:state, %11:x.rsp = x.PUSH64r %0:state, %2:x.rsp, %9:x.gr64
 //     %12:x.gr64<sub_32bit>[x.rdi] = x.MOV32ri [1]
-//     %13:state = x.CALL64pcrel32_INVOKE [@may_throw@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3, probabilities=(0x7ffff800, 0x00000800)] %0:state, %12:x.rdi, %10:state
+//     %13:state = x.CALL64pcrel32_INVOKE [@may_throw@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3, probabilities=(0x7ffff800, 0x00000800)] %0:state, %12:x.rdi, %10:state
 //     // exception_table: lands at ^lp1.pad
 //     > ^a %13
 //     > ^lp1.pad %13, %9
 //   ^a(%14:state):
 //     %15:x.gr64<sub_32bit>[x.rdi] = x.MOV32ri [2]
-//     %16:state = x.CALL64pcrel32_INVOKE [@may_throw@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3, probabilities=(0x7ffff800, 0x00000800)] %14:state, %15:x.rdi, %10:state
+//     %16:state = x.CALL64pcrel32_INVOKE [@may_throw@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3, probabilities=(0x7ffff800, 0x00000800)] %14:state, %15:x.rdi, %10:state
 //     // exception_table: lands at ^lp2.pad
 //     > ^b %16
 //     > ^lp2.pad %16, %9
 //   ^b(%17:state):
 //     %18:x.gr64<sub_32bit>[x.rdi] = x.MOV32ri [3]
-//     %19:state = x.CALL64pcrel32_INVOKE [@may_throw@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3, probabilities=(0x7ffff800, 0x00000800)] %17:state, %18:x.rdi, %10:state
+//     %19:state = x.CALL64pcrel32_INVOKE [@may_throw@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3, probabilities=(0x7ffff800, 0x00000800)] %17:state, %18:x.rdi, %10:state
 //     // exception_table: lands at ^lp3.pad
 //     > ^c %19
 //     > ^lp3.pad %19, %9
 //   ^c(%20:state):
 //     %21:x.gr64<sub_32bit>[x.rdi] = x.MOV32ri [4]
-//     %22:state = x.CALL64pcrel32_INVOKE [@may_throw@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3, probabilities=(0x7ffff800, 0x00000800)] %20:state, %21:x.rdi, %10:state
+//     %22:state = x.CALL64pcrel32_INVOKE [@may_throw@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3, probabilities=(0x7ffff800, 0x00000800)] %20:state, %21:x.rdi, %10:state
 //     // exception_table: lands at ^lp4.pad
 //     > ^d %22
 //     > ^lp4.pad %22
@@ -136,9 +136,9 @@ func @rich scheduled registers_assigned frame_layouted frame_lowered blocks_layo
 //   ^lp2(%44:state, %45:x.gr64[x.rax]):
 //     %46:x.gr64<sub_32bit>[x.rdi] = x.MOV32ri [2]
 //     %47:state, %48:contents(stack) = x.MOV64mr [0(#2)] %10:state, %45:x.gr64, %11:x.gr64
-//     %49:state = x.CALL64pcrel32 [@sink@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %44:state, %46:x.rdi, %10:state
+//     %49:state = x.CALL64pcrel32 [@sink@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %44:state, %46:x.rdi, %10:state
 //     %50:state, %51:x.gr64[x.rdi] = x.MOV64rm [0(#2)] %10:state, %48:contents(stack), %11:x.gr64
-//     %52:state = x.CALL64pcrel32 [@_Unwind_Resume@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %49:state, %51:x.rdi, %10:state
+//     %52:state = x.CALL64pcrel32 [@_Unwind_Resume@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %49:state, %51:x.rdi, %10:state
 //     %53:state = x.TRAP_KEEP %52:state, %4:x.gr64, %8:x.gr64, %7:x.gr64, %6:x.gr64, %5:x.gr64, %3:x.gr64
 //   ^lp3.pad(%54:state, %55:x.rdx) landing_pad(filter [@_ZTIi, @_ZTIc]):
 //     // exception_table: action 1

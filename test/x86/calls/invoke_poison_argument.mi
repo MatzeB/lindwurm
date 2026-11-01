@@ -23,7 +23,7 @@ func @poison_argument scheduled {
     x.RET64
     > ^exit %12, %2, %3, %4, %5, %6, %7, %8
   ^loop(%13:state):
-    %14:state = x.CALL64r_INVOKE [0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %1:x.gr64, %11:x.rdi, %11:x.rsi, %10:x.rdx, %9:state
+    %14:state = x.CALL64r_INVOKE [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %1:x.gr64, %11:x.rdi, %11:x.rsi, %10:x.rdx, %9:state
     > ^loop_loop
     > ^lpad.pad %14
   ^loop_loop:
@@ -50,7 +50,7 @@ func @poison_argument scheduled {
 //   ^loop(%16:state, %17:x.gr64[x.r15]):
 //     %18:x.gr64<sub_32bit>[x.rdi] = x.MOV32ri [0]
 //     %19:x.gr64<sub_32bit>[x.rsi] = x.MOV32ri [0]
-//     %20:state = x.CALL64r_INVOKE [0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %17:x.gr64, %18:x.rdi, %19:x.rsi, %10:x.rdx, %9:state
+//     %20:state = x.CALL64r_INVOKE [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %17:x.gr64, %18:x.rdi, %19:x.rsi, %10:x.rdx, %9:state
 //     > ^loop_loop
 //     > ^lpad.pad %20
 //   ^loop_loop:

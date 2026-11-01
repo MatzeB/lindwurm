@@ -136,7 +136,7 @@ func @decrement_word_call {
 //     %11:x.gr64<sub_32bit> = x.MOV32ri [1]
 //     %12:state, %13:x.eflags = x.ADD16mi [(#1), 65535] %0:state, %1:x.gr64
 //     %14:x.gr64<sub_32bit> = x.MOV32ri [0]
-//     %15:state = x.CALL64pcrel32 [@change16@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %12:state, %1:x.rdi, %10:state
+//     %15:state = x.CALL64pcrel32 [@change16@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %12:state, %1:x.rdi, %10:state
 //     x.JCC_1 [$x.equal] %13:x.eflags
 //     > ^yes %15
 //     > ^no %15

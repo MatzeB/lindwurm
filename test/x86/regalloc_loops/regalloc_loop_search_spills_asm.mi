@@ -56,7 +56,7 @@ func @boyer_moore scheduled {
   ^bb5(%29:state):
     %30:x.gr64 = x.MOVSX64rr32 %36:x.gr64<sub_32bit>
     %31:x.gr64 = x.LEA64r [(#0,#1)] %1:x.gr64, %30:x.gr64
-    %32:state, %33:x.rax = x.CALL64pcrel32 [@bcmp@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %29:state, %3:x.rdi, %31:x.rsi, %18:x.rdx, %13:state
+    %32:state, %33:x.rax = x.CALL64pcrel32 [@bcmp@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %29:state, %3:x.rdi, %31:x.rsi, %18:x.rdx, %13:state
     %34:x.eflags = x.CMP32rr %36:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
     x.JCC_1 [$x.less, probabilities=(0x42000000, 0x3e000000)] %34:x.eflags
     > ^bb5.cond.split %32
