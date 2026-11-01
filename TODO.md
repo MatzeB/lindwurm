@@ -446,7 +446,11 @@ doc/benchmark_log.md.
 - MULX folds no volatile factor load, which llc does where the width stays,
   and no load with a store before the product, which llc hoists the MULX
   over. A factor in RDX is chosen at selection only: the allocator cannot
-  commute MULX's fixed RDX operand with its other factor.
+  commute MULX's fixed RDX operand with its other factor. A factor shared
+  by several products, a limb of a schoolbook multiplication, would better
+  stay in RDX than each of its partners be copied there: OpenSSL's curve448
+  `sc_montmul` needs a copy per product and two more spill slots with MULX
+  than with MUL, as llc's code does too.
 - BZHI: `x & zext(mask32)` of an i64 `x`, a mask computed in 32 bits, is a
   32-bit BZHI of `x` in llc, through a narrowing combine we lack. A guard
   `n >= width ? x : x & mask` could be the BZHI alone where `n` is known

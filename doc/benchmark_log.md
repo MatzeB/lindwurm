@@ -48,6 +48,46 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-10-31: BMI2 selections, executed instructions
+
+`claude_3_bmi2` (`fff9429a`..`0d29fd97`) against its base `4c33ab83`, llpc
+both, from the same `clang -O3 -march=native` IR of the flake's LLVM
+23.1.0 on the i5-1340P (Raptor Lake, BMI2): `llvm.pdep`/`llvm.pext` as
+PDEP/PEXT, MULX for unsigned 64x64 products, RORX from memory, and BZHI
+for every mask of low bits llc matches. Executed instructions by
+DynamoRIO, one position; every run matched its reference
+(`Shootout/methcall` failed to build with clang on both sides).
+
+The default selection of 125 programs is unchanged, executed and static:
+none of them has a wide unsigned product, a rotated load or a mask of low
+bits in the new forms. The SPEC 2006 redistributable suite, test and
+train inputs:
+
+| Workload | base | new | change |
+|---|---:|---:|---:|
+| 403.gcc/test.cccp | 4,154,602,367 | 4,154,601,617 | -750 |
+| 403.gcc/train.integrate | 3,020,631,736 | 3,020,631,426 | -310 |
+| 462.libquantum/test.33_5 | 131,264,840 | 131,038,900 | -0.17% |
+| 462.libquantum/train.143_25 | 4,864,809,582 | 4,857,927,042 | -0.14% |
+
+The workloads of 445.gobmk and 456.hmmer are unchanged. Of 8 changed
+functions none is longer: libquantum's `quantum_swaptheleads` (-1.3%)
+keeps the low bits of a state with BZHI instead of a `mov` and an `and`,
+403.gcc's `lshift_double` (-5.9%) and `extract_left_shift` (-1.5%) build
+their masks with BZHI, and `lex_string` changes its code but not its count.
+
+Compiled with both, 200 files of the cached benchmark IR (the 89 with the
+most i128 products, constant funnels and low-bit masks, the rest random)
+give byte-identical assembly with `-bmi2` in their target features. With
+BMI2, 12 files change in 15 functions, 14 shorter (static instructions):
+OpenSSL's `ossl_x25519` (3,126 to 2,783), curve448's `ossl_gf_mul` (-44),
+`ossl_gf_sqr` (-24) and `ossl_gf_mulw_unsigned` (-18) and `fe51_mul`
+(-15) by MULX, zlib's `inflate` (-42) by BZHI, zstd's `ZSTD_XXH32_digest`
+and ClamAV's `LAME_decrypt` (-4 each). curve448's `sc_montmul` is 4 longer
+with two more spill slots: each limb of one factor is copied into RDX for
+the products it shares with the other factor's limbs, as in llc's code
+(TODO.md, "BMI2: what is left").
+
 ## 2026-10-31: VPMULLQ, VPROL/VPROR and constant funnel shifts
 
 `claude11_avx512_mulrot` (`0c7d67c5`, with the vzeroupper fix `f07ae536`
