@@ -48,6 +48,121 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-11-01: full round, llpc against llc -O3 on main 919dcbac
+
+The second full round of the LLVM 23 series, the first with the
+compilerbench suites: llpc on main `919dcbac` (the BMI2 selections) from a
+pinned worktree against llc 23.1.0 `-O3`, the IR from clang 23.1.0 `-O3
+-march=native` (raptorlake), no clang or gcc configuration;
+`~/dev/compilerbench` at `243e31d` for zstd, SPEC 2006 redist, zlib, bzip2,
+xz, function, openssl, cpython (all its units compile with llpc now) and
+the headless Doom and Quake 2 ports of `noncommercial/`. The method is the
+10-29 round's, except that DynamoRIO ran on CPUs 0-3 with `-j 4`:
+DynamoRIO and `--code-bytes` first under `nice`, then perf of user-space
+events, `-r 3`, four code positions, pinned to P-core CPU 2 with its
+sibling idle, `-j 1`, every sample fresh, each batch started at a
+one-minute load below 2 (0.94-1.33 at the starts, 1.71 for openssl right
+after the last DynamoRIO run; other agents were kept off). DynamoRIO was
+stopped during openssl to use a quiet window, and finished after the perf
+batches of the suites it had done; Misc/flops-8, whose llc samples had
+seen the sibling busy for 56% in the first batch, was timed again at the
+end (17%, 0% spread). State `~/bench_state_claude3_round`, deleted;
+scripts, outputs, loads, gzipped JSON, `summary.txt`, `diff_*.txt` and
+the page `round_full.html` are in `~/bench_reports_keep/claude3_round/`.
+DynamoRIO runs `run-15o7mxuf` (LLVM), `run-5fnsq670` (zstd), `run-fi7kluph`
+(SPEC), `run-pziymlzs`, `run-x3g356ye`, `run-o2tooii0`, `run-e0bc3qlm`,
+`run-w9qfynbr`, `run-ibvn4phf`, `run-k00wfmje`, `run-3pxqo1lj` (zlib,
+bzip2, xz, function, openssl, Doom, Quake 2, cpython).
+
+```sh
+C="-c llpc=llpc:$WORKTREE -c llc"
+nice -n 19 taskset -c 0-3 .venv/bin/python scripts/bench.py --state $ST \
+  $C -e '' --profile-summary --summary-top 0 -j 4 --code-bytes \
+  --code-size all      # and --external-flake NAME=~/dev/compilerbench/NAME
+T="-r 3 --offsets 4 --all-offsets --cpu 2"
+.venv/bin/python scripts/bench.py --state $ST $C $T -j 1 --remeasure-perf \
+  --include-unsuitable --code-size all NAMES...  # each batch at load < 2
+nice -n 19 taskset -c 0-3 .venv/bin/python scripts/bench.py --state $ST \
+  $C $T -j 4 --profile --profile-summary --summary-top 10 --code-bytes \
+  --code-size all --json agg_llvm.json      # every suite from the cache
+.venv/bin/python scripts/bench_diff.py dynamic $ST/work/run-15o7mxuf \
+  --a llc --b llpc --top 40 --exact --json diff_llvm.json  # each suite
+```
+
+Ratios llc / llpc (above 1 where llpc does better), the geometric mean of
+the per-workload ratios and, in brackets, the ratio of the totals;
+instructions are the executable's (DynamoRIO, every workload that passed),
+cycles the timed workloads (LLVM's 65 timed entries, SPEC's 11 train
+workloads, all of the others), static code bytes once per program:
+
+| Suite | instructions | n | cycles | n | code bytes | programs |
+|---|---:|---:|---:|---:|---:|---:|
+| LLVM test-suite | 0.9968 [1.0115] | 290 | 1.0188 [1.0064] | 65 | 0.9020 [0.8881] | 287 |
+| zstd | 1.0124 [1.0203] | 4 | 1.0082 [1.0110] | 4 | 0.8203 | 1 |
+| SPEC 2006 redist | 1.0328 [1.0159] | 21 | 1.0188 [0.9785] | 11 | 0.8620 [0.8208] | 4 |
+| zlib | 1.0263 [1.0191] | 4 | 0.9840 [0.9907] | 4 | 0.8215 | 1 |
+| bzip2 | 0.9868 [0.9784] | 3 | 1.0811 [1.0827] | 3 | 0.8370 | 1 |
+| xz | 1.0422 [1.0377] | 5 | 1.0190 [1.0145] | 5 | 0.8229 | 1 |
+| function | 1.1090 [1.1426] | 39 | 1.0872 [1.1026] | 39 | 0.8854 [0.8916] | 13 |
+| openssl | 0.9518 [0.9524] | 22 | 0.9663 [0.9290] | 22 | 0.7964 | 1 |
+| Doom, headless | 1.0029 [1.0029] | 2 | 0.9738 [0.9738] | 2 | 0.9080 | 1 |
+| Quake 2, headless | 0.9947 [0.9946] | 2 | 0.9784 [0.9790] | 2 | 0.8904 | 1 |
+| cpython | 0.9254 [0.9193] | 26 | 0.9352 [0.9375] | 26 | 0.7476 | 1 |
+| all | 1.0023 [1.0374] | 418 | 1.0131 [1.0308] | 183 | 0.8988 [0.8533] | 312 |
+
+**Against 10-29**, over the workloads in both rounds: the LLVM test-suite's
+instructions 0.9968 (was 0.9948, 288 workloads), its 65 timed workloads'
+cycles 1.0188 (1.0115); zstd 1.0124 and 1.0082 (1.0121, 1.0076); SPEC's
+instructions 1.0328 (1.0114), its train cycles 1.0188 (1.0143). Misc/mandel
+went from 0.6412 to 1.0780 in cycles (its false dependency is gone), and
+462.libquantum from 1.1020 to 1.3876 in instructions (1.5909 in cycles,
+was 1.5195); FreeBench/fourinarow, Stanford/Treesort, huffbench,
+Shootout-C++/strcat and kimwitu++ gain 6-13% in instructions. Down:
+huffbench's cycles 1.0002 (1.0491) though its instructions rose to
+1.0691 (0.9816), Trimaran/enc-rc4 1.0198 (1.0686), McCat/12-IOtest
+and BitBench/five11 by 2%.
+
+**Worst by cycles**: openssl's AES workloads at 0.8297-0.8583 (cbc, ctr,
+gcm), cpython's scimark-sor 0.8548, go 0.8906, scimark-montecarlo 0.8949,
+Shootout-C++/methcall 0.8982 (layout, same instructions). **By
+instructions**: Misc/evalloop 0.5084, openssl/aes-256-cbc 0.7766,
+cpython's unpack-list and unpack-tuple 0.79, Polybench deriche 0.8012,
+Trimaran/netbench-url 0.8338. **Wins** by cycles: 462.libquantum 1.5909,
+Shootout-C++/ackermann 1.5812, function's ack, takFP and tak 1.39-1.44,
+BenchmarkGame/recursive 1.2839, Trimaran/enc-md5 1.2689, openssl's SHA-1
+and SHA-256 hashes and HMACs 1.09-1.11, bzip2's decode 1.0957; function's
+tak executes 1.81 times fewer instructions, fib 1.41. Code bytes: llpc is
+larger everywhere but Misc/evalloop (1.4673), flops-5/-6/-8 (1.19-1.21),
+spectral-norm and Shootout/sieve (1.11); largest at BitBench/uuencode
+0.6170 and Misc/oourafft 0.6636.
+
+**Failures**: only Shootout/methcall, which clang 23 does not compile in
+either configuration (incompatible pointer types). ClamAV/clamscan and
+MiBench/consumer-typeset, failing with llpc on 10-29, pass.
+
+**Leads**, from `bench_diff.py dynamic`, largest instruction excesses of
+llpc:
+
+- cpython's `_PyEval_EvalFrameDefault` executes 23-32% more instructions in
+  every workload, most of the suite's loss: moves +9-12% of the function,
+  lea +6-8%, loads based on rbp (a general register there) +9-10%,
+  zeroing and direct jumps, while pushes and pops shrink. Lua's
+  `luaV_execute` (+7.9%, stack stores and rbp-based loads) is the same
+  interpreter shape; `sre_ucs1_match` shows the same classes.
+- openssl's `AES_encrypt` (the C T-table code) executes 29% more, all of
+  it vector instructions: both builds look the tables up with AVX2 gathers
+  from the vectorized IR, llc with 32-bit indices after a `vpshufb`
+  (`vpgatherdd`), llpc with indices widened to 64 bits (`vpmovzxdq`,
+  `vpgatherqd`) and the bytes extracted by shifts, masks and `vpshufd`.
+- openssl's `bn_mul_add_words` (+11%): llc adds into memory and consumes
+  the carry from the flags (`adc`, `cmovb`) where llpc loads, adds, stores
+  and materializes the carry with `setb` and a zeroing, with twice the
+  register moves.
+- Recurring: Polybench nussinov `main` (moves, jumps), Misc/evalloop
+  `eval`, gobmk's stack traffic (`incremental_order_moves`,
+  `compute_connection_distances`, `fastlib`), bzip2's `BZ2_decompress`
+  (stack loads), scimark2's `SOR_execute` and `LU_factor`.
+
 ## 2026-11-01: xmm16 to xmm31 under AVX-512
 
 `claude11_float_invariants` (`4c18ab79`, calls clobber xmm16 to xmm31;
