@@ -3493,7 +3493,7 @@ def _delete_dead_phis(header: BasicBlock) -> None:
             if cycle is None:
                 continue
             members = set(cycle)
-            feeding = [
+            feeding: list[Value] = [
                 operand
                 for instruction in cycle
                 for operand in instruction.operands
