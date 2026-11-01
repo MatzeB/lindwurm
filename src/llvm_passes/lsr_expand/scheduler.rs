@@ -304,34 +304,10 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                             continue;
                         }
                     }
-                    // Keep the base recurrence for ordinary post reads, so
-                    // pre/post users share its PHI and read the update as in
-                    // Python's phi_for/_add_rec. Rebase only when computing
-                    // that update would retain a cancelled poison dependency
-                    // in the first value, or when the shifted recurrence is
-                    // already available and avoids allocating another PHI.
-                    if let Some((shifted, preserves_start)) = shifted
-                        && !preserves_start
-                    {
-                        let Kind::Counter { header, .. } = node.kind else {
-                            unreachable!()
-                        };
-                        let mut options = self.options[key.options].clone();
-                        options.post_increment.remove(&header);
-                        let option = self
-                            .options
-                            .iter()
-                            .position(|known| known == &options)
-                            .unwrap_or_else(|| {
-                                let id = self.options.len();
-                                self.options.push(options);
-                                id
-                            });
-                        let child = self.key(shifted, key.before, option)?;
-                        work.push(Work::Finish(key, Action::Alias(child)));
-                        work.push(Work::Visit(child));
-                        continue;
-                    }
+                    // Python keeps the base recurrence for post reads, even
+                    // where the shifted start cancels a term (as LLVM does):
+                    // a counter {a - s,+,s} read after its increment starts at
+                    // a - s rather than being rebased to start at a.
                     let (action, children) = if let Kind::Counter {
                         header,
                         start,
