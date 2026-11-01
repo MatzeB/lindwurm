@@ -46,8 +46,11 @@ instruction's patterns, or guesses all three for one without patterns;
 only the instruction descriptions hold the result. make_instruction_defs.py
 gives every instruction at least those effects, and with them state
 (`apply_llvm_effects()`), except the few in its NO_STATE table, each with
-the reason the backend orders it otherwise; generation fails for a NO_STATE
-entry LLVM gives no effects and for an instruction it does not describe. A
+the reason the backend orders it otherwise, and those of LOAD_ONLY, pseudos
+for which LLVM guesses side effects though they only load; generation fails
+for a NO_STATE entry LLVM gives no effects, a LOAD_ONLY entry it gives
+anything but a load with side effects, and for an instruction it does not
+describe. A
 change to flake.nix or flake.lock rebuilds everything; build/x86-tables.stamp
 records when the flake was last built, since files in the Nix store all carry
 the same 1970 timestamp. The flake also holds the pinned compilers and

@@ -66,6 +66,7 @@ from .gen.instructions import (
     I_V_SET0,
     I_V_SETALLONES,
     I_MOV32r0,
+    I_MULX64Hrm,
     I_MULX64Hrr,
     I_TLS_addr64,
     I_TLS_base_addr64,
@@ -749,6 +750,7 @@ _PSEUDO_ASMSTRINGS: dict[MIOperationName, str] = {
     # When both destinations are the same, MULX retains the high half.
     # LLVM's high-only pseudo avoids allocating a dead low-half result.
     I_MULX64Hrr: "mulx{q}\t{$src, $dst, $dst|$dst, $dst, $src}",
+    I_MULX64Hrm: "mulx{q}\t{$src, $dst, $dst|$dst, $dst, $src}",
     # The general dynamic sequence is padded to 16 bytes, which is what lets
     # the linker relax it into another model in place; local dynamic needs no
     # padding (System V x86-64 TLS ABI, as LLVM's X86MCInstLower).

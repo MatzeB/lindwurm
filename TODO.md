@@ -186,8 +186,8 @@ each diagnosed by name and width now:
 OpenSSL's `fe51_mul` gives a concrete full-product/zero-limb priority:
 zero-extended operands currently retain `imul $0` upper cross products and
 recompute a low product separately from the full multiply. Simplify the zero
-limbs before selection and share low/high results; evaluate BMI2 `mulx` after
-that. This should remove work before register allocation. The reduced IR is
+limbs before selection and share low/high results; under BMI2 the products
+are `mulx` now. This should remove work before register allocation. The reduced IR is
 `~/dev/compilerbench/openssl/reproducers/zext-product.ll`; the official OpenSSL
 entry in `doc/benchmark_log.md` records matched assembly and weighted evidence.
 
@@ -443,6 +443,10 @@ doc/benchmark_log.md.
 - Vector `llvm.pdep`/`llvm.pext` (clang's `__builtin_elementwise_pdep`) are
   not selected: LLVM unrolls them to scalar PDEP/PEXT under BMI2, and else
   expands them lane-wise. Scalar ones are done.
+- MULX folds no volatile factor load, which llc does where the width stays,
+  and no load with a store before the product, which llc hoists the MULX
+  over. A factor in RDX is chosen at selection only: the allocator cannot
+  commute MULX's fixed RDX operand with its other factor.
 
 ## Division by constants: what is left
 

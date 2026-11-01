@@ -512,7 +512,8 @@ would not import. The `.t` files need bash, `cc` and grep (`grep -qw flag
   builds. An instruction gets at least the memory and
   side effects LLVM infers for it (from `-gen-instr-info`), and with them
   state; one that should not take state goes into `NO_STATE` in
-  `x86/llvmtables/make_instruction_defs.py` with the reason.
+  `x86/llvmtables/make_instruction_defs.py` with the reason, and a pseudo
+  LLVM guesses side effects for that only loads into `LOAD_ONLY`.
 
 ## Git history
 

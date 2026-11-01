@@ -6,9 +6,14 @@ from __future__ import annotations
 
 import pytest
 
+from mir.mioperation import AntiDependencyState
 from x86.gen import instructions as ins
 from x86.llvmtables.instruction_flags import parse
-from x86.llvmtables.make_instruction_defs import NO_STATE, apply_llvm_effects
+from x86.llvmtables.make_instruction_defs import (
+    LOAD_ONLY,
+    NO_STATE,
+    apply_llvm_effects,
+)
 
 _FIELDS = "\t6,\t1,\t0,\t74,\t0,\t0,\tX86OpInfoBase + 249,\t0,\t"
 _INC = "\n".join(
@@ -41,7 +46,11 @@ def _instruction() -> dict[str, object]:
 
 def test_llvm_effects_are_adopted() -> None:
     data = {"MFENCE": _instruction(), "BSF32rr": _instruction()}
-    flags = parse(_INC.splitlines()) | {name: ["MayLoad"] for name in NO_STATE}
+    flags = (
+        parse(_INC.splitlines())
+        | {name: ["MayLoad"] for name in NO_STATE}
+        | {name: ["MayLoad", "UnmodeledSideEffects"] for name in LOAD_ONLY}
+    )
     apply_llvm_effects(data, flags)
     assert data["MFENCE"] | {} == {
         "!superclasses": ["X86Inst"],
@@ -52,8 +61,25 @@ def test_llvm_effects_are_adopted() -> None:
     assert data["BSF32rr"] == _instruction()
 
 
+def test_load_only_instructions_lose_the_guessed_side_effects() -> None:
+    flags = {name: ["UnmodeledSideEffects"] for name in NO_STATE} | {
+        name: ["MayLoad", "UnmodeledSideEffects"] for name in LOAD_ONLY
+    }
+    data = {name: _instruction() for name in LOAD_ONLY}
+    apply_llvm_effects(data, flags)
+    for instance in data.values():
+        assert instance == _instruction() | {"mayLoad": 1}
+    # MULX64Hrm takes a load's state, not a store's.
+    assert isinstance(ins.I_MULX64Hrm.RES_state, AntiDependencyState)
+    stale = flags | {next(iter(LOAD_ONLY)): ["MayLoad"]}
+    with pytest.raises(ValueError, match="LOAD_ONLY"):
+        apply_llvm_effects({}, stale)
+
+
 def test_missing_descriptions_and_stale_exemptions_fail() -> None:
-    exempt = {name: ["UnmodeledSideEffects"] for name in NO_STATE}
+    exempt = {name: ["UnmodeledSideEffects"] for name in NO_STATE} | {
+        name: ["MayLoad", "UnmodeledSideEffects"] for name in LOAD_ONLY
+    }
     with pytest.raises(ValueError, match="No LLVM instruction description"):
         apply_llvm_effects({"BSF32rm": _instruction()}, exempt)
     stale = exempt | {"RET64": []}

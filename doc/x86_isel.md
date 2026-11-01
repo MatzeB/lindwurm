@@ -2828,7 +2828,21 @@ lane shape; the ordinary insert/extract rules move the two words between
 general registers and XMM registers.
 `g.umul_high` on i64 selects unsigned `mul`, whose RAX input and RDX output
 are ordinary fixed-register constraints; its low result and EFLAGS are also
-modeled. The links of carry chains, `g.add_carry` and `g.sub_borrow`, are
+modeled. The low half a `g.mul` of the same factors computes in the same
+block comes from the same instruction (`_full_product_low()`), as LLVM's
+UMUL_LOHI gives both. Under BMI2 it is `mulx`, as LLVM selects UMUL_LOHI
+and MULHU there: one factor in RDX, both halves in any registers, and the
+flags untouched, so an `add`/`adc` chain around it keeps its carry and a
+loop-invariant factor stays in RDX. Without a `g.mul` taking the low half,
+LLVM's high-only pseudo `MULX64Hrr`, or `MULX64Hrm`, names one destination
+twice and needs no dead register (the emitter repeats it). A 64-bit load of
+either factor that only the product reads is the memory operand. Of two
+register factors, one already in RDX, an argument or a call result, goes
+there, as LLVM's `orderRegForMul()` puts it; the allocator does not commute
+fixed-register operands. `llvm.umul.with.overflow` keeps `mul`, whose OF it
+reads, and signed products keep `imul`. The generator lists `MULX64Hrm` in
+`LOAD_ONLY`: LLVM guesses side effects for this pattern-less pseudo, but it
+only loads. The links of carry chains, `g.add_carry` and `g.sub_borrow`, are
 `add`/`adc` and `sub`/`sbb` with the carry in CF from one link to the next,
 or `setb` and `bt $0` where it leaves the chain
 ([carry chains](wide_integers.md#carry-chains)).

@@ -402,6 +402,7 @@ from ..gen.registers import (
     R_RAX,
     R_RBP,
     R_RCX,
+    R_RDX,
     X86SubReg,
 )
 from ..generic_ops import (
@@ -5150,9 +5151,11 @@ def _isel_xor(ctx: X86ISel, llvm_xor: Operation) -> Value:
 
 def _isel_umul_high(ctx: X86ISel, source: Operation) -> Value:
     """`mul`, whose low half in RAX a `g.mul` of the same factors takes
-    (`_full_product_low()`)."""
+    (`_full_product_low()`); BMI2's `mulx` where the CPU has it."""
     lhs, rhs = g.data_inputs(source)
     assert g.value_type(lhs) == g.value_type(rhs) == LLVMIntegerType(64)
+    if X86Feature.FeatureBMI2 in ctx.policy.features:
+        return _isel_mulx(ctx, source, lhs, rhs)
     operation = new_mi_operation(I_MUL64r, isel_parent(ctx, source))
     _isel_reg_op(ctx, operation, I_MUL64r.OP_RAX, lhs)
     _isel_reg_op(ctx, operation, I_MUL64r.OP_src1, rhs)
@@ -5161,6 +5164,98 @@ def _isel_umul_high(ctx: X86ISel, source: Operation) -> Value:
     add_reg_res(operation, I_MUL64r.RES_EFLAGS)
     ctx.full_products[source] = low
     return high
+
+
+def _isel_mulx(ctx: X86ISel, source: Operation, lhs: Value, rhs: Value) -> Value:
+    """MULX, as LLVM selects UMUL_LOHI and MULHU under BMI2: one factor in
+    RDX, the other in any register or memory, both halves in any registers
+    and the flags untouched. Where no `g.mul` of the same factors takes the
+    low half (`_low_product()`), the high-only form leaves no dead register.
+    A 64-bit load of either factor that only the product reads folds,
+    preferring an ordered load to an independent one, as for other
+    commutative operations (`_match_binary_load()`). Of two register
+    factors, one that arrives in RDX goes there."""
+    block = isel_parent(ctx, source)
+    low = _low_product(source)
+    match, in_rdx = None, lhs
+    if lhs is not rhs:
+        match = _mulx_memory_factor(ctx, source, low, rhs)
+        if match is None or _is_independent_load(ctx, match[0]):
+            other = _mulx_memory_factor(ctx, source, low, lhs)
+            if other is not None and (
+                match is None or not _is_independent_load(ctx, other[0])
+            ):
+                match, in_rdx = other, rhs
+    if match is None:
+        if _arrives_in_rdx(ctx, rhs) and not _arrives_in_rdx(ctx, lhs):
+            lhs, rhs = rhs, lhs
+        op = x86_instructions.I_MULX64rr if low else x86_instructions.I_MULX64Hrr
+        operation = new_mi_operation(op, block)
+        _isel_reg_op(ctx, operation, op.OP_RDX, lhs)
+        _isel_reg_op(ctx, operation, op.OP_src, rhs)
+    else:
+        llvm_load, address = match
+        op = x86_instructions.I_MULX64rm if low else x86_instructions.I_MULX64Hrm
+        operation = new_mi_operation(op, block)
+        _isel_state_op(ctx, operation, op.OP_state, _state_input(ctx, llvm_load))
+        _isel_reg_op(ctx, operation, op.OP_RDX, in_rdx)
+        _isel_address_op(ctx, operation, op.OP_src, address)
+        isel_map_state(ctx, llvm_load, add_state_res(operation, op.RES_state))
+    if not low:
+        return add_reg_res(operation, op.RES_dst)
+    high = add_reg_res(operation, op.RES_dst1)
+    ctx.full_products[source] = add_reg_res(operation, op.RES_dst2)
+    return high
+
+
+def _arrives_in_rdx(ctx: X86ISel, source_value: Value) -> bool:
+    """Whether `source_value` is defined in RDX, an argument for one, where
+    MULX reads a factor: LLVM's orderRegForMul() puts it there."""
+    selected = source_value
+    if not g.is_selected(source_value, ctx.function):
+        value = _isel_value_now(ctx, source_value)
+        if value is None:
+            return False
+        selected = value
+    constraint = selected.type
+    return isinstance(constraint, FixedRegisterResult) and constraint.register is R_RDX
+
+
+def _low_product(source: Operation) -> Operation | None:
+    """The `g.mul` of the factors of the `g.umul_high` `source` in its block,
+    whose result `_full_product_low()` takes from the same instruction."""
+    lhs, rhs = g.data_inputs(source)
+    for use in g.data_uses(lhs):
+        if not isinstance(use, OpOperand):
+            continue
+        user = use.owner
+        if (
+            user.name is generic_ops.I_Mul
+            and user.block is source.block
+            and _gpr_bits(user.results[0]) == 64
+            and {*g.data_inputs(user)} == {lhs, rhs}
+        ):
+            return user
+    return None
+
+
+def _mulx_memory_factor(
+    ctx: X86ISel, source: Operation, low: Operation | None, factor: Value
+) -> tuple[Operation, AddressMatch] | None:
+    """A 64-bit load of `factor` that MULX can read from memory, read by
+    nothing but `source` and its `low` half."""
+    if low is None:
+        match = _match_load_address_operand(ctx, factor)
+    else:
+        match = _match_load_address_operand(
+            ctx, factor, hoist_consumer=source, absorbed=(low,)
+        )
+    if (
+        match is None
+        or (match[0].props(MemoryAccessProperties).memory_bits or 64) != 64
+    ):
+        return None
+    return match
 
 
 def _full_product_low(ctx: X86ISel, llvm_mul: Operation) -> Value | None:

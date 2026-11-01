@@ -162,6 +162,12 @@ NO_STATE: dict[str, str] = {
     ),
 }
 
+# Instructions LLVM guesses side effects for that only read memory here,
+# and why: they take a load's state, not a store's.
+LOAD_ONLY: dict[str, str] = {
+    "MULX64Hrm": "the high half of MULX from memory, a load and arithmetic",
+}
+
 # LLVM's names of the flags and the fields they set.
 _EFFECT_FIELDS = {
     "MayLoad": "mayLoad",
@@ -183,6 +189,12 @@ def apply_llvm_effects(data: dict[str, Instance], flags: dict[str, list[str]]) -
             raise ValueError(
                 f"NO_STATE lists {name} ({reason}), to which LLVM gives no effects"
             )
+    for name, reason in LOAD_ONLY.items():
+        if flags.get(name) != ["MayLoad", "UnmodeledSideEffects"]:
+            raise ValueError(
+                f"LOAD_ONLY lists {name} ({reason}), for which LLVM guesses "
+                "no load with side effects"
+            )
     for name, instance in data.items():
         if not is_a(instance, "X86Inst"):
             continue
@@ -191,6 +203,8 @@ def apply_llvm_effects(data: dict[str, Instance], flags: dict[str, list[str]]) -
             raise ValueError(f"No LLVM instruction description of {name}")
         if name in NO_STATE:
             continue
+        if name in LOAD_ONLY:
+            effects = ["MayLoad"]
         for effect in effects:
             instance[_EFFECT_FIELDS[effect]] = 1
 
