@@ -48,6 +48,66 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-11-01: reload folds through commutation and LEA, invariant phis
+
+`claude11_phi_invariants` (`f4ebfa33`, reloads folded into tied and LEA
+operands; `f4f6e0e1`, the generic rule that copies an operation on a
+block argument of loop invariants into the edges) against `4c33ab83`,
+llpc both, the setup of the BMI1 entry below with compilerbench
+`243e31d`. Executed instructions by DynamoRIO, one position; every run
+matched its reference (`Shootout/methcall` again failed to build with
+clang on both sides). The branch was then rebased onto `919dcbac`; the
+BMI2 selections that came with it were not part of this measurement.
+
+| Workload | base | new | change |
+|---|---:|---:|---:|
+| doom/demos | 14,023,822,293 | 14,023,570,916 | -251,377 |
+| doom/fullscreen | 15,298,861,087 | 15,298,609,132 | -251,955 |
+| quake2/demo | 13,277,105,825 | 13,229,369,854 | -0.36% |
+| quake2/demo-640 | 13,013,150,379 | 12,968,716,777 | -0.34% |
+| 462.libquantum/ref.1397_8 | 1,136,399,804,003 | 1,135,922,192,887 | -0.042% |
+| 445.gobmk/ref.nngs | 572,519,435,530 | 572,358,387,888 | -0.028% |
+| 403.gcc/test.cccp | 4,220,621,810 | 4,220,839,562 | +0.005% |
+| 403.gcc/train.integrate | 3,077,869,317 | 3,077,685,778 | -0.006% |
+| default selection, 125 programs | 1,167,769,524,874 | 1,167,442,897,890 | -0.028% |
+
+The other gobmk workloads shrink by up to 0.04%; hmmer changes by at
+most 114 instructions. Quake 2's polygon edge scan
+`R_PolysetScanLeftEdge_C`, the loop the rule was made for, runs 11.0%
+fewer instructions (-47M in demo), 2.1% fewer of them stack accesses.
+libquantum's `quantum_state_collapse` loses 4.0%, mostly reloads (-372M
+stack accesses); gobmk's `owl_find_lunches` 2.7% to 4.1%,
+`accumulate_influence` 0.6% and `is_self_atari` 0.3%. In Doom, six
+functions shrink, `wipe_doMelt` and `PIT_AddThingIntercepts` the most
+(-1.3%, -4.0%). In the default selection 119 functions are shorter:
+oourafft's `cftmdl` (-1.4%, -195M, 68M fewer stack loads), almabench's
+`planetpv` (-1.2%), perlin's `main` (-0.6%) and salsa20 (-0.1%).
+
+A first round of the rule without its constant fold made gobmk's
+`atari_atari_attack_callback` 1.0% to 1.6% longer: a GEP's scaled index
+over a block argument of constants was copied as a multiply of two
+constants on each edge, which no later rule folds. The rule now folds
+them, and the function no longer changes; the numbers above are of the
+second round.
+
+79 functions of the default selection are longer, by 5,986,964 in all.
+oourafft's `bitrv2` (+5,850,097, +1.0%) is most of it: a folded reload
+had also left the value in a register for the next block, which now
+reloads it into another and copies it to and fro in its inner loop.
+Sixty `loop_unroll` tests run 2 to 8 more instructions per call at the
+loop entry, where frame slots and registers were assigned differently,
+and `stepanov_vector`'s `main` 2,585. `Shootout-C++/hash` (+905,953) runs
+more only in the C++ library. Of 117 longer functions in the external
+suites, 37 are in 403.gcc; part of them keep the same code and only probe
+their hash tables differently (`htab_find_slot_with_hash`,
+`mem_attrs_htab_eq`, `lookup`). The others are allocation changes:
+`find_reloads` (+846,607, +2.1% in test.cccp), with 926 stack accesses
+in its code where the base has 831, `convert_from_ssa` (+0.9%) and
+`record_reg_classes`. gobmk's `propagate_string` (+0.2%) and
+`value_territory` (+0.02%) fold a reload into a LEA whose result then
+goes to a register that held an address, so the address is computed
+again: the fold does not weigh where the result has to go.
+
 ## 2026-10-31: BMI2 selections, executed instructions
 
 `claude_3_bmi2` (`fff9429a`..`0d29fd97`) against its base `4c33ab83`, llpc
@@ -88,6 +148,7 @@ with two more spill slots: each limb of one factor is copied into RDX for
 the products it shares with the other factor's limbs, as in llc's code
 (TODO.md, "BMI2: what is left").
 
+||||||| parent of 707777cb (doc: benchmark log entry for reload folds and invariant phis)
 ## 2026-10-31: VPMULLQ, VPROL/VPROR and constant funnel shifts
 
 `claude11_avx512_mulrot` (`0c7d67c5`, with the vzeroupper fix `f07ae536`
