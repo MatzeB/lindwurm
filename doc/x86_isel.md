@@ -1338,20 +1338,35 @@ for one variable, which it does, where llc calls again.
   an unmasked generic shift: an explicitly masked, defined source stays
   defined even when the original input count exceeds the data width.
 
-  With BMI2, `x & ~(-1 << n)` selects BZHI for scalar machine-width data
-  when both mask-building nodes have one use. On defined LLVM executions
-  the shift count is below the width, and BZHI keeps exactly those low bits,
-  including an empty result for zero. Out-of-range source shifts are poison;
-  the selected result may be concrete there. See the
+  With BMI2, a mask of the `n` low bits of scalar machine-width data is
+  BZHI with index `n`, after LLVM's `matchBitExtract()`: `x & ((1 << n) -
+  1)`, `x & ~(-1 << n)`, `x & (-1 >> (width - n))` and `(x << (width - n))
+  >> (width - n)`, where `n` may be the width, and `(1 << n) - 1` alone,
+  BZHI of all ones (`_isel_low_bit_mask()`, `_isel_low_bits_by_shifts()`,
+  `_isel_low_bit_mask_alone()`). On defined LLVM executions BZHI keeps
+  exactly the bits the mask does, including an empty result for zero;
+  out-of-range source shifts are poison, and the selected result may be
+  concrete there. See the
   [LLVM shift semantics](https://llvm.org/docs/LangRef.html#shl-instruction).
+  The shift building a mask must have no other reader; the mask itself may
+  have several, as long as all are such ANDs: each becomes a BZHI and the
+  mask goes. LLVM takes a mask other instructions read as well, which
+  leaves it computed and saves nothing; we keep the AND then. LLVM also
+  takes a shift amount other than `width - n` and subtracts it from the
+  width itself, a `mov` and a `sub` for the shifts it saves; llc's code is
+  longer for it, and we keep the shifts.
   BZHI uses the low byte of its index and saturates rather than wrapping at
   the data width ([Intel instruction reference](https://cdrdv2-public.intel.com/671110/325383-sdm-vol-2abcd.pdf)).
-  Consequently its original count, including any explicit mask, is retained.
+  Consequently its original count, including any explicit mask, is retained,
+  but a zero extension of the count from 8 bits or more is not needed
+  (`_bzhi_index()`). A full-width load of `x` that only the mask's AND (or
+  the shifts) reads is the memory operand, volatile too: BZHI reads it once
+  at its width, and moves to the load's state.
   Its ZF and SF describe the result, as the AND's would; CF says whether the
   index reached the width, and PF is undefined, so a zero or sign test reads
-  them as it does BLSR's (`FLAG_PRODUCERS`). Narrow data,
-  shared mask computations and targets without BMI2 keep ordinary selection.
-  This matcher does not recognize `(1 << n) - 1` or other mask formulations.
+  them as it does BLSR's (`FLAG_PRODUCERS`). A guard such as `n >= width ?
+  x : x & mask` stays a comparison and a `cmov`, as in llc. Narrow data and
+  targets without BMI2 keep ordinary selection.
 
   On a CPU with BMI and a fast BEXTR (`TuningFastBEXTR`: AMD's Jaguar,
   Piledriver to Excavator, every Zen, and Hygon's), `(x >> shift) & (2^n - 1)`

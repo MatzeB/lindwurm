@@ -447,6 +447,11 @@ doc/benchmark_log.md.
   and no load with a store before the product, which llc hoists the MULX
   over. A factor in RDX is chosen at selection only: the allocator cannot
   commute MULX's fixed RDX operand with its other factor.
+- BZHI: `x & zext(mask32)` of an i64 `x`, a mask computed in 32 bits, is a
+  32-bit BZHI of `x` in llc, through a narrowing combine we lack. A guard
+  `n >= width ? x : x & mask` could be the BZHI alone where `n` is known
+  below 256, since BZHI keeps all bits from the width up; llc keeps the
+  `cmp`/`cmov` as we do.
 
 ## Division by constants: what is left
 
@@ -2217,8 +2222,8 @@ legalization workstream.
   traffic tradeoffs are in the
   [follow-up benchmark entry](doc/benchmark_log.md#2026-10-23-shift-count-masks-and-bzhi-extraction).
   This covers the sequence, Huffman and FSE shift-mask lead at that exact
-  scope. Shared mask-building nodes, narrow data and other mask formulations
-  keep ordinary selection. Nested count masks retain the existing one-AND
+  scope. The other mask formulations followed with the BMI2 survey (see
+  "BMI2: what is left"); narrow data keeps ordinary selection. Nested count masks retain the existing one-AND
   boundary because a shared range test can still need the intermediate
   value. Remaining decoder stack traffic and high-byte extraction are
   separate follow-ups. The BLSR/BSR follow-up is described below.

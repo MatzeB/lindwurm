@@ -4470,6 +4470,8 @@ def _isel_add(ctx: X86ISel, llvm_add: Operation) -> Value:
         return result
     if (result := _isel_carry_arithmetic(ctx, llvm_add, subtract=False)) is not None:
         return result
+    if (result := _isel_low_bit_mask_alone(ctx, llvm_add)) is not None:
+        return result
     # A sum whose carry a comparison reads is an `add`, not a LEA, so that
     # the comparison can take its flags (`_add_carry_flags()`).
     return _isel_add_sub(
@@ -4765,14 +4767,20 @@ def _isel_and_not(ctx: X86ISel, llvm_and: Operation) -> Value | None:
 def _bmi_and_idiom(ctx: X86ISel, llvm_and: Operation, bits: int) -> bool:
     """Whether `_isel_and()` selects `llvm_and` as BMI's ANDN, BLSR or BLSI,
     or BMI2's BZHI, whose flags a zero or sign test can read instead of a
-    TEST of the AND's operands: `x & ~y` (BZHI where `y` is `-1 << n`),
-    `x & (x - 1)` or `x & -x` of a full width. Should selection choose
-    another instruction, the test reads the AND's result."""
-    if X86Feature.FeatureBMI not in ctx.policy.features or bits not in (32, 64):
-        return False
-    if _gpr_bits(llvm_and.results[0]) != bits:
+    TEST of the AND's operands: `x & ~y`, `x & (x - 1)` or `x & -x` of a
+    full width, or an AND with a mask of low bits (`_isel_low_bit_mask()`).
+    Should selection choose another instruction, the test reads the AND's
+    result."""
+    if bits not in (32, 64) or _gpr_bits(llvm_and.results[0]) != bits:
         return False
     lhs, rhs = g.data_inputs(llvm_and)
+    if X86Feature.FeatureBMI2 in ctx.policy.features and any(
+        _match_low_bit_mask(mask, bits) is not None and _low_bit_mask_dies(mask, bits)
+        for mask in (lhs, rhs)
+    ):
+        return True
+    if X86Feature.FeatureBMI not in ctx.policy.features:
+        return False
     for inner, source in ((rhs, lhs), (lhs, rhs)):
         if _complement(inner, bits) is not None:
             return True
@@ -4793,15 +4801,131 @@ def _bmi_and_idiom(ctx: X86ISel, llvm_and: Operation, bits: int) -> bool:
     return False
 
 
-def _isel_low_bit_mask(ctx: X86ISel, llvm_and: Operation) -> Value | None:
-    """Select x & ~(-1 << n) as BZHI for a full-width scalar integer.
+def _bzhi_index(count: Value) -> Value:
+    """`count` without the zero extensions BZHI need not see: it reads the
+    low 8 bits of its index, which a zero extension of at least 8 bits
+    keeps as they are."""
+    while g.matches(count, generic_ops.I_ZExt):
+        source = g.input_value(count, 0)
+        if _gpr_bits(source) < 8:
+            break
+        count = source
+    return count
 
-    On every defined source execution n < width, and BZHI keeps exactly n
-    low bits, including n == 0. Larger counts already poison the LLVM shift;
-    BZHI's saturation/low-byte index cannot change a defined result. Keep
-    the original count, including explicit masks: unlike SHLX, BZHI must
-    distinguish n == width from n == 0. Single-use mask nodes avoid leaving
-    both computations live. Narrow/widened shifts are deliberately excluded.
+
+def _match_low_bit_mask(mask: Value, bits: int) -> Value | None:
+    """`n` if `mask` keeps the `n` low bits of `bits`, LLVM's patterns of
+    matchBitExtract(): `(1 << n) - 1`, `~(-1 << n)` or `-1 >> (bits - n)`.
+    On every defined execution `n` is at most `bits` (below it for the
+    first two), and BZHI with index `n` keeps exactly those bits. The shift
+    building the mask must have no other reader; the mask itself may
+    (`_low_bit_mask_dies()`)."""
+    if _gpr_bits(mask) != bits:
+        return None
+    if g.matches(mask, generic_ops.I_Add, generic_ops.I_Xor):
+        one = 1 if g.matches(mask, generic_ops.I_Add) else -1
+        first, second = g.data_inputs(g.operation(mask))
+        for shifted, constant in ((first, second), (second, first)):
+            if (
+                _is_all_ones(constant, bits)
+                and g.matches(shifted, generic_ops.I_Shl)
+                and len(g.data_uses(shifted)) == 1
+            ):
+                base, count = g.data_inputs(g.operation(shifted))
+                if (one == 1 and _match_immediate_simple(base) == 1) or (
+                    one == -1 and _is_all_ones(base, bits)
+                ):
+                    return count
+        return None
+    if g.matches(mask, generic_ops.I_LShr):
+        ones, amount = g.data_inputs(g.operation(mask))
+        if _is_all_ones(ones, bits) and len(g.data_uses(amount)) == 1:
+            return _match_width_less(amount, bits)
+    return None
+
+
+def _match_width_less(amount: Value, bits: int) -> Value | None:
+    """`n` if `amount` is `bits - n`. LLVM also takes another amount and
+    subtracts it from the width itself; that costs a `sub` and a constant
+    more than the shifts it saves, and llc's code is longer for it."""
+    if not g.matches(amount, generic_ops.I_Sub):
+        return None
+    width, count = g.data_inputs(g.operation(amount))
+    return count if _match_immediate_simple(width) == bits else None
+
+
+def _low_bit_mask_dies(mask: Value, bits: int) -> bool:
+    """Whether every reader of `mask` is a full-width AND, which BZHI then
+    replaces, so that the mask is computed for nobody. LLVM lets BZHI take
+    a mask with other readers under BMI2; leaving it to them does not
+    shorten the code."""
+    uses = g.data_uses(mask)
+    return all(
+        isinstance(use, OpOperand)
+        and use.owner.name is generic_ops.I_And
+        and _gpr_bits(use.owner.results[0]) == bits
+        for use in uses
+    )
+
+
+def _bzhi(
+    ctx: X86ISel,
+    consumer: Operation,
+    source: Value,
+    count: Value,
+    bits: int,
+    *,
+    absorbed: tuple[Operation, ...] = (),
+) -> Value:
+    """BZHI of `source` for `consumer`, keeping the `count` low bits; a
+    full-width load of `source` that only `consumer` and the operations it
+    `absorbed` read is the memory operand, volatile too since BZHI reads it
+    once at its width, the BZHI moving to the load's state as other pure
+    readers of a folded load do."""
+    block = isel_parent(ctx, consumer)
+    index = _bzhi_index(count)
+    match = (
+        _match_load_address_operand(
+            ctx,
+            source,
+            hoist_consumer=consumer,
+            hoist_inputs=(source, index),
+            preserve_volatile=True,
+            absorbed=absorbed,
+        )
+        if _gpr_bits(source) == bits
+        else None
+    )
+    if (
+        match is not None
+        and (match[0].props(MemoryAccessProperties).memory_bits or bits) == bits
+    ):
+        llvm_load, address = match
+        op = x86_instructions.I_BZHI64rm if bits == 64 else x86_instructions.I_BZHI32rm
+        operation = new_mi_operation(op, block)
+        _isel_state_op(ctx, operation, op.OP_state, _state_input(ctx, llvm_load))
+        _isel_reg_op(ctx, operation, op.OP_src2, index)
+        _isel_address_op(ctx, operation, op.OP_src1, address)
+        isel_map_state(ctx, llvm_load, add_state_res(operation, op.RES_state))
+    else:
+        op = x86_instructions.I_BZHI64rr if bits == 64 else x86_instructions.I_BZHI32rr
+        operation = new_mi_operation(op, block)
+        _isel_reg_op(ctx, operation, op.OP_src1, source)
+        _isel_reg_op(ctx, operation, op.OP_src2, index)
+    result = add_reg_res(operation, op.RES_dst)
+    add_reg_res(operation, op.RES_EFLAGS)
+    return result
+
+
+def _isel_low_bit_mask(ctx: X86ISel, llvm_and: Operation) -> Value | None:
+    """`x & mask` as BZHI for a full-width scalar integer, where `mask` keeps
+    the `n` low bits (`_match_low_bit_mask()`) and dies with the ANDs.
+
+    BZHI saturates rather than wrapping at the width and reads the low byte
+    of its index: unlike SHLX, it must tell `n == width` from `n == 0`, so
+    the original count stays, explicit masks included. Larger counts
+    poison the LLVM shift already, so its concrete result cannot change a
+    defined one.
     """
     if X86Feature.FeatureBMI2 not in ctx.policy.features:
         return None
@@ -4810,25 +4934,54 @@ def _isel_low_bit_mask(ctx: X86ISel, llvm_and: Operation) -> Value | None:
         return None
     lhs, rhs = g.data_inputs(llvm_and)
     for mask, source in ((rhs, lhs), (lhs, rhs)):
-        shifted = _complement(mask, bits)
-        if (
-            shifted is None
-            or not g.matches(shifted, generic_ops.I_Shl)
-            or _gpr_bits(shifted) != bits
-            or len(g.data_uses(shifted)) != 1
-        ):
-            continue
-        ones, count = g.data_inputs(g.operation(shifted))
-        if not _is_all_ones(ones, bits):
-            continue
-        op = x86_instructions.I_BZHI64rr if bits == 64 else x86_instructions.I_BZHI32rr
-        operation = new_mi_operation(op, isel_parent(ctx, llvm_and))
-        _isel_reg_op(ctx, operation, op.OP_src1, source)
-        _isel_reg_op(ctx, operation, op.OP_src2, count)
-        result = add_reg_res(operation, op.RES_dst)
-        add_reg_res(operation, op.RES_EFLAGS)
-        return result
+        count = _match_low_bit_mask(mask, bits)
+        if count is not None and _low_bit_mask_dies(mask, bits):
+            return _bzhi(ctx, llvm_and, source, count, bits)
     return None
+
+
+def _isel_low_bits_by_shifts(ctx: X86ISel, llvm_lshr: Operation) -> Value | None:
+    """`(x << (bits - n)) >> (bits - n)`, the `n` low bits of `x`, as BZHI,
+    LLVM's pattern d of matchBitExtract(): one instruction for two, and the
+    subtraction goes too where nothing else reads it. `n` is 1 to `bits` on
+    defined executions; BZHI keeps all of `x` for `bits`."""
+    if X86Feature.FeatureBMI2 not in ctx.policy.features:
+        return None
+    bits = _gpr_bits(llvm_lshr.results[0])
+    if bits not in (32, 64):
+        return None
+    shifted, amount = g.data_inputs(llvm_lshr)
+    if not g.matches(shifted, generic_ops.I_Shl) or len(g.data_uses(shifted)) != 1:
+        return None
+    source, inner_amount = g.data_inputs(g.operation(shifted))
+    if inner_amount is not amount:
+        return None
+    count = _match_width_less(amount, bits)
+    if count is None:
+        return None
+    return _bzhi(ctx, llvm_lshr, source, count, bits, absorbed=(g.operation(shifted),))
+
+
+def _isel_low_bit_mask_alone(ctx: X86ISel, llvm_add: Operation) -> Value | None:
+    """`(1 << n) - 1` with readers other than ANDs as BZHI of all ones,
+    LLVM's pattern e of matchBitExtract(): the constant is free to hoist,
+    and no decrement follows the shift."""
+    if X86Feature.FeatureBMI2 not in ctx.policy.features:
+        return None
+    bits = _gpr_bits(llvm_add.results[0])
+    if bits not in (32, 64):
+        return None
+    mask = llvm_add.results[0]
+    count = _match_low_bit_mask(mask, bits)
+    if count is None or not g.matches(mask, generic_ops.I_Add):
+        return None
+    op = x86_instructions.I_BZHI64rr if bits == 64 else x86_instructions.I_BZHI32rr
+    operation = new_mi_operation(op, isel_parent(ctx, llvm_add))
+    add_reg_op(operation, op.OP_src1, _isel_int_constant(ctx, -1, bits))
+    _isel_reg_op(ctx, operation, op.OP_src2, _bzhi_index(count))
+    result = add_reg_res(operation, op.RES_dst)
+    add_reg_res(operation, op.RES_EFLAGS)
+    return result
 
 
 def _isel_bit_extract(ctx: X86ISel, llvm_and: Operation) -> Value | None:
@@ -5716,6 +5869,11 @@ def _isel_shl(ctx: X86ISel, llvm_shl: Operation) -> Value:
 
 
 def _isel_lshr(ctx: X86ISel, llvm_lshr: Operation) -> Value:
+    if (result := _isel_specialized_value(ctx, llvm_lshr)) is not None:
+        assert isinstance(result, Value)
+        return result
+    if (result := _isel_low_bits_by_shifts(ctx, llvm_lshr)) is not None:
+        return result
     return _isel_shift(
         ctx,
         llvm_lshr,
