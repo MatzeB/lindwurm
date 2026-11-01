@@ -48,6 +48,61 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-11-01: xmm16 to xmm31 under AVX-512
+
+`claude11_float_invariants` (`4c18ab79`, calls clobber xmm16 to xmm31;
+`a87290ab`, instructions with EVEX forms take xmm16 to xmm31; `dd747305`,
+EVEX-only instructions and undefined conversion sources there), on main
+as `0a4a6dcc`, `122bde6f` and `3bdf0ab3`, against `919dcbac`, llpc both,
+the setup of the entry below. Executed instructions by DynamoRIO, one
+position; every run matched its reference (`Shootout/methcall` again
+failed to build with clang on both sides). A first round without
+`dd747305` failed to build doom, quake2, gobmk, hmmer, libquantum and
+gcc; the numbers are of the second.
+
+| Workload | base | new | change |
+|---|---:|---:|---:|
+| doom/demos | 14,023,822,297 | 13,556,402,595 | -3.33% |
+| doom/fullscreen | 15,298,860,512 | 14,831,440,820 | -3.06% |
+| quake2/demo | 13,282,334,627 | 13,118,504,776 | -1.23% |
+| quake2/demo-640 | 13,008,875,656 | 12,817,940,885 | -1.47% |
+| 462.libquantum/ref.1397_8 | 1,135,518,997,662 | 1,139,935,780,038 | +0.39% |
+| 445.gobmk/ref.nngs | 572,519,496,027 | 572,530,754,386 | +0.002% |
+| 403.gcc/test.cccp | 4,220,382,879 | 4,224,335,601 | +0.094% |
+| 403.gcc/train.integrate | 3,077,704,679 | 3,079,550,719 | +0.060% |
+| default selection, 125 programs | 1,145,271,974,850 | 1,142,926,587,053 | -0.205% |
+
+The other gobmk workloads change by -0.009% to +0.005%, hmmer by at most
+165 instructions. Loop invariants that were spilled now stay in
+registers: `xxh64`, in Doom and Quake 2 alike, runs 11.0% fewer
+instructions (-467M in each Doom workload), Quake 2's
+`R_AliasTransformFinalVerts` 4.4% and `R_AddDynamicLights` 7.4%, and
+libquantum's `quantum_cnot` 1.0% (14.0G fewer stack loads). In the
+default selection 57 functions are shorter: the inner loops of flops-5,
+-6 and -8 and of `Shootout-C++/matrix` lose 11% to 12.6%, all of it
+reloads, perlin's `main` 5.9%, puzzle's 9.5%, FloatMM's `Mm` 5.8%,
+oopack's matrix kernels 17.6%, and the `loop_unroll` tests 2% to 13%.
+
+Seven functions of the default selection are longer, by 71,689,081 in
+all. The `init_array` of lu and ludcmp (+24M each, +0.1%) and
+cholesky's `main` (+12M) copy vectors at their loop entries: the
+invariants that left the stack went to ymm16 and up, but the
+loop-carried values are block arguments, which stay in ymm0 to ymm15,
+and are now exchanged there. syrk and syr2k (+5.1M, +4.7M) and
+linpack's `main` (+1.8M) load vector constants from the pool before
+inner loops where the base kept them in registers; ReedSolomon's
+`rsdec_204` (+28,608) moves its invariants up while its loop-carried
+vectors still go to the stack. Of 102 longer functions in the external
+suites the largest is libquantum's `quantum_swaptheleads` (+6.9%,
++6.2G, 2.6G more stack loads and as many stores): in its hot loop all of
+ymm0 to ymm15 hold values that ymm16 and up would take, and the
+128-bit extraction whose register has to be below 16, `vextracti128`,
+which has no EVEX form of its name, spills one of them around itself;
+allocation takes registers below 16 first and does not move a value
+up to make room. gcc's `constrain_operands` (+2.9%) and
+`invalidate_for_call` (+2.5%) and gobmk's `owl_determine_life` (+0.3% in
+nngs, -0.8% in others) load vector constants from the pool more often.
+
 ## 2026-11-01: reload folds through commutation and LEA, invariant phis
 
 `claude11_phi_invariants` (`f4ebfa33`, reloads folded into tied and LEA
