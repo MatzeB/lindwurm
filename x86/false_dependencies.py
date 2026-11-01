@@ -61,7 +61,7 @@ from scheduler.false_dependencies import (
 
 from .gen import instructions as ins
 from .gen.features import X86Feature
-from .gen.registers import CLS_GR32, CLS_GR64, CLS_VR128, R_EFLAGS
+from .gen.registers import CLS_GR32, CLS_GR64, CLS_VR128, CLS_VR128X, R_EFLAGS
 from .instruction_lists import (
     PARTIAL_REGISTER_UPDATES,
     VEX_FP_UNARY,
@@ -152,10 +152,15 @@ def _zero(operation: Operation, register: Register) -> None:
     if register in CLS_GR64:
         _zero_integer(operation, register)
         return
-    zero = Operation(ins.I_V_SET0, INVALID_BLOCK, ins.I_V_SET0.properties_type())
-    result = add_reg_res(zero, ins.I_V_SET0.RES_dst)
+    # xmm16 to xmm31 are zeroed by an EVEX `vpxord`, which needs only VL, as
+    # LLVM expands AVX512_128_SET0 there.
+    op = ins.I_V_SET0 if register in CLS_VR128 else ins.I_AVX512_128_SET0
+    zero = Operation(op, INVALID_BLOCK, op.properties_type())
+    result = add_reg_res(zero, op.RES_dst)
     assert isinstance(result.type, RegisterClassResult)
-    assert register in CLS_VR128
+    assert register in CLS_VR128X
+    if op is ins.I_AVX512_128_SET0:
+        result.type.register_class = CLS_VR128X
     result.type._register = register
     insert_before(operation, zero)
 

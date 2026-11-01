@@ -1417,9 +1417,13 @@ copies introduced by ties as well as SSA liveness. See doc/regalloc.md.
 **25. AVX-512 forms and expanded-mask compile time.**
 `x86/isel/memops.py:_legal_gather_scatter()` selects no scatter forms;
 `isel/masked_memory.py:rewrite_masked_memory()` expands them lane by lane.
-`x86/isel/vector_legalize.py` splits ZMM-sized arithmetic, and selection and
-allocation do not use the EVEX upper XMM bank. Missing word-mask stores,
-packed qword multiplication and those extra registers affect
+`x86/isel/vector_legalize.py` splits ZMM-sized arithmetic. Allocation uses
+xmm16 to xmm31 for instructions with an EVEX form of the same operands
+(x86/evex.py, doc/x86_vectors.md "xmm16 to xmm31"), but not for block
+arguments, nor for instructions whose EVEX form has another name, and it
+hands out xmm0 to xmm15 first even to values that could live above.
+Missing word-mask stores, packed qword multiplication and those extra
+registers affect
 Shootout-C++/ary2, TSVC `init` and flops-8 on Genoa-native IR. Wider masked
 loads/stores of supported lanes now split into `vmaskmov` (item 2).
 Nbench's `DoAssignIteration` still turns unsupported masked accesses into

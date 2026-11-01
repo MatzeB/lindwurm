@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 from analysis.register_pressure import PressureBank
-from ir.ir import Block, Operation, OperationName, OpOperand, Value
+from ir.ir import Block, BlockEdgeOperand, Operation, OperationName, OpOperand, Value
 from isel.extension import ExtensionKind, KnownExtensions
 from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
 from mir.mioperation import (
@@ -25,12 +25,14 @@ from regalloc.liveness import compute_liveness
 from regalloc.regalloc import RegAllocContext, allocate_registers
 from regalloc.two_phase import allocate_two_phase, check_two_phase_support
 
+from .evex import evex_forms, widen_evex_classes
 from .extension import x86_extension_rule
 from .gen import registers
 from .gen.instructions import I_MOV64ri
 from .gen.registers import (
     CLS_GR64,
     CLS_VR128,
+    CLS_VR128X,
     R_EFLAGS,
     R_EIP,
     R_RBP,
@@ -115,25 +117,44 @@ VALUE_FLOW_HOOKS = ValueFlowHooks(
 
 
 def _narrow_to_use_classes(function: MIFunction) -> None:
-    """Give a result the class its uses all accept, where that is a subclass
+    """Give a value the class its uses all accept, where that is a subclass
     of its own: an EVEX instruction defines `x.vr128x`, xmm0 to xmm31, and a
     VEX one that reads the result takes only xmm0 to xmm15 (`x.vr128`), as
     LLVM's constrainRegClass() narrows a virtual register to what each of
-    its instructions accepts. The allocator picks from the result's class
-    and has no copy for a register outside an operand's."""
-    for block in function.blocks:
-        for operation in block.operations:
-            for result in operation.results:
-                typ = result.type
-                if (
-                    not isinstance(typ, RegisterClassResult)
-                    or typ.tied_to is not None
-                    or typ.subregister_index is not None
-                ):
-                    continue
-                narrowed = _use_class(result.uses, typ.register_class)
-                if narrowed is not None:
-                    typ.register_class = narrowed
+    its instructions accepts. An edge passes the value in its argument's
+    class. A result tied to an operand narrows the operand with it, which
+    may narrow the value the operand reads in turn. The allocator picks from
+    the value's class and has no copy for a register outside an operand's."""
+    pending = [
+        value
+        for block in function.blocks
+        for operation in block.operations
+        for value in operation.results
+    ]
+    while pending:
+        value = pending.pop()
+        typ = value.type
+        if (
+            not isinstance(typ, RegisterClassResult)
+            or typ.subregister_index is not None
+        ):
+            continue
+        narrowed = _use_class(value.uses, typ.register_class)
+        if narrowed is None:
+            continue
+        typ.register_class = narrowed
+        if typ.tied_to is None:
+            continue
+        operation = value.owner
+        assert isinstance(operation, Operation)
+        constraint = operand_constraints(operation)[typ.tied_to]
+        if (
+            isinstance(constraint, RegisterClassOperand)
+            and constraint.register_class is not narrowed
+            and set(narrowed.members) <= set(constraint.register_class.members)
+        ):
+            constraint.register_class = narrowed
+            pending.append(operation.operands[typ.tied_to].value)
 
 
 def _use_class(
@@ -143,6 +164,12 @@ def _use_class(
     `register_class` and within every other class asked for."""
     classes = [register_class]
     for use in uses:
+        if isinstance(use, BlockEdgeOperand):
+            argument = use.owner.dest.arguments[use.number]
+            typ = argument.type
+            if isinstance(typ, RegisterClassResult) and typ.subregister_index is None:
+                classes.append(typ.register_class)
+            continue
         if not isinstance(use, OpOperand):
             continue
         constraint = operand_constraints(use.owner)[use.number]
@@ -169,6 +196,7 @@ class _NarrowMoves:
 
     narrow: set[Value]
     whole: set[Value]
+    slot_classes: dict[StackObject, RegisterClass] = field(default_factory=dict)
 
     def make_copy(self, before: MIOperation, value: Value) -> Value:
         return make_copy(before, value, value in self.narrow)
@@ -184,7 +212,16 @@ class _NarrowMoves:
         )
 
     def make_spill_slot(self, value: Value) -> StackObject:
-        return make_spill_slot(value, value in self.whole, value in self.narrow)
+        slot = make_spill_slot(value, value in self.whole, value in self.narrow)
+        register_class = copy_register_class(value)
+        if register_class is not None:
+            self.slot_classes[slot] = register_class
+        return slot
+
+    def reload(self, before: Operation, slot: StackObject) -> Value:
+        """reload() in the class of the values the slot holds: xmm16 to
+        xmm31 for those that may be there (x86/evex.py)."""
+        return reload(before, slot, self.slot_classes.get(slot))
 
     def stand_in_type(
         self, value: Value, register_class: RegisterClass
@@ -253,6 +290,7 @@ def x86_allocate_registers(
         policy = function_policy(function)
     if allocator == "two-phase":
         check_two_phase_support(function)
+    widen_evex_classes(function, policy)
     _narrow_to_use_classes(function)
     _widen_sign_extended_arguments(function)
     moves = _NarrowMoves(_narrow_arguments(function), folded_whole_reads(function))
@@ -271,7 +309,10 @@ def x86_allocate_registers(
             "GPR",
             tuple(r for r in CLS_GR64 if not r.register_units & unallocatable_units),
         ),
-        PressureBank("XMM", CLS_VR128.members),
+        PressureBank(
+            "XMM",
+            (CLS_VR128X if evex_forms(policy.features) else CLS_VR128).members,
+        ),
     )
     ctx = RegAllocContext(
         liveness=liveness,
@@ -283,7 +324,7 @@ def x86_allocate_registers(
         fold_reload=_fold_reload,
         make_spill_slot=moves.make_spill_slot,
         spill=spill,
-        reload=reload,
+        reload=moves.reload,
         swap=moves.swap,
         stand_in_type=moves.stand_in_type,
         copy_register_class=copy_register_class,

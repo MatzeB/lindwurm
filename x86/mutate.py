@@ -99,7 +99,15 @@ from .gen.instructions import (
     I_XCHG64rr,
     MOV32riProperties,
 )
-from .gen.registers import CLS_GR64, CLS_VR128, CLS_VR256, R_EFLAGS, X86SubReg
+from .gen.registers import (
+    CLS_GR64,
+    CLS_VR128,
+    CLS_VR128X,
+    CLS_VR256,
+    CLS_VR256X,
+    R_EFLAGS,
+    X86SubReg,
+)
 from .instruction_lists import (
     COMPARISONS,
     CONDITIONAL_MOVES,
@@ -315,16 +323,47 @@ def _vector_bytes(value: Value) -> int:
     for a YMM, 0 for a general purpose register."""
     constraint = value.type
     if isinstance(constraint, FixedRegisterResult):
-        if constraint.register in CLS_VR256:
+        if constraint.register in CLS_VR256X:
             return 32
-        return 16 if constraint.register in CLS_VR128 else 0
+        return 16 if constraint.register in CLS_VR128X else 0
     assert isinstance(constraint, RegisterClassResult)
-    assert constraint.register_class in (CLS_GR64, CLS_VR128, CLS_VR256) or all(
-        register in CLS_GR64 for register in constraint.register_class
+    register_class = constraint.register_class
+    assert register_class in _MOVED_CLASSES or all(
+        register in CLS_GR64 for register in register_class
     )
-    if constraint.register_class is CLS_VR256:
+    if register_class in (CLS_VR256, CLS_VR256X):
         return 32
-    return 16 if constraint.register_class is CLS_VR128 else 0
+    return 16 if register_class in (CLS_VR128, CLS_VR128X) else 0
+
+
+# The classes of the values make_copy(), spill() and reload() move; those of
+# xmm16 to xmm31 under AVX-512 (x86/evex.py) move with VEX opcodes in those
+# classes, which take their EVEX forms where a register needs it.
+_MOVED_CLASSES = (CLS_GR64, CLS_VR128, CLS_VR256, CLS_VR128X, CLS_VR256X)
+_EXTENDED_CLASSES = frozenset({CLS_VR128X, CLS_VR256X})
+
+
+def _extended_class(value: Value) -> RegisterClass | None:
+    """The class of `value` if it reaches xmm16 to xmm31."""
+    constraint = value.type
+    if (
+        isinstance(constraint, RegisterClassResult)
+        and constraint.register_class in _EXTENDED_CLASSES
+    ):
+        return constraint.register_class
+    return None
+
+
+def _widen_moved(operation: MIOperation, register_class: RegisterClass | None) -> None:
+    """Let a move's register operands and results take `register_class`."""
+    if register_class is None:
+        return
+    for constraint in operand_constraints(operation):
+        if isinstance(constraint, RegisterClassOperand):
+            constraint.register_class = register_class
+    for result in operation.results:
+        if isinstance(result.type, RegisterClassResult):
+            result.type.register_class = register_class
 
 
 # The subregisters of a general purpose value within its low 32 bits.
@@ -358,7 +397,7 @@ def copy_register_class(value: Value) -> RegisterClass | None:
     constraint = value.type
     if isinstance(constraint, RegisterClassResult):
         register_class = constraint.register_class
-        if register_class in (CLS_GR64, CLS_VR128, CLS_VR256):
+        if register_class in _MOVED_CLASSES:
             return register_class
         if all(register in CLS_GR64 for register in register_class):
             return register_class
@@ -374,8 +413,11 @@ def make_copy(before: MIOperation, value: Value, narrow: bool = False) -> Value:
     """A copy of `value` in front of `before`; a narrow value is copied with
     `movl`, which leaves the copy a narrow value too, and so is one with
     `narrow`, which is read as one (narrow_reads())."""
+    extended = _extended_class(value)
     if narrow or is_narrow(value):
         op = I_MOV32rr
+    elif extended is not None:
+        op = I_VMOVAPSYrr if extended is CLS_VR256X else I_VMOVAPSrr
     else:
         op = {0: I_MOV64rr, 16: I_MOVAPSrr, 32: I_VMOVAPSYrr}[_vector_bytes(value)]
     properties = MIOperationProperties()
@@ -384,6 +426,7 @@ def make_copy(before: MIOperation, value: Value, narrow: bool = False) -> Value:
     )
     add_reg_op(operation, op.OP_src, value)
     result = add_reg_res(operation, op.RES_dst)
+    _widen_moved(operation, extended)
 
     insert_before(before, operation)
 
@@ -618,7 +661,10 @@ def spill(before: Operation, value: Value, stack_address: StackObject) -> Value:
     assert isinstance(function, MIFunction)
     frame_state = frame_setup(function)
 
+    extended = _extended_class(value)
     op = _SPILLS[stack_address.size_bytes]
+    if extended is not None:
+        op = I_VMOVUPSYmr if extended is CLS_VR256X else I_VMOVUPSmr
     assert (op in (I_MOV32mr, I_MOV64mr)) == (_vector_bytes(value) == 0)
     properties = op.properties_type()
     operation: MIOperation = Operation(
@@ -635,6 +681,7 @@ def spill(before: Operation, value: Value, stack_address: StackObject) -> Value:
         operation, op.OP_dst, address=address, base=None, index=None, scale=1
     )
     result = add_state_res(operation, op.RES_state)
+    _widen_moved(operation, extended)
 
     insert_before(before, operation)
 
@@ -1066,7 +1113,11 @@ def fold_constant_loads(function: MIFunction) -> bool:
     return changed
 
 
-def reload(before: Operation, stack_address: StackObject) -> Value:
+def reload(
+    before: Operation,
+    stack_address: StackObject,
+    register_class: RegisterClass | None = None,
+) -> Value:
     """Load a spilled value back out of the frame.
 
     Instruction order is fixed by the time anything reloads -- scheduling has
@@ -1080,6 +1131,9 @@ def reload(before: Operation, stack_address: StackObject) -> Value:
     # Allocator spill slots are 4-byte narrow or 8-byte GPRs, 16-byte XMMs
     # or 32-byte YMMs, never user allocas. A 4-byte reload is a narrow value.
     op = _RELOADS[stack_address.size_bytes]
+    extended = register_class if register_class in _EXTENDED_CLASSES else None
+    if extended is not None:
+        op = I_VMOVUPSYrm if extended is CLS_VR256X else I_VMOVUPSrm
     properties = op.properties_type()
     operation: MIOperation = Operation(
         name=op, block=INVALID_BLOCK, properties=properties
@@ -1095,6 +1149,7 @@ def reload(before: Operation, stack_address: StackObject) -> Value:
     )
     _result_state = add_state_res(operation, op.RES_state)
     result_value = add_reg_res(operation, op.RES_dst)
+    _widen_moved(operation, extended)
 
     insert_before(before, operation)
 

@@ -62,6 +62,7 @@ from . import fp80_expression, fp80_regions
 from .division import I_DIV64r_FAST32
 from .gen.instructions import (
     I_AVX2_SETALLONES,
+    I_AVX512_128_SET0,
     I_AVX_SET0,
     I_V_SET0,
     I_V_SETALLONES,
@@ -747,6 +748,8 @@ _PSEUDO_ASMSTRINGS: dict[MIOperationName, str] = {
     # YMM zero and all ones exist only with AVX2; vxorps zeroes the register.
     I_AVX_SET0: "vxorps\t{$dst, $dst, $dst|$dst, $dst, $dst}",
     I_AVX2_SETALLONES: "vpcmpeqd\t{$dst, $dst, $dst|$dst, $dst, $dst}",
+    # xmm16 to xmm31, which only EVEX instructions reach (false_dependencies.py).
+    I_AVX512_128_SET0: "vpxord\t{$dst, $dst, $dst|$dst, $dst, $dst}",
     # When both destinations are the same, MULX retains the high half.
     # LLVM's high-only pseudo avoids allocating a dead low-half result.
     I_MULX64Hrr: "mulx{q}\t{$src, $dst, $dst|$dst, $dst, $src}",

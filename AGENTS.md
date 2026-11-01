@@ -105,7 +105,7 @@ The active `cg_test.py` path starts with `parse` → `x86_strength_reduce` (LLVM
 `x86_allocate_registers` → `x86_reconstruct_stack_contents` →
 `hoist_edge_moves` → [`x86_layout_frame` → `x86_prologue_epilogue`] → [`x86_late_combine` →
 `x86_duplicate_return_blocks` → `x86_insert_vzeroupper` → `layout_blocks` → `x86_duplicate_jump_targets` →
-`x86_break_false_dependencies`] → `x86_emit_function`
+`x86_break_false_dependencies` → `x86_use_evex_forms`] → `x86_emit_function`
 
 `llvm2mir` separates ordinary, builtin and inline-assembly calls (including
 explicit builtin/assembly branch-call kinds), and normalizes infinite loops
@@ -192,9 +192,12 @@ The surrounding passes and callee-save value model make allocation tractable:
   loop blocks that are mostly entered by a jump, as LLVM does, through
   `MIBlockProperties` in `Block.properties`; the MIR prints it as `align=16`.
 - **False dependencies** (`scheduler/false_dependencies.py`, LLVM's
-  BreakFalseDeps) run last: an instruction writing only part of its
+  BreakFalseDeps) run last but one: an instruction writing only part of its
   register, such as `cvtsi2sd`, gets a zeroing `xorps` in front where the
   register was written less than 64 instructions before on some path.
+- **EVEX registers** (`x86/evex.py`): on AVX-512 targets the operands of
+  instructions with an EVEX form may take xmm16 to xmm31 in allocation, and
+  the instructions given one of those take their EVEX opcodes last.
 
 Entry points, all usable directly on `.ll` files:
 

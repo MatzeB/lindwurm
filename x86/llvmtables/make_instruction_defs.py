@@ -784,6 +784,98 @@ def control_flow_shape(instance: Instance) -> str | None:
     return None
 
 
+# The register classes of VEX operands and the EVEX classes that add
+# xmm16 to xmm31 (ymm16 to ymm31) to them.
+_EVEX_CLASSES = {
+    "VR128": "VR128X",
+    "VR256": "VR256X",
+    "FR32": "FR32X",
+    "FR64": "FR64X",
+}
+
+# An EVEX name: the VEX one with Z, Z128 or Z256 (for the VEX Y) in front of
+# the operand kinds and their suffixes.
+_EVEX_NAME = re.compile(r"^(V.*?)(Z256|Z128|Z)([rmik]+(?:_[A-Za-z]+)*)$")
+
+
+def _encoding(instance: dict) -> tuple[object, ...]:
+    return tuple(
+        instance.get(key)
+        if not isinstance(instance.get(key), dict)
+        else instance[key].get("def")
+        for key in ("Opcode", "OpMap", "OpPrefix", "Form", "Constraints", "AsmString")
+    )
+
+
+def _operands_match(vex: dict, evex: dict) -> bool:
+    """The same operands by name and kind, the EVEX ones in the classes that
+    extend the VEX ones' or the same."""
+    for key in ("OutOperandList", "InOperandList"):
+        vex_args, evex_args = vex[key]["args"], evex[key]["args"]
+        if len(vex_args) != len(evex_args):
+            return False
+        for (vex_type, vex_name), (evex_type, evex_name) in zip(
+            vex_args, evex_args, strict=False
+        ):
+            if vex_name != evex_name:
+                return False
+            vex_class, evex_class = vex_type["def"], evex_type["def"]
+            if vex_class != evex_class and _EVEX_CLASSES.get(vex_class) != evex_class:
+                return False
+    return True
+
+
+def evex_pairs(data: dict) -> dict[str, str]:
+    """The EVEX form of each VEX instruction that has one: unmasked, without
+    broadcast or embedded rounding, of 128 or 256 bits or scalar, with the
+    VEX one's encoding, operands and assembly. LLVM pairs the same
+    instructions the other way round to re-encode EVEX as VEX
+    (X86CompressEVEXTablesEmitter)."""
+    pairs: dict[str, str] = {}
+    for name, evex in data.items():
+        if not is_a(evex, "X86Inst"):
+            continue
+        if evex.get("OpEnc", {}).get("def") != "EncEVEX":
+            continue
+        if any(
+            evex.get(flag)
+            for flag in (
+                "hasEVEX_K",
+                "hasEVEX_Z",
+                "hasEVEX_B",
+                "hasEVEX_RC",
+                "hasEVEX_L2",
+            )
+        ):
+            continue
+        match = _EVEX_NAME.match(name)
+        if match is None:
+            continue
+        stem, width, kinds = match.groups()
+        vex_name = f"{stem}{'Y' if width == 'Z256' else ''}{kinds}"
+        vex = data.get(vex_name)
+        if (
+            vex is None
+            or vex.get("OpEnc", {}).get("def") != "EncVEX"
+            or _encoding(vex) != _encoding(evex)
+            or not _operands_match(vex, evex)
+        ):
+            continue
+        pairs[vex_name] = name
+    return pairs
+
+
+def model_evex_like_vex(data: dict) -> None:
+    """Give each EVEX form the implicit registers and memory effects the
+    model gives its VEX form, which adjust() has changed for some (MXCSR,
+    the state of moves): the same instruction on the same operands, so that
+    x86/evex.py can exchange the opcodes."""
+    for vex_name, evex_name in evex_pairs(data).items():
+        vex, evex = data[vex_name], data[evex_name]
+        for key in ("Uses", "Defs", "mayLoad", "mayStore", "hasSideEffects"):
+            evex[key] = copy.deepcopy(vex[key])
+
+
 def _main() -> None:
     out = sys.stdout
 
@@ -794,6 +886,7 @@ def _main() -> None:
 
     stderr.write("writing...\n")
     adjust(data, flags)
+    model_evex_like_vex(data)
 
     out.write(
         """\
@@ -842,6 +935,7 @@ from x86.gen import registers
     # one dataclass of those fields: `@dataclass` takes long, and an
     # instruction's own class only has to be its own type.
     layouts: dict[str, str] = {}
+    supported: set[str] = set()
     for name, instance in data.items():
         if not is_a(instance, "X86Inst"):
             continue
@@ -884,6 +978,7 @@ from x86.gen import registers
             if instance.get(instance_trait, False):
                 traits.append(mi_trait)
 
+        supported.add(name)
         out.write(f"I_{name} = mioperation_name(\n")
         out.write(f"    name={as_str(name)},\n")
         out.write(f"    asmstring={as_str(asmstring) if asmstring else 'None'},\n")
@@ -896,6 +991,21 @@ from x86.gen import registers
             out.write(f"    {name}={opinit},\n")
         out.write(")\n")
         out.write("\n")
+
+    out.write(
+        "\n# VEX instructions and their EVEX forms, with the predicates those\n"
+        "# need (x86/evex.py).\n"
+        "EVEX_FORMS: dict[str, tuple[str, tuple[str, ...]]] = {\n"
+    )
+    for vex_name, evex_name in sorted(evex_pairs(data).items()):
+        if vex_name not in supported or evex_name not in supported:
+            continue
+        predicates = [p["def"] for p in data[evex_name].get("Predicates", [])]
+        out.write(
+            f"    {as_str(vex_name)}: ({as_str(evex_name)}, "
+            f"{as_tuple([as_str(p) for p in predicates])}),\n"
+        )
+    out.write("}\n")
 
 
 if __name__ == "__main__":

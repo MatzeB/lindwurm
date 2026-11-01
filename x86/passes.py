@@ -47,6 +47,7 @@ from x86.cmov_conversion import x86_convert_cmovs
 from x86.combine import x86_combine
 from x86.cse import X86CSE
 from x86.emit import x86_emit_function
+from x86.evex import x86_use_evex_forms
 from x86.false_dependencies import x86_break_false_dependencies
 from x86.flags import (
     fold_compared_loads,
@@ -452,6 +453,7 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
                 arguments=lambda state: (state.policy.tail_duplication,),
             ),
             _mir_stage(x86_break_false_dependencies),
+            _mir_stage(x86_use_evex_forms, arguments=lambda state: (state.policy,)),
         ),
         Stage(x86_emit_function, StageContext.mir, execute=_emit),
     )

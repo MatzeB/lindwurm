@@ -211,6 +211,53 @@ call, CPU-implied FMA, and explicit AVX disabling. The same test runs the
 existing vector conversion, bitcast, integer and pointer execution checks
 with AVX enabled and AVX2 disabled.
 
+## xmm16 to xmm31
+
+AVX-512 has 32 vector registers, but VEX instructions reach only the first
+16; xmm16 to xmm31 (ymm16 to ymm31) need EVEX encodings. LLVM selects EVEX
+forms on AVX-512 targets and lets X86CompressEVEX re-encode as VEX each
+instruction whose registers are all below 16. `x86/evex.py` comes to the
+same from the other side, in three steps:
+
+- `EVEX_FORMS`, generated with the instructions
+  (`x86/llvmtables/make_instruction_defs.py:evex_pairs()`), pairs each VEX
+  instruction with its EVEX form where LLVM has one of the same opcode,
+  form, constraints, assembly and operands, these in the extending classes
+  (`x.vr128x` for `x.vr128` and the scalar classes, `x.vr256x` for
+  `x.vr256`), unmasked and without broadcast or embedded rounding, and
+  lists the predicates the EVEX form needs (`HasVLX`, `HasBWI`, `HasDQI`).
+  The generator gives the EVEX form the implicit registers and memory
+  effects the model gives the VEX one, so that the two exchange in place.
+- Right before register allocation, `widen_evex_classes()` gives the
+  operands and results of every instruction whose EVEX form the subtarget
+  has the extending classes, keeping its VEX opcode; the passes before,
+  which match opcodes and classes, see nothing new. It needs AVX-512F and
+  VL, which every AVX-512 CPU but Knights Landing has, so that the
+  allocator's copies, spills and reloads of such values have 128- and
+  256-bit EVEX moves. `_narrow_to_use_classes()` (x86/regalloc.py) then
+  narrows a value that an instruction without EVEX form reads, or that an
+  edge passes to a block argument, back to xmm0 to xmm15, a tied operand
+  with its result.
+- Last of all, `x86_use_evex_forms()` gives an instruction that allocation
+  put in xmm16 to xmm31 its EVEX opcode. The assembly is the same:
+  `vaddss %xmm17, %xmm1, %xmm2` is what the assembler encodes as EVEX.
+  False dependencies are broken with `vpxord` there (AVX512_128_SET0),
+  which needs only VL where an EVEX `vxorps` would need DQ.
+
+Calls clobber xmm16 to xmm31 in every x86-64 convention, and the clobber
+masks of calls and of Darwin's thread-local calls say so; the allocator
+counts all 32 registers in its XMM pressure bank on such targets. What is
+left: block arguments stay in xmm0 to xmm15, so loop-carried values do not
+use the upper bank; the allocator hands out xmm0 to xmm15 first, which
+can leave nothing there for a value that needs them while invariants that
+could live above sit below (`floor_mixed` in
+`test/x86/regalloc/evex_registers.ll`, whose `vroundss` has no EVEX form
+of the same name); and instructions whose EVEX form has another name, such
+as `vpxor` (`vpxord`), keep their values below 16.
+`test/x86/regalloc/evex_registers_asm.mi` holds the assembly and
+`cg.evex_registers.t` runs it on AVX-512 CPUs, with a callee that
+overwrites the upper registers.
+
 ## Representation and selected operations
 
 `x86/isel/_isel_vectors.py` selects fixed vectors with 8/16/32/64-bit integer lanes,

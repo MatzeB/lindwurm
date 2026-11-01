@@ -2,7 +2,8 @@ Generate the backend tables from the repository root:
 
     make generated
 
-This writes the modules of x86/gen/ (registers.py, instructions.py, and
+This writes the modules of x86/gen/ (registers.py, instructions.py, with
+EVEX_FORMS, the EVEX form of each VEX instruction that has one, and
 features.py with the subtarget features, what they imply, and each CPU's
 features and tuning flags), asm2mir/gen/table.json and
 llvm_ir/gen/intrinsics.py, the function attributes LLVM gives each
