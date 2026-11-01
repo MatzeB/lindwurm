@@ -162,7 +162,7 @@ from llvm_ir.instructions import (
     indexed_member_type,
     shuffle_mask,
 )
-from llvm_ir.intrinsics import assign_intrinsic_attributes
+from llvm_ir.intrinsics import assign_intrinsic_attributes, lookup_intrinsic
 from llvm_ir.linkage import Linkage
 from llvm_ir.metadata import (
     MDFieldString,
@@ -4242,8 +4242,10 @@ class Parser:
 
         The assembler does the same. Called with several signatures, one name
         stands for several overloads; each gets a declaration of its own, named
-        after its first overloaded type the way `llvm.umax.i32` is. LLVM
-        corrects such a name where its own rules say otherwise. Signatures
+        after its first overloaded type the way `llvm.umax.i32` is, in place
+        of any suffix the name was written with: `llvm.umax.i32` called on
+        i64 too declares `llvm.umax.i64`. LLVM corrects such a name where
+        its own rules say otherwise. Signatures
         whose first overloaded types agree would get the same name; that is
         an error rather than one declaration that only fits one of them.
         """
@@ -4258,11 +4260,14 @@ class Parser:
 
         name = placeholder.name
         del self._unresolved_globals[name]
+        base = name
+        if len(call_sites) > 1:
+            base = lookup_intrinsic(name) or name
         for function_type, uses in call_sites.items():
             overload_name = name
             if len(call_sites) > 1:
                 overload_name = (
-                    f"{name}.{_mangled_type(_overloaded_type(function_type))}"
+                    f"{base}.{_mangled_type(_overloaded_type(function_type))}"
                 )
             function = self._module.symbols.get(overload_name)
             if function is not None and (
