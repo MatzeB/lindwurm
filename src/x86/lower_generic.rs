@@ -526,6 +526,70 @@ fn rule_lower_frem() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| lower_frem(cx, op)).on_operations(&[GenericOp::Frem])
 }
 
+/// Use compiler runtime helpers for i128 division and float conversions. Divisions keep their
+/// input/output state, including unused results. Pure conversions use an arbitrary state like
+/// frem: the helper introduces no source-visible memory effect and its data result orders its
+/// consumers.
+fn lower_i128_runtime(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
+    let name = GenericOp::from_id(cx.context.opcode(operation)).expect("an operation");
+    let ty = cx.value_type(cx.result(operation));
+    let arguments = matchers::data_inputs(cx.context, operation);
+    let wide = LlvmType::Integer(128);
+    let division = match name {
+        GenericOp::Sdiv => Some("__divti3"),
+        GenericOp::Udiv => Some("__udivti3"),
+        GenericOp::Srem => Some("__modti3"),
+        GenericOp::Urem => Some("__umodti3"),
+        _ => None,
+    };
+    let helper = if let Some(helper) = division {
+        if ty != wide {
+            return false;
+        }
+        helper.to_string()
+    } else {
+        let to_float = matches!(name, GenericOp::Sitofp | GenericOp::Uitofp);
+        let source = cx.value_type(arguments[0]);
+        let float_type = if to_float { ty.clone() } else { source.clone() };
+        if (if to_float { source } else { ty.clone() }) != wide
+            || !matches!(float_type, LlvmType::Float | LlvmType::Double)
+        {
+            return false;
+        }
+        let suffix = if float_type == LlvmType::Float { "sf" } else { "df" };
+        if to_float {
+            let prefix = if name == GenericOp::Sitofp { "float" } else { "floatun" };
+            format!("__{prefix}ti{suffix}")
+        } else {
+            let prefix = if name == GenericOp::Fptosi { "fix" } else { "fixuns" };
+            format!("__{prefix}{suffix}ti")
+        }
+    };
+    if division.is_some() {
+        let call = emit_runtime_call(cx, operation, &helper, &ty, &arguments, None);
+        replace_call(cx.context, operation, call);
+    } else {
+        let entry = cx.function.entry(cx.context).expect("an entry block");
+        let state = crate::mir::state::arbitrary_state(cx.context, entry);
+        let call = emit_runtime_call(cx, operation, &helper, &ty, &arguments, Some(state));
+        replace_pure(cx.context, operation, &Arg::Op(call));
+    }
+    true
+}
+
+fn rule_lower_i128_runtime() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| lower_i128_runtime(cx, op)).on_operations(&[
+        GenericOp::Sdiv,
+        GenericOp::Udiv,
+        GenericOp::Srem,
+        GenericOp::Urem,
+        GenericOp::Sitofp,
+        GenericOp::Uitofp,
+        GenericOp::Fptosi,
+        GenericOp::Fptoui,
+    ])
+}
+
 /// `llvm.modf` calls libm's `modf` (`modff` for float), which returns the fractional part and
 /// stores the integral one through its pointer argument: a slot of the frame, read back after the
 /// call. The pair is built with insertvalue, which simplification folds into the extractvalues
@@ -995,6 +1059,7 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         RewriteRule::new(expansion_rule(expand_abs_difference)).on_callee_prefixes(&["llvm.abs."]),
         RewriteRule::new(expansion_rule(expand_three_way_compare)).on_callee_prefixes(&["llvm.scmp.", "llvm.ucmp."]),
         RewriteRule::new(expansion_rule(expand_byte_funnel_shift)).on_callees(&["llvm.fshl.i8", "llvm.fshr.i8"]),
+        rule_lower_i128_runtime(),
         rule_lower_float_helpers(),
         RewriteRule::new(|cx, op| lower_type_id(cx, op)).on_callee_prefixes(&["llvm.eh.typeid.for"]),
         rule_lower_resume(),
