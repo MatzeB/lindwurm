@@ -468,7 +468,24 @@ fn double_fmul(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     let inputs = matchers::data_inputs(cx.context, operation);
     let (mut left, mut right) = (inputs[0], inputs[1]);
     let is_two = |cx: &RewriteContext<'_, GenericExtra>, v| {
-        matchers::float_constant(cx.context, v) == Some("0x1p+1")
+        if matchers::float_constant(cx.context, v) == Some("0x1p+1") {
+            return true;
+        }
+        // A vector with +2.0 in every lane.
+        if !matchers::matches(cx.context, v, &[GenericOp::Constant]) {
+            return false;
+        }
+        let LlvmType::Vector { count, element, .. } = cx.value_type(v) else { return false };
+        matches!(*element, LlvmType::Float | LlvmType::Double)
+            && count > 0
+            && (0..count as usize).all(|lane| {
+                matchers::vector_constant_lane(cx.context, v, lane).is_some_and(|(_, text)| {
+                    match text.strip_prefix("0x") {
+                        Some(hex) if !hex.contains('p') => u64::from_str_radix(hex, 16).is_ok_and(|b| f64::from_bits(b) == 2.0),
+                        _ => text == "0x1p+1" || text.parse::<f64>().is_ok_and(|f| f == 2.0),
+                    }
+                })
+            })
     };
     if is_two(cx, left) {
         std::mem::swap(&mut left, &mut right);
