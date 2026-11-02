@@ -10,13 +10,27 @@ use crate::llvm_print::ValuePrinter;
 use crate::{llvm_parse, llvm_passes, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
-pub const STAGES: [&str; 5] = [
+pub const STAGES: [&str; 8] = [
     "x86.strength_reduction.x86_strength_reduce",
     "isel.llvm2mir.llvm2mir",
     "x86.isel.call_rewrites.x86_rewrite_libcalls",
     "isel.tail_returns.duplicate_returns_for_tail_calls",
     "x86.isel.call_rewrites.x86_rewrite_memory_calls",
+    "x86.isel.vector_legalize.legalize_x86_vectors",
+    "isel.unread_loads.remove_unread_loads",
+    "isel.cse.cse_constants",
 ];
+/// Stages of the pipeline that are not ported yet: LLVM input stops in front of the first one
+/// unless a stop is named, and MIR input cannot run them.
+const UNPORTED: [&str; 1] = ["x86.isel.vector_legalize.legalize_x86_vectors"];
+
+/// The stage at which a run without a stop ends: the first one not ported.
+fn default_end() -> usize {
+    STAGES
+        .iter()
+        .position(|s| UNPORTED.contains(s))
+        .unwrap_or(STAGES.len())
+}
 const DEFAULT_TRIPLE: &str = "x86_64-unknown-linux-gnu";
 const DEFAULT_DATA_LAYOUT: &str =
     "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128";
@@ -148,7 +162,7 @@ pub fn compile_llvm(text: &str, options: &Options) -> Result<String> {
         .unwrap_or(0);
     let last = index(&selection.stop_before)
         .or_else(|| index(&selection.stop_after).map(|i| i + 1))
-        .unwrap_or(STAGES.len());
+        .unwrap_or_else(default_end);
     if first > 0 {
         return fail("starting in the middle of the pipeline takes MIR input");
     }
@@ -254,18 +268,27 @@ fn write_functions(
 ) -> Result<String> {
     let (mut printer, mut out) = mir::FilePrinter::new(module, extra);
     for index in 0..module.functions.len() {
-        for stage in stages.clone() {
-            run_stage(stage, module, index)?;
-            if let Some(error) = module.functions[index].verify(&module.context).first() {
-                return fail(format!(
-                    "verification failed after {}: {}",
-                    STAGES[stage], error.message
-                ));
-            }
-        }
+        run_stages(module, stages.clone(), index)?;
         out.push_str(&printer.function(module, index));
     }
     Ok(out)
+}
+
+fn run_stages(
+    module: &mut mir::Module,
+    stages: impl Iterator<Item = usize>,
+    index: usize,
+) -> Result<()> {
+    for stage in stages {
+        run_stage(stage, module, index)?;
+        if let Some(error) = module.functions[index].verify(&module.context).first() {
+            return fail(format!(
+                "verification failed after {}: {}",
+                STAGES[stage], error.message
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Run the MIR pass `STAGES[stage]` on one function of the module.
@@ -274,6 +297,18 @@ fn run_stage(stage: usize, module: &mut mir::Module, function: usize) -> Result<
         "x86.isel.call_rewrites.x86_rewrite_libcalls" => {
             crate::x86::call_rewrites::x86_rewrite_libcalls(module, function)
                 .map_err(DriverError)?;
+        }
+        "isel.unread_loads.remove_unread_loads" => {
+            let mir::Module {
+                context, functions, ..
+            } = module;
+            crate::isel::unread_loads::remove_unread_loads(context, &functions[function]);
+        }
+        "isel.cse.cse_constants" => {
+            let mir::Module {
+                context, functions, ..
+            } = module;
+            crate::isel::cse::cse_constants(context, &functions[function]);
         }
         "x86.isel.call_rewrites.x86_rewrite_memory_calls" => {
             crate::x86::call_rewrites::x86_rewrite_memory_calls(module, function)
@@ -293,6 +328,7 @@ fn run_stage(stage: usize, module: &mut mir::Module, function: usize) -> Result<
                 policy.tail_calls,
             );
         }
+        other if UNPORTED.contains(&other) => return fail(format!("{other} is not ported yet")),
         other => return fail(format!("{other} is not a MIR pass")),
     }
     Ok(())
@@ -345,7 +381,19 @@ pub fn run_mir(text: &str, options: &Options) -> Result<String> {
         .ctx()?;
         module.data = Some(data);
     }
-    write_functions(&mut module, stages.into_iter(), Vec::new())
+    // The first data block holds what all functions need, the later ones as they are before
+    // their passes ran (Python writes it when the first function is done); a function that
+    // needs more gets it in a block of its own.
+    let extra = match &module.data {
+        Some(data) => module
+            .functions
+            .iter()
+            .skip(1)
+            .flat_map(|f| mir::function_roots(&module, f, data))
+            .collect(),
+        None => Vec::new(),
+    };
+    write_functions(&mut module, stages.into_iter(), extra)
 }
 
 /// Compile a file of either kind; MIR is recognized by its extension.

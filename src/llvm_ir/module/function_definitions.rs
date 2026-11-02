@@ -136,7 +136,10 @@ impl Module {
             address_space: properties.address_space,
         })?;
         if matches!(properties.linkage, Linkage::Common | Linkage::Appending)
-            || declaration && !matches!(properties.linkage, Linkage::External | Linkage::ExternWeak)
+            // Python writes the declaration of a defined local function as `declare internal`.
+            || declaration
+                && !crate::llvm_ir::PYTHON_DECLARATIONS.with(std::cell::Cell::get)
+                && !matches!(properties.linkage, Linkage::External | Linkage::ExternWeak)
             || !declaration && properties.linkage == Linkage::ExternWeak
             || (declaration || properties.linkage == Linkage::AvailableExternally)
                 && properties.comdat.is_some()

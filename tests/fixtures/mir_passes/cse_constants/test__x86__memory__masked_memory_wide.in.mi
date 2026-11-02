@@ -1,0 +1,41 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @add_where_positive_v8f64(ptr, ptr) #0
+attributes #0 = { nounwind "target-cpu"="x86-64-v3" }
+}
+g = import generic
+func @add_where_positive_v8f64 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:llvm<<4 x double>> = g.poison
+    %2:llvm<<4 x double>> = g.poison
+    %3:llvm<<4 x double>>, %4:state = g.load [align=8] %b, %0
+    %5:llvm<i64> = g.iconst [32]
+    %6:llvm<ptr> = g.ptr_add %b, %5
+    %7:llvm<<4 x double>>, %8:state = g.load [align=8] %6, %0
+    %9:llvm<<4 x double>> = g.constant [constant="<4 x double> zeroinitializer"]
+    %10:llvm<<4 x i1>> = g.fcmp [pred=$g.ogt] %3, %9
+    %11:llvm<<4 x i64>> = g.sext %10
+    %12:llvm<<4 x double>> = g.constant [constant="<4 x double> zeroinitializer"]
+    %13:llvm<<4 x i1>> = g.fcmp [pred=$g.ogt] %7, %12
+    %14:llvm<<4 x i64>> = g.sext %13
+    %15:llvm<i32> = g.iconst [8]
+    %16:llvm<<4 x double>>, %17:state = g.builtin_call [callee_name="llvm.masked.load.v4f64.p0", function_type=llvm<"<4 x double> (ptr, i32, <4 x i64>, <4 x double>)">] %a, %15, %11, %1, %31
+    %18:llvm<i64> = g.iconst [32]
+    %19:llvm<ptr> = g.ptr_add %a, %18
+    %20:llvm<i32> = g.iconst [8]
+    %21:llvm<<4 x double>>, %22:state = g.builtin_call [callee_name="llvm.masked.load.v4f64.p0", function_type=llvm<"<4 x double> (ptr, i32, <4 x i64>, <4 x double>)">] %19, %20, %14, %2, %17
+    %23:llvm<<4 x double>> = g.fadd %16, %3
+    %24:llvm<<4 x double>> = g.fadd %21, %7
+    %25:llvm<i32> = g.iconst [8]
+    %26:state = g.builtin_call [callee_name="llvm.masked.store.v4f64.p0", function_type=llvm<"void (<4 x double>, ptr, i32, <4 x i64>)">] %23, %a, %25, %11, %22
+    %27:llvm<i64> = g.iconst [32]
+    %28:llvm<ptr> = g.ptr_add %a, %27
+    %29:llvm<i32> = g.iconst [8]
+    %30:state = g.builtin_call [callee_name="llvm.masked.store.v4f64.p0", function_type=llvm<"void (<4 x double>, ptr, i32, <4 x i64>)">] %24, %28, %29, %14, %26
+    %31:state = g.state_join %4:state, %8:state
+    g.return
+    > ^exit %30
+  ^exit(%32:state):
+}

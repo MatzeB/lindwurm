@@ -56,9 +56,84 @@ fn mark_operation(
     }
 }
 pub fn remove_dead_code(c: &mut Context, f: &MIFunction) -> bool {
+    remove_dead_code_with(c, f, None)
+}
+
+/// The one state operand of a load that has one state result.
+fn state_input(c: &Context, o: OperationId) -> ValueId {
+    let states: Vec<ValueId> = c
+        .operation(o)
+        .operands()
+        .iter()
+        .filter_map(|&id| c.operand(id).value)
+        .filter(|&v| c.value(v).ty == Type::State)
+        .collect();
+    let results = c
+        .operation(o)
+        .results()
+        .iter()
+        .filter(|&&v| c.value(v).ty.is_ordering())
+        .count();
+    assert!(
+        states.len() == 1 && results == 1,
+        "unordered load needs one state"
+    );
+    states[0]
+}
+
+/// Drop the inputs of a state join that repeat or that another input's producer reads; one left
+/// replaces the join.
+fn merge_join_inputs(c: &mut Context, join: OperationId) {
+    let mut implied: HashSet<ValueId> = HashSet::new();
+    for &id in c.operation(join).operands() {
+        if let Some(v) = c.operand(id).value
+            && let ValueProducer::Operation(owner) = c.value(v).owner
+        {
+            implied.extend(
+                c.operation(owner)
+                    .operands()
+                    .iter()
+                    .filter_map(|&r| c.operand(r).value)
+                    .filter(|&r| c.value(r).ty.is_ordering()),
+            );
+        }
+    }
+    let mut seen: HashSet<ValueId> = HashSet::new();
+    let mut index = 0;
+    while index < c.operation(join).operands().len() {
+        let value = c
+            .operand(c.operation(join).operands()[index])
+            .value
+            .expect("a join input");
+        if seen.contains(&value) || implied.contains(&value) {
+            remove_mi_operands(c, join, index, 1);
+        } else {
+            seen.insert(value);
+            index += 1;
+        }
+    }
+    if c.operation(join).operands().len() == 1 {
+        let only = c.operand(c.operation(join).operands()[0]).value;
+        let result = c.operation(join).results()[0];
+        c.replace_uses_with(result, only);
+        let operand = c.operation(join).operands()[0];
+        c.set_operand(operand, None);
+        c.invalidate_operation(join);
+    }
+}
+
+/// Remove what nothing with an effect needs; return whether MIR changed. `unordered` says which
+/// loads may go when their data is unread: such a load is no root, and where only its state
+/// result is needed, that state stands for the load's state input instead.
+pub fn remove_dead_code_with(
+    c: &mut Context,
+    f: &MIFunction,
+    unordered: Option<&dyn Fn(&Context, OperationId) -> bool>,
+) -> bool {
     let mut live_ops = HashSet::new();
     let mut live_args = HashSet::new();
     let mut pending = Vec::new();
+    let mut forwarded: std::collections::HashMap<OperationId, ValueId> = Default::default();
     for &b in f.blocks(c) {
         for &arg in c.block(b).arguments() {
             if Some(b) == f.entry(c) || Some(b) == f.exit(c) || c.value(arg).ty.is_ordering() {
@@ -66,14 +141,19 @@ pub fn remove_dead_code(c: &mut Context, f: &MIFunction) -> bool {
             }
         }
         for &o in c.block(b).operations() {
-            if has_effect(c, o) {
+            if unordered.is_some_and(|u| u(c, o)) {
+                forwarded.insert(o, state_input(c, o));
+            } else if has_effect(c, o) {
                 mark_operation(c, o, &mut live_ops, &mut pending);
             }
         }
     }
     while let Some(v) = pending.pop() {
         match c.value(v).owner {
-            ValueProducer::Operation(o) => mark_operation(c, o, &mut live_ops, &mut pending),
+            ValueProducer::Operation(o) => match forwarded.get(&o) {
+                Some(&input) if c.value(v).ty == Type::State => pending.push(input),
+                _ => mark_operation(c, o, &mut live_ops, &mut pending),
+            },
             ValueProducer::Block(b) => {
                 if live_args.insert(v) {
                     pending.extend(
@@ -101,6 +181,29 @@ pub fn remove_dead_code(c: &mut Context, f: &MIFunction) -> bool {
     for &v in &dead_args {
         c.remove_block_argument(v);
     }
+    // A dead load's state users that live take its state input instead, which a join may now
+    // have twice.
+    let mut joins: Vec<OperationId> = Vec::new();
+    for &o in &dead_ops {
+        if let Some(&input) = forwarded.get(&o) {
+            let state = *c
+                .operation(o)
+                .results()
+                .iter()
+                .find(|&&r| c.value(r).ty.is_ordering())
+                .expect("a state result");
+            for &u in c.value(state).uses() {
+                if let crate::ir::OperandOwner::Operation(user) = c.operand(u).owner
+                    && c.opcode(user) == GenericOp::StateJoin.id()
+                    && live_ops.contains(&user)
+                    && !joins.contains(&user)
+                {
+                    joins.push(user);
+                }
+            }
+            c.replace_uses_with(state, Some(input));
+        }
+    }
     for &o in &dead_ops {
         for id in c.operation(o).operands().to_vec() {
             c.set_operand(id, None);
@@ -108,6 +211,9 @@ pub fn remove_dead_code(c: &mut Context, f: &MIFunction) -> bool {
     }
     for &o in &dead_ops {
         c.invalidate_operation(o);
+    }
+    for join in joins {
+        merge_join_inputs(c, join);
     }
     !dead_args.is_empty() || !dead_ops.is_empty()
 }

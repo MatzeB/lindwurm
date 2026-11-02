@@ -1,0 +1,43 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare ptr @make(i64)
+declare void @throw(ptr)
+declare i32 @__gxx_personality_v0(...)
+declare void @scan(i1)
+}
+g = import generic
+func @scan {
+  personality ptr @__gxx_personality_v0
+  ^entry(%0:state, %c:llvm<i1>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<ptr> = g.constant [constant="ptr null"]
+    %throw:llvm<ptr> = g.global [@throw]
+    %3:llvm<i64> = g.iconst [4]
+    %4:llvm<i64> = g.iconst [0]
+    %make:llvm<ptr> = g.global [@make]
+    %start:llvm<ptr>, %5:state = g.invoke [function_type=llvm<"ptr (i64)">, probabilities=(0x40000000, 0x40000000)] %make, %4, %0
+    > ^pre %5
+    > ^pad %5, %2
+  ^pre(%6:state):
+    g.br
+    > ^loop %6, %start
+  ^loop(%7:state, %p:llvm<ptr>):
+    %next:llvm<ptr> = g.ptr_add %p, %3
+    %v:llvm<i32>, %8:state = g.load [align=4, volatile=true] %p, %7
+    g.br [probabilities=(0x00000800, 0x7ffff800)] %c
+    > ^exit %8
+    > ^loop %8, %next
+  ^exit(%9:state):
+    %10:state = g.invoke [function_type=llvm<"void (ptr)">, probabilities=(0x00000000, 0x80000000)] %throw, %2, %9
+    > ^dead %10
+    > ^pad %10, %start
+  ^dead(%11:state):
+    g.unreachable %11
+  ^pad(%12:state, %owned:llvm<ptr>):
+    %lp:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
+    %13:state = g.store [align=4] %1, %owned, %12
+    g.return
+    > ^abi_exit %13
+  ^abi_exit(%14:state):
+}

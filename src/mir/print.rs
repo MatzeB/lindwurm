@@ -510,7 +510,7 @@ fn symbols_in(text: &str) -> Vec<String> {
 /// The globals of the module's data one function refers to: its own declaration, the globals
 /// operations name, and the globals in constants and personalities. (The intrinsic a builtin
 /// call calls is not a reference.)
-fn function_roots(
+pub fn function_roots(
     module: &Module,
     function: &MIFunction,
     data: &crate::llvm_ir::Module,

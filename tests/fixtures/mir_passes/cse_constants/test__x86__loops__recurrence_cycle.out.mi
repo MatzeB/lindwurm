@@ -1,0 +1,28 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare ptr @lookup(ptr, i64)
+declare ptr @recurrence_cycle(ptr)
+}
+g = import generic
+func @recurrence_cycle {
+  ^entry(%0:state, %context:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<ptr> = g.constant [constant="ptr null"]
+    %lookup:llvm<ptr> = g.global [@lookup]
+    %3:llvm<i32> = g.iconst [1]
+    g.br
+    > ^loop %0, %1
+  ^loop(%4:state, %index:llvm<i32>):
+    %next:llvm<i32> = g.add %index, %3
+    %wide:llvm<i64> = g.sext %index
+    %item:llvm<ptr>, %5:state = g.call [function_type=llvm<"ptr (ptr, i64)">] %lookup, %context, %wide, %4
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %item, %2
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %5
+    > ^loop %5, %next
+  ^exit(%6:state):
+    g.return
+    > ^abi_exit %6, %2
+  ^abi_exit(%7:state, %8:llvm<ptr>):
+}

@@ -2,6 +2,7 @@
 //! (doc/llvm2mir_port_plan.md).
 pub mod calls;
 pub mod constant_bytes;
+pub mod cse;
 pub mod infinite_loops;
 pub mod memcmp;
 pub mod llvm2mir;
@@ -10,6 +11,7 @@ pub mod partial_libcalls;
 pub mod rewrite;
 pub mod state;
 pub mod tail_returns;
+pub mod unread_loads;
 
 use crate::llvm_ir::IrError;
 

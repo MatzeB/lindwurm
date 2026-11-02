@@ -12,7 +12,7 @@ use crate::ir::{self, BlockId, OperandId, OperandOwner, OperationId, RegionId, T
 pub use generic::{GenericOp, GenericProps};
 pub use llvm_type::LlvmType;
 pub use parse::{ParseError, parse_file};
-pub use print::{FilePrinter, print_file, print_function};
+pub use print::{FilePrinter, function_roots, print_file, print_function};
 pub use scan::quote_string;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;

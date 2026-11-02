@@ -46,6 +46,11 @@ def main() -> None:
     parser.add_argument(
         "--stop-after", default="isel.llvm2mir.llvm2mir", help="the pass to compare the output after"
     )
+    parser.add_argument(
+        "--from-stage",
+        help="run the pass on Python's output after this earlier stage (MIR input, --run-pass) "
+        "instead of running the pipeline on the `.ll` file",
+    )
     parser.add_argument("files", nargs="*", help="`.ll` paths relative to the Python repo")
     args = parser.parse_args()
     repo = args.python_repo
@@ -53,8 +58,13 @@ def main() -> None:
         str(p.relative_to(repo)) for p in (repo / "test").rglob("*.ll")
     )
     suffix = "" if args.stop_after == "isel.llvm2mir.llvm2mir" else "-" + args.stop_after.rsplit(".", 1)[-1]
-    oracle = args.workdir / ("oracle" + suffix)
-    rust = args.workdir / ("rust" + suffix)
+    def suffix_of(stage: str) -> str:
+        return "" if stage == "isel.llvm2mir.llvm2mir" else "-" + stage.rsplit(".", 1)[-1]
+
+    from_leaf = "-from-" + args.from_stage.rsplit(".", 1)[-1] if args.from_stage else ""
+    oracle = args.workdir / ("oracle" + suffix + from_leaf)
+    rust = args.workdir / ("rust" + suffix + ("-from-" + args.from_stage.rsplit(".", 1)[-1] if args.from_stage else ""))
+    source_dir = args.workdir / ("oracle" + suffix_of(args.from_stage)) if args.from_stage else None
     oracle.mkdir(parents=True, exist_ok=True)
     rust.mkdir(parents=True, exist_ok=True)
 
@@ -65,20 +75,29 @@ def main() -> None:
         target = oracle / key(path)
         if target.exists() and not args.refresh:
             return
-        result = subprocess.run(
-            [repo / ".venv/bin/python", "cg_test.py", f"--stop-after={args.stop_after}", path],
-            cwd=repo, capture_output=True, text=True, timeout=300,
-        )
+        if source_dir is not None:
+            # Python on the same MIR input, running just the pass.
+            given = source_dir / key(path)
+            if not given.exists() or not given.read_text():
+                target.write_text("")
+                return
+            command = [repo / ".venv/bin/python", "cg_test.py", f"--run-pass={args.stop_after}", str(given)]
+        else:
+            command = [repo / ".venv/bin/python", "cg_test.py", f"--stop-after={args.stop_after}", path]
+        result = subprocess.run(command, cwd=repo, capture_output=True, text=True, timeout=300)
         target.write_text(result.stdout if result.returncode == 0 else "")
 
     def compare(path: str) -> tuple[str, str, str]:
         want = (oracle / key(path)).read_text()
         if not want:
             return path, "skipped", "Python fails"
-        result = subprocess.run(
-            [BIN, f"--stop-after={args.stop_after}", path],
-            cwd=repo, capture_output=True, text=True, timeout=300,
-        )
+        if source_dir is not None:
+            if not (source_dir / key(path)).read_text():
+                return path, "skipped", "Python fails"
+            command = [BIN, f"--run-pass={args.stop_after}", str(source_dir / key(path))]
+        else:
+            command = [BIN, f"--stop-after={args.stop_after}", path]
+        result = subprocess.run(command, cwd=repo, capture_output=True, text=True, timeout=300)
         (rust / key(path)).write_text(result.stdout)
         if result.returncode != 0:
             return path, "error", (result.stderr.strip().splitlines() or [""])[0][:100]
@@ -95,7 +114,7 @@ def main() -> None:
     print(dict(counts))
     for message, count in collections.Counter(m for _, s, m in results if s == "error").most_common(15):
         print(f"{count:4} {message}")
-    (args.workdir / ("results" + suffix + ".txt")).write_text(
+    (args.workdir / ("results" + suffix + ("-from-" + args.from_stage.rsplit(".", 1)[-1] if args.from_stage else "") + ".txt")).write_text(
         "".join(f"{status} {path} {message}\n" for path, status, message in results)
     )
     sys.exit(0 if counts["exact"] + counts["skipped"] == len(results) else 1)

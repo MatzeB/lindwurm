@@ -1,0 +1,126 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare double @llvm.experimental.vector.extract.last.active.v8f64(<8 x double>, <8 x i1>, double)
+declare i32 @last_i32(ptr, i32, i32)
+declare i64 @last_f64(ptr, i32, i64)
+}
+g = import generic
+func @last_i32 {
+  ^entry(%0:state, %data:llvm<ptr>, %bits:llvm<i32>, %fallback:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i32> = g.iconst [0]
+    %4:llvm<i32> = g.iconst [0]
+    %5:llvm<i32> = g.iconst [1]
+    %6:llvm<i32> = g.iconst [2]
+    %7:llvm<i32> = g.iconst [4]
+    %8:llvm<i32> = g.iconst [8]
+    %9:llvm<i32> = g.poison
+    %10:llvm<i32> = g.poison
+    %11:llvm<i32> = g.poison
+    %12:state = g.arbitrary [state]
+    %values:llvm<<4 x i32>>, %13:state = g.load [align=1] %data, %0
+    %14:llvm<i32> = g.and %bits, %5
+    %15:llvm<i32> = g.and %bits, %6
+    %16:llvm<i32> = g.and %bits, %7
+    %17:llvm<i32> = g.and %bits, %8
+    %18:llvm<i1> = g.icmp [pred=$g.ne] %14, %1
+    %19:llvm<i1> = g.icmp [pred=$g.ne] %15, %2
+    %20:llvm<i1> = g.icmp [pred=$g.ne] %16, %3
+    %21:llvm<i1> = g.icmp [pred=$g.ne] %17, %4
+    %22:llvm<i32> = g.extract_element %values, %30
+    %23:llvm<i32> = g.select %18, %22, %fallback
+    %24:llvm<i32> = g.extract_element %values, %31
+    %25:llvm<i32> = g.select %19, %24, %23
+    %26:llvm<i32> = g.extract_element %values, %32
+    %27:llvm<i32> = g.select %20, %26, %25
+    %28:llvm<i32> = g.extract_element %values, %33
+    %29:llvm<i32> = g.select %21, %28, %27
+    %30:llvm<i64> = g.iconst [0]
+    %31:llvm<i64> = g.iconst [1]
+    %32:llvm<i64> = g.iconst [2]
+    %33:llvm<i64> = g.iconst [3]
+    g.return
+    > ^exit %13, %29
+  ^exit(%34:state, %35:llvm<i32>):
+}
+func @last_f64 {
+  ^entry(%0:state, %data:llvm<ptr>, %bits:llvm<i32>, %fallback:llvm<i64>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i32> = g.iconst [0]
+    %4:llvm<i32> = g.iconst [0]
+    %5:llvm<i32> = g.iconst [0]
+    %6:llvm<i32> = g.iconst [0]
+    %7:llvm<i32> = g.iconst [0]
+    %8:llvm<i32> = g.iconst [0]
+    %9:llvm<i32> = g.iconst [1]
+    %10:llvm<i32> = g.iconst [2]
+    %11:llvm<i32> = g.iconst [4]
+    %12:llvm<i32> = g.iconst [8]
+    %13:llvm<i32> = g.iconst [16]
+    %14:llvm<i32> = g.iconst [32]
+    %15:llvm<i32> = g.iconst [64]
+    %16:llvm<i32> = g.iconst [128]
+    %17:llvm<i32> = g.poison
+    %18:llvm<i32> = g.poison
+    %19:llvm<i32> = g.poison
+    %20:llvm<i32> = g.poison
+    %21:llvm<i32> = g.poison
+    %22:llvm<i32> = g.poison
+    %23:llvm<i32> = g.poison
+    %24:state = g.arbitrary [state]
+    %25:llvm<double>, %26:state = g.load [align=1] %data, %0
+    %27:llvm<i64> = g.iconst [8]
+    %28:llvm<ptr> = g.ptr_add %data, %27
+    %29:llvm<double>, %30:state = g.load [align=1] %28, %0
+    %31:llvm<i64> = g.iconst [16]
+    %32:llvm<ptr> = g.ptr_add %data, %31
+    %33:llvm<double>, %34:state = g.load [align=1] %32, %0
+    %35:llvm<i64> = g.iconst [24]
+    %36:llvm<ptr> = g.ptr_add %data, %35
+    %37:llvm<double>, %38:state = g.load [align=1] %36, %0
+    %39:llvm<i64> = g.iconst [32]
+    %40:llvm<ptr> = g.ptr_add %data, %39
+    %41:llvm<double>, %42:state = g.load [align=1] %40, %0
+    %43:llvm<i64> = g.iconst [40]
+    %44:llvm<ptr> = g.ptr_add %data, %43
+    %45:llvm<double>, %46:state = g.load [align=1] %44, %0
+    %47:llvm<i64> = g.iconst [48]
+    %48:llvm<ptr> = g.ptr_add %data, %47
+    %49:llvm<double>, %50:state = g.load [align=1] %48, %0
+    %51:llvm<i64> = g.iconst [56]
+    %52:llvm<ptr> = g.ptr_add %data, %51
+    %53:llvm<double>, %54:state = g.load [align=1] %52, %0
+    %55:llvm<i32> = g.and %bits, %9
+    %56:llvm<i32> = g.and %bits, %10
+    %57:llvm<i32> = g.and %bits, %11
+    %58:llvm<i32> = g.and %bits, %12
+    %59:llvm<i32> = g.and %bits, %13
+    %60:llvm<i32> = g.and %bits, %14
+    %61:llvm<i32> = g.and %bits, %15
+    %62:llvm<i32> = g.and %bits, %16
+    %63:llvm<i1> = g.icmp [pred=$g.ne] %55, %1
+    %64:llvm<i1> = g.icmp [pred=$g.ne] %56, %2
+    %65:llvm<i1> = g.icmp [pred=$g.ne] %57, %3
+    %66:llvm<i1> = g.icmp [pred=$g.ne] %58, %4
+    %67:llvm<i1> = g.icmp [pred=$g.ne] %59, %5
+    %68:llvm<i1> = g.icmp [pred=$g.ne] %60, %6
+    %69:llvm<i1> = g.icmp [pred=$g.ne] %61, %7
+    %70:llvm<i1> = g.icmp [pred=$g.ne] %62, %8
+    %fp:llvm<double> = g.bitcast %fallback
+    %71:llvm<double> = g.select %63, %25, %fp
+    %72:llvm<double> = g.select %64, %29, %71
+    %73:llvm<double> = g.select %65, %33, %72
+    %74:llvm<double> = g.select %66, %37, %73
+    %75:llvm<double> = g.select %67, %41, %74
+    %76:llvm<double> = g.select %68, %45, %75
+    %77:llvm<double> = g.select %69, %49, %76
+    %78:llvm<double> = g.select %70, %53, %77
+    %result:llvm<i64> = g.bitcast %78
+    %79:state = g.state_join %26:state, %30:state, %34:state, %38:state, %42:state, %46:state, %50:state, %54:state
+    g.return
+    > ^exit %79, %result
+  ^exit(%80:state, %81:llvm<i64>):
+}
