@@ -1024,7 +1024,7 @@ fn tls_model(cx: &RewriteContext<'_, GenericExtra>, variable: &str, shared_libra
         && let Ok(crate::llvm_ir::ValueKind::Global(id)) = data.value(value).map(|v| v.kind.clone())
         && let Ok(global) = data.global(id)
     {
-        local = global.properties().dso_local || global.properties().linkage.is_local();
+        local = global.properties().dso_local || global.properties().implicit_dso_local();
         declared = match global.properties().thread_local {
             Some(ThreadLocalMode::GeneralDynamic) | None => 1,
             Some(ThreadLocalMode::LocalDynamic) => 2,
@@ -1048,6 +1048,29 @@ fn tls_model_name(model: u8) -> &'static str {
         3 => "g.tls.initial_exec",
         _ => "g.tls.local_exec",
     }
+}
+
+/// A constant expression names a thread-local variable as any global; its address is a
+/// thread-local operation like the one `llvm2mir` makes of the variable's uses.
+fn retag_thread_local(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
+    let value = cx.result(operation);
+    let Some(source) = matchers::source(cx.context, value) else { return false };
+    let (crate::mir::DataValue::Symbol(name) | crate::mir::DataValue::TypedSymbol(_, name)) = &source.payload else {
+        return false;
+    };
+    let Some(data) = cx.data.as_ref() else { return false };
+    let is_thread_local = data
+        .named_global(name.as_bytes())
+        .and_then(|value| data.value(value).ok().map(|v| v.kind.clone()))
+        .is_some_and(|kind| {
+            matches!(kind, crate::llvm_ir::ValueKind::Global(id)
+                if data.global(id).is_ok_and(|g| g.properties().thread_local.is_some()))
+        });
+    if !is_thread_local {
+        return false;
+    }
+    cx.context.set_operation_name(operation, GenericOp::ThreadLocal.id());
+    true
 }
 
 /// Replace a thread-local address by the operations that compute it in its TLS model (Python's
@@ -1236,6 +1259,7 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         rule_lower_frem(),
         rule_split_odd_memory(),
         rule_split_struct_select(),
+        RewriteRule::new(|cx, op| retag_thread_local(cx, op)).on_operations(&[GenericOp::Global]),
         RewriteRule::new(move |cx, op| lower_thread_local(cx, op, &thread_policy, &module_base))
             .on_operations(&[GenericOp::ThreadLocal]),
         rule_double_fmul(),
