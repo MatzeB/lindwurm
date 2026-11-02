@@ -199,6 +199,40 @@ results stay in this log, not the design notes or narrative report.
   JSON, per-instruction rows, padding summaries and dynamic difference ledger.
   State is deleted after profile retention.
 
+## 2026-11-02: four of xmm0 to xmm15 kept for VEX-only values (static)
+
+`claude_2_high_regs` (`e468a6b6`) against main `831b8331`, llpc both.
+Static instruction counts and code bytes (`nm -S` of the assembled
+functions) only. This laptop has no AVX-512; the DynamoRIO counts on
+Genoa are pending and will go into this entry.
+
+- **The reproducer:** `quantum_swaptheleads` from libquantum's `gates.c`
+  (clang 23.1.0, `-O3 -march=znver4`, the SUITE_FLAGS of bench.py) has
+  1708 instructions and 78 stack accesses on main, and 1702 and 72 on
+  the branch. In its hot loop the store and reload of a vector around each
+  `vextracti128` are gone.
+- **AVX-512 sample:** the 213 cached sample files whose IR was retargeted
+  to `znver4` with AVX-512F, VL, DQ, BW and CD. 41 files and 52 functions
+  change, by -109 instructions and +1,740 bytes. 19 functions are shorter,
+  29 change only registers, and 4 are longer:
+
+  | Function | Instructions |
+  |---|---:|
+  | almabench `planetpv` | +1 |
+  | XSBench `calculate_macro_xs` | +1 |
+  | durbin's `main` | +2 |
+  | lame `window_subband` | +2 |
+
+  The shortest gain most: perlin's `main` -23, Bullet's
+  `walkStacklessTreeAgainstRay` -16, partition's `partition_measure` -11,
+  jpeg's `start_pass_fdctmgr` -9, SAalign's `match_calc` -9.
+- **Alternatives:** on the same sample, taking xmm16 to xmm31 first for
+  every value of the EVEX classes changed 459 functions, by -193
+  instructions and +34,864 bytes (30 longer). Moving the evicted value to
+  a free upper register instead of spilling it made 214 functions longer
+  (+1,962 instructions), and 14 files failed to compile.
+- **Without AVX-512:** the 226-file sample is identical.
+
 ## 2026-11-02: module-local LLVM literal uniquing
 
 **Scope and setup.** Branch `codex_2_constant_uniquing`, initially based on
