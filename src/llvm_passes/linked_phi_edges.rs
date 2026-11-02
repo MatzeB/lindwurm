@@ -24,8 +24,16 @@ pub fn prepare_lsr_phi_edges(
     let pending = phi_edges_to_prepare(module, function, slots)?;
     let mut added = Vec::new();
     for slot in pending {
-        let target = module.phi_incoming_edge(slot)?.destination;
-        let block = module.split_phi_incoming_edge(slot, None)?;
+        let edge = module.phi_incoming_edge(slot)?;
+        let target = edge.destination;
+        let name = |block| -> Result<String, IrError> {
+            Ok(module
+                .name(module.block(block)?.value)?
+                .unwrap_or_default()
+                .to_string())
+        };
+        let split_name = format!("{}.{}_crit_edge", name(edge.source)?, name(target)?);
+        let block = module.split_phi_incoming_edge(slot, Some(split_name.into()))?;
         // Python inserts the split block in front of its target.
         module.move_block_before(block, target)?;
         added.push(block);

@@ -109,7 +109,11 @@ fn never_taken_exit(context: &mut Context, function: &MIFunction, block: BlockId
         GenericOp::LoopInfinite.id(),
         OperationProperties::new(GenericProps::Plain(Plain)),
     );
-    let label = unique_label(context, function, &format!("{}.never", context.block(block).label));
+    let label = unique_label(
+        context,
+        function,
+        &format!("{}.never", context.block(block).label),
+    );
     let never = context.add_block(function.body, label, BlockProperties::default());
     // Before the exit block.
     let mut order = function.blocks(context).to_vec();
@@ -162,17 +166,23 @@ pub fn end_infinite_loops(context: &mut Context, function: &MIFunction) {
                 let label = unique_label(
                     context,
                     function,
-                    &format!("{}_{}", context.block(source).label, context.block(dest).label),
+                    &format!(
+                        "{}_{}",
+                        context.block(source).label,
+                        context.block(dest).label
+                    ),
                 );
                 let block = context.split_edge(edge, label, BlockProperties::default());
                 context.add_operation(
                     block,
                     GenericOp::Br.id(),
-                    OperationProperties::new(GenericProps::from_attributes(
-                        crate::mir::generic::PropsKind::Branch,
-                        Default::default(),
-                    )
-                    .expect("branch properties")),
+                    OperationProperties::new(
+                        GenericProps::from_attributes(
+                            crate::mir::generic::PropsKind::Branch,
+                            Default::default(),
+                        )
+                        .expect("branch properties"),
+                    ),
                 );
                 block
             }

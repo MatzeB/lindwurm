@@ -968,7 +968,11 @@ impl<'a> Parser<'a> {
                 self.bump();
                 let line = self.tokens[self.pos - 1].line + 1;
                 let text = self.raw_block()?;
-                self.module.data_blocks.push(DataBlock { line, text, closed: false });
+                self.module.data_blocks.push(DataBlock {
+                    line,
+                    text,
+                    closed: false,
+                });
                 self.end_line()?;
             } else {
                 let alias = self.name()?;

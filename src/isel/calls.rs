@@ -54,9 +54,17 @@ impl PyAttribute {
                 let name = other.kind().map(|k| k.to_string()).unwrap_or_default();
                 let argument = written
                     .find('(')
-                    .and_then(|open| written.rfind(')').map(|close| written[open + 1..close].to_string()))
+                    .and_then(|open| {
+                        written
+                            .rfind(')')
+                            .map(|close| written[open + 1..close].to_string())
+                    })
                     .map_or(Argument::None, Argument::Text);
-                Self { name, argument, is_string: false }
+                Self {
+                    name,
+                    argument,
+                    is_string: false,
+                }
             }
         })
     }

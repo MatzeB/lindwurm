@@ -3938,7 +3938,6 @@ impl Default for ParseOptions {
     }
 }
 
-
 /// [`parse_module`] with explicit reader switches.
 pub fn parse_module_with_options(input: &str, options: ParseOptions) -> Result<Module, ParseError> {
     parse_module_impl(input, true, options)

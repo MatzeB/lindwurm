@@ -74,8 +74,7 @@ fn run(arguments: &Arguments) -> Result<String, Box<dyn std::error::Error>> {
         }
         return Ok(mir::print_file(&module));
     }
-    let mut llvm =
-        llvm_parse::parse_module_with_options(
+    let mut llvm = llvm_parse::parse_module_with_options(
         &text,
         // Python keeps intrinsic declarations as written.
         llvm_parse::ParseOptions {

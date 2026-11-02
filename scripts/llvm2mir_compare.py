@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Compare the Rust `cg_test` generic MIR with Python's for the `.ll` files of the llparse tests.
+
+    scripts/llvm2mir_compare.py WORKDIR [--python-repo ~/dev/llparse] [--refresh] [files...]
+
+WORKDIR holds the oracle (`oracle/`: Python's `cg_test.py --stop-after=isel.llvm2mir.llvm2mir`
+output, made on first use or with --refresh), the Rust output (`rust/`) and `results.txt`. Each
+file is `exact`, `names` (equal up to the names of values and blocks), `diff` or `error`.
+Run `cargo build --bin cg_test` first.
+"""
+
+import argparse
+import collections
+import os
+import re
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BIN = ROOT / "target/debug/cg_test"
+
+
+def normalize(text: str) -> str:
+    """Rename values and blocks by first appearance within each function."""
+    parts = []
+    for part in re.split(r"(?m)^(?=func @)", text):
+        names: dict[str, str] = {}
+
+        def rename(match: re.Match[str]) -> str:
+            key = match.group(0)
+            if key not in names:
+                names[key] = key[0] + str(len(names))
+            return names[key]
+
+        parts.append(re.sub(r'[%^](?:"[^"]*"|[\w.$-]+)', rename, part))
+    return "".join(parts)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("workdir", type=Path)
+    parser.add_argument("--python-repo", type=Path, default=Path.home() / "dev/llparse")
+    parser.add_argument("--refresh", action="store_true", help="make the oracle again")
+    parser.add_argument("files", nargs="*", help="`.ll` paths relative to the Python repo")
+    args = parser.parse_args()
+    repo = args.python_repo
+    files = args.files or sorted(
+        str(p.relative_to(repo)) for p in (repo / "test").rglob("*.ll")
+    )
+    oracle = args.workdir / "oracle"
+    rust = args.workdir / "rust"
+    oracle.mkdir(parents=True, exist_ok=True)
+    rust.mkdir(parents=True, exist_ok=True)
+
+    def key(path: str) -> str:
+        return path.replace("/", "__") + ".mi"
+
+    def make_oracle(path: str) -> None:
+        target = oracle / key(path)
+        if target.exists() and not args.refresh:
+            return
+        result = subprocess.run(
+            [repo / ".venv/bin/python", "cg_test.py", "--stop-after=isel.llvm2mir.llvm2mir", path],
+            cwd=repo, capture_output=True, text=True, timeout=300,
+        )
+        target.write_text(result.stdout if result.returncode == 0 else "")
+
+    def compare(path: str) -> tuple[str, str, str]:
+        want = (oracle / key(path)).read_text()
+        if not want:
+            return path, "skipped", "Python fails"
+        result = subprocess.run(
+            [BIN, "--stop-after=isel.llvm2mir.llvm2mir", path],
+            cwd=repo, capture_output=True, text=True, timeout=300,
+        )
+        (rust / key(path)).write_text(result.stdout)
+        if result.returncode != 0:
+            return path, "error", (result.stderr.strip().splitlines() or [""])[0][:100]
+        if result.stdout == want:
+            return path, "exact", ""
+        if normalize(result.stdout) == normalize(want):
+            return path, "names", ""
+        return path, "diff", ""
+
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(make_oracle, files))
+        results = list(pool.map(compare, files))
+    counts = collections.Counter(status for _, status, _ in results)
+    print(dict(counts))
+    for message, count in collections.Counter(m for _, s, m in results if s == "error").most_common(15):
+        print(f"{count:4} {message}")
+    (args.workdir / "results.txt").write_text(
+        "".join(f"{status} {path} {message}\n" for path, status, message in results)
+    )
+    sys.exit(0 if counts["exact"] + counts["skipped"] == len(results) else 1)
+
+
+if __name__ == "__main__":
+    main()

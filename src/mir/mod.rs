@@ -8,8 +8,8 @@ mod verify;
 use crate::ir::{self, BlockId, OperandId, OperandOwner, OperationId, RegionId, Trait, ValueId};
 pub use generic::{GenericOp, GenericProps};
 pub use parse::{ParseError, parse_file};
-pub use scan::quote_string;
 pub use print::{print_file, print_function};
+pub use scan::quote_string;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 

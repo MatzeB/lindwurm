@@ -5,8 +5,8 @@
 //! preserve LLVM's observable order for later selection and scheduling. Instruction fields
 //! are copied into the typed properties of the generic operations; no property record keeps
 //! the original LLVM instruction. Port of Python's `isel/llvm2mir.py`.
-use super::{Error, calls};
 use super::state::{PlanPolicy, StatePlan, StateRef, compute_state_plan};
+use super::{Error, calls};
 use crate::ir::{BlockId as MirBlock, OperationId, ValueId as MirValue};
 use crate::llvm_analysis::branch_probability::{llvm_branch_probabilities, select_probabilities};
 use crate::llvm_ir::DataLayout;
@@ -73,13 +73,23 @@ fn instruction_op(
             .transpose()?;
         match callee.map(|v| &v.kind) {
             Some(ValueKind::Function(function)) => {
-                let name = llvm.name(llvm.function(*function)?.value)?.unwrap_or_default();
+                let name = llvm
+                    .name(llvm.function(*function)?.value)?
+                    .unwrap_or_default();
                 if name.starts_with("llvm.") {
-                    return Ok(Some(if branching { GenericOp::BuiltinCallBr } else { GenericOp::BuiltinCall }));
+                    return Ok(Some(if branching {
+                        GenericOp::BuiltinCallBr
+                    } else {
+                        GenericOp::BuiltinCall
+                    }));
                 }
             }
             Some(ValueKind::InlineAsm(_)) => {
-                return Ok(Some(if branching { GenericOp::InlineAsmCallBr } else { GenericOp::InlineAsmCall }));
+                return Ok(Some(if branching {
+                    GenericOp::InlineAsmCallBr
+                } else {
+                    GenericOp::InlineAsmCall
+                }));
             }
             _ => {}
         }
@@ -101,6 +111,7 @@ fn generic_op(opcode: Opcode) -> Option<GenericOp> {
         Opcode::Ret => G::Return,
         Opcode::Unreachable => G::Unreachable,
         Opcode::Br => G::Br,
+        Opcode::IndirectBr => G::IndirectBr,
         Opcode::Switch => G::Switch,
         Opcode::Resume => G::Resume,
         Opcode::LandingPad => G::LandingPad,
@@ -283,11 +294,16 @@ fn constant_global_address(
     let value = llvm.value(pointer).ok()?;
     let offset = match value.kind {
         ValueKind::Global(global) => return Some((global, 0)),
-        ValueKind::Instruction(id) if llvm.instruction(id).ok()?.opcode == Opcode::GetElementPtr => {
+        ValueKind::Instruction(id)
+            if llvm.instruction(id).ok()?.opcode == Opcode::GetElementPtr =>
+        {
             crate::llvm_ir::decompose_gep(llvm, id, layout).ok()?
         }
         ValueKind::Constant
-            if matches!(value.constant, Some(crate::llvm_ir::Constant::GetElementPtr { .. })) =>
+            if matches!(
+                value.constant,
+                Some(crate::llvm_ir::Constant::GetElementPtr { .. })
+            ) =>
         {
             crate::llvm_ir::decompose_gep_constant(llvm, pointer, layout).ok()?
         }
@@ -302,7 +318,11 @@ fn constant_global_address(
 
 /// A load of a local constant global at an offset inside it: the data cannot change, so the
 /// load needs no place in the state chain.
-fn constant_global_load(llvm: &LlvmModule, layout: &DataLayout, instruction: InstructionId) -> bool {
+fn constant_global_load(
+    llvm: &LlvmModule,
+    layout: &DataLayout,
+    instruction: InstructionId,
+) -> bool {
     use super::state::is_parallel_load;
     if !is_parallel_load(llvm, instruction).unwrap_or(false) {
         return false;
@@ -328,7 +348,9 @@ fn constant_global_load(llvm: &LlvmModule, layout: &DataLayout, instruction: Ins
     {
         return false;
     }
-    let Some(result) = data.result else { return false };
+    let Some(result) = data.result else {
+        return false;
+    };
     let Ok(ty) = llvm.value(result).map(|v| v.ty.clone()) else {
         return false;
     };
@@ -386,9 +408,13 @@ fn threadlocal_address(llvm: &LlvmModule, instruction: InstructionId) -> Result<
     if !name.starts_with("llvm.threadlocal.address.") {
         return Ok(false);
     }
-    let operands = data.call_operands().ok_or(crate::llvm_ir::IrError::InvalidCall)?;
+    let operands = data
+        .call_operands()
+        .ok_or(crate::llvm_ir::IrError::InvalidCall)?;
     let thread_local = operands.arguments.len() == 1
-        && data.call_properties().is_some_and(|p| p.operand_bundles.is_empty())
+        && data
+            .call_properties()
+            .is_some_and(|p| p.operand_bundles.is_empty())
         && llvm
             .operand(operands.arguments[0])?
             .value
@@ -638,6 +664,13 @@ impl Transfer<'_> {
                 )
             }
             (ValueKind::Constant, Some(constant)) => self.constant(source, constant, &value.ty)?,
+            (ValueKind::MetadataAsValue(_), _) => (
+                GenericOp::MetadataAsValue,
+                GenericProps::LlvmSource(LlvmSource {
+                    payload: DataValue::Null,
+                    attributes: Default::default(),
+                }),
+            ),
             _ => return unsupported("LLVM value kind without a MIR definition"),
         };
         let operation =
@@ -648,6 +681,14 @@ impl Transfer<'_> {
             .context
             .add_result(operation, self.value_type(&value.ty)?);
         self.name_value(result, source)?;
+        // A value in a metadata operand is a use like any other.
+        if let ValueKind::MetadataAsValue(id) = value.kind
+            && let crate::llvm_ir::MetadataAsValueData::Value { operand, .. } =
+                self.llvm.metadata_as_value(id)?.data()
+        {
+            let inner = self.operand_value(*operand)?;
+            add_mi_operand(self.context, operation, Some(inner), None);
+        }
         Ok(result)
     }
 
@@ -988,7 +1029,13 @@ pub fn llvm2mir(
                 .add_successor(block, exit_block, &edge_values);
         }
         let mut occurrences: HashMap<BlockId, usize> = HashMap::new();
-        for destination in llvm.successors(source)? {
+        let mut destinations = llvm.successors(source)?;
+        if data.opcode == Opcode::IndirectBr {
+            // An `indirectbr` that lists a block twice still has one edge to it.
+            let mut seen = HashSet::new();
+            destinations.retain(|d| seen.insert(*d));
+        }
+        for destination in destinations {
             let occurrence = *occurrences
                 .entry(destination)
                 .and_modify(|n| *n += 1)
@@ -1007,9 +1054,18 @@ pub fn llvm2mir(
                 .add_successor(block, transfer.blocks[&destination], &edge_values);
         }
     }
+    transfer_block_addresses(
+        llvm,
+        printer,
+        function_id,
+        &mut mir_function,
+        &transfer.blocks,
+        transfer.context,
+    )?;
     // Properties.
     for (&instruction, &operation) in transfer.operations.clone().iter() {
-        let properties = instruction_properties(llvm, printer, instruction, transfer.ops[&instruction])?;
+        let properties =
+            instruction_properties(llvm, printer, instruction, transfer.ops[&instruction])?;
         transfer
             .context
             .properties_mut::<OperationProperties>(operation)
@@ -1020,7 +1076,19 @@ pub fn llvm2mir(
     for (source, probabilities) in llvm_branch_probabilities(llvm, function_id)? {
         let terminator = *llvm.block(source)?.instructions().last().unwrap();
         let operation = transfer.operations[&terminator];
-        let probabilities = probabilities.into_iter().map(|p| p as u32).collect();
+        let mut probabilities: Vec<u32> = probabilities.into_iter().map(|p| p as u32).collect();
+        if llvm.instruction(terminator)?.opcode == Opcode::IndirectBr {
+            // The probabilities of a block it lists several times are added up.
+            let targets = llvm.successors(source)?;
+            let mut merged: Vec<(BlockId, u32)> = Vec::new();
+            for (target, probability) in targets.into_iter().zip(probabilities) {
+                match merged.iter_mut().find(|(t, _)| *t == target) {
+                    Some((_, total)) => *total += probability,
+                    None => merged.push((target, probability)),
+                }
+            }
+            probabilities = merged.into_iter().map(|(_, p)| p).collect();
+        }
         transfer
             .context
             .properties_mut::<OperationProperties>(operation)
@@ -1110,11 +1178,14 @@ fn metadata_fields(
             | PropsKind::BuiltinCall
             | PropsKind::InlineAsmCall
     );
-    let has_unpredictable = has_value_fields || matches!(kind, PropsKind::Select | PropsKind::Branch);
+    let has_unpredictable =
+        has_value_fields || matches!(kind, PropsKind::Select | PropsKind::Branch);
     for attachment in llvm.instruction(instruction)?.metadata() {
         match attachment.kind.as_bytes() {
             b"unpredictable" if has_unpredictable => {
-                fields.0.insert("unpredictable".into(), DataValue::Bool(true));
+                fields
+                    .0
+                    .insert("unpredictable".into(), DataValue::Bool(true));
             }
             b"nonnull" if has_value_fields => {
                 fields.0.insert("nonnull".into(), DataValue::Bool(true));
@@ -1182,16 +1253,21 @@ fn call_fields(
     let properties = data
         .call_properties()
         .ok_or_else(|| Error::Unsupported("call without properties".into()))?;
-    let function_type = properties.function_type.clone().unwrap_or_else(|| LlvmType::Function {
-        result: Box::new(properties.return_type.clone()),
-        parameters: properties.argument_types.clone(),
-        variadic: false,
-    });
+    let function_type = properties
+        .function_type
+        .clone()
+        .unwrap_or_else(|| LlvmType::Function {
+            result: Box::new(properties.return_type.clone()),
+            parameters: properties.argument_types.clone(),
+            variadic: false,
+        });
     fields.set("function_type", llvm_type(printer, &function_type)?);
     fields.set("num_arguments", properties.argument_types.len() as i64);
-    fields.set_if("calling_convention", properties.calling_convention.number() != 0, || {
-        DataValue::integer(properties.calling_convention.number())
-    });
+    fields.set_if(
+        "calling_convention",
+        properties.calling_convention.number() != 0,
+        || DataValue::integer(properties.calling_convention.number()),
+    );
     let tail = match properties.tail_kind {
         crate::llvm_ir::TailCallKind::None => None,
         crate::llvm_ir::TailCallKind::Tail => Some("tail"),
@@ -1199,12 +1275,18 @@ fn call_fields(
         crate::llvm_ir::TailCallKind::NoTail => Some("notail"),
     };
     if let Some(name) = tail {
-        fields.set("tail_kind", TailCallKind::from_name(name).expect("known tail call kind"));
+        fields.set(
+            "tail_kind",
+            TailCallKind::from_name(name).expect("known tail call kind"),
+        );
     }
     let flags = Flags(fast_math_bits(&properties.fast_math));
     fields.set_if("flags", flags.0 != 0, || flags.to_data());
     let convert = |attributes: &[&Attribute]| -> Result<Vec<PyAttribute>, Error> {
-        attributes.iter().map(|a| PyAttribute::from_llvm(printer, a)).collect()
+        attributes
+            .iter()
+            .map(|a| PyAttribute::from_llvm(printer, a))
+            .collect()
     };
     let own = convert(&llvm.call_attributes(instruction)?)?;
     fields.set_if("attributes", !own.is_empty(), || attributes_data(&own));
@@ -1213,14 +1295,38 @@ fn call_fields(
         .iter()
         .map(|attributes| convert(&attributes.iter().collect::<Vec<_>>()))
         .collect::<Result<_, _>>()?;
-    fields.set_if("argument_attributes", per_argument.iter().any(|a| !a.is_empty()), || {
-        DataValue::Tuple(per_argument.iter().map(|a| attributes_data(a)).collect())
-    });
+    fields.set_if(
+        "argument_attributes",
+        per_argument.iter().any(|a| !a.is_empty()),
+        || DataValue::Tuple(per_argument.iter().map(|a| attributes_data(a)).collect()),
+    );
     let returned = convert(&properties.return_attributes.iter().collect::<Vec<_>>())?;
-    fields.set_if("return_attributes", !returned.is_empty(), || attributes_data(&returned));
-    fields.set_if("forwards_variadic_arguments", properties.forward_varargs, || DataValue::Bool(true));
+    fields.set_if("return_attributes", !returned.is_empty(), || {
+        attributes_data(&returned)
+    });
+    fields.set_if(
+        "forwards_variadic_arguments",
+        properties.forward_varargs,
+        || DataValue::Bool(true),
+    );
     if !properties.operand_bundles.is_empty() {
-        return unsupported("operand bundles");
+        // Positions among the operands: after the callee, which the special calls do not keep.
+        let special = !matches!(op, GenericOp::Call | GenericOp::Invoke);
+        let mut position = usize::from(!special) + properties.argument_types.len();
+        let mut bundles = Vec::new();
+        for bundle in &properties.operand_bundles {
+            let end = position + bundle.input_types.len();
+            bundles.push(DataValue::Constructor(
+                "OperandBundle".into(),
+                vec![
+                    ("tag".into(), DataValue::Bytes(bundle.tag.clone())),
+                    ("start".into(), DataValue::integer(position)),
+                    ("end".into(), DataValue::integer(end)),
+                ],
+            ));
+            position = end;
+        }
+        fields.0.insert("bundles".into(), DataValue::Tuple(bundles));
     }
     let callee = data
         .operands()
@@ -1230,28 +1336,51 @@ fn call_fields(
         .map(|v| llvm.value(v))
         .transpose()?;
     match (op, callee.map(|v| &v.kind)) {
-        (GenericOp::BuiltinCall | GenericOp::BuiltinCallBr, Some(ValueKind::Function(function))) => {
+        (
+            GenericOp::BuiltinCall | GenericOp::BuiltinCallBr,
+            Some(ValueKind::Function(function)),
+        ) => {
             let target = llvm.function(*function)?;
-            fields.set("callee_name", llvm.name(target.value)?.unwrap_or_default().to_string());
+            fields.set(
+                "callee_name",
+                llvm.name(target.value)?.unwrap_or_default().to_string(),
+            );
             let returned = convert(&target.return_attributes().iter().collect::<Vec<_>>())?;
-            fields.set_if("callee_return_attributes", !returned.is_empty(), || attributes_data(&returned));
+            fields.set_if("callee_return_attributes", !returned.is_empty(), || {
+                attributes_data(&returned)
+            });
             let parameters: Vec<Vec<PyAttribute>> = (0..target.arguments().len())
                 .map(|i| {
-                    convert(&target.argument_attributes(i).unwrap_or(&[]).iter().collect::<Vec<_>>())
+                    convert(
+                        &target
+                            .argument_attributes(i)
+                            .unwrap_or(&[])
+                            .iter()
+                            .collect::<Vec<_>>(),
+                    )
                 })
                 .collect::<Result<_, _>>()?;
-            fields.set_if("callee_argument_attributes", parameters.iter().any(|a| !a.is_empty()), || {
-                DataValue::Tuple(parameters.iter().map(|a| attributes_data(a)).collect())
-            });
+            fields.set_if(
+                "callee_argument_attributes",
+                parameters.iter().any(|a| !a.is_empty()),
+                || DataValue::Tuple(parameters.iter().map(|a| attributes_data(a)).collect()),
+            );
         }
-        (GenericOp::InlineAsmCall | GenericOp::InlineAsmCallBr, Some(ValueKind::InlineAsm(asm))) => {
+        (
+            GenericOp::InlineAsmCall | GenericOp::InlineAsmCallBr,
+            Some(ValueKind::InlineAsm(asm)),
+        ) => {
             let asm = llvm.inline_asm(*asm)?;
             let p = &asm.properties;
             fields.set("asm_string", p.assembly.clone());
             fields.set("constraints", p.constraints.clone());
             fields.set_if("side_effects", p.side_effects, || DataValue::Bool(true));
             fields.set_if("align_stack", p.align_stack, || DataValue::Bool(true));
-            fields.set_if("intel_dialect", p.dialect == crate::llvm_ir::AsmDialect::Intel, || DataValue::Bool(true));
+            fields.set_if(
+                "intel_dialect",
+                p.dialect == crate::llvm_ir::AsmDialect::Intel,
+                || DataValue::Bool(true),
+            );
             fields.set_if("can_unwind", p.can_unwind, || DataValue::Bool(true));
         }
         _ => {}
@@ -1411,7 +1540,9 @@ fn instruction_properties(
             });
             fields.set("operation", p.operation.as_str().to_string());
             fields.set("ordering", ordering_symbol(p.atomic.ordering));
-            fields.set_if("elementwise", p.atomic.elementwise, || DataValue::Bool(true));
+            fields.set_if("elementwise", p.atomic.elementwise, || {
+                DataValue::Bool(true)
+            });
         }
         PropsKind::Call | PropsKind::BuiltinCall | PropsKind::InlineAsmCall => {
             call_fields(llvm, printer, instruction, op, &mut fields)?;
@@ -1422,6 +1553,75 @@ fn instruction_properties(
     let generic =
         GenericProps::from_attributes(op.info().props, fields.0).map_err(Error::Unsupported)?;
     Ok(OperationProperties::new(generic))
+}
+
+/// Record the labels a `blockaddress` names, and mark the blocks an `indirectbr` lands in with
+/// theirs.
+fn transfer_block_addresses(
+    llvm: &LlvmModule,
+    printer: &ValuePrinter<'_>,
+    function_id: FunctionId,
+    function: &mut MIFunction,
+    blocks: &HashMap<BlockId, MirBlock>,
+    context: &mut Context,
+) -> Result<(), Error> {
+    let layout = llvm.function(function_id)?.blocks().to_vec();
+    let is_taken = |block: BlockId| -> Result<bool, Error> {
+        for &operand in llvm.value(llvm.block(block)?.value)?.uses() {
+            if let crate::llvm_ir::OperandOwner::Constant(user) = llvm.operand(operand)?.owner
+                && matches!(
+                    llvm.value(user)?.constant,
+                    Some(crate::llvm_ir::Constant::BlockAddress(_))
+                )
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    };
+    let mut taken = Vec::new();
+    for &block in &layout {
+        if is_taken(block)? {
+            taken.push(block);
+        }
+    }
+    if taken.is_empty() {
+        return Ok(());
+    }
+    let label = |block: BlockId| -> Result<String, Error> {
+        Ok(printer
+            .spelling(llvm.block(block)?.value)?
+            .trim_start_matches('%')
+            .to_string())
+    };
+    function.block_addresses = taken.iter().map(|&b| label(b)).collect::<Result<_, _>>()?;
+    let mut entered = HashSet::new();
+    for &source in &layout {
+        let terminator = *llvm.block(source)?.instructions().last().unwrap();
+        if llvm.instruction(terminator)?.opcode != Opcode::IndirectBr {
+            continue;
+        }
+        let mut destinations = llvm.successors(source)?;
+        let mut seen = HashSet::new();
+        destinations.retain(|d| seen.insert(*d));
+        for destination in destinations {
+            if !entered.insert(destination) {
+                // Each indirect branch would have to leave the same values in the same places.
+                return unsupported(format!(
+                    "{}: %{} is the target of several indirectbr",
+                    llvm.name(llvm.function(function_id)?.value)?
+                        .unwrap_or_default(),
+                    label(destination)?
+                ));
+            }
+            if taken.contains(&destination) {
+                context
+                    .block_properties_mut(blocks[&destination])
+                    .block_address = Some(label(destination)?);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The globals that LLVM definitions refer to, themselves included: what their MIR will
