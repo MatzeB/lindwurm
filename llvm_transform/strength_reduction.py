@@ -599,6 +599,9 @@ class _Instance:
         # comparison against zero, whose two sides then split the formula.
         self.expanded_operands: dict[tuple[Instruction, Value], Value] = {}
         self._nsw: set[Expression] | None = None
+        # LLVM's `DeadInsts`: values the rewrite stopped using, deleted with
+        # what then becomes dead as well once the rewrite is done.
+        self.dead: list[Value] = []
 
     # Dominance of instructions.
 
@@ -939,9 +942,11 @@ class _Instance:
         insert_before(condition, replacement)
         replace_all_uses_with(condition, replacement)
         compare = select.operands[0]
+        self.dead.extend([*condition.operands, *select.operands])
         erase_instruction(condition)
         erase_instruction(select)
         if isinstance(compare, Instruction) and not compare.uses:
+            self.dead.extend(compare.operands)
             erase_instruction(compare)
         replaced = CounterUse(
             replacement, condition_use.operand, condition_use.expression
@@ -2798,7 +2803,7 @@ class _Instance:
         expander.increment_positions[header] = self.increment_position
         self.expander = expander
         self._remember_tested_invariants()
-        dead: list[Value] = []
+        dead = self.dead
         for use in [*self.unreachable_uses, *self.counter_uses]:
             self._poison_unreachable_operands(use, dead)
         for use, formula in zip(self.uses, plan.solution, strict=True):
@@ -3194,6 +3199,8 @@ class _Instance:
             compare_side = None
             if use.kind is UseKind.ICMP_ZERO:
                 compare_side = 0 if user.operands[0] is fixup.operand else 1
+                # The expansion replaces the compare's other side too.
+                dead.append(user.operands[1 - compare_side])
             value = self._expand_fixup(use, fixup, formula, user)
             operand_type = fixup.operand.type
             if value.type != operand_type and not (
@@ -3544,6 +3551,7 @@ _REMOVABLE = (
     GetElementPtr,
     ICmp,
     Phi,
+    Select,
 )
 
 
@@ -3879,6 +3887,7 @@ def strength_reduce(
         if on_plan is not None:
             on_plan(header, plan)
         if plan is None:
+            _delete_dead(instance.dead)
             remove_trivial_phis(instance.lcssa_phis)
             continue
         if DEBUG:

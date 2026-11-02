@@ -463,6 +463,15 @@ counter's start computed in the outer loop, test/x86/loops/lsr_dead_start.ll),
 moving reused counters' increments to the increment position, and merging
 congruent phis. The LCSSA phis added for the analysis are folded back.
 
+The dead instructions are those of LLVM's `DeadInsts`, the values the
+rewrite replaced, among them the old operand of an exit test that now
+compares with a counter's start folded in
+(test/x86/loops/lsr_dead_operands.ll), and then whatever only they read.
+The arms and compare of a maximum that `OptimizeMax` dropped join them;
+LLVM leaves those to later passes. Nothing else is visited: a sweep of
+the whole function would cost time quadratic in its loops and delete
+dead code of the input that strength reduction has no part in.
+
 A split edge's phi entry keeps its place, as in `SplitCriticalEdge()`, so
 that `RewriteForPHI`'s walk over the entries goes on with the next one: a
 phi reading the counter on two critical edges gets both rewritten
