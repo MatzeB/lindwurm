@@ -9,6 +9,7 @@ pub mod cse;
 pub mod demanded_bits;
 pub mod infinite_loops;
 pub mod memcmp;
+pub mod negation;
 pub mod gather;
 pub mod generic_rewrite;
 pub mod known_bits;
