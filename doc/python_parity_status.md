@@ -2,7 +2,7 @@
 
 State: Python `3b9f1be0` (`main`, includes the fixes of `claude2_lsr_bugs.md`),
 Rust `rusty`. Run `scripts/compare_x86_strength_reduce.py --ignore-local-names`
-over `~/dev/llparse/test/**/*.ll`: **498 of 511 files match** (499 against Python with `~/lsr_python_fixes.patch` applied) (up from 335 of
+over `~/dev/llparse/test/**/*.ll`: **502 of 514 files match** (499 against Python with `~/lsr_python_fixes.patch` applied) (up from 335 of
 476 when the sweep started). Ignored Rust tests that pinned Rust-only behaviour
 carry `#[ignore = "..."]` with the reason.
 
@@ -34,14 +34,11 @@ kept (`x86/memory/out_of_bounds_store.ll`); undefined attribute group printed as
 `#42` (`llvm_parse/misc_instructions.ll`); constants not folded
 (`x86/emit/global_data.ll`, intended).
 
-Remaining differences, each with a verdict (Python `6ac78824`, after the agents' fixes
-for the dead preheader phi, the `#42` group and the commuted `add`/`mul` scan, which Rust
-follows). Both files below match when Python carries `~/lsr_python_fixes.patch`, checked
-over the whole `test/` suite (497 -> 499, no file lost):
+Remaining differences, each with a verdict (Python `7d4170c8`, after the agents' fixes
+for the dead preheader phi, the `#42` group, the commuted `add`/`mul` scan, `_min_max` by
+value and the kept compare values, which Rust follows). `x86/loops/lsr_epilogue_resume.ll`
+matches when Python deletes dead instructions after the rewrite:
 
-- `inputs/heapsort.ll`: **Python should change.** `_min_max` compares constants by
-  identity, so `select (icmp sgt x, 3), x, 3` is not an `smax`, and Python leaves the
-  dead `add` of the outer loop.
 - `x86/loops/lsr_epilogue_resume.ll`: **Python should change.** Rust's output equals
   Python's except for `%n4 = and %rem, -4`, which Python leaves dead after the rewrite
   (the same dead-instruction defect). Rust-side causes fixed on the way: the outer

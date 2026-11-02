@@ -6,6 +6,7 @@ use crate::llvm_analysis::recurrence::{Expression, ExpressionData, RecurrenceExp
 use std::borrow::Cow;
 mod application;
 mod chains;
+mod compared;
 mod offsets;
 mod sources;
 pub use application::{ApplicationError, ApplicationPlan, ApplicationReport};

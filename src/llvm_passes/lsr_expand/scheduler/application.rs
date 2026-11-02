@@ -52,6 +52,8 @@ struct PreparedFixup {
     computation_type: Type,
     operand_type: Type,
     original_register: Option<Register>,
+    /// Existing values for the invariant registers of an exit compare.
+    kept: Vec<(Register, ValueId)>,
 }
 struct SelectedGroup {
     kind: UseKind,
@@ -274,7 +276,27 @@ impl ApplicationPlan {
                             .expressions_mut()
                             .add(&register.start, &register.step, -1)?;
                 }
+                let mut kept = Vec::new();
+                if group.kind == UseKind::IcmpZero {
+                    let registers: Vec<Register> = formula
+                        .base_regs
+                        .iter()
+                        .cloned()
+                        .chain(formula.scaled.iter().map(|scaled| scaled.register.clone()))
+                        .collect();
+                    for register in registers {
+                        if let Some(value) = super::compared::compared_invariant(
+                            analysis,
+                            header,
+                            fixup.user,
+                            &register,
+                        )? {
+                            kept.push((register, value));
+                        }
+                    }
+                }
                 fixups.push(PreparedFixup {
+                    kept,
                     source: fixup.clone(),
                     before,
                     other,
@@ -491,6 +513,9 @@ impl ExpressionExpander<'_, '_, '_> {
     ) -> Result<ValueId, ExpansionError> {
         // Python keeps the pointer type of the use for a counter added to a
         // global, so the counter starts at null and is added after `ptrtoint`.
+        if let Some(&(_, value)) = fixup.kept.iter().find(|(known, _)| known == register) {
+            return Ok(value);
+        }
         let mut register = register.clone();
         // An invariant added to a global is an integer: `add`, not `inttoptr`.
         if global
