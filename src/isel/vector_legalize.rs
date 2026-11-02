@@ -6,7 +6,7 @@ use super::vector_masks::{element_type_of, lanes_of_vector};
 use crate::ir::{OperationId, ValueId, ValueProducer};
 use crate::mir::{GenericOp, LlvmType, Type};
 use super::rewrite::builder::{Arg, Const};
-use crate::mir::generic::Fields;
+use crate::mir::generic::{Fields, GenericProps};
 use num_bigint::BigInt;
 use std::collections::{HashMap, HashSet};
 
@@ -769,8 +769,17 @@ fn constant_lane(cx: &RewriteContext<'_, ()>, value: ValueId, number: u64) -> Co
     if matchers::is_zeroinitializer(cx.context, value) {
         return zero_of(&element);
     }
-    let (_, text) = matchers::vector_constant_lane(cx.context, value, number as usize)
-        .unwrap_or_else(|| panic!("Cannot take apart vector constant"));
+    let Some((_, text)) = matchers::vector_constant_lane(cx.context, value, number as usize) else {
+        // A constant expression's lane is the expression of its operands' lanes.
+        let op = matchers::defining_op(cx.context, value).expect("a constant");
+        let GenericProps::LlvmSource(source) = matchers::generic(cx.context, op) else { panic!("Cannot take apart vector constant") };
+        let Some(crate::mir::DataValue::String(text)) = source.attributes.get("constant") else {
+            panic!("Cannot take apart vector constant")
+        };
+        let lanes = crate::x86::lower_generic::gep_lanes(lanes_of_vector(&ty) as usize, &element, text)
+            .unwrap_or_else(|| panic!("Cannot take apart vector constant"));
+        return lanes[number as usize].clone();
+    };
     super::constant_expr::operand_const(&element, &text).expect("a lane constant")
 }
 

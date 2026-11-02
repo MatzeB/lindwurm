@@ -117,7 +117,7 @@ fn vector_lanes(ty: &LlvmType, count: usize, element: &LlvmType, text: &str) -> 
 
 /// The lanes of a `getelementptr` of vectors: the scalar `getelementptr` of each lane's operands,
 /// a scalar operand serving all lanes.
-fn gep_lanes(count: usize, element: &LlvmType, text: &str) -> Option<Vec<Const>> {
+pub fn gep_lanes(count: usize, element: &LlvmType, text: &str) -> Option<Vec<Const>> {
     let expr = parse_constant_expr(text).filter(|e| e.opcode == "getelementptr")?;
     let source = expr.source_type.as_ref()?;
     let mut lanes = Vec::new();
