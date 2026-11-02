@@ -48,6 +48,492 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-11-02: four low vector registers reserved, focused Genoa DynamoRIO comparison
+
+**Pinned comparison.** Base `ad9b8567`, candidate `625cd194`
+(`claude_2_high_regs`, code change `7ac9b7cb`); llpc both. The candidate
+keeps four low vector registers available for VEX-only values under
+AVX-512. CPU model: AMD EPYC-Genoa Processor, 32 logical CPUs; `--march
+native` (`znver4`, AVX-512). LLVM 23.1.0, LLVM test-suite
+`4eee8855ad0dcf5683cb11822314401ea7ea1617`, compilerbench
+`243e31d386d74a208ab0c20a417ec68ae4c6a60a`. SPEC is fetched by
+`--external-flake spec2006=../compilerbench/spec2006-redist`, store
+`/nix/store/5yyxn6gv1dwig08h7q65kllpd3r43zis-spec2006redist-benchmark-0-unstable-2015-06-21`.
+Both pinned worktrees have generated tables.
+
+**Scope and checks.** Exactly 40 workloads: the requested lu, ludcmp,
+cholesky, syrk, syr2k and linpack-pc, all 3 libquantum workloads, all 11
+GCC workloads and all 20 gobmk workloads, including ref/train/test.
+All 80 configurations pass native output verification and DynamoRIO.
+`-e '' --profiler dynamorio --profile-summary --summary-top 15 --exact`;
+no perf timings, no default selection, no unrelated external programs.
+A fresh task state was used. The initial invocation was interrupted before
+profiling to apply the already documented invocation-local native watchdog
+extension (`bench.RUN_TIMEOUT = 3600`) for libquantum ref; no input,
+verification or compiler setting changes. The completed invocation retains
+its own JSON and run directory. Requested SPEC assembly-cache entries were
+filled in parallel through bench.py's normal API. The new quantum ref count
+also used the same locked artifact API and an identical, empty private runtime
+snapshot; the main invocation reused that count, without duplicate execution.
+
+**Interpretation.** Tables count the executable's own image, including CRT,
+PLT and executed padding, exactly as bench.py's instruction summary does.
+Raw process totals including other images are retained in `results.json`.
+RSP accesses mean explicit `%rsp` loads/stores/RMW/unknown, as bench_diff
+counts them; they exclude push/pop and do not misclassify ordinary `%rbp`
+data pointers as stack slots. Full category rows retain push/pop separately.
+
+**GCC control.** Small aggregate GCC deltas are not clean allocator evidence.
+Two fresh DynamoRIO runs of the exact same baseline cccp executable, with
+identical arguments, runtime snapshot and executable identity, both pass
+reference verification but count 4043592506 and 4043832514 main-image
+instructions: +240008 (+0.005936%). Thirty function counts differ. Leading
+changes include `rtx_equal_for_cselib_p` +156446, `htab_find_slot_with_hash`
++39925 and `cselib_lookup` +27456. Hash-path execution therefore varies
+even without a compiler change (address sensitivity is plausible but not
+isolated by this control); DynamoRIO's counts describe each
+execution exactly, but this workload is not execution-invariant. All observed
+base/new deltas and longer functions remain listed below, without attributing
+the hash-path component to the allocator. No broad retry was run.
+
+### Per-workload executed instructions
+
+| Workload | Base instructions | New instructions | Delta | Delta % |
+|---|---:|---:|---:|---:|
+| Linpack/linpack-pc | 6305534405 | 6305538787 | +4382 | +0.000069% |
+| Polybench/linear-algebra/blas/syr2k/syr2k | 5601460960 | 5598933363 | -2527597 | -0.045124% |
+| Polybench/linear-algebra/blas/syrk/syrk | 2455123146 | 2455063148 | -59998 | -0.002444% |
+| Polybench/linear-algebra/solvers/cholesky/cholesky | 23311563519 | 23311563519 | +0 | +0.000000% |
+| Polybench/linear-algebra/solvers/lu/lu | 47152514677 | 47152514677 | +0 | +0.000000% |
+| Polybench/linear-algebra/solvers/ludcmp/ludcmp | 41758493292 | 41758493292 | +0 | +0.000000% |
+| spec2006/403.gcc/ref.166 | 59118615367 | 59113315358 | -5300009 | -0.008965% |
+| spec2006/403.gcc/ref.200 | 132696089524 | 132667149548 | -28939976 | -0.021809% |
+| spec2006/403.gcc/ref.c-typeck | 83052253748 | 83012149890 | -40103858 | -0.048288% |
+| spec2006/403.gcc/ref.cp-decl | 68131630346 | 68135079211 | +3448865 | +0.005062% |
+| spec2006/403.gcc/ref.expr | 74270848150 | 74234599700 | -36248450 | -0.048806% |
+| spec2006/403.gcc/ref.expr2 | 100818015267 | 100711583608 | -106431659 | -0.105568% |
+| spec2006/403.gcc/ref.g23 | 133972175398 | 133951425399 | -20749999 | -0.015488% |
+| spec2006/403.gcc/ref.s04 | 104918323079 | 104915594567 | -2728512 | -0.002601% |
+| spec2006/403.gcc/ref.scilab | 52154193500 | 52150101303 | -4092197 | -0.007846% |
+| spec2006/403.gcc/test.cccp | 4043719667 | 4043606861 | -112806 | -0.002790% |
+| spec2006/403.gcc/train.integrate | 2970288222 | 2970166643 | -121579 | -0.004093% |
+| spec2006/445.gobmk/ref.13x13 | 213962825841 | 213961451506 | -1374335 | -0.000642% |
+| spec2006/445.gobmk/ref.nngs | 571086301156 | 571078925901 | -7375255 | -0.001291% |
+| spec2006/445.gobmk/ref.score2 | 281630210699 | 281619282002 | -10928697 | -0.003881% |
+| spec2006/445.gobmk/ref.trevorc | 214652275606 | 214649939805 | -2335801 | -0.001088% |
+| spec2006/445.gobmk/ref.trevord | 307599065594 | 307595449641 | -3615953 | -0.001176% |
+| spec2006/445.gobmk/test.capture | 135221198 | 135219597 | -1601 | -0.001184% |
+| spec2006/445.gobmk/test.connect | 2405860801 | 2405852798 | -8003 | -0.000333% |
+| spec2006/445.gobmk/test.connect_rot | 68549348 | 68546405 | -2943 | -0.004293% |
+| spec2006/445.gobmk/test.connection | 12901553320 | 12901439894 | -113426 | -0.000879% |
+| spec2006/445.gobmk/test.connection_rot | 102666274 | 102662341 | -3933 | -0.003831% |
+| spec2006/445.gobmk/test.cutstone | 563954623 | 563949766 | -4857 | -0.000861% |
+| spec2006/445.gobmk/test.dniwog | 36541002453 | 36540287461 | -714992 | -0.001957% |
+| spec2006/445.gobmk/train.arb | 16947757484 | 16947468885 | -288599 | -0.001703% |
+| spec2006/445.gobmk/train.arend | 169606866202 | 169604283241 | -2582961 | -0.001523% |
+| spec2006/445.gobmk/train.arion | 24765814766 | 24765515355 | -299411 | -0.001209% |
+| spec2006/445.gobmk/train.atari_atari | 4559286484 | 4559181017 | -105467 | -0.002313% |
+| spec2006/445.gobmk/train.blunder | 3086498625 | 3086315768 | -182857 | -0.005924% |
+| spec2006/445.gobmk/train.buzco | 38017747878 | 38017107015 | -640863 | -0.001686% |
+| spec2006/445.gobmk/train.nicklas2 | 12478946208 | 12478708699 | -237509 | -0.001903% |
+| spec2006/445.gobmk/train.nicklas4 | 34152323182 | 34151718618 | -604564 | -0.001770% |
+| spec2006/462.libquantum/ref.1397_8 | 1139457766698 | 1139022403994 | -435362704 | -0.038208% |
+| spec2006/462.libquantum/test.33_5 | 168207387 | 168122467 | -84920 | -0.050485% |
+| spec2006/462.libquantum/train.143_25 | 6365197906 | 6362084082 | -3113824 | -0.048920% |
+
+### Suite totals and gross growth
+
+| Suite | Base | New | Net delta | Gross longer-functions delta | Padding delta |
+|---|---|---|---|---|---|
+| LLVM requested targets | 126584689999 | 126582106786 | -2583213 | 4382 | 4382 |
+| spec2006/403.gcc | 816146152268 | 815904772088 | -241380180 | 79399326 | 1808022 |
+| spec2006/445.gobmk | 1945264727742 | 1945233305715 | -31422027 | 407793 | -1216445 |
+| spec2006/462.libquantum | 1145991171991 | 1145552610543 | -438561448 | 0 | 0 |
+| Total | 4033986742000 | 4033272795132 | -713946868 | 79811501 | 595959 |
+
+### Libquantum gate functions
+
+| Workload / function | Base instructions | New | Delta | Base RSP loads | New | Base RSP stores | New |
+|---|---|---|---|---|---|---|---|
+| spec2006/462.libquantum/ref.1397_8 / quantum_swaptheleads | 95126835720 | 95126835720 | 0 | 7046431560 | 7046431560 | 5284825140 | 5284825140 |
+| spec2006/462.libquantum/ref.1397_8 / quantum_cnot | 167375622426 | 166940259722 | -435362704 | 217881317 | 199965 | 217801277 | 119925 |
+| spec2006/462.libquantum/test.33_5 / quantum_swaptheleads | 19604860 | 19604860 | 0 | 1126620 | 1126620 | 1126950 | 1126950 |
+| spec2006/462.libquantum/test.33_5 / quantum_cnot | 28080560 | 27995640 | -84920 | 75175 | 32715 | 62089 | 19629 |
+| spec2006/462.libquantum/train.143_25 / quantum_swaptheleads | 557394180 | 557394180 | 0 | 41288100 | 41288100 | 34407450 | 34407450 |
+| spec2006/462.libquantum/train.143_25 / quantum_cnot | 1057510207 | 1054396383 | -3113824 | 1636352 | 79440 | 1604576 | 47664 |
+
+In this fresh native IR, `quantum_swaptheleads` has 1620 -> 1614 static
+instructions and 75 -> 69 explicit RSP accesses (loads 50 -> 47, stores
+25 -> 22). However, the three removed spill/reload pairs around
+`vextracti128` each execute 0 times in ref; test/train likewise show no
+swaptheleads count or stack reduction. Its executed hot path retains vector
+spills across `quantum_objcode_put`. The dynamic gain is in `quantum_cnot`:
+450 -> 448 static instructions, loads 21 -> 20 and stores 10 -> 9.
+Do not describe this as recovery of the earlier swaptheleads spill regression.
+The prior 2026-11-01 +0.39% libquantum ref comparison used a different
+historical baseline (`919dcbac`); this entry isolates only the pinned pair.
+
+### Vector-loop constants and small targets
+
+- lu and cholesky: complete assembly byte-identical.
+- ludcmp: assembly identical after normalizing vector register numbers;
+  `init_array` constant references stay in the same blocks and order.
+- linpack-pc: likewise only vector register numbers change; all 59 constant
+  references retain blocks/order. `dgefa` grows by 4382 executed padding
+  instructions, with no code-instruction or stack increase.
+- syrk: main loses 8 static instructions and constant-pool memory references
+  fall from 103 to 99. The repeated vector constants remain available in
+  registers rather than being reloaded on the affected paths.
+- syr2k: main loses 11 static instructions and constant references fall from
+  73 to 66. The vector +8/+32 constants move to entry; inner-path reloads
+  and repeated sign-mask reloads disappear. The dynamic tables give the
+  workload effect; no cycle or latency claim is made.
+
+### Every function with more executed instructions
+
+This list is complete, including GCC's execution-sensitive functions and
+padding growth. Gross positive deltas above are sums of these rows; they
+are not the workload's net delta.
+
+| Workload / function | Base instructions | New | Delta | Base RSP accesses | New | Delta | Padding delta |
+|---|---|---|---|---|---|---|---|
+| Linpack/linpack-pc / dgefa | 653084 | 657466 | 4382 | 103653 | 103653 | 0 | 4382 |
+| spec2006/403.gcc/ref.166 / cselib_lookup | 96179189 | 96603460 | 424271 | 5734449 | 5751268 | 16819 | 0 |
+| spec2006/403.gcc/ref.166 / eliminate_phi | 4311738 | 4311750 | 12 | 25756 | 25756 | 0 | 0 |
+| spec2006/403.gcc/ref.166 / entry_and_rtx_equal_p | 4872342 | 5192721 | 320379 | 390656 | 409794 | 19138 | 4728 |
+| spec2006/403.gcc/ref.166 / eq_pointer | 2483300 | 2515832 | 32532 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.166 / exp_equiv_p | 179929917 | 179936691 | 6774 | 20169817 | 20166611 | -3206 | 0 |
+| spec2006/403.gcc/ref.166 / gcse_main | 72464795 | 72464799 | 4 | 5640295 | 5640295 | 0 | 0 |
+| spec2006/403.gcc/ref.166 / ggc_alloc | 578161488 | 578161599 | 111 | 7865581 | 7865581 | 0 | 0 |
+| spec2006/403.gcc/ref.166 / ggc_collect | 17984933 | 17985028 | 95 | 125606 | 125606 | 0 | 0 |
+| spec2006/403.gcc/ref.166 / hash_lookup | 6836727 | 6836847 | 120 | 1574039 | 1574039 | 0 | 0 |
+| spec2006/403.gcc/ref.166 / hash_rtx | 57391964 | 57478109 | 86145 | 3601984 | 3607488 | 5504 | 0 |
+| spec2006/403.gcc/ref.166 / htab_find | 16191308 | 16380839 | 189531 | 2468221 | 2499322 | 31101 | 3447 |
+| spec2006/403.gcc/ref.166 / htab_find_slot_with_hash | 136546816 | 136714928 | 168112 | 9278949 | 9300922 | 21973 | 2022 |
+| spec2006/403.gcc/ref.166 / insert | 219758545 | 219758552 | 7 | 20593543 | 20593543 | 0 | 0 |
+| spec2006/403.gcc/ref.166 / lookup | 6934940 | 6934956 | 16 | 800456 | 800456 | 0 | 0 |
+| spec2006/403.gcc/ref.166 / lookup_as_function | 18524031 | 18524174 | 143 | 1854651 | 1854651 | 0 | 0 |
+| spec2006/403.gcc/ref.166 / regrename_optimize | 65925909 | 65968578 | 42669 | 3462021 | 3462021 | 0 | 42671 |
+| spec2006/403.gcc/ref.166 / remove_from_table | 7083324 | 7083362 | 38 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.166 / rtx_equal_for_cselib_p | 32370132 | 32920949 | 550817 | 3593727 | 3647310 | 53583 | 8992 |
+| spec2006/403.gcc/ref.166 / sbitmap_a_and_b_or_c | 54078213 | 54083244 | 5031 | 15347665 | 15347665 | 0 | 0 |
+| spec2006/403.gcc/ref.166 / sbitmap_intersection_of_preds | 165806924 | 165849042 | 42118 | 13843311 | 13843311 | 0 | 0 |
+| spec2006/403.gcc/ref.166 / setup_save_areas | 1693634 | 1696210 | 2576 | 6238 | 6238 | 0 | 2576 |
+| spec2006/403.gcc/ref.166 / size_htab_eq | 831225 | 834001 | 2776 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.200 / attribute_list_contained | 357228 | 357300 | 72 | 8 | 8 | 0 | 0 |
+| spec2006/403.gcc/ref.200 / calloc@plt | 576535 | 576536 | 1 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.200 / canon_hash | 719735038 | 719735852 | 814 | 14524190 | 14524202 | 12 | 0 |
+| spec2006/403.gcc/ref.200 / canon_reg | 639636792 | 639636990 | 198 | 48687478 | 48687522 | 44 | 0 |
+| spec2006/403.gcc/ref.200 / combine_givs | 4685946 | 4686094 | 148 | 924 | 924 | 0 | 0 |
+| spec2006/403.gcc/ref.200 / cse_set_around_loop | 19227218 | 19268373 | 41155 | 2818888 | 2820142 | 1254 | 209 |
+| spec2006/403.gcc/ref.200 / cselib_finish | 9307196 | 9307656 | 460 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.200 / cselib_lookup | 406749898 | 407519980 | 770082 | 25191014 | 25213887 | 22873 | 0 |
+| spec2006/403.gcc/ref.200 / discard_useless_locs | 1112926 | 1113710 | 784 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.200 / entry_and_rtx_equal_p | 55038003 | 55068373 | 30370 | 5183328 | 5154686 | -28642 | -7932 |
+| spec2006/403.gcc/ref.200 / fold_rtx | 605339570 | 605341665 | 2095 | 131911788 | 131911830 | 42 | 200 |
+| spec2006/403.gcc/ref.200 / free_aux_for_blocks | 204908 | 204914 | 6 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.200 / free_aux_for_edges | 514948 | 514954 | 6 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.200 / get_attr_prefix_0f | 5725723 | 5728331 | 2608 | 69671 | 69834 | 163 | 0 |
+| spec2006/403.gcc/ref.200 / get_cse_reg_info | 187362272 | 187364952 | 2680 | 2 | 2 | 0 | -23 |
+| spec2006/403.gcc/ref.200 / get_pool_constant | 1239075 | 1249195 | 10120 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.200 / get_pool_mode | 843659 | 850867 | 7208 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.200 / ggc_collect | 77562766 | 77562821 | 55 | 328581 | 328581 | 0 | 0 |
+| spec2006/403.gcc/ref.200 / hash_lookup | 27499783 | 27502708 | 2925 | 6332935 | 6332935 | 0 | 0 |
+| spec2006/403.gcc/ref.200 / hash_rtx | 252380520 | 252413349 | 32829 | 16023820 | 16034548 | 10728 | 0 |
+| spec2006/403.gcc/ref.200 / htab_find_with_hash | 84988437 | 84990715 | 2278 | 10795262 | 10795491 | 229 | 27 |
+| spec2006/403.gcc/ref.200 / insn_current_reference_address | 1178257 | 1193658 | 15401 | 129648 | 130952 | 1304 | 0 |
+| spec2006/403.gcc/ref.200 / invalidate_for_call | 459844357 | 459864774 | 20417 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.200 / lookup | 19555332 | 19564672 | 9340 | 2170508 | 2172692 | 2184 | 546 |
+| spec2006/403.gcc/ref.200 / lookup_as_function | 51175236 | 51190023 | 14787 | 3851636 | 3851788 | 152 | 76 |
+| spec2006/403.gcc/ref.200 / mark_constant | 2177617 | 2178137 | 520 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.200 / mark_reg_store | 144380517 | 144426097 | 45580 | 12133645 | 12133645 | 0 | 0 |
+| spec2006/403.gcc/ref.200 / mem_attrs_htab_eq | 3484461 | 3572946 | 88485 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.200 / mention_regs | 278499989 | 278500014 | 25 | 24875940 | 24875940 | 0 | 0 |
+| spec2006/403.gcc/ref.200 / record_jump_cond | 19738708 | 19744379 | 5671 | 4173697 | 4174031 | 334 | 334 |
+| spec2006/403.gcc/ref.200 / references_value_p | 5926411 | 5972507 | 46096 | 1089745 | 1097428 | 7683 | -4 |
+| spec2006/403.gcc/ref.200 / reg_mentioned_p | 1940362281 | 1940363079 | 798 | 136952292 | 136952364 | 72 | 0 |
+| spec2006/403.gcc/ref.200 / regrename_optimize | 362126998 | 362663075 | 536077 | 18411723 | 18411723 | 0 | 536027 |
+| spec2006/403.gcc/ref.200 / rehash_using_reg | 408479029 | 408481839 | 2810 | 3985067 | 3985067 | 0 | 0 |
+| spec2006/403.gcc/ref.200 / remove_from_table | 48534246 | 48627330 | 93084 | 0 | 0 | 0 | 1064 |
+| spec2006/403.gcc/ref.200 / rtx_equal_for_cselib_p | 231721095 | 233484254 | 1763159 | 21773320 | 21646962 | -126358 | 13702 |
+| spec2006/403.gcc/ref.200 / sbitmap_a_and_b_or_c | 30491955 | 30645269 | 153314 | 7702530 | 7782515 | 79985 | 0 |
+| spec2006/403.gcc/ref.200 / setup_save_areas | 7972726 | 7976192 | 3466 | 30412 | 30412 | 0 | 3466 |
+| spec2006/403.gcc/ref.200 / splay_tree_compare_ints | 172349016 | 172349093 | 77 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.200 / splay_tree_insert | 590078 | 590154 | 76 | 143632 | 143632 | 0 | 0 |
+| spec2006/403.gcc/ref.200 / type_hash_eq | 364685 | 365758 | 1073 | 26396 | 26432 | 36 | 0 |
+| spec2006/403.gcc/ref.200 / xcalloc | 12683726 | 12683748 | 22 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.c-typeck / const_str_htab_eq | 812 | 836 | 24 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.c-typeck / cselib_finish | 12611747 | 12611749 | 2 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.c-typeck / cselib_lookup | 262014246 | 264167432 | 2153186 | 15892093 | 15973760 | 81667 | 0 |
+| spec2006/403.gcc/ref.c-typeck / eliminate_phi | 5439643 | 5440167 | 524 | 66150 | 66150 | 0 | 0 |
+| spec2006/403.gcc/ref.c-typeck / entry_and_rtx_equal_p | 10656514 | 11568573 | 912059 | 747886 | 814604 | 66718 | 18192 |
+| spec2006/403.gcc/ref.c-typeck / eq_pointer | 4034260 | 4173104 | 138844 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.c-typeck / find_base_term | 1184850122 | 1184918218 | 68096 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.c-typeck / get_addr | 2171145 | 2220009 | 48864 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.c-typeck / ggc_alloc | 1131554424 | 1131554445 | 21 | 15216717 | 15216717 | 0 | 0 |
+| spec2006/403.gcc/ref.c-typeck / ggc_collect | 27002511 | 27002516 | 5 | 162257 | 162257 | 0 | 0 |
+| spec2006/403.gcc/ref.c-typeck / ggc_marked_p | 12897130 | 12908437 | 11307 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.c-typeck / ggc_set_mark | 1785989354 | 1786718774 | 729420 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.c-typeck / htab_find | 29069525 | 29504510 | 434985 | 4623057 | 4652147 | 29090 | 3004 |
+| spec2006/403.gcc/ref.c-typeck / htab_find_slot_with_hash | 238302997 | 239559255 | 1256258 | 15071719 | 15324837 | 253118 | 38568 |
+| spec2006/403.gcc/ref.c-typeck / ix86_find_base_term | 281745349 | 281759685 | 14336 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.c-typeck / memrefs_conflict_p | 1279958079 | 1279978687 | 20608 | 30152431 | 30152431 | 0 | 0 |
+| spec2006/403.gcc/ref.c-typeck / regrename_optimize | 81372367 | 81480040 | 107673 | 4773890 | 4773890 | 0 | 107673 |
+| spec2006/403.gcc/ref.c-typeck / rtx_equal_for_cselib_p | 75803356 | 77485006 | 1681650 | 8572565 | 8711018 | 138453 | 35022 |
+| spec2006/403.gcc/ref.c-typeck / sbitmap_intersection_of_preds | 300753023 | 300763261 | 10238 | 32094354 | 32094354 | 0 | 0 |
+| spec2006/403.gcc/ref.c-typeck / sbitmap_intersection_of_succs | 11485741 | 11487917 | 2176 | 1868323 | 1868323 | 0 | 0 |
+| spec2006/403.gcc/ref.c-typeck / setup_save_areas | 2021560 | 2026114 | 4554 | 13482 | 13482 | 0 | 4554 |
+| spec2006/403.gcc/ref.c-typeck / size_htab_eq | 2539885 | 2541277 | 1392 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.c-typeck / splay_tree_compare_ints | 84631757 | 84631841 | 84 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.c-typeck / splay_tree_splay_helper | 309400596 | 309401122 | 526 | 79363326 | 79363458 | 132 | 0 |
+| spec2006/403.gcc/ref.cp-decl / attribute_list_contained | 22748 | 22820 | 72 | 264 | 264 | 0 | 0 |
+| spec2006/403.gcc/ref.cp-decl / canon_rtx | 7852752856 | 7852753016 | 160 | 400328869 | 400328885 | 16 | 16 |
+| spec2006/403.gcc/ref.cp-decl / change_address_1 | 27978414 | 27978654 | 240 | 3731560 | 3731608 | 48 | 0 |
+| spec2006/403.gcc/ref.cp-decl / const_str_htab_eq | 1680 | 1748 | 68 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.cp-decl / cse_insn | 713300653 | 713341619 | 40966 | 835036 | 835036 | 0 | -22 |
+| spec2006/403.gcc/ref.cp-decl / cselib_lookup | 194324253 | 196104903 | 1780650 | 12122878 | 12191315 | 68437 | 0 |
+| spec2006/403.gcc/ref.cp-decl / cselib_process_insn | 213991334 | 213991342 | 8 | 29145954 | 29145954 | 0 | 0 |
+| spec2006/403.gcc/ref.cp-decl / eliminate_phi | 2626593 | 2626945 | 352 | 41965 | 41965 | 0 | 0 |
+| spec2006/403.gcc/ref.cp-decl / entry_and_rtx_equal_p | 8648216 | 9895250 | 1247034 | 658398 | 758376 | 99978 | 24996 |
+| spec2006/403.gcc/ref.cp-decl / eq_pointer | 2789908 | 2880740 | 90832 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.cp-decl / exp_equiv_p | 181964913 | 182065105 | 100192 | 20217680 | 20237224 | 19544 | 0 |
+| spec2006/403.gcc/ref.cp-decl / expand_end_bindings | 1173200 | 1173212 | 12 | 66030 | 66030 | 0 | 0 |
+| spec2006/403.gcc/ref.cp-decl / expand_end_cond | 611490 | 611508 | 18 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.cp-decl / free_aux_for_edges | 367650 | 367654 | 4 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.cp-decl / ggc_alloc | 873791783 | 873791955 | 172 | 11266537 | 11266537 | 0 | 0 |
+| spec2006/403.gcc/ref.cp-decl / ggc_set_mark | 1156283508 | 1156538442 | 254934 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.cp-decl / hash_lookup | 8240386 | 8240626 | 240 | 1900118 | 1900118 | 0 | 0 |
+| spec2006/403.gcc/ref.cp-decl / hash_rtx | 110780543 | 111070679 | 290136 | 6820720 | 6838520 | 17800 | 0 |
+| spec2006/403.gcc/ref.cp-decl / htab_find | 20388780 | 20621077 | 232297 | 3198381 | 3194571 | -3810 | -440 |
+| spec2006/403.gcc/ref.cp-decl / htab_find_slot_with_hash | 150334750 | 151488245 | 1153495 | 8908427 | 9147860 | 239433 | 29428 |
+| spec2006/403.gcc/ref.cp-decl / htab_find_with_hash | 15041327 | 15041425 | 98 | 1865867 | 1865889 | 22 | 2 |
+| spec2006/403.gcc/ref.cp-decl / insert | 171534790 | 171534897 | 107 | 15857196 | 15857196 | 0 | 0 |
+| spec2006/403.gcc/ref.cp-decl / invalidate | 166511382 | 166511667 | 285 | 14782249 | 14782299 | 50 | 0 |
+| spec2006/403.gcc/ref.cp-decl / lookup | 11019167 | 11020493 | 1326 | 1205484 | 1205944 | 460 | 115 |
+| spec2006/403.gcc/ref.cp-decl / memrefs_conflict_p | 2250460190 | 2250460210 | 20 | 90048522 | 90048518 | -4 | 0 |
+| spec2006/403.gcc/ref.cp-decl / regrename_optimize | 70989653 | 71080927 | 91274 | 4106214 | 4106214 | 0 | 91272 |
+| spec2006/403.gcc/ref.cp-decl / rehash_using_reg | 23325522 | 23325536 | 14 | 799654 | 799654 | 0 | 0 |
+| spec2006/403.gcc/ref.cp-decl / replace_equiv_address_nv | 2573605 | 2573645 | 40 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.cp-decl / rtx_equal_for_cselib_p | 54314791 | 56456734 | 2141943 | 6196194 | 6409789 | 213595 | 47356 |
+| spec2006/403.gcc/ref.cp-decl / rtx_equal_for_memref_p | 3722918126 | 3722918150 | 24 | 23430956 | 23430956 | 0 | 0 |
+| spec2006/403.gcc/ref.cp-decl / rtx_equal_p | 73988309 | 73988341 | 32 | 1213352 | 1213352 | 0 | 0 |
+| spec2006/403.gcc/ref.cp-decl / sbitmap_a_and_b_or_c | 57166689 | 57250654 | 83965 | 16150441 | 16150441 | 0 | 0 |
+| spec2006/403.gcc/ref.cp-decl / setup_save_areas | 1124232 | 1126688 | 2456 | 7096 | 7096 | 0 | 2456 |
+| spec2006/403.gcc/ref.cp-decl / size_htab_eq | 1462754 | 1462834 | 80 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.cp-decl / type_hash_eq | 93653 | 94173 | 520 | 6926 | 6962 | 36 | 0 |
+| spec2006/403.gcc/ref.expr / calloc@plt | 472651 | 472652 | 1 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.expr / cselib_lookup | 137225917 | 137291074 | 65157 | 8333817 | 8339757 | 5940 | 0 |
+| spec2006/403.gcc/ref.expr / eliminate_phi | 2849747 | 2850473 | 726 | 37457 | 37457 | 0 | 0 |
+| spec2006/403.gcc/ref.expr / entry_and_rtx_equal_p | 6122857 | 6651760 | 528903 | 506320 | 539510 | 33190 | 8289 |
+| spec2006/403.gcc/ref.expr / eq_pointer | 2401956 | 2457832 | 55876 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.expr / hash_rtx | 80408491 | 80569122 | 160631 | 5026768 | 5036440 | 9672 | 0 |
+| spec2006/403.gcc/ref.expr / htab_find | 19368004 | 19675033 | 307029 | 3050651 | 3118696 | 68045 | 7217 |
+| spec2006/403.gcc/ref.expr / htab_find_slot_with_hash | 169123161 | 170115786 | 992625 | 11912886 | 12092210 | 179324 | 31086 |
+| spec2006/403.gcc/ref.expr / htab_find_with_hash | 13849461 | 13849723 | 262 | 1838011 | 1838072 | 61 | 5 |
+| spec2006/403.gcc/ref.expr / mark_reg_store | 100815028 | 100822698 | 7670 | 5623550 | 5623550 | 0 | 0 |
+| spec2006/403.gcc/ref.expr / mem_attrs_htab_eq | 1648001 | 1695398 | 47397 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.expr / regrename_optimize | 62253332 | 62349030 | 95698 | 3645581 | 3645581 | 0 | 95698 |
+| spec2006/403.gcc/ref.expr / reload | 100546989 | 100547003 | 14 | 8358963 | 8358963 | 0 | 0 |
+| spec2006/403.gcc/ref.expr / rtx_equal_for_cselib_p | 42934883 | 44016137 | 1081254 | 5023241 | 5116495 | 93254 | 11872 |
+| spec2006/403.gcc/ref.expr / setup_save_areas | 1261454 | 1264788 | 3334 | 7214 | 7214 | 0 | 3334 |
+| spec2006/403.gcc/ref.expr / size_htab_eq | 1741576 | 1741688 | 112 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.expr / splay_tree_compare_pointers | 1211915 | 1212045 | 130 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.expr / splay_tree_insert | 561857 | 561924 | 67 | 137546 | 137546 | 0 | 0 |
+| spec2006/403.gcc/ref.expr / splay_tree_splay_helper | 592384343 | 592385056 | 713 | 149320665 | 149320711 | 46 | 0 |
+| spec2006/403.gcc/ref.expr / strcmp@plt | 71809 | 71865 | 56 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.expr / type_hash_eq | 38844 | 38919 | 75 | 2604 | 2604 | 0 | 0 |
+| spec2006/403.gcc/ref.expr / xcalloc | 10398278 | 10398300 | 22 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.expr2 / canon_hash | 271886401 | 271886402 | 1 | 5406743 | 5406743 | 0 | 0 |
+| spec2006/403.gcc/ref.expr2 / combine_givs | 49751 | 49755 | 4 | 230 | 230 | 0 | 0 |
+| spec2006/403.gcc/ref.expr2 / eliminate_phi | 3980015 | 3980099 | 84 | 52267 | 52267 | 0 | 0 |
+| spec2006/403.gcc/ref.expr2 / entry_and_rtx_equal_p | 11496011 | 11683058 | 187047 | 870230 | 873454 | 3224 | 801 |
+| spec2006/403.gcc/ref.expr2 / find_comparison_args | 39829270 | 39829505 | 235 | 5395981 | 5395981 | 0 | 16 |
+| spec2006/403.gcc/ref.expr2 / free_aux_for_blocks | 137036 | 137038 | 2 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.expr2 / free_aux_for_edges | 475747 | 475749 | 2 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.expr2 / gcse_main | 219178994 | 219178996 | 2 | 11098243 | 11098243 | 0 | 0 |
+| spec2006/403.gcc/ref.expr2 / get_addr | 1266903 | 1268199 | 1296 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.expr2 / hash_rtx | 119613893 | 119879957 | 266064 | 7711352 | 7732248 | 20896 | 0 |
+| spec2006/403.gcc/ref.expr2 / htab_find_slot_with_hash | 225544872 | 225613475 | 68603 | 15770024 | 15825668 | 55644 | 8530 |
+| spec2006/403.gcc/ref.expr2 / invalidate_for_call | 132274691 | 132293493 | 18802 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.expr2 / lookup | 10296250 | 10306024 | 9774 | 1057800 | 1058372 | 572 | 143 |
+| spec2006/403.gcc/ref.expr2 / mem_attrs_htab_eq | 2385401 | 2389607 | 4206 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.expr2 / mention_regs | 95877020 | 95877092 | 72 | 8814094 | 8814094 | 0 | 0 |
+| spec2006/403.gcc/ref.expr2 / regrename_optimize | 108509173 | 108667903 | 158730 | 6191248 | 6191248 | 0 | 158730 |
+| spec2006/403.gcc/ref.expr2 / rehash_using_reg | 19323398 | 19323454 | 56 | 711105 | 711105 | 0 | 0 |
+| spec2006/403.gcc/ref.expr2 / reload | 264503720 | 264503726 | 6 | 23548183 | 23548183 | 0 | 0 |
+| spec2006/403.gcc/ref.expr2 / sbitmap_a_and_b_or_c | 111897420 | 112052421 | 155001 | 32138031 | 32223845 | 85814 | 0 |
+| spec2006/403.gcc/ref.expr2 / sbitmap_intersection_of_preds | 324025221 | 324026311 | 1090 | 36272849 | 36272849 | 0 | 0 |
+| spec2006/403.gcc/ref.expr2 / setup_save_areas | 3399266 | 3410036 | 10770 | 26442 | 26442 | 0 | 10770 |
+| spec2006/403.gcc/ref.expr2 / splay_tree_compare_ints | 179388713 | 179396098 | 7385 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.expr2 / splay_tree_compare_pointers | 1683030 | 1686915 | 3885 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.expr2 / splay_tree_splay_helper | 772963708 | 773040274 | 76566 | 194880198 | 194899498 | 19300 | 0 |
+| spec2006/403.gcc/ref.expr2 / strcmp@plt | 118625 | 119629 | 1004 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.g23 / cselib_finish | 4258162 | 4258424 | 262 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.g23 / cselib_lookup | 138158911 | 138311273 | 152362 | 8159025 | 8163671 | 4646 | 0 |
+| spec2006/403.gcc/ref.g23 / cselib_process_insn | 132456339 | 132456473 | 134 | 17702375 | 17702375 | 0 | 0 |
+| spec2006/403.gcc/ref.g23 / eliminate_phi | 2562038 | 2562358 | 320 | 40033 | 40033 | 0 | 0 |
+| spec2006/403.gcc/ref.g23 / entry_and_rtx_equal_p | 5751183 | 5783651 | 32468 | 496110 | 498726 | 2616 | 697 |
+| spec2006/403.gcc/ref.g23 / ggc_alloc | 742518229 | 742518261 | 32 | 9924724 | 9924724 | 0 | 0 |
+| spec2006/403.gcc/ref.g23 / hash_lookup | 11211797 | 11235832 | 24035 | 2349517 | 2349517 | 0 | 0 |
+| spec2006/403.gcc/ref.g23 / htab_find_slot_with_hash | 192513667 | 193563862 | 1050195 | 12082158 | 12274816 | 192658 | 46034 |
+| spec2006/403.gcc/ref.g23 / mem_attrs_htab_eq | 1897994 | 2082943 | 184949 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.g23 / regrename_optimize | 94649545 | 94755642 | 106097 | 4975641 | 4975641 | 0 | 106097 |
+| spec2006/403.gcc/ref.g23 / reload | 251621130 | 251621132 | 2 | 21750195 | 21750195 | 0 | 0 |
+| spec2006/403.gcc/ref.g23 / rtx_equal_for_cselib_p | 38297362 | 38420382 | 123020 | 4256993 | 4269718 | 12725 | 3630 |
+| spec2006/403.gcc/ref.g23 / sbitmap_intersection_of_preds | 459853175 | 459853345 | 170 | 47690793 | 47690793 | 0 | 0 |
+| spec2006/403.gcc/ref.g23 / setup_save_areas | 2575502 | 2579666 | 4164 | 9144 | 9144 | 0 | 4164 |
+| spec2006/403.gcc/ref.g23 / size_htab_eq | 1632897 | 1633699 | 802 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.g23 / strcmp@plt | 99420 | 99641 | 221 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.s04 / cselib_lookup | 157244203 | 157341134 | 96931 | 9442811 | 9452907 | 10096 | 0 |
+| spec2006/403.gcc/ref.s04 / eliminate_phi | 1841016 | 1841018 | 2 | 31393 | 31393 | 0 | 0 |
+| spec2006/403.gcc/ref.s04 / entry_and_rtx_equal_p | 7657682 | 7854236 | 196554 | 606006 | 619458 | 13452 | 3363 |
+| spec2006/403.gcc/ref.s04 / find_comparison_args | 35564398 | 35565238 | 840 | 5110804 | 5110804 | 0 | -200 |
+| spec2006/403.gcc/ref.s04 / free_aux_for_edges | 313873 | 313875 | 2 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.s04 / gcse_main | 148694372 | 148694376 | 4 | 21094834 | 21094834 | 0 | 0 |
+| spec2006/403.gcc/ref.s04 / ggc_alloc | 746145252 | 746231999 | 86747 | 10095642 | 10095640 | -2 | 0 |
+| spec2006/403.gcc/ref.s04 / ggc_collect | 11120584 | 11196019 | 75435 | 90867 | 90867 | 0 | 0 |
+| spec2006/403.gcc/ref.s04 / ggc_marked_p | 8102313 | 8631417 | 529104 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.s04 / ggc_set_mark | 846795129 | 895803681 | 49008552 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.s04 / hash_rtx | 93135648 | 93202494 | 66846 | 6006752 | 6008296 | 1544 | 0 |
+| spec2006/403.gcc/ref.s04 / insert | 290754997 | 290756546 | 1549 | 26951687 | 26951687 | 0 | 0 |
+| spec2006/403.gcc/ref.s04 / invalidate | 222544401 | 222549784 | 5383 | 20973076 | 20973268 | 192 | 0 |
+| spec2006/403.gcc/ref.s04 / invalidate_for_call | 26819081 | 26820407 | 1326 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.s04 / invalidate_skipped_set | 932434 | 932485 | 51 | 8003 | 8003 | 0 | 0 |
+| spec2006/403.gcc/ref.s04 / lookup | 14042129 | 14073444 | 31315 | 1534444 | 1540840 | 6396 | 1599 |
+| spec2006/403.gcc/ref.s04 / lookup_as_function | 38722433 | 38749003 | 26570 | 3534649 | 3535014 | 365 | 178 |
+| spec2006/403.gcc/ref.s04 / record_jump_cond | 20646878 | 20716276 | 69398 | 4740546 | 4749148 | 8602 | 8444 |
+| spec2006/403.gcc/ref.s04 / regrename_optimize | 75341700 | 75416135 | 74435 | 4189475 | 4189475 | 0 | 74435 |
+| spec2006/403.gcc/ref.s04 / rehash_using_reg | 32767869 | 32767945 | 76 | 1179613 | 1179613 | 0 | 0 |
+| spec2006/403.gcc/ref.s04 / remove_from_table | 7569077 | 7569351 | 274 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.s04 / sbitmap_a_and_b_or_c | 206435277 | 206489763 | 54486 | 59986055 | 60011822 | 25767 | 0 |
+| spec2006/403.gcc/ref.s04 / sbitmap_intersection_of_preds | 384023497 | 384029269 | 5772 | 37704519 | 37704519 | 0 | 0 |
+| spec2006/403.gcc/ref.s04 / sbitmap_intersection_of_succs | 9190714 | 9191364 | 650 | 940335 | 940335 | 0 | 0 |
+| spec2006/403.gcc/ref.s04 / size_htab_eq | 1729374 | 1729670 | 296 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.scilab / attribute_list_contained | 133540 | 134492 | 952 | 8 | 8 | 0 | 0 |
+| spec2006/403.gcc/ref.scilab / canon_hash | 388033698 | 388033699 | 1 | 8168616 | 8168616 | 0 | 0 |
+| spec2006/403.gcc/ref.scilab / canon_reg | 347580219 | 347580336 | 117 | 27433924 | 27433950 | 26 | 0 |
+| spec2006/403.gcc/ref.scilab / cselib_finish | 4977794 | 4978006 | 212 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.scilab / cselib_lookup | 232873613 | 232911124 | 37511 | 14032398 | 14034717 | 2319 | 0 |
+| spec2006/403.gcc/ref.scilab / find_comparison_args | 34582478 | 34584803 | 2325 | 4848876 | 4848876 | 0 | 56 |
+| spec2006/403.gcc/ref.scilab / free_aux_for_edges | 408298 | 408300 | 2 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.scilab / get_attr_prefix_0f | 3352837 | 3352853 | 16 | 54487 | 54488 | 1 | 0 |
+| spec2006/403.gcc/ref.scilab / get_cse_reg_info | 87310270 | 87311630 | 1360 | 12 | 12 | 0 | 71 |
+| spec2006/403.gcc/ref.scilab / ggc_collect | 29209576 | 29209596 | 20 | 105007 | 105007 | 0 | 0 |
+| spec2006/403.gcc/ref.scilab / ggc_set_mark | 2484494039 | 2486188367 | 1694328 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.scilab / htab_find_slot_with_hash | 177402964 | 177422744 | 19780 | 11416893 | 11437454 | 20561 | 4580 |
+| spec2006/403.gcc/ref.scilab / htab_find_with_hash | 31129986 | 31131210 | 1224 | 3913869 | 3913945 | 76 | 15 |
+| spec2006/403.gcc/ref.scilab / insn_current_reference_address | 975855 | 975933 | 78 | 112168 | 112176 | 8 | 0 |
+| spec2006/403.gcc/ref.scilab / lookup | 11687276 | 11718532 | 31256 | 1262888 | 1261120 | -1768 | -442 |
+| spec2006/403.gcc/ref.scilab / lookup_as_function | 16602260 | 16711542 | 109282 | 1516804 | 1515702 | -1102 | -551 |
+| spec2006/403.gcc/ref.scilab / mem_attrs_htab_eq | 1587673 | 1615035 | 27362 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/ref.scilab / record_jump_cond | 21418318 | 21422729 | 4411 | 4717253 | 4717233 | -20 | 1 |
+| spec2006/403.gcc/ref.scilab / regrename_optimize | 189584986 | 189813650 | 228664 | 10535087 | 10535087 | 0 | 228664 |
+| spec2006/403.gcc/ref.scilab / reload | 420293110 | 420293146 | 36 | 35583680 | 35583680 | 0 | 0 |
+| spec2006/403.gcc/ref.scilab / sbitmap_a_and_b_or_c | 8672059 | 8678269 | 6210 | 1347048 | 1351362 | 4314 | 0 |
+| spec2006/403.gcc/ref.scilab / sbitmap_intersection_of_succs | 6215769 | 6217973 | 2204 | 1205092 | 1205092 | 0 | 0 |
+| spec2006/403.gcc/ref.scilab / setup_save_areas | 1890768 | 1891987 | 1219 | 24014 | 24014 | 0 | 1219 |
+| spec2006/403.gcc/ref.scilab / splay_tree_insert | 286052 | 286067 | 15 | 69146 | 69146 | 0 | 0 |
+| spec2006/403.gcc/ref.scilab / type_hash_eq | 282458 | 289156 | 6698 | 20600 | 21076 | 476 | 0 |
+| spec2006/403.gcc/test.cccp / cselib_lookup | 22506931 | 22558326 | 51395 | 1357879 | 1360175 | 2296 | 0 |
+| spec2006/403.gcc/test.cccp / eliminate_phi | 766925 | 766966 | 41 | 5641 | 5641 | 0 | 0 |
+| spec2006/403.gcc/test.cccp / eq_pointer | 464896 | 464916 | 20 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/test.cccp / get_addr | 615856 | 615904 | 48 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/test.cccp / hash_rtx | 12374184 | 12390302 | 16118 | 783536 | 784520 | 984 | 0 |
+| spec2006/403.gcc/test.cccp / htab_find_slot_with_hash | 21479079 | 21483609 | 4530 | 1486012 | 1491453 | 5441 | 804 |
+| spec2006/403.gcc/test.cccp / mem_attrs_htab_eq | 132621 | 134335 | 1714 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/test.cccp / regrename_optimize | 13364869 | 13382900 | 18031 | 748090 | 748090 | 0 | 18031 |
+| spec2006/403.gcc/test.cccp / setup_save_areas | 70253 | 70328 | 75 | 1794 | 1794 | 0 | 75 |
+| spec2006/403.gcc/test.cccp / size_htab_eq | 342375 | 342383 | 8 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/test.cccp / strcmp@plt | 11712 | 11742 | 30 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/train.integrate / eliminate_phi | 225126 | 225160 | 34 | 3025 | 3025 | 0 | 0 |
+| spec2006/403.gcc/train.integrate / get_attr_prefix_0f | 169605 | 169653 | 48 | 3958 | 3961 | 3 | 0 |
+| spec2006/403.gcc/train.integrate / hash_rtx | 5246549 | 5246831 | 282 | 322832 | 322912 | 80 | 0 |
+| spec2006/403.gcc/train.integrate / htab_find_slot_with_hash | 14042361 | 14124061 | 81700 | 956193 | 968789 | 12596 | 3356 |
+| spec2006/403.gcc/train.integrate / insn_current_reference_address | 71871 | 72156 | 285 | 8632 | 8656 | 24 | 0 |
+| spec2006/403.gcc/train.integrate / mem_attrs_htab_eq | 142404 | 160017 | 17613 | 0 | 0 | 0 | 0 |
+| spec2006/403.gcc/train.integrate / regrename_optimize | 8250733 | 8259060 | 8327 | 464665 | 464665 | 0 | 8327 |
+| spec2006/403.gcc/train.integrate / sbitmap_a_and_b_or_c | 1261752 | 1261902 | 150 | 305954 | 305954 | 0 | 0 |
+| spec2006/403.gcc/train.integrate / sbitmap_intersection_of_preds | 1658214 | 1658642 | 428 | 190749 | 190749 | 0 | 0 |
+| spec2006/403.gcc/train.integrate / setup_save_areas | 205311 | 205852 | 541 | 3542 | 3542 | 0 | 541 |
+| spec2006/403.gcc/train.integrate / size_htab_eq | 204211 | 204219 | 8 | 0 | 0 | 0 | 0 |
+| spec2006/445.gobmk/ref.13x13 / owl_determine_life | 2153932335 | 2154182539 | 250204 | 223885904 | 223885904 | 0 | 0 |
+| spec2006/445.gobmk/ref.score2 / reading_hotspots | 1377752856 | 1377755240 | 2384 | 115123706 | 115123706 | 0 | -1564 |
+| spec2006/445.gobmk/ref.trevorc / owl_determine_life | 1275411196 | 1275553534 | 142338 | 132870899 | 132870899 | 0 | 0 |
+| spec2006/445.gobmk/train.nicklas2 / owl_determine_life | 68873900 | 68886767 | 12867 | 8213400 | 8213400 | 0 | 0 |
+
+### Stack-access growth without instruction growth
+
+| Workload / function | Base instructions | New | Delta | Base RSP accesses | New | Delta | Padding delta |
+|---|---|---|---|---|---|---|---|
+| spec2006/403.gcc/ref.200 / ggc_alloc | 3471689810 | 3471689249 | -561 | 42586857 | 42586859 | 2 | 0 |
+| spec2006/403.gcc/ref.200 / htab_find | 67581382 | 67312190 | -269192 | 10920424 | 10934982 | 14558 | 1008 |
+| spec2006/403.gcc/ref.cp-decl / lookup_as_function | 21728421 | 21727070 | -1351 | 2225344 | 2225368 | 24 | 12 |
+| spec2006/403.gcc/ref.expr / ggc_alloc | 960446652 | 960446082 | -570 | 14055012 | 14055014 | 2 | 0 |
+| spec2006/403.gcc/ref.expr2 / htab_find | 30254770 | 29923993 | -330777 | 4783283 | 4785831 | 2548 | 144 |
+| spec2006/403.gcc/ref.g23 / htab_find | 27450709 | 27273395 | -177314 | 4309692 | 4319859 | 10167 | 961 |
+| spec2006/403.gcc/ref.s04 / htab_find | 18917470 | 18718439 | -199031 | 2937540 | 2956609 | 19069 | 2037 |
+| spec2006/403.gcc/ref.s04 / htab_find_with_hash | 26203134 | 26202743 | -391 | 3481960 | 3482220 | 260 | 35 |
+| spec2006/403.gcc/ref.scilab / fold_rtx | 309704699 | 309704677 | -22 | 69222020 | 69222034 | 14 | -6 |
+| spec2006/403.gcc/ref.scilab / htab_find | 30029466 | 30018289 | -11177 | 4836843 | 4849649 | 12806 | 1258 |
+| spec2006/403.gcc/ref.scilab / insert | 349965680 | 349957160 | -8520 | 33323209 | 33323225 | 16 | 8 |
+| spec2006/403.gcc/ref.scilab / invalidate | 375562857 | 375556753 | -6104 | 31029203 | 31032151 | 2948 | 0 |
+| spec2006/403.gcc/ref.scilab / use_related_value | 1250726 | 1245393 | -5333 | 199648 | 199688 | 40 | 10 |
+
+### Padding decomposition, all workloads
+
+| Workload | Base padding | New padding | Padding delta | Non-padding instruction delta |
+|---|---|---|---|---|
+| Linpack/linpack-pc | 8840687 | 8845069 | 4382 | 0 |
+| Polybench/linear-algebra/blas/syr2k/syr2k | 5394636 | 5394636 | 0 | -2527597 |
+| Polybench/linear-algebra/blas/syrk/syrk | 6096836 | 6096836 | 0 | -59998 |
+| Polybench/linear-algebra/solvers/cholesky/cholesky | 15481557 | 15481557 | 0 | 0 |
+| Polybench/linear-algebra/solvers/lu/lu | 26450120 | 26450120 | 0 | 0 |
+| Polybench/linear-algebra/solvers/ludcmp/ludcmp | 24478048 | 24478048 | 0 | 0 |
+| spec2006/403.gcc/ref.166 | 396238170 | 396302204 | 64034 | -5364043 |
+| spec2006/403.gcc/ref.200 | 681830836 | 682371359 | 540523 | -29480499 |
+| spec2006/403.gcc/ref.c-typeck | 587959270 | 588166283 | 207013 | -40310871 |
+| spec2006/403.gcc/ref.cp-decl | 1009487755 | 1009682902 | 195147 | 3253718 |
+| spec2006/403.gcc/ref.expr | 589480579 | 589638080 | 157501 | -36405951 |
+| spec2006/403.gcc/ref.expr2 | 645735211 | 645895229 | 160018 | -106591677 |
+| spec2006/403.gcc/ref.g23 | 168889106 | 169050515 | 161409 | -20911408 |
+| spec2006/403.gcc/ref.s04 | 824807173 | 824872692 | 65519 | -2794031 |
+| spec2006/403.gcc/ref.scilab | 294774470 | 295002827 | 228357 | -4320554 |
+| spec2006/403.gcc/test.cccp | 20510254 | 20527112 | 16858 | -129664 |
+| spec2006/403.gcc/train.integrate | 16058659 | 16070302 | 11643 | -133222 |
+| spec2006/445.gobmk/ref.13x13 | 810869521 | 810641309 | -228212 | -1146123 |
+| spec2006/445.gobmk/ref.nngs | 2234619794 | 2234233668 | -386126 | -6989129 |
+| spec2006/445.gobmk/ref.score2 | 748032421 | 747957933 | -74488 | -10854209 |
+| spec2006/445.gobmk/ref.trevorc | 858655547 | 858478633 | -176914 | -2158887 |
+| spec2006/445.gobmk/ref.trevord | 1203224521 | 1203105980 | -118541 | -3497412 |
+| spec2006/445.gobmk/test.capture | 405815 | 405815 | 0 | -1601 |
+| spec2006/445.gobmk/test.connect | 9452800 | 9452800 | 0 | -8003 |
+| spec2006/445.gobmk/test.connect_rot | 266690 | 266690 | 0 | -2943 |
+| spec2006/445.gobmk/test.connection | 55431168 | 55431179 | 11 | -113437 |
+| spec2006/445.gobmk/test.connection_rot | 412741 | 412741 | 0 | -3933 |
+| spec2006/445.gobmk/test.cutstone | 2647305 | 2647305 | 0 | -4857 |
+| spec2006/445.gobmk/test.dniwog | 123541240 | 123498110 | -43130 | -671862 |
+| spec2006/445.gobmk/train.arb | 67858491 | 67850442 | -8049 | -280550 |
+| spec2006/445.gobmk/train.arend | 669177943 | 669095581 | -82362 | -2500599 |
+| spec2006/445.gobmk/train.arion | 97086810 | 97070844 | -15966 | -283445 |
+| spec2006/445.gobmk/train.atari_atari | 16962759 | 16961534 | -1225 | -104242 |
+| spec2006/445.gobmk/train.blunder | 10019747 | 10019993 | 246 | -183103 |
+| spec2006/445.gobmk/train.buzco | 153626459 | 153587943 | -38516 | -602347 |
+| spec2006/445.gobmk/train.nicklas2 | 53705465 | 53690340 | -15125 | -222384 |
+| spec2006/445.gobmk/train.nicklas4 | 122375013 | 122346965 | -28048 | -576516 |
+| spec2006/462.libquantum/ref.1397_8 | 1823138760 | 1823138760 | 0 | -435362704 |
+| spec2006/462.libquantum/test.33_5 | 280829 | 280829 | 0 | -84920 |
+| spec2006/462.libquantum/train.143_25 | 7658190 | 7658190 | 0 | -3113824 |
+
+**Artifacts and reproduction.** `~/bench_reports_keep/codex11_high_regs_artifacts/`
+retains original arguments (`command.json`), the completed invocation wrapper
+(`run_extended.py`), logs, all native IR, static changed-function lists,
+full small-target/gate assembly comparisons, benchmark JSON, the exact
+`bench_diff.py dynamic RUN --a base --b new --top 30 --exact` report and
+category JSON, compressed per-instruction rows, padding summaries and the
+same-binary GCC control (`gcc_control.py`, retained baseline binary, CSV/JSON). The task state is deleted
+after retention. This is a doc-only measurement commit; no compiler or harness
+source changes.
+
 ## 2026-11-02: carry-only comparison masks, focused lead from e9c7fb53
 
 Measured base `e9c7fb53` against the carry-mask candidate; branch
