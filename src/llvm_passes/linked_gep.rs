@@ -140,10 +140,11 @@ fn plan(
             && !matches!(data.ty, Type::Vector { .. })
         {
             let offset = decompose_gep_constant(module, value, layout)?;
-            if !offset.terms.is_empty() {
-                return Err(GepPreparationError::NonLiteralConstantIndex(value));
+            // As in Python, a constant GEP with symbolic indices stays a typed
+            // GEP until MIR can expose the casts and scales.
+            if offset.terms.is_empty() {
+                constant_geps.insert(value, offset);
             }
-            constant_geps.insert(value, offset);
         }
         if !constant.operands().is_empty() {
             pending.push((value, true));

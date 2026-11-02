@@ -128,10 +128,8 @@ fn unsupported_decomposition_in_later_function_precedes_all_mutation() {
     assert_eq!(llvm_print::print_module(&module).unwrap(), source);
     let source = "@a = global i32 0\ndefine ptr @f() {\nentry:\n  ret ptr getelementptr (i32, ptr @a, i64 ptrtoint (ptr @a to i64))\n}\n";
     let mut module = llvm_parse::parse(source).unwrap();
-    assert!(matches!(
-        lower_scalar_geps_in_module(&mut module, &layout),
-        Err(GepPreparationError::NonLiteralConstantIndex(_))
-    ));
+    // As in Python, a constant GEP with a symbolic index stays a typed GEP.
+    assert!(!lower_scalar_geps_in_module(&mut module, &layout).unwrap());
     assert_eq!(llvm_print::print_module(&module).unwrap(), source);
     let mut other = Module::new();
     let foreign = other.add_function("other");

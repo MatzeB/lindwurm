@@ -2,7 +2,7 @@
 
 State: Python `3b9f1be0` (`main`, includes the fixes of `claude2_lsr_bugs.md`),
 Rust `rusty`. Run `scripts/compare_x86_strength_reduce.py --ignore-local-names`
-over `~/dev/llparse/test/**/*.ll`: **497 of 511 files match** (499 against Python with `~/lsr_python_fixes.patch` applied) (up from 335 of
+over `~/dev/llparse/test/**/*.ll`: **498 of 511 files match** (499 against Python with `~/lsr_python_fixes.patch` applied) (up from 335 of
 476 when the sweep started). Ignored Rust tests that pinned Rust-only behaviour
 carry `#[ignore = "..."]` with the reason.
 
@@ -34,11 +34,6 @@ kept (`x86/memory/out_of_bounds_store.ll`); undefined attribute group printed as
 `#42` (`llvm_parse/misc_instructions.ll`); constants not folded
 (`x86/emit/global_data.ll`, intended).
 
-Parser-only, where Rust is stricter or follows LLVM (no LSR involved):
-`llvm_parse/{calls,debug_records,exceptions,function_headers,globals}.ll`,
-`x86/address/gep_symbolic.ll`, `x86/frame_layout/lifetime_coloring.ll`,
-`unit/inputs/bench_{exec_fail,exec_image,processes,tail}.ll`.
-
 Remaining differences, each with a verdict (Python `6ac78824`, after the agents' fixes
 for the dead preheader phi, the `#42` group and the commuted `add`/`mul` scan, which Rust
 follows). Both files below match when Python carries `~/lsr_python_fixes.patch`, checked
@@ -55,6 +50,21 @@ over the whole `test/` suite (497 -> 499, no file lost):
   keeps `@a + 4` whole at depth 2), and the compare-scale proofs (Python's per-register
   `_scalable_compare`, `_scaled_sum_fits`, `_loop_range` and the `nsw` address rule).
 - `x86/emit/global_data.ll`: Python does not fold constant expressions (intended).
+
+The other 11 files of the 511 do not reach the strength reduction on one side, so there is
+no LSR output to compare. Per file:
+
+| File | Side that fails | Reason | Resolution |
+|---|---|---|---|
+| `unit/inputs/bench_exec_fail.ll`, `bench_exec_image.ll`, `bench_processes.ll`, `bench_tail.ll` | Python | `unsupported function attribute naked` | Nothing to match; Rust accepts them. |
+| `llvm_parse/function_headers.ll` | Rust | attribute keywords the reader does not know (`brand_new_attribute`, `newer(1, 2)`) | LLVM 23 rejects them too ("expected ')' at end of argument list"); Python's leniency is a test of the parser, documented in `claude2_lsr_bugs.md` 4c/4d. |
+| `llvm_parse/debug_records.ll` | Rust | `uselistorder` with a wrong index count | LLVM's parser rejects it; Python drops the directive unchecked (documented there, 4f). |
+| `llvm_parse/exceptions.ll` | Rust | `catchswitch` that is not first in its block | LLVM's verifier rejects it (4g). |
+| `llvm_parse/globals.ll` | Rust | a bare `global i32 12` and a `DIGlobalVariable` whose `type:` is a tuple | LLVM 23 rejects both (4e). |
+| `llvm_parse/calls.ll`, `x86/frame_layout/lifetime_coloring.ll` | Rust | declarations of the pre-3.6 one-argument `llvm.lifetime.start(ptr)` | LLVM auto-upgrades these forms; Rust's reader treats the name as the current intrinsic and rejects the call. Python keeps them as written. Not LSR; left as the one place where Rust is stricter. |
+
+`x86/address/gep_symbolic.ll` used to be in this table; Rust now leaves a constant GEP with
+symbolic indices typed, as Python does, and the file matches.
 
 Python-side improvements found on the way are collected in
 `~/python_improvements.md`.
