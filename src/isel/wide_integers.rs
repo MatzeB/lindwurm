@@ -1050,11 +1050,34 @@ pub fn lower_wide_integer_bitcasts<X>(cx: &mut RewriteContext<'_, X>) -> R<bool>
     let mut pending: Vec<OperationId> =
         cx.blocks().into_iter().flat_map(|b| cx.context.block(b).operations().to_vec()).collect();
     while let Some(operation) = pending.pop() {
-        if !cx.context.is_live(operation) || cx.context.opcode(operation) != GenericOp::Bitcast.id() {
+        if !cx.context.is_live(operation) {
             continue;
         }
-        let source = matchers::data_inputs(cx.context, operation)[0];
-        let source_type = cx.value_type(source);
+        // A bitcast, or a constant that is one: the constant's operand is defined first.
+        let mut constant_source: Option<Const> = None;
+        let source_type;
+        let source: Option<ValueId>;
+        if cx.context.opcode(operation) == GenericOp::Bitcast.id() {
+            let input = matchers::data_inputs(cx.context, operation)[0];
+            source = Some(input);
+            source_type = cx.value_type(input);
+        } else if cx.context.opcode(operation) == GenericOp::Constant.id() {
+            let text = match matchers::generic(cx.context, operation) {
+                crate::mir::generic::GenericProps::LlvmSource(l) => match l.attributes.get("constant") {
+                    Some(crate::mir::DataValue::String(t)) => t.clone(),
+                    _ => continue,
+                },
+                _ => continue,
+            };
+            let Some(expr) = crate::isel::constant_expr::parse_constant_expr(&text).filter(|e| e.opcode == "bitcast") else { continue };
+            let Some((operand_type, operand_value)) = expr.operands.first().cloned() else { continue };
+            let Some(operand) = crate::isel::constant_expr::operand_const(&operand_type, &operand_value) else { continue };
+            source_type = operand_type;
+            constant_source = Some(operand);
+            source = None;
+        } else {
+            continue;
+        }
         let ty = cx.value_type(cx.result(operation));
         let to_vector = source_type == i128_type && matches!(ty, LlvmType::Vector { .. });
         let from_vector = ty == i128_type && matches!(source_type, LlvmType::Vector { .. });
@@ -1064,6 +1087,17 @@ pub fn lower_wide_integer_bitcasts<X>(cx: &mut RewriteContext<'_, X>) -> R<bool>
         if !cx.layout.little_endian() {
             return Err("Wide integer/vector bitcasts require little endian".into());
         }
+        let source = match constant_source {
+            Some(operand) => {
+                let block = cx.block_of(operation);
+                let value = as_value(cx.context, block, &Arg::Const(operand));
+                if let Some(producer) = matchers::defining_op(cx.context, value) {
+                    pending.push(producer);
+                }
+                value
+            }
+            None => source.expect("a bitcast source"),
+        };
         let result;
         if to_vector {
             let pair = parts(cx, operation, source)?;
