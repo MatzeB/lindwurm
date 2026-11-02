@@ -2172,8 +2172,8 @@ impl Legalizer<'_> {
         }
         let mask_text: Vec<String> = (0..lanes).map(|t| format!("i32 {}", position + t)).collect();
         let mask_type = vector_of(lanes, &LlvmType::Integer(32));
-        let mask = constant(cx, anchor, Const::Text(mask_type, format!("<{}>", mask_text.join(", "))));
         let poison = constant(cx, anchor, Const::Poison(source));
+        let mask = constant(cx, anchor, Const::Text(mask_type, format!("<{}>", mask_text.join(", "))));
         Some(self.emit_value(cx, anchor, GenericOp::ShuffleVector, ty, &[values[0], poison, mask]))
     }
 }

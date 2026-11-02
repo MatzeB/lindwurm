@@ -24,6 +24,7 @@ pub mod lower_memops;
 pub mod partial_libcalls;
 pub mod rewrite;
 pub mod state;
+pub mod permuted_reductions;
 pub mod shuffle_chains;
 pub mod store_merging;
 pub mod switch;

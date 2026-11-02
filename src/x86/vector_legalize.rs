@@ -30,6 +30,7 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
     let sse41 = policy.features.contains(FeatureSSE41);
     let mut scan_rules = vec![crate::isel::shuffle_chains::rule_compose_shuffle_chains(), super::integer_multiply::word_product_rule(&policy.features)];
     scan_rules.extend(crate::isel::vector_intrinsics::vector_intrinsic_rules());
+    scan_rules.push(crate::isel::permuted_reductions::rule_reduce_without_permutations());
     scan_rules.push(
         RewriteRule::new(move |cx, op| {
             matches!(cx.value_type(cx.result(op)), LlvmType::Vector { .. }) && super::lower_generic::expand_round(cx, op, sse41)
