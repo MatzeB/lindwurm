@@ -150,7 +150,8 @@ are in `tests/fixtures/{rewrite,rewrite_tail,rewrite_memory,mir_passes}`; the te
 | `lower_x86_switches` (planner, bit tests, jump tables, value computation) | 518 of 523 |
 | `lower_wide_integers` | 501 of 527 |
 | `lower_x86_selects`, `split_x86_conditions` | 501 of 527 |
-| `lower_x86_mir` (partial) | 497 of 527 |
+| `lower_x86_mir` | 517 of 527 (the other 10: 4 do not parse as MIR, 6 fail in Python) |
+| the chain up to `legalize_scalar_operations`, functions without vectors | 376 of 376 files without vectors (141 files use vectors) |
 | `plan_x86_abi`, `legalize_scalar_types`, `materialize_x86_abi`, `legalize_scalar_operations` (scalar boundaries only; run together) | 511 of 527 |
 
 Not ported yet, in pipeline order: `legalize_x86_vectors`, the rest of `lower_x86_mir` (see below), the ABI for
@@ -166,12 +167,10 @@ Input a MIR file is read as: the first data block is written as the functions ne
 first one is done (Python writes it then), later functions get blocks of their own with what is
 new (`driver::run_mir`).
 
-`lower_x86_mir` still lacks (by the first difference in the remaining 30 files; 4 do not parse as
-MIR, e.g. block addresses): the generic rules `relative_load`, `widen_signed_byte_compose`,
-`duplicate_over_invariant_phi`, plus the offset-argument merging, address-argument factoring,
-vector induction scaling, byte-access combining and constant-store merging steps of
-`rewrite_generic_mir`, FMA addend negation (`push_negations`), subtracted-constant divisions, and
-vector constants made from splats.
+`legalize_x86_vectors` runs only on functions without vectors (`driver::function_has_vectors`);
+vector code is the one thing left in the generic selection passes. `relative_load` and
+`widen_signed_byte_compose` (`rewrite_generic_mir` rules) and `combine_byte_accesses` have not
+shown a difference in the tests, but are not ported.
 
 Register constraints are `Type::Fixed(inner, Constraint { register, extension })` (printed
 `i32[x.rdi,signext=32]`) and operand constraints `Type::Register` (`%x:x.rdi`); the ABI plan lives
