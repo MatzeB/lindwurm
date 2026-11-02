@@ -762,7 +762,7 @@ fn zero_of(ty: &LlvmType) -> Const {
 
 /// Lane `number` of the vector constant `value` (a lane past the last, padding of a widened piece,
 /// is the last lane again, which keeps a splat a splat).
-fn constant_lane(cx: &RewriteContext<'_, ()>, value: ValueId, number: u64) -> Const {
+pub fn constant_lane(cx: &RewriteContext<'_, ()>, value: ValueId, number: u64) -> Const {
     let ty = cx.value_type(value);
     let number = number.min(lanes_of_vector(&ty) - 1);
     let element = element_type_of(&ty);
@@ -1023,7 +1023,7 @@ fn lanes_if_vector(ty: &LlvmType) -> u64 {
 }
 
 /// The text of a lane constant after its type.
-fn const_text(constant: &Const, element: &LlvmType) -> String {
+pub fn const_text(constant: &Const, element: &LlvmType) -> String {
     let text = match constant {
         Const::Int(LlvmType::Integer(1), n) => (if *n == BigInt::from(0) { "false" } else { "true" }).to_string(),
         Const::Int(_, n) => n.to_string(),
