@@ -131,6 +131,9 @@ pub struct BlockProperties {
     pub no_edge_hoist: bool,
     /// The label an indirect branch lands on this block for.
     pub block_address: Option<String>,
+    /// The jump table the block's dispatch (`g.jump_table`) indexes: for each table position the
+    /// number of the block's outgoing edge it takes.
+    pub jump_table: Option<Vec<usize>>,
 }
 impl Default for BlockProperties {
     fn default() -> Self {
@@ -140,6 +143,7 @@ impl Default for BlockProperties {
             landing_pad_actions: None,
             no_edge_hoist: false,
             block_address: None,
+            jump_table: None,
         }
     }
 }

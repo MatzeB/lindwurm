@@ -141,7 +141,8 @@ impl Module {
                 && !crate::llvm_ir::PYTHON_DECLARATIONS.with(std::cell::Cell::get)
                 && !matches!(properties.linkage, Linkage::External | Linkage::ExternWeak)
             || !declaration && properties.linkage == Linkage::ExternWeak
-            || (declaration || properties.linkage == Linkage::AvailableExternally)
+            || (declaration && !crate::llvm_ir::PYTHON_DECLARATIONS.with(std::cell::Cell::get)
+                || properties.linkage == Linkage::AvailableExternally)
                 && properties.comdat.is_some()
             || properties.linkage.is_local()
                 && (properties.visibility != Visibility::Default

@@ -30,6 +30,7 @@ struct FunctionState {
     deferred: Vec<(OperandId, ValueName, Token)>,
     has_context: bool,
     calls: Vec<OperationId>,
+    jump_tables: Vec<(String, Vec<usize>, Token)>,
 }
 struct Parser<'a> {
     input: &'a str,
@@ -212,6 +213,32 @@ impl<'a> Parser<'a> {
             self.module.context.set_value_name(value, &name.text);
         }
         s.values.insert(name, value);
+        Ok(())
+    }
+    /// `jump_tables { 0: ^dispatch, 0, 1, 2 }`: the outgoing edge of each table position.
+    fn jump_tables(&mut self, s: &mut FunctionState) -> Result<()> {
+        self.expect('{')?;
+        self.skip_lines();
+        let mut seen = std::collections::HashSet::new();
+        while !self.is('}') {
+            let index = self.u64()?;
+            if !seen.insert(index) {
+                return Err(self.error("invalid or duplicate jump-table ID"));
+            }
+            self.expect(':')?;
+            self.expect('^')?;
+            let token = self.token().clone();
+            let name = self.name()?;
+            let mut entries = Vec::new();
+            while self.eat(',') {
+                entries.push(self.u64()? as usize);
+            }
+            s.jump_tables.push((name, entries, token));
+            self.end_line()?;
+            self.skip_lines();
+        }
+        self.expect('}')?;
+        self.end_line()?;
         Ok(())
     }
     fn block_named(&mut self, s: &mut FunctionState, name: String, t: Token) -> BlockId {
@@ -845,6 +872,7 @@ impl<'a> Parser<'a> {
             order: Vec::new(),
             deferred: Vec::new(),
             has_context: false,
+            jump_tables: Vec::new(),
             calls: Vec::new(),
         };
         while !self.is('{') {
@@ -897,8 +925,8 @@ impl<'a> Parser<'a> {
                 self.end_line()?;
             } else if self.eat_word("frame") {
                 self.frame(&mut s)?;
-            } else if self.word_is("jump_tables") {
-                return Err(self.error("jump-table declarations are not ported yet"));
+            } else if self.eat_word("jump_tables") {
+                self.jump_tables(&mut s)?;
             } else {
                 self.block(&mut s)?;
             }
@@ -939,6 +967,16 @@ impl<'a> Parser<'a> {
             {
                 *count = arguments;
             }
+        }
+        for (name, entries, token) in s.jump_tables {
+            let Some(&(block, _, _)) = s.blocks.get(&name) else {
+                return Err(Self::at(&token, format!("unknown dispatch block '{name}'")));
+            };
+            let properties = self.module.context.block_properties_mut(block);
+            if properties.jump_table.is_some() {
+                return Err(Self::at(&token, "dispatch block already owns a jump table"));
+            }
+            properties.jump_table = Some(entries);
         }
         self.module.context.reorder_blocks(s.function.body, s.order);
         self.module.functions.push(s.function);

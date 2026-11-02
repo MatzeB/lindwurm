@@ -371,6 +371,22 @@ pub fn print_function(context: &Context, function: &MIFunction) -> String {
         }
         out.push_str("  }\n");
     }
+    let tables: Vec<_> = function
+        .blocks(context)
+        .iter()
+        .filter_map(|&b| context.block(b).properties.jump_table.as_ref().map(|t| (b, t)))
+        .collect();
+    if !tables.is_empty() {
+        out.push_str("  jump_tables {\n");
+        for (index, (block, entries)) in tables.iter().enumerate() {
+            write!(out, "    {index}: ^{}", quote_block_name(&context.block(*block).label)).unwrap();
+            for slot in *entries {
+                write!(out, ", {slot}").unwrap();
+            }
+            out.push('\n');
+        }
+        out.push_str("  }\n");
+    }
     out.push_str("}\n");
     out
 }
