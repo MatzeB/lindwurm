@@ -575,10 +575,13 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             } else {
                 instruction.integer_flags() == Some(IntegerFlags::default())
             };
-            if flags_ok
-                && self.module.operand(instruction.operands()[0])?.value == Some(lhs)
-                && self.module.operand(instruction.operands()[1])?.value == Some(rhs)
-            {
+            let first = self.module.operand(instruction.operands()[0])?.value;
+            let second = self.module.operand(instruction.operands()[1])?.value;
+            // An `add` or `mul` matches with its operands either way round.
+            let commuted = matches!(opcode, Opcode::Add | Opcode::Mul)
+                && first == Some(rhs)
+                && second == Some(lhs);
+            if flags_ok && ((first == Some(lhs) && second == Some(rhs)) || commuted) {
                 return Ok(instruction.result);
             }
         }
