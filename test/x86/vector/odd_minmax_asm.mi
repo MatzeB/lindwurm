@@ -193,8 +193,7 @@ func @umin_3xi32_sse41 {
 // 	pinsrd	$2, 8(%rsi), %xmm1
 // 	pminud	%xmm1, %xmm0
 // 	movsd	%xmm0, (%rdx)
-// 	pextrd	$2, %xmm0, %eax
-// 	movl	%eax, 8(%rdx)
+// 	pextrd	$2, %xmm0, 8(%rdx)
 // 	retq
 // ```
 func @smin_6xi32 {

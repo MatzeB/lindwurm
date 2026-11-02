@@ -1415,10 +1415,13 @@ def _emit_plan(
 
 
 def select_lane_store(ctx: X86ISel, store: Operation) -> Value | None:
-    """A store of qword lane 1 of a 128-bit half that only the store reads,
-    as `movhps` of that half (`vextracti128 $1` first for the upper half of
-    a YMM register): no shift down before a `movsd`. Returns the store's
-    state, or `None` for other stores."""
+    """A store of a lane other than the first of a 128-bit half, of a
+    vector only the store reads it from, straight from the half
+    (`vextracti128` first for the upper half of a YMM register): a qword as
+    `movhps`, and with SSE4.1 a float as `extractps $k`, an integer as
+    `pextrb`/`pextrw`/`pextrd`/`pextrq $k` to memory, as llc does. No
+    shift down before a `movss` or `movd` (TSVC `s128`). Returns the
+    store's state, or `None` for other stores."""
     value, pointer = (operand.value for operand in store.operands[:2])
     if len(value.uses) != 1 or not g.matches(value, generic_ops.I_ExtractElement):
         return None
@@ -1428,20 +1431,36 @@ def select_lane_store(ctx: X86ISel, store: Operation) -> Value | None:
     index = _index(extract)
     if (
         not isinstance(typ, VectorType)
-        or element_bits(typ) != 64
         or vector_bits(typ) not in (128, 256)
         or index is None
-        or index % 2 != 1
     ):
+        return None
+    width = element_bits(typ)
+    lanes = 128 // width
+    lane = index % lanes
+    if lane == 0:
+        return None
+    floating = typ.element_type in (typ_float, typ_double)
+    op: MIOperationName | None = None
+    if width == 64 and lane == 1:
+        op = ins.I_MOVHPSmr
+    elif X86Feature.FeatureSSE41 in ctx.policy.features:
+        if width == 32:
+            op = ins.I_EXTRACTPSmri if floating else ins.I_PEXTRDmri
+        elif not floating:
+            op = {8: ins.I_PEXTRBmri, 16: ins.I_PEXTRWmri}.get(width)
+    if op is None:
         return None
     block = isel_parent(ctx, store)
     half = source
     if vector_bits(typ) == 256:
-        half = _extract_half(ctx, block, source, index >= 2)
-    op = ins.I_MOVHPSmr
-    operation = new_mi_operation(op, block, op.properties_type())
+        half = _extract_half(ctx, block, source, index >= lanes)
+    properties = (
+        op.properties_type() if op is ins.I_MOVHPSmr else op.properties_type(src2=lane)
+    )
+    operation = new_mi_operation(op, block, properties)
     isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, store))
-    _reg_op(ctx, operation, op.OP_src, half)
+    _reg_op(ctx, operation, op.OP_src if op is ins.I_MOVHPSmr else op.OP_src1, half)
     address = match_address(pointer, ctx.data_layout, protected=ctx.protected_addresses)
     isel._isel_address_op(ctx, operation, op.OP_dst, address)
     return add_state_res(operation, op.RES_state)

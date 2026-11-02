@@ -88,14 +88,13 @@ func @trunc_7xi64_i32 {
 // 	vpshufd	$136, %xmm1, %xmm1
 // 	vpunpcklqdq	%xmm1, %xmm0, %xmm0
 // 	vmovups	32(%rdi), %xmm1
-// 	vpshufd	$136, %xmm1, %xmm1
 // 	vmovsd	48(%rdi), %xmm2
+// 	vpshufd	$136, %xmm1, %xmm1
 // 	vmovups	%xmm0, (%rsi)
 // 	vpshufd	$136, %xmm2, %xmm2
 // 	vpunpcklqdq	%xmm2, %xmm1, %xmm1
 // 	vmovsd	%xmm1, 16(%rsi)
-// 	vpextrd	$2, %xmm1, %eax
-// 	movl	%eax, 24(%rsi)
+// 	vpextrd	$2, %xmm1, 24(%rsi)
 // 	retq
 // ```
 func @sext_3xi8_i32 {

@@ -326,8 +326,7 @@ func @sext_xor_3xi8 {
 // 	xorps	.Lconst.sext_xor_3xi8.v128.00000000000000000000000015151515(%rip), %xmm0
 // 	pmovsxbd	%xmm0, %xmm0
 // 	movsd	%xmm0, (%rdi)
-// 	pextrd	$2, %xmm0, %eax
-// 	movl	%eax, 8(%rdi)
+// 	pextrd	$2, %xmm0, 8(%rdi)
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata

@@ -1,0 +1,196 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=body
+// Keep: a stored lane other than the first goes to memory with extractps
+// or pextrb/w/d $k (SSE4.1), after vextracti128 for the upper YMM half; a
+// qword lane 1 with movhps; a lane read elsewhere and SSE2 keep the shift.
+// lane_stores.ll is the input; cg.lane_stores.t runs lane_stores_check.ll.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @f32_lanes(<4 x float>, ptr) #0
+declare void @f32_upper(<8 x float>, ptr) #0
+declare void @i32_lane(<4 x i32>, ptr) #0
+declare void @i16_lane(<8 x i16>, ptr) #0
+declare void @i8_lane(<16 x i8>, ptr) #0
+declare void @i64_upper(<4 x i64>, ptr) #0
+declare float @f32_shared(<4 x float>, ptr) #0
+declare void @f32_sse2(<4 x float>, ptr) #1
+attributes #0 = { "target-cpu"="x86-64-v3" }
+attributes #1 = { "target-cpu"="x86-64" }
+}
+g = import generic
+func @f32_lanes {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %v:llvm<<4 x float>>, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [3]
+    %2:llvm<i64> = g.iconst [2]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [0]
+    %e0:llvm<float> = g.extract_element %v, %4
+    %e1:llvm<float> = g.extract_element %v, %3
+    %e2:llvm<float> = g.extract_element %v, %2
+    %e3:llvm<float> = g.extract_element %v, %1
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<float>] %p, %1
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<float>] %p, %3
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<float>] %p, %2
+    %5:state = g.store %e0, %p, %0
+    %6:state = g.store %e1, %p1, %5
+    %7:state = g.store %e2, %p2, %6
+    %8:state = g.store %e3, %p3, %7
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// f32_lanes:
+// 	.cfi_startproc
+// 	vmovss	%xmm0, (%rdi)
+// 	vextractps	$1, %xmm0, 12(%rdi)
+// 	vextractps	$2, %xmm0, 4(%rdi)
+// 	vextractps	$3, %xmm0, 8(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @f32_upper {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %v:llvm<<8 x float>>, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [6]
+    %3:llvm<i64> = g.iconst [5]
+    %e5:llvm<float> = g.extract_element %v, %3
+    %e6:llvm<float> = g.extract_element %v, %2
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<float>] %p, %1
+    %4:state = g.store %e5, %p, %0
+    %5:state = g.store %e6, %p1, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// f32_upper:
+// 	.cfi_startproc
+// 	vextracti128	$1, %ymm0, %xmm0
+// 	vextractps	$1, %xmm0, (%rdi)
+// 	vextractps	$2, %xmm0, 4(%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @i32_lane {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %v:llvm<<4 x i32>>, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [3]
+    %e:llvm<i32> = g.extract_element %v, %1
+    %2:state = g.store %e, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// i32_lane:
+// 	.cfi_startproc
+// 	vpextrd	$3, %xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @i16_lane {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %v:llvm<<8 x i16>>, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [5]
+    %e:llvm<i16> = g.extract_element %v, %1
+    %2:state = g.store %e, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// i16_lane:
+// 	.cfi_startproc
+// 	vpextrw	$5, %xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @i8_lane {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %v:llvm<<16 x i8>>, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [9]
+    %e:llvm<i8> = g.extract_element %v, %1
+    %2:state = g.store %e, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// i8_lane:
+// 	.cfi_startproc
+// 	vpextrb	$9, %xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @i64_upper {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %v:llvm<<4 x i64>>, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [3]
+    %e:llvm<i64> = g.extract_element %v, %1
+    %2:state = g.store %e, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// i64_upper:
+// 	.cfi_startproc
+// 	vextracti128	$1, %ymm0, %xmm0
+// 	vmovhps	%xmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @f32_shared {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %v:llvm<<4 x float>>, %p:llvm<ptr>):
+    %1:llvm<float> = g.fconst [0x1p+0]
+    %2:llvm<i64> = g.iconst [2]
+    %e:llvm<float> = g.extract_element %v, %2
+    %3:state = g.store %e, %p, %0
+    %r:llvm<float> = g.fadd %e, %1
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<float>):
+}
+// ```output
+// f32_shared:
+// 	.cfi_startproc
+// 	vpsrldq	$8, %xmm0, %xmm0
+// 	vmovss	%xmm0, (%rdi)
+// 	vaddss	.Lconst.f32_shared.f32.3f800000(%rip), %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.f32_shared.f32.3f800000:
+// 	.long	1065353216
+// ```
+func @f32_sse2 {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %v:llvm<<4 x float>>, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [3]
+    %2:llvm<i64> = g.iconst [1]
+    %e1:llvm<float> = g.extract_element %v, %2
+    %e3:llvm<float> = g.extract_element %v, %1
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<float>] %p, %2
+    %3:state = g.store %e1, %p, %0
+    %4:state = g.store %e3, %p1, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// f32_sse2:
+// 	.cfi_startproc
+// 	movaps	%xmm0, %xmm1
+// 	psrldq	$4, %xmm1
+// 	movss	%xmm1, (%rdi)
+// 	psrldq	$12, %xmm0
+// 	movss	%xmm0, 4(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```

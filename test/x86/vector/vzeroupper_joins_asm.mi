@@ -103,8 +103,7 @@ func @live_upper_join {
 // 	jne	.LBB1_2
 // .LBB1_1:
 // 	vextracti128	$1, %ymm0, %xmm0
-// 	vpextrd	$3, %xmm0, %eax
-// 	movl	%eax, (%rdx)
+// 	vpextrd	$3, %xmm0, (%rdx)
 // 	movq	%rdx, %rdi
 // 	vzeroupper
 // 	callq	observe@PLT
