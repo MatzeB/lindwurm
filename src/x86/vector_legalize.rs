@@ -19,7 +19,13 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
     let layout = module_layout(target, data.as_ref());
     let mut cx = RewriteContext::new(context, &functions[function], data, ()).with_layout(layout);
     let target = X86MaskTarget { features: policy.features.clone() };
-    let mut changed = apply_rewrites(&rewrites_of(vec![rule_narrow_truncated_arithmetic()]), &mut cx, false)?;
+    let mut changed = false;
+    for block in cx.blocks() {
+        for operation in cx.context.block(block).operations().to_vec() {
+            changed |= packed_memory(&mut cx, operation);
+        }
+    }
+    changed |= apply_rewrites(&rewrites_of(vec![rule_narrow_truncated_arithmetic()]), &mut cx, false)?;
     changed |= apply_rewrites(&rewrites_of(vec![rule_truncations_as_shuffles()]), &mut cx, false)?;
     changed |= lower_vector_masks(&mut cx, &target, &HashSet::new());
     // What the pass leaves unused of the constants that were there (`legalize_vectors()`).
@@ -145,4 +151,42 @@ fn truncation_as_shuffle(cx: &mut RewriteContext<'_, ()>, operation: OperationId
 
 fn rule_truncations_as_shuffles() -> RewriteRule<()> {
     RewriteRule::new(|cx, op| truncation_as_shuffle(cx, op)).on_operations(&[GenericOp::Trunc])
+}
+
+/// Load or store a vector of lanes that are no whole bytes, `<4 x i2>`, as the integer of its
+/// bits, which a bitcast takes apart or puts together: the data layout packs such lanes, lane 0 in
+/// the low bits on a little-endian target. The access keeps its attributes and its state.
+/// Element-wise accesses stay as they are.
+fn packed_memory(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
+    use crate::mir::generic::GenericProps;
+    let (value, loading, elementwise) = match matchers::generic(cx.context, operation) {
+        GenericProps::Load(record) => (cx.result(operation), true, record.elementwise),
+        GenericProps::Store(_) => (matchers::data_inputs(cx.context, operation)[0], false, false),
+        _ => return false,
+    };
+    let ty = cx.value_type(value);
+    let LlvmType::Vector { count, element, .. } = &ty else { return false };
+    let LlvmType::Integer(lane_bits) = **element else { return false };
+    if lane_bits % 8 == 0 || elementwise {
+        return false;
+    }
+    let integer = LlvmType::Integer(lane_bits * *count as u32);
+    if !loading {
+        let packed = cx.build(GenericOp::Bitcast).before(operation).fresh().ty(&integer).operand(value).emit().expect("bitcast");
+        let packed = cx.result(packed);
+        let slot = cx.context.operation(operation).operands()[0];
+        cx.context.set_operand(slot, Some(packed));
+        return true;
+    }
+    let uses = cx.context.value(value).uses().to_vec();
+    cx.context.set_value_type(value, crate::mir::Type::Llvm(integer.mir_text()));
+    let block = cx.block_of(operation);
+    let operations = cx.context.block(block).operations();
+    let after = operations[operations.iter().position(|&o| o == operation).unwrap() + 1];
+    let vector = cx.build(GenericOp::Bitcast).before(after).fresh().ty(&ty).operand(value).emit().expect("bitcast");
+    let vector = cx.result(vector);
+    for use_ in uses {
+        cx.context.set_operand(use_, Some(vector));
+    }
+    true
 }
