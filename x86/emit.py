@@ -63,6 +63,9 @@ from .division import I_DIV64r_FAST32
 from .gen.instructions import (
     I_AVX2_SETALLONES,
     I_AVX512_128_SET0,
+    I_AVX512_128_SETALLONES,
+    I_AVX512_256_SET0,
+    I_AVX512_256_SETALLONES,
     I_AVX_SET0,
     I_V_SET0,
     I_V_SETALLONES,
@@ -739,6 +742,9 @@ def _block_targets(operation: Operation) -> list[Block]:
     return [edge.dest for edge in operation.block.outs]
 
 
+# vpternlogd with all ones as its truth table sets every bit.
+_TERNLOG_ONES = "vpternlogd\t{$255, $dst, $dst, $dst|$dst, $dst, $dst, 255}"
+
 # Pseudo instructions LLVM expands after allocation, which have no assembly
 # string of their own; those of `_AVX_PSEUDO_ASMSTRINGS` differ with AVX.
 _PSEUDO_ASMSTRINGS: dict[MIOperationName, str] = {
@@ -750,6 +756,11 @@ _PSEUDO_ASMSTRINGS: dict[MIOperationName, str] = {
     I_AVX2_SETALLONES: "vpcmpeqd\t{$dst, $dst, $dst|$dst, $dst, $dst}",
     # xmm16 to xmm31, which only EVEX instructions reach (false_dependencies.py).
     I_AVX512_128_SET0: "vpxord\t{$dst, $dst, $dst|$dst, $dst, $dst}",
+    # And what allocation rematerializes there (x86/evex.py), as LLVM
+    # expands them.
+    I_AVX512_256_SET0: "vpxord\t{$dst, $dst, $dst|$dst, $dst, $dst}",
+    I_AVX512_128_SETALLONES: _TERNLOG_ONES,
+    I_AVX512_256_SETALLONES: _TERNLOG_ONES,
     # When both destinations are the same, MULX retains the high half.
     # LLVM's high-only pseudo avoids allocating a dead low-half result.
     I_MULX64Hrr: "mulx{q}\t{$src, $dst, $dst|$dst, $dst, $src}",

@@ -166,6 +166,74 @@ def _widen(operation: Operation, evex: MIOperationName) -> None:
                     typ.register_class = wide
 
 
+def admit_extended_registers(function: MIFunction, policy: X86Policy) -> None:
+    """Give the classes of their EVEX forms to the instructions allocation
+    put in xmm16 to xmm31 outside their classes: the copies, reloads and
+    rematerializations it makes take their class from the value they
+    stand in for, but a register from where they go. A copy of a value of
+    `x.vr256` for a tied operand of `x.vr256x` gets the tied result's
+    register, which may be ymm16, and so does an edge's copy to a block
+    argument that lives there. Runs after use_vex_moves(), when the moves
+    are VEX ones; a zero or all-ones pseudo becomes the AVX-512 one."""
+    forms = evex_forms(policy.features)
+    if not forms:
+        return
+    for block in function.blocks:
+        for operation in block.operations:
+            if not _outside_class(operation):
+                continue
+            evex = forms.get(operation.name)
+            if evex is not None:
+                _widen(operation, evex)
+                continue
+            constant = _EVEX_CONSTANTS.get(operation.name)
+            if constant is not None:
+                _retarget(operation, constant)
+                typ = operation.results[0].type
+                assert isinstance(typ, RegisterClassResult)
+                typ.register_class = _WIDE[typ.register_class]
+
+
+# Zero and all-ones pseudos, as allocation's rematerializations make them,
+# and their AVX-512 forms, `vpxord` and `vpternlogd`, which reach xmm16 to
+# xmm31.
+_EVEX_CONSTANTS: dict[MIOperationName, MIOperationName] = {
+    ins.I_V_SET0: ins.I_AVX512_128_SET0,
+    ins.I_AVX_SET0: ins.I_AVX512_256_SET0,
+    ins.I_V_SETALLONES: ins.I_AVX512_128_SETALLONES,
+    ins.I_AVX2_SETALLONES: ins.I_AVX512_256_SETALLONES,
+}
+
+# What each of them stands in for, for regalloc/check.py.
+EVEX_CONSTANT_ORIGINS: dict[MIOperationName, MIOperationName] = {
+    evex: vex for vex, evex in _EVEX_CONSTANTS.items()
+}
+
+
+def _outside_class(operation: Operation) -> bool:
+    """Whether a register operand or result of `operation` is in xmm16 to
+    xmm31 but not in the class of its constraint."""
+    for value, constraint in (
+        *(
+            (o.value, c)
+            for o, c in zip(
+                operation.operands, operand_constraints(operation), strict=True
+            )
+        ),
+        *((r, r.type) for r in operation.results),
+    ):
+        if not isinstance(constraint, (RegisterClassOperand, RegisterClassResult)):
+            continue
+        register = assigned_register(value)
+        if (
+            register is not None
+            and register.register_units & _EXTENDED_UNITS
+            and register not in constraint.register_class
+        ):
+            return True
+    return False
+
+
 def x86_use_evex_forms(function: MIFunction, policy: X86Policy) -> None:
     """Give the instructions allocation put in xmm16 to xmm31 their EVEX
     opcodes."""

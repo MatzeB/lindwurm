@@ -25,7 +25,7 @@ from regalloc.liveness import compute_liveness
 from regalloc.regalloc import RegAllocContext, allocate_registers
 from regalloc.two_phase import allocate_two_phase, check_two_phase_support
 
-from .evex import evex_forms, widen_evex_classes
+from .evex import admit_extended_registers, evex_forms, widen_evex_classes
 from .extension import x86_extension_rule
 from .gen import registers
 from .gen.instructions import I_MOV64ri
@@ -343,4 +343,5 @@ def x86_allocate_registers(
         assert allocator == "current"
         allocate_registers(ctx, function)
     use_vex_moves(function, policy)
+    admit_extended_registers(function, policy)
     function.add_property(REGISTERS_ASSIGNED)

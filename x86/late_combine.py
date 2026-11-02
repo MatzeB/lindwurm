@@ -57,6 +57,8 @@ from regalloc.post_regalloc_liveness import RegisterLivenessQuery
 from .extension import x86_extension_rule
 from .flags import reuse_surviving_comparisons
 from .gen.instructions import (
+    I_AVX512_128_SET0,
+    I_AVX512_256_SET0,
     I_AVX_SET0,
     I_V_SET0,
     I_ADD32ri,
@@ -558,6 +560,11 @@ def _place_multiply_constant(operation: Operation) -> None:
     invalidate_operation(move)
 
 
+# Vector zeroing pseudos; AVX-512's are what allocation rematerializes in
+# xmm16 to xmm31 (x86/evex.py).
+_VECTOR_ZEROS = (I_V_SET0, I_AVX_SET0, I_AVX512_128_SET0, I_AVX512_256_SET0)
+
+
 def _previous_vector_zero(operation: Operation, entry: Block) -> Value | None:
     """A dominating zero whose assigned register is still zero here.
 
@@ -782,7 +789,7 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
             if operation.block is not block:
                 continue  # A negation _fold_negation() removed.
             operation = _copy_lea(operation)
-            if operation.name in (I_V_SET0, I_AVX_SET0):
+            if operation.name in _VECTOR_ZEROS:
                 previous = _previous_vector_zero(operation, function.entry())
                 if previous is not None:
                     replace_uses_with(operation.results[0], previous)

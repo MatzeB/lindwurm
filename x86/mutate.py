@@ -55,6 +55,7 @@ from regalloc.check import (
 )
 from regalloc.regalloc import CommutationInfo
 
+from .evex import EVEX_CONSTANT_ORIGINS
 from .gen import instructions
 from .gen.instructions import (
     I_JCC_1,
@@ -1242,7 +1243,12 @@ def operand_bits(operation: Operation, index: int) -> int | None:
 
 def recreated_constants(operation: Operation) -> tuple[OperationName, ...]:
     """The flag-clobbering constants a `mov $imm` the allocator inserted may
-    stand in for, for regalloc/check.py; see rematerialize()."""
+    stand in for, for regalloc/check.py; see rematerialize(). And the zero
+    or all-ones pseudo an AVX-512 one stands in for, which allocation's
+    rematerialization became in xmm16 to xmm31 (x86/evex.py)."""
+    vex = EVEX_CONSTANT_ORIGINS.get(operation.name)
+    if vex is not None:
+        return (vex,)
     if operation.name is not I_MOV32ri:
         return ()
     src = cast(MOV32riProperties, operation.properties).src

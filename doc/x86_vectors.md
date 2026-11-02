@@ -217,7 +217,7 @@ AVX-512 has 32 vector registers, but VEX instructions reach only the first
 16; xmm16 to xmm31 (ymm16 to ymm31) need EVEX encodings. LLVM selects EVEX
 forms on AVX-512 targets and lets X86CompressEVEX re-encode as VEX each
 instruction whose registers are all below 16. `x86/evex.py` comes to the
-same from the other side, in three steps:
+same from the other side, in four steps:
 
 - `EVEX_FORMS`, generated with the instructions
   (`x86/llvmtables/make_instruction_defs.py:evex_pairs()`), pairs each VEX
@@ -238,6 +238,20 @@ same from the other side, in three steps:
   narrows a value that an instruction without EVEX form reads, or that an
   edge passes to a block argument, back to xmm0 to xmm15, a tied operand
   with its result.
+- Right after allocation, `admit_extended_registers()` gives the classes
+  of their EVEX forms to the instructions the allocator made itself and
+  put in xmm16 to xmm31 outside their classes. A copy, reload or
+  rematerialization takes its class from the value it stands in for, which
+  may be narrowed to xmm0 to xmm15, but its register from where it goes:
+  a value read by an instruction without EVEX form and also by a tied
+  operand of one with it is copied into the tied result's register, which
+  may be ymm16 (oourafft's `cft1st`). The copies, reloads and spills have
+  EVEX forms; the zero and all-ones pseudos, which have none, become
+  AVX-512's (`vpxord`, `vpternlogd`). Without this the instruction stays
+  in its class and fails verification. Each path has a function in
+  `test/x86/regalloc/evex_moves.ll`, whose `evex_moves_asm.mi` holds the
+  assembly and whose `cg.evex_moves.t` compares the results with the same
+  functions compiled without AVX-512 on AVX-512 CPUs.
 - Last of all, `x86_use_evex_forms()` gives an instruction that allocation
   put in xmm16 to xmm31 its EVEX opcode, counting the source a conversion's
   undefined upper lanes were fixed to (doc/false_dependencies.md). An
