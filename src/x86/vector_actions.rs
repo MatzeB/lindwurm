@@ -182,7 +182,7 @@ fn funnel_shift_form(
 const ROUNDINGS: [&str; 6] = ["roundeven", "floor", "ceil", "trunc", "rint", "nearbyint"];
 
 /// Whether vector selection has a packed form of element-wise intrinsic `name`.
-fn native_intrinsic(cx: &RewriteContext<'_, ()>, operation: OperationId, name: &str, features: &Features) -> bool {
+pub(super) fn native_intrinsic(cx: &RewriteContext<'_, ()>, operation: OperationId, name: &str, features: &Features) -> bool {
     let ty = call_return(cx, operation);
     let kind = name.strip_prefix("llvm.").unwrap_or(name).split('.').next().unwrap_or("");
     if let Some(t) = &ty
@@ -216,7 +216,7 @@ fn native_intrinsic(cx: &RewriteContext<'_, ()>, operation: OperationId, name: &
 }
 
 /// The lane width of the mask a packed compare makes, when only `sext` to that width reads it.
-fn mask_compare(cx: &RewriteContext<'_, ()>, operation: OperationId, features: &Features) -> bool {
+pub(super) fn mask_compare(cx: &RewriteContext<'_, ()>, operation: OperationId, features: &Features) -> bool {
     if ![GenericOp::Icmp, GenericOp::Fcmp].iter().any(|o| o.id() == cx.context.opcode(operation)) {
         return false;
     }
@@ -244,7 +244,7 @@ fn cheap_insert(ty: &LlvmType, features: &Features) -> bool {
     bits == 16 || bits == 64 || features.contains(FeatureSSE41)
 }
 
-const PACKED_LANEWISE: [GenericOp; 27] = [
+pub(super) const PACKED_LANEWISE: [GenericOp; 27] = [
     GenericOp::Add, GenericOp::Sub, GenericOp::Mul, GenericOp::And, GenericOp::Or, GenericOp::Xor, GenericOp::Shl,
     GenericOp::Lshr, GenericOp::Ashr, GenericOp::Fadd, GenericOp::Fsub, GenericOp::Fmul, GenericOp::Fdiv,
     GenericOp::Fneg, GenericOp::Freeze, GenericOp::Trunc, GenericOp::Zext, GenericOp::Sext, GenericOp::Fptrunc,
@@ -460,6 +460,10 @@ impl VectorPolicy for X86VectorLegalization {
             return OperationAction::Stack;
         }
         if self.unroll(cx, operation) { OperationAction::Unroll } else { OperationAction::Legal }
+    }
+
+    fn narrow_lanes(&self, cx: &RewriteContext<'_, ()>, operation: OperationId) -> Option<u64> {
+        super::vector_ymm::narrow_lanes(self, cx, operation)
     }
 
     fn target_intrinsic(&self, name: &str) -> bool {

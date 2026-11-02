@@ -43,14 +43,15 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
     let legalization = X86VectorLegalization { features: policy.features.clone(), policy: X86VectorPolicy::default() };
     let components = crate::isel::vector_components::vector_components(&cx);
     for (component, arguments) in components {
-        let mut legalizer = Legalizer::new(&legalization);
+        let chosen = legalization.component_policy(&cx, &component);
+        let mut legalizer = Legalizer::new(&chosen);
         legalizer.stacked = component
             .iter()
             .copied()
             .filter(|&op| {
                 let opcode = cx.context.opcode(op);
                 (opcode == GenericOp::ExtractElement.id() || opcode == GenericOp::InsertElement.id())
-                    && legalization.operation_action(&cx, op) == OperationAction::Stack
+                    && chosen.operation_action(&cx, op) == OperationAction::Stack
             })
             .collect();
         legalizer.decide(&cx, &component, &arguments);

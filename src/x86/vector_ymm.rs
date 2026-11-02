@@ -1,0 +1,423 @@
+//! 256-bit (YMM) pieces for vector legalization with AVX2 (Python's `_component_policy()`,
+//! `_ymm_operation()`, `_cost()` and the YMM `narrow_lanes()` in `x86/isel/vector_legalize.py`).
+//!
+//! Not ported: the shuffle plans of `x86/isel/ymm_shuffle.py`; a shuffle of whole 256-bit pieces
+//! is taken to have none, and the join of `movmsk` halves is not recognized by the cost.
+use super::features::{FeatureAVX2, Features};
+use super::vector_actions::{X86VectorLegalization, mask_compare, native_intrinsic};
+use super::vector_policy::{X86VectorPolicy, element_bits, lane_only};
+use crate::ir::{OperationId, ValueId};
+use crate::isel::masked_memory::{MaskedKind, masked_kind};
+use crate::isel::rewrite::{RewriteContext, matchers};
+use crate::isel::vector_components::is_constant_operation;
+use crate::isel::vector_legalize::{VectorPolicy, lane_intrinsic, rejects};
+use crate::mir::generic::GenericProps;
+use crate::mir::{GenericOp, LlvmType, Type};
+
+const FLAG_NNEG: u32 = 16;
+
+const YMM_LANEWISE: [GenericOp; 23] = [
+    GenericOp::Add, GenericOp::Sub, GenericOp::Mul, GenericOp::And, GenericOp::Or, GenericOp::Xor, GenericOp::Shl,
+    GenericOp::Lshr, GenericOp::Ashr, GenericOp::Fadd, GenericOp::Fsub, GenericOp::Fmul, GenericOp::Fdiv,
+    GenericOp::Fneg, GenericOp::Freeze, GenericOp::Load, GenericOp::Store, GenericOp::Udiv, GenericOp::Sdiv,
+    GenericOp::Urem, GenericOp::Srem, GenericOp::Undef, GenericOp::Poison,
+];
+const YMM_CONVERSIONS: [GenericOp; 8] = [
+    GenericOp::Sitofp, GenericOp::Uitofp, GenericOp::Fptosi, GenericOp::Fpext, GenericOp::Fptrunc,
+    GenericOp::Zext, GenericOp::Sext, GenericOp::Trunc,
+];
+
+fn vector(ty: &LlvmType) -> Option<(u64, &LlvmType)> {
+    match ty {
+        LlvmType::Vector { count, element, .. } => Some((*count, element)),
+        _ => None,
+    }
+}
+
+fn vector_value(cx: &RewriteContext<'_, ()>, value: ValueId) -> Option<LlvmType> {
+    if cx.context.value(value).ty == Type::State {
+        return None;
+    }
+    let ty = cx.value_type(value);
+    vector(&ty).is_some().then_some(ty)
+}
+
+/// Conversions with a 256-bit form.
+fn ymm_conversion(cx: &RewriteContext<'_, ()>, operation: OperationId) -> bool {
+    let name = GenericOp::from_id(cx.context.opcode(operation)).unwrap();
+    let source = cx.value_type(matchers::data_inputs(cx.context, operation)[0]);
+    let result = cx.value_type(cx.result(operation));
+    let (Some((source_lanes, s)), Some((result_lanes, r))) = (vector(&source), vector(&result)) else { return false };
+    if lane_only(&source)
+        || lane_only(&result)
+        || *s == LlvmType::Integer(1)
+        || *r == LlvmType::Integer(1)
+        || source_lanes != result_lanes
+    {
+        return false;
+    }
+    let (narrow, wide) = if element_bits(&source) <= element_bits(&result) { (&source, &result) } else { (&result, &source) };
+    if element_bits(narrow) == element_bits(wide) {
+        let (integer, floating) = if name != GenericOp::Fptosi { (&source, &result) } else { (&result, &source) };
+        return matches!(name, GenericOp::Sitofp | GenericOp::Uitofp | GenericOp::Fptosi)
+            && vector(integer).is_some_and(|(_, e)| *e == LlvmType::Integer(32))
+            && vector(floating).is_some_and(|(_, e)| *e == LlvmType::Float);
+    }
+    match name {
+        GenericOp::Zext | GenericOp::Sext | GenericOp::Trunc => matches!((s, r), (LlvmType::Integer(_), LlvmType::Integer(_))),
+        GenericOp::Fpext => *s == LlvmType::Float && *r == LlvmType::Double,
+        GenericOp::Fptrunc => *s == LlvmType::Double && *r == LlvmType::Float,
+        GenericOp::Sitofp | GenericOp::Uitofp => {
+            let nneg = matches!(matchers::generic(cx.context, operation), GenericProps::Cast(c) if c.flags.0 & FLAG_NNEG != 0);
+            (name == GenericOp::Sitofp || nneg) && *s == LlvmType::Integer(32) && *r == LlvmType::Double
+        }
+        GenericOp::Fptosi => *s == LlvmType::Double && *r == LlvmType::Integer(32),
+        _ => false,
+    }
+}
+
+/// The lanes of each result piece of a shuffle whose values are whole pieces of `piece_bits`
+/// bits, where each such piece is a column of a transpose; none for any other shuffle.
+fn column_lanes(cx: &RewriteContext<'_, ()>, operation: OperationId, piece_bits: u32) -> Option<u64> {
+    let result = cx.value_type(cx.result(operation));
+    let source = cx.value_type(matchers::data_inputs(cx.context, operation)[0]);
+    let mask = matchers::vector_mask(cx.context, cx.result(operation))?;
+    let ((result_lanes, r), (source_lanes, _)) = (vector(&result)?, vector(&source)?);
+    if *r == LlvmType::Integer(1) {
+        return None;
+    }
+    let lanes = u64::from(piece_bits / element_bits(&result));
+    if lanes < 2 || result_lanes % lanes != 0 || source_lanes % lanes != 0 {
+        return None;
+    }
+    for first in (0..result_lanes).step_by(lanes as usize) {
+        let chunk = &mask[first as usize..(first + lanes) as usize];
+        if chunk.iter().any(Option::is_none) {
+            return None;
+        }
+        let pieces: std::collections::HashSet<usize> = chunk.iter().flatten().map(|l| l / lanes as usize).collect();
+        let positions: std::collections::HashSet<usize> = chunk.iter().flatten().map(|l| l % lanes as usize).collect();
+        if pieces.len() as u64 != lanes || positions.len() != 1 {
+            return None;
+        }
+    }
+    Some(lanes)
+}
+
+fn whole_ymm(cx: &RewriteContext<'_, ()>, value: ValueId) -> bool {
+    let ty = cx.value_type(value);
+    vector(&ty).is_some_and(|(count, _)| u64::from(element_bits(&ty)) * count == 256)
+}
+
+/// Whether `operation` puts a scalar into lane 0 of an undefined 256-bit vector.
+fn broadcast_source(cx: &RewriteContext<'_, ()>, operation: OperationId) -> bool {
+    if cx.context.opcode(operation) != GenericOp::InsertElement.id() {
+        return false;
+    }
+    let inputs = matchers::data_inputs(cx.context, operation);
+    whole_ymm(cx, cx.result(operation))
+        && matchers::is_undef_or_poison(cx.context, inputs[0])
+        && matchers::int_constant(cx.context, inputs[2]).is_some_and(|n| *n == num_bigint::BigInt::from(0))
+}
+
+/// Whether `operation` repeats lane 0 of such an insert in all lanes of a 256-bit vector (the
+/// one-lane splats of `lane_splat()` are not recognized).
+fn broadcast(cx: &RewriteContext<'_, ()>, operation: OperationId) -> bool {
+    if cx.context.opcode(operation) != GenericOp::ShuffleVector.id() || !whole_ymm(cx, cx.result(operation)) {
+        return false;
+    }
+    let source = matchers::data_inputs(cx.context, operation)[0];
+    let Some(mask) = matchers::vector_mask(cx.context, cx.result(operation)) else { return false };
+    mask.iter().all(|l| matches!(l, None | Some(0)))
+        && matchers::defining_op(cx.context, source).is_some_and(|o| broadcast_source(cx, o))
+}
+
+/// Whether `operation` has a selection for YMM pieces.
+fn ymm_operation(cx: &RewriteContext<'_, ()>, operation: OperationId, features: &Features) -> bool {
+    let opcode = cx.context.opcode(operation);
+    let Some(name) = GenericOp::from_id(opcode) else { return false };
+    if YMM_LANEWISE.contains(&name) || is_constant_operation(opcode) || name == GenericOp::Gather {
+        return true;
+    }
+    if matches!(name, GenericOp::Icmp | GenericOp::Fcmp) {
+        return mask_compare(cx, operation, features);
+    }
+    let first = cx.context.operation(operation).operands().first().and_then(|&o| cx.context.operand(o).value);
+    if name == GenericOp::Sext
+        && first
+            .and_then(|v| matchers::defining_op(cx.context, v))
+            .is_some_and(|source| mask_compare(cx, source, features))
+    {
+        return true;
+    }
+    if YMM_CONVERSIONS.contains(&name) {
+        return ymm_conversion(cx, operation);
+    }
+    if matches!(name, GenericOp::Bitcast | GenericOp::Ptrtoint | GenericOp::Inttoptr) {
+        let input = matchers::data_inputs(cx.context, operation)[0];
+        let result = cx.result(operation);
+        let (a, b) = (cx.value_type(result), cx.value_type(input));
+        let same = vector(&a).is_some() && vector(&b).is_some() && element_bits(&a) == element_bits(&b);
+        return same || (name == GenericOp::Bitcast && vector(&a).is_some() && vector(&b).is_some());
+    }
+    if name == GenericOp::BuiltinCall && matches!(masked_kind(cx, operation), Some(MaskedKind::Load | MaskedKind::Store)) {
+        return true;
+    }
+    if name == GenericOp::BuiltinCall {
+        let target = cx.callee_name(operation).unwrap_or_default();
+        if target.starts_with("llvm.x86.") {
+            // An AVX2 intrinsic of 256 bits is its YMM instruction.
+            return target.starts_with("llvm.x86.avx2.") || target.ends_with(".256");
+        }
+        if target.starts_with("llvm.vector.reduce.") {
+            let kind = target.split('.').nth(3).unwrap_or("");
+            return ["add", "and", "or", "xor"].contains(&kind)
+                && cx.call_arguments(operation).iter().all(|&v| {
+                    vector_value(cx, v).is_some_and(|t| matches!(vector(&t), Some((_, LlvmType::Integer(_)))))
+                });
+        }
+        return lane_intrinsic(&target).is_some() && native_intrinsic(cx, operation, &target, features);
+    }
+    if name == GenericOp::ShuffleVector {
+        // (The shuffle plans for whole 256-bit pieces are not ported.)
+        return broadcast(cx, operation) || column_lanes(cx, operation, 256).is_some();
+    }
+    matches!(name, GenericOp::InsertElement | GenericOp::ExtractElement)
+}
+
+fn vector_types(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Vec<LlvmType> {
+    let mut inputs = matchers::data_inputs(cx.context, operation);
+    if cx.context.opcode(operation) == GenericOp::ShuffleVector.id() {
+        inputs.truncate(2);
+    }
+    cx.context
+        .operation(operation)
+        .results()
+        .iter()
+        .copied()
+        .chain(inputs)
+        .filter_map(|v| vector_value(cx, v))
+        .filter(|t| vector(t).is_some_and(|(_, e)| *e != LlvmType::Integer(1)) && !lane_only(t))
+        .collect()
+}
+
+fn shuffle_cost(policy: &X86VectorLegalization, cx: &RewriteContext<'_, ()>, operation: OperationId) -> u64 {
+    let result = cx.value_type(cx.result(operation));
+    let source = cx.value_type(matchers::data_inputs(cx.context, operation)[0]);
+    let result_pieces = policy.pieces(&result).len() as u64;
+    if narrow_lanes(policy, cx, operation).is_none() {
+        if let Some(lanes) = column_lanes(cx, operation, if policy.policy.ymm { 256 } else { 128 }) {
+            return result_pieces * u64::from(lanes.ilog2());
+        }
+        return result_pieces;
+    }
+    let mask = matchers::vector_mask(cx.context, cx.result(operation)).unwrap_or_default();
+    let bits = u64::from(element_bits(&source));
+    let (source_lanes, _) = vector(&source).unwrap();
+    let piece_lanes = policy.pieces(&source).iter().filter_map(|t| vector(t).map(|(c, _)| c)).max().unwrap_or(1);
+    let read: std::collections::HashSet<(u64, u64)> = mask
+        .iter()
+        .flatten()
+        .map(|&lane| (lane as u64 / source_lanes, lane as u64 % source_lanes / piece_lanes))
+        .collect();
+    let wide_source = if bits * piece_lanes >= 256 { read.len() as u64 } else { 0 };
+    let result_bits = u64::from(element_bits(&result)) * vector(&result).unwrap().0;
+    let chunks = result_bits.div_ceil(128);
+    chunks + wide_source + if result_bits >= 256 { result_pieces } else { 0 }
+}
+
+/// The lanes a lane-wise operation or a shuffle on a vector of 256 bits or more that has no
+/// 256-bit form works on at once, in chunks of 128 bits, with YMM pieces.
+pub fn narrow_lanes(policy: &X86VectorLegalization, cx: &RewriteContext<'_, ()>, operation: OperationId) -> Option<u64> {
+    if !policy.policy.ymm {
+        return None;
+    }
+    let name = GenericOp::from_id(cx.context.opcode(operation))?;
+    let packed = super::vector_actions::PACKED_LANEWISE.contains(&name)
+        || name == GenericOp::ShuffleVector
+        || (name == GenericOp::BuiltinCall && {
+            let target = cx.callee_name(operation).unwrap_or_default();
+            lane_intrinsic(&target).is_some() && native_intrinsic(cx, operation, &target, &policy.features)
+        });
+    if !packed {
+        return None;
+    }
+    let vectors = vector_types(cx, operation);
+    let widest = vectors.iter().map(|t| u64::from(element_bits(t)) * vector(t).unwrap().0).max()?;
+    if vectors.iter().any(lane_only) || widest < 256 {
+        return None;
+    }
+    if ymm_operation(cx, operation, &policy.features) {
+        return None;
+    }
+    let lanes = vectors.iter().map(|t| u64::from(128 / element_bits(t))).min()?;
+    if vectors.iter().any(|t| {
+        let bits = u64::from(element_bits(t)) * vector(t).unwrap().0;
+        bits >= 256 && u64::from(element_bits(t)) * lanes != 128
+    }) {
+        // A chunk of a wide vector would be less than a half, which no instruction takes out of
+        // a YMM register.
+        return None;
+    }
+    Some(lanes)
+}
+
+fn cost(policy: &X86VectorLegalization, cx: &RewriteContext<'_, ()>, component: &[OperationId]) -> u64 {
+    let mut total = 0;
+    for &operation in component {
+        if is_constant_operation(cx.context.opcode(operation)) {
+            continue;
+        }
+        let types = vector_types(cx, operation);
+        if types.is_empty() || rejects(policy, cx, operation) {
+            continue;
+        }
+        if cx.context.opcode(operation) == GenericOp::Bitcast.id() && types.len() == 2 {
+            continue; // Between vectors: the same register.
+        }
+        if cx.context.opcode(operation) == GenericOp::ShuffleVector.id() {
+            total += shuffle_cost(policy, cx, operation);
+            continue;
+        }
+        let pieces: Vec<u64> = types.iter().map(|t| policy.pieces(t).len() as u64).collect();
+        if policy.narrow_lanes(cx, operation).is_none() {
+            total += pieces.iter().copied().max().unwrap();
+            continue;
+        }
+        let chunks = types.iter().map(|t| (u64::from(element_bits(t)) * vector(t).unwrap().0).div_ceil(128)).max().unwrap();
+        let wide: u64 = types
+            .iter()
+            .zip(&pieces)
+            .filter(|(t, _)| u64::from(element_bits(t)) * vector(t).unwrap().0 >= 256)
+            .map(|(_, c)| *c)
+            .sum();
+        total += chunks + wide;
+    }
+    total
+}
+
+fn legal_bits(bits: u64) -> bool {
+    [32, 64, 128].contains(&bits)
+}
+
+/// A vector of 17 to 32 bytes, which the calling convention passes in a YMM register with AVX.
+fn wide_abi_vector(cx: &RewriteContext<'_, ()>, value: ValueId) -> bool {
+    let Some(ty) = vector_value(cx, value) else { return false };
+    let (count, element) = vector(&ty).unwrap();
+    *element != LlvmType::Integer(1) && !lane_only(&ty) && {
+        let bits = u64::from(element_bits(&ty)) * count;
+        bits > 128 && bits <= 256
+    }
+}
+
+fn abi_boundary(cx: &RewriteContext<'_, ()>, operation: OperationId) -> bool {
+    [GenericOp::Call, GenericOp::InlineAsmCall, GenericOp::Invoke].iter().any(|o| o.id() == cx.context.opcode(operation))
+}
+
+/// Whether a graph has a vector of 256 bits at an ABI boundary: an argument of the function, a
+/// result it returns, an argument or result of a call. Such a vector stays whole.
+fn touches_wide_abi_vector(cx: &RewriteContext<'_, ()>, component: &[OperationId]) -> bool {
+    let blocks = cx.blocks();
+    let (entry, exit) = (blocks.first().copied(), blocks.last().copied());
+    for &operation in component {
+        let block = cx.block_of(operation);
+        for &operand in cx.context.operation(operation).operands() {
+            let Some(value) = cx.context.operand(operand).value else { continue };
+            if matches!(cx.context.value(value).owner, crate::ir::ValueProducer::Block(b) if Some(b) == entry)
+                && wide_abi_vector(cx, value)
+            {
+                return true;
+            }
+        }
+        if cx.context.has_trait(operation, &crate::ir::Trait::Terminator) {
+            for &edge in cx.context.block(block).outgoing() {
+                if Some(cx.context.edge(edge).dest) == exit
+                    && cx.context.edge(edge).operands().iter().any(|&o| wide_abi_vector(cx, matchers::operand_value(cx.context, o)))
+                {
+                    return true;
+                }
+            }
+        }
+        if abi_boundary(cx, operation) {
+            let values: Vec<ValueId> = cx
+                .context
+                .operation(operation)
+                .results()
+                .iter()
+                .copied()
+                .chain(matchers::data_inputs(cx.context, operation))
+                .collect();
+            if values.into_iter().any(|v| wide_abi_vector(cx, v)) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+impl X86VectorLegalization {
+    /// With AVX2, a graph takes YMM pieces where every operation on vectors of 256 bits or more
+    /// keeps its data in its 128-bit half or converts between such a vector and one of at most
+    /// 128 bits, goes lane by lane anyway, or works on 128-bit chunks of it, and where that costs
+    /// less than 128-bit pieces. A graph with a vector of 256 bits at an ABI boundary takes YMM
+    /// pieces whatever they cost.
+    pub fn component_policy(&self, cx: &RewriteContext<'_, ()>, component: &[OperationId]) -> X86VectorLegalization {
+        let same = || X86VectorLegalization { features: self.features.clone(), policy: self.policy };
+        if self.policy.ymm || !self.features.contains(FeatureAVX2) {
+            return same();
+        }
+        let ymm = X86VectorLegalization { features: self.features.clone(), policy: X86VectorPolicy { ymm: true } };
+        let abi = touches_wide_abi_vector(cx, component);
+        let mut wide = false;
+        for &operation in component {
+            let mut widest = 0u64;
+            for ty in cx
+                .context
+                .operation(operation)
+                .results()
+                .iter()
+                .copied()
+                .chain({
+                    let mut inputs = matchers::data_inputs(cx.context, operation);
+                    if cx.context.opcode(operation) == GenericOp::ShuffleVector.id() {
+                        inputs.truncate(2);
+                    }
+                    inputs
+                })
+                .filter_map(|v| vector_value(cx, v))
+            {
+                if vector(&ty).is_some_and(|(_, e)| *e == LlvmType::Integer(1)) || lane_only(&ty) {
+                    continue;
+                }
+                let bits = u64::from(element_bits(&ty)) * vector(&ty).unwrap().0;
+                if bits % 256 != 0 && !legal_bits(bits) {
+                    return same();
+                }
+                widest = widest.max(bits);
+            }
+            if widest >= 256 {
+                wide = true;
+                if !ymm_operation(cx, operation, &self.features)
+                    && !(abi && abi_boundary(cx, operation))
+                    && ymm.narrow_lanes(cx, operation).is_none()
+                    && !rejects(&ymm, cx, operation)
+                {
+                    return same();
+                }
+            }
+        }
+        if abi {
+            return ymm;
+        }
+        if !wide {
+            return same();
+        }
+        if component.iter().any(|&op| rejects(&ymm, cx, op) && !rejects(self, cx, op)) {
+            return same();
+        }
+        if cost(&ymm, cx, component) >= cost(self, cx, component) {
+            return same();
+        }
+        ymm
+    }
+}
