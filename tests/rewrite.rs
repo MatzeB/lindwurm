@@ -37,7 +37,9 @@ fn module() -> Module {
     module
 }
 
-fn with_context<R>(module: &mut Module, run: impl FnOnce(&mut RewriteContext<'_, ()>) -> R) -> R {
+type Cx<'a> = RewriteContext<'a, ()>;
+
+fn with_context<R>(module: &mut Module, run: impl FnOnce(&mut Cx<'_>) -> R) -> R {
     let Module {
         context,
         functions,
@@ -64,7 +66,7 @@ fn callee_chains_run_before_operation_chains_and_the_first_rule_wins() {
     let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
     let note = |text: &'static str, result: bool| {
         let log = log.clone();
-        move |_: &mut RewriteContext<'_, ()>, _: OperationId| {
+        move |_: &mut Cx<'_>, _: OperationId| {
             log.borrow_mut().push(text.to_string());
             result
         }
@@ -97,7 +99,7 @@ fn callee_keys_may_not_overlap() {
 fn rules_that_change_opcodes_in_a_cycle_are_an_error_and_erased_operations_are_skipped() {
     let mut module = module();
     let rename = |to: GenericOp| {
-        move |cx: &mut RewriteContext<'_, ()>, op: OperationId| {
+        move |cx: &mut Cx<'_>, op: OperationId| {
             cx.context.set_operation_name(op, to.id());
             true
         }
@@ -111,9 +113,9 @@ fn rules_that_change_opcodes_in_a_cycle_are_an_error_and_erased_operations_are_s
 
     let mut module = self::module();
     let erase = rewrites_of(vec![
-        RewriteRule::new(|cx: &mut RewriteContext<'_, ()>, op| {
-            let a = llparse::isel::rewrite::matchers::result_value(cx.context, op);
-            let x = llparse::isel::rewrite::matchers::input_value(cx.context, a, 0);
+        RewriteRule::new(|cx: &mut Cx<'_>, op| {
+            let a = cx.result(op);
+            let x = cx.input(a, 0);
             builder::replace_pure(cx.context, op, &Arg::Value(x));
             true
         })
@@ -130,7 +132,7 @@ fn calls_are_one_snapshot_and_other_rules_are_refused() {
     let seen = std::rc::Rc::new(std::cell::Cell::new(0));
     let counter = seen.clone();
     let rewrites = rewrites_of(vec![
-        RewriteRule::new(move |_: &mut RewriteContext<'_, ()>, _| {
+        RewriteRule::new(move |_: &mut Cx<'_>, _| {
             counter.set(counter.get() + 1);
             false
         })
@@ -150,24 +152,20 @@ fn emit_replaces_a_call_and_splitting_keeps_the_module_valid() {
     let call = calls(&mut module)[0];
     with_context(&mut module, |cx| {
         // A new call of another function, on the old call's arguments and state position.
-        let args = llparse::isel::rewrite::matchers::call_arguments(cx.context, call);
-        let mut operands = vec![Arg::Value(llparse::isel::rewrite::matchers::operand_value(
+        let callee = llparse::isel::rewrite::matchers::operand_value(
             cx.context,
             cx.context.operation(call).operands()[0],
-        ))];
-        operands.extend(args.iter().map(|&a| Arg::Value(a)));
-        let mut fields = Fields::default();
-        fields.set("function_type", mir::Type::Llvm("\"i32 (i32)\"".into()));
-        let new = builder::emit_before(
-            cx.context,
-            None,
-            call,
-            GenericOp::Call,
-            Some(&LlvmType::Integer(32)),
-            &operands,
-            fields,
-        )
-        .unwrap();
+        );
+        let args = cx.call_arguments(call);
+        let new = cx
+            .build(GenericOp::Call)
+            .before(call)
+            .ty(&LlvmType::Integer(32))
+            .operand(callee)
+            .operands(args)
+            .fields(Fields::new().function_type(&LlvmType::parse("i32 (i32)").unwrap()))
+            .emit()
+            .unwrap();
         builder::replace_call(cx.context, call, new);
         let record = llparse::isel::rewrite::matchers::call_view(cx.context, new).unwrap();
         assert_eq!(record.num_arguments, 1);
@@ -183,18 +181,7 @@ fn emit_replaces_a_call_and_splitting_keeps_the_module_valid() {
         // The caller ends the old block: here it just jumps to the join with the call's state.
         let old = cx.context.operation(call).block.unwrap();
         let state = llparse::mir::state::state_result(cx.context, call);
-        builder::emit(
-            cx.context,
-            None,
-            old,
-            GenericOp::Br,
-            None,
-            &[],
-            builder::Options::default(),
-            Fields::default(),
-        )
-        .unwrap();
-        cx.context.add_successor(old, join, &[state]);
+        cx.branch(old, None, &[(join, &[state])], None).unwrap();
     });
     assert_eq!(
         with_context(&mut module, |cx| cx.blocks().len()),

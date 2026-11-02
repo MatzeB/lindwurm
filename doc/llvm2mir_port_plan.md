@@ -97,9 +97,14 @@ after `llvm2mir` (first `x86_rewrite_libcalls`):
   that renames its operation hands it on, cycles are an error.
 - `matchers`: the queries on `&Context` and ids; value types are the structured view
   `mir::LlvmType` of the MIR text (`LlvmType::from_mir_text`, `mir_text`).
-- `builder`: `emit`/`emit_before` (fields as `Fields`, starting from a source operation of the
-  same opcode), `as_value` for constants, `replace_pure`, `replace_call`, `set_operand`,
-  `update_fields`.
+- `builder`: `cx.build(op)` returns an `Emit` that is chained (`.ty`, `.operands`, `.state`,
+  `.before(anchor)` / `.at_end(block)`, `.like(op)`, `.fields(..)`, `.emit()`); fields are typed
+  setters on `Fields` (`Fields::new().function_type(&ty).num_arguments(1).pred(..)`, no field
+  names or quoted type text in rules). Also `as_value` for constants, `cx.constant_before`,
+  `replace_pure`, `replace_call`, `set_operand`, `update_fields`, `specialize_call`.
+- `RewriteContext` methods for the common queries (`result`, `input`, `call_arguments`,
+  `callee_name`, `value_type`, `block_of`) and for control flow: `branch` (condition,
+  successors with their arguments, weights), `move_to_block`, `new_block`, `split_after`.
 - `split_block::split_after`, with `mir::state` (`join_states`, state queries) shared with
   `llvm2mir`.
 

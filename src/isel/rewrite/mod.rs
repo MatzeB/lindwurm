@@ -23,7 +23,7 @@ pub mod builder;
 pub mod matchers;
 pub mod split_block;
 
-use crate::ir::{BlockId, OpId, OperationId};
+use crate::ir::{BlockId, OpId, OperationId, ValueId};
 use crate::llvm_ir;
 use crate::mir::{Context, GenericOp, MIFunction};
 use std::cell::RefCell;
@@ -94,6 +94,83 @@ impl<'a, X> RewriteContext<'a, X> {
             data.add_argument(function, to_llvm(parameter), None)
                 .expect("a parameter");
         }
+    }
+
+    /// The block of a placed operation.
+    pub fn block_of(&self, op: OperationId) -> BlockId {
+        self.context.operation(op).block.expect("a placed operation")
+    }
+    /// The first data result of `op` ([`matchers::result_value`]).
+    pub fn result(&self, op: OperationId) -> ValueId {
+        matchers::result_value(self.context, op)
+    }
+    /// The arguments of a call, without the callee ([`matchers::call_arguments`]).
+    pub fn call_arguments(&self, call: OperationId) -> Vec<ValueId> {
+        matchers::call_arguments(self.context, call)
+    }
+    /// The name of the function a call names ([`matchers::callee_name`]).
+    pub fn callee_name(&self, call: OperationId) -> Option<String> {
+        matchers::callee_name(self.context, call)
+    }
+    /// The LLVM type of a value ([`matchers::value_type`]).
+    pub fn value_type(&self, value: ValueId) -> crate::mir::LlvmType {
+        matchers::value_type(self.context, value)
+    }
+    /// The `index`th data input of the operation defining `value` ([`matchers::input_value`]).
+    pub fn input(&self, value: ValueId, index: usize) -> ValueId {
+        matchers::input_value(self.context, value, index)
+    }
+
+    /// Start making an operation; see [`builder::Emit`].
+    pub fn build(&mut self, op: GenericOp) -> builder::Emit<'_, 'a, X> {
+        builder::Emit::new(self, op)
+    }
+
+    /// The value of `constant`, defined in front of `anchor` (an existing definition is not
+    /// reused, as in Python).
+    pub fn constant_before(&mut self, anchor: OperationId, constant: builder::Const) -> ValueId {
+        let block = self.context.operation(anchor).block.expect("a placed anchor");
+        let value = builder::as_value(self.context, block, &builder::Arg::Const(constant));
+        let definition = matchers::defining_op(self.context, value).expect("a definition");
+        builder::insert_before(self.context, anchor, definition);
+        value
+    }
+
+    /// End `block` with a `g.br`: with a condition it takes the first successor if it is true.
+    /// Each successor is a block and the values it receives, its state first. `probabilities`
+    /// are the successors' branch weights.
+    pub fn branch(
+        &mut self,
+        block: BlockId,
+        condition: Option<ValueId>,
+        successors: &[(BlockId, &[ValueId])],
+        probabilities: Option<&[u32]>,
+    ) -> Result<OperationId, String> {
+        let branch = self
+            .build(GenericOp::Br)
+            .at_end(block)
+            .operands(condition)
+            .emit()?;
+        for &(target, arguments) in successors {
+            self.context.add_successor(block, target, arguments);
+        }
+        if let Some(weights) = probabilities {
+            self.context
+                .properties_mut::<crate::mir::OperationProperties>(branch)
+                .expect("MIR properties")
+                .successor_probabilities = Some(weights.to_vec());
+        }
+        Ok(branch)
+    }
+
+    /// Move `op` to the end of `block`, a block made by [`Self::new_block`], and let it read
+    /// the block's state argument in place of the state it read.
+    pub fn move_to_block(&mut self, op: OperationId, block: BlockId) {
+        let from = self.context.operation(op).block.expect("a placed operation");
+        self.context.move_operations_where(from, block, |o| o == op);
+        let state = self.context.block(block).arguments()[0];
+        let operand = crate::mir::state::state_operand(self.context, op);
+        self.context.set_operand(operand, Some(state));
     }
 
     /// [`split_block::split_after`] with this run's block names.

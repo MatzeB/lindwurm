@@ -24,13 +24,13 @@
 //! A call qualifies as LLVM's TargetLibraryInfo would recognize it ([`calls::library_function`]).
 //! A square root that may set `errno` needs a fast square root of the type in the target too.
 use super::calls::{call_writes_memory, library_function};
-use super::rewrite::builder::{self, Arg, Const, Options};
+use super::rewrite::builder::{self, Arg, Const};
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::graph::branch_probability::{FPH_ORD_WEIGHT, FPH_UNO_WEIGHT, taken_probabilities};
 use crate::ir::OperationId;
-use crate::mir::generic::Fields;
+use crate::mir::generic::{Fields, Predicate};
 use crate::mir::state::{arbitrary_state, state_result};
-use crate::mir::{GenericOp, LlvmType, OperationProperties, Type};
+use crate::mir::{GenericOp, LlvmType, Type};
 use std::rc::Rc;
 
 /// The type of the library function and the intrinsic where it writes no memory, by name.
@@ -89,41 +89,20 @@ fn instruction<X>(
 ) -> Result<OperationId, String> {
     let signature = function_type(ty);
     cx.declare_function(intrinsic, &signature);
-    let argument = matchers::call_arguments(cx.context, call)[0];
-    let block = cx.context.operation(call).block.expect("a placed call");
-    let target = builder::as_value(
-        cx.context,
-        block,
-        &Arg::Const(Const::Global(
-            LlvmType::Pointer { address_space: 0 },
-            intrinsic.to_string(),
-        )),
-    );
-    builder::insert_before(
-        cx.context,
-        call,
-        matchers::defining_op(cx.context, target).unwrap(),
-    );
-    let mut fields = Fields::default();
-    fields.set("function_type", Type::Llvm(signature.mir_text()));
-    fields.set("num_arguments", 1_i64);
-    let operation = builder::emit(
-        cx.context,
-        cx.data.as_ref(),
-        block,
-        GenericOp::Call,
-        Some(ty),
-        &[Arg::Value(target), Arg::Value(argument)],
-        Options::default(),
-        fields,
-    )?;
-    builder::insert_before(cx.context, call, operation);
+    let argument = cx.call_arguments(call)[0];
+    let target = cx.constant_before(call, Const::Global(POINTER, intrinsic.to_string()));
     let entry = cx.function.entry(cx.context).expect("an entry block");
     let state = arbitrary_state(cx.context, entry);
-    crate::mir::add_mi_operand(cx.context, operation, Some(state), None);
-    cx.context.add_result(operation, Type::State);
-    Ok(operation)
+    cx.build(GenericOp::Call)
+        .before(call)
+        .ty(ty)
+        .operands([target, argument])
+        .state(state)
+        .fields(Fields::new().function_type(&signature).num_arguments(1))
+        .emit()
 }
+
+const POINTER: LlvmType = LlvmType::Pointer { address_space: 0 };
 
 fn inline<X>(
     cx: &mut RewriteContext<'_, X>,
@@ -131,84 +110,42 @@ fn inline<X>(
     ty: &LlvmType,
     intrinsic: &str,
 ) -> Result<(), String> {
-    let block = cx.context.operation(call).block.expect("a placed call");
+    let block = cx.block_of(call);
     let label = cx.context.block(block).label.clone();
     let (join, state) = cx.split_after(call, &format!("{label}.split"));
     let fast_op = instruction(cx, call, ty, intrinsic)?;
     let fast = cx.context.operation(fast_op).results()[0];
-    let argument = matchers::call_arguments(cx.context, call)[0];
-    let zero = builder::as_value(
-        cx.context,
-        block,
-        &Arg::Const(Const::Float(ty.clone(), "0x0p+0".into())),
-    );
-    builder::insert_before(
-        cx.context,
-        call,
-        matchers::defining_op(cx.context, zero).unwrap(),
-    );
-    let mut fields = Fields::default();
-    fields.set("pred", crate::mir::generic::Predicate::Oge);
-    let compare = builder::emit_before(
-        cx.context,
-        cx.data.as_ref(),
-        call,
-        GenericOp::Fcmp,
-        Some(&LlvmType::Integer(1)),
-        &[Arg::Value(argument), Arg::Value(zero)],
-        fields,
-    )?;
+    let argument = cx.call_arguments(call)[0];
+    let zero = cx.constant_before(call, Const::Float(ty.clone(), "0x0p+0".into()));
+    let compare = cx
+        .build(GenericOp::Fcmp)
+        .before(call)
+        .ty(&LlvmType::Integer(1))
+        .operands([argument, zero])
+        .fields(Fields::new().pred(Predicate::Oge))
+        .emit()?;
     let condition = cx.context.operation(compare).results()[0];
 
+    // The call moves to the library block; what read its results reads the join's arguments.
     let library = cx.new_block("call.sqrt");
-    // The call moves to the library block, reading its state from its argument.
-    cx.context
-        .move_operations_where(block, library, |op| op == call);
-    let library_state = cx.context.block(library).arguments()[0];
-    let call_state_operand = crate::mir::state::state_operand(cx.context, call);
-    cx.context
-        .set_operand(call_state_operand, Some(library_state));
-
-    let result_type = Type::Llvm(ty.mir_text());
-    let result = cx.context.add_argument(join, result_type);
-    let call_result = matchers::result_value(cx.context, call);
+    cx.move_to_block(call, library);
+    let call_result = cx.result(call);
+    let result = cx.context.add_argument(join, Type::Llvm(ty.mir_text()));
     cx.context.replace_uses_with(call_result, Some(result));
     let old_state = state_result(cx.context, call);
     let join_state = cx.context.block(join).arguments()[0];
     cx.context.replace_uses_with(old_state, Some(join_state));
 
-    let branch = builder::emit(
-        cx.context,
-        cx.data.as_ref(),
-        block,
-        GenericOp::Br,
-        None,
-        &[Arg::Value(condition)],
-        Options::default(),
-        Fields::default(),
-    )?;
-    cx.context.add_successor(block, join, &[state, fast]);
-    cx.context.add_successor(block, library, &[state]);
+    // The library call is predicted as rarely taken as an unordered comparison.
     let [taken, not_taken] = taken_probabilities(FPH_ORD_WEIGHT, FPH_UNO_WEIGHT);
-    cx.context
-        .properties_mut::<OperationProperties>(branch)
-        .expect("MIR properties")
-        .successor_probabilities = Some(vec![taken as u32, not_taken as u32]);
-    builder::emit(
-        cx.context,
-        cx.data.as_ref(),
-        library,
-        GenericOp::Br,
-        None,
-        &[],
-        Options::default(),
-        Fields::default(),
+    cx.branch(
+        block,
+        Some(condition),
+        &[(join, &[state, fast]), (library, &[state])],
+        Some(&[taken as u32, not_taken as u32]),
     )?;
-    cx.context.add_successor(
-        library,
-        join,
-        &[state_result(cx.context, call), call_result],
-    );
+    let library_state = state_result(cx.context, call);
+    cx.branch(library, None, &[(join, &[library_state, call_result])], None)?;
     cx.context.move_block_after(library, join);
     Ok(())
 }
@@ -219,7 +156,7 @@ fn rewrite_sqrt_libcall<X>(
     call: OperationId,
     fast_sqrt: &dyn Fn(&LlvmType) -> bool,
 ) -> bool {
-    let Some(name) = matchers::callee_name(cx.context, call) else {
+    let Some(name) = cx.callee_name(call) else {
         return false;
     };
     let Some((ty, intrinsic)) = intrinsic_of(&name) else {
@@ -238,20 +175,7 @@ fn rewrite_sqrt_libcall<X>(
         };
         let actual = LlvmType::from_mir_text(text);
         cx.declare_function(&intrinsic, &actual);
-        let block = cx.context.operation(call).block.expect("a placed call");
-        let target = builder::as_value(
-            cx.context,
-            block,
-            &Arg::Const(Const::Global(
-                LlvmType::Pointer { address_space: 0 },
-                intrinsic.clone(),
-            )),
-        );
-        builder::insert_before(
-            cx.context,
-            call,
-            matchers::defining_op(cx.context, target).unwrap(),
-        );
+        let target = cx.constant_before(call, Const::Global(POINTER, intrinsic.clone()));
         builder::set_operand(cx.context, call, 0, &Arg::Value(target));
         builder::specialize_call(cx.context, cx.data.as_ref(), call).expect("an intrinsic call");
         true

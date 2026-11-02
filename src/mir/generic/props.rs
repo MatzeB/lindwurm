@@ -327,6 +327,64 @@ impl Fields {
     }
 }
 
+/// Typed setters of the fields rules set, by value so that they chain:
+/// `Fields::new().function_type(&ty).num_arguments(2)`. A field the opcode's record does not
+/// have is an error when the operation is made. Types are the structured [`crate::mir::LlvmType`];
+/// an optional field takes the value it holds.
+macro_rules! typed_fields {
+    ($($name:ident: $ty:ty),* $(,)?) => {
+        impl Fields {
+            $(pub fn $name(mut self, value: $ty) -> Self {
+                self.set(stringify!($name), value);
+                self
+            })*
+        }
+    };
+}
+macro_rules! typed_optional_fields {
+    ($($name:ident: $ty:ty),* $(,)?) => {
+        impl Fields {
+            $(pub fn $name(mut self, value: $ty) -> Self {
+                self.set(stringify!($name), Some(value));
+                self
+            })*
+        }
+    };
+}
+macro_rules! typed_llvm_type_fields {
+    ($($name:ident),* $(,)?) => {
+        impl Fields {
+            $(pub fn $name(mut self, value: &crate::mir::LlvmType) -> Self {
+                self.set(stringify!($name), Type::Llvm(value.mir_text()));
+                self
+            })*
+        }
+    };
+}
+typed_fields! {
+    pred: Predicate, flags: Flags, nonnull: bool, unpredictable: bool, indices: Vec<i64>,
+    inbounds: bool, nusw: bool, nuw: bool, align: i64, volatile: bool, elementwise: bool,
+    scale: i64, success_ordering: AtomicOrdering, failure_ordering: AtomicOrdering, weak: bool,
+    operation: String, calling_convention: i64, tail_kind: TailCallKind,
+    forwards_variadic_arguments: bool, runtime_call: bool, callee_name: String,
+    cleanup: bool, kind: String,
+}
+typed_optional_fields! {
+    ordering: AtomicOrdering, sync_scope: Bytes, memory_bits: i64, operation_bits: i64,
+    range: Vec<i64>, probabilities: Vec<i64>,
+}
+typed_llvm_type_fields!(function_type, source_element_type, allocated_type);
+impl Fields {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    /// The number of call arguments (the operands after the callee).
+    pub fn num_arguments(mut self, count: usize) -> Self {
+        self.set("num_arguments", count as i64);
+        self
+    }
+}
+
 /// No properties.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Plain;

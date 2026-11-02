@@ -1,12 +1,12 @@
 //! Build replacements in generic MIR before legalization and selection (Python's
 //! `isel/rewrite_utils.py`).
 //!
-//! [`emit`] and its relatives make operations, [`replace_pure`] and [`replace_call`] retire the
+//! [`Emit`] (from `RewriteContext::build`) makes operations, [`replace_pure`] and [`replace_call`] retire the
 //! old one. Emitted operations belong to the anchor's real block. Pure replacements forward
 //! state; replacement calls own ordinary state inputs and results. Builders accept MIR values,
 //! result-producing operations, or constants, which [`as_value`] wraps in generic definitions
 //! before they become operands.
-use super::matchers;
+use super::{RewriteContext, matchers};
 use crate::ir::{BlockId, OperationId, ValueId};
 use crate::isel::calls::{PyAttribute, attributes_data};
 use crate::llvm_ir;
@@ -114,8 +114,101 @@ fn build_properties(
     GenericProps::from_attributes(kind, fields.0)
 }
 
+/// An operation being made, by chained calls; see `RewriteContext::build`.
+///
+/// ```text
+/// cx.build(GenericOp::Fcmp).before(call).ty(&i1).operands([x, zero])
+///     .fields(Fields::new().pred(Predicate::Oge)).emit()?
+/// ```
+///
+/// With `before(anchor)` the operation goes in front of the anchor, in its block, and a rebuilt
+/// operation of the anchor's opcode starts from the anchor's fields; `at_end(block)` puts it
+/// before the block's terminator; `like(op)` names another operation to start from. A call of
+/// an intrinsic becomes a builtin call, as `specialize_call` does.
+#[must_use = "call .emit() to make the operation"]
+pub struct Emit<'c, 'a, X> {
+    cx: &'c mut RewriteContext<'a, X>,
+    op: GenericOp,
+    ty: Option<LlvmType>,
+    operands: Vec<Arg>,
+    options: Options,
+    block: Option<BlockId>,
+    fields: Fields,
+}
+
+impl<'c, 'a, X> Emit<'c, 'a, X> {
+    pub(super) fn new(cx: &'c mut RewriteContext<'a, X>, op: GenericOp) -> Self {
+        Self {
+            cx,
+            op,
+            ty: None,
+            operands: Vec::new(),
+            options: Options::default(),
+            block: None,
+            fields: Fields::default(),
+        }
+    }
+    /// The type of the one data result; none (the default) for a void operation.
+    pub fn ty(mut self, ty: &LlvmType) -> Self {
+        self.ty = Some(ty.clone());
+        self
+    }
+    pub fn operand(mut self, operand: impl Into<Arg>) -> Self {
+        self.operands.push(operand.into());
+        self
+    }
+    pub fn operands<A: Into<Arg>>(mut self, operands: impl IntoIterator<Item = A>) -> Self {
+        self.operands.extend(operands.into_iter().map(Into::into));
+        self
+    }
+    /// Read `state`, which makes a state result as well.
+    pub fn state(mut self, state: ValueId) -> Self {
+        self.options.state = Some(state);
+        self
+    }
+    pub fn before(mut self, anchor: OperationId) -> Self {
+        self.options.before = Some(anchor);
+        self.options.source.get_or_insert(anchor);
+        self
+    }
+    pub fn at_end(mut self, block: BlockId) -> Self {
+        self.block = Some(block);
+        self
+    }
+    pub fn like(mut self, source: OperationId) -> Self {
+        self.options.source = Some(source);
+        self
+    }
+    pub fn fields(mut self, fields: Fields) -> Self {
+        self.fields = fields;
+        self
+    }
+    pub fn emit(self) -> Result<OperationId, String> {
+        let cx = self.cx;
+        let block = match (self.block, self.options.before) {
+            (Some(block), _) => block,
+            (None, Some(anchor)) => cx
+                .context
+                .operation(anchor)
+                .block
+                .ok_or("the anchor is erased")?,
+            (None, None) => return Err("an operation needs a place: before or at_end".into()),
+        };
+        emit(
+            cx.context,
+            cx.data.as_ref(),
+            block,
+            self.op,
+            self.ty.as_ref(),
+            &self.operands,
+            self.options,
+            self.fields,
+        )
+    }
+}
+
 /// Make an operation. `ty` is the type of its one data result, none for a void operation.
-pub fn emit(
+fn emit(
     context: &mut Context,
     data: Option<&llvm_ir::Module>,
     block: BlockId,
@@ -153,28 +246,6 @@ pub fn emit(
     }
     specialize_call(context, data, operation)?;
     Ok(operation)
-}
-
-/// [`emit`] before `anchor`, in its block, with its fields as the starting point.
-pub fn emit_before(
-    context: &mut Context,
-    data: Option<&llvm_ir::Module>,
-    anchor: OperationId,
-    op: GenericOp,
-    ty: Option<&LlvmType>,
-    operands: &[Arg],
-    fields: Fields,
-) -> Result<OperationId, String> {
-    let block = context
-        .operation(anchor)
-        .block
-        .ok_or("the anchor is erased")?;
-    let options = Options {
-        before: Some(anchor),
-        source: Some(anchor),
-        ..Options::default()
-    };
-    emit(context, data, block, op, ty, operands, options, fields)
 }
 
 /// The attributes of a declared function's return value and parameters as MIR keeps them.
