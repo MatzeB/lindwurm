@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .attributes import AttributeGroup
+from .constant_pool import ConstantPool
 from .constants import ConstantInt
 from .data_layout import DataLayout
 from .function import Function
@@ -40,6 +41,9 @@ def default_address_spaces(data_layout: DataLayout) -> DefaultAddressSpaces:
 @dataclass(slots=True)
 class Module:
     module_id: str
+    constants: ConstantPool = field(
+        init=False, default_factory=ConstantPool, repr=False
+    )
     source_filename: bytes = b""
     target_triple: bytes = b""
     data_layout: DataLayout = field(default_factory=DataLayout, repr=False)
