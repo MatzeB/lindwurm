@@ -92,6 +92,50 @@ fn constant_text(cx: &RewriteContext<'_, GenericExtra>, value: crate::ir::ValueI
     }
 }
 
+/// The members of a struct constant, `zeroinitializer` or `{ type value, ... }`.
+fn struct_elements(ty: &LlvmType, fields: &[LlvmType], text: &str) -> Option<Vec<Const>> {
+    let value = text.strip_prefix(&ty.mir_text())?.trim();
+    if value == "zeroinitializer" {
+        return Some(
+            fields
+                .iter()
+                .map(|t| match t {
+                    LlvmType::Integer(_) => Const::Int(t.clone(), BigInt::from(0)),
+                    LlvmType::Pointer { .. } => Const::Null(t.clone()),
+                    LlvmType::Float | LlvmType::Double | LlvmType::X86Fp80 => Const::Float(t.clone(), "0x0p+0".to_string()),
+                    _ => Const::Text(t.clone(), "zeroinitializer".to_string()),
+                })
+                .collect(),
+        );
+    }
+    let inner = value.strip_prefix('{')?.strip_suffix('}')?;
+    // Split at the commas outside brackets.
+    let (mut parts, mut depth, mut start) = (Vec::new(), 0i32, 0);
+    for (i, c) in inner.char_indices() {
+        match c {
+            '{' | '[' | '<' | '(' => depth += 1,
+            '}' | ']' | '>' | ')' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(&inner[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&inner[start..]);
+    if parts.len() != fields.len() {
+        return None;
+    }
+    parts
+        .iter()
+        .zip(fields)
+        .map(|(part, t)| {
+            let rest = part.trim().strip_prefix(&t.mir_text())?.trim();
+            operand_const(t, rest)
+        })
+        .collect()
+}
+
 fn flag_bits(flags: &[String]) -> u32 {
     (if flags.iter().any(|f| f == "nsw") { 1 } else { 0 }) | (if flags.iter().any(|f| f == "nuw") { 2 } else { 0 })
 }
@@ -109,6 +153,26 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
     let Some(text) = constant_text(cx, value) else {
         return false;
     };
+    if let LlvmType::Struct { fields, packed: false } = &ty
+        && let Some(elements) = struct_elements(&ty, fields, &text)
+    {
+        let mut result = Arg::Const(Const::Undef(ty.clone()));
+        for (index, element) in elements.into_iter().enumerate() {
+            let insert = cx
+                .build(InsertValue)
+                .before(operation)
+                .fresh()
+                .ty(&ty)
+                .operand(result)
+                .operand(Arg::Const(element))
+                .fields(Fields::new().indices(vec![index as i64]))
+                .emit()
+                .expect("insert_value");
+            result = Arg::Op(insert);
+        }
+        replace_pure(cx.context, operation, &result);
+        return true;
+    }
     let Some(expr) = parse_constant_expr(&text) else {
         return false;
     };
