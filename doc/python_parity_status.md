@@ -1,8 +1,8 @@
 # Parity with the Python port, `.ll` test sweep
 
-State: Python `3b9f1be0` (`main`, includes the fixes of `claude2_lsr_bugs.md`),
+State: Python `7d4170c8` (`main`, includes the fixes of `claude2_lsr_bugs.md` and c4bef629),
 Rust `rusty`. Run `scripts/compare_x86_strength_reduce.py --ignore-local-names`
-over `~/dev/llparse/test/**/*.ll`: **502 of 514 files match** (499 against Python with `~/lsr_python_fixes.patch` applied) (up from 335 of
+over `~/dev/llparse/test/**/*.ll`: **502 of 514 files match** (503 against Python with the dead-instruction patch) (up from 335 of
 476 when the sweep started). Ignored Rust tests that pinned Rust-only behaviour
 carry `#[ignore = "..."]` with the reason.
 
@@ -37,9 +37,13 @@ kept (`x86/memory/out_of_bounds_store.ll`); undefined attribute group printed as
 Remaining differences, each with a verdict (Python `7d4170c8`, after the agents' fixes
 for the dead preheader phi, the `#42` group, the commuted `add`/`mul` scan, `_min_max` by
 value and the kept compare values, which Rust follows). `x86/loops/lsr_epilogue_resume.ll`
-matches when Python deletes dead instructions after the rewrite:
+matches when Python deletes the instructions its rewrite orphaned:
 
-- `x86/loops/lsr_epilogue_resume.ll`: **Python should change.** Rust's output equals
+- `x86/loops/lsr_epilogue_resume.ll`: **IR-level difference only, benign.** The Python
+  orchestrator reports that the backend removes such a dead instruction later (asm of
+  heapsort, queens, short_rows is identical), and declined the whole-function sweep. It
+  proposes feeding the operands of the instructions the rewrite replaces into the rewrite's
+  own dead list instead, which would also remove this `and`. Rust's output equals
   Python's except for `%n4 = and %rem, -4`, which Python leaves dead after the rewrite
   (the same dead-instruction defect). Rust-side causes fixed on the way: the outer
   `{99,+,-1}` phi (Python's `remember_tested` skips every node with a recurrence),
