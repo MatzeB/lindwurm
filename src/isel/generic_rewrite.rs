@@ -1,0 +1,786 @@
+//! Local generic MIR rewrites before target instruction selection (Python's
+//! `isel/generic_rewrite.py`).
+//!
+//! Each rule recognizes a generic operation and may replace it with operations inserted
+//! immediately before the original. Replacements use ordinary SSA mutation and leave state edges
+//! intact. Rules are run to a fixed point so an expansion's new operations may simplify
+//! immediately.
+use super::rewrite::builder::Const;
+use super::rewrite::{RewriteContext, RewriteRule, matchers};
+use crate::graph::loops::LoopInfo;
+use crate::ir::{BlockId, OperationId, ValueId};
+use crate::mir::generic::{Fields, GenericProps, Predicate};
+use crate::mir::{GenericOp, LlvmType, Type};
+use num_bigint::BigInt;
+use std::collections::HashSet;
+
+const FLAG_NSW: u32 = 1;
+const FLAG_NUW: u32 = 2;
+const FLAG_DISJOINT: u32 = 8;
+
+/// What the generic rules know of the target and of their own work.
+#[derive(Default)]
+pub struct GenericExtra {
+    /// Width an integer register operation may be narrowed to for free: its truncation costs
+    /// nothing and its result is zero-extended. Zero: none.
+    pub free_narrow_bits: u32,
+    /// Constant factors the target multiplies by in one cheap instruction.
+    pub cheap_factors: Vec<i64>,
+    /// Whether a load with an extension among its users becomes the extension's alone, the other
+    /// users truncating it, which is free.
+    pub free_load_extensions: bool,
+    /// The operations `emit` made, whose results take the names of those they replace.
+    pub made: HashSet<OperationId>,
+    /// The loop tree, computed when a rule first asks; no rule changes the CFG.
+    pub loops: Option<LoopInfo<BlockId>>,
+}
+
+pub type Cx<'a, 'b> = &'a mut RewriteContext<'b, GenericExtra>;
+
+/// A new operation in front of `anchor` with the given operands and result type; `flags` and
+/// `predicate` as the opcode takes them.
+pub fn emit(
+    cx: Cx<'_, '_>,
+    anchor: OperationId,
+    op: GenericOp,
+    operands: &[ValueId],
+    result: &LlvmType,
+    flags: u32,
+    predicate: Option<Predicate>,
+) -> ValueId {
+    let mut fields = Fields::new();
+    if flags != 0 {
+        fields = fields.flags(crate::mir::generic::Flags(flags));
+    }
+    if let Some(predicate) = predicate {
+        fields = fields.pred(predicate);
+    }
+    let operation = cx
+        .build(op)
+        .before(anchor)
+        .fresh()
+        .ty(result)
+        .operands(operands.iter().copied())
+        .fields(fields)
+        .emit()
+        .expect("a well-formed operation");
+    cx.extra.made.insert(operation);
+    cx.result(operation)
+}
+
+/// An integer constant in front of `anchor`.
+pub fn constant(cx: Cx<'_, '_>, anchor: OperationId, ty: &LlvmType, value: impl Into<BigInt>) -> ValueId {
+    cx.constant_before(anchor, Const::Int(ty.clone(), value.into()))
+}
+
+/// Replace the operation by `result`, which takes over the operation's name when it is one of the
+/// rule's own.
+pub fn replace(cx: Cx<'_, '_>, operation: OperationId, result: ValueId) {
+    let old = cx.result(operation);
+    cx.context.replace_uses_with(old, Some(result));
+    let (name, numbered) = {
+        let value = cx.context.value(old);
+        (value.name.clone(), value.numbered)
+    };
+    let made = matches!(
+        cx.context.value(result).owner,
+        crate::ir::ValueProducer::Operation(op) if cx.extra.made.contains(&op)
+    );
+    if let Some(name) = name
+        && cx.context.value(result).name.is_none()
+        && made
+    {
+        if numbered {
+            cx.context.set_numbered_value_name(result, name);
+        } else {
+            cx.context.set_value_name(result, name);
+        }
+    }
+    cx.context.invalidate_operation(operation);
+}
+
+/// `value` as a signed number of `bits` bits: what a multiplication by it does to the low `bits`
+/// bits of a product. 255 is -1 in 8 bits.
+pub fn signed_low_bits(value: &BigInt, bits: u32) -> BigInt {
+    let modulus = BigInt::from(1) << bits;
+    let reduced = ((value % &modulus) + &modulus) % &modulus;
+    if reduced >= (&modulus >> 1) { reduced - modulus } else { reduced }
+}
+
+/// Remove the extension and arithmetic a peeled index leaves unread, so that the load it came
+/// from has its one user again and folds into the new extension.
+fn remove_unread(cx: Cx<'_, '_>, mut value: ValueId) {
+    loop {
+        if !cx.context.value(value).uses().is_empty() {
+            return;
+        }
+        let crate::ir::ValueProducer::Operation(operation) = cx.context.value(value).owner else {
+            return;
+        };
+        if !matches!(
+            GenericOp::from_id(cx.context.opcode(operation)),
+            Some(GenericOp::Sext | GenericOp::Add | GenericOp::Sub)
+        ) {
+            return;
+        }
+        value = cx.input(value, 0);
+        cx.context.invalidate_operation(operation);
+    }
+}
+
+/// `(rest, constant)` with `value` equal to `rest + constant` as an index of `bits` bits, `rest`
+/// already of that width; `(value, 0)` where no constant comes off.
+///
+/// LLVM's SeparateConstOffsetFromGEP does the same: the constant goes into the GEP's offset, and
+/// from there into an address displacement, rather than an add or subtract on the index.
+/// `sext(x +nsw c)` is `sext(x) + c` since the add does not wrap; so is a narrower index the GEP
+/// extends itself. An index of the full width may wrap: addresses do too.
+fn peel_constant(
+    cx: Cx<'_, '_>,
+    anchor: OperationId,
+    value: ValueId,
+    width: u32,
+    bits: u32,
+) -> (ValueId, BigInt) {
+    let mut narrow = width < bits;
+    let mut source = value;
+    if !narrow && matchers::matches(cx.context, value, &[GenericOp::Sext]) {
+        source = cx.input(value, 0);
+        narrow = true;
+    }
+    if !matchers::matches(cx.context, source, &[GenericOp::Add, GenericOp::Sub]) {
+        return (value, BigInt::from(0));
+    }
+    let source_op = matchers::defining_op(cx.context, source).expect("an operation");
+    let inputs = matchers::data_inputs(cx.context, source_op);
+    let (lhs, rhs) = (inputs[0], inputs[1]);
+    let Some(mut constant) = matchers::int_constant(cx.context, rhs).cloned() else {
+        return (value, BigInt::from(0));
+    };
+    if constant == BigInt::from(0) {
+        return (value, BigInt::from(0));
+    }
+    if narrow {
+        let nsw = matches!(
+            matchers::generic(cx.context, source_op),
+            GenericProps::BinOp(b) if b.flags.0 & FLAG_NSW != 0
+        );
+        if !nsw {
+            return (value, BigInt::from(0));
+        }
+    }
+    if matchers::matches(cx.context, source, &[GenericOp::Sub]) {
+        constant = -constant;
+    }
+    let mut lhs = lhs;
+    if narrow {
+        lhs = emit(cx, anchor, GenericOp::Sext, &[lhs], &LlvmType::Integer(bits), 0, None);
+    }
+    (lhs, constant)
+}
+
+/// The decomposition of a MIR GEP into index terms and a constant byte offset (LLVM's
+/// `decompose_gep`): `(index operand position, stride)` for every variable index.
+struct GepPlan {
+    index_bits: u32,
+    terms: Vec<(usize, i128)>,
+    constant: i128,
+}
+
+fn signed_index(value: i128, bits: u32) -> i128 {
+    if bits >= 128 {
+        return value;
+    }
+    let modulus = 1i128 << bits;
+    let reduced = value.rem_euclid(modulus);
+    if reduced >= modulus >> 1 { reduced - modulus } else { reduced }
+}
+
+fn decompose_gep(cx: &RewriteContext<'_, GenericExtra>, gep: OperationId) -> Option<GepPlan> {
+    let result = cx.result(gep);
+    let LlvmType::Pointer { address_space } = cx.value_type(result) else {
+        return None; // vector-result GEPs are not decomposed
+    };
+    let inputs = matchers::data_inputs(cx.context, gep);
+    if cx.value_type(inputs[0]) != (LlvmType::Pointer { address_space }) {
+        return None;
+    }
+    let bits = cx.layout.index_size_bits(address_space).ok()? as u32;
+    let GenericProps::Gep(properties) = matchers::generic(cx.context, gep) else {
+        return None;
+    };
+    let Type::Llvm(text) = &properties.source_element_type else {
+        return None;
+    };
+    let mut current = LlvmType::from_mir_text(text);
+    let layout = &cx.layout;
+    let size_of = |ty: &LlvmType, store: bool| -> Option<i128> {
+        let llvm = ty.to_llvm()?;
+        let size = if store { layout.store_size(&llvm) } else { layout.alloc_size(&llvm) };
+        size.ok().map(i128::from)
+    };
+    size_of(&current, false)?; // reject unsized types even with no indices
+    let mut terms = Vec::new();
+    let mut constant = 0i128;
+    for (position, &index) in inputs[1..].iter().enumerate() {
+        let LlvmType::Integer(index_bits) = cx.value_type(index) else {
+            return None;
+        };
+        let stride;
+        if position == 0 {
+            stride = size_of(&current, false)?;
+        } else if let LlvmType::Struct { fields, .. } = &current {
+            let field = matchers::int_constant(cx.context, index)?;
+            if index_bits != 32 {
+                return None;
+            }
+            let field = usize::try_from(field).ok()?;
+            let llvm = current.to_llvm()?;
+            constant += i128::from(layout.struct_layout(&llvm).ok()?.field_offsets.get(field).copied()?);
+            let next = fields.get(field)?.clone();
+            current = next;
+            continue;
+        } else if let LlvmType::Array { element, .. } = &current {
+            let element = (**element).clone();
+            stride = size_of(&element, false)?;
+            current = element;
+        } else if let LlvmType::Vector { element, .. } = &current {
+            let element = (**element).clone();
+            stride = size_of(&element, true)?;
+            current = element;
+        } else {
+            return None;
+        }
+        let stride = signed_index(stride, bits);
+        if let Some(value) = matchers::int_constant(cx.context, index) {
+            let value = i128::try_from(value).ok()?;
+            constant += signed_index(value, index_bits) * stride;
+        } else if stride != 0 {
+            terms.push((position + 1, stride));
+        }
+    }
+    Some(GepPlan {
+        index_bits: bits,
+        terms,
+        constant: signed_index(constant, bits),
+    })
+}
+
+fn rewrite_gep(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    let Some(plan) = decompose_gep(cx, operation) else {
+        // A target may select GEP forms that the scalar byte-offset planner cannot decompose,
+        // notably vector-result or scalable forms.
+        return false;
+    };
+    let index_type = LlvmType::Integer(plan.index_bits);
+    let bits = plan.index_bits;
+    let inputs = matchers::data_inputs(cx.context, operation);
+    let (inbounds, nusw, nuw) = match matchers::generic(cx.context, operation) {
+        GenericProps::Gep(g) => (g.inbounds, g.nusw, g.nuw),
+        _ => return false,
+    };
+    let pointer_type = cx.value_type(cx.result(operation));
+    let mut base = inputs[0];
+    let mut total = BigInt::from(plan.constant);
+    let mut peeled_indices: Vec<ValueId> = Vec::new();
+    for &(position, stride) in &plan.terms {
+        let original = inputs[position];
+        let LlvmType::Integer(index_bits) = cx.value_type(original) else {
+            return false;
+        };
+        let (mut value, peeled) = peel_constant(cx, operation, original, index_bits, bits);
+        total += &peeled * stride;
+        let peeled_any = peeled != BigInt::from(0);
+        if peeled_any {
+            peeled_indices.push(original);
+        }
+        if index_bits < bits && !peeled_any {
+            value = emit(cx, operation, GenericOp::Sext, &[value], &index_type, 0, None);
+        } else if index_bits > bits {
+            value = emit(cx, operation, GenericOp::Trunc, &[value], &index_type, 0, None);
+        }
+        if stride != 1 {
+            let factor = constant(cx, operation, &index_type, stride);
+            // The flags describe the original index; without its constant, the product may
+            // overflow where that one did not.
+            let flags = if peeled_any {
+                0
+            } else {
+                (if inbounds || nusw { FLAG_NSW } else { 0 }) | (if nuw { FLAG_NUW } else { 0 })
+            };
+            value = emit(cx, operation, GenericOp::Mul, &[value, factor], &index_type, flags, None);
+        }
+        base = emit(cx, operation, GenericOp::PtrAdd, &[base, value], &pointer_type, 0, None);
+    }
+    let total = signed_low_bits(&total, bits);
+    if total != BigInt::from(0) {
+        let offset = constant(cx, operation, &index_type, total);
+        base = emit(cx, operation, GenericOp::PtrAdd, &[base, offset], &pointer_type, 0, None);
+    }
+    replace(cx, operation, base);
+    for value in peeled_indices {
+        remove_unread(cx, value);
+    }
+    true
+}
+
+pub fn rule_gep() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| rewrite_gep(cx, op)).on_operations(&[GenericOp::Gep])
+}
+
+/// `p + sext(x +nsw c) * s` is `(p + sext(x) * s) + c * s`, the peeling of `rewrite_gep` for the
+/// GEPs that `lower_geps()` expanded before strength reduction: its index is `sext(x +nsw c)`,
+/// scaled by the element size. LLVM's X86 address matching takes the same constant out of a sign
+/// extension into the displacement. Neither the add nor the extension needs to be the index's
+/// alone: the original stays for its other readers, and the address gains an extension of `x`
+/// that others can share.
+fn peel_ptradd_offset(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    let inputs = matchers::data_inputs(cx.context, operation);
+    let [base, index] = inputs[..] else {
+        return false;
+    };
+    let ty = cx.value_type(index);
+    let pointer_type = cx.value_type(cx.result(operation));
+    let LlvmType::Pointer { address_space } = pointer_type else {
+        return false;
+    };
+    let LlvmType::Integer(bits) = ty else {
+        return false;
+    };
+    if u64::from(bits) != cx.layout.index_size_bits(address_space).unwrap_or(0) {
+        return false;
+    }
+    let mut scaled = index;
+    let mut scale = BigInt::from(1);
+    if matchers::matches(cx.context, index, &[GenericOp::Mul, GenericOp::Shl]) {
+        let index_op = matchers::defining_op(cx.context, index).expect("an operation");
+        let parts = matchers::data_inputs(cx.context, index_op);
+        let (mut value, mut amount) = (parts[0], parts[1]);
+        let mut factor = matchers::int_constant(cx.context, amount).cloned();
+        if factor.is_none() && matchers::matches(cx.context, index, &[GenericOp::Mul]) {
+            std::mem::swap(&mut value, &mut amount);
+            factor = matchers::int_constant(cx.context, amount).cloned();
+        }
+        let Some(mut factor) = factor else {
+            return false;
+        };
+        if matchers::matches(cx.context, index, &[GenericOp::Shl]) {
+            if factor < BigInt::from(0) || factor >= BigInt::from(bits) {
+                return false;
+            }
+            factor = BigInt::from(1) << u32::try_from(&factor).unwrap();
+        }
+        scaled = value;
+        scale = factor;
+    }
+    if !matchers::matches(cx.context, scaled, &[GenericOp::Sext]) {
+        return false;
+    }
+    let (rest, constant_part) = peel_constant(cx, operation, scaled, bits, bits);
+    let displacement = signed_low_bits(&(&constant_part * &scale), bits);
+    let limit: BigInt = BigInt::from(1) << 31u32;
+    if constant_part == BigInt::from(0) || displacement < -limit.clone() || displacement >= limit {
+        remove_unread(cx, rest);
+        return false;
+    }
+    let mut rest = rest;
+    if scaled != index {
+        let factor = constant(cx, operation, &ty, scale);
+        rest = emit(cx, operation, GenericOp::Mul, &[rest, factor], &ty, 0, None);
+    }
+    let result = emit(cx, operation, GenericOp::PtrAdd, &[base, rest], &pointer_type, 0, None);
+    let offset = constant(cx, operation, &ty, displacement);
+    let result = emit(cx, operation, GenericOp::PtrAdd, &[result, offset], &pointer_type, 0, None);
+    replace(cx, operation, result);
+    if scaled != index && cx.context.value(index).uses().is_empty() {
+        let index_op = matchers::defining_op(cx.context, index).expect("an operation");
+        cx.context.invalidate_operation(index_op);
+    }
+    remove_unread(cx, scaled);
+    true
+}
+
+pub fn rule_peel_ptradd_offset() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| peel_ptradd_offset(cx, op)).on_operations(&[GenericOp::PtrAdd])
+}
+
+/// Wrap the low index-width bits without carrying into higher pointer bits. Integer
+/// reconstruction is valid only for integral pointer representations. It must happen before
+/// address matching can absorb a PtrAdd into a native full-width memory operand or LEA.
+fn narrow_ptradd(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    let pointer_type = cx.value_type(cx.result(operation));
+    let LlvmType::Pointer { address_space } = pointer_type else {
+        return false;
+    };
+    let bits = cx.layout.index_size_bits(address_space).unwrap_or(64) as u32;
+    let pointer_bits = cx.layout.pointer_size_bits(address_space).unwrap_or(64) as u32;
+    if bits == pointer_bits || cx.layout.non_integral_address_spaces().contains(&address_space) {
+        return false;
+    }
+    let inputs = matchers::data_inputs(cx.context, operation);
+    let (base, mut offset) = (inputs[0], inputs[1]);
+    let index_type = LlvmType::Integer(bits);
+    let integer_type = LlvmType::Integer(pointer_bits);
+    let address = emit(cx, operation, GenericOp::Ptrtoint, &[base], &integer_type, 0, None);
+    let low = emit(cx, operation, GenericOp::Trunc, &[address], &index_type, 0, None);
+    let LlvmType::Integer(offset_bits) = cx.value_type(offset) else {
+        return false;
+    };
+    if offset_bits != bits {
+        let cast = if offset_bits < bits { GenericOp::Sext } else { GenericOp::Trunc };
+        offset = emit(cx, operation, cast, &[offset], &index_type, 0, None);
+    }
+    let low = emit(cx, operation, GenericOp::Add, &[low, offset], &index_type, 0, None);
+    let low = emit(cx, operation, GenericOp::Zext, &[low], &integer_type, 0, None);
+    let mask = constant(cx, operation, &integer_type, -(BigInt::from(1) << bits));
+    let high = emit(cx, operation, GenericOp::And, &[address, mask], &integer_type, 0, None);
+    let combined = emit(cx, operation, GenericOp::Or, &[high, low], &integer_type, FLAG_DISJOINT, None);
+    let result = emit(cx, operation, GenericOp::Inttoptr, &[combined], &pointer_type, 0, None);
+    replace(cx, operation, result);
+    true
+}
+
+pub fn rule_narrow_ptradd() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| narrow_ptradd(cx, op)).on_operations(&[GenericOp::PtrAdd])
+}
+
+/// X * +2.0 is X + X, without fast-math assumptions (LLVM's visitFMUL).
+fn double_fmul(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    let inputs = matchers::data_inputs(cx.context, operation);
+    let (mut left, mut right) = (inputs[0], inputs[1]);
+    let is_two = |cx: &RewriteContext<'_, GenericExtra>, v| {
+        matchers::float_constant(cx.context, v) == Some("0x1p+1")
+    };
+    if is_two(cx, left) {
+        std::mem::swap(&mut left, &mut right);
+    }
+    if !is_two(cx, right) {
+        return false;
+    }
+    let ty = cx.value_type(cx.result(operation));
+    let flags = match matchers::generic(cx.context, operation) {
+        GenericProps::BinOp(b) => b.flags.0,
+        _ => 0,
+    };
+    let result = emit(cx, operation, GenericOp::Fadd, &[left, left], &ty, flags, None);
+    replace(cx, operation, result);
+    true
+}
+
+pub fn rule_double_fmul() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| double_fmul(cx, op)).on_operations(&[GenericOp::Fmul])
+}
+
+/// An extension or truncation of an integer constant, which lowering creates for call arguments,
+/// is a constant of the new width.
+fn fold_constant_cast(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    let source = matchers::operand_value(cx.context, cx.context.operation(operation).operands()[0]);
+    let Some(value) = matchers::int_constant(cx.context, source).cloned() else {
+        return false;
+    };
+    let (LlvmType::Integer(source_bits), LlvmType::Integer(bits)) =
+        (cx.value_type(source), cx.value_type(cx.result(operation)))
+    else {
+        return false;
+    };
+    // An i1 constant holds 0 or 1, every other one its signed value.
+    let modulus = BigInt::from(1) << source_bits;
+    let mut value = ((value % &modulus) + &modulus) % &modulus;
+    let sext = cx.context.opcode(operation) == GenericOp::Sext.id();
+    if sext && value >= (&modulus >> 1) {
+        value -= &modulus;
+    }
+    let result_modulus = BigInt::from(1) << bits;
+    let mut value = ((value % &result_modulus) + &result_modulus) % &result_modulus;
+    if bits > 1 && value >= (&result_modulus >> 1) {
+        value -= &result_modulus;
+    }
+    let ty = LlvmType::Integer(bits);
+    let folded = constant(cx, operation, &ty, value);
+    replace(cx, operation, folded);
+    true
+}
+
+pub fn rule_fold_constant_cast() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| fold_constant_cast(cx, op))
+        .on_operations(&[GenericOp::Zext, GenericOp::Sext, GenericOp::Trunc])
+}
+
+const INVERSE_ICMP: [(Predicate, Predicate); 10] = [
+    (Predicate::Eq, Predicate::Ne),
+    (Predicate::Ne, Predicate::Eq),
+    (Predicate::Slt, Predicate::Sge),
+    (Predicate::Sge, Predicate::Slt),
+    (Predicate::Sgt, Predicate::Sle),
+    (Predicate::Sle, Predicate::Sgt),
+    (Predicate::Ult, Predicate::Uge),
+    (Predicate::Uge, Predicate::Ult),
+    (Predicate::Ugt, Predicate::Ule),
+    (Predicate::Ule, Predicate::Ugt),
+];
+const INVERSE_FCMP: [(Predicate, Predicate); 14] = [
+    (Predicate::Oeq, Predicate::Une),
+    (Predicate::Une, Predicate::Oeq),
+    (Predicate::One, Predicate::Ueq),
+    (Predicate::Ueq, Predicate::One),
+    (Predicate::Olt, Predicate::Uge),
+    (Predicate::Uge, Predicate::Olt),
+    (Predicate::Ogt, Predicate::Ule),
+    (Predicate::Ule, Predicate::Ogt),
+    (Predicate::Ole, Predicate::Ugt),
+    (Predicate::Ugt, Predicate::Ole),
+    (Predicate::Oge, Predicate::Ult),
+    (Predicate::Ult, Predicate::Oge),
+    (Predicate::Ord, Predicate::Uno),
+    (Predicate::Uno, Predicate::Ord),
+];
+
+/// (f, rest): `factor` as a cheap f times a power of two or another cheap factor, largest f
+/// first; none if it is neither. A cheap factor stays whole, and so does a power of two, which is
+/// a shift.
+pub fn split_factor(factor: i64, cheap: &[i64]) -> Option<(i64, i64)> {
+    if cheap.contains(&factor) || factor & (factor - 1) == 0 {
+        return None;
+    }
+    let mut sorted = cheap.to_vec();
+    sorted.sort_by(|a, b| b.cmp(a));
+    for first in sorted {
+        if factor % first != 0 {
+            continue;
+        }
+        let rest = factor / first;
+        if rest > 1 && (rest & (rest - 1) == 0 || cheap.contains(&rest)) {
+            return Some((first, rest));
+        }
+    }
+    None
+}
+
+/// Whether multiplying by `magnitude` is a shift or cheap factors.
+fn cheap(magnitude: i64, cheap: &[i64]) -> bool {
+    magnitude & (magnitude - 1) == 0 || cheap.contains(&magnitude) || split_factor(magnitude, cheap).is_some()
+}
+
+/// The comparison computing `condition` and its inverse predicate. A copy with that predicate
+/// compares the same operands, which a target's CSE can share with the original if that one stays
+/// for other users.
+fn inverse_of(cx: Cx<'_, '_>, condition: ValueId) -> Option<(OperationId, Predicate)> {
+    if !matchers::matches(cx.context, condition, &[GenericOp::Icmp, GenericOp::Fcmp]) {
+        return None;
+    }
+    let comparison = matchers::defining_op(cx.context, condition)?;
+    let table: &[(Predicate, Predicate)] = if cx.context.opcode(comparison) == GenericOp::Icmp.id() {
+        &INVERSE_ICMP
+    } else {
+        &INVERSE_FCMP
+    };
+    let GenericProps::Compare(compare) = matchers::generic(cx.context, comparison) else {
+        return None;
+    };
+    table
+        .iter()
+        .find(|(from, _)| *from == compare.pred)
+        .map(|&(_, to)| (comparison, to))
+}
+
+/// A select that bounds a value by 0 or 1, as min/max expand to, without the select: `umax(x, 1)`
+/// is `x + zext(x == 0)`, `smax(x, 0)` is `x & ~(x >>s n-1)` and `smin(x, 0)` is
+/// `x & (x >>s n-1)`.
+fn fold_bound(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    let inputs = matchers::data_inputs(cx.context, operation);
+    let [condition, if_true, if_false] = inputs[..] else {
+        return false;
+    };
+    let ty = cx.value_type(cx.result(operation));
+    let LlvmType::Integer(bits) = ty else {
+        return false;
+    };
+    if !matchers::matches(cx.context, condition, &[GenericOp::Icmp]) {
+        return false;
+    }
+    let comparison = matchers::defining_op(cx.context, condition).expect("an operation");
+    let parts = matchers::data_inputs(cx.context, comparison);
+    let (lhs, rhs) = (parts[0], parts[1]);
+    let GenericProps::Compare(compare) = matchers::generic(cx.context, comparison) else {
+        return false;
+    };
+    let predicate = compare.pred;
+    let bound = matchers::int_constant(cx.context, rhs).cloned();
+    // Constants are not uniqued: compare the bounds by value.
+    let Some(bound) = bound else {
+        return false;
+    };
+    if lhs != if_true || matchers::int_constant(cx.context, if_false) != Some(&bound) {
+        return false;
+    }
+    let value = lhs;
+    let result = if predicate == Predicate::Ugt && bound == BigInt::from(1) {
+        let zero_value = constant(cx, operation, &ty, 0);
+        let zero = emit(cx, operation, GenericOp::Icmp, &[value, zero_value], &LlvmType::Integer(1), 0, Some(Predicate::Eq));
+        let extended = emit(cx, operation, GenericOp::Zext, &[zero], &ty, 0, None);
+        emit(cx, operation, GenericOp::Add, &[value, extended], &ty, 0, None)
+    } else if matches!(predicate, Predicate::Sgt | Predicate::Slt) && bound == BigInt::from(0) {
+        let shift = constant(cx, operation, &ty, bits - 1);
+        let mut sign = emit(cx, operation, GenericOp::Ashr, &[value, shift], &ty, 0, None);
+        if predicate == Predicate::Sgt {
+            let ones = constant(cx, operation, &ty, -1);
+            sign = emit(cx, operation, GenericOp::Xor, &[sign, ones], &ty, 0, None);
+        }
+        emit(cx, operation, GenericOp::And, &[value, sign], &ty, 0, None)
+    } else {
+        return false;
+    };
+    replace(cx, operation, result);
+    if cx.context.value(condition).uses().is_empty() {
+        cx.context.invalidate_operation(comparison);
+    }
+    true
+}
+
+fn signed_value(value: &BigInt, bits: u32) -> BigInt {
+    let modulus = BigInt::from(1) << bits;
+    let reduced = ((value % &modulus) + &modulus) % &modulus;
+    if bits > 1 && reduced >= (&modulus >> 1) { reduced - modulus } else { reduced }
+}
+
+/// Rewrite `operation` if it selects between two integer constants in a form the module docs
+/// list, multiplying only by cheap factors.
+fn fold_constant_select(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    if fold_bound(cx, operation) {
+        return true;
+    }
+    let inputs = matchers::data_inputs(cx.context, operation);
+    let [mut condition, if_true, if_false] = inputs[..] else {
+        return false;
+    };
+    let ty = cx.value_type(cx.result(operation));
+    let (true_value, false_value) = (
+        matchers::int_constant(cx.context, if_true).cloned(),
+        matchers::int_constant(cx.context, if_false).cloned(),
+    );
+    let LlvmType::Integer(bits) = ty else {
+        return false;
+    };
+    let (Some(true_value), Some(false_value)) = (true_value, false_value) else {
+        return false;
+    };
+    if !(2..=64).contains(&bits)
+        || cx.value_type(condition) != LlvmType::Integer(1)
+        || matchers::int_constant(cx.context, condition).is_some()
+    {
+        return false;
+    }
+    let mut difference = signed_value(&(&true_value - &false_value), bits);
+    let Ok(magnitude) = i64::try_from(difference.magnitude().clone()) else {
+        return false;
+    };
+    if difference == BigInt::from(0) || !cheap(magnitude, &cx.extra.cheap_factors) {
+        return false;
+    }
+    let mut base = false_value.clone();
+    let negative = difference < BigInt::from(0);
+    let inverse = if negative { inverse_of(cx, condition) } else { None };
+    if negative && inverse.is_none() && (false_value != BigInt::from(0) || difference != BigInt::from(-1)) {
+        // Subtracting from a base costs more than the conditional move. Only `c ? -1 : 0` gains,
+        // as a negation.
+        return false;
+    }
+    let mut inverted: Option<OperationId> = None;
+    if let Some((comparison, predicate)) = inverse {
+        inverted = Some(comparison);
+        let flags = match matchers::generic(cx.context, comparison) {
+            GenericProps::Compare(c) => c.flags.0,
+            _ => 0,
+        };
+        let opcode = GenericOp::from_id(cx.context.opcode(comparison)).expect("a comparison");
+        let parts = matchers::data_inputs(cx.context, comparison);
+        condition = emit(cx, operation, opcode, &parts, &LlvmType::Integer(1), flags, Some(predicate));
+        base = true_value.clone();
+        difference = -difference;
+    }
+    let mut term = emit(cx, operation, GenericOp::Zext, &[condition], &ty, 0, None);
+    let magnitude = i64::try_from(difference.magnitude().clone()).expect("a small difference");
+    if magnitude > 1 {
+        if magnitude & (magnitude - 1) == 0 {
+            let amount = constant(cx, operation, &ty, 63 - magnitude.leading_zeros() as i64);
+            term = emit(cx, operation, GenericOp::Shl, &[term, amount], &ty, 0, None);
+        } else {
+            let factor = constant(cx, operation, &ty, magnitude);
+            term = emit(cx, operation, GenericOp::Mul, &[term, factor], &ty, 0, None);
+        }
+    }
+    let base = signed_value(&base, bits);
+    if difference > BigInt::from(0) {
+        if base != BigInt::from(0) {
+            let offset = constant(cx, operation, &ty, base);
+            term = emit(cx, operation, GenericOp::Add, &[term, offset], &ty, 0, None);
+        }
+    } else {
+        let from = constant(cx, operation, &ty, base);
+        term = emit(cx, operation, GenericOp::Sub, &[from, term], &ty, 0, None);
+    }
+    replace(cx, operation, term);
+    if let Some(inverted) = inverted {
+        let result = cx.result(inverted);
+        if cx.context.value(result).uses().is_empty() {
+            cx.context.invalidate_operation(inverted);
+        }
+    }
+    true
+}
+
+pub fn rule_fold_constant_select() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| fold_constant_select(cx, op)).on_operations(&[GenericOp::Select])
+}
+
+/// Normalize scalar bswap intrinsics to the generic width-preserving op.
+fn rewrite_bswap(cx: Cx<'_, '_>, call: OperationId) -> bool {
+    if cx.context.opcode(call) != GenericOp::BuiltinCall.id() {
+        return false;
+    }
+    let Some(record) = matchers::builtin_record(cx.context, call) else {
+        return false;
+    };
+    let target = record.callee_name.clone();
+    if !target.starts_with("llvm.bswap.") {
+        return false;
+    }
+    let Some(view) = matchers::call_view(cx.context, call) else {
+        return false;
+    };
+    let Type::Llvm(text) = view.function_type else {
+        return false;
+    };
+    let LlvmType::Function { result, variadic, .. } = LlvmType::from_mir_text(text) else {
+        return false;
+    };
+    let LlvmType::Integer(bits) = *result else {
+        return false;
+    };
+    if ![16, 32, 64].contains(&bits) {
+        return false;
+    }
+    let bundles = !view.bundles.is_empty();
+    let arguments = cx.call_arguments(call);
+    if target != format!("llvm.bswap.i{bits}")
+        || arguments.len() != 1
+        || cx.value_type(arguments[0]) != *result
+        || variadic
+        || bundles
+    {
+        panic!("Invalid byte-swap intrinsic {target}");
+    }
+    let swapped = cx
+        .build(GenericOp::Bswap)
+        .before(call)
+        .ty(&result)
+        .operands(arguments)
+        .emit()
+        .expect("a bswap");
+    super::rewrite::builder::replace_pure(cx.context, call, &super::rewrite::builder::Arg::Op(swapped));
+    true
+}
+
+pub fn rule_bswap() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| rewrite_bswap(cx, op)).on_callee_prefixes(&["llvm.bswap."])
+}

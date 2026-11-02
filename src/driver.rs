@@ -31,10 +31,9 @@ pub const STAGES: [&str; 17] = [
 ];
 /// Stages of the pipeline that are not ported yet: LLVM input stops in front of the first one
 /// unless a stop is named, and MIR input cannot run them.
-const UNPORTED: [&str; 7] = [
+const UNPORTED: [&str; 6] = [
     "x86.isel.vector_legalize.legalize_x86_vectors",
     "x86.isel.lower_switch.lower_x86_switches",
-    "x86.isel.lower_generic.lower_x86_mir",
     "x86.isel.abi_phases.plan_x86_abi",
     "isel.legalize.legalize_scalar_types",
     "x86.isel.abi_phases.materialize_x86_abi",
@@ -320,6 +319,9 @@ fn run_stage(stage: usize, module: &mut mir::Module, function: usize) -> Result<
                 context, functions, ..
             } = module;
             crate::isel::unread_loads::remove_unread_loads(context, &functions[function]);
+        }
+        "x86.isel.lower_generic.lower_x86_mir" => {
+            crate::x86::lower_generic::lower_x86_mir(module, function).map_err(DriverError)?;
         }
         "isel.wide_integers.lower_wide_integers" => {
             let mir::Module {

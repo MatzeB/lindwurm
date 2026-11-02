@@ -130,7 +130,7 @@ fn chunks(
 /// variants (memcpy and memset), which must not call the library. Unsupported overloads, bundles
 /// and calling conventions need their own lowering; malformed types on a recognized overload are
 /// errors.
-fn memory_intrinsic(
+pub fn memory_intrinsic(
     cx: &RewriteContext<'_, impl Sized>,
     call: OperationId,
     size_bits: u64,
