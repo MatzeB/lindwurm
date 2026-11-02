@@ -383,3 +383,136 @@ pub fn rule_duplicate_over_invariant_phi() -> RewriteRule<GenericExtra> {
         GenericOp::Fmul,
     ])
 }
+
+/// The lanes of a constant integer vector.
+fn constant_lanes(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> Option<Vec<BigInt>> {
+    if !matchers::matches(cx.context, value, &[GenericOp::Constant]) {
+        return None;
+    }
+    let LlvmType::Vector { count, element, .. } = cx.value_type(value) else { return None };
+    if !matches!(*element, LlvmType::Integer(_)) {
+        return None;
+    }
+    if matchers::is_zeroinitializer(cx.context, value) {
+        return Some(vec![BigInt::from(0); count as usize]);
+    }
+    (0..count as usize)
+        .map(|lane| matchers::vector_constant_lane(cx.context, value, lane)?.1.parse::<BigInt>().ok())
+        .collect()
+}
+
+/// A constant vector of the given lanes in front of `anchor`.
+fn vector_constant(cx: Cx<'_, '_>, anchor: OperationId, ty: &LlvmType, lanes: &[BigInt]) -> ValueId {
+    let LlvmType::Vector { element, .. } = ty else { panic!("a vector") };
+    let LlvmType::Integer(bits) = **element else { panic!("integer lanes") };
+    let text: Vec<String> =
+        lanes.iter().map(|v| format!("{} {}", element.mir_text(), signed_low_bits(v, bits))).collect();
+    cx.constant_before(anchor, Const::Text(ty.clone(), format!("<{}>", text.join(", "))))
+}
+
+/// What each incoming edge of a vector block argument passes: constant lanes, or the argument
+/// plus a constant vector (its step, as the second item); None if any edge passes something else.
+fn vector_recurrence(
+    cx: &RewriteContext<'_, GenericExtra>,
+    argument: ValueId,
+    block: BlockId,
+) -> Option<Vec<(Option<Vec<BigInt>>, ValueId)>> {
+    let number = cx.context.value(argument).number;
+    let mut incoming = Vec::new();
+    for &edge in cx.context.block(block).incoming() {
+        let value = edge_value(cx, edge, number);
+        if let Some(lanes) = constant_lanes(cx, value) {
+            incoming.push((Some(lanes), value));
+            continue;
+        }
+        if !matchers::matches(cx.context, value, &[GenericOp::Add]) {
+            return None;
+        }
+        let inputs = matchers::data_inputs(cx.context, matchers::defining_op(cx.context, value)?);
+        let (mut left, mut right) = (inputs[0], inputs[1]);
+        if right == argument {
+            (left, right) = (right, left);
+        }
+        if left != argument || constant_lanes(cx, right).is_none() {
+            return None;
+        }
+        incoming.push((None, value));
+    }
+    Some(incoming)
+}
+
+/// Give the multiple `v * c` of a vector induction variable `v` a loop argument of its own, as
+/// loop strength reduction does for scalars: where every edge into `v`'s block passes constant
+/// lanes or `v` plus constant lanes, the product starts at the constants times c and steps by the
+/// step times c. A gather's index `v * 16000` is then one add per iteration, rather than a
+/// multiplication of qwords. Only for lanes of 32 bits or more; wrapping arithmetic makes it exact.
+pub fn scale_vector_inductions(cx: Cx<'_, '_>) -> bool {
+    let mut changed = false;
+    let blocks = cx.blocks();
+    let (entry, exit) = (blocks.first().copied(), blocks.last().copied());
+    for block in blocks {
+        if Some(block) == entry || Some(block) == exit || cx.context.block(block).incoming().is_empty() {
+            continue;
+        }
+        for argument in cx.context.block(block).arguments().to_vec() {
+            if !matches!(cx.context.value(argument).ty, crate::mir::Type::Llvm(_)) {
+                continue;
+            }
+            let ty = cx.value_type(argument);
+            let LlvmType::Vector { element, .. } = &ty else { continue };
+            let LlvmType::Integer(lane_bits) = **element else { continue };
+            if !(32..=64).contains(&lane_bits) {
+                continue;
+            }
+            let Some(incoming) = vector_recurrence(cx, argument, block) else { continue };
+            if incoming.iter().all(|(lanes, _)| lanes.is_some()) {
+                continue;
+            }
+            let mut scaled: Vec<(BigInt, ValueId)> = Vec::new();
+            for use_ in cx.context.value(argument).uses().to_vec() {
+                let crate::ir::OperandOwner::Operation(multiply) = cx.context.operand(use_).owner else { continue };
+                if !cx.context.is_live(multiply) || cx.context.opcode(multiply) != GenericOp::Mul.id() {
+                    continue;
+                }
+                let inputs = matchers::data_inputs(cx.context, multiply);
+                let (left, right) = (inputs[0], inputs[1]);
+                let Some(factor) = matchers::splat_int(cx.context, if left == argument { right } else { left }) else {
+                    continue;
+                };
+                if (left == argument) == (right == argument) {
+                    continue;
+                }
+                let product = match scaled.iter().find(|(f, _)| *f == factor) {
+                    Some(&(_, product)) => product,
+                    None => {
+                        let product = cx.context.add_argument(block, cx.context.value(argument).ty.clone());
+                        let edges = cx.context.block(block).incoming().to_vec();
+                        for (&edge, (lanes, value)) in edges.iter().zip(&incoming) {
+                            let source = cx.context.edge(edge).source;
+                            if let Some(lanes) = lanes {
+                                let anchor = cx.context.block(source).terminator().expect("a terminator");
+                                let scaled_lanes: Vec<BigInt> = lanes.iter().map(|v| v * &factor).collect();
+                                let start = vector_constant(cx, anchor, &ty, &scaled_lanes);
+                                cx.context.add_operand(crate::ir::OperandOwner::Edge(edge), Some(start));
+                                continue;
+                            }
+                            let step_add = matchers::defining_op(cx.context, *value).expect("a step");
+                            let step_inputs = matchers::data_inputs(cx.context, step_add);
+                            let step = if step_inputs[0] == argument { step_inputs[1] } else { step_inputs[0] };
+                            let step_lanes = constant_lanes(cx, step).expect("constant lanes");
+                            let scaled_lanes: Vec<BigInt> = step_lanes.iter().map(|v| v * &factor).collect();
+                            let step_constant = vector_constant(cx, step_add, &ty, &scaled_lanes);
+                            let next = emit(cx, step_add, GenericOp::Add, &[product, step_constant], &ty, 0, None);
+                            cx.context.add_operand(crate::ir::OperandOwner::Edge(edge), Some(next));
+                        }
+                        scaled.push((factor.clone(), product));
+                        product
+                    }
+                };
+                super::generic_rewrite::replace(cx, multiply, product);
+                changed = true;
+            }
+        }
+    }
+    changed
+}
