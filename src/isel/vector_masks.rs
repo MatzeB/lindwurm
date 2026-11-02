@@ -80,6 +80,14 @@ fn element_bits(ty: &LlvmType) -> Option<u32> {
     }
 }
 
+pub fn element_type_of(ty: &LlvmType) -> LlvmType {
+    vector_element(ty).clone()
+}
+
+pub fn lanes_of_vector(ty: &LlvmType) -> u64 {
+    lanes_of(ty)
+}
+
 fn vector_element(ty: &LlvmType) -> &LlvmType {
     match ty {
         LlvmType::Vector { element, .. } => element,
