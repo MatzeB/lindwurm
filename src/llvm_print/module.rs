@@ -2083,3 +2083,33 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
     }
     Ok(out)
 }
+
+/// Spells types and values the way the module printer does, for text kept elsewhere (MIR
+/// payloads). Builds the module's naming and constant plan once.
+pub struct ValuePrinter<'a> {
+    context: ValuePrintContext<'a>,
+}
+
+impl<'a> ValuePrinter<'a> {
+    pub fn new(module: &'a Module) -> Result<Self, IrError> {
+        Ok(Self {
+            context: ValuePrintContext::new(module)?,
+        })
+    }
+
+    /// The type as the module prints it, for example `i32` or `void (i1, ptr)`.
+    pub fn type_text(&self, ty: &Type) -> Result<String, IrError> {
+        Ok(super::display_type(self.context.module, ty)?.to_string())
+    }
+
+    /// How the value is written as an operand, without its type.
+    pub fn spelling(&self, id: ValueId) -> Result<String, IrError> {
+        spelling(&self.context, id)
+    }
+
+    /// The value with its type, as in `i32 5` or `ptr @g`.
+    pub fn typed(&self, id: ValueId) -> Result<String, IrError> {
+        let ty = &self.context.module.value(id)?.ty;
+        Ok(format!("{} {}", self.type_text(ty)?, self.spelling(id)?))
+    }
+}

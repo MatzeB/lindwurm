@@ -1,0 +1,28 @@
+//! Instruction selection stages. `llvm2mir` transfers LLVM SSA into generic MIR
+//! (doc/llvm2mir_port_plan.md).
+pub mod llvm2mir;
+pub mod state;
+
+use crate::llvm_ir::IrError;
+
+/// Why a transfer or plan could not be made.
+#[derive(Debug)]
+pub enum Error {
+    Ir(IrError),
+    /// An input the port does not handle yet, or LLVM the transfer rejects.
+    Unsupported(String),
+}
+impl From<IrError> for Error {
+    fn from(error: IrError) -> Self {
+        Self::Ir(error)
+    }
+}
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Ir(error) => write!(f, "{error:?}"),
+            Self::Unsupported(message) => f.write_str(message),
+        }
+    }
+}
+impl std::error::Error for Error {}
