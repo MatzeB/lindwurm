@@ -53,3 +53,12 @@ fn conditions_are_split_as_python_does() {
         3,
     );
 }
+
+#[test]
+fn wide_integers_become_limbs_as_python_does() {
+    check(
+        "wide_integers",
+        "isel.wide_integers.lower_wide_integers",
+        3,
+    );
+}

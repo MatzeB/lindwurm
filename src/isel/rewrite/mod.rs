@@ -32,6 +32,18 @@ use std::rc::Rc;
 
 pub use split_block::BlockNames;
 
+/// The data layout of a module: its target's, with the named types of its data.
+pub fn module_layout(
+    target: &crate::mir::MIRTarget,
+    data: Option<&llvm_ir::Module>,
+) -> crate::llvm_ir::DataLayout {
+    let layout = crate::llvm_parse::parse_data_layout(&target.data_layout).unwrap_or_default();
+    match data {
+        Some(data) => crate::llvm_ir::DataLayout::for_module_with_default(data, &layout),
+        None => layout,
+    }
+}
+
 /// The fixpoint scans after which [`apply_rewrites`] gives up: twenty times the most that any
 /// function of the tests needed (5).
 const MAX_SCANS: usize = 100;

@@ -14,6 +14,7 @@ pub mod rewrite;
 pub mod state;
 pub mod tail_returns;
 pub mod unread_loads;
+pub mod wide_integers;
 
 use crate::llvm_ir::IrError;
 

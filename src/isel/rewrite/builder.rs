@@ -179,6 +179,11 @@ impl<'c, 'a, X> Emit<'c, 'a, X> {
         self.block = Some(block);
         self
     }
+    /// Start from no other operation's fields, even in front of an anchor of the same opcode.
+    pub fn fresh(mut self) -> Self {
+        self.options.source = None;
+        self
+    }
     pub fn like(mut self, source: OperationId) -> Self {
         self.options.source = Some(source);
         self

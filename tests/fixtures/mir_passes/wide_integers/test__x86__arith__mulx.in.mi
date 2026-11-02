@@ -1,0 +1,253 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @high(i64, i64) #0
+declare i128 @wide(i64, i64) #0
+declare void @wide_store(i64, i64, ptr, ptr) #0
+declare i64 @mix(i64, i64) #0
+declare i128 @mul128(i128, i128) #0
+declare i64 @high_load_first(ptr, i64) #0
+declare i64 @high_load_second(i64, ptr) #0
+declare i128 @wide_load(ptr, i64) #0
+declare i64 @high_store_between(ptr, i64) #0
+declare i64 @high_load_shared(ptr, i64) #0
+declare i64 @high_load_volatile(ptr, i64) #0
+declare i128 @square_load(ptr) #0
+declare i64 @mac_row(ptr, ptr, i64, i64) #0
+declare i64 @umul_overflow(i64, i64, ptr) #0
+declare i64 @high_mul(i64, i64) #1
+declare { i64, i1 } @llvm.umul.with.overflow.i64(i64, i64)
+attributes #0 = { nounwind "target-features"="+bmi2" }
+attributes #1 = { nounwind }
+}
+g = import generic
+func @high {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:llvm<i128> = g.iconst [64]
+    %x:llvm<i128> = g.zext %a
+    %y:llvm<i128> = g.zext %b
+    %p:llvm<i128> = g.mul %x, %y
+    %h:llvm<i128> = g.lshr %p, %1
+    %r:llvm<i64> = g.trunc %h
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+func @wide {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %x:llvm<i128> = g.zext %a
+    %y:llvm<i128> = g.zext %b
+    %p:llvm<i128> = g.mul %x, %y
+    g.return
+    > ^exit %0, %p
+  ^exit(%1:state, %2:llvm<i128>):
+}
+func @wide_store {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %lo:llvm<ptr>, %hi:llvm<ptr>):
+    %1:llvm<i128> = g.iconst [64]
+    %x:llvm<i128> = g.zext %a
+    %y:llvm<i128> = g.zext %b
+    %p:llvm<i128> = g.mul %x, %y
+    %l:llvm<i64> = g.trunc %p
+    %h0:llvm<i128> = g.lshr %p, %1
+    %h:llvm<i64> = g.trunc %h0
+    %2:state = g.store %l, %lo, %0
+    %3:state = g.store %h, %hi, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+func @mix {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:llvm<i128> = g.iconst [64]
+    %x:llvm<i128> = g.zext %a
+    %y:llvm<i128> = g.zext %b
+    %p:llvm<i128> = g.mul %x, %y
+    %l:llvm<i64> = g.trunc %p
+    %h0:llvm<i128> = g.lshr %p, %1
+    %h:llvm<i64> = g.trunc %h0
+    %r:llvm<i64> = g.xor %l, %h
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+func @mul128 {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %p:llvm<i128> = g.mul %a, %b
+    g.return
+    > ^exit %0, %p
+  ^exit(%1:state, %2:llvm<i128>):
+}
+func @high_load_first {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %p:llvm<ptr>, %b:llvm<i64>):
+    %1:llvm<i128> = g.iconst [64]
+    %a:llvm<i64>, %2:state = g.load %p, %0
+    %x:llvm<i128> = g.zext %a
+    %y:llvm<i128> = g.zext %b
+    %m:llvm<i128> = g.mul %x, %y
+    %h:llvm<i128> = g.lshr %m, %1
+    %r:llvm<i64> = g.trunc %h
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+func @high_load_second {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %a:llvm<i64>, %p:llvm<ptr>):
+    %1:llvm<i128> = g.iconst [64]
+    %b:llvm<i64>, %2:state = g.load %p, %0
+    %x:llvm<i128> = g.zext %a
+    %y:llvm<i128> = g.zext %b
+    %m:llvm<i128> = g.mul %x, %y
+    %h:llvm<i128> = g.lshr %m, %1
+    %r:llvm<i64> = g.trunc %h
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+func @wide_load {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %p:llvm<ptr>, %b:llvm<i64>):
+    %a:llvm<i64>, %1:state = g.load %p, %0
+    %x:llvm<i128> = g.zext %a
+    %y:llvm<i128> = g.zext %b
+    %m:llvm<i128> = g.mul %x, %y
+    g.return
+    > ^exit %1, %m
+  ^exit(%2:state, %3:llvm<i128>):
+}
+func @high_store_between {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %p:llvm<ptr>, %b:llvm<i64>):
+    %1:llvm<i128> = g.iconst [64]
+    %2:llvm<i64> = g.iconst [0]
+    %a:llvm<i64>, %3:state = g.load %p, %0
+    %4:state = g.store %2, %p, %3
+    %x:llvm<i128> = g.zext %a
+    %y:llvm<i128> = g.zext %b
+    %m:llvm<i128> = g.mul %x, %y
+    %h:llvm<i128> = g.lshr %m, %1
+    %r:llvm<i64> = g.trunc %h
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<i64>):
+}
+func @high_load_shared {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %p:llvm<ptr>, %b:llvm<i64>):
+    %1:llvm<i128> = g.iconst [64]
+    %a:llvm<i64>, %2:state = g.load %p, %0
+    %x:llvm<i128> = g.zext %a
+    %y:llvm<i128> = g.zext %b
+    %m:llvm<i128> = g.mul %x, %y
+    %h:llvm<i128> = g.lshr %m, %1
+    %t:llvm<i64> = g.trunc %h
+    %r:llvm<i64> = g.add %t, %a
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+func @high_load_volatile {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %p:llvm<ptr>, %b:llvm<i64>):
+    %1:llvm<i128> = g.iconst [64]
+    %a:llvm<i64>, %2:state = g.load [volatile=true] %p, %0
+    %x:llvm<i128> = g.zext %a
+    %y:llvm<i128> = g.zext %b
+    %m:llvm<i128> = g.mul %x, %y
+    %h:llvm<i128> = g.lshr %m, %1
+    %r:llvm<i64> = g.trunc %h
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+func @square_load {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %a:llvm<i64>, %1:state = g.load %p, %0
+    %x:llvm<i128> = g.zext %a
+    %m:llvm<i128> = g.mul %x, %x
+    g.return
+    > ^exit %1, %m
+  ^exit(%2:state, %3:llvm<i128>):
+}
+func @mac_row {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %r:llvm<ptr>, %a:llvm<ptr>, %n:llvm<i64>, %b:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i128> = g.iconst [64]
+    %3:llvm<i64> = g.iconst [3]
+    %4:llvm<i64> = g.iconst [0]
+    %bz:llvm<i128> = g.zext %b
+    %none:llvm<i1> = g.icmp [pred=$g.eq] %n, %4
+    g.br [probabilities=(0x30000000, 0x50000000)] %none
+    > ^exit %0, %4
+    > ^loop.preheader %0
+  ^loop.preheader(%5:state):
+    g.br
+    > ^loop %5, %4, %4
+  ^loop(%6:state, %i:llvm<i64>, %c:llvm<i64>):
+    %lsr.shl2:llvm<i64> = g.shl %i, %3
+    %scevgep2:llvm<ptr> = g.ptr_add %a, %lsr.shl2
+    %av:llvm<i64>, %7:state = g.load %scevgep2, %6
+    %lsr.shl1:llvm<i64> = g.shl %i, %3
+    %scevgep1:llvm<ptr> = g.ptr_add %r, %lsr.shl1
+    %rv:llvm<i64>, %8:state = g.load %scevgep1, %6
+    %az:llvm<i128> = g.zext %av
+    %rz:llvm<i128> = g.zext %rv
+    %cz:llvm<i128> = g.zext %c
+    %p:llvm<i128> = g.mul %az, %bz
+    %s1:llvm<i128> = g.add %p, %rz
+    %s:llvm<i128> = g.add %s1, %cz
+    %lo:llvm<i64> = g.trunc %s
+    %h0:llvm<i128> = g.lshr %s, %2
+    %hi:llvm<i64> = g.trunc %h0
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %r, %lsr.shl
+    %9:state = g.store %lo, %scevgep, %10
+    %i1:llvm<i64> = g.add %i, %1
+    %d:llvm<i1> = g.icmp [pred=$g.eq] %n, %i1
+    %10:state = g.state_join %7:state, %8:state
+    g.br [probabilities=(0x04000000, 0x7c000000)] %d
+    > ^loop.loopexit %9
+    > ^loop %9, %i1, %hi
+  ^loop.loopexit(%11:state):
+    g.br
+    > ^exit %11, %hi
+  ^exit(%12:state, %carry:llvm<i64>):
+    g.return
+    > ^abi_exit %12, %carry
+  ^abi_exit(%13:state, %14:llvm<i64>):
+}
+func @umul_overflow {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %o:llvm<ptr>):
+    %1:state = g.arbitrary [state]
+    %r:llvm<{ i64, i1 }>, %2:state = g.builtin_call [callee_name="llvm.umul.with.overflow.i64", function_type=llvm<"{ i64, i1 } (i64, i64)">] %a, %b, %1
+    %v:llvm<i64> = g.extract_value [indices=(0)] %r
+    %f:llvm<i1> = g.extract_value [indices=(1)] %r
+    %z:llvm<i8> = g.zext %f
+    %3:state = g.store %z, %o, %0
+    g.return
+    > ^exit %3, %v
+  ^exit(%4:state, %5:llvm<i64>):
+}
+func @high_mul {
+  attributes nounwind
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:llvm<i128> = g.iconst [64]
+    %x:llvm<i128> = g.zext %a
+    %y:llvm<i128> = g.zext %b
+    %p:llvm<i128> = g.mul %x, %y
+    %h:llvm<i128> = g.lshr %p, %1
+    %r:llvm<i64> = g.trunc %h
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}

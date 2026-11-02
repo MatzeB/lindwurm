@@ -1,0 +1,182 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i128 @wide_udiv(i128, i128)
+declare i128 @wide_urem(i128, i128)
+declare i128 @wide_sdiv(i128, i128)
+declare i128 @wide_srem(i128, i128)
+declare float @wide_sitofp32(i128)
+declare double @wide_sitofp64(i128)
+declare float @wide_uitofp32(i128)
+declare double @wide_uitofp64(i128)
+declare i128 @wide_fptosi32(float)
+declare i128 @wide_fptosi64(double)
+declare i128 @wide_fptoui32(float)
+declare i128 @wide_fptoui64(double)
+declare i128 @wide_div_effects(i128, ptr)
+declare void @wide_unused_div(i128, i128, ptr)
+declare i128 @__udivti3(i128, i128)
+}
+g = import generic
+func @wide_udiv {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %1:llvm<i128>, %2:state = g.call [function_type=llvm<"i128 (i128, i128)">, runtime_call=true] %3, %a, %b, %0
+    %3:llvm<ptr> = g.global [@__udivti3]
+    g.return
+    > ^exit %2, %1
+  ^exit(%4:state, %5:llvm<i128>):
+}
+data {
+declare i128 @__umodti3(i128, i128)
+}
+func @wide_urem {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %1:llvm<i128>, %2:state = g.call [function_type=llvm<"i128 (i128, i128)">, runtime_call=true] %3, %a, %b, %0
+    %3:llvm<ptr> = g.global [@__umodti3]
+    g.return
+    > ^exit %2, %1
+  ^exit(%4:state, %5:llvm<i128>):
+}
+data {
+declare i128 @__divti3(i128, i128)
+}
+func @wide_sdiv {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %1:llvm<i128>, %2:state = g.call [function_type=llvm<"i128 (i128, i128)">, runtime_call=true] %3, %a, %b, %0
+    %3:llvm<ptr> = g.global [@__divti3]
+    g.return
+    > ^exit %2, %1
+  ^exit(%4:state, %5:llvm<i128>):
+}
+data {
+declare i128 @__modti3(i128, i128)
+}
+func @wide_srem {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %1:llvm<i128>, %2:state = g.call [function_type=llvm<"i128 (i128, i128)">, runtime_call=true] %3, %a, %b, %0
+    %3:llvm<ptr> = g.global [@__modti3]
+    g.return
+    > ^exit %2, %1
+  ^exit(%4:state, %5:llvm<i128>):
+}
+data {
+declare float @__floattisf(i128)
+}
+func @wide_sitofp32 {
+  ^entry(%0:state, %a:llvm<i128>):
+    %1:state = g.arbitrary [state]
+    %2:llvm<float>, %3:state = g.call [function_type=llvm<"float (i128)">, runtime_call=true] %4, %a, %1
+    %4:llvm<ptr> = g.global [@__floattisf]
+    g.return
+    > ^exit %0, %2
+  ^exit(%5:state, %6:llvm<float>):
+}
+data {
+declare double @__floattidf(i128)
+}
+func @wide_sitofp64 {
+  ^entry(%0:state, %a:llvm<i128>):
+    %1:state = g.arbitrary [state]
+    %2:llvm<double>, %3:state = g.call [function_type=llvm<"double (i128)">, runtime_call=true] %4, %a, %1
+    %4:llvm<ptr> = g.global [@__floattidf]
+    g.return
+    > ^exit %0, %2
+  ^exit(%5:state, %6:llvm<double>):
+}
+data {
+declare float @__floatuntisf(i128)
+}
+func @wide_uitofp32 {
+  ^entry(%0:state, %a:llvm<i128>):
+    %1:state = g.arbitrary [state]
+    %2:llvm<float>, %3:state = g.call [function_type=llvm<"float (i128)">, runtime_call=true] %4, %a, %1
+    %4:llvm<ptr> = g.global [@__floatuntisf]
+    g.return
+    > ^exit %0, %2
+  ^exit(%5:state, %6:llvm<float>):
+}
+data {
+declare double @__floatuntidf(i128)
+}
+func @wide_uitofp64 {
+  ^entry(%0:state, %a:llvm<i128>):
+    %1:state = g.arbitrary [state]
+    %2:llvm<double>, %3:state = g.call [function_type=llvm<"double (i128)">, runtime_call=true] %4, %a, %1
+    %4:llvm<ptr> = g.global [@__floatuntidf]
+    g.return
+    > ^exit %0, %2
+  ^exit(%5:state, %6:llvm<double>):
+}
+data {
+declare i128 @__fixsfti(float)
+}
+func @wide_fptosi32 {
+  ^entry(%0:state, %a:llvm<float>):
+    %1:state = g.arbitrary [state]
+    %2:llvm<i128>, %3:state = g.call [function_type=llvm<"i128 (float)">, runtime_call=true] %4, %a, %1
+    %4:llvm<ptr> = g.global [@__fixsfti]
+    g.return
+    > ^exit %0, %2
+  ^exit(%5:state, %6:llvm<i128>):
+}
+data {
+declare i128 @__fixdfti(double)
+}
+func @wide_fptosi64 {
+  ^entry(%0:state, %a:llvm<double>):
+    %1:state = g.arbitrary [state]
+    %2:llvm<i128>, %3:state = g.call [function_type=llvm<"i128 (double)">, runtime_call=true] %4, %a, %1
+    %4:llvm<ptr> = g.global [@__fixdfti]
+    g.return
+    > ^exit %0, %2
+  ^exit(%5:state, %6:llvm<i128>):
+}
+data {
+declare i128 @__fixunssfti(float)
+}
+func @wide_fptoui32 {
+  ^entry(%0:state, %a:llvm<float>):
+    %1:state = g.arbitrary [state]
+    %2:llvm<i128>, %3:state = g.call [function_type=llvm<"i128 (float)">, runtime_call=true] %4, %a, %1
+    %4:llvm<ptr> = g.global [@__fixunssfti]
+    g.return
+    > ^exit %0, %2
+  ^exit(%5:state, %6:llvm<i128>):
+}
+data {
+declare i128 @__fixunsdfti(double)
+}
+func @wide_fptoui64 {
+  ^entry(%0:state, %a:llvm<double>):
+    %1:state = g.arbitrary [state]
+    %2:llvm<i128>, %3:state = g.call [function_type=llvm<"i128 (double)">, runtime_call=true] %4, %a, %1
+    %4:llvm<ptr> = g.global [@__fixunsdfti]
+    g.return
+    > ^exit %0, %2
+  ^exit(%5:state, %6:llvm<i128>):
+}
+func @wide_div_effects {
+  ^entry(%0:state, %a:llvm<i128>, %p:llvm<ptr>):
+    %b:llvm<i128>, %1:state = g.load [align=16] %p, %0
+    %2:llvm<i128>, %3:state = g.call [function_type=llvm<"i128 (i128, i128)">, runtime_call=true] %7, %a, %b, %1
+    %4:state = g.store [align=16] %2, %p, %3
+    %5:llvm<i128>, %6:state = g.call [function_type=llvm<"i128 (i128, i128)">, runtime_call=true] %8, %a, %b, %4
+    %v:llvm<i128> = g.add %2, %5
+    %7:llvm<ptr> = g.global [@__divti3]
+    %8:llvm<ptr> = g.global [@__modti3]
+    g.return
+    > ^exit %6, %v
+  ^exit(%9:state, %10:llvm<i128>):
+}
+func @wide_unused_div {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [2]
+    %2:llvm<i64> = g.iconst [1]
+    %3:state = g.store %2, %p, %0
+    %4:llvm<i128>, %5:state = g.call [function_type=llvm<"i128 (i128, i128)">, runtime_call=true] %7, %a, %b, %3
+    %6:state = g.store %1, %p, %5
+    %7:llvm<ptr> = g.global [@__udivti3]
+    g.return
+    > ^exit %6
+  ^exit(%8:state):
+}

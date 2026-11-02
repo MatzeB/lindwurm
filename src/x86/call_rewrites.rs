@@ -8,7 +8,7 @@
 use crate::isel::lower_memops::{MemOpAccess, MemoryLoweringPolicy, memory_intrinsic_rule, scalar_accesses};
 use crate::isel::memcmp::{MemCmpPolicy, memcmp_rules};
 use crate::isel::partial_libcalls::partial_libcall_rule;
-use crate::isel::rewrite::{RewriteContext, Rewrites, rewrite_calls, rewrites_of};
+use crate::isel::rewrite::{RewriteContext, Rewrites, module_layout, rewrite_calls, rewrites_of};
 use super::features::{
     FeatureAVX, FeatureSSE1, FeatureSSE2, FeatureSSSE3, TuningAllowLight256Bit, TuningPrefer128Bit,
     TuningSlowUAMem16,
@@ -34,13 +34,7 @@ fn rewrite_families(
         target,
         ..
     } = module;
-    let layout = {
-        let target = crate::llvm_parse::parse_data_layout(&target.data_layout).unwrap_or_default();
-        match data.as_ref() {
-            Some(data) => crate::llvm_ir::DataLayout::for_module_with_default(data, &target),
-            None => target,
-        }
-    };
+    let layout = module_layout(target, data.as_ref());
     let mut cx = RewriteContext::new(context, &functions[function], data, ()).with_layout(layout);
     let mut changed = false;
     for rewrites in families {
