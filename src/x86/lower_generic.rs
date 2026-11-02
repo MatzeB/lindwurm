@@ -27,7 +27,7 @@ use crate::mir::generic::GenericProps;
 use num_bigint::BigInt;
 use crate::mir::DataValue;
 use crate::isel::rewrite::{RewriteRule, matchers};
-use crate::ir::OperationId;
+use crate::ir::{OperationId, ValueId};
 use crate::mir::generic::Fields;
 use crate::mir::{GenericOp, LlvmType, Module};
 
@@ -526,6 +526,188 @@ fn rule_lower_frem() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| lower_frem(cx, op)).on_operations(&[GenericOp::Frem])
 }
 
+/// `(offset, bytes)` of the power-of-two pieces of `size` bytes, largest first, as LLVM splits a
+/// load or store of a size no register access has.
+fn byte_pieces(size: u32) -> Vec<(u32, u32)> {
+    let (mut pieces, mut offset) = (Vec::new(), 0);
+    for piece in [8, 4, 2, 1] {
+        while size - offset >= piece {
+            pieces.push((offset, piece));
+            offset += piece;
+        }
+    }
+    pieces
+}
+
+fn gcd_u64(a: u64, b: u64) -> u64 {
+    if b == 0 { a } else { gcd_u64(b, a % b) }
+}
+
+/// A load or store of an integer of 17 to 63 bits other than 32, which no x86 instruction
+/// accesses, as power-of-two pieces of its store size in the state chain, as LLVM legalizes it: a
+/// load joins its pieces with zero extensions, shifts and ors, a store shifts its value down for
+/// each. A width of no whole bytes goes through the integer of its store size: the load truncates
+/// to it, the store zero-extends from it.
+fn split_odd_memory(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
+    let loading = cx.context.opcode(operation) == GenericOp::Load.id();
+    let operands = cx.context.operation(operation).operands().to_vec();
+    let original_value =
+        if loading { cx.result(operation) } else { matchers::operand_value(cx.context, operands[0]) };
+    let LlvmType::Integer(original_bits) = cx.value_type(original_value) else { return false };
+    if !(16 < original_bits && original_bits < 64) || original_bits == 32 {
+        return false;
+    }
+    let (volatile, ordering, align) = match matchers::generic(cx.context, operation) {
+        GenericProps::Load(r) => (r.volatile, r.ordering.is_some(), r.align),
+        GenericProps::Store(r) => (r.volatile, r.ordering.is_some(), r.align),
+        _ => return false,
+    };
+    if volatile || ordering {
+        panic!("Volatile or atomic i{original_bits} access is not split");
+    }
+    let typ = LlvmType::Integer(original_bits.div_ceil(8) * 8);
+    let original = LlvmType::Integer(original_bits);
+    let align = if align == 0 { 1 } else { align } as u64;
+    let address = matchers::operand_value(cx.context, operands[if loading { 0 } else { 1 }]);
+    let mut state = matchers::operand_value(cx.context, *operands.last().expect("a state operand"));
+    let LlvmType::Integer(typ_bits) = typ else { unreachable!() };
+    let stored_value = if loading || typ == original {
+        original_value
+    } else {
+        cx.build(GenericOp::Zext).before(operation).fresh().ty(&typ).operand(original_value).emit().map(|o| cx.result(o)).expect("zext")
+    };
+    let pointer = cx.value_type(address);
+    let int = |n: u32| Arg::Const(Const::Int(typ.clone(), BigInt::from(n)));
+    let mut value: Option<ValueId> = None;
+    for (offset, size) in byte_pieces(typ_bits / 8) {
+        let piece_type = LlvmType::Integer(size * 8);
+        let piece_address = if offset == 0 {
+            address
+        } else {
+            let o = cx
+                .build(GenericOp::PtrAdd)
+                .before(operation)
+                .fresh()
+                .ty(&pointer)
+                .operand(address)
+                .operand(Arg::Const(Const::Int(LlvmType::Integer(64), BigInt::from(offset))))
+                .emit()
+                .expect("ptr_add");
+            cx.result(o)
+        };
+        let piece_align = if offset != 0 { gcd_u64(align, u64::from(offset)) } else { align } as i64;
+        let fields = || Fields::new().align(piece_align);
+        if loading {
+            let piece = cx
+                .build(GenericOp::Load)
+                .before(operation)
+                .fresh()
+                .ty(&piece_type)
+                .operand(piece_address)
+                .state(state)
+                .fields(fields())
+                .emit()
+                .expect("load");
+            state = cx.context.operation(piece).results()[1];
+            let piece = cx.result(piece);
+            let mut part = cx.build(GenericOp::Zext).before(operation).fresh().ty(&typ).operand(piece).emit().map(|o| cx.result(o)).expect("zext");
+            if offset != 0 {
+                part = cx.build(GenericOp::Shl).before(operation).fresh().ty(&typ).operand(part).operand(int(offset * 8)).emit().map(|o| cx.result(o)).expect("shl");
+            }
+            value = Some(match value {
+                None => part,
+                Some(v) => cx.build(GenericOp::Or).before(operation).fresh().ty(&typ).operands([v, part]).emit().map(|o| cx.result(o)).expect("or"),
+            });
+        } else {
+            let mut stored = stored_value;
+            if offset != 0 {
+                stored = cx.build(GenericOp::Lshr).before(operation).fresh().ty(&typ).operand(stored).operand(int(offset * 8)).emit().map(|o| cx.result(o)).expect("lshr");
+            }
+            stored = cx.build(GenericOp::Trunc).before(operation).fresh().ty(&piece_type).operand(stored).emit().map(|o| cx.result(o)).expect("trunc");
+            let piece = cx
+                .build(GenericOp::Store)
+                .before(operation)
+                .fresh()
+                .ty(&LlvmType::Void)
+                .operands([stored, piece_address])
+                .state(state)
+                .fields(fields())
+                .emit()
+                .expect("store");
+            state = cx.context.operation(piece).results()[0];
+        }
+    }
+    if let Some(v) = value.filter(|_| typ != original) {
+        value = Some(cx.build(GenericOp::Trunc).before(operation).fresh().ty(&original).operand(v).emit().map(|o| cx.result(o)).expect("trunc"));
+    }
+    let results = cx.context.operation(operation).results().to_vec();
+    for result in results {
+        if cx.context.value(result).ty == crate::mir::Type::State {
+            cx.context.replace_uses_with(result, Some(state));
+        } else {
+            cx.context.replace_uses_with(result, value);
+        }
+    }
+    cx.context.invalidate_operation(operation);
+    true
+}
+
+fn rule_split_odd_memory() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| split_odd_memory(cx, op)).on_operations(&[GenericOp::Load, GenericOp::Store])
+}
+
+/// A `select` of structs selects member by member, as SelectionDAG splits it: an extractvalue of
+/// each side and a select for each member, the struct built again with insertvalue, which
+/// simplification folds into the extractvalues that read it.
+fn split_struct_select(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
+    let ty = cx.value_type(cx.result(operation));
+    let LlvmType::Struct { fields, .. } = ty.clone() else { return false };
+    let inputs = matchers::data_inputs(cx.context, operation);
+    let (condition, chosen, other) = (inputs[0], inputs[1], inputs[2]);
+    let mut result = Arg::Const(Const::Poison(ty.clone()));
+    for (index, member) in fields.iter().enumerate() {
+        let mut sides = Vec::new();
+        for side in [chosen, other] {
+            let extract = cx
+                .build(GenericOp::ExtractValue)
+                .before(operation)
+                .fresh()
+                .ty(member)
+                .operand(side)
+                .fields(Fields::new().indices(vec![index as i64]))
+                .emit()
+                .expect("extract_value");
+            sides.push(cx.result(extract));
+        }
+        let picked = cx
+            .build(GenericOp::Select)
+            .before(operation)
+            .fresh()
+            .ty(member)
+            .operands([condition, sides[0], sides[1]])
+            .emit()
+            .expect("select");
+        let picked_value = cx.result(picked);
+        let insert = cx
+            .build(GenericOp::InsertValue)
+            .before(operation)
+            .fresh()
+            .ty(&ty)
+            .operand(result)
+            .operand(picked_value)
+            .fields(Fields::new().indices(vec![index as i64]))
+            .emit()
+            .expect("insert_value");
+        result = Arg::Op(insert);
+    }
+    replace_pure(cx.context, operation, &result);
+    true
+}
+
+fn rule_split_struct_select() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| split_struct_select(cx, op)).on_operations(&[GenericOp::Select])
+}
+
 /// The TLS model to access `variable` with, as LLVM's TargetMachine::getTLSModel(): code for a
 /// shared library cannot know the offset of a variable from the thread pointer, only its offset in
 /// the module's block if the variable is in this module (`dso_local`); an executable can have the
@@ -742,6 +924,8 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         RewriteRule::new(|cx, op| lower_type_id(cx, op)).on_callee_prefixes(&["llvm.eh.typeid.for"]),
         rule_lower_resume(),
         rule_lower_frem(),
+        rule_split_odd_memory(),
+        rule_split_struct_select(),
         RewriteRule::new(move |cx, op| lower_thread_local(cx, op, &thread_policy, &module_base))
             .on_operations(&[GenericOp::ThreadLocal]),
         rule_double_fmul(),
