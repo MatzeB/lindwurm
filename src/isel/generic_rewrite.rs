@@ -1297,3 +1297,80 @@ fn narrow_shifted_load(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 pub fn rule_narrow_shifted_load() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| narrow_shifted_load(cx, op)).on_operations(&[GenericOp::Lshr])
 }
+
+/// n if `value` is the constant 2**n - 1 of a `bits`-wide type.
+fn low_mask_bits(cx: &RewriteContext<'_, GenericExtra>, value: ValueId, bits: u32) -> Option<u32> {
+    let mask = matchers::int_constant(cx.context, value)? & ((BigInt::from(1) << bits) - 1);
+    let mask: BigInt = mask;
+    ((&mask & (&mask + 1)) == BigInt::from(0)).then(|| mask.bits() as u32)
+}
+
+/// A low mask covering all bits of a zero-extended value is redundant.
+fn fold_masked_extension(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    let inputs = matchers::data_inputs(cx.context, operation);
+    let (mut source, mut mask) = (inputs[0], inputs[1]);
+    if !matchers::matches(cx.context, source, &[GenericOp::Zext]) {
+        (source, mask) = (mask, source);
+    }
+    if !matchers::matches(cx.context, source, &[GenericOp::Zext]) {
+        return false;
+    }
+    let (LlvmType::Integer(narrow), LlvmType::Integer(wide)) =
+        (cx.value_type(cx.input(source, 0)), cx.value_type(source))
+    else {
+        return false;
+    };
+    match low_mask_bits(cx, mask, wide) {
+        Some(width) if width >= narrow => {}
+        _ => return false,
+    }
+    replace(cx, operation, source);
+    true
+}
+
+pub fn rule_fold_masked_extension() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| fold_masked_extension(cx, op)).on_operations(&[GenericOp::And])
+}
+
+/// Compare a zero extension with an in-range constant at the source width. Signed wide
+/// comparisons become unsigned: the extension is nonnegative, but the narrow source may have its
+/// sign bit set.
+fn narrow_extended_comparison(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    let inputs = matchers::data_inputs(cx.context, operation);
+    let (first, second) = (inputs[0], inputs[1]);
+    let (mut extension, mut constant_value) = (first, second);
+    if !matchers::matches(cx.context, extension, &[GenericOp::Zext]) {
+        (extension, constant_value) = (second, first);
+    }
+    if !matchers::matches(cx.context, extension, &[GenericOp::Zext]) {
+        return false;
+    }
+    let source = cx.input(extension, 0);
+    let LlvmType::Integer(narrow) = cx.value_type(source) else { return false };
+    let Some(number) = matchers::int_constant(cx.context, constant_value).cloned() else { return false };
+    if ![8, 16, 32].contains(&narrow) || number < BigInt::from(0) || number >= BigInt::from(1) << narrow {
+        return false;
+    }
+    let GenericProps::Compare(compare) = matchers::generic(cx.context, operation) else { return false };
+    let predicate = match compare.pred {
+        Predicate::Slt => Predicate::Ult,
+        Predicate::Sle => Predicate::Ule,
+        Predicate::Sgt => Predicate::Ugt,
+        Predicate::Sge => Predicate::Uge,
+        other => other,
+    };
+    let narrow_type = LlvmType::Integer(narrow);
+    let small = constant(cx, operation, &narrow_type, signed_low_bits(&number, narrow));
+    let operands = if first == extension { [source, small] } else { [small, source] };
+    let result = emit(cx, operation, GenericOp::Icmp, &operands, &LlvmType::Integer(1), 0, Some(predicate));
+    replace(cx, operation, result);
+    if cx.context.value(extension).uses().is_empty() {
+        let producer = matchers::defining_op(cx.context, extension).expect("an extension");
+        cx.context.invalidate_operation(producer);
+    }
+    true
+}
+
+pub fn rule_narrow_extended_comparison() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| narrow_extended_comparison(cx, op)).on_operations(&[GenericOp::Icmp])
+}
