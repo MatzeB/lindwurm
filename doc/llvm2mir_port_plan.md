@@ -154,7 +154,7 @@ are in `tests/fixtures/{rewrite,rewrite_tail,rewrite_memory,mir_passes}`; the te
 | the chain up to `legalize_scalar_operations`, functions without vectors | 376 of 376 files without vectors (141 files use vectors) |
 | `plan_x86_abi`, `legalize_scalar_types`, `materialize_x86_abi`, `legalize_scalar_operations` (scalar boundaries only; run together) | 511 of 527 |
 
-Not ported yet, in pipeline order: `legalize_x86_vectors`, the rest of `lower_x86_mir` (see below), the ABI for
+Not ported yet: the ABI for
 aggregates, variadic calls, stack arguments, vectors and wide integers (only scalar register
 boundaries are planned, as in Python's first slice).
 
@@ -177,28 +177,23 @@ Register constraints are `Type::Fixed(inner, Constraint { register, extension })
 on `MIFunction::abi_plan` between planning and materialization, so those two passes only run
 together on a function.
 
-## Vector legalization: what is ported and what is left
+## Vector legalization
 
-Ported (`src/x86/{vector_legalize,vector_policy,vector_actions,vector_ymm,ymm_shuffle,vector_masks,
-integer_minmax}.rs`, `src/isel/{vector_legalize,vector_components,vector_masks,vector_intrinsics}.rs`):
-type actions and pieces, the x86 operation actions (expand, stack, unroll) and YMM pieces with their
-shuffle plans and costs, the connected vector graphs and the engine that splits, widens and unrolls
-them (parts, lanes, chunks, loads and stores of widened pieces, masked pieces, narrowed loads,
-transposes, reductions of pieces, stack slots), `lower_vector_masks` and
-`lower_masked_memory_masks`, `lower_wide_integer_bitcasts`, the vector intrinsic expansions
-(ordered reductions, last active lane, `cttz.elts`, overflow arithmetic), sub-byte memory, dword
-conversions, step casts, narrowing of truncated arithmetic, truncations as shuffles, the expansion
-of reductions, min/max and abs, the join of `movmsk` pairs, and the removal of unused constants.
-The stage runs for vector code only with `LLPARSE_PARTIAL_VECTORS=1`; compare with
-`scripts/llvm2mir_compare.py WORKDIR --stop-after=x86.isel.vector_legalize.legalize_x86_vectors
---from-stage=x86.isel.call_rewrites.x86_rewrite_memory_calls` (494 of 527 match; 21 differ, 7 stop
-at an unported path, 4 do not parse as MIR, 5 fail in Python).
+`legalize_x86_vectors` is ported (`src/x86/{vector_legalize,vector_policy,vector_actions,vector_ymm,
+ymm_shuffle,vector_masks,vector_saturation,integer_minmax,integer_multiply,zero_tests}.rs`,
+`src/isel/{vector_legalize,vector_components,vector_masks,vector_intrinsics,shuffle_chains,
+permuted_reductions}.rs`): type actions and pieces, the x86 operation actions, YMM pieces with their
+shuffle plans and costs, the engine that splits, widens and unrolls the connected vector graphs,
+mask lowering, masked-memory masks, wide-integer bitcasts, the intrinsic expansions, zero tests,
+shuffle chains, word-product idioms, saturating arithmetic, permuted reductions, and the rest of
+the stage's steps.
 
-Left:
-1. `zero_test_rules` (x86/isel/zero_tests.py), `R_COMPOSE_SHUFFLE_CHAINS` (isel/shuffle_chains.py),
-   `word_product_rule` / `word_high_product_rule` (x86/isel/integer_multiply.py),
-   `R_REDUCE_WITHOUT_PERMUTATIONS` (isel/permuted_reductions.py), `vector_round_rule`.
-2. `form_saturating_arithmetic` and the saturation expansions (isel/vector_saturation.py), and the
-   clamp analysis of `folded_saturation_only` (stubbed as never folded).
-3. `_lane_bound_masks` (the masks `lower_vector_masks` must leave), `require_vector_features`.
-4. Vector constants that are expressions other than GEPs (`constant_lane`).
+From `.ll` input the whole pipeline through `legalize_scalar_operations` matches Python on 517 of
+the 521 files the Rust parser reads (the other 4 are MIR it cannot read; 6 fail in Python). Run on
+Python's own input MIR (`--from-stage=x86.isel.call_rewrites.x86_rewrite_memory_calls`), the stage
+alone matches on 516 of 527; of the other 11, 4 do not parse as MIR, 5 fail in Python, and 2 differ
+only in the order of the data block's declarations, which Python takes from the iteration order of
+a set.
+
+Not ported: `require_vector_features` (a check that raises for missing features), the ABI for
+aggregates, variadic calls, stack arguments, vectors and wide integers.

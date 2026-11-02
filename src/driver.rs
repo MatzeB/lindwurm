@@ -31,7 +31,7 @@ pub const STAGES: [&str; 17] = [
 ];
 /// Stages of the pipeline that are not ported yet: LLVM input stops in front of the first one
 /// unless a stop is named, and MIR input cannot run them.
-const UNPORTED: [&str; 1] = ["x86.isel.vector_legalize.legalize_x86_vectors"];
+const UNPORTED: [&str; 0] = [];
 
 /// The stage at which a run without a stop ends: the first one not ported.
 fn default_end() -> usize {
@@ -405,32 +405,12 @@ fn run_stage(stage: usize, module: &mut mir::Module, function: usize) -> Result<
             );
         }
         "x86.isel.vector_legalize.legalize_x86_vectors" => {
-            // Only the functions without vectors, for which the pass has nothing to do.
-            if function_has_vectors(module, function) && std::env::var_os("LLPARSE_PARTIAL_VECTORS").is_none() {
-                return fail("x86.isel.vector_legalize.legalize_x86_vectors is not ported yet for vector code");
-            }
             crate::x86::vector_legalize::legalize_x86_vectors(module, function).map_err(DriverError)?;
         }
         other if UNPORTED.contains(&other) => return fail(format!("{other} is not ported yet")),
         other => return fail(format!("{other} is not a MIR pass")),
     }
     Ok(())
-}
-
-/// Whether any value of the function has a vector type, directly or inside an aggregate.
-fn function_has_vectors(module: &mir::Module, function: usize) -> bool {
-    let context = &module.context;
-    let is_vector = |text: &str| {
-        text.match_indices('<')
-            .any(|(at, _)| text[at + 1..].starts_with(|c: char| c.is_ascii_digit()) || text[at + 1..].starts_with("vscale"))
-    };
-    module.functions[function].blocks(context).iter().any(|&block| {
-        let data = context.block(block);
-        data.arguments()
-            .iter()
-            .chain(data.operations().iter().flat_map(|&o| context.operation(o).results()))
-            .any(|&v| matches!(&context.value(v).ty.unconstrained(), mir::Type::Llvm(text) if is_vector(text)))
-    })
 }
 
 /// Run MIR text through the passes its options select and print it.
