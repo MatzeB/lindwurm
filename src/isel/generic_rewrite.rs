@@ -1549,3 +1549,39 @@ fn extend_load_for_its_users(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 pub fn rule_extend_load_for_its_users() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| extend_load_for_its_users(cx, op)).on_operations(&[GenericOp::Sext, GenericOp::Zext])
 }
+
+/// `ashr (shl x, c), c` keeps the low bits of `x` and extends their sign. Where those are 8, 16 or
+/// 32 bits, it is `sext (trunc x)`, the sign_extend_inreg DAGCombiner makes: one `movsx` for
+/// `shl` and `sar`, and one that reads a load from memory.
+fn sign_extend_in_register(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    let LlvmType::Integer(width) = cx.value_type(cx.result(operation)) else { return false };
+    if ![16, 32, 64].contains(&width) {
+        return false;
+    }
+    let inputs = matchers::data_inputs(cx.context, operation);
+    let (shifted, amount) = (inputs[0], inputs[1]);
+    let Some(count) = matchers::int_constant(cx.context, amount).and_then(|c| u32::try_from(c).ok()) else {
+        return false;
+    };
+    if !matchers::matches(cx.context, shifted, &[GenericOp::Shl]) || count >= width {
+        return false;
+    }
+    let shift = matchers::defining_op(cx.context, shifted).expect("a shift");
+    let shift_inputs = matchers::data_inputs(cx.context, shift);
+    let (source, inner_amount) = (shift_inputs[0], shift_inputs[1]);
+    let bits = width - count;
+    if matchers::int_constant(cx.context, inner_amount) != Some(&BigInt::from(count)) || ![8, 16, 32].contains(&bits) {
+        return false;
+    }
+    let narrow = emit(cx, operation, GenericOp::Trunc, &[source], &LlvmType::Integer(bits), 0, None);
+    let result = emit(cx, operation, GenericOp::Sext, &[narrow], &LlvmType::Integer(width), 0, None);
+    replace(cx, operation, result);
+    if cx.context.value(shifted).uses().is_empty() {
+        cx.context.invalidate_operation(shift);
+    }
+    true
+}
+
+pub fn rule_sign_extend_in_register() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| sign_extend_in_register(cx, op)).on_operations(&[GenericOp::Ashr])
+}
