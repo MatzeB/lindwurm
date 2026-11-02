@@ -1,0 +1,1364 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @divisible_u32_eq_3(i32)
+declare i32 @divisible_u32_eq_6(i32)
+declare i32 @divisible_u32_eq_7(i32)
+declare i32 @divisible_u32_eq_31(i32)
+declare i32 @divisible_u32_eq_2147483649(i32)
+declare i32 @divisible_u32_eq_4294967295(i32)
+declare i32 @divisible_u32_ne_3(i32)
+declare i32 @divisible_u32_ne_6(i32)
+declare i32 @divisible_u32_ne_7(i32)
+declare i32 @divisible_u32_ne_31(i32)
+declare i32 @divisible_u32_ne_2147483649(i32)
+declare i32 @divisible_u32_ne_4294967295(i32)
+declare i32 @divisible_s32_eq_3(i32)
+declare i32 @divisible_s32_eq_neg3(i32)
+declare i32 @divisible_s32_eq_6(i32)
+declare i32 @divisible_s32_eq_neg10(i32)
+declare i32 @divisible_s32_eq_2147483647(i32)
+declare i32 @divisible_s32_ne_3(i32)
+declare i32 @divisible_s32_ne_neg3(i32)
+declare i32 @divisible_s32_ne_6(i32)
+declare i32 @divisible_s32_ne_neg10(i32)
+declare i32 @divisible_s32_ne_2147483647(i32)
+declare i32 @divisible_u64_eq_3(i64)
+declare i32 @divisible_u64_eq_6(i64)
+declare i32 @divisible_u64_eq_7(i64)
+declare i32 @divisible_u64_eq_31(i64)
+declare i32 @divisible_u64_eq_9223372036854775809(i64)
+declare i32 @divisible_u64_eq_18446744073709551615(i64)
+declare i32 @divisible_u64_ne_3(i64)
+declare i32 @divisible_u64_ne_6(i64)
+declare i32 @divisible_u64_ne_7(i64)
+declare i32 @divisible_u64_ne_31(i64)
+declare i32 @divisible_u64_ne_9223372036854775809(i64)
+declare i32 @divisible_u64_ne_18446744073709551615(i64)
+declare i32 @divisible_s64_eq_3(i64)
+declare i32 @divisible_s64_eq_neg3(i64)
+declare i32 @divisible_s64_eq_6(i64)
+declare i32 @divisible_s64_eq_neg10(i64)
+declare i32 @divisible_s64_eq_9223372036854775807(i64)
+declare i32 @divisible_s64_ne_3(i64)
+declare i32 @divisible_s64_ne_neg3(i64)
+declare i32 @divisible_s64_ne_6(i64)
+declare i32 @divisible_s64_ne_neg10(i64)
+declare i32 @divisible_s64_ne_9223372036854775807(i64)
+declare i32 @divisible_shared(i32, ptr)
+declare i1 @divisible_freeze(i64)
+declare i1 @divisible_variable(i32, i32)
+declare i1 @divisible_narrow(i16)
+declare i32 @divisible_reversed(i32)
+declare i32 @divisible_branch(i64)
+declare i1 @divisible_cross_block(i32, i1)
+declare i1 @divisible_power_two(i64)
+declare i1 @divisible_one(i32)
+declare i1 @divisible_zero(i32)
+}
+g = import generic
+func @divisible_u32_eq_3 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [3]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i32> = g.urem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_u32_eq_3:
+// 	.cfi_startproc
+// 	imull	$-1431655765, %edi, %edi
+// 	xorl	%eax, %eax
+// 	cmpl	$1431655765, %edi
+// 	setbe	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_u32_eq_6 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [6]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i32> = g.urem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_u32_eq_6:
+// 	.cfi_startproc
+// 	imull	$-1431655765, %edi, %edi
+// 	rorl	$1, %edi
+// 	xorl	%eax, %eax
+// 	cmpl	$715827882, %edi
+// 	setbe	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_u32_eq_7 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [7]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i32> = g.urem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_u32_eq_7:
+// 	.cfi_startproc
+// 	imull	$-1227133513, %edi, %edi
+// 	xorl	%eax, %eax
+// 	cmpl	$613566756, %edi
+// 	setbe	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_u32_eq_31 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [31]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i32> = g.urem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_u32_eq_31:
+// 	.cfi_startproc
+// 	imull	$-1108378657, %edi, %edi
+// 	xorl	%eax, %eax
+// 	cmpl	$138547332, %edi
+// 	setbe	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_u32_eq_2147483649 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [-2147483647]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i32> = g.urem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_u32_eq_2147483649:
+// 	.cfi_startproc
+// 	imull	$-2147483647, %edi, %edi
+// 	xorl	%eax, %eax
+// 	cmpl	$1, %edi
+// 	setbe	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_u32_eq_4294967295 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [-1]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i32> = g.urem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_u32_eq_4294967295:
+// 	.cfi_startproc
+// 	imull	$-1, %edi, %edi
+// 	xorl	%eax, %eax
+// 	cmpl	$1, %edi
+// 	setbe	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_u32_ne_3 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [3]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i32> = g.urem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_u32_ne_3:
+// 	.cfi_startproc
+// 	imull	$-1431655765, %edi, %edi
+// 	xorl	%eax, %eax
+// 	cmpl	$1431655765, %edi
+// 	seta	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_u32_ne_6 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [6]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i32> = g.urem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_u32_ne_6:
+// 	.cfi_startproc
+// 	imull	$-1431655765, %edi, %edi
+// 	rorl	$1, %edi
+// 	xorl	%eax, %eax
+// 	cmpl	$715827882, %edi
+// 	seta	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_u32_ne_7 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [7]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i32> = g.urem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_u32_ne_7:
+// 	.cfi_startproc
+// 	imull	$-1227133513, %edi, %edi
+// 	xorl	%eax, %eax
+// 	cmpl	$613566756, %edi
+// 	seta	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_u32_ne_31 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [31]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i32> = g.urem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_u32_ne_31:
+// 	.cfi_startproc
+// 	imull	$-1108378657, %edi, %edi
+// 	xorl	%eax, %eax
+// 	cmpl	$138547332, %edi
+// 	seta	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_u32_ne_2147483649 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [-2147483647]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i32> = g.urem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_u32_ne_2147483649:
+// 	.cfi_startproc
+// 	imull	$-2147483647, %edi, %edi
+// 	xorl	%eax, %eax
+// 	cmpl	$1, %edi
+// 	seta	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_u32_ne_4294967295 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [-1]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i32> = g.urem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_u32_ne_4294967295:
+// 	.cfi_startproc
+// 	imull	$-1, %edi, %edi
+// 	xorl	%eax, %eax
+// 	cmpl	$1, %edi
+// 	seta	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_s32_eq_3 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [3]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i32> = g.srem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_s32_eq_3:
+// 	.cfi_startproc
+// 	imull	$-1431655765, %edi, %edi
+// 	addl	$715827882, %edi
+// 	xorl	%eax, %eax
+// 	cmpl	$1431655764, %edi
+// 	setbe	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_s32_eq_neg3 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [-3]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i32> = g.srem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_s32_eq_neg3:
+// 	.cfi_startproc
+// 	imull	$-1431655765, %edi, %edi
+// 	addl	$715827882, %edi
+// 	xorl	%eax, %eax
+// 	cmpl	$1431655764, %edi
+// 	setbe	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_s32_eq_6 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [6]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i32> = g.srem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_s32_eq_6:
+// 	.cfi_startproc
+// 	imull	$-1431655765, %edi, %edi
+// 	addl	$715827882, %edi
+// 	rorl	$1, %edi
+// 	xorl	%eax, %eax
+// 	cmpl	$715827882, %edi
+// 	setbe	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_s32_eq_neg10 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [-10]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i32> = g.srem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_s32_eq_neg10:
+// 	.cfi_startproc
+// 	imull	$-858993459, %edi, %edi
+// 	addl	$429496728, %edi
+// 	rorl	$1, %edi
+// 	xorl	%eax, %eax
+// 	cmpl	$429496728, %edi
+// 	setbe	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_s32_eq_2147483647 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [2147483647]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i32> = g.srem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_s32_eq_2147483647:
+// 	.cfi_startproc
+// 	imull	$2147483647, %edi, %edi
+// 	incl	%edi
+// 	xorl	%eax, %eax
+// 	cmpl	$2, %edi
+// 	setbe	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_s32_ne_3 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [3]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i32> = g.srem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_s32_ne_3:
+// 	.cfi_startproc
+// 	imull	$-1431655765, %edi, %edi
+// 	addl	$715827882, %edi
+// 	xorl	%eax, %eax
+// 	cmpl	$1431655764, %edi
+// 	seta	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_s32_ne_neg3 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [-3]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i32> = g.srem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_s32_ne_neg3:
+// 	.cfi_startproc
+// 	imull	$-1431655765, %edi, %edi
+// 	addl	$715827882, %edi
+// 	xorl	%eax, %eax
+// 	cmpl	$1431655764, %edi
+// 	seta	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_s32_ne_6 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [6]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i32> = g.srem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_s32_ne_6:
+// 	.cfi_startproc
+// 	imull	$-1431655765, %edi, %edi
+// 	addl	$715827882, %edi
+// 	rorl	$1, %edi
+// 	xorl	%eax, %eax
+// 	cmpl	$715827882, %edi
+// 	seta	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_s32_ne_neg10 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [-10]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i32> = g.srem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_s32_ne_neg10:
+// 	.cfi_startproc
+// 	imull	$-858993459, %edi, %edi
+// 	addl	$429496728, %edi
+// 	rorl	$1, %edi
+// 	xorl	%eax, %eax
+// 	cmpl	$429496728, %edi
+// 	seta	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_s32_ne_2147483647 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [2147483647]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i32> = g.srem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_s32_ne_2147483647:
+// 	.cfi_startproc
+// 	imull	$2147483647, %edi, %edi
+// 	incl	%edi
+// 	xorl	%eax, %eax
+// 	cmpl	$2, %edi
+// 	seta	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_u64_eq_3 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [3]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i64> = g.urem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_u64_eq_3:
+// 	.cfi_startproc
+// 	movabsq	$12297829382473034411, %rax
+// 	imulq	%rax, %rdi
+// 	movabsq	$6148914691236517205, %rax
+// 	cmpq	%rax, %rdi
+// 	setbe	%al
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_u64_eq_6 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [6]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i64> = g.urem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_u64_eq_6:
+// 	.cfi_startproc
+// 	movabsq	$12297829382473034411, %rax
+// 	imulq	%rax, %rdi
+// 	rorq	$1, %rdi
+// 	movabsq	$3074457345618258602, %rax
+// 	cmpq	%rax, %rdi
+// 	setbe	%al
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_u64_eq_7 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [7]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i64> = g.urem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_u64_eq_7:
+// 	.cfi_startproc
+// 	movabsq	$7905747460161236407, %rax
+// 	imulq	%rax, %rdi
+// 	movabsq	$2635249153387078802, %rax
+// 	cmpq	%rax, %rdi
+// 	setbe	%al
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_u64_eq_31 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [31]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i64> = g.urem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_u64_eq_31:
+// 	.cfi_startproc
+// 	movabsq	$17256631552825064415, %rax
+// 	imulq	%rax, %rdi
+// 	movabsq	$595056260442243600, %rax
+// 	cmpq	%rax, %rdi
+// 	setbe	%al
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_u64_eq_9223372036854775809 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [-9223372036854775807]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i64> = g.urem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_u64_eq_9223372036854775809:
+// 	.cfi_startproc
+// 	movabsq	$9223372036854775809, %rax
+// 	imulq	%rax, %rdi
+// 	xorl	%eax, %eax
+// 	cmpq	$1, %rdi
+// 	setbe	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_u64_eq_18446744073709551615 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [-1]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i64> = g.urem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_u64_eq_18446744073709551615:
+// 	.cfi_startproc
+// 	imulq	$-1, %rdi, %rdi
+// 	xorl	%eax, %eax
+// 	cmpq	$1, %rdi
+// 	setbe	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_u64_ne_3 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [3]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i64> = g.urem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_u64_ne_3:
+// 	.cfi_startproc
+// 	movabsq	$12297829382473034411, %rax
+// 	imulq	%rax, %rdi
+// 	movabsq	$6148914691236517205, %rax
+// 	cmpq	%rax, %rdi
+// 	seta	%al
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_u64_ne_6 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [6]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i64> = g.urem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_u64_ne_6:
+// 	.cfi_startproc
+// 	movabsq	$12297829382473034411, %rax
+// 	imulq	%rax, %rdi
+// 	rorq	$1, %rdi
+// 	movabsq	$3074457345618258602, %rax
+// 	cmpq	%rax, %rdi
+// 	seta	%al
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_u64_ne_7 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [7]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i64> = g.urem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_u64_ne_7:
+// 	.cfi_startproc
+// 	movabsq	$7905747460161236407, %rax
+// 	imulq	%rax, %rdi
+// 	movabsq	$2635249153387078802, %rax
+// 	cmpq	%rax, %rdi
+// 	seta	%al
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_u64_ne_31 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [31]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i64> = g.urem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_u64_ne_31:
+// 	.cfi_startproc
+// 	movabsq	$17256631552825064415, %rax
+// 	imulq	%rax, %rdi
+// 	movabsq	$595056260442243600, %rax
+// 	cmpq	%rax, %rdi
+// 	seta	%al
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_u64_ne_9223372036854775809 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [-9223372036854775807]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i64> = g.urem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_u64_ne_9223372036854775809:
+// 	.cfi_startproc
+// 	movabsq	$9223372036854775809, %rax
+// 	imulq	%rax, %rdi
+// 	xorl	%eax, %eax
+// 	cmpq	$1, %rdi
+// 	seta	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_u64_ne_18446744073709551615 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [-1]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i64> = g.urem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_u64_ne_18446744073709551615:
+// 	.cfi_startproc
+// 	imulq	$-1, %rdi, %rdi
+// 	xorl	%eax, %eax
+// 	cmpq	$1, %rdi
+// 	seta	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_s64_eq_3 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [3]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i64> = g.srem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_s64_eq_3:
+// 	.cfi_startproc
+// 	movabsq	$12297829382473034411, %rax
+// 	imulq	%rax, %rdi
+// 	movabsq	$3074457345618258602, %rax
+// 	addq	%rax, %rdi
+// 	movabsq	$6148914691236517204, %rax
+// 	cmpq	%rax, %rdi
+// 	setbe	%al
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_s64_eq_neg3 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [-3]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i64> = g.srem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_s64_eq_neg3:
+// 	.cfi_startproc
+// 	movabsq	$12297829382473034411, %rax
+// 	imulq	%rax, %rdi
+// 	movabsq	$3074457345618258602, %rax
+// 	addq	%rax, %rdi
+// 	movabsq	$6148914691236517204, %rax
+// 	cmpq	%rax, %rdi
+// 	setbe	%al
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_s64_eq_6 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [6]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i64> = g.srem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_s64_eq_6:
+// 	.cfi_startproc
+// 	movabsq	$12297829382473034411, %rax
+// 	imulq	%rax, %rdi
+// 	movabsq	$3074457345618258602, %rax
+// 	addq	%rax, %rdi
+// 	rorq	$1, %rdi
+// 	cmpq	%rax, %rdi
+// 	setbe	%al
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_s64_eq_neg10 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [-10]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i64> = g.srem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_s64_eq_neg10:
+// 	.cfi_startproc
+// 	movabsq	$14757395258967641293, %rax
+// 	imulq	%rax, %rdi
+// 	movabsq	$1844674407370955160, %rax
+// 	addq	%rax, %rdi
+// 	rorq	$1, %rdi
+// 	cmpq	%rax, %rdi
+// 	setbe	%al
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_s64_eq_9223372036854775807 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [9223372036854775807]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i64> = g.srem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_s64_eq_9223372036854775807:
+// 	.cfi_startproc
+// 	movabsq	$9223372036854775807, %rax
+// 	imulq	%rax, %rdi
+// 	incq	%rdi
+// 	xorl	%eax, %eax
+// 	cmpq	$2, %rdi
+// 	setbe	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_s64_ne_3 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [3]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i64> = g.srem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_s64_ne_3:
+// 	.cfi_startproc
+// 	movabsq	$12297829382473034411, %rax
+// 	imulq	%rax, %rdi
+// 	movabsq	$3074457345618258602, %rax
+// 	addq	%rax, %rdi
+// 	movabsq	$6148914691236517204, %rax
+// 	cmpq	%rax, %rdi
+// 	seta	%al
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_s64_ne_neg3 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [-3]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i64> = g.srem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_s64_ne_neg3:
+// 	.cfi_startproc
+// 	movabsq	$12297829382473034411, %rax
+// 	imulq	%rax, %rdi
+// 	movabsq	$3074457345618258602, %rax
+// 	addq	%rax, %rdi
+// 	movabsq	$6148914691236517204, %rax
+// 	cmpq	%rax, %rdi
+// 	seta	%al
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_s64_ne_6 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [6]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i64> = g.srem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_s64_ne_6:
+// 	.cfi_startproc
+// 	movabsq	$12297829382473034411, %rax
+// 	imulq	%rax, %rdi
+// 	movabsq	$3074457345618258602, %rax
+// 	addq	%rax, %rdi
+// 	rorq	$1, %rdi
+// 	cmpq	%rax, %rdi
+// 	seta	%al
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_s64_ne_neg10 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [-10]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i64> = g.srem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_s64_ne_neg10:
+// 	.cfi_startproc
+// 	movabsq	$14757395258967641293, %rax
+// 	imulq	%rax, %rdi
+// 	movabsq	$1844674407370955160, %rax
+// 	addq	%rax, %rdi
+// 	rorq	$1, %rdi
+// 	cmpq	%rax, %rdi
+// 	seta	%al
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_s64_ne_9223372036854775807 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [9223372036854775807]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i64> = g.srem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_s64_ne_9223372036854775807:
+// 	.cfi_startproc
+// 	movabsq	$9223372036854775807, %rax
+// 	imulq	%rax, %rdi
+// 	incq	%rdi
+// 	xorl	%eax, %eax
+// 	cmpq	$2, %rdi
+// 	seta	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_shared {
+  ^entry(%0:state, %x:llvm<i32>, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [7]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i32> = g.urem %x, %2, %3
+    %4:state = g.store %r, %p, %0
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %4, %v
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// divisible_shared:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	incq	%rax
+// 	imulq	$1227133513, %rax, %rax
+// 	shrq	$33, %rax
+// 	imull	$7, %eax, %eax
+// 	subl	%eax, %edi
+// 	movl	%edi, (%rsi)
+// 	xorl	%eax, %eax
+// 	testl	%edi, %edi
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_freeze {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [10]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i64> = g.srem %x, %2, %3
+    %f:llvm<i64> = g.freeze %r
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %f, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// divisible_freeze:
+// 	.cfi_startproc
+// 	movabsq	$7378697629483820647, %rax
+// 	imulq	%rdi
+// 	movq	%rdx, %rax
+// 	shrq	$63, %rax
+// 	sarq	$2, %rdx
+// 	addq	%rax, %rdx
+// 	imulq	$10, %rdx, %rdx
+// 	subq	%rdx, %rdi
+// 	testq	%rdi, %rdi
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_variable {
+  ^entry(%0:state, %x:llvm<i32>, %d:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %r:llvm<i32>, %2:state = g.urem %x, %d, %0
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    g.return
+    > ^exit %2, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// divisible_variable:
+// 	.cfi_startproc
+// 	xorl	%edx, %edx
+// 	movl	%edi, %eax
+// 	divl	%esi
+// 	testl	%edx, %edx
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_narrow {
+  ^entry(%0:state, %x:llvm<i16>):
+    %1:llvm<i16> = g.iconst [0]
+    %2:llvm<i16> = g.iconst [7]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i16> = g.urem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// divisible_narrow:
+// 	.cfi_startproc
+// 	movzwl	%di, %edi
+// 	imulq	$74899, %rdi, %rax
+// 	shrq	$19, %rax
+// 	imull	$7, %eax, %eax
+// 	subl	%eax, %edi
+// 	testw	%di, %di
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_reversed {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [3]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i32> = g.urem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %1, %r
+    %v:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divisible_reversed:
+// 	.cfi_startproc
+// 	imull	$-1431655765, %edi, %edi
+// 	xorl	%eax, %eax
+// 	cmpl	$1431655765, %edi
+// 	setbe	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_branch {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i32> = g.iconst [23]
+    %2:llvm<i32> = g.iconst [17]
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<i64> = g.iconst [-6]
+    %5:state = g.arbitrary [state]
+    %r:llvm<i64> = g.srem %x, %4, %5
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %3
+    g.br [probabilities=(0x50000000, 0x30000000)] %c
+    > ^no %0
+    > ^yes %0
+  ^yes(%6:state):
+    g.return
+    > ^exit %6, %2
+  ^no(%7:state):
+    g.return
+    > ^exit %7, %1
+  ^exit(%8:state, %9:llvm<i32>):
+}
+// ```output
+// divisible_branch:
+// 	.cfi_startproc
+// 	movabsq	$12297829382473034411, %rax
+// 	imulq	%rax, %rdi
+// 	movabsq	$3074457345618258602, %rax
+// 	addq	%rax, %rdi
+// 	rorq	$1, %rdi
+// 	cmpq	%rax, %rdi
+// 	jbe	.LBB49_2
+// 	movl	$23, %eax
+// 	retq
+// .LBB49_2:
+// 	movl	$17, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_cross_block {
+  ^entry(%0:state, %x:llvm<i32>, %take:llvm<i1>):
+    %1:llvm<i1> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i32> = g.iconst [7]
+    %4:state = g.arbitrary [state]
+    %r:llvm<i32> = g.urem %x, %3, %4
+    g.br [probabilities=(0x40000000, 0x40000000)] %take
+    > ^test %0
+    > ^exit %0
+  ^test(%5:state):
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %2
+    g.return
+    > ^abi_exit %5, %c
+  ^exit(%6:state):
+    g.return
+    > ^abi_exit %6, %1
+  ^abi_exit(%7:state, %8:llvm<i1>):
+}
+// ```output
+// divisible_cross_block:
+// 	.cfi_startproc
+// 	testb	$1, %sil
+// 	jne	.LBB50_2
+// 	xorl	%eax, %eax
+// 	retq
+// .LBB50_2:
+// 	movl	%edi, %eax
+// 	incq	%rax
+// 	imulq	$1227133513, %rax, %rax
+// 	shrq	$33, %rax
+// 	imull	$7, %eax, %eax
+// 	subl	%eax, %edi
+// 	testl	%edi, %edi
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_power_two {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [-8]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i64> = g.srem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// divisible_power_two:
+// 	.cfi_startproc
+// 	testq	%rdi, %rdi
+// 	leaq	7(%rdi), %rax
+// 	cmovnsq	%rdi, %rax
+// 	andq	$-8, %rax
+// 	subq	%rax, %rdi
+// 	testq	%rdi, %rdi
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_one {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    %3:state = g.arbitrary [state]
+    %r:llvm<i32> = g.urem %x, %2, %3
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// divisible_one:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	subl	%edi, %eax
+// 	testl	%eax, %eax
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @divisible_zero {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %r:llvm<i32>, %3:state = g.urem %x, %2, %0
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    g.return
+    > ^exit %3, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// divisible_zero:
+// 	.cfi_startproc
+// 	xorl	%edx, %edx
+// 	movl	%edi, %eax
+// 	divl	%edx
+// 	testl	%edx, %edx
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```

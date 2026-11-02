@@ -1193,6 +1193,38 @@ for one variable, which it does, where llc calls again.
   Vector divisions by constants run this scalar expansion per lane.
   `test/x86/arith/division_by_constant.mi` shows the sequences, and
   `test/x86/arith/cg.division_by_constant.t` checks every form against llc's build.
+- **Constant divisibility** (`_isel_divisibility_flags()`): a full-width
+  scalar `urem` or `srem` whose sole data user is an equality/inequality
+  against zero in the same block does not need a quotient or remainder.
+  `divisibility_test()` in `isel/magic_division.py` writes the divisor's
+  magnitude as `odd * 2^k`, inverts `odd` modulo `2^width`, and tests
+  `ror(x * inverse + bias, k) <= limit` with an unsigned comparison. All
+  arithmetic before the comparison wraps at the dividend width. Unsigned
+  multiples have quotient indices from zero through `MAX / |d|`, so their
+  bias is zero. Signed multiples have indices from
+  `-floor(2^(width-1) / |d|)` through
+  `floor((2^(width-1)-1) / |d|)`; adding the magnitude of the lower index
+  times `2^k` moves that interval to zero. Rotation divides those aligned
+  values by `2^k` and places nonzero low bits outside the accepted interval.
+  Negative divisors have the same multiples. Equality uses BELOW_EQUAL and
+  inequality ABOVE, for branches, selects and materialized booleans.
+  Immediate multiply/add constants are used when the encoding fits;
+  otherwise the existing register constant materializer supplies them.
+
+  The selector accepts only native full-width scalar values, a nonzero
+  non-power-of-two divisor of magnitude above one, and a remainder not
+  selected already. Shared data results, cross-block uses, freeze and narrow
+  logical values retain ordinary remainder lowering. The accepted operation
+  cannot trap, so its state is forwarded without inventing a replacement
+  remainder value. Zero divisors retain division and unit/power-of-two
+  divisors retain their existing simplifications. LLVM's
+  [`buildUREMEqFold`/`buildSREMEqFold`](https://llvm.googlesource.com/llvm-project/+/8b6e1dc924fd3c35670b46d744091d2f7ce94c5f/llvm/lib/CodeGen/SelectionDAG/TargetLowering.cpp)
+  apply the same inverse/rotate/range identity from Hacker's Delight.
+  Fresh IR and MIR in `test/x86/arith/divisibility*` guard the accepted
+  patterns and boundaries; a literal-oracle runtime checker exercises
+  signed extrema, negative and even divisors, large unsigned divisors and
+  reversed comparisons/branch consumers. `test/unit/test_divisibility.py`
+  exhaustively checks the arithmetic identity at small widths.
 - **Shifts** take an immediate count modulo the width, or a variable count.
   Under BMI2, variable shifts use `shlx`/`shrx`/`sarx`: separate destination,
   a general register for the count, and no EFLAGS clobber. Otherwise the

@@ -508,19 +508,22 @@ doc/benchmark_log.md.
 ## Division by constants: what is left
 
 `_divide_by_constant()` replaces every division and remainder by a non-zero
-constant (see doc/x86_isel.md). Not done yet:
+constant (see doc/x86_isel.md). Full-width scalar divisibility tests now
+replace private same-block `urem`/`srem` tested equal or unequal to zero
+with an inverse multiply, signed bias where needed, optional rotate and
+unsigned range compare. Shared, already selected, cross-block, frozen and
+narrow remainders retain ordinary lowering; extending that boundary needs
+separate profitability/state reasoning. Zero divisors, unit divisors and
+powers of two keep their existing paths. See `isel/magic_division.py`,
+`test/x86/arith/divisibility_asm.mi` and doc/x86_isel.md.
+
+Not done yet:
 
 - **Remainder directly** (Lemire, Kaser, Kurz, "Faster Remainder by Direct
   Computation", 2019): for a 32-bit `urem` without a use of the quotient,
   `r = mulhi64(lowbits64(c * x), d)` with `c = ceil(2^64 / d)`, two multiplies
   and no subtraction; measured up to 25-30% faster than the quotient route.
   Not practical at 64 bits, where it needs 128-bit fractions.
-- **Divisibility tests**: `x % d == 0` is `x * inverse(d) <= limit` for odd
-  `d` (with a rotate for even ones), or Lemire's `(c * x mod 2^N) < c`; both
-  replace the remainder altogether. LLVM does this in its backend too
-  (`TargetLowering::buildUREMEqFold`/`buildSREMEqFold`, from `SimplifySetCC`),
-  not in the IR passes, so the input keeps the `urem`/`srem` and `icmp`. A
-  comparison pattern, in `_isel_icmp_flags()`.
 - **Packed vector division by different divisors**: one constant in every
   lane is packed (`select_constant_divrem()`); different ones per lane go
   lane by lane. LLVM uses per-lane magic numbers, and for the

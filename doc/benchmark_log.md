@@ -48,6 +48,124 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-11-02: constant divisibility comparisons, focused lead from c4bef629
+
+Base `c4bef629`, candidate on `codex11_leads_divisibility`; CPU **AMD
+EPYC-Genoa Processor**, `--march native` (`znver4`), LLVM 23.1.0.
+Chosen alongside packed comparison loads because these are general local
+selection leads with clear llc gaps and bounded scope. This branch contains
+only divisibility; neither lead changes allocation or LSR.
+
+**Root cause and llc comparison.** A remainder tested only equal/unequal to
+zero still computed its quotient, multiplied it by the divisor, subtracted
+that from the dividend and tested the remainder. The native zlib `inflate`
+header check emitted `mulxq; imulq $31; subq; testq; je`. Candidate instead
+uses a low product by the modular inverse and an unsigned range test:
+
+```asm
+# candidate, after forming the header dividend in rax
+movabsq $17256631552825064415, %rdx
+imulq %rdx, %rax
+movabsq $595056260442243600, %rdx
+cmpq %rdx, %rax
+jbe .LBB6_246
+# llc, same input IR: inverse in rdx, dividend in rcx
+imulq %rcx, %rdx
+movabsq $595056260442243601, %rcx
+cmpq %rcx, %rdx
+jb .LBB6_445
+```
+
+The unsigned inclusive bound and llc's strict bound are equivalent. The
+real `HUF_compress1X_usingCTable_internal` signed remainder by 10 becomes
+`imull $-858993459; addl $429496728; rorl $1; cmpl $429496728; jbe`.
+llc uses the same inverse/bias/range identity with `rorxl` and a strict bound
+one above ours. The standalone fresh `urem i32 x,31 == 0` probe falls from
+9 to 4 instructions and matches llc's instruction count; the signed `srem
+i64 x,-10 != 0` probe falls from 11 to 8, also matching llc's count.
+
+The new target-neutral `divisibility_test()` derives inverse, bias, rotate
+and bound; the comparison selector emits native arithmetic and forwards the
+nontrapping remainder state. Shared, already selected, frozen, cross-block
+and narrow remainders keep their old lowering. Zero, unit and power-of-two
+divisors retain the existing paths. Algorithm/proof and LLVM reference:
+doc/x86_isel.md and the helper's docstring.
+
+**Static guard, no workload execution.** Same fixed 180 cached files as
+the packed comparison lead: all 27 zstd, 12 zlib, 8 bzip2, 26 function-suite
+units and the 107 smallest SPEC-redist units by IR size. 1173 functions
+compared: 176 assembly files byte-identical, 4 files differ; 4 functions
+change, all shorter and none longer. Static instructions 262,460 → 262,424
+(-36), explicit RSP accesses 47,188 → 47,190 (+2), jumps stay 9,333.
+The extra RSP accesses are stores in `WriteProfile`. Complete changed list:
+
+| Source | Function | Base static | Candidate static | Delta |
+|---|---|---:|---:|---:|
+| `huf_compress.c` | `HUF_compress1X_usingCTable_internal` | 1,483 | 1,456 | -27 |
+| `emulation.c` | `WriteProfile` | 408 | 405 | -3 |
+| `gsi.c` | `GSIAddKeyToIndex` | 66 | 61 | -5 |
+| `inflate.c` | `inflate` | 2,929 | 2,928 | -1 |
+
+The selected hmmer build also contains `hmmcalibrate`, outside that fixed
+cache selection. A focused extra-unit assembly comparison against base and
+llc shows 719 → 715 instructions (-4; llc 671), RSP accesses stay 156 and
+jumps 27. Its sole function changes, so across the 181 files actually
+compared there are 1174 functions, 176 byte-identical files and 5 changed
+functions, all shorter: total instructions 263,179 → 263,139 (-40),
+RSP accesses 47,344 → 47,346, jumps 9,360. This completes the changed-function
+list beyond the fixed-cache table; no other function in that unit exists.
+
+**Focused DynamoRIO measurement.** Fresh state
+`/root/bench_state_codex11_divisibility`, two-checkout mode,
+`--march native -c base=llpc:../codex11_leads2_base -c new=llpc:.`,
+`-e '' --profile-summary --summary-top 0 --exact`, selecting only
+`zstd/test`, `zlib/inflate` and `spec/456.hmmer/test.bombesin`.
+Sources are compilerbench's pinned zstd 1.5.7, zlib 1.3.2 and SPEC-redist
+hmmer builds. All 6 configuration/reference checks and profiles pass.
+No timing, default selection or broad workload run. Main-executable totals,
+including executed alignment padding:
+
+| Program | Base instructions | Candidate instructions | Delta |
+|---|---:|---:|---:|
+| `zstd/test` | 5,668,530,618 | 5,668,528,613 | -2,005 |
+| `zlib/inflate` | 30,924,107,089 | 30,924,106,909 | -180 |
+| `spec/456.hmmer/test.bombesin` | 13,562,564,124 | 13,562,564,120 | -4 |
+
+All dynamically changed functions:
+
+| Function | Base instructions | Candidate instructions | Delta |
+|---|---:|---:|---:|
+| `HUF_compress1X_usingCTable_internal` | 12,849,827 | 12,847,822 | -2,005 |
+| `inflate` | 15,318,620,520 | 15,318,620,340 | -180 |
+| `hmmcalibrate` | 1,950,674 | 1,950,670 | -4 |
+
+**Functions longer, per program: none** in zstd, zlib or hmmer; each has
+positive-delta total 0. `HUF_compress1X_usingCTable_internal` includes
+executed padding 822 → 795 (-27), so its nonpadding delta is -1,978.
+`inflate` has no executed padding and `hmmcalibrate` retains 1 padding
+instruction. `WriteProfile` and `GSIAddKeyToIndex` are not exercised here.
+These workload gains are small: the divisibility checks are mostly cold;
+this is a general code-selection improvement, not a measured timing claim.
+
+**Correctness and artifacts.** Fresh LLVM IR/captured MIR cover unsigned and
+signed equality/inequality, negative and even divisors, large unsigned
+constants, shared/frozen/variable/narrow/cross-block remainders and special
+zero/unit/power-of-two divisors. Runtime literal oracles check 44 arithmetic
+cases plus reversed comparison and branch consumers over 215 boundary and
+pseudorandom inputs. Named failures go through `check`/`puts`; both test and
+checker are compiled by `cg_test.py`. Arithmetic identity tests exhaust all
+values/divisors for widths 3, 4, 5 and 8, signed and unsigned. The existing
+vector legalization test correctly picks up the scalarized divisibility
+pattern; its generated expectations were reviewed and updated.
+Lint passes; full `scripts/test.sh`: 9460 passed, 526 skipped.
+
+Artifacts in `/root/bench_reports_keep/codex11_leads2/divisibility/` include
+cached IR manifests, complete assembly, changed-function JSON, exact static
+and dynamic summaries, retained instruction-row CSVs with padding summaries,
+llc comparisons and validation logs. The task state is deleted after
+preserving this evidence. Design notes carry the algorithm only; measurements
+are recorded here.
+
 ## 2026-11-02: constant-shift ZF/SF reuse, focused lead from 8c3b11e0
 
 Base `8c3b11e0`, candidate on `codex11_leads_shift_flags`; CPU **AMD

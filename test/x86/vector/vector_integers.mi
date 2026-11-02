@@ -4195,35 +4195,31 @@ func @urem32_2 {
 //     %12:x.eflags = x.CMP32ri [7] %23:x.gr64<sub_32bit>
 //     %13:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %12:x.eflags
 //     %14:x.gr64<sub_32bit> = x.MOVZX32rr8 %13:x.gr64<sub_8bit>
-//     %15:x.gr64<sub_32bit>, %16:x.eflags = x.AND32rr %27:x.gr64<sub_32bit>, %30:x.gr64<sub_32bit>
-//     %17:x.eflags = x.CMP32ri [967] %39:x.gr64<sub_32bit>
+//     %15:x.gr64<sub_32bit>, %16:x.eflags = x.AND32rr %31:x.gr64<sub_32bit>, %34:x.gr64<sub_32bit>
+//     %17:x.eflags = x.CMP32ri [967] %43:x.gr64<sub_32bit>
 //     %18:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %17:x.eflags
 //     %19:x.gr64<sub_32bit> = x.MOVZX32rr8 %18:x.gr64<sub_8bit>
 //     %20:state, %21:x.gr64<sub_32bit> = x.MOV32rm [@urem32_2.in@RIPREL +12] %22:state
 //     %22:state = g.arbitrary [state]
 //     %23:x.gr64<sub_32bit>, %24:x.eflags = x.AND32ri [7] %21:x.gr64<sub_32bit>
-//     %25:x.eflags = x.TEST32rr %50:x.gr64<sub_32bit>, %50:x.gr64<sub_32bit>
-//     %26:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %25:x.eflags
-//     %27:x.gr64<sub_32bit> = x.MOVZX32rr8 %26:x.gr64<sub_8bit>
-//     %28:x.eflags = x.TEST32rr %54:x.gr64<sub_32bit>, %54:x.gr64<sub_32bit>
-//     %29:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %28:x.eflags
-//     %30:x.gr64<sub_32bit> = x.MOVZX32rr8 %29:x.gr64<sub_8bit>
-//     %31:state, %32:x.gr64<sub_32bit> = x.MOV32rm [@urem32_2.in@RIPREL +8] %22:state
-//     %33:x.gr64, %34:x.eflags = x.IMUL64rri32 [458129845] %32:x.gr64
-//     %35:x.gr64, %36:x.eflags = x.SHR64ri [39] %33:x.gr64
-//     %37:x.gr64<sub_32bit>, %38:x.eflags = x.IMUL32rri [1200] %35:x.gr64<sub_32bit>
-//     %39:x.gr64<sub_32bit>, %40:x.eflags = x.SUB32rr %32:x.gr64<sub_32bit>, %37:x.gr64<sub_32bit>
-//     %41:state, %42:x.gr64<sub_32bit> = x.MOV32rm [@urem32_2.in@RIPREL] %22:state
-//     %43:x.gr64<sub_32bit> = x.MOV32ri [2147483649]
-//     %44:x.gr64, %45:x.eflags = x.IMUL64rr %42:x.gr64, %43:x.gr64
-//     %46:x.gr64, %47:x.eflags = x.SHR64ri [63] %44:x.gr64
-//     %48:x.gr64<sub_32bit>, %49:x.eflags = x.IMUL32rri [4294967295] %46:x.gr64<sub_32bit>
-//     %50:x.gr64<sub_32bit>, %51:x.eflags = x.SUB32rr %42:x.gr64<sub_32bit>, %48:x.gr64<sub_32bit>
-//     %52:state, %53:x.gr64<sub_32bit> = x.MOV32rm [@urem32_2.in@RIPREL +4] %22:state
-//     %54:x.gr64<sub_32bit>, %55:x.eflags = x.SUB32rr %53:x.gr64<sub_32bit>, %53:x.gr64<sub_32bit>
+//     %25:state, %26:x.gr64<sub_32bit> = x.MOV32rm [@urem32_2.in@RIPREL] %22:state
+//     %27:x.gr64<sub_32bit>, %28:x.eflags = x.IMUL32rri [-1] %26:x.gr64<sub_32bit>
+//     %29:x.eflags = x.CMP32ri [1] %27:x.gr64<sub_32bit>
+//     %30:x.gr64<sub_8bit> = x.SETCCr [$x.below_equal] %29:x.eflags
+//     %31:x.gr64<sub_32bit> = x.MOVZX32rr8 %30:x.gr64<sub_8bit>
+//     %32:x.eflags = x.TEST32rr %47:x.gr64<sub_32bit>, %47:x.gr64<sub_32bit>
+//     %33:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %32:x.eflags
+//     %34:x.gr64<sub_32bit> = x.MOVZX32rr8 %33:x.gr64<sub_8bit>
+//     %35:state, %36:x.gr64<sub_32bit> = x.MOV32rm [@urem32_2.in@RIPREL +8] %22:state
+//     %37:x.gr64, %38:x.eflags = x.IMUL64rri32 [458129845] %36:x.gr64
+//     %39:x.gr64, %40:x.eflags = x.SHR64ri [39] %37:x.gr64
+//     %41:x.gr64<sub_32bit>, %42:x.eflags = x.IMUL32rri [1200] %39:x.gr64<sub_32bit>
+//     %43:x.gr64<sub_32bit>, %44:x.eflags = x.SUB32rr %36:x.gr64<sub_32bit>, %41:x.gr64<sub_32bit>
+//     %45:state, %46:x.gr64<sub_32bit> = x.MOV32rm [@urem32_2.in@RIPREL +4] %22:state
+//     %47:x.gr64<sub_32bit>, %48:x.eflags = x.SUB32rr %46:x.gr64<sub_32bit>, %46:x.gr64<sub_32bit>
 //     x.RET64
 //     > ^exit %0, %8, %1, %2, %3, %4, %5, %6, %7
-//   ^exit(%56:state, %57:x.rax, %58:x.rsp, %59:x.rbx, %60:x.rbp, %61:x.r12, %62:x.r13, %63:x.r14, %64:x.r15):
+//   ^exit(%49:state, %50:x.rax, %51:x.rsp, %52:x.rbx, %53:x.rbp, %54:x.r12, %55:x.r13, %56:x.r14, %57:x.r15):
 // }
 // ```
 // Guard sdiv32_0: sdiv <4 x i32> %v, <i32 1, i32 1000, i32 1100, i32 7>;
@@ -5014,25 +5010,21 @@ func @urem64_2 {
 // func @urem64_2 {
 //   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
-//     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
-//     %10:x.eflags = x.TEST64rr %27:x.gr64, %27:x.gr64
-//     %11:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %10:x.eflags
-//     %12:x.gr64<sub_32bit> = x.MOVZX32rr8 %11:x.gr64<sub_8bit>
-//     %13:x.eflags = x.TEST64rr %31:x.gr64, %31:x.gr64
-//     %14:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %13:x.eflags
-//     %15:x.gr64<sub_32bit> = x.MOVZX32rr8 %14:x.gr64<sub_8bit>
-//     %16:state, %17:x.gr64 = x.MOV64rm [@urem64_2.in@RIPREL] %18:state
-//     %18:state = g.arbitrary [state]
-//     %19:x.rax, %20:x.rdx, %21:x.eflags = x.MUL64r %17:x.rax, %22:x.gr64
-//     %22:x.gr64 = x.MOV64ri [9223372036854775809]
-//     %23:x.gr64, %24:x.eflags = x.SHR64ri [63] %20:x.gr64
-//     %25:x.gr64, %26:x.eflags = x.IMUL64rri32 [-1] %23:x.gr64
-//     %27:x.gr64, %28:x.eflags = x.SUB64rr %17:x.gr64, %25:x.gr64
-//     %29:state, %30:x.gr64 = x.MOV64rm [@urem64_2.in@RIPREL +8] %18:state
-//     %31:x.gr64, %32:x.eflags = x.SUB64rr %30:x.gr64, %30:x.gr64
+//     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %17:x.gr64<sub_32bit>, %20:x.gr64<sub_32bit>
+//     %10:state, %11:x.gr64 = x.MOV64rm [@urem64_2.in@RIPREL] %12:state
+//     %12:state = g.arbitrary [state]
+//     %13:x.gr64, %14:x.eflags = x.IMUL64rri32 [-1] %11:x.gr64
+//     %15:x.eflags = x.CMP64ri32 [1] %13:x.gr64
+//     %16:x.gr64<sub_8bit> = x.SETCCr [$x.below_equal] %15:x.eflags
+//     %17:x.gr64<sub_32bit> = x.MOVZX32rr8 %16:x.gr64<sub_8bit>
+//     %18:x.eflags = x.TEST64rr %23:x.gr64, %23:x.gr64
+//     %19:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %18:x.eflags
+//     %20:x.gr64<sub_32bit> = x.MOVZX32rr8 %19:x.gr64<sub_8bit>
+//     %21:state, %22:x.gr64 = x.MOV64rm [@urem64_2.in@RIPREL +8] %12:state
+//     %23:x.gr64, %24:x.eflags = x.SUB64rr %22:x.gr64, %22:x.gr64
 //     x.RET64
 //     > ^exit %0, %8, %1, %2, %3, %4, %5, %6, %7
-//   ^exit(%33:state, %34:x.rax, %35:x.rsp, %36:x.rbx, %37:x.rbp, %38:x.r12, %39:x.r13, %40:x.r14, %41:x.r15):
+//   ^exit(%25:state, %26:x.rax, %27:x.rsp, %28:x.rbx, %29:x.rbp, %30:x.r12, %31:x.r13, %32:x.r14, %33:x.r15):
 // }
 // ```
 // Guard sdiv64_0: sdiv <2 x i64> %v, <i64 1, i64 1000>; preserve matching
