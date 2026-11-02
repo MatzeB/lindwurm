@@ -1,0 +1,64 @@
+//! The x86 preparation operations of generic MIR (Python's `x86/generic_ops.py`): scalar
+//! floating-point helpers that keep their types until selection. They have no properties and are
+//! pure; their constants pass through ordinary legalization.
+//!
+//! `float_neg` and `float_abs` carry their bit mask as operand 1, as does `float_sign`, which
+//! keeps only the sign bit; `float_or` joins the bits of its two operands, which a copysign puts
+//! together. `fptoui64` carries its 2**63 threshold in operand 1.
+use super::generic::{GENERIC_OP_COUNT, GenericTrait};
+use crate::ir::{OpId, OperationName};
+
+/// Namespace of the x86 dialect.
+pub const NAMESPACE: &str = "x86";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum X86Op {
+    FloatNeg,
+    FloatAbs,
+    FloatSign,
+    FloatOr,
+    FpToUi64,
+}
+
+const ALL: [X86Op; 5] = [
+    X86Op::FloatNeg,
+    X86Op::FloatAbs,
+    X86Op::FloatSign,
+    X86Op::FloatOr,
+    X86Op::FpToUi64,
+];
+
+impl X86Op {
+    pub fn spelling(self) -> &'static str {
+        match self {
+            Self::FloatNeg => "float_neg",
+            Self::FloatAbs => "float_abs",
+            Self::FloatSign => "float_sign",
+            Self::FloatOr => "float_or",
+            Self::FpToUi64 => "fptoui64",
+        }
+    }
+    /// The opcode's id in a MIR context: after the generic ones.
+    pub fn id(self) -> OpId {
+        OpId::from_index(GENERIC_OP_COUNT + self as usize)
+    }
+    pub fn from_id(id: OpId) -> Option<Self> {
+        ALL.get(id.index().checked_sub(GENERIC_OP_COUNT)?).copied()
+    }
+    pub fn from_spelling(spelling: &str) -> Option<Self> {
+        ALL.into_iter().find(|op| op.spelling() == spelling)
+    }
+}
+
+/// Register the x86 opcodes, right after the generic ones.
+pub fn register_x86_ops<T, B>(context: &mut crate::ir::Context<T, B>) {
+    assert_eq!(context.registered_ops(), GENERIC_OP_COUNT, "x86 opcodes follow the generic ones");
+    for op in ALL {
+        let name = OperationName::new(op.spelling())
+            .in_namespace(NAMESPACE)
+            .with_trait(GenericTrait::MiOperation.to_trait());
+        let id = context.register(name);
+        debug_assert_eq!(id, op.id());
+    }
+}

@@ -43,11 +43,25 @@ pub(super) fn format_data(value: &DataValue) -> String {
         ),
     }
 }
+/// Whether the function has an operation of the x86 dialect.
+fn uses_x86(context: &Context, function: &MIFunction) -> bool {
+    function.blocks(context).iter().any(|&b| {
+        context
+            .block(b)
+            .operations()
+            .iter()
+            .any(|&o| super::x86_ops::X86Op::from_id(context.operation(o).name).is_some())
+    })
+}
 /// The `[...]` entries of an operation, as Python's generic printer writes them.
 fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -> Vec<String> {
     use generic::{GenericProps, SPECIAL_CALLS};
     let op = context.operation(o);
-    let generic_op = GenericOp::from_id(op.name).expect("generic operation");
+    let Some(generic_op) = GenericOp::from_id(op.name) else {
+        // x86 preparation operations have no attributes.
+        let _ = p;
+        return Vec::new();
+    };
     let operand_type = |index: usize| {
         op.operands()
             .get(index)
@@ -268,7 +282,9 @@ pub fn print_function(context: &Context, function: &MIFunction) -> String {
                     .join(", ");
                 write!(out, "{results} = ").unwrap();
             }
-            write!(out, "g.{}", context.op_name(op.name).name).unwrap();
+            let name = context.op_name(op.name);
+            let alias = if name.namespace.as_deref() == Some(super::x86_ops::NAMESPACE) { "x" } else { "g" };
+            write!(out, "{alias}.{}", name.name).unwrap();
             let p = op
                 .properties::<OperationProperties>()
                 .expect("MIR operation properties");
@@ -389,6 +405,9 @@ pub fn print_file(module: &Module) -> String {
             .any(|&b| !module.context.block(b).operations().is_empty())
     }) {
         out.push_str("g = import generic\n");
+    }
+    if module.functions.iter().any(|f| uses_x86(&module.context, f)) {
+        out.push_str("x = import x86\n");
     }
     for f in &module.functions {
         out.push_str(&print_function(&module.context, f));
@@ -580,6 +599,7 @@ pub struct FilePrinter {
     extra: Vec<crate::llvm_ir::ValueId>,
     started: bool,
     imported: bool,
+    x86_imported: bool,
 }
 
 impl FilePrinter {
@@ -596,6 +616,7 @@ impl FilePrinter {
                 extra,
                 started: false,
                 imported: false,
+                x86_imported: false,
             },
             header,
         )
@@ -626,6 +647,10 @@ impl FilePrinter {
         if has_operations && !self.imported {
             out.push_str("g = import generic\n");
             self.imported = true;
+        }
+        if !self.x86_imported && uses_x86(&module.context, function) {
+            out.push_str("x = import x86\n");
+            self.x86_imported = true;
         }
         out.push_str(&print_function(&module.context, function));
         out

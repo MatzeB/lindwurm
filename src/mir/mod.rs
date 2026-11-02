@@ -8,6 +8,7 @@ mod print;
 mod scan;
 pub mod state;
 mod verify;
+pub mod x86_ops;
 use crate::ir::{self, BlockId, OperandId, OperandOwner, OperationId, RegionId, Trait, ValueId};
 pub use generic::{GenericOp, GenericProps};
 pub use llvm_type::LlvmType;
@@ -147,6 +148,7 @@ pub type Context = ir::Context<Type, BlockProperties>;
 pub fn new_context() -> Context {
     let mut context = Context::new();
     generic::register_generic_ops(&mut context);
+    x86_ops::register_x86_ops(&mut context);
     context
 }
 

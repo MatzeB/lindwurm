@@ -577,16 +577,26 @@ impl<'a> Parser<'a> {
         let Some((alias, mnemonic)) = spelling.split_once('.') else {
             return Err(self.error("operation requires an imported dialect alias, e.g. g.add"));
         };
-        if self.aliases.get(alias).map(String::as_str) != Some("generic") {
-            return Err(self.error(format!("unknown or unsupported dialect alias '{alias}'")));
-        }
-        let generic_op = GenericOp::from_spelling(mnemonic)
-            .ok_or_else(|| self.error(format!("unknown generic operation '{mnemonic}'")))?;
-        let properties = self.attributes(generic_op)?;
-        let op = self
-            .module
-            .context
-            .add_operation(block, generic_op.id(), properties);
+        let dialect = self.aliases.get(alias).map(String::as_str);
+        let (opcode, properties) = match dialect {
+            Some("generic") => {
+                let generic_op = GenericOp::from_spelling(mnemonic)
+                    .ok_or_else(|| self.error(format!("unknown generic operation '{mnemonic}'")))?;
+                (generic_op.id(), self.attributes(generic_op)?)
+            }
+            Some("x86") => {
+                let x86_op = super::x86_ops::X86Op::from_spelling(mnemonic)
+                    .ok_or_else(|| self.error(format!("unknown x86 operation '{mnemonic}'")))?;
+                (
+                    x86_op.id(),
+                    OperationProperties::new(GenericProps::Plain(generic::Plain)),
+                )
+            }
+            _ => {
+                return Err(self.error(format!("unknown or unsupported dialect alias '{alias}'")));
+            }
+        };
+        let op = self.module.context.add_operation(block, opcode, properties);
         if let Some(properties) = self
             .module
             .context
@@ -980,7 +990,7 @@ impl<'a> Parser<'a> {
                     return Err(self.error("expected import"));
                 }
                 let dialect = self.name()?;
-                if dialect != "generic" {
+                if dialect != "generic" && dialect != "x86" {
                     return Err(self.error(format!("dialect '{dialect}' is outside this phase")));
                 }
                 if self.aliases.insert(alias, dialect).is_some() {

@@ -100,7 +100,9 @@ impl MIFunction {
                 let op = c.operation(o);
                 let ctx = format!("{ctx}, g.{}", c.op_name(op.name).name);
                 let Some(generic_op) = GenericOp::from_id(op.name) else {
-                    report(&mut errors, &ctx, "only generic operations are supported");
+                    if super::x86_ops::X86Op::from_id(op.name).is_none() {
+                        report(&mut errors, &ctx, "only generic and x86 operations are supported");
+                    }
                     continue;
                 };
                 let Some(p) = op.properties::<OperationProperties>() else {
