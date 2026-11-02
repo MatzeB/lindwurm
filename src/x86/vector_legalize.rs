@@ -1,6 +1,9 @@
 //! `legalize_x86_vectors` (Python's `x86/isel/vector_legalize.py`), as far as it is ported:
 //! vector masks as integer lanes.
+use super::features::{FeatureSSE41, Features};
+use super::integer_minmax::{expands_abs, expands_minmax, packed_minmax};
 use super::policy::X86Policy;
+use super::vector_policy::{TypeAction, X86VectorPolicy};
 use super::vector_masks::X86MaskTarget;
 use crate::isel::rewrite::{RewriteContext, module_layout};
 use crate::isel::vector_components::is_constant_operation;
@@ -25,6 +28,7 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
             changed |= packed_memory(&mut cx, operation);
         }
     }
+    changed |= expand_vector_operations(&mut cx, &policy.features);
     changed |= apply_rewrites(&rewrites_of(vec![rule_narrow_truncated_arithmetic()]), &mut cx, false)?;
     changed |= apply_rewrites(&rewrites_of(vec![rule_truncations_as_shuffles()]), &mut cx, false)?;
     changed |= lower_vector_masks(&mut cx, &target, &HashSet::new());
@@ -189,4 +193,268 @@ fn packed_memory(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> boo
         cx.context.set_operand(use_, Some(vector));
     }
     true
+}
+
+/// What an operation on vectors the policy expands becomes (Python's `OperationAction.EXPAND`).
+fn int_vector(cx: &RewriteContext<'_, ()>, ty: &LlvmType) -> Option<(u64, u32)> {
+    let _ = cx;
+    match ty {
+        LlvmType::Vector { count, element, .. } => match **element {
+            LlvmType::Integer(bits) => Some((*count, bits)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn call_return(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Option<LlvmType> {
+    let view = matchers::call_view(cx.context, operation)?;
+    let crate::mir::Type::Llvm(text) = view.function_type else { return None };
+    match LlvmType::from_mir_text(text) {
+        LlvmType::Function { result, .. } => Some(*result),
+        _ => None,
+    }
+}
+
+/// Whether a power-of-two integer reduction has a packed tree step.
+fn shuffle_reduction_expands(cx: &RewriteContext<'_, ()>, operation: OperationId, features: &Features) -> bool {
+    if cx.context.opcode(operation) != GenericOp::BuiltinCall.id() {
+        return false;
+    }
+    let name = cx.callee_name(operation).unwrap_or_default();
+    if !name.starts_with("llvm.vector.reduce.") {
+        return false;
+    }
+    let arguments = cx.call_arguments(operation);
+    if arguments.len() != 1 {
+        return false;
+    }
+    let Some((lanes, bits)) = int_vector(cx, &cx.value_type(arguments[0])) else { return false };
+    let kind = name.split('.').nth(3).unwrap_or("");
+    ((kind == "mul" && (bits == 16 || (bits == 32 && features.contains(FeatureSSE41))))
+        || packed_minmax(kind, bits, features))
+        && lanes > 1
+        && lanes & (lanes - 1) == 0
+}
+
+fn minmax_expands(cx: &RewriteContext<'_, ()>, operation: OperationId, features: &Features) -> bool {
+    if cx.context.opcode(operation) != GenericOp::BuiltinCall.id() {
+        return false;
+    }
+    let Some((lanes, bits)) = call_return(cx, operation).and_then(|t| int_vector(cx, &t)) else { return false };
+    let name = cx.callee_name(operation).unwrap_or_default();
+    let kind = name.strip_prefix("llvm.").unwrap_or("").split('.').next().unwrap_or("").to_string();
+    name == format!("llvm.{kind}.v{lanes}i{bits}")
+        && u64::from(bits) * lanes >= 32
+        && expands_minmax(&kind, bits, features)
+        && !folded_saturation_only(cx, operation, 0)
+}
+
+fn abs_expands(cx: &RewriteContext<'_, ()>, operation: OperationId, features: &Features) -> bool {
+    if cx.context.opcode(operation) != GenericOp::BuiltinCall.id() {
+        return false;
+    }
+    let Some((lanes, bits)) = call_return(cx, operation).and_then(|t| int_vector(cx, &t)) else { return false };
+    cx.callee_name(operation).unwrap_or_default() == format!("llvm.abs.v{lanes}i{bits}") && expands_abs(bits, features)
+}
+
+/// Unsupported packed min/max may survive only inside a folded clamp (`folded_saturation_only()`);
+/// not ported: no clamp is recognized.
+fn folded_saturation_only(_cx: &RewriteContext<'_, ()>, _operation: OperationId, _depth: u32) -> bool {
+    false
+}
+
+fn frozen_or_constant(cx: &mut RewriteContext<'_, ()>, anchor: OperationId, value: crate::ir::ValueId, ty: &LlvmType) -> crate::ir::ValueId {
+    if matchers::matches(cx.context, value, &[GenericOp::Constant]) {
+        return value;
+    }
+    let frozen = cx.build(GenericOp::Freeze).before(anchor).fresh().ty(ty).operand(value).emit().expect("freeze");
+    cx.result(frozen)
+}
+
+/// Integer abs of vector `x` as `(x ^ s) - s`, s the sign of each lane in every bit.
+fn shift_abs(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> OperationId {
+    let ty = cx.value_type(cx.result(operation));
+    let (lanes, bits) = int_vector(cx, &ty).expect("an integer vector");
+    let argument = cx.call_arguments(operation)[0];
+    let x = frozen_or_constant(cx, operation, argument, &ty);
+    let element = LlvmType::Integer(bits).mir_text();
+    let count = Const::Text(ty.clone(), format!("<{}>", vec![format!("{element} {}", bits - 1); lanes as usize].join(", ")));
+    let sign = cx.build(GenericOp::Ashr).before(operation).fresh().ty(&ty).operands([Arg::Value(x), Arg::Const(count)]).emit().expect("ashr");
+    let flipped = cx.build(GenericOp::Xor).before(operation).fresh().ty(&ty).operands([Arg::Value(x), Arg::Op(sign)]).emit().expect("xor");
+    cx.build(GenericOp::Sub).before(operation).fresh().ty(&ty).operands([Arg::Op(flipped), Arg::Op(sign)]).emit().expect("sub")
+}
+
+/// Integer min/max of vectors `a` and `b` as `select(a < b, a, b)` and the like.
+fn compare_select_minmax(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> OperationId {
+    use crate::mir::generic::{Fields, Predicate};
+    let name = cx.callee_name(operation).unwrap_or_default();
+    let kind = name.split('.').nth(1).unwrap_or("").to_string();
+    let ty = cx.value_type(cx.result(operation));
+    let mut inputs = Vec::new();
+    for argument in cx.call_arguments(operation) {
+        inputs.push(frozen_or_constant(cx, operation, argument, &ty));
+    }
+    let predicate = match kind.as_str() {
+        "smin" => Predicate::Slt,
+        "smax" => Predicate::Sgt,
+        "umin" => Predicate::Ult,
+        _ => Predicate::Ugt,
+    };
+    let LlvmType::Vector { count, .. } = &ty else { panic!("a vector") };
+    let mask = LlvmType::Vector { count: *count, scalable: false, element: Box::new(LlvmType::Integer(1)) };
+    let condition = cx
+        .build(GenericOp::Icmp)
+        .before(operation)
+        .fresh()
+        .ty(&mask)
+        .operands(inputs.clone())
+        .fields(Fields::new().pred(predicate))
+        .emit()
+        .expect("icmp");
+    cx.build(GenericOp::Select)
+        .before(operation)
+        .fresh()
+        .ty(&ty)
+        .operands([Arg::Op(condition), Arg::Value(inputs[0]), Arg::Value(inputs[1])])
+        .emit()
+        .expect("select")
+}
+
+/// An integer reduction of a power of two lanes as a tree of halves, as LLVM's
+/// `getShuffleReduction()` builds it: the upper half shuffled onto the lower one and combined with
+/// the reduction's operation, until lane 0 holds the result. A vector type that the policy splits
+/// is first taken apart into its halves.
+fn shuffle_reduction(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> OperationId {
+    use crate::mir::generic::Fields;
+    let name = cx.callee_name(operation).unwrap_or_default();
+    let kind = name.split('.').nth(3).unwrap_or("").to_string();
+    let vector = cx.call_arguments(operation)[0];
+    let mut ty = cx.value_type(vector);
+    let LlvmType::Vector { count, element, .. } = ty.clone() else { panic!("a vector") };
+    let mut lanes = count;
+    let policy = X86VectorPolicy::default();
+    let vector_type = |count: u64| LlvmType::Vector { count, scalable: false, element: element.clone() };
+    let mut value = Arg::Value(vector);
+    let mut width = lanes;
+    while width > 1 {
+        width /= 2;
+        let upper;
+        if width == lanes / 2 && policy.type_action(&ty) == TypeAction::Split {
+            let half = vector_type(width);
+            let mut halves = Vec::new();
+            for start in [0, width] {
+                let indices: Vec<String> = (0..width).map(|i| format!("i32 {}", start + i)).collect();
+                let mask = Const::Text(
+                    LlvmType::Vector { count: width, scalable: false, element: Box::new(LlvmType::Integer(32)) },
+                    format!("<{}>", indices.join(", ")),
+                );
+                halves.push(
+                    cx.build(GenericOp::ShuffleVector)
+                        .before(operation)
+                        .fresh()
+                        .ty(&half)
+                        .operands([value.clone(), Arg::Const(Const::Poison(ty.clone())), Arg::Const(mask)])
+                        .emit()
+                        .expect("shuffle"),
+                );
+            }
+            value = Arg::Op(halves[0]);
+            upper = halves[1];
+            ty = half;
+            lanes = width;
+        } else {
+            let indices: Vec<String> =
+                (0..lanes).map(|i| if i < width { format!("i32 {}", width + i) } else { "i32 undef".to_string() }).collect();
+            let mask = Const::Text(
+                LlvmType::Vector { count: lanes, scalable: false, element: Box::new(LlvmType::Integer(32)) },
+                format!("<{}>", indices.join(", ")),
+            );
+            upper = cx
+                .build(GenericOp::ShuffleVector)
+                .before(operation)
+                .fresh()
+                .ty(&ty)
+                .operands([value.clone(), Arg::Const(Const::Poison(ty.clone())), Arg::Const(mask)])
+                .emit()
+                .expect("shuffle");
+        }
+        if ["smax", "smin", "umax", "umin"].contains(&kind.as_str()) {
+            let LlvmType::Integer(bits) = *element else { panic!("integer lanes") };
+            let function_type = LlvmType::Function { result: Box::new(ty.clone()), parameters: vec![ty.clone(), ty.clone()], variadic: false };
+            let callee = format!("llvm.{kind}.v{lanes}i{bits}");
+            cx.declare_function(&callee, &function_type);
+            let mut fields = Fields::new().function_type(&function_type).num_arguments(2);
+            fields.set("callee_name", callee);
+            value = Arg::Op(
+                cx.build(GenericOp::BuiltinCall)
+                    .before(operation)
+                    .fresh()
+                    .ty(&ty)
+                    .operands([value.clone(), Arg::Op(upper)])
+                    .fields(fields)
+                    .emit()
+                    .expect("call"),
+            );
+        } else {
+            let op = match kind.as_str() {
+                "add" => GenericOp::Add,
+                "mul" => GenericOp::Mul,
+                "and" => GenericOp::And,
+                "or" => GenericOp::Or,
+                _ => GenericOp::Xor,
+            };
+            value = Arg::Op(cx.build(op).before(operation).fresh().ty(&ty).operands([value.clone(), Arg::Op(upper)]).emit().expect("operation"));
+        }
+    }
+    cx.build(GenericOp::ExtractElement)
+        .before(operation)
+        .fresh()
+        .ty(&element)
+        .operands([value, Arg::Const(Const::Int(LlvmType::Integer(64), BigInt::from(0)))])
+        .emit()
+        .expect("extract_element")
+}
+
+/// Replace the operations the policy expands by other vector operations; whether there were any.
+/// Reductions go first, as their trees are made of the min/max that the second walk may expand,
+/// along with abs. (The saturating arithmetic the policy expands is not ported.)
+fn expand_vector_operations(cx: &mut RewriteContext<'_, ()>, features: &Features) -> bool {
+    let mut changed = false;
+    let all = |cx: &RewriteContext<'_, ()>| -> Vec<OperationId> {
+        cx.blocks().into_iter().flat_map(|b| cx.context.block(b).operations().to_vec()).collect()
+    };
+    for operation in all(cx) {
+        if cx.context.is_live(operation)
+            && cx.callee_name(operation).is_some_and(|n| n.starts_with("llvm.vector.reduce."))
+            && shuffle_reduction_expands(cx, operation, features)
+        {
+            let replacement = shuffle_reduction(cx, operation);
+            replace_pure(cx.context, operation, &Arg::Op(replacement));
+            changed = true;
+        }
+    }
+    for operation in all(cx) {
+        if !cx.context.is_live(operation) || cx.context.opcode(operation) != GenericOp::BuiltinCall.id() {
+            continue;
+        }
+        let name = cx.callee_name(operation).unwrap_or_default();
+        let vector_result = cx
+            .context
+            .operation(operation)
+            .results()
+            .first()
+            .is_some_and(|&r| cx.context.value(r).ty != crate::mir::Type::State && matches!(cx.value_type(r), LlvmType::Vector { .. }));
+        let is_minmax = ["smin", "smax", "umin", "umax"].contains(&name.split('.').nth(1).unwrap_or(""));
+        if is_minmax && vector_result && minmax_expands(cx, operation, features) {
+            let replacement = compare_select_minmax(cx, operation);
+            replace_pure(cx.context, operation, &Arg::Op(replacement));
+            changed = true;
+        } else if name.starts_with("llvm.abs.") && vector_result && abs_expands(cx, operation, features) {
+            let replacement = shift_abs(cx, operation);
+            replace_pure(cx.context, operation, &Arg::Op(replacement));
+            changed = true;
+        }
+    }
+    changed
 }
