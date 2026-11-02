@@ -1154,3 +1154,79 @@ pub fn rule_fold_extension_chain() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| fold_extension_chain(cx, op))
         .on_operations(&[GenericOp::Sext, GenericOp::Zext, GenericOp::Trunc])
 }
+
+/// Read only the low bytes when every data user masks or truncates them. The access keeps its
+/// place in the state chain; arithmetic is not followed, as changing its high input bits could
+/// introduce poison through wrap flags.
+fn narrow_loaded_bits(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    let GenericProps::Load(record) = matchers::generic(cx.context, operation) else { return false };
+    if !cx.layout.little_endian() || record.volatile || record.ordering.is_some() {
+        return false;
+    }
+    let align = record.align;
+    let loaded = cx.result(operation);
+    let LlvmType::Integer(width) = cx.value_type(loaded) else { return false };
+    if ![16, 32, 64].contains(&width) {
+        return false;
+    }
+    let uses: Vec<_> = cx.context.value(loaded).uses().to_vec();
+    let user_ops: Vec<_> = uses
+        .iter()
+        .filter_map(|&u| match cx.context.operand(u).owner {
+            crate::ir::OperandOwner::Operation(o) => Some(o),
+            _ => None,
+        })
+        .collect();
+    if uses.is_empty()
+        || user_ops.len() != uses.len()
+        || user_ops.iter().any(|&o| {
+            !matches!(GenericOp::from_id(cx.context.opcode(o)), Some(GenericOp::And | GenericOp::Trunc))
+        })
+    {
+        return false;
+    }
+    let demanded = super::demanded_bits::demanded_low_bits(cx.context, loaded, 1);
+    let Some(bits) = [8, 16, 32].into_iter().find(|&n| demanded <= n && n < width) else { return false };
+    if demanded == 0 {
+        return false;
+    }
+    // Restoring the original type with zext changes the high bits; a signed truncation of an
+    // originally negative, representable value must not become poison. Dropping the truncation's
+    // wrap promises is a valid refinement.
+    for &user in &user_ops {
+        if cx.context.opcode(user) == GenericOp::Trunc.id() {
+            if let Some(props) = cx.context.properties_mut::<crate::mir::OperationProperties>(user)
+                && let GenericProps::Cast(cast) = &mut props.generic
+            {
+                cast.flags = crate::mir::generic::Flags(cast.flags.0 & !(FLAG_NSW | FLAG_NUW));
+            }
+        }
+    }
+    let operands = cx.context.operation(operation).operands().to_vec();
+    let address = matchers::operand_value(cx.context, operands[0]);
+    let state = matchers::operand_value(cx.context, operands[1]);
+    let narrow_type = LlvmType::Integer(bits);
+    let narrow = cx
+        .build(GenericOp::Load)
+        .before(operation)
+        .fresh()
+        .ty(&narrow_type)
+        .operand(address)
+        .state(state)
+        .fields(Fields::new().align(align))
+        .emit()
+        .expect("a well-formed load");
+    cx.extra.made.insert(narrow);
+    let value = cx.result(narrow);
+    let extended = emit(cx, operation, GenericOp::Zext, &[value], &LlvmType::Integer(width), 0, None);
+    let old_state = cx.context.operation(operation).results()[1];
+    let new_state = cx.context.operation(narrow).results()[1];
+    cx.context.replace_uses_with(loaded, Some(extended));
+    cx.context.replace_uses_with(old_state, Some(new_state));
+    cx.context.invalidate_operation(operation);
+    true
+}
+
+pub fn rule_narrow_loaded_bits() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| narrow_loaded_bits(cx, op)).on_operations(&[GenericOp::Load])
+}

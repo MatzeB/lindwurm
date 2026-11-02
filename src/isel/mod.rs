@@ -6,6 +6,7 @@ pub mod constant_bytes;
 pub mod constant_expr;
 pub mod expand;
 pub mod cse;
+pub mod demanded_bits;
 pub mod infinite_loops;
 pub mod memcmp;
 pub mod gather;

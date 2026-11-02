@@ -8,7 +8,7 @@
 //!
 //! Ported so far: the generic GEP and pointer-addition rules.
 use crate::isel::generic_rewrite::{
-    GenericExtra, rule_abs, rule_bswap, rule_combine_constant_adds, rule_fold_extension_chain, rule_freeze,
+    GenericExtra, rule_abs, rule_bswap, rule_combine_constant_adds, rule_fold_extension_chain, rule_freeze, rule_narrow_loaded_bits,
     rule_split_multiply, rule_double_fmul, rule_fold_constant_cast, rule_fold_constant_select, rule_gep,
     rule_narrow_ptradd, rule_peel_ptradd_offset,
 };
@@ -751,6 +751,7 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         rule_abs(),
         rule_freeze(),
         rule_fold_constant_cast(),
+        rule_narrow_loaded_bits(),
         rule_fold_extension_chain(),
         rule_combine_constant_adds(),
         rule_split_multiply(),
