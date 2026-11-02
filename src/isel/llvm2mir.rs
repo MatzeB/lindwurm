@@ -1027,6 +1027,7 @@ pub fn llvm2mir(
             .expect("MIR properties")
             .successor_probabilities = Some(probabilities);
     }
+    super::infinite_loops::end_infinite_loops(&mut module.context, &mir_function);
     module.functions.push(mir_function);
     Ok(())
 }
@@ -1417,6 +1418,7 @@ fn instruction_properties(
         }
         other => return unsupported(format!("properties of {other:?}")),
     }
+    metadata_fields(llvm, instruction, op.info().props, &mut fields)?;
     let generic =
         GenericProps::from_attributes(op.info().props, fields.0).map_err(Error::Unsupported)?;
     Ok(OperationProperties::new(generic))

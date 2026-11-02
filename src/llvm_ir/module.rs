@@ -173,6 +173,13 @@ impl BlockId {
 }
 handle!(InstructionId);
 handle!(ValueId);
+
+impl ValueId {
+    /// Values are numbered in the order they were created.
+    pub(crate) fn creation_index(self) -> usize {
+        self.slot
+    }
+}
 handle!(OperandId);
 handle!(MetadataId);
 handle!(NamedMetadataId);

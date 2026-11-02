@@ -102,7 +102,9 @@ fn run(arguments: &Arguments) -> Result<String, Box<dyn std::error::Error>> {
         return Err(format!("no definition of @{name}").into());
     }
     for &function in &targets {
+        let before = llvm_passes::snapshot_values(&llvm, function)?;
         llvm_passes::x86_strength_reduce_with_layout(&mut llvm, function, &layout)?;
+        llvm_passes::uniquify_new_names(&mut llvm, function, &before)?;
     }
     if arguments.stop_after.as_deref() == Some(STAGES[0]) {
         return Ok(llparse::llvm_print::print_module(&llvm)?);

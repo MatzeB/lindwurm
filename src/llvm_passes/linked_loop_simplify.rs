@@ -138,7 +138,23 @@ pub fn simplify_loop(
             }
             SplitPlan::Ordinary(plan) => plan,
         };
-        let split = module.split_predecessors(plan.destination, &plan.sources, None)?;
+        // Python names them after the loop's header.
+        let header_name = module
+            .name(module.block(header)?.value)?
+            .unwrap_or_default()
+            .to_string();
+        let suffix = if plan.latch {
+            "backedge"
+        } else if plan.destination == header {
+            "preheader"
+        } else {
+            "loopexit"
+        };
+        let split = module.split_predecessors(
+            plan.destination,
+            &plan.sources,
+            Some(format!("{header_name}.{suffix}").into()),
+        )?;
         if plan.latch {
             // Python places the merged latch after its last original source.
             let mut order = module.function(function)?.blocks().to_vec();

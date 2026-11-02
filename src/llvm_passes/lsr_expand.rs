@@ -153,6 +153,8 @@ pub struct InstructionEmitter<'m, 'l> {
     /// Emit at the requested point rather than hoisting, but still reuse
     /// nearby instructions.
     no_hoist: bool,
+    /// The name of the next binary instruction, where the site decides it (`lsr.iv.next`).
+    name_override: Option<&'static str>,
 }
 impl<'m, 'l> InstructionEmitter<'m, 'l> {
     pub fn new(
@@ -169,6 +171,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             counters: HashMap::new(),
             exact: false,
             no_hoist: false,
+            name_override: None,
         })
     }
     pub fn module(&self) -> &Module {
@@ -303,6 +306,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         rhs: ValueId,
         before: InstructionId,
     ) -> Result<ValueId, ExpansionError> {
+        let override_name = self.name_override.take();
         if !matches!(
             opcode,
             Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::Shl | Opcode::LShr | Opcode::UDiv
@@ -365,13 +369,21 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
                 return Ok(value);
             }
         }
+        let name = override_name.unwrap_or(match opcode {
+            Opcode::Add => "lsr.add",
+            Opcode::Sub if self.integer(lhs)?.is_some_and(|n| n == BigInt::from(0)) => "lsr.neg",
+            Opcode::Sub => "lsr.sub",
+            Opcode::Mul => "lsr.mul",
+            Opcode::Shl => "lsr.shl",
+            _ => "lsr.udiv",
+        });
         self.emit(
             opcode,
             ty,
             InstructionData::IntegerArithmetic(IntegerFlags::default()),
             &[lhs, rhs],
             at,
-            "lsr.op",
+            name,
         )
     }
     // Cancel only plain scalar constant offsets; a source promise must not
@@ -925,6 +937,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         let increment_value = if pointer {
             self.byte_gep_inner(phi_value, step, before)
         } else {
+            self.name_override = Some("lsr.iv.next");
             self.binary_inner(
                 if request.direction == IncrementDirection::Subtract {
                     Opcode::Sub
@@ -1008,6 +1021,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             if e.pointer(&counter.ty)?.is_some() {
                 e.byte_gep_inner(value, counter.step, before)
             } else {
+                e.name_override = Some("lsr.iv.next");
                 e.binary_inner(
                     if counter.direction == IncrementDirection::Subtract {
                         Opcode::Sub
