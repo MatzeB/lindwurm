@@ -55,6 +55,8 @@ table: `features`, `registers`, `instructions`) and checked against Python's out
 
 1. Features: **done** (`generate_x86_tables.py features`; output equals the former
    `features_table.rs`; `generate_x86_features.py` removed).
-2. Registers: generator, `Register`/`RegisterClass`/unit-set types, comparison test.
+2. Registers: **done** (`generate_x86_tables.py registers [--check-python REPO]`, which compares
+   its model with Python's generated `registers.py`: 383 registers, 86 classes, 318 units, order
+   included; types and queries in `src/x86/registers.rs`, `RegisterUnits` is `[u64; 5]`).
 3. Instruction records, operand-spec pool, opcode constants, registration.
 4. Properties kinds (address, immediate, clobbers); MIR parse/print/verify of machine ops.

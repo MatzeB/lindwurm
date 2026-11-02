@@ -8,6 +8,7 @@ pub mod integer_multiply;
 pub mod lower_generic;
 pub mod gen_tables;
 pub mod policy;
+pub mod registers;
 pub mod vector_actions;
 pub mod vector_legalize;
 pub mod vector_masks;

@@ -2,9 +2,10 @@
 """Generate the x86 tables of src/x86/gen_tables/ from LLVM TableGen's JSON dump of X86.td.
 
     nix build .#tablegen --out-link build/gen
-    scripts/generate_x86_tables.py features [--dump build/gen]
+    scripts/generate_x86_tables.py features registers [--dump build/gen] [--check-python REPO]
 
-Subcommands (doc/x86_tables_plan.md): `features`. The records are filtered here by their
+Tables (doc/x86_tables_plan.md): `features`, `registers`. `--check-python` compares the
+register model with the Python repository's generated x86/gen/registers.py. The records are filtered here by their
 superclasses, so there is no intermediate file.
 """
 from __future__ import annotations
@@ -12,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -101,15 +103,214 @@ def features(data: dict[str, Record]) -> str:
     return "\n".join(out) + "\n"
 
 
+# {{{ registers (the logic of the Python repository's x86/llvmtables/make_register_defs.py)
+
+
+@dataclass
+class RegisterSpec:
+    record: Record
+    name: str
+    sub_registers: dict[str, "RegisterSpec"] = field(default_factory=dict)
+    units: int = 0
+
+
+@dataclass
+class RegisterModel:
+    subreg_indices: list[str]
+    registers: list[RegisterSpec]  # in topological order: sub-registers first, then by name
+    classes: list[tuple[str, Record, list[str], int]]  # name, record, member names, units
+    unit_names: list[str]
+
+
+SIZES = {"f80": 80, "i64": 64, "f64": 64, "i32": 32, "f32": 32, "i16": 16, "f16": 16,
+         "v16i1": 16, "i8": 8, "untyped": 0}
+
+
+def register_model(data: dict[str, Record]) -> RegisterModel:
+    registers: dict[str, RegisterSpec] = {}
+    class_records: list[tuple[str, Record]] = []
+    subreg_indices: list[str] = []
+    for name, record in data.items():
+        if is_a(record, "Register"):
+            registers[name] = RegisterSpec(record, name)
+        elif is_a(record, "RegisterClass"):
+            class_records.append((name, record))
+        elif is_a(record, "SubRegIndex"):
+            subreg_indices.append(name)
+    for register in registers.values():
+        record = register.record
+        for index, sub in zip(record["SubRegIndices"], record["SubRegs"]):
+            register.sub_registers[index["def"]] = registers[sub["def"]]
+
+    unit_names: list[str] = []
+    ordered: list[RegisterSpec] = []
+    added: set[str] = set()
+    remaining = True
+    while remaining:
+        remaining = False
+        batch = []
+        for name, register in registers.items():
+            if name in added:
+                continue
+            if all(sub.name in added for sub in register.sub_registers.values()):
+                batch.append(register)
+            else:
+                remaining = True
+        batch.sort(key=lambda r: r.name)
+        for register in batch:
+            units = 0
+            if not register.sub_registers or not register.record["CoveredBySubRegs"]:
+                units |= 1 << len(unit_names)
+                unit_names.append(register.name)
+            for sub in register.sub_registers.values():
+                units |= sub.units
+            register.units = units
+        ordered.extend(batch)
+        added.update(r.name for r in batch)
+
+    cache: dict[str, tuple[str, ...]] = {}
+
+    def eval_def(name: str) -> tuple[str, ...]:
+        if name not in cache:
+            record = data[name]
+            if is_a(record, "Register"):
+                cache[name] = (name,)
+            elif is_a(record, "RegisterClass"):
+                cache[name] = eval_expression(record["MemberList"])
+            else:  # RegisterTuples and the like: no members
+                cache[name] = ()
+        return cache[name]
+
+    def eval_expression(expr) -> tuple[str, ...]:
+        if expr.get("kind") == "def":
+            return eval_def(expr["def"])
+        assert expr.get("kind") == "dag", expr
+        operator = expr["operator"]["def"]
+        args = expr["args"]
+        if operator == "add":
+            return tuple(m for arg in args for m in eval_expression(arg[0]))
+        if operator == "sequence":
+            pattern, begin, end = args[0][0], args[1][0], args[2][0]
+            return tuple(m for i in range(begin, end + 1)
+                         for m in eval_def(pattern.replace("%u", str(i))))
+        if operator == "sub":
+            removed = set(eval_expression(args[1][0]))
+            return tuple(m for m in eval_expression(args[0][0]) if m not in removed)
+        if operator == "and":
+            kept = set(eval_expression(args[1][0]))
+            return tuple(m for m in eval_expression(args[0][0]) if m in kept)
+        raise ValueError(f"cannot evaluate {expr}")
+
+    classes = []
+    for name, record in class_records:
+        members = list(eval_def(name))
+        units = 0
+        for member in members:
+            units |= registers[member].units
+        classes.append((name, record, members, units))
+    return RegisterModel(subreg_indices, ordered, classes, unit_names)
+
+
+def class_size(name: str, record: Record) -> int:
+    return SIZES.get(record["RegTypes"][0]["def"], 0)
+
+
+def check_registers_against_python(model: RegisterModel, repo: Path) -> None:
+    """Compare with the Python repository's generated x86/gen/registers.py."""
+    sys.path.insert(0, str(repo))
+    from x86.gen import registers as py  # noqa: PLC0415
+
+    assert [i.name for i in py.X86SubReg] == model.subreg_indices, "subregister indices"
+    assert list(py.REGISTER_UNITS) == model.unit_names, "register units"
+    py_registers = [v for k, v in vars(py).items() if k.startswith("R_")]
+    assert [r.name for r in py_registers] == [r.name for r in model.registers], "register order"
+    for mine, theirs in zip(model.registers, py_registers):
+        assert theirs.register_units == mine.units, mine.name
+        assert theirs.asmname == mine.record["AsmName"], mine.name
+        assert {k.name: v.name for k, v in theirs.sub_registers.items()} == {
+            k: v.name for k, v in mine.sub_registers.items()}, mine.name
+    py_classes = [v for k, v in vars(py).items() if k.startswith("CLS_")]
+    assert [c.name for c in py_classes] == [c[0] for c in model.classes], "class order"
+    for (name, record, members, units), theirs in zip(model.classes, py_classes):
+        assert theirs.register_units == units, name
+        assert theirs.size_bits == class_size(name, record), name
+        assert theirs.alignment == record["Alignment"], name
+        assert theirs.allocatable == bool(record["isAllocatable"]), name
+        assert [m.name for m in theirs.members] == members, name
+    print(f"registers match Python: {len(py_registers)} registers, {len(py_classes)} classes, "
+          f"{len(model.unit_names)} units", file=sys.stderr)
+
+
+def rust_units(units: int, limbs: int) -> str:
+    parts = [f"{(units >> (64 * i)) & (2**64 - 1):#x}" for i in range(limbs)]
+    return "RegisterUnits([" + ", ".join(parts) + "])"
+
+
+def registers(model: RegisterModel) -> str:
+    limbs = (len(model.unit_names) + 63) // 64
+    index = {r.name: i for i, r in enumerate(model.registers)}
+    out = [
+        "// @generated by scripts/generate_x86_tables.py registers from LLVM's X86.td; do not edit.",
+        "#![allow(non_upper_case_globals)]",
+        "use crate::x86::registers::{",
+        "    Register, RegisterClass, RegisterClassInfo, RegisterInfo, RegisterUnits, SubRegIndex,",
+        "};",
+        "",
+        f"pub const UNIT_LIMBS: usize = {limbs};",
+        f"pub const REGISTER_COUNT: usize = {len(model.registers)};",
+        f"pub const CLASS_COUNT: usize = {len(model.classes)};",
+        f"pub const UNIT_COUNT: usize = {len(model.unit_names)};",
+        "",
+        "// Subregister indices.",
+    ]
+    for i, name in enumerate(model.subreg_indices):
+        out.append(f"pub const {name}: SubRegIndex = SubRegIndex({i});")
+    out.append("\npub const SUBREG_INDEX_NAMES: &[&str] = &[")
+    out += [f'    "{n}",' for n in model.subreg_indices]
+    out.append("];\n\n// Registers, sub-registers before the registers they make up.")
+    for i, r in enumerate(model.registers):
+        out.append(f"pub const R_{r.name}: Register = Register({i});")
+    out.append("\npub const REGISTERS: &[RegisterInfo] = &[")
+    sub_index = {n: i for i, n in enumerate(model.subreg_indices)}
+    for r in model.registers:
+        subs = ", ".join(f"(SubRegIndex({sub_index[k]}), Register({index[v.name]}))"
+                         for k, v in r.sub_registers.items())
+        out.append(f'    RegisterInfo {{ name: "{r.name}", asm_name: "{r.record["AsmName"]}", '
+                   f"units: {rust_units(r.units, limbs)}, sub_registers: &[{subs}] }},")
+    out.append("];\n\n// Register classes.")
+    for i, (name, *_rest) in enumerate(model.classes):
+        out.append(f"pub const CLS_{name}: RegisterClass = RegisterClass({i});")
+    out.append("\npub const CLASSES: &[RegisterClassInfo] = &[")
+    for name, record, members, units in model.classes:
+        ms = ", ".join(str(index[m]) for m in members)
+        out.append(f'    RegisterClassInfo {{ name: "{name}", units: {rust_units(units, limbs)}, '
+                   f"size_bits: {class_size(name, record)}, alignment: {record['Alignment']}, "
+                   f"allocatable: {str(bool(record['isAllocatable'])).lower()}, members: &[{ms}] }},")
+    out.append("];\n\n/// The register unit of each bit, by the register that owns it.")
+    out.append("pub const UNIT_NAMES: &[&str] = &[")
+    out += [f'    "{n}",' for n in model.unit_names]
+    out.append("];")
+    return "\n".join(out) + "\n"
+
+
+# }}}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("tables", nargs="+", choices=["features"])
+    parser.add_argument("tables", nargs="+", choices=["features", "registers"])
+    parser.add_argument("--check-python", type=Path, help="the Python repository")
     parser.add_argument("--dump", type=Path, default=ROOT / "build/gen")
     args = parser.parse_args()
     data = load(args.dump)
     for table in args.tables:
         if table == "features":
             write("features.rs", features(data))
+        elif table == "registers":
+            model = register_model(data)
+            if args.check_python:
+                check_registers_against_python(model, args.check_python)
+            write("registers.rs", registers(model))
     sys.stderr.write("done\n")
 
 
