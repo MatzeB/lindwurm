@@ -1,0 +1,73 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@.str = private constant [13 x i8] c"Fib(%d): %d\0A\00", align 1
+declare i32 @main(i32 noundef, ptr noundef readonly)
+declare i32 @atoi(ptr noundef)
+declare i32 @printf(ptr noundef, ...)
+declare internal i32 @fib(i32 noundef)
+}
+g = import generic
+func @main {
+  ^entry(%0:state, %argc:llvm<i32>, %argv:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [30]
+    %.str:llvm<ptr> = g.global [@.str]
+    %printf:llvm<ptr> = g.global [@printf]
+    %fib:llvm<ptr> = g.global [@fib]
+    %atoi:llvm<ptr> = g.global [@atoi]
+    %3:llvm<i64> = g.iconst [8]
+    %4:llvm<i32> = g.iconst [2]
+    %cmp:llvm<i1> = g.icmp [pred=$g.eq] %argc, %4
+    g.br [probabilities=(0x40000000, 0x40000000)] %cmp
+    > ^if_then %0
+    > ^if_end %0, %2
+  ^if_then(%5:state):
+    %6:llvm<i64> = g.iconst [8]
+    %arrayidx:llvm<ptr> = g.ptr_add %argv, %6
+    %u0:llvm<ptr>, %7:state = g.load [align=8] %arrayidx, %5
+    %call:llvm<i32>, %8:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (ptr)">, tail_kind=$g.tail_call.tail] %atoi, %u0, %7
+    g.br
+    > ^if_end %8, %call
+  ^if_end(%9:state, %n_0:llvm<i32>):
+    %call1:llvm<i32>, %10:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %fib, %n_0, %9
+    %call2:llvm<i32>, %11:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false), Attribute(name="nonnull", argument=null, is_string=false)), (Attribute(name="noundef", argument=null, is_string=false)), (Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (ptr, ...)">, tail_kind=$g.tail_call.tail] %printf, %.str, %n_0, %call1, %10
+    g.return
+    > ^exit %11, %1
+  ^exit(%12:state, %13:llvm<i32>):
+}
+func @fib {
+  ^entry(%0:state, %n:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [3]
+    %3:llvm<i32> = g.iconst [-1]
+    %fib:llvm<ptr> = g.global [@fib]
+    %4:llvm<i32> = g.iconst [-3]
+    %5:llvm<i32> = g.iconst [1]
+    %6:llvm<i32> = g.iconst [2]
+    %cmp5:llvm<i1> = g.icmp [pred=$g.slt] %n, %6
+    g.br [probabilities=(0x40000000, 0x40000000)] %cmp5
+    > ^return %0, %5
+    > ^if_end.preheader %0
+  ^if_end.preheader(%7:state):
+    %lsr.add:llvm<i32> = g.add %n, %5
+    g.br
+    > ^if_end %7, %lsr.add, %1
+  ^if_end(%8:state, %lsr.iv:llvm<i32>, %accumulator_tr6:llvm<i32>):
+    %lsr.add1:llvm<i32> = g.add %lsr.iv, %4
+    %call:llvm<i32>, %9:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %fib, %lsr.add1, %8
+    %add:llvm<i32> = g.add %call, %accumulator_tr6
+    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %3
+    %cmp:llvm<i1> = g.icmp [pred=$g.ult] %lsr.iv.next, %2
+    g.br [probabilities=(0x04000000, 0x7c000000)] %cmp
+    > ^return_loopexit %9
+    > ^if_end %9, %lsr.iv.next, %add
+  ^return_loopexit(%10:state):
+    %u0:llvm<i32> = g.add %add, %5
+    g.br
+    > ^return %10, %u0
+  ^return(%11:state, %accumulator_tr_lcssa:llvm<i32>):
+    g.return
+    > ^exit %11, %accumulator_tr_lcssa
+  ^exit(%12:state, %13:llvm<i32>):
+}

@@ -4,12 +4,13 @@
 use llparse::driver::{self, Options, Selection};
 
 fn check(directory: &str, pass: &str, at_least: usize) {
+    let passes: Vec<String> = pass.split(',').map(str::to_string).collect();
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/mir_passes")
         .join(directory);
     let options = Options {
         selection: Selection {
-            run_pass: Some(vec![pass.into()]),
+            run_pass: Some(passes.clone()),
             ..Selection::default()
         },
         ..Options::default()
@@ -66,4 +67,13 @@ fn wide_integers_become_limbs_as_python_does() {
 #[test]
 fn switches_are_lowered_as_python_does() {
     check("switches", "x86.isel.lower_switch.lower_x86_switches", 3);
+}
+
+#[test]
+fn abi_and_scalar_types_are_legalized_as_python_does() {
+    check(
+        "abi_and_scalars",
+        "x86.isel.abi_phases.plan_x86_abi,isel.legalize.legalize_scalar_types,x86.isel.abi_phases.materialize_x86_abi,isel.legalize.legalize_scalar_operations",
+        4,
+    );
 }

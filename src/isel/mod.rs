@@ -11,6 +11,7 @@ pub mod memcmp;
 pub mod gather;
 pub mod generic_rewrite;
 pub mod known_bits;
+pub mod legalize;
 pub mod llvm2mir;
 pub mod lower_selects;
 pub mod lower_switch;

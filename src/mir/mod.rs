@@ -31,7 +31,33 @@ pub enum Type {
     },
     /// Retains LLVM spelling; the LLVM type system itself is outside this phase.
     Llvm(String),
+    /// A value the ABI puts in a fixed register: the type and the register (`x.rdi`).
+    Fixed(Box<Type>, Constraint),
+    /// The type of an operand constrained to a fixed register: `x.rdi`.
+    Register(String),
 }
+
+/// An extension an ABI promises of an integer in its register: of `source_bits` to `extent_bits`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AbiExtension {
+    pub sign: bool,
+    pub source_bits: u32,
+    pub extent_bits: u32,
+}
+
+/// The register a value is constrained to, and the extension its bits are promised to have (not
+/// part of the text, and so not of equality).
+#[derive(Clone, Debug)]
+pub struct Constraint {
+    pub register: String,
+    pub extension: Option<AbiExtension>,
+}
+impl PartialEq for Constraint {
+    fn eq(&self, other: &Self) -> bool {
+        self.register == other.register
+    }
+}
+impl Eq for Constraint {}
 impl Type {
     /// An integer's own width, or a pointer carrier's: what a value is logically computed in.
     pub fn logical_bits(&self) -> Option<u32> {
@@ -47,7 +73,15 @@ impl Type {
                 source: Some(source),
             } => Some(integer(source).unwrap_or(*bits)),
             Self::Llvm(text) => integer(text),
+            Self::Fixed(inner, _) => inner.logical_bits(),
             _ => None,
+        }
+    }
+    /// The type without a register constraint.
+    pub fn unconstrained(&self) -> &Type {
+        match self {
+            Self::Fixed(inner, _) => inner.unconstrained(),
+            other => other,
         }
     }
     pub fn int(bits: u32) -> Self {
@@ -71,6 +105,14 @@ impl fmt::Display for Type {
                 source: Some(source),
             } => write!(f, "i{bits}<{source}>"),
             Self::Llvm(s) => write!(f, "llvm<{s}>"),
+            Self::Fixed(inner, constraint) => {
+                write!(f, "{inner}[x.{}", constraint.register)?;
+                if let Some(e) = constraint.extension {
+                    write!(f, ",{}ext={}", if e.sign { "sign" } else { "zero" }, e.extent_bits)?;
+                }
+                f.write_str("]")
+            }
+            Self::Register(register) => write!(f, "x.{register}"),
         }
     }
 }
@@ -245,6 +287,8 @@ pub struct MIFunction {
     pub context_data: BTreeMap<String, DataValue>,
     pub stack_objects: Vec<StackObject>,
     pub frame_size: u64,
+    /// The ABI plan `plan_x86_abi` made, which `materialize_x86_abi` carries out.
+    pub abi_plan: Option<crate::x86::abi::AbiPlan>,
 }
 impl MIFunction {
     pub fn new(context: &mut Context, name: impl Into<String>) -> Self {
@@ -259,6 +303,7 @@ impl MIFunction {
             context_data: BTreeMap::new(),
             stack_objects: Vec::new(),
             frame_size: 0,
+            abi_plan: None,
         }
     }
     pub fn blocks<'a>(&self, context: &'a Context) -> &'a [BlockId] {

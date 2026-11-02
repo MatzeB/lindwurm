@@ -151,12 +151,12 @@ are in `tests/fixtures/{rewrite,rewrite_tail,rewrite_memory,mir_passes}`; the te
 | `lower_wide_integers` | 501 of 527 |
 | `lower_x86_selects`, `split_x86_conditions` | 501 of 527 |
 | `lower_x86_mir` (partial) | 441 of 527 |
+| `plan_x86_abi`, `legalize_scalar_types`, `materialize_x86_abi`, `legalize_scalar_operations` (scalar boundaries only; run together) | 511 of 527 |
 
 Not ported yet, in pipeline order: `legalize_x86_vectors`, the rest of `lower_x86_mir` (round, i128 runtime, modf, typeid, odd
 memory and struct splitting, dynamic allocas, thread-local operations, and the generic narrowing,
-extension, comparison and multiply rules), `plan_x86_abi`, `legalize_scalar_types`,
-`materialize_x86_abi`, `legalize_scalar_operations`. The ABI and scalar legalization passes need
-register constraints on MIR value types and the x86 register tables.
+extension, comparison and multiply rules), the ABI for aggregates, variadic calls, stack arguments, vectors and wide integers (only scalar
+register boundaries are planned, as in Python's first slice).
 
 The x86 dialect so far has the preparation operations `float_neg`, `float_abs`, `float_sign`,
 `float_or` and `fptoui64` (`src/mir/x86_ops.rs`); x86 features and the per-function policy are in
@@ -176,3 +176,8 @@ the generic rules `merge_comparisons`, `narrow_demanded_multiply`, `fold_negatio
 `duplicate_over_invariant_phi`, `fold_shifted_mask_scale`, `narrow_masked_shift`,
 `mask_odd_truncation`, plus the offset-argument merging, vector induction scaling, byte-access
 combining and constant-store merging steps of `rewrite_generic_mir`.
+
+Register constraints are `Type::Fixed(inner, Constraint { register, extension })` (printed
+`i32[x.rdi,signext=32]`) and operand constraints `Type::Register` (`%x:x.rdi`); the ABI plan lives
+on `MIFunction::abi_plan` between planning and materialization, so those two passes only run
+together on a function.

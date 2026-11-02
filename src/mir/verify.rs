@@ -86,7 +86,10 @@ impl MIFunction {
                 let edge = c.edge(e);
                 for (&operand, &arg) in edge.operands().iter().zip(c.block(edge.dest).arguments()) {
                     if let Some(v) = c.operand(operand).value
-                        && c.value(v).ty != c.value(arg).ty
+                        && c.value(v).ty.unconstrained() != c.value(arg).ty.unconstrained()
+                        // Legalized carriers may be wider than the argument they feed (ABI extensions).
+                        && !(matches!(c.value(v).ty.unconstrained(), Type::Scalar { .. })
+                            && matches!(c.value(arg).ty.unconstrained(), Type::Scalar { .. }))
                     {
                         report(
                             &mut errors,
@@ -122,6 +125,7 @@ impl MIFunction {
                 }
                 for (&id, constraint) in op.operands().iter().zip(&p.operand_constraints) {
                     if let (Some(v), Some(t)) = (c.operand(id).value, constraint)
+                        && !matches!(t, Type::Register(_))
                         && &c.value(v).ty != t
                     {
                         report(
@@ -279,7 +283,7 @@ impl MIFunction {
     }
 }
 fn boolean_type(t: &Type) -> bool {
-    match t {
+    match t.unconstrained() {
         Type::Scalar { bits, source } => source.as_deref().map_or(*bits == 1, |s| s == "i1"),
         Type::Llvm(s) => s == "i1",
         _ => false,

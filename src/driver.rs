@@ -31,13 +31,7 @@ pub const STAGES: [&str; 17] = [
 ];
 /// Stages of the pipeline that are not ported yet: LLVM input stops in front of the first one
 /// unless a stop is named, and MIR input cannot run them.
-const UNPORTED: [&str; 5] = [
-    "x86.isel.vector_legalize.legalize_x86_vectors",
-    "x86.isel.abi_phases.plan_x86_abi",
-    "isel.legalize.legalize_scalar_types",
-    "x86.isel.abi_phases.materialize_x86_abi",
-    "isel.legalize.legalize_scalar_operations",
-];
+const UNPORTED: [&str; 1] = ["x86.isel.vector_legalize.legalize_x86_vectors"];
 
 /// The stage at which a run without a stop ends: the first one not ported.
 fn default_end() -> usize {
@@ -318,6 +312,40 @@ fn run_stage(stage: usize, module: &mut mir::Module, function: usize) -> Result<
                 context, functions, ..
             } = module;
             crate::isel::unread_loads::remove_unread_loads(context, &functions[function]);
+        }
+        "x86.isel.abi_phases.plan_x86_abi" => {
+            crate::x86::abi::plan_x86_abi(module, function).map_err(DriverError)?;
+        }
+        "x86.isel.abi_phases.materialize_x86_abi" => {
+            crate::x86::abi::materialize_x86_abi(module, function).map_err(DriverError)?;
+        }
+        "isel.legalize.legalize_scalar_types" | "isel.legalize.legalize_scalar_operations" => {
+            let operations = STAGES[stage] == "isel.legalize.legalize_scalar_operations";
+            let mir::Module {
+                context,
+                functions,
+                data,
+                target,
+                ..
+            } = module;
+            let layout = crate::isel::rewrite::module_layout(target, data.as_ref());
+            let mut cx = crate::isel::rewrite::RewriteContext::new(context, &functions[function], data, ())
+                .with_layout(layout);
+            if operations {
+                crate::isel::legalize::legalize_scalar_operations(&mut cx).map_err(DriverError)?;
+            } else {
+                crate::isel::legalize::legalize_scalar_types(&mut cx);
+            }
+            let entries = std::mem::take(&mut cx.new_pool_entries);
+            if !entries.is_empty() {
+                let pool = functions[function].constant_pool.get_or_insert_with(String::new);
+                for line in entries {
+                    if !pool.is_empty() {
+                        pool.push('\n');
+                    }
+                    pool.push_str(&line);
+                }
+            }
         }
         "x86.isel.lower_switch.lower_x86_switches" => {
             crate::x86::branch_conditions::lower_x86_switches(module, function).map_err(DriverError)?;

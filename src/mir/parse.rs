@@ -289,6 +289,7 @@ impl<'a> Parser<'a> {
                 Type::StackContents(slot)
             }
             "llvm" => Type::Llvm(self.angle_text()?),
+            _ if name.starts_with("x.") => Type::Register(name[2..].to_string()),
             _ if name.starts_with('i') && name[1..].bytes().all(|b| b.is_ascii_digit()) => {
                 let bits: u32 = name[1..]
                     .parse()
@@ -314,7 +315,33 @@ impl<'a> Parser<'a> {
             }
         };
         if self.is('[') {
-            return Err(self.error("register constraints are outside this phase"));
+            self.bump();
+            let mut register: Option<String> = None;
+            let mut extension: Option<AbiExtension> = None;
+            loop {
+                let item = self.name()?;
+                if let Some(name) = item.strip_prefix("x.") {
+                    register = Some(name.to_string());
+                } else if item == "signext" || item == "zeroext" {
+                    self.expect('=')?;
+                    let extent = self.u64()? as u32;
+                    let source = ty.logical_bits().filter(|&bits| bits <= extent);
+                    let Some(source_bits) = source else {
+                        return Err(self.error("invalid ABI extension width or source type"));
+                    };
+                    extension = Some(AbiExtension { sign: item == "signext", source_bits, extent_bits: extent });
+                } else {
+                    return Err(self.error("a register constraint or an ABI extension"));
+                }
+                if !self.eat(',') {
+                    self.expect(']')?;
+                    break;
+                }
+            }
+            let Some(register) = register else {
+                return Err(self.error("an ABI constraint names a register"));
+            };
+            return Ok(Type::Fixed(Box::new(ty), Constraint { register, extension }));
         }
         Ok(ty)
     }

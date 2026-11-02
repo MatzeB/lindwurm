@@ -1,0 +1,531 @@
+//! Plan x86 ABI locations from LLVM types and expose simple register boundaries (Python's
+//! `x86/isel/abi_phases.py` with `x86/calling_convention.py`).
+//!
+//! This is the first slice of ABI conversion: register-only scalar functions, ordinary calls, and
+//! returns receive register constraints directly on their arguments, operands and results.
+//! Semantic types and incoming extension facts remain attached to values; only required
+//! extensions introduce operations. Stack arguments, aggregates, variadics, invokes, and special
+//! calling conventions remain generic.
+use crate::ir::{BlockId, OperationId, ValueId, ValueProducer};
+use crate::isel::rewrite::matchers;
+use crate::mir::generic::{Fields, GenericProps, TailCallKind};
+use crate::mir::state::input_state;
+use crate::mir::{AbiExtension, Constraint, Context, DataValue, GenericOp, LlvmType, Module, Type};
+use num_bigint::BigInt;
+
+const GR_PARAMETERS: [&str; 6] = ["rdi", "rsi", "rdx", "rcx", "r8", "r9"];
+
+/// Where an argument goes: a register, or a byte offset on the stack.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Location {
+    Register(String),
+    Stack(i64),
+}
+
+#[derive(Clone, Debug)]
+pub struct CallingConvention {
+    pub argument_locations: Vec<Location>,
+    pub return_values: Vec<String>,
+}
+
+/// Whether the type is one the first slice of the ABI plans: an integer of at most 64 bits, a
+/// pointer, a float, a double or void.
+fn scalar_type(ty: &LlvmType) -> bool {
+    match ty {
+        LlvmType::Integer(bits) => *bits <= 64,
+        LlvmType::Pointer { .. } | LlvmType::Float | LlvmType::Double | LlvmType::Void => true,
+        _ => false,
+    }
+}
+
+fn is_floating(ty: &LlvmType) -> bool {
+    matches!(ty, LlvmType::Float | LlvmType::Double)
+}
+
+/// Register and stack locations used to pass arguments and return values (scalar types only).
+pub fn decide_calling_conv(result: &LlvmType, parameters: &[LlvmType]) -> CallingConvention {
+    let mut gr = 0;
+    let mut fp = 0;
+    let mut stack_offset = 0i64;
+    let mut locations = Vec::new();
+    for parameter in parameters {
+        if is_floating(parameter) {
+            if fp < 8 {
+                locations.push(Location::Register(format!("xmm{fp}")));
+                fp += 1;
+            } else {
+                locations.push(Location::Stack(stack_offset));
+                stack_offset += 8;
+            }
+            continue;
+        }
+        if gr < GR_PARAMETERS.len() {
+            locations.push(Location::Register(GR_PARAMETERS[gr].to_string()));
+        } else {
+            locations.push(Location::Stack(stack_offset));
+            stack_offset += 8;
+        }
+        gr += 1;
+    }
+    let return_values = match result {
+        LlvmType::Void => Vec::new(),
+        ty if is_floating(ty) => vec!["xmm0".to_string()],
+        _ => vec!["rax".to_string()],
+    };
+    CallingConvention { argument_locations: locations, return_values }
+}
+
+#[derive(Clone, Debug)]
+pub struct CallPlan {
+    pub convention: CallingConvention,
+    pub argument_extensions: Vec<Option<AbiExtension>>,
+    pub return_extension: Option<AbiExtension>,
+    pub materialized: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct AbiPlan {
+    pub function: Option<CallingConvention>,
+    pub entry_extensions: Vec<Option<AbiExtension>>,
+    pub return_extension: Option<AbiExtension>,
+    pub calls: Vec<(OperationId, CallPlan)>,
+    /// Whether materialization ran; individual boundaries may remain generic.
+    pub materialized: bool,
+    pub entry_materialized: bool,
+    pub returns_materialized: bool,
+}
+
+/// Attributes that change placement or introduce hidden ABI operands: the boundary stays generic
+/// until its lowering is implemented, even when its LLVM type is scalar.
+const UNSUPPORTED_ATTRIBUTES: [&str; 11] = [
+    "byval", "byref", "sret", "inreg", "nest", "swifterror", "swiftself", "swiftasync", "inalloca", "preallocated",
+    "returned",
+];
+
+/// The name and whether it is a string attribute, of each attribute.
+type Names = Vec<(String, bool)>;
+
+fn supported_attributes(attributes: &Names) -> bool {
+    !attributes.iter().any(|(name, string)| !string && UNSUPPORTED_ATTRIBUTES.contains(&name.as_str()))
+}
+
+fn llvm_names(attributes: &[crate::llvm_ir::Attribute]) -> Names {
+    attributes
+        .iter()
+        .map(|a| match a {
+            crate::llvm_ir::Attribute::String { name, .. } => (String::from_utf8_lossy(name).into_owned(), true),
+            other => (other.kind().map(|k| k.to_string()).unwrap_or_default(), false),
+        })
+        .collect()
+}
+
+fn data_names(attributes: &[DataValue]) -> Names {
+    attributes
+        .iter()
+        .filter_map(|attribute| {
+            let DataValue::Constructor(_, fields) = attribute else { return None };
+            let field = |name: &str| fields.iter().find(|(k, _)| k == name).map(|(_, v)| v);
+            let Some(DataValue::String(name)) = field("name") else { return None };
+            let string = field("is_string") == Some(&DataValue::Bool(true));
+            Some((name.clone(), string))
+        })
+        .collect()
+}
+
+/// What `signext`/`zeroext` promise of an integer: the extension to 32 bits, none for wider ones.
+fn extension(ty: &LlvmType, attributes: &Names) -> Result<Option<AbiExtension>, String> {
+    let LlvmType::Integer(bits) = ty else { return Ok(None) };
+    let has = |wanted: &str| attributes.iter().any(|(name, string)| !string && name == wanted);
+    let (sign, zero) = (has("signext"), has("zeroext"));
+    if sign && zero {
+        return Err("ABI value cannot be both signext and zeroext".into());
+    }
+    // LLVM's x86-64 signext/zeroext parameter and result contract reaches 32 bits.
+    let extent = if *bits < 32 { Some(32) } else { None };
+    Ok(match (sign || zero, extent) {
+        (true, Some(extent_bits)) => Some(AbiExtension { sign, source_bits: *bits, extent_bits }),
+        _ => None,
+    })
+}
+
+/// What a `signext`/`zeroext` result promises, after LLVM's x86 getTypeForExtReturn: outside
+/// Darwin, the ABI does not extend `i8` and `i16` results at all, and an `i1` only to 8 bits;
+/// Darwin extends `i8` and `i16` to 32 bits for code relying on clang's old behaviour.
+fn return_extension(ty: &LlvmType, attributes: &Names, darwin: bool) -> Result<Option<AbiExtension>, String> {
+    let Some(extension) = extension(ty, attributes)? else { return Ok(None) };
+    if extension.source_bits == 1 {
+        return Ok(Some(AbiExtension { sign: extension.sign, source_bits: 1, extent_bits: 8 }));
+    }
+    if matches!(extension.source_bits, 8 | 16) && !darwin {
+        return Ok(None);
+    }
+    Ok(Some(extension))
+}
+
+fn is_darwin(triple: &str) -> bool {
+    triple
+        .to_lowercase()
+        .split('-')
+        .skip(1)
+        .any(|c| ["darwin", "macos", "ios", "tvos", "watchos", "xros", "driverkit"].iter().any(|p| c.starts_with(p)))
+}
+
+/// Calling conventions the C rules of x86-64 describe: C (0) and fastcc (8).
+fn c_like(convention: u16) -> bool {
+    convention == 0 || convention == 8
+}
+
+const WIDE: &str = "plan_x86_abi";
+
+/// Raise if a wide integer computation is left for `before`, a pass that has to run after
+/// `lower_wide_integers`.
+pub fn check_wide_integers_lowered(context: &Context, function: &crate::mir::MIFunction, before: &str) {
+    use GenericOp::*;
+    for &block in function.blocks(context) {
+        for &operation in context.block(block).operations() {
+            let opcode = context.opcode(operation);
+            if [Call, BuiltinCall, InlineAsmCall, Invoke, Return, JoinIntegers, ExtractInteger]
+                .iter()
+                .any(|o| o.id() == opcode)
+            {
+                continue;
+            }
+            let values = context
+                .operation(operation)
+                .results()
+                .iter()
+                .copied()
+                .chain(matchers::data_inputs(context, operation));
+            for value in values {
+                if let Type::Llvm(text) = &context.value(value).ty
+                    && let LlvmType::Integer(bits) = LlvmType::from_mir_text(text)
+                    && bits > 64
+                {
+                    panic!(
+                        "@{}: {} on a wide integer reached {before}; lower_wide_integers has to run first",
+                        function.name,
+                        context.op_name(context.opcode(operation)).name
+                    );
+                }
+            }
+        }
+    }
+    let _ = WIDE;
+}
+
+/// The declaration of `name` in the module's data.
+fn declared<'a>(module: &'a Module, name: &str) -> Option<&'a crate::llvm_ir::Function> {
+    let data = module.data.as_ref()?;
+    let value = data.named_global(name.as_bytes())?;
+    match data.value(value).ok()?.kind {
+        crate::llvm_ir::ValueKind::Function(id) => data.function(id).ok(),
+        _ => None,
+    }
+}
+
+/// Classify boundaries before value types lose their source ABI identity, from the signature of
+/// the function's declaration.
+pub fn plan_x86_abi(module: &mut Module, index: usize) -> Result<(), String> {
+    check_wide_integers_lowered(&module.context, &module.functions[index], "plan_x86_abi");
+    let name = module.functions[index].name.clone();
+    let darwin = is_darwin(&module.target.triple);
+    let (result_type, parameter_types, variadic, convention_number, argument_names, return_names) = {
+        let source = declared(module, &name).ok_or_else(|| format!("no declaration of @{name}"))?;
+        let data = module.data.as_ref().unwrap();
+        let parameter_types: Vec<LlvmType> = source
+            .arguments()
+            .iter()
+            .map(|&a| LlvmType::from_llvm(&data.value(a).unwrap().ty).unwrap_or(LlvmType::Other(String::new())))
+            .collect();
+        let argument_names: Vec<Names> = (0..source.arguments().len())
+            .map(|i| llvm_names(source.argument_attributes(i).unwrap_or(&[])))
+            .collect();
+        (
+            LlvmType::from_llvm(&source.return_type).unwrap_or(LlvmType::Other(String::new())),
+            parameter_types,
+            source.variadic,
+            source.calling_convention.number(),
+            argument_names,
+            llvm_names(source.return_attributes()),
+        )
+    };
+    let convention = (c_like(convention_number)
+        && !variadic
+        && argument_names.iter().all(supported_attributes)
+        && supported_attributes(&return_names)
+        && parameter_types.iter().all(scalar_type)
+        && scalar_type(&result_type))
+    .then(|| decide_calling_conv(&result_type, &parameter_types));
+    let mut plan = AbiPlan {
+        function: convention,
+        entry_extensions: parameter_types
+            .iter()
+            .zip(&argument_names)
+            .map(|(ty, names)| extension(ty, names))
+            .collect::<Result<_, _>>()?,
+        return_extension: return_extension(&result_type, &return_names, darwin)?,
+        ..AbiPlan::default()
+    };
+    let function = &module.functions[index];
+    for &block in function.blocks(&module.context) {
+        for &operation in module.context.block(block).operations() {
+            if module.context.opcode(operation) != GenericOp::Call.id() {
+                continue;
+            }
+            let context = &module.context;
+            let Some(view) = matchers::call_view(context, operation) else { continue };
+            let Type::Llvm(text) = view.function_type else { continue };
+            let LlvmType::Function { result, variadic, .. } = LlvmType::from_mir_text(text) else { continue };
+            let arguments: Vec<ValueId> = matchers::call_arguments(context, operation);
+            let callee = matchers::direct_callee(context, operation).map(str::to_string);
+            let callee_function = callee.as_deref().and_then(|n| declared(module, n));
+            let mut argument_attribute_names: Vec<Names> = Vec::new();
+            for index in 0..arguments.len() {
+                let mut names = view.argument_attributes.get(index).map_or(Vec::new(), |a| data_names(a));
+                if let Some(f) = callee_function {
+                    names.extend(llvm_names(f.argument_attributes(index).unwrap_or(&[])));
+                }
+                argument_attribute_names.push(names);
+            }
+            let mut return_attribute_names = data_names(view.return_attributes);
+            if let Some(f) = callee_function {
+                return_attribute_names.extend(llvm_names(f.return_attributes()));
+            }
+            let argument_types: Vec<LlvmType> = arguments.iter().map(|&a| matchers::value_type(context, a)).collect();
+            if !view.bundles.is_empty()
+                || view.forwards_variadic_arguments
+                || variadic
+                || !supported_attributes(&return_attribute_names)
+                || argument_attribute_names.iter().any(|n| !supported_attributes(n))
+                || view.tail_kind == TailCallKind::Musttail
+                || !c_like(view.calling_convention as u16)
+                || !scalar_type(&result)
+                || !argument_types.iter().all(scalar_type)
+            {
+                continue;
+            }
+            plan.calls.push((
+                operation,
+                CallPlan {
+                    convention: decide_calling_conv(&result, &argument_types),
+                    argument_extensions: argument_types
+                        .iter()
+                        .zip(&argument_attribute_names)
+                        .map(|(ty, names)| extension(ty, names))
+                        .collect::<Result<_, _>>()?,
+                    return_extension: return_extension(&result, &return_attribute_names, darwin)?,
+                    materialized: false,
+                },
+            ));
+        }
+    }
+    module.functions[index].abi_plan = Some(plan);
+    Ok(())
+}
+
+/// The value's extension facts: its logical width and what the ABI promised.
+pub fn known_extended(context: &Context, value: ValueId, sign: bool, width: u32) -> bool {
+    let Some(bits) = context.value(value).ty.logical_bits() else { return false };
+    if bits >= width {
+        return true;
+    }
+    if let Type::Fixed(_, constraint) = &context.value(value).ty
+        && let Some(e) = constraint.extension
+        && e.sign == sign
+        && e.source_bits == bits
+        && e.extent_bits >= width
+    {
+        return true;
+    }
+    if let Some(constant) = matchers::int_constant(context, value) {
+        // Legalized integer constants materialize their parser-normalized signed value in the
+        // carrier, not just the low source bits.
+        return if sign {
+            *constant >= -(BigInt::from(1) << (bits - 1)) && *constant < BigInt::from(1) << (bits - 1)
+        } else {
+            *constant >= BigInt::from(0) && *constant < BigInt::from(1) << bits
+        };
+    }
+    if !sign
+        && let ValueProducer::Operation(owner) = context.value(value).owner
+        && context.opcode(owner) == GenericOp::And.id()
+    {
+        let mask = (BigInt::from(1) << bits) - 1;
+        return context.operation(owner).operands().iter().any(|&o| {
+            matchers::int_constant(context, matchers::operand_value(context, o)).is_some_and(|c| *c == mask)
+        });
+    }
+    false
+}
+
+/// `value` extended to `width` bits in front of `anchor`, unless it is known to be.
+pub fn extend_before(
+    context: &mut Context,
+    anchor: OperationId,
+    value: ValueId,
+    sign: bool,
+    width: u32,
+) -> ValueId {
+    if known_extended(context, value, sign, width) {
+        return value;
+    }
+    let block = context.operation(anchor).block.expect("a placed anchor");
+    let op = if sign { GenericOp::Sext } else { GenericOp::Zext };
+    let fields = Fields::new().operation_bits(i64::from(width));
+    let properties = crate::mir::OperationProperties::new(
+        GenericProps::from_attributes(op.info().props, fields.0).expect("a cast record"),
+    );
+    let extension = context.add_operation(block, op.id(), properties);
+    let index = context.block(block).operations().iter().position(|&o| o == anchor).expect("in block");
+    context.move_operation(extension, block, index);
+    crate::mir::add_mi_operand(context, extension, Some(value), None);
+    // Legalization has run: the result is a carrier of its own width.
+    context.add_result(extension, Type::Scalar { bits: width, source: None })
+}
+
+fn constrain_result(context: &mut Context, value: ValueId, register: &str, extension: Option<AbiExtension>) {
+    let ty = context.value(value).ty.clone();
+    context.set_value_type(
+        value,
+        Type::Fixed(Box::new(ty), Constraint { register: register.to_string(), extension }),
+    );
+}
+
+fn extend_argument(
+    context: &mut Context,
+    anchor: OperationId,
+    value: ValueId,
+    extension: Option<AbiExtension>,
+) -> ValueId {
+    match extension {
+        None => value,
+        Some(e) => extend_before(context, anchor, value, e.sign, e.extent_bits),
+    }
+}
+
+fn entry_registers(context: &mut Context, function: &crate::mir::MIFunction, plan: &AbiPlan) -> bool {
+    let Some(convention) = &plan.function else { return false };
+    let entry = function.entry(context).expect("an entry block");
+    let arguments = context.block(entry).arguments().to_vec();
+    if convention.argument_locations.len() != arguments.len() - 1
+        || convention.argument_locations.iter().any(|l| !matches!(l, Location::Register(_)))
+    {
+        return false;
+    }
+    for ((&argument, location), extension) in arguments[1..]
+        .iter()
+        .zip(&convention.argument_locations)
+        .zip(&plan.entry_extensions)
+    {
+        let Location::Register(register) = location else { unreachable!() };
+        constrain_result(context, argument, register, *extension);
+    }
+    true
+}
+
+fn returns(context: &mut Context, function: &crate::mir::MIFunction, plan: &AbiPlan) -> bool {
+    let Some(convention) = &plan.function else { return false };
+    if convention.return_values.is_empty() {
+        return true;
+    }
+    if convention.return_values.len() != 1 {
+        return false;
+    }
+    let Some(exit) = function.exit(context) else { return false };
+    if context.block(exit).arguments().len() != 2 {
+        return false;
+    }
+    let register = &convention.return_values[0];
+    let edges = context.block(exit).incoming().to_vec();
+    for &edge in &edges {
+        let source = context.edge(edge).source;
+        let terminator = context.block(source).terminator();
+        if context.edge(edge).operands().len() != 2
+            || terminator.is_none_or(|t| context.opcode(t) != GenericOp::Return.id())
+        {
+            return false;
+        }
+    }
+    let exit_value = context.block(exit).arguments()[1];
+    constrain_result(context, exit_value, register, None);
+    for edge in edges {
+        let source = context.edge(edge).source;
+        let terminator = context.block(source).terminator().unwrap();
+        let operand = context.edge(edge).operands()[1];
+        let value = matchers::operand_value(context, operand);
+        let extended = extend_argument(context, terminator, value, plan.return_extension);
+        context.set_operand(operand, Some(extended));
+    }
+    true
+}
+
+/// Assign register constraints and insert required outgoing extensions.
+pub fn materialize_x86_abi(module: &mut Module, index: usize) -> Result<(), String> {
+    let Some(mut plan) = module.functions[index].abi_plan.take() else {
+        return Err("ABI locations must be planned before materialization".into());
+    };
+    if plan.materialized {
+        module.functions[index].abi_plan = Some(plan);
+        return Ok(());
+    }
+    let function = &module.functions[index];
+    let context = &mut module.context;
+    if plan.function.is_some() {
+        plan.entry_materialized = entry_registers(context, function, &plan);
+    }
+    for (call, call_plan) in &mut plan.calls {
+        if call_plan.materialized {
+            continue;
+        }
+        let call = *call;
+        let arguments = matchers::call_arguments(context, call).len();
+        let convention = call_plan.convention.clone();
+        if convention.return_values.len() > 1
+            || convention.argument_locations.iter().any(|l| !matches!(l, Location::Register(_)))
+            || context.operation(call).operands().len() < 1 + arguments
+        {
+            continue;
+        }
+        {
+            let properties = context
+                .properties_mut::<crate::mir::OperationProperties>(call)
+                .expect("MIR properties");
+            if properties.operand_constraints.is_empty() {
+                let count = context.operation(call).operands().len();
+                context
+                    .properties_mut::<crate::mir::OperationProperties>(call)
+                    .unwrap()
+                    .operand_constraints = vec![None; count];
+            }
+        }
+        for (position, (location, extension)) in
+            convention.argument_locations.iter().zip(&call_plan.argument_extensions).enumerate()
+        {
+            let Location::Register(register) = location else { unreachable!() };
+            let slot = context.operation(call).operands()[position + 1];
+            let value = matchers::operand_value(context, slot);
+            let extended = extend_argument(context, call, value, *extension);
+            context.set_operand(slot, Some(extended));
+            context
+                .properties_mut::<crate::mir::OperationProperties>(call)
+                .unwrap()
+                .operand_constraints[position + 1] = Some(Type::Register(register.clone()));
+        }
+        if let Some(register) = convention.return_values.first() {
+            let result = context.operation(call).results()[0];
+            constrain_result(context, result, register, call_plan.return_extension);
+        }
+        call_plan.materialized = true;
+    }
+    if plan.function.is_some() {
+        plan.returns_materialized = returns(context, function, &plan);
+    }
+    plan.materialized = true;
+    module.functions[index].abi_plan = Some(plan);
+    Ok(())
+}
+
+#[allow(dead_code)]
+fn unused(_: BlockId, _: ValueId) {
+    let _ = input_state;
+}

@@ -1,0 +1,74 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @s32(ptr, i32)
+declare void @s64(ptr, i64)
+declare void @si32(ptr)
+declare void @si1_compare(ptr, i32, i32)
+declare void @si1_trunc(ptr, i32)
+declare void @si1_true(ptr)
+declare void @si12(ptr, i12)
+declare void @si12_minus_one(ptr)
+}
+g = import generic
+func @s32 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %1:state = g.store [align=4] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @s64 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %1:state = g.store [align=8] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @si32 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [42]
+    %2:state = g.store [align=4] %1, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @si1_compare {
+  ^entry(%0:state, %p:llvm<ptr>, %a:llvm<i32>, %b:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    %1:state = g.store [align=1] %c, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @si1_trunc {
+  ^entry(%0:state, %p:llvm<ptr>, %a:llvm<i32>):
+    %c:llvm<i1> = g.trunc %a
+    %1:state = g.store [align=1] %c, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @si1_true {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [1]
+    %2:state = g.store [align=1] %1, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @si12 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i12>):
+    %1:state = g.store [align=2] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @si12_minus_one {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i12> = g.iconst [-1]
+    %2:state = g.store [align=2] %1, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}

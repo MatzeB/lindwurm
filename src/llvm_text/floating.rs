@@ -201,7 +201,7 @@ fn parse_value(text: &str) -> Option<Value> {
     }
     if let Some(hex) = text.strip_prefix("0x") {
         let (mantissa, exponent) = hex.split_once(['p', 'P'])?;
-        let (integer, fraction) = mantissa.split_once('.')?;
+        let (integer, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
         if integer.is_empty()
             || !integer.bytes().all(|byte| byte.is_ascii_hexdigit())
             || !fraction.bytes().all(|byte| byte.is_ascii_hexdigit())
@@ -493,4 +493,12 @@ pub fn format_value_literal(ty: &Type, bits: u128) -> Option<String> {
     };
     let reread = parse_value(&spelled)?;
     (encode_value(fmt, reread)?.0 == bits).then_some(text)
+}
+
+/// The encoding of a value literal such as `0x1.8p+3` or `-0x0p+0` in the format of `ty`: the
+/// inverse of [`format_value_literal`].
+pub fn parse_value_literal(ty: &Type, text: &str) -> Option<u128> {
+    let fmt = format(ty)?;
+    let (bits, _) = encode_value(fmt, parse_value(text)?)?;
+    Some(bits)
 }

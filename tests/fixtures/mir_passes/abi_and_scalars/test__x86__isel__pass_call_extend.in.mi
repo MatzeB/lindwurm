@@ -1,0 +1,17 @@
+target triple = "x86_64-apple-darwin"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare signext i8 @callee(i8 signext)
+declare signext i8 @call_extend(i8 signext) "frame-pointer"="all"
+}
+g = import generic
+func @call_extend {
+  attributes "frame-pointer"="all"
+  ^entry(%0:state, %x:llvm<i8>):
+    %callee:llvm<ptr> = g.global [@callee]
+    %result:llvm<i8>, %1:state = g.call [function_type=llvm<"i8 (i8)">] %callee, %x, %0
+    %sum:llvm<i8> = g.add %result, %x
+    g.return
+    > ^exit %1, %sum
+  ^exit(%2:state, %3:llvm<i8>):
+}

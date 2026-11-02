@@ -45,12 +45,17 @@ pub(super) fn format_data(value: &DataValue) -> String {
 }
 /// Whether the function has an operation of the x86 dialect.
 fn uses_x86(context: &Context, function: &MIFunction) -> bool {
+    let fixed = |ty: &Type| matches!(ty, Type::Fixed(..) | Type::Register(_));
     function.blocks(context).iter().any(|&b| {
-        context
-            .block(b)
-            .operations()
-            .iter()
-            .any(|&o| super::x86_ops::X86Op::from_id(context.operation(o).name).is_some())
+        context.block(b).arguments().iter().any(|&a| fixed(&context.value(a).ty))
+            || context.block(b).operations().iter().any(|&o| {
+                let op = context.operation(o);
+                super::x86_ops::X86Op::from_id(op.name).is_some()
+                    || op.results().iter().any(|&r| fixed(&context.value(r).ty))
+                    || op
+                        .properties::<OperationProperties>()
+                        .is_some_and(|p| p.operand_constraints.iter().flatten().any(fixed))
+            })
     })
 }
 /// The `[...]` entries of an operation, as Python's generic printer writes them.

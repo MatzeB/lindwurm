@@ -56,6 +56,8 @@ pub struct RewriteContext<'a, X = ()> {
     /// The module's data, which a rule that calls a new function adds a declaration to.
     pub data: &'a mut Option<llvm_ir::Module>,
     pub extra: X,
+    /// Constant pool entries (lines of LLVM text) the rules made, for the function to keep.
+    pub new_pool_entries: Vec<String>,
     /// The data layout of the module (its target's, with the data's named types).
     pub layout: crate::llvm_ir::DataLayout,
     names: Option<BlockNames>,
@@ -73,6 +75,7 @@ impl<'a, X> RewriteContext<'a, X> {
             function,
             data,
             extra,
+            new_pool_entries: Vec::new(),
             layout: crate::llvm_ir::DataLayout::default(),
             names: None,
         }
