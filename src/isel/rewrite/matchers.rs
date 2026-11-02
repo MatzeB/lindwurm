@@ -496,3 +496,34 @@ pub fn vector_mask(context: &Context, value: ValueId) -> Option<Vec<Option<usize
             .collect(),
     )
 }
+
+/// An integer constant, or the one integer in every lane of an explicit constant vector.
+pub fn splat_int(context: &Context, value: ValueId) -> Option<BigInt> {
+    if let Some(constant) = int_constant(context, value) {
+        return Some(constant.clone());
+    }
+    if !matches(context, value, &[GenericOp::Constant]) || is_zeroinitializer(context, value) {
+        return None;
+    }
+    let LlvmType::Vector { count, element, .. } = value_type(context, value) else {
+        return None;
+    };
+    let LlvmType::Integer(_) = *element else {
+        return None;
+    };
+    let mut first: Option<BigInt> = None;
+    for lane in 0..count as usize {
+        let (_, text) = vector_constant_lane(context, value, lane)?;
+        let number: BigInt = match text.as_str() {
+            "true" => 1.into(),
+            "false" => 0.into(),
+            other => other.parse().ok()?,
+        };
+        match &first {
+            None => first = Some(number),
+            Some(f) if *f == number => {}
+            _ => return None,
+        }
+    }
+    first
+}

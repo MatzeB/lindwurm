@@ -975,3 +975,182 @@ fn rewrite_abs(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 pub fn rule_abs() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| rewrite_abs(cx, op)).on_callee_prefixes(&["llvm.abs."])
 }
+
+/// `value` in an integer type, or in every lane of an integer vector.
+fn splat(cx: Cx<'_, '_>, anchor: OperationId, ty: &LlvmType, value: BigInt) -> ValueId {
+    match ty {
+        LlvmType::Vector { count, element, .. } => {
+            let lanes: Vec<String> = (0..*count).map(|_| format!("{element} {value}")).collect();
+            cx.constant_before(anchor, Const::Text(ty.clone(), format!("<{}>", lanes.join(", "))))
+        }
+        _ => constant(cx, anchor, ty, value),
+    }
+}
+
+fn integer_lane_bits(ty: &LlvmType) -> Option<u32> {
+    match ty {
+        LlvmType::Integer(bits) => Some(*bits),
+        LlvmType::Vector { element, .. } => match **element {
+            LlvmType::Integer(bits) => Some(bits),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// `(x, c)` if `value` is `x + c` for a constant c, in every lane of a vector.
+fn constant_add(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> Option<(ValueId, BigInt)> {
+    if !matchers::matches(cx.context, value, &[GenericOp::Add]) {
+        return None;
+    }
+    let op = matchers::defining_op(cx.context, value)?;
+    let inputs = matchers::data_inputs(cx.context, op);
+    let (mut left, mut right) = (inputs[0], inputs[1]);
+    let mut constant = matchers::splat_int(cx.context, right);
+    if constant.is_none() {
+        std::mem::swap(&mut left, &mut right);
+        constant = matchers::splat_int(cx.context, right);
+    }
+    constant.map(|c| (left, c))
+}
+
+/// `(x + c1) + c2` is `x + (c1 + c2)`, as InstCombine reassociates constants: the inner sum then
+/// has one reader fewer, often none, and the lanes of an unrolled vector index `(i + 3) + 4` stay
+/// one add from `i`. The flags go.
+fn combine_constant_adds(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    let Some(result_value) = cx.context.operation(operation).results().first().copied() else {
+        return false;
+    };
+    let Some((outer_value, outer_constant)) = constant_add(cx, result_value) else {
+        return false;
+    };
+    let inner = constant_add(cx, outer_value);
+    let ty = cx.value_type(result_value);
+    let Some(bits) = integer_lane_bits(&ty) else {
+        return false;
+    };
+    let Some((value, inner_constant)) = inner else {
+        return false;
+    };
+    if bits > 64 || matchers::splat_int(cx.context, value).is_some() {
+        return false;
+    }
+    let total = signed_low_bits(&(inner_constant + outer_constant), bits);
+    let result = if total == BigInt::from(0) {
+        value
+    } else {
+        let amount = splat(cx, operation, &ty, total);
+        emit(cx, operation, GenericOp::Add, &[value, amount], &ty, 0, None)
+    };
+    let inner_add = matchers::defining_op(cx.context, outer_value).expect("an add");
+    replace(cx, operation, result);
+    if cx.context.value(outer_value).uses().is_empty() {
+        cx.context.invalidate_operation(inner_add);
+    }
+    true
+}
+
+pub fn rule_combine_constant_adds() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| combine_constant_adds(cx, op)).on_operations(&[GenericOp::Add])
+}
+
+/// A multiplication by f * 2**k or by f * g, with f and g factors the target multiplies by
+/// cheaply, becomes those multiplications and a shift, as in LLVM's x86 combineMul: two LEAs or a
+/// LEA and a shift beat `imul`, and an address scales away the shift.
+fn split_multiply(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    if cx.extra.cheap_factors.is_empty() {
+        return false;
+    }
+    let inputs = matchers::data_inputs(cx.context, operation);
+    let (mut value, mut amount) = (inputs[0], inputs[1]);
+    let mut factor = matchers::int_constant(cx.context, amount).cloned();
+    if factor.is_none() {
+        std::mem::swap(&mut value, &mut amount);
+        factor = matchers::int_constant(cx.context, amount).cloned();
+    }
+    let ty = cx.value_type(cx.result(operation));
+    let (Some(factor), LlvmType::Integer(bits)) = (factor, &ty) else {
+        return false;
+    };
+    if factor <= BigInt::from(0) {
+        return false;
+    }
+    let masked = &factor & ((BigInt::from(1) << *bits) - 1);
+    let Ok(masked) = i64::try_from(&masked) else {
+        return false;
+    };
+    let cheap_factors = cx.extra.cheap_factors.clone();
+    let Some((first, rest)) = split_factor(masked, &cheap_factors) else {
+        return false;
+    };
+    if matchers::int_constant(cx.context, value).is_some() {
+        return false;
+    }
+    let first_factor = constant(cx, operation, &ty, first);
+    let product = emit(cx, operation, GenericOp::Mul, &[value, first_factor], &ty, 0, None);
+    let result = if rest & (rest - 1) == 0 {
+        let amount = constant(cx, operation, &ty, 63 - rest.leading_zeros() as i64);
+        emit(cx, operation, GenericOp::Shl, &[product, amount], &ty, 0, None)
+    } else {
+        let second_factor = constant(cx, operation, &ty, rest);
+        emit(cx, operation, GenericOp::Mul, &[product, second_factor], &ty, 0, None)
+    };
+    replace(cx, operation, result);
+    true
+}
+
+pub fn rule_split_multiply() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| split_multiply(cx, op)).on_operations(&[GenericOp::Mul])
+}
+
+/// An extension of an extension is one extension: `sext(sext x)` and `zext(zext x)` of the inner
+/// kind, `sext(zext x)` a `zext`; `trunc(ext x)` is `x`, its narrower extension, or its
+/// truncation. DAGCombiner folds these; expansions and legalization make them.
+fn fold_extension_chain(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    let inner = matchers::operand_value(cx.context, cx.context.operation(operation).operands()[0]);
+    if !matchers::matches(cx.context, inner, &[GenericOp::Sext, GenericOp::Zext]) {
+        return false;
+    }
+    let inner_operation = matchers::defining_op(cx.context, inner).expect("an extension");
+    let source = matchers::operand_value(cx.context, cx.context.operation(inner_operation).operands()[0]);
+    let (LlvmType::Integer(source_bits), LlvmType::Integer(result_bits)) =
+        (cx.value_type(source), cx.value_type(cx.result(operation)))
+    else {
+        return false;
+    };
+    let result_type = LlvmType::Integer(result_bits);
+    let name = GenericOp::from_id(cx.context.opcode(operation)).expect("a cast");
+    let inner_name = GenericOp::from_id(cx.context.opcode(inner_operation)).expect("a cast");
+    let replacement;
+    if name == GenericOp::Trunc {
+        if cx.context.value(inner).uses().len() > 1 {
+            // The extension stays for its other users, which may be why it took a load: nothing
+            // to gain.
+            return false;
+        }
+        replacement = if result_bits == source_bits {
+            source
+        } else if result_bits > source_bits {
+            emit(cx, operation, inner_name, &[source], &result_type, 0, None)
+        } else {
+            emit(cx, operation, GenericOp::Trunc, &[source], &result_type, 0, None)
+        };
+    } else {
+        let new_name = if inner_name == GenericOp::Zext { GenericOp::Zext } else { name };
+        if name == GenericOp::Zext && inner_name == GenericOp::Sext {
+            // zext(sext x) keeps the sign bits only up to the inner width.
+            return false;
+        }
+        replacement = emit(cx, operation, new_name, &[source], &result_type, 0, None);
+    }
+    replace(cx, operation, replacement);
+    if cx.context.value(inner).uses().is_empty() {
+        cx.context.invalidate_operation(inner_operation);
+    }
+    true
+}
+
+pub fn rule_fold_extension_chain() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| fold_extension_chain(cx, op))
+        .on_operations(&[GenericOp::Sext, GenericOp::Zext, GenericOp::Trunc])
+}
