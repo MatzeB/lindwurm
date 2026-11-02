@@ -80,7 +80,7 @@ fn run(arguments: &Arguments) -> Result<String, Box<dyn std::error::Error>> {
         // Python keeps intrinsic declarations as written.
         llvm_parse::ParseOptions {
             llvm_intrinsic_attributes: false,
-            immediate_parameter_markers: false,
+            python_declarations: true,
             ..Default::default()
         },
     )?;
@@ -125,6 +125,7 @@ fn run(arguments: &Arguments) -> Result<String, Box<dyn std::error::Error>> {
         module.data_blocks.push(mir::DataBlock {
             line: 0,
             text: data,
+            closed: true,
         });
     }
     for function in targets {

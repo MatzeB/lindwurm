@@ -16,7 +16,8 @@ use crate::llvm_ir::{
 };
 use crate::llvm_print::ValuePrinter;
 use crate::mir::generic::{
-    Field, Flags, GenericProps, IConst, LlvmSource, Plain, Predicate, PropsKind, Symbol, TailCallKind,
+    AtomicOrdering, Field, Flags, GenericProps, IConst, LandingPadClause, LlvmSource, Plain,
+    Predicate, PropsKind, Symbol, TailCallKind,
 };
 use crate::mir::{
     self, BlockProperties, Context, DataValue, GenericOp, MIFunction, OperationProperties, Type,
@@ -100,6 +101,15 @@ fn generic_op(opcode: Opcode) -> Option<GenericOp> {
         Opcode::Ret => G::Return,
         Opcode::Unreachable => G::Unreachable,
         Opcode::Br => G::Br,
+        Opcode::Switch => G::Switch,
+        Opcode::Resume => G::Resume,
+        Opcode::LandingPad => G::LandingPad,
+        Opcode::ExtractValue => G::ExtractValue,
+        Opcode::InsertValue => G::InsertValue,
+        Opcode::VAArg => G::VaArg,
+        Opcode::Fence => G::Fence,
+        Opcode::CmpXchg => G::AtomicCmpXchg,
+        Opcode::AtomicRmw => G::AtomicRmw,
         Opcode::Load => G::Load,
         Opcode::Store => G::Store,
         Opcode::GetElementPtr => G::Gep,
@@ -256,6 +266,92 @@ fn safe_division(llvm: &LlvmModule, instruction: InstructionId) -> bool {
         });
     }
     false
+}
+
+/// The constant global and byte offset a pointer constant or constant getelementptr chain
+/// addresses.
+fn constant_global_address(
+    llvm: &LlvmModule,
+    layout: &DataLayout,
+    pointer: LlvmValueId,
+    depth: usize,
+) -> Option<(crate::llvm_ir::GlobalId, i128)> {
+    use num_traits::ToPrimitive;
+    if depth >= 8 {
+        return None;
+    }
+    let value = llvm.value(pointer).ok()?;
+    let offset = match value.kind {
+        ValueKind::Global(global) => return Some((global, 0)),
+        ValueKind::Instruction(id) if llvm.instruction(id).ok()?.opcode == Opcode::GetElementPtr => {
+            crate::llvm_ir::decompose_gep(llvm, id, layout).ok()?
+        }
+        ValueKind::Constant
+            if matches!(value.constant, Some(crate::llvm_ir::Constant::GetElementPtr { .. })) =>
+        {
+            crate::llvm_ir::decompose_gep_constant(llvm, pointer, layout).ok()?
+        }
+        _ => return None,
+    };
+    if !offset.terms.is_empty() {
+        return None;
+    }
+    let (global, base) = constant_global_address(llvm, layout, offset.base, depth + 1)?;
+    Some((global, base + offset.constant.to_bigint().to_i128()?))
+}
+
+/// A load of a local constant global at an offset inside it: the data cannot change, so the
+/// load needs no place in the state chain.
+fn constant_global_load(llvm: &LlvmModule, layout: &DataLayout, instruction: InstructionId) -> bool {
+    use super::state::is_parallel_load;
+    if !is_parallel_load(llvm, instruction).unwrap_or(false) {
+        return false;
+    }
+    let Ok(data) = llvm.instruction(instruction) else {
+        return false;
+    };
+    let Some(pointer) = llvm.operand(data.operands()[0]).ok().and_then(|o| o.value) else {
+        return false;
+    };
+    let Some((global_id, offset)) = constant_global_address(llvm, layout, pointer, 0) else {
+        return false;
+    };
+    let Ok(global) = llvm.global(global_id) else {
+        return false;
+    };
+    let properties = global.properties();
+    if !global.constant
+        || !properties.linkage.is_local()
+        || global.initializer.is_none()
+        || properties.externally_initialized
+        || properties.thread_local.is_some()
+    {
+        return false;
+    }
+    let Some(result) = data.result else { return false };
+    let Ok(ty) = llvm.value(result).map(|v| v.ty.clone()) else {
+        return false;
+    };
+    let (Ok(size), Ok(available), Ok(abi)) = (
+        layout.store_size(&ty),
+        layout.alloc_size(&global.value_type),
+        layout.abi_alignment(&ty),
+    ) else {
+        return false;
+    };
+    let required = data
+        .memory_properties()
+        .and_then(|m| m.alignment)
+        .filter(|&a| a != 0)
+        .unwrap_or(abi);
+    let Ok(base_abi) = layout.abi_alignment(&global.value_type) else {
+        return false;
+    };
+    let base = global.alignment.filter(|&a| a != 0).unwrap_or(base_abi);
+    offset >= 0
+        && offset + i128::from(size) <= i128::from(available)
+        && base >= required
+        && offset % i128::from(required) == 0
 }
 
 /// A call of `llvm.assume` or a debug intrinsic: no code. Lifetime boundaries are not: they
@@ -652,7 +748,8 @@ pub fn llvm2mir(
     let policy = PlanPolicy {
         parallel_loads: options.parallel_loads,
         independent: &|instruction| {
-            (options.safe_div_state && safe_division(llvm, instruction))
+            (options.constant_load_state && constant_global_load(llvm, &layout, instruction))
+                || (options.safe_div_state && safe_division(llvm, instruction))
                 || (options.pure_call_state && calls::state_free_call(llvm, printer, instruction))
         },
         transparent: &|instruction| {
@@ -975,6 +1072,87 @@ impl Fields {
     }
 }
 
+fn ordering_symbol(ordering: crate::llvm_ir::AtomicOrdering) -> AtomicOrdering {
+    use crate::llvm_ir::AtomicOrdering as L;
+    match ordering {
+        L::Unordered => AtomicOrdering::Unordered,
+        L::Monotonic => AtomicOrdering::Monotonic,
+        L::Acquire => AtomicOrdering::Acquire,
+        L::Release => AtomicOrdering::Release,
+        L::AcqRel => AtomicOrdering::AcquireRelease,
+        L::SeqCst => AtomicOrdering::SequentiallyConsistent,
+    }
+}
+
+fn sync_scope_bytes(llvm: &LlvmModule, scope: Option<crate::llvm_ir::SyncScopeId>) -> Vec<u8> {
+    scope
+        .and_then(|id| llvm.sync_scope(id).ok())
+        .map(<[u8]>::to_vec)
+        .unwrap_or_default()
+}
+
+/// Of the metadata, what passes interpret becomes fields: `unpredictable`, `nonnull`, and the
+/// pairs of `!range` as `range`, for the records that have them.
+fn metadata_fields(
+    llvm: &LlvmModule,
+    instruction: InstructionId,
+    kind: PropsKind,
+    fields: &mut Fields,
+) -> Result<(), Error> {
+    let has_value_fields = matches!(
+        kind,
+        PropsKind::Cast
+            | PropsKind::BinOp
+            | PropsKind::Compare
+            | PropsKind::Load
+            | PropsKind::Call
+            | PropsKind::BuiltinCall
+            | PropsKind::InlineAsmCall
+    );
+    let has_unpredictable = has_value_fields || matches!(kind, PropsKind::Select | PropsKind::Branch);
+    for attachment in llvm.instruction(instruction)?.metadata() {
+        match attachment.kind.as_bytes() {
+            b"unpredictable" if has_unpredictable => {
+                fields.0.insert("unpredictable".into(), DataValue::Bool(true));
+            }
+            b"nonnull" if has_value_fields => {
+                fields.0.insert("nonnull".into(), DataValue::Bool(true));
+            }
+            b"range" if has_value_fields => {
+                if let Some(pairs) = range_pairs(llvm, attachment.node) {
+                    fields.set("range", pairs);
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// The bounds of `!range !{iN lower, iN upper, ...}`, in order.
+fn range_pairs(llvm: &LlvmModule, node: crate::llvm_ir::MetadataId) -> Option<Vec<i64>> {
+    use crate::llvm_ir::{IntegerConstantFold, MetadataNodeData, MetadataValue};
+    let Some(MetadataNodeData::Tuple { operands }) = &llvm.metadata_node(node).ok()?.data else {
+        return None;
+    };
+    operands
+        .iter()
+        .map(|operand| {
+            let MetadataValue::TypedValue { operand, .. } = operand else {
+                return None;
+            };
+            let value = llvm.operand(*operand).ok()?.value?;
+            match llvm.fold_integer_constant(value).ok()? {
+                IntegerConstantFold::Value(v) => {
+                    use num_traits::ToPrimitive;
+                    v.to_bigint().to_i64()
+                }
+                _ => None,
+            }
+        })
+        .collect()
+}
+
 fn fast_math_bits(f: &crate::llvm_ir::FastMathFlags) -> u32 {
     [
         (f.reassoc, 64),
@@ -1115,6 +1293,11 @@ fn instruction_properties(
                 _ => data.fcmp_predicate().map(|p| p.as_str()),
             }
             .ok_or_else(|| Error::Unsupported("comparison without predicate".into()))?;
+            let predicate = match predicate {
+                "true" => "fcmp_true",
+                "false" => "fcmp_false",
+                other => other,
+            };
             let predicate = Predicate::from_name(predicate)
                 .ok_or_else(|| Error::Unsupported(format!("predicate {predicate}")))?;
             fields.set("pred", predicate);
@@ -1157,9 +1340,77 @@ fn instruction_properties(
                 DataValue::integer(memory.alignment.unwrap_or(0))
             });
             fields.set_if("volatile", memory.volatile, || DataValue::Bool(true));
-            if memory.atomic.is_some() {
-                return unsupported("atomic memory access");
+            if let Some(atomic) = memory.atomic {
+                fields.set("ordering", ordering_symbol(atomic.ordering));
+                fields.set_if("sync_scope", atomic.sync_scope.is_some(), || {
+                    DataValue::Bytes(sync_scope_bytes(llvm, atomic.sync_scope))
+                });
+                fields.set_if("elementwise", atomic.elementwise, || DataValue::Bool(true));
             }
+        }
+        PropsKind::Indices => {
+            let indices = data
+                .aggregate_indices()
+                .ok_or_else(|| Error::Unsupported("aggregate access without indices".into()))?;
+            fields.set(
+                "indices",
+                indices.iter().map(|&i| i as i64).collect::<Vec<i64>>(),
+            );
+        }
+        PropsKind::LandingPad => {
+            let properties = data
+                .landing_pad_properties()
+                .ok_or_else(|| Error::Unsupported("landingpad without properties".into()))?;
+            let clauses = properties
+                .clauses
+                .iter()
+                .map(|clause| {
+                    LandingPadClause::from_name(clause.as_str())
+                        .expect("known landing pad clause")
+                        .to_data()
+                })
+                .collect();
+            fields.0.insert("clauses".into(), DataValue::Tuple(clauses));
+            fields.set_if("cleanup", properties.cleanup, || DataValue::Bool(true));
+        }
+        PropsKind::Fence => {
+            let fence = data
+                .fence_properties()
+                .ok_or_else(|| Error::Unsupported("fence without properties".into()))?;
+            fields.set("ordering", ordering_symbol(fence.ordering));
+            fields.set_if("sync_scope", fence.sync_scope.is_some(), || {
+                DataValue::Bytes(sync_scope_bytes(llvm, fence.sync_scope))
+            });
+        }
+        PropsKind::AtomicCmpXchg => {
+            let p = data
+                .cmpxchg_properties()
+                .ok_or_else(|| Error::Unsupported("cmpxchg without properties".into()))?;
+            fields.set_if("align", p.alignment.is_some_and(|a| a != 0), || {
+                DataValue::integer(p.alignment.unwrap_or(0))
+            });
+            fields.set_if("volatile", p.volatile, || DataValue::Bool(true));
+            fields.set_if("sync_scope", p.sync_scope.is_some(), || {
+                DataValue::Bytes(sync_scope_bytes(llvm, p.sync_scope))
+            });
+            fields.set("success_ordering", ordering_symbol(p.success));
+            fields.set("failure_ordering", ordering_symbol(p.failure));
+            fields.set_if("weak", p.weak, || DataValue::Bool(true));
+        }
+        PropsKind::AtomicRmw => {
+            let p = data
+                .atomic_rmw_properties()
+                .ok_or_else(|| Error::Unsupported("atomicrmw without properties".into()))?;
+            fields.set_if("align", p.alignment.is_some_and(|a| a != 0), || {
+                DataValue::integer(p.alignment.unwrap_or(0))
+            });
+            fields.set_if("volatile", p.volatile, || DataValue::Bool(true));
+            fields.set_if("sync_scope", p.atomic.sync_scope.is_some(), || {
+                DataValue::Bytes(sync_scope_bytes(llvm, p.atomic.sync_scope))
+            });
+            fields.set("operation", p.operation.as_str().to_string());
+            fields.set("ordering", ordering_symbol(p.atomic.ordering));
+            fields.set_if("elementwise", p.atomic.elementwise, || DataValue::Bool(true));
         }
         PropsKind::Call | PropsKind::BuiltinCall | PropsKind::InlineAsmCall => {
             call_fields(llvm, printer, instruction, op, &mut fields)?;

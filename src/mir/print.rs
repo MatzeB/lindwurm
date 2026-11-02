@@ -372,7 +372,11 @@ pub fn print_file(module: &Module) -> String {
             .map(|f| print_function(&module.context, f))
             .collect();
         for block in &module.data_blocks {
-            out.push_str(&prune_declarations(&block.text, &functions));
+            if block.closed {
+                out.push_str(&block.text);
+            } else {
+                out.push_str(&prune_declarations(&block.text, &functions));
+            }
         }
         out.push_str("}\n");
     }

@@ -2188,9 +2188,9 @@ pub struct NamedComdat {
 }
 
 thread_local! {
-    /// Whether intrinsic declarations must mark their immediate parameters `immarg` and the
-    /// reader adds the marker (`ParseOptions::immediate_parameter_markers`).
-    pub static IMMEDIATE_MARKERS: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+    /// `ParseOptions::python_declarations` of the parse in progress: intrinsic declarations are
+    /// kept as written.
+    pub static PYTHON_DECLARATIONS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3207,7 +3207,7 @@ impl Module {
         if self
             .intrinsic_immediate_parameters(function)?
             .is_some_and(|facts| facts.requires_immediate(index))
-            && IMMEDIATE_MARKERS.with(std::cell::Cell::get)
+            && !PYTHON_DECLARATIONS.with(std::cell::Cell::get)
             && !attributes
                 .iter()
                 .any(|a| a.kind() == Some(AttributeKind::ImmArg))
@@ -3883,7 +3883,10 @@ impl Module {
         if !self.defer_instruction_metadata_contracts {
             self.check_special_function_signature(Some(&name), &return_type, &[])?;
         }
-        let schema = name.as_str().and_then(super::IntrinsicAttributes::lookup);
+        let schema = name
+            .as_str()
+            .and_then(super::IntrinsicAttributes::lookup)
+            .filter(|_| !PYTHON_DECLARATIONS.with(std::cell::Cell::get));
         let attributes = schema.map(|s| s.function_attributes()).unwrap_or_default();
         let return_attributes = schema
             .map(|s| s.return_attributes(&return_type))
@@ -5122,6 +5125,7 @@ impl Module {
         let index = self.function(function)?.arguments.len();
         let initial_attributes = self
             .intrinsic_attributes(function)?
+            .filter(|_| !PYTHON_DECLARATIONS.with(std::cell::Cell::get))
             .map(|s| s.parameter_attributes(index, &ty))
             .transpose()?
             .unwrap_or_default();

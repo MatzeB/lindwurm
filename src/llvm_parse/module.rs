@@ -1627,7 +1627,7 @@ fn parse_header(text: &str, line: usize, graph: &Module) -> Result<ParsedHeader,
     // omits them. Keep the native graph explicit, so ordinary attribute queries,
     // verification and checked call editing all see the same facts.
     if declaration
-        && crate::llvm_ir::IMMEDIATE_MARKERS.with(std::cell::Cell::get)
+        && !crate::llvm_ir::PYTHON_DECLARATIONS.with(std::cell::Cell::get)
         && let Some(facts) = name.as_str().and_then(IntrinsicImmediateParameters::lookup)
     {
         for (index, (_, _, attributes)) in parameters.iter_mut().enumerate() {
@@ -3923,16 +3923,17 @@ pub struct ParseOptions {
     /// either way, and so are the `immarg` markers of immediate parameters,
     /// which call checking relies on.)
     pub llvm_intrinsic_attributes: bool,
-    /// Give the immediate parameters of an intrinsic declaration the `immarg` marker call
-    /// checking relies on even when the declaration was written without it. Off, the
-    /// declaration is exactly as written, which Python's MIR data keeps.
-    pub immediate_parameter_markers: bool,
+    /// Keep intrinsic declarations exactly as written, as Python does: no `immarg` markers or
+    /// default attributes added to a declaration (also not to the ones made for a call without
+    /// declaration), no refresh of the attributes of the memory intrinsics, and no requirement
+    /// that declarations mark immediate parameters.
+    pub python_declarations: bool,
 }
 impl Default for ParseOptions {
     fn default() -> Self {
         Self {
             llvm_intrinsic_attributes: true,
-            immediate_parameter_markers: true,
+            python_declarations: false,
         }
     }
 }
@@ -4339,7 +4340,7 @@ fn parse_module_impl(
     verify: bool,
     options: ParseOptions,
 ) -> Result<Module, ParseError> {
-    crate::llvm_ir::IMMEDIATE_MARKERS.with(|markers| markers.set(options.immediate_parameter_markers));
+    crate::llvm_ir::PYTHON_DECLARATIONS.with(|flag| flag.set(options.python_declarations));
     let mut graph = Module::new();
     graph.defer_type_names();
     graph.defer_instruction_metadata_contracts(true);

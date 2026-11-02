@@ -94,8 +94,10 @@ impl Module {
             }
         }
         // LLVM also refreshes default attributes on existing modern intrinsics.
-        for id in modern {
-            self.reset_intrinsic_attributes(id)?;
+        if !crate::llvm_ir::PYTHON_DECLARATIONS.with(std::cell::Cell::get) {
+            for id in modern {
+                self.reset_intrinsic_attributes(id)?;
+            }
         }
         if legacy.is_empty() {
             return Ok(0);

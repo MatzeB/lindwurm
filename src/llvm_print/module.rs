@@ -1155,7 +1155,7 @@ fn print_items(
         if let Some(gc) = &properties.gc {
             write!(out, " gc {}", format_llvm_bytes(gc)).unwrap();
         }
-        for data in function.data() {
+        for data in function.data().iter().filter(|_| function.declaration || !symbol_only) {
             let value = module
                 .operand(data.operand)?
                 .value

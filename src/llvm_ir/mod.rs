@@ -83,7 +83,7 @@ pub use integer_range::{IntegerRangeError, IntegerRangeSet};
 pub use intrinsic_attributes::IntrinsicAttributes;
 pub use intrinsic_immargs::IntrinsicImmediateParameters;
 pub use module::AlignmentQueryError;
-pub use module::IMMEDIATE_MARKERS;
+pub use module::PYTHON_DECLARATIONS;
 pub use module::BlockAddressTargets;
 pub use module::BlockClone;
 pub use module::BranchWeightProfile;

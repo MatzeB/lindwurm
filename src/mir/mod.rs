@@ -268,6 +268,9 @@ pub struct DataBlock {
     /// Line of the block's first text line in the file it was read from.
     pub line: usize,
     pub text: String,
+    /// Whether `text` is exactly what the functions need, as a transfer from LLVM makes it;
+    /// the text of a file is cut down to what its functions refer to when printed.
+    pub closed: bool,
 }
 #[derive(Debug)]
 pub struct Module {
