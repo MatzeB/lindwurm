@@ -1,0 +1,264 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare void @packed_cmp_eq(ptr, ptr, ptr)
+declare void @packed_cmp_ne(ptr, ptr, ptr)
+declare void @packed_cmp_sgt(ptr, ptr, ptr)
+declare void @packed_cmp_slt(ptr, ptr, ptr)
+declare void @packed_cmp_unaligned_sse(ptr, ptr, ptr)
+declare void @packed_cmp_vex_unaligned(ptr, ptr, ptr) #1
+declare void @packed_cmp_wide(ptr, ptr, ptr) #0
+declare void @packed_cmp_narrow(ptr, ptr, ptr)
+declare void @packed_cmp_shared(ptr, ptr, ptr)
+declare void @packed_cmp_volatile(ptr, ptr, ptr)
+declare void @packed_cmp_alias(ptr, ptr, ptr)
+attributes #1 = { "target-features"="+avx" }
+attributes #0 = { "target-features"="+avx2" }
+}
+g = import generic
+func @packed_cmp_eq {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=16] %p, %0
+    %b:llvm<<4 x i32>>, %2:state = g.load [align=16] %q, %0
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.eq] %a, %b
+    %r:llvm<<4 x i32>> = g.sext %c
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// packed_cmp_eq:
+// 	.cfi_startproc
+// 	movups	(%rdi), %xmm0
+// 	pcmpeqd	(%rsi), %xmm0
+// 	movups	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @packed_cmp_ne {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=16] %p, %0
+    %b:llvm<<4 x i32>>, %2:state = g.load [align=16] %q, %0
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.ne] %a, %b
+    %r:llvm<<4 x i32>> = g.sext %c
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// packed_cmp_ne:
+// 	.cfi_startproc
+// 	movups	(%rdi), %xmm0
+// 	pcmpeqd	(%rsi), %xmm0
+// 	pcmpeqd	%xmm1, %xmm1
+// 	xorps	%xmm1, %xmm0
+// 	movups	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @packed_cmp_sgt {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=16] %p, %0
+    %b:llvm<<4 x i32>>, %2:state = g.load [align=16] %q, %0
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %a, %b
+    %r:llvm<<4 x i32>> = g.sext %c
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// packed_cmp_sgt:
+// 	.cfi_startproc
+// 	movups	(%rdi), %xmm0
+// 	pcmpgtd	(%rsi), %xmm0
+// 	movups	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @packed_cmp_slt {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=16] %p, %0
+    %b:llvm<<4 x i32>>, %2:state = g.load [align=16] %q, %0
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.slt] %a, %b
+    %r:llvm<<4 x i32>> = g.sext %c
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// packed_cmp_slt:
+// 	.cfi_startproc
+// 	movups	(%rsi), %xmm0
+// 	pcmpgtd	(%rdi), %xmm0
+// 	movups	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @packed_cmp_unaligned_sse {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<4 x i32>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.eq] %a, %b
+    %r:llvm<<4 x i32>> = g.sext %c
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// packed_cmp_unaligned_sse:
+// 	.cfi_startproc
+// 	movups	(%rdi), %xmm0
+// 	movups	(%rsi), %xmm1
+// 	pcmpeqd	%xmm1, %xmm0
+// 	movups	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @packed_cmp_vex_unaligned {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<4 x i32>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.eq] %a, %b
+    %r:llvm<<4 x i32>> = g.sext %c
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// packed_cmp_vex_unaligned:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %xmm0
+// 	vpcmpeqd	(%rsi), %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @packed_cmp_wide {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<8 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<8 x i32>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.eq] %a, %b
+    %r:llvm<<8 x i32>> = g.sext %c
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// packed_cmp_wide:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %ymm0
+// 	vpcmpeqd	(%rsi), %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @packed_cmp_narrow {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<2 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<2 x i32>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<2 x i1>> = g.icmp [pred=$g.eq] %a, %b
+    %r:llvm<<2 x i32>> = g.sext %c
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// packed_cmp_narrow:
+// 	.cfi_startproc
+// 	movsd	(%rdi), %xmm0
+// 	movsd	(%rsi), %xmm1
+// 	pcmpeqd	%xmm1, %xmm0
+// 	movsd	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @packed_cmp_shared {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [16]
+    %a:llvm<<4 x i32>>, %2:state = g.load [align=16] %p, %0
+    %b:llvm<<4 x i32>>, %3:state = g.load [align=16] %q, %0
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.eq] %a, %b
+    %r:llvm<<4 x i32>> = g.sext %c
+    %4:state = g.store [align=1] %r, %out, %6
+    %tail:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %1
+    %5:state = g.store [align=1] %a, %tail, %4
+    %6:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// packed_cmp_shared:
+// 	.cfi_startproc
+// 	movups	(%rdi), %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	pcmpeqd	(%rsi), %xmm1
+// 	movups	%xmm1, (%rdx)
+// 	movups	%xmm0, 16(%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @packed_cmp_volatile {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=16, volatile=true] %p, %0
+    %b:llvm<<4 x i32>>, %2:state = g.load [align=16] %q, %1
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.eq] %a, %b
+    %r:llvm<<4 x i32>> = g.sext %c
+    %3:state = g.store [align=1] %r, %out, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// packed_cmp_volatile:
+// 	.cfi_startproc
+// 	movups	(%rdi), %xmm0
+// 	pcmpeqd	(%rsi), %xmm0
+// 	movups	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @packed_cmp_alias {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %a:llvm<<4 x i32>>, %2:state = g.load [align=16] %p, %0
+    %3:state = g.store [align=16] %1, %p, %2
+    %b:llvm<<4 x i32>>, %4:state = g.load [align=16] %q, %3
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.eq] %a, %b
+    %r:llvm<<4 x i32>> = g.sext %c
+    %5:state = g.store [align=1] %r, %out, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// packed_cmp_alias:
+// 	.cfi_startproc
+// 	movups	(%rdi), %xmm0
+// 	xorps	%xmm1, %xmm1
+// 	movups	%xmm1, (%rdi)
+// 	pcmpeqd	(%rsi), %xmm0
+// 	movups	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```

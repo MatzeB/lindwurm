@@ -166,6 +166,112 @@ llc comparisons and validation logs. The task state is deleted after
 preserving this evidence. Design notes carry the algorithm only; measurements
 are recorded here.
 
+
+## 2026-11-02: packed integer compare load folding, focused lead from c4bef629
+
+Base `c4bef629`, candidate on `codex11_leads_packed_compare_load`; CPU
+**AMD EPYC-Genoa Processor**, `--march native` (`znver4`), LLVM 23.1.0.
+Chosen alongside constant divisibility as independent local selection leads:
+both have general arithmetic/memory patterns, an identified llc gap and no
+allocator or LSR changes. This branch contains only packed comparison folding.
+
+**Root cause.** `select_mask()` bypassed the packed load folder; using its
+logical mask width would also reject full-register reads. In the real
+`ZSTD_RowFindBestMatch_noDict_4_5` assembly, base emitted
+`vmovups (%r15), %xmm1; vpcmpeqb %xmm0, %xmm1, %xmm1` and the same pair at
+`16(%r15)`. Candidate emits `vpcmpeqb (%r15), %xmm0, %xmm1` and
+`vpcmpeqb 16(%r15), %xmm0, %xmm0`. llc folds the same source read as
+`vpcmpeqb (%r11,%rax), %ymm0, %k0` on this native target; its wider mask
+selection is separate. The folder now receives the operand width, with
+existing single-use, state and access checks; added VEX memory mappings
+preserve unaligned AVX legality. Short vectors retain their original read
+width. The historical Puzzle input was also compiled against llc, without
+execution: its base/candidate assembly is identical (1381 instructions;
+llc 904), so that remaining gap is not claimed as fixed.
+
+**Static guard, no workload execution.** Exactly the retained 180 cached
+files: all 27 zstd, 12 zlib, 8 bzip2 and 26 function-suite units, plus the
+107 smallest SPEC-redist units by IR size. 1173 functions compared; 176
+assembly files byte-identical, 4 files differ; 41 functions change, all
+shorter and none longer. Static instructions 262,460 → 262,292 (-168);
+explicit RSP accesses remain 47,188, jumps 9,333. Complete changed functions:
+
+| Source | Function | Base static | Candidate static | Delta |
+|---|---|---:|---:|---:|
+| `huf_compress.c` | `HUF_validateCTable` | 448 | 415 | -33 |
+| `huf_compress.c` | `HUF_cardinality` | 130 | 121 | -9 |
+| `huf_compress.c` | `HUF_optimalTableLog` | 489 | 480 | -9 |
+| `zstd_compress.c` | `ZSTD_loadCEntropy` | 283 | 276 | -7 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_noDict_4_4` | 663 | 662 | -1 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_noDict_4_5` | 675 | 673 | -2 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_noDict_4_6` | 630 | 626 | -4 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_noDict_5_4` | 685 | 684 | -1 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_noDict_5_5` | 693 | 691 | -2 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_noDict_5_6` | 646 | 642 | -4 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_noDict_6_4` | 685 | 684 | -1 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_noDict_6_5` | 693 | 691 | -2 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_noDict_6_6` | 646 | 642 | -4 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_extDict_4_4` | 717 | 716 | -1 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_extDict_4_5` | 730 | 728 | -2 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_extDict_4_6` | 684 | 680 | -4 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_extDict_5_4` | 741 | 740 | -1 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_extDict_5_5` | 750 | 748 | -2 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_extDict_5_6` | 703 | 699 | -4 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_extDict_6_4` | 741 | 740 | -1 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_extDict_6_5` | 750 | 748 | -2 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_extDict_6_6` | 703 | 699 | -4 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_dictMatchState_4_4` | 815 | 813 | -2 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_dictMatchState_4_5` | 826 | 822 | -4 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_dictMatchState_4_6` | 791 | 783 | -8 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_dictMatchState_5_4` | 838 | 836 | -2 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_dictMatchState_5_5` | 846 | 842 | -4 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_dictMatchState_5_6` | 811 | 803 | -8 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_dictMatchState_6_4` | 838 | 836 | -2 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_dictMatchState_6_5` | 846 | 842 | -4 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_dictMatchState_6_6` | 811 | 803 | -8 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_dedicatedDictSearch_4_4` | 897 | 896 | -1 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_dedicatedDictSearch_4_5` | 910 | 908 | -2 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_dedicatedDictSearch_4_6` | 863 | 859 | -4 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_dedicatedDictSearch_5_4` | 922 | 921 | -1 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_dedicatedDictSearch_5_5` | 935 | 933 | -2 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_dedicatedDictSearch_5_6` | 889 | 885 | -4 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_dedicatedDictSearch_6_4` | 922 | 921 | -1 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_dedicatedDictSearch_6_5` | 935 | 933 | -2 |
+| `zstd_lazy.c` | `ZSTD_RowFindBestMatch_dedicatedDictSearch_6_6` | 889 | 885 | -4 |
+| `fse_compress.c` | `FSE_normalizeCount` | 1,681 | 1,676 | -5 |
+
+**Focused DynamoRIO measurement.** Fresh state
+`/root/bench_state_codex11_packed_compare`, two-checkout mode,
+`--march native -c base=llpc:../codex11_leads2_base -c new=llpc:.`,
+`-e '' --profile-summary --summary-top 0 --exact`, only `zstd/test` from
+compilerbench's pinned zstd 1.5.7 suite. Both reference checks pass.
+No timing, default selection or broad workload run. Main-executable totals
+include executed alignment padding; the raw all-image counters include libc
+and loader work and are not the executable comparison below.
+
+| Program/function | Base instructions | Candidate instructions | Delta |
+|---|---:|---:|---:|
+| `zstd/test` total | 5,668,530,618 | 5,666,921,713 | -1,608,905 |
+| `HUF_validateCTable` | 9,447 | 8,796 | -651 |
+| `HUF_optimalTableLog` | 385,503 | 378,841 | -6,662 |
+| `ZSTD_RowFindBestMatch_noDict_4_5` | 321,849,828 | 320,248,236 | -1,601,592 |
+
+Those are all dynamically changed functions. **Functions longer: none**;
+total positive instruction delta 0. Every other function has equal executed
+instruction counts, including cold changed assembly that this workload does
+not exercise.
+
+**Correctness and artifacts.** Fresh LLVM IR and captured MIR tests cover
+equality/inequality, signed operand swapping, legacy SSE alignment, unaligned
+AVX/AVX2 reads, shared/volatile loads, aliasing stores and short vectors.
+Runtime checks use literal oracles and guarded page ends to detect widened
+reads, including unaligned AVX inputs. Lint passes; full `scripts/test.sh`:
+9452 passed, 526 skipped. Retained IR manifests, complete assembly, changed
+function JSON, DynamoRIO JSON and instruction-row CSVs, llc comparisons and
+validation logs are in
+`/root/bench_reports_keep/codex11_leads2/packed_compare/`. The task state is
+deleted after preserving those artifacts. Algorithm: doc/x86_vectors.md.
+
 ## 2026-11-02: constant-shift ZF/SF reuse, focused lead from 8c3b11e0
 
 Base `8c3b11e0`, candidate on `codex11_leads_shift_flags`; CPU **AMD
@@ -2121,7 +2227,6 @@ with two more spill slots: each limb of one factor is copied into RDX for
 the products it shares with the other factor's limbs, as in llc's code
 (TODO.md, "BMI2: what is left").
 
-||||||| parent of 707777cb (doc: benchmark log entry for reload folds and invariant phis)
 ## 2026-10-31: VPMULLQ, VPROL/VPROR and constant funnel shifts
 
 `claude11_avx512_mulrot` (`0c7d67c5`, with the vzeroupper fix `f07ae536`

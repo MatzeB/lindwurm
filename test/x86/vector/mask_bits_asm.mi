@@ -35,8 +35,7 @@ func @eq_8i32 {
 // ```output
 // eq_8i32:
 // 	vmovups	(%rdi), %ymm0
-// 	vmovups	(%rsi), %ymm1
-// 	vpcmpeqd	%ymm1, %ymm0, %ymm0
+// 	vpcmpeqd	(%rsi), %ymm0, %ymm0
 // 	vmovmskps	%ymm0, %eax
 // 	vzeroupper
 // 	retq
@@ -82,8 +81,7 @@ func @eq_32i8 {
 // ```output
 // eq_32i8:
 // 	vmovups	(%rdi), %ymm0
-// 	vmovups	(%rsi), %ymm1
-// 	vpcmpeqb	%ymm1, %ymm0, %ymm0
+// 	vpcmpeqb	(%rsi), %ymm0, %ymm0
 // 	vpmovmskb	%ymm0, %eax
 // 	vzeroupper
 // 	retq
@@ -177,13 +175,11 @@ func @sgt_16i32 {
 // ```output
 // sgt_16i32:
 // 	vmovups	(%rdi), %ymm0
-// 	vmovups	(%rsi), %ymm1
-// 	vpcmpgtd	%ymm1, %ymm0, %ymm0
-// 	vmovups	32(%rdi), %ymm1
+// 	vpcmpgtd	(%rsi), %ymm0, %ymm0
 // 	vmovmskps	%ymm0, %eax
-// 	vmovups	32(%rsi), %ymm0
-// 	vpcmpgtd	%ymm0, %ymm1, %ymm1
-// 	vmovmskps	%ymm1, %ecx
+// 	vmovups	32(%rdi), %ymm0
+// 	vpcmpgtd	32(%rsi), %ymm0, %ymm0
+// 	vmovmskps	%ymm0, %ecx
 // 	shll	$8, %ecx
 // 	orl	%ecx, %eax
 // 	vzeroupper
@@ -204,13 +200,11 @@ func @eq_64i8 {
 // ```output
 // eq_64i8:
 // 	vmovups	(%rdi), %ymm0
-// 	vmovups	(%rsi), %ymm1
-// 	vpcmpeqb	%ymm1, %ymm0, %ymm0
-// 	vmovups	32(%rdi), %ymm1
+// 	vpcmpeqb	(%rsi), %ymm0, %ymm0
 // 	vpmovmskb	%ymm0, %eax
-// 	vmovups	32(%rsi), %ymm0
-// 	vpcmpeqb	%ymm0, %ymm1, %ymm1
-// 	vpmovmskb	%ymm1, %ecx
+// 	vmovups	32(%rdi), %ymm0
+// 	vpcmpeqb	32(%rsi), %ymm0, %ymm0
+// 	vpmovmskb	%ymm0, %ecx
 // 	shlq	$32, %rcx
 // 	orq	%rcx, %rax
 // 	vzeroupper
@@ -231,13 +225,11 @@ func @slt_8i64 {
 // ```output
 // slt_8i64:
 // 	vmovups	(%rsi), %ymm0
-// 	vmovups	(%rdi), %ymm1
-// 	vpcmpgtq	%ymm1, %ymm0, %ymm0
-// 	vmovups	32(%rsi), %ymm1
+// 	vpcmpgtq	(%rdi), %ymm0, %ymm0
 // 	vmovmskpd	%ymm0, %eax
-// 	vmovups	32(%rdi), %ymm0
-// 	vpcmpgtq	%ymm0, %ymm1, %ymm1
-// 	vmovmskpd	%ymm1, %ecx
+// 	vmovups	32(%rsi), %ymm0
+// 	vpcmpgtq	32(%rdi), %ymm0, %ymm0
+// 	vmovmskpd	%ymm0, %ecx
 // 	shll	$4, %ecx
 // 	orl	%ecx, %eax
 // 	vzeroupper
@@ -258,22 +250,19 @@ func @ne_24i32 {
 // ```output
 // ne_24i32:
 // 	vmovups	(%rdi), %ymm0
-// 	vmovups	(%rsi), %ymm1
-// 	vpcmpeqd	%ymm1, %ymm0, %ymm0
+// 	vpcmpeqd	(%rsi), %ymm0, %ymm0
 // 	vpcmpeqd	%ymm1, %ymm1, %ymm1
 // 	vxorps	%ymm1, %ymm0, %ymm0
 // 	vmovmskps	%ymm0, %eax
 // 	vmovups	32(%rdi), %ymm0
-// 	vmovups	32(%rsi), %ymm2
-// 	vpcmpeqd	%ymm2, %ymm0, %ymm0
+// 	vpcmpeqd	32(%rsi), %ymm0, %ymm0
 // 	vxorps	%ymm1, %ymm0, %ymm0
 // 	vmovmskps	%ymm0, %ecx
+// 	vmovups	64(%rdi), %ymm0
+// 	vpcmpeqd	64(%rsi), %ymm0, %ymm0
+// 	vxorps	%ymm1, %ymm0, %ymm0
 // 	shll	$8, %ecx
 // 	orl	%ecx, %eax
-// 	vmovups	64(%rdi), %ymm0
-// 	vmovups	64(%rsi), %ymm2
-// 	vpcmpeqd	%ymm2, %ymm0, %ymm0
-// 	vxorps	%ymm1, %ymm0, %ymm0
 // 	vmovmskps	%ymm0, %ecx
 // 	shll	$16, %ecx
 // 	orl	%ecx, %eax

@@ -1508,10 +1508,13 @@ llc on AVX-512 hosts. See doc/x86_vectors.md and the benchmark log for the
 measured expansion and compile-time costs.
 
 **26. Portable comparison folds, cold tail calls and packed idioms.**
-Puzzle's `Place` still loads vectors separately before `vpcmpeqd`;
-`select_mask()` in `x86/isel/_isel_vectors.py` does not try the packed load
-folder. Folding must use the operand width, not the narrow result mask, and
-preserve the alignment/state checks. TSVC Expansion/Searching's shared
+Packed integer comparisons now use the load folder with the source-vector
+width, preserving alignment, single-use and state checks. AVX memory compares
+use VEX forms so unaligned accesses remain legal. The cached Puzzle `Place`
+case still keeps separate loads under those checks; it needs a fresh state/
+alignment reduction rather than a missing compare-folder hook. See
+`test/x86/vector/packed_compare_load_asm.mi` and doc/x86_vectors.md.
+TSVC Expansion/Searching's shared
 `check` keeps `printf` calls followed by pops/returns where llc tail calls it.
 Portable uuencode `encode_line` uses separate byte-shuffle/mask/OR sequences
 where llc uses wider unpack/interleave operations. HACC's reassociable

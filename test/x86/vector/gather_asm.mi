@@ -429,18 +429,17 @@ func @lookup_where {
 // ```output
 // lookup_where:
 // 	.cfi_startproc
-// 	vmovups	(%rdi), %ymm0
-// 	vpcmpeqd	%ymm1, %ymm1, %ymm1
-// 	vpcmpeqd	%ymm1, %ymm0, %ymm0
-// 	vxorps	%ymm1, %ymm0, %ymm0
-// 	vextracti128	$1, %ymm0, %xmm1
+// 	vpcmpeqd	%ymm0, %ymm0, %ymm0
+// 	vpcmpeqd	(%rdi), %ymm0, %ymm1
+// 	vxorps	%ymm0, %ymm1, %ymm1
+// 	vextracti128	$1, %ymm1, %xmm0
 // 	xorl	%eax, %eax
-// 	vpinsrd	$3, %eax, %xmm1, %xmm1
-// 	vinserti128	$1, %xmm1, %ymm0, %ymm0
-// 	vmovups	(%rsi), %ymm1
+// 	vpinsrd	$3, %eax, %xmm0, %xmm0
+// 	vinserti128	$1, %xmm0, %ymm1, %ymm1
+// 	vmovups	(%rsi), %ymm0
 // 	vxorps	%ymm2, %ymm2, %ymm2
 // 	leaq	table(%rip), %rax
-// 	vpgatherdd	%ymm0, (%rax,%ymm1,4), %ymm2
+// 	vpgatherdd	%ymm1, (%rax,%ymm0,4), %ymm2
 // 	vmovups	%ymm2, (%rdx)
 // 	vzeroupper
 // 	retq

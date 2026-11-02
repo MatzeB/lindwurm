@@ -1733,7 +1733,17 @@ def select_mask(ctx: X86ISel, compare: Operation) -> Value:
         64: ins.I_PCMPGTQrr,
     }
     if predicate in (LLVMPredicate.EQ, LLVMPredicate.NE):
-        mask = _binary(ctx, block, equal[width], a, b)
+        mask = _fold_binary_load(
+            ctx,
+            compare,
+            equal[width],
+            a,
+            b,
+            commutative=True,
+            memory_bits=vector_bits(typ),
+        )
+        if mask is None:
+            mask = _binary(ctx, block, equal[width], a, b)
         return mask if predicate is LLVMPredicate.EQ else _not(ctx, block, mask)
     unsigned = predicate in (
         LLVMPredicate.UGT,
@@ -1757,7 +1767,17 @@ def select_mask(ctx: X86ISel, compare: Operation) -> Value:
     }[predicate]
     if swap:
         a, b = b, a
-    mask = _binary(ctx, block, greater[width], a, b)
+    mask = _fold_binary_load(
+        ctx,
+        compare,
+        greater[width],
+        a,
+        b,
+        commutative=False,
+        memory_bits=vector_bits(typ),
+    )
+    if mask is None:
+        mask = _binary(ctx, block, greater[width], a, b)
     return _not(ctx, block, mask) if negate else mask
 
 
@@ -3432,10 +3452,17 @@ def _fold_binary_load(
     rhs: Value,
     *,
     commutative: bool,
+    memory_bits: int | None = None,
 ) -> Value | None:
-    """Fold a whole-register read into arithmetic or a packed intrinsic."""
+    """Fold a whole-register read into arithmetic, an intrinsic or comparison.
+
+    Comparisons specify the input width: their logical result has i1 lanes,
+    but the instruction still reads the complete source vector from memory.
+    """
     memory_form = PACKED_MEMORY_FORMS.get(op)
-    if memory_form is None or vector_bits(g.value_type(value.results[0])) < 128:
+    if memory_bits is None:
+        memory_bits = vector_bits(g.value_type(value.results[0]))
+    if memory_form is None or memory_bits < 128:
         return None
     memory_form = _form(ctx, memory_form)
     lhs, match = isel._match_binary_load(

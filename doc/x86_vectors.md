@@ -988,7 +988,14 @@ result type:
   selection takes as the compare itself (`select_mask()`): `pcmpeqb/w/d/q`
   and `pcmpgtb/w/d/q`, operands swapped for less than and the result
   inverted for the negated predicates (`pxor` with all ones from `pcmpeqd`
-  of a register with itself). Unsigned order flips the sign bit of each lane
+  of a register with itself). Equality commutes to put a foldable load on
+  the memory side; signed order folds only its legal source after operand
+  swapping. The folder uses the source-vector width, since the logical
+  result's i1 lanes do not describe the memory access. Short vectors cannot
+  read a whole XMM register. Single-use, state, volatile/atomic and alignment
+  checks are the ordinary packed-load checks. Legacy SSE memory compares
+  require alignment; with AVX their VEX memory forms allow unaligned reads.
+  Unsigned order flips the sign bit of each lane
   of both operands first, a constant operand at compile time. Comparing
   qwords needs SSE4.1 for equality and SSE4.2 for order; without them the
   group stays `<N x i1>` and its compares go lane by lane. Floating-point compares are `cmpps` and
