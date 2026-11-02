@@ -1986,3 +1986,50 @@ fn mask_odd_truncation(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 pub fn rule_mask_odd_truncation() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| mask_odd_truncation(cx, op)).on_operations(&[GenericOp::Zext])
 }
+
+/// `(x + c1) * c2` is `x * c2 + c1 * c2`, as LLVM's DAG combiner folds it
+/// (`isMulAddWithConstProfitable()`): the constant goes into an address displacement or a LEA,
+/// and the lanes of an unrolled vector index share one multiplication. Only where the add has no
+/// other reader and the product fits a signed 32-bit immediate. Vectors of a constant in every
+/// lane distribute alike. Wrapping arithmetic makes the identity exact; the flags go.
+fn distribute_multiply(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    let ty = cx.value_type(cx.result(operation));
+    let Some(bits) = integer_lane_bits(&ty) else { return false };
+    if bits > 64 {
+        return false;
+    }
+    let inputs = matchers::data_inputs(cx.context, operation);
+    let (mut sum_value, mut amount) = (inputs[0], inputs[1]);
+    let mut factor = matchers::splat_int(cx.context, amount);
+    if factor.is_none() {
+        (sum_value, amount) = (amount, sum_value);
+        factor = matchers::splat_int(cx.context, amount);
+    }
+    let (Some(factor), Some(add)) = (factor, single_use_of(cx, sum_value, GenericOp::Add)) else { return false };
+    let add_inputs = matchers::data_inputs(cx.context, add);
+    let (mut value, mut addend) = (add_inputs[0], add_inputs[1]);
+    let mut number = matchers::splat_int(cx.context, addend);
+    if number.is_none() {
+        (value, addend) = (addend, value);
+        number = matchers::splat_int(cx.context, addend);
+    }
+    let Some(number) = number else { return false };
+    if matchers::splat_int(cx.context, value).is_some() {
+        return false;
+    }
+    let product = signed_low_bits(&(number * &factor), bits);
+    if product < BigInt::from(-(1i64 << 31)) || product >= BigInt::from(1i64 << 31) {
+        return false;
+    }
+    let scale = splat(cx, operation, &ty, signed_low_bits(&factor, bits));
+    let scaled = emit(cx, operation, GenericOp::Mul, &[value, scale], &ty, 0, None);
+    let offset = splat(cx, operation, &ty, product);
+    let result = emit(cx, operation, GenericOp::Add, &[scaled, offset], &ty, 0, None);
+    replace(cx, operation, result);
+    cx.context.invalidate_operation(add);
+    true
+}
+
+pub fn rule_distribute_multiply() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| distribute_multiply(cx, op)).on_operations(&[GenericOp::Mul])
+}
