@@ -150,7 +150,7 @@ are in `tests/fixtures/{rewrite,rewrite_tail,rewrite_memory,mir_passes}`; the te
 | `lower_x86_switches` (planner, bit tests, jump tables, value computation) | 518 of 523 |
 | `lower_wide_integers` | 501 of 527 |
 | `lower_x86_selects`, `split_x86_conditions` | 501 of 527 |
-| `lower_x86_mir` (partial) | 432 of 527 |
+| `lower_x86_mir` (partial) | 441 of 527 |
 
 Not ported yet, in pipeline order: `legalize_x86_vectors`, the rest of `lower_x86_mir` (round, i128 runtime, modf, typeid, odd
 memory and struct splitting, dynamic allocas, thread-local operations, and the generic narrowing,
@@ -166,3 +166,13 @@ The x86 dialect so far has the preparation operations `float_neg`, `float_abs`, 
 Input a MIR file is read as: the first data block is written as the functions need it when the
 first one is done (Python writes it then), later functions get blocks of their own with what is
 new (`driver::run_mir`).
+
+`lower_x86_mir` still lacks (by the first difference in the remaining 76 files): thread-local
+operations (`x.tls_*`, needing the object format and module flags in the policy), `llvm.eh.typeid.for`,
+`llvm.modf`, the i128 runtime calls, odd-size memory and struct-select splitting, `round`, and
+the generic rules `merge_comparisons`, `narrow_demanded_multiply`, `fold_negation`,
+`sign_extend_in_register`, the load-narrowing and extension rules, `extend_through_add`,
+`distribute_multiply`, `relative_load`, `widen_signed_byte_compose`,
+`duplicate_over_invariant_phi`, `fold_shifted_mask_scale`, `narrow_masked_shift`,
+`mask_odd_truncation`, plus the offset-argument merging, vector induction scaling, byte-access
+combining and constant-store merging steps of `rewrite_generic_mir`.
