@@ -6105,6 +6105,28 @@ def _isel_sext(ctx: X86ISel, llvm_sext: Operation) -> Value | Forward:
     ):
         return Forward(source_value)
 
+    if (
+        from_bits == 1
+        and to_bits in (32, 64)
+        and g.matches(source_value, generic_ops.I_ICmp)
+        and g.value_block(source_value) is g.value_block(llvm_sext)
+        and len(g.data_uses(source_value)) == 1
+    ):
+        comparison = g.operation(source_value)
+        if (carry_flags := _carry_flags(ctx, comparison)) is not None:
+            flags, carry = carry_flags
+            block = isel_parent(ctx, llvm_sext)
+            op = (
+                x86_instructions.I_SETB_C64r
+                if to_bits == 64
+                else x86_instructions.I_SETB_C32r
+            )
+            operation = new_mi_operation(op, block)
+            add_reg_op(operation, op.OP_EFLAGS, flags)
+            result = add_reg_res(operation, op.RES_dst)
+            add_reg_res(operation, op.RES_EFLAGS)
+            return result if carry else _not_carry_mask(block, result, to_bits)
+
     op_r: MIOperationName | None = None
     op_m: MIOperationName | None = None
     if from_bits == 32:
@@ -6148,6 +6170,16 @@ def _isel_sext(ctx: X86ISel, llvm_sext: Operation) -> Value | Forward:
     assert op_m is not None
 
     return _isel_ext_impl(ctx, llvm_sext, op_r, op_m)
+
+
+def _not_carry_mask(block: Block, value: Value, bits: int) -> Value:
+    """Invert the zero/all-ones carry mask when CF has opposite polarity."""
+    op = I_XOR64ri32 if bits == 64 else I_XOR32ri
+    operation = new_mi_operation(op, block, op.properties_type(src2=-1))
+    add_reg_op(operation, op.OP_src1, value)
+    result = add_reg_res(operation, op.RES_dst)
+    add_reg_res(operation, op.RES_EFLAGS)
+    return result
 
 
 def _range_fits(value: Value, bits: int) -> bool:

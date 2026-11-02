@@ -48,6 +48,98 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-11-02: carry-only comparison masks, focused lead from e9c7fb53
+
+Measured base `e9c7fb53` against the carry-mask candidate; branch
+`codex11_leads_carry_masks`, rebased onto `73d6e5b8` before commit. The
+intervening change is only the methcall harness flag/TODO/doc update:
+compiler source and the selected zstd workload are unchanged. CPU **AMD
+EPYC-Genoa Processor**, `--march native` (`znver4`), LLVM 23.1.0.
+Chosen from "Comparisons: what is left": eliminate the materialized boolean
+and sign-extension shifts when CF alone supplies the mask. This is a local
+instruction-selection lead without allocator or LSR changes.
+
+**Root cause and llc evidence.** `sext i1 (icmp ult i64 x,y) to i64`
+selected SETCC, zero-extension/zeroing, SHL and SAR, rather than the carry
+mask the comparison already makes available. The fresh probe compiles as:
+
+```asm
+# base, after cmpq %rsi,%rdi
+setb %al
+shlq $63, %rax
+sarq $63, %rax
+# candidate, after the same cmp
+sbbq %rax, %rax
+# llc, same IR
+xorl %eax, %eax
+cmpq %rsi, %rdi
+sbbq %rax, %rax
+```
+
+The complete unsigned-less probe falls from 6 to 3 instructions (llc 4).
+The inverse-polarity i32 UGE probe falls from 6 to 4 (llc 4, using ADC -1).
+The existing LLVM `SETB_C32r`/`SETB_C64r` pseudos model no initialized data
+operand: subtracting the same register cancels its initial bits. They read
+CF and clobber EFLAGS; XOR inverts the mask where the predicate holds for
+clear carry. Carry-only flag recovery recognizes these consumers. The
+existing carry matcher retains comparison/load/state restrictions. Same-block
+single-user integer comparisons qualify; shared/frozen and non-CF predicates
+keep ordinary lowering. The real zstd assembly comparison is retained too:
+`ZSTD_CCtx_setFParams` replaces its low-parameter TEST/SETNE/SHL/SAR chain
+with a carry comparison, SBB and inversion, with a width-clearing move;
+llc's vector mask construction differs and is not claimed as reproduced.
+
+**Static guard, no workload execution.** The retained 180-file manifest:
+27 zstd, 12 zlib, 8 bzip2, 26 function-suite and the 107 smallest SPEC-redist
+units by IR size. 1173 functions compared; 179 files byte-identical, 1 file
+changes. All 7 changed functions are in `zstd_compress.c` and shorter;
+none longer. Total static instructions 262,256 → 262,238 (-18), RSP accesses
+47,190 → 47,188 (-2), jumps remain 9,333. Complete changed-function list:
+
+| Function | Base static | Candidate static | Delta |
+|---|---:|---:|---:|
+| `ZSTD_CCtx_setFParams` | 25 | 24 | -1 |
+| `ZSTD_CCtx_setParams` | 92 | 89 | -3 |
+| `ZSTD_getCParamsFromCCtxParams` | 157 | 155 | -2 |
+| `ZSTD_getCParams_internal` | 172 | 170 | -2 |
+| `ZSTD_estimateCCtxSize` | 276 | 270 | -6 |
+| `ZSTD_compressBegin_internal` | 689 | 687 | -2 |
+| `ZSTD_copyBlockSequences` | 152 | 150 | -2 |
+
+**Focused DynamoRIO run.** Fresh state
+`/root/bench_state_codex11_carry_masks`, only compilerbench zstd 1.5.7
+`zstd/test`, two-checkout mode:
+`--march native -c base=llpc:../codex11_leads3_base -c new=llpc:.`,
+`-e '' --profile-summary --summary-top 0 --exact -j 8`.
+Both output checks and profiles pass. No timing, default selection or broad
+workload run. Counts are for the main executable, including executed padding.
+
+| Program/function | Base instructions | Candidate instructions | Delta |
+|---|---:|---:|---:|
+| `zstd/test` total | 5,666,919,708 | 5,666,919,468 | -240 |
+| `ZSTD_getCParamsFromCCtxParams` | 6,150 | 6,030 | -120 |
+| `ZSTD_getCParams_internal` | 7,140 | 7,020 | -120 |
+
+Those are all dynamically changed functions. **Functions longer: none**;
+gross positive delta 0. The remaining changed assembly is cold here. The
+measured savings are setup checks, not a hot-loop or cycle-performance claim.
+
+**Correctness and artifacts.** Fresh LLVM IR/captured MIR and literal runtime
+oracles cover native mask results, operand widths 8/16/32/64, unsigned carry
+polarity, signed fallbacks, shared/frozen predicates, addition overflow and
+zero/nonzero comparisons. There are 48 predicate/width combinations across
+289 boundary pairs, plus shared/frozen and carry-edge checks. Lint passes;
+full `scripts/test.sh` before the harness-only rebase: 9481 passed, 534
+skipped; post-rebase: 9481 passed, 534 skipped. Both dynamically changed
+functions have 0 executed padding instructions in either configuration.
+Compiler algorithm notes: doc/x86_isel.md; completed lead removed from TODO.
+
+Artifacts under `/root/bench_reports_keep/codex11_leads3/carry_masks/` retain
+IR manifests, complete assembly, changed-function JSON, llc comparisons,
+DynamoRIO JSON, instruction-row CSVs and padding summaries, and validation
+logs. The fresh state is deleted after preserving the evidence. Numerical
+results stay in this log, not the design notes or narrative report.
+
 ## 2026-11-02: module-local LLVM literal uniquing
 
 **Scope and setup.** Branch `codex_2_constant_uniquing`, initially based on

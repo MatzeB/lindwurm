@@ -1193,6 +1193,27 @@ for one variable, which it does, where llc calls again.
   Vector divisions by constants run this scalar expansion per lane.
   `test/x86/arith/division_by_constant.mi` shows the sequences, and
   `test/x86/arith/cg.division_by_constant.t` checks every form against llc's build.
+- **Comparison carry masks** (`_isel_sext()`): a same-block integer
+  comparison sign-extended from i1 to a native scalar width can use the
+  carry-only comparison selected by `_carry_flags()`. Its generated LLVM
+  `SETB_C32r`/`SETB_C64r` pseudo reads only EFLAGS and defines the entire
+  destination plus the EFLAGS clobber. Emission writes `sbb reg, reg`:
+  subtracting the same physical bits cancels them, leaving zero or all ones
+  according to CF, with no initialized scratch value or register tie needed.
+  Opposite carry polarity inverts that mask with XOR. Unsigned orders and
+  equality/inequality against zero reuse the existing carry matcher, including
+  its width, immediate and state-safe load restrictions. Carry-only flag
+  recovery recognizes these pseudos alongside ADC/SBB users.
+
+  The comparison must have only the sign extension as its data user; shared,
+  cross-block and frozen predicates keep their existing materialization.
+  Signed ordering and other predicates that need more than CF fall back to
+  ordinary sign extension. No promise is made about arbitrary upper bits of
+  an incoming i1 parameter: this rule requires the defining comparison.
+  The destination's flags are modeled as written even though the mask has
+  no data inputs; schedulers therefore retain the carry dependency and
+  cannot move another flag definition across it. Fresh literal-oracle
+  runtime checks and captured MIR live in `test/x86/arith/carry_masks*`.
 - **Constant divisibility** (`_isel_divisibility_flags()`): a full-width
   scalar `urem` or `srem` whose sole data user is an equality/inequality
   against zero in the same block does not need a quotient or remainder.

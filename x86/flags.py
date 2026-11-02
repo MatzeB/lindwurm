@@ -492,7 +492,7 @@ def _carry_of_sum(operation: Operation, before: Operation) -> Operation | None:
         if not isinstance(use, OpOperand):
             return None
         user = use.owner
-        if user.name.name.startswith(("ADC", "SBB")):
+        if user.name.name.startswith(("ADC", "SBB", "SETB_C")):
             continue
         if getattr(user.properties, "cond", None) not in _CARRY_CONDITIONS:
             return None

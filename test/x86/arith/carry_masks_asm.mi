@@ -1,0 +1,984 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @mask_ult_8_32(i8, i8)
+declare i32 @mask_uge_8_32(i8, i8)
+declare i32 @mask_ugt_8_32(i8, i8)
+declare i32 @mask_ule_8_32(i8, i8)
+declare i32 @mask_slt_8_32(i8, i8)
+declare i32 @mask_sge_8_32(i8, i8)
+declare i64 @mask_ult_8_64(i8, i8)
+declare i64 @mask_uge_8_64(i8, i8)
+declare i64 @mask_ugt_8_64(i8, i8)
+declare i64 @mask_ule_8_64(i8, i8)
+declare i64 @mask_slt_8_64(i8, i8)
+declare i64 @mask_sge_8_64(i8, i8)
+declare i32 @mask_ult_16_32(i16, i16)
+declare i32 @mask_uge_16_32(i16, i16)
+declare i32 @mask_ugt_16_32(i16, i16)
+declare i32 @mask_ule_16_32(i16, i16)
+declare i32 @mask_slt_16_32(i16, i16)
+declare i32 @mask_sge_16_32(i16, i16)
+declare i64 @mask_ult_16_64(i16, i16)
+declare i64 @mask_uge_16_64(i16, i16)
+declare i64 @mask_ugt_16_64(i16, i16)
+declare i64 @mask_ule_16_64(i16, i16)
+declare i64 @mask_slt_16_64(i16, i16)
+declare i64 @mask_sge_16_64(i16, i16)
+declare i32 @mask_ult_32_32(i32, i32)
+declare i32 @mask_uge_32_32(i32, i32)
+declare i32 @mask_ugt_32_32(i32, i32)
+declare i32 @mask_ule_32_32(i32, i32)
+declare i32 @mask_slt_32_32(i32, i32)
+declare i32 @mask_sge_32_32(i32, i32)
+declare i64 @mask_ult_32_64(i32, i32)
+declare i64 @mask_uge_32_64(i32, i32)
+declare i64 @mask_ugt_32_64(i32, i32)
+declare i64 @mask_ule_32_64(i32, i32)
+declare i64 @mask_slt_32_64(i32, i32)
+declare i64 @mask_sge_32_64(i32, i32)
+declare i32 @mask_ult_64_32(i64, i64)
+declare i32 @mask_uge_64_32(i64, i64)
+declare i32 @mask_ugt_64_32(i64, i64)
+declare i32 @mask_ule_64_32(i64, i64)
+declare i32 @mask_slt_64_32(i64, i64)
+declare i32 @mask_sge_64_32(i64, i64)
+declare i64 @mask_ult_64_64(i64, i64)
+declare i64 @mask_uge_64_64(i64, i64)
+declare i64 @mask_ugt_64_64(i64, i64)
+declare i64 @mask_ule_64_64(i64, i64)
+declare i64 @mask_slt_64_64(i64, i64)
+declare i64 @mask_sge_64_64(i64, i64)
+declare i64 @mask_shared(i64, i64, ptr)
+declare i64 @mask_frozen(i64, i64)
+declare i64 @mask_sum(i64, i64)
+declare i64 @mask_zero(i64)
+declare i64 @mask_nonzero(i64)
+}
+g = import generic
+func @mask_ult_8_32 {
+  ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %a, %b
+    %m:llvm<i32> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// mask_ult_8_32:
+// 	.cfi_startproc
+// 	cmpb	%sil, %dil
+// 	sbbl	%eax, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_uge_8_32 {
+  ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
+    %c:llvm<i1> = g.icmp [pred=$g.uge] %a, %b
+    %m:llvm<i32> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// mask_uge_8_32:
+// 	.cfi_startproc
+// 	cmpb	%sil, %dil
+// 	sbbl	%eax, %eax
+// 	xorl	$-1, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_ugt_8_32 {
+  ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
+    %c:llvm<i1> = g.icmp [pred=$g.ugt] %a, %b
+    %m:llvm<i32> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// mask_ugt_8_32:
+// 	.cfi_startproc
+// 	cmpb	%dil, %sil
+// 	sbbl	%eax, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_ule_8_32 {
+  ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
+    %c:llvm<i1> = g.icmp [pred=$g.ule] %a, %b
+    %m:llvm<i32> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// mask_ule_8_32:
+// 	.cfi_startproc
+// 	cmpb	%dil, %sil
+// 	sbbl	%eax, %eax
+// 	xorl	$-1, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_slt_8_32 {
+  ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    %m:llvm<i32> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// mask_slt_8_32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	cmpb	%sil, %dil
+// 	setl	%al
+// 	shll	$31, %eax
+// 	sarl	$31, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_sge_8_32 {
+  ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
+    %c:llvm<i1> = g.icmp [pred=$g.sge] %a, %b
+    %m:llvm<i32> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// mask_sge_8_32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	cmpb	%sil, %dil
+// 	setge	%al
+// 	shll	$31, %eax
+// 	sarl	$31, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_ult_8_64 {
+  ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %a, %b
+    %m:llvm<i64> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// mask_ult_8_64:
+// 	.cfi_startproc
+// 	cmpb	%sil, %dil
+// 	sbbq	%rax, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_uge_8_64 {
+  ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
+    %c:llvm<i1> = g.icmp [pred=$g.uge] %a, %b
+    %m:llvm<i64> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// mask_uge_8_64:
+// 	.cfi_startproc
+// 	cmpb	%sil, %dil
+// 	sbbq	%rax, %rax
+// 	xorq	$-1, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_ugt_8_64 {
+  ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
+    %c:llvm<i1> = g.icmp [pred=$g.ugt] %a, %b
+    %m:llvm<i64> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// mask_ugt_8_64:
+// 	.cfi_startproc
+// 	cmpb	%dil, %sil
+// 	sbbq	%rax, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_ule_8_64 {
+  ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
+    %c:llvm<i1> = g.icmp [pred=$g.ule] %a, %b
+    %m:llvm<i64> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// mask_ule_8_64:
+// 	.cfi_startproc
+// 	cmpb	%dil, %sil
+// 	sbbq	%rax, %rax
+// 	xorq	$-1, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_slt_8_64 {
+  ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    %m:llvm<i64> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// mask_slt_8_64:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	cmpb	%sil, %dil
+// 	setl	%al
+// 	shlq	$63, %rax
+// 	sarq	$63, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_sge_8_64 {
+  ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
+    %c:llvm<i1> = g.icmp [pred=$g.sge] %a, %b
+    %m:llvm<i64> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// mask_sge_8_64:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	cmpb	%sil, %dil
+// 	setge	%al
+// 	shlq	$63, %rax
+// 	sarq	$63, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_ult_16_32 {
+  ^entry(%0:state, %a:llvm<i16>, %b:llvm<i16>):
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %a, %b
+    %m:llvm<i32> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// mask_ult_16_32:
+// 	.cfi_startproc
+// 	cmpw	%si, %di
+// 	sbbl	%eax, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_uge_16_32 {
+  ^entry(%0:state, %a:llvm<i16>, %b:llvm<i16>):
+    %c:llvm<i1> = g.icmp [pred=$g.uge] %a, %b
+    %m:llvm<i32> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// mask_uge_16_32:
+// 	.cfi_startproc
+// 	cmpw	%si, %di
+// 	sbbl	%eax, %eax
+// 	xorl	$-1, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_ugt_16_32 {
+  ^entry(%0:state, %a:llvm<i16>, %b:llvm<i16>):
+    %c:llvm<i1> = g.icmp [pred=$g.ugt] %a, %b
+    %m:llvm<i32> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// mask_ugt_16_32:
+// 	.cfi_startproc
+// 	cmpw	%di, %si
+// 	sbbl	%eax, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_ule_16_32 {
+  ^entry(%0:state, %a:llvm<i16>, %b:llvm<i16>):
+    %c:llvm<i1> = g.icmp [pred=$g.ule] %a, %b
+    %m:llvm<i32> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// mask_ule_16_32:
+// 	.cfi_startproc
+// 	cmpw	%di, %si
+// 	sbbl	%eax, %eax
+// 	xorl	$-1, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_slt_16_32 {
+  ^entry(%0:state, %a:llvm<i16>, %b:llvm<i16>):
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    %m:llvm<i32> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// mask_slt_16_32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	cmpw	%si, %di
+// 	setl	%al
+// 	shll	$31, %eax
+// 	sarl	$31, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_sge_16_32 {
+  ^entry(%0:state, %a:llvm<i16>, %b:llvm<i16>):
+    %c:llvm<i1> = g.icmp [pred=$g.sge] %a, %b
+    %m:llvm<i32> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// mask_sge_16_32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	cmpw	%si, %di
+// 	setge	%al
+// 	shll	$31, %eax
+// 	sarl	$31, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_ult_16_64 {
+  ^entry(%0:state, %a:llvm<i16>, %b:llvm<i16>):
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %a, %b
+    %m:llvm<i64> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// mask_ult_16_64:
+// 	.cfi_startproc
+// 	cmpw	%si, %di
+// 	sbbq	%rax, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_uge_16_64 {
+  ^entry(%0:state, %a:llvm<i16>, %b:llvm<i16>):
+    %c:llvm<i1> = g.icmp [pred=$g.uge] %a, %b
+    %m:llvm<i64> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// mask_uge_16_64:
+// 	.cfi_startproc
+// 	cmpw	%si, %di
+// 	sbbq	%rax, %rax
+// 	xorq	$-1, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_ugt_16_64 {
+  ^entry(%0:state, %a:llvm<i16>, %b:llvm<i16>):
+    %c:llvm<i1> = g.icmp [pred=$g.ugt] %a, %b
+    %m:llvm<i64> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// mask_ugt_16_64:
+// 	.cfi_startproc
+// 	cmpw	%di, %si
+// 	sbbq	%rax, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_ule_16_64 {
+  ^entry(%0:state, %a:llvm<i16>, %b:llvm<i16>):
+    %c:llvm<i1> = g.icmp [pred=$g.ule] %a, %b
+    %m:llvm<i64> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// mask_ule_16_64:
+// 	.cfi_startproc
+// 	cmpw	%di, %si
+// 	sbbq	%rax, %rax
+// 	xorq	$-1, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_slt_16_64 {
+  ^entry(%0:state, %a:llvm<i16>, %b:llvm<i16>):
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    %m:llvm<i64> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// mask_slt_16_64:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	cmpw	%si, %di
+// 	setl	%al
+// 	shlq	$63, %rax
+// 	sarq	$63, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_sge_16_64 {
+  ^entry(%0:state, %a:llvm<i16>, %b:llvm<i16>):
+    %c:llvm<i1> = g.icmp [pred=$g.sge] %a, %b
+    %m:llvm<i64> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// mask_sge_16_64:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	cmpw	%si, %di
+// 	setge	%al
+// 	shlq	$63, %rax
+// 	sarq	$63, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_ult_32_32 {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %a, %b
+    %m:llvm<i32> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// mask_ult_32_32:
+// 	.cfi_startproc
+// 	cmpl	%esi, %edi
+// 	sbbl	%eax, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_uge_32_32 {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.uge] %a, %b
+    %m:llvm<i32> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// mask_uge_32_32:
+// 	.cfi_startproc
+// 	cmpl	%esi, %edi
+// 	sbbl	%eax, %eax
+// 	xorl	$-1, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_ugt_32_32 {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.ugt] %a, %b
+    %m:llvm<i32> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// mask_ugt_32_32:
+// 	.cfi_startproc
+// 	cmpl	%edi, %esi
+// 	sbbl	%eax, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_ule_32_32 {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.ule] %a, %b
+    %m:llvm<i32> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// mask_ule_32_32:
+// 	.cfi_startproc
+// 	cmpl	%edi, %esi
+// 	sbbl	%eax, %eax
+// 	xorl	$-1, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_slt_32_32 {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    %m:llvm<i32> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// mask_slt_32_32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	cmpl	%esi, %edi
+// 	setl	%al
+// 	shll	$31, %eax
+// 	sarl	$31, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_sge_32_32 {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.sge] %a, %b
+    %m:llvm<i32> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// mask_sge_32_32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	cmpl	%esi, %edi
+// 	setge	%al
+// 	shll	$31, %eax
+// 	sarl	$31, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_ult_32_64 {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %a, %b
+    %m:llvm<i64> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// mask_ult_32_64:
+// 	.cfi_startproc
+// 	cmpl	%esi, %edi
+// 	sbbq	%rax, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_uge_32_64 {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.uge] %a, %b
+    %m:llvm<i64> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// mask_uge_32_64:
+// 	.cfi_startproc
+// 	cmpl	%esi, %edi
+// 	sbbq	%rax, %rax
+// 	xorq	$-1, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_ugt_32_64 {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.ugt] %a, %b
+    %m:llvm<i64> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// mask_ugt_32_64:
+// 	.cfi_startproc
+// 	cmpl	%edi, %esi
+// 	sbbq	%rax, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_ule_32_64 {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.ule] %a, %b
+    %m:llvm<i64> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// mask_ule_32_64:
+// 	.cfi_startproc
+// 	cmpl	%edi, %esi
+// 	sbbq	%rax, %rax
+// 	xorq	$-1, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_slt_32_64 {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    %m:llvm<i64> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// mask_slt_32_64:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	cmpl	%esi, %edi
+// 	setl	%al
+// 	shlq	$63, %rax
+// 	sarq	$63, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_sge_32_64 {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.sge] %a, %b
+    %m:llvm<i64> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// mask_sge_32_64:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	cmpl	%esi, %edi
+// 	setge	%al
+// 	shlq	$63, %rax
+// 	sarq	$63, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_ult_64_32 {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %a, %b
+    %m:llvm<i32> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// mask_ult_64_32:
+// 	.cfi_startproc
+// 	cmpq	%rsi, %rdi
+// 	sbbl	%eax, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_uge_64_32 {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %c:llvm<i1> = g.icmp [pred=$g.uge] %a, %b
+    %m:llvm<i32> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// mask_uge_64_32:
+// 	.cfi_startproc
+// 	cmpq	%rsi, %rdi
+// 	sbbl	%eax, %eax
+// 	xorl	$-1, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_ugt_64_32 {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %c:llvm<i1> = g.icmp [pred=$g.ugt] %a, %b
+    %m:llvm<i32> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// mask_ugt_64_32:
+// 	.cfi_startproc
+// 	cmpq	%rdi, %rsi
+// 	sbbl	%eax, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_ule_64_32 {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %c:llvm<i1> = g.icmp [pred=$g.ule] %a, %b
+    %m:llvm<i32> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// mask_ule_64_32:
+// 	.cfi_startproc
+// 	cmpq	%rdi, %rsi
+// 	sbbl	%eax, %eax
+// 	xorl	$-1, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_slt_64_32 {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    %m:llvm<i32> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// mask_slt_64_32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	cmpq	%rsi, %rdi
+// 	setl	%al
+// 	shll	$31, %eax
+// 	sarl	$31, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_sge_64_32 {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %c:llvm<i1> = g.icmp [pred=$g.sge] %a, %b
+    %m:llvm<i32> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// mask_sge_64_32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	cmpq	%rsi, %rdi
+// 	setge	%al
+// 	shll	$31, %eax
+// 	sarl	$31, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_ult_64_64 {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %a, %b
+    %m:llvm<i64> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// mask_ult_64_64:
+// 	.cfi_startproc
+// 	cmpq	%rsi, %rdi
+// 	sbbq	%rax, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_uge_64_64 {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %c:llvm<i1> = g.icmp [pred=$g.uge] %a, %b
+    %m:llvm<i64> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// mask_uge_64_64:
+// 	.cfi_startproc
+// 	cmpq	%rsi, %rdi
+// 	sbbq	%rax, %rax
+// 	xorq	$-1, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_ugt_64_64 {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %c:llvm<i1> = g.icmp [pred=$g.ugt] %a, %b
+    %m:llvm<i64> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// mask_ugt_64_64:
+// 	.cfi_startproc
+// 	cmpq	%rdi, %rsi
+// 	sbbq	%rax, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_ule_64_64 {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %c:llvm<i1> = g.icmp [pred=$g.ule] %a, %b
+    %m:llvm<i64> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// mask_ule_64_64:
+// 	.cfi_startproc
+// 	cmpq	%rdi, %rsi
+// 	sbbq	%rax, %rax
+// 	xorq	$-1, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_slt_64_64 {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    %m:llvm<i64> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// mask_slt_64_64:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	cmpq	%rsi, %rdi
+// 	setl	%al
+// 	shlq	$63, %rax
+// 	sarq	$63, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_sge_64_64 {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %c:llvm<i1> = g.icmp [pred=$g.sge] %a, %b
+    %m:llvm<i64> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// mask_sge_64_64:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	cmpq	%rsi, %rdi
+// 	setge	%al
+// 	shlq	$63, %rax
+// 	sarq	$63, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_shared {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %p:llvm<ptr>):
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %a, %b
+    %1:state = g.store %c, %p, %0
+    %m:llvm<i64> = g.sext %c
+    g.return
+    > ^exit %1, %m
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// mask_shared:
+// 	.cfi_startproc
+// 	cmpq	%rsi, %rdi
+// 	setb	%al
+// 	movb	%al, (%rdx)
+// 	movzbl	%al, %eax
+// 	shlq	$63, %rax
+// 	sarq	$63, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_frozen {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %a, %b
+    %f:llvm<i1> = g.freeze %c
+    %m:llvm<i64> = g.sext %f
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// mask_frozen:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	cmpq	%rsi, %rdi
+// 	setb	%al
+// 	shlq	$63, %rax
+// 	sarq	$63, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_sum {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %s:llvm<i64> = g.add %a, %b
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %s, %a
+    %m:llvm<i64> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// mask_sum:
+// 	.cfi_startproc
+// 	addq	%rsi, %rdi
+// 	sbbq	%rax, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_zero {
+  ^entry(%0:state, %a:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %a, %1
+    %m:llvm<i64> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// mask_zero:
+// 	.cfi_startproc
+// 	cmpq	$1, %rdi
+// 	sbbq	%rax, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_nonzero {
+  ^entry(%0:state, %a:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %a, %1
+    %m:llvm<i64> = g.sext %c
+    g.return
+    > ^exit %0, %m
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// mask_nonzero:
+// 	.cfi_startproc
+// 	cmpq	$1, %rdi
+// 	sbbq	%rax, %rax
+// 	xorq	$-1, %rax
+// 	retq
+// 	.cfi_endproc
+// ```

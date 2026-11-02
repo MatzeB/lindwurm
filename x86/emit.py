@@ -72,6 +72,8 @@ from .gen.instructions import (
     I_MOV32r0,
     I_MULX64Hrm,
     I_MULX64Hrr,
+    I_SETB_C32r,
+    I_SETB_C64r,
     I_TLS_addr64,
     I_TLS_base_addr64,
     I_TLS_desc64,
@@ -749,6 +751,8 @@ _TERNLOG_ONES = "vpternlogd\t{$255, $dst, $dst, $dst|$dst, $dst, $dst, 255}"
 # string of their own; those of `_AVX_PSEUDO_ASMSTRINGS` differ with AVX.
 _PSEUDO_ASMSTRINGS: dict[MIOperationName, str] = {
     I_MOV32r0: "xor{l}\t{$dst, $dst|$dst, $dst}",
+    I_SETB_C32r: "sbb{l}\t{$dst, $dst|$dst, $dst}",
+    I_SETB_C64r: "sbb{q}\t{$dst, $dst|$dst, $dst}",
     I_V_SET0: "xorps\t{$dst, $dst|$dst, $dst}",
     I_V_SETALLONES: "pcmpeqd\t{$dst, $dst|$dst, $dst}",
     # YMM zero and all ones exist only with AVX2; vxorps zeroes the register.

@@ -731,8 +731,12 @@ Still to do from the list of comparison patterns:
   operands, `llvm.uadd.with.overflow` feeding an add, `select c, 2^32, 0`
   of a carry (llc's `cmov` of a constant register; we `setb` and `shl`),
   a `select c, x + 1, x`, a
-  constant other operand, and `sbb %r, %r` for `sext(a <u b)` alone, which
-  LLVM selects for `-(a < b)` masks.
+  constant other operand.
+  Native-width sign extensions of private, same-block integer comparisons
+  now use `SETB_C32r`/`SETB_C64r` where carry alone describes the predicate:
+  emission is `sbb %r, %r`, optionally inverted for opposite polarity.
+  Shared/frozen predicates and signed conditions retain their normal path.
+  See `test/x86/arith/carry_masks_asm.mi` and doc/x86_isel.md.
 - Extensions nobody reads above their source's width are free
   (`_demanded_low_bits()`), but the operations around them keep their
   width: llc computes CRC32's `(crc ^ zext(c)) & 255` as a 32-bit `xor` and
