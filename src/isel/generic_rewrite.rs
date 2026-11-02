@@ -196,24 +196,23 @@ fn signed_index(value: i128, bits: u32) -> i128 {
     if reduced >= modulus >> 1 { reduced - modulus } else { reduced }
 }
 
-fn decompose_gep(cx: &RewriteContext<'_, GenericExtra>, gep: OperationId) -> Option<GepPlan> {
-    let result = cx.result(gep);
-    let LlvmType::Pointer { address_space } = cx.value_type(result) else {
-        return None; // vector-result GEPs are not decomposed
-    };
-    let inputs = matchers::data_inputs(cx.context, gep);
-    if cx.value_type(inputs[0]) != (LlvmType::Pointer { address_space }) {
-        return None;
-    }
-    let bits = cx.layout.index_size_bits(address_space).ok()? as u32;
-    let GenericProps::Gep(properties) = matchers::generic(cx.context, gep) else {
-        return None;
-    };
-    let Type::Llvm(text) = &properties.source_element_type else {
-        return None;
-    };
-    let mut current = LlvmType::from_mir_text(text);
-    let layout = &cx.layout;
+/// An index of a GEP: its integer width and, if it is a constant, its value.
+pub struct GepIndex {
+    pub bits: u32,
+    pub constant: Option<BigInt>,
+}
+
+/// The decomposition of a GEP over `source` with the given indices (the first scales by the
+/// size of `source`) into variable terms and a constant byte offset; none for GEPs the planner
+/// does not handle.
+pub fn decompose_indices(
+    layout: &crate::llvm_ir::DataLayout,
+    address_space: u32,
+    source: &LlvmType,
+    indices: &[GepIndex],
+) -> Option<(u32, Vec<(usize, i128)>, i128)> {
+    let bits = layout.index_size_bits(address_space).ok()? as u32;
+    let mut current = source.clone();
     let size_of = |ty: &LlvmType, store: bool| -> Option<i128> {
         let llvm = ty.to_llvm()?;
         let size = if store { layout.store_size(&llvm) } else { layout.alloc_size(&llvm) };
@@ -222,16 +221,13 @@ fn decompose_gep(cx: &RewriteContext<'_, GenericExtra>, gep: OperationId) -> Opt
     size_of(&current, false)?; // reject unsized types even with no indices
     let mut terms = Vec::new();
     let mut constant = 0i128;
-    for (position, &index) in inputs[1..].iter().enumerate() {
-        let LlvmType::Integer(index_bits) = cx.value_type(index) else {
-            return None;
-        };
+    for (position, index) in indices.iter().enumerate() {
         let stride;
         if position == 0 {
             stride = size_of(&current, false)?;
         } else if let LlvmType::Struct { fields, .. } = &current {
-            let field = matchers::int_constant(cx.context, index)?;
-            if index_bits != 32 {
+            let field = index.constant.as_ref()?;
+            if index.bits != 32 {
                 return None;
             }
             let field = usize::try_from(field).ok()?;
@@ -252,18 +248,41 @@ fn decompose_gep(cx: &RewriteContext<'_, GenericExtra>, gep: OperationId) -> Opt
             return None;
         }
         let stride = signed_index(stride, bits);
-        if let Some(value) = matchers::int_constant(cx.context, index) {
+        if let Some(value) = &index.constant {
             let value = i128::try_from(value).ok()?;
-            constant += signed_index(value, index_bits) * stride;
+            constant += signed_index(value, index.bits) * stride;
         } else if stride != 0 {
             terms.push((position + 1, stride));
         }
     }
-    Some(GepPlan {
-        index_bits: bits,
-        terms,
-        constant: signed_index(constant, bits),
-    })
+    Some((bits, terms, signed_index(constant, bits)))
+}
+
+fn decompose_gep(cx: &RewriteContext<'_, GenericExtra>, gep: OperationId) -> Option<GepPlan> {
+    let result = cx.result(gep);
+    let LlvmType::Pointer { address_space } = cx.value_type(result) else {
+        return None; // vector-result GEPs are not decomposed
+    };
+    let inputs = matchers::data_inputs(cx.context, gep);
+    if cx.value_type(inputs[0]) != (LlvmType::Pointer { address_space }) {
+        return None;
+    }
+    let GenericProps::Gep(properties) = matchers::generic(cx.context, gep) else {
+        return None;
+    };
+    let Type::Llvm(text) = &properties.source_element_type else {
+        return None;
+    };
+    let source = LlvmType::from_mir_text(text);
+    let mut indices = Vec::new();
+    for &index in &inputs[1..] {
+        let LlvmType::Integer(bits) = cx.value_type(index) else {
+            return None;
+        };
+        indices.push(GepIndex { bits, constant: matchers::int_constant(cx.context, index).cloned() });
+    }
+    let (index_bits, terms, constant) = decompose_indices(&cx.layout, address_space, &source, &indices)?;
+    Some(GepPlan { index_bits, terms, constant })
 }
 
 fn rewrite_gep(cx: Cx<'_, '_>, operation: OperationId) -> bool {
@@ -783,4 +802,176 @@ fn rewrite_bswap(cx: Cx<'_, '_>, call: OperationId) -> bool {
 
 pub fn rule_bswap() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| rewrite_bswap(cx, op)).on_callee_prefixes(&["llvm.bswap."])
+}
+
+fn data_noundef(attributes: &[crate::mir::DataValue]) -> bool {
+    use crate::mir::DataValue;
+    attributes.iter().any(|attribute| {
+        let DataValue::Constructor(_, fields) = attribute else {
+            return false;
+        };
+        let field = |name: &str| fields.iter().find(|(k, _)| k == name).map(|(_, v)| v);
+        field("name") == Some(&DataValue::String("noundef".into()))
+            && field("is_string") != Some(&DataValue::Bool(true))
+    })
+}
+
+fn llvm_noundef(attributes: &[crate::llvm_ir::Attribute]) -> bool {
+    attributes
+        .iter()
+        .any(|a| matches!(a, crate::llvm_ir::Attribute::Flag(kind) if kind.to_string() == "noundef"))
+}
+
+/// The declaration of the function `name` in the module's data.
+fn declared_function<'a>(
+    cx: &'a RewriteContext<'_, GenericExtra>,
+    name: &str,
+) -> Option<&'a crate::llvm_ir::Function> {
+    let data = cx.data.as_ref()?;
+    let value = data.named_global(name.as_bytes())?;
+    match data.value(value).ok()?.kind {
+        crate::llvm_ir::ValueKind::Function(id) => data.function(id).ok(),
+        _ => None,
+    }
+}
+
+/// Whether `value` is an argument of its function that the function's declaration marks
+/// `noundef`: neither undef nor poison.
+fn noundef_argument(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> bool {
+    let crate::ir::ValueProducer::Block(block) = cx.context.value(value).owner else {
+        return false;
+    };
+    if cx.function.entry(cx.context) != Some(block) {
+        return false;
+    }
+    let number = cx.context.value(value).number;
+    let Some(index) = number.checked_sub(1) else {
+        return false;
+    };
+    declared_function(cx, &cx.function.name)
+        .and_then(|f| f.argument_attributes(index))
+        .is_some_and(llvm_noundef)
+}
+
+/// Whether the value is known not to be undef or poison.
+fn known_defined(cx: &RewriteContext<'_, GenericExtra>, operand: ValueId) -> bool {
+    use GenericOp::*;
+    let crate::ir::ValueProducer::Operation(producer) = cx.context.value(operand).owner else {
+        return false;
+    };
+    let Some(name) = GenericOp::from_id(cx.context.opcode(producer)) else {
+        return false;
+    };
+    match name {
+        Freeze | Global | Iconst | Fconst => true,
+        Constant => {
+            let GenericProps::LlvmSource(source) = matchers::generic(cx.context, producer) else {
+                return false;
+            };
+            let Some(crate::mir::DataValue::String(text)) = source.attributes.get("constant") else {
+                return false;
+            };
+            // Integers, floats, null, zeroinitializer and vectors or arrays of plain literals;
+            // not expressions, undef or poison.
+            text.ends_with(" null")
+                || text.ends_with(" zeroinitializer")
+                || !(text.contains("poison")
+                    || text.contains("undef")
+                    || text.contains('@')
+                    || text.contains(" null")
+                    || text.contains('('))
+        }
+        Call | BuiltinCall | InlineAsmCall => {
+            let Some(view) = matchers::call_view(cx.context, producer) else {
+                return false;
+            };
+            let mut noundef = data_noundef(view.return_attributes);
+            if name == Call {
+                if let Some(callee) = matchers::direct_callee(cx.context, producer) {
+                    noundef |= declared_function(cx, callee)
+                        .is_some_and(|f| llvm_noundef(f.return_attributes()));
+                }
+            } else if let Some(record) = matchers::builtin_record(cx.context, producer) {
+                noundef |= data_noundef(&record.callee_return_attributes);
+            }
+            noundef
+        }
+        _ => false,
+    }
+}
+
+fn rewrite_freeze(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    let operand = matchers::operand_value(cx.context, cx.context.operation(operation).operands()[0]);
+    if !noundef_argument(cx, operand) && !known_defined(cx, operand) {
+        return false;
+    }
+    replace(cx, operation, operand);
+    true
+}
+
+pub fn rule_freeze() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| rewrite_freeze(cx, op)).on_operations(&[GenericOp::Freeze])
+}
+
+/// `llvm.abs.iN` as a select on the sign: freeze the input, negate it where negative.
+fn rewrite_abs(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    if cx.context.opcode(operation) != GenericOp::BuiltinCall.id() {
+        return false;
+    }
+    let Some(view) = matchers::call_view(cx.context, operation) else {
+        return false;
+    };
+    let Type::Llvm(text) = view.function_type else {
+        return false;
+    };
+    let LlvmType::Function { result, variadic, .. } = LlvmType::from_mir_text(text) else {
+        return false;
+    };
+    let LlvmType::Integer(bits) = *result else {
+        return false;
+    };
+    let bundles = !view.bundles.is_empty();
+    let Some(record) = matchers::builtin_record(cx.context, operation) else {
+        return false;
+    };
+    if record.callee_name != format!("llvm.abs.i{bits}") {
+        return false;
+    }
+    let arguments = cx.call_arguments(operation);
+    let poison = arguments
+        .get(1)
+        .and_then(|&a| matchers::int_constant(cx.context, a))
+        .and_then(|c| i64::try_from(c).ok());
+    if bundles
+        || variadic
+        || arguments.len() != 2
+        || cx.value_type(arguments[0]) != *result
+        || cx.value_type(arguments[1]) != LlvmType::Integer(1)
+        || !matches!(poison, Some(0 | 1))
+    {
+        return false;
+    }
+    let ty = *result;
+    let input = arguments[0];
+    let frozen = emit(cx, operation, GenericOp::Freeze, &[input], &ty, 0, None);
+    let zero = constant(cx, operation, &ty, 0);
+    let negative = emit(cx, operation, GenericOp::Icmp, &[frozen, zero], &LlvmType::Integer(1), 0, Some(Predicate::Slt));
+    let flags = if poison == Some(1) { FLAG_NSW } else { 0 };
+    let negated = emit(cx, operation, GenericOp::Sub, &[zero, frozen], &ty, flags, None);
+    let result = emit(cx, operation, GenericOp::Select, &[negative, negated, frozen], &ty, 0, None);
+    let results = cx.context.operation(operation).results().to_vec();
+    if results.len() > 1 {
+        let state_result = *results.last().unwrap();
+        let state_input = matchers::operand_value(
+            cx.context,
+            *cx.context.operation(operation).operands().last().unwrap(),
+        );
+        cx.context.replace_uses_with(state_result, Some(state_input));
+    }
+    replace(cx, operation, result);
+    true
+}
+
+pub fn rule_abs() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| rewrite_abs(cx, op)).on_callee_prefixes(&["llvm.abs."])
 }

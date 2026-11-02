@@ -3,6 +3,8 @@
 pub mod branch_conditions;
 pub mod calls;
 pub mod constant_bytes;
+pub mod constant_expr;
+pub mod expand;
 pub mod cse;
 pub mod infinite_loops;
 pub mod memcmp;

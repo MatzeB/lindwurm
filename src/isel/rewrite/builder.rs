@@ -138,6 +138,7 @@ pub struct Emit<'c, 'a, X> {
     options: Options,
     block: Option<BlockId>,
     fields: Fields,
+    copy_from: Option<OperationId>,
 }
 
 impl<'c, 'a, X> Emit<'c, 'a, X> {
@@ -150,6 +151,7 @@ impl<'c, 'a, X> Emit<'c, 'a, X> {
             options: Options::default(),
             block: None,
             fields: Fields::default(),
+            copy_from: None,
         }
     }
     /// The type of the one data result; none (the default) for a void operation.
@@ -184,6 +186,12 @@ impl<'c, 'a, X> Emit<'c, 'a, X> {
         self.options.source = None;
         self
     }
+    /// Start from all the fields of `source`, whatever its opcode's rules (a call rebuilt with
+    /// other operands keeps its type and attributes).
+    pub fn copy_fields_of(mut self, source: OperationId) -> Self {
+        self.copy_from = Some(source);
+        self
+    }
     pub fn like(mut self, source: OperationId) -> Self {
         self.options.source = Some(source);
         self
@@ -192,8 +200,13 @@ impl<'c, 'a, X> Emit<'c, 'a, X> {
         self.fields = fields;
         self
     }
-    pub fn emit(self) -> Result<OperationId, String> {
+    pub fn emit(mut self) -> Result<OperationId, String> {
         let cx = self.cx;
+        if let Some(source) = self.copy_from {
+            for (name, value) in matchers::generic(cx.context, source).to_attributes() {
+                self.fields.0.entry(name.to_string()).or_insert(value);
+            }
+        }
         let block = match (self.block, self.options.before) {
             (Some(block), _) => block,
             (None, Some(anchor)) => cx

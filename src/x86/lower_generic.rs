@@ -8,12 +8,22 @@
 //!
 //! Ported so far: the generic GEP and pointer-addition rules.
 use crate::isel::generic_rewrite::{
-    GenericExtra, rule_bswap, rule_double_fmul, rule_fold_constant_cast, rule_fold_constant_select, rule_gep,
+    GenericExtra, rule_abs, rule_bswap, rule_freeze, rule_double_fmul, rule_fold_constant_cast, rule_fold_constant_select, rule_gep,
     rule_narrow_ptradd, rule_peel_ptradd_offset,
 };
 use crate::isel::rewrite::{RewriteContext, Rewrites, apply_rewrites, module_layout, rewrites_of};
 use crate::isel::lower_memops::memory_intrinsic;
-use crate::isel::rewrite::builder::{Arg, Const, replace_call};
+use super::features::{FeatureFMA, FeaturePOPCNT, FeatureSSE41};
+use super::policy::X86Policy;
+use crate::isel::expand::{
+    expand_abs_difference, expand_byte_funnel_shift, expand_fmuladd, expand_integer_intrinsic, expand_minmax,
+    expand_odd_bitreverse, expand_three_way_compare,
+};
+use crate::isel::constant_expr::{operand_const, parse_constant_expr};
+use crate::isel::generic_rewrite::{GepIndex, decompose_indices};
+use crate::isel::rewrite::builder::{Arg, Const, replace_call, replace_pure};
+use crate::mir::generic::GenericProps;
+use crate::mir::DataValue;
 use crate::isel::rewrite::{RewriteRule, matchers};
 use crate::ir::OperationId;
 use crate::mir::generic::Fields;
@@ -67,14 +77,292 @@ fn rule_lower_memory_call() -> RewriteRule<GenericExtra> {
         .on_callee_prefixes(&["llvm.memcpy.", "llvm.memmove.", "llvm.memset."])
 }
 
-/// The registry of one function's lowering and generic rewrites.
-pub fn x86_rewrites() -> Rewrites<GenericExtra> {
+/// The text of the constant a `g.constant` holds.
+fn constant_text(cx: &RewriteContext<'_, GenericExtra>, value: crate::ir::ValueId) -> Option<String> {
+    let op = matchers::defining_op(cx.context, value)?;
+    let GenericProps::LlvmSource(source) = matchers::generic(cx.context, op) else {
+        return None;
+    };
+    match source.attributes.get("constant")? {
+        DataValue::String(text) => Some(text.clone()),
+        _ => None,
+    }
+}
+
+fn flag_bits(flags: &[String]) -> u32 {
+    (if flags.iter().any(|f| f == "nsw") { 1 } else { 0 }) | (if flags.iter().any(|f| f == "nuw") { 2 } else { 0 })
+}
+
+/// Expand a scalar constant expression into the operation computing it: casts, `add`, `sub`,
+/// `xor`, and a `getelementptr` as pointer additions or, with variable indices, a GEP. Children
+/// are constants again and are expanded in turn.
+fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
+    use GenericOp::*;
+    let value = cx.result(operation);
+    let ty = cx.value_type(value);
+    if matches!(ty, LlvmType::Vector { .. }) {
+        return false;
+    }
+    let Some(text) = constant_text(cx, value) else {
+        return false;
+    };
+    let Some(expr) = parse_constant_expr(&text) else {
+        return false;
+    };
+    let operands: Option<Vec<Const>> = expr.operands.iter().map(|(t, v)| operand_const(t, v)).collect();
+    let Some(operands) = operands else {
+        return false;
+    };
+    let casts: [(&str, GenericOp); 5] = [
+        ("inttoptr", Inttoptr),
+        ("ptrtoint", Ptrtoint),
+        ("bitcast", Bitcast),
+        ("addrspacecast", AddrSpaceCast),
+        ("trunc", Trunc),
+    ];
+    let binary: [(&str, GenericOp); 3] = [("add", Add), ("sub", Sub), ("xor", Xor)];
+    let op = casts
+        .iter()
+        .chain(binary.iter())
+        .find(|(name, _)| *name == expr.opcode)
+        .map(|&(_, op)| op);
+    if let Some(op) = op {
+        let result = cx
+            .build(op)
+            .before(operation)
+            .ty(&ty)
+            .operands(operands.into_iter().map(Arg::Const))
+            .fields(Fields::new().flags(crate::mir::generic::Flags(flag_bits(&expr.flags))))
+            .emit()
+            .expect("an operation");
+        replace_pure(cx.context, operation, &Arg::Op(result));
+        return true;
+    }
+    if expr.opcode != "getelementptr" {
+        return false;
+    }
+    let LlvmType::Pointer { address_space } = ty else {
+        return false;
+    };
+    let Some(source) = expr.source_type.clone() else {
+        return false;
+    };
+    let indices: Vec<GepIndex> = expr.operands[1..]
+        .iter()
+        .map(|(t, v)| GepIndex {
+            bits: match t {
+                LlvmType::Integer(bits) => *bits,
+                _ => 0,
+            },
+            constant: v.parse().ok(),
+        })
+        .collect();
+    let Some((index_bits, terms, constant_offset)) =
+        decompose_indices(&cx.layout, address_space, &source, &indices)
+    else {
+        return false;
+    };
+    if !terms.is_empty() {
+        let has = |flag: &str| expr.flags.iter().any(|f| f == flag);
+        let gep = cx
+            .build(Gep)
+            .before(operation)
+            .ty(&ty)
+            .operands(operands.into_iter().map(Arg::Const))
+            .fields(Fields::new().source_element_type(&source).inbounds(has("inbounds")).nusw(has("nusw")).nuw(has("nuw")))
+            .emit()
+            .expect("a gep");
+        replace_pure(cx.context, operation, &Arg::Op(gep));
+        return true;
+    }
+    let offset = Const::Int(LlvmType::Integer(index_bits), constant_offset.into());
+    let result = cx
+        .build(PtrAdd)
+        .before(operation)
+        .ty(&ty)
+        .operands([Arg::Const(operands[0].clone()), Arg::Const(offset)])
+        .emit()
+        .expect("a pointer addition");
+    replace_pure(cx.context, operation, &Arg::Op(result));
+    true
+}
+
+fn rule_lower_constant() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| lower_constant(cx, op)).on_operations(&[GenericOp::Constant])
+}
+
+/// A scalar intrinsic expansion: the value that replaces the call, or none.
+type Expansion = fn(&mut RewriteContext<'_, GenericExtra>, OperationId) -> Result<Option<crate::ir::ValueId>, String>;
+
+/// An intrinsic `expand` replaces with ordinary operations, if it does.
+fn expand_intrinsic(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId, expand: Expansion) -> bool {
+    if !matchers::call_view(cx.context, operation).expect("a call").bundles.is_empty() {
+        return false;
+    }
+    let Some(replacement) = expand(cx, operation).expect("a valid intrinsic") else {
+        return false;
+    };
+    replace_pure(cx.context, operation, &Arg::Value(replacement));
+    true
+}
+
+fn expansion_rule(expand: Expansion) -> impl Fn(&mut RewriteContext<'_, GenericExtra>, OperationId) -> bool {
+    move |cx, op| expand_intrinsic(cx, op, expand)
+}
+
+fn lower_minmax(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
+    if !matchers::call_view(cx.context, operation).expect("a call").bundles.is_empty() {
+        return false;
+    }
+    let result = cx.result(operation);
+    let ty = cx.value_type(result);
+    // Vector legalization has already unrolled unsupported min/max; supported forms survive to
+    // packed instruction selection.
+    if matches!(ty, LlvmType::Vector { .. }) {
+        // These intrinsics are pure. Remove their conservative call state so a saturating pack
+        // can cover an otherwise unsupported clamp without selection visiting its unused
+        // intermediate calls.
+        if cx.context.operation(operation).results().iter().any(|&r| cx.context.value(r).ty == crate::mir::Type::State) {
+            let inputs = matchers::data_inputs(cx.context, operation);
+            let replacement = cx
+                .build(GenericOp::BuiltinCall)
+                .before(operation)
+                .copy_fields_of(operation)
+                .ty(&ty)
+                .operands(inputs)
+                .emit()
+                .expect("a call");
+            replace_pure(cx.context, operation, &Arg::Op(replacement));
+            return true;
+        }
+        return false;
+    }
+    if let LlvmType::Integer(bits) = ty
+        && !(1..=64).contains(&bits)
+    {
+        panic!("Unsupported integer min/max width: {bits}");
+    }
+    expand_intrinsic(cx, operation, expand_minmax)
+}
+
+fn lower_ctpop(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId, popcnt: bool) -> bool {
+    let name = cx.callee_name(operation).unwrap_or_default();
+    if popcnt && ["llvm.ctpop.i8", "llvm.ctpop.i16", "llvm.ctpop.i32", "llvm.ctpop.i64"].contains(&name.as_str()) {
+        // `popcnt`.
+        return false;
+    }
+    expand_intrinsic(cx, operation, expand_integer_intrinsic)
+}
+
+/// `llvm.fmuladd` as a product and a sum where no FMA3 instruction computes it.
+fn lower_fmuladd(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId, fma: bool) -> bool {
+    let view = matchers::call_view(cx.context, operation).expect("a call");
+    let bundles = !view.bundles.is_empty();
+    let is_x87 = matches!(view.function_type, crate::mir::Type::Llvm(t) if t.contains("x86_fp80"));
+    if bundles || (!is_x87 && fma) {
+        return false;
+    }
+    let replacement = expand_fmuladd(cx, operation).expect("a valid fmuladd").expect("an fmuladd");
+    replace_pure(cx.context, operation, &Arg::Value(replacement));
+    true
+}
+
+const LIBM: [&str; 15] = [
+    "ceil", "cos", "exp", "exp2", "floor", "log", "log10", "log2", "nearbyint", "pow", "rint", "round", "sin", "tan",
+    "trunc",
+];
+const ROUNDING: [&str; 6] = ["roundeven", "floor", "ceil", "trunc", "rint", "nearbyint"];
+
+/// A scalar floating-point intrinsic as a call of the C library's function, except the roundings
+/// SSE4.1 selects and the `fma` FMA3 does.
+fn lower_libm_call(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId, policy: &X86Policy) -> bool {
+    if !matchers::call_view(cx.context, operation).expect("a call").bundles.is_empty() {
+        return false;
+    }
+    let name = cx.callee_name(operation).unwrap_or_default();
+    let parts: Vec<&str> = name.split('.').collect();
+    if parts.len() != 3 {
+        return false;
+    }
+    if ROUNDING.contains(&parts[1]) && policy.features.contains(FeatureSSE41) {
+        // `roundss`/`roundsd`.
+        return false;
+    }
+    let is_fma = parts[1] == "fma";
+    if !(LIBM.contains(&parts[1]) || ROUNDING.contains(&parts[1]) || (is_fma && (parts[2] == "f80" || !policy.features.contains(FeatureFMA))))
+        || !["f32", "f64", "f80"].contains(&parts[2])
+    {
+        return false;
+    }
+    let ty = match parts[2] {
+        "f32" => LlvmType::Float,
+        "f64" => LlvmType::Double,
+        _ => LlvmType::X86Fp80,
+    };
+    let arguments = cx.call_arguments(operation);
+    let result = cx.value_type(cx.result(operation));
+    let expected = if is_fma { 3 } else if parts[1] == "pow" { 2 } else { 1 };
+    if result != ty || arguments.len() != expected || arguments.iter().any(|&a| cx.value_type(a) != ty) {
+        panic!("Invalid floating-point intrinsic {name}");
+    }
+    let suffix = match ty {
+        LlvmType::Float => "f",
+        LlvmType::X86Fp80 => "l",
+        _ => "",
+    };
+    let function = format!("{}{suffix}", parts[1]);
+    let function_type = LlvmType::Function {
+        result: Box::new(ty.clone()),
+        parameters: arguments.iter().map(|&a| cx.value_type(a)).collect(),
+        variadic: false,
+    };
+    cx.declare_function(&function, &function_type);
+    let call = cx
+        .build(GenericOp::Call)
+        .before(operation)
+        .ty(&ty)
+        .operand(Arg::Const(Const::Global(LlvmType::Pointer { address_space: 0 }, function)))
+        .operands(arguments.iter().copied())
+        .fields(Fields::new().function_type(&function_type).num_arguments(arguments.len()).runtime_call(true))
+        .emit()
+        .expect("a call");
+    replace_call(cx.context, operation, call);
+    true
+}
+
+/// The registry of one function's lowering and generic rewrites: the lowering rules first where
+/// both have rules for a key, then the generic rules.
+pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
+    let popcnt = policy.features.contains(FeaturePOPCNT);
+    let fma = policy.features.contains(FeatureFMA);
+    let libm_policy = policy.clone();
+    let libm_prefixes: Vec<String> = {
+        let mut names: Vec<&str> = LIBM.iter().chain(ROUNDING.iter()).copied().collect();
+        names.sort();
+        names.dedup();
+        names.iter().map(|n| format!("llvm.{n}.")).chain(["llvm.fma.".to_string()]).collect()
+    };
+    let libm_prefix_refs: Vec<&str> = libm_prefixes.iter().map(String::as_str).collect();
     rewrites_of(vec![
+        rule_lower_constant(),
+        RewriteRule::new(move |cx, op| lower_libm_call(cx, op, &libm_policy)).on_callee_prefixes(&libm_prefix_refs),
         rule_lower_memory_call(),
+        RewriteRule::new(move |cx, op| lower_fmuladd(cx, op, fma))
+            .on_callees(&["llvm.fmuladd.f32", "llvm.fmuladd.f64", "llvm.fmuladd.f80"]),
+        RewriteRule::new(lower_minmax).on_callee_prefixes(&["llvm.smin.", "llvm.smax.", "llvm.umin.", "llvm.umax."]),
+        RewriteRule::new(move |cx, op| lower_ctpop(cx, op, popcnt)).on_callee_prefixes(&["llvm.ctpop."]),
+        RewriteRule::new(expansion_rule(expand_odd_bitreverse)).on_callee_prefixes(&["llvm.bitreverse."]),
+        RewriteRule::new(expansion_rule(expand_integer_intrinsic))
+            .on_callee_prefixes(&["llvm.uadd.sat.", "llvm.usub.sat.", "llvm.sadd.sat.", "llvm.ssub.sat."]),
+        RewriteRule::new(expansion_rule(expand_abs_difference)).on_callee_prefixes(&["llvm.abs."]),
+        RewriteRule::new(expansion_rule(expand_three_way_compare)).on_callee_prefixes(&["llvm.scmp.", "llvm.ucmp."]),
+        RewriteRule::new(expansion_rule(expand_byte_funnel_shift)).on_callees(&["llvm.fshl.i8", "llvm.fshr.i8"]),
         rule_double_fmul(),
         rule_gep(),
         rule_peel_ptradd_offset(),
         rule_narrow_ptradd(),
+        rule_abs(),
+        rule_freeze(),
         rule_fold_constant_cast(),
         rule_bswap(),
         rule_fold_constant_select(),
@@ -91,6 +379,7 @@ pub fn lower_x86_mir(module: &mut Module, function: usize) -> Result<bool, Strin
         target,
         ..
     } = module;
+    let policy = X86Policy::from_attributes(functions[function].attributes.as_deref())?;
     let layout = module_layout(target, data.as_ref());
     let extra = GenericExtra {
         free_narrow_bits: 32,
@@ -99,5 +388,5 @@ pub fn lower_x86_mir(module: &mut Module, function: usize) -> Result<bool, Strin
         ..GenericExtra::default()
     };
     let mut cx = RewriteContext::new(context, &functions[function], data, extra).with_layout(layout);
-    apply_rewrites(&x86_rewrites(), &mut cx, true)
+    apply_rewrites(&x86_rewrites(&policy), &mut cx, true)
 }

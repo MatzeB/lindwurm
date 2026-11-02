@@ -375,6 +375,13 @@ typed_optional_fields! {
 }
 typed_llvm_type_fields!(function_type, source_element_type, allocated_type);
 impl Fields {
+    /// The attributes of each argument of a call (a list per argument).
+    pub fn argument_attributes(mut self, value: Vec<Vec<DataValue>>) -> Self {
+        self.set("argument_attributes", value);
+        self
+    }
+}
+impl Fields {
     pub fn new() -> Self {
         Self::default()
     }
