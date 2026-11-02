@@ -181,6 +181,7 @@ impl LlvmType {
                     .collect::<Option<_>>()?,
                 variadic: *variadic,
             },
+            T::Named(name) => Self::Named(format!("%{name}")),
             _ => return None,
         })
     }

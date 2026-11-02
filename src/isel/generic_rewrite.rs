@@ -223,6 +223,14 @@ pub fn decompose_indices(
     let mut constant = 0i128;
     for (position, index) in indices.iter().enumerate() {
         let stride;
+        if position > 0
+            && let LlvmType::Named(_) = &current
+            && let Some(resolved) = current.to_llvm().and_then(|t| layout.resolve_named(&t).ok())
+            && let Some(body) = LlvmType::from_llvm(&resolved)
+        {
+            // The member types of a named structure, which may name others.
+            current = body;
+        }
         if position == 0 {
             stride = size_of(&current, false)?;
         } else if let LlvmType::Struct { fields, .. } = &current {
