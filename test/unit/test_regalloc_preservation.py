@@ -135,7 +135,9 @@ def _allocate(
         before.block.operations.insert(before.block.operations.index(before), operation)
         return operation
 
-    def copy(before: Operation, value: Value) -> Value:
+    def copy(
+        before: Operation, value: Value, _register_class: RegisterClass | None = None
+    ) -> Value:
         operation = insert(before, COPY)
         _input(operation, value)
         return operation.add_result(RegisterClassResult(CLS))

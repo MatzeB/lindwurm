@@ -11,6 +11,7 @@ from analysis.block_frequency import BlockFrequencyInfo, BranchProbabilityInfo
 from ir.ir import Block, Operation, Value
 from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
 from mir.mioperation import FixedRegisterResult, RegisterClassResult
+from mir.register import RegisterClass
 from mir.registers import assigned_register
 from mir.verify import MIVerifyContext, check_function
 from regalloc.affinities import affinity_costs
@@ -29,12 +30,18 @@ def _parse(source: str) -> MIFunction:
     return next(iter(parse_mir_fragment(StringIO(source))))
 
 
+def _make_copy(
+    before: Operation, value: Value, register_class: RegisterClass | None = None
+) -> Value:
+    return mutate.make_copy(before, value, register_class=register_class)
+
+
 def _context(function: MIFunction) -> RegAllocContext:
     return RegAllocContext(
         liveness=compute_liveness({R_RSP}, function),
         unallocatable_units=sum(r.register_units for r in RESERVED),
         unallocatable_modeled={R_RSP},
-        make_copy=mutate.make_copy,
+        make_copy=_make_copy,
         rematerialize=mutate.rematerialize,
         can_commute=mutate.can_commute,
         make_spill_slot=mutate.make_spill_slot,
@@ -151,15 +158,15 @@ func @retarget scheduled {
     a, busy = block.arguments
     if blocker != "live":
         # Kill the original RBX value before the producer under consideration.
-        early = ctx.make_copy(before, busy)
+        early = ctx.make_copy(before, busy, None)
         assign(early, R_RCX)
         busy = early
-    produced = ctx.make_copy(before, a)
+    produced = ctx.make_copy(before, a, None)
     assign(produced, R_RAX)
     if blocker == "write":
         # An unused result still overwrites the physical register, even though
         # value liveness alone cannot see it after its definition.
-        unused = ctx.make_copy(before, a)
+        unused = ctx.make_copy(before, a, None)
         assign(unused, R_RBX)
     queue = TransferQueue()
     outputs = queue.add(ctx, before, [Move(0, produced, R_RBX), Move(1, busy, R_RCX)])

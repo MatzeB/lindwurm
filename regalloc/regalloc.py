@@ -11,6 +11,7 @@ backedges among their available incoming registers. See doc/regalloc.md.
 
 from __future__ import annotations
 
+import functools
 import math
 from collections.abc import Callable, Iterable, Iterator
 from copy import copy
@@ -123,6 +124,38 @@ class CommutationInfo:
         value1 = operand1.value
         operand0.set(value1)
         operand1.set(value0)
+        _swap_views(operation, index0, index1)
+
+
+def _swap_views(operation: Operation, index0: int, index1: int) -> None:
+    """The parts of their values two swapped operands read go with the
+    values: an operand reading the XMM register inside a YMM value
+    (`x.vr256<sub_xmm>`) passes that view on to the position the value
+    moves to, which would otherwise read an XMM value as a YMM one. A tie
+    stays with its position."""
+    constraints = operand_constraints(operation)
+    if not constraints:
+        return
+    first = constraints[index0]
+    second = constraints[index1]
+    if not isinstance(first, RegisterClassOperand) or not isinstance(
+        second, RegisterClassOperand
+    ):
+        return
+    if (first.subregister_index, first.outer_class) == (
+        second.subregister_index,
+        second.outer_class,
+    ):
+        return
+    first.register_class, second.register_class = (
+        second.register_class,
+        first.register_class,
+    )
+    first.subregister_index, second.subregister_index = (
+        second.subregister_index,
+        first.subregister_index,
+    )
+    first.outer_class, second.outer_class = second.outer_class, first.outer_class
 
 
 @dataclass(slots=True)
@@ -249,7 +282,11 @@ class RegAllocContext:
     unallocatable_units: RegisterUnits
     unallocatable_modeled: set[Register]
 
-    make_copy: Callable[[MIOperation, Value], Value]
+    # A copy of a value in front of an operation, for a register of the
+    # class given, or of the value's own class with None. A class of
+    # smaller registers than the value's asks for the part of the value
+    # they hold: the XMM register inside a YMM one.
+    make_copy: Callable[[MIOperation, Value, RegisterClass | None], Value]
     # Recreate a value _is_rematerializable() accepts in front of an
     # operation. It must not write the extra results of a REMATERIALIZABLE
     # definition, which can be live there: x86 recreates the flag-clobbering
@@ -533,7 +570,7 @@ def _copy_into_class(
     a fixed register, or one of a class two operands ask differently of,
     arrives elsewhere. The copy lives for this operand only."""
     target = _take_register(state, register_class, operation, pinned)
-    copy = _copy_value(state, value, insert_before=operation)
+    copy = _copy_value(state, value, operation, register_class)
     if operand in last_uses:
         remaining = [
             other for other in operands if other is not operand and other.value is value
@@ -544,6 +581,7 @@ def _copy_into_class(
         else:
             _free_register(state, value, register, " (last use)")
     operand.set(copy)
+    _read_copy_whole(operand, copy)
     _assign_register(state, copy, target)
     pinned.add(copy)
     last_uses.add(operand)
@@ -903,30 +941,75 @@ def _current_value(state: RegAllocState, value: Value) -> Value | None:
     return state.current.get(_origin(state.ctx, value))
 
 
-def duplicate_value(ctx: RegAllocContext, before: Operation, value: Value) -> Value:
-    """A new value with `value`'s contents in front of `before`: a copy, or
-    the definition executed again where that is no dearer than a move
-    (AS_CHEAP_AS_MOVE, LLVM's isAsCheapAsAMove). Recomputing does not read
-    the register the value is in, so that one need not survive until here,
-    and the zeroing `xor` a tied `setcc` result starts from turns into one
-    more `mov $0` rather than a `mov` from another register."""
+def duplicate_value(
+    ctx: RegAllocContext,
+    before: Operation,
+    value: Value,
+    register_class: RegisterClass | None = None,
+) -> Value:
+    """A new value with `value`'s contents in front of `before`, for a
+    register of `register_class` (make_copy()): a copy, or the definition
+    executed again where that is no dearer than a move (AS_CHEAP_AS_MOVE,
+    LLVM's isAsCheapAsAMove). Recomputing does not read the register the
+    value is in, so that one need not survive until here, and the zeroing
+    `xor` a tied `setcc` result starts from turns into one more `mov $0`
+    rather than a `mov` from another register. A class of smaller registers
+    takes a copy of the part they hold: the definition would write all of
+    the value."""
     original = _origin(ctx, value)
     owner = original.owner
     if (
         isinstance(owner, Operation)
         and owner.name.has_trait(AS_CHEAP_AS_MOVE)
         and _is_rematerializable(original)
+        and not _narrower(original, register_class)
     ):
         return ctx.rematerialize(before, original)
-    return ctx.make_copy(before, value)
+    return ctx.make_copy(before, value, register_class)
+
+
+def _narrower(value: Value, register_class: RegisterClass | None) -> bool:
+    """Whether the registers of `register_class` are smaller than those of
+    `value`'s class, and hold only a part of it."""
+    constraint = value.type
+    return (
+        register_class is not None
+        and isinstance(constraint, RegisterClassResult)
+        and _class_units(register_class) < _class_units(constraint.register_class)
+    )
+
+
+@functools.cache
+def _class_units(register_class: RegisterClass) -> int:
+    """How many register units a register of `register_class` has: a YMM
+    register those of the XMM register inside it and more."""
+    return max(register.register_units.bit_count() for register in register_class)
+
+
+def _read_copy_whole(operand: OpOperand, copy: Value) -> None:
+    """Let `operand`, which read a part of a value, read all of `copy`
+    where that holds just the part (a copy into a class of smaller
+    registers, make_copy())."""
+    constraint = operand_constraints(operand.owner)[operand.number]
+    copy_type = copy.type
+    if (
+        isinstance(constraint, RegisterClassOperand)
+        and constraint.subregister_index is not None
+        and isinstance(copy_type, RegisterClassResult)
+        and _class_units(copy_type.register_class)
+        < _class_units(constraint.register_class)
+    ):
+        constraint.register_class = copy_type.register_class
+        constraint.subregister_index = None
 
 
 def _copy_value(
     state: RegAllocState,
     value: Value,
     insert_before: MIOperation,
+    register_class: RegisterClass | None = None,
 ) -> Value:
-    copy = duplicate_value(state.ctx, insert_before, value)
+    copy = duplicate_value(state.ctx, insert_before, value, register_class)
     if DEBUG:
         print(f"  {copy} = COPY {value}:${get_register(value)}")
     state.instructions_inserted = True
@@ -1938,6 +2021,28 @@ def _pin_fixed_and_tied(
                 # TODO: "freeze" so reg isn't displaced by other tied ops
                 continue
 
+            if current_register is None and _narrower(
+                _origin(state.ctx, operand_value), tied_constraint.register_class
+            ):
+                # The operand reads a part of the value, the XMM register
+                # inside a YMM one: restored whole first, it gives the tied
+                # register a copy of that part.
+                original = _origin(state.ctx, operand_value)
+                original_type = original.type
+                assert isinstance(original_type, RegisterClassResult)
+                reload_register = _take_register(
+                    state,
+                    _reload_class(state.ctx, original, original_type.register_class),
+                    operation,
+                    pinned,
+                )
+                current_value = _restore_value(
+                    state, original, operation, reload_register
+                )
+                current_register = reload_register
+                operand.set(current_value)
+                pinned.add(current_value)
+
             # Grab new or desired_register register and copy into
             copy_to_register = None
             if desired_register is not None and _available(
@@ -1962,8 +2067,9 @@ def _pin_fixed_and_tied(
                 operand.set(reloaded)
                 last_uses.add(operand)
                 continue
-
-            copy = _copy_value(state, current_value, insert_before=operation)
+            copy = _copy_value(
+                state, current_value, operation, tied_constraint.register_class
+            )
             if last_use and shared:
                 # The value dies at the instruction, which still reads it
                 # through another operand, not at this copy.
@@ -1972,6 +2078,7 @@ def _pin_fixed_and_tied(
             elif last_use:
                 _free_register(state, current_value, current_register, " (last use)")
             operand.set(copy)
+            _read_copy_whole(operand, copy)
             _assign_register(state, copy, copy_to_register)
             last_uses.add(operand)
             continue
@@ -2092,13 +2199,29 @@ def _resolve_operands(
                 ):
                     dying.append((current_value, current_register))
                 continue
-            if operand in last_uses:
-                _free_register(state, current_value, current_register, " (last use)")
-            # immediate allocate register to tied result
             tied_result = results[tied_to]
             tied_constraint = tied_result.type
             assert isinstance(tied_constraint, RegisterClassResult)
-            # TODO: deal with subregisters?
+            if _narrower(
+                _origin(state.ctx, operand_value), tied_constraint.register_class
+            ):
+                # The operand reads a part of its value, the XMM register
+                # inside a YMM one: the tied result starts from a copy of
+                # that part.
+                current_value, current_register = _copy_into_class(
+                    state,
+                    operation,
+                    operands,
+                    operand,
+                    current_value,
+                    current_register,
+                    tied_constraint.register_class,
+                    pinned,
+                    last_uses,
+                )
+            if operand in last_uses:
+                _free_register(state, current_value, current_register, " (last use)")
+            # immediate allocate register to tied result
             _assign_register(state, tied_result, current_register)
             pinned.add(tied_result)
             continue

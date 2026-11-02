@@ -31,7 +31,7 @@ from mir.mioperation import (
 )
 from mir.register import RegisterClass, RegisterUnits
 
-type MakeCopy = Callable[[Operation, Value], Value]
+type MakeCopy = Callable[[Operation, Value, RegisterClass | None], Value]
 type CopyRegisterClass = Callable[[Value], RegisterClass | None]
 # Positions in a block are twice an operation's index, a copy taking the odd
 # position in front of its reader; ranges of them are half-open.
@@ -195,10 +195,10 @@ def constrain_operand_classes(
                         _narrow(value, register_class)
                         ranges.append((*live, register_class))
                         continue
-                copy = make_copy(operation, value)
+                copy = make_copy(operation, value, register_class)
                 copy_type = copy.type
                 assert isinstance(copy_type, RegisterClassResult)
-                copy_type.register_class = register_class
+                assert copy_type.register_class is register_class
                 operand.set(copy)
                 position = positions[operation]
                 copy_operation = copy.owner

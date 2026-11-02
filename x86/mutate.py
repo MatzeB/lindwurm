@@ -53,6 +53,7 @@ from regalloc.check import (
     SlotStore,
     Transfer,
 )
+from regalloc.class_constraints import subclass_of
 from regalloc.regalloc import CommutationInfo
 
 from .evex import EVEX_CONSTANT_ORIGINS
@@ -409,10 +410,26 @@ def copy_register_class(value: Value) -> RegisterClass | None:
     return None
 
 
-def make_copy(before: MIOperation, value: Value, narrow: bool = False) -> Value:
+def make_copy(
+    before: MIOperation,
+    value: Value,
+    narrow: bool = False,
+    register_class: RegisterClass | None = None,
+) -> Value:
     """A copy of `value` in front of `before`; a narrow value is copied with
     `movl`, which leaves the copy a narrow value too, and so is one with
-    `narrow`, which is read as one (narrow_reads())."""
+    `narrow`, which is read as one (narrow_reads()).
+
+    `register_class` is the class the copy is for, None for the value's
+    own. A smaller class of the same registers becomes the copy's. One of
+    XMM registers takes a YMM value's low half (`_copy_low_half()`): the
+    move by the value's width would write a YMM register."""
+    if (
+        register_class is not None
+        and _vector_bytes(value) == 32
+        and all(register in CLS_VR128X for register in register_class)
+    ):
+        return _copy_low_half(before, value, register_class)
     extended = _extended_class(value)
     if narrow or is_narrow(value):
         op = I_MOV32rr
@@ -427,9 +444,47 @@ def make_copy(before: MIOperation, value: Value, narrow: bool = False) -> Value:
     add_reg_op(operation, op.OP_src, value)
     result = add_reg_res(operation, op.RES_dst)
     _widen_moved(operation, extended)
+    result_type = result.type
+    if (
+        register_class is not None
+        and isinstance(result_type, RegisterClassResult)
+        and register_class is not result_type.register_class
+        and subclass_of(register_class, result_type.register_class)
+    ):
+        result_type.register_class = register_class
 
     insert_before(before, operation)
 
+    return result
+
+
+def _copy_low_half(
+    before: MIOperation, value: Value, register_class: RegisterClass
+) -> Value:
+    """`vmovaps` of the XMM register inside the YMM register of `value`
+    (`x.vr256<sub_xmm>`) into one of `register_class`, in front of
+    `before`: the copy an operand of XMM registers reading a YMM value
+    needs, which the scalar instructions reading a broadcast's low element
+    tie or commute to."""
+    constraint = value.type
+    if isinstance(constraint, RegisterClassResult):
+        source_class = constraint.register_class
+    else:
+        assert isinstance(constraint, FixedRegisterResult)
+        source_class = CLS_VR256X if constraint.register not in CLS_VR256 else CLS_VR256
+    operation: MIOperation = Operation(
+        name=I_VMOVAPSrr, block=INVALID_BLOCK, properties=MIOperationProperties()
+    )
+    operand = add_reg_op(operation, I_VMOVAPSrr.OP_src, value)
+    source = operand_constraints(operation)[operand.number]
+    assert isinstance(source, RegisterClassOperand)
+    source.register_class = source_class
+    source.subregister_index = X86SubReg.sub_xmm
+    result = add_reg_res(operation, I_VMOVAPSrr.RES_dst)
+    result_type = result.type
+    assert isinstance(result_type, RegisterClassResult)
+    result_type.register_class = register_class
+    insert_before(before, operation)
     return result
 
 

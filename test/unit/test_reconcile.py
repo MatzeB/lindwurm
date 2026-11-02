@@ -93,8 +93,10 @@ class Trace:
 
 
 def _context(trace: Trace, *, can_swap: bool = True) -> RegAllocContext:
-    def make_copy(before: Operation, value: Value) -> Value:
-        del before
+    def make_copy(
+        before: Operation, value: Value, register_class: RegisterClass | None = None
+    ) -> Value:
+        del before, register_class
         copy = trace.new_value("c")
         trace.emitted.append(
             f"mov {trace.name(copy)}, {trace.name(value)}:{trace.register(value)}"

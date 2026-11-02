@@ -1,0 +1,144 @@
+// RUN: --run-pass=x86.regalloc.x86_allocate_registers --check-regalloc
+// A tied operand reading the XMM register inside a YMM value
+// (x.vr256<sub_xmm>) gives its tied result a 128-bit copy of that register,
+// vmovaps of XMM, while all three operands live on. copy: the value is in
+// its register. reload: a call spilled it, and it is reloaded whole first.
+// zero: the zero is copied rather than recreated, which would write a YMM
+// register. swap: the allocator swaps the operands of the FMA, the zero
+// that dies there going to the tied operand; its read of the XMM register
+// goes along, and the zero, rematerialized after the call, gives the copy.
+// Each failed verification with a 256-bit move or definition in an XMM
+// register, or an XMM tied result in a YMM register.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @copy scheduled {
+  ^entry(%0:state, %1:x.ymm0, %2:x.xmm1, %3:x.xmm2, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:x.vr256 = x.VADDPSYrr %1:x.vr256, %1:x.vr256
+    %12:x.vr128 = x.VFMADD213SSr %11:x.vr256<sub_xmm>, %2:x.vr128, %3:x.vr128
+    %13:x.vr256 = x.VADDPSYrr %11:x.vr256, %11:x.vr256
+    %14:x.vr128 = x.VADDSSrr %12:x.vr128, %13:x.vr256<sub_xmm>
+    %15:x.vr128 = x.VADDSSrr %14:x.vr128, %2:x.vr128
+    %16:x.vr128 = x.VADDSSrr %15:x.vr128, %3:x.vr128
+    x.RET64
+    > ^exit %0, %16, %4, %5, %6, %7, %8, %9, %10
+  ^exit(%17:state, %18:x.xmm0, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
+}
+// ```output
+// func @copy scheduled registers_assigned {
+//   ^entry(%0:state, %1:x.ymm0, %2:x.xmm1, %3:x.xmm2, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:x.vr256[x.ymm0] = x.VADDPSYrr %1:x.vr256, %1:x.vr256
+//     %12:x.vr128[x.xmm3] = x.VMOVAPSrr %11:x.vr256<sub_xmm>
+//     %13:x.vr128[x.xmm3] = x.VFMADD213SSr %12:x.vr128, %2:x.vr128, %3:x.vr128
+//     %14:x.vr256[x.ymm0] = x.VADDPSYrr %11:x.vr256, %11:x.vr256
+//     %15:x.vr128[x.xmm3] = x.VADDSSrr %13:x.vr128, %14:x.vr256<sub_xmm>
+//     %16:x.vr128[x.xmm3] = x.VADDSSrr %15:x.vr128, %2:x.vr128
+//     %17:x.vr128[x.xmm0] = x.VADDSSrr %16:x.vr128, %3:x.vr128
+//     x.RET64
+//     > ^exit %0, %17, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%18:state, %19:x.xmm0, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
+// }
+// g = import generic
+// ```
+func @reload scheduled {
+  ^entry(%0:state, %1:x.ymm0, %2:x.xmm1, %3:x.xmm2, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:state = g.frame_setup %0:state
+    %12:x.vr256 = x.VADDPSYrr %1:x.vr256, %1:x.vr256
+    %13:x.vr128 = x.VADDSSrr %2:x.vr128, %3:x.vr128
+    %14:state, %15:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %11:state
+    %16:x.vr128 = x.VFMADD213SSr %12:x.vr256<sub_xmm>, %13:x.vr128, %15:x.vr128
+    %17:x.vr256 = x.VADDPSYrr %12:x.vr256, %12:x.vr256
+    %18:x.vr128 = x.VADDSSrr %16:x.vr128, %17:x.vr256<sub_xmm>
+    %19:x.vr128 = x.VADDSSrr %18:x.vr128, %13:x.vr128
+    %20:x.vr128 = x.VADDSSrr %19:x.vr128, %15:x.vr128
+    x.RET64
+    > ^exit %14, %20, %4, %5, %6, %7, %8, %9, %10
+  ^exit(%21:state, %22:x.xmm0, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
+}
+// ```output
+// func @reload scheduled registers_assigned {
+//   ^entry(%0:state, %1:x.ymm0, %2:x.xmm1, %3:x.xmm2, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = g.frame_setup %0:state
+//     %12:x.vr256[x.ymm0] = x.VADDPSYrr %1:x.vr256, %1:x.vr256
+//     %13:x.vr128[x.xmm1] = x.VADDSSrr %2:x.vr128, %3:x.vr128
+//     %14:state = x.MOVUPSmr [stack] %11:state, %13:x.vr128
+//     %15:state = x.VMOVUPSYmr [stack.0] %11:state, %12:x.vr256
+//     %16:state, %17:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %11:state
+//     %18:state, %19:x.vr256[x.ymm1] = x.VMOVUPSYrm [stack.0] %11:state
+//     %20:x.vr128[x.xmm2] = x.VMOVAPSrr %19:x.vr256<sub_xmm>
+//     %21:state, %22:x.vr128[x.xmm3] = x.MOVUPSrm [stack] %11:state
+//     %23:x.vr128[x.xmm2] = x.VFMADD213SSr %20:x.vr128, %22:x.vr128, %17:x.vr128
+//     %24:x.vr256[x.ymm1] = x.VADDPSYrr %19:x.vr256, %19:x.vr256
+//     %25:x.vr128[x.xmm2] = x.VADDSSrr %23:x.vr128, %24:x.vr256<sub_xmm>
+//     %26:x.vr128[x.xmm2] = x.VADDSSrr %25:x.vr128, %22:x.vr128
+//     %27:x.vr128[x.xmm0] = x.VADDSSrr %26:x.vr128, %17:x.vr128
+//     x.RET64
+//     > ^exit %16, %27, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%28:state, %29:x.xmm0, %30:x.rsp, %31:x.rbx, %32:x.rbp, %33:x.r12, %34:x.r13, %35:x.r14, %36:x.r15):
+//   frame {
+//     stack: size=16, align=16, does_not_escape=true, model=direct
+//     stack.0: size=32, align=16, does_not_escape=true, model=direct
+//   }
+// }
+// ```
+func @zero scheduled {
+  ^entry(%0:state, %1:x.ymm0, %2:x.xmm1, %3:x.xmm2, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:x.vr256 = x.AVX_SET0
+    %12:x.vr128 = x.VFMADD213SSr %11:x.vr256<sub_xmm>, %2:x.vr128, %3:x.vr128
+    %13:x.vr256 = x.VADDPSYrr %11:x.vr256, %1:x.vr256
+    %14:x.vr128 = x.VADDSSrr %12:x.vr128, %13:x.vr256<sub_xmm>
+    %15:x.vr128 = x.VADDSSrr %14:x.vr128, %2:x.vr128
+    %16:x.vr128 = x.VADDSSrr %15:x.vr128, %3:x.vr128
+    x.RET64
+    > ^exit %0, %16, %4, %5, %6, %7, %8, %9, %10
+  ^exit(%17:state, %18:x.xmm0, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
+}
+// ```output
+// func @zero scheduled registers_assigned {
+//   ^entry(%0:state, %1:x.ymm0, %2:x.xmm1, %3:x.xmm2, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:x.vr256[x.ymm3] = x.AVX_SET0
+//     %12:x.vr128[x.xmm4] = x.VMOVAPSrr %11:x.vr256<sub_xmm>
+//     %13:x.vr128[x.xmm4] = x.VFMADD213SSr %12:x.vr128, %2:x.vr128, %3:x.vr128
+//     %14:x.vr256[x.ymm3] = x.VADDPSYrr %11:x.vr256, %1:x.vr256
+//     %15:x.vr128[x.xmm4] = x.VADDSSrr %13:x.vr128, %14:x.vr256<sub_xmm>
+//     %16:x.vr128[x.xmm4] = x.VADDSSrr %15:x.vr128, %2:x.vr128
+//     %17:x.vr128[x.xmm0] = x.VADDSSrr %16:x.vr128, %3:x.vr128
+//     x.RET64
+//     > ^exit %0, %17, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%18:state, %19:x.xmm0, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
+// }
+// ```
+func @swap scheduled {
+  ^entry(%0:state, %1:x.ymm0, %2:x.xmm1, %3:x.xmm2, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:state = g.frame_setup %0:state
+    %12:x.vr256 = x.AVX_SET0
+    %13:x.vr256 = x.VADDPSYrr %12:x.vr256, %1:x.vr256
+    %14:x.vr128 = x.VADDSSrr %2:x.vr128, %3:x.vr128
+    %15:state, %16:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %11:state
+    %17:x.vr128 = x.VFMADD213SSr %14:x.vr128, %12:x.vr256<sub_xmm>, %16:x.vr128
+    %18:x.vr128 = x.VADDSSrr %17:x.vr128, %14:x.vr128
+    x.RET64
+    > ^exit %15, %18, %4, %5, %6, %7, %8, %9, %10
+  ^exit(%19:state, %20:x.xmm0, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
+}
+// ```output
+// func @swap scheduled registers_assigned {
+//   ^entry(%0:state, %1:x.ymm0, %2:x.xmm1, %3:x.xmm2, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = g.frame_setup %0:state
+//     %12:x.vr128[x.xmm0] = x.VADDSSrr %2:x.vr128, %3:x.vr128
+//     %13:state = x.MOVUPSmr [stack] %11:state, %12:x.vr128
+//     %14:state, %15:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %11:state
+//     %16:x.vr256[x.ymm1] = x.AVX_SET0
+//     %17:x.vr128[x.xmm2] = x.VMOVAPSrr %16:x.vr256<sub_xmm>
+//     %18:state, %19:x.vr128[x.xmm1] = x.MOVUPSrm [stack] %11:state
+//     %20:x.vr128[x.xmm2] = x.VFMADD213SSr %17:x.vr128, %19:x.vr128, %15:x.vr128
+//     %21:x.vr128[x.xmm0] = x.VADDSSrr %20:x.vr128, %19:x.vr128
+//     x.RET64
+//     > ^exit %14, %21, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%22:state, %23:x.xmm0, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
+//   frame {
+//     stack: size=16, align=16, does_not_escape=true, model=direct
+//   }
+// }
+// ```

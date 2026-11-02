@@ -204,8 +204,13 @@ class _NarrowMoves:
     whole: set[Value]
     slot_classes: dict[StackObject, RegisterClass] = field(default_factory=dict)
 
-    def make_copy(self, before: MIOperation, value: Value) -> Value:
-        return make_copy(before, value, value in self.narrow)
+    def make_copy(
+        self,
+        before: MIOperation,
+        value: Value,
+        register_class: RegisterClass | None = None,
+    ) -> Value:
+        return make_copy(before, value, value in self.narrow, register_class)
 
     def swap(
         self, before: Operation, first: Value, second: Value

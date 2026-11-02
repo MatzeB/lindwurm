@@ -43,7 +43,12 @@ class Machine:
         self.registers[constraint.register] = contents
         self.definitions[result] = contents
 
-    def copy(self, _before: Operation, value: Value) -> Value:
+    def copy(
+        self,
+        _before: Operation,
+        value: Value,
+        _register_class: RegisterClass | None = None,
+    ) -> Value:
         result = self.value()
         self.operations.append(lambda: self.write(result, self.read(value)))
         return result

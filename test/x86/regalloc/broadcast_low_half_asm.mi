@@ -1,0 +1,269 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc --asm=body
+// broadcast_low_half.ll: the scalar FMAs read the low element of the
+// broadcasts in the exit block as the XMM register inside each YMM one,
+// in whichever operand the allocator swaps them to.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare float @llvm.fmuladd.f32(float, float, float)
+declare <8 x float> @llvm.fmuladd.v8f32(<8 x float>, <8 x float>, <8 x float>)
+declare float @mix(ptr, ptr, ptr, ptr, ptr, i64) #0
+attributes #0 = { "target-cpu"="haswell" }
+}
+g = import generic
+func @mix {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %r:llvm<ptr>, %w:llvm<ptr>, %acc:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [20]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [256]
+    %4:llvm<i64> = g.iconst [-1]
+    %5:llvm<float> = g.fconst [0x0p+0]
+    %6:llvm<float> = g.fconst [0x0p+0]
+    %7:llvm<<8 x float>> = g.constant [constant="<8 x float> zeroinitializer"]
+    %8:llvm<i64> = g.iconst [160]
+    %9:llvm<<8 x float>> = g.constant [constant="<8 x float> zeroinitializer"]
+    %10:llvm<i64> = g.iconst [128]
+    %11:llvm<<8 x float>> = g.constant [constant="<8 x float> zeroinitializer"]
+    %12:llvm<i64> = g.iconst [96]
+    %13:llvm<<8 x float>> = g.constant [constant="<8 x float> zeroinitializer"]
+    %14:llvm<i64> = g.iconst [64]
+    %15:llvm<<8 x float>> = g.constant [constant="<8 x float> zeroinitializer"]
+    %16:llvm<i64> = g.iconst [32]
+    %17:llvm<<8 x float>> = g.constant [constant="<8 x float> zeroinitializer"]
+    %18:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %19:llvm<<8 x float>> = g.poison
+    %20:llvm<i64> = g.iconst [0]
+    %21:llvm<<8 x float>> = g.poison
+    %22:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %23:llvm<<8 x float>> = g.poison
+    %24:llvm<i64> = g.iconst [0]
+    %25:llvm<<8 x float>> = g.poison
+    %26:llvm<i64> = g.iconst [-4]
+    %27:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %28:llvm<<8 x float>> = g.poison
+    %29:llvm<i64> = g.iconst [0]
+    %30:llvm<<8 x float>> = g.poison
+    %31:llvm<i64> = g.iconst [-8]
+    %32:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %33:llvm<<8 x float>> = g.poison
+    %34:llvm<i64> = g.iconst [0]
+    %35:llvm<<8 x float>> = g.poison
+    %36:llvm<i64> = g.iconst [-12]
+    %37:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %38:llvm<<8 x float>> = g.poison
+    %39:llvm<i64> = g.iconst [0]
+    %40:llvm<<8 x float>> = g.poison
+    %41:llvm<i64> = g.iconst [-16]
+    %42:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %43:llvm<<8 x float>> = g.poison
+    %44:llvm<i64> = g.iconst [0]
+    %45:llvm<<8 x float>> = g.poison
+    %46:llvm<i64> = g.iconst [-20]
+    %47:state = g.arbitrary [state]
+    g.br
+    > ^loop %0, %1, %n
+  ^loop(%48:state, %lsr.iv1:llvm<i64>, %lsr.iv:llvm<i64>):
+    %wv:llvm<<8 x float>>, %49:state = g.load [align=4] %w, %48
+    %scevgep31:llvm<ptr> = g.ptr_add %p, %lsr.iv1
+    %scevgep32:llvm<ptr> = g.ptr_add %scevgep31, %46
+    %x0:llvm<float>, %50:state = g.load [align=4] %scevgep32, %48
+    %ins0:llvm<<8 x float>> = g.insert_element %45, %x0, %44
+    %b0:llvm<<8 x float>> = g.shuffle_vector %ins0, %43, %42
+    %scevgep29:llvm<ptr> = g.ptr_add %p, %lsr.iv1
+    %scevgep30:llvm<ptr> = g.ptr_add %scevgep29, %41
+    %x1:llvm<float>, %51:state = g.load [align=4] %scevgep30, %48
+    %ins1:llvm<<8 x float>> = g.insert_element %40, %x1, %39
+    %b1:llvm<<8 x float>> = g.shuffle_vector %ins1, %38, %37
+    %scevgep27:llvm<ptr> = g.ptr_add %p, %lsr.iv1
+    %scevgep28:llvm<ptr> = g.ptr_add %scevgep27, %36
+    %x2:llvm<float>, %52:state = g.load [align=4] %scevgep28, %48
+    %ins2:llvm<<8 x float>> = g.insert_element %35, %x2, %34
+    %b2:llvm<<8 x float>> = g.shuffle_vector %ins2, %33, %32
+    %scevgep25:llvm<ptr> = g.ptr_add %p, %lsr.iv1
+    %scevgep26:llvm<ptr> = g.ptr_add %scevgep25, %31
+    %x3:llvm<float>, %53:state = g.load [align=4] %scevgep26, %48
+    %ins3:llvm<<8 x float>> = g.insert_element %30, %x3, %29
+    %b3:llvm<<8 x float>> = g.shuffle_vector %ins3, %28, %27
+    %scevgep23:llvm<ptr> = g.ptr_add %p, %lsr.iv1
+    %scevgep24:llvm<ptr> = g.ptr_add %scevgep23, %26
+    %x4:llvm<float>, %54:state = g.load [align=4] %scevgep24, %48
+    %ins4:llvm<<8 x float>> = g.insert_element %25, %x4, %24
+    %b4:llvm<<8 x float>> = g.shuffle_vector %ins4, %23, %22
+    %scevgep22:llvm<ptr> = g.ptr_add %p, %lsr.iv1
+    %x5:llvm<float>, %55:state = g.load [align=4] %scevgep22, %48
+    %ins5:llvm<<8 x float>> = g.insert_element %21, %x5, %20
+    %b5:llvm<<8 x float>> = g.shuffle_vector %ins5, %19, %18
+    %nv0:llvm<<8 x float>>, %56:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %wv, %b0, %17, %47
+    %57:state = g.store [align=32] %nv0, %acc, %92
+    %aa1:llvm<ptr> = g.ptr_add %acc, %16
+    %nv1:llvm<<8 x float>>, %58:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %wv, %b1, %15, %47
+    %59:state = g.store [align=32] %nv1, %aa1, %57
+    %aa2:llvm<ptr> = g.ptr_add %acc, %14
+    %nv2:llvm<<8 x float>>, %60:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %wv, %b2, %13, %47
+    %61:state = g.store [align=32] %nv2, %aa2, %59
+    %aa3:llvm<ptr> = g.ptr_add %acc, %12
+    %nv3:llvm<<8 x float>>, %62:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %wv, %b3, %11, %47
+    %63:state = g.store [align=32] %nv3, %aa3, %61
+    %aa4:llvm<ptr> = g.ptr_add %acc, %10
+    %nv4:llvm<<8 x float>>, %64:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %wv, %b4, %9, %47
+    %65:state = g.store [align=32] %nv4, %aa4, %63
+    %aa5:llvm<ptr> = g.ptr_add %acc, %8
+    %nv5:llvm<<8 x float>>, %66:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %wv, %b5, %7, %47
+    %67:state = g.store [align=32] %nv5, %aa5, %65
+    %scevgep20:llvm<ptr> = g.ptr_add %q, %lsr.iv1
+    %scevgep21:llvm<ptr> = g.ptr_add %scevgep20, %46
+    %yi0:llvm<i32>, %68:state = g.load [align=4] %scevgep21, %67
+    %y0:llvm<float> = g.sitofp %yi0
+    %scevgep9:llvm<ptr> = g.ptr_add %r, %lsr.iv1
+    %scevgep10:llvm<ptr> = g.ptr_add %scevgep9, %46
+    %zi0:llvm<i32>, %69:state = g.load [align=4] %scevgep10, %67
+    %z0:llvm<float> = g.sitofp %zi0
+    %scevgep18:llvm<ptr> = g.ptr_add %q, %lsr.iv1
+    %scevgep19:llvm<ptr> = g.ptr_add %scevgep18, %41
+    %yi1:llvm<i32>, %70:state = g.load [align=4] %scevgep19, %67
+    %y1:llvm<float> = g.sitofp %yi1
+    %scevgep7:llvm<ptr> = g.ptr_add %r, %lsr.iv1
+    %scevgep8:llvm<ptr> = g.ptr_add %scevgep7, %41
+    %zi1:llvm<i32>, %71:state = g.load [align=4] %scevgep8, %67
+    %z1:llvm<float> = g.sitofp %zi1
+    %scevgep16:llvm<ptr> = g.ptr_add %q, %lsr.iv1
+    %scevgep17:llvm<ptr> = g.ptr_add %scevgep16, %36
+    %yi2:llvm<i32>, %72:state = g.load [align=4] %scevgep17, %67
+    %y2:llvm<float> = g.sitofp %yi2
+    %scevgep5:llvm<ptr> = g.ptr_add %r, %lsr.iv1
+    %scevgep6:llvm<ptr> = g.ptr_add %scevgep5, %36
+    %zi2:llvm<i32>, %73:state = g.load [align=4] %scevgep6, %67
+    %z2:llvm<float> = g.sitofp %zi2
+    %scevgep14:llvm<ptr> = g.ptr_add %q, %lsr.iv1
+    %scevgep15:llvm<ptr> = g.ptr_add %scevgep14, %31
+    %yi3:llvm<i32>, %74:state = g.load [align=4] %scevgep15, %67
+    %y3:llvm<float> = g.sitofp %yi3
+    %scevgep3:llvm<ptr> = g.ptr_add %r, %lsr.iv1
+    %scevgep4:llvm<ptr> = g.ptr_add %scevgep3, %31
+    %zi3:llvm<i32>, %75:state = g.load [align=4] %scevgep4, %67
+    %z3:llvm<float> = g.sitofp %zi3
+    %scevgep12:llvm<ptr> = g.ptr_add %q, %lsr.iv1
+    %scevgep13:llvm<ptr> = g.ptr_add %scevgep12, %26
+    %yi4:llvm<i32>, %76:state = g.load [align=4] %scevgep13, %67
+    %y4:llvm<float> = g.sitofp %yi4
+    %scevgep1:llvm<ptr> = g.ptr_add %r, %lsr.iv1
+    %scevgep2:llvm<ptr> = g.ptr_add %scevgep1, %26
+    %zi4:llvm<i32>, %77:state = g.load [align=4] %scevgep2, %67
+    %z4:llvm<float> = g.sitofp %zi4
+    %scevgep11:llvm<ptr> = g.ptr_add %q, %lsr.iv1
+    %yi5:llvm<i32>, %78:state = g.load [align=4] %scevgep11, %67
+    %y5:llvm<float> = g.sitofp %yi5
+    %scevgep:llvm<ptr> = g.ptr_add %r, %lsr.iv1
+    %zi5:llvm<i32>, %79:state = g.load [align=4] %scevgep, %67
+    %z5:llvm<float> = g.sitofp %zi5
+    %s0:llvm<float>, %80:state = g.builtin_call [callee_name="llvm.fmuladd.f32", function_type=llvm<"float (float, float, float)">] %y0, %x0, %6, %47
+    %s1:llvm<float>, %81:state = g.builtin_call [callee_name="llvm.fmuladd.f32", function_type=llvm<"float (float, float, float)">] %y1, %x1, %s0, %47
+    %s2:llvm<float>, %82:state = g.builtin_call [callee_name="llvm.fmuladd.f32", function_type=llvm<"float (float, float, float)">] %y2, %x2, %s1, %47
+    %s3:llvm<float>, %83:state = g.builtin_call [callee_name="llvm.fmuladd.f32", function_type=llvm<"float (float, float, float)">] %y3, %x3, %s2, %47
+    %s4:llvm<float>, %84:state = g.builtin_call [callee_name="llvm.fmuladd.f32", function_type=llvm<"float (float, float, float)">] %y4, %x4, %s3, %47
+    %s5:llvm<float>, %85:state = g.builtin_call [callee_name="llvm.fmuladd.f32", function_type=llvm<"float (float, float, float)">] %y5, %x5, %s4, %47
+    %u0:llvm<float>, %86:state = g.builtin_call [callee_name="llvm.fmuladd.f32", function_type=llvm<"float (float, float, float)">] %z0, %x0, %5, %47
+    %u1:llvm<float>, %87:state = g.builtin_call [callee_name="llvm.fmuladd.f32", function_type=llvm<"float (float, float, float)">] %z1, %x1, %u0, %47
+    %u2:llvm<float>, %88:state = g.builtin_call [callee_name="llvm.fmuladd.f32", function_type=llvm<"float (float, float, float)">] %z2, %x2, %u1, %47
+    %u3:llvm<float>, %89:state = g.builtin_call [callee_name="llvm.fmuladd.f32", function_type=llvm<"float (float, float, float)">] %z3, %x3, %u2, %47
+    %u4:llvm<float>, %90:state = g.builtin_call [callee_name="llvm.fmuladd.f32", function_type=llvm<"float (float, float, float)">] %z4, %x4, %u3, %47
+    %u5:llvm<float>, %91:state = g.builtin_call [callee_name="llvm.fmuladd.f32", function_type=llvm<"float (float, float, float)">] %z5, %x5, %u4, %47
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %4
+    %lsr.iv.next1:llvm<i64> = g.add %lsr.iv1, %3
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %2
+    %92:state = g.state_join %49:state, %50:state, %51:state, %52:state, %53:state, %54:state, %55:state
+    %93:state = g.state_join %68:state, %69:state, %70:state, %71:state, %72:state, %73:state, %74:state, %75:state, %76:state, %77:state, %78:state, %79:state
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %93
+    > ^loop %93, %lsr.iv.next1, %lsr.iv.next
+  ^exit(%94:state):
+    %res:llvm<float> = g.fadd %s5, %u5
+    g.return
+    > ^abi_exit %94, %res
+  ^abi_exit(%95:state, %96:llvm<float>):
+}
+// ```output
+// mix:
+// 	.cfi_startproc
+// 	subq	$72, %rsp
+// 	.cfi_def_cfa_offset 80
+// 	vxorps	%ymm0, %ymm0, %ymm0
+// 	movl	$20, %eax
+// 	jmp	.LBB0_2
+// 	.p2align	4
+// .LBB0_1:
+// 	addq	$256, %rax
+// 	vxorps	%ymm0, %ymm0, %ymm0
+// .LBB0_2:
+// 	vmovups	(%rcx), %ymm1
+// 	vbroadcastss	-20(%rdi,%rax), %ymm2
+// 	vmovaps	%ymm1, %ymm3
+// 	vfmadd213ps	%ymm0, %ymm2, %ymm3
+// 	vbroadcastss	-16(%rdi,%rax), %ymm4
+// 	vbroadcastss	-12(%rdi,%rax), %ymm5
+// 	vbroadcastss	-8(%rdi,%rax), %ymm6
+// 	vbroadcastss	-4(%rdi,%rax), %ymm7
+// 	vbroadcastss	(%rdi,%rax), %ymm8
+// 	vmovups	%ymm3, (%r8)
+// 	vmovaps	%ymm1, %ymm3
+// 	vfmadd213ps	%ymm0, %ymm4, %ymm3
+// 	vmovups	%ymm3, 32(%r8)
+// 	vmovaps	%ymm1, %ymm3
+// 	vfmadd213ps	%ymm0, %ymm5, %ymm3
+// 	vmovups	%ymm3, 64(%r8)
+// 	vmovaps	%ymm1, %ymm3
+// 	vfmadd213ps	%ymm0, %ymm6, %ymm3
+// 	vmovups	%ymm3, 96(%r8)
+// 	vmovaps	%ymm1, %ymm3
+// 	vfmadd213ps	%ymm0, %ymm7, %ymm3
+// 	vmovups	%ymm3, 128(%r8)
+// 	vfmadd213ps	%ymm0, %ymm8, %ymm1
+// 	vmovups	%ymm1, 160(%r8)
+// 	vxorps	%xmm9, %xmm9, %xmm9
+// 	vcvtsi2ssl	(%rsi,%rax), %xmm9, %xmm1
+// 	vxorps	%xmm10, %xmm10, %xmm10
+// 	vcvtsi2ssl	(%rdx,%rax), %xmm10, %xmm3
+// 	vxorps	%xmm11, %xmm11, %xmm11
+// 	vcvtsi2ssl	-4(%rsi,%rax), %xmm11, %xmm9
+// 	vxorps	%xmm12, %xmm12, %xmm12
+// 	vcvtsi2ssl	-4(%rdx,%rax), %xmm12, %xmm10
+// 	vxorps	%xmm13, %xmm13, %xmm13
+// 	vcvtsi2ssl	-8(%rsi,%rax), %xmm13, %xmm11
+// 	vxorps	%xmm14, %xmm14, %xmm14
+// 	vcvtsi2ssl	-8(%rdx,%rax), %xmm14, %xmm12
+// 	vxorps	%xmm15, %xmm15, %xmm15
+// 	vcvtsi2ssl	-12(%rsi,%rax), %xmm15, %xmm13
+// 	vxorps	%xmm0, %xmm0, %xmm0
+// 	vcvtsi2ssl	-12(%rdx,%rax), %xmm0, %xmm14
+// 	vcvtsi2ssl	-16(%rsi,%rax), %xmm2, %xmm15
+// 	vcvtsi2ssl	-16(%rdx,%rax), %xmm2, %xmm0
+// 	vmovups	%xmm3, 16(%rsp)
+// 	vcvtsi2ssl	-20(%rsi,%rax), %xmm2, %xmm3
+// 	vmovups	%xmm1, (%rsp)
+// 	vcvtsi2ssl	-20(%rdx,%rax), %xmm2, %xmm1
+// 	decq	%r9
+// 	jne	.LBB0_1
+// 	vmovups	%ymm8, 32(%rsp)
+// 	vxorps	%xmm8, %xmm8, %xmm8
+// 	vfmadd213ss	%xmm8, %xmm2, %xmm3
+// 	vfmadd213ss	%xmm8, %xmm2, %xmm1
+// 	vfmadd213ss	%xmm3, %xmm4, %xmm15
+// 	vfmadd213ss	%xmm1, %xmm4, %xmm0
+// 	vfmadd213ss	%xmm15, %xmm5, %xmm13
+// 	vfmadd213ss	%xmm0, %xmm5, %xmm14
+// 	vfmadd213ss	%xmm13, %xmm6, %xmm11
+// 	vfmadd213ss	%xmm14, %xmm6, %xmm12
+// 	vfmadd213ss	%xmm11, %xmm7, %xmm9
+// 	vfmadd213ss	%xmm12, %xmm7, %xmm10
+// 	vmovups	32(%rsp), %ymm0
+// 	vmovups	(%rsp), %xmm1
+// 	vfmadd231ss	%xmm1, %xmm0, %xmm9
+// 	vfmadd231ss	16(%rsp), %xmm0, %xmm10
+// 	vaddss	%xmm10, %xmm9, %xmm0
+// 	addq	$72, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
