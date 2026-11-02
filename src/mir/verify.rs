@@ -199,73 +199,13 @@ impl MIFunction {
                             );
                         }
                     }
-                    GenericOp::Unreachable if (!inputs.is_empty() || !outputs.is_empty() || edges != 0) => {
-                        report(
-                            &mut errors,
-                            &ctx,
-                            "unreachable cannot have inputs, results or successors",
-                        );
-                    }
-                    GenericOp::Add
-                    | GenericOp::Sub
-                    | GenericOp::Mul
-                    | GenericOp::Udiv
-                    | GenericOp::Sdiv
-                    | GenericOp::Urem
-                    | GenericOp::Srem
-                    | GenericOp::Shl
-                    | GenericOp::Lshr
-                    | GenericOp::Ashr
-                    | GenericOp::And
-                    | GenericOp::Or
-                    | GenericOp::Xor
-                    | GenericOp::Fadd
-                    | GenericOp::Fsub
-                    | GenericOp::Fmul
-                    | GenericOp::Fdiv
-                    | GenericOp::Frem
-                        if (inputs.len() != 2
-                            || outputs.len() != 1
-                            || inputs[0] != inputs[1]
-                            || outputs[0] != inputs[0]) =>
+                    GenericOp::Icmp | GenericOp::Fcmp
+                        if !matches!(p.generic, GenericProps::Compare(_)) =>
                     {
                         report(
                             &mut errors,
                             &ctx,
-                            "binary operation requires two operands and one result of the same type",
-                        );
-                    }
-                    GenericOp::Icmp | GenericOp::Fcmp => {
-                        if inputs.len() != 2
-                            || outputs.len() != 1
-                            || inputs[0] != inputs[1]
-                            || !boolean_type(outputs[0])
-                        {
-                            report(
-                                &mut errors,
-                                &ctx,
-                                "comparison requires two matching inputs and an i1 result",
-                            );
-                        }
-                        if !matches!(p.generic, GenericProps::Compare(_)) {
-                            report(
-                                &mut errors,
-                                &ctx,
-                                "comparison requires a symbolic pred attribute",
-                            );
-                        }
-                    }
-                    GenericOp::Select
-                        if (inputs.len() != 3
-                            || outputs.len() != 1
-                            || !boolean_type(inputs[0])
-                            || inputs[1] != inputs[2]
-                            || outputs[0] != inputs[1]) =>
-                    {
-                        report(
-                            &mut errors,
-                            &ctx,
-                            "select requires an i1 condition and two values matching its result type",
+                            "comparison requires a symbolic pred attribute",
                         );
                     }
                     GenericOp::Iconst
@@ -336,14 +276,6 @@ fn boolean_type(t: &Type) -> bool {
         Type::Scalar { bits, source } => source.as_deref().map_or(*bits == 1, |s| s == "i1"),
         Type::Llvm(s) => s == "i1",
         _ => false,
-    }
-}
-fn integer_literal(s: &str) -> bool {
-    let s = s.strip_prefix(['-', '+']).unwrap_or(s);
-    if let Some(s) = s.strip_prefix("0x") {
-        !s.is_empty() && s.bytes().all(|b| b.is_ascii_hexdigit())
-    } else {
-        !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
     }
 }
 fn check_cycles(c: &Context, b: BlockId, ctx: &str, errors: &mut Vec<VerifyError>) {

@@ -401,7 +401,6 @@ def rust_records(document: dict) -> str:
         "// do not edit.",
         "use super::props::*;",
         "use crate::mir::DataValue;",
-        "use super::symbols::*;",
         "",
     ]
     used = {op["properties_type"] for op in document["operations"]}
@@ -425,7 +424,7 @@ def rust_records(document: dict) -> str:
         out += fields
         out.append("});")
     out.append("")
-    out.append("/// Which record each properties kind carries, for `GenericProps`.")
+    out.append("// Which record each properties kind carries, for `GenericProps`.")
     out.append("generic_props! {")
     for kind in ["Plain"] + [props_variant(c["name"]) for c in document["properties"]
                               if c["name"] in used and c["name"] != "MIOperationProperties"]:

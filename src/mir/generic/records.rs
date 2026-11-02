@@ -2,7 +2,6 @@
 // do not edit.
 use super::props::*;
 use crate::mir::DataValue;
-use super::symbols::*;
 
 record!(DbgRecord {
     kind: String,
@@ -170,7 +169,7 @@ record!(Arbitrary {
     register_class: Option<DataValue> = None,
 });
 
-/// Which record each properties kind carries, for `GenericProps`.
+// Which record each properties kind carries, for `GenericProps`.
 generic_props! {
     Plain,
     IConst,
