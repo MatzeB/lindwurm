@@ -481,6 +481,18 @@ look at with `-d regalloc.regalloc` and `-d regalloc.flow`:
   model needs to account for edge moves and preservation copies that later
   get spilled anyway before this is a clear win; kept separate from `main`.
 
+Loop joins now keep a value in memory when the selected register is
+unavoidably clobbered in the same block before its first read, even if
+later reads are hot. Ordinary PHIs preserve a coalesced stack copy
+from their model edge only when future affinity clobbers cover their whole
+class, using original allocation identities after edge rewrites; other
+edges reconcile both copies. The hazard guard avoids unnecessary stores
+in call-free updating loops. The libquantum regression
+bisects to EVEX class widening, which admits PHIs previously kept in
+memory. Reload folding and invariant-PHI preprocessing leave the hot
+function unchanged. See `doc/regalloc.md` and the libquantum residency
+entry in `doc/benchmark_log.md`.
+
 A join argument whose inputs are all rematerializable now takes a free
 register (`test/x86/regalloc_loops/regalloc_join_constants.mi`). Other joins
 that arrive in no register on any allocated edge still go to

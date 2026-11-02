@@ -83,12 +83,12 @@ func @pool_calls {
 // 	vmovups	16(%rsp), %xmm0
 // 	vmovsd	.Lconst.pool_calls.f64.3ff0000000000000(%rip), %xmm2
 // 	vaddsd	%xmm2, %xmm0, %xmm0
+// 	vmovups	%xmm1, (%rsp)
 // 	vmovups	32(%rsp), %xmm2
 // .LBB0_2:
-// 	vaddsd	%xmm0, %xmm2, %xmm4
+// 	vaddsd	%xmm0, %xmm2, %xmm1
 // 	vmovups	%xmm0, 16(%rsp)
-// 	vdivsd	.Lconst.pool_calls.f64.4020000000000000(%rip), %xmm4, %xmm0
-// 	vmovups	%xmm1, (%rsp)
+// 	vdivsd	.Lconst.pool_calls.f64.4020000000000000(%rip), %xmm1, %xmm0
 // 	callq	touch@PLT
 // 	vmovups	(%rsp), %xmm1
 // 	vaddsd	%xmm0, %xmm1, %xmm1
@@ -103,6 +103,7 @@ func @pool_calls {
 // 	vcvtsi2sd	%r15d, %xmm15, %xmm2
 // 	vdivsd	.Lconst.pool_calls.f64.4020000000000000(%rip), %xmm2, %xmm2
 // 	vmovups	%xmm2, 32(%rsp)
+// 	vmovups	%xmm1, (%rsp)
 // 	xorl	%r14d, %r14d
 // 	jmp	.LBB0_2
 // .LBB0_6:
@@ -187,14 +188,13 @@ func @pool_calls_float {
 // 	jmp	.LBB1_5
 // 	.p2align	4
 // .LBB1_1:
-// 	vmovaps	%xmm1, %xmm0
+// 	vmovups	%xmm1, (%rsp)
 // 	vmovups	16(%rsp), %xmm1
 // .LBB1_2:
 // 	incl	%r14d
-// 	vcvtsi2ss	%r14d, %xmm15, %xmm2
-// 	vaddss	%xmm2, %xmm1, %xmm2
-// 	vmovups	%xmm0, (%rsp)
-// 	vdivss	.Lconst.pool_calls_float.f32.41000000(%rip), %xmm2, %xmm0
+// 	vcvtsi2ss	%r14d, %xmm15, %xmm0
+// 	vaddss	%xmm0, %xmm1, %xmm0
+// 	vdivss	.Lconst.pool_calls_float.f32.41000000(%rip), %xmm0, %xmm0
 // 	callq	touch_float@PLT
 // 	vmovups	(%rsp), %xmm1
 // 	vaddss	%xmm0, %xmm1, %xmm1
@@ -208,6 +208,7 @@ func @pool_calls_float {
 // 	vcvtsi2ss	%r15d, %xmm15, %xmm1
 // 	vdivss	.Lconst.pool_calls_float.f32.41000000(%rip), %xmm1, %xmm1
 // 	vmovups	%xmm1, 16(%rsp)
+// 	vmovups	%xmm0, (%rsp)
 // 	xorl	%r14d, %r14d
 // 	jmp	.LBB1_2
 // .LBB1_6:
@@ -319,19 +320,20 @@ func @pool_shared {
 // 	.cfi_def_cfa_offset 48
 // 	vmovsd	.Lconst.pool_shared.f64.4020000000000000(%rip), %xmm0
 // 	vxorps	%xmm1, %xmm1, %xmm1
+// 	vmovups	%xmm1, (%rsp)
 // 	xorl	%r15d, %r15d
 // 	movl	%edi, %r14d
 // 	jmp	.LBB3_2
 // 	.p2align	4
 // .LBB3_1:
+// 	vmovups	%xmm1, (%rsp)
 // 	vmovsd	.Lconst.pool_shared.f64.4020000000000000(%rip), %xmm0
 // .LBB3_2:
 // 	incl	%r15d
-// 	vcvtsi2sd	%r15d, %xmm15, %xmm2
-// 	vdivsd	%xmm0, %xmm2, %xmm2
-// 	vaddsd	%xmm0, %xmm2, %xmm2
-// 	vmovaps	%xmm2, %xmm0
-// 	vmovups	%xmm1, (%rsp)
+// 	vcvtsi2sd	%r15d, %xmm15, %xmm1
+// 	vdivsd	%xmm0, %xmm1, %xmm1
+// 	vaddsd	%xmm0, %xmm1, %xmm1
+// 	vmovaps	%xmm1, %xmm0
 // 	callq	touch@PLT
 // 	vmovups	(%rsp), %xmm1
 // 	vaddsd	%xmm0, %xmm1, %xmm1
@@ -515,14 +517,14 @@ func @pool_sse {
 // 	movups	16(%rsp), %xmm0
 // 	movsd	.Lconst.pool_sse.f64.3ff0000000000000(%rip), %xmm2
 // 	addsd	%xmm2, %xmm0
+// 	movups	%xmm1, (%rsp)
 // 	movups	32(%rsp), %xmm3
 // .LBB6_2:
-// 	movaps	%xmm3, %xmm4
-// 	addsd	%xmm0, %xmm4
-// 	divsd	.Lconst.pool_sse.f64.4020000000000000(%rip), %xmm4
+// 	movaps	%xmm3, %xmm1
+// 	addsd	%xmm0, %xmm1
+// 	divsd	.Lconst.pool_sse.f64.4020000000000000(%rip), %xmm1
 // 	movups	%xmm0, 16(%rsp)
-// 	movaps	%xmm4, %xmm0
-// 	movups	%xmm1, (%rsp)
+// 	movaps	%xmm1, %xmm0
 // 	callq	touch@PLT
 // 	movaps	%xmm0, %xmm1
 // 	addsd	(%rsp), %xmm1
@@ -539,6 +541,7 @@ func @pool_sse {
 // 	movaps	%xmm2, %xmm3
 // 	divsd	.Lconst.pool_sse.f64.4020000000000000(%rip), %xmm3
 // 	movups	%xmm3, 32(%rsp)
+// 	movups	%xmm1, (%rsp)
 // 	xorl	%r14d, %r14d
 // 	jmp	.LBB6_2
 // .LBB6_6:

@@ -413,14 +413,24 @@ victim outside the loop. Complex control flow retains conservative
 residency: a local next-use ordering cannot price every path, and the newly
 admitted value may immediately spill again.
 
-At joins inside loops, `_lost_before_use()` rejects a candidate if its next
-instruction reads run less than a quarter as often as the join and either
-its chosen register may be clobbered before that read, or (for a PHI) more
-incoming frequency carries the value only in memory than in registers.
-A register copy on one path is not enough to justify reloads on every other
-path for a rare use. The clobber summary stops at PHI transfers; the
-memory-availability check handles joins feeding a later demoted PHI even
-when their own lifetime has no clobber.
+At joins inside loops, `_lost_before_use()` first checks whether the chosen
+register is clobbered in this block before the value's first instruction
+read. Such a register cannot carry the incoming value to a use: restoring it
+at the join only feeds a spill. Keep the value in memory regardless of the
+estimated frequency of later reads. The existing local clobber summary
+provides this proof; a union of possible successor clobbers would not.
+This matters when a wider register bank makes more loop PHIs fit even though
+a call still clobbers every register of their class.
+
+Otherwise reject a candidate only if its next instruction reads run less
+than a quarter as often as the join and either its chosen register may be
+clobbered before that read, or (for a PHI) more incoming frequency carries
+the value only in memory than in registers. A register copy on one path is
+not enough to justify reloads on every other path for a rare use. The
+clobber summary stops at PHI transfers; the memory-availability check
+handles joins feeding a later demoted PHI even when their own lifetime has
+no clobber. The frequency threshold still protects values with a hot read
+before a merely possible clobber.
 
 Apply the same check to original PHIs at loop headers. Otherwise the header
 can demand a register every iteration which the body immediately gives up.
@@ -1093,6 +1103,22 @@ registers. Interfering values, including simultaneously live destination
 arguments, retain separate slots.
 
 Register and stack locations are independent requirements at a block boundary.
+An ordinary PHI also inherits its model edge's stack copy when its source
+and destination share a coalesced slot and the future affinity clobber
+summary covers its entire register class. This summary crosses PHI
+transfers: a later call can make the shared stack home useful even when
+this PHI's own lifetime has no clobber. Without that class-wide hazard,
+retaining the copy can require stores on a hot updating backedge solely
+because the model edge happened to arrive in memory; do not introduce
+that obligation in call-free integer loops. Look up the incoming operand's
+original allocation identity: an earlier edge reconciliation may already
+have replaced it with a reload or physical copy. The snapshot is keyed by
+the original value, so inspecting the rewritten operand loses an existing
+stack-copy promise. Register residency and stack availability are independent;
+keeping the PHI in a register does not invalidate its unchanged stack home.
+Mark that home filled on entry so deferred spilling never stores from the
+PHI merely because its register is later discarded.
+
 A join may inherit both copies from one predecessor while another holds only
 the register. Reconciliation must fill the missing stack copy even when the
 register already matches: later eviction can discard that register without

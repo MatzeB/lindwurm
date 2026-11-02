@@ -1,0 +1,121 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc
+// Keep the unchanged backedge in the shared stack home; the callee kills
+// every vector register before either branch can read the incoming phi.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @overwrite(ptr)
+declare void @call_loop(ptr, ptr, i64) #0
+attributes #0 = { "target-cpu"="znver4" }
+}
+g = import generic
+func @call_loop {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %source:llvm<ptr>, %out:llvm<ptr>, %count:llvm<i64>):
+    %1:llvm<i64> = g.iconst [32]
+    %2:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 3, i32 3, i32 3, i32 3, i32 3, i32 3, i32 3, i32 3>"]
+    %3:llvm<i32> = g.iconst [0]
+    %overwrite:llvm<ptr> = g.global [@overwrite]
+    %4:llvm<i64> = g.iconst [-1]
+    %5:llvm<i64> = g.iconst [0]
+    %initial:llvm<<8 x i32>>, %6:state = g.load [align=1] %source, %0
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %count, %5
+    g.br [probabilities=(0x30000000, 0x50000000)] %empty
+    > ^exit %6
+    > ^loop.preheader %6
+  ^loop.preheader(%7:state):
+    %lsr.add:llvm<i64> = g.add %count, %4
+    g.br
+    > ^loop %7, %lsr.add, %out, %initial
+  ^loop(%8:state, %lsr.iv1:llvm<i64>, %lsr.iv:llvm<ptr>, %v:llvm<<8 x i32>>):
+    %flag:llvm<i32>, %9:state = g.call [function_type=llvm<"i32 (ptr)">] %overwrite, %source, %8
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv1, %5
+    %update:llvm<i1> = g.icmp [pred=$g.ne] %flag, %3
+    g.br [probabilities=(0x33333333, 0x4ccccccd)] %update
+    > ^change %9
+    > ^keep %9
+  ^change(%10:state):
+    %adjusted:llvm<<8 x i32>> = g.add %v, %2
+    %11:state = g.store [align=1] %adjusted, %lsr.iv, %10
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^loop.loopexit %11
+    > ^loop.backedge %11, %adjusted
+  ^keep(%12:state):
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^loop.loopexit %12
+    > ^loop.backedge %12, %v
+  ^loop.backedge(%13:state, %v.merge:llvm<<8 x i32>>):
+    %scevgep:llvm<ptr> = g.ptr_add %lsr.iv, %1
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv1, %4
+    g.br
+    > ^loop %13, %lsr.iv.next, %scevgep, %v.merge
+  ^loop.loopexit(%14:state):
+    g.br
+    > ^exit %14
+  ^exit(%15:state):
+    g.return
+    > ^abi_exit %15
+  ^abi_exit(%16:state):
+}
+// ```output
+// call_loop:
+// 	.cfi_startproc
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r15, -16
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r14, -24
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %rbx, -32
+// 	subq	$32, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	vmovups	(%rdi), %ymm0
+// 	testq	%rdx, %rdx
+// 	je	.LBB0_7
+// 	leaq	-1(%rdx), %rbx
+// 	vmovups	%ymm0, (%rsp)
+// 	movq	%rbx, %r15
+// 	movq	%rsi, %r14
+// 	movq	%rdi, %rbx
+// 	jmp	.LBB0_5
+// 	.p2align	4
+// .LBB0_2:
+// 	vmovups	(%rsp), %ymm0
+// 	vmovups	.Lconst.call_loop.v256.0000000300000003000000030000000300000003000000030000000300000003(%rip), %ymm1
+// 	vpaddd	%ymm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%r14)
+// 	testq	%r15, %r15
+// 	je	.LBB0_7
+// 	vmovups	%ymm0, (%rsp)
+// .LBB0_4:
+// 	decq	%r15
+// 	addq	$32, %r14
+// .LBB0_5:
+// 	movq	%rbx, %rdi
+// 	vzeroupper
+// 	callq	overwrite@PLT
+// 	testl	%eax, %eax
+// 	jne	.LBB0_2
+// 	testq	%r15, %r15
+// 	jne	.LBB0_4
+// .LBB0_7:
+// 	addq	$32, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.call_loop.v256.0000000300000003000000030000000300000003000000030000000300000003:
+// 	.quad	12884901891
+// 	.quad	12884901891
+// 	.quad	12884901891
+// 	.quad	12884901891
+// ```

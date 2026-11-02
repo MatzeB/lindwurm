@@ -183,6 +183,331 @@ The survey and complete command/result artifacts are retained under
 `~/bench_reports_keep/codex2_tsuite_lead.md` and the sibling
 `codex2_tsuite_lead/` directory. Fresh task state is removed after archiving.
 
+
+## 2026-11-02: preserve stack homes at call-clobbered loop joins
+
+**Change and setup.** Base `21e63d2f` (the initial `laptop-main`) against
+`codex11_libquantum_regs` (this commit). The allocator rejects a loop join's
+incoming register when an unavoidable clobber in the same block precedes
+its first read, even when later reads are hot. Ordinary PHIs inherit an
+existing coalesced stack copy from their model edge only when future
+affinity clobbers cover the entire class; `_origin` recovers the snapshot
+identity after an earlier edge rewrite. Other predecessors
+reconcile the register and stack requirements independently.
+
+CPU model: AMD EPYC-Genoa Processor, 32 logical CPUs; `--march native`
+(`znver4`, AVX-512). LLVM 23.1.0; LLVM test-suite
+`4eee8855ad0dcf5683cb11822314401ea7ea1617`, compilerbench
+`243e31d386d74a208ab0c20a417ec68ae4c6a60a`. SPEC fetched by
+`--external-flake spec2006=../compilerbench/spec2006-redist`, store
+`/nix/store/5yyxn6gv1dwig08h7q65kllpd3r43zis-spec2006redist-benchmark-0-unstable-2015-06-21`.
+Pinned base/historical checkouts have generated tables. The retained patch
+and source SHA identify the measured candidate before its commit.
+
+**Scope.** Exactly 11 workloads: libquantum test/train/ref; lu, ludcmp,
+cholesky, syrk, syr2k, linpack-pc; GCC cccp and integrate as noise checks.
+All 22 configurations pass native output verification and DynamoRIO.
+`-e '' --profiler dynamorio --profile-summary --summary-top 15 --exact`;
+no timings, no default selection, no unrelated execution. A fresh task
+state was used and removed after retaining evidence. The invocation-local
+native watchdog is 3600 seconds for ref; verification and inputs are
+unchanged. Assembly caches were filled in parallel through bench.py's API.
+The separate base/new-ref invocations share the same locked profiling
+artifacts and empty private runtime snapshots; all invocations reuse the
+resulting counts.
+Earlier candidate screens and interrupted invocations are not final results.
+
+**Historical bisect.** Compile the same retained native `gates.ll` with
+`--function quantum_swaptheleads`. The function is byte identical through
+`0a4a6dcc`, including reload folding and invariant-PHI preprocessing. It
+changes at EVEX register-class widening `122bde6f`, and is byte identical
+at `3bdf0ab3`. Static RSP accesses do not predict the dynamic regression:
+
+| Commit | Static instructions | RSP loads | RSP stores |
+|---|---|---|---|
+| 919dcbac | 1632 | 97 | 33 |
+| d3f3f942 | 1632 | 97 | 33 |
+| 0c6386f2 | 1632 | 97 | 33 |
+| 4c97af93 | 1632 | 97 | 33 |
+| 0a4a6dcc | 1632 | 97 | 33 |
+| 122bde6f | 1620 | 50 | 25 |
+| 3bdf0ab3 | 1620 | 50 | 25 |
+
+Historical native output and DynamoRIO checks pass at both endpoints on
+test and train. The whole-program build at `122bde6f` fails the historical
+undefined-conversion-source verifier checks (`VCVTSI2SSrr`/`VCVTSI2SDrr`/
+`VCVTSI642SDrr`, src1 outside fr32/fr64) in units 0, 4, 13 and 14. Its
+selected hot function compiles and matches the endpoint; no dynamic result
+is invented for that intermediate. Reproduce the old build failure with
+
+```bash
+.venv/bin/python ../codex11_libquantum_122/cg_test.py /root/bench_reports_keep/codex11_libquantum_regs/historical_inputs/0.ll -o /tmp/historical.s
+```
+Full diagnostics are retained outside the repository.
+
+Disabling `duplicate_over_invariant_phi` at `3bdf0ab3` also produces
+byte-identical hot-function assembly.
+
+Historical `quantum_swaptheleads` executed counts:
+
+| Workload | Commit | Instructions | RSP loads | RSP stores |
+|---|---|---|---|---|
+| test.33_5 | 919dcbac | 17803390 | 450890 | 451440 |
+| test.33_5 | 3bdf0ab3 | 19604860 | 1126620 | 1126950 |
+| train.143_25 | 919dcbac | 509226690 | 20644470 | 13764240 |
+| train.143_25 | 3bdf0ab3 | 557394180 | 41288100 | 34407450 |
+
+The cause is register residency exposed by the larger bank, not use of a
+particular call-preserved vector register: SysV calls clobber every vector
+register. The allocator admits PHIs whose later nested-loop uses look hot,
+restores their registers at a join, then immediately spills at
+`quantum_objcode_put`. Demotion alone only moves some stores to predecessor
+joins. Preserving the independent stack-copy promise through ordinary PHIs
+removes the unchanged-backedge cycle. The cold `vextracti128` spill sequence
+is a separate issue; reserving low registers does not repair this hot cycle.
+
+**Rejected unguarded stack-copy inheritance.** The initial combined candidate
+passes all output checks but makes linpack-pc 6305538787 -> 6525579202
+instructions (+220040415, +3.489637%) and its main RSP accesses
+277023401 -> 482458001 (+205434600). syrk grows by 5195831 instructions.
+It introduces copies for call-free integer PHIs just because their model
+edge has a stack copy. The final candidate requires a class-wide future
+affinity clobber, preserving the useful promise across the libquantum call
+while avoiding unrelated hot edge-store obligations. Linpack's final
+assembly is byte identical to baseline. The rejected measurements remain
+in `round6_results.json` and `round6_artifacts/`, not in the final tables.
+
+### Final per-workload executed instructions
+
+Executable-image totals include CRT/PLT and executed padding, matching
+bench.py. Process totals including other images remain in the raw JSON.
+
+| Workload | Base instructions | New instructions | Delta | Delta % |
+|---|---:|---:|---:|---:|
+| Linpack/linpack-pc | 6305538787 | 6305538787 | +0 | +0.000000% |
+| Polybench/linear-algebra/blas/syr2k/syr2k | 5598933363 | 5598933363 | +0 | +0.000000% |
+| Polybench/linear-algebra/blas/syrk/syrk | 2455063148 | 2455063148 | +0 | +0.000000% |
+| Polybench/linear-algebra/solvers/cholesky/cholesky | 23311563519 | 23311563519 | +0 | +0.000000% |
+| Polybench/linear-algebra/solvers/lu/lu | 47152514677 | 47152510685 | -3992 | -0.000008% |
+| Polybench/linear-algebra/solvers/ludcmp/ludcmp | 41758493292 | 41758489300 | -3992 | -0.000010% |
+| spec2006/403.gcc/test.cccp | 4042552816 | 4040376134 | -2176682 | -0.053844% |
+| spec2006/403.gcc/train.integrate | 2969585749 | 2968153167 | -1432582 | -0.048242% |
+| spec2006/462.libquantum/ref.1397_8 | 1139022404414 | 1131975976764 | -7046427650 | -0.618638% |
+| spec2006/462.libquantum/test.33_5 | 168122577 | 165870601 | -2251976 | -1.339485% |
+| spec2006/462.libquantum/train.143_25 | 6362084292 | 6300154328 | -61929964 | -0.973423% |
+
+### Suite totals
+
+| Suite | Workloads | Base instructions | New instructions | Delta | Gross longer instructions |
+|---|---:|---:|---:|---:|---:|
+| LLVM focused set | 6 | 126582106786 | 126582098802 | -7984 | 0 |
+| libquantum | 3 | 1145552611283 | 1138442001693 | -7110609590 | 270 |
+| GCC noise checks | 2 | 7012138565 | 7008529301 | -3609264 | 1169842 |
+
+Ref `quantum_swaptheleads`: -7046427780 instructions (-7.407403%), -2642411100 RSP loads, -3523213680 RSP stores. `quantum_cnot` is unchanged on all 3 workloads. The only longer libquantum function is cold `quantum_exp_mod_n`.
+
+### Hot functions and requested side-effect functions
+
+RSP loads/stores are explicit `%rsp` accesses; push/pop remain separate in
+the full category rows. `%rbp` data pointers are not classified as stack.
+
+| Workload / function | Base instructions | New instructions | Base RSP loads/stores | New RSP loads/stores |
+|---|---|---|---|---|
+| Linpack/linpack-pc / main | 6304876521 | 6304876521 | 197535561/79487840 | 197535561/79487840 |
+| Polybench/linear-algebra/blas/syr2k/syr2k / main | 5598932083 | 5598932083 | 21251217/6893214 | 21251217/6893214 |
+| Polybench/linear-algebra/blas/syrk/syrk / main | 2455061870 | 2455061870 | 18096417/9296813 | 18096417/9296813 |
+| Polybench/linear-algebra/solvers/cholesky/cholesky / main | 23311557438 | 23311557438 | 16016006/14012 | 16016006/14012 |
+| Polybench/linear-algebra/solvers/lu/lu / init_array | 25435740428 | 25435736436 | 32002002/18002 | 32002002/18002 |
+| Polybench/linear-algebra/solvers/lu/lu / main | 21716768165 | 21716768165 | 4011/2008 | 4011/2008 |
+| Polybench/linear-algebra/solvers/ludcmp/ludcmp / init_array | 25435749186 | 25435745194 | 32002002/18002 | 32002002/18002 |
+| Polybench/linear-algebra/solvers/ludcmp/ludcmp / main | 16322707476 | 16322707476 | 7470596/7466589 | 7470596/7466589 |
+| spec2006/462.libquantum/ref.1397_8 / quantum_cnot | 166940259722 | 166940259722 | 199965/119925 | 199965/119925 |
+| spec2006/462.libquantum/ref.1397_8 / quantum_swaptheleads | 95126836140 | 88080408360 | 7046431560/5284825140 | 4404020460/1761611460 |
+| spec2006/462.libquantum/test.33_5 / quantum_cnot | 27995640 | 27995640 | 32715/19629 | 32715/19629 |
+| spec2006/462.libquantum/test.33_5 / quantum_swaptheleads | 19604970 | 17352940 | 1126620/1126950 | 225610/226270 |
+| spec2006/462.libquantum/train.143_25 / quantum_cnot | 1054396383 | 1054396383 | 79440/47664 | 79440/47664 |
+| spec2006/462.libquantum/train.143_25 / quantum_swaptheleads | 557394390 | 495464340 | 41288100/34407450 | 20644470/6883170 |
+
+### Native side-effect assembly
+
+The complete Linpack, syrk, syr2k and cholesky assembly is byte identical.
+Only `init_array` changes in lu and ludcmp: integer join homes and block
+layout change around the call to memset; vector constant loads remain
+before their inner loops. Their exact function counts are above. The
+complete native small-program identity inventory is retained as
+`native_small_identity.json`.
+
+### Every function that gets longer
+
+All positive instruction deltas are listed, including padding and GCC noise.
+GCC cccp/integrate are not deterministic workloads: the earlier same-binary
+control in the high-register measurement already changes hash-path counts.
+These observed differences are not attributed wholly to the allocator.
+
+| Workload / function | Base instructions | New | Delta | Base RSP accesses | New RSP accesses | Delta |
+|---|---:|---:|---:|---:|---:|---:|
+| spec2006/403.gcc/test.cccp / assign_parms | 87570 | 87821 | +251 | 12290 | 13043 | +753 |
+| spec2006/403.gcc/test.cccp / build_function_call | 176013 | 176342 | +329 | 24629 | 25229 | +600 |
+| spec2006/403.gcc/test.cccp / calloc@plt | 79935 | 79936 | +1 | 0 | 0 | +0 |
+| spec2006/403.gcc/test.cccp / clear_storage | 1510 | 1516 | +6 | 177 | 189 | +12 |
+| spec2006/403.gcc/test.cccp / compute_hash_table | 5869811 | 5870036 | +225 | 10591 | 44709 | +34118 |
+| spec2006/403.gcc/test.cccp / const_str_htab_eq | 924 | 940 | +16 | 0 | 0 | +0 |
+| spec2006/403.gcc/test.cccp / copyprop_hardreg_forward | 4654379 | 4666557 | +12178 | 288431 | 288431 | +0 |
+| spec2006/403.gcc/test.cccp / cselib_finish | 889623 | 889651 | +28 | 0 | 0 | +0 |
+| spec2006/403.gcc/test.cccp / cselib_process_insn | 23917144 | 23923600 | +6456 | 3245482 | 3245482 | +0 |
+| spec2006/403.gcc/test.cccp / delete_null_pointer_checks | 1498553 | 1504700 | +6147 | 123321 | 123321 | +0 |
+| spec2006/403.gcc/test.cccp / delete_trivially_dead_insns | 3335151 | 3478444 | +143293 | 150458 | 299026 | +148568 |
+| spec2006/403.gcc/test.cccp / eliminate_regs_in_insn | 4749378 | 4761423 | +12045 | 836613 | 836613 | +0 |
+| spec2006/403.gcc/test.cccp / eq_pointer | 464148 | 484152 | +20004 | 0 | 0 | +0 |
+| spec2006/403.gcc/test.cccp / exp_equiv_p | 26735480 | 26738426 | +2946 | 2918568 | 2919121 | +553 |
+| spec2006/403.gcc/test.cccp / expand_call_inline | 694020 | 694626 | +606 | 8726 | 9130 | +404 |
+| spec2006/403.gcc/test.cccp / find_base_term | 14301804 | 14301880 | +76 | 0 | 0 | +0 |
+| spec2006/403.gcc/test.cccp / find_reloads | 40673586 | 40676744 | +3158 | 9938501 | 9956022 | +17521 |
+| spec2006/403.gcc/test.cccp / flow_loops_find | 412273 | 412909 | +636 | 9750 | 10664 | +914 |
+| spec2006/403.gcc/test.cccp / fold | 4138257 | 4146668 | +8411 | 239547 | 247628 | +8081 |
+| spec2006/403.gcc/test.cccp / free_aux_for_blocks | 22750 | 22754 | +4 | 0 | 0 | +0 |
+| spec2006/403.gcc/test.cccp / ggc_alloc | 128438140 | 128438164 | +24 | 1703666 | 1703668 | +2 |
+| spec2006/403.gcc/test.cccp / hash_lookup | 1330794 | 1330879 | +85 | 306165 | 306165 | +0 |
+| spec2006/403.gcc/test.cccp / hash_rtx | 12370391 | 12373307 | +2916 | 783272 | 783536 | +264 |
+| spec2006/403.gcc/test.cccp / htab_find | 3172473 | 3232313 | +59840 | 511085 | 516054 | +4969 |
+| spec2006/403.gcc/test.cccp / htab_find_slot_with_hash | 21417625 | 21469022 | +51397 | 1469184 | 1477784 | +8600 |
+| spec2006/403.gcc/test.cccp / insert | 27124092 | 27124101 | +9 | 2514072 | 2514072 | +0 |
+| spec2006/403.gcc/test.cccp / invalidate | 27668339 | 27668409 | +70 | 2346829 | 2346819 | -10 |
+| spec2006/403.gcc/test.cccp / invalidate_for_call | 8311647 | 8311800 | +153 | 0 | 0 | +0 |
+| spec2006/403.gcc/test.cccp / ix86_emit_restore_regs_using_mov | 8602 | 8621 | +19 | 159 | 159 | +0 |
+| spec2006/403.gcc/test.cccp / ix86_find_base_term | 3759089 | 3759105 | +16 | 0 | 0 | +0 |
+| spec2006/403.gcc/test.cccp / local_alloc | 5012682 | 5013170 | +488 | 262520 | 263008 | +488 |
+| spec2006/403.gcc/test.cccp / lookup | 1216312 | 1216658 | +346 | 124392 | 124520 | +128 |
+| spec2006/403.gcc/test.cccp / make_edges | 3236942 | 3238627 | +1685 | 141198 | 141198 | +0 |
+| spec2006/403.gcc/test.cccp / make_range | 116111 | 116135 | +24 | 23569 | 23593 | +24 |
+| spec2006/403.gcc/test.cccp / mem_attrs_htab_eq | 133152 | 135754 | +2602 | 0 | 0 | +0 |
+| spec2006/403.gcc/test.cccp / memrefs_conflict_p | 11365865 | 11500163 | +134298 | 417013 | 630182 | +213169 |
+| spec2006/403.gcc/test.cccp / optimize_sibling_and_tail_recursive_calls | 191748 | 191763 | +15 | 2654 | 2654 | +0 |
+| spec2006/403.gcc/test.cccp / output_asm_insn | 5579686 | 5740635 | +160949 | 275679 | 649691 | +374012 |
+| spec2006/403.gcc/test.cccp / output_call_frame_info | 15939 | 16020 | +81 | 100 | 260 | +160 |
+| spec2006/403.gcc/test.cccp / output_constructor | 15733 | 15842 | +109 | 2767 | 2876 | +109 |
+| spec2006/403.gcc/test.cccp / record_address_regs | 1322376 | 1322630 | +254 | 17252 | 17928 | +676 |
+| spec2006/403.gcc/test.cccp / regrename_optimize | 13382898 | 13387619 | +4721 | 748090 | 748090 | +0 |
+| spec2006/403.gcc/test.cccp / reload_as_needed | 4567501 | 4582329 | +14828 | 289296 | 289854 | +558 |
+| spec2006/403.gcc/test.cccp / sbitmap_a_and_b_or_c | 844043 | 844799 | +756 | 83420 | 83420 | +0 |
+| spec2006/403.gcc/test.cccp / sbitmap_intersection_of_preds | 3001515 | 3001593 | +78 | 428250 | 428250 | +0 |
+| spec2006/403.gcc/test.cccp / simplify_relational_operation | 4106212 | 4110734 | +4522 | 241492 | 244100 | +2608 |
+| spec2006/403.gcc/test.cccp / simplify_shift_const | 2306467 | 2324303 | +17836 | 407200 | 425092 | +17892 |
+| spec2006/403.gcc/test.cccp / size_htab_eq | 342183 | 343084 | +901 | 0 | 0 | +0 |
+| spec2006/403.gcc/test.cccp / strcmp@plt | 11657 | 11695 | +38 | 0 | 0 | +0 |
+| spec2006/403.gcc/test.cccp / xcalloc | 1758526 | 1758548 | +22 | 0 | 0 | +0 |
+| spec2006/403.gcc/train.integrate / assign_parms | 7979 | 8001 | +22 | 1111 | 1177 | +66 |
+| spec2006/403.gcc/train.integrate / build_function_call | 46418 | 46452 | +34 | 6742 | 6808 | +66 |
+| spec2006/403.gcc/train.integrate / clear_storage | 775 | 780 | +5 | 130 | 140 | +10 |
+| spec2006/403.gcc/train.integrate / commit_edge_insertions | 147789 | 147793 | +4 | 560 | 560 | +0 |
+| spec2006/403.gcc/train.integrate / compute_hash_table | 4315850 | 4315871 | +21 | 5459 | 27831 | +22372 |
+| spec2006/403.gcc/train.integrate / copyprop_hardreg_forward | 2644150 | 2650930 | +6780 | 156386 | 156386 | +0 |
+| spec2006/403.gcc/train.integrate / cselib_process_insn | 9062832 | 9064452 | +1620 | 1141100 | 1141100 | +0 |
+| spec2006/403.gcc/train.integrate / delete_null_pointer_checks | 912882 | 917375 | +4493 | 75015 | 75015 | +0 |
+| spec2006/403.gcc/train.integrate / delete_trivially_dead_insns | 2210596 | 2305144 | +94548 | 98872 | 197576 | +98704 |
+| spec2006/403.gcc/train.integrate / eliminate_regs_in_insn | 2325658 | 2331745 | +6087 | 410398 | 410398 | +0 |
+| spec2006/403.gcc/train.integrate / emit_block_move | 1070 | 1075 | +5 | 150 | 160 | +10 |
+| spec2006/403.gcc/train.integrate / expand_call_inline | 429953 | 430049 | +96 | 5857 | 5921 | +64 |
+| spec2006/403.gcc/train.integrate / find_reloads | 21235193 | 21237701 | +2508 | 5137657 | 5147772 | +10115 |
+| spec2006/403.gcc/train.integrate / flow_loops_find | 192075 | 192157 | +82 | 2694 | 2822 | +128 |
+| spec2006/403.gcc/train.integrate / fold | 1795007 | 1796912 | +1905 | 104406 | 106949 | +2543 |
+| spec2006/403.gcc/train.integrate / ggc_alloc | 82630866 | 82630882 | +16 | 1192161 | 1192161 | +0 |
+| spec2006/403.gcc/train.integrate / hash_rtx | 5246231 | 5246489 | +258 | 322784 | 322816 | +32 |
+| spec2006/403.gcc/train.integrate / local_alloc | 3213742 | 3214162 | +420 | 166006 | 166520 | +514 |
+| spec2006/403.gcc/train.integrate / make_edges | 1726407 | 1727003 | +596 | 65645 | 65645 | +0 |
+| spec2006/403.gcc/train.integrate / make_range | 39428 | 39448 | +20 | 7655 | 7675 | +20 |
+| spec2006/403.gcc/train.integrate / mem_attrs_htab_eq | 143422 | 146146 | +2724 | 0 | 0 | +0 |
+| spec2006/403.gcc/train.integrate / memrefs_conflict_p | 14295522 | 14541150 | +245628 | 346695 | 709100 | +362405 |
+| spec2006/403.gcc/train.integrate / optimize_sibling_and_tail_recursive_calls | 209528 | 209536 | +8 | 1232 | 1232 | +0 |
+| spec2006/403.gcc/train.integrate / output_asm_insn | 3044171 | 3132586 | +88415 | 148274 | 351506 | +203232 |
+| spec2006/403.gcc/train.integrate / output_call_frame_info | 1811 | 1818 | +7 | 21 | 35 | +14 |
+| spec2006/403.gcc/train.integrate / record_address_regs | 868846 | 869476 | +630 | 12052 | 13016 | +964 |
+| spec2006/403.gcc/train.integrate / regrename_optimize | 8259060 | 8261557 | +2497 | 464665 | 464665 | +0 |
+| spec2006/403.gcc/train.integrate / reload_as_needed | 3233543 | 3242970 | +9427 | 219424 | 220180 | +756 |
+| spec2006/403.gcc/train.integrate / sbitmap_a_and_b_or_c | 1261902 | 1262847 | +945 | 305954 | 305954 | +0 |
+| spec2006/403.gcc/train.integrate / sbitmap_intersection_of_preds | 1658642 | 1658772 | +130 | 190749 | 190749 | +0 |
+| spec2006/403.gcc/train.integrate / simplify_relational_operation | 2307466 | 2311392 | +3926 | 138124 | 140635 | +2511 |
+| spec2006/403.gcc/train.integrate / simplify_shift_const | 2677311 | 2697398 | +20087 | 456850 | 477560 | +20710 |
+| spec2006/462.libquantum/ref.1397_8 / quantum_exp_mod_n | 1808 | 1938 | +130 | 52 | 114 | +62 |
+| spec2006/462.libquantum/test.33_5 / quantum_exp_mod_n | 681 | 735 | +54 | 32 | 64 | +32 |
+| spec2006/462.libquantum/train.143_25 / quantum_exp_mod_n | 1093 | 1179 | +86 | 40 | 84 | +44 |
+
+| Workload | Gross longer instructions |
+|---|---|
+| Linpack/linpack-pc | 0 |
+| Polybench/linear-algebra/blas/syr2k/syr2k | 0 |
+| Polybench/linear-algebra/blas/syrk/syrk | 0 |
+| Polybench/linear-algebra/solvers/cholesky/cholesky | 0 |
+| Polybench/linear-algebra/solvers/lu/lu | 0 |
+| Polybench/linear-algebra/solvers/ludcmp/ludcmp | 0 |
+| spec2006/403.gcc/test.cccp | 675898 |
+| spec2006/403.gcc/train.integrate | 493944 |
+| spec2006/462.libquantum/ref.1397_8 | 130 |
+| spec2006/462.libquantum/test.33_5 | 54 |
+| spec2006/462.libquantum/train.143_25 | 86 |
+
+### Validation and assembly corpus
+
+Lint passes. Full `bash scripts/test.sh`: 9506 passed, 540 skipped.
+The fresh LLVM input and runtime checker overwrite source memory and every
+vector register, check both vector halves, both backedges and an empty
+loop; its standalone MIR assembly guard uses `--check-regalloc`. Reviewed
+expected-output changes cover scalar pool calls and dormant exchange. The
+existing nested-loop exit-restoration test retains its original expectation
+and rejects unguarded stack-copy inheritance. No benchmark source is added
+to tests.
+
+For the non-AVX-512 assembly gate, retarget the cached corpus's target-cpu
+to `haswell` and replace target-features with Haswell features before
+compiling identical inputs in both checkouts. No AVX-512 registers are
+emitted. Complete per-file changed-function list follows; an unchanged
+entry's function bodies and complete assembly are byte identical.
+
+180 files compile in both checkouts; 149 are byte identical, 31 change, with 42 changed function bodies.
+
+| Corpus index | Source | Changed functions |
+|---|---|---|
+| 14 | /nix/store/kw3lkhwp30mifk91drq34kcdvbf0ag6l-spec-cpu2006-redist-modified/modified/462.libquantum/src/expn.c | `quantum_exp_mod_n` |
+| 24 | /nix/store/kw3lkhwp30mifk91drq34kcdvbf0ag6l-spec-cpu2006-redist-modified/modified/445.gobmk/src/engine/handicap.c | `place_free_handicap` |
+| 29 | /nix/store/kw3lkhwp30mifk91drq34kcdvbf0ag6l-spec-cpu2006-redist-modified/modified/445.gobmk/src/engine/showbord.c | `showboard`, `simple_showboard` |
+| 30 | /nix/store/kw3lkhwp30mifk91drq34kcdvbf0ag6l-spec-cpu2006-redist-modified/modified/445.gobmk/src/interface/play_solo.c | `play_solo`, `load_and_score_sgf_file` |
+| 31 | /nix/store/kw3lkhwp30mifk91drq34kcdvbf0ag6l-spec-cpu2006-redist-modified/modified/445.gobmk/src/interface/play_test.c | `play_replay` |
+| 33 | /nix/store/kw3lkhwp30mifk91drq34kcdvbf0ag6l-spec-cpu2006-redist-modified/modified/445.gobmk/src/patterns/connections.c | `cut_connect_callback` |
+| 35 | /nix/store/kw3lkhwp30mifk91drq34kcdvbf0ag6l-spec-cpu2006-redist-modified/modified/445.gobmk/src/utils/gg_utils.c | `gg_sort` |
+| 67 | /nix/store/kw3lkhwp30mifk91drq34kcdvbf0ag6l-spec-cpu2006-redist-modified/modified/403.gcc/src/convert.c | `convert_to_real`, `convert_to_complex` |
+| 94 | /nix/store/007h5k7zyp5glcfbglmkh72m6ir8ppd0-zstd-bench-sources-1.5.7/src/driver/zstd_bench.c | `main` |
+| 97 | /nix/store/007h5k7zyp5glcfbglmkh72m6ir8ppd0-zstd-bench-sources-1.5.7/src/zstd/lib/compress/huf_compress.c | `HUF_optimalTableLog` |
+| 98 | /nix/store/007h5k7zyp5glcfbglmkh72m6ir8ppd0-zstd-bench-sources-1.5.7/src/zstd/lib/compress/zstd_compress.c | `ZSTD_estimateCCtxSize`, `ZSTD_compressSequences` |
+| 102 | /nix/store/007h5k7zyp5glcfbglmkh72m6ir8ppd0-zstd-bench-sources-1.5.7/src/zstd/lib/compress/zstd_double_fast.c | `ZSTD_compressBlock_doubleFast_extDict_generic` |
+| 103 | /nix/store/007h5k7zyp5glcfbglmkh72m6ir8ppd0-zstd-bench-sources-1.5.7/src/zstd/lib/compress/zstd_fast.c | `ZSTD_compressBlock_fast_extDict_generic` |
+| 104 | /nix/store/007h5k7zyp5glcfbglmkh72m6ir8ppd0-zstd-bench-sources-1.5.7/src/zstd/lib/compress/zstd_lazy.c | `ZSTD_DUBT_findBestMatch` |
+| 107 | /nix/store/007h5k7zyp5glcfbglmkh72m6ir8ppd0-zstd-bench-sources-1.5.7/src/zstd/lib/compress/zstd_opt.c | `ZSTD_compressBlock_opt0`, `ZSTD_compressBlock_opt2`, `ZSTD_btGetAllMatches_dictMatchState_3`, `ZSTD_btGetAllMatches_dictMatchState_4`, `ZSTD_btGetAllMatches_dictMatchState_5`, `ZSTD_btGetAllMatches_dictMatchState_6` |
+| 109 | /nix/store/007h5k7zyp5glcfbglmkh72m6ir8ppd0-zstd-bench-sources-1.5.7/src/zstd/lib/compress/zstdmt_compress.c | `ZSTDMT_compressionJob` |
+| 110 | /nix/store/007h5k7zyp5glcfbglmkh72m6ir8ppd0-zstd-bench-sources-1.5.7/src/zstd/lib/decompress/huf_decompress.c | `HUF_decompress4X2_usingDTable_internal` |
+| 112 | /nix/store/007h5k7zyp5glcfbglmkh72m6ir8ppd0-zstd-bench-sources-1.5.7/src/zstd/lib/decompress/zstd_decompress.c | `ZSTD_decompressStream` |
+| 113 | /nix/store/007h5k7zyp5glcfbglmkh72m6ir8ppd0-zstd-bench-sources-1.5.7/src/zstd/lib/decompress/zstd_decompress_block.c | `ZSTD_decompressSequencesLong`, `ZSTD_decompressSequencesSplitLitBuffer`, `ZSTD_decompressSequences` |
+| 132 | /nix/store/kw3lkhwp30mifk91drq34kcdvbf0ag6l-spec-cpu2006-redist-modified/modified/456.hmmer/src/emulation.c | `WriteProfile` |
+| 140 | /nix/store/kw3lkhwp30mifk91drq34kcdvbf0ag6l-spec-cpu2006-redist-modified/modified/456.hmmer/src/mathsupport.c | `SampleGamma` |
+| 143 | /nix/store/kw3lkhwp30mifk91drq34kcdvbf0ag6l-spec-cpu2006-redist-modified/modified/456.hmmer/src/revcomp.c | `revcomp` |
+| 150 | /nix/store/kw3lkhwp30mifk91drq34kcdvbf0ag6l-spec-cpu2006-redist-modified/modified/456.hmmer/src/sre_random.c | `Gaussrandom` |
+| 158 | /nix/store/1hrvcp9nxhc4dzvgpk0cz9dcpxa3yyc1-zlib-bench-sources-1.3.2/src/driver/zlib_bench.c | `main` |
+| 165 | /nix/store/1hrvcp9nxhc4dzvgpk0cz9dcpxa3yyc1-zlib-bench-sources-1.3.2/src/zlib/infback.c | `inflateBack` |
+| 167 | /nix/store/1hrvcp9nxhc4dzvgpk0cz9dcpxa3yyc1-zlib-bench-sources-1.3.2/src/zlib/inflate.c | `inflate` |
+| 172 | /nix/store/fmgp3gad6c0186cp8wdav9kkp2rl7l0y-bzip2-bench-sources-1.0.8/src/driver/bzip2_bench.c | `main` |
+| 173 | /nix/store/fmgp3gad6c0186cp8wdav9kkp2rl7l0y-bzip2-bench-sources-1.0.8/src/bzip2/blocksort.c | `BZ2_blockSort` |
+| 174 | /nix/store/fmgp3gad6c0186cp8wdav9kkp2rl7l0y-bzip2-bench-sources-1.0.8/src/bzip2/bzlib.c | `handle_compress` |
+| 175 | /nix/store/fmgp3gad6c0186cp8wdav9kkp2rl7l0y-bzip2-bench-sources-1.0.8/src/bzip2/compress.c | `BZ2_compressBlock` |
+| 177 | /nix/store/fmgp3gad6c0186cp8wdav9kkp2rl7l0y-bzip2-bench-sources-1.0.8/src/bzip2/decompress.c | `BZ2_decompress` |
+
+**Artifacts.** `~/bench_reports_keep/codex11_libquantum_regs.md` and
+`~/bench_reports_keep/codex11_libquantum_regs/`: final and historical JSON,
+complete instruction rows (gzip CSV), padding counts, deduplicated assembly
+and manifest, Haswell input/assembly and identity JSON, exact diff commands,
+measured source SHA/patch, historical verifier diagnostics, and gate logs.
+The separately retained `bench_diff.py dynamic` output reports the exact
+base/new top categories; the longer-function table above is exhaustive.
+
+
 ## 2026-11-02: four low vector registers reserved, focused Genoa DynamoRIO comparison
 
 **Pinned comparison.** Base `ad9b8567`, candidate `625cd194`

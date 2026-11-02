@@ -3305,6 +3305,24 @@ def _entry_state(
             _stack_object(ctx, argument)
             state.in_memory.add(argument)
             ctx.filled_on_entry.add(argument)
+        if carried is None and isinstance(argument.type, RegisterClassResult):
+            incoming = _origin(ctx, model_edge.operands[argument.number].value)
+            ahead = next_uses.lookahead(argument)
+            if (
+                incoming in model.in_memory
+                and ctx.spill_leader.get(argument, argument)
+                is ctx.spill_leader.get(incoming, incoming)
+                and all(
+                    _clobbered(ahead.affinity_clobbers, register)
+                    for register in argument.type.register_class
+                )
+            ):
+                # Preserve the existing stack copy when no register can
+                # avoid a later clobber, including across phi transfers.
+                # Other edges reconcile both the register and stack copy.
+                _stack_object(ctx, argument)
+                state.in_memory.add(argument)
+                ctx.filled_on_entry.add(argument)
         argument_type = argument.type
         if isinstance(argument_type, FixedRegisterResult):
             # Entry and exit arguments are pinned by the calling convention.
@@ -3455,17 +3473,14 @@ def _call_ahead(ctx: RegAllocContext, block: Block) -> bool:
 def _lost_before_use(
     ctx: RegAllocContext, block: Block, value: Value, register: Register, ahead: Summary
 ) -> bool:
-    """Whether a block in a loop had better take `value` in memory than in
-    `register`: its next use runs less than a quarter as often as the block,
-    and on the way the register is either clobbered on some path or only
-    stored, into the slot of an argument already demoted to memory.
+    """Whether a loop join's incoming register cannot profitably reach a use.
 
-    In the register, the value would be stored where the clobber evicts it,
-    inside the loop, and its slot refilled or its register restored on the
-    back edges, every round, for a use that rarely comes; a join where the
-    paths through a loop meet would reload it only to store it again. In
-    memory, it is stored only where it changes and reloaded only where it is
-    used. A value the loop's own path reads soon stays: its use is hot.
+    An unavoidable local clobber before its first read makes the register
+    useless even for hot later reads. Otherwise keep the cold-use policy:
+    reject a register only when the next reads run less than a quarter as
+    often as the join and it may be clobbered, or arrives mostly in memory.
+    Keeping the stack home stores only where the value changes, rather than
+    restoring it at a join merely to spill it again before a call.
     """
     assert ctx.flow is not None
     loop = ctx.flow.loops.node2loop.get(block)
@@ -3473,8 +3488,14 @@ def _lost_before_use(
         loop is None
         or loop.depth == 0
         or not isinstance(value.type, RegisterClassResult)
-        or 4 * ahead.use_weight >= _weight(ctx, block)
     ):
+        return False
+    # A clobber in this block before the first use destroys the incoming
+    # register on every path. Restoring it at the join can only feed a spill,
+    # regardless of how often a later block is expected to read the value.
+    if _clobbered(ahead.local_before_use, register):
+        return True
+    if 4 * ahead.use_weight >= _weight(ctx, block):
         return False
     return _clobbered(ahead.may_clobber, register) or _arrives_in_memory(
         ctx, block, value
