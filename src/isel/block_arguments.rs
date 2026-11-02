@@ -1,6 +1,9 @@
 //! Merging block arguments that carry the same value (parts of Python's `generic_rewrite.py`:
 //! `_merge_offset_arguments`, `_merge_congruent_arguments`).
-use super::generic_rewrite::{Cx, GenericExtra, constant, constant_add, emit, signed_low_bits};
+use super::generic_rewrite::{Cx, GenericExtra, constant, constant_add, emit, ensure_loops, signed_low_bits, value_block};
+use super::rewrite::RewriteRule;
+use super::rewrite::builder::{Arg, Const, as_value};
+use crate::ir::{OperationId, ValueProducer};
 use super::rewrite::{RewriteContext, matchers};
 use crate::ir::{BlockId, ValueId};
 use crate::mir::{GenericOp, LlvmType};
@@ -177,4 +180,206 @@ pub fn merge_congruent_arguments(cx: Cx<'_, '_>) -> bool {
         }
     }
     changed
+}
+
+fn folded(name: GenericOp, bits: u32, operands: &[ValueId], cx: &RewriteContext<'_, GenericExtra>) -> Option<BigInt> {
+    let (left, right) = (
+        matchers::int_constant(cx.context, operands[0])?.clone(),
+        matchers::int_constant(cx.context, operands[1])?.clone(),
+    );
+    let value = match name {
+        GenericOp::Add => left + right,
+        GenericOp::Sub => left - right,
+        GenericOp::Mul => left * right,
+        GenericOp::And => left & right,
+        GenericOp::Or => left | right,
+        GenericOp::Xor => left ^ right,
+        _ => return None,
+    };
+    Some(signed_low_bits(&value, bits))
+}
+
+/// Whether `value` is defined outside the loop, or is a constant.
+fn invariant(cx: &RewriteContext<'_, GenericExtra>, value: ValueId, loop_id: crate::graph::loops::LoopId) -> bool {
+    if matchers::int_constant(cx.context, value).is_some() || matchers::float_constant(cx.context, value).is_some() {
+        return true;
+    }
+    let loops = cx.extra.loops.as_ref().expect("the loop tree");
+    let mut inner = loops.node_to_loop.get(&value_block(cx, value)).copied();
+    while let Some(id) = inner {
+        if id == loop_id {
+            return false;
+        }
+        inner = loops.loops[id.0].parent;
+    }
+    true
+}
+
+/// An argument of the operation's block that only the operation reads and that every edge passes a
+/// loop invariant, not the same one each.
+fn invariant_argument(
+    cx: &RewriteContext<'_, GenericExtra>,
+    operation: OperationId,
+    block: BlockId,
+    loop_id: crate::graph::loops::LoopId,
+) -> Option<ValueId> {
+    for &operand in cx.context.operation(operation).operands() {
+        let argument = matchers::operand_value(cx.context, operand);
+        if cx.context.value(argument).owner != ValueProducer::Block(block) {
+            continue;
+        }
+        if !cx.context.value(argument).uses().iter().all(|&u| cx.context.operand(u).owner == crate::ir::OperandOwner::Operation(operation)) {
+            continue;
+        }
+        let number = cx.context.value(argument).number;
+        let mut incoming: Vec<ValueId> = Vec::new();
+        for &edge in cx.context.block(block).incoming() {
+            let value = edge_value(cx, edge, number);
+            if !incoming.contains(&value) {
+                incoming.push(value);
+            }
+        }
+        if incoming.len() < 2 {
+            continue;
+        }
+        if incoming.iter().all(|&v| invariant(cx, v, loop_id)) {
+            return Some(argument);
+        }
+    }
+    None
+}
+
+/// Whether every operand of `operation` can be had at the end of each edge into its block.
+fn available(cx: &RewriteContext<'_, GenericExtra>, operation: OperationId, block: BlockId) -> bool {
+    let operands: Vec<ValueId> =
+        cx.context.operation(operation).operands().iter().map(|&o| matchers::operand_value(cx.context, o)).collect();
+    for &value in &operands {
+        if cx.context.value(value).owner == ValueProducer::Block(block) {
+            continue;
+        }
+        if value_block(cx, value) == block {
+            return false;
+        }
+    }
+    for &edge in cx.context.block(block).incoming() {
+        let source = cx.context.edge(edge).source;
+        let terminator = cx.context.block(source).terminator();
+        for &value in &operands {
+            let mut value = value;
+            if cx.context.value(value).owner == ValueProducer::Block(block) {
+                value = edge_value(cx, edge, cx.context.value(value).number);
+            }
+            if terminator.is_some_and(|t| cx.context.value(value).owner == ValueProducer::Operation(t)) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// An operation on a block argument of loop invariants, copied into the edges that feed it: where
+/// it is the only user of an argument of loop invariants, each edge gets a copy of it, computed
+/// at the end of the edge's source on the values the edge brings, and the argument takes the
+/// copies and the operation's place. Each path then runs one operation, which can take a spilled
+/// invariant from memory, instead of a copy and the operation.
+fn duplicate_over_invariant_phi(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    let name = GenericOp::from_id(cx.context.opcode(operation)).expect("arithmetic");
+    let Some(block) = cx.context.operation(operation).block else { return false };
+    if cx.context.block(block).incoming().is_empty() {
+        return false;
+    }
+    ensure_loops(cx);
+    let Some(&loop_id) = cx.extra.loops.as_ref().unwrap().node_to_loop.get(&block) else { return false };
+    if cx.extra.loops.as_ref().unwrap().loops[loop_id.0].depth == 0 {
+        return false;
+    }
+    let Some(argument) = invariant_argument(cx, operation, block, loop_id) else { return false };
+    if !available(cx, operation, block) {
+        return false;
+    }
+    let inputs: Vec<ValueId> =
+        cx.context.operation(operation).operands().iter().map(|&o| matchers::operand_value(cx.context, o)).collect();
+    let result = cx.result(operation);
+    let result_type = cx.value_type(result);
+    let argument_number = cx.context.value(argument).number;
+    for edge in cx.context.block(block).incoming().to_vec() {
+        let source = cx.context.edge(edge).source;
+        let operands: Vec<ValueId> = inputs
+            .iter()
+            .map(|&value| {
+                if cx.context.value(value).owner == ValueProducer::Block(block) {
+                    edge_value(cx, edge, cx.context.value(value).number)
+                } else {
+                    value
+                }
+            })
+            .collect();
+        let slot = cx.context.edge(edge).operands()[argument_number];
+        let folded_value = match result_type {
+            LlvmType::Integer(bits) => folded(name, bits, &operands, cx),
+            _ => None,
+        };
+        if let Some(number) = folded_value {
+            let LlvmType::Integer(bits) = result_type else { unreachable!() };
+            let value = as_value(cx.context, source, &Arg::Const(Const::Int(LlvmType::Integer(bits), number)));
+            cx.context.set_operand(slot, Some(value));
+            continue;
+        }
+        let terminator = cx.context.block(source).terminator().expect("a terminator");
+        let copy = cx
+            .build(name)
+            .before(terminator)
+            .fresh()
+            .ty(&result_type)
+            .operands(operands)
+            .copy_fields_of(operation)
+            .emit()
+            .expect("a copy");
+        let copied = cx.result(copy);
+        cx.context.set_operand(slot, Some(copied));
+    }
+    // The argument carries the operation's value now, and its name.
+    let (value_name, numbered) = {
+        let value = cx.context.value(result);
+        (value.name.clone(), value.numbered)
+    };
+    cx.context.replace_uses_with(result, Some(argument));
+    cx.context.invalidate_operation(operation);
+    if let Some(value_name) = value_name {
+        if numbered {
+            cx.context.set_numbered_value_name(argument, value_name);
+        } else {
+            cx.context.set_value_name(argument, value_name);
+        }
+    }
+    // An argument that an earlier copy made for the other operand goes once these copies take
+    // over its last use.
+    let mut seen: Vec<ValueId> = Vec::new();
+    for value in inputs {
+        if seen.contains(&value) {
+            continue;
+        }
+        seen.push(value);
+        if value != argument
+            && cx.context.value(value).owner == ValueProducer::Block(block)
+            && cx.context.value(value).uses().is_empty()
+        {
+            cx.context.remove_block_argument(value);
+        }
+    }
+    true
+}
+
+pub fn rule_duplicate_over_invariant_phi() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| duplicate_over_invariant_phi(cx, op)).on_operations(&[
+        GenericOp::Add,
+        GenericOp::Sub,
+        GenericOp::Mul,
+        GenericOp::And,
+        GenericOp::Or,
+        GenericOp::Xor,
+        GenericOp::Fadd,
+        GenericOp::Fsub,
+        GenericOp::Fmul,
+    ])
 }

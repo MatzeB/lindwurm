@@ -1363,6 +1363,7 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         rule_distribute_multiply(),
         rule_split_multiply(),
         rule_bswap(),
+        crate::isel::block_arguments::rule_duplicate_over_invariant_phi(),
         rule_fold_constant_select(),
     ])
 }

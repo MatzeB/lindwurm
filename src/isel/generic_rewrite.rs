@@ -1612,7 +1612,7 @@ pub fn rule_sign_extend_in_register() -> RewriteRule<GenericExtra> {
 }
 
 /// The block where `value` is defined.
-fn value_block(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> BlockId {
+pub fn value_block(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> BlockId {
     match cx.context.value(value).owner {
         crate::ir::ValueProducer::Block(block) => block,
         crate::ir::ValueProducer::Operation(operation) => cx.block_of(operation),
@@ -1620,7 +1620,7 @@ fn value_block(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> BlockId
 }
 
 /// The loop tree, computed when first asked; no rule changes the CFG.
-fn ensure_loops(cx: Cx<'_, '_>) {
+pub fn ensure_loops(cx: Cx<'_, '_>) {
     if cx.extra.loops.is_some() {
         return;
     }
