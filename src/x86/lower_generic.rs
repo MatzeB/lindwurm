@@ -526,6 +526,81 @@ fn rule_lower_frem() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| lower_frem(cx, op)).on_operations(&[GenericOp::Frem])
 }
 
+/// `llvm.modf` calls libm's `modf` (`modff` for float), which returns the fractional part and
+/// stores the integral one through its pointer argument: a slot of the frame, read back after the
+/// call. The pair is built with insertvalue, which simplification folds into the extractvalues
+/// that read it.
+fn lower_modf(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
+    let double = cx.callee_name(operation).as_deref() == Some("llvm.modf.f64");
+    let ty = if double { LlvmType::Double } else { LlvmType::Float };
+    let argument = cx.call_arguments(operation)[0];
+    let entry = cx.function.entry(cx.context).expect("an entry block");
+    let pointer = LlvmType::Pointer { address_space: 0 };
+    let mut fields = Fields::new().align(0);
+    fields.set("allocated_type", crate::mir::Type::Llvm(ty.mir_text()));
+    let slot = cx
+        .build(GenericOp::Alloca)
+        .at_end(entry)
+        .fresh()
+        .ty(&pointer)
+        .operand(Arg::Const(Const::Int(LlvmType::Integer(32), BigInt::from(1))))
+        .fields(fields)
+        .emit()
+        .expect("an alloca");
+    cx.context.move_operation(slot, entry, 0);
+    let slot_value = cx.result(slot);
+    let input = crate::mir::state::input_state(cx.context, operation);
+    let name = if double { "modf" } else { "modff" };
+    let call = emit_runtime_call(cx, operation, name, &ty, &[argument, slot_value], Some(input));
+    let call_value = cx.result(call);
+    let state = *cx.context.operation(call).results().last().unwrap();
+    let load = cx
+        .build(GenericOp::Load)
+        .before(operation)
+        .fresh()
+        .ty(&ty)
+        .operand(slot_value)
+        .state(state)
+        .fields(Fields::new().align(if double { 8 } else { 4 }))
+        .emit()
+        .expect("a load");
+    let loaded = cx.result(load);
+    let after = cx.context.operation(load).results()[1];
+    let pair_type = cx.value_type(cx.result(operation));
+    let pair = cx
+        .build(GenericOp::InsertValue)
+        .before(operation)
+        .fresh()
+        .ty(&pair_type)
+        .operand(Arg::Const(Const::Poison(pair_type.clone())))
+        .operand(call_value)
+        .fields(Fields::new().indices(vec![0]))
+        .emit()
+        .expect("insert_value");
+    let pair_value = cx.result(pair);
+    let pair = cx
+        .build(GenericOp::InsertValue)
+        .before(operation)
+        .fresh()
+        .ty(&pair_type)
+        .operands([pair_value, loaded])
+        .fields(Fields::new().indices(vec![1]))
+        .emit()
+        .expect("insert_value");
+    let pair_value = cx.result(pair);
+    let results = cx.context.operation(operation).results().to_vec();
+    for result in results {
+        let replacement = if cx.context.value(result).ty == crate::mir::Type::State { after } else { pair_value };
+        cx.context.replace_uses_with(result, Some(replacement));
+    }
+    cx.context.invalidate_operation(operation);
+    true
+}
+
+fn rule_lower_modf() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| lower_modf(cx, op)).on_callees(&["llvm.modf.f32", "llvm.modf.f64"])
+}
+
 /// `(offset, bytes)` of the power-of-two pieces of `size` bytes, largest first, as LLVM splits a
 /// load or store of a size no register access has.
 fn byte_pieces(size: u32) -> Vec<(u32, u32)> {
@@ -923,6 +998,7 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         rule_lower_float_helpers(),
         RewriteRule::new(|cx, op| lower_type_id(cx, op)).on_callee_prefixes(&["llvm.eh.typeid.for"]),
         rule_lower_resume(),
+        rule_lower_modf(),
         rule_lower_frem(),
         rule_split_odd_memory(),
         rule_split_struct_select(),
