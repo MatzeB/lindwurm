@@ -828,7 +828,7 @@ fn below_half(bits: u32) -> u64 {
 /// `llvm.trunc`, `roundsd`/`roundpd` with immediate 11. Scalars take the sign through
 /// `FloatSign`/`FloatOr` in an XMM register; vectors through integer `and`/`or`, which vector
 /// legalization keeps packed.
-fn expand_round(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId, sse41: bool) -> bool {
+pub fn expand_round<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId, sse41: bool) -> bool {
     if !sse41 || !matchers::call_view(cx.context, operation).expect("a call").bundles.is_empty() {
         return false;
     }
@@ -856,9 +856,12 @@ fn expand_round(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationI
     let sign = BigInt::from(1) << (bits - 1);
     let offset = if let LlvmType::Vector { count, scalable, .. } = &ty {
         let integer = LlvmType::Vector { count: *count, scalable: *scalable, element: Box::new(LlvmType::Integer(bits)) };
-        let splat_of = |cx: &mut RewriteContext<'_, GenericExtra>, value: BigInt| {
+        let splat_of = |cx: &mut RewriteContext<'_, X>, value: BigInt| {
             let signed = if value.clone() >> (bits - 1) == BigInt::from(1) { value - (BigInt::from(1) << bits) } else { value };
-            crate::isel::generic_rewrite::splat(cx, operation, &integer, signed)
+            let LlvmType::Vector { count, .. } = &integer else { unreachable!() };
+            let lanes: Vec<String> = (0..*count).map(|_| format!("i{bits} {signed}")).collect();
+            let block = cx.block_of(operation);
+            as_value(cx.context, block, &Arg::Const(Const::Text(integer.clone(), format!("<{}>", lanes.join(", ")))))
         };
         let pattern = cx.build(GenericOp::Bitcast).before(operation).fresh().ty(&integer).operand(x).emit().expect("bitcast");
         let pattern = cx.result(pattern);

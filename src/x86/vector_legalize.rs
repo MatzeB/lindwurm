@@ -26,7 +26,15 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
     let mut cx = RewriteContext::new(context, &functions[function], data, ()).with_layout(layout);
     let target = X86MaskTarget { features: policy.features.clone() };
     let mut changed = crate::isel::wide_integers::lower_wide_integer_bitcasts(&mut cx)?;
-    changed |= apply_rewrites(&rewrites_of(crate::isel::vector_intrinsics::vector_intrinsic_rules()), &mut cx, false)?;
+    let sse41 = policy.features.contains(FeatureSSE41);
+    let mut scan_rules = crate::isel::vector_intrinsics::vector_intrinsic_rules();
+    scan_rules.push(
+        RewriteRule::new(move |cx, op| {
+            matches!(cx.value_type(cx.result(op)), LlvmType::Vector { .. }) && super::lower_generic::expand_round(cx, op, sse41)
+        })
+        .on_callee_prefixes(&["llvm.round."]),
+    );
+    changed |= apply_rewrites(&rewrites_of(scan_rules), &mut cx, false)?;
     for block in cx.blocks() {
         for operation in cx.context.block(block).operations().to_vec() {
             changed |= packed_memory(&mut cx, operation);
