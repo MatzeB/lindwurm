@@ -959,10 +959,6 @@ impl Legalizer<'_> {
         if matchers::is_zeroinitializer(cx.context, value) {
             return constant(cx, anchor, Const::Text(part, "zeroinitializer".into()));
         }
-        if matchers::is_undef_or_poison(cx.context, value) {
-            let c = if matchers::matches(cx.context, value, &[GenericOp::Poison]) { Const::Poison(part) } else { Const::Undef(part) };
-            return constant(cx, anchor, c);
-        }
         if matchers::matches(cx.context, value, &[GenericOp::Constant]) {
             let element = element_type_of(&ty);
             let text: Vec<String> = (0..lanes)
@@ -1029,6 +1025,7 @@ fn lanes_if_vector(ty: &LlvmType) -> u64 {
 /// The text of a lane constant after its type.
 fn const_text(constant: &Const, element: &LlvmType) -> String {
     let text = match constant {
+        Const::Int(LlvmType::Integer(1), n) => (if *n == BigInt::from(0) { "false" } else { "true" }).to_string(),
         Const::Int(_, n) => n.to_string(),
         Const::Float(_, t) => t.clone(),
         Const::Null(_) => "null".into(),
