@@ -82,6 +82,107 @@ Seven functions run fewer instructions and none more:
 
 ClamAV's +1,418 lies outside its functions, which run the same.
 
+## 2026-11-02: SQLite carried-index extension facts after allocation
+
+**Lead and frozen setup.** The open `patternCompare` zero-extension item
+from "Leads 2026-10-25 llvm-test-suite round", on
+`codex_2_tsuite_zext_index`. Baseline `849fdf9e`, measured candidate
+`cc1b0669` before subsequent rebases. Compiler source hashes:
+`2bc20755fc704750c71c90359a2370aa776e5180a50bf0ef35725f8fc9aeca72`
+and `4ddba0725495baab813d6f27ff7231c76b95b3d5801c3fae425c020193117b0a`.
+Intel Core i5-1340P, cached raptorlake IR with AVX-512 disabled, LLVM
+23.1.0 tools. No remote host, perf events or wall-time measurements.
+
+Reuse the original two SQLite IR units and generated SQL inputs from the
+retained round, without reoptimizing the IR. `0_sqlite3.ll` is SHA-256
+`feb5f03e6e175e5013ddf209921000b4e429ff930a9036304e38f62900233993`;
+`1_shell.ll` is
+`1b23e6ae74a2f5b0d4a4dce0ce3de71fdc712a93dde37445fa947c6517901af6`.
+A temporary external-build descriptor points at these `.ll` units and the
+unchanged `-init sqlite3rc :memory: < commands` invocation. Preserve the
+original committed reference and `fpcmp -r 1.0e-9`, removing only its timeit
+exit trailer because the external contract checks exit zero separately.
+All units are rebuilt in every configuration; no objects are substituted.
+
+```sh
+.venv/bin/python scripts/bench.py \
+  --external cached-sqlite=STATE/cached-sqlite-build \
+  -c base=llpc:STATE/base -c new=llpc:CHECKOUT -c llc \
+  --state STATE/cache --toolchain llvm23 --profiler dynamorio \
+  --cpu 4 --offsets 1 -j 1 -e '' \
+  --profile-summary --summary-top 12 --exact --json STATE/reports/sqlite.json
+```
+
+**Cause and phase choice.** The selected function has a forwarding cycle
+whose entering definitions write 32-bit registers. The extension analysis
+discarded their zero-upper-half fact at the cycle, retaining
+`movl %r12d, %r12d` before a byte-table lookup. The comparison against 128
+does not prove that physical-register fact. llc's corresponding lookup uses
+`movl %ebx, %r8d` before loading through `%r8`; it also clears upper bits,
+so this is a local improvement rather than a claim of matching all llc code.
+
+The analysis now optionally meets entering facts through transparent argument
+graphs, requiring every contributing component to reach a real definition.
+Enable it only in late combine, when locations and spill widths are fixed.
+The real seed includes an allocated 32-bit copy of a call result; the ABI
+alone does not guarantee its upper bits. An initial preallocation trial
+changed `hypre_CommPkgCreateInfo`, `pass2` and `unbust` in the wider audit;
+the first's frame grew from 136 to 152 bytes as a preserved value widened.
+That trial was rejected. The final phase policy restores all three files
+and avoids taking an allocator tradeoff for a copy-cleanup lead.
+
+**Counts and correctness.** Baseline, candidate and llc all pass the original
+output check and DynamoRIO, with no fallback. Main-executable counts below
+include CRT, PLT and executed padding, as `bench_diff.py dynamic` reports
+them; shared-library instructions are excluded. Static instructions and bytes
+are the compiled objects without padding, CRT, PLT or libraries.
+
+| Metric | Baseline llpc | Candidate llpc | llc |
+|---|---:|---:|---:|
+| Main-image executed instructions | 13,869,261,516 | 13,858,940,269 | 14,333,977,051 |
+| `patternCompare` executed instructions | 2,641,365,507 | 2,631,044,260 | 2,758,196,803 |
+| `sqlite3WhereBegin` executed instructions | 66,023,367 | 66,023,367 | 62,220,661 |
+| Object instructions | 143,854 | 143,851 | 126,345 |
+| Object instruction bytes | 588,681 | 588,674 | 496,772 |
+
+The candidate removes **10,321,247 executed moves**, **-0.0744%** of the
+program and **-0.3908%** of `patternCompare`. Its executed instruction bytes
+fall by **30,963,741**, exactly three bytes per removed execution. Every
+other reported function has identical executed counts; stack accesses,
+jumps and executed padding are unchanged. The raw process `Ir` counters
+(including other images) are 14,535,963,318 / 14,525,642,071 /
+15,000,678,819 and give the same before/after delta. There is no counted
+regression and no cycle-speed claim. The broader llc code-size gap remains.
+
+These are the complete changed-function list for the targeted build:
+
+| Function | Static instructions, before -> after | Instruction bytes, before -> after | Executed delta |
+|---|---:|---:|---:|
+| `patternCompare` | 779 -> 778 | 2,901 -> 2,898 | -10,321,247 |
+| `sqlite3WhereBegin` | 7,089 -> 7,087 | 32,020 -> 32,016 | 0 |
+
+The two removed copies in `sqlite3WhereBegin` are not exercised by this
+workload. Both functions' assembly still matches the frozen candidate
+byte-for-byte after rebase. The separate cached-IR audit compiles
+**160/160 files**, all **byte-identical** to baseline; its changed-function
+list is empty. Only SQLite is profiled; there is no default/full round.
+Repeat the guard against newer main `a277ee1f` after lane-store integration:
+again **160/160 compile and are byte-identical**, with no changed functions.
+
+**Checks and evidence.** New handwritten LLVM IR, early/late MIR captures,
+and named dirty-bit/sign-extension runtime checks protect the inference and
+its phase boundary. Unit cases cover mutual cycles, unknown entry bits,
+unseeded components, query order and incomplete selection. Rebased lint
+passes, and the complete `scripts/test.sh` run on `21e63d2f` plus the final
+optimization reports **9,510 passed, 541 skipped**, with four workers.
+After the vector-lane-store rebase, the affected area passes **86 focused
+checks**, lint passes, and both targeted function bodies still match the
+frozen candidate. Existing goldens are unchanged; the new captures protect
+both the conservative early boundary and late elimination.
+The survey and complete command/result artifacts are retained under
+`~/bench_reports_keep/codex2_tsuite_lead.md` and the sibling
+`codex2_tsuite_lead/` directory. Fresh task state is removed after archiving.
+
 ## 2026-11-02: four low vector registers reserved, focused Genoa DynamoRIO comparison
 
 **Pinned comparison.** Base `ad9b8567`, candidate `625cd194`
