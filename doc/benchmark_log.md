@@ -620,6 +620,22 @@ skipped; post-rebase: 9481 passed, 534 skipped. Both dynamically changed
 functions have 0 executed padding instructions in either configuration.
 Compiler algorithm notes: doc/x86_isel.md; completed lead removed from TODO.
 
+**Literal-uniquing rebase and profile eligibility.** The carry feature is
+`6ac71f45` on base `ad9b8567`, subsequently integrated before the separate
+VZEROUPPER change at `849fdf9e`. On the exact carry-feature checkout, lint
+passes and the full suite has 9496 passed, 534 skipped. The repeated guard
+covers 180 cached files and 1173 functions: 179 files identical between
+base/new, 1 changed file and the same 7 shorter functions listed above;
+static instructions 262256 -> 262238, RSP accesses 47190 -> 47188.
+Compare both emitted corpora with the original measurement artifacts:
+base 180/180 byte-identical, candidate 180/180 byte-identical, including
+all 27 zstd translation units. Thus the retained output-checked DynamoRIO
+profiles remain valid for the isolated carry-mask comparison; no new
+profile run or timing study is needed. They are not claimed as a combined
+measurement with the later VZEROUPPER change. The new guard, byte-identity
+proof and validation logs are retained in `carry_masks/post_ad9/` and its
+parent artifact directory.
+
 Artifacts under `/root/bench_reports_keep/codex11_leads3/carry_masks/` retain
 IR manifests, complete assembly, changed-function JSON, llc comparisons,
 DynamoRIO JSON, instruction-row CSVs and padding summaries, and validation
