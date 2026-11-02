@@ -4,8 +4,10 @@
     nix build .#tablegen --out-link build/gen
     scripts/generate_x86_tables.py features registers [--dump build/gen] [--check-python REPO]
 
-Tables (doc/x86_tables_plan.md): `features`, `registers`. `--check-python` compares the
-register model with the Python repository's generated x86/gen/registers.py. The records are filtered here by their
+Tables (doc/x86_tables_plan.md): `features`, `registers`, `instructions`. `--check-python` compares the
+models with the Python repository's generated x86/gen/registers.py and its operand processing.
+`instructions` needs the Python repository (`--check-python REPO`): until its adjustments of the
+dump (make_instruction_defs.adjust) are ported, they are imported from there. The records are filtered here by their
 superclasses, so there is no intermediate file.
 """
 from __future__ import annotations
@@ -296,9 +298,357 @@ def registers(model: RegisterModel) -> str:
 # }}}
 
 
+# {{{ instructions
+
+
+def py_str(s: str) -> str:
+    return '"' + s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace('"', '\\"') + '"'
+
+
+def rust_str(s: str) -> str:
+    return '"' + s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace('"', '\\"') + '"'
+
+
+# TableGen operand type -> (kind, bits, address kind); the Python repository's OPERAND_TYPES.
+def operand_types():
+    mem = lambda bits, kind="plain": ("address", bits, kind)  # noqa: E731
+    imm = lambda bits: ("imm", bits)  # noqa: E731
+    return {
+        "ccode": ("cc",),
+        "i8imm": imm(8), "i16imm": imm(16), "i32imm": imm(32), "i64imm": imm(64), "u8imm": imm(8),
+        "i16u8imm": imm(8), "i32u8imm": imm(8), "i64u8imm": imm(8), "i64i32imm": imm(32),
+        "i64i32imm_brtarget": ("call",),
+        "brtarget": ("br", -1), "brtarget8": ("br", 8), "i8imm_brtarget": ("br", 8),
+        "brtarget16": ("br", 16), "brtarget32": ("br", 32),
+        "i8mem": mem(8), "i8mem_NOREX": mem(8, "norex"), "i16mem": mem(16), "i32mem": mem(32),
+        "i64mem": mem(64), "i64mem_TC": mem(64), "i128mem": mem(128), "f128mem": mem(128),
+        "i256mem": mem(256), "f256mem": mem(256), "f32mem": mem(32), "f64mem": mem(64),
+        "lea64mem": mem(64), "lea64_32mem": mem(64), "anymem": mem(-1),
+        "vx32mem": mem(32, "xmm"), "vx64mem": mem(64, "xmm"),
+        "vy32mem": mem(32, "ymm"), "vy64mem": mem(64, "ymm"),
+    }
+
+
+OPERAND_TYPES = operand_types()
+SYMBOLIC_IMMEDIATES = {"MOV32ri", "MOV64ri", "MOV64ri32"}
+VSIB_MEMORY = ("vx32mem", "vx64mem", "vy32mem", "vy64mem")
+
+import re  # noqa: E402
+
+SAME_CONSTRAINT = re.compile(r"\$(?P<src>[a-zA-Z_][a-zA-Z0-9_]*) = \$(?P<dst>[a-zA-Z_][a-zA-Z0-9_]*)")
+EARLY_CLOBBER = re.compile(r"@earlyclobber \$(?P<name>[a-zA-Z_][a-zA-Z0-9_]*)")
+
+
+def register_class_of(data, value):
+    """A RegisterOperand (GR32orGR64) stands for its register class."""
+    if is_a(value, "RegisterOperand"):
+        regclass = value.get("RegClass")
+        if isinstance(regclass, dict):
+            inner = data.get(regclass.get("def", ""), {})
+            if is_a(inner, "RegisterClass"):
+                return inner
+    return value
+
+
+def instruction_operands(data, instance):
+    """The operands and results of an instruction in Python's order (`operands_results`) as
+    (key, spec) pairs, with the reasons it is unsupported. A spec is a tuple:
+    ("rs", i), ("ws", i), ("ad", i), ("rr", name, i, constraint), ("wr", name, i, constraint, tied),
+    ("imm", name, bits, symbolic), ("address", name, bits, kind), ("br", name, bits),
+    ("call", name), ("cc", name); a constraint is ("reg", name) or ("cls", name)."""
+    result: list = []
+    unsupported: list[str] = []
+    same: dict[str, str] = {}
+    early: list[str] = []
+    constraints = instance.get("Constraints")
+    if constraints:
+        for constraint in constraints.split(","):
+            constraint = constraint.strip()
+            if (m := SAME_CONSTRAINT.match(constraint)) is not None:
+                same[m.group("dst")] = m.group("src")
+                same[m.group("src")] = m.group("dst")
+            elif (m := EARLY_CLOBBER.match(constraint)) is not None:
+                early.append(m.group("name"))
+            else:
+                unsupported.append(f"unsupported constraint '{constraint}'")
+    in_args = instance["InOperandList"]["args"]
+    vsib = any(arg.get("def") in VSIB_MEMORY for arg, _ in in_args)
+    for name in early:
+        if not vsib or name not in same:
+            unsupported.append(f"unsupported constraint '@earlyclobber ${name}'")
+
+    operand_index = 0
+    may_load, may_store = bool(instance.get("mayLoad")), bool(instance.get("mayStore"))
+    side_effects = bool(instance.get("hasSideEffects"))
+    if may_load or may_store or side_effects:
+        result.append(("OP_state", ("rs", operand_index)))
+        operand_index += 1
+    for use in instance.get("Uses", ()):
+        value = data.get(use["def"], {})
+        if is_a(value, "Register"):
+            result.append((f"OP_{value['!name']}", ("rr", "", operand_index, ("reg", value["!name"]))))
+            operand_index += 1
+        else:
+            unsupported.append(f"unknown operand for def '{use['def']}'")
+            result.append((f"OP_{use['def']}", None))
+    variable = []
+    for arg, name in instance["InOperandList"]["args"]:
+        if name is None:
+            unsupported.append(f"arg without name ({arg})")
+            continue
+        arg_def = arg["def"]
+        value = register_class_of(data, data.get(arg_def, {}))
+        key = f"OP_{name}"
+        if is_a(value, "RegisterClass"):
+            result.append((key, ("rr", name, operand_index, ("cls", value["!name"]))))
+            operand_index += 1
+        elif is_a(value, "Register"):
+            result.append((key, ("rr", name, operand_index, ("reg", value["!name"]))))
+            operand_index += 1
+        elif (kind := OPERAND_TYPES.get(arg_def)) is not None:
+            if kind[0] == "imm":
+                spec = ("imm", name, kind[1], instance["!name"] in SYMBOLIC_IMMEDIATES)
+            elif kind[0] == "address":
+                spec = ("address", name, kind[1], kind[2])
+            elif kind[0] == "br":
+                spec = ("br", name, kind[1])
+            else:
+                spec = (kind[0], name)
+            (variable if kind[0] == "address" else result).append((key, spec))
+        else:
+            unsupported.append(f"Unknown operand kind '{arg_def}'")
+            break
+    result.extend(variable)
+
+    result_index = 0
+    if may_store or side_effects:
+        result.append(("RES_state", ("ws", result_index)))
+        result_index += 1
+    elif may_load:
+        result.append(("RES_state", ("ad", result_index)))
+        result_index += 1
+    for arg, name in instance["OutOperandList"]["args"]:
+        arg_def = arg["def"]
+        value = register_class_of(data, data.get(arg_def, {}))
+        tied = None
+        if (other := same.get(name)) is not None:
+            tied = next((i for i, (k, _) in enumerate(result) if k == f"OP_{other}"), None)
+            if tied is None:
+                unsupported.append(f"Could not find tied pair '{other}'")
+        if is_a(value, "RegisterClass"):
+            constraint = ("cls", value["!name"])
+        elif is_a(value, "Register"):
+            constraint = ("reg", value["!name"])
+        else:
+            unsupported.append(f"unknown operand kind '{arg_def}'")
+            result.append((f"RES_{name}", None))
+            continue
+        result.append((f"RES_{name}", ("wr", name, result_index, constraint, tied)))
+        result_index += 1
+    for d in instance.get("Defs", ()):
+        value = data.get(d["def"], {})
+        if is_a(value, "Register"):
+            result.append((f"RES_{value['!name']}", ("wr", "", result_index, ("reg", value["!name"]), None)))
+            result_index += 1
+        else:
+            unsupported.append(f"unknown operand for def '{d['def']}'")
+            result.append((f"RES_{d['def']}", None))
+    return result, unsupported
+
+
+def spec_to_python(spec) -> str:
+    """The spec as the Python repository writes it, to compare with its processing."""
+
+    def constraint(c):
+        return f"registers.{'R' if c[0] == 'reg' else 'CLS'}_{c[1]}"
+
+    def name(n):
+        return py_str(n) if n else "None"
+
+    kind = spec[0]
+    if kind == "rs":
+        return f"ReadState(None, {spec[1]})"
+    if kind == "ws":
+        return f"WriteState(None, {spec[1]})"
+    if kind == "ad":
+        return f"AntiDependencyState(None, {spec[1]})"
+    if kind == "rr":
+        return f"ReadRegister({name(spec[1])}, {spec[2]}, {constraint(spec[3])})"
+    if kind == "wr":
+        tied = f", tied_to={spec[4]}" if spec[4] is not None else ""
+        return f"WriteRegister({name(spec[1])}, {spec[2]}, {constraint(spec[3])}{tied})"
+    if kind == "imm":
+        return f"ImmediateOperand({py_str(spec[1])}, {spec[2]}{', symbolic=True' if spec[3] else ''})"
+    if kind == "address":
+        cls = {"plain": "AddressOperand"}.get(spec[3], "AddressOperand")
+        return f"{cls}({py_str(spec[1])}, {spec[2]})"
+    if kind == "br":
+        return f"BranchTargetOperand({py_str(spec[1])}, {spec[2]})"
+    if kind == "call":
+        return f"CallTargetOperand({py_str(spec[1])})"
+    if kind == "cc":
+        return f"CCodeOperand({py_str(spec[1])})"
+    raise ValueError(spec)
+
+
+TRAITS = [
+    ("isTerminator", "TERMINATOR"), ("hasSideEffects", "HAS_SIDE_EFFECTS"), ("mayLoad", "MAY_LOAD"),
+    ("mayStore", "MAY_STORE"), ("clobbers", "CLOBBERS"), ("callLike", "IS_CALL"),
+    ("isReMaterializable", "REMATERIALIZABLE"), ("isAsCheapAsAMove", "AS_CHEAP_AS_MOVE"),
+    ("hasLockPrefix", "LOCK_PREFIX"),
+]
+FLOW = {"NONE": "None", "JUMP": "Jump", "INDIRECT": "Indirect", "CONDITIONAL": "Conditional",
+        "CONDITIONAL_FIXED": "ConditionalFixed", "EXIT": "Exit", "NORETURN": "NoReturn",
+        "ALWAYS": "Always", "INVOKE": "Invoke"}
+
+
+def load_python_adjustments(repo: Path, dump: Path, data: dict[str, Record]):
+    """Apply the Python repository's adjustments of the dump (its `adjust`, `model_evex_like_vex`)."""
+    sys.path.insert(0, str(repo))
+    from x86.llvmtables import instruction_flags, make_instruction_defs  # noqa: PLC0415
+
+    with open(dump / "X86GenInstrInfo.inc", encoding="utf-8") as stream:
+        flags = instruction_flags.parse(stream.readlines())
+    make_instruction_defs.adjust(data, flags)
+    make_instruction_defs.model_evex_like_vex(data)
+    return make_instruction_defs
+
+
+def instruction_model(data, py):
+    """(supported, unsupported, evex): supported is [(name, instance, specs, flow, traits)] by name."""
+    supported = []
+    unsupported = []
+    for name, instance in sorted(data.items()):
+        if not is_a(instance, "X86Inst"):
+            continue
+        operands, reasons = instruction_operands(data, instance)
+        flow = py.control_flow_shape(instance)
+        if flow is None:
+            reasons.append("unsupported control-flow shape")
+        if reasons:
+            unsupported.append((name, "; ".join(reasons)))
+            continue
+        # Python: the property types of the operands decide nothing about the opcode itself.
+        traits = [t for key, t in TRAITS if instance.get(key, False)]
+        supported.append((name, instance, operands, flow, traits))
+    names = {s[0] for s in supported}
+    evex = []
+    for vex, evex_name in sorted(py.evex_pairs(data).items()):
+        if vex in names and evex_name in names:
+            evex.append((vex, evex_name, [p["def"] for p in data[evex_name].get("Predicates", [])]))
+    return supported, unsupported, evex
+
+
+def check_instructions_against_python(data, py, supported, unsupported) -> None:
+    """Our operands for each instruction render exactly as Python's process_operands makes them."""
+    ctor = {"imm": "ImmediateOperand", "address": "AddressOperand", "br": "BranchTargetOperand",
+            "call": "CallTargetOperand", "cc": "CCodeOperand"}
+    kinds = {"plain": "AddressProperties", "norex": "NoRexAddress", "xmm": "XMMIndexAddress",
+             "ymm": "YMMIndexAddress"}
+    assert set(OPERAND_TYPES) == set(py.OPERAND_TYPES)
+    for key, mine in OPERAND_TYPES.items():
+        theirs = py.OPERAND_TYPES[key]
+        assert theirs.constructor == ctor[mine[0]], key
+        if mine[0] in ("imm", "address", "br"):
+            assert theirs.extra_args == str(mine[1]), key
+        if mine[0] == "address":
+            assert theirs.property_type == kinds[mine[2]], key
+    for name, instance, operands, flow, traits in supported:
+        theirs = py.process_operands(data, instance)
+        assert not theirs.unsupported, name
+        mine = [(key, spec_to_python(spec)) for key, spec in operands]
+        assert mine == theirs.operands_results, (name, mine, theirs.operands_results)
+        assert flow == py.control_flow_shape(instance)
+    for name, reason in unsupported:
+        theirs = py.process_operands(data, data[name])
+        if "control-flow" not in reason:
+            assert "; ".join(theirs.unsupported) == reason or reason.startswith(
+                "; ".join(theirs.unsupported)), (name, reason, theirs.unsupported)
+    print(f"instructions match Python: {len(supported)} supported, {len(unsupported)} unsupported",
+          file=sys.stderr)
+
+
+def rust_constraint(c) -> str:
+    return f"spec::{'reg' if c[0] == 'reg' else 'cls'}({'R_' if c[0] == 'reg' else 'CLS_'}{c[1]})"
+
+
+def rust_spec(spec) -> str:
+    kind = spec[0]
+    if kind == "rs":
+        return f"spec::rs({spec[1]})"
+    if kind == "ws":
+        return f"spec::ws({spec[1]})"
+    if kind == "ad":
+        return f"spec::ad({spec[1]})"
+    if kind == "rr":
+        return f"spec::rr({rust_str(spec[1])}, {spec[2]}, {rust_constraint(spec[3])})"
+    if kind == "wr":
+        if spec[4] is not None:
+            return f"spec::wt({rust_str(spec[1])}, {spec[2]}, {rust_constraint(spec[3])}, {spec[4]})"
+        return f"spec::wr({rust_str(spec[1])}, {spec[2]}, {rust_constraint(spec[3])})"
+    if kind == "imm":
+        return f"spec::{'sym' if spec[3] else 'imm'}({rust_str(spec[1])}, {spec[2]})"
+    if kind == "address":
+        if spec[3] == "plain":
+            return f"spec::mem({rust_str(spec[1])}, {spec[2]})"
+        kinds = {"norex": "NoRex", "xmm": "XmmIndex", "ymm": "YmmIndex"}
+        return f"spec::mem_kind({rust_str(spec[1])}, {spec[2]}, AddressKind::{kinds[spec[3]]})"
+    if kind == "br":
+        return f"spec::br({rust_str(spec[1])}, {spec[2]})"
+    return f"spec::{kind}({rust_str(spec[1])})"
+
+
+def instructions(supported, unsupported, evex) -> str:
+    pool: list = []
+    starts: dict[tuple, int] = {}
+    out = [
+        "// @generated by scripts/generate_x86_tables.py instructions from LLVM's X86.td; do not edit.",
+        "#![allow(non_upper_case_globals)]",
+        "use crate::x86::instructions::{AddressKind, ControlFlow, InstructionInfo, Opcode, OperandSpec, spec, traits};",
+        "use crate::x86::registers::*;",
+        "",
+        f"pub const INSTRUCTION_COUNT: usize = {len(supported)};",
+        "",
+    ]
+    rows = []
+    for i, (name, instance, operands, flow, traits) in enumerate(supported):
+        key = tuple(spec for _, spec in operands)
+        start = starts.get(key)
+        if start is None:
+            start = starts[key] = len(pool)
+            pool.extend(key)
+        assert len(key) < 256
+        asm = instance["AsmString"]
+        mask = " | ".join(f"traits::{t}" for t in traits) or "0"
+        rows.append(f"    InstructionInfo::new({rust_str(name)}, {rust_str(asm)}, {mask}, "
+                    f"ControlFlow::{FLOW[flow]}, {start}, {len(key)}),")
+        out.append(f"pub const {name}: Opcode = Opcode({i});")
+    out.append("\n/// Sorted by name.")
+    out.append("pub static INSTRUCTIONS: [InstructionInfo; INSTRUCTION_COUNT] = [")
+    out += rows
+    out.append("];\n")
+    out.append(f"/// Operand lists, shared between the instructions that have the same one ({len(pool)} specs).")
+    out.append(f"pub static OPERAND_POOL: [OperandSpec; {len(pool)}] = [")
+    out += [f"    {rust_spec(s)}," for s in pool]
+    out.append("];\n")
+    out.append("/// Instructions the backend does not model, with the reason.")
+    out.append("pub const UNSUPPORTED: &[(&str, &str)] = &[")
+    out += [f"    ({rust_str(n)}, {rust_str(r)})," for n, r in unsupported]
+    out.append("];\n")
+    out.append("/// Each VEX instruction with an EVEX form, and the predicates the EVEX form needs.")
+    out.append("pub const EVEX_FORMS: &[(Opcode, Opcode, &[&str])] = &[")
+    for vex, evex_name, predicates in evex:
+        out.append(f"    ({vex}, {evex_name}, &[{', '.join(rust_str(p) for p in predicates)}]),")
+    out.append("];")
+    return "\n".join(out) + "\n"
+
+
+# }}}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("tables", nargs="+", choices=["features", "registers"])
+    parser.add_argument("tables", nargs="+", choices=["features", "registers", "instructions"])
     parser.add_argument("--check-python", type=Path, help="the Python repository")
     parser.add_argument("--dump", type=Path, default=ROOT / "build/gen")
     args = parser.parse_args()
@@ -311,6 +661,16 @@ def main() -> None:
             if args.check_python:
                 check_registers_against_python(model, args.check_python)
             write("registers.rs", registers(model))
+        elif table == "instructions":
+            if not args.check_python:
+                parser.error("instructions needs --check-python REPO (the Python repository)")
+            wanted = {"Instruction", "X86Inst", "Register", "RegisterClass", "RegisterOperand",
+                      "SubRegIndex", "RegisterTuples"}
+            filtered = {k: v for k, v in data.items() if wanted & set(v.get("!superclasses", ()))}
+            py = load_python_adjustments(args.check_python, args.dump, filtered)
+            supported, unsupported, evex = instruction_model(filtered, py)
+            check_instructions_against_python(filtered, py, supported, unsupported)
+            write("instructions.rs", instructions(supported, unsupported, evex))
     sys.stderr.write("done\n")
 
 

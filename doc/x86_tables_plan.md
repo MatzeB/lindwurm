@@ -58,5 +58,12 @@ table: `features`, `registers`, `instructions`) and checked against Python's out
 2. Registers: **done** (`generate_x86_tables.py registers [--check-python REPO]`, which compares
    its model with Python's generated `registers.py`: 383 registers, 86 classes, 318 units, order
    included; types and queries in `src/x86/registers.rs`, `RegisterUnits` is `[u64; 5]`).
-3. Instruction records, operand-spec pool, opcode constants, registration.
+3. Instruction tables: **done** (`generate_x86_tables.py instructions --check-python REPO`).
+   The adjustments of the dump (`make_instruction_defs.adjust`, EVEX modelling) are still
+   imported from the Python repository; the operand processing, control-flow shapes, traits and
+   operand types are ported and checked against Python for all 18004 instructions (4032 are
+   unsupported). `src/x86/gen_tables/instructions.rs` is 4 MB (13495 shared operand specs);
+   the lib builds in ~20 s. Types and queries in `src/x86/instructions.rs`.
+3b. Registration of the opcodes in the MIR context (not done; 18004 eager registrations per
+   context may be too costly, measure first), and porting `adjust` into this repository.
 4. Properties kinds (address, immediate, clobbers); MIR parse/print/verify of machine ops.

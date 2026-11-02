@@ -3,6 +3,7 @@ pub mod abi;
 pub mod branch_conditions;
 pub mod call_rewrites;
 pub mod features;
+pub mod instructions;
 pub mod integer_minmax;
 pub mod integer_multiply;
 pub mod lower_generic;
