@@ -3,6 +3,8 @@
 use super::features::{FeatureSSE41, Features};
 use super::integer_minmax::{expands_abs, expands_minmax, packed_minmax};
 use super::policy::X86Policy;
+use super::vector_actions::X86VectorLegalization;
+use crate::isel::vector_legalize::{Legalizer, OperationAction, VectorPolicy};
 use super::vector_policy::{TypeAction, X86VectorPolicy};
 use super::vector_masks::X86MaskTarget;
 use crate::isel::rewrite::{RewriteContext, module_layout};
@@ -34,9 +36,38 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
     changed |= apply_rewrites(&rewrites_of(vec![rule_narrow_truncated_arithmetic()]), &mut cx, false)?;
     changed |= apply_rewrites(&rewrites_of(vec![rule_truncations_as_shuffles()]), &mut cx, false)?;
     changed |= lower_vector_masks(&mut cx, &target, &HashSet::new());
-    // What the pass leaves unused of the constants that were there (`legalize_vectors()`).
+    // `legalize_vectors()`: expansions again (masks may have made min/max), then each graph.
+    changed |= expand_vector_operations(&mut cx, &policy.features);
     let operations: Vec<_> =
         cx.blocks().into_iter().flat_map(|b| cx.context.block(b).operations().to_vec()).collect();
+    let legalization = X86VectorLegalization { features: policy.features.clone(), policy: X86VectorPolicy::default() };
+    let components = crate::isel::vector_components::vector_components(&cx);
+    for (component, arguments) in components {
+        let mut legalizer = Legalizer::new(&legalization);
+        legalizer.stacked = component
+            .iter()
+            .copied()
+            .filter(|&op| {
+                let opcode = cx.context.opcode(op);
+                (opcode == GenericOp::ExtractElement.id() || opcode == GenericOp::InsertElement.id())
+                    && legalization.operation_action(&cx, op) == OperationAction::Stack
+            })
+            .collect();
+        legalizer.decide(&cx, &component, &arguments);
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| legalizer.run(&mut cx, &component, &arguments)));
+        match outcome {
+            Ok(did) => changed |= did,
+            Err(payload) => {
+                let message = payload
+                    .downcast_ref::<String>()
+                    .cloned()
+                    .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
+                    .unwrap_or_default();
+                return Err(message);
+            }
+        }
+    }
+    // What the pass leaves unused of the constants that were there.
     for operation in operations {
         if cx.context.is_live(operation)
             && is_constant_operation(cx.context.opcode(operation))

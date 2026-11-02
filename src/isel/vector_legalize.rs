@@ -518,7 +518,11 @@ impl Legalizer<'_> {
         if align.is_some() {
             fields = fields.volatile(false);
         }
+        let same = cx.context.opcode(anchor) == op.id();
         let mut build = cx.build(op).before(anchor).operands(inputs.iter().copied()).fields(fields);
+        if same {
+            build = build.like(anchor);
+        }
         if *ty != LlvmType::Void {
             build = build.ty(ty);
         }
@@ -957,7 +961,11 @@ impl Legalizer<'_> {
                 let a = self.subvector(cx, anchor, inputs[0], start, lanes);
                 let b = self.subvector(cx, anchor, inputs[1], start, lanes);
                 let name = GenericOp::from_id(cx.context.opcode(owner)).unwrap();
-                let compare = self.emit(cx, anchor, name, &part, &[a, b], None, None, Fields::new());
+                let predicate = match matchers::generic(cx.context, owner) {
+                    crate::mir::generic::GenericProps::Compare(c) => c.pred,
+                    _ => unreachable!(),
+                };
+                let compare = self.emit(cx, anchor, name, &part, &[a, b], None, None, Fields::new().pred(predicate));
                 let result = cx.result(compare);
                 self.cache.insert(key, result);
             }
@@ -975,8 +983,8 @@ impl Legalizer<'_> {
         let mut mask: Vec<String> = (0..available).map(|i| format!("i32 {}", index + i)).collect();
         mask.extend((available..lanes).map(|_| "i32 undef".to_string()));
         let mask_type = vector_of(lanes, &LlvmType::Integer(32));
-        let mask = constant(cx, anchor, Const::Text(mask_type, format!("<{}>", mask.join(", "))));
         let poison = constant(cx, anchor, Const::Poison(piece_type));
+        let mask = constant(cx, anchor, Const::Text(mask_type, format!("<{}>", mask.join(", "))));
         self.emit_value(cx, anchor, GenericOp::ShuffleVector, &part, &[piece, poison, mask])
     }
 }
@@ -1541,5 +1549,238 @@ impl Legalizer<'_> {
             result = self.emit_value(cx, anchor, GenericOp::InsertElement, &ty, &[result, element, position]);
         }
         result
+    }
+}
+
+impl Legalizer<'_> {
+    fn input_state(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Option<ValueId> {
+        crate::mir::state::optional_input_state(cx.context, operation)
+    }
+
+    /// Rewrite `operation` to the parts its readers take.
+    fn rewrite(&mut self, cx: Cx<'_, '_>, operation: OperationId) {
+        let name = GenericOp::from_id(cx.context.opcode(operation)).expect("a generic operation");
+        let inputs = matchers::data_inputs(cx.context, operation);
+        let lanes = self.unrolled.contains(&operation);
+        if name == GenericOp::BuiltinCall && super::masked_memory::masked_kind(cx, operation) == Some(super::masked_memory::MaskedKind::Store) {
+            panic!("masked stores are not ported");
+        }
+        if name == GenericOp::Store {
+            let (vector, ptr) = (inputs[0], inputs[1]);
+            let vector_type = cx.value_type(vector);
+            let mut state = Self::input_state(cx, operation).expect("a store state");
+            let (mut offset, mut start) = (0i64, 0u64);
+            for (n, part_type) in self.part_types(&vector_type, lanes).iter().enumerate() {
+                let part = if lanes { self.get_lane(cx, operation, vector, n as i64) } else { self.get_piece(cx, vector, n as i64) };
+                let align = self.alignment(cx, operation, 0);
+                state = self.store_part(cx, operation, part, ptr, offset, lanes_of_vector(&vector_type) - start, state, align);
+                offset += t_store_size(cx, part_type).expect("a sized part") as i64;
+                start += lanes_if_vector(part_type);
+            }
+            return;
+        }
+        let result0 = cx.result(operation);
+        let ty = if cx.context.value(result0).ty == Type::State { LlvmType::Void } else { cx.value_type(result0) };
+        let result: ValueId;
+        if name == GenericOp::ExtractElement && self.stacked.contains(&operation) {
+            panic!("stack slots are not ported");
+        } else if name == GenericOp::ExtractElement {
+            result = self.get_lane(cx, operation, inputs[0], index_of(cx, inputs[1]) as i64);
+        } else if matches!(ty, LlvmType::Vector { .. }) && self.split(cx, result0) {
+            // Users take the parts they need. Unrolled operations, and those in the state chain
+            // other than loads, make them all, so that each part keeps its turn.
+            if lanes || (Self::input_state(cx, operation).is_some() && name != GenericOp::Load) {
+                for n in 0..self.part_types(&ty, lanes).len() {
+                    self.piece(cx, result0, n as i64, lanes);
+                }
+            }
+            return;
+        } else if self.stacked.contains(&operation) {
+            panic!("stack slots are not ported");
+        } else if !lanes && name == GenericOp::ShuffleVector {
+            result = self.shuffle(cx, operation, 0..lanes_of_vector(&ty));
+        } else if matches!(ty, LlvmType::Vector { .. }) {
+            // A result of one piece from split operands.
+            assert!(!lanes);
+            result = self.chunked(cx, operation, 0, &ty);
+        } else if name == GenericOp::BuiltinCall && !lanes {
+            panic!("reductions of pieces are not ported");
+        } else if name == GenericOp::BuiltinCall {
+            let vector = cx.call_arguments(operation)[0];
+            let vector_type = cx.value_type(vector);
+            let callee = cx.callee_name(operation).unwrap_or_default();
+            let kind = callee.split('.').nth(3).unwrap_or("").to_string();
+            let mut accumulated = self.get_lane(cx, operation, vector, 0);
+            for n in 1..lanes_of_vector(&vector_type) {
+                let lane = self.get_lane(cx, operation, vector, n as i64);
+                if ["smax", "smin", "umax", "umin"].contains(&kind.as_str()) {
+                    let LlvmType::Integer(bits) = ty else { panic!("an integer reduction") };
+                    accumulated = self.scalar_call(cx, operation, &format!("llvm.{kind}.i{bits}"), &ty, &[accumulated, lane], false);
+                } else {
+                    let op = match kind.as_str() {
+                        "add" => GenericOp::Add,
+                        "mul" => GenericOp::Mul,
+                        "and" => GenericOp::And,
+                        "or" => GenericOp::Or,
+                        _ => GenericOp::Xor,
+                    };
+                    accumulated = self.emit_value(cx, operation, op, &ty, &[accumulated, lane]);
+                }
+            }
+            result = accumulated;
+        } else if name == GenericOp::Bitcast {
+            let vector = inputs[0];
+            let vt = cx.value_type(vector);
+            let LlvmType::Integer(bits) = ty else { panic!("Cannot scalarize this vector-to-scalar bitcast") };
+            assert!(
+                cx.layout.little_endian() && matches!(&vt, LlvmType::Vector { element, .. } if matches!(**element, LlvmType::Integer(_))),
+                "Cannot scalarize this vector-to-scalar bitcast"
+            );
+            let element = element_type_of(&vt);
+            let LlvmType::Integer(element_bits) = element else { unreachable!() };
+            let mut accumulated = integer(cx, operation, 0, bits);
+            for n in 0..lanes_of_vector(&vt) {
+                let mut part = self.get_lane(cx, operation, vector, n as i64);
+                if element != ty {
+                    part = self.emit_value(cx, operation, GenericOp::Zext, &ty, &[part]);
+                }
+                if n > 0 {
+                    let shift = integer(cx, operation, (n * u64::from(element_bits)) as i128, bits);
+                    part = self.emit_value(cx, operation, GenericOp::Shl, &ty, &[part, shift]);
+                }
+                accumulated = self.emit_value(cx, operation, GenericOp::Or, &ty, &[accumulated, part]);
+            }
+            result = accumulated;
+        } else {
+            panic!("Cannot legalize vector user {name:?}");
+        }
+        cx.context.replace_uses_with(result0, Some(result));
+    }
+
+    /// Give the readers that are not rewritten, operations and edges to arguments that stay
+    /// whole, the vectors made as lanes put together.
+    fn reassemble_for_others(&mut self, cx: Cx<'_, '_>, affected: &[OperationId], arguments: &[ValueId]) {
+        let values: Vec<ValueId> = affected
+            .iter()
+            .filter(|op| self.unrolled.contains(op))
+            .flat_map(|&op| cx.context.operation(op).results().to_vec())
+            .chain(arguments.iter().copied().filter(|a| self.lane_arguments.contains(a)))
+            .collect();
+        for value in values {
+            if cx.context.value(value).ty == Type::State || vector_type(cx, value).is_none() || self.split_type(cx, value) {
+                continue;
+            }
+            for use_ in cx.context.value(value).uses().to_vec() {
+                match cx.context.operand(use_).owner {
+                    crate::ir::OperandOwner::Operation(user) => {
+                        if affected.contains(&user) {
+                            continue;
+                        }
+                    }
+                    crate::ir::OperandOwner::Edge(edge) => {
+                        let number = cx.context.edge(edge).operands().iter().position(|&o| o == use_).unwrap();
+                        let argument = cx.context.block(cx.context.edge(edge).dest).arguments()[number];
+                        if arguments.contains(&argument) {
+                            continue;
+                        }
+                    }
+                }
+                let whole = self.get_piece(cx, value, 0);
+                cx.context.set_operand(use_, Some(whole));
+            }
+        }
+    }
+
+    /// Legalize one connected vector graph; whether it changed.
+    pub fn run(&mut self, cx: Cx<'_, '_>, component: &[OperationId], arguments: &[ValueId]) -> bool {
+        let affected: Vec<OperationId> = component.iter().copied().filter(|&op| self.affected(cx, op)).collect();
+        let arguments: Vec<ValueId> = arguments.iter().copied().filter(|&a| self.split(cx, a)).collect();
+        if affected.is_empty() && arguments.is_empty() {
+            return false;
+        }
+        let blocks = cx.blocks();
+        for &argument in &arguments {
+            let ValueProducer::Block(b) = cx.context.value(argument).owner else { unreachable!() };
+            assert!(Some(b) != blocks.first().copied() && Some(b) != blocks.last().copied(), "Vector ABI values cannot be scalarized or split");
+        }
+        for &operation in &affected {
+            if let Some(problem) = self.problem(cx, operation, self.unrolled.contains(&operation)) {
+                panic!("{problem}");
+            }
+        }
+        // Publish all block argument parts before following any loop backedge.
+        for &argument in &arguments {
+            let ValueProducer::Block(b) = cx.context.value(argument).owner else { unreachable!() };
+            let ty = cx.value_type(argument);
+            let lanes = self.lane_arguments.contains(&argument);
+            for (n, part_type) in self.part_types(&ty, lanes).into_iter().enumerate() {
+                let added = cx.context.add_argument(b, Type::Llvm(part_type.mir_text()));
+                self.cache.insert((argument, n as i64, lanes), added);
+            }
+        }
+        for &argument in &arguments {
+            let ValueProducer::Block(b) = cx.context.value(argument).owner else { unreachable!() };
+            let ty = cx.value_type(argument);
+            let lanes = self.lane_arguments.contains(&argument);
+            let number = cx.context.value(argument).number;
+            for edge in cx.context.block(b).incoming().to_vec() {
+                let old = matchers::operand_value(cx.context, cx.context.edge(edge).operands()[number]);
+                let source = cx.context.edge(edge).source;
+                let terminator = *cx.context.block(source).operations().last().expect("a terminator");
+                for n in 0..self.part_types(&ty, lanes).len() {
+                    let part = if lanes { self.get_lane(cx, terminator, old, n as i64) } else { self.get_piece(cx, old, n as i64) };
+                    cx.context.add_operand(crate::ir::OperandOwner::Edge(edge), Some(part));
+                }
+            }
+        }
+        for &operation in &affected {
+            self.rewrite(cx, operation);
+        }
+        self.reassemble_for_others(cx, &affected, &arguments);
+        for &operation in &affected {
+            let states: Vec<ValueId> = cx.context.operation(operation).results().iter().copied().filter(|&r| cx.context.value(r).ty == Type::State).collect();
+            if let [state] = states[..] {
+                let outputs = self.states.get(&operation).cloned().unwrap_or_default();
+                let opcode = cx.context.opcode(operation);
+                let parallel = self.parallel_loads && (opcode == GenericOp::Load.id() || opcode == GenericOp::Gather.id());
+                let chosen: Vec<ValueId> = if parallel { outputs } else { outputs.last().copied().into_iter().collect() };
+                let block = cx.block_of(operation);
+                let fallback = Self::input_state(cx, operation);
+                let replacement = crate::mir::state::join_states(cx.context, block, &chosen, fallback);
+                cx.context.replace_uses_with(state, Some(replacement));
+            }
+        }
+        // Disconnect the old graph before removing vector arguments and cycles, with the compares
+        // whose chunks their extensions made.
+        for &operation in &affected {
+            for operand in cx.context.operation(operation).operands().to_vec() {
+                cx.context.set_operand(operand, None);
+            }
+        }
+        let compares: Vec<OperationId> = component
+            .iter()
+            .copied()
+            .filter(|&op| {
+                !self.unrolled.contains(&op)
+                    && Self::mask_compare(cx, op)
+                    && cx.context.operation(op).results().iter().all(|&r| cx.context.value(r).uses().is_empty())
+                    && matchers::data_inputs(cx.context, op).iter().any(|&v| self.split(cx, v))
+            })
+            .collect();
+        for operation in compares {
+            for operand in cx.context.operation(operation).operands().to_vec() {
+                cx.context.set_operand(operand, None);
+            }
+            cx.context.invalidate_operation(operation);
+        }
+        for &argument in &arguments {
+            cx.context.remove_block_argument(argument);
+        }
+        for &operation in &affected {
+            if cx.context.is_live(operation) {
+                cx.context.invalidate_operation(operation);
+            }
+        }
+        true
     }
 }
