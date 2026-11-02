@@ -45,7 +45,8 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
     step_casts(&mut cx, &policy.features);
     changed |= apply_rewrites(&rewrites_of(vec![rule_narrow_truncated_arithmetic()]), &mut cx, false)?;
     changed |= apply_rewrites(&rewrites_of(vec![rule_truncations_as_shuffles()]), &mut cx, false)?;
-    changed |= lower_vector_masks(&mut cx, &target, &HashSet::new());
+    let excluded = lane_bound_masks(&cx, &X86VectorLegalization { features: policy.features.clone(), policy: X86VectorPolicy::default() });
+    changed |= lower_vector_masks(&mut cx, &target, &excluded);
     changed |= crate::isel::masked_memory::lower_masked_memory_masks(&mut cx)?;
     // `legalize_vectors()`: expansions again (masks may have made min/max), then each graph.
     changed |= expand_vector_operations(&mut cx, &policy.features);
@@ -710,4 +711,60 @@ fn join_movmsk_pair(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> 
 
 fn rule_join_movmsk_pairs() -> RewriteRule<()> {
     RewriteRule::new(|cx, op| join_movmsk_pair(cx, op)).on_operations(&[GenericOp::Or])
+}
+
+fn is_mask_vector(cx: &RewriteContext<'_, ()>, value: ValueId) -> bool {
+    cx.context.value(value).ty != crate::mir::Type::State
+        && matches!(cx.value_type(value), LlvmType::Vector { element, .. } if *element == LlvmType::Integer(1))
+}
+
+/// Keep a mask scalar only when all its readers feed operations that unroll and read no mask. A
+/// select or extension with only such users costs less lane by lane, as the select for a
+/// `cttz.elts` of more than 32 lanes does. Another reader, such as a bitcast testing whether any
+/// lane matches, needs the packed compare even when the first-set-lane reader is cold.
+fn lane_bound_masks(cx: &RewriteContext<'_, ()>, vectors: &X86VectorLegalization) -> HashSet<ValueId> {
+    let mut excluded: Vec<ValueId> = Vec::new();
+    let mut lane_bound: HashSet<OperationId> = HashSet::new();
+    for block in cx.blocks() {
+        for &operation in cx.context.block(block).operations() {
+            let masks: Vec<ValueId> = matchers::data_inputs(cx.context, operation).into_iter().filter(|&v| is_mask_vector(cx, v)).collect();
+            let results: Vec<ValueId> = cx
+                .context
+                .operation(operation)
+                .results()
+                .iter()
+                .copied()
+                .filter(|&r| cx.context.value(r).ty != crate::mir::Type::State)
+                .collect();
+            if masks.is_empty() || results.is_empty() || results.iter().any(|&r| is_mask_vector(cx, r)) {
+                continue;
+            }
+            let uses: Vec<_> = results.iter().flat_map(|&r| cx.context.value(r).uses().to_vec()).collect();
+            let readers: Vec<OperationId> = uses
+                .iter()
+                .filter_map(|&u| match cx.context.operand(u).owner {
+                    crate::ir::OperandOwner::Operation(o) => Some(o),
+                    _ => None,
+                })
+                .collect();
+            if !readers.is_empty()
+                && readers.len() == uses.len()
+                && readers.iter().all(|&reader| {
+                    !matchers::data_inputs(cx.context, reader).iter().any(|&v| is_mask_vector(cx, v))
+                        && crate::isel::vector_legalize::rejects(vectors, cx, reader)
+                })
+            {
+                lane_bound.insert(operation);
+                excluded.extend(masks);
+            }
+        }
+    }
+    excluded
+        .into_iter()
+        .filter(|&mask| {
+            cx.context.value(mask).uses().iter().all(|&u| {
+                matches!(cx.context.operand(u).owner, crate::ir::OperandOwner::Operation(o) if lane_bound.contains(&o))
+            })
+        })
+        .collect()
 }
