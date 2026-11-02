@@ -444,6 +444,88 @@ fn rule_lower_float_helpers() -> RewriteRule<GenericExtra> {
         .on_callees(&["llvm.fabs.f32", "llvm.fabs.f64", "llvm.copysign.f32", "llvm.copysign.f64"])
 }
 
+/// A call of a runtime library function made in front of `anchor`; the caller gives it its state.
+fn emit_runtime_call(
+    cx: &mut RewriteContext<'_, GenericExtra>,
+    anchor: OperationId,
+    name: &str,
+    ty: &LlvmType,
+    arguments: &[crate::ir::ValueId],
+    state: Option<crate::ir::ValueId>,
+) -> OperationId {
+    let function_type = LlvmType::Function {
+        result: Box::new(ty.clone()),
+        parameters: arguments.iter().map(|&a| cx.value_type(a)).collect(),
+        variadic: false,
+    };
+    cx.declare_function(name, &function_type);
+    let mut build = cx
+        .build(GenericOp::Call)
+        .before(anchor)
+        .operand(Arg::Const(Const::Global(LlvmType::Pointer { address_space: 0 }, name.to_string())))
+        .operands(arguments.iter().copied())
+        .fields(Fields::new().function_type(&function_type).num_arguments(arguments.len()).runtime_call(true));
+    if *ty != LlvmType::Void {
+        build = build.ty(ty);
+    }
+    if let Some(state) = state {
+        build = build.state(state);
+    }
+    build.emit().expect("a runtime call")
+}
+
+/// `resume` calls the unwinder's `_Unwind_Resume` with the exception pointer.
+fn lower_resume(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
+    let value = matchers::operand_value(cx.context, cx.context.operation(operation).operands()[0]);
+    let pointer = LlvmType::Pointer { address_space: 0 };
+    let exception = cx
+        .build(GenericOp::ExtractValue)
+        .before(operation)
+        .ty(&pointer)
+        .operand(value)
+        .fields(Fields::new().indices(vec![0]))
+        .emit()
+        .expect("an extract");
+    let exception = cx.result(exception);
+    let input = crate::mir::state::input_state(cx.context, operation);
+    let call = emit_runtime_call(cx, operation, "_Unwind_Resume", &LlvmType::Void, &[exception], Some(input));
+    let state = *cx.context.operation(call).results().last().unwrap();
+    // A fresh terminator rather than the parsed one, whose operand constraints no longer fit.
+    cx.build(GenericOp::Unreachable).before(operation).operand(state).emit().expect("an unreachable");
+    cx.context.invalidate_operation(operation);
+    true
+}
+
+fn rule_lower_resume() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| lower_resume(cx, op)).on_operations(&[GenericOp::Resume])
+}
+
+/// A scalar `frem` calls libm's `fmod` (`fmodf` for float), which computes the same remainder,
+/// truncated toward zero with the sign of the dividend. Like LLVM's libcall from the entry chain,
+/// the call takes the arbitrary state: `frem` is pure, and `fmod` at most sets `errno`, which LLVM
+/// does not order either.
+fn lower_frem(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
+    let ty = cx.value_type(cx.result(operation));
+    if !matches!(ty, LlvmType::Float | LlvmType::Double | LlvmType::X86Fp80) {
+        return false;
+    }
+    let name = match ty {
+        LlvmType::Double => "fmod",
+        LlvmType::X86Fp80 => "fmodl",
+        _ => "fmodf",
+    };
+    let operands = matchers::data_inputs(cx.context, operation);
+    let entry = cx.function.entry(cx.context).expect("an entry block");
+    let state = crate::mir::state::arbitrary_state(cx.context, entry);
+    let call = emit_runtime_call(cx, operation, name, &ty, &operands, Some(state));
+    replace_pure(cx.context, operation, &Arg::Op(call));
+    true
+}
+
+fn rule_lower_frem() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| lower_frem(cx, op)).on_operations(&[GenericOp::Frem])
+}
+
 /// The registry of one function's lowering and generic rewrites: the lowering rules first where
 /// both have rules for a key, then the generic rules.
 pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
@@ -472,6 +554,8 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         RewriteRule::new(expansion_rule(expand_three_way_compare)).on_callee_prefixes(&["llvm.scmp.", "llvm.ucmp."]),
         RewriteRule::new(expansion_rule(expand_byte_funnel_shift)).on_callees(&["llvm.fshl.i8", "llvm.fshr.i8"]),
         rule_lower_float_helpers(),
+        rule_lower_resume(),
+        rule_lower_frem(),
         rule_double_fmul(),
         rule_gep(),
         rule_peel_ptradd_offset(),
