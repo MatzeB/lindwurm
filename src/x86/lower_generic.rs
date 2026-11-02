@@ -23,6 +23,7 @@ use crate::isel::constant_expr::{operand_const, parse_constant_expr};
 use crate::isel::generic_rewrite::{GepIndex, decompose_indices};
 use crate::isel::rewrite::builder::{Arg, Const, replace_call, replace_pure};
 use crate::mir::generic::GenericProps;
+use num_bigint::BigInt;
 use crate::mir::DataValue;
 use crate::isel::rewrite::{RewriteRule, matchers};
 use crate::ir::OperationId;
@@ -330,6 +331,118 @@ fn lower_libm_call(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operati
     true
 }
 
+fn float_const(ty: &LlvmType, bits: BigInt) -> Const {
+    let llvm = ty.to_llvm().expect("a float type");
+    let bits = u128::try_from(bits).expect("a bit pattern");
+    let text = crate::llvm_print::format_value_literal(&llvm, bits).expect("a float literal");
+    Const::Float(ty.clone(), text)
+}
+
+fn is_float_or_double(ty: &LlvmType) -> bool {
+    matches!(ty, LlvmType::Float | LlvmType::Double)
+}
+
+/// `fneg`, `fabs`, `copysign` and the 64-bit unsigned conversion as x86 preparation operations.
+fn lower_float_helpers(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
+    use crate::mir::x86_ops::X86Op;
+    let opcode = GenericOp::from_id(cx.context.opcode(operation));
+    if opcode == Some(GenericOp::BuiltinCall)
+        && !matchers::call_view(cx.context, operation).expect("a call").bundles.is_empty()
+    {
+        return false;
+    }
+    let ty = if opcode == Some(GenericOp::BuiltinCall) {
+        let view = matchers::call_view(cx.context, operation).expect("a call");
+        let crate::mir::Type::Llvm(text) = view.function_type else {
+            return false;
+        };
+        match LlvmType::from_mir_text(text) {
+            LlvmType::Function { result, .. } => *result,
+            _ => return false,
+        }
+    } else {
+        cx.value_type(cx.result(operation))
+    };
+    let name = cx.callee_name(operation);
+    let sign_bit = |ty: &LlvmType| BigInt::from(1) << if *ty == LlvmType::Float { 31 } else { 63 };
+    let result = if opcode == Some(GenericOp::Fneg) && is_float_or_double(&ty) {
+        let operand = matchers::operand_value(cx.context, cx.context.operation(operation).operands()[0]);
+        cx.build_x86(X86Op::FloatNeg)
+            .before(operation)
+            .ty(&ty)
+            .operands([Arg::Value(operand), Arg::Const(float_const(&ty, sign_bit(&ty)))])
+            .emit()
+            .expect("an x86 operation")
+    } else if matches!(name.as_deref(), Some("llvm.fabs.f32" | "llvm.fabs.f64")) {
+        let arguments = cx.call_arguments(operation);
+        if !is_float_or_double(&ty) || arguments.len() != 1 || cx.value_type(arguments[0]) != ty {
+            panic!("Invalid floating-point absolute value");
+        }
+        cx.build_x86(X86Op::FloatAbs)
+            .before(operation)
+            .ty(&ty)
+            .operands([Arg::Value(arguments[0]), Arg::Const(float_const(&ty, sign_bit(&ty) - 1))])
+            .emit()
+            .expect("an x86 operation")
+    } else if matches!(name.as_deref(), Some("llvm.copysign.f32" | "llvm.copysign.f64")) {
+        let arguments = cx.call_arguments(operation);
+        if !is_float_or_double(&ty) || arguments.len() != 2 || arguments.iter().any(|&a| cx.value_type(a) != ty) {
+            panic!("Invalid floating-point copysign");
+        }
+        let sign = sign_bit(&ty);
+        let magnitude = cx
+            .build_x86(X86Op::FloatAbs)
+            .before(operation)
+            .ty(&ty)
+            .operands([Arg::Value(arguments[0]), Arg::Const(float_const(&ty, sign.clone() - 1))])
+            .emit()
+            .expect("an x86 operation");
+        let sign_bit_value = cx
+            .build_x86(X86Op::FloatSign)
+            .before(operation)
+            .ty(&ty)
+            .operands([Arg::Value(arguments[1]), Arg::Const(float_const(&ty, sign))])
+            .emit()
+            .expect("an x86 operation");
+        cx.build_x86(X86Op::FloatOr)
+            .before(operation)
+            .ty(&ty)
+            .operands([Arg::Op(magnitude), Arg::Op(sign_bit_value)])
+            .emit()
+            .expect("an x86 operation")
+    } else if opcode == Some(GenericOp::Fptoui)
+        && ty == LlvmType::Integer(64)
+        && is_float_or_double(&cx.value_type(matchers::operand_value(
+            cx.context,
+            cx.context.operation(operation).operands()[0],
+        )))
+    {
+        let operand = matchers::operand_value(cx.context, cx.context.operation(operation).operands()[0]);
+        let source_type = cx.value_type(operand);
+        let bits: BigInt = if source_type == LlvmType::Float {
+            1593835520u64.into()
+        } else {
+            4890909195324358656u64.into()
+        };
+        cx.build_x86(X86Op::FpToUi64)
+            .before(operation)
+            .ty(&ty)
+            .operands([Arg::Value(operand), Arg::Const(float_const(&source_type, bits))])
+            .emit()
+            .expect("an x86 operation")
+    } else {
+        return false;
+    };
+    replace_pure(cx.context, operation, &Arg::Op(result));
+    true
+}
+
+fn rule_lower_float_helpers() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| lower_float_helpers(cx, op))
+        .on_operations(&[GenericOp::Fneg, GenericOp::Fptoui])
+        .on_callees(&["llvm.fabs.f32", "llvm.fabs.f64", "llvm.copysign.f32", "llvm.copysign.f64"])
+}
+
 /// The registry of one function's lowering and generic rewrites: the lowering rules first where
 /// both have rules for a key, then the generic rules.
 pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
@@ -357,6 +470,7 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         RewriteRule::new(expansion_rule(expand_abs_difference)).on_callee_prefixes(&["llvm.abs."]),
         RewriteRule::new(expansion_rule(expand_three_way_compare)).on_callee_prefixes(&["llvm.scmp.", "llvm.ucmp."]),
         RewriteRule::new(expansion_rule(expand_byte_funnel_shift)).on_callees(&["llvm.fshl.i8", "llvm.fshr.i8"]),
+        rule_lower_float_helpers(),
         rule_double_fmul(),
         rule_gep(),
         rule_peel_ptradd_offset(),

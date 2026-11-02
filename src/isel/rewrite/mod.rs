@@ -156,6 +156,11 @@ impl<'a, X> RewriteContext<'a, X> {
         builder::Emit::new(self, op)
     }
 
+    /// Start making an operation of the x86 dialect; see [`builder::Emit`].
+    pub fn build_x86(&mut self, op: crate::mir::x86_ops::X86Op) -> builder::Emit<'_, 'a, X> {
+        builder::Emit::new(self, GenericOp::Add).x86(op)
+    }
+
     /// The value of `constant`, defined in front of `anchor` (an existing definition is not
     /// reused, as in Python).
     pub fn constant_before(&mut self, anchor: OperationId, constant: builder::Const) -> ValueId {

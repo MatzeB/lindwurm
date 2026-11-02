@@ -139,6 +139,7 @@ pub struct Emit<'c, 'a, X> {
     block: Option<BlockId>,
     fields: Fields,
     copy_from: Option<OperationId>,
+    x86: Option<crate::mir::x86_ops::X86Op>,
 }
 
 impl<'c, 'a, X> Emit<'c, 'a, X> {
@@ -152,9 +153,15 @@ impl<'c, 'a, X> Emit<'c, 'a, X> {
             block: None,
             fields: Fields::default(),
             copy_from: None,
+            x86: None,
         }
     }
     /// The type of the one data result; none (the default) for a void operation.
+    /// Make an operation of the x86 dialect instead (`op` of `build` then is a placeholder).
+    pub(super) fn x86(mut self, op: crate::mir::x86_ops::X86Op) -> Self {
+        self.x86 = Some(op);
+        self
+    }
     pub fn ty(mut self, ty: &LlvmType) -> Self {
         self.ty = Some(ty.clone());
         self
@@ -216,6 +223,9 @@ impl<'c, 'a, X> Emit<'c, 'a, X> {
                 .ok_or("the anchor is erased")?,
             (None, None) => return Err("an operation needs a place: before or at_end".into()),
         };
+        if let Some(x86) = self.x86 {
+            return emit_x86(cx.context, block, x86, self.ty.as_ref(), &self.operands, self.options);
+        }
         emit(
             cx.context,
             cx.data.as_ref(),
@@ -227,6 +237,36 @@ impl<'c, 'a, X> Emit<'c, 'a, X> {
             self.fields,
         )
     }
+}
+
+/// An operation of the x86 dialect, which has no properties.
+fn emit_x86(
+    context: &mut Context,
+    block: BlockId,
+    op: crate::mir::x86_ops::X86Op,
+    ty: Option<&LlvmType>,
+    operands: &[Arg],
+    options: Options,
+) -> Result<OperationId, String> {
+    let properties = OperationProperties::new(GenericProps::Plain(Plain));
+    let operation = context.add_operation(block, op.id(), properties);
+    if let Some(anchor) = options.before {
+        let index = context
+            .block(block)
+            .operations()
+            .iter()
+            .position(|&o| o == anchor)
+            .ok_or("the anchor is not in the block")?;
+        context.move_operation(operation, block, index);
+    }
+    for operand in operands {
+        let value = as_value(context, block, operand);
+        add_mi_operand(context, operation, Some(value), None);
+    }
+    if let Some(ty) = ty.filter(|t| **t != LlvmType::Void) {
+        context.add_result(operation, Type::Llvm(ty.mir_text()));
+    }
+    Ok(operation)
 }
 
 /// Make an operation. `ty` is the type of its one data result, none for a void operation.
