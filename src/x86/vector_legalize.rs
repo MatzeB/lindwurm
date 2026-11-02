@@ -418,6 +418,13 @@ fn shuffle_reduction(cx: &mut RewriteContext<'_, ()>, operation: OperationId) ->
             let callee = format!("llvm.{kind}.v{lanes}i{bits}");
             cx.declare_function(&callee, &function_type);
             let mut fields = Fields::new().function_type(&function_type).num_arguments(2);
+            // The callee's address, a definition nothing reads, at the end of the block.
+            let block = cx.block_of(operation);
+            crate::isel::rewrite::builder::as_value(
+                cx.context,
+                block,
+                &Arg::Const(Const::Global(LlvmType::Pointer { address_space: 0 }, callee.clone())),
+            );
             fields.set("callee_name", callee);
             value = Arg::Op(
                 cx.build(GenericOp::BuiltinCall)

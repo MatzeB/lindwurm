@@ -601,6 +601,8 @@ fn call<X>(cx: Cx<'_, '_, X>, anchor: OperationId, name: &str, ty: &LlvmType, ar
     cx.declare_function(name, &function_type);
     let mut fields = Fields::new().function_type(&function_type).num_arguments(arguments.len());
     fields.set("callee_name", name.to_string());
+    // The callee's address, a definition nothing reads.
+    cx.constant_before(anchor, Const::Global(LlvmType::Pointer { address_space: 0 }, name.to_string()));
     let operation = cx
         .build(GenericOp::BuiltinCall)
         .before(anchor)
@@ -637,8 +639,8 @@ fn sign_bits<X, T: MaskTarget>(
         let count = per_chunk.min(lanes - first);
         let indices: Vec<String> =
             (0..per_chunk).map(|i| if i < count { (first + i).to_string() } else { "undef".to_string() }).collect();
-        let index_vector = vector_constant_text(cx, anchor, &vector_of(per_chunk, 32), &indices);
         let poison = cx.constant_before(anchor, Const::Poison(cx.value_type(mask_value)));
+        let index_vector = vector_constant_text(cx, anchor, &vector_of(per_chunk, 32), &indices);
         let mut chunk = emit(cx, anchor, GenericOp::ShuffleVector, &vector_of(per_chunk, target_width), &[mask_value, poison, index_vector]);
         if cx.value_type(chunk) != operand_type {
             chunk = emit(cx, anchor, GenericOp::Bitcast, &operand_type, &[chunk]);
@@ -698,8 +700,8 @@ fn fold_chunks<X>(
     let mut first = 0;
     while first < lanes {
         let indices: Vec<String> = (0..per_chunk).map(|i| (first + i).to_string()).collect();
-        let index_vector = vector_constant_text(cx, anchor, &vector_of(per_chunk, 32), &indices);
         let poison = cx.constant_before(anchor, Const::Poison(cx.value_type(mask_value)));
+        let index_vector = vector_constant_text(cx, anchor, &vector_of(per_chunk, 32), &indices);
         let chunk = emit(cx, anchor, GenericOp::ShuffleVector, &chunk_type, &[mask_value, poison, index_vector]);
         result = Some(match result {
             None => chunk,

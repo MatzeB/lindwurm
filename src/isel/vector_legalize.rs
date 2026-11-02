@@ -1255,6 +1255,8 @@ impl Legalizer<'_> {
         }
         let mut fields = Fields::new().function_type(&function_type).num_arguments(arguments.len());
         fields.set("callee_name", name.to_string());
+        // The callee's address, a definition nothing reads.
+        constant(cx, anchor, Const::Global(LlvmType::Pointer { address_space: 0 }, name.to_string()));
         let call = self.emit(cx, anchor, GenericOp::BuiltinCall, ty, arguments, state, None, fields);
         cx.result(call)
     }
