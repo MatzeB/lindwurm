@@ -66,4 +66,23 @@ table: `features`, `registers`, `instructions`) and checked against Python's out
 3b. Registration: **done, lazily** (`mir::x86_instructions::instruction_op`; eager registration
    of all 18004 measured 14 ms per context, too much for the many short-lived contexts). Still
    open: porting `adjust` into this repository (see doc/x86_shared_python_module.md).
-4. Properties kinds (address, immediate, clobbers); MIR parse/print/verify of machine ops.
+4. Machine instructions in MIR text (the Python reference: `x86/print.py`, `x86/parse.py`,
+   `x86/operands.py`, doc/mir_syntax.md). The corpus is Python's `test/**/*.mi`: 263 files with
+   `x.NAME` instructions and register-class types (`x.MOV64rm` 881 times, `x.RET64` 2505, ...).
+   Check: Rust parse + print of each file equals Python's text.
+   - 4a. Properties of a machine instruction, derived from its operand specs (no per-opcode kind in
+     the table): address (`ConstantAddress` with offset, relocation, symbol/frame slot/jump table;
+     base and index as operand indices, scale, segment; kinds Plain/NoRex/XmmIndex/YmmIndex),
+     immediate (`int`, or symbolic `ConstantAddress` for MOV32ri/MOV64ri/MOV64ri32), condition
+     code, call target, clobber mask (`RegisterUnits`), successor probabilities. Printed as bare
+     values in field order: `x.MOV32rm [(#1,#2,4)] ...`, `x.CALL64pcrel32 [@f@PLT, 0x1e7f...]`.
+   - 4b. Machine operand constraints in `mir::Type`: register class with subregister index,
+     early clobber, outer class (`x.vr128<in x.vr256>`), assigned register (`[x.rax]`), fixed
+     register with subregister; `$x.rdi` physical-register operands.
+   - 4c. Parse and print of `x.NAME` operations: opcode lookup by name (lazy registration),
+     properties by the spec list, constraints on operands and results.
+   - 4d. Verify (Python's `mir/verify_registers.py`, doc/mir_verify.md): operand counts and kinds
+     against the specs, ties, classes of address base/index.
+   Not in this step: the special opcodes outside the generated table (INLINEASM, TRAP_KEEP,
+   SETCC32r, DIV64r_FAST32, FP80 families, lifetime markers, FRAME_SETUP, STATE_JOIN, ARBITRARY,
+   LOOP_INFINITE).
