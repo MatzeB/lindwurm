@@ -1,0 +1,147 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+@memory_targets = internal constant [2 x ptr] [ptr blockaddress(@memory_dispatch, %one), ptr blockaddress(@memory_dispatch, %two)]
+@freeze_targets = internal constant [2 x ptr] [ptr blockaddress(@frozen_dispatch, %one), ptr blockaddress(@frozen_dispatch, %two)]
+@shared_targets = internal constant [2 x ptr] [ptr blockaddress(@shared_dispatch, %one), ptr blockaddress(@shared_dispatch, %two)]
+@volatile_targets = internal constant [2 x ptr] [ptr blockaddress(@volatile_dispatch, %one), ptr blockaddress(@volatile_dispatch, %two)]
+@joined_targets = internal constant [2 x ptr] [ptr blockaddress(@joined_dispatch, %one), ptr blockaddress(@joined_dispatch, %two)]
+@observed_target = global ptr null
+@ordered_target = internal global ptr blockaddress(@ordered_dispatch, %old)
+declare i32 @memory_dispatch(i64, i32)
+declare i32 @frozen_dispatch(i64)
+declare i32 @shared_dispatch(i64)
+declare i32 @volatile_dispatch(i64)
+declare i32 @ordered_dispatch()
+declare i32 @joined_dispatch(i64, ptr)
+}
+g = import generic
+func @memory_dispatch {
+  block_addresses ["one", "two"]
+  ^entry(%0:state, %index:llvm<i64>, %bias:llvm<i32>):
+    %1:llvm<i32> = g.iconst [29]
+    %2:llvm<i32> = g.iconst [11]
+    %3:llvm<i64> = g.iconst [0]
+    %memory_targets:llvm<ptr> = g.global [@memory_targets]
+    %slot:llvm<ptr> = g.gep [source_element_type=llvm<[2 x ptr]>] %memory_targets, %3, %index
+    %target:llvm<ptr>, %4:state = g.load %slot, %0
+    g.indirect_br [probabilities=(0x40000000, 0x40000000)] %target
+    > ^one %4
+    > ^two %4
+  ^one(%5:state) block_address="one":
+    %first:llvm<i32> = g.add %bias, %2
+    g.return
+    > ^exit %5, %first
+  ^two(%6:state) block_address="two":
+    %second:llvm<i32> = g.add %bias, %1
+    g.return
+    > ^exit %6, %second
+  ^exit(%7:state, %8:llvm<i32>):
+}
+func @frozen_dispatch {
+  block_addresses ["one", "two"]
+  ^entry(%0:state, %index:llvm<i64>):
+    %1:llvm<i32> = g.iconst [31]
+    %2:llvm<i32> = g.iconst [13]
+    %3:llvm<i64> = g.iconst [0]
+    %freeze_targets:llvm<ptr> = g.global [@freeze_targets]
+    %slot:llvm<ptr> = g.gep [source_element_type=llvm<[2 x ptr]>] %freeze_targets, %3, %index
+    %loaded:llvm<ptr>, %4:state = g.load %slot, %0
+    %target:llvm<ptr> = g.freeze %loaded
+    g.indirect_br [probabilities=(0x40000000, 0x40000000)] %target
+    > ^one %4
+    > ^two %4
+  ^one(%5:state) block_address="one":
+    g.return
+    > ^exit %5, %2
+  ^two(%6:state) block_address="two":
+    g.return
+    > ^exit %6, %1
+  ^exit(%7:state, %8:llvm<i32>):
+}
+func @shared_dispatch {
+  block_addresses ["one", "two"]
+  ^entry(%0:state, %index:llvm<i64>):
+    %1:llvm<i32> = g.iconst [37]
+    %2:llvm<i32> = g.iconst [17]
+    %observed_target:llvm<ptr> = g.global [@observed_target]
+    %3:llvm<i64> = g.iconst [0]
+    %shared_targets:llvm<ptr> = g.global [@shared_targets]
+    %slot:llvm<ptr> = g.gep [source_element_type=llvm<[2 x ptr]>] %shared_targets, %3, %index
+    %target:llvm<ptr>, %4:state = g.load %slot, %0
+    %5:state = g.store %target, %observed_target, %4
+    g.indirect_br [probabilities=(0x40000000, 0x40000000)] %target
+    > ^one %5
+    > ^two %5
+  ^one(%6:state) block_address="one":
+    g.return
+    > ^exit %6, %2
+  ^two(%7:state) block_address="two":
+    g.return
+    > ^exit %7, %1
+  ^exit(%8:state, %9:llvm<i32>):
+}
+func @volatile_dispatch {
+  block_addresses ["one", "two"]
+  ^entry(%0:state, %index:llvm<i64>):
+    %1:llvm<i32> = g.iconst [41]
+    %2:llvm<i32> = g.iconst [19]
+    %3:llvm<i64> = g.iconst [0]
+    %volatile_targets:llvm<ptr> = g.global [@volatile_targets]
+    %slot:llvm<ptr> = g.gep [source_element_type=llvm<[2 x ptr]>] %volatile_targets, %3, %index
+    %target:llvm<ptr>, %4:state = g.load [volatile=true] %slot, %0
+    g.indirect_br [probabilities=(0x40000000, 0x40000000)] %target
+    > ^one %4
+    > ^two %4
+  ^one(%5:state) block_address="one":
+    g.return
+    > ^exit %5, %2
+  ^two(%6:state) block_address="two":
+    g.return
+    > ^exit %6, %1
+  ^exit(%7:state, %8:llvm<i32>):
+}
+func @ordered_dispatch {
+  block_addresses ["old", "new"]
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [43]
+    %2:llvm<i32> = g.iconst [23]
+    %3:llvm<ptr> = g.constant [constant="ptr blockaddress(@ordered_dispatch, %new)"]
+    %ordered_target:llvm<ptr> = g.global [@ordered_target]
+    %target:llvm<ptr>, %4:state = g.load %ordered_target, %0
+    %5:state = g.store %3, %ordered_target, %4
+    g.indirect_br [probabilities=(0x40000000, 0x40000000)] %target
+    > ^old %5
+    > ^new %5
+  ^old(%6:state) block_address="old":
+    g.return
+    > ^exit %6, %2
+  ^new(%7:state) block_address="new":
+    g.return
+    > ^exit %7, %1
+  ^exit(%8:state, %9:llvm<i32>):
+}
+func @joined_dispatch {
+  block_addresses ["one", "two"]
+  ^entry(%0:state, %index:llvm<i64>, %input:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [53]
+    %2:llvm<i32> = g.iconst [47]
+    %3:llvm<i64> = g.iconst [0]
+    %joined_targets:llvm<ptr> = g.global [@joined_targets]
+    %slot:llvm<ptr> = g.gep [source_element_type=llvm<[2 x ptr]>] %joined_targets, %3, %index
+    %target:llvm<ptr>, %4:state = g.load %slot, %0
+    %bias:llvm<i32>, %5:state = g.load %input, %0
+    %6:state = g.state_join %4:state, %5:state
+    g.indirect_br [probabilities=(0x40000000, 0x40000000)] %target
+    > ^one %6
+    > ^two %6
+  ^one(%7:state) block_address="one":
+    %first:llvm<i32> = g.add %bias, %2
+    g.return
+    > ^exit %7, %first
+  ^two(%8:state) block_address="two":
+    %second:llvm<i32> = g.add %bias, %1
+    g.return
+    > ^exit %8, %second
+  ^exit(%9:state, %10:llvm<i32>):
+}

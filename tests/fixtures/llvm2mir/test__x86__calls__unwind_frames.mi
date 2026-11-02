@@ -1,0 +1,198 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@_ZTIi = external constant ptr
+@m = global [8 x i64] [i64 1, i64 2, i64 3, i64 4, i64 5, i64 6, i64 7, i64 8]
+@sink = global i64 0
+@cleanups = global i64 0
+declare ptr @__cxa_allocate_exception(i64)
+declare void @__cxa_throw(ptr, ptr, ptr)
+declare void @thrower(i64)
+declare void @thrower_third(i64)
+declare void @middle(i64)
+declare void @use(ptr)
+declare void @middle_alloca(i64)
+declare void @middle_loop(i64)
+declare i32 @__gxx_personality_v0(...)
+declare void @middle_cleanup(i64)
+}
+g = import generic
+func @thrower {
+  ^entry(%0:state, %s:llvm<i64>):
+    %1:llvm<ptr> = g.constant [constant="ptr null"]
+    %_ZTIi:llvm<ptr> = g.global [@_ZTIi]
+    %__cxa_throw:llvm<ptr> = g.global [@__cxa_throw]
+    %2:llvm<i32> = g.iconst [42]
+    %3:llvm<i64> = g.iconst [4]
+    %__cxa_allocate_exception:llvm<ptr> = g.global [@__cxa_allocate_exception]
+    %e:llvm<ptr>, %4:state = g.call [function_type=llvm<"ptr (i64)">] %__cxa_allocate_exception, %3, %0
+    %5:state = g.store %2, %e, %4
+    %6:state = g.call [function_type=llvm<"void (ptr, ptr, ptr)">] %__cxa_throw, %e, %_ZTIi, %1, %5
+    g.unreachable %6
+  ^exit(%7:state):
+}
+func @thrower_third {
+  ^entry(%0:state, %i:llvm<i64>):
+    %thrower:llvm<ptr> = g.global [@thrower]
+    %1:llvm<i64> = g.iconst [3]
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %i, %1
+    g.br [probabilities=(0x00000000, 0x80000000)] %done
+    > ^throw %0
+    > ^back %0
+  ^throw(%2:state):
+    %3:state = g.call [function_type=llvm<"void (i64)">] %thrower, %i, %2
+    g.unreachable %3
+  ^back(%4:state):
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @middle {
+  ^entry(%0:state, %s:llvm<i64>):
+    %sink:llvm<ptr> = g.global [@sink]
+    %thrower:llvm<ptr> = g.global [@thrower]
+    %1:llvm<i64> = g.iconst [7]
+    %2:llvm<i64> = g.iconst [6]
+    %3:llvm<i64> = g.iconst [5]
+    %4:llvm<i64> = g.iconst [4]
+    %5:llvm<i64> = g.iconst [3]
+    %6:llvm<i64> = g.iconst [2]
+    %7:llvm<i64> = g.iconst [1]
+    %m:llvm<ptr> = g.global [@m]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %m, %7
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %m, %6
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %m, %5
+    %p4:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %m, %4
+    %p5:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %m, %3
+    %p6:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %m, %2
+    %p7:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %m, %1
+    %v0:llvm<i64>, %8:state = g.load [volatile=true] %m, %0
+    %v1:llvm<i64>, %9:state = g.load [volatile=true] %p1, %8
+    %v2:llvm<i64>, %10:state = g.load [volatile=true] %p2, %9
+    %v3:llvm<i64>, %11:state = g.load [volatile=true] %p3, %10
+    %v4:llvm<i64>, %12:state = g.load [volatile=true] %p4, %11
+    %v5:llvm<i64>, %13:state = g.load [volatile=true] %p5, %12
+    %v6:llvm<i64>, %14:state = g.load [volatile=true] %p6, %13
+    %v7:llvm<i64>, %15:state = g.load [volatile=true] %p7, %14
+    %16:state = g.call [function_type=llvm<"void (i64)">] %thrower, %s, %15
+    %17:state = g.store [volatile=true] %v0, %sink, %16
+    %18:state = g.store [volatile=true] %v1, %sink, %17
+    %19:state = g.store [volatile=true] %v2, %sink, %18
+    %20:state = g.store [volatile=true] %v3, %sink, %19
+    %21:state = g.store [volatile=true] %v4, %sink, %20
+    %22:state = g.store [volatile=true] %v5, %sink, %21
+    %23:state = g.store [volatile=true] %v6, %sink, %22
+    %24:state = g.store [volatile=true] %v7, %sink, %23
+    g.return
+    > ^exit %24
+  ^exit(%25:state):
+}
+func @use {
+  ^entry(%0:state, %buffer:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:state = g.store [volatile=true] %1, %buffer, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @middle_alloca {
+  ^entry(%0:state, %s:llvm<i64>):
+    %thrower:llvm<ptr> = g.global [@thrower]
+    %1:llvm<i64> = g.iconst [5]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i64> = g.iconst [3]
+    %4:llvm<i64> = g.iconst [2]
+    %5:llvm<i64> = g.iconst [1]
+    %m:llvm<ptr> = g.global [@m]
+    %use:llvm<ptr> = g.global [@use]
+    %6:llvm<i64> = g.iconst [7]
+    %n:llvm<i64> = g.and %s, %6
+    %buffer:llvm<ptr>, %7:state = g.alloca [allocated_type=llvm<i64>] %n, %0
+    %8:state = g.call [function_type=llvm<"void (ptr)">] %use, %buffer, %7
+    %v0:llvm<i64>, %9:state = g.load [volatile=true] %m, %8
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %m, %5
+    %v1:llvm<i64>, %10:state = g.load [volatile=true] %p1, %9
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %m, %4
+    %v2:llvm<i64>, %11:state = g.load [volatile=true] %p2, %10
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %m, %3
+    %v3:llvm<i64>, %12:state = g.load [volatile=true] %p3, %11
+    %p4:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %m, %2
+    %v4:llvm<i64>, %13:state = g.load [volatile=true] %p4, %12
+    %p5:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %m, %1
+    %v5:llvm<i64>, %14:state = g.load [volatile=true] %p5, %13
+    %15:state = g.call [function_type=llvm<"void (i64)">] %thrower, %s, %14
+    %16:state = g.store [volatile=true] %v0, %buffer, %15
+    %17:state = g.store [volatile=true] %v1, %buffer, %16
+    %18:state = g.store [volatile=true] %v2, %buffer, %17
+    %19:state = g.store [volatile=true] %v3, %buffer, %18
+    %20:state = g.store [volatile=true] %v4, %buffer, %19
+    %21:state = g.store [volatile=true] %v5, %buffer, %20
+    g.return
+    > ^exit %21
+  ^exit(%22:state):
+}
+func @middle_loop {
+  ^entry(%0:state, %s:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %sink:llvm<ptr> = g.global [@sink]
+    %thrower_third:llvm<ptr> = g.global [@thrower_third]
+    %3:llvm<i64> = g.iconst [40]
+    %4:llvm<i64> = g.iconst [32]
+    %5:llvm<i64> = g.iconst [24]
+    %6:llvm<i64> = g.iconst [16]
+    %7:llvm<i64> = g.iconst [8]
+    %m:llvm<ptr> = g.global [@m]
+    %p1:llvm<ptr> = g.ptr_add %m, %7
+    %p2:llvm<ptr> = g.ptr_add %m, %6
+    %p3:llvm<ptr> = g.ptr_add %m, %5
+    %p4:llvm<ptr> = g.ptr_add %m, %4
+    %p5:llvm<ptr> = g.ptr_add %m, %3
+    %v0:llvm<i64>, %8:state = g.load [volatile=true] %m, %0
+    %v1:llvm<i64>, %9:state = g.load [volatile=true] %p1, %8
+    %v2:llvm<i64>, %10:state = g.load [volatile=true] %p2, %9
+    %v3:llvm<i64>, %11:state = g.load [volatile=true] %p3, %10
+    %v4:llvm<i64>, %12:state = g.load [volatile=true] %p4, %11
+    %v5:llvm<i64>, %13:state = g.load [volatile=true] %p5, %12
+    g.br
+    > ^loop %13, %1
+  ^loop(%14:state, %i:llvm<i64>):
+    %15:state = g.call [function_type=llvm<"void (i64)">] %thrower_third, %i, %14
+    %a:llvm<i64> = g.add %v0, %v1
+    %b:llvm<i64> = g.add %a, %v2
+    %c:llvm<i64> = g.add %b, %v3
+    %d:llvm<i64> = g.add %c, %v4
+    %e:llvm<i64> = g.add %d, %v5
+    %16:state = g.store [volatile=true] %e, %sink, %15
+    %next:llvm<i64> = g.add %i, %2
+    g.loop_infinite [probabilities=(0x7ff80000, 0x00080000)]
+    > ^loop %16, %next
+    > ^loop.never %16
+  ^loop.never(%17:state):
+    g.unreachable %17
+  ^exit(%18:state):
+}
+func @middle_cleanup {
+  personality ptr @__gxx_personality_v0
+  ^entry(%0:state, %s:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %cleanups:llvm<ptr> = g.global [@cleanups]
+    %sink:llvm<ptr> = g.global [@sink]
+    %thrower:llvm<ptr> = g.global [@thrower]
+    %m:llvm<ptr> = g.global [@m]
+    %v0:llvm<i64>, %2:state = g.load [volatile=true] %m, %0
+    %3:state = g.invoke [function_type=llvm<"void (i64)">, probabilities=(0x7ffff800, 0x00000800)] %thrower, %s, %2
+    > ^done %3
+    > ^cleanup %3
+  ^done(%4:state):
+    %5:state = g.store [volatile=true] %v0, %sink, %4
+    g.return
+    > ^exit %5
+  ^cleanup(%6:state):
+    %pad:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
+    %n:llvm<i64>, %7:state = g.load [volatile=true] %cleanups, %6
+    %n1:llvm<i64> = g.add %n, %1
+    %8:state = g.store [volatile=true] %n1, %cleanups, %7
+    g.resume %pad, %8
+  ^exit(%9:state):
+}

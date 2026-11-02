@@ -1,0 +1,62 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare noalias ptr @calloc(i64, i64) nounwind
+declare void @abort() noreturn nounwind
+declare ptr @insert(ptr readonly captures(none)) uwtable
+}
+g = import generic
+func @insert {
+  attributes uwtable
+  ^entry(%0:state, %1:llvm<ptr>):
+    %2:llvm<ptr> = g.undef
+    %3:llvm<i64> = g.iconst [16]
+    %insert:llvm<ptr> = g.global [@insert]
+    %4:llvm<i32> = g.iconst [-1]
+    %5:llvm<i64> = g.iconst [4]
+    %6:llvm<i8> = g.iconst [0]
+    %7:llvm<i64> = g.iconst [1]
+    %abort:llvm<ptr> = g.global [@abort]
+    %8:llvm<ptr> = g.constant [constant="ptr null"]
+    %9:llvm<i64> = g.iconst [32]
+    %10:llvm<i64> = g.iconst [1]
+    %calloc:llvm<ptr> = g.global [@calloc]
+    %11:llvm<i8> = g.iconst [0]
+    %12:llvm<i8>, %13:state = g.load [align=1] %1, %0
+    %14:llvm<i1> = g.icmp [pred=$g.eq] %12, %11
+    g.br [probabilities=(0x30000000, 0x50000000)] %14
+    > ^bb5 %13, %2
+    > ^bb1 %13
+  ^bb1(%15:state):
+    %16:llvm<ptr>, %17:state = g.call [function_type=llvm<"ptr (i64, i64)">, return_attributes=(Attribute(name="noalias", argument=null, is_string=false)), tail_kind=$g.tail_call.tail] %calloc, %10, %9, %15
+    %18:llvm<i1> = g.icmp [pred=$g.eq] %16, %8
+    g.br [probabilities=(0x00000800, 0x7ffff800)] %18
+    > ^bb2 %17
+    > ^bb3 %17
+  ^bb2(%19:state):
+    %20:state = g.call [function_type=llvm<"void ()">, tail_kind=$g.tail_call.tail] %abort, %19
+    g.unreachable %20
+  ^bb3(%21:state):
+    %22:state = g.store [align=8] %12, %16, %21
+    %23:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %1, %7
+    %24:llvm<i8>, %25:state = g.load [align=1] %23, %22
+    %26:llvm<i1> = g.icmp [pred=$g.eq] %24, %6
+    g.br [probabilities=(0x30000000, 0x50000000)] %26
+    > ^bb4 %25
+    > ^bb6 %25
+  ^bb4(%27:state):
+    %28:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %16, %5
+    %29:state = g.store [align=4] %4, %28, %27
+    g.br
+    > ^bb5 %29, %16
+  ^bb5(%30:state, %31:llvm<ptr>):
+    g.return
+    > ^exit %30, %31
+  ^bb6(%32:state):
+    %33:llvm<ptr>, %34:state = g.call [argument_attributes=((Attribute(name="nonnull", argument=null, is_string=false))), function_type=llvm<"ptr (ptr)">, tail_kind=$g.tail_call.tail] %insert, %23, %32
+    %35:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %16, %3
+    %36:state = g.store [align=8] %33, %35, %34
+    g.br
+    > ^bb5 %36, %16
+  ^exit(%37:state, %38:llvm<ptr>):
+}

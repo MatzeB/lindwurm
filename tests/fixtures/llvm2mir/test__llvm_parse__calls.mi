@@ -1,0 +1,112 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @plain()
+declare fastcc i32 @fast(i32)
+declare void @variadic(ptr, ...)
+declare void @llvm.dbg.value(metadata, metadata, metadata)
+declare float @llvm.experimental.constrained.fadd.f32(float, float, metadata, metadata)
+declare void @llvm.assume(i1)
+declare fastcc i32 @conventions(i32, ptr)
+declare void @forwarding(ptr, ...)
+declare void @other_space(ptr addrspace(1))
+declare i32 @inline_asm(i32)
+declare void @bundles(i32, ptr)
+declare float @metadata_operands(i32, float)
+declare i64 @undeclared_intrinsics(i32, i64, ptr)
+declare void @llvm.lifetime.start.p0(ptr)
+declare i32 @llvm.umax.i32(i32, i32)
+declare i64 @llvm.umax.i64(i64, i64)
+}
+g = import generic
+func @conventions {
+  ^entry(%0:state, %a:llvm<i32>, %fp:llvm<ptr>):
+    %conventions:llvm<ptr> = g.global [@conventions]
+    %plain:llvm<ptr> = g.global [@plain]
+    %fast:llvm<ptr> = g.global [@fast]
+    %direct:llvm<i32>, %1:state = g.call [calling_convention=8, function_type=llvm<"i32 (i32)">] %fast, %a, %0
+    %tail:llvm<i32>, %2:state = g.call [calling_convention=8, function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %fast, %direct, %1
+    %3:state = g.call [calling_convention=64, function_type=llvm<"void (i32)">] %fp, %tail, %2
+    %4:state = g.call [calling_convention=1023, function_type=llvm<"void ()">] %fp, %3
+    %5:state = g.call [function_type=llvm<"void ()">, tail_kind=$g.tail_call.notail] %plain, %4
+    %last:llvm<i32>, %6:state = g.call [calling_convention=8, function_type=llvm<"i32 (i32, ptr)">, tail_kind=$g.tail_call.musttail] %conventions, %a, %fp, %5
+    g.return
+    > ^exit %6, %last
+  ^exit(%7:state, %8:llvm<i32>):
+}
+func @forwarding {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %variadic:llvm<ptr> = g.global [@variadic]
+    %1:state = g.call [forwards_variadic_arguments=true, function_type=llvm<"void (ptr, ...)">, tail_kind=$g.tail_call.musttail] %variadic, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @other_space {
+  ^entry(%0:state, %fp:llvm<ptr addrspace(1)>):
+    %1:state = g.call [function_type=llvm<"void ()">] %fp, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @inline_asm {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.inline_asm_call [asm_string=bytes("6e6f70"), constraints=bytes(""), function_type=llvm<"void ()">] %0
+    %swapped:llvm<i32>, %2:state = g.inline_asm_call [asm_string=bytes("6273776170202430"), constraints=bytes("3d722c72"), function_type=llvm<"i32 (i32)">] %x, %1
+    %3:state = g.inline_asm_call [align_stack=true, asm_string=bytes("696e7433"), can_unwind=true, constraints=bytes("7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"void ()">, intel_dialect=true, side_effects=true] %2
+    g.return
+    > ^exit %3, %swapped
+  ^exit(%4:state, %5:llvm<i32>):
+}
+func @bundles {
+  ^entry(%0:state, %x:llvm<i32>, %p:llvm<ptr>):
+    %1:llvm<metadata> = g.metadata_as_value
+    %2:llvm<i64> = g.iconst [8]
+    %3:llvm<i1> = g.iconst [1]
+    %4:llvm<i32> = g.iconst [1]
+    %plain:llvm<ptr> = g.global [@plain]
+    %5:state = g.call [bundles=(OperandBundle(tag=bytes("64656f7074"), start=1, end=3)), function_type=llvm<"void ()">, num_arguments=0] %plain, %x, %p, %0
+    %6:state = g.call [bundles=(OperandBundle(tag=bytes("64656f7074"), start=1, end=1), OperandBundle(tag=bytes("6f74686572"), start=1, end=2)), function_type=llvm<"void ()">, num_arguments=0] %plain, %4, %5
+    %7:state = g.builtin_call [bundles=(OperandBundle(tag=bytes("616c69676e"), start=1, end=3), OperandBundle(tag=bytes("6e6f6e6e756c6c"), start=3, end=4)), callee_name="llvm.assume", function_type=llvm<"void (i1)">, num_arguments=1] %3, %p, %2, %p, %6
+    %8:state = g.call [attributes=(Attribute(name="nounwind", argument=null, is_string=false)), bundles=(OperandBundle(tag=bytes("746167676564"), start=1, end=2)), function_type=llvm<"void ()">, num_arguments=0] %plain, %1, %7
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+func @metadata_operands {
+  ^entry(%0:state, %x:llvm<i32>, %f:llvm<float>):
+    %1:llvm<metadata> = g.metadata_as_value
+    %2:llvm<metadata> = g.metadata_as_value
+    %3:llvm<float> = g.fconst [0x1p+0]
+    %4:llvm<metadata> = g.metadata_as_value
+    %5:llvm<metadata> = g.metadata_as_value
+    %6:llvm<i32> = g.iconst [7]
+    %7:llvm<metadata> = g.metadata_as_value %6
+    %8:llvm<metadata> = g.metadata_as_value
+    %9:llvm<metadata> = g.metadata_as_value
+    %10:llvm<metadata> = g.metadata_as_value
+    %11:llvm<i32> = g.iconst [1]
+    %12:llvm<metadata> = g.metadata_as_value
+    %13:llvm<metadata> = g.metadata_as_value
+    %14:llvm<metadata> = g.metadata_as_value %later
+    g.builtin_call [callee_name="llvm.dbg.value", function_type=llvm<"void (metadata, metadata, metadata)">] %14, %13, %12
+    %later:llvm<i32> = g.add %x, %11
+    g.builtin_call [callee_name="llvm.dbg.value", function_type=llvm<"void (metadata, metadata, metadata)">] %10, %9, %8
+    g.builtin_call [callee_name="llvm.dbg.value", function_type=llvm<"void (metadata, metadata, metadata)">] %7, %5, %4
+    %sum:llvm<float>, %15:state = g.builtin_call [callee_name="llvm.experimental.constrained.fadd.f32", function_type=llvm<"float (float, float, metadata, metadata)">] %f, %3, %2, %1, %0
+    g.return
+    > ^exit %15, %sum
+  ^exit(%16:state, %17:llvm<float>):
+}
+func @undeclared_intrinsics {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i64>, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [2]
+    %2:llvm<i32> = g.iconst [1]
+    %3:state = g.arbitrary [state]
+    %small:llvm<i32>, %4:state = g.builtin_call [callee_name="llvm.umax.i32", function_type=llvm<"i32 (i32, i32)">] %a, %2, %3
+    %large:llvm<i64>, %5:state = g.builtin_call [callee_name="llvm.umax.i64", function_type=llvm<"i64 (i64, i64)">] %b, %1, %3
+    %6:state = g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (ptr)">] %p, %0
+    g.return
+    > ^exit %6, %large
+  ^exit(%7:state, %8:llvm<i64>):
+}

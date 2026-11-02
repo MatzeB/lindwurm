@@ -1,0 +1,233 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p:64:64-i64:64-n8:16:32:64-S128"
+data {
+declare i32 @puts(ptr)
+declare i32 @first_greater(ptr, i32, i32)
+declare i32 @first_less(ptr, ptr)
+declare i32 @stored_too(ptr, ptr, ptr)
+declare i32 @sub_in_between(i32, i32, i32)
+declare i32 @call_or_compare(i32, i32)
+declare i32 @compare_then_call(i32, i32)
+@bytes = private constant [8 x i8] c"abcabd\FF\01"
+@words_a = private constant [2 x i32] [i32 5, i32 7]
+@words_b = private constant [2 x i32] [i32 5, i32 9]
+@words_negative = private constant [2 x i32] [i32 -3, i32 0]
+@words_two = private constant [2 x i32] [i32 2, i32 0]
+@greater_third_name = private constant [14 x i8] c"greater_third\00"
+@less_third_name = private constant [11 x i8] c"less_third\00"
+@greater_first_name = private constant [14 x i8] c"greater_first\00"
+@less_first_name = private constant [11 x i8] c"less_first\00"
+@same_name = private constant [5 x i8] c"same\00"
+@unsigned_name = private constant [9 x i8] c"unsigned\00"
+@unsigned_less_name = private constant [14 x i8] c"unsigned_less\00"
+@less_second_name = private constant [12 x i8] c"less_second\00"
+@not_less_second_name = private constant [16 x i8] c"not_less_second\00"
+@negative_name = private constant [9 x i8] c"negative\00"
+@positive_name = private constant [9 x i8] c"positive\00"
+@stored_greater_name = private constant [15 x i8] c"stored_greater\00"
+@stored_value_name = private constant [13 x i8] c"stored_value\00"
+@stored_same_name = private constant [12 x i8] c"stored_same\00"
+@sub_taken_name = private constant [10 x i8] c"sub_taken\00"
+@sub_kept_name = private constant [9 x i8] c"sub_kept\00"
+@sub_equal_name = private constant [10 x i8] c"sub_equal\00"
+@called_name = private constant [7 x i8] c"called\00"
+@greater_name = private constant [8 x i8] c"greater\00"
+@not_greater_name = private constant [12 x i8] c"not_greater\00"
+@call_same_name = private constant [10 x i8] c"call_same\00"
+@call_greater_name = private constant [13 x i8] c"call_greater\00"
+@call_less_name = private constant [10 x i8] c"call_less\00"
+declare i32 @check(ptr, i1, i32)
+declare i32 @main()
+}
+g = import generic
+func @check {
+  ^entry(%0:state, %name:llvm<ptr>, %ok:llvm<i1>, %failures:llvm<i32>):
+    %1:llvm<i32> = g.iconst [1]
+    %puts:llvm<ptr> = g.global [@puts]
+    g.br [probabilities=(0x40000000, 0x40000000)] %ok
+    > ^pass %0
+    > ^fail %0
+  ^fail(%2:state):
+    %unused:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (ptr)">] %puts, %name, %2
+    %next:llvm<i32> = g.add %failures, %1
+    g.return
+    > ^exit %3, %next
+  ^pass(%4:state):
+    g.return
+    > ^exit %4, %failures
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @main {
+  ^entry(%0:state):
+    %call_less_name:llvm<ptr> = g.global [@call_less_name]
+    %1:llvm<i32> = g.iconst [1]
+    %2:llvm<i32> = g.iconst [4]
+    %3:llvm<i32> = g.iconst [3]
+    %call_greater_name:llvm<ptr> = g.global [@call_greater_name]
+    %4:llvm<i32> = g.iconst [4]
+    %5:llvm<i32> = g.iconst [4]
+    %6:llvm<i32> = g.iconst [5]
+    %call_same_name:llvm<ptr> = g.global [@call_same_name]
+    %7:llvm<i32> = g.iconst [7]
+    %8:llvm<i32> = g.iconst [4]
+    %9:llvm<i32> = g.iconst [4]
+    %compare_then_call:llvm<ptr> = g.global [@compare_then_call]
+    %not_greater_name:llvm<ptr> = g.global [@not_greater_name]
+    %10:llvm<i32> = g.iconst [0]
+    %11:llvm<i32> = g.iconst [4]
+    %12:llvm<i32> = g.iconst [-5]
+    %greater_name:llvm<ptr> = g.global [@greater_name]
+    %13:llvm<i32> = g.iconst [1]
+    %14:llvm<i32> = g.iconst [4]
+    %15:llvm<i32> = g.iconst [5]
+    %called_name:llvm<ptr> = g.global [@called_name]
+    %16:llvm<i32> = g.iconst [14]
+    %17:llvm<i32> = g.iconst [4]
+    %18:llvm<i32> = g.iconst [4]
+    %call_or_compare:llvm<ptr> = g.global [@call_or_compare]
+    %sub_equal_name:llvm<ptr> = g.global [@sub_equal_name]
+    %19:llvm<i32> = g.iconst [0]
+    %20:llvm<i32> = g.iconst [10]
+    %21:llvm<i32> = g.iconst [2]
+    %22:llvm<i32> = g.iconst [2]
+    %sub_kept_name:llvm<ptr> = g.global [@sub_kept_name]
+    %23:llvm<i32> = g.iconst [10]
+    %24:llvm<i32> = g.iconst [10]
+    %25:llvm<i32> = g.iconst [2]
+    %26:llvm<i32> = g.iconst [3]
+    %sub_taken_name:llvm<ptr> = g.global [@sub_taken_name]
+    %27:llvm<i32> = g.iconst [9]
+    %28:llvm<i32> = g.iconst [10]
+    %29:llvm<i32> = g.iconst [2]
+    %30:llvm<i32> = g.iconst [1]
+    %sub_in_between:llvm<ptr> = g.global [@sub_in_between]
+    %stored_same_name:llvm<ptr> = g.global [@stored_same_name]
+    %31:llvm<i32> = g.iconst [2]
+    %stored_value_name:llvm<ptr> = g.global [@stored_value_name]
+    %32:llvm<i32> = g.iconst [7]
+    %stored_greater_name:llvm<ptr> = g.global [@stored_greater_name]
+    %33:llvm<i32> = g.iconst [1]
+    %34:llvm<ptr> = g.constant [constant="ptr getelementptr (i32, ptr @words_a, i64 1)"]
+    %stored_too:llvm<ptr> = g.global [@stored_too]
+    %35:llvm<i32> = g.iconst [0]
+    %36:llvm<i32> = g.iconst [1]
+    %positive_name:llvm<ptr> = g.global [@positive_name]
+    %37:llvm<i32> = g.iconst [1]
+    %negative_name:llvm<ptr> = g.global [@negative_name]
+    %38:llvm<i32> = g.iconst [-1]
+    %words_two:llvm<ptr> = g.global [@words_two]
+    %words_negative:llvm<ptr> = g.global [@words_negative]
+    %not_less_second_name:llvm<ptr> = g.global [@not_less_second_name]
+    %39:llvm<i32> = g.iconst [0]
+    %less_second_name:llvm<ptr> = g.global [@less_second_name]
+    %40:llvm<i32> = g.iconst [1]
+    %words_b:llvm<ptr> = g.global [@words_b]
+    %words_a:llvm<ptr> = g.global [@words_a]
+    %first_less:llvm<ptr> = g.global [@first_less]
+    %unsigned_less_name:llvm<ptr> = g.global [@unsigned_less_name]
+    %41:llvm<i32> = g.iconst [0]
+    %42:llvm<i32> = g.iconst [6]
+    %43:llvm<i32> = g.iconst [7]
+    %unsigned_name:llvm<ptr> = g.global [@unsigned_name]
+    %44:llvm<i32> = g.iconst [1]
+    %45:llvm<i32> = g.iconst [7]
+    %46:llvm<i32> = g.iconst [6]
+    %same_name:llvm<ptr> = g.global [@same_name]
+    %47:llvm<i32> = g.iconst [0]
+    %48:llvm<i32> = g.iconst [0]
+    %49:llvm<i32> = g.iconst [0]
+    %less_first_name:llvm<ptr> = g.global [@less_first_name]
+    %50:llvm<i32> = g.iconst [0]
+    %51:llvm<i32> = g.iconst [1]
+    %52:llvm<i32> = g.iconst [0]
+    %greater_first_name:llvm<ptr> = g.global [@greater_first_name]
+    %53:llvm<i32> = g.iconst [1]
+    %54:llvm<i32> = g.iconst [0]
+    %55:llvm<i32> = g.iconst [1]
+    %less_third_name:llvm<ptr> = g.global [@less_third_name]
+    %56:llvm<i32> = g.iconst [1]
+    %57:llvm<i32> = g.iconst [0]
+    %58:llvm<i32> = g.iconst [3]
+    %59:llvm<i32> = g.iconst [0]
+    %greater_third_name:llvm<ptr> = g.global [@greater_third_name]
+    %check:llvm<ptr> = g.global [@check]
+    %60:llvm<i32> = g.iconst [0]
+    %61:llvm<i32> = g.iconst [3]
+    %62:llvm<i32> = g.iconst [0]
+    %bytes:llvm<ptr> = g.global [@bytes]
+    %first_greater:llvm<ptr> = g.global [@first_greater]
+    %r0:llvm<i32>, %63:state = g.call [function_type=llvm<"i32 (ptr, i32, i32)">] %first_greater, %bytes, %62, %61, %0
+    %c0:llvm<i1> = g.icmp [pred=$g.eq] %r0, %60
+    %f0:llvm<i32>, %64:state = g.call [function_type=llvm<"i32 (ptr, i1, i32)">] %check, %greater_third_name, %c0, %59, %63
+    %r1:llvm<i32>, %65:state = g.call [function_type=llvm<"i32 (ptr, i32, i32)">] %first_greater, %bytes, %58, %57, %64
+    %c1:llvm<i1> = g.icmp [pred=$g.eq] %r1, %56
+    %f1:llvm<i32>, %66:state = g.call [function_type=llvm<"i32 (ptr, i1, i32)">] %check, %less_third_name, %c1, %f0, %65
+    %r2:llvm<i32>, %67:state = g.call [function_type=llvm<"i32 (ptr, i32, i32)">] %first_greater, %bytes, %55, %54, %66
+    %c2:llvm<i1> = g.icmp [pred=$g.eq] %r2, %53
+    %f2:llvm<i32>, %68:state = g.call [function_type=llvm<"i32 (ptr, i1, i32)">] %check, %greater_first_name, %c2, %f1, %67
+    %r3:llvm<i32>, %69:state = g.call [function_type=llvm<"i32 (ptr, i32, i32)">] %first_greater, %bytes, %52, %51, %68
+    %c3:llvm<i1> = g.icmp [pred=$g.eq] %r3, %50
+    %f3:llvm<i32>, %70:state = g.call [function_type=llvm<"i32 (ptr, i1, i32)">] %check, %less_first_name, %c3, %f2, %69
+    %r4:llvm<i32>, %71:state = g.call [function_type=llvm<"i32 (ptr, i32, i32)">] %first_greater, %bytes, %49, %48, %70
+    %c4:llvm<i1> = g.icmp [pred=$g.eq] %r4, %47
+    %f4:llvm<i32>, %72:state = g.call [function_type=llvm<"i32 (ptr, i1, i32)">] %check, %same_name, %c4, %f3, %71
+    %r5:llvm<i32>, %73:state = g.call [function_type=llvm<"i32 (ptr, i32, i32)">] %first_greater, %bytes, %46, %45, %72
+    %c5:llvm<i1> = g.icmp [pred=$g.eq] %r5, %44
+    %f5:llvm<i32>, %74:state = g.call [function_type=llvm<"i32 (ptr, i1, i32)">] %check, %unsigned_name, %c5, %f4, %73
+    %r6:llvm<i32>, %75:state = g.call [function_type=llvm<"i32 (ptr, i32, i32)">] %first_greater, %bytes, %43, %42, %74
+    %c6:llvm<i1> = g.icmp [pred=$g.eq] %r6, %41
+    %f6:llvm<i32>, %76:state = g.call [function_type=llvm<"i32 (ptr, i1, i32)">] %check, %unsigned_less_name, %c6, %f5, %75
+    %r7:llvm<i32>, %77:state = g.call [function_type=llvm<"i32 (ptr, ptr)">] %first_less, %words_a, %words_b, %76
+    %c7:llvm<i1> = g.icmp [pred=$g.eq] %r7, %40
+    %f7:llvm<i32>, %78:state = g.call [function_type=llvm<"i32 (ptr, i1, i32)">] %check, %less_second_name, %c7, %f6, %77
+    %r8:llvm<i32>, %79:state = g.call [function_type=llvm<"i32 (ptr, ptr)">] %first_less, %words_b, %words_a, %78
+    %c8:llvm<i1> = g.icmp [pred=$g.eq] %r8, %39
+    %f8:llvm<i32>, %80:state = g.call [function_type=llvm<"i32 (ptr, i1, i32)">] %check, %not_less_second_name, %c8, %f7, %79
+    %r9:llvm<i32>, %81:state = g.call [function_type=llvm<"i32 (ptr, ptr)">] %first_less, %words_negative, %words_two, %80
+    %c9:llvm<i1> = g.icmp [pred=$g.eq] %r9, %38
+    %f9:llvm<i32>, %82:state = g.call [function_type=llvm<"i32 (ptr, i1, i32)">] %check, %negative_name, %c9, %f8, %81
+    %r10:llvm<i32>, %83:state = g.call [function_type=llvm<"i32 (ptr, ptr)">] %first_less, %words_two, %words_negative, %82
+    %c10:llvm<i1> = g.icmp [pred=$g.eq] %r10, %37
+    %f10:llvm<i32>, %84:state = g.call [function_type=llvm<"i32 (ptr, i1, i32)">] %check, %positive_name, %c10, %f9, %83
+    %out:llvm<ptr> = g.alloca [align=4, allocated_type=llvm<i32>] %36
+    %85:state = g.store [align=4] %35, %out, %84
+    %r11:llvm<i32>, %86:state = g.call [function_type=llvm<"i32 (ptr, ptr, ptr)">] %stored_too, %34, %words_b, %out, %85
+    %c11:llvm<i1> = g.icmp [pred=$g.eq] %r11, %33
+    %f11:llvm<i32>, %87:state = g.call [function_type=llvm<"i32 (ptr, i1, i32)">] %check, %stored_greater_name, %c11, %f10, %86
+    %stored:llvm<i32>, %88:state = g.load [align=4] %out, %87
+    %c12:llvm<i1> = g.icmp [pred=$g.eq] %stored, %32
+    %f12:llvm<i32>, %89:state = g.call [function_type=llvm<"i32 (ptr, i1, i32)">] %check, %stored_value_name, %c12, %f11, %88
+    %r13:llvm<i32>, %90:state = g.call [function_type=llvm<"i32 (ptr, ptr, ptr)">] %stored_too, %words_a, %words_b, %out, %89
+    %c13:llvm<i1> = g.icmp [pred=$g.eq] %r13, %31
+    %f13:llvm<i32>, %91:state = g.call [function_type=llvm<"i32 (ptr, i1, i32)">] %check, %stored_same_name, %c13, %f12, %90
+    %r14:llvm<i32>, %92:state = g.call [function_type=llvm<"i32 (i32, i32, i32)">] %sub_in_between, %30, %29, %28, %91
+    %c14:llvm<i1> = g.icmp [pred=$g.eq] %r14, %27
+    %f14:llvm<i32>, %93:state = g.call [function_type=llvm<"i32 (ptr, i1, i32)">] %check, %sub_taken_name, %c14, %f13, %92
+    %r15:llvm<i32>, %94:state = g.call [function_type=llvm<"i32 (i32, i32, i32)">] %sub_in_between, %26, %25, %24, %93
+    %c15:llvm<i1> = g.icmp [pred=$g.eq] %r15, %23
+    %f15:llvm<i32>, %95:state = g.call [function_type=llvm<"i32 (ptr, i1, i32)">] %check, %sub_kept_name, %c15, %f14, %94
+    %r16:llvm<i32>, %96:state = g.call [function_type=llvm<"i32 (i32, i32, i32)">] %sub_in_between, %22, %21, %20, %95
+    %c16:llvm<i1> = g.icmp [pred=$g.eq] %r16, %19
+    %f16:llvm<i32>, %97:state = g.call [function_type=llvm<"i32 (ptr, i1, i32)">] %check, %sub_equal_name, %c16, %f15, %96
+    %r17:llvm<i32>, %98:state = g.call [function_type=llvm<"i32 (i32, i32)">] %call_or_compare, %18, %17, %97
+    %c17:llvm<i1> = g.icmp [pred=$g.eq] %r17, %16
+    %f17:llvm<i32>, %99:state = g.call [function_type=llvm<"i32 (ptr, i1, i32)">] %check, %called_name, %c17, %f16, %98
+    %r18:llvm<i32>, %100:state = g.call [function_type=llvm<"i32 (i32, i32)">] %call_or_compare, %15, %14, %99
+    %c18:llvm<i1> = g.icmp [pred=$g.eq] %r18, %13
+    %f18:llvm<i32>, %101:state = g.call [function_type=llvm<"i32 (ptr, i1, i32)">] %check, %greater_name, %c18, %f17, %100
+    %r19:llvm<i32>, %102:state = g.call [function_type=llvm<"i32 (i32, i32)">] %call_or_compare, %12, %11, %101
+    %c19:llvm<i1> = g.icmp [pred=$g.eq] %r19, %10
+    %f19:llvm<i32>, %103:state = g.call [function_type=llvm<"i32 (ptr, i1, i32)">] %check, %not_greater_name, %c19, %f18, %102
+    %r20:llvm<i32>, %104:state = g.call [function_type=llvm<"i32 (i32, i32)">] %compare_then_call, %9, %8, %103
+    %c20:llvm<i1> = g.icmp [pred=$g.eq] %r20, %7
+    %f20:llvm<i32>, %105:state = g.call [function_type=llvm<"i32 (ptr, i1, i32)">] %check, %call_same_name, %c20, %f19, %104
+    %r21:llvm<i32>, %106:state = g.call [function_type=llvm<"i32 (i32, i32)">] %compare_then_call, %6, %5, %105
+    %c21:llvm<i1> = g.icmp [pred=$g.eq] %r21, %4
+    %f21:llvm<i32>, %107:state = g.call [function_type=llvm<"i32 (ptr, i1, i32)">] %check, %call_greater_name, %c21, %f20, %106
+    %r22:llvm<i32>, %108:state = g.call [function_type=llvm<"i32 (i32, i32)">] %compare_then_call, %3, %2, %107
+    %c22:llvm<i1> = g.icmp [pred=$g.eq] %r22, %1
+    %f22:llvm<i32>, %109:state = g.call [function_type=llvm<"i32 (ptr, i1, i32)">] %check, %call_less_name, %c22, %f21, %108
+    g.return
+    > ^exit %109, %f22
+  ^exit(%110:state, %111:llvm<i32>):
+}

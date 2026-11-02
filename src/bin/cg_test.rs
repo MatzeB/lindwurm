@@ -1,42 +1,30 @@
 //! `cg_test [options] input.{ll,mi}`: the Rust counterpart of Python's `cg_test.py` for the
-//! stages that are ported. LLVM input is strength-reduced and transferred to generic MIR;
-//! MIR input is parsed, verified and printed.
-use llparse::isel::llvm2mir::{self, Options};
-use llparse::llvm_ir::DataLayout;
-use llparse::llvm_print::ValuePrinter;
-use llparse::{llvm_parse, llvm_passes, mir};
-
-const STAGES: [&str; 2] = [
-    "x86.strength_reduction.x86_strength_reduce",
-    "isel.llvm2mir.llvm2mir",
-];
-const DEFAULT_TRIPLE: &str = "x86_64-unknown-linux-gnu";
-const DEFAULT_DATA_LAYOUT: &str =
-    "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128";
+//! stages that are ported (see `llparse::driver`). LLVM input is strength-reduced and
+//! transferred to generic MIR; MIR input is parsed, verified and printed. Options of a
+//! `// RUN:` header in the input are applied first; explicit options override them.
+use llparse::driver::{self, Options, STAGES};
 
 struct Arguments {
     input: String,
     output: Option<String>,
-    function: Option<String>,
-    stop_after: Option<String>,
+    options: Options,
 }
 
-fn parse_arguments() -> Result<Option<Arguments>, String> {
+fn parse_arguments(
+    args: Vec<String>,
+    text_of: impl Fn(&str) -> String,
+) -> Result<Option<Arguments>, String> {
     let mut input = None;
-    let (mut output, mut function, mut stop_after) = (None, None, None);
-    let mut args = std::env::args().skip(1);
-    while let Some(arg) = args.next() {
+    let mut output = None;
+    let mut function = None;
+    let mut selection_args = Vec::new();
+    let mut iter = args.into_iter();
+    while let Some(arg) = iter.next() {
         let (name, inline) = match arg.split_once('=') {
             Some((name, value)) if name.starts_with("--") => {
                 (name.to_string(), Some(value.to_string()))
             }
             _ => (arg.clone(), None),
-        };
-        let mut value = |what: &str| {
-            inline
-                .clone()
-                .or_else(|| args.next())
-                .ok_or_else(|| format!("{what} requires a value"))
         };
         match name.as_str() {
             "--list-passes" => {
@@ -45,9 +33,27 @@ fn parse_arguments() -> Result<Option<Arguments>, String> {
                 }
                 return Ok(None);
             }
-            "-o" | "--output" => output = Some(value("--output")?),
-            "--function" => function = Some(value("--function")?),
-            "--stop-after" => stop_after = Some(value("--stop-after")?),
+            "-o" | "--output" => {
+                output = Some(
+                    inline
+                        .or_else(|| iter.next())
+                        .ok_or("--output requires a value")?,
+                );
+            }
+            "--function" => {
+                function = Some(
+                    inline
+                        .or_else(|| iter.next())
+                        .ok_or("--function requires a value")?,
+                );
+            }
+            "--stop-before" | "--stop-after" | "--start-before" | "--start-after"
+            | "--run-pass" => {
+                selection_args.push(arg.clone());
+                if inline.is_none() {
+                    selection_args.push(iter.next().ok_or(format!("{name} requires a value"))?);
+                }
+            }
             _ if name.starts_with('-') && name != "-" => {
                 return Err(format!("unknown option {name}"));
             }
@@ -55,88 +61,45 @@ fn parse_arguments() -> Result<Option<Arguments>, String> {
             _ => return Err("only one input file is supported".into()),
         }
     }
-    let input =
-        input.ok_or("usage: cg_test [--function NAME] [--stop-after PASS] [-o FILE] input")?;
+    let input = input.ok_or(
+        "usage: cg_test [--function NAME] [--stop-after PASS] [--run-pass=PASSES] [-o FILE] input",
+    )?;
+    let mut options = Options {
+        function,
+        ..Options::default()
+    };
+    // The header's options first, so that explicit ones replace them.
+    let header = driver::header_options(&text_of(&input)).map_err(|e| e.to_string())?;
+    let mut selection = driver::Selection::default();
+    let leftover = driver::parse_selection(&header, &mut selection).map_err(|e| e.to_string())?;
+    if !leftover.is_empty() {
+        return Err(format!("unsupported RUN options: {}", leftover.join(" ")));
+    }
+    let explicit = driver::Selection::default();
+    let mut explicit_selection = explicit;
+    driver::parse_selection(&selection_args, &mut explicit_selection).map_err(|e| e.to_string())?;
+    // Any explicit run list or start option replaces the header's pass selection.
+    let any_explicit = explicit_selection.run_pass.is_some()
+        || explicit_selection.start_before.is_some()
+        || explicit_selection.start_after.is_some()
+        || explicit_selection.stop_before.is_some()
+        || explicit_selection.stop_after.is_some();
+    options.selection = if any_explicit {
+        explicit_selection
+    } else {
+        selection
+    };
     Ok(Some(Arguments {
         input,
         output,
-        function,
-        stop_after,
+        options,
     }))
 }
 
-fn run(arguments: &Arguments) -> Result<String, Box<dyn std::error::Error>> {
-    let text = std::fs::read_to_string(&arguments.input)?;
-    if arguments.input.ends_with(".mi") {
-        let module = mir::parse_file(&text)?;
-        if let Some(error) = module.verify().first() {
-            return Err(format!("verification failed: {}", error.message).into());
-        }
-        return Ok(mir::print_file(&module));
-    }
-    let mut llvm = llvm_parse::parse_module_with_options(
-        &text,
-        // Python keeps intrinsic declarations as written.
-        llvm_parse::ParseOptions {
-            llvm_intrinsic_attributes: false,
-            python_declarations: true,
-            ..Default::default()
-        },
-    )?;
-    let layout = DataLayout::for_module_with_default(&llvm, llvm_passes::x86_default_data_layout());
-    let targets: Vec<_> = llvm
-        .functions()
-        .filter(|(_, f)| !f.declaration)
-        .filter(|(_, f)| {
-            arguments
-                .function
-                .as_deref()
-                .is_none_or(|name| llvm.name(f.value).ok().flatten().unwrap_or("") == name)
-        })
-        .map(|(id, _)| id)
-        .collect();
-    if let Some(name) = &arguments.function
-        && targets.is_empty()
-    {
-        return Err(format!("no definition of @{name}").into());
-    }
-    for &function in &targets {
-        let before = llvm_passes::snapshot_values(&llvm, function)?;
-        llvm_passes::x86_strength_reduce_with_layout(&mut llvm, function, &layout)?;
-        llvm_passes::uniquify_new_names(&mut llvm, function, &before)?;
-    }
-    if arguments.stop_after.as_deref() == Some(STAGES[0]) {
-        return Ok(llparse::llvm_print::print_module(&llvm)?);
-    }
-    let triple = llvm.target_triple().map_or_else(
-        || DEFAULT_TRIPLE.to_string(),
-        |t| String::from_utf8_lossy(t).into_owned(),
-    );
-    let data_layout = llvm
-        .target_data_layout_text()
-        .map_or_else(|| DEFAULT_DATA_LAYOUT.to_string(), str::to_string);
-    let mut module = mir::Module::new(mir::MIRTarget {
-        triple,
-        data_layout,
-    });
-    let printer = ValuePrinter::new(&llvm)?;
-    let roots = llvm2mir::llvm_references(&llvm, &targets)?;
-    let data = llparse::llvm_print::print_data(&llvm, &roots)?;
-    if !data.is_empty() {
-        module.data_blocks.push(mir::DataBlock {
-            line: 0,
-            text: data,
-            closed: true,
-        });
-    }
-    for function in targets {
-        llvm2mir::llvm2mir(&llvm, &printer, function, &mut module, &Options::default())?;
-    }
-    Ok(mir::print_file(&module))
-}
-
 fn main() {
-    let arguments = match parse_arguments() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let read = |path: &str| std::fs::read_to_string(path).unwrap_or_default();
+    let arguments = match parse_arguments(args, read) {
         Ok(Some(arguments)) => arguments,
         Ok(None) => return,
         Err(message) => {
@@ -144,7 +107,14 @@ fn main() {
             std::process::exit(2);
         }
     };
-    match run(&arguments) {
+    let text = match std::fs::read_to_string(&arguments.input) {
+        Ok(text) => text,
+        Err(error) => {
+            eprintln!("cg_test: {}: {error}", arguments.input);
+            std::process::exit(2);
+        }
+    };
+    match driver::compile(&arguments.input, &text, &arguments.options) {
         Ok(text) => match &arguments.output {
             Some(path) if path != "-" => std::fs::write(path, text).expect("writable output"),
             _ => print!("{text}"),

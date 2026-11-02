@@ -1,0 +1,19 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @add_am(i32, ptr, i64)
+}
+g = import generic
+func @add_am {
+  ^entry(%0:state, %x:llvm<i32>, %p:llvm<ptr>, %idx:llvm<i64>):
+    %1:llvm<i64> = g.iconst [2]
+    %addr:llvm<i64> = g.ptrtoint %p
+    %shl:llvm<i64> = g.shl %idx, %1
+    %add:llvm<i64> = g.add %addr, %shl
+    %addr_p:llvm<ptr> = g.inttoptr %add
+    %v:llvm<i32>, %2:state = g.load [align=4] %addr_p, %0
+    %res:llvm<i32> = g.add %x, %v
+    g.return
+    > ^exit %2, %res
+  ^exit(%3:state, %4:llvm<i32>):
+}

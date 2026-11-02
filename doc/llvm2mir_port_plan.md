@@ -46,3 +46,33 @@ the difference is in the commit message.
 
 LLVM types and constants stay canonical text in MIR (`Type::Llvm`, `DataValue`), as decided
 in the generic MIR plan; the llvm_print type and constant printers produce them.
+
+## Status
+
+The transfer, the driver (`llparse::driver`, binary `cg_test`) and the data block are done for
+the cases of the test corpus: `scripts/llvm2mir_compare.py WORKDIR` reports 476 of 510 `.ll`
+inputs byte-identical to Python's `--stop-after=isel.llvm2mir.llvm2mir` output, 2 equal up to
+value names, 28 different, and 4 that the LLVM reader rejects (they are not valid for it).
+`tests/llvm2mir_golden.rs` keeps 20 of them (chosen to cover every operation and property) as
+regression tests; `tests/driver.rs` covers pass selection and RUN headers.
+
+What the 28 differences are:
+
+- **Shared constants.** Python's LSR makes one `ConstantInt` and uses it in several operands,
+  where the reader (and ours) makes one per use; MIR gets one `g.iconst` per object. The Rust
+  module interns literal constants, so identity is lost. 20 files.
+- **Intrinsic tables.** Python's table of intrinsic attributes (newer LLVM) knows
+  `llvm.pdep`, `llvm.experimental.cttz.elts` and about 40 others that ours does not
+  (`src/llvm_ir/intrinsic_attributes/generated.rs`); calls of those are state-free in Python.
+- Python-only counters in LSR (`loop.termcond`, `later`, `pc.next` names) that the Rust LSR
+  does not reproduce.
+
+Python's declarations are kept as written (`ParseOptions::python_declarations`): no `immarg`
+markers or default attributes added, no refresh of the memory intrinsics' attributes. LSR
+names are made unique after the pipeline in creation order, as Python's `Namer` does
+(`llvm_passes::uniquify_new_names`), and a byte-offset add made by a pass is marked
+(`GepProperties::ptr_add`) so that it becomes `g.ptr_add`, where an `i8` GEP of the input stays
+`g.gep`.
+
+Not yet: `--check`/`--update` with the output blocks of `mir/output_blocks.py` (no `.mi` test
+can run before the passes after `llvm2mir` exist), MIR passes, the stages after `llvm2mir`.

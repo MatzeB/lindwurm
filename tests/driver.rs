@@ -1,0 +1,85 @@
+use llparse::driver::{self, Options, Selection};
+
+const ABS: &str = "define i32 @abs(i32 %x) {\n  %neg = sub i32 0, %x\n  %lt = icmp slt i32 %x, 0\n  %result = select i1 %lt, i32 %neg, i32 %x\n  ret i32 %result\n}\n";
+
+#[test]
+fn passes_resolve_by_qualified_name_or_unique_leaf() {
+    assert_eq!(
+        driver::resolve_stage("llvm2mir").unwrap(),
+        "isel.llvm2mir.llvm2mir"
+    );
+    assert_eq!(
+        driver::resolve_stage("x86.strength_reduction.x86_strength_reduce").unwrap(),
+        "x86.strength_reduction.x86_strength_reduce"
+    );
+    let error = driver::resolve_stage("x86_select_instructions").unwrap_err();
+    assert!(error.to_string().contains("not ported"), "{error}");
+}
+
+#[test]
+fn header_options_apply_before_explicit_ones() {
+    let header =
+        driver::header_options("// RUN: --stop-after=llvm2mir\n// RUN: --function f\nfunc @f {}\n")
+            .unwrap();
+    assert_eq!(header, ["--stop-after=llvm2mir", "--function", "f"]);
+    let mut selection = Selection::default();
+    let rest = driver::parse_selection(&header[..1], &mut selection).unwrap();
+    assert!(rest.is_empty());
+    assert_eq!(
+        selection.stop_after.as_deref(),
+        Some("isel.llvm2mir.llvm2mir")
+    );
+}
+
+#[test]
+fn llvm_stops_before_and_after_the_transfer() {
+    let stop = |name: &str, before: bool| {
+        let mut selection = Selection::default();
+        let name = Some(driver::resolve_stage(name).unwrap().to_string());
+        if before {
+            selection.stop_before = name;
+        } else {
+            selection.stop_after = name;
+        }
+        driver::compile_llvm(
+            ABS,
+            &Options {
+                selection,
+                ..Options::default()
+            },
+        )
+        .unwrap()
+    };
+    assert!(stop("llvm2mir", true).starts_with("define i32 @abs"));
+    assert!(stop("x86_strength_reduce", false).starts_with("define i32 @abs"));
+    let mir = stop("llvm2mir", false);
+    assert!(
+        mir.contains("func @abs {") && mir.contains("g.select"),
+        "{mir}"
+    );
+}
+
+#[test]
+fn mir_input_is_reprinted_and_selected_by_function() {
+    let mir = driver::compile_llvm(ABS, &Options::default()).unwrap();
+    let again = driver::compile("abs.mi", &mir, &Options::default()).unwrap();
+    assert_eq!(again, mir);
+    let missing = Options {
+        function: Some("other".into()),
+        ..Options::default()
+    };
+    assert!(driver::compile("abs.mi", &mir, &missing).is_err());
+    let passes = Options {
+        selection: Selection {
+            run_pass: Some(vec!["isel.llvm2mir.llvm2mir".into()]),
+            ..Selection::default()
+        },
+        ..Options::default()
+    };
+    assert!(
+        driver::compile("abs.mi", &mir, &passes)
+            .unwrap_err()
+            .to_string()
+            .contains("not ported")
+    );
+}

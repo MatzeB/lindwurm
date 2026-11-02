@@ -1,0 +1,253 @@
+//! The compilation driver: Python's `cg_test.py` for the stages that exist in Rust.
+//!
+//! The pipeline is the list of [`STAGES`]. LLVM input runs from the first stage on, up to a
+//! stop boundary; MIR input runs the passes its options select, none by default, which only
+//! parses, verifies and prints it. Stages after the last ported one are not known yet, and
+//! naming one is an error saying so.
+use crate::isel::llvm2mir::{self, Options as TransferOptions};
+use crate::llvm_ir::DataLayout;
+use crate::llvm_print::ValuePrinter;
+use crate::{llvm_parse, llvm_passes, mir};
+
+/// The qualified names of the ported stages, in pipeline order.
+pub const STAGES: [&str; 2] = [
+    "x86.strength_reduction.x86_strength_reduce",
+    "isel.llvm2mir.llvm2mir",
+];
+const DEFAULT_TRIPLE: &str = "x86_64-unknown-linux-gnu";
+const DEFAULT_DATA_LAYOUT: &str =
+    "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128";
+
+/// Why a run failed.
+#[derive(Debug)]
+pub struct DriverError(pub String);
+impl std::fmt::Display for DriverError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for DriverError {}
+type Result<T> = std::result::Result<T, DriverError>;
+fn fail<T>(message: impl Into<String>) -> Result<T> {
+    Err(DriverError(message.into()))
+}
+/// Any error of the stages, by its message.
+trait Context<T> {
+    fn ctx(self) -> Result<T>;
+}
+impl<T, E: std::fmt::Debug> Context<T> for std::result::Result<T, E> {
+    fn ctx(self) -> Result<T> {
+        self.map_err(|error| DriverError(format!("{error:?}")))
+    }
+}
+
+/// Which stages run, as the options of `cg_test.py` choose them.
+#[derive(Clone, Debug, Default)]
+pub struct Selection {
+    pub stop_before: Option<String>,
+    pub stop_after: Option<String>,
+    pub start_before: Option<String>,
+    pub start_after: Option<String>,
+    /// An exact list of passes for MIR input; `Some(vec![])` parses and prints only.
+    pub run_pass: Option<Vec<String>>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Options {
+    /// Only the definition of this function.
+    pub function: Option<String>,
+    pub selection: Selection,
+}
+
+/// The qualified name for a pass written as its qualified name or its unique leaf.
+pub fn resolve_stage(name: &str) -> Result<&'static str> {
+    if let Some(stage) = STAGES.iter().find(|s| **s == name) {
+        return Ok(stage);
+    }
+    let leaf: Vec<_> = STAGES
+        .iter()
+        .filter(|s| s.rsplit('.').next() == Some(name))
+        .collect();
+    match leaf.as_slice() {
+        [only] => Ok(only),
+        _ => fail(format!(
+            "unknown pass '{name}' (this driver runs {}; the later passes are not ported)",
+            STAGES.join(", ")
+        )),
+    }
+}
+
+/// Parse the options of a `// RUN:` header line, which are never a shell command.
+pub fn header_options(text: &str) -> Result<Vec<String>> {
+    let mut arguments = Vec::new();
+    for line in text.lines().filter_map(|l| l.strip_prefix("// RUN:")) {
+        arguments.extend(line.split_whitespace().map(str::to_string));
+    }
+    Ok(arguments)
+}
+
+/// Fill `selection` from `--name=value` style arguments; other arguments are returned.
+pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Result<Vec<String>> {
+    let mut rest = Vec::new();
+    let mut iter = arguments.iter();
+    while let Some(argument) = iter.next() {
+        let (name, inline) = match argument.split_once('=') {
+            Some((name, value)) if name.starts_with("--") => (name, Some(value.to_string())),
+            _ => (argument.as_str(), None),
+        };
+        let value = |iter: &mut std::slice::Iter<'_, String>| -> Result<String> {
+            match inline.clone().or_else(|| iter.next().cloned()) {
+                Some(v) => Ok(v),
+                None => fail(format!("{name} requires a value")),
+            }
+        };
+        match name {
+            "--stop-before" => {
+                selection.stop_before = Some(resolve_stage(&value(&mut iter)?)?.into())
+            }
+            "--stop-after" => {
+                selection.stop_after = Some(resolve_stage(&value(&mut iter)?)?.into())
+            }
+            "--start-before" => {
+                selection.start_before = Some(resolve_stage(&value(&mut iter)?)?.into())
+            }
+            "--start-after" => {
+                selection.start_after = Some(resolve_stage(&value(&mut iter)?)?.into())
+            }
+            "--run-pass" => {
+                let list = value(&mut iter)?;
+                let passes = list
+                    .split(',')
+                    .filter(|p| !p.is_empty())
+                    .map(|p| resolve_stage(p).map(str::to_string))
+                    .collect::<Result<Vec<_>>>()?;
+                selection.run_pass = Some(passes);
+            }
+            _ => rest.push(argument.clone()),
+        }
+    }
+    Ok(rest)
+}
+
+/// Compile LLVM IR text through the selected stages and print the result.
+pub fn compile_llvm(text: &str, options: &Options) -> Result<String> {
+    let selection = &options.selection;
+    if selection.run_pass.is_some() {
+        return fail("--run-pass takes MIR input");
+    }
+    let index = |name: &Option<String>| {
+        name.as_deref()
+            .and_then(|n| STAGES.iter().position(|s| *s == n))
+    };
+    // The stages that run: [first, last).
+    let first = index(&selection.start_before)
+        .or_else(|| index(&selection.start_after).map(|i| i + 1))
+        .unwrap_or(0);
+    let last = index(&selection.stop_before)
+        .or_else(|| index(&selection.stop_after).map(|i| i + 1))
+        .unwrap_or(STAGES.len());
+    if first > 0 {
+        return fail("starting in the middle of the pipeline takes MIR input");
+    }
+    let mut llvm = llvm_parse::parse_module_with_options(
+        text,
+        // Python keeps intrinsic declarations as written.
+        llvm_parse::ParseOptions {
+            llvm_intrinsic_attributes: false,
+            python_declarations: true,
+            ..Default::default()
+        },
+    )
+    .ctx()?;
+    let layout = DataLayout::for_module_with_default(&llvm, llvm_passes::x86_default_data_layout());
+    let targets: Vec<_> = llvm
+        .functions()
+        .filter(|(_, f)| !f.declaration)
+        .filter(|(_, f)| {
+            options
+                .function
+                .as_deref()
+                .is_none_or(|name| llvm.name(f.value).ok().flatten().unwrap_or("") == name)
+        })
+        .map(|(id, _)| id)
+        .collect();
+    if let Some(name) = &options.function
+        && targets.is_empty()
+    {
+        return fail(format!("no definition of @{name}"));
+    }
+    if last >= 1 {
+        for &function in &targets {
+            let before = llvm_passes::snapshot_values(&llvm, function).ctx()?;
+            llvm_passes::x86_strength_reduce_with_layout(&mut llvm, function, &layout).ctx()?;
+            llvm_passes::uniquify_new_names(&mut llvm, function, &before).ctx()?;
+        }
+    }
+    if last < 2 {
+        return crate::llvm_print::print_module(&llvm).ctx();
+    }
+    let triple = llvm.target_triple().map_or_else(
+        || DEFAULT_TRIPLE.to_string(),
+        |t| String::from_utf8_lossy(t).into_owned(),
+    );
+    let data_layout = llvm
+        .target_data_layout_text()
+        .map_or_else(|| DEFAULT_DATA_LAYOUT.to_string(), str::to_string);
+    let mut module = mir::Module::new(mir::MIRTarget {
+        triple,
+        data_layout,
+    });
+    let printer = ValuePrinter::new(&llvm).ctx()?;
+    let roots = llvm2mir::llvm_references(&llvm, &targets).ctx()?;
+    let data = crate::llvm_print::print_data(&llvm, &roots).ctx()?;
+    if !data.is_empty() {
+        module.data_blocks.push(mir::DataBlock {
+            line: 0,
+            text: data,
+            closed: true,
+        });
+    }
+    for function in targets {
+        llvm2mir::llvm2mir(
+            &llvm,
+            &printer,
+            function,
+            &mut module,
+            &TransferOptions::default(),
+        )
+        .map_err(|error| DriverError(error.to_string()))?;
+    }
+    Ok(mir::print_file(&module))
+}
+
+/// Run MIR text through the passes its options select and print it. No MIR pass is ported
+/// yet, so that only parses, verifies and prints.
+pub fn run_mir(text: &str, options: &Options) -> Result<String> {
+    let selection = &options.selection;
+    if selection.run_pass.as_ref().is_some_and(|p| !p.is_empty())
+        || selection.start_before.is_some()
+        || selection.start_after.is_some()
+    {
+        return fail("the MIR passes are not ported yet; only parsing and printing run");
+    }
+    let mut module = mir::parse_file(text).ctx()?;
+    if let Some(error) = module.verify().first() {
+        return fail(format!("verification failed: {}", error.message));
+    }
+    if let Some(name) = &options.function {
+        module.functions.retain(|f| &f.name == name);
+        if module.functions.is_empty() {
+            return fail(format!("no definition of @{name}"));
+        }
+    }
+    Ok(mir::print_file(&module))
+}
+
+/// Compile a file of either kind; MIR is recognized by its extension.
+pub fn compile(path: &str, text: &str, options: &Options) -> Result<String> {
+    if path.ends_with(".mi") {
+        run_mir(text, options)
+    } else {
+        compile_llvm(text, options)
+    }
+}

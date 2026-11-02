@@ -1,0 +1,144 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @arithmetic(i32, i32)
+declare i32 @truncate(i64)
+declare ptr @address(ptr)
+declare i32 @exact(i32, i32)
+declare i32 @disjoint(i32, i32)
+declare float @nonnegative(i32)
+declare ptr addrspace(1) @nonnull(ptr)
+declare i1 @samesign(i32, i32)
+declare float @sqrtf(float)
+declare { float, float } @pair(float)
+declare <2 x double> @vector(<2 x double>)
+declare float @fast_math(float, float, i32, i1)
+}
+g = import generic
+func @arithmetic {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %1:llvm<i32> = g.iconst [1]
+    %2:llvm<i32> = g.iconst [3]
+    %add:llvm<i32> = g.add [flags=("nuw", "nsw")] %a, %b
+    %sub:llvm<i32> = g.sub [flags=("nuw", "nsw")] %add, %b
+    %mul:llvm<i32> = g.mul [flags=("nsw")] %sub, %a
+    %shl:llvm<i32> = g.shl [flags=("nuw")] %mul, %2
+    %plain:llvm<i32> = g.add %shl, %1
+    g.return
+    > ^exit %0, %plain
+  ^exit(%3:state, %4:llvm<i32>):
+}
+func @truncate {
+  ^entry(%0:state, %a:llvm<i64>):
+    %both:llvm<i32> = g.trunc [flags=("nuw", "nsw")] %a
+    %signed:llvm<i32> = g.trunc [flags=("nsw")] %a
+    %unsigned:llvm<i32> = g.trunc [flags=("nuw")] %a
+    %plain:llvm<i32> = g.trunc %a
+    %x:llvm<i32> = g.add %both, %signed
+    %y:llvm<i32> = g.add %unsigned, %plain
+    %z:llvm<i32> = g.add %x, %y
+    g.return
+    > ^exit %0, %z
+  ^exit(%1:state, %2:llvm<i32>):
+}
+func @address {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<i64> = g.iconst [1]
+    %a:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %5
+    %b:llvm<ptr> = g.gep [nusw=true, nuw=true, source_element_type=llvm<i8>] %a, %4
+    %c:llvm<ptr> = g.gep [nuw=true, source_element_type=llvm<i8>] %b, %3
+    %d:llvm<ptr> = g.gep [nusw=true, source_element_type=llvm<i8>] %c, %2
+    %e:llvm<ptr> = g.gep [inbounds=true, nusw=true, source_element_type=llvm<i8>] %d, %1
+    g.return
+    > ^exit %0, %e
+  ^exit(%6:state, %7:llvm<ptr>):
+}
+func @exact {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %1:llvm<i32> = g.iconst [1]
+    %2:llvm<i32> = g.iconst [2]
+    %udiv:llvm<i32>, %3:state = g.udiv [flags=("exact")] %a, %b, %0
+    %sdiv:llvm<i32>, %4:state = g.sdiv [flags=("exact")] %udiv, %b, %3
+    %lshr:llvm<i32> = g.lshr [flags=("exact")] %sdiv, %2
+    %ashr:llvm<i32> = g.ashr [flags=("exact")] %lshr, %1
+    %plain:llvm<i32>, %5:state = g.udiv %ashr, %b, %4
+    g.return
+    > ^exit %5, %plain
+  ^exit(%6:state, %7:llvm<i32>):
+}
+func @disjoint {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %1:llvm<i32> = g.iconst [1]
+    %or:llvm<i32> = g.or [flags=("disjoint")] %a, %b
+    %plain:llvm<i32> = g.or %or, %1
+    g.return
+    > ^exit %0, %plain
+  ^exit(%2:state, %3:llvm<i32>):
+}
+func @nonnegative {
+  ^entry(%0:state, %a:llvm<i32>):
+    %wide:llvm<i64> = g.zext [flags=("nneg")] %a
+    %plain:llvm<i64> = g.zext %a
+    %sum:llvm<i64> = g.add %wide, %plain
+    %float:llvm<float> = g.uitofp [flags=("nneg")] %sum
+    g.return
+    > ^exit %0, %float
+  ^exit(%1:state, %2:llvm<float>):
+}
+func @nonnull {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %cast:llvm<ptr addrspace(1)> = g.addr_space_cast [flags=("nonnull")] %p
+    g.return
+    > ^exit %0, %cast
+  ^exit(%1:state, %2:llvm<ptr addrspace(1)>):
+}
+func @samesign {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %less:llvm<i1> = g.icmp [flags=("samesign"), pred=$g.ult] %a, %b
+    %equal:llvm<i1> = g.icmp [pred=$g.eq] %a, %b
+    %both:llvm<i1> = g.or %less, %equal
+    g.return
+    > ^exit %0, %both
+  ^exit(%1:state, %2:llvm<i1>):
+}
+func @fast_math {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>, %i:llvm<i32>, %c:llvm<i1>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<<2 x double>> = g.constant [constant="<2 x double> zeroinitializer"]
+    %vector:llvm<ptr> = g.global [@vector]
+    %pair:llvm<ptr> = g.global [@pair]
+    %sqrtf:llvm<ptr> = g.global [@sqrtf]
+    %neg:llvm<float> = g.fneg %a
+    %neg_fast:llvm<float> = g.fneg [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %a
+    %add:llvm<float> = g.fadd [flags=("nnan", "ninf")] %neg, %neg_fast
+    %sub:llvm<float> = g.fsub [flags=("nsz")] %add, %b
+    %mul:llvm<float> = g.fmul [flags=("arcp", "contract")] %sub, %b
+    %div:llvm<float> = g.fdiv [flags=("reassoc", "afn")] %mul, %b
+    %rem:llvm<float> = g.frem [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %div, %b
+    %cmp:llvm<i1> = g.fcmp [flags=("nnan"), pred=$g.olt] %rem, %b
+    %plain_cmp:llvm<i1> = g.fcmp [pred=$g.oeq] %rem, %b
+    %signed:llvm<float> = g.sitofp [flags=("nnan")] %i
+    %unsigned:llvm<float> = g.uitofp [flags=("ninf", "nneg")] %i
+    %wide:llvm<double> = g.fpext [flags=("nsz")] %signed
+    %narrow:llvm<float> = g.fptrunc [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %wide
+    %sel:llvm<float> = g.select [flags=("nnan")] %cmp, %narrow, %unsigned
+    %plain_sel:llvm<float> = g.select [probabilities=(0x50000000, 0x30000000)] %plain_cmp, %sel, %a
+    %root:llvm<float>, %3:state = g.call [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn"), function_type=llvm<"float (float)">] %sqrtf, %plain_sel, %0
+    %tail:llvm<float>, %4:state = g.call [flags=("nnan", "nsz"), function_type=llvm<"float (float)">, tail_kind=$g.tail_call.tail] %sqrtf, %root, %3
+    %two:llvm<{ float, float }>, %5:state = g.call [flags=("ninf"), function_type=llvm<"{ float, float } (float)">] %pair, %tail, %4
+    %vec:llvm<<2 x double>>, %6:state = g.call [flags=("contract"), function_type=llvm<"<2 x double> (<2 x double>)">] %vector, %2, %5
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^join %6, %tail, %i
+    > ^other %6
+  ^other(%7:state):
+    g.br
+    > ^join %7, %a, %1
+  ^join(%8:state, %phi:llvm<float>, %plain_phi:llvm<i32>):
+    g.return
+    > ^exit %8, %phi
+  ^exit(%9:state, %10:llvm<float>):
+}

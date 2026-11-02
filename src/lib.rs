@@ -1,4 +1,5 @@
 //! Target-independent foundations for llparse. See the README for port coverage.
+pub mod driver;
 pub mod graph;
 pub mod ir;
 pub mod isel;

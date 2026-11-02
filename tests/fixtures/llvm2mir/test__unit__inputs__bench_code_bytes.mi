@@ -1,0 +1,32 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+module asm "\09.text"
+module asm "\09.globl\09spin"
+module asm "\09.type\09spin,@function"
+module asm "\09.p2align\094"
+module asm "spin:"
+module asm "\09movl\09%edi, %ecx"
+module asm "\09xorl\09%eax, %eax"
+module asm "\09.p2align\094"
+module asm "1:"
+module asm "\09addl\09%ecx, %eax"
+module asm "\09decl\09%ecx"
+module asm "\09jne\091b"
+module asm "\09retq"
+module asm "\09.size\09spin, .-spin"
+declare i32 @spin(i32)
+declare i32 @main()
+}
+g = import generic
+func @main {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [10]
+    %2:llvm<i32> = g.iconst [4]
+    %spin:llvm<ptr> = g.global [@spin]
+    %sum:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (i32)">] %spin, %2, %0
+    %status:llvm<i32> = g.sub %sum, %1
+    g.return
+    > ^exit %3, %status
+  ^exit(%4:state, %5:llvm<i32>):
+}
