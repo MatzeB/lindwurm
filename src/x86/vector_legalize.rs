@@ -300,7 +300,7 @@ fn minmax_expands(cx: &RewriteContext<'_, ()>, operation: OperationId, features:
     name == format!("llvm.{kind}.v{lanes}i{bits}")
         && u64::from(bits) * lanes >= 32
         && expands_minmax(&kind, bits, features)
-        && !folded_saturation_only(cx, operation, 0)
+        && !super::integer_minmax::folded_saturation_only(cx, operation, 0)
 }
 
 fn abs_expands(cx: &RewriteContext<'_, ()>, operation: OperationId, features: &Features) -> bool {
@@ -311,11 +311,6 @@ fn abs_expands(cx: &RewriteContext<'_, ()>, operation: OperationId, features: &F
     cx.callee_name(operation).unwrap_or_default() == format!("llvm.abs.v{lanes}i{bits}") && expands_abs(bits, features)
 }
 
-/// Unsupported packed min/max may survive only inside a folded clamp (`folded_saturation_only()`);
-/// not ported: no clamp is recognized.
-fn folded_saturation_only(_cx: &RewriteContext<'_, ()>, _operation: OperationId, _depth: u32) -> bool {
-    false
-}
 
 fn frozen_or_constant(cx: &mut RewriteContext<'_, ()>, anchor: OperationId, value: crate::ir::ValueId, ty: &LlvmType) -> crate::ir::ValueId {
     if matchers::matches(cx.context, value, &[GenericOp::Constant]) {

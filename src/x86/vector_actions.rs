@@ -206,8 +206,7 @@ pub(super) fn native_intrinsic(cx: &RewriteContext<'_, ()>, operation: Operation
         if saturation_opcode(stem, bits) {
             return true;
         }
-        // (A clamp that selection folds into a saturating pack is not recognized.)
-        return has_minmax_opcode(kind, bits, features);
+        return super::integer_minmax::folded_saturation_only(cx, operation, 0) || has_minmax_opcode(kind, bits, features);
     }
     matches!(ty.as_ref().and_then(vector), Some((_, e)) if matches!(e, LlvmType::Float | LlvmType::Double))
         && (["sqrt", "fabs", "fmuladd"].contains(&kind)
@@ -285,10 +284,10 @@ impl X86VectorLegalization {
         let Some((lanes, bits)) = call_return(cx, operation).as_ref().and_then(int_vector) else { return false };
         let name = cx.callee_name(operation).unwrap_or_default();
         let kind = name.strip_prefix("llvm.").unwrap_or("").split('.').next().unwrap_or("").to_string();
-        // (A clamp that selection folds into a saturating pack is not recognized.)
         name == format!("llvm.{kind}.v{lanes}i{bits}")
             && u64::from(bits) * lanes >= 32
             && expands_minmax(&kind, bits, &self.features)
+            && !super::integer_minmax::folded_saturation_only(cx, operation, 0)
     }
 
     pub(super) fn expanded_saturation(&self, cx: &RewriteContext<'_, ()>, operation: OperationId) -> bool {
