@@ -19,14 +19,26 @@ pub enum X86Op {
     FloatSign,
     FloatOr,
     FpToUi64,
+    ThreadPointer,
+    TlsOffset,
+    TlsAddress,
+    TlsModuleBase,
+    TlsDescriptor,
+    TlvAddress,
 }
 
-const ALL: [X86Op; 5] = [
+const ALL: [X86Op; 11] = [
     X86Op::FloatNeg,
     X86Op::FloatAbs,
     X86Op::FloatSign,
     X86Op::FloatOr,
     X86Op::FpToUi64,
+    X86Op::ThreadPointer,
+    X86Op::TlsOffset,
+    X86Op::TlsAddress,
+    X86Op::TlsModuleBase,
+    X86Op::TlsDescriptor,
+    X86Op::TlvAddress,
 ];
 
 impl X86Op {
@@ -37,6 +49,12 @@ impl X86Op {
             Self::FloatSign => "float_sign",
             Self::FloatOr => "float_or",
             Self::FpToUi64 => "fptoui64",
+            Self::ThreadPointer => "thread_pointer",
+            Self::TlsOffset => "tls_offset",
+            Self::TlsAddress => "tls_address",
+            Self::TlsModuleBase => "tls_module_base",
+            Self::TlsDescriptor => "tls_descriptor",
+            Self::TlvAddress => "tlv_address",
         }
     }
     /// The opcode's id in a MIR context: after the generic ones.

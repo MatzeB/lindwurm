@@ -2,6 +2,13 @@
 //! subtarget features and the size attributes, from the function's LLVM attributes.
 use super::features::{Features, subtarget_features};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObjectFormat {
+    Elf,
+    MachO,
+    Coff,
+}
+
 #[derive(Clone, Debug)]
 pub struct X86Policy {
     pub features: Features,
@@ -19,6 +26,17 @@ pub struct X86Policy {
     /// The share of a jump table's range that must be cases, as LLVM's
     /// getMinimumJumpTableDensity(): 10%, or 40% when optimizing for size.
     pub jump_table_density: f64,
+    /// The object format, from the target triple.
+    pub object_format: ObjectFormat,
+    /// Position-independent code that is not for an executable: the module has a "PIC Level"
+    /// flag and no "PIE Level". It decides the default TLS models.
+    pub shared_library: bool,
+    /// `%fs:0` holds the thread pointer itself, so an address relative to it can use the `%fs`
+    /// segment: LLVM relies on this for glibc, Android and Fuchsia only.
+    pub thread_pointer_segment: bool,
+    /// General and local dynamic call through TLS descriptors instead of `__tls_get_addr`: by
+    /// default on Fuchsia only.
+    pub tls_descriptors: bool,
 }
 
 /// The attributes of a function's text (`nounwind "target-cpu"="x86-64"`), as name and value.
@@ -111,6 +129,72 @@ impl X86Policy {
             select_diamonds: !optsize,
             jump_tables,
             jump_table_density: if optsize { 0.4 } else { 0.1 },
+            object_format: ObjectFormat::Elf,
+            shared_library: false,
+            thread_pointer_segment: true,
+            tls_descriptors: false,
         })
+    }
+}
+
+fn is_fuchsia(triple: &str) -> bool {
+    triple.to_lowercase().split('-').any(|c| c.starts_with("fuchsia"))
+}
+
+/// Whether `%fs:0` holds the thread pointer, as LLVM assumes for glibc (Linux without musl, also
+/// an empty triple, which means the host's), Android and Fuchsia.
+fn thread_pointer_segment(triple: &str) -> bool {
+    if triple.is_empty() || is_fuchsia(triple) {
+        return true;
+    }
+    let lower = triple.to_lowercase();
+    let components: Vec<&str> = lower.split('-').collect();
+    let linux = components.iter().skip(1).any(|c| c.starts_with("linux"));
+    linux && !components.iter().skip(2).any(|c| c.starts_with("musl"))
+}
+
+fn object_format(triple: &str) -> ObjectFormat {
+    let lower = triple.to_lowercase();
+    let components: Vec<&str> = lower.split('-').collect();
+    if components.contains(&"apple") || components.iter().any(|c| c.starts_with("darwin") || c.starts_with("macos")) {
+        ObjectFormat::MachO
+    } else if components
+        .iter()
+        .any(|c| ["windows", "win32", "mingw", "cygwin"].iter().any(|p| c.starts_with(p)))
+    {
+        ObjectFormat::Coff
+    } else {
+        ObjectFormat::Elf
+    }
+}
+
+impl X86Policy {
+    /// The policy of function `index` of the module: its attributes, and the triple and module
+    /// flags of the module's data.
+    pub fn for_function(module: &crate::mir::Module, index: usize) -> Result<Self, String> {
+        Self::for_function_parts(&module.functions, index, &module.target, module.data.as_ref())
+    }
+
+    /// [`Self::for_function`] from the parts of a module (while the context is borrowed).
+    pub fn for_function_parts(
+        functions: &[crate::mir::MIFunction],
+        index: usize,
+        target: &crate::mir::MIRTarget,
+        data: Option<&crate::llvm_ir::Module>,
+    ) -> Result<Self, String> {
+        let mut policy = Self::from_attributes(functions[index].attributes.as_deref())?;
+        let triple = &target.triple;
+        policy.object_format = object_format(triple);
+        policy.thread_pointer_segment = thread_pointer_segment(triple);
+        policy.tls_descriptors = is_fuchsia(triple);
+        if let Some(data) = data {
+            let flag = |key: &[u8]| {
+                data.module_flag(key).ok().flatten().is_some_and(|flag| {
+                    data.module_flag_integer(&flag.value).is_ok_and(|(_, v)| v.as_bigint() != &num_bigint::BigInt::from(0))
+                })
+            };
+            policy.shared_library = flag(b"PIC Level") && !flag(b"PIE Level");
+        }
+        Ok(policy)
     }
 }

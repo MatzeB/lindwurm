@@ -140,6 +140,7 @@ pub struct Emit<'c, 'a, X> {
     fields: Fields,
     copy_from: Option<OperationId>,
     x86: Option<crate::mir::x86_ops::X86Op>,
+    x86_attributes: std::collections::BTreeMap<String, DataValue>,
 }
 
 impl<'c, 'a, X> Emit<'c, 'a, X> {
@@ -154,12 +155,18 @@ impl<'c, 'a, X> Emit<'c, 'a, X> {
             fields: Fields::default(),
             copy_from: None,
             x86: None,
+            x86_attributes: Default::default(),
         }
     }
     /// The type of the one data result; none (the default) for a void operation.
     /// Make an operation of the x86 dialect instead (`op` of `build` then is a placeholder).
     pub(super) fn x86(mut self, op: crate::mir::x86_ops::X86Op) -> Self {
         self.x86 = Some(op);
+        self
+    }
+    /// A keyed attribute of an x86 operation.
+    pub fn x86_attribute(mut self, key: &str, value: DataValue) -> Self {
+        self.x86_attributes.insert(key.to_string(), value);
         self
     }
     pub fn ty(mut self, ty: &LlvmType) -> Self {
@@ -224,7 +231,15 @@ impl<'c, 'a, X> Emit<'c, 'a, X> {
             (None, None) => return Err("an operation needs a place: before or at_end".into()),
         };
         if let Some(x86) = self.x86 {
-            return emit_x86(cx.context, block, x86, self.ty.as_ref(), &self.operands, self.options);
+            return emit_x86(
+                cx.context,
+                block,
+                x86,
+                self.ty.as_ref(),
+                &self.operands,
+                self.options,
+                self.x86_attributes,
+            );
         }
         emit(
             cx.context,
@@ -247,8 +262,13 @@ fn emit_x86(
     ty: Option<&LlvmType>,
     operands: &[Arg],
     options: Options,
+    attributes: std::collections::BTreeMap<String, DataValue>,
 ) -> Result<OperationId, String> {
-    let properties = OperationProperties::new(GenericProps::Plain(Plain));
+    let properties = OperationProperties::new(if attributes.is_empty() {
+        GenericProps::Plain(Plain)
+    } else {
+        GenericProps::LlvmSource(LlvmSource { payload: DataValue::Null, attributes })
+    });
     let values: Vec<ValueId> = operands.iter().map(|o| as_value(context, block, o)).collect();
     let operation = context.add_operation(block, op.id(), properties);
     if let Some(anchor) = options.before {

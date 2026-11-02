@@ -63,9 +63,15 @@ fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -
     use generic::{GenericProps, SPECIAL_CALLS};
     let op = context.operation(o);
     let Some(generic_op) = GenericOp::from_id(op.name) else {
-        // x86 preparation operations have no attributes.
-        let _ = p;
-        return Vec::new();
+        // x86 preparation operations: no attributes, or keyed ones in key order.
+        return match &p.generic {
+            GenericProps::LlvmSource(source) => source
+                .attributes
+                .iter()
+                .map(|(k, v)| format!("{k}={}", format_data(v)))
+                .collect(),
+            _ => Vec::new(),
+        };
     };
     let operand_type = |index: usize| {
         op.operands()
@@ -587,8 +593,13 @@ pub fn function_roots(
                     {
                         add(name, &mut roots);
                     }
-                    for value in source.attributes.values() {
+                    let x86 = super::x86_ops::X86Op::from_id(module.context.operation(op).name).is_some();
+                    for (key, value) in &source.attributes {
                         if let DataValue::String(text) = value {
+                            // An x86 TLS operation names its variable.
+                            if x86 && key == "symbol" {
+                                add(text, &mut roots);
+                            }
                             for name in symbols_in(text) {
                                 add(&name, &mut roots);
                             }

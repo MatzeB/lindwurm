@@ -526,6 +526,124 @@ fn rule_lower_frem() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| lower_frem(cx, op)).on_operations(&[GenericOp::Frem])
 }
 
+/// The TLS model to access `variable` with, as LLVM's TargetMachine::getTLSModel(): code for a
+/// shared library cannot know the offset of a variable from the thread pointer, only its offset in
+/// the module's block if the variable is in this module (`dso_local`); an executable can have the
+/// offset of its own variables as a constant and that of the others from the GOT. A model the IR
+/// asks for wins where it is more specific. The models are ranked as LLVM numbers them.
+fn tls_model(cx: &RewriteContext<'_, GenericExtra>, variable: &str, shared_library: bool) -> u8 {
+    use crate::llvm_ir::ThreadLocalMode;
+    let (mut local, mut declared) = (false, 1u8);
+    if let Some(data) = cx.data.as_ref()
+        && let Some(value) = data.named_global(variable.as_bytes())
+        && let Ok(crate::llvm_ir::ValueKind::Global(id)) = data.value(value).map(|v| v.kind.clone())
+        && let Ok(global) = data.global(id)
+    {
+        local = global.properties().dso_local || global.properties().linkage.is_local();
+        declared = match global.properties().thread_local {
+            Some(ThreadLocalMode::GeneralDynamic) | None => 1,
+            Some(ThreadLocalMode::LocalDynamic) => 2,
+            Some(ThreadLocalMode::InitialExec) => 3,
+            Some(ThreadLocalMode::LocalExec) => 4,
+        };
+    }
+    let model = match (shared_library, local) {
+        (true, true) => 2,
+        (true, false) => 1,
+        (false, true) => 4,
+        (false, false) => 3,
+    };
+    declared.max(model)
+}
+
+fn tls_model_name(model: u8) -> &'static str {
+    match model {
+        1 => "g.tls.general_dynamic",
+        2 => "g.tls.local_dynamic",
+        3 => "g.tls.initial_exec",
+        _ => "g.tls.local_exec",
+    }
+}
+
+/// Replace a thread-local address by the operations that compute it in its TLS model (Python's
+/// `x86/isel/thread_local.py`).
+fn lower_thread_local(
+    cx: &mut RewriteContext<'_, GenericExtra>,
+    operation: OperationId,
+    policy: &X86Policy,
+    module_base: &std::cell::RefCell<Option<String>>,
+) -> bool {
+    use crate::mir::x86_ops::X86Op;
+    let value = cx.result(operation);
+    let variable = matchers::thread_local_variable(cx.context, value).expect("a thread-local variable").to_string();
+    let ty = cx.value_type(value);
+    let LlvmType::Pointer { address_space } = ty else { panic!("a pointer") };
+    if address_space != 0 {
+        panic!("Thread-local @{variable} outside address space 0");
+    }
+    let symbol = || DataValue::String(variable.clone());
+    let i64_type = LlvmType::Integer(64);
+    let x86 = |cx: &mut RewriteContext<'_, GenericExtra>, op: X86Op, ty: &LlvmType, attributes: Vec<(&str, DataValue)>, operands: Vec<Arg>| {
+        let mut build = cx.build_x86(op).before(operation).ty(ty).operands(operands);
+        for (key, value) in attributes {
+            build = build.x86_attribute(key, value);
+        }
+        let created = build.emit().expect("an x86 operation");
+        cx.result(created)
+    };
+    let thread_pointer = |cx: &mut RewriteContext<'_, GenericExtra>| {
+        x86(cx, X86Op::ThreadPointer, &ty, vec![("segment", DataValue::Bool(policy.thread_pointer_segment))], vec![])
+    };
+    let expanded = match policy.object_format {
+        crate::x86::policy::ObjectFormat::MachO => {
+            x86(cx, X86Op::TlvAddress, &ty, vec![("symbol", symbol())], vec![])
+        }
+        crate::x86::policy::ObjectFormat::Elf => {
+            let model = tls_model(cx, &variable, policy.shared_library);
+            if model == 1 {
+                if policy.tls_descriptors {
+                    // The descriptor call returns the offset from the thread pointer.
+                    let base = thread_pointer(cx);
+                    let offset = x86(cx, X86Op::TlsDescriptor, &i64_type, vec![("symbol", symbol())], vec![]);
+                    cx.build(GenericOp::PtrAdd).before(operation).ty(&ty).operands([base, offset]).emit().map(|o| cx.result(o)).expect("a pointer addition")
+                } else {
+                    x86(cx, X86Op::TlsAddress, &ty, vec![("symbol", symbol())], vec![])
+                }
+            } else {
+                let descriptor = model == 2 && policy.tls_descriptors;
+                let base = if model == 2 && !descriptor {
+                    // Any variable of the module names its block; using one for the whole
+                    // function lets CSE share the call.
+                    let name = module_base.borrow_mut().get_or_insert_with(|| variable.clone()).clone();
+                    x86(cx, X86Op::TlsModuleBase, &ty, vec![("symbol", DataValue::String(name))], vec![])
+                } else {
+                    thread_pointer(cx)
+                };
+                let mut offset = x86(
+                    cx,
+                    X86Op::TlsOffset,
+                    &i64_type,
+                    vec![("model", DataValue::Enum(tls_model_name(model).into())), ("symbol", symbol())],
+                    vec![],
+                );
+                if descriptor {
+                    // The offset of the module's block plus that of the variable in it: the
+                    // address matcher opens one term at a time and needs each step to fit an
+                    // address.
+                    let block = x86(cx, X86Op::TlsDescriptor, &i64_type, vec![("symbol", DataValue::String("_TLS_MODULE_BASE_".into()))], vec![]);
+                    let sum = cx.build(GenericOp::Add).before(operation).ty(&i64_type).operands([block, offset]).emit().expect("an add");
+                    offset = cx.result(sum);
+                }
+                let sum = cx.build(GenericOp::PtrAdd).before(operation).ty(&ty).operands([base, offset]).emit().expect("a pointer addition");
+                cx.result(sum)
+            }
+        }
+        format => panic!("No thread-local variables for {format:?}"),
+    };
+    replace_pure(cx.context, operation, &Arg::Value(expanded));
+    true
+}
+
 /// The registry of one function's lowering and generic rewrites: the lowering rules first where
 /// both have rules for a key, then the generic rules.
 pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
@@ -539,6 +657,8 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         names.iter().map(|n| format!("llvm.{n}.")).chain(["llvm.fma.".to_string()]).collect()
     };
     let libm_prefix_refs: Vec<&str> = libm_prefixes.iter().map(String::as_str).collect();
+    let module_base: std::rc::Rc<std::cell::RefCell<Option<String>>> = Default::default();
+    let thread_policy = policy.clone();
     rewrites_of(vec![
         rule_lower_constant(),
         RewriteRule::new(move |cx, op| lower_libm_call(cx, op, &libm_policy)).on_callee_prefixes(&libm_prefix_refs),
@@ -556,6 +676,8 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         rule_lower_float_helpers(),
         rule_lower_resume(),
         rule_lower_frem(),
+        RewriteRule::new(move |cx, op| lower_thread_local(cx, op, &thread_policy, &module_base))
+            .on_operations(&[GenericOp::ThreadLocal]),
         rule_double_fmul(),
         rule_gep(),
         rule_peel_ptradd_offset(),
@@ -700,7 +822,7 @@ pub fn lower_x86_mir(module: &mut Module, function: usize) -> Result<bool, Strin
         target,
         ..
     } = module;
-    let policy = X86Policy::from_attributes(functions[function].attributes.as_deref())?;
+    let policy = X86Policy::for_function_parts(functions, function, target, data.as_ref())?;
     let layout = module_layout(target, data.as_ref());
     let extra = GenericExtra {
         free_narrow_bits: 32,

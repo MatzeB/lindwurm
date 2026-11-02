@@ -503,6 +503,30 @@ impl<'a> Parser<'a> {
     }
     /// The `[...]` list after an operation name: a payload (constants and globals), keyed
     /// attributes and the successor probabilities of a terminator.
+    /// The `[key=value, ...]` list of an x86 preparation operation, if it has one.
+    fn x86_attributes(&mut self) -> Result<OperationProperties> {
+        if !self.eat('[') {
+            return Ok(OperationProperties::new(GenericProps::Plain(generic::Plain)));
+        }
+        let mut map = BTreeMap::new();
+        self.skip_lines();
+        while !self.eat(']') {
+            let key = self.name()?;
+            self.expect('=')?;
+            let value = self.data(0)?;
+            map.insert(key, value);
+            self.skip_lines();
+            if !self.eat(',') {
+                self.expect(']')?;
+                break;
+            }
+            self.skip_lines();
+        }
+        Ok(OperationProperties::new(GenericProps::LlvmSource(generic::LlvmSource {
+            payload: DataValue::Null,
+            attributes: map,
+        })))
+    }
     fn attributes(&mut self, op: GenericOp) -> Result<OperationProperties> {
         let start = self.token().clone();
         let mut payload = None;
@@ -641,10 +665,7 @@ impl<'a> Parser<'a> {
             Some("x86") => {
                 let x86_op = super::x86_ops::X86Op::from_spelling(mnemonic)
                     .ok_or_else(|| self.error(format!("unknown x86 operation '{mnemonic}'")))?;
-                (
-                    x86_op.id(),
-                    OperationProperties::new(GenericProps::Plain(generic::Plain)),
-                )
+                (x86_op.id(), self.x86_attributes()?)
             }
             _ => {
                 return Err(self.error(format!("unknown or unsupported dialect alias '{alias}'")));
