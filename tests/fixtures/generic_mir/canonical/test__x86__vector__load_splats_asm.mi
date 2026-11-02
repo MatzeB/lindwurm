@@ -1,0 +1,315 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare float @short_float(ptr, ptr) #0
+declare float @xmm_float(ptr, ptr) #1
+declare float @ymm_float(ptr, ptr) #0
+declare double @xmm_double(ptr, ptr) #2
+declare double @ymm_double(ptr, ptr) #0
+declare float @alias_float(ptr, ptr, ptr) #0
+declare double @alias_double(ptr, ptr, ptr) #0
+declare double @call_double(ptr, ptr) #0
+declare float @volatile_float(ptr, ptr) #0
+declare double @volatile_double(ptr, ptr) #0
+declare float @sse2_float(ptr, ptr) #3
+declare double @sse2_double(ptr, ptr) #3
+declare void @overwrite(ptr) #4
+declare double @mixed_widths(ptr, ptr, ptr, ptr) #0
+declare void @cross_block(ptr, ptr, i1) #0
+declare void @partial_mask(ptr, ptr) #0
+declare double @conditional_widths(ptr, ptr, ptr, i1) #0
+attributes #0 = { "target-cpu"="x86-64-v3" }
+attributes #1 = { "target-features"="+avx,-avx2" }
+attributes #2 = { "target-features"="+sse3,-avx,-avx2" }
+attributes #3 = { "target-features"="+sse2,-sse3,-avx,-avx2" }
+attributes #4 = { noinline }
+}
+g = import generic
+func @short_float {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
+    %2:llvm<<2 x float>> = g.poison
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<<2 x float>> = g.poison
+    %v:llvm<float>, %5:state = g.load [align=1] %p, %0
+    %i:llvm<<2 x float>> = g.insert_element %4, %v, %3
+    %s:llvm<<2 x float>> = g.shuffle_vector %i, %2, %1
+    %6:state = g.store [align=1] %s, %out, %5
+    g.return
+    > ^exit %6, %v
+  ^exit(%7:state, %8:llvm<float>):
+}
+func @xmm_float {
+  attributes "target-features"="+avx,-avx2"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<<4 x float>> = g.poison
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<<4 x float>> = g.poison
+    %v:llvm<float>, %5:state = g.load [align=1] %p, %0
+    %i:llvm<<4 x float>> = g.insert_element %4, %v, %3
+    %s:llvm<<4 x float>> = g.shuffle_vector %i, %2, %1
+    %6:state = g.store [align=1] %s, %out, %5
+    g.return
+    > ^exit %6, %v
+  ^exit(%7:state, %8:llvm<float>):
+}
+func @ymm_float {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %2:llvm<<8 x float>> = g.poison
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<<8 x float>> = g.poison
+    %v:llvm<float>, %5:state = g.load [align=1] %p, %0
+    %i:llvm<<8 x float>> = g.insert_element %4, %v, %3
+    %s:llvm<<8 x float>> = g.shuffle_vector %i, %2, %1
+    %6:state = g.store [align=1] %s, %out, %5
+    g.return
+    > ^exit %6, %v
+  ^exit(%7:state, %8:llvm<float>):
+}
+func @xmm_double {
+  attributes "target-features"="+sse3,-avx,-avx2"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
+    %2:llvm<<2 x double>> = g.poison
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<<2 x double>> = g.poison
+    %v:llvm<double>, %5:state = g.load [align=1] %p, %0
+    %i:llvm<<2 x double>> = g.insert_element %4, %v, %3
+    %s:llvm<<2 x double>> = g.shuffle_vector %i, %2, %1
+    %6:state = g.store [align=1] %s, %out, %5
+    g.return
+    > ^exit %6, %v
+  ^exit(%7:state, %8:llvm<double>):
+}
+func @ymm_double {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<<4 x double>> = g.poison
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<<4 x double>> = g.poison
+    %v:llvm<double>, %5:state = g.load [align=1] %p, %0
+    %i:llvm<<4 x double>> = g.insert_element %4, %v, %3
+    %s:llvm<<4 x double>> = g.shuffle_vector %i, %2, %1
+    %6:state = g.store [align=1] %s, %out, %5
+    g.return
+    > ^exit %6, %v
+  ^exit(%7:state, %8:llvm<double>):
+}
+func @alias_float {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>, %alias:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<<4 x float>> = g.poison
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<<4 x float>> = g.poison
+    %5:llvm<float> = g.fconst [0x1.2p+3]
+    %v:llvm<float>, %6:state = g.load [align=1] %p, %0
+    %7:state = g.store [align=1] %5, %alias, %6
+    %i:llvm<<4 x float>> = g.insert_element %4, %v, %3
+    %s:llvm<<4 x float>> = g.shuffle_vector %i, %2, %1
+    %8:state = g.store [align=1] %s, %out, %7
+    g.return
+    > ^exit %8, %v
+  ^exit(%9:state, %10:llvm<float>):
+}
+func @alias_double {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>, %alias:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<<4 x double>> = g.poison
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<<4 x double>> = g.poison
+    %5:llvm<double> = g.fconst [0x1.2p+3]
+    %v:llvm<double>, %6:state = g.load [align=1] %p, %0
+    %7:state = g.store [align=1] %5, %alias, %6
+    %i:llvm<<4 x double>> = g.insert_element %4, %v, %3
+    %s:llvm<<4 x double>> = g.shuffle_vector %i, %2, %1
+    %8:state = g.store [align=1] %s, %out, %7
+    g.return
+    > ^exit %8, %v
+  ^exit(%9:state, %10:llvm<double>):
+}
+func @call_double {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<<4 x double>> = g.poison
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<<4 x double>> = g.poison
+    %overwrite:llvm<ptr> = g.global [@overwrite]
+    %v:llvm<double>, %5:state = g.load [align=1] %p, %0
+    %6:state = g.call [function_type=llvm<"void (ptr)">] %overwrite, %p, %5
+    %i:llvm<<4 x double>> = g.insert_element %4, %v, %3
+    %s:llvm<<4 x double>> = g.shuffle_vector %i, %2, %1
+    %7:state = g.store [align=1] %s, %out, %6
+    g.return
+    > ^exit %7, %v
+  ^exit(%8:state, %9:llvm<double>):
+}
+func @volatile_float {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<<4 x float>> = g.poison
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<<4 x float>> = g.poison
+    %v:llvm<float>, %5:state = g.load [align=1, volatile=true] %p, %0
+    %i:llvm<<4 x float>> = g.insert_element %4, %v, %3
+    %s:llvm<<4 x float>> = g.shuffle_vector %i, %2, %1
+    %6:state = g.store [align=1] %s, %out, %5
+    g.return
+    > ^exit %6, %v
+  ^exit(%7:state, %8:llvm<float>):
+}
+func @volatile_double {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<<4 x double>> = g.poison
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<<4 x double>> = g.poison
+    %v:llvm<double>, %5:state = g.load [align=1, volatile=true] %p, %0
+    %i:llvm<<4 x double>> = g.insert_element %4, %v, %3
+    %s:llvm<<4 x double>> = g.shuffle_vector %i, %2, %1
+    %6:state = g.store [align=1] %s, %out, %5
+    g.return
+    > ^exit %6, %v
+  ^exit(%7:state, %8:llvm<double>):
+}
+func @sse2_float {
+  attributes "target-features"="+sse2,-sse3,-avx,-avx2"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<<4 x float>> = g.poison
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<<4 x float>> = g.poison
+    %v:llvm<float>, %5:state = g.load [align=1] %p, %0
+    %i:llvm<<4 x float>> = g.insert_element %4, %v, %3
+    %s:llvm<<4 x float>> = g.shuffle_vector %i, %2, %1
+    %6:state = g.store [align=1] %s, %out, %5
+    g.return
+    > ^exit %6, %v
+  ^exit(%7:state, %8:llvm<float>):
+}
+func @sse2_double {
+  attributes "target-features"="+sse2,-sse3,-avx,-avx2"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
+    %2:llvm<<2 x double>> = g.poison
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<<2 x double>> = g.poison
+    %v:llvm<double>, %5:state = g.load [align=1] %p, %0
+    %i:llvm<<2 x double>> = g.insert_element %4, %v, %3
+    %s:llvm<<2 x double>> = g.shuffle_vector %i, %2, %1
+    %6:state = g.store [align=1] %s, %out, %5
+    g.return
+    > ^exit %6, %v
+  ^exit(%7:state, %8:llvm<double>):
+}
+func @overwrite {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<double> = g.fconst [0x1.2p+3]
+    %2:state = g.store [align=1] %1, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @mixed_widths {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %wide:llvm<ptr>, %narrow:llvm<ptr>, %alias:llvm<ptr>):
+    %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
+    %2:llvm<<2 x double>> = g.poison
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<<2 x double>> = g.poison
+    %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %6:llvm<<4 x double>> = g.poison
+    %7:llvm<i64> = g.iconst [0]
+    %8:llvm<<4 x double>> = g.poison
+    %9:llvm<double> = g.fconst [0x1.2p+3]
+    %v:llvm<double>, %10:state = g.load [align=1] %p, %0
+    %11:state = g.store [align=1] %9, %alias, %10
+    %i:llvm<<4 x double>> = g.insert_element %8, %v, %7
+    %s:llvm<<4 x double>> = g.shuffle_vector %i, %6, %5
+    %12:state = g.store [align=1] %s, %wide, %11
+    %j:llvm<<2 x double>> = g.insert_element %4, %v, %3
+    %t:llvm<<2 x double>> = g.shuffle_vector %j, %2, %1
+    %13:state = g.store [align=1] %t, %narrow, %12
+    g.return
+    > ^exit %13, %v
+  ^exit(%14:state, %15:llvm<double>):
+}
+func @cross_block {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>, %condition:llvm<i1>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<<4 x double>> = g.poison
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<<4 x double>> = g.poison
+    %5:llvm<double> = g.fconst [0x1.2p+3]
+    %v:llvm<double>, %6:state = g.load [align=1] %p, %0
+    g.br [probabilities=(0x40000000, 0x40000000)] %condition
+    > ^yes %6
+    > ^done %6
+  ^yes(%7:state):
+    %8:state = g.store [align=1] %5, %p, %7
+    %i:llvm<<4 x double>> = g.insert_element %4, %v, %3
+    %s:llvm<<4 x double>> = g.shuffle_vector %i, %2, %1
+    %9:state = g.store [align=1] %s, %out, %8
+    g.br
+    > ^done %9
+  ^done(%10:state):
+    g.return
+    > ^exit %10
+  ^exit(%11:state):
+}
+func @partial_mask {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 poison, i32 0, i32 poison>"]
+    %2:llvm<<4 x float>> = g.poison
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<<4 x float>> = g.poison
+    %v:llvm<float>, %5:state = g.load [align=1] %p, %0
+    %i:llvm<<4 x float>> = g.insert_element %4, %v, %3
+    %s:llvm<<4 x float>> = g.shuffle_vector %i, %2, %1
+    %6:state = g.store [align=1] %s, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+func @conditional_widths {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %narrow:llvm<ptr>, %wide:llvm<ptr>, %condition:llvm<i1>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<<4 x double>> = g.poison
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<<4 x double>> = g.poison
+    %5:llvm<double> = g.fconst [0x1.2p+3]
+    %6:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
+    %7:llvm<<2 x double>> = g.poison
+    %8:llvm<i64> = g.iconst [0]
+    %9:llvm<<2 x double>> = g.poison
+    %v:llvm<double>, %10:state = g.load [align=1] %p, %0
+    %i:llvm<<2 x double>> = g.insert_element %9, %v, %8
+    %s:llvm<<2 x double>> = g.shuffle_vector %i, %7, %6
+    %11:state = g.store [align=1] %s, %narrow, %10
+    g.br [probabilities=(0x40000000, 0x40000000)] %condition
+    > ^yes %11
+    > ^done %11
+  ^yes(%12:state):
+    %13:state = g.store [align=1] %5, %p, %12
+    %j:llvm<<4 x double>> = g.insert_element %4, %v, %3
+    %t:llvm<<4 x double>> = g.shuffle_vector %j, %2, %1
+    %14:state = g.store [align=1] %t, %wide, %13
+    g.br
+    > ^done %14
+  ^done(%15:state):
+    g.return
+    > ^exit %15, %v
+  ^exit(%16:state, %17:llvm<double>):
+}

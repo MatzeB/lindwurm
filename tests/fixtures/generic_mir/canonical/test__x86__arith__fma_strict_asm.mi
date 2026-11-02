@@ -1,0 +1,142 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @fma_f64(double, double, double)
+declare float @fma_f32(float, float, float)
+declare double @fma_f64_fma(double, double, double) "target-features"="+fma"
+declare float @fma_f32_fma(float, float, float) "target-features"="+fma"
+declare double @fma_negated_fma(double, double, double) "target-features"="+fma"
+declare void @fma_v2f64(ptr, ptr, ptr, ptr)
+declare void @fma_v4f32(ptr, ptr, ptr, ptr)
+declare void @fma_v4f64(ptr, ptr, ptr, ptr)
+declare void @fma_v2f64_fma(ptr, ptr, ptr, ptr) "target-features"="+fma"
+declare void @fma_v4f32_fma(ptr, ptr, ptr, ptr) "target-features"="+fma"
+declare void @fma_v4f64_fma(ptr, ptr, ptr, ptr) "target-features"="+fma"
+}
+g = import generic
+func @fma_f64 {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
+    %1:state = g.arbitrary [state]
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %a, %b, %c, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+func @fma_f32 {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>, %c:llvm<float>):
+    %1:state = g.arbitrary [state]
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.fma.f32", function_type=llvm<"float (float, float, float)">] %a, %b, %c, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+func @fma_f64_fma {
+  attributes "target-features"="+fma"
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
+    %1:state = g.arbitrary [state]
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %a, %b, %c, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+func @fma_f32_fma {
+  attributes "target-features"="+fma"
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>, %c:llvm<float>):
+    %1:state = g.arbitrary [state]
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.fma.f32", function_type=llvm<"float (float, float, float)">] %a, %b, %c, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+func @fma_negated_fma {
+  attributes "target-features"="+fma"
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
+    %1:state = g.arbitrary [state]
+    %na:llvm<double> = g.fneg %a
+    %nc:llvm<double> = g.fneg %c
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %na, %b, %nc, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+func @fma_v2f64 {
+  ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>, %pc:llvm<ptr>):
+    %1:state = g.arbitrary [state]
+    %a:llvm<<2 x double>>, %2:state = g.load [align=4] %pa, %0
+    %b:llvm<<2 x double>>, %3:state = g.load [align=4] %pb, %0
+    %c:llvm<<2 x double>>, %4:state = g.load [align=4] %pc, %0
+    %r:llvm<<2 x double>>, %5:state = g.builtin_call [callee_name="llvm.fma.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %a, %b, %c, %1
+    %6:state = g.store [align=4] %r, %out, %7
+    %7:state = g.state_join %2:state, %3:state, %4:state
+    g.return
+    > ^exit %6
+  ^exit(%8:state):
+}
+func @fma_v4f32 {
+  ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>, %pc:llvm<ptr>):
+    %1:state = g.arbitrary [state]
+    %a:llvm<<4 x float>>, %2:state = g.load [align=4] %pa, %0
+    %b:llvm<<4 x float>>, %3:state = g.load [align=4] %pb, %0
+    %c:llvm<<4 x float>>, %4:state = g.load [align=4] %pc, %0
+    %r:llvm<<4 x float>>, %5:state = g.builtin_call [callee_name="llvm.fma.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %a, %b, %c, %1
+    %6:state = g.store [align=4] %r, %out, %7
+    %7:state = g.state_join %2:state, %3:state, %4:state
+    g.return
+    > ^exit %6
+  ^exit(%8:state):
+}
+func @fma_v4f64 {
+  ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>, %pc:llvm<ptr>):
+    %1:state = g.arbitrary [state]
+    %a:llvm<<4 x double>>, %2:state = g.load [align=4] %pa, %0
+    %b:llvm<<4 x double>>, %3:state = g.load [align=4] %pb, %0
+    %c:llvm<<4 x double>>, %4:state = g.load [align=4] %pc, %0
+    %r:llvm<<4 x double>>, %5:state = g.builtin_call [callee_name="llvm.fma.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %a, %b, %c, %1
+    %6:state = g.store [align=4] %r, %out, %7
+    %7:state = g.state_join %2:state, %3:state, %4:state
+    g.return
+    > ^exit %6
+  ^exit(%8:state):
+}
+func @fma_v2f64_fma {
+  attributes "target-features"="+fma"
+  ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>, %pc:llvm<ptr>):
+    %1:state = g.arbitrary [state]
+    %a:llvm<<2 x double>>, %2:state = g.load [align=4] %pa, %0
+    %b:llvm<<2 x double>>, %3:state = g.load [align=4] %pb, %0
+    %c:llvm<<2 x double>>, %4:state = g.load [align=4] %pc, %0
+    %r:llvm<<2 x double>>, %5:state = g.builtin_call [callee_name="llvm.fma.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %a, %b, %c, %1
+    %6:state = g.store [align=4] %r, %out, %7
+    %7:state = g.state_join %2:state, %3:state, %4:state
+    g.return
+    > ^exit %6
+  ^exit(%8:state):
+}
+func @fma_v4f32_fma {
+  attributes "target-features"="+fma"
+  ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>, %pc:llvm<ptr>):
+    %1:state = g.arbitrary [state]
+    %a:llvm<<4 x float>>, %2:state = g.load [align=4] %pa, %0
+    %b:llvm<<4 x float>>, %3:state = g.load [align=4] %pb, %0
+    %c:llvm<<4 x float>>, %4:state = g.load [align=4] %pc, %0
+    %r:llvm<<4 x float>>, %5:state = g.builtin_call [callee_name="llvm.fma.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %a, %b, %c, %1
+    %6:state = g.store [align=4] %r, %out, %7
+    %7:state = g.state_join %2:state, %3:state, %4:state
+    g.return
+    > ^exit %6
+  ^exit(%8:state):
+}
+func @fma_v4f64_fma {
+  attributes "target-features"="+fma"
+  ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>, %pc:llvm<ptr>):
+    %1:state = g.arbitrary [state]
+    %a:llvm<<4 x double>>, %2:state = g.load [align=4] %pa, %0
+    %b:llvm<<4 x double>>, %3:state = g.load [align=4] %pb, %0
+    %c:llvm<<4 x double>>, %4:state = g.load [align=4] %pc, %0
+    %r:llvm<<4 x double>>, %5:state = g.builtin_call [callee_name="llvm.fma.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %a, %b, %c, %1
+    %6:state = g.store [align=4] %r, %out, %7
+    %7:state = g.state_join %2:state, %3:state, %4:state
+    g.return
+    > ^exit %6
+  ^exit(%8:state):
+}

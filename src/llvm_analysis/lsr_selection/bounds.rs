@@ -165,10 +165,10 @@ mod tests {
                 })
                 .collect();
             let problem = Problem {
-            registers,
-            uses,
-            available: i64::MAX,
-        };
+                registers,
+                uses,
+                available: i64::MAX,
+            };
             let bounds = LowerBounds::new(&problem).unwrap();
             for first in 0..=3 {
                 for mask in 0..16 {

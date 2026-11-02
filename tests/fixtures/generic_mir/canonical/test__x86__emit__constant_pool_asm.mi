@@ -1,0 +1,51 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @clobber()
+declare double @series(i64)
+declare float @scale(float)
+}
+g = import generic
+func @series {
+  ^entry(%0:state, %n:llvm<i64>):
+    %1:llvm<double> = g.fconst [0x0p+0]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<double> = g.fconst [0x1.e848p+19]
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<double> = g.fconst [0x1.8p+1]
+    %6:llvm<double> = g.fconst [0x1.4p+0]
+    %7:llvm<double> = g.fconst [0x1p-1]
+    %8:llvm<i64> = g.iconst [-1]
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %9:state = g.call [function_type=llvm<"void ()">] %clobber, %0
+    %lsr.add:llvm<i64> = g.add %n, %8
+    g.br
+    > ^loop %9, %2, %1
+  ^loop(%10:state, %i:llvm<i64>, %acc:llvm<double>):
+    %scaled:llvm<double> = g.fmul %acc, %7
+    %shifted:llvm<double> = g.fadd %scaled, %6
+    %f:llvm<double> = g.sitofp %i
+    %term:llvm<double> = g.fdiv %f, %5
+    %acc.next:llvm<double> = g.fadd %shifted, %term
+    %i.next:llvm<i64> = g.add %i, %4
+    %more:llvm<i1> = g.icmp [pred=$g.ne] %lsr.add, %i
+    %small:llvm<i1> = g.fcmp [pred=$g.olt] %acc.next, %3
+    %continue:llvm<i1> = g.and %more, %small
+    g.br [probabilities=(0x7c000000, 0x04000000)] %continue
+    > ^loop %10, %i.next, %acc.next
+    > ^exit %10
+  ^exit(%11:state):
+    g.return
+    > ^abi_exit %11, %acc.next
+  ^abi_exit(%12:state, %13:llvm<double>):
+}
+func @scale {
+  ^entry(%0:state, %x:llvm<float>):
+    %1:llvm<float> = g.fconst [0x1.8p+1]
+    %2:llvm<float> = g.fconst [0x1p-1]
+    %r:llvm<float> = g.fmul %x, %2
+    %s:llvm<float> = g.fadd %r, %1
+    g.return
+    > ^exit %0, %s
+  ^exit(%3:state, %4:llvm<float>):
+}

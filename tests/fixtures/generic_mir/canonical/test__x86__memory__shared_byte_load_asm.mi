@@ -1,0 +1,81 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @signed_byte_hash(ptr)
+declare i64 @both_views(ptr)
+declare { i64, i64 } @frozen_views(ptr, i1)
+}
+g = import generic
+func @signed_byte_hash {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i8> = g.iconst [0]
+    %4:llvm<i64> = g.iconst [5]
+    %5:llvm<i8> = g.iconst [0]
+    %6:llvm<i64> = g.iconst [-1]
+    %7:llvm<i64> = g.iconst [1]
+    %8:llvm<i8> = g.iconst [0]
+    %first:llvm<i8>, %9:state = g.load [align=1, volatile=true] %p, %0
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %first, %8
+    g.br [probabilities=(0x30000000, 0x50000000)] %empty
+    > ^done %9, %2
+    > ^loop.preheader %9
+  ^loop.preheader(%10:state):
+    %scevgep:llvm<ptr> = g.ptr_add %p, %7
+    g.br
+    > ^loop %10, %scevgep, %first, %1
+  ^loop(%11:state, %lsr.iv:llvm<ptr>, %c:llvm<i8>, %sum:llvm<i64>):
+    %scevgep2:llvm<ptr> = g.ptr_add %lsr.iv, %6
+    %12:state = g.store [align=1, volatile=true] %5, %scevgep2, %11
+    %signed:llvm<i64> = g.sext %c
+    %times5:llvm<i64> = g.mul %sum, %4
+    %hash:llvm<i64> = g.add %times5, %signed
+    %next:llvm<i8>, %13:state = g.load [align=1, volatile=true] %lsr.iv, %12
+    %more:llvm<i1> = g.icmp [pred=$g.ne] %next, %3
+    %scevgep1:llvm<ptr> = g.ptr_add %lsr.iv, %7
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %13, %scevgep1, %next, %hash
+    > ^loop.loopexit %13
+  ^loop.loopexit(%14:state):
+    g.br
+    > ^done %14, %hash
+  ^done(%15:state, %result:llvm<i64>):
+    g.return
+    > ^exit %15, %result
+  ^exit(%16:state, %17:llvm<i64>):
+}
+func @both_views {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i8>, %1:state = g.load [align=1, volatile=true] %p, %0
+    %s:llvm<i64> = g.sext %v
+    %u:llvm<i64> = g.zext %v
+    %r:llvm<i64> = g.add %s, %u
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+func @frozen_views {
+  ^entry(%0:state, %p:llvm<ptr>, %choose_load:llvm<i1>):
+    %1:llvm<i8> = g.poison
+    %2:llvm<{ i64, i64 }> = g.poison
+    %v:llvm<i8>, %3:state = g.load [align=1, volatile=true] %p, %0
+    g.br [probabilities=(0x40000000, 0x40000000)] %choose_load
+    > ^loaded %3
+    > ^arbitrary %3
+  ^loaded(%4:state):
+    g.br
+    > ^merge %4, %v
+  ^arbitrary(%5:state):
+    g.br
+    > ^merge %5, %1
+  ^merge(%6:state, %c:llvm<i8>):
+    %frozen:llvm<i8> = g.freeze %c
+    %s:llvm<i64> = g.sext %frozen
+    %u:llvm<i64> = g.zext %frozen
+    %a:llvm<{ i64, i64 }> = g.insert_value [indices=(0)] %2, %u
+    %b:llvm<{ i64, i64 }> = g.insert_value [indices=(1)] %a, %s
+    g.return
+    > ^exit %6, %b
+  ^exit(%7:state, %8:llvm<{ i64, i64 }>):
+}

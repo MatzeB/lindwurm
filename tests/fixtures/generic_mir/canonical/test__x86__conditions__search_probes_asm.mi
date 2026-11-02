@@ -1,0 +1,115 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare ptr @lower_bound(ptr, i64, i32)
+declare ptr @tree_find(ptr, ptr, i32)
+declare i64 @twice(ptr, i32, i64, i64, i64)
+declare i64 @pair_fp(ptr, double, i64, i64, i64, i64)
+}
+g = import generic
+func @lower_bound {
+  ^entry(%0:state, %first:llvm<ptr>, %n:llvm<i64>, %key:llvm<i32>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [-1]
+    %3:llvm<i64> = g.iconst [4]
+    %4:llvm<i64> = g.iconst [4]
+    %5:llvm<i64> = g.iconst [1]
+    %6:llvm<i64> = g.iconst [0]
+    %any:llvm<i1> = g.icmp [pred=$g.sgt] %n, %6
+    g.br [probabilities=(0x50000000, 0x30000000)] %any
+    > ^loop.preheader %0
+    > ^done %0, %first
+  ^loop.preheader(%7:state):
+    g.br
+    > ^loop %7, %n, %first
+  ^loop(%8:state, %len:llvm<i64>, %p:llvm<ptr>):
+    %half:llvm<i64> = g.lshr %len, %5
+    %gep.prep.0:llvm<i64> = g.mul [flags=("nuw", "nsw")] %half, %4
+    %mid:llvm<ptr> = g.ptr_add %p, %gep.prep.0
+    %v:llvm<i32>, %9:state = g.load [align=4] %mid, %8
+    %lt:llvm<i1> = g.icmp [pred=$g.slt] %v, %key
+    %right:llvm<ptr> = g.ptr_add %mid, %3
+    %nhalf:llvm<i64> = g.xor %half, %2
+    %rest:llvm<i64> = g.add [flags=("nsw")] %len, %nhalf
+    %p.next:llvm<ptr> = g.select %lt, %right, %p
+    %len.next:llvm<i64> = g.select %lt, %rest, %half
+    %more:llvm<i1> = g.icmp [pred=$g.sgt] %len.next, %1
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %9, %len.next, %p.next
+    > ^loop.loopexit %9
+  ^loop.loopexit(%10:state):
+    g.br
+    > ^done %10, %p.next
+  ^done(%11:state, %r:llvm<ptr>):
+    g.return
+    > ^exit %11, %r
+  ^exit(%12:state, %13:llvm<ptr>):
+}
+func @tree_find {
+  ^entry(%0:state, %root:llvm<ptr>, %end:llvm<ptr>, %key:llvm<i32>):
+    %1:llvm<i64> = g.iconst [32]
+    %2:llvm<ptr> = g.constant [constant="ptr null"]
+    %3:llvm<i64> = g.iconst [16]
+    %4:llvm<i64> = g.iconst [24]
+    %5:llvm<i64> = g.iconst [32]
+    %6:llvm<ptr> = g.constant [constant="ptr null"]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %root, %6
+    g.br [probabilities=(0x30000000, 0x50000000)] %empty
+    > ^done %0, %end
+    > ^walk.preheader %0
+  ^walk.preheader(%7:state):
+    g.br
+    > ^walk %7, %root, %end
+  ^walk(%8:state, %node:llvm<ptr>, %best:llvm<ptr>):
+    %pk:llvm<ptr> = g.ptr_add %node, %5
+    %k:llvm<i32>, %9:state = g.load [align=4] %pk, %8
+    %less:llvm<i1> = g.icmp [pred=$g.slt] %k, %key
+    %best.next:llvm<ptr> = g.select %less, %best, %node
+    %offset:llvm<i64> = g.select %less, %4, %3
+    %pchild:llvm<ptr> = g.ptr_add %node, %offset
+    %next:llvm<ptr>, %10:state = g.load [align=8] %pchild, %8
+    %leaf:llvm<i1> = g.icmp [pred=$g.eq] %next, %2
+    %11:state = g.state_join %9:state, %10:state
+    g.br [probabilities=(0x04000000, 0x7c000000)] %leaf
+    > ^found %11
+    > ^walk %11, %next, %best.next
+  ^found(%12:state):
+    %at.end:llvm<i1> = g.icmp [pred=$g.eq] %best.next, %end
+    g.br [probabilities=(0x30000000, 0x50000000)] %at.end
+    > ^done %12, %end
+    > ^check %12
+  ^check(%13:state):
+    %pbk:llvm<ptr> = g.ptr_add %best.next, %1
+    %bk:llvm<i32>, %14:state = g.load [align=4] %pbk, %13
+    %greater:llvm<i1> = g.icmp [pred=$g.slt] %key, %bk
+    %r.check:llvm<ptr> = g.select %greater, %end, %best.next
+    g.br
+    > ^done %14, %r.check
+  ^done(%15:state, %r:llvm<ptr>):
+    g.return
+    > ^exit %15, %r
+  ^exit(%16:state, %17:llvm<ptr>):
+}
+func @twice {
+  ^entry(%0:state, %p:llvm<ptr>, %key:llvm<i32>, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>):
+    %v:llvm<i32>, %1:state = g.load [align=4] %p, %0
+    %lt:llvm<i1> = g.icmp [pred=$g.slt] %v, %key
+    %x:llvm<i64> = g.select %lt, %a, %b
+    %y:llvm<i64> = g.mul %x, %c
+    %z:llvm<i64> = g.select %lt, %y, %c
+    %w:llvm<i64> = g.add %z, %y
+    g.return
+    > ^exit %1, %w
+  ^exit(%2:state, %3:llvm<i64>):
+}
+func @pair_fp {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<double>, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>):
+    %v:llvm<double>, %1:state = g.load [align=8] %p, %0
+    %gt:llvm<i1> = g.fcmp [pred=$g.ogt] %x, %v
+    %s:llvm<i64> = g.select %gt, %a, %b
+    %t:llvm<i64> = g.select %gt, %c, %d
+    %r:llvm<i64> = g.mul %s, %t
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}

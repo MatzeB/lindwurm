@@ -1,0 +1,130 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @cas32(ptr, i32, i32)
+declare i1 @cas8(ptr, i8, i8)
+declare i16 @cas16(ptr, i16, i16)
+declare ptr @cas_ptr(ptr, ptr, ptr)
+declare i64 @exchange(ptr, i64)
+declare i32 @fetch_add(ptr, i32)
+declare i16 @fetch_sub(ptr, i16)
+declare void @locked(ptr, i64)
+declare void @locked_byte(ptr)
+declare void @fences()
+declare void @stores(ptr, ptr, i32)
+declare i32 @local_counter(i32)
+}
+g = import generic
+func @cas32 {
+  ^entry(%0:state, %p:llvm<ptr>, %expected:llvm<i32>, %new:llvm<i32>):
+    %1:llvm<i32> = g.iconst [-1]
+    %pair:llvm<{ i32, i1 }>, %2:state = g.atomic_cmp_xchg [failure_ordering=$g.ordering.sequentially_consistent, success_ordering=$g.ordering.sequentially_consistent] %p, %expected, %new, %0
+    %old:llvm<i32> = g.extract_value [indices=(0)] %pair
+    %ok:llvm<i1> = g.extract_value [indices=(1)] %pair
+    %result:llvm<i32> = g.select %ok, %old, %1
+    g.return
+    > ^exit %2, %result
+  ^exit(%3:state, %4:llvm<i32>):
+}
+func @cas8 {
+  ^entry(%0:state, %p:llvm<ptr>, %expected:llvm<i8>, %new:llvm<i8>):
+    %pair:llvm<{ i8, i1 }>, %1:state = g.atomic_cmp_xchg [failure_ordering=$g.ordering.monotonic, success_ordering=$g.ordering.acquire_release] %p, %expected, %new, %0
+    %ok:llvm<i1> = g.extract_value [indices=(1)] %pair
+    g.return
+    > ^exit %1, %ok
+  ^exit(%2:state, %3:llvm<i1>):
+}
+func @cas16 {
+  ^entry(%0:state, %p:llvm<ptr>, %expected:llvm<i16>, %new:llvm<i16>):
+    %pair:llvm<{ i16, i1 }>, %1:state = g.atomic_cmp_xchg [failure_ordering=$g.ordering.sequentially_consistent, success_ordering=$g.ordering.sequentially_consistent, weak=true] %p, %expected, %new, %0
+    %old:llvm<i16> = g.extract_value [indices=(0)] %pair
+    g.return
+    > ^exit %1, %old
+  ^exit(%2:state, %3:llvm<i16>):
+}
+func @cas_ptr {
+  ^entry(%0:state, %p:llvm<ptr>, %expected:llvm<ptr>, %new:llvm<ptr>):
+    %pair:llvm<{ ptr, i1 }>, %1:state = g.atomic_cmp_xchg [failure_ordering=$g.ordering.sequentially_consistent, success_ordering=$g.ordering.sequentially_consistent] %p, %expected, %new, %0
+    %old:llvm<ptr> = g.extract_value [indices=(0)] %pair
+    g.return
+    > ^exit %1, %old
+  ^exit(%2:state, %3:llvm<ptr>):
+}
+func @exchange {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %old:llvm<i64>, %1:state = g.atomic_rmw [operation="xchg", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %old
+  ^exit(%2:state, %3:llvm<i64>):
+}
+func @fetch_add {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %old:llvm<i32>, %1:state = g.atomic_rmw [operation="add", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %old
+  ^exit(%2:state, %3:llvm<i32>):
+}
+func @fetch_sub {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %old:llvm<i16>, %1:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %old
+  ^exit(%2:state, %3:llvm<i16>):
+}
+func @locked {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %1:llvm<i64> = g.iconst [-2]
+    %2:llvm<i64> = g.iconst [256]
+    %3:llvm<i64> = g.iconst [5]
+    %4:llvm<i64>, %5:state = g.atomic_rmw [operation="add", ordering=$g.ordering.monotonic] %p, %3, %0
+    %6:llvm<i64>, %7:state = g.atomic_rmw [operation="sub", ordering=$g.ordering.monotonic] %p, %v, %5
+    %8:llvm<i64>, %9:state = g.atomic_rmw [operation="or", ordering=$g.ordering.release] %p, %2, %7
+    %10:llvm<i64>, %11:state = g.atomic_rmw [operation="and", ordering=$g.ordering.acquire] %p, %1, %9
+    %12:llvm<i64>, %13:state = g.atomic_rmw [operation="xor", ordering=$g.ordering.sequentially_consistent] %p, %v, %11
+    g.return
+    > ^exit %13
+  ^exit(%14:state):
+}
+func @locked_byte {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i8> = g.iconst [16]
+    %2:llvm<i8>, %3:state = g.atomic_rmw [operation="or", ordering=$g.ordering.sequentially_consistent] %p, %1, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+func @fences {
+  ^entry(%0:state):
+    %1:state = g.fence [ordering=$g.ordering.acquire] %0
+    %2:state = g.fence [ordering=$g.ordering.release] %1
+    %3:state = g.fence [ordering=$g.ordering.acquire_release] %2
+    %4:state = g.fence [ordering=$g.ordering.sequentially_consistent, sync_scope=bytes("73696e676c65746872656164")] %3
+    %5:state = g.fence [ordering=$g.ordering.sequentially_consistent] %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+func @stores {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %v:llvm<i32>):
+    %1:state = g.store [align=4, ordering=$g.ordering.sequentially_consistent] %v, %p, %0
+    %2:state = g.store [align=4, ordering=$g.ordering.release] %v, %q, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @local_counter {
+  ^entry(%0:state, %n:llvm<i32>):
+    %1:llvm<i32> = g.iconst [1]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i32> = g.iconst [10]
+    %4:llvm<i32> = g.iconst [1]
+    %slot:llvm<ptr> = g.alloca [align=4, allocated_type=llvm<i32>] %4
+    %5:state = g.store %n, %slot, %0
+    %old:llvm<i32>, %6:state = g.atomic_rmw [operation="add", ordering=$g.ordering.sequentially_consistent] %slot, %3, %5
+    %pair:llvm<{ i32, i1 }>, %7:state = g.atomic_cmp_xchg [failure_ordering=$g.ordering.sequentially_consistent, success_ordering=$g.ordering.sequentially_consistent] %slot, %2, %1, %6
+    %now:llvm<i32>, %8:state = g.load [align=4, ordering=$g.ordering.sequentially_consistent] %slot, %7
+    %sum:llvm<i32> = g.add %old, %now
+    g.return
+    > ^exit %8, %sum
+  ^exit(%9:state, %10:llvm<i32>):
+}

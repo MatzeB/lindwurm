@@ -1,0 +1,31 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @compared_lea32(i32)
+declare i64 @compared_lea64(i64)
+}
+g = import generic
+func @compared_lea32 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [24]
+    %3:llvm<i32> = g.iconst [-24]
+    %difference:llvm<i32> = g.add %x, %3
+    %below:llvm<i1> = g.icmp [pred=$g.ult] %x, %2
+    %result:llvm<i32> = g.select %below, %1, %difference
+    g.return
+    > ^exit %0, %result
+  ^exit(%4:state, %5:llvm<i32>):
+}
+func @compared_lea64 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [24]
+    %3:llvm<i64> = g.iconst [-24]
+    %difference:llvm<i64> = g.add %x, %3
+    %below:llvm<i1> = g.icmp [pred=$g.ult] %x, %2
+    %result:llvm<i64> = g.select %below, %1, %difference
+    g.return
+    > ^exit %0, %result
+  ^exit(%4:state, %5:llvm<i64>):
+}

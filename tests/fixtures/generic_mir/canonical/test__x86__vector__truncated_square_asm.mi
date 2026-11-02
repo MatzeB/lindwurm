@@ -1,0 +1,71 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-i128:128-n8:16:32:64-S128"
+data {
+declare void @square2(ptr, ptr) #0
+declare void @square4(ptr, ptr) #1
+declare void @square8(ptr, ptr) #2
+declare void @square_users(ptr, ptr, ptr) #1
+declare void @square_full_use(ptr, ptr, ptr) #1
+attributes #0 = { "target-features"="+sse2,-sse4.1,-avx,-avx2" }
+attributes #1 = { "target-features"="+sse4.1,-avx,-avx2" }
+attributes #2 = { "target-features"="+avx2" }
+}
+g = import generic
+func @square2 {
+  attributes "target-features"="+sse2,-sse4.1,-avx,-avx2"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %v:llvm<<2 x i64>>, %1:state = g.load [align=1] %p, %0
+    %square:llvm<<2 x i64>> = g.mul %v, %v
+    %narrow:llvm<<2 x i32>> = g.trunc %square
+    %2:state = g.store [align=1] %narrow, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @square4 {
+  attributes "target-features"="+sse4.1,-avx,-avx2"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %v:llvm<<4 x i64>>, %1:state = g.load [align=1] %p, %0
+    %square:llvm<<4 x i64>> = g.mul %v, %v
+    %narrow:llvm<<4 x i32>> = g.trunc %square
+    %2:state = g.store [align=1] %narrow, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @square8 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %v:llvm<<8 x i64>>, %1:state = g.load [align=1] %p, %0
+    %square:llvm<<8 x i64>> = g.mul %v, %v
+    %narrow:llvm<<8 x i32>> = g.trunc %square
+    %2:state = g.store [align=1] %narrow, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @square_users {
+  attributes "target-features"="+sse4.1,-avx,-avx2"
+  ^entry(%0:state, %p:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
+    %v:llvm<<4 x i64>>, %1:state = g.load [align=1] %p, %0
+    %square:llvm<<4 x i64>> = g.mul [flags=("nuw", "nsw")] %v, %v
+    %first:llvm<<4 x i32>> = g.trunc %square
+    %second:llvm<<4 x i32>> = g.trunc %square
+    %2:state = g.store [align=1] %first, %a, %1
+    %3:state = g.store [align=1] %second, %b, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+func @square_full_use {
+  attributes "target-features"="+sse4.1,-avx,-avx2"
+  ^entry(%0:state, %p:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
+    %v:llvm<<4 x i64>>, %1:state = g.load [align=1] %p, %0
+    %square:llvm<<4 x i64>> = g.mul %v, %v
+    %narrow:llvm<<4 x i32>> = g.trunc %square
+    %2:state = g.store [align=1] %narrow, %a, %1
+    %3:state = g.store [align=1] %square, %b, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}

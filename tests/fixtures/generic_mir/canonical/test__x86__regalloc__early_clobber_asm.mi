@@ -1,0 +1,115 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @sum3(i32, i32)
+declare i32 @tied_same(i32)
+declare i32 @two_outputs(i32, i32)
+declare i32 @memory(ptr)
+declare i64 @pressure(i64, i64, i64, i64)
+declare i8 @byte(i8)
+declare i32 @loop(ptr, i64)
+}
+g = import generic
+func @sum3 {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.inline_asm_call [asm_string=bytes("6d6f766c202424372c2024300a096164646c2024312c2024300a096164646c2024322c202430"), constraints=bytes("3d26722c722c722c7e7b63637d"), function_type=llvm<"i32 (i32, i32)">] %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+func @tied_same {
+  ^entry(%0:state, %x:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.inline_asm_call [asm_string=bytes("6164646c202424312c2024300a096164646c2024312c202430"), constraints=bytes("3d26722c722c302c7e7b63637d"), function_type=llvm<"i32 (i32, i32)">] %x, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+func @two_outputs {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %1:llvm<i32> = g.iconst [3]
+    %r:llvm<{ i32, i32 }>, %2:state = g.inline_asm_call [asm_string=bytes("6d6f766c202424302c2024300a096d6f766c202424302c2024310a096164646c2024322c2024300a096164646c2024332c2024310a096164646c2024332c202430"), constraints=bytes("3d26722c3d26722c722c722c7e7b63637d"), function_type=llvm<"{ i32, i32 } (i32, i32)">] %a, %b, %0
+    %s:llvm<i32> = g.extract_value [indices=(0)] %r
+    %t:llvm<i32> = g.extract_value [indices=(1)] %r
+    %u:llvm<i32> = g.mul %s, %1
+    %v:llvm<i32> = g.add %u, %t
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<i32>):
+}
+func @memory {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %r:llvm<i32>, %1:state = g.inline_asm_call [argument_attributes=((Attribute(name="elementtype", argument=llvm<i32>, is_string=false))), asm_string=bytes("6d6f766c2024243130302c2024300a096164646c2024312c202430"), constraints=bytes("3d26722c2a6d2c7e7b63637d"), function_type=llvm<"i32 (ptr)">] %p, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+func @pressure {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %t:llvm<i64>, %u:llvm<i64>):
+    %1:llvm<i64> = g.iconst [32]
+    %2:llvm<i64> = g.iconst [19]
+    %3:llvm<i64> = g.iconst [17]
+    %4:llvm<i64> = g.iconst [13]
+    %5:llvm<i64> = g.iconst [11]
+    %6:llvm<i64> = g.iconst [7]
+    %7:llvm<i64> = g.iconst [5]
+    %8:llvm<i64> = g.iconst [3]
+    %r:llvm<{ i64, i64, i64, i64, i64, i64, i64 }>, %9:state = g.inline_asm_call [asm_string=bytes("786f726c20247b303a6b7d2c20247b303a6b7d0a09786f726c20247b313a6b7d2c20247b313a6b7d0a09786f726c20247b323a6b7d2c20247b323a6b7d0a09786f726c20247b333a6b7d2c20247b333a6b7d0a09786f726c20247b343a6b7d2c20247b343a6b7d0a09616464712024372c2024300a09616464712024382c2024310a09616464712024372c2024320a09616464712024382c2024320a09616464712024352c2024330a09616464712024362c2024340a09616464712024382c2024350a09616464712024372c202436"), constraints=bytes("3d26722c3d26722c3d26722c3d26722c3d26722c3d26722c3d26722c722c722c352c362c7e7b63637d"), function_type=llvm<"{ i64, i64, i64, i64, i64, i64, i64 } (i64, i64, i64, i64)">] %a, %b, %t, %u, %0
+    %r0:llvm<i64> = g.extract_value [indices=(0)] %r
+    %r1:llvm<i64> = g.extract_value [indices=(1)] %r
+    %r2:llvm<i64> = g.extract_value [indices=(2)] %r
+    %r3:llvm<i64> = g.extract_value [indices=(3)] %r
+    %r4:llvm<i64> = g.extract_value [indices=(4)] %r
+    %r5:llvm<i64> = g.extract_value [indices=(5)] %r
+    %r6:llvm<i64> = g.extract_value [indices=(6)] %r
+    %k0:llvm<i64> = g.mul %r0, %8
+    %k1:llvm<i64> = g.mul %r1, %7
+    %k2:llvm<i64> = g.mul %r2, %6
+    %k3:llvm<i64> = g.mul %r3, %5
+    %k4:llvm<i64> = g.mul %r4, %4
+    %k5:llvm<i64> = g.mul %r5, %3
+    %k6:llvm<i64> = g.mul %r6, %2
+    %s0:llvm<i64> = g.add %k0, %k1
+    %s1:llvm<i64> = g.add %s0, %k2
+    %s2:llvm<i64> = g.add %s1, %k3
+    %s3:llvm<i64> = g.add %s2, %k4
+    %s4:llvm<i64> = g.add %s3, %k5
+    %s5:llvm<i64> = g.add %s4, %k6
+    %x0:llvm<i64> = g.xor %a, %b
+    %x1:llvm<i64> = g.xor %x0, %t
+    %x2:llvm<i64> = g.xor %x1, %u
+    %x3:llvm<i64> = g.shl %x2, %1
+    %s6:llvm<i64> = g.add %s5, %x3
+    g.return
+    > ^exit %9, %s6
+  ^exit(%10:state, %11:llvm<i64>):
+}
+func @byte {
+  ^entry(%0:state, %b:llvm<i8>):
+    %r:llvm<i8>, %1:state = g.inline_asm_call [asm_string=bytes("6d6f7662202424332c2024300a09616464622024312c202430"), constraints=bytes("3d26722c722c7e7b63637d"), function_type=llvm<"i8 (i8)">] %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+func @loop {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [2]
+    g.br
+    > ^body %0, %2, %1
+  ^body(%5:state, %i:llvm<i64>, %sum:llvm<i32>):
+    %lsr.shl:llvm<i64> = g.shl %i, %4
+    %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+    %x:llvm<i32>, %6:state = g.load %scevgep, %5
+    %next:llvm<i32>, %7:state = g.inline_asm_call [asm_string=bytes("6d6f766c202424372c2024300a096164646c2024312c2024300a096164646c2024322c202430"), constraints=bytes("3d26722c722c722c7e7b63637d"), function_type=llvm<"i32 (i32, i32)">] %x, %sum, %6
+    %i1:llvm<i64> = g.add %i, %3
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %i1
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %7
+    > ^body %7, %i1, %next
+  ^exit(%8:state):
+    g.return
+    > ^abi_exit %8, %next
+  ^abi_exit(%9:state, %10:llvm<i32>):
+}

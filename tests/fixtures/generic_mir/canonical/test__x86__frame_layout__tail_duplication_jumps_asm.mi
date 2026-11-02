@@ -1,0 +1,62 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @f(i32)
+declare void @tails(ptr, ptr)
+}
+g = import generic
+func @tails {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i8> = g.iconst [1]
+    %2:llvm<i32> = g.iconst [4]
+    %3:llvm<i8> = g.iconst [0]
+    %4:llvm<i32> = g.iconst [3]
+    %5:llvm<i32> = g.iconst [2]
+    %6:llvm<i32> = g.iconst [1]
+    %f:llvm<ptr> = g.global [@f]
+    %7:llvm<i32> = g.iconst [3]
+    %8:llvm<i32> = g.iconst [2]
+    %9:llvm<i32> = g.iconst [1]
+    %10:llvm<i32> = g.iconst [0]
+    g.br
+    > ^loop %0
+  ^loop(%11:state):
+    %v:llvm<i32>, %12:state = g.load [align=4, volatile=true] %q, %11
+    g.switch [probabilities=(0x1fbe76c9, 0x010624dd, 0x1fbe76c9, 0x1fbe76c9, 0x1fbe76c9)] %v, %10, %9, %8, %7
+    > ^next %12
+    > ^done %12
+    > ^a %12
+    > ^b %12
+    > ^c %12
+  ^a(%13:state):
+    %14:state = g.call [function_type=llvm<"void (i32)">] %f, %6, %13
+    g.br
+    > ^tail %14
+  ^b(%15:state):
+    %16:state = g.call [function_type=llvm<"void (i32)">] %f, %5, %15
+    g.br
+    > ^tail %16
+  ^c(%17:state):
+    %18:state = g.call [function_type=llvm<"void (i32)">] %f, %4, %17
+    g.br
+    > ^other %18
+  ^tail(%19:state):
+    %20:state = g.store [align=1, volatile=true] %3, %p, %19
+    g.br
+    > ^loop.backedge %20
+  ^next(%21:state):
+    %22:state = g.call [function_type=llvm<"void (i32)">] %f, %2, %21
+    g.br
+    > ^other %22
+  ^other(%23:state):
+    %24:state = g.store [align=1, volatile=true] %1, %p, %23
+    g.br
+    > ^loop.backedge %24
+  ^loop.backedge(%25:state):
+    g.br
+    > ^loop %25
+  ^done(%26:state):
+    g.return
+    > ^exit %26
+  ^exit(%27:state):
+}

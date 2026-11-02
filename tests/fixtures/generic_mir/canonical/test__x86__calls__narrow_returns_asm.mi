@@ -1,0 +1,365 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p:64:64-i64:64-n8:16:32:64-S128"
+data {
+declare i1 @dirty_i1_plain(i32)
+declare fastcc i1 @dirty_i1_plain_fast(i32)
+declare i1 @less_i1_plain_cmp(i32, i32)
+declare zeroext i1 @dirty_i1_zeroext(i32)
+declare fastcc zeroext i1 @dirty_i1_zeroext_fast(i32)
+declare zeroext i1 @less_i1_zeroext_cmp(i32, i32)
+declare signext i1 @dirty_i1_signext(i32)
+declare fastcc signext i1 @dirty_i1_signext_fast(i32)
+declare signext i1 @less_i1_signext_cmp(i32, i32)
+declare i8 @dirty_i8_plain(i32)
+declare fastcc i8 @dirty_i8_plain_fast(i32)
+declare i8 @less_i8_plain_zext(i32, i32)
+declare i8 @less_i8_plain_sext(i32, i32)
+declare zeroext i8 @dirty_i8_zeroext(i32)
+declare fastcc zeroext i8 @dirty_i8_zeroext_fast(i32)
+declare zeroext i8 @less_i8_zeroext_zext(i32, i32)
+declare zeroext i8 @less_i8_zeroext_sext(i32, i32)
+declare signext i8 @dirty_i8_signext(i32)
+declare fastcc signext i8 @dirty_i8_signext_fast(i32)
+declare signext i8 @less_i8_signext_zext(i32, i32)
+declare signext i8 @less_i8_signext_sext(i32, i32)
+declare i16 @dirty_i16_plain(i32)
+declare fastcc i16 @dirty_i16_plain_fast(i32)
+declare i16 @less_i16_plain_zext(i32, i32)
+declare i16 @less_i16_plain_sext(i32, i32)
+declare zeroext i16 @dirty_i16_zeroext(i32)
+declare fastcc zeroext i16 @dirty_i16_zeroext_fast(i32)
+declare zeroext i16 @less_i16_zeroext_zext(i32, i32)
+declare zeroext i16 @less_i16_zeroext_sext(i32, i32)
+declare signext i16 @dirty_i16_signext(i32)
+declare fastcc signext i16 @dirty_i16_signext_fast(i32)
+declare signext i16 @less_i16_signext_zext(i32, i32)
+declare signext i16 @less_i16_signext_sext(i32, i32)
+declare zeroext i1 @double_ogt_zeroext(double, double)
+declare signext i1 @double_ogt_signext(double, double)
+declare zeroext i1 @double_oeq_zeroext(double, double)
+declare signext i1 @double_oeq_signext(double, double)
+declare zeroext i1 @double_une_zeroext(double, double)
+declare signext i1 @double_une_signext(double, double)
+declare i8 @tail_dirty_i8_plain(i32)
+declare zeroext i1 @tail_dirty_i1_zeroext(i32)
+declare signext i16 @tail_dirty_i16_signext(i32)
+declare zeroext i1 @tail_less_i1_zeroext_cmp(i32, i32)
+}
+g = import generic
+func @dirty_i1_plain {
+  ^entry(%0:state, %x:llvm<i32>):
+    %t:llvm<i1> = g.trunc %x
+    g.return
+    > ^exit %0, %t
+  ^exit(%1:state, %2:llvm<i1>):
+}
+func @dirty_i1_plain_fast {
+  ^entry(%0:state, %x:llvm<i32>):
+    %t:llvm<i1> = g.trunc %x
+    g.return
+    > ^exit %0, %t
+  ^exit(%1:state, %2:llvm<i1>):
+}
+func @less_i1_plain_cmp {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    g.return
+    > ^exit %0, %c
+  ^exit(%1:state, %2:llvm<i1>):
+}
+func @dirty_i1_zeroext {
+  ^entry(%0:state, %x:llvm<i32>):
+    %t:llvm<i1> = g.trunc %x
+    g.return
+    > ^exit %0, %t
+  ^exit(%1:state, %2:llvm<i1>):
+}
+func @dirty_i1_zeroext_fast {
+  ^entry(%0:state, %x:llvm<i32>):
+    %t:llvm<i1> = g.trunc %x
+    g.return
+    > ^exit %0, %t
+  ^exit(%1:state, %2:llvm<i1>):
+}
+func @less_i1_zeroext_cmp {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    g.return
+    > ^exit %0, %c
+  ^exit(%1:state, %2:llvm<i1>):
+}
+func @dirty_i1_signext {
+  ^entry(%0:state, %x:llvm<i32>):
+    %t:llvm<i1> = g.trunc %x
+    g.return
+    > ^exit %0, %t
+  ^exit(%1:state, %2:llvm<i1>):
+}
+func @dirty_i1_signext_fast {
+  ^entry(%0:state, %x:llvm<i32>):
+    %t:llvm<i1> = g.trunc %x
+    g.return
+    > ^exit %0, %t
+  ^exit(%1:state, %2:llvm<i1>):
+}
+func @less_i1_signext_cmp {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    g.return
+    > ^exit %0, %c
+  ^exit(%1:state, %2:llvm<i1>):
+}
+func @dirty_i8_plain {
+  ^entry(%0:state, %x:llvm<i32>):
+    %t:llvm<i8> = g.trunc %x
+    g.return
+    > ^exit %0, %t
+  ^exit(%1:state, %2:llvm<i8>):
+}
+func @dirty_i8_plain_fast {
+  ^entry(%0:state, %x:llvm<i32>):
+    %t:llvm<i8> = g.trunc %x
+    g.return
+    > ^exit %0, %t
+  ^exit(%1:state, %2:llvm<i8>):
+}
+func @less_i8_plain_zext {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    %r:llvm<i8> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i8>):
+}
+func @less_i8_plain_sext {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    %r:llvm<i8> = g.sext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i8>):
+}
+func @dirty_i8_zeroext {
+  ^entry(%0:state, %x:llvm<i32>):
+    %t:llvm<i8> = g.trunc %x
+    g.return
+    > ^exit %0, %t
+  ^exit(%1:state, %2:llvm<i8>):
+}
+func @dirty_i8_zeroext_fast {
+  ^entry(%0:state, %x:llvm<i32>):
+    %t:llvm<i8> = g.trunc %x
+    g.return
+    > ^exit %0, %t
+  ^exit(%1:state, %2:llvm<i8>):
+}
+func @less_i8_zeroext_zext {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    %r:llvm<i8> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i8>):
+}
+func @less_i8_zeroext_sext {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    %r:llvm<i8> = g.sext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i8>):
+}
+func @dirty_i8_signext {
+  ^entry(%0:state, %x:llvm<i32>):
+    %t:llvm<i8> = g.trunc %x
+    g.return
+    > ^exit %0, %t
+  ^exit(%1:state, %2:llvm<i8>):
+}
+func @dirty_i8_signext_fast {
+  ^entry(%0:state, %x:llvm<i32>):
+    %t:llvm<i8> = g.trunc %x
+    g.return
+    > ^exit %0, %t
+  ^exit(%1:state, %2:llvm<i8>):
+}
+func @less_i8_signext_zext {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    %r:llvm<i8> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i8>):
+}
+func @less_i8_signext_sext {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    %r:llvm<i8> = g.sext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i8>):
+}
+func @dirty_i16_plain {
+  ^entry(%0:state, %x:llvm<i32>):
+    %t:llvm<i16> = g.trunc %x
+    g.return
+    > ^exit %0, %t
+  ^exit(%1:state, %2:llvm<i16>):
+}
+func @dirty_i16_plain_fast {
+  ^entry(%0:state, %x:llvm<i32>):
+    %t:llvm<i16> = g.trunc %x
+    g.return
+    > ^exit %0, %t
+  ^exit(%1:state, %2:llvm<i16>):
+}
+func @less_i16_plain_zext {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    %r:llvm<i16> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i16>):
+}
+func @less_i16_plain_sext {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    %r:llvm<i16> = g.sext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i16>):
+}
+func @dirty_i16_zeroext {
+  ^entry(%0:state, %x:llvm<i32>):
+    %t:llvm<i16> = g.trunc %x
+    g.return
+    > ^exit %0, %t
+  ^exit(%1:state, %2:llvm<i16>):
+}
+func @dirty_i16_zeroext_fast {
+  ^entry(%0:state, %x:llvm<i32>):
+    %t:llvm<i16> = g.trunc %x
+    g.return
+    > ^exit %0, %t
+  ^exit(%1:state, %2:llvm<i16>):
+}
+func @less_i16_zeroext_zext {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    %r:llvm<i16> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i16>):
+}
+func @less_i16_zeroext_sext {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    %r:llvm<i16> = g.sext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i16>):
+}
+func @dirty_i16_signext {
+  ^entry(%0:state, %x:llvm<i32>):
+    %t:llvm<i16> = g.trunc %x
+    g.return
+    > ^exit %0, %t
+  ^exit(%1:state, %2:llvm<i16>):
+}
+func @dirty_i16_signext_fast {
+  ^entry(%0:state, %x:llvm<i32>):
+    %t:llvm<i16> = g.trunc %x
+    g.return
+    > ^exit %0, %t
+  ^exit(%1:state, %2:llvm<i16>):
+}
+func @less_i16_signext_zext {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    %r:llvm<i16> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i16>):
+}
+func @less_i16_signext_sext {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    %r:llvm<i16> = g.sext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i16>):
+}
+func @double_ogt_zeroext {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %c:llvm<i1> = g.fcmp [pred=$g.ogt] %a, %b
+    g.return
+    > ^exit %0, %c
+  ^exit(%1:state, %2:llvm<i1>):
+}
+func @double_ogt_signext {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %c:llvm<i1> = g.fcmp [pred=$g.ogt] %a, %b
+    g.return
+    > ^exit %0, %c
+  ^exit(%1:state, %2:llvm<i1>):
+}
+func @double_oeq_zeroext {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %c:llvm<i1> = g.fcmp [pred=$g.oeq] %a, %b
+    g.return
+    > ^exit %0, %c
+  ^exit(%1:state, %2:llvm<i1>):
+}
+func @double_oeq_signext {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %c:llvm<i1> = g.fcmp [pred=$g.oeq] %a, %b
+    g.return
+    > ^exit %0, %c
+  ^exit(%1:state, %2:llvm<i1>):
+}
+func @double_une_zeroext {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %c:llvm<i1> = g.fcmp [pred=$g.une] %a, %b
+    g.return
+    > ^exit %0, %c
+  ^exit(%1:state, %2:llvm<i1>):
+}
+func @double_une_signext {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %c:llvm<i1> = g.fcmp [pred=$g.une] %a, %b
+    g.return
+    > ^exit %0, %c
+  ^exit(%1:state, %2:llvm<i1>):
+}
+func @tail_dirty_i8_plain {
+  ^entry(%0:state, %x:llvm<i32>):
+    %dirty_i8_plain:llvm<ptr> = g.global [@dirty_i8_plain]
+    %r:llvm<i8>, %1:state = g.call [function_type=llvm<"i8 (i32)">, tail_kind=$g.tail_call.tail] %dirty_i8_plain, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+func @tail_dirty_i1_zeroext {
+  ^entry(%0:state, %x:llvm<i32>):
+    %dirty_i1_zeroext:llvm<ptr> = g.global [@dirty_i1_zeroext]
+    %r:llvm<i1>, %1:state = g.call [function_type=llvm<"i1 (i32)">, return_attributes=(Attribute(name="zeroext", argument=null, is_string=false)), tail_kind=$g.tail_call.tail] %dirty_i1_zeroext, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i1>):
+}
+func @tail_dirty_i16_signext {
+  ^entry(%0:state, %x:llvm<i32>):
+    %dirty_i16_signext:llvm<ptr> = g.global [@dirty_i16_signext]
+    %r:llvm<i16>, %1:state = g.call [function_type=llvm<"i16 (i32)">, return_attributes=(Attribute(name="signext", argument=null, is_string=false)), tail_kind=$g.tail_call.tail] %dirty_i16_signext, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+func @tail_less_i1_zeroext_cmp {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %less_i1_zeroext_cmp:llvm<ptr> = g.global [@less_i1_zeroext_cmp]
+    %r:llvm<i1>, %1:state = g.call [function_type=llvm<"i1 (i32, i32)">, return_attributes=(Attribute(name="zeroext", argument=null, is_string=false)), tail_kind=$g.tail_call.tail] %less_i1_zeroext_cmp, %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i1>):
+}

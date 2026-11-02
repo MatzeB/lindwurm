@@ -1,0 +1,38 @@
+//! Python's canonical print of the generic-dialect `.mi` corpus (see `scripts/canonical_mi.py`)
+//! must be a fixed point of parse, verify and print.
+use llparse::mir;
+
+#[test]
+fn canonical_generic_corpus_round_trips() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/generic_mir/canonical");
+    let mut files: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "mi"))
+        .collect();
+    files.sort();
+    assert!(files.len() > 200, "fixtures missing");
+    let mut failures = Vec::new();
+    for path in &files {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let text = std::fs::read_to_string(path).unwrap();
+        match mir::parse_file(&text) {
+            Err(error) => failures.push(format!("{name}: parse: {error}")),
+            Ok(module) => {
+                if let Some(error) = module.verify().first() {
+                    failures.push(format!("{name}: verify: {}", error.message));
+                }
+                if mir::print_file(&module) != text {
+                    failures.push(format!("{name}: printed text differs"));
+                }
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} failures:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}

@@ -1,0 +1,196 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i8 @pdep8(i8, i8) #0
+declare i16 @pdep16(i16, i16) #0
+declare i32 @pdep32(i32, i32) #0
+declare i64 @pdep64(i64, i64) #0
+declare i8 @pext8(i8, i8) #0
+declare i16 @pext16(i16, i16) #0
+declare i32 @pext32(i32, i32) #0
+declare i64 @pext64(i64, i64) #0
+declare i8 @pdep8_soft(i8, i8) #1
+declare i64 @pdep64_soft(i64, i64) #1
+declare i32 @pext32_soft(i32, i32) #1
+declare i32 @pdep32_mask_load(i32, ptr) #0
+declare i64 @pext64_mask_load(i64, ptr) #0
+declare i64 @pdep64_source_load(ptr, i64) #0
+declare i16 @pext16_mask_load(i16, ptr) #0
+declare i64 @pext64_store_between(i64, ptr) #0
+declare i32 @pext32_volatile_mask(i32, ptr) #0
+declare i32 @pext32_constant_mask(i32) #0
+attributes #0 = { nounwind "target-features"="+bmi2" }
+attributes #1 = { nounwind }
+}
+g = import generic
+func @pdep8 {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i8>, %m:llvm<i8>):
+    %1:state = g.arbitrary [state]
+    %r:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.pdep.i8", function_type=llvm<"i8 (i8, i8)">] %x, %m, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i8>):
+}
+func @pdep16 {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i16>, %m:llvm<i16>):
+    %1:state = g.arbitrary [state]
+    %r:llvm<i16>, %2:state = g.builtin_call [callee_name="llvm.pdep.i16", function_type=llvm<"i16 (i16, i16)">] %x, %m, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i16>):
+}
+func @pdep32 {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i32>, %m:llvm<i32>):
+    %1:state = g.arbitrary [state]
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.pdep.i32", function_type=llvm<"i32 (i32, i32)">] %x, %m, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+func @pdep64 {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i64>, %m:llvm<i64>):
+    %1:state = g.arbitrary [state]
+    %r:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.pdep.i64", function_type=llvm<"i64 (i64, i64)">] %x, %m, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+func @pext8 {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i8>, %m:llvm<i8>):
+    %1:state = g.arbitrary [state]
+    %r:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.pext.i8", function_type=llvm<"i8 (i8, i8)">] %x, %m, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i8>):
+}
+func @pext16 {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i16>, %m:llvm<i16>):
+    %1:state = g.arbitrary [state]
+    %r:llvm<i16>, %2:state = g.builtin_call [callee_name="llvm.pext.i16", function_type=llvm<"i16 (i16, i16)">] %x, %m, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i16>):
+}
+func @pext32 {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i32>, %m:llvm<i32>):
+    %1:state = g.arbitrary [state]
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.pext.i32", function_type=llvm<"i32 (i32, i32)">] %x, %m, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+func @pext64 {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i64>, %m:llvm<i64>):
+    %1:state = g.arbitrary [state]
+    %r:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.pext.i64", function_type=llvm<"i64 (i64, i64)">] %x, %m, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+func @pdep8_soft {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i8>, %m:llvm<i8>):
+    %1:state = g.arbitrary [state]
+    %r:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.pdep.i8", function_type=llvm<"i8 (i8, i8)">] %x, %m, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i8>):
+}
+func @pdep64_soft {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i64>, %m:llvm<i64>):
+    %1:state = g.arbitrary [state]
+    %r:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.pdep.i64", function_type=llvm<"i64 (i64, i64)">] %x, %m, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+func @pext32_soft {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i32>, %m:llvm<i32>):
+    %1:state = g.arbitrary [state]
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.pext.i32", function_type=llvm<"i32 (i32, i32)">] %x, %m, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+func @pdep32_mask_load {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i32>, %p:llvm<ptr>):
+    %1:state = g.arbitrary [state]
+    %m:llvm<i32>, %2:state = g.load %p, %0
+    %r:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.pdep.i32", function_type=llvm<"i32 (i32, i32)">] %x, %m, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+func @pext64_mask_load {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i64>, %p:llvm<ptr>):
+    %1:state = g.arbitrary [state]
+    %m:llvm<i64>, %2:state = g.load %p, %0
+    %r:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.pext.i64", function_type=llvm<"i64 (i64, i64)">] %x, %m, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+func @pdep64_source_load {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %p:llvm<ptr>, %m:llvm<i64>):
+    %1:state = g.arbitrary [state]
+    %x:llvm<i64>, %2:state = g.load %p, %0
+    %r:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.pdep.i64", function_type=llvm<"i64 (i64, i64)">] %x, %m, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+func @pext16_mask_load {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i16>, %p:llvm<ptr>):
+    %1:state = g.arbitrary [state]
+    %m:llvm<i16>, %2:state = g.load %p, %0
+    %r:llvm<i16>, %3:state = g.builtin_call [callee_name="llvm.pext.i16", function_type=llvm<"i16 (i16, i16)">] %x, %m, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%4:state, %5:llvm<i16>):
+}
+func @pext64_store_between {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i64>, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:state = g.arbitrary [state]
+    %m:llvm<i64>, %3:state = g.load %p, %0
+    %4:state = g.store %1, %p, %3
+    %r:llvm<i64>, %5:state = g.builtin_call [callee_name="llvm.pext.i64", function_type=llvm<"i64 (i64, i64)">] %x, %m, %2
+    g.return
+    > ^exit %4, %r
+  ^exit(%6:state, %7:llvm<i64>):
+}
+func @pext32_volatile_mask {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i32>, %p:llvm<ptr>):
+    %1:state = g.arbitrary [state]
+    %m:llvm<i32>, %2:state = g.load [volatile=true] %p, %0
+    %r:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.pext.i32", function_type=llvm<"i32 (i32, i32)">] %x, %m, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+func @pext32_constant_mask {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [61680]
+    %2:state = g.arbitrary [state]
+    %r:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.pext.i32", function_type=llvm<"i32 (i32, i32)">] %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}

@@ -20,7 +20,8 @@ pub fn run(program: &str) -> Result<(), Box<dyn std::error::Error>> {
     let [path] = args.as_slice() else {
         return Err(format!("usage: {program} [--report] [--function NAME] input.ll").into());
     };
-    let mut module = llvm_parse::parse_module_with_options(&std::fs::read_to_string(path)?, options)?;
+    let mut module =
+        llvm_parse::parse_module_with_options(&std::fs::read_to_string(path)?, options)?;
     let layout =
         DataLayout::for_module_with_default(&module, llvm_passes::x86_default_data_layout());
     let functions: Vec<_> = module

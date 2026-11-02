@@ -373,11 +373,9 @@ impl<P: StrengthReductionPolicy> Generator<'_, '_, P> {
                 continue;
             };
             // Python's proofs, register by register.
-            if !Registers::new(self.analysis, self.header)?.scaled_sum_fits(
-                base,
-                group_min,
-                factor,
-            )? {
+            if !Registers::new(self.analysis, self.header)?
+                .scaled_sum_fits(base, group_min, factor)?
+            {
                 continue;
             }
             let mut scaled_bases = Vec::new();
@@ -395,9 +393,11 @@ impl<P: StrengthReductionPolicy> Generator<'_, '_, P> {
             }
             let mut scaled_register = None;
             if ok && let Some(scaled) = &base.scaled {
-                match Registers::new(self.analysis, self.header)?
-                    .scalable_compare(&scaled.register, factor, &flagged)?
-                {
+                match Registers::new(self.analysis, self.header)?.scalable_compare(
+                    &scaled.register,
+                    factor,
+                    &flagged,
+                )? {
                     Some(register) => scaled_register = Some(register),
                     None => ok = false,
                 }

@@ -1,0 +1,66 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @c()
+declare void @b()
+declare void @a()
+declare void @tag(ptr)
+declare void @around_zero(ptr)
+}
+g = import generic
+func @tag {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %c:llvm<ptr> = g.global [@c]
+    %b:llvm<ptr> = g.global [@b]
+    %a:llvm<ptr> = g.global [@a]
+    %1:llvm<i16> = g.iconst [1]
+    %2:llvm<i16> = g.iconst [4]
+    %3:llvm<i16> = g.iconst [3]
+    %t:llvm<i16>, %4:state = g.load %p, %0
+    g.switch %t, %3, %2, %1
+    > ^d %4
+    > ^x %4
+    > ^x %4
+    > ^y %4
+  ^x(%5:state):
+    %6:state = g.call [function_type=llvm<"void ()">] %a, %5
+    g.return
+    > ^exit %6
+  ^y(%7:state):
+    %8:state = g.call [function_type=llvm<"void ()">] %b, %7
+    g.return
+    > ^exit %8
+  ^d(%9:state):
+    %10:state = g.call [function_type=llvm<"void ()">] %c, %9
+    g.return
+    > ^exit %10
+  ^exit(%11:state):
+}
+func @around_zero {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %c:llvm<ptr> = g.global [@c]
+    %b:llvm<ptr> = g.global [@b]
+    %a:llvm<ptr> = g.global [@a]
+    %1:llvm<i8> = g.iconst [9]
+    %2:llvm<i8> = g.iconst [0]
+    %3:llvm<i8> = g.iconst [-1]
+    %t:llvm<i8>, %4:state = g.load %p, %0
+    g.switch %t, %3, %2, %1
+    > ^d %4
+    > ^x %4
+    > ^x %4
+    > ^y %4
+  ^x(%5:state):
+    %6:state = g.call [function_type=llvm<"void ()">] %a, %5
+    g.return
+    > ^exit %6
+  ^y(%7:state):
+    %8:state = g.call [function_type=llvm<"void ()">] %b, %7
+    g.return
+    > ^exit %8
+  ^d(%9:state):
+    %10:state = g.call [function_type=llvm<"void ()">] %c, %9
+    g.return
+    > ^exit %10
+  ^exit(%11:state):
+}

@@ -1,0 +1,97 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i8 @rotl8(i8)
+declare i8 @rotl8v(i8, i8)
+declare i8 @rotr8v(i8, i8)
+declare i16 @rotl16(i16)
+declare i16 @rotl16v(i16, i16)
+declare i16 @fshl16(i16, i16)
+declare i16 @fshl16v(i16, i16, i16)
+declare i16 @fshr16v(i16, i16, i16)
+declare i8 @fshl8(i8, i8)
+declare i8 @fshl8v(i8, i8, i8)
+declare i8 @fshr8v(i8, i8, i8)
+}
+g = import generic
+func @rotl8 {
+  ^entry(%0:state, %a:llvm<i8>):
+    %1:llvm<i8> = g.iconst [3]
+    %r:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.fshl.i8", function_type=llvm<"i8 (i8, i8, i8)">] %a, %a, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i8>):
+}
+func @rotl8v {
+  ^entry(%0:state, %a:llvm<i8>, %c:llvm<i8>):
+    %r:llvm<i8>, %1:state = g.builtin_call [callee_name="llvm.fshl.i8", function_type=llvm<"i8 (i8, i8, i8)">] %a, %a, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+func @rotr8v {
+  ^entry(%0:state, %a:llvm<i8>, %c:llvm<i8>):
+    %r:llvm<i8>, %1:state = g.builtin_call [callee_name="llvm.fshr.i8", function_type=llvm<"i8 (i8, i8, i8)">] %a, %a, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+func @rotl16 {
+  ^entry(%0:state, %a:llvm<i16>):
+    %1:llvm<i16> = g.iconst [8]
+    %r:llvm<i16>, %2:state = g.builtin_call [callee_name="llvm.fshl.i16", function_type=llvm<"i16 (i16, i16, i16)">] %a, %a, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i16>):
+}
+func @rotl16v {
+  ^entry(%0:state, %a:llvm<i16>, %c:llvm<i16>):
+    %r:llvm<i16>, %1:state = g.builtin_call [callee_name="llvm.fshl.i16", function_type=llvm<"i16 (i16, i16, i16)">] %a, %a, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+func @fshl16 {
+  ^entry(%0:state, %a:llvm<i16>, %b:llvm<i16>):
+    %1:llvm<i16> = g.iconst [5]
+    %r:llvm<i16>, %2:state = g.builtin_call [callee_name="llvm.fshl.i16", function_type=llvm<"i16 (i16, i16, i16)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i16>):
+}
+func @fshl16v {
+  ^entry(%0:state, %a:llvm<i16>, %b:llvm<i16>, %c:llvm<i16>):
+    %r:llvm<i16>, %1:state = g.builtin_call [callee_name="llvm.fshl.i16", function_type=llvm<"i16 (i16, i16, i16)">] %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+func @fshr16v {
+  ^entry(%0:state, %a:llvm<i16>, %b:llvm<i16>, %c:llvm<i16>):
+    %r:llvm<i16>, %1:state = g.builtin_call [callee_name="llvm.fshr.i16", function_type=llvm<"i16 (i16, i16, i16)">] %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+func @fshl8 {
+  ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
+    %1:llvm<i8> = g.iconst [3]
+    %r:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.fshl.i8", function_type=llvm<"i8 (i8, i8, i8)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i8>):
+}
+func @fshl8v {
+  ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>, %c:llvm<i8>):
+    %r:llvm<i8>, %1:state = g.builtin_call [callee_name="llvm.fshl.i8", function_type=llvm<"i8 (i8, i8, i8)">] %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+func @fshr8v {
+  ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>, %c:llvm<i8>):
+    %r:llvm<i8>, %1:state = g.builtin_call [callee_name="llvm.fshr.i8", function_type=llvm<"i8 (i8, i8, i8)">] %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}

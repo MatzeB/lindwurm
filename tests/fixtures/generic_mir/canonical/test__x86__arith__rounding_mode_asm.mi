@@ -1,0 +1,47 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @get()
+declare void @set(i32) strictfp
+declare void @set_upward() strictfp
+declare void @set_nearest() strictfp
+declare double @add(double, double) noinline
+}
+g = import generic
+func @get {
+  ^entry(%0:state):
+    %mode:llvm<i32>, %1:state = g.builtin_call [callee_name="llvm.get.rounding", function_type=llvm<"i32 ()">] %0
+    g.return
+    > ^exit %1, %mode
+  ^exit(%2:state, %3:llvm<i32>):
+}
+func @set {
+  ^entry(%0:state, %mode:llvm<i32>):
+    %1:state = g.builtin_call [attributes=(Attribute(name="strictfp", argument=null, is_string=false)), callee_name="llvm.set.rounding", function_type=llvm<"void (i32)">] %mode, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @set_upward {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [2]
+    %2:state = g.builtin_call [attributes=(Attribute(name="strictfp", argument=null, is_string=false)), callee_name="llvm.set.rounding", function_type=llvm<"void (i32)">] %1, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @set_nearest {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [1]
+    %2:state = g.builtin_call [attributes=(Attribute(name="strictfp", argument=null, is_string=false)), callee_name="llvm.set.rounding", function_type=llvm<"void (i32)">] %1, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @add {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %sum:llvm<double> = g.fadd %a, %b
+    g.return
+    > ^exit %0, %sum
+  ^exit(%1:state, %2:llvm<double>):
+}

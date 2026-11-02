@@ -1,0 +1,156 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @both(i1, i32)
+declare i32 @one(i1, i32)
+declare void @void(i1, ptr)
+declare i32 @not_tail(i1, i32)
+declare i32 @disabled(i1, i32)
+declare i32 @disabled_musttail(i1, i32)
+declare i32 @store_after(i1, i32, ptr)
+declare i32 @other_value(i1, i32)
+declare i32 @f(i32)
+declare i32 @g(i32)
+declare void @h(ptr)
+}
+g = import generic
+func @both {
+  ^entry(%0:state, %c:llvm<i1>, %x:llvm<i32>):
+    %g:llvm<ptr> = g.global [@g]
+    %f:llvm<ptr> = g.global [@f]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^then %0
+    > ^else %0
+  ^then(%1:state):
+    %a:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %f, %x, %1
+    g.br
+    > ^done %2, %a
+  ^else(%3:state):
+    %b:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %x, %3
+    g.br
+    > ^done %4, %b
+  ^done(%5:state, %r:llvm<i32>):
+    g.return
+    > ^exit %5, %r
+  ^exit(%6:state, %7:llvm<i32>):
+}
+func @one {
+  ^entry(%0:state, %c:llvm<i1>, %x:llvm<i32>):
+    %f:llvm<ptr> = g.global [@f]
+    %1:llvm<i32> = g.iconst [1]
+    %y:llvm<i32> = g.add %x, %1
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^call %0
+    > ^done %0, %y
+  ^call(%2:state):
+    %a:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %f, %x, %2
+    g.br
+    > ^done %3, %a
+  ^done(%4:state, %r:llvm<i32>):
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @void {
+  ^entry(%0:state, %c:llvm<i1>, %p:llvm<ptr>):
+    %h:llvm<ptr> = g.global [@h]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^call %0
+    > ^done %0
+  ^call(%1:state):
+    %2:state = g.call [function_type=llvm<"void (ptr)">, tail_kind=$g.tail_call.tail] %h, %p, %1
+    g.br
+    > ^done %2
+  ^done(%3:state):
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+func @not_tail {
+  ^entry(%0:state, %c:llvm<i1>, %x:llvm<i32>):
+    %f:llvm<ptr> = g.global [@f]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^call %0
+    > ^done %0, %x
+  ^call(%1:state):
+    %a:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (i32)">] %f, %x, %1
+    g.br
+    > ^done %2, %a
+  ^done(%3:state, %r:llvm<i32>):
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+func @store_after {
+  ^entry(%0:state, %c:llvm<i1>, %x:llvm<i32>, %p:llvm<ptr>):
+    %f:llvm<ptr> = g.global [@f]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^call %0
+    > ^done %0, %x
+  ^call(%1:state):
+    %a:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %f, %x, %1
+    %3:state = g.store %a, %p, %2
+    g.br
+    > ^done %3, %a
+  ^done(%4:state, %r:llvm<i32>):
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @other_value {
+  ^entry(%0:state, %c:llvm<i1>, %x:llvm<i32>):
+    %f:llvm<ptr> = g.global [@f]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^call %0
+    > ^done %0, %x
+  ^call(%1:state):
+    %a:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %f, %x, %1
+    g.br
+    > ^done %2, %x
+  ^done(%3:state, %r:llvm<i32>):
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+func @disabled {
+  attributes "disable-tail-calls"="true"
+  ^entry(%0:state, %c:llvm<i1>, %x:llvm<i32>):
+    %g:llvm<ptr> = g.global [@g]
+    %f:llvm<ptr> = g.global [@f]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^then %0
+    > ^else %0
+  ^then(%1:state):
+    %a:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %f, %x, %1
+    g.br
+    > ^done %2, %a
+  ^else(%3:state):
+    %b:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %x, %3
+    g.br
+    > ^done %4, %b
+  ^done(%5:state, %r:llvm<i32>):
+    g.return
+    > ^exit %5, %r
+  ^exit(%6:state, %7:llvm<i32>):
+}
+func @disabled_musttail {
+  attributes "disable-tail-calls"="true"
+  ^entry(%0:state, %c:llvm<i1>, %x:llvm<i32>):
+    %g:llvm<ptr> = g.global [@g]
+    %f:llvm<ptr> = g.global [@f]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^then %0
+    > ^else %0
+  ^then(%1:state):
+    %a:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.musttail] %f, %x, %1
+    g.br
+    > ^done %2, %a
+  ^else(%3:state):
+    %b:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %x, %3
+    g.br
+    > ^done %4, %b
+  ^done(%5:state, %r:llvm<i32>):
+    g.return
+    > ^exit %5, %r
+  ^exit(%6:state, %7:llvm<i32>):
+}

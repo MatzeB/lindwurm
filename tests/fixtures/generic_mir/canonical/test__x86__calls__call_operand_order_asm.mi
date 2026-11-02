@@ -1,0 +1,70 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare double @observe_pair(double, double)
+declare double @call_pair(double, double, double, double, ptr)
+declare double @call_pair_avx(double, double, double, double, ptr) #0
+declare double @call_pair_dependent(double, double)
+declare double @call_pair_loads(ptr, ptr)
+declare double @call_pair_shared(double, double)
+attributes #0 = { "target-features"="+avx" }
+}
+g = import generic
+func @call_pair {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>, %d:llvm<double>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [1]
+    %observe_pair:llvm<ptr> = g.global [@observe_pair]
+    %imag:llvm<double> = g.fadd %c, %d
+    %real:llvm<double> = g.fadd %a, %b
+    %r:llvm<double>, %2:state = g.call [function_type=llvm<"double (double, double)">] %observe_pair, %real, %imag, %0
+    %3:state = g.store [volatile=true] %real, %out, %2
+    %next:llvm<ptr> = g.gep [source_element_type=llvm<double>] %out, %1
+    %4:state = g.store [volatile=true] %imag, %next, %3
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<double>):
+}
+func @call_pair_avx {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>, %d:llvm<double>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [1]
+    %observe_pair:llvm<ptr> = g.global [@observe_pair]
+    %imag:llvm<double> = g.fadd %c, %d
+    %real:llvm<double> = g.fadd %a, %b
+    %r:llvm<double>, %2:state = g.call [function_type=llvm<"double (double, double)">] %observe_pair, %real, %imag, %0
+    %3:state = g.store [volatile=true] %real, %out, %2
+    %next:llvm<ptr> = g.gep [source_element_type=llvm<double>] %out, %1
+    %4:state = g.store [volatile=true] %imag, %next, %3
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<double>):
+}
+func @call_pair_dependent {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %observe_pair:llvm<ptr> = g.global [@observe_pair]
+    %first:llvm<double> = g.fadd %a, %b
+    %second:llvm<double> = g.fmul %first, %a
+    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double, double)">] %observe_pair, %second, %first, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+func @call_pair_loads {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %observe_pair:llvm<ptr> = g.global [@observe_pair]
+    %first:llvm<double>, %1:state = g.load [volatile=true] %p, %0
+    %second:llvm<double>, %2:state = g.load [volatile=true] %q, %1
+    %r:llvm<double>, %3:state = g.call [function_type=llvm<"double (double, double)">] %observe_pair, %second, %first, %2
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<double>):
+}
+func @call_pair_shared {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %observe_pair:llvm<ptr> = g.global [@observe_pair]
+    %x:llvm<double> = g.fadd %a, %b
+    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double, double)">] %observe_pair, %x, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}

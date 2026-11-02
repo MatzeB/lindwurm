@@ -73,7 +73,9 @@ impl<T, B> Context<T, B> {
                 if op.block != Some(b) {
                     error(&mut errors, &ctx, "bad operation block link");
                 }
-                if self.op_has_trait(op.name, &Trait::Terminator) != (oi + 1 == block.operations.len()) {
+                if self.op_has_trait(op.name, &Trait::Terminator)
+                    != (oi + 1 == block.operations.len())
+                {
                     error(
                         &mut errors,
                         &ctx,

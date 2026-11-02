@@ -1,0 +1,64 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @memcmp(ptr, ptr, i64)
+declare i32 @bcmp(ptr, ptr, i64)
+declare double @sqrt(double)
+declare i32 @expanded_memcmp(ptr, ptr)
+declare i32 @kept_memcmp(ptr, ptr) #0
+declare i1 @kept_bcmp(ptr, ptr) #1
+declare double @inlined_sqrt(double) #0
+declare double @kept_sqrt(double) #1
+attributes #0 = { "no-builtin-memcmp" }
+attributes #1 = { "no-builtins" }
+}
+g = import generic
+func @expanded_memcmp {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [8]
+    %memcmp:llvm<ptr> = g.global [@memcmp]
+    %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %memcmp, %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+func @kept_memcmp {
+  attributes "no-builtin-memcmp"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [8]
+    %memcmp:llvm<ptr> = g.global [@memcmp]
+    %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %memcmp, %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+func @kept_bcmp {
+  attributes "no-builtins"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [4]
+    %bcmp:llvm<ptr> = g.global [@bcmp]
+    %r:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %bcmp, %a, %b, %2, %0
+    %e:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    g.return
+    > ^exit %3, %e
+  ^exit(%4:state, %5:llvm<i1>):
+}
+func @inlined_sqrt {
+  attributes "no-builtin-memcmp"
+  ^entry(%0:state, %x:llvm<double>):
+    %sqrt:llvm<ptr> = g.global [@sqrt]
+    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double)">] %sqrt, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+func @kept_sqrt {
+  attributes "no-builtins"
+  ^entry(%0:state, %x:llvm<double>):
+    %sqrt:llvm<ptr> = g.global [@sqrt]
+    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double)">] %sqrt, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}

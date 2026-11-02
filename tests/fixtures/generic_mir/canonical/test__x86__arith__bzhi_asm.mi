@@ -1,0 +1,24 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @bzhi64(i64, i64) #1
+declare i32 @bzhi32(i32, i32) #1
+attributes #1 = { "target-features"="+bmi2" }
+}
+g = import generic
+func @bzhi64 {
+  attributes "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i64>, %n:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.builtin_call [callee_name="llvm.x86.bmi.bzhi.64", function_type=llvm<"i64 (i64, i64)">] %x, %n, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+func @bzhi32 {
+  attributes "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i32>, %n:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.builtin_call [callee_name="llvm.x86.bmi.bzhi.32", function_type=llvm<"i32 (i32, i32)">] %x, %n, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}

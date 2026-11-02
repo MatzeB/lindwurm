@@ -1,0 +1,49 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i192 @return192(ptr)
+declare i257 @return257(ptr)
+declare void @straddle256(i64, i64, i64, i256, ptr)
+declare void @argument160(i160, ptr)
+declare i257 @callee257(i257)
+declare void @call257(ptr)
+}
+g = import generic
+func @return192 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<i192>, %1:state = g.load %p, %0
+    g.return
+    > ^exit %1, %x
+  ^exit(%2:state, %3:llvm<i192>):
+}
+func @return257 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<i257>, %1:state = g.load %p, %0
+    g.return
+    > ^exit %1, %x
+  ^exit(%2:state, %3:llvm<i257>):
+}
+func @straddle256 {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %x:llvm<i256>, %p:llvm<ptr>):
+    %1:state = g.store %x, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @argument160 {
+  ^entry(%0:state, %x:llvm<i160>, %p:llvm<ptr>):
+    %1:state = g.store %x, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @call257 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %callee257:llvm<ptr> = g.global [@callee257]
+    %x:llvm<i257>, %1:state = g.load %p, %0
+    %y:llvm<i257>, %2:state = g.call [function_type=llvm<"i257 (i257)">] %callee257, %x, %1
+    %3:state = g.store %y, %p, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}

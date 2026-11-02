@@ -1,0 +1,188 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+%struct.node = type { ptr, i64, float }
+declare void @clear_bits(ptr, i32, i32)
+declare float @sum_matching(ptr, i64)
+declare i32 @sieve(ptr, i64)
+declare void @place(ptr, i32, i32)
+}
+g = import generic
+func @clear_bits {
+  ^entry(%0:state, %bits:llvm<ptr>, %step:llvm<i32>, %limit:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i32> = g.iconst [31]
+    %4:llvm<i64> = g.iconst [4]
+    %5:llvm<i32> = g.iconst [5]
+    g.br
+    > ^body %0, %step
+  ^body(%6:state, %index:llvm<i32>):
+    %word:llvm<i32> = g.lshr %index, %5
+    %wordext:llvm<i64> = g.zext %word
+    %gep.prep.0:llvm<i64> = g.mul [flags=("nsw")] %wordext, %4
+    %address:llvm<ptr> = g.ptr_add %bits, %gep.prep.0
+    %value:llvm<i32>, %7:state = g.load [align=4] %address, %6
+    %bit:llvm<i32> = g.and %index, %3
+    %mask:llvm<i32> = g.shl [flags=("nuw")] %2, %bit
+    %set:llvm<i32> = g.and %value, %mask
+    %clear:llvm<i1> = g.icmp [pred=$g.eq] %set, %1
+    g.br [probabilities=(0x30000000, 0x50000000)] %clear
+    > ^latch %7
+    > ^then %7
+  ^then(%8:state):
+    %cleared:llvm<i32> = g.xor %value, %mask
+    %9:state = g.store [align=4] %cleared, %address, %8
+    g.br
+    > ^latch %9
+  ^latch(%10:state):
+    %next:llvm<i32> = g.add %index, %step
+    %done:llvm<i1> = g.icmp [pred=$g.ugt] %next, %limit
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %10
+    > ^body %10, %next
+  ^exit(%11:state):
+    g.return
+    > ^abi_exit %11
+  ^abi_exit(%12:state):
+}
+func @sum_matching {
+  ^entry(%0:state, %list:llvm<ptr>, %key:llvm<i64>):
+    %1:llvm<float> = g.fconst [0x0p+0]
+    %2:llvm<float> = g.fconst [0x0p+0]
+    %3:llvm<ptr> = g.constant [constant="ptr null"]
+    %4:llvm<i64> = g.iconst [16]
+    %5:llvm<i64> = g.iconst [8]
+    %6:llvm<ptr> = g.constant [constant="ptr null"]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %list, %6
+    g.br [probabilities=(0x30000000, 0x50000000)] %empty
+    > ^exit %0, %2
+    > ^body.preheader %0
+  ^body.preheader(%7:state):
+    g.br
+    > ^body %7, %list, %1
+  ^body(%8:state, %node:llvm<ptr>, %sum:llvm<float>):
+    %keyaddress:llvm<ptr> = g.ptr_add %node, %5
+    %nodekey:llvm<i64>, %9:state = g.load [align=8] %keyaddress, %8
+    %match:llvm<i1> = g.icmp [pred=$g.eq] %nodekey, %key
+    g.br [probabilities=(0x40000000, 0x40000000)] %match
+    > ^then %9
+    > ^latch %9, %sum
+  ^then(%10:state):
+    %weightaddress:llvm<ptr> = g.ptr_add %node, %4
+    %weight:llvm<float>, %11:state = g.load [align=4] %weightaddress, %10
+    %added:llvm<float> = g.fadd %sum, %weight
+    g.br
+    > ^latch %11, %added
+  ^latch(%12:state, %sum.next:llvm<float>):
+    %next:llvm<ptr>, %13:state = g.load [align=8] %node, %12
+    %end:llvm<i1> = g.icmp [pred=$g.eq] %next, %3
+    g.br [probabilities=(0x04000000, 0x7c000000)] %end
+    > ^body.loopexit %13
+    > ^body %13, %next, %sum.next
+  ^body.loopexit(%14:state):
+    g.br
+    > ^exit %14, %sum.next
+  ^exit(%15:state, %result:llvm<float>):
+    g.return
+    > ^abi_exit %15, %result
+  ^abi_exit(%16:state, %17:llvm<float>):
+}
+func @sieve {
+  ^entry(%0:state, %flags:llvm<ptr>, %size:llvm<i64>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [2]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i32> = g.iconst [1]
+    %5:llvm<i8> = g.iconst [0]
+    %6:llvm<i64> = g.iconst [1]
+    %7:llvm<i8> = g.iconst [0]
+    g.br
+    > ^body %0, %2, %1
+  ^body(%8:state, %i:llvm<i64>, %count:llvm<i32>):
+    %flagaddress:llvm<ptr> = g.ptr_add %flags, %i
+    %flag:llvm<i8>, %9:state = g.load [align=1] %flagaddress, %8
+    %prime:llvm<i1> = g.icmp [pred=$g.ne] %flag, %7
+    g.br [probabilities=(0x50000000, 0x30000000)] %prime
+    > ^then %9
+    > ^latch %9, %count
+  ^then(%10:state):
+    %first:llvm<i64> = g.shl [flags=("nuw", "nsw")] %i, %6
+    %inside:llvm<i1> = g.icmp [pred=$g.ult] %first, %size
+    g.br [probabilities=(0x40000000, 0x40000000)] %inside
+    > ^clear.preheader %10
+    > ^counted %10
+  ^clear.preheader(%11:state):
+    g.br
+    > ^clear %11, %first
+  ^clear(%12:state, %k:llvm<i64>):
+    %clearaddress:llvm<ptr> = g.ptr_add %flags, %k
+    %13:state = g.store [align=1] %5, %clearaddress, %12
+    %k.next:llvm<i64> = g.add [flags=("nuw", "nsw")] %k, %i
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %k.next, %size
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^clear %13, %k.next
+    > ^clear.loopexit %13
+  ^clear.loopexit(%14:state):
+    g.br
+    > ^counted %14
+  ^counted(%15:state):
+    %increment:llvm<i32> = g.add [flags=("nsw")] %count, %4
+    g.br
+    > ^latch %15, %increment
+  ^latch(%16:state, %count.next:llvm<i32>):
+    %i.next:llvm<i64> = g.add [flags=("nuw", "nsw")] %i, %3
+    %end:llvm<i1> = g.icmp [pred=$g.eq] %i.next, %size
+    g.br [probabilities=(0x04000000, 0x7c000000)] %end
+    > ^exit %16
+    > ^body %16, %i.next, %count.next
+  ^exit(%17:state):
+    g.return
+    > ^abi_exit %17, %count.next
+  ^abi_exit(%18:state, %19:llvm<i32>):
+}
+func @place {
+  ^entry(%0:state, %free:llvm<ptr>, %row:llvm<i32>, %size:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i8> = g.iconst [1]
+    %place:llvm<ptr> = g.global [@place]
+    %4:llvm<i32> = g.iconst [1]
+    %5:llvm<i8> = g.iconst [0]
+    %6:llvm<i8> = g.iconst [0]
+    %last:llvm<i1> = g.icmp [pred=$g.eq] %row, %size
+    g.br [probabilities=(0x40000000, 0x40000000)] %last
+    > ^exit %0
+    > ^body.preheader %0
+  ^body.preheader(%7:state):
+    g.br
+    > ^body %7, %1
+  ^body(%8:state, %column:llvm<i32>):
+    %columnext:llvm<i64> = g.zext %column
+    %address:llvm<ptr> = g.ptr_add %free, %columnext
+    %flag:llvm<i8>, %9:state = g.load [align=1] %address, %8
+    %taken:llvm<i1> = g.icmp [pred=$g.eq] %flag, %6
+    g.br [probabilities=(0x30000000, 0x50000000)] %taken
+    > ^latch %9
+    > ^then %9
+  ^then(%10:state):
+    %11:state = g.store [align=1] %5, %address, %10
+    %deeper:llvm<i32> = g.add %row, %4
+    %12:state = g.call [function_type=llvm<"void (ptr, i32, i32)">] %place, %free, %deeper, %size, %11
+    %13:state = g.store [align=1] %3, %address, %12
+    g.br
+    > ^latch %13
+  ^latch(%14:state):
+    %next:llvm<i32> = g.add %column, %2
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %size, %next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^body.loopexit %14
+    > ^body %14, %next
+  ^body.loopexit(%15:state):
+    g.br
+    > ^exit %15
+  ^exit(%16:state):
+    g.return
+    > ^abi_exit %16
+  ^abi_exit(%17:state):
+}

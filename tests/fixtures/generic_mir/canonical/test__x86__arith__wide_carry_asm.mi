@@ -1,0 +1,100 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @add256(ptr, ptr, ptr)
+declare void @sub512(ptr, ptr, ptr)
+declare void @add_constant(ptr, ptr)
+declare void @add_extended(ptr, ptr, i64)
+declare i32 @carry_out(i64, i64)
+declare i64 @borrow_in(i64, i64, i32)
+declare i64 @carry_across(i64, i64, i64, i64, i1)
+declare i64 @carry_twice(i64, i64, i64, i64)
+}
+g = import generic
+func @add256 {
+  ^entry(%0:state, %r:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
+    %x:llvm<i256>, %1:state = g.load [align=8] %a, %0
+    %y:llvm<i256>, %2:state = g.load [align=8] %b, %0
+    %z:llvm<i256> = g.add %x, %y
+    %3:state = g.state_join %1:state, %2:state
+    %4:state = g.store [align=8] %z, %r, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @sub512 {
+  ^entry(%0:state, %r:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
+    %x:llvm<i512>, %1:state = g.load [align=8] %a, %0
+    %y:llvm<i512>, %2:state = g.load [align=8] %b, %0
+    %z:llvm<i512> = g.sub %x, %y
+    %3:state = g.state_join %1:state, %2:state
+    %4:state = g.store [align=8] %z, %r, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @add_constant {
+  ^entry(%0:state, %r:llvm<ptr>, %a:llvm<ptr>):
+    %k:llvm<i256> = g.iconst [18446744073709551621]
+    %x:llvm<i256>, %1:state = g.load [align=8] %a, %0
+    %z:llvm<i256> = g.add %x, %k
+    %2:state = g.store [align=8] %z, %r, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @add_extended {
+  ^entry(%0:state, %r:llvm<ptr>, %a:llvm<ptr>, %n:llvm<i64>):
+    %x:llvm<i256>, %1:state = g.load [align=8] %a, %0
+    %e:llvm<i256> = g.zext %n
+    %z:llvm<i256> = g.add %e, %x
+    %2:state = g.store [align=8] %z, %r, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @carry_out {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %f:llvm<i1> = g.iconst [0]
+    %s:llvm<i64>, %c:llvm<i1> = g.add_carry %a, %b, %f
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+func @borrow_in {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %n:llvm<i32>):
+    %c:llvm<i1> = g.trunc %n
+    %s:llvm<i64>, %d:llvm<i1> = g.sub_borrow %a, %b, %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%1:state, %2:llvm<i64>):
+}
+func @carry_across {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %x:llvm<i64>, %y:llvm<i64>, %p:llvm<i1>):
+    %f:llvm<i1> = g.iconst [0]
+    %s:llvm<i64>, %c:llvm<i1> = g.add_carry %a, %b, %f
+    g.br %p
+    > ^high %0
+    > ^low %0, %s
+  ^high(%1:state):
+    %t:llvm<i64>, %d:llvm<i1> = g.add_carry %x, %y, %c
+    g.br
+    > ^low %1, %t
+  ^low(%2:state, %v:llvm<i64>):
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<i64>):
+}
+func @carry_twice {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %x:llvm<i64>, %y:llvm<i64>):
+    %f:llvm<i1> = g.iconst [0]
+    %s:llvm<i64>, %c:llvm<i1> = g.add_carry %a, %b, %f
+    %t:llvm<i64>, %d:llvm<i1> = g.add_carry %x, %y, %c
+    %e:llvm<i64> = g.zext %c
+    %u:llvm<i64> = g.xor %t, %e
+    %v:llvm<i64> = g.xor %u, %s
+    g.return
+    > ^exit %0, %v
+  ^exit(%1:state, %2:llvm<i64>):
+}

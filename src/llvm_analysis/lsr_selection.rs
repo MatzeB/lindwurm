@@ -3,9 +3,12 @@ use super::{
     lsr_candidates::CandidatePlan,
     lsr_fixups::FixupGroup,
     lsr_formula::Formula,
-    lsr_policy::{AddressMode, Cost, StrengthReductionPolicy, am_completely_folded, am_completely_folded_range},
-    lsr_uses::UseKind,
+    lsr_policy::{
+        AddressMode, Cost, StrengthReductionPolicy, am_completely_folded,
+        am_completely_folded_range,
+    },
     lsr_registers::{Register, Registers},
+    lsr_uses::UseKind,
     recurrence::{LoopRecurrences, RecurrenceError, Term},
 };
 use crate::llvm_ir::Type;
@@ -323,7 +326,8 @@ fn narrow_search_space(
     }
     filter_out_undesirable_dedicated_registers(problem, |a, b| policy.cost_less(a, b));
     narrow_by_filter_same_scaled_reg(problem, |a, b| policy.cost_less(a, b));
-    let by_id: HashMap<usize, &Register> = ids.iter().map(|(register, &id)| (id, register)).collect();
+    let by_id: HashMap<usize, &Register> =
+        ids.iter().map(|(register, &id)| (id, register)).collect();
     let order: Vec<usize> = plan
         .register_uses()
         .registers()
@@ -333,7 +337,11 @@ fn narrow_search_space(
     let mut taken = HashSet::new();
     while complexity(problem) >= COMPLEXITY_LIMIT {
         let count = |problem: &Problem, id: usize| {
-            problem.uses.iter().filter(|use_| use_.registers.contains(&id)).count()
+            problem
+                .uses
+                .iter()
+                .filter(|use_| use_.registers.contains(&id))
+                .count()
         };
         let mut best: Option<(usize, usize)> = None;
         for &id in &order {
@@ -349,7 +357,10 @@ fn narrow_search_space(
                 best = Some((id, here));
             }
             if here == current_count {
-                let first = problem.uses.iter().position(|use_| use_.registers.contains(&id));
+                let first = problem
+                    .uses
+                    .iter()
+                    .position(|use_| use_.registers.contains(&id));
                 if let Some(first) = first
                     && plan.uses()[first].group.kind == UseKind::Address
                     && simpler_base_for_target(
@@ -412,7 +423,11 @@ fn simpler_base_for_target(
     };
     Ok(
         policy.legal_addressing_mode(analysis.module(), access, mode(value))?
-            && !policy.legal_addressing_mode(analysis.module(), access, mode(value.wrapping_neg()))?,
+            && !policy.legal_addressing_mode(
+                analysis.module(),
+                access,
+                mode(value.wrapping_neg()),
+            )?,
     )
 }
 /// `NarrowSearchSpaceByFilterSameScaledReg`.
@@ -465,7 +480,10 @@ fn narrow_by_filter_same_scaled_reg(problem: &mut Problem, less: impl Fn(Cost, C
             let better = if a != b {
                 a < b
             } else {
-                less(rate(problem, &formulas[position]), rate(problem, &formulas[first]))
+                less(
+                    rate(problem, &formulas[position]),
+                    rate(problem, &formulas[first]),
+                )
             };
             if better {
                 formulas.swap(position, first);
@@ -811,7 +829,7 @@ pub fn select_formulas(
     options: SelectionOptions,
 ) -> Result<Option<Selection>, SelectionError> {
     let problem = problem(analysis, plan, policy)?;
-        Ok(
+    Ok(
         solve(&problem, options, |a, b| policy.cost_less(a, b)).map(|answer| {
             let indices: Vec<_> = answer
                 .indices
@@ -820,21 +838,21 @@ pub fn select_formulas(
                 .map(|(i, &index)| problem.uses[i].original[index])
                 .collect();
             Selection {
-            header: plan.header(),
-            selected: indices
-                .iter()
-                .enumerate()
-                .map(|(i, &index)| {
-                    (
-                        plan.uses()[i].group.clone(),
-                        plan.uses()[i].formulas()[index].clone(),
-                    )
-                })
-                .collect(),
-            indices,
-            cost: answer.cost,
-            status: answer.status,
-            examined: answer.examined,
+                header: plan.header(),
+                selected: indices
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &index)| {
+                        (
+                            plan.uses()[i].group.clone(),
+                            plan.uses()[i].formulas()[index].clone(),
+                        )
+                    })
+                    .collect(),
+                indices,
+                cost: answer.cost,
+                status: answer.status,
+                examined: answer.examined,
             }
         }),
     )

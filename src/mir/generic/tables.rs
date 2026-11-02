@@ -1092,7 +1092,11 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
     GenericInfo {
         op: GenericOp::Arbitrary,
         spelling: "arbitrary",
-        traits: &[GenericTrait::Keep, GenericTrait::MiOperation, GenericTrait::Unscheduled],
+        traits: &[
+            GenericTrait::Keep,
+            GenericTrait::MiOperation,
+            GenericTrait::Unscheduled,
+        ],
         props: PropsKind::Arbitrary,
         control_flow: ControlFlow::None,
         allowed_flags: 0,
@@ -1122,7 +1126,11 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
     GenericInfo {
         op: GenericOp::FrameSetup,
         spelling: "frame_setup",
-        traits: &[GenericTrait::Keep, GenericTrait::MiOperation, GenericTrait::Unscheduled],
+        traits: &[
+            GenericTrait::Keep,
+            GenericTrait::MiOperation,
+            GenericTrait::Unscheduled,
+        ],
         props: PropsKind::Plain,
         control_flow: ControlFlow::None,
         allowed_flags: 0,

@@ -1,0 +1,375 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @floor_f64(double) #0
+declare float @floor_f32(float) #0
+declare double @ceil_f64(double) #0
+declare float @ceil_f32(float) #0
+declare double @trunc_f64(double) #0
+declare float @trunc_f32(float) #0
+declare double @rint_f64(double) #0
+declare float @rint_f32(float) #0
+declare double @nearbyint_f64(double) #0
+declare float @nearbyint_f32(float) #0
+declare double @roundeven_f64(double) #0
+declare float @roundeven_f32(float) #0
+declare double @round_f64(double) #0
+declare float @round_f32(float) #0
+declare double @floor_f64_avx(double) #1
+declare float @nearbyint_f32_avx(float) #1
+declare void @floor_v2f64(ptr, ptr, i64) #0
+declare void @nearbyint_v4f32(ptr, ptr, i64) #0
+declare void @trunc_v4f64(ptr, ptr, i64) #1
+declare void @roundeven_v8f32(ptr, ptr, i64) #1
+declare void @ceil_v2f64(ptr, ptr, i64) #1
+declare void @rint_v4f32(ptr, ptr, i64) #1
+declare void @round_v2f64(ptr, ptr, i64) #0
+declare void @round_v8f32(ptr, ptr, i64) #1
+attributes #0 = { nounwind "target-features"="+sse4.1" }
+attributes #1 = { nounwind "target-features"="+avx2" }
+}
+g = import generic
+func @floor_f64 {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %x:llvm<double>):
+    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.floor.f64", function_type=llvm<"double (double)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+func @floor_f32 {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %x:llvm<float>):
+    %r:llvm<float>, %1:state = g.builtin_call [callee_name="llvm.floor.f32", function_type=llvm<"float (float)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<float>):
+}
+func @ceil_f64 {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %x:llvm<double>):
+    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.ceil.f64", function_type=llvm<"double (double)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+func @ceil_f32 {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %x:llvm<float>):
+    %r:llvm<float>, %1:state = g.builtin_call [callee_name="llvm.ceil.f32", function_type=llvm<"float (float)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<float>):
+}
+func @trunc_f64 {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %x:llvm<double>):
+    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.trunc.f64", function_type=llvm<"double (double)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+func @trunc_f32 {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %x:llvm<float>):
+    %r:llvm<float>, %1:state = g.builtin_call [callee_name="llvm.trunc.f32", function_type=llvm<"float (float)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<float>):
+}
+func @rint_f64 {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %x:llvm<double>):
+    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.rint.f64", function_type=llvm<"double (double)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+func @rint_f32 {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %x:llvm<float>):
+    %r:llvm<float>, %1:state = g.builtin_call [callee_name="llvm.rint.f32", function_type=llvm<"float (float)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<float>):
+}
+func @nearbyint_f64 {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %x:llvm<double>):
+    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.nearbyint.f64", function_type=llvm<"double (double)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+func @nearbyint_f32 {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %x:llvm<float>):
+    %r:llvm<float>, %1:state = g.builtin_call [callee_name="llvm.nearbyint.f32", function_type=llvm<"float (float)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<float>):
+}
+func @roundeven_f64 {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %x:llvm<double>):
+    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.roundeven.f64", function_type=llvm<"double (double)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+func @roundeven_f32 {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %x:llvm<float>):
+    %r:llvm<float>, %1:state = g.builtin_call [callee_name="llvm.roundeven.f32", function_type=llvm<"float (float)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<float>):
+}
+func @round_f64 {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %x:llvm<double>):
+    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.round.f64", function_type=llvm<"double (double)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+func @round_f32 {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %x:llvm<float>):
+    %r:llvm<float>, %1:state = g.builtin_call [callee_name="llvm.round.f32", function_type=llvm<"float (float)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<float>):
+}
+func @floor_f64_avx {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %x:llvm<double>):
+    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.floor.f64", function_type=llvm<"double (double)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+func @nearbyint_f32_avx {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %x:llvm<float>):
+    %r:llvm<float>, %1:state = g.builtin_call [callee_name="llvm.nearbyint.f32", function_type=llvm<"float (float)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<float>):
+}
+func @floor_v2f64 {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %o:llvm<ptr>, %a:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [2]
+    %3:llvm<i64> = g.iconst [3]
+    %4:llvm<i64> = g.iconst [3]
+    g.br
+    > ^loop %0, %1
+  ^loop(%5:state, %i:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %scevgep1:llvm<ptr> = g.ptr_add %a, %lsr.shl1
+    %x:llvm<<2 x double>>, %6:state = g.load [align=16] %scevgep1, %5
+    %r:llvm<<2 x double>>, %7:state = g.builtin_call [callee_name="llvm.floor.v2f64", function_type=llvm<"<2 x double> (<2 x double>)">] %x, %6
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %o, %lsr.shl
+    %8:state = g.store [align=4] %r, %scevgep, %7
+    %next:llvm<i64> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.uge] %next, %n
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %8
+    > ^loop %8, %next
+  ^exit(%9:state):
+    g.return
+    > ^abi_exit %9
+  ^abi_exit(%10:state):
+}
+func @nearbyint_v4f32 {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %o:llvm<ptr>, %a:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [2]
+    g.br
+    > ^loop %0, %1
+  ^loop(%5:state, %i:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %scevgep1:llvm<ptr> = g.ptr_add %a, %lsr.shl1
+    %x:llvm<<4 x float>>, %6:state = g.load [align=16] %scevgep1, %5
+    %r:llvm<<4 x float>>, %7:state = g.builtin_call [callee_name="llvm.nearbyint.v4f32", function_type=llvm<"<4 x float> (<4 x float>)">] %x, %6
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %o, %lsr.shl
+    %8:state = g.store [align=4] %r, %scevgep, %7
+    %next:llvm<i64> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.uge] %next, %n
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %8
+    > ^loop %8, %next
+  ^exit(%9:state):
+    g.return
+    > ^abi_exit %9
+  ^abi_exit(%10:state):
+}
+func @trunc_v4f64 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %o:llvm<ptr>, %a:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i64> = g.iconst [3]
+    %4:llvm<i64> = g.iconst [3]
+    g.br
+    > ^loop %0, %1
+  ^loop(%5:state, %i:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %scevgep1:llvm<ptr> = g.ptr_add %a, %lsr.shl1
+    %x:llvm<<4 x double>>, %6:state = g.load [align=4] %scevgep1, %5
+    %r:llvm<<4 x double>>, %7:state = g.builtin_call [callee_name="llvm.trunc.v4f64", function_type=llvm<"<4 x double> (<4 x double>)">] %x, %6
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %o, %lsr.shl
+    %8:state = g.store [align=4] %r, %scevgep, %7
+    %next:llvm<i64> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.uge] %next, %n
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %8
+    > ^loop %8, %next
+  ^exit(%9:state):
+    g.return
+    > ^abi_exit %9
+  ^abi_exit(%10:state):
+}
+func @roundeven_v8f32 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %o:llvm<ptr>, %a:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [8]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [2]
+    g.br
+    > ^loop %0, %1
+  ^loop(%5:state, %i:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %scevgep1:llvm<ptr> = g.ptr_add %a, %lsr.shl1
+    %x:llvm<<8 x float>>, %6:state = g.load [align=4] %scevgep1, %5
+    %r:llvm<<8 x float>>, %7:state = g.builtin_call [callee_name="llvm.roundeven.v8f32", function_type=llvm<"<8 x float> (<8 x float>)">] %x, %6
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %o, %lsr.shl
+    %8:state = g.store [align=4] %r, %scevgep, %7
+    %next:llvm<i64> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.uge] %next, %n
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %8
+    > ^loop %8, %next
+  ^exit(%9:state):
+    g.return
+    > ^abi_exit %9
+  ^abi_exit(%10:state):
+}
+func @ceil_v2f64 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %o:llvm<ptr>, %a:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [2]
+    %3:llvm<i64> = g.iconst [3]
+    %4:llvm<i64> = g.iconst [3]
+    g.br
+    > ^loop %0, %1
+  ^loop(%5:state, %i:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %scevgep1:llvm<ptr> = g.ptr_add %a, %lsr.shl1
+    %x:llvm<<2 x double>>, %6:state = g.load [align=4] %scevgep1, %5
+    %r:llvm<<2 x double>>, %7:state = g.builtin_call [callee_name="llvm.ceil.v2f64", function_type=llvm<"<2 x double> (<2 x double>)">] %x, %6
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %o, %lsr.shl
+    %8:state = g.store [align=4] %r, %scevgep, %7
+    %next:llvm<i64> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.uge] %next, %n
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %8
+    > ^loop %8, %next
+  ^exit(%9:state):
+    g.return
+    > ^abi_exit %9
+  ^abi_exit(%10:state):
+}
+func @rint_v4f32 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %o:llvm<ptr>, %a:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [2]
+    g.br
+    > ^loop %0, %1
+  ^loop(%5:state, %i:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %scevgep1:llvm<ptr> = g.ptr_add %a, %lsr.shl1
+    %x:llvm<<4 x float>>, %6:state = g.load [align=4] %scevgep1, %5
+    %r:llvm<<4 x float>>, %7:state = g.builtin_call [callee_name="llvm.rint.v4f32", function_type=llvm<"<4 x float> (<4 x float>)">] %x, %6
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %o, %lsr.shl
+    %8:state = g.store [align=4] %r, %scevgep, %7
+    %next:llvm<i64> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.uge] %next, %n
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %8
+    > ^loop %8, %next
+  ^exit(%9:state):
+    g.return
+    > ^abi_exit %9
+  ^abi_exit(%10:state):
+}
+func @round_v2f64 {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %o:llvm<ptr>, %a:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [2]
+    %3:llvm<i64> = g.iconst [3]
+    %4:llvm<i64> = g.iconst [3]
+    g.br
+    > ^loop %0, %1
+  ^loop(%5:state, %i:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %scevgep1:llvm<ptr> = g.ptr_add %a, %lsr.shl1
+    %x:llvm<<2 x double>>, %6:state = g.load [align=16] %scevgep1, %5
+    %r:llvm<<2 x double>>, %7:state = g.builtin_call [callee_name="llvm.round.v2f64", function_type=llvm<"<2 x double> (<2 x double>)">] %x, %6
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %o, %lsr.shl
+    %8:state = g.store [align=4] %r, %scevgep, %7
+    %next:llvm<i64> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.uge] %next, %n
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %8
+    > ^loop %8, %next
+  ^exit(%9:state):
+    g.return
+    > ^abi_exit %9
+  ^abi_exit(%10:state):
+}
+func @round_v8f32 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %o:llvm<ptr>, %a:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [8]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [2]
+    g.br
+    > ^loop %0, %1
+  ^loop(%5:state, %i:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %scevgep1:llvm<ptr> = g.ptr_add %a, %lsr.shl1
+    %x:llvm<<8 x float>>, %6:state = g.load [align=4] %scevgep1, %5
+    %r:llvm<<8 x float>>, %7:state = g.builtin_call [callee_name="llvm.round.v8f32", function_type=llvm<"<8 x float> (<8 x float>)">] %x, %6
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %o, %lsr.shl
+    %8:state = g.store [align=4] %r, %scevgep, %7
+    %next:llvm<i64> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.uge] %next, %n
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %8
+    > ^loop %8, %next
+  ^exit(%9:state):
+    g.return
+    > ^abi_exit %9
+  ^abi_exit(%10:state):
+}

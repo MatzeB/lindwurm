@@ -5,9 +5,7 @@ mod parse;
 mod print;
 mod scan;
 mod verify;
-use crate::ir::{
-    self, BlockId, OperandId, OperandOwner, OperationId, RegionId, Trait, ValueId,
-};
+use crate::ir::{self, BlockId, OperandId, OperandOwner, OperationId, RegionId, Trait, ValueId};
 pub use generic::{GenericOp, GenericProps};
 pub use parse::{ParseError, parse_file};
 pub use print::{print_file, print_function};

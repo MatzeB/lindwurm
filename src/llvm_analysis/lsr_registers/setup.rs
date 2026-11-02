@@ -21,10 +21,14 @@ impl Registers<'_, '_> {
     ) -> Result<i64, RecurrenceError> {
         let immediate = |linear: &Linear| {
             let value = linear.constant().to_bigint();
-            i64::from(policy.immediate_setup_cost(
-                value.to_i64().unwrap_or(i64::from(value != BigInt::from(0))),
-                linear.bits(),
-            ))
+            i64::from(
+                policy.immediate_setup_cost(
+                    value
+                        .to_i64()
+                        .unwrap_or(i64::from(value != BigInt::from(0))),
+                    linear.bits(),
+                ),
+            )
         };
         if linear.terms().is_empty() && !has_base {
             return Ok(immediate(linear));

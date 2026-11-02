@@ -1,0 +1,138 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare double @recover(double)
+declare double @observe(double)
+declare double @cold_loop_arms(double, i32) #0
+declare double @cold_loop_no_hot_call(double, i32) #0
+attributes #0 = { "target-features"="+avx" }
+}
+g = import generic
+func @cold_loop_arms {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %seed:llvm<double>, %n:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<double> = g.fconst [0x0p+0]
+    %3:llvm<i32> = g.iconst [0]
+    %4:llvm<i32> = g.iconst [1]
+    %5:llvm<double> = g.fconst [0x1p+0]
+    %6:llvm<i32> = g.iconst [1]
+    %7:llvm<i32> = g.iconst [9]
+    %8:llvm<double> = g.fconst [0x1p+1]
+    %observe:llvm<ptr> = g.global [@observe]
+    %recover:llvm<ptr> = g.global [@recover]
+    %9:llvm<double> = g.fconst [0x0p+0]
+    %10:llvm<double> = g.fconst [0x0p+0]
+    g.br
+    > ^pixel %0, %3, %2
+  ^pixel(%11:state, %i:llvm<i32>, %total:llvm<double>):
+    %column:llvm<double> = g.sitofp %i
+    %start:llvm<double> = g.fadd %seed, %column
+    g.br
+    > ^inner %11, %start, %1
+  ^inner(%12:state, %z:llvm<double>, %attempt:llvm<i32>):
+    %square:llvm<double> = g.fmul %z, %z
+    %bad:llvm<i1> = g.fcmp [pred=$g.uno] %square, %10
+    g.br [probabilities=(0x00000800, 0x7ffff800)] %bad
+    > ^cold_first %12
+    > ^normal %12, %square
+  ^cold_first(%13:state):
+    %bad_again:llvm<i1> = g.fcmp [pred=$g.uno] %z, %9
+    g.br [probabilities=(0x00000800, 0x7ffff800)] %bad_again
+    > ^cold_recover %13
+    > ^normal %13, %square
+  ^cold_recover(%14:state):
+    %fixed:llvm<double>, %15:state = g.call [function_type=llvm<"double (double)">] %recover, %z, %14
+    g.br
+    > ^normal %15, %fixed
+  ^normal(%16:state, %value:llvm<double>):
+    %magnitude:llvm<double>, %17:state = g.call [function_type=llvm<"double (double)">] %observe, %value, %16
+    %small:llvm<i1> = g.fcmp [pred=$g.olt] %magnitude, %8
+    g.br [probabilities=(0x7c000000, 0x04000000)] %small
+    > ^check_attempt %17
+    > ^pixel_done %17
+  ^check_attempt(%18:state):
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %attempt, %7
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^retry %18
+    > ^pixel_done %18
+  ^retry(%19:state):
+    %next_attempt:llvm<i32> = g.add %attempt, %6
+    %next_z:llvm<double> = g.fadd %value, %5
+    g.br
+    > ^inner %19, %next_z, %next_attempt
+  ^pixel_done(%20:state):
+    %sum:llvm<double> = g.fadd %total, %value
+    %next_i:llvm<i32> = g.add %i, %4
+    %again:llvm<i1> = g.icmp [pred=$g.ult] %next_i, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %again
+    > ^pixel %20, %next_i, %sum
+    > ^done %20
+  ^done(%21:state):
+    g.return
+    > ^exit %21, %sum
+  ^exit(%22:state, %23:llvm<double>):
+}
+func @cold_loop_no_hot_call {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %seed:llvm<double>, %n:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<double> = g.fconst [0x0p+0]
+    %3:llvm<i32> = g.iconst [0]
+    %4:llvm<i32> = g.iconst [1]
+    %5:llvm<double> = g.fconst [0x1p+0]
+    %6:llvm<i32> = g.iconst [1]
+    %7:llvm<i32> = g.iconst [9]
+    %8:llvm<double> = g.fconst [0x1p+1]
+    %recover:llvm<ptr> = g.global [@recover]
+    %9:llvm<double> = g.fconst [0x0p+0]
+    %10:llvm<double> = g.fconst [0x0p+0]
+    g.br
+    > ^pixel %0, %3, %2
+  ^pixel(%11:state, %i:llvm<i32>, %total:llvm<double>):
+    %column:llvm<double> = g.sitofp %i
+    %start:llvm<double> = g.fadd %seed, %column
+    g.br
+    > ^inner %11, %start, %1
+  ^inner(%12:state, %z:llvm<double>, %attempt:llvm<i32>):
+    %square:llvm<double> = g.fmul %z, %z
+    %bad:llvm<i1> = g.fcmp [pred=$g.uno] %square, %10
+    g.br [probabilities=(0x00000800, 0x7ffff800)] %bad
+    > ^cold_first %12
+    > ^normal %12, %square
+  ^cold_first(%13:state):
+    %bad_again:llvm<i1> = g.fcmp [pred=$g.uno] %z, %9
+    g.br [probabilities=(0x00000800, 0x7ffff800)] %bad_again
+    > ^cold_recover %13
+    > ^normal %13, %square
+  ^cold_recover(%14:state):
+    %fixed:llvm<double>, %15:state = g.call [function_type=llvm<"double (double)">] %recover, %z, %14
+    g.br
+    > ^normal %15, %fixed
+  ^normal(%16:state, %value:llvm<double>):
+    %small:llvm<i1> = g.fcmp [pred=$g.olt] %value, %8
+    g.br [probabilities=(0x7c000000, 0x04000000)] %small
+    > ^check_attempt %16
+    > ^pixel_done %16
+  ^check_attempt(%17:state):
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %attempt, %7
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^retry %17
+    > ^pixel_done %17
+  ^retry(%18:state):
+    %next_attempt:llvm<i32> = g.add %attempt, %6
+    %next_z:llvm<double> = g.fadd %value, %5
+    g.br
+    > ^inner %18, %next_z, %next_attempt
+  ^pixel_done(%19:state):
+    %sum:llvm<double> = g.fadd %total, %value
+    %next_i:llvm<i32> = g.add %i, %4
+    %again:llvm<i1> = g.icmp [pred=$g.ult] %next_i, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %again
+    > ^pixel %19, %next_i, %sum
+    > ^done %19
+  ^done(%20:state):
+    g.return
+    > ^exit %20, %sum
+  ^exit(%21:state, %22:llvm<double>):
+}

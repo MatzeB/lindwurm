@@ -1,0 +1,272 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare i1 @stack_empty()
+declare x86_fp80 @identity80(x86_fp80)
+declare x86_fp80 @sum80(x86_fp80, x86_fp80)
+declare x86_fp80 @calls80(x86_fp80)
+declare { x86_fp80, x86_fp80 } @pair80(x86_fp80, x86_fp80)
+declare { double, double, double, double } @quad80(double, double, double, double)
+declare { x86_fp80, x86_fp80, x86_fp80 } @memory80(x86_fp80)
+declare double @sine80(double)
+declare x86_fp80 @fused80(x86_fp80, x86_fp80, x86_fp80)
+declare x86_fp80 @remainder80(x86_fp80, x86_fp80)
+declare x86_fp80 @mixed80(i64, i64, i64, i64, i64, i64, i64, x86_fp80, i32, x86_fp80)
+declare weak x86_fp80 @variadic80(i32, ...)
+@_ZTIi = external constant ptr
+declare i32 @__gxx_personality_v0(...)
+declare ptr @__cxa_allocate_exception(i64)
+declare void @__cxa_throw(ptr, ptr, ptr) noreturn
+declare ptr @__cxa_begin_catch(ptr)
+declare void @__cxa_end_catch()
+declare x86_fp80 @maybe80(i1, x86_fp80) uwtable
+declare i32 @invoke_check80(i1) uwtable
+declare { x86_fp80, x86_fp80 } @invoke_pair80(x86_fp80, x86_fp80)
+declare x86_fp80 @invoke_phi80(i1, x86_fp80)
+declare i1 @discard80(x86_fp80)
+declare { x86_fp80, i64 } @mixed_return80(x86_fp80)
+declare x86_fp80 @sinl(x86_fp80) memory(none) nounwind
+declare x86_fp80 @independent_calls80(x86_fp80)
+}
+g = import generic
+func @identity80 {
+  ^entry(%0:state, %x:llvm<x86_fp80>):
+    g.return
+    > ^exit %0, %x
+  ^exit(%1:state, %2:llvm<x86_fp80>):
+}
+func @sum80 {
+  ^entry(%0:state, %x:llvm<x86_fp80>, %y:llvm<x86_fp80>):
+    %sum:llvm<x86_fp80> = g.fadd %x, %y
+    g.return
+    > ^exit %0, %sum
+  ^exit(%1:state, %2:llvm<x86_fp80>):
+}
+func @calls80 {
+  ^entry(%0:state, %x:llvm<x86_fp80>):
+    %1:llvm<x86_fp80> = g.fconst [0x0p+0]
+    %2:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %identity80:llvm<ptr> = g.global [@identity80]
+    %stack_empty:llvm<ptr> = g.global [@stack_empty]
+    %empty:llvm<i1>, %3:state = g.call [function_type=llvm<"i1 ()">] %stack_empty, %0
+    %value:llvm<x86_fp80>, %4:state = g.call [function_type=llvm<"x86_fp80 (x86_fp80)">] %identity80, %x, %3
+    %one:llvm<x86_fp80> = g.select %empty, %2, %1
+    %sum:llvm<x86_fp80> = g.fadd %value, %one
+    g.return
+    > ^exit %4, %sum
+  ^exit(%5:state, %6:llvm<x86_fp80>):
+}
+func @pair80 {
+  ^entry(%0:state, %x:llvm<x86_fp80>, %y:llvm<x86_fp80>):
+    %1:llvm<{ x86_fp80, x86_fp80 }> = g.poison
+    %a:llvm<{ x86_fp80, x86_fp80 }> = g.insert_value [indices=(0)] %1, %x
+    %b:llvm<{ x86_fp80, x86_fp80 }> = g.insert_value [indices=(1)] %a, %y
+    g.return
+    > ^exit %0, %b
+  ^exit(%2:state, %3:llvm<{ x86_fp80, x86_fp80 }>):
+}
+func @quad80 {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>, %d:llvm<double>):
+    %1:llvm<{ double, double, double, double }> = g.poison
+    %x:llvm<{ double, double, double, double }> = g.insert_value [indices=(0)] %1, %a
+    %y:llvm<{ double, double, double, double }> = g.insert_value [indices=(1)] %x, %b
+    %z:llvm<{ double, double, double, double }> = g.insert_value [indices=(2)] %y, %c
+    %w:llvm<{ double, double, double, double }> = g.insert_value [indices=(3)] %z, %d
+    g.return
+    > ^exit %0, %w
+  ^exit(%2:state, %3:llvm<{ double, double, double, double }>):
+}
+func @memory80 {
+  ^entry(%0:state, %x:llvm<x86_fp80>):
+    %1:llvm<{ x86_fp80, x86_fp80, x86_fp80 }> = g.poison
+    %2:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %3:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %one:llvm<x86_fp80> = g.fadd %x, %3
+    %two:llvm<x86_fp80> = g.fadd %one, %2
+    %a:llvm<{ x86_fp80, x86_fp80, x86_fp80 }> = g.insert_value [indices=(0)] %1, %x
+    %b:llvm<{ x86_fp80, x86_fp80, x86_fp80 }> = g.insert_value [indices=(1)] %a, %one
+    %c:llvm<{ x86_fp80, x86_fp80, x86_fp80 }> = g.insert_value [indices=(2)] %b, %two
+    g.return
+    > ^exit %0, %c
+  ^exit(%4:state, %5:llvm<{ x86_fp80, x86_fp80, x86_fp80 }>):
+}
+func @sine80 {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:state = g.arbitrary [state]
+    %extended:llvm<x86_fp80> = g.fpext %x
+    %result:llvm<x86_fp80>, %2:state = g.builtin_call [callee_name="llvm.sin.f80", function_type=llvm<"x86_fp80 (x86_fp80)">] %extended, %1
+    %double:llvm<double> = g.fptrunc %result
+    g.return
+    > ^exit %0, %double
+  ^exit(%3:state, %4:llvm<double>):
+}
+func @fused80 {
+  ^entry(%0:state, %a:llvm<x86_fp80>, %b:llvm<x86_fp80>, %c:llvm<x86_fp80>):
+    %1:state = g.arbitrary [state]
+    %result:llvm<x86_fp80>, %2:state = g.builtin_call [callee_name="llvm.fma.f80", function_type=llvm<"x86_fp80 (x86_fp80, x86_fp80, x86_fp80)">] %a, %b, %c, %1
+    g.return
+    > ^exit %0, %result
+  ^exit(%3:state, %4:llvm<x86_fp80>):
+}
+func @remainder80 {
+  ^entry(%0:state, %a:llvm<x86_fp80>, %b:llvm<x86_fp80>):
+    %result:llvm<x86_fp80> = g.frem %a, %b
+    g.return
+    > ^exit %0, %result
+  ^exit(%1:state, %2:llvm<x86_fp80>):
+}
+func @mixed80 {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %f:llvm<i64>, %g:llvm<i64>, %x:llvm<x86_fp80>, %tag:llvm<i32>, %y:llvm<x86_fp80>):
+    %integer:llvm<x86_fp80> = g.sitofp %g
+    %tagfp:llvm<x86_fp80> = g.sitofp %tag
+    %sum:llvm<x86_fp80> = g.fadd %x, %y
+    %sum2:llvm<x86_fp80> = g.fadd %sum, %integer
+    %sum3:llvm<x86_fp80> = g.fadd %sum2, %tagfp
+    g.return
+    > ^exit %0, %sum3
+  ^exit(%1:state, %2:llvm<x86_fp80>):
+}
+func @variadic80 {
+  ^entry(%0:state, %marker:llvm<i32>):
+    %1:llvm<i32> = g.iconst [1]
+    %va:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<[24 x i8]>] %1
+    %2:state = g.builtin_call [callee_name="llvm.va_start", function_type=llvm<"void (ptr)">] %va, %0
+    %x:llvm<x86_fp80>, %3:state = g.va_arg %va, %2
+    %y:llvm<x86_fp80>, %4:state = g.va_arg %va, %3
+    %5:state = g.builtin_call [callee_name="llvm.va_end", function_type=llvm<"void (ptr)">] %va, %4
+    %sum:llvm<x86_fp80> = g.fadd %x, %y
+    g.return
+    > ^exit %5, %sum
+  ^exit(%6:state, %7:llvm<x86_fp80>):
+}
+func @maybe80 {
+  attributes uwtable
+  ^entry(%0:state, %throw:llvm<i1>, %x:llvm<x86_fp80>):
+    %1:llvm<ptr> = g.constant [constant="ptr null"]
+    %_ZTIi:llvm<ptr> = g.global [@_ZTIi]
+    %__cxa_throw:llvm<ptr> = g.global [@__cxa_throw]
+    %2:llvm<i32> = g.iconst [42]
+    %3:llvm<i64> = g.iconst [4]
+    %__cxa_allocate_exception:llvm<ptr> = g.global [@__cxa_allocate_exception]
+    g.br [probabilities=(0x00000800, 0x7ffff800)] %throw
+    > ^bad %0
+    > ^good %0
+  ^good(%4:state):
+    g.return
+    > ^exit %4, %x
+  ^bad(%5:state):
+    %exception:llvm<ptr>, %6:state = g.call [function_type=llvm<"ptr (i64)">] %__cxa_allocate_exception, %3, %5
+    %7:state = g.store %2, %exception, %6
+    %8:state = g.call [function_type=llvm<"void (ptr, ptr, ptr)">] %__cxa_throw, %exception, %_ZTIi, %1, %7
+    g.unreachable %8
+  ^exit(%9:state, %10:llvm<x86_fp80>):
+}
+func @invoke_check80 {
+  attributes uwtable
+  personality ptr @__gxx_personality_v0
+  ^entry(%0:state, %throw:llvm<i1>):
+    %1:llvm<i32> = g.iconst [1]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i32> = g.iconst [42]
+    %__cxa_end_catch:llvm<ptr> = g.global [@__cxa_end_catch]
+    %__cxa_begin_catch:llvm<ptr> = g.global [@__cxa_begin_catch]
+    %_ZTIi:llvm<ptr> = g.global [@_ZTIi]
+    %4:llvm<i32> = g.iconst [1]
+    %5:llvm<i32> = g.iconst [0]
+    %stack_empty:llvm<ptr> = g.global [@stack_empty]
+    %6:llvm<x86_fp80> = g.fconst [0x1.0000000000000002p+63]
+    %7:llvm<x86_fp80> = g.fconst [0x1.0000000000000002p+63]
+    %maybe80:llvm<ptr> = g.global [@maybe80]
+    %value:llvm<x86_fp80>, %8:state = g.invoke [function_type=llvm<"x86_fp80 (i1, x86_fp80)">, probabilities=(0x7ffff800, 0x00000800)] %maybe80, %throw, %7, %0
+    > ^normal %8
+    > ^caught %8
+  ^normal(%9:state):
+    %ok:llvm<i1> = g.fcmp [pred=$g.oeq] %value, %6
+    %empty:llvm<i1>, %10:state = g.call [function_type=llvm<"i1 ()">] %stack_empty, %9
+    %both:llvm<i1> = g.and %ok, %empty
+    %result:llvm<i32> = g.select %both, %5, %4
+    g.return
+    > ^exit %10, %result
+  ^caught(%11:state):
+    %pad:llvm<{ ptr, i32 }> = g.landing_pad [clauses=($g.landing_pad.catch)] %_ZTIi
+    %exception:llvm<ptr> = g.extract_value [indices=(0)] %pad
+    %object:llvm<ptr>, %12:state = g.call [function_type=llvm<"ptr (ptr)">] %__cxa_begin_catch, %exception, %11
+    %integer:llvm<i32>, %13:state = g.load %object, %12
+    %14:state = g.call [function_type=llvm<"void ()">] %__cxa_end_catch, %13
+    %right:llvm<i1> = g.icmp [pred=$g.eq] %integer, %3
+    %stack:llvm<i1>, %15:state = g.call [function_type=llvm<"i1 ()">] %stack_empty, %14
+    %valid:llvm<i1> = g.and %right, %stack
+    %error:llvm<i32> = g.select %valid, %2, %1
+    g.return
+    > ^exit %15, %error
+  ^exit(%16:state, %17:llvm<i32>):
+}
+func @invoke_pair80 {
+  personality ptr @__gxx_personality_v0
+  ^entry(%0:state, %x:llvm<x86_fp80>, %y:llvm<x86_fp80>):
+    %1:llvm<{ x86_fp80, x86_fp80 }> = g.constant [constant="{ x86_fp80, x86_fp80 } zeroinitializer"]
+    %pair80:llvm<ptr> = g.global [@pair80]
+    %pair:llvm<{ x86_fp80, x86_fp80 }>, %2:state = g.invoke [function_type=llvm<"{ x86_fp80, x86_fp80 } (x86_fp80, x86_fp80)">, probabilities=(0x7ffff800, 0x00000800)] %pair80, %x, %y, %0
+    > ^normal %2
+    > ^caught %2
+  ^normal(%3:state):
+    g.return
+    > ^exit %3, %pair
+  ^caught(%4:state):
+    %pad:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
+    g.return
+    > ^exit %4, %1
+  ^exit(%5:state, %6:llvm<{ x86_fp80, x86_fp80 }>):
+}
+func @invoke_phi80 {
+  personality ptr @__gxx_personality_v0
+  ^entry(%0:state, %call:llvm<i1>, %x:llvm<x86_fp80>):
+    %1:llvm<x86_fp80> = g.fconst [0x0p+0]
+    %identity80:llvm<ptr> = g.global [@identity80]
+    g.br [probabilities=(0x40000000, 0x40000000)] %call
+    > ^invoke %0
+    > ^join %0, %x
+  ^invoke(%2:state):
+    %result:llvm<x86_fp80>, %3:state = g.invoke [function_type=llvm<"x86_fp80 (x86_fp80)">, probabilities=(0x7ffff800, 0x00000800)] %identity80, %x, %2
+    > ^join %3, %result
+    > ^caught %3
+  ^join(%4:state, %value:llvm<x86_fp80>):
+    g.return
+    > ^exit %4, %value
+  ^caught(%5:state):
+    %pad:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
+    g.return
+    > ^exit %5, %1
+  ^exit(%6:state, %7:llvm<x86_fp80>):
+}
+func @discard80 {
+  ^entry(%0:state, %x:llvm<x86_fp80>):
+    %stack_empty:llvm<ptr> = g.global [@stack_empty]
+    %identity80:llvm<ptr> = g.global [@identity80]
+    %ignored:llvm<x86_fp80>, %1:state = g.call [function_type=llvm<"x86_fp80 (x86_fp80)">] %identity80, %x, %0
+    %empty:llvm<i1>, %2:state = g.call [function_type=llvm<"i1 ()">] %stack_empty, %1
+    g.return
+    > ^exit %2, %empty
+  ^exit(%3:state, %4:llvm<i1>):
+}
+func @mixed_return80 {
+  ^entry(%0:state, %x:llvm<x86_fp80>):
+    %1:llvm<{ x86_fp80, i64 }> = g.poison
+    %integer:llvm<i64> = g.fptosi %x
+    %a:llvm<{ x86_fp80, i64 }> = g.insert_value [indices=(0)] %1, %x
+    %b:llvm<{ x86_fp80, i64 }> = g.insert_value [indices=(1)] %a, %integer
+    g.return
+    > ^exit %0, %b
+  ^exit(%2:state, %3:llvm<{ x86_fp80, i64 }>):
+}
+func @independent_calls80 {
+  ^entry(%0:state, %x:llvm<x86_fp80>):
+    %1:llvm<x86_fp80> = g.fconst [0x0p+0]
+    %sinl:llvm<ptr> = g.global [@sinl]
+    %a:llvm<x86_fp80>, %2:state = g.call [function_type=llvm<"x86_fp80 (x86_fp80)">] %sinl, %x, %0
+    %b:llvm<x86_fp80>, %3:state = g.call [function_type=llvm<"x86_fp80 (x86_fp80)">] %sinl, %1, %2
+    %sum:llvm<x86_fp80> = g.fadd %a, %b
+    g.return
+    > ^exit %3, %sum
+  ^exit(%4:state, %5:llvm<x86_fp80>):
+}

@@ -1,0 +1,42 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @memory_pair(i64, i64, ptr)
+declare i64 @memory_signed(i64, i64, ptr)
+declare i64 @changed_divisor(i64, ptr)
+}
+g = import generic
+func @memory_pair {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %p:llvm<ptr>):
+    %r:llvm<i64>, %1:state = g.urem %a, %b, %0
+    %old:llvm<i64>, %2:state = g.load %p, %1
+    %sum:llvm<i64> = g.add %old, %r
+    %3:state = g.store %sum, %p, %2
+    %q:llvm<i64>, %4:state = g.udiv %a, %b, %3
+    %result:llvm<i64> = g.xor %q, %r
+    g.return
+    > ^exit %4, %result
+  ^exit(%5:state, %6:llvm<i64>):
+}
+func @memory_signed {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %p:llvm<ptr>):
+    %q:llvm<i64>, %1:state = g.sdiv %a, %b, %0
+    %2:state = g.store %q, %p, %1
+    %r:llvm<i64>, %3:state = g.srem %a, %b, %2
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+func @changed_divisor {
+  ^entry(%0:state, %a:llvm<i64>, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [3]
+    %b:llvm<i64>, %2:state = g.load %p, %0
+    %q:llvm<i64>, %3:state = g.udiv %a, %b, %2
+    %4:state = g.store %1, %p, %3
+    %c:llvm<i64>, %5:state = g.load %p, %4
+    %r:llvm<i64>, %6:state = g.urem %a, %c, %5
+    %result:llvm<i64> = g.xor %q, %r
+    g.return
+    > ^exit %6, %result
+  ^exit(%7:state, %8:llvm<i64>):
+}

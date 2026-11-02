@@ -1,0 +1,77 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @store24(ptr, i32)
+declare i32 @load24(ptr)
+declare void @store40(ptr, i64)
+declare i64 @load56(ptr)
+declare void @store28(ptr, i32)
+declare i32 @load28(ptr)
+declare void @store36(ptr, i64)
+declare i64 @load36(ptr)
+}
+g = import generic
+func @store24 {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>):
+    %t:llvm<i24> = g.trunc %x
+    %1:state = g.store [align=1] %t, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @load24 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i24>, %1:state = g.load [align=1] %p, %0
+    %w:llvm<i32> = g.zext %v
+    g.return
+    > ^exit %1, %w
+  ^exit(%2:state, %3:llvm<i32>):
+}
+func @store40 {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i64>):
+    %t:llvm<i40> = g.trunc %x
+    %1:state = g.store [align=8] %t, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @load56 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i56>, %1:state = g.load [align=8] %p, %0
+    %w:llvm<i64> = g.sext %v
+    g.return
+    > ^exit %1, %w
+  ^exit(%2:state, %3:llvm<i64>):
+}
+func @store28 {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>):
+    %t:llvm<i28> = g.trunc %x
+    %1:state = g.store [align=4] %t, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @load28 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i28>, %1:state = g.load [align=4] %p, %0
+    %w:llvm<i32> = g.sext %v
+    g.return
+    > ^exit %1, %w
+  ^exit(%2:state, %3:llvm<i32>):
+}
+func @store36 {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i64>):
+    %t:llvm<i36> = g.trunc %x
+    %1:state = g.store [align=1] %t, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @load36 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i36>, %1:state = g.load [align=1] %p, %0
+    %w:llvm<i64> = g.zext %v
+    g.return
+    > ^exit %1, %w
+  ^exit(%2:state, %3:llvm<i64>):
+}

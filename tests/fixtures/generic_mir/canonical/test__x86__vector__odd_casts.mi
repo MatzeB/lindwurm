@@ -1,0 +1,73 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @trunc_5xi32_i16(ptr, ptr) #0
+declare void @trunc_9xi16_i8(ptr, ptr) #0
+declare void @trunc_7xi64_i32(ptr, ptr) #1
+declare void @sext_3xi8_i32(ptr, ptr) #0
+declare void @zext_6xi16_i32(ptr, ptr) #1
+declare void @zext_2xi16_i32(ptr, ptr) #1
+attributes #0 = { nounwind "target-cpu"="x86-64" }
+attributes #1 = { nounwind "target-cpu"="x86-64-v3" }
+}
+g = import generic
+func @trunc_5xi32_i16 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+    %x:llvm<<5 x i32>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<5 x i16>> = g.trunc %x
+    %2:state = g.store [align=1] %r, %o, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @trunc_9xi16_i8 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+    %x:llvm<<9 x i16>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<9 x i8>> = g.trunc %x
+    %2:state = g.store [align=1] %r, %o, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @trunc_7xi64_i32 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+    %x:llvm<<7 x i64>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<7 x i32>> = g.trunc %x
+    %2:state = g.store [align=1] %r, %o, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @sext_3xi8_i32 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+    %x:llvm<<3 x i8>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<3 x i32>> = g.sext %x
+    %2:state = g.store [align=1] %r, %o, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @zext_6xi16_i32 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+    %x:llvm<<6 x i16>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<6 x i32>> = g.zext %x
+    %2:state = g.store [align=1] %r, %o, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @zext_2xi16_i32 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+    %x:llvm<<2 x i16>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<2 x i32>> = g.zext %x
+    %2:state = g.store [align=1] %r, %o, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}

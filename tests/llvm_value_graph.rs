@@ -2781,10 +2781,7 @@ fn quoted_names_resolve_by_decoded_identity() {
 fn module_directives_and_comdats_are_ordered_properties() {
     let source = include_str!("fixtures/value_graph_module_directives.ll");
     let mut module = llvm_parse::parse_module(source).unwrap();
-    assert_eq!(
-        llvm_print::print_module(&module).unwrap(),
-        source
-    );
+    assert_eq!(llvm_print::print_module(&module).unwrap(), source);
     assert_eq!(module.source_filename(), Some(b"demo\".c".as_slice()));
     assert_eq!(
         module.module_asm(),

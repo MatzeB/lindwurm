@@ -1,0 +1,115 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@lower = external global [256 x i8]
+@trans = external global [64 x i8]
+declare i32 @match(ptr, ptr, i32, ptr, i32)
+declare i32 @scan(ptr, ptr, i32, ptr, i32)
+}
+g = import generic
+func @scan {
+  ^entry(%0:state, %pattern:llvm<ptr>, %start:llvm<ptr>, %want:llvm<i32>, %info:llvm<ptr>, %esc:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %match:llvm<ptr> = g.global [@match]
+    %3:llvm<i32> = g.iconst [0]
+    %4:llvm<i32> = g.iconst [65533]
+    %5:llvm<i32> = g.iconst [65534]
+    %6:llvm<i32> = g.iconst [-2]
+    %7:llvm<i32> = g.iconst [55296]
+    %8:llvm<i32> = g.iconst [-2048]
+    %9:llvm<i32> = g.iconst [128]
+    %10:llvm<i64> = g.iconst [1]
+    %11:llvm<i32> = g.iconst [6]
+    %12:llvm<i32> = g.iconst [63]
+    %13:llvm<i32> = g.iconst [128]
+    %14:llvm<i32> = g.iconst [192]
+    %15:llvm<i64> = g.iconst [-192]
+    %trans:llvm<ptr> = g.global [@trans]
+    %lower:llvm<ptr> = g.global [@lower]
+    %16:llvm<i8> = g.iconst [0]
+    %17:llvm<i8> = g.iconst [-65]
+    %18:llvm<i64> = g.iconst [1]
+    g.br
+    > ^outer %0, %start
+  ^outer(%19:state, %z0:llvm<ptr>):
+    g.br
+    > ^head %19, %z0
+  ^head(%20:state, %z:llvm<ptr>):
+    %ch:llvm<i8>, %21:state = g.load %z, %20
+    %z1:llvm<ptr> = g.ptr_add %z, %18
+    %multi:llvm<i1> = g.icmp [pred=$g.ugt] %ch, %17
+    g.br [probabilities=(0x40000000, 0x40000000)] %multi
+    > ^mb %21
+    > ^ascii %21
+  ^ascii(%22:state):
+    %neg:llvm<i1> = g.icmp [pred=$g.slt] %ch, %16
+    %c8:llvm<i32> = g.zext %ch
+    g.br [probabilities=(0x30000000, 0x50000000)] %neg
+    > ^latch %22, %c8, %z1
+    > ^fold %22
+  ^fold(%23:state):
+    %idx:llvm<i64> = g.zext %ch
+    %p:llvm<ptr> = g.ptr_add %lower, %idx
+    %l:llvm<i8>, %24:state = g.load %p, %23
+    %l32:llvm<i32> = g.zext %l
+    g.br
+    > ^latch %24, %l32, %z1
+  ^mb(%25:state):
+    %off:llvm<i64> = g.zext %ch
+    %tp:llvm<ptr> = g.ptr_add %trans, %off
+    %tq:llvm<ptr> = g.ptr_add %tp, %15
+    %t:llvm<i8>, %26:state = g.load %tq, %25
+    %t32:llvm<i32> = g.zext %t
+    g.br
+    > ^cont %26, %t32, %z1
+  ^cont(%27:state, %acc:llvm<i32>, %zc:llvm<ptr>):
+    %b:llvm<i8>, %28:state = g.load %zc, %27
+    %b32:llvm<i32> = g.zext %b
+    %top:llvm<i32> = g.and %b32, %14
+    %is:llvm<i1> = g.icmp [pred=$g.eq] %top, %13
+    g.br [probabilities=(0x7c000000, 0x04000000)] %is
+    > ^more %28
+    > ^done %28
+  ^more(%29:state):
+    %low:llvm<i32> = g.and %b32, %12
+    %sh:llvm<i32> = g.shl %acc, %11
+    %acc2:llvm<i32> = g.add %sh, %low
+    %zc2:llvm<ptr> = g.ptr_add %zc, %10
+    g.br
+    > ^cont %29, %acc2, %zc2
+  ^done(%30:state):
+    %small:llvm<i1> = g.icmp [pred=$g.ult] %acc, %9
+    %sur:llvm<i32> = g.and %acc, %8
+    %issur:llvm<i1> = g.icmp [pred=$g.eq] %sur, %7
+    %nc:llvm<i32> = g.and %acc, %6
+    %isnc:llvm<i1> = g.icmp [pred=$g.eq] %nc, %5
+    %bad1:llvm<i1> = g.or %small, %issur
+    %bad:llvm<i1> = g.or %bad1, %isnc
+    %cm:llvm<i32> = g.select %bad, %4, %acc
+    g.br
+    > ^latch %30, %cm, %zc
+  ^latch(%31:state, %c2:llvm<i32>, %zn:llvm<ptr>):
+    %end:llvm<i1> = g.icmp [pred=$g.eq] %c2, %3
+    g.br [probabilities=(0x04000000, 0x7c000000)] %end
+    > ^exit %31, %1
+    > ^test %31
+  ^test(%32:state):
+    %found:llvm<i1> = g.icmp [pred=$g.eq] %c2, %want
+    g.br [probabilities=(0x04000000, 0x7c000000)] %found
+    > ^call %32
+    > ^head %32, %zn
+  ^call(%33:state):
+    %r:llvm<i32>, %34:state = g.call [function_type=llvm<"i32 (ptr, ptr, i32, ptr, i32)">] %match, %pattern, %zn, %c2, %info, %esc, %33
+    %hit:llvm<i1> = g.icmp [pred=$g.ne] %r, %2
+    g.br [probabilities=(0x04000000, 0x7c000000)] %hit
+    > ^exit %34, %r
+    > ^again %34
+  ^again(%35:state):
+    g.br
+    > ^outer %35, %zn
+  ^exit(%36:state, %res:llvm<i32>):
+    g.return
+    > ^abi_exit %36, %res
+  ^abi_exit(%37:state, %38:llvm<i32>):
+}

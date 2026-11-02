@@ -46,5 +46,8 @@ fn main() {
             }
         }
     }
-    println!("{ok} stable, {unstable} unstable, {failed} failed of {}", paths.len());
+    println!(
+        "{ok} stable, {unstable} unstable, {failed} failed of {}",
+        paths.len()
+    );
 }

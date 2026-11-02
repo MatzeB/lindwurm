@@ -1,0 +1,123 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @row_bounds(ptr)
+declare i64 @row_after_first(ptr)
+declare void @index_only(ptr, i32, i1)
+declare i8 @index_shared(ptr, i32, i1)
+declare i64 @trip_count(i64)
+declare double @epilogue_join(i1, i1, double, double)
+}
+g = import generic
+func @row_bounds {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %four:llvm<i64> = g.iconst [4]
+    %q:llvm<ptr> = g.ptr_add %p, %four
+    %lo:llvm<i32>, %1:state = g.load [align=4] %p, %0
+    %hi:llvm<i32>, %2:state = g.load [align=4] %q, %0
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %lo, %hi
+    %3:state = g.state_join %1:state, %2:state
+    %zero:llvm<i64> = g.iconst [0]
+    g.br %c
+    > ^row %3
+    > ^exit %3, %zero
+  ^row(%4:state):
+    %wlo:llvm<i64> = g.sext %lo
+    %whi:llvm<i64> = g.sext %hi
+    %again:llvm<i64> = g.sext %hi
+    %n:llvm<i64> = g.sub [flags=("nsw")] %whi, %wlo
+    %m:llvm<i64> = g.add %n, %again
+    g.br
+    > ^exit %4, %m
+  ^exit(%5:state, %6:llvm<i64>):
+}
+func @row_after_first {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %four:llvm<i64> = g.iconst [4]
+    %one:llvm<i32> = g.iconst [1]
+    %q:llvm<ptr> = g.ptr_add %p, %four
+    %lo:llvm<i32>, %1:state = g.load [align=4] %p, %0
+    %wlo:llvm<i64> = g.sext %lo
+    %hi:llvm<i32>, %2:state = g.load [align=4] %q, %0
+    %next:llvm<i32> = g.add [flags=("nsw")] %lo, %one
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %next, %hi
+    %3:state = g.state_join %1:state, %2:state
+    g.br %c
+    > ^row %3
+    > ^exit %3, %wlo
+  ^row(%4:state):
+    %first:llvm<i64> = g.sext %next
+    g.br
+    > ^exit %4, %first
+  ^exit(%5:state, %6:llvm<i64>):
+}
+func @index_only {
+  ^entry(%0:state, %p:llvm<ptr>, %j:llvm<i32>, %c:llvm<i1>):
+    %two:llvm<i32> = g.iconst [2]
+    %four:llvm<i64> = g.iconst [4]
+    %wj:llvm<i64> = g.sext %j
+    %o:llvm<i64> = g.mul [flags=("nsw")] %wj, %four
+    %q:llvm<ptr> = g.ptr_add %p, %o
+    %1:state = g.store [align=4] %j, %q, %0
+    g.br %c
+    > ^taken %1
+    > ^exit %1, %j
+  ^taken(%2:state):
+    %k:llvm<i32> = g.add [flags=("nsw")] %j, %two
+    %wk:llvm<i64> = g.sext %k
+    %ok:llvm<i64> = g.mul [flags=("nsw")] %wk, %four
+    %r:llvm<ptr> = g.ptr_add %p, %ok
+    %3:state = g.store [align=4] %k, %r, %2
+    g.br
+    > ^exit %3, %k
+  ^exit(%4:state, %5:llvm<i32>):
+}
+func @index_shared {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>, %c:llvm<i1>):
+    %twenty:llvm<i32> = g.iconst [20]
+    %wx:llvm<i64> = g.sext %x
+    %q:llvm<ptr> = g.ptr_add %p, %wx
+    %a:llvm<i8>, %1:state = g.load [align=1] %q, %0
+    g.br %c
+    > ^taken %1
+    > ^exit %1, %a
+  ^taken(%2:state):
+    %s:llvm<i32> = g.add [flags=("nsw")] %x, %twenty
+    %ws:llvm<i64> = g.sext %s
+    %r:llvm<ptr> = g.ptr_add %p, %ws
+    %b:llvm<i8>, %3:state = g.load [align=1] %r, %2
+    g.br
+    > ^exit %3, %b
+  ^exit(%4:state, %5:llvm<i8>):
+}
+func @trip_count {
+  ^entry(%0:state, %n:llvm<i64>):
+    %three:llvm<i64> = g.iconst [3]
+    %d:llvm<i64> = g.lshr %n, %three
+    %t:llvm<i61> = g.trunc %d
+    %z:llvm<i64> = g.zext %t
+    %r:llvm<i64> = g.shl %z, %three
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+func @epilogue_join {
+  ^entry(%0:state, %c:llvm<i1>, %d:llvm<i1>, %start:llvm<double>, %x:llvm<double>):
+    %poison:llvm<double> = g.poison
+    g.br %c
+    > ^rest %0
+    > ^join %0, %poison, %start
+  ^rest(%1:state):
+    %sum:llvm<double> = g.fadd %start, %x
+    g.br
+    > ^join %1, %sum, %sum
+  ^join(%2:state, %exit:llvm<double>, %unrolled:llvm<double>):
+    %more:llvm<double> = g.fmul %unrolled, %x
+    g.br %d
+    > ^done %2, %exit
+    > ^done %2, %more
+  ^done(%3:state, %4:llvm<double>):
+    g.return
+    > ^exit %3, %4
+  ^exit(%5:state, %6:llvm<double>):
+}

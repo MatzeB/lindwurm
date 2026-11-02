@@ -1,0 +1,134 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @pair(ptr)
+declare void @pair_reversed()
+declare void @four_halves(ptr)
+declare void @bytes_all_ones(ptr)
+declare i32 @load_between(ptr)
+declare void @different_bases(ptr, ptr)
+declare void @gap(ptr)
+declare void @volatile_second(ptr)
+declare void @different_sizes(ptr)
+}
+g = import generic
+func @pair {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [8]
+    %2:llvm<i32> = g.iconst [7]
+    %3:llvm<i64> = g.iconst [4]
+    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %3
+    %4:state = g.store %2, %p, %0
+    %5:state = g.store %1, %b, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+func @pair_reversed {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.ptr_add %7, %8
+    %2:llvm<i32> = g.iconst [7]
+    %3:llvm<ptr> = g.ptr_add %9, %10
+    %4:llvm<i32> = g.iconst [8]
+    %5:state = g.store %4, %3, %0
+    %6:state = g.store %2, %1, %5
+    %7:llvm<ptr> = g.global [@g]
+    %8:llvm<i64> = g.iconst [32]
+    %9:llvm<ptr> = g.global [@g]
+    %10:llvm<i64> = g.iconst [36]
+    g.return
+    > ^exit %6
+  ^exit(%11:state):
+}
+func @four_halves {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i16> = g.iconst [4]
+    %2:llvm<i16> = g.iconst [3]
+    %3:llvm<i16> = g.iconst [2]
+    %4:llvm<i16> = g.iconst [1]
+    %5:llvm<i64> = g.iconst [6]
+    %6:llvm<i64> = g.iconst [4]
+    %7:llvm<i64> = g.iconst [2]
+    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %7
+    %c:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %6
+    %d:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %5
+    %8:state = g.store %4, %p, %0
+    %9:state = g.store %3, %b, %8
+    %10:state = g.store %2, %c, %9
+    %11:state = g.store %1, %d, %10
+    g.return
+    > ^exit %11
+  ^exit(%12:state):
+}
+func @bytes_all_ones {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i8> = g.iconst [-1]
+    %2:llvm<i64> = g.iconst [1]
+    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %3:state = g.store %1, %p, %0
+    %4:state = g.store %1, %b, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @load_between {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [8]
+    %2:llvm<i32> = g.iconst [7]
+    %3:llvm<i64> = g.iconst [4]
+    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %3
+    %4:state = g.store %2, %p, %0
+    %v:llvm<i32>, %5:state = g.load %p, %4
+    %6:state = g.store %1, %b, %5
+    g.return
+    > ^exit %6, %v
+  ^exit(%7:state, %8:llvm<i32>):
+}
+func @different_bases {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [8]
+    %2:llvm<i32> = g.iconst [7]
+    %3:llvm<i64> = g.iconst [4]
+    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %q, %3
+    %4:state = g.store %2, %p, %0
+    %5:state = g.store %1, %b, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+func @gap {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [8]
+    %2:llvm<i32> = g.iconst [7]
+    %3:llvm<i64> = g.iconst [8]
+    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %3
+    %4:state = g.store %2, %p, %0
+    %5:state = g.store %1, %b, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+func @volatile_second {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [8]
+    %2:llvm<i32> = g.iconst [7]
+    %3:llvm<i64> = g.iconst [4]
+    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %3
+    %4:state = g.store %2, %p, %0
+    %5:state = g.store [volatile=true] %1, %b, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+func @different_sizes {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i16> = g.iconst [8]
+    %2:llvm<i32> = g.iconst [7]
+    %3:llvm<i64> = g.iconst [4]
+    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %3
+    %4:state = g.store %2, %p, %0
+    %5:state = g.store %1, %b, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}

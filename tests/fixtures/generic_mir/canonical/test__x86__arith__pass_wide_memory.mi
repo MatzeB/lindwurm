@@ -1,0 +1,165 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i65 @load65(ptr)
+declare void @store65(ptr, i65)
+declare i73 @load73(ptr)
+declare void @store73(ptr, i73)
+declare i81 @load81(ptr)
+declare void @store81(ptr, i81)
+declare i81 @load81_volatile(ptr)
+declare void @store81_volatile(ptr, i81)
+declare i89 @load89(ptr)
+declare void @store89(ptr, i89)
+declare i97 @load97(ptr)
+declare void @store97(ptr, i97)
+declare i105 @load105(ptr)
+declare void @store105(ptr, i105)
+declare i113 @load113(ptr)
+declare void @store113(ptr, i113)
+declare i121 @load121(ptr)
+declare void @store121(ptr, i121)
+declare i96 @default_alignment(ptr)
+declare void @unused_volatile(ptr)
+}
+g = import generic
+func @load65 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i65>, %1:state = g.load [align=1] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i65>):
+}
+func @store65 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i65>):
+    %1:state = g.store [align=1] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @load73 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i73>, %1:state = g.load [align=1] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i73>):
+}
+func @store73 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i73>):
+    %1:state = g.store [align=1] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @load81 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i81>, %1:state = g.load [align=1] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i81>):
+}
+func @store81 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i81>):
+    %1:state = g.store [align=1] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @load81_volatile {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i81>, %1:state = g.load [align=1, volatile=true] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i81>):
+}
+func @store81_volatile {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i81>):
+    %1:state = g.store [align=1, volatile=true] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @load89 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i89>, %1:state = g.load [align=1] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i89>):
+}
+func @store89 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i89>):
+    %1:state = g.store [align=1] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @load97 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i97>, %1:state = g.load [align=1] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i97>):
+}
+func @store97 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i97>):
+    %1:state = g.store [align=1] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @load105 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i105>, %1:state = g.load [align=1] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i105>):
+}
+func @store105 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i105>):
+    %1:state = g.store [align=1] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @load113 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i113>, %1:state = g.load [align=1] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i113>):
+}
+func @store113 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i113>):
+    %1:state = g.store [align=1] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @load121 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i121>, %1:state = g.load [align=1] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i121>):
+}
+func @store121 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i121>):
+    %1:state = g.store [align=1] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @default_alignment {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i96>, %1:state = g.load %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i96>):
+}
+func @unused_volatile {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i113>, %1:state = g.load [align=16, volatile=true] %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}

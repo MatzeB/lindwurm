@@ -133,12 +133,16 @@ impl OpRegistry {
         let key = (name.namespace.clone(), name.name.clone());
         if let Some(&id) = self.by_name.get(&key) {
             assert_eq!(
-                self.entries[id.index()].name.traits, name.traits,
+                self.entries[id.index()].name.traits,
+                name.traits,
                 "opcode {key:?} registered twice with different traits"
             );
             return id;
         }
-        let traits = name.traits.iter().fold(0, |mask, t| mask | self.trait_bit(t));
+        let traits = name
+            .traits
+            .iter()
+            .fold(0, |mask, t| mask | self.trait_bit(t));
         let id = OpId::from_index(self.entries.len());
         self.entries.push(OpEntry { name, traits });
         self.by_name.insert(key, id);

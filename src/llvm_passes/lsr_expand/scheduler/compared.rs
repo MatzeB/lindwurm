@@ -198,7 +198,10 @@ pub(super) fn compared_invariant(
                 continue;
             };
             let block = module.instruction(id)?.parent;
-            let block_index = layout.iter().position(|&b| b == block).unwrap_or(usize::MAX);
+            let block_index = layout
+                .iter()
+                .position(|&b| b == block)
+                .unwrap_or(usize::MAX);
             let index = module
                 .block(block)?
                 .instructions()

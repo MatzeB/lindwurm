@@ -1,0 +1,61 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @may_throw(i32)
+declare void @destroy(ptr)
+declare i32 @__gxx_personality_v0(...)
+declare i32 @cleanup(ptr, i32)
+declare i32 @shared_normal(i1, i32)
+}
+g = import generic
+func @cleanup {
+  personality ptr @__gxx_personality_v0
+  ^entry(%0:state, %object:llvm<ptr>, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [2]
+    %2:llvm<i32> = g.iconst [1]
+    %destroy:llvm<ptr> = g.global [@destroy]
+    %may_throw:llvm<ptr> = g.global [@may_throw]
+    %a:llvm<i32>, %3:state = g.invoke [function_type=llvm<"i32 (i32)">, probabilities=(0x7ffff800, 0x00000800)] %may_throw, %x, %0
+    > ^second %3
+    > ^lpad %3, %2
+  ^second(%4:state):
+    %b:llvm<i32>, %5:state = g.invoke [function_type=llvm<"i32 (i32)">, probabilities=(0x7ffff800, 0x00000800)] %may_throw, %a, %4
+    > ^done %5
+    > ^lpad %5, %1
+  ^done(%6:state):
+    %sum:llvm<i32> = g.add %a, %b
+    g.return
+    > ^exit %6, %sum
+  ^lpad(%7:state, %which:llvm<i32>):
+    %exception:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
+    %8:state = g.call [function_type=llvm<"void (ptr)">] %destroy, %object, %7
+    %n:llvm<i32>, %9:state = g.call [function_type=llvm<"i32 (i32)">] %may_throw, %which, %8
+    g.resume %exception, %9
+  ^exit(%10:state, %11:llvm<i32>):
+}
+func @shared_normal {
+  personality ptr @__gxx_personality_v0
+  ^entry(%0:state, %c:llvm<i1>, %x:llvm<i32>):
+    %1:llvm<{ ptr, i32 }> = g.undef
+    %2:llvm<i32> = g.iconst [0]
+    %may_throw:llvm<ptr> = g.global [@may_throw]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^call %0
+    > ^join %0, %2
+  ^call(%3:state):
+    %r:llvm<i32>, %4:state = g.invoke [function_type=llvm<"i32 (i32)">, probabilities=(0x7ffff800, 0x00000800)] %may_throw, %x, %3
+    > ^join %4, %r
+    > ^lpad %4, %1
+  ^join(%5:state, %v:llvm<i32>):
+    g.return
+    > ^exit %5, %v
+  ^lpad(%6:state, %merged:llvm<{ ptr, i32 }>):
+    %e:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
+    g.br
+    > ^rethrow %6, %e
+  ^rethrow(%7:state, %p:llvm<{ ptr, i32 }>):
+    %s:llvm<i32> = g.extract_value [indices=(1)] %p
+    %again:llvm<{ ptr, i32 }> = g.insert_value [indices=(1)] %p, %s
+    g.resume %again, %7
+  ^exit(%8:state, %9:llvm<i32>):
+}

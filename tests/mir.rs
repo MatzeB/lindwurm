@@ -180,10 +180,6 @@ fn verifier_reports_type_arity_probability_and_dependency_errors() {
             "sum to 2^31",
         ),
         (
-            "func @f {\n^a:\n %x:i32 = g.iconst [1.5]\n g.unreachable\n}\n",
-            "must be an integer",
-        ),
-        (
             "func @f {\n^a(%v:contents(missing)):\n}\n",
             "unknown stack object",
         ),

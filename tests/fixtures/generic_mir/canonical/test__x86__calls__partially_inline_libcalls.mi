@@ -1,0 +1,121 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @stores(double, double, ptr)
+declare float @errno_float(float)
+declare double @join(double, i1)
+declare double @readnone(double)
+declare double @nobuiltin(double)
+declare x86_fp80 @long_double(x86_fp80)
+declare float @prototype(double)
+declare double @local(double)
+declare internal double @sqrt_local(double)
+declare double @sqrt(double) #0
+declare float @sqrtf(float) #0
+declare x86_fp80 @sqrtl(x86_fp80) #0
+declare double @floor(double) #1
+declare float @ceilf(float) #0
+declare double @floor_none(double)
+declare float @ceil_memory(float)
+attributes #0 = { mustprogress nocallback nofree nosync nounwind willreturn memory(errnomem: write) }
+attributes #1 = { mustprogress nocallback nofree nosync nounwind willreturn memory(none) }
+}
+g = import generic
+func @stores {
+  ^entry(%0:state, %x:llvm<double>, %a:llvm<double>, %p:llvm<ptr>):
+    %sqrt:llvm<ptr> = g.global [@sqrt]
+    %1:state = g.store [align=8] %a, %p, %0
+    %s:llvm<double>, %2:state = g.call [attributes=(Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"double (double)">] %sqrt, %x, %1
+    %m:llvm<double> = g.fmul %s, %a
+    %3:state = g.store [align=8] %m, %p, %2
+    g.return
+    > ^exit %3, %m
+  ^exit(%4:state, %5:llvm<double>):
+}
+func @errno_float {
+  ^entry(%0:state, %x:llvm<float>):
+    %sqrtf:llvm<ptr> = g.global [@sqrtf]
+    %s:llvm<float>, %1:state = g.call [attributes=(Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"float (float)">, tail_kind=$g.tail_call.tail] %sqrtf, %x, %0
+    g.return
+    > ^exit %1, %s
+  ^exit(%2:state, %3:llvm<float>):
+}
+func @join {
+  ^entry(%0:state, %x:llvm<double>, %c:llvm<i1>):
+    %1:llvm<double> = g.fconst [0x1p+0]
+    %sqrt:llvm<ptr> = g.global [@sqrt]
+    %s:llvm<double>, %2:state = g.call [attributes=(Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"double (double)">] %sqrt, %x, %0
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^then %2
+    > ^done %2, %s
+  ^then(%3:state):
+    %t:llvm<double> = g.fadd %s, %1
+    g.br
+    > ^done %3, %t
+  ^done(%4:state, %r:llvm<double>):
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<double>):
+}
+func @readnone {
+  ^entry(%0:state, %x:llvm<double>):
+    %sqrt:llvm<ptr> = g.global [@sqrt]
+    %s:llvm<double>, %1:state = g.call [attributes=(Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="memory", argument="none", is_string=false)), function_type=llvm<"double (double)">] %sqrt, %x, %0
+    g.return
+    > ^exit %1, %s
+  ^exit(%2:state, %3:llvm<double>):
+}
+func @nobuiltin {
+  ^entry(%0:state, %x:llvm<double>):
+    %sqrt:llvm<ptr> = g.global [@sqrt]
+    %s:llvm<double>, %1:state = g.call [attributes=(Attribute(name="nobuiltin", argument=null, is_string=false), Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"double (double)">] %sqrt, %x, %0
+    g.return
+    > ^exit %1, %s
+  ^exit(%2:state, %3:llvm<double>):
+}
+func @long_double {
+  ^entry(%0:state, %x:llvm<x86_fp80>):
+    %sqrtl:llvm<ptr> = g.global [@sqrtl]
+    %s:llvm<x86_fp80>, %1:state = g.call [attributes=(Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"x86_fp80 (x86_fp80)">] %sqrtl, %x, %0
+    g.return
+    > ^exit %1, %s
+  ^exit(%2:state, %3:llvm<x86_fp80>):
+}
+func @prototype {
+  ^entry(%0:state, %x:llvm<double>):
+    %sqrt:llvm<ptr> = g.global [@sqrt]
+    %s:llvm<float>, %1:state = g.call [attributes=(Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"float (double)">] %sqrt, %x, %0
+    g.return
+    > ^exit %1, %s
+  ^exit(%2:state, %3:llvm<float>):
+}
+func @local {
+  ^entry(%0:state, %x:llvm<double>):
+    %sqrt_local:llvm<ptr> = g.global [@sqrt_local]
+    %s:llvm<double>, %1:state = g.call [attributes=(Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"double (double)">] %sqrt_local, %x, %0
+    g.return
+    > ^exit %1, %s
+  ^exit(%2:state, %3:llvm<double>):
+}
+func @sqrt_local {
+  ^entry(%0:state, %x:llvm<double>):
+    g.return
+    > ^exit %0, %x
+  ^exit(%1:state, %2:llvm<double>):
+}
+func @floor_none {
+  ^entry(%0:state, %x:llvm<double>):
+    %floor:llvm<ptr> = g.global [@floor]
+    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double)">] %floor, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+func @ceil_memory {
+  ^entry(%0:state, %x:llvm<float>):
+    %ceilf:llvm<ptr> = g.global [@ceilf]
+    %r:llvm<float>, %1:state = g.call [function_type=llvm<"float (float)">] %ceilf, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<float>):
+}

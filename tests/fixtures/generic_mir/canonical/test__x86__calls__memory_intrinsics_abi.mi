@@ -1,0 +1,45 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+declare ptr @memcpy(ptr, ptr, i64)
+declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
+declare ptr @memset(ptr, i32, i64)
+declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)
+declare ptr @memmove(ptr, ptr, i64)
+declare void @_memcpy(ptr, ptr, i64)
+declare void @_memset(ptr, i8, i64)
+declare void @_memmove(ptr, ptr, i64)
+}
+g = import generic
+func @_memcpy {
+  ^entry(%0:state, %destination:i64<ptr>, %source:i64<ptr>, %length:i64):
+    %1:i32<i1> = g.iconst [0]
+    %llvm.memcpy.p0.p0.i64:i64<ptr> = g.global [@llvm.memcpy.p0.p0.i64]
+    %2:i64<ptr>, %3:state = g.call [function_type=llvm<"ptr (ptr, ptr, i64)">] %4, %destination, %source, %length, %0
+    %4:i64<ptr> = g.global [@memcpy]
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+func @_memset {
+  ^entry(%0:state, %destination:i64<ptr>, %value:i32<i8>, %length:i64):
+    %1:i32<i1> = g.iconst [0]
+    %llvm.memset.p0.i64:i64<ptr> = g.global [@llvm.memset.p0.i64]
+    %2:i32 = g.zext %value
+    %3:i64<ptr>, %4:state = g.call [function_type=llvm<"ptr (ptr, i32, i64)">] %5, %destination, %2, %length, %0
+    %5:i64<ptr> = g.global [@memset]
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @_memmove {
+  ^entry(%0:state, %destination:i64<ptr>, %source:i64<ptr>, %length:i64):
+    %1:i32<i1> = g.iconst [0]
+    %llvm.memmove.p0.p0.i64:i64<ptr> = g.global [@llvm.memmove.p0.p0.i64]
+    %2:i64<ptr>, %3:state = g.call [function_type=llvm<"ptr (ptr, ptr, i64)">] %4, %destination, %source, %length, %0
+    %4:i64<ptr> = g.global [@memmove]
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}

@@ -42,7 +42,10 @@ impl Registers<'_, '_> {
     fn is_addrec(register: &Register) -> bool {
         !register.has_zero_step()
     }
-    fn signed_range(&mut self, linear: &Linear) -> Result<Option<(BigInt, BigInt)>, RecurrenceError> {
+    fn signed_range(
+        &mut self,
+        linear: &Linear,
+    ) -> Result<Option<(BigInt, BigInt)>, RecurrenceError> {
         Ok(self
             .analysis
             .value_range(self.header, linear, true)?
@@ -77,12 +80,20 @@ impl Registers<'_, '_> {
         let limit = BigInt::from(1) << (bits - 1);
         *low >= -&limit && *high < limit
     }
-    fn fits_over_loop(&mut self, register: &Register, factor: i64) -> Result<bool, RecurrenceError> {
+    fn fits_over_loop(
+        &mut self,
+        register: &Register,
+        factor: i64,
+    ) -> Result<bool, RecurrenceError> {
         let Some((low, high)) = self.loop_range(register)? else {
             return Ok(false);
         };
         let (a, b) = (&low * factor, &high * factor);
-        Ok(Self::fits_signed(&a.clone().min(b.clone()), &a.max(b), register.start.bits()))
+        Ok(Self::fits_signed(
+            &a.clone().min(b.clone()),
+            &a.max(b),
+            register.start.bits(),
+        ))
     }
     /// Whether `getExactSDiv` divides the products in `linear` back.
     fn divisible(&mut self, linear: &Linear) -> Result<bool, RecurrenceError> {
@@ -120,12 +131,17 @@ impl Registers<'_, '_> {
         Ok(true)
     }
     fn never_negative(&self, expression: &Register) -> Result<bool, RecurrenceError> {
-        fn non_negative(this: &Registers<'_, '_>, linear: &Linear) -> Result<bool, RecurrenceError> {
+        fn non_negative(
+            this: &Registers<'_, '_>,
+            linear: &Linear,
+        ) -> Result<bool, RecurrenceError> {
             if linear.constant().to_bigint() < BigInt::from(0) {
                 return Ok(false);
             }
             for (term, coefficient) in linear.terms() {
-                let Term::Recurrence { start, step, .. } = this.analysis.expressions().term(*term)? else {
+                let Term::Recurrence { start, step, .. } =
+                    this.analysis.expressions().term(*term)?
+                else {
                     return Ok(false);
                 };
                 if coefficient.to_bigint() != BigInt::from(1)
@@ -174,7 +190,9 @@ impl Registers<'_, '_> {
                 {
                     continue;
                 }
-                let Some(value) = instruction.result else { continue };
+                let Some(value) = instruction.result else {
+                    continue;
+                };
                 // Through byte GEPs to the address of a load or store.
                 let mut worklist = vec![value];
                 let mut seen = HashSet::new();
@@ -184,12 +202,15 @@ impl Registers<'_, '_> {
                         continue;
                     }
                     for &slot in module.value(current)?.uses() {
-                        let crate::llvm_ir::OperandOwner::Instruction(user_id) = module.operand(slot)?.owner else {
+                        let crate::llvm_ir::OperandOwner::Instruction(user_id) =
+                            module.operand(slot)?.owner
+                        else {
                             continue;
                         };
                         let user = module.instruction(user_id)?;
                         if super::super::lsr_uses::memory_access(module, user_id, slot)?.is_some() {
-                            if members.contains(&user.parent) && tree.dominates(user.parent, latch) {
+                            if members.contains(&user.parent) && tree.dominates(user.parent, latch)
+                            {
                                 feeds = true;
                             }
                         } else if user.opcode == Opcode::GetElementPtr
@@ -301,6 +322,10 @@ impl Registers<'_, '_> {
             high += a.max(b);
         }
         let (a, b) = (&low * factor, &high * factor);
-        Ok(Self::fits_signed(&a.clone().min(b.clone()), &a.max(b), bits))
+        Ok(Self::fits_signed(
+            &a.clone().min(b.clone()),
+            &a.max(b),
+            bits,
+        ))
     }
 }

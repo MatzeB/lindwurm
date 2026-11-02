@@ -225,9 +225,8 @@ fn lazy_ssa_retains_a_real_merge() {
 fn opcodes_are_registered_once_with_a_trait_mask() {
     let mut c = Context::<(), ()>::new();
     let jump = c.register(terminator());
-    let custom = c.register(
-        OperationName::new("special").with_trait(Trait::Custom("MI_CLOBBERS".into())),
-    );
+    let custom =
+        c.register(OperationName::new("special").with_trait(Trait::Custom("MI_CLOBBERS".into())));
     assert_eq!(c.register(terminator()), jump);
     assert_ne!(jump, custom);
     assert_eq!(c.registered_ops(), 2);

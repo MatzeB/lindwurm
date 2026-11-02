@@ -3,9 +3,7 @@
 use super::props::*;
 use crate::mir::DataValue;
 
-record!(DbgRecord {
-    kind: String,
-});
+record!(DbgRecord { kind: String });
 record!(Cast {
     flags: Flags = Flags(0),
     operation_bits: Option<i64> = None,

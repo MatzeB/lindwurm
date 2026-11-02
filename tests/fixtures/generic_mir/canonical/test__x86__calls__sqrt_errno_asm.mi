@@ -1,0 +1,64 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @sqrt_double(double)
+declare float @sqrt_float(float)
+declare double @sqrt_live(double, double, double)
+declare double @sqrt_loop(ptr, i64)
+declare double @sqrt(double) #0
+declare float @sqrtf(float) #0
+attributes #0 = { mustprogress nocallback nofree nosync nounwind willreturn memory(errnomem: write) }
+}
+g = import generic
+func @sqrt_double {
+  ^entry(%0:state, %x:llvm<double>):
+    %sqrt:llvm<ptr> = g.global [@sqrt]
+    %r:llvm<double>, %1:state = g.call [attributes=(Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"double (double)">] %sqrt, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+func @sqrt_float {
+  ^entry(%0:state, %x:llvm<float>):
+    %sqrtf:llvm<ptr> = g.global [@sqrtf]
+    %r:llvm<float>, %1:state = g.call [attributes=(Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"float (float)">, tail_kind=$g.tail_call.tail] %sqrtf, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<float>):
+}
+func @sqrt_live {
+  ^entry(%0:state, %x:llvm<double>, %a:llvm<double>, %b:llvm<double>):
+    %sqrt:llvm<ptr> = g.global [@sqrt]
+    %s:llvm<double>, %1:state = g.call [attributes=(Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"double (double)">] %sqrt, %x, %0
+    %m:llvm<double> = g.fmul %s, %a
+    %r:llvm<double> = g.fadd %m, %b
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+func @sqrt_loop {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<double> = g.fconst [0x0p+0]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [1]
+    %sqrt:llvm<ptr> = g.global [@sqrt]
+    %4:llvm<i64> = g.iconst [3]
+    g.br
+    > ^loop %0, %2, %1
+  ^loop(%5:state, %i:llvm<i64>, %sum:llvm<double>):
+    %lsr.shl:llvm<i64> = g.shl %i, %4
+    %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+    %v:llvm<double>, %6:state = g.load [align=8] %scevgep, %5
+    %s:llvm<double>, %7:state = g.call [attributes=(Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"double (double)">] %sqrt, %v, %6
+    %t:llvm<double>, %8:state = g.call [attributes=(Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"double (double)">] %sqrt, %s, %7
+    %add:llvm<double> = g.fadd %sum, %t
+    %next:llvm<i64> = g.add %i, %3
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %8
+    > ^loop %8, %next, %add
+  ^exit(%9:state):
+    g.return
+    > ^abi_exit %9, %add
+  ^abi_exit(%10:state, %11:llvm<double>):
+}

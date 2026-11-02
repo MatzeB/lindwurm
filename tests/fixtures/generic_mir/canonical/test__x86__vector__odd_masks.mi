@@ -1,0 +1,92 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @slt_3xi16(ptr, ptr, ptr) #0
+declare void @slt_3xi32(ptr, ptr, ptr) #0
+declare void @ugt_5xi8(ptr, ptr, ptr) #0
+declare void @slt_6xi16(ptr, ptr, ptr) #1
+declare void @ugt_7xi16(ptr, ptr, ptr) #1
+declare void @slt_12xi8(ptr, ptr, ptr) #2
+attributes #0 = { nounwind "target-cpu"="x86-64" }
+attributes #1 = { nounwind "target-cpu"="x86-64-v2" }
+attributes #2 = { nounwind "target-cpu"="x86-64-v3" }
+}
+g = import generic
+func @slt_3xi16 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
+    %a:llvm<<3 x i16>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<3 x i16>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<3 x i1>> = g.icmp [pred=$g.slt] %a, %b
+    %s:llvm<<3 x i16>> = g.select %c, %a, %b
+    %3:state = g.store [align=1] %s, %o, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+func @slt_3xi32 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
+    %a:llvm<<3 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<3 x i32>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<3 x i1>> = g.icmp [pred=$g.slt] %a, %b
+    %s:llvm<<3 x i32>> = g.select %c, %a, %b
+    %3:state = g.store [align=1] %s, %o, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+func @ugt_5xi8 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
+    %a:llvm<<5 x i8>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<5 x i8>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<5 x i1>> = g.icmp [pred=$g.ugt] %a, %b
+    %s:llvm<<5 x i8>> = g.select %c, %a, %b
+    %3:state = g.store [align=1] %s, %o, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+func @slt_6xi16 {
+  attributes nounwind "target-cpu"="x86-64-v2"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
+    %a:llvm<<6 x i16>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<6 x i16>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<6 x i1>> = g.icmp [pred=$g.slt] %a, %b
+    %s:llvm<<6 x i16>> = g.select %c, %a, %b
+    %3:state = g.store [align=1] %s, %o, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+func @ugt_7xi16 {
+  attributes nounwind "target-cpu"="x86-64-v2"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
+    %a:llvm<<7 x i16>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<7 x i16>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<7 x i1>> = g.icmp [pred=$g.ugt] %a, %b
+    %s:llvm<<7 x i16>> = g.select %c, %a, %b
+    %3:state = g.store [align=1] %s, %o, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+func @slt_12xi8 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
+    %a:llvm<<12 x i8>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<12 x i8>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<12 x i1>> = g.icmp [pred=$g.slt] %a, %b
+    %s:llvm<<12 x i8>> = g.select %c, %a, %b
+    %3:state = g.store [align=1] %s, %o, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}

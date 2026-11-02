@@ -1,0 +1,107 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @v2f64_fma(ptr, ptr, ptr, ptr) "target-cpu"="x86-64" "target-features"="+avx,+avx2,+fma,+sse2"
+declare void @v4f64_fma(ptr, ptr, ptr, ptr) "target-cpu"="x86-64" "target-features"="+avx,+avx2,+fma,+sse2"
+declare void @v8f32_fma(ptr, ptr, ptr, ptr) "target-cpu"="x86-64" "target-features"="+avx,+avx2,+fma,+sse2"
+declare void @v2f64_nofma(ptr, ptr, ptr, ptr) "target-cpu"="x86-64" "target-features"="+sse2"
+declare void @v4f64_nofma(ptr, ptr, ptr, ptr) "target-cpu"="x86-64" "target-features"="+sse2"
+declare void @v8f32_nofma(ptr, ptr, ptr, ptr) "target-cpu"="x86-64" "target-features"="+sse2"
+declare void @v2f64_scalarized_fma(ptr, ptr, ptr, ptr, ptr, ptr) "target-cpu"="x86-64" "target-features"="+avx,+avx2,+fma,+sse2"
+}
+g = import generic
+func @v2f64_fma {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %o:llvm<ptr>):
+    %x:llvm<<2 x double>>, %1:state = g.load [align=8] %a, %0
+    %y:llvm<<2 x double>>, %2:state = g.load [align=8] %b, %0
+    %z:llvm<<2 x double>>, %3:state = g.load [align=8] %c, %0
+    %r:llvm<<2 x double>>, %4:state = g.builtin_call [callee_name="llvm.fmuladd.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %x, %y, %z, %6
+    %5:state = g.store [align=8] %r, %o, %4
+    %6:state = g.state_join %1:state, %2:state, %3:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+func @v4f64_fma {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %o:llvm<ptr>):
+    %x:llvm<<4 x double>>, %1:state = g.load [align=8] %a, %0
+    %y:llvm<<4 x double>>, %2:state = g.load [align=8] %b, %0
+    %z:llvm<<4 x double>>, %3:state = g.load [align=8] %c, %0
+    %r:llvm<<4 x double>>, %4:state = g.builtin_call [callee_name="llvm.fmuladd.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %x, %y, %z, %6
+    %5:state = g.store [align=8] %r, %o, %4
+    %6:state = g.state_join %1:state, %2:state, %3:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+func @v8f32_fma {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %o:llvm<ptr>):
+    %x:llvm<<8 x float>>, %1:state = g.load [align=4] %a, %0
+    %y:llvm<<8 x float>>, %2:state = g.load [align=4] %b, %0
+    %z:llvm<<8 x float>>, %3:state = g.load [align=4] %c, %0
+    %r:llvm<<8 x float>>, %4:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %x, %y, %z, %6
+    %5:state = g.store [align=4] %r, %o, %4
+    %6:state = g.state_join %1:state, %2:state, %3:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+func @v2f64_nofma {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %o:llvm<ptr>):
+    %x:llvm<<2 x double>>, %1:state = g.load [align=8] %a, %0
+    %y:llvm<<2 x double>>, %2:state = g.load [align=8] %b, %0
+    %z:llvm<<2 x double>>, %3:state = g.load [align=8] %c, %0
+    %r:llvm<<2 x double>>, %4:state = g.builtin_call [callee_name="llvm.fmuladd.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %x, %y, %z, %6
+    %5:state = g.store [align=8] %r, %o, %4
+    %6:state = g.state_join %1:state, %2:state, %3:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+func @v4f64_nofma {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %o:llvm<ptr>):
+    %x:llvm<<4 x double>>, %1:state = g.load [align=8] %a, %0
+    %y:llvm<<4 x double>>, %2:state = g.load [align=8] %b, %0
+    %z:llvm<<4 x double>>, %3:state = g.load [align=8] %c, %0
+    %r:llvm<<4 x double>>, %4:state = g.builtin_call [callee_name="llvm.fmuladd.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %x, %y, %z, %6
+    %5:state = g.store [align=8] %r, %o, %4
+    %6:state = g.state_join %1:state, %2:state, %3:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+func @v8f32_nofma {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %o:llvm<ptr>):
+    %x:llvm<<8 x float>>, %1:state = g.load [align=4] %a, %0
+    %y:llvm<<8 x float>>, %2:state = g.load [align=4] %b, %0
+    %z:llvm<<8 x float>>, %3:state = g.load [align=4] %c, %0
+    %r:llvm<<8 x float>>, %4:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %x, %y, %z, %6
+    %5:state = g.store [align=4] %r, %o, %4
+    %6:state = g.state_join %1:state, %2:state, %3:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+func @v2f64_scalarized_fma {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %o:llvm<ptr>, %n:llvm<ptr>, %d:llvm<ptr>):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 3, i64 7>"]
+    %x:llvm<<2 x double>>, %2:state = g.load [align=8] %a, %0
+    %y:llvm<<2 x double>>, %3:state = g.load [align=8] %b, %0
+    %z:llvm<<2 x double>>, %4:state = g.load [align=8] %c, %0
+    %r:llvm<<2 x double>>, %5:state = g.builtin_call [callee_name="llvm.fmuladd.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %x, %y, %z, %10
+    %6:state = g.store [align=8] %r, %o, %5
+    %u:llvm<<2 x i64>>, %7:state = g.load [align=8] %n, %6
+    %q:llvm<<2 x i64>>, %8:state = g.udiv %u, %1, %7
+    %9:state = g.store [align=8] %q, %d, %8
+    %10:state = g.state_join %2:state, %3:state, %4:state
+    g.return
+    > ^exit %9
+  ^exit(%11:state):
+}

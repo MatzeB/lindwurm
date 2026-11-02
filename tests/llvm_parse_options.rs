@@ -13,7 +13,10 @@ fn intrinsic_attributes_are_assigned_on_request_and_kept_as_written_otherwise() 
     };
     // LLVM's reader replaces the declaration's attributes, immarg included.
     let assigned = text(true);
-    assert!(assigned.contains("declare i32 @llvm.abs.i32(i32, i1 immarg) nocallback"), "{assigned}");
+    assert!(
+        assigned.contains("declare i32 @llvm.abs.i32(i32, i1 immarg) nocallback"),
+        "{assigned}"
+    );
     assert!(assigned.contains("declare i32 @other(i32)\n"), "{assigned}");
     // Off, the function attributes stay as written. The reader still marks
     // the immediate parameters, which call checking relies on.

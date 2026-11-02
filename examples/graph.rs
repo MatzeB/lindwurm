@@ -15,7 +15,10 @@ fn iconst(value: i64) -> GenericProps {
     .into()
 }
 fn branch() -> GenericProps {
-    Branch { unpredictable: false }.into()
+    Branch {
+        unpredictable: false,
+    }
+    .into()
 }
 fn operation(
     c: &mut Context,
@@ -60,23 +63,9 @@ fn build_graph() -> Module {
     let result = argument(c, done, "result", Type::int(32));
     argument(c, exit, "exit_state", Type::State);
     argument(c, exit, "return_value", Type::int(32));
-    let zero = operation(
-        c,
-        entry,
-        "iconst",
-        &[],
-        &[Type::int(32)],
-        iconst(0),
-    )[0];
+    let zero = operation(c, entry, "iconst", &[], &[Type::int(32)], iconst(0))[0];
     c.set_value_name(zero, "zero");
-    let one = operation(
-        c,
-        entry,
-        "iconst",
-        &[],
-        &[Type::int(32)],
-        iconst(1),
-    )[0];
+    let one = operation(c, entry, "iconst", &[], &[Type::int(32)], iconst(1))[0];
     c.set_value_name(one, "one");
     operation(c, entry, "br", &[], &[], branch());
     c.add_successor(entry, header, &[state, zero]);

@@ -1,0 +1,303 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i128 @wide_add(i128, i128)
+declare i128 @wide_sub(i128, i128)
+declare i128 @wide_mul(i128, i128)
+declare i128 @wide_shl(i128, i128)
+declare i128 @wide_lshr(i128, i128)
+declare i128 @wide_ashr(i128, i128)
+declare i128 @wide_and(i128, i128)
+declare i128 @wide_or(i128, i128)
+declare i128 @wide_xor(i128, i128)
+declare i1 @wide_eq(i128, i128)
+declare i1 @wide_ne(i128, i128)
+declare i1 @wide_slt(i128, i128)
+declare i1 @wide_sle(i128, i128)
+declare i1 @wide_sgt(i128, i128)
+declare i1 @wide_sge(i128, i128)
+declare i1 @wide_ult(i128, i128)
+declare i1 @wide_ule(i128, i128)
+declare i1 @wide_ugt(i128, i128)
+declare i1 @wide_uge(i128, i128)
+declare i128 @wide_load(ptr)
+declare void @wide_store(ptr, i128)
+declare i128 @wide_select(i1, i128, i128)
+declare i128 @wide_stack(i64, i64, i64, i64, i64, i128, i64)
+declare i128 @wide_stack_gap(i64, i64, i64, i64, i64, i64, i64, i128)
+declare i128 @wide_sext(i8)
+declare i64 @wide_trunc(i128)
+declare i128 @wide_loop(i128, i32)
+declare i128 @wide_indirect(ptr, i128, i128)
+declare i128 @wide_relay(i128, i64)
+declare i128 @wide_stack_relay(i128)
+declare i128 @wide_volatile(ptr, ptr)
+declare i128 @wide_freeze(i128)
+declare ptr @wide_gep(ptr, i128)
+}
+g = import generic
+func @wide_add {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %r:llvm<i128> = g.add %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+func @wide_sub {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %r:llvm<i128> = g.sub %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+func @wide_mul {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %r:llvm<i128> = g.mul %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+func @wide_shl {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %r:llvm<i128> = g.shl %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+func @wide_lshr {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %r:llvm<i128> = g.lshr %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+func @wide_ashr {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %r:llvm<i128> = g.ashr %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+func @wide_and {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %r:llvm<i128> = g.and %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+func @wide_or {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %r:llvm<i128> = g.or %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+func @wide_xor {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %r:llvm<i128> = g.xor %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+func @wide_eq {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %r:llvm<i1> = g.icmp [pred=$g.eq] %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i1>):
+}
+func @wide_ne {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %r:llvm<i1> = g.icmp [pred=$g.ne] %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i1>):
+}
+func @wide_slt {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %r:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i1>):
+}
+func @wide_sle {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %r:llvm<i1> = g.icmp [pred=$g.sle] %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i1>):
+}
+func @wide_sgt {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %r:llvm<i1> = g.icmp [pred=$g.sgt] %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i1>):
+}
+func @wide_sge {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %r:llvm<i1> = g.icmp [pred=$g.sge] %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i1>):
+}
+func @wide_ult {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %r:llvm<i1> = g.icmp [pred=$g.ult] %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i1>):
+}
+func @wide_ule {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %r:llvm<i1> = g.icmp [pred=$g.ule] %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i1>):
+}
+func @wide_ugt {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %r:llvm<i1> = g.icmp [pred=$g.ugt] %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i1>):
+}
+func @wide_uge {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %r:llvm<i1> = g.icmp [pred=$g.uge] %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i1>):
+}
+func @wide_load {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i128>, %1:state = g.load [align=1] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i128>):
+}
+func @wide_store {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i128>):
+    %1:state = g.store [align=1] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @wide_select {
+  ^entry(%0:state, %c:llvm<i1>, %a:llvm<i128>, %b:llvm<i128>):
+    %r:llvm<i128> = g.select %c, %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+func @wide_stack {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %v:llvm<i128>, %last:llvm<i64>):
+    %1:llvm<i128> = g.iconst [64]
+    %hi:llvm<i128> = g.zext %last
+    %s:llvm<i128> = g.shl %hi, %1
+    %r:llvm<i128> = g.xor %v, %s
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i128>):
+}
+func @wide_stack_gap {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %f:llvm<i64>, %g:llvm<i64>, %v:llvm<i128>):
+    %lo:llvm<i128> = g.zext %g
+    %r:llvm<i128> = g.add %v, %lo
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+func @wide_sext {
+  ^entry(%0:state, %v:llvm<i8>):
+    %r:llvm<i128> = g.sext %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+func @wide_trunc {
+  ^entry(%0:state, %v:llvm<i128>):
+    %r:llvm<i64> = g.trunc %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+func @wide_loop {
+  ^entry(%0:state, %v:llvm<i128>, %n:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i128> = g.iconst [18446744073709551617]
+    g.br
+    > ^loop %0, %v, %n
+  ^loop(%4:state, %value:llvm<i128>, %i:llvm<i32>):
+    %next:llvm<i128> = g.add %value, %3
+    %dec:llvm<i32> = g.sub %i, %2
+    %more:llvm<i1> = g.icmp [pred=$g.ne] %dec, %1
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %4, %next, %dec
+    > ^exit %4
+  ^exit(%5:state):
+    g.return
+    > ^abi_exit %5, %next
+  ^abi_exit(%6:state, %7:llvm<i128>):
+}
+func @wide_indirect {
+  ^entry(%0:state, %fn:llvm<ptr>, %a:llvm<i128>, %b:llvm<i128>):
+    %r:llvm<i128>, %1:state = g.call [function_type=llvm<"i128 (i128, i128)">] %fn, %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i128>):
+}
+func @wide_relay {
+  ^entry(%0:state, %v:llvm<i128>, %last:llvm<i64>):
+    %1:llvm<i128> = g.iconst [18446744073709551617]
+    %wide_add:llvm<ptr> = g.global [@wide_add]
+    %2:llvm<i64> = g.iconst [5]
+    %3:llvm<i64> = g.iconst [4]
+    %4:llvm<i64> = g.iconst [3]
+    %5:llvm<i64> = g.iconst [2]
+    %6:llvm<i64> = g.iconst [1]
+    %wide_stack:llvm<ptr> = g.global [@wide_stack]
+    %r:llvm<i128>, %7:state = g.call [function_type=llvm<"i128 (i64, i64, i64, i64, i64, i128, i64)">] %wide_stack, %6, %5, %4, %3, %2, %v, %last, %0
+    %s:llvm<i128>, %8:state = g.call [function_type=llvm<"i128 (i128, i128)">] %wide_add, %r, %1, %7
+    g.return
+    > ^exit %8, %s
+  ^exit(%9:state, %10:llvm<i128>):
+}
+func @wide_stack_relay {
+  ^entry(%0:state, %v:llvm<i128>):
+    %1:llvm<i64> = g.iconst [7]
+    %2:llvm<i64> = g.iconst [6]
+    %3:llvm<i64> = g.iconst [5]
+    %4:llvm<i64> = g.iconst [4]
+    %5:llvm<i64> = g.iconst [3]
+    %6:llvm<i64> = g.iconst [2]
+    %7:llvm<i64> = g.iconst [1]
+    %wide_stack_gap:llvm<ptr> = g.global [@wide_stack_gap]
+    %r:llvm<i128>, %8:state = g.call [function_type=llvm<"i128 (i64, i64, i64, i64, i64, i64, i64, i128)">] %wide_stack_gap, %7, %6, %5, %4, %3, %2, %1, %v, %0
+    g.return
+    > ^exit %8, %r
+  ^exit(%9:state, %10:llvm<i128>):
+}
+func @wide_volatile {
+  ^entry(%0:state, %dst:llvm<ptr>, %src:llvm<ptr>):
+    %v:llvm<i128>, %1:state = g.load [align=16, volatile=true] %src, %0
+    %2:state = g.store [align=16, volatile=true] %v, %dst, %1
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<i128>):
+}
+func @wide_freeze {
+  ^entry(%0:state, %v:llvm<i128>):
+    %r:llvm<i128> = g.freeze %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+func @wide_gep {
+  ^entry(%0:state, %base:llvm<ptr>, %index:llvm<i128>):
+    %r:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %base, %index
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<ptr>):
+}

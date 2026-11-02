@@ -1,0 +1,32 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-p:64:64:64:32-p256:64:64:64:24-p257:64:64:64:8-p258:64:64:64:48-i64:64"
+data {
+declare i32 @index24_memory(ptr addrspace(256), i64)
+declare void @index8_memory(ptr addrspace(257), i64, i32)
+declare i32 @index48_memory(ptr addrspace(258), i64)
+}
+g = import generic
+func @index24_memory {
+  ^entry(%0:state, %p:llvm<ptr addrspace(256)>, %i:llvm<i64>):
+    %q:llvm<ptr addrspace(256)> = g.gep [source_element_type=llvm<i32>] %p, %i
+    %v:llvm<i32>, %1:state = g.load %q, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+func @index8_memory {
+  ^entry(%0:state, %p:llvm<ptr addrspace(257)>, %i:llvm<i64>, %v:llvm<i32>):
+    %q:llvm<ptr addrspace(257)> = g.gep [source_element_type=llvm<i32>] %p, %i
+    %1:state = g.store %v, %q, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @index48_memory {
+  ^entry(%0:state, %p:llvm<ptr addrspace(258)>, %i:llvm<i64>):
+    %q:llvm<ptr addrspace(258)> = g.gep [source_element_type=llvm<i32>] %p, %i
+    %v:llvm<i32>, %1:state = g.load %q, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}

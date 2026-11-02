@@ -1,0 +1,98 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @f()
+declare void @keep(i32, i32)
+declare ptr @loop(ptr, i32)
+declare i32 @chain(i32)
+declare i32 @phi_part(ptr, i32)
+}
+g = import generic
+func @keep {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %f:llvm<ptr> = g.global [@f]
+    %1:llvm<i1> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %c1:llvm<i1> = g.icmp [pred=$g.ne] %x, %2
+    %c2:llvm<i1> = g.icmp [pred=$g.ne] %x, %y
+    %c:llvm<i1> = g.select %c1, %c2, %1
+    g.br %c
+    > ^t %0
+    > ^e %0
+  ^t(%3:state):
+    %4:state = g.call [function_type=llvm<"void ()">] %f, %3
+    g.return
+    > ^exit %4
+  ^e(%5:state):
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+func @loop {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>):
+    %1:llvm<i1> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [-1]
+    %scevgep:llvm<ptr> = g.ptr_add %p, %4
+    g.br
+    > ^loop %0, %scevgep
+  ^loop(%5:state, %lsr.iv:llvm<ptr>):
+    %scevgep2:llvm<ptr> = g.ptr_add %lsr.iv, %3
+    %v:llvm<i8>, %6:state = g.load %scevgep2, %5
+    %vz:llvm<i32> = g.zext %v
+    %c1:llvm<i1> = g.icmp [pred=$g.ne] %vz, %2
+    %c2:llvm<i1> = g.icmp [pred=$g.ne] %vz, %x
+    %c:llvm<i1> = g.select %c1, %c2, %1
+    %scevgep1:llvm<ptr> = g.ptr_add %lsr.iv, %3
+    g.br %c
+    > ^loop %6, %scevgep1
+    > ^e %6
+  ^e(%7:state):
+    g.return
+    > ^exit %7, %scevgep1
+  ^exit(%8:state, %9:llvm<ptr>):
+}
+func @chain {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [65533]
+    %2:llvm<i32> = g.iconst [55296]
+    %3:llvm<i32> = g.iconst [-2048]
+    %4:llvm<i32> = g.iconst [128]
+    %c1:llvm<i1> = g.icmp [pred=$g.slt] %x, %4
+    %m:llvm<i32> = g.and %x, %3
+    %c2:llvm<i1> = g.icmp [pred=$g.eq] %m, %2
+    %c:llvm<i1> = g.or %c1, %c2
+    %r:llvm<i32> = g.select %c, %1, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @phi_part {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i32>):
+    %1:llvm<i1> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i1> = g.iconst [1]
+    %4:llvm<i32> = g.iconst [1]
+    %5:llvm<i32> = g.iconst [7]
+    %6:llvm<i64> = g.iconst [4]
+    g.br
+    > ^bb1 %0, %2, %1
+  ^bb1(%7:state, %i:llvm<i32>, %seen:llvm<i1>):
+    %gep.prep.0:llvm<i64> = g.sext %i
+    %gep.prep.1:llvm<i64> = g.mul %gep.prep.0, %6
+    %a:llvm<ptr> = g.ptr_add %p, %gep.prep.1
+    %v:llvm<i32>, %8:state = g.load %a, %7
+    %hit:llvm<i1> = g.icmp [pred=$g.eq] %v, %5
+    %i1:llvm<i32> = g.add %i, %4
+    %lsr.add:llvm<i32> = g.add %i, %4
+    %more:llvm<i1> = g.icmp [pred=$g.slt] %lsr.add, %n
+    %c:llvm<i1> = g.select %more, %3, %seen
+    g.br %c
+    > ^bb1 %8, %i1, %hit
+    > ^bb2 %8, %i1
+  ^bb2(%9:state, %r:llvm<i32>):
+    g.return
+    > ^exit %9, %r
+  ^exit(%10:state, %11:llvm<i32>):
+}

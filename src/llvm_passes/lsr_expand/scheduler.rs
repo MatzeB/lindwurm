@@ -142,9 +142,8 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
         let preserves_start = expression.start.terms().iter().all(|(term, _)| {
             start.terms().iter().any(|(shifted, _)| {
                 term == shifted
-                    || loop_of(&algebra, *term).is_some_and(|header| {
-                        loop_of(&algebra, *shifted) == Some(header)
-                    })
+                    || loop_of(&algebra, *term)
+                        .is_some_and(|header| loop_of(&algebra, *shifted) == Some(header))
             })
         });
         self.data = Cow::Owned(algebra.into_data());

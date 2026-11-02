@@ -1,0 +1,156 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare void @shift_flags_clobber(i64)
+declare i32 @shr32_zero(i32)
+declare i1 @sar64_nonzero(i64)
+declare i32 @shl32_sign(i32)
+declare i64 @shl64_branch(i64)
+declare i1 @shl32_greater(i32)
+declare i1 @shr64_zero_count(i64)
+declare i1 @shr32_variable(i32, i32)
+declare i1 @shl8_zero(i8)
+declare i1 @shl16_sign(i16)
+declare i1 @shr64_after_call(i64)
+declare i64 @sar64_edge(i64, i1)
+}
+g = import generic
+func @shr32_zero {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [7]
+    %s:llvm<i32> = g.lshr %x, %2
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %s, %1
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+func @sar64_nonzero {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [9]
+    %s:llvm<i64> = g.ashr %x, %2
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %s, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+func @shl32_sign {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [42]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i32> = g.iconst [5]
+    %s:llvm<i32> = g.shl %x, %3
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %s, %2
+    %r:llvm<i32> = g.select [probabilities=(0x30000000, 0x50000000)] %c, %s, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+func @shl64_branch {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [7]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [17]
+    %s:llvm<i64> = g.shl %x, %3
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %s, %2
+    g.br [probabilities=(0x30000000, 0x50000000)] %c
+    > ^yes %0
+    > ^no %0
+  ^yes(%4:state):
+    g.return
+    > ^exit %4, %1
+  ^no(%5:state):
+    g.return
+    > ^exit %5, %s
+  ^exit(%6:state, %7:llvm<i64>):
+}
+func @shl32_greater {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    %s:llvm<i32> = g.shl %x, %2
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %s, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+func @shr64_zero_count {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %s:llvm<i64> = g.lshr %x, %2
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %s, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+func @shr32_variable {
+  ^entry(%0:state, %x:llvm<i32>, %n:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [31]
+    %count:llvm<i32> = g.and %n, %2
+    %s:llvm<i32> = g.lshr %x, %count
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %s, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+func @shl8_zero {
+  ^entry(%0:state, %x:llvm<i8>):
+    %1:llvm<i8> = g.iconst [0]
+    %2:llvm<i8> = g.iconst [4]
+    %s:llvm<i8> = g.shl %x, %2
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %s, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+func @shl16_sign {
+  ^entry(%0:state, %x:llvm<i16>):
+    %1:llvm<i16> = g.iconst [0]
+    %2:llvm<i16> = g.iconst [3]
+    %s:llvm<i16> = g.shl %x, %2
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %s, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+func @shr64_after_call {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %shift_flags_clobber:llvm<ptr> = g.global [@shift_flags_clobber]
+    %2:llvm<i64> = g.iconst [11]
+    %s:llvm<i64> = g.lshr %x, %2
+    %3:state = g.call [function_type=llvm<"void (i64)">] %shift_flags_clobber, %s, %0
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %s, %1
+    g.return
+    > ^exit %3, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+func @sar64_edge {
+  ^entry(%0:state, %x:llvm<i64>, %path:llvm<i1>):
+    %1:llvm<i64> = g.iconst [41]
+    %2:llvm<i64> = g.iconst [31]
+    %3:llvm<i64> = g.iconst [23]
+    %4:llvm<i64> = g.iconst [17]
+    %shift_flags_clobber:llvm<ptr> = g.global [@shift_flags_clobber]
+    %5:llvm<i64> = g.iconst [0]
+    %6:llvm<i64> = g.iconst [6]
+    %s:llvm<i64> = g.ashr %x, %6
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %s, %5
+    g.br [probabilities=(0x40000000, 0x40000000)] %path
+    > ^yes %0
+    > ^no %0
+  ^yes(%7:state):
+    %8:state = g.call [function_type=llvm<"void (i64)">] %shift_flags_clobber, %s, %7
+    %a:llvm<i64> = g.select [probabilities=(0x50000000, 0x30000000)] %c, %4, %3
+    g.return
+    > ^exit %8, %a
+  ^no(%9:state):
+    %b:llvm<i64> = g.select [probabilities=(0x50000000, 0x30000000)] %c, %2, %1
+    g.return
+    > ^exit %9, %b
+  ^exit(%10:state, %11:llvm<i64>):
+}

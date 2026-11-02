@@ -1,0 +1,45 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @d()
+declare void @c()
+declare void @b()
+declare void @a()
+declare void @weighted_switch(i32)
+}
+g = import generic
+func @weighted_switch {
+  ^entry(%0:state, %x:llvm<i32>):
+    %d:llvm<ptr> = g.global [@d]
+    %c:llvm<ptr> = g.global [@c]
+    %b:llvm<ptr> = g.global [@b]
+    %a:llvm<ptr> = g.global [@a]
+    %1:llvm<i32> = g.iconst [1000]
+    %2:llvm<i32> = g.iconst [100]
+    %3:llvm<i32> = g.iconst [1]
+    g.switch [probabilities=(0x051eb852, 0x0147ae14, 0x73333333, 0x06666666)] %x, %3, %2, %1
+    > ^other %0
+    > ^one %0
+    > ^hundred %0
+    > ^thousand %0
+  ^one(%4:state):
+    %5:state = g.call [function_type=llvm<"void ()">] %a, %4
+    g.br
+    > ^done %5
+  ^hundred(%6:state):
+    %7:state = g.call [function_type=llvm<"void ()">] %b, %6
+    g.br
+    > ^done %7
+  ^thousand(%8:state):
+    %9:state = g.call [function_type=llvm<"void ()">] %c, %8
+    g.br
+    > ^done %9
+  ^other(%10:state):
+    %11:state = g.call [function_type=llvm<"void ()">] %d, %10
+    g.br
+    > ^done %11
+  ^done(%12:state):
+    g.return
+    > ^exit %12
+  ^exit(%13:state):
+}

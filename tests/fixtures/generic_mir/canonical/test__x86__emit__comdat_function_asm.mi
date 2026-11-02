@@ -1,0 +1,86 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+$inline = comdat any
+declare void @may_throw(i32)
+declare void @cleanup()
+declare i32 @__gxx_personality_v0(...)
+declare linkonce_odr i32 @inline(i32) comdat
+}
+g = import generic
+func @inline {
+  personality ptr @__gxx_personality_v0
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [-1]
+    %cleanup:llvm<ptr> = g.global [@cleanup]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i32> = g.iconst [64]
+    %4:llvm<i32> = g.iconst [50]
+    %5:llvm<i32> = g.iconst [4]
+    %6:llvm<i32> = g.iconst [5]
+    %7:llvm<i32> = g.iconst [100]
+    %8:llvm<i32> = g.iconst [3]
+    %9:llvm<i32> = g.iconst [7]
+    %10:llvm<i32> = g.iconst [6]
+    %11:llvm<i32> = g.iconst [5]
+    %12:llvm<i32> = g.iconst [4]
+    %13:llvm<i32> = g.iconst [3]
+    %14:llvm<i32> = g.iconst [2]
+    %15:llvm<i32> = g.iconst [1]
+    %16:llvm<i32> = g.iconst [0]
+    %may_throw:llvm<ptr> = g.global [@may_throw]
+    %17:state = g.invoke [function_type=llvm<"void (i32)">, probabilities=(0x7ffff800, 0x00000800)] %may_throw, %x, %0
+    > ^dispatch %17
+    > ^pad %17
+  ^dispatch(%18:state):
+    g.switch [probabilities=(0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e)] %x, %16, %15, %14, %13, %12, %11, %10, %9
+    > ^other %18
+    > ^a %18
+    > ^b %18
+    > ^c %18
+    > ^d %18
+    > ^e %18
+    > ^f %18
+    > ^g %18
+    > ^h %18
+  ^a(%19:state):
+    %ra:llvm<i32> = g.mul %x, %8
+    g.return
+    > ^exit %19, %ra
+  ^b(%20:state):
+    %rb:llvm<i32> = g.add %x, %7
+    g.return
+    > ^exit %20, %rb
+  ^c(%21:state):
+    %rc:llvm<i32> = g.xor %x, %6
+    g.return
+    > ^exit %21, %rc
+  ^d(%22:state):
+    %rd:llvm<i32> = g.mul %x, %x
+    g.return
+    > ^exit %22, %rd
+  ^e(%23:state):
+    %re:llvm<i32> = g.shl %x, %5
+    g.return
+    > ^exit %23, %re
+  ^f(%24:state):
+    %rf:llvm<i32> = g.sub %4, %x
+    g.return
+    > ^exit %24, %rf
+  ^g(%25:state):
+    %rg:llvm<i32> = g.or %x, %3
+    g.return
+    > ^exit %25, %rg
+  ^h(%26:state):
+    %rh:llvm<i32> = g.lshr %x, %2
+    g.return
+    > ^exit %26, %rh
+  ^other(%27:state):
+    g.return
+    > ^exit %27, %1
+  ^pad(%28:state):
+    %lp:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
+    %29:state = g.call [function_type=llvm<"void ()">] %cleanup, %28
+    g.resume %lp, %29
+  ^exit(%30:state, %31:llvm<i32>):
+}

@@ -169,8 +169,15 @@ fn joined_exit_test(
     let instruction = module.instruction(condition)?;
     if !matches!(instruction.opcode, Opcode::Or | Opcode::And)
         || instruction.parent != block
-        || module.value(instruction.result.ok_or(IrError::BrokenLink)?)?.uses().len() != 1
-        || module.value(instruction.result.ok_or(IrError::BrokenLink)?)?.ty != Type::Integer(1)
+        || module
+            .value(instruction.result.ok_or(IrError::BrokenLink)?)?
+            .uses()
+            .len()
+            != 1
+        || module
+            .value(instruction.result.ok_or(IrError::BrokenLink)?)?
+            .ty
+            != Type::Integer(1)
     {
         return Ok(None);
     }
@@ -280,7 +287,9 @@ pub fn prepare_lsr_exit_conditions(
             continue;
         };
         let (mut reader, mut condition_slot) = (branch, condition_slot);
-        if let Some((compare, slot)) = joined_exit_test(module, &raw.uses, condition, block, header)? {
+        if let Some((compare, slot)) =
+            joined_exit_test(module, &raw.uses, condition, block, header)?
+        {
             (reader, condition_slot, condition) = (condition, slot, compare);
         }
         let Some(index) = raw.uses.iter().position(|u| u.user == condition) else {

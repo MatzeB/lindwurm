@@ -1,0 +1,153 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @sink(i64) nonlazybind
+declare i64 @group_sink(i64) #0
+declare dso_local i64 @local_sink(i64) nonlazybind
+declare i64 @plain(i64)
+declare i64 @string_sink(i64) "nonlazybind"
+declare double @variadic_sink(i32, ...) nonlazybind
+declare i32 @__gxx_personality_v0(...)
+declare double @sin(double)
+declare i64 @normal(i64)
+declare i64 @tail(i64)
+declare i64 @group_tail(i64)
+declare i64 @local(i64)
+declare i64 @ordinary(i64)
+declare i64 @string_attribute(i64)
+declare i64 @tail_frame(i64)
+declare double @variadic(i32, double)
+declare i64 @invoked(i64)
+declare void @copy(ptr, ptr, i64)
+declare void @move(ptr, ptr, i64)
+declare void @fill(ptr, i8, i64)
+declare double @sine(double)
+declare double @explicit_sine(double)
+attributes #0 = { nonlazybind }
+!llvm.module.flags = !{!0}
+!0 = !{i32 1, !"RtLibUseGOT", i32 1}
+}
+g = import generic
+func @normal {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %sink:llvm<ptr> = g.global [@sink]
+    %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (i64)">] %sink, %x, %0
+    %s:llvm<i64> = g.add %r, %1
+    g.return
+    > ^exit %2, %s
+  ^exit(%3:state, %4:llvm<i64>):
+}
+func @tail {
+  ^entry(%0:state, %x:llvm<i64>):
+    %sink:llvm<ptr> = g.global [@sink]
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (i64)">, tail_kind=$g.tail_call.tail] %sink, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+func @group_tail {
+  ^entry(%0:state, %x:llvm<i64>):
+    %group_sink:llvm<ptr> = g.global [@group_sink]
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (i64)">, tail_kind=$g.tail_call.tail] %group_sink, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+func @local {
+  ^entry(%0:state, %x:llvm<i64>):
+    %local_sink:llvm<ptr> = g.global [@local_sink]
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (i64)">, tail_kind=$g.tail_call.tail] %local_sink, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+func @ordinary {
+  ^entry(%0:state, %x:llvm<i64>):
+    %plain:llvm<ptr> = g.global [@plain]
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (i64)">, tail_kind=$g.tail_call.tail] %plain, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+func @string_attribute {
+  ^entry(%0:state, %x:llvm<i64>):
+    %string_sink:llvm<ptr> = g.global [@string_sink]
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (i64)">, tail_kind=$g.tail_call.tail] %string_sink, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+func @tail_frame {
+  ^entry(%0:state, %x:llvm<i64>):
+    %sink:llvm<ptr> = g.global [@sink]
+    %plain:llvm<ptr> = g.global [@plain]
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (i64)">] %plain, %x, %0
+    %s:llvm<i64> = g.add %r, %x
+    %t:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (i64)">, tail_kind=$g.tail_call.tail] %sink, %s, %1
+    g.return
+    > ^exit %2, %t
+  ^exit(%3:state, %4:llvm<i64>):
+}
+func @variadic {
+  ^entry(%0:state, %n:llvm<i32>, %x:llvm<double>):
+    %variadic_sink:llvm<ptr> = g.global [@variadic_sink]
+    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (i32, ...)">, tail_kind=$g.tail_call.tail] %variadic_sink, %n, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+func @invoked {
+  personality ptr @__gxx_personality_v0
+  ^entry(%0:state, %x:llvm<i64>):
+    %sink:llvm<ptr> = g.global [@sink]
+    %r:llvm<i64>, %1:state = g.invoke [function_type=llvm<"i64 (i64)">, probabilities=(0x7ffff800, 0x00000800)] %sink, %x, %0
+    > ^done %1
+    > ^unwind %1
+  ^done(%2:state):
+    g.return
+    > ^exit %2, %r
+  ^unwind(%3:state):
+    %exception:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
+    g.resume %exception, %3
+  ^exit(%4:state, %5:llvm<i64>):
+}
+func @copy {
+  ^entry(%0:state, %dst:llvm<ptr>, %src:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i1> = g.iconst [0]
+    %2:state = g.builtin_call [callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %dst, %src, %n, %1, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @move {
+  ^entry(%0:state, %dst:llvm<ptr>, %src:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i1> = g.iconst [0]
+    %2:state = g.builtin_call [callee_name="llvm.memmove.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %dst, %src, %n, %1, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @fill {
+  ^entry(%0:state, %dst:llvm<ptr>, %c:llvm<i8>, %n:llvm<i64>):
+    %1:llvm<i1> = g.iconst [0]
+    %2:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %dst, %c, %n, %1, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @sine {
+  ^entry(%0:state, %x:llvm<double>):
+    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.sin.f64", function_type=llvm<"double (double)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+func @explicit_sine {
+  ^entry(%0:state, %x:llvm<double>):
+    %sin:llvm<ptr> = g.global [@sin]
+    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double)">, tail_kind=$g.tail_call.tail] %sin, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}

@@ -1,0 +1,53 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @sink(i64) nonlazybind
+declare double @sin(double)
+declare i64 @normal(i64)
+declare i64 @tail(i64)
+declare void @copy(ptr, ptr, i64)
+declare double @sine(double)
+declare double @explicit_sine(double)
+}
+g = import generic
+func @normal {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %sink:llvm<ptr> = g.global [@sink]
+    %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (i64)">] %sink, %x, %0
+    %s:llvm<i64> = g.add %r, %1
+    g.return
+    > ^exit %2, %s
+  ^exit(%3:state, %4:llvm<i64>):
+}
+func @tail {
+  ^entry(%0:state, %x:llvm<i64>):
+    %sink:llvm<ptr> = g.global [@sink]
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (i64)">, tail_kind=$g.tail_call.tail] %sink, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+func @copy {
+  ^entry(%0:state, %dst:llvm<ptr>, %src:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i1> = g.iconst [0]
+    %2:state = g.builtin_call [callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %dst, %src, %n, %1, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @sine {
+  ^entry(%0:state, %x:llvm<double>):
+    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.sin.f64", function_type=llvm<"double (double)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+func @explicit_sine {
+  ^entry(%0:state, %x:llvm<double>):
+    %sin:llvm<ptr> = g.global [@sin]
+    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double)">, tail_kind=$g.tail_call.tail] %sin, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}

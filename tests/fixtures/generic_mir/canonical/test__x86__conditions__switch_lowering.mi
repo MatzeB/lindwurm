@@ -1,0 +1,151 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @c()
+declare void @b()
+declare void @a()
+declare void @d()
+declare void @masks(i32)
+declare void @tree(i32)
+declare void @narrow(i8)
+declare void @selector(i32)
+}
+g = import generic
+func @masks {
+  ^entry(%0:state, %state:llvm<i32>):
+    %c:llvm<ptr> = g.global [@c]
+    %b:llvm<ptr> = g.global [@b]
+    %a:llvm<ptr> = g.global [@a]
+    %1:llvm<i32> = g.iconst [7]
+    %2:llvm<i32> = g.iconst [6]
+    %3:llvm<i32> = g.iconst [5]
+    %4:llvm<i32> = g.iconst [4]
+    %5:llvm<i32> = g.iconst [2]
+    %6:llvm<i32> = g.iconst [1]
+    %7:llvm<i32> = g.iconst [0]
+    %8:llvm<i32> = g.iconst [3]
+    g.switch %state, %8, %7, %6, %5, %4, %3, %2, %1
+    > ^out %0
+    > ^three %0
+    > ^low %0
+    > ^low %0
+    > ^high %0
+    > ^high %0
+    > ^high %0
+    > ^high %0
+    > ^high %0
+  ^three(%9:state):
+    %10:state = g.call [function_type=llvm<"void ()">] %a, %9
+    g.return
+    > ^exit %10
+  ^low(%11:state):
+    %12:state = g.call [function_type=llvm<"void ()">] %b, %11
+    g.return
+    > ^exit %12
+  ^high(%13:state):
+    %14:state = g.call [function_type=llvm<"void ()">] %c, %13
+    g.return
+    > ^exit %14
+  ^out(%15:state):
+    g.return
+    > ^exit %15
+  ^exit(%16:state):
+}
+func @tree {
+  ^entry(%0:state, %x:llvm<i32>):
+    %d:llvm<ptr> = g.global [@d]
+    %c:llvm<ptr> = g.global [@c]
+    %b:llvm<ptr> = g.global [@b]
+    %a:llvm<ptr> = g.global [@a]
+    %1:llvm<i32> = g.iconst [2000000000]
+    %2:llvm<i32> = g.iconst [1000000]
+    %3:llvm<i32> = g.iconst [7]
+    %4:llvm<i32> = g.iconst [-100000]
+    g.switch %x, %4, %3, %2, %1
+    > ^out %0
+    > ^one %0
+    > ^two %0
+    > ^three %0
+    > ^four %0
+  ^one(%5:state):
+    %6:state = g.call [function_type=llvm<"void ()">] %a, %5
+    g.return
+    > ^exit %6
+  ^two(%7:state):
+    %8:state = g.call [function_type=llvm<"void ()">] %b, %7
+    g.return
+    > ^exit %8
+  ^three(%9:state):
+    %10:state = g.call [function_type=llvm<"void ()">] %c, %9
+    g.return
+    > ^exit %10
+  ^four(%11:state):
+    %12:state = g.call [function_type=llvm<"void ()">] %d, %11
+    g.return
+    > ^exit %12
+  ^out(%13:state):
+    g.return
+    > ^exit %13
+  ^exit(%14:state):
+}
+func @narrow {
+  ^entry(%0:state, %x:llvm<i8>):
+    %c:llvm<ptr> = g.global [@c]
+    %b:llvm<ptr> = g.global [@b]
+    %a:llvm<ptr> = g.global [@a]
+    %1:llvm<i8> = g.iconst [100]
+    %2:llvm<i8> = g.iconst [-2]
+    %3:llvm<i8> = g.iconst [-3]
+    %4:llvm<i8> = g.iconst [-128]
+    g.switch %x, %4, %3, %2, %1
+    > ^out %0
+    > ^one %0
+    > ^two %0
+    > ^two %0
+    > ^three %0
+  ^one(%5:state):
+    %6:state = g.call [function_type=llvm<"void ()">] %a, %5
+    g.return
+    > ^exit %6
+  ^two(%7:state):
+    %8:state = g.call [function_type=llvm<"void ()">] %b, %7
+    g.return
+    > ^exit %8
+  ^three(%9:state):
+    %10:state = g.call [function_type=llvm<"void ()">] %c, %9
+    g.return
+    > ^exit %10
+  ^out(%11:state):
+    g.return
+    > ^exit %11
+  ^exit(%12:state):
+}
+func @selector {
+  ^entry(%0:state, %x:llvm<i32>):
+    %c:llvm<ptr> = g.global [@c]
+    %b:llvm<ptr> = g.global [@b]
+    %a:llvm<ptr> = g.global [@a]
+    %1:llvm<i32> = g.iconst [4]
+    %2:llvm<i32> = g.iconst [5]
+    %3:llvm<i32> = g.iconst [6]
+    g.switch %x, %1, %2, %3
+    > ^none %0
+    > ^four %0
+    > ^five %0
+    > ^six %0
+  ^four(%4:state):
+    %5:state = g.call [function_type=llvm<"void ()">] %a, %4
+    g.return
+    > ^exit %5
+  ^five(%6:state):
+    %7:state = g.call [function_type=llvm<"void ()">] %b, %6
+    g.return
+    > ^exit %7
+  ^six(%8:state):
+    %9:state = g.call [function_type=llvm<"void ()">] %c, %8
+    g.return
+    > ^exit %9
+  ^none(%10:state):
+    g.unreachable %10
+  ^exit(%11:state):
+}

@@ -197,11 +197,11 @@ impl Registers<'_, '_> {
         let nested_recurrence = base.is_none()
             && start.constant().to_bigint() == BigInt::from(0)
             && matches!(start.terms(), [(nested, coefficient)]
-                if coefficient.to_bigint() == BigInt::from(1)
-                    && matches!(
-                        self.analysis.expressions().term(*nested),
-                        Ok(Term::Recurrence { .. })
-                    ));
+            if coefficient.to_bigint() == BigInt::from(1)
+                && matches!(
+                    self.analysis.expressions().term(*nested),
+                    Ok(Term::Recurrence { .. })
+                ));
         if depth >= 2 && !nested_recurrence {
             // The start, one level deeper, stays whole with the base:
             // `{(4 + @a),+,804}` splits into `4 + @a` and `{0,+,804}`.
@@ -222,7 +222,9 @@ impl Registers<'_, '_> {
             return Ok((vec![whole], rest));
         }
         if nested_recurrence {
-            let [(nested, _)] = start.terms() else { unreachable!() };
+            let [(nested, _)] = start.terms() else {
+                unreachable!()
+            };
             let (parts, rest) = self.split_recurrence(*nested, None, depth + 1)?;
             let rebuilt = self
                 .analysis

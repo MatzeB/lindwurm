@@ -1,0 +1,14 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @load_null()
+}
+g = import generic
+func @load_null {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.constant [constant="ptr null"]
+    %value:llvm<i64>, %2:state = g.load [align=8, volatile=true] %1, %0
+    g.return
+    > ^exit %2, %value
+  ^exit(%3:state, %4:llvm<i64>):
+}

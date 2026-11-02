@@ -1,0 +1,167 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <2 x i64> @multiply2(<2 x i64>, <2 x i64>) #0
+declare <4 x i64> @multiply4(<4 x i64>, <4 x i64>) #0
+declare <4 x i64> @multiply4_load(ptr, <4 x i64>) #0
+declare <2 x i64> @multiply2_constant(<2 x i64>) #0
+declare <2 x i64> @multiply2_avx2(<2 x i64>, <2 x i64>) #1
+declare <4 x i64> @rotl4(<4 x i64>) #0
+declare <4 x i32> @rotr4x32(<4 x i32>) #0
+declare <2 x i64> @rotl2_wide_count(<2 x i64>) #0
+declare <4 x i64> @rotl4_lanes(<4 x i64>) #0
+declare <4 x i32> @rotr4x32_variable(<4 x i32>, <4 x i32>) #0
+declare <2 x i64> @rotl2_sse(<2 x i64>) #2
+declare <2 x i64> @funnel2_sse(<2 x i64>, <2 x i64>) #2
+declare <8 x i16> @funnel8x16_sse(<8 x i16>, <8 x i16>) #2
+declare <4 x i32> @funnel4x32_zero(<4 x i32>, <4 x i32>) #2
+declare <2 x i64> @funnel2_variable_sse(<2 x i64>, <2 x i64>, <2 x i64>) #2
+declare void @rotl4_then_call(ptr, <4 x i64>) #0
+declare void @external()
+attributes #0 = { "target-features"="+avx2,+avx512f,+avx512vl,+avx512dq" "min-legal-vector-width"="256" }
+attributes #1 = { "target-features"="+avx2" "min-legal-vector-width"="256" }
+attributes #2 = { "target-features"="+sse2" }
+}
+g = import generic
+func @multiply2 {
+  attributes "target-features"="+avx2,+avx512f,+avx512vl,+avx512dq"
+  ^entry(%0:state, %a:llvm<<2 x i64>>, %b:llvm<<2 x i64>>):
+    %r:llvm<<2 x i64>> = g.mul %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<2 x i64>>):
+}
+func @multiply4 {
+  attributes "target-features"="+avx2,+avx512f,+avx512vl,+avx512dq"
+  ^entry(%0:state, %a:llvm<<4 x i64>>, %b:llvm<<4 x i64>>):
+    %r:llvm<<4 x i64>> = g.mul %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<4 x i64>>):
+}
+func @multiply4_load {
+  attributes "target-features"="+avx2,+avx512f,+avx512vl,+avx512dq"
+  ^entry(%0:state, %p:llvm<ptr>, %b:llvm<<4 x i64>>):
+    %a:llvm<<4 x i64>>, %1:state = g.load %p, %0
+    %r:llvm<<4 x i64>> = g.mul %a, %b
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<4 x i64>>):
+}
+func @multiply2_constant {
+  attributes "target-features"="+avx2,+avx512f,+avx512vl,+avx512dq"
+  ^entry(%0:state, %a:llvm<<2 x i64>>):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 -7046029288634856825, i64 -7046029288634856825>"]
+    %r:llvm<<2 x i64>> = g.mul %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+func @multiply2_avx2 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:llvm<<2 x i64>>, %b:llvm<<2 x i64>>):
+    %r:llvm<<2 x i64>> = g.mul %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<2 x i64>>):
+}
+func @rotl4 {
+  attributes "target-features"="+avx2,+avx512f,+avx512vl,+avx512dq"
+  ^entry(%0:state, %a:llvm<<4 x i64>>):
+    %1:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 31, i64 31, i64 31, i64 31>"]
+    %r:llvm<<4 x i64>>, %2:state = g.builtin_call [callee_name="llvm.fshl.v4i64", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>, <4 x i64>)">] %a, %a, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<4 x i64>>):
+}
+func @rotr4x32 {
+  attributes "target-features"="+avx2,+avx512f,+avx512vl,+avx512dq"
+  ^entry(%0:state, %a:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 7, i32 7, i32 7, i32 7>"]
+    %r:llvm<<4 x i32>>, %2:state = g.builtin_call [callee_name="llvm.fshr.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>, <4 x i32>)">] %a, %a, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<4 x i32>>):
+}
+func @rotl2_wide_count {
+  attributes "target-features"="+avx2,+avx512f,+avx512vl,+avx512dq"
+  ^entry(%0:state, %a:llvm<<2 x i64>>):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 70, i64 70>"]
+    %r:llvm<<2 x i64>>, %2:state = g.builtin_call [callee_name="llvm.fshl.v2i64", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>, <2 x i64>)">] %a, %a, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<2 x i64>>):
+}
+func @rotl4_lanes {
+  attributes "target-features"="+avx2,+avx512f,+avx512vl,+avx512dq"
+  ^entry(%0:state, %a:llvm<<4 x i64>>):
+    %1:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 1, i64 7, i64 12, i64 18>"]
+    %r:llvm<<4 x i64>>, %2:state = g.builtin_call [callee_name="llvm.fshl.v4i64", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>, <4 x i64>)">] %a, %a, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<4 x i64>>):
+}
+func @rotr4x32_variable {
+  attributes "target-features"="+avx2,+avx512f,+avx512vl,+avx512dq"
+  ^entry(%0:state, %a:llvm<<4 x i32>>, %n:llvm<<4 x i32>>):
+    %r:llvm<<4 x i32>>, %1:state = g.builtin_call [callee_name="llvm.fshr.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>, <4 x i32>)">] %a, %a, %n, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+func @rotl2_sse {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %a:llvm<<2 x i64>>):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 13, i64 13>"]
+    %r:llvm<<2 x i64>>, %2:state = g.builtin_call [callee_name="llvm.fshl.v2i64", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>, <2 x i64>)">] %a, %a, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<2 x i64>>):
+}
+func @funnel2_sse {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %a:llvm<<2 x i64>>, %b:llvm<<2 x i64>>):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 13, i64 13>"]
+    %r:llvm<<2 x i64>>, %2:state = g.builtin_call [callee_name="llvm.fshl.v2i64", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>, <2 x i64>)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<2 x i64>>):
+}
+func @funnel8x16_sse {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %a:llvm<<8 x i16>>, %b:llvm<<8 x i16>>):
+    %1:llvm<<8 x i16>> = g.constant [constant="<8 x i16> <i16 3, i16 3, i16 3, i16 3, i16 3, i16 3, i16 3, i16 3>"]
+    %r:llvm<<8 x i16>>, %2:state = g.builtin_call [callee_name="llvm.fshr.v8i16", function_type=llvm<"<8 x i16> (<8 x i16>, <8 x i16>, <8 x i16>)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<8 x i16>>):
+}
+func @funnel4x32_zero {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %a:llvm<<4 x i32>>, %b:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 32, i32 32, i32 32, i32 32>"]
+    %r:llvm<<4 x i32>>, %2:state = g.builtin_call [callee_name="llvm.fshr.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>, <4 x i32>)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<4 x i32>>):
+}
+func @funnel2_variable_sse {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %a:llvm<<2 x i64>>, %b:llvm<<2 x i64>>, %n:llvm<<2 x i64>>):
+    %r:llvm<<2 x i64>>, %1:state = g.builtin_call [callee_name="llvm.fshl.v2i64", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>, <2 x i64>)">] %a, %b, %n, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+func @rotl4_then_call {
+  attributes "target-features"="+avx2,+avx512f,+avx512vl,+avx512dq"
+  ^entry(%0:state, %p:llvm<ptr>, %a:llvm<<4 x i64>>):
+    %external:llvm<ptr> = g.global [@external]
+    %1:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 9, i64 9, i64 9, i64 9>"]
+    %r:llvm<<4 x i64>>, %2:state = g.builtin_call [callee_name="llvm.fshl.v4i64", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>, <4 x i64>)">] %a, %a, %1, %0
+    %3:state = g.store %r, %p, %2
+    %4:state = g.call [function_type=llvm<"void ()">] %external, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}

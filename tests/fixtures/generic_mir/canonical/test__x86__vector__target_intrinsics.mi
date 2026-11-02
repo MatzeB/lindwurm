@@ -1,0 +1,18 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @quotient_signs(ptr, ptr) "target-cpu"="x86-64"
+}
+g = import generic
+func @quotient_signs {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %x:llvm<<16 x i8>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<16 x i8>>, %2:state = g.load [align=1] %b, %0
+    %q:llvm<<16 x i8>>, %3:state = g.sdiv %x, %y, %5
+    %m:llvm<i32>, %4:state = g.builtin_call [callee_name="llvm.x86.sse2.pmovmskb.128", function_type=llvm<"i32 (<16 x i8>)">] %q, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4, %m
+  ^exit(%6:state, %7:llvm<i32>):
+}

@@ -478,10 +478,8 @@ fn same_increment(
         return Ok(false);
     };
     let (a, b) = (module.instruction(first_id)?, module.instruction(other_id)?);
-    if !matches!(
-        a.opcode,
-        Opcode::Add | Opcode::Sub | Opcode::GetElementPtr
-    ) || a.opcode != b.opcode
+    if !matches!(a.opcode, Opcode::Add | Opcode::Sub | Opcode::GetElementPtr)
+        || a.opcode != b.opcode
         || a.operands().len() != 2
         || b.operands().len() != 2
     {

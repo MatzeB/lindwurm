@@ -1,7 +1,6 @@
 //! Native instruction emission and placement for general LSR expansion.
 //! The expression-DAG scheduler is a separate layer; this emitter owns the
 //! exclusive module borrow so its CFG/dominance snapshot cannot go stale.
-use std::cell::Cell;
 use crate::llvm_analysis::recurrence::MinMaxKind;
 use crate::llvm_ir::{
     BlockId, CastProperties, Constant, DataLayout, FastMathFlags, FunctionId, GepProperties,
@@ -10,6 +9,7 @@ use crate::llvm_ir::{
 };
 use num_bigint::BigInt;
 use num_traits::ToPrimitive;
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 mod placement;
 use placement::Placement;
@@ -537,9 +537,9 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
                 && instruction.operands().len() == 1
                 && reuse::plain_properties(instruction)
                 && self.module.operand(instruction.operands()[0])?.value == Some(value)
-                && instruction.result.is_some_and(|result| {
-                    self.module.value(result).is_ok_and(|v| &v.ty == ty)
-                })
+                && instruction
+                    .result
+                    .is_some_and(|result| self.module.value(result).is_ok_and(|v| &v.ty == ty))
             {
                 return Ok(instruction.result);
             }
@@ -951,7 +951,10 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         // Blocks the pipeline created come after the original ones.
         let original = ORIGINAL_BLOCKS.with(Cell::get);
         predecessors.sort_by_key(|&predecessor| {
-            (predecessor.creation_index() >= original, predecessor != latch)
+            (
+                predecessor.creation_index() >= original,
+                predecessor != latch,
+            )
         });
         for predecessor in predecessors {
             self.module.append_phi_incoming(

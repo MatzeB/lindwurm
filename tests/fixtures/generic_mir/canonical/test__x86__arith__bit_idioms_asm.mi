@@ -1,0 +1,649 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @clear32(i32) #0
+declare i32 @clear_commute32(i32) #0
+declare i32 @clear_sub32(i32) #0
+declare i1 @clear_zero32(i32) #0
+declare i1 @clear_nonzero32(i32) #0
+declare i1 @clear_sign32(i32) #0
+declare i1 @clear_positive32(i32) #0
+declare i1 @clear_small32(i32) #0
+declare i32 @clear_shared32(i32) #0
+declare i32 @clear_base32(i32) #1
+declare i32 @index32(i32) #0
+declare i32 @index_base32(i32) #1
+declare i32 @index_fast32(i32) #2
+declare i32 @index_zero32(i32) #0
+declare i32 @index_shared32(i32) #0
+declare i32 @index_freeze32(i32) #0
+declare i1 @index_is_zero32(i32) #0
+declare i32 @index_wrong_mask32(i32) #0
+declare i64 @clear64(i64) #0
+declare i64 @clear_commute64(i64) #0
+declare i64 @clear_sub64(i64) #0
+declare i1 @clear_zero64(i64) #0
+declare i1 @clear_nonzero64(i64) #0
+declare i1 @clear_sign64(i64) #0
+declare i1 @clear_positive64(i64) #0
+declare i1 @clear_small64(i64) #0
+declare i64 @clear_shared64(i64) #0
+declare i64 @clear_base64(i64) #1
+declare i64 @index64(i64) #0
+declare i64 @index_base64(i64) #1
+declare i64 @index_fast64(i64) #2
+declare i64 @index_zero64(i64) #0
+declare i64 @index_shared64(i64) #0
+declare i64 @index_freeze64(i64) #0
+declare i1 @index_is_zero64(i64) #0
+declare i64 @index_wrong_mask64(i64) #0
+declare i8 @clear_narrow8(i8) #0
+declare i16 @clear_narrow16(i16) #0
+declare i64 @clear_after_call(i64) #0
+declare i64 @index_loop(i64) #0
+declare void @clobber()
+declare i32 @clear_select_eq32(i32) #0
+declare i32 @clear_select_sign32(i32) #0
+declare i32 @clear_select_positive32(i32) #0
+declare i32 @index_load32(ptr) #0
+declare i64 @clear_select_eq64(i64) #0
+declare i64 @clear_select_sign64(i64) #0
+declare i64 @clear_select_positive64(i64) #0
+declare i64 @index_load64(ptr) #0
+attributes #0 = { "target-features"="+bmi,+lzcnt,-fast-lzcnt" }
+attributes #1 = { "target-features"="-bmi,-lzcnt" }
+attributes #2 = { "target-features"="+bmi,+lzcnt,+fast-lzcnt" }
+}
+g = import generic
+func @clear32 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [-1]
+    %d:llvm<i32> = g.add %x, %1
+    %r:llvm<i32> = g.and %x, %d
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+func @clear_commute32 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [-1]
+    %d:llvm<i32> = g.add %1, %x
+    %r:llvm<i32> = g.and %d, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+func @clear_sub32 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [1]
+    %d:llvm<i32> = g.sub %x, %1
+    %r:llvm<i32> = g.and %x, %d
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+func @clear_zero32 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [-1]
+    %d:llvm<i32> = g.add %x, %2
+    %r:llvm<i32> = g.and %x, %d
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+func @clear_nonzero32 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [-1]
+    %d:llvm<i32> = g.add %x, %2
+    %r:llvm<i32> = g.and %x, %d
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+func @clear_sign32 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [-1]
+    %d:llvm<i32> = g.add %x, %2
+    %r:llvm<i32> = g.and %x, %d
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %r, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+func @clear_positive32 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [-1]
+    %d:llvm<i32> = g.add %x, %2
+    %r:llvm<i32> = g.and %x, %d
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %r, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+func @clear_small32 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [1]
+    %2:llvm<i32> = g.iconst [-1]
+    %d:llvm<i32> = g.add %x, %2
+    %r:llvm<i32> = g.and %x, %d
+    %c:llvm<i1> = g.icmp [pred=$g.ule] %r, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+func @clear_shared32 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [-1]
+    %d:llvm<i32> = g.add %x, %1
+    %r:llvm<i32> = g.and %x, %d
+    %s:llvm<i32> = g.xor %r, %d
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<i32>):
+}
+func @clear_base32 {
+  attributes "target-features"="-bmi,-lzcnt"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [-1]
+    %d:llvm<i32> = g.add %x, %1
+    %r:llvm<i32> = g.and %x, %d
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+func @index32 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [31]
+    %2:llvm<i1> = g.iconst [1]
+    %3:state = g.arbitrary [state]
+    %c:llvm<i32>, %4:state = g.builtin_call [callee_name="llvm.ctlz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %2, %3
+    %r:llvm<i32> = g.xor %c, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @index_base32 {
+  attributes "target-features"="-bmi,-lzcnt"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [31]
+    %2:llvm<i1> = g.iconst [1]
+    %3:state = g.arbitrary [state]
+    %c:llvm<i32>, %4:state = g.builtin_call [callee_name="llvm.ctlz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %2, %3
+    %r:llvm<i32> = g.xor %c, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @index_fast32 {
+  attributes "target-features"="+bmi,+lzcnt,+fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [31]
+    %2:llvm<i1> = g.iconst [1]
+    %3:state = g.arbitrary [state]
+    %c:llvm<i32>, %4:state = g.builtin_call [callee_name="llvm.ctlz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %2, %3
+    %r:llvm<i32> = g.xor %c, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @index_zero32 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [31]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.arbitrary [state]
+    %c:llvm<i32>, %4:state = g.builtin_call [callee_name="llvm.ctlz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %2, %3
+    %r:llvm<i32> = g.xor %c, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @index_shared32 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [31]
+    %2:llvm<i1> = g.iconst [1]
+    %3:state = g.arbitrary [state]
+    %c:llvm<i32>, %4:state = g.builtin_call [callee_name="llvm.ctlz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %2, %3
+    %r:llvm<i32> = g.xor %c, %1
+    %s:llvm<i32> = g.add %r, %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @index_freeze32 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [31]
+    %2:llvm<i1> = g.iconst [1]
+    %3:state = g.arbitrary [state]
+    %c:llvm<i32>, %4:state = g.builtin_call [callee_name="llvm.ctlz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %2, %3
+    %f:llvm<i32> = g.freeze %c
+    %r:llvm<i32> = g.xor %f, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @index_is_zero32 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [31]
+    %3:llvm<i1> = g.iconst [1]
+    %4:state = g.arbitrary [state]
+    %c:llvm<i32>, %5:state = g.builtin_call [callee_name="llvm.ctlz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %3, %4
+    %r:llvm<i32> = g.xor %c, %2
+    %z:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    g.return
+    > ^exit %0, %z
+  ^exit(%6:state, %7:llvm<i1>):
+}
+func @index_wrong_mask32 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [30]
+    %2:llvm<i1> = g.iconst [1]
+    %3:state = g.arbitrary [state]
+    %c:llvm<i32>, %4:state = g.builtin_call [callee_name="llvm.ctlz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %2, %3
+    %r:llvm<i32> = g.xor %c, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @clear64 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [-1]
+    %d:llvm<i64> = g.add %x, %1
+    %r:llvm<i64> = g.and %x, %d
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+func @clear_commute64 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [-1]
+    %d:llvm<i64> = g.add %1, %x
+    %r:llvm<i64> = g.and %d, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+func @clear_sub64 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %d:llvm<i64> = g.sub %x, %1
+    %r:llvm<i64> = g.and %x, %d
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+func @clear_zero64 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [-1]
+    %d:llvm<i64> = g.add %x, %2
+    %r:llvm<i64> = g.and %x, %d
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+func @clear_nonzero64 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [-1]
+    %d:llvm<i64> = g.add %x, %2
+    %r:llvm<i64> = g.and %x, %d
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+func @clear_sign64 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [-1]
+    %d:llvm<i64> = g.add %x, %2
+    %r:llvm<i64> = g.and %x, %d
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %r, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+func @clear_positive64 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [-1]
+    %d:llvm<i64> = g.add %x, %2
+    %r:llvm<i64> = g.and %x, %d
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %r, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+func @clear_small64 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [-1]
+    %d:llvm<i64> = g.add %x, %2
+    %r:llvm<i64> = g.and %x, %d
+    %c:llvm<i1> = g.icmp [pred=$g.ule] %r, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+func @clear_shared64 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [-1]
+    %d:llvm<i64> = g.add %x, %1
+    %r:llvm<i64> = g.and %x, %d
+    %s:llvm<i64> = g.xor %r, %d
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<i64>):
+}
+func @clear_base64 {
+  attributes "target-features"="-bmi,-lzcnt"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [-1]
+    %d:llvm<i64> = g.add %x, %1
+    %r:llvm<i64> = g.and %x, %d
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+func @index64 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [63]
+    %2:llvm<i1> = g.iconst [1]
+    %3:state = g.arbitrary [state]
+    %c:llvm<i64>, %4:state = g.builtin_call [callee_name="llvm.ctlz.i64", function_type=llvm<"i64 (i64, i1)">] %x, %2, %3
+    %r:llvm<i64> = g.xor %c, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:llvm<i64>):
+}
+func @index_base64 {
+  attributes "target-features"="-bmi,-lzcnt"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [63]
+    %2:llvm<i1> = g.iconst [1]
+    %3:state = g.arbitrary [state]
+    %c:llvm<i64>, %4:state = g.builtin_call [callee_name="llvm.ctlz.i64", function_type=llvm<"i64 (i64, i1)">] %x, %2, %3
+    %r:llvm<i64> = g.xor %c, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:llvm<i64>):
+}
+func @index_fast64 {
+  attributes "target-features"="+bmi,+lzcnt,+fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [63]
+    %2:llvm<i1> = g.iconst [1]
+    %3:state = g.arbitrary [state]
+    %c:llvm<i64>, %4:state = g.builtin_call [callee_name="llvm.ctlz.i64", function_type=llvm<"i64 (i64, i1)">] %x, %2, %3
+    %r:llvm<i64> = g.xor %c, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:llvm<i64>):
+}
+func @index_zero64 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [63]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.arbitrary [state]
+    %c:llvm<i64>, %4:state = g.builtin_call [callee_name="llvm.ctlz.i64", function_type=llvm<"i64 (i64, i1)">] %x, %2, %3
+    %r:llvm<i64> = g.xor %c, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:llvm<i64>):
+}
+func @index_shared64 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [63]
+    %2:llvm<i1> = g.iconst [1]
+    %3:state = g.arbitrary [state]
+    %c:llvm<i64>, %4:state = g.builtin_call [callee_name="llvm.ctlz.i64", function_type=llvm<"i64 (i64, i1)">] %x, %2, %3
+    %r:llvm<i64> = g.xor %c, %1
+    %s:llvm<i64> = g.add %r, %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%5:state, %6:llvm<i64>):
+}
+func @index_freeze64 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [63]
+    %2:llvm<i1> = g.iconst [1]
+    %3:state = g.arbitrary [state]
+    %c:llvm<i64>, %4:state = g.builtin_call [callee_name="llvm.ctlz.i64", function_type=llvm<"i64 (i64, i1)">] %x, %2, %3
+    %f:llvm<i64> = g.freeze %c
+    %r:llvm<i64> = g.xor %f, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:llvm<i64>):
+}
+func @index_is_zero64 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [63]
+    %3:llvm<i1> = g.iconst [1]
+    %4:state = g.arbitrary [state]
+    %c:llvm<i64>, %5:state = g.builtin_call [callee_name="llvm.ctlz.i64", function_type=llvm<"i64 (i64, i1)">] %x, %3, %4
+    %r:llvm<i64> = g.xor %c, %2
+    %z:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    g.return
+    > ^exit %0, %z
+  ^exit(%6:state, %7:llvm<i1>):
+}
+func @index_wrong_mask64 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [62]
+    %2:llvm<i1> = g.iconst [1]
+    %3:state = g.arbitrary [state]
+    %c:llvm<i64>, %4:state = g.builtin_call [callee_name="llvm.ctlz.i64", function_type=llvm<"i64 (i64, i1)">] %x, %2, %3
+    %r:llvm<i64> = g.xor %c, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:llvm<i64>):
+}
+func @clear_narrow8 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i8>):
+    %1:llvm<i8> = g.iconst [-1]
+    %d:llvm<i8> = g.add %x, %1
+    %r:llvm<i8> = g.and %x, %d
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+func @clear_narrow16 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i16>):
+    %1:llvm<i16> = g.iconst [-1]
+    %d:llvm<i16> = g.add %x, %1
+    %r:llvm<i16> = g.and %x, %d
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+func @clear_after_call {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [7]
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [-1]
+    %d:llvm<i64> = g.add %x, %3
+    %r:llvm<i64> = g.and %x, %d
+    %z:llvm<i1> = g.icmp [pred=$g.eq] %r, %2
+    %4:state = g.call [function_type=llvm<"void ()">] %clobber, %0
+    %s:llvm<i64> = g.select [probabilities=(0x30000000, 0x50000000)] %z, %1, %r
+    g.return
+    > ^exit %4, %s
+  ^exit(%5:state, %6:llvm<i64>):
+}
+func @index_loop {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i32> = g.iconst [-4]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i32> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [63]
+    %5:llvm<i1> = g.iconst [1]
+    %6:state = g.arbitrary [state]
+    g.br
+    > ^loop %0, %1, %x
+  ^loop(%7:state, %lsr.iv:llvm<i32>, %v:llvm<i64>):
+    %c:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.ctlz.i64", function_type=llvm<"i64 (i64, i1)">] %v, %5, %6
+    %r:llvm<i64> = g.xor %c, %4
+    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %3
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %2
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %7
+    > ^loop %7, %lsr.iv.next, %r
+  ^exit(%9:state):
+    g.return
+    > ^abi_exit %9, %r
+  ^abi_exit(%10:state, %11:llvm<i64>):
+}
+func @clear_select_eq32 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [7]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i32> = g.iconst [-1]
+    %d:llvm<i32> = g.add %x, %3
+    %r:llvm<i32> = g.and %x, %d
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %2
+    %s:llvm<i32> = g.select [probabilities=(0x30000000, 0x50000000)] %c, %1, %r
+    g.return
+    > ^exit %0, %s
+  ^exit(%4:state, %5:llvm<i32>):
+}
+func @clear_select_sign32 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [7]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i32> = g.iconst [-1]
+    %d:llvm<i32> = g.add %x, %3
+    %r:llvm<i32> = g.and %x, %d
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %r, %2
+    %s:llvm<i32> = g.select [probabilities=(0x30000000, 0x50000000)] %c, %1, %r
+    g.return
+    > ^exit %0, %s
+  ^exit(%4:state, %5:llvm<i32>):
+}
+func @clear_select_positive32 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [7]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i32> = g.iconst [-1]
+    %d:llvm<i32> = g.add %x, %3
+    %r:llvm<i32> = g.and %x, %d
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %r, %2
+    %s:llvm<i32> = g.select [probabilities=(0x50000000, 0x30000000)] %c, %1, %r
+    g.return
+    > ^exit %0, %s
+  ^exit(%4:state, %5:llvm<i32>):
+}
+func @index_load32 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [31]
+    %2:llvm<i1> = g.iconst [1]
+    %3:state = g.arbitrary [state]
+    %x:llvm<i32>, %4:state = g.load %p, %0
+    %c:llvm<i32>, %5:state = g.builtin_call [callee_name="llvm.ctlz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %2, %3
+    %r:llvm<i32> = g.xor %c, %1
+    g.return
+    > ^exit %4, %r
+  ^exit(%6:state, %7:llvm<i32>):
+}
+func @clear_select_eq64 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [7]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [-1]
+    %d:llvm<i64> = g.add %x, %3
+    %r:llvm<i64> = g.and %x, %d
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %2
+    %s:llvm<i64> = g.select [probabilities=(0x30000000, 0x50000000)] %c, %1, %r
+    g.return
+    > ^exit %0, %s
+  ^exit(%4:state, %5:llvm<i64>):
+}
+func @clear_select_sign64 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [7]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [-1]
+    %d:llvm<i64> = g.add %x, %3
+    %r:llvm<i64> = g.and %x, %d
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %r, %2
+    %s:llvm<i64> = g.select [probabilities=(0x30000000, 0x50000000)] %c, %1, %r
+    g.return
+    > ^exit %0, %s
+  ^exit(%4:state, %5:llvm<i64>):
+}
+func @clear_select_positive64 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [7]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [-1]
+    %d:llvm<i64> = g.add %x, %3
+    %r:llvm<i64> = g.and %x, %d
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %r, %2
+    %s:llvm<i64> = g.select [probabilities=(0x50000000, 0x30000000)] %c, %1, %r
+    g.return
+    > ^exit %0, %s
+  ^exit(%4:state, %5:llvm<i64>):
+}
+func @index_load64 {
+  attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [63]
+    %2:llvm<i1> = g.iconst [1]
+    %3:state = g.arbitrary [state]
+    %x:llvm<i64>, %4:state = g.load %p, %0
+    %c:llvm<i64>, %5:state = g.builtin_call [callee_name="llvm.ctlz.i64", function_type=llvm<"i64 (i64, i1)">] %x, %2, %3
+    %r:llvm<i64> = g.xor %c, %1
+    g.return
+    > ^exit %4, %r
+  ^exit(%6:state, %7:llvm<i64>):
+}

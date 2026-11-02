@@ -1,0 +1,248 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @touch(double)
+declare float @touch_float(float)
+@shared_quotient = internal global double 0.000000e+00
+declare double @pool_calls(i32) #0
+declare float @pool_calls_float(i32) #0
+declare double @pool_no_calls(i32) #0
+declare double @pool_shared(i32) #0
+declare double @pool_left_sub(i32) #0
+declare double @pool_local(double) #0
+declare double @pool_sse(i32) #1
+attributes #0 = { "target-features"="+avx" }
+attributes #1 = { "target-features"="-avx" }
+}
+g = import generic
+func @pool_calls {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %n:llvm<i32>):
+    %1:llvm<double> = g.fconst [0x1p+0]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<double> = g.fconst [0x0p+0]
+    %4:llvm<i32> = g.iconst [1]
+    %5:llvm<i32> = g.iconst [1]
+    %6:llvm<i32> = g.iconst [2]
+    %7:llvm<i32> = g.iconst [1]
+    %8:llvm<double> = g.fconst [0x1p+0]
+    %touch:llvm<ptr> = g.global [@touch]
+    %9:llvm<double> = g.fconst [0x1p+3]
+    %10:llvm<double> = g.fconst [0x1p+3]
+    g.br
+    > ^outer %0, %4, %3
+  ^outer(%11:state, %i:llvm<i32>, %total:llvm<double>):
+    %row:llvm<double> = g.sitofp %i
+    %scaled:llvm<double> = g.fdiv %row, %10
+    g.br
+    > ^inner %11, %2, %1, %total
+  ^inner(%12:state, %lsr.iv:llvm<i32>, %IV.S.:llvm<double>, %acc:llvm<double>):
+    %point:llvm<double> = g.fadd %scaled, %IV.S.
+    %part:llvm<double> = g.fdiv %point, %9
+    %value:llvm<double>, %13:state = g.call [function_type=llvm<"double (double)">] %touch, %part, %12
+    %sum:llvm<double> = g.fadd %acc, %value
+    %IV.S.next.:llvm<double> = g.fadd %IV.S., %8
+    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %7
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %lsr.iv.next, %6
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^inner %13, %lsr.iv.next, %IV.S.next., %sum
+    > ^row_done %13
+  ^row_done(%14:state):
+    %next_i:llvm<i32> = g.add %i, %5
+    %again:llvm<i1> = g.icmp [pred=$g.ult] %i, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %again
+    > ^outer %14, %next_i, %sum
+    > ^done %14
+  ^done(%15:state):
+    g.return
+    > ^exit %15, %sum
+  ^exit(%16:state, %17:llvm<double>):
+}
+func @pool_calls_float {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %n:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<float> = g.fconst [0x0p+0]
+    %3:llvm<i32> = g.iconst [1]
+    %4:llvm<i32> = g.iconst [1]
+    %5:llvm<i32> = g.iconst [2]
+    %6:llvm<i32> = g.iconst [1]
+    %touch_float:llvm<ptr> = g.global [@touch_float]
+    %7:llvm<float> = g.fconst [0x1p+3]
+    %8:llvm<i32> = g.iconst [1]
+    %9:llvm<float> = g.fconst [0x1p+3]
+    g.br
+    > ^outer %0, %3, %2
+  ^outer(%10:state, %i:llvm<i32>, %total:llvm<float>):
+    %row:llvm<float> = g.sitofp %i
+    %scaled:llvm<float> = g.fdiv %row, %9
+    g.br
+    > ^inner %10, %1, %total
+  ^inner(%11:state, %lsr.iv:llvm<i32>, %acc:llvm<float>):
+    %lsr.add:llvm<i32> = g.add %lsr.iv, %8
+    %column:llvm<float> = g.sitofp %lsr.add
+    %point:llvm<float> = g.fadd %scaled, %column
+    %part:llvm<float> = g.fdiv %point, %7
+    %value:llvm<float>, %12:state = g.call [function_type=llvm<"float (float)">] %touch_float, %part, %11
+    %sum:llvm<float> = g.fadd %acc, %value
+    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %6
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %lsr.iv.next, %5
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^inner %12, %lsr.iv.next, %sum
+    > ^row_done %12
+  ^row_done(%13:state):
+    %next_i:llvm<i32> = g.add %i, %4
+    %again:llvm<i1> = g.icmp [pred=$g.ult] %i, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %again
+    > ^outer %13, %next_i, %sum
+    > ^done %13
+  ^done(%14:state):
+    g.return
+    > ^exit %14, %sum
+  ^exit(%15:state, %16:llvm<float>):
+}
+func @pool_no_calls {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %n:llvm<i32>):
+    %1:llvm<double> = g.fconst [0x0p+0]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i32> = g.iconst [1]
+    %4:llvm<double> = g.fconst [0x1p+3]
+    %5:llvm<double> = g.fconst [0x1p+3]
+    %6:llvm<i32> = g.iconst [1]
+    g.br
+    > ^loop %0, %2, %1
+  ^loop(%7:state, %lsr.iv:llvm<i32>, %acc:llvm<double>):
+    %lsr.add:llvm<i32> = g.add %lsr.iv, %6
+    %number:llvm<double> = g.sitofp %lsr.add
+    %part:llvm<double> = g.fdiv %number, %5
+    g.br
+    > ^body %7
+  ^body(%8:state):
+    %scaled:llvm<double> = g.fdiv %part, %4
+    %sum:llvm<double> = g.fadd %acc, %scaled
+    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %3
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %lsr.iv.next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %8, %lsr.iv.next, %sum
+    > ^done %8
+  ^done(%9:state):
+    g.return
+    > ^exit %9, %sum
+  ^exit(%10:state, %11:llvm<double>):
+}
+func @pool_shared {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %n:llvm<i32>):
+    %1:llvm<double> = g.fconst [0x0p+0]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i32> = g.iconst [1]
+    %touch:llvm<ptr> = g.global [@touch]
+    %4:llvm<double> = g.fconst [0x1p+3]
+    %5:llvm<double> = g.fconst [0x1p+3]
+    %6:llvm<i32> = g.iconst [1]
+    g.br
+    > ^loop %0, %2, %1
+  ^loop(%7:state, %lsr.iv:llvm<i32>, %acc:llvm<double>):
+    %lsr.add:llvm<i32> = g.add %lsr.iv, %6
+    %number:llvm<double> = g.sitofp %lsr.add
+    %part:llvm<double> = g.fdiv %number, %5
+    %other:llvm<double> = g.fadd %part, %4
+    %value:llvm<double>, %8:state = g.call [function_type=llvm<"double (double)">] %touch, %other, %7
+    %sum:llvm<double> = g.fadd %acc, %value
+    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %3
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %lsr.iv.next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %8, %lsr.iv.next, %sum
+    > ^done %8
+  ^done(%9:state):
+    g.return
+    > ^exit %9, %sum
+  ^exit(%10:state, %11:llvm<double>):
+}
+func @pool_left_sub {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %n:llvm<i32>):
+    %1:llvm<double> = g.fconst [0x0p+0]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i32> = g.iconst [1]
+    %touch:llvm<ptr> = g.global [@touch]
+    %4:llvm<double> = g.fconst [0x1p+3]
+    %shared_quotient:llvm<ptr> = g.global [@shared_quotient]
+    %5:llvm<double> = g.fconst [0x1p+3]
+    %6:llvm<i32> = g.iconst [1]
+    g.br
+    > ^outer %0, %2, %1
+  ^outer(%7:state, %lsr.iv:llvm<i32>, %acc:llvm<double>):
+    %lsr.add:llvm<i32> = g.add %lsr.iv, %6
+    %number:llvm<double> = g.sitofp %lsr.add
+    %part:llvm<double> = g.fdiv %number, %5
+    %8:state = g.store [volatile=true] %part, %shared_quotient, %7
+    g.br
+    > ^inner %8
+  ^inner(%9:state):
+    %other:llvm<double> = g.fsub %4, %part
+    %value:llvm<double>, %10:state = g.call [function_type=llvm<"double (double)">] %touch, %other, %9
+    %sum:llvm<double> = g.fadd %acc, %value
+    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %3
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %lsr.iv.next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^outer %10, %lsr.iv.next, %sum
+    > ^done %10
+  ^done(%11:state):
+    g.return
+    > ^exit %11, %sum
+  ^exit(%12:state, %13:llvm<double>):
+}
+func @pool_local {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<double> = g.fconst [0x1p+3]
+    %result:llvm<double> = g.fdiv %x, %1
+    g.return
+    > ^exit %0, %result
+  ^exit(%2:state, %3:llvm<double>):
+}
+func @pool_sse {
+  attributes "target-features"="-avx"
+  ^entry(%0:state, %n:llvm<i32>):
+    %1:llvm<double> = g.fconst [0x1p+0]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<double> = g.fconst [0x0p+0]
+    %4:llvm<i32> = g.iconst [1]
+    %5:llvm<i32> = g.iconst [1]
+    %6:llvm<i32> = g.iconst [2]
+    %7:llvm<i32> = g.iconst [1]
+    %8:llvm<double> = g.fconst [0x1p+0]
+    %touch:llvm<ptr> = g.global [@touch]
+    %9:llvm<double> = g.fconst [0x1p+3]
+    %10:llvm<double> = g.fconst [0x1p+3]
+    g.br
+    > ^outer %0, %4, %3
+  ^outer(%11:state, %i:llvm<i32>, %total:llvm<double>):
+    %row:llvm<double> = g.sitofp %i
+    %scaled:llvm<double> = g.fdiv %row, %10
+    g.br
+    > ^inner %11, %2, %1, %total
+  ^inner(%12:state, %lsr.iv:llvm<i32>, %IV.S.:llvm<double>, %acc:llvm<double>):
+    %point:llvm<double> = g.fadd %scaled, %IV.S.
+    %part:llvm<double> = g.fdiv %point, %9
+    %value:llvm<double>, %13:state = g.call [function_type=llvm<"double (double)">] %touch, %part, %12
+    %sum:llvm<double> = g.fadd %acc, %value
+    %IV.S.next.:llvm<double> = g.fadd %IV.S., %8
+    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %7
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %lsr.iv.next, %6
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^inner %13, %lsr.iv.next, %IV.S.next., %sum
+    > ^row_done %13
+  ^row_done(%14:state):
+    %next_i:llvm<i32> = g.add %i, %5
+    %again:llvm<i1> = g.icmp [pred=$g.ult] %i, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %again
+    > ^outer %14, %next_i, %sum
+    > ^done %14
+  ^done(%15:state):
+    g.return
+    > ^exit %15, %sum
+  ^exit(%16:state, %17:llvm<double>):
+}

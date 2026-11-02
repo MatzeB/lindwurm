@@ -1,0 +1,64 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @negated_factor(double, double, double, double) "target-features"="+avx,+fma"
+declare void @negated_splat(ptr, ptr, double, double, ptr) "target-features"="+avx,+fma"
+declare double @other_use(double, double, double, ptr) "target-features"="+avx,+fma"
+declare double @no_fma(double, double, double)
+}
+g = import generic
+func @negated_factor {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %x:llvm<double>, %y:llvm<double>, %z:llvm<double>, %w:llvm<double>):
+    %n:llvm<double> = g.fneg %x
+    %p:llvm<double> = g.fmul %w, %n
+    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %p, %y, %z, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+func @negated_splat {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %v:llvm<ptr>, %d:llvm<ptr>, %m:llvm<double>, %s:llvm<double>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [16]
+    %2:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
+    %3:llvm<<2 x double>> = g.poison
+    %4:llvm<i64> = g.iconst [0]
+    %5:llvm<<2 x double>> = g.poison
+    %x:llvm<<2 x double>>, %6:state = g.load [align=8] %v, %0
+    %dt:llvm<<2 x double>>, %7:state = g.load [align=8] %d, %0
+    %n:llvm<double> = g.fneg %m
+    %i:llvm<<2 x double>> = g.insert_element %5, %n, %4
+    %splat:llvm<<2 x double>> = g.shuffle_vector %i, %3, %2
+    %p:llvm<<2 x double>> = g.fmul %x, %splat
+    %r:llvm<<2 x double>>, %8:state = g.builtin_call [callee_name="llvm.fmuladd.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %p, %dt, %x, %12
+    %9:state = g.store [align=8] %r, %out, %8
+    %q:llvm<double> = g.fmul %s, %n
+    %t:llvm<double>, %10:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %q, %s, %m, %9
+    %slot:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %1
+    %11:state = g.store [align=8] %t, %slot, %10
+    %12:state = g.state_join %6:state, %7:state
+    g.return
+    > ^exit %11
+  ^exit(%13:state):
+}
+func @other_use {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %x:llvm<double>, %y:llvm<double>, %z:llvm<double>, %out:llvm<ptr>):
+    %n:llvm<double> = g.fneg %x
+    %1:state = g.store [align=8] %n, %out, %0
+    %p:llvm<double> = g.fmul %n, %y
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %p, %y, %z, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+func @no_fma {
+  ^entry(%0:state, %x:llvm<double>, %y:llvm<double>, %z:llvm<double>):
+    %n:llvm<double> = g.fneg %x
+    %p:llvm<double> = g.fmul %n, %y
+    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %p, %y, %z, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}

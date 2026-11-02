@@ -1,0 +1,85 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @smin_3xi32(ptr, ptr, ptr) #0
+declare void @umax_5xi16(ptr, ptr, ptr) #0
+declare void @smax_7xi8(ptr, ptr, ptr) #0
+declare void @umin_3xi32_sse41(ptr, ptr, ptr) #1
+declare void @smin_6xi32(ptr, ptr, ptr) #0
+declare void @smax_5xi32(ptr, ptr, ptr) #0
+attributes #0 = { nounwind "target-cpu"="x86-64" }
+attributes #1 = { nounwind "target-cpu"="x86-64-v2" }
+}
+g = import generic
+func @smin_3xi32 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
+    %a:llvm<<3 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<3 x i32>>, %2:state = g.load [align=1] %q, %0
+    %s:llvm<<3 x i32>>, %3:state = g.builtin_call [callee_name="llvm.smin.v3i32", function_type=llvm<"<3 x i32> (<3 x i32>, <3 x i32>)">] %a, %b, %5
+    %4:state = g.store [align=1] %s, %o, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @umax_5xi16 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
+    %a:llvm<<5 x i16>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<5 x i16>>, %2:state = g.load [align=1] %q, %0
+    %s:llvm<<5 x i16>>, %3:state = g.builtin_call [callee_name="llvm.umax.v5i16", function_type=llvm<"<5 x i16> (<5 x i16>, <5 x i16>)">] %a, %b, %5
+    %4:state = g.store [align=1] %s, %o, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @smax_7xi8 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
+    %a:llvm<<7 x i8>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<7 x i8>>, %2:state = g.load [align=1] %q, %0
+    %s:llvm<<7 x i8>>, %3:state = g.builtin_call [callee_name="llvm.smax.v7i8", function_type=llvm<"<7 x i8> (<7 x i8>, <7 x i8>)">] %a, %b, %5
+    %4:state = g.store [align=1] %s, %o, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @umin_3xi32_sse41 {
+  attributes nounwind "target-cpu"="x86-64-v2"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
+    %a:llvm<<3 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<3 x i32>>, %2:state = g.load [align=1] %q, %0
+    %s:llvm<<3 x i32>>, %3:state = g.builtin_call [callee_name="llvm.umin.v3i32", function_type=llvm<"<3 x i32> (<3 x i32>, <3 x i32>)">] %a, %b, %5
+    %4:state = g.store [align=1] %s, %o, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @smin_6xi32 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
+    %a:llvm<<6 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<6 x i32>>, %2:state = g.load [align=1] %q, %0
+    %s:llvm<<6 x i32>>, %3:state = g.builtin_call [callee_name="llvm.smin.v6i32", function_type=llvm<"<6 x i32> (<6 x i32>, <6 x i32>)">] %a, %b, %5
+    %4:state = g.store [align=1] %s, %o, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @smax_5xi32 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
+    %a:llvm<<5 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<5 x i32>>, %2:state = g.load [align=1] %q, %0
+    %s:llvm<<5 x i32>>, %3:state = g.builtin_call [callee_name="llvm.smax.v5i32", function_type=llvm<"<5 x i32> (<5 x i32>, <5 x i32>)">] %a, %b, %5
+    %4:state = g.store [align=1] %s, %o, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}

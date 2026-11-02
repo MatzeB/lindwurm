@@ -1,0 +1,134 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@lib_gd = thread_local global i32 5, align 4
+@lib_ld = internal thread_local global i64 100, align 8
+@lib_ld_zero = internal thread_local global [4 x i32] zeroinitializer, align 16
+@lib_ie = thread_local(initialexec) global i32 7, align 4
+declare i64 @lib_bump(i32)
+declare i32 @lib_ld_zero_sum()
+declare ptr @lib_gd_address()
+declare ptr @lib_ie_address()
+declare i64 @lib_ld_value()
+declare i32 @lib_cold(i1)
+declare ptr @lib_identity(ptr)
+declare ptr @lib_tail()
+!llvm.module.flags = !{!0}
+!0 = !{i32 8, !"PIC Level", i32 2}
+}
+g = import generic
+func @lib_bump {
+  ^entry(%0:state, %d:llvm<i32>):
+    %lib_ie:llvm<ptr> = g.thread_local [@lib_ie]
+    %1:llvm<i64> = g.iconst [0]
+    %lib_ld_zero:llvm<ptr> = g.thread_local [@lib_ld_zero]
+    %2:llvm<i64> = g.iconst [3]
+    %lib_ld:llvm<ptr> = g.thread_local [@lib_ld]
+    %lib_gd:llvm<ptr> = g.thread_local [@lib_gd]
+    %d64:llvm<i64> = g.sext %d
+    %gd:llvm<i32>, %3:state = g.load %lib_gd, %0
+    %gd.1:llvm<i32> = g.add %gd, %d
+    %4:state = g.store %gd.1, %lib_gd, %3
+    %ld:llvm<i64>, %5:state = g.load %lib_ld, %4
+    %ld.1:llvm<i64> = g.add %ld, %d64
+    %6:state = g.store %ld.1, %lib_ld, %5
+    %i:llvm<i64> = g.and %d64, %2
+    %slot:llvm<ptr> = g.gep [source_element_type=llvm<[4 x i32]>] %lib_ld_zero, %1, %i
+    %z:llvm<i32>, %7:state = g.load %slot, %6
+    %z.1:llvm<i32> = g.add %z, %d
+    %8:state = g.store %z.1, %slot, %7
+    %ie:llvm<i32>, %9:state = g.load %lib_ie, %8
+    %ie.1:llvm<i32> = g.add %ie, %d
+    %10:state = g.store %ie.1, %lib_ie, %9
+    %gd.64:llvm<i64> = g.sext %gd.1
+    %z.64:llvm<i64> = g.sext %z.1
+    %ie.64:llvm<i64> = g.sext %ie.1
+    %s.1:llvm<i64> = g.add %gd.64, %ld.1
+    %s.2:llvm<i64> = g.add %s.1, %z.64
+    %s.3:llvm<i64> = g.add %s.2, %ie.64
+    g.return
+    > ^exit %10, %s.3
+  ^exit(%11:state, %12:llvm<i64>):
+}
+func @lib_ld_zero_sum {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [4]
+    %lib_ld_zero:llvm<ptr> = g.thread_local [@lib_ld_zero]
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<i64> = g.iconst [4]
+    %5:llvm<i64> = g.iconst [-1]
+    g.br
+    > ^loop %0, %lib_ld_zero, %2, %1
+  ^loop(%6:state, %lsr.iv1:llvm<ptr>, %lsr.iv:llvm<i64>, %sum:llvm<i32>):
+    %v:llvm<i32>, %7:state = g.load %lsr.iv1, %6
+    %sum.1:llvm<i32> = g.add %sum, %v
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %5
+    %scevgep:llvm<ptr> = g.ptr_add %lsr.iv1, %4
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %3
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %7
+    > ^loop %7, %scevgep, %lsr.iv.next, %sum.1
+  ^exit(%8:state):
+    g.return
+    > ^abi_exit %8, %sum.1
+  ^abi_exit(%9:state, %10:llvm<i32>):
+}
+func @lib_gd_address {
+  ^entry(%0:state):
+    %lib_gd:llvm<ptr> = g.thread_local [@lib_gd]
+    g.return
+    > ^exit %0, %lib_gd
+  ^exit(%1:state, %2:llvm<ptr>):
+}
+func @lib_ie_address {
+  ^entry(%0:state):
+    %lib_ie:llvm<ptr> = g.thread_local [@lib_ie]
+    g.return
+    > ^exit %0, %lib_ie
+  ^exit(%1:state, %2:llvm<ptr>):
+}
+func @lib_ld_value {
+  ^entry(%0:state):
+    %lib_ld:llvm<ptr> = g.thread_local [@lib_ld]
+    %v:llvm<i64>, %1:state = g.load %lib_ld, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i64>):
+}
+func @lib_cold {
+  ^entry(%0:state, %c:llvm<i1>):
+    %1:llvm<i32> = g.iconst [0]
+    %lib_ld:llvm<ptr> = g.thread_local [@lib_ld]
+    %lib_ie:llvm<ptr> = g.thread_local [@lib_ie]
+    g.br [probabilities=(0x0020bc3a, 0x7fdf43c6)] %c
+    > ^rare %0
+    > ^done %0, %1
+  ^rare(%2:state):
+    %v:llvm<i32>, %3:state = g.load %lib_ie, %2
+    %w:llvm<i64>, %4:state = g.load %lib_ld, %2
+    %w.32:llvm<i32> = g.trunc %w
+    %s:llvm<i32> = g.add %v, %w.32
+    %5:state = g.state_join %3:state, %4:state
+    g.br
+    > ^done %5, %s
+  ^done(%6:state, %r:llvm<i32>):
+    g.return
+    > ^exit %6, %r
+  ^exit(%7:state, %8:llvm<i32>):
+}
+func @lib_identity {
+  ^entry(%0:state, %p:llvm<ptr>):
+    g.return
+    > ^exit %0, %p
+  ^exit(%1:state, %2:llvm<ptr>):
+}
+func @lib_tail {
+  ^entry(%0:state):
+    %lib_gd:llvm<ptr> = g.thread_local [@lib_gd]
+    %lib_identity:llvm<ptr> = g.global [@lib_identity]
+    %p:llvm<ptr>, %1:state = g.call [function_type=llvm<"ptr (ptr)">, tail_kind=$g.tail_call.tail] %lib_identity, %lib_gd, %0
+    g.return
+    > ^exit %1, %p
+  ^exit(%2:state, %3:llvm<ptr>):
+}

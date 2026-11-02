@@ -1,0 +1,39 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @reverse_inside(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @addresses_and_sums(ptr, ptr, ptr, ptr, ptr) "target-cpu"="haswell"
+}
+g = import generic
+func @reverse_inside {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 15, i32 16, i32 1, i32 14, i32 17, i32 2, i32 13, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
+    %x:llvm<<16 x i16>>, %2:state = g.load [align=2] %a, %0
+    %y:llvm<<16 x i16>>, %3:state = g.load [align=2] %b, %0
+    %m:llvm<<16 x i16>> = g.mul %x, %y
+    %n:llvm<<16 x i16>> = g.add %m, %x
+    %r:llvm<<16 x i16>> = g.shuffle_vector %n, %y, %1
+    %s:llvm<<16 x i16>> = g.sub %r, %y
+    %t:llvm<<16 x i16>> = g.xor %s, %m
+    %4:state = g.store [align=2] %t, %out, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @addresses_and_sums {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %base:llvm<ptr>, %index:llvm<ptr>, %a:llvm<ptr>, %out:llvm<ptr>, %pointers:llvm<ptr>):
+    %i:llvm<<4 x i64>>, %1:state = g.load [align=8] %index, %0
+    %p:llvm<<4 x ptr>> = g.gep [source_element_type=llvm<double>] %base, %i
+    %2:state = g.store [align=8] %p, %pointers, %1
+    %x:llvm<<4 x double>>, %3:state = g.load [align=8] %a, %2
+    %f:llvm<<4 x double>> = g.sitofp %i
+    %s:llvm<<4 x double>> = g.fadd %x, %f
+    %t:llvm<<4 x double>> = g.fmul %s, %x
+    %4:state = g.store [align=8] %t, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}

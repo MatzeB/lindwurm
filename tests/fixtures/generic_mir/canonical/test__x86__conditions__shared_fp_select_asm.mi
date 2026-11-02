@@ -1,0 +1,155 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare void @shared_sse2_32(i32, i32, i32, i32, ptr, ptr) "target-features"="+sse2,-sse4.1,-avx"
+declare void @shared_sse2_64(i64, i64, i64, i64, ptr, ptr) "target-features"="+sse2,-sse4.1,-avx"
+declare void @shared_sse41_32(i32, i32, i32, i32, ptr, ptr) "target-features"="+sse4.1,-avx"
+declare void @shared_sse41_64(i64, i64, i64, i64, ptr, ptr) "target-features"="+sse4.1,-avx"
+declare void @shared_avx_32(i32, i32, i32, i32, ptr, ptr) "target-features"="+avx"
+declare void @shared_avx_64(i64, i64, i64, i64, ptr, ptr) "target-features"="+avx"
+}
+g = import generic
+func @shared_sse2_32 {
+  attributes "target-features"="+sse2,-sse4.1,-avx"
+  ^entry(%0:state, %abits:llvm<i32>, %bbits:llvm<i32>, %tbits:llvm<i32>, %fbits:llvm<i32>, %out:llvm<ptr>, %flag:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [2]
+    %2:llvm<i64> = g.iconst [1]
+    %a:llvm<float> = g.bitcast %abits
+    %b:llvm<float> = g.bitcast %bbits
+    %t:llvm<float> = g.bitcast %tbits
+    %f:llvm<float> = g.bitcast %fbits
+    %c:llvm<i1> = g.fcmp [pred=$g.olt] %a, %b
+    %r:llvm<float> = g.select %c, %t, %f
+    %s:llvm<float> = g.select %c, %f, %t
+    %min:llvm<float> = g.select %c, %a, %b
+    %3:state = g.store %r, %out, %0
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<float>] %out, %2
+    %4:state = g.store %s, %p1, %3
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<float>] %out, %1
+    %5:state = g.store %min, %p2, %4
+    %bool:llvm<i32> = g.zext %c
+    %6:state = g.store %bool, %flag, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+func @shared_sse2_64 {
+  attributes "target-features"="+sse2,-sse4.1,-avx"
+  ^entry(%0:state, %abits:llvm<i64>, %bbits:llvm<i64>, %tbits:llvm<i64>, %fbits:llvm<i64>, %out:llvm<ptr>, %flag:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [2]
+    %2:llvm<i64> = g.iconst [1]
+    %a:llvm<double> = g.bitcast %abits
+    %b:llvm<double> = g.bitcast %bbits
+    %t:llvm<double> = g.bitcast %tbits
+    %f:llvm<double> = g.bitcast %fbits
+    %c:llvm<i1> = g.fcmp [pred=$g.olt] %a, %b
+    %r:llvm<double> = g.select %c, %t, %f
+    %s:llvm<double> = g.select %c, %f, %t
+    %min:llvm<double> = g.select %c, %a, %b
+    %3:state = g.store %r, %out, %0
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<double>] %out, %2
+    %4:state = g.store %s, %p1, %3
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<double>] %out, %1
+    %5:state = g.store %min, %p2, %4
+    %bool:llvm<i32> = g.zext %c
+    %6:state = g.store %bool, %flag, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+func @shared_sse41_32 {
+  attributes "target-features"="+sse4.1,-avx"
+  ^entry(%0:state, %abits:llvm<i32>, %bbits:llvm<i32>, %tbits:llvm<i32>, %fbits:llvm<i32>, %out:llvm<ptr>, %flag:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [2]
+    %2:llvm<i64> = g.iconst [1]
+    %a:llvm<float> = g.bitcast %abits
+    %b:llvm<float> = g.bitcast %bbits
+    %t:llvm<float> = g.bitcast %tbits
+    %f:llvm<float> = g.bitcast %fbits
+    %c:llvm<i1> = g.fcmp [pred=$g.olt] %a, %b
+    %r:llvm<float> = g.select %c, %t, %f
+    %s:llvm<float> = g.select %c, %f, %t
+    %min:llvm<float> = g.select %c, %a, %b
+    %3:state = g.store %r, %out, %0
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<float>] %out, %2
+    %4:state = g.store %s, %p1, %3
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<float>] %out, %1
+    %5:state = g.store %min, %p2, %4
+    %bool:llvm<i32> = g.zext %c
+    %6:state = g.store %bool, %flag, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+func @shared_sse41_64 {
+  attributes "target-features"="+sse4.1,-avx"
+  ^entry(%0:state, %abits:llvm<i64>, %bbits:llvm<i64>, %tbits:llvm<i64>, %fbits:llvm<i64>, %out:llvm<ptr>, %flag:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [2]
+    %2:llvm<i64> = g.iconst [1]
+    %a:llvm<double> = g.bitcast %abits
+    %b:llvm<double> = g.bitcast %bbits
+    %t:llvm<double> = g.bitcast %tbits
+    %f:llvm<double> = g.bitcast %fbits
+    %c:llvm<i1> = g.fcmp [pred=$g.olt] %a, %b
+    %r:llvm<double> = g.select %c, %t, %f
+    %s:llvm<double> = g.select %c, %f, %t
+    %min:llvm<double> = g.select %c, %a, %b
+    %3:state = g.store %r, %out, %0
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<double>] %out, %2
+    %4:state = g.store %s, %p1, %3
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<double>] %out, %1
+    %5:state = g.store %min, %p2, %4
+    %bool:llvm<i32> = g.zext %c
+    %6:state = g.store %bool, %flag, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+func @shared_avx_32 {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %abits:llvm<i32>, %bbits:llvm<i32>, %tbits:llvm<i32>, %fbits:llvm<i32>, %out:llvm<ptr>, %flag:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [2]
+    %2:llvm<i64> = g.iconst [1]
+    %a:llvm<float> = g.bitcast %abits
+    %b:llvm<float> = g.bitcast %bbits
+    %t:llvm<float> = g.bitcast %tbits
+    %f:llvm<float> = g.bitcast %fbits
+    %c:llvm<i1> = g.fcmp [pred=$g.olt] %a, %b
+    %r:llvm<float> = g.select %c, %t, %f
+    %s:llvm<float> = g.select %c, %f, %t
+    %min:llvm<float> = g.select %c, %a, %b
+    %3:state = g.store %r, %out, %0
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<float>] %out, %2
+    %4:state = g.store %s, %p1, %3
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<float>] %out, %1
+    %5:state = g.store %min, %p2, %4
+    %bool:llvm<i32> = g.zext %c
+    %6:state = g.store %bool, %flag, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+func @shared_avx_64 {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %abits:llvm<i64>, %bbits:llvm<i64>, %tbits:llvm<i64>, %fbits:llvm<i64>, %out:llvm<ptr>, %flag:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [2]
+    %2:llvm<i64> = g.iconst [1]
+    %a:llvm<double> = g.bitcast %abits
+    %b:llvm<double> = g.bitcast %bbits
+    %t:llvm<double> = g.bitcast %tbits
+    %f:llvm<double> = g.bitcast %fbits
+    %c:llvm<i1> = g.fcmp [pred=$g.olt] %a, %b
+    %r:llvm<double> = g.select %c, %t, %f
+    %s:llvm<double> = g.select %c, %f, %t
+    %min:llvm<double> = g.select %c, %a, %b
+    %3:state = g.store %r, %out, %0
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<double>] %out, %2
+    %4:state = g.store %s, %p1, %3
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<double>] %out, %1
+    %5:state = g.store %min, %p2, %4
+    %bool:llvm<i32> = g.zext %c
+    %6:state = g.store %bool, %flag, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}

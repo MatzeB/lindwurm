@@ -1,0 +1,48 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @observe(i1)
+declare void @pure_observe(i1) memory(none)
+declare void @assume_lane(ptr)
+declare void @observe_lane(ptr)
+declare void @pure_observe_lane(ptr)
+}
+g = import generic
+func @assume_lane {
+  ^entry(%0:state, %source:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<<4 x i64>> = g.constant [constant="<4 x i64> zeroinitializer"]
+    %values:llvm<<4 x i64>>, %3:state = g.load [align=8] %source, %0
+    %mask:llvm<<4 x i1>> = g.icmp [pred=$g.ne] %values, %2
+    %lane:llvm<i1> = g.extract_element %mask, %1
+    g.builtin_call [callee_name="llvm.assume", function_type=llvm<"void (i1)">] %lane
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+func @observe_lane {
+  ^entry(%0:state, %source:llvm<ptr>):
+    %observe:llvm<ptr> = g.global [@observe]
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<<4 x i64>> = g.constant [constant="<4 x i64> zeroinitializer"]
+    %values:llvm<<4 x i64>>, %3:state = g.load [align=8] %source, %0
+    %mask:llvm<<4 x i1>> = g.icmp [pred=$g.ne] %values, %2
+    %lane:llvm<i1> = g.extract_element %mask, %1
+    %4:state = g.call [function_type=llvm<"void (i1)">] %observe, %lane, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @pure_observe_lane {
+  ^entry(%0:state, %source:llvm<ptr>):
+    %pure_observe:llvm<ptr> = g.global [@pure_observe]
+    %1:llvm<i64> = g.iconst [2]
+    %2:llvm<<4 x i64>> = g.constant [constant="<4 x i64> zeroinitializer"]
+    %values:llvm<<4 x i64>>, %3:state = g.load [align=8] %source, %0
+    %mask:llvm<<4 x i1>> = g.icmp [pred=$g.ne] %values, %2
+    %lane:llvm<i1> = g.extract_element %mask, %1
+    %4:state = g.call [function_type=llvm<"void (i1)">] %pure_observe, %lane, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}

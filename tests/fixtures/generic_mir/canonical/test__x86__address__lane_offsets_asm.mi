@@ -1,0 +1,134 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @column(ptr, ptr, i64)
+declare void @apart(ptr, ptr, i64)
+declare void @distribute(i64, i64, ptr)
+declare void @multiples(ptr) #0
+attributes #0 = { "target-cpu"="skylake" }
+}
+g = import generic
+func @column {
+  ^entry(%0:state, %a:llvm<ptr>, %out:llvm<ptr>, %col:llvm<i64>):
+    %1:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 0, i64 1, i64 2, i64 3>"]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [1024]
+    %4:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 8, i64 8, i64 8, i64 8>"]
+    %5:llvm<i64> = g.iconst [4]
+    %6:llvm<i64> = g.iconst [3]
+    %7:llvm<<4 x double>> = g.poison
+    %8:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
+    %9:llvm<i32> = g.iconst [8]
+    %10:llvm<<4 x double>> = g.poison
+    %11:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
+    %12:llvm<i32> = g.iconst [8]
+    %13:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 4, i64 4, i64 4, i64 4>"]
+    g.br
+    > ^loop %0, %2, %1
+  ^loop(%14:state, %i:llvm<i64>, %v:llvm<<4 x i64>>):
+    %v4:llvm<<4 x i64>> = g.add %v, %13
+    %p0:llvm<<4 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<[2000 x double]>] %a, %v, %col
+    %p1:llvm<<4 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<[2000 x double]>] %a, %v4, %col
+    %g0:llvm<<4 x double>>, %15:state = g.builtin_call [callee_name="llvm.masked.gather.v4f64.v4p0", function_type=llvm<"<4 x double> (<4 x ptr>, i32, <4 x i1>, <4 x double>)">] %p0, %12, %11, %10, %14
+    %g1:llvm<<4 x double>>, %16:state = g.builtin_call [callee_name="llvm.masked.gather.v4f64.v4p0", function_type=llvm<"<4 x double> (<4 x ptr>, i32, <4 x i1>, <4 x double>)">] %p1, %9, %8, %7, %15
+    %s:llvm<<4 x double>> = g.fadd %g0, %g1
+    %lsr.shl:llvm<i64> = g.shl %i, %6
+    %scevgep:llvm<ptr> = g.ptr_add %out, %lsr.shl
+    %17:state = g.store [align=8] %s, %scevgep, %16
+    %i.next:llvm<i64> = g.add %i, %5
+    %v.next:llvm<<4 x i64>> = g.add %v, %4
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %i.next, %3
+    g.br [probabilities=(0x04000000, 0x7c000000)] %c
+    > ^exit %17
+    > ^loop %17, %i.next, %v.next
+  ^exit(%18:state):
+    g.return
+    > ^abi_exit %18
+  ^abi_exit(%19:state):
+}
+func @apart {
+  ^entry(%0:state, %a:llvm<ptr>, %out:llvm<ptr>, %start:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1024]
+    %3:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 8, i64 8, i64 8, i64 9>"]
+    %4:llvm<i64> = g.iconst [4]
+    %5:llvm<i64> = g.iconst [3]
+    %6:llvm<<4 x double>> = g.poison
+    %7:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
+    %8:llvm<i32> = g.iconst [8]
+    %9:llvm<i64> = g.iconst [2]
+    %10:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 0, i64 1, i64 2, i64 3>"]
+    %init:llvm<<4 x i64>> = g.insert_element %10, %start, %9
+    g.br
+    > ^loop %0, %1, %init
+  ^loop(%11:state, %i:llvm<i64>, %v:llvm<<4 x i64>>):
+    %p:llvm<<4 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<[2000 x double]>] %a, %v
+    %g:llvm<<4 x double>>, %12:state = g.builtin_call [callee_name="llvm.masked.gather.v4f64.v4p0", function_type=llvm<"<4 x double> (<4 x ptr>, i32, <4 x i1>, <4 x double>)">] %p, %8, %7, %6, %11
+    %lsr.shl:llvm<i64> = g.shl %i, %5
+    %scevgep:llvm<ptr> = g.ptr_add %out, %lsr.shl
+    %13:state = g.store [align=8] %g, %scevgep, %12
+    %i.next:llvm<i64> = g.add %i, %4
+    %v.next:llvm<<4 x i64>> = g.add %v, %3
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %i.next, %2
+    g.br [probabilities=(0x04000000, 0x7c000000)] %c
+    > ^exit %13
+    > ^loop %13, %i.next, %v.next
+  ^exit(%14:state):
+    g.return
+    > ^abi_exit %14
+  ^abi_exit(%15:state):
+}
+func @distribute {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [3]
+    %2:llvm<i64> = g.iconst [2]
+    %3:llvm<i64> = g.iconst [5]
+    %4:llvm<i64> = g.iconst [3]
+    %5:llvm<i64> = g.iconst [1]
+    %6:llvm<i64> = g.iconst [1099511627776]
+    %7:llvm<i64> = g.iconst [5]
+    %8:llvm<i64> = g.iconst [3]
+    %x3:llvm<i64> = g.add %x, %8
+    %x15:llvm<i64> = g.mul %x3, %7
+    %9:state = g.store [align=8] %x15, %out, %0
+    %big:llvm<i64> = g.mul %x3, %6
+    %o1:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %out, %5
+    %10:state = g.store [align=8] %big, %o1, %9
+    %y3:llvm<i64> = g.add %y, %4
+    %y15:llvm<i64> = g.mul %y3, %3
+    %o2:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %out, %2
+    %11:state = g.store [align=8] %y15, %o2, %10
+    %o3:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %out, %1
+    %12:state = g.store [align=8] %y3, %o3, %11
+    g.return
+    > ^exit %12
+  ^exit(%13:state):
+}
+func @multiples {
+  attributes "target-cpu"="skylake"
+  ^entry(%0:state, %out:llvm<ptr>):
+    %1:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 0, i64 1, i64 2, i64 3>"]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [1024]
+    %4:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 4, i64 4, i64 4, i64 4>"]
+    %5:llvm<i64> = g.iconst [4]
+    %6:llvm<i64> = g.iconst [3]
+    %7:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 12345, i64 12345, i64 12345, i64 12345>"]
+    g.br
+    > ^loop %0, %2, %1
+  ^loop(%8:state, %i:llvm<i64>, %v:llvm<<4 x i64>>):
+    %m:llvm<<4 x i64>> = g.mul %v, %7
+    %lsr.shl:llvm<i64> = g.shl %i, %6
+    %scevgep:llvm<ptr> = g.ptr_add %out, %lsr.shl
+    %9:state = g.store [align=8] %m, %scevgep, %8
+    %i.next:llvm<i64> = g.add %i, %5
+    %v.next:llvm<<4 x i64>> = g.add %v, %4
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %i.next, %3
+    g.br [probabilities=(0x04000000, 0x7c000000)] %c
+    > ^exit %9
+    > ^loop %9, %i.next, %v.next
+  ^exit(%10:state):
+    g.return
+    > ^abi_exit %10
+  ^abi_exit(%11:state):
+}

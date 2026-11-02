@@ -1,0 +1,45 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @neighbours(ptr, ptr, i32)
+declare i32 @kept_sum(ptr, i32)
+declare i8 @wrapping_sum(ptr, i32)
+}
+g = import generic
+func @neighbours {
+  ^entry(%0:state, %board:llvm<ptr>, %numbers:llvm<ptr>, %pos:llvm<i32>):
+    %1:llvm<i32> = g.iconst [20]
+    %2:llvm<i64> = g.iconst [4]
+    %up:llvm<i32> = g.add [flags=("nsw")] %pos, %1
+    %index:llvm<i64> = g.sext %up
+    %square.p:llvm<ptr> = g.ptr_add %board, %index
+    %square:llvm<i8>, %3:state = g.load [align=1] %square.p, %0
+    %offset:llvm<i64> = g.mul [flags=("nsw")] %index, %2
+    %number.p:llvm<ptr> = g.ptr_add %numbers, %offset
+    %number:llvm<i32>, %4:state = g.load [align=4] %number.p, %3
+    g.return
+    > ^exit %4, %number
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @kept_sum {
+  ^entry(%0:state, %board:llvm<ptr>, %pos:llvm<i32>):
+    %1:llvm<i32> = g.iconst [-1]
+    %left:llvm<i32> = g.add [flags=("nsw")] %pos, %1
+    %index:llvm<i64> = g.sext %left
+    %square.p:llvm<ptr> = g.ptr_add %board, %index
+    %2:state = g.store [align=1] %square.p, %pos, %0
+    g.return
+    > ^exit %2, %left
+  ^exit(%3:state, %4:llvm<i32>):
+}
+func @wrapping_sum {
+  ^entry(%0:state, %board:llvm<ptr>, %pos:llvm<i32>):
+    %1:llvm<i32> = g.iconst [1]
+    %right:llvm<i32> = g.add %pos, %1
+    %index:llvm<i64> = g.sext %right
+    %square.p:llvm<ptr> = g.ptr_add %board, %index
+    %square:llvm<i8>, %2:state = g.load [align=1] %square.p, %0
+    g.return
+    > ^exit %2, %square
+  ^exit(%3:state, %4:llvm<i8>):
+}

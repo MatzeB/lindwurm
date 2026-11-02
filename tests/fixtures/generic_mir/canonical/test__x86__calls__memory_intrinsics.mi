@@ -1,0 +1,32 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @_memcpy(ptr, ptr, i64)
+declare void @_memset(ptr, i8, i64)
+declare void @_memmove(ptr, ptr, i64)
+}
+g = import generic
+func @_memcpy {
+  ^entry(%0:state, %destination:llvm<ptr>, %source:llvm<ptr>, %length:llvm<i64>):
+    %1:llvm<i1> = g.iconst [0]
+    %2:state = g.builtin_call [callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %destination, %source, %length, %1, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @_memset {
+  ^entry(%0:state, %destination:llvm<ptr>, %value:llvm<i8>, %length:llvm<i64>):
+    %1:llvm<i1> = g.iconst [0]
+    %2:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %destination, %value, %length, %1, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @_memmove {
+  ^entry(%0:state, %destination:llvm<ptr>, %source:llvm<ptr>, %length:llvm<i64>):
+    %1:llvm<i1> = g.iconst [0]
+    %2:state = g.builtin_call [callee_name="llvm.memmove.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %destination, %source, %length, %1, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}

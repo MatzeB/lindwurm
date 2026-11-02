@@ -1,0 +1,200 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @matvec(ptr, ptr, ptr, ptr, ptr, i64) #0
+declare void @off_diagonal(ptr, ptr, ptr, i64) #0
+attributes #0 = { "target-cpu"="haswell" }
+}
+g = import generic
+func @matvec {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %rows:llvm<ptr>, %cols:llvm<ptr>, %vals:llvm<ptr>, %x:llvm<ptr>, %y:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<double> = g.poison
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [2]
+    %5:llvm<i64> = g.iconst [8]
+    %6:llvm<i64> = g.iconst [2]
+    %7:llvm<i64> = g.iconst [3]
+    %8:llvm<i64> = g.iconst [8]
+    %9:llvm<i64> = g.iconst [-4]
+    %10:llvm<i64> = g.iconst [2]
+    %11:llvm<i64> = g.iconst [-8]
+    %12:llvm<i64> = g.iconst [3]
+    %13:llvm<i64> = g.iconst [-2]
+    %14:llvm<i64> = g.iconst [1]
+    %15:llvm<i64> = g.iconst [8]
+    %16:llvm<i64> = g.iconst [4]
+    %17:llvm<i64> = g.iconst [8]
+    %18:llvm<i64> = g.iconst [0]
+    %19:llvm<i64> = g.iconst [1]
+    %20:llvm<i64> = g.iconst [4]
+    %21:llvm<i64> = g.iconst [4]
+    %22:llvm<i64> = g.iconst [8]
+    %23:llvm<i64> = g.iconst [8]
+    %24:llvm<i64> = g.iconst [4]
+    %25:state = g.arbitrary [state]
+    %scevgep:llvm<ptr> = g.ptr_add %cols, %24
+    %scevgep4:llvm<ptr> = g.ptr_add %vals, %23
+    g.br
+    > ^row %0, %2
+  ^row(%26:state, %i:llvm<i64>):
+    %gep.prep.0:llvm<i64> = g.mul [flags=("nsw")] %i, %22
+    %py:llvm<ptr> = g.ptr_add %y, %gep.prep.0
+    %start:llvm<double>, %27:state = g.load [align=8] %py, %26
+    %gep.prep.2:llvm<i64> = g.mul [flags=("nsw")] %i, %21
+    %plo:llvm<ptr> = g.ptr_add %rows, %gep.prep.2
+    %lo:llvm<i32>, %28:state = g.load [align=4] %plo, %26
+    %phi.addr:llvm<ptr> = g.ptr_add %plo, %20
+    %hi:llvm<i32>, %29:state = g.load [align=4] %phi.addr, %26
+    %nonempty:llvm<i1> = g.icmp [pred=$g.slt] %lo, %hi
+    %30:state = g.state_join %27:state, %28:state, %29:state
+    g.br [probabilities=(0x40000000, 0x40000000)] %nonempty
+    > ^entered %30
+    > ^latch %30, %start
+  ^entered(%31:state):
+    %wlo:llvm<i64> = g.sext %lo
+    %whi:llvm<i64> = g.sext %hi
+    %len:llvm<i64> = g.sub [flags=("nsw")] %whi, %wlo
+    %odd:llvm<i64> = g.and %len, %19
+    %even:llvm<i1> = g.icmp [pred=$g.eq] %odd, %18
+    g.br [probabilities=(0x40000000, 0x40000000)] %even
+    > ^join %31, %1, %wlo, %start
+    > ^remainder %31
+  ^remainder(%32:state):
+    %gep.prep.5:llvm<i64> = g.mul [flags=("nsw")] %wlo, %17
+    %v0:llvm<ptr> = g.ptr_add %vals, %gep.prep.5
+    %a0:llvm<double>, %33:state = g.load [align=8] %v0, %32
+    %gep.prep.7:llvm<i64> = g.mul [flags=("nsw")] %wlo, %16
+    %c0:llvm<ptr> = g.ptr_add %cols, %gep.prep.7
+    %j0:llvm<i32>, %34:state = g.load [align=4] %c0, %32
+    %wj0:llvm<i64> = g.sext %j0
+    %gep.prep.9:llvm<i64> = g.mul [flags=("nsw")] %wj0, %15
+    %x0:llvm<ptr> = g.ptr_add %x, %gep.prep.9
+    %b0:llvm<double>, %35:state = g.load [align=8] %x0, %32
+    %s0:llvm<double>, %36:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %a0, %b0, %start, %25
+    %k0:llvm<i64> = g.add [flags=("nsw")] %wlo, %14
+    %37:state = g.state_join %33:state, %34:state, %35:state
+    g.br
+    > ^join %37, %s0, %k0, %s0
+  ^join(%38:state, %exit.sum:llvm<double>, %k:llvm<i64>, %unrolled.sum:llvm<double>):
+    %back:llvm<i64> = g.sub [flags=("nsw")] %wlo, %whi
+    %short:llvm<i1> = g.icmp [pred=$g.ugt] %back, %13
+    g.br [probabilities=(0x40000000, 0x40000000)] %short
+    > ^latch %38, %exit.sum
+    > ^pairs.preheader %38
+  ^pairs.preheader(%39:state):
+    %lsr.cast:llvm<i64> = g.sext %hi
+    g.br
+    > ^pairs %39, %k, %unrolled.sum
+  ^pairs(%40:state, %kk:llvm<i64>, %sum:llvm<double>):
+    %lsr.shl3:llvm<i64> = g.shl %kk, %12
+    %scevgep6:llvm<ptr> = g.ptr_add %scevgep4, %lsr.shl3
+    %scevgep7:llvm<ptr> = g.ptr_add %scevgep6, %11
+    %a1:llvm<double>, %41:state = g.load [align=8] %scevgep7, %40
+    %lsr.shl1:llvm<i64> = g.shl %kk, %10
+    %scevgep2:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl1
+    %scevgep3:llvm<ptr> = g.ptr_add %scevgep2, %9
+    %j1:llvm<i32>, %42:state = g.load [align=4] %scevgep3, %40
+    %wj1:llvm<i64> = g.sext %j1
+    %gep.prep.15:llvm<i64> = g.mul [flags=("nsw")] %wj1, %8
+    %x1:llvm<ptr> = g.ptr_add %x, %gep.prep.15
+    %b1:llvm<double>, %43:state = g.load [align=8] %x1, %40
+    %s1:llvm<double>, %44:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %a1, %b1, %sum, %25
+    %lsr.shl2:llvm<i64> = g.shl %kk, %7
+    %scevgep5:llvm<ptr> = g.ptr_add %scevgep4, %lsr.shl2
+    %a2:llvm<double>, %45:state = g.load [align=8] %scevgep5, %40
+    %lsr.shl:llvm<i64> = g.shl %kk, %6
+    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl
+    %j2:llvm<i32>, %46:state = g.load [align=4] %scevgep1, %40
+    %wj2:llvm<i64> = g.sext %j2
+    %gep.prep.19:llvm<i64> = g.mul [flags=("nsw")] %wj2, %5
+    %x2:llvm<ptr> = g.ptr_add %x, %gep.prep.19
+    %b2:llvm<double>, %47:state = g.load [align=8] %x2, %40
+    %s2:llvm<double>, %48:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %a2, %b2, %s1, %25
+    %kk.next:llvm<i64> = g.add %kk, %4
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.cast, %kk.next
+    %49:state = g.state_join %41:state, %42:state, %43:state, %45:state, %46:state, %47:state
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^pairs.loopexit %49
+    > ^pairs %49, %kk.next, %s2
+  ^pairs.loopexit(%50:state):
+    g.br
+    > ^latch %50, %s2
+  ^latch(%51:state, %result:llvm<double>):
+    %52:state = g.store [align=8] %result, %py, %51
+    %i.next:llvm<i64> = g.add [flags=("nuw", "nsw")] %i, %3
+    %all:llvm<i1> = g.icmp [pred=$g.eq] %i.next, %n
+    g.br [probabilities=(0x04000000, 0x7c000000)] %all
+    > ^exit %52
+    > ^row %52, %i.next
+  ^exit(%53:state):
+    g.return
+    > ^abi_exit %53
+  ^abi_exit(%54:state):
+}
+func @off_diagonal {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %rows:llvm<ptr>, %vals:llvm<ptr>, %y:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<double> = g.fconst [0x0p+0]
+    %2:llvm<double> = g.fconst [0x0p+0]
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<i64> = g.iconst [8]
+    %6:llvm<i64> = g.iconst [1]
+    %7:llvm<i64> = g.iconst [3]
+    %8:llvm<i32> = g.iconst [1]
+    %9:llvm<i64> = g.iconst [4]
+    %10:llvm<i64> = g.iconst [8]
+    %11:llvm<i64> = g.iconst [4]
+    g.br
+    > ^row %0, %3
+  ^row(%12:state, %i:llvm<i64>):
+    %gep.prep.0:llvm<i64> = g.mul [flags=("nsw")] %i, %11
+    %plo:llvm<ptr> = g.ptr_add %rows, %gep.prep.0
+    %lo:llvm<i32>, %13:state = g.load [align=4] %plo, %12
+    %wlo:llvm<i64> = g.sext %lo
+    %gep.prep.2:llvm<i64> = g.mul [flags=("nsw")] %wlo, %10
+    %diagonal:llvm<ptr> = g.ptr_add %vals, %gep.prep.2
+    %d:llvm<double>, %14:state = g.load [align=8] %diagonal, %12
+    %phi.addr:llvm<ptr> = g.ptr_add %plo, %9
+    %hi:llvm<i32>, %15:state = g.load [align=4] %phi.addr, %12
+    %first:llvm<i32> = g.add [flags=("nsw")] %lo, %8
+    %nonempty:llvm<i1> = g.icmp [pred=$g.slt] %first, %hi
+    %16:state = g.state_join %13:state, %14:state, %15:state
+    g.br [probabilities=(0x40000000, 0x40000000)] %nonempty
+    > ^entered %16
+    > ^latch %16, %2
+  ^entered(%17:state):
+    %k0:llvm<i64> = g.sext %first
+    %whi:llvm<i64> = g.sext %hi
+    g.br
+    > ^entries %17, %k0, %1
+  ^entries(%18:state, %k:llvm<i64>, %sum:llvm<double>):
+    %lsr.shl:llvm<i64> = g.shl %k, %7
+    %scevgep:llvm<ptr> = g.ptr_add %vals, %lsr.shl
+    %v:llvm<double>, %19:state = g.load [align=8] %scevgep, %18
+    %s:llvm<double> = g.fadd %sum, %v
+    %k.next:llvm<i64> = g.add %k, %6
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %whi, %k.next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^entries.loopexit %19
+    > ^entries %19, %k.next, %s
+  ^entries.loopexit(%20:state):
+    g.br
+    > ^latch %20, %s
+  ^latch(%21:state, %total:llvm<double>):
+    %scaled:llvm<double> = g.fmul %total, %d
+    %gep.prep.7:llvm<i64> = g.mul [flags=("nsw")] %i, %5
+    %py:llvm<ptr> = g.ptr_add %y, %gep.prep.7
+    %22:state = g.store [align=8] %scaled, %py, %21
+    %i.next:llvm<i64> = g.add [flags=("nuw", "nsw")] %i, %4
+    %all:llvm<i1> = g.icmp [pred=$g.eq] %i.next, %n
+    g.br [probabilities=(0x04000000, 0x7c000000)] %all
+    > ^exit %22
+    > ^row %22, %i.next
+  ^exit(%23:state):
+    g.return
+    > ^abi_exit %23
+  ^abi_exit(%24:state):
+}

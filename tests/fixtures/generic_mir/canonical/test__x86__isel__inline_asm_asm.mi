@@ -1,0 +1,104 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@cell = global i32 5
+declare i32 @control_word()
+declare i32 @add_tied(i32, i32)
+declare i32 @fixed(i32, i32)
+declare i32 @modifier_immediate(i64)
+declare i64 @low_byte(i64)
+declare i32 @two_outputs(i32, i32)
+declare i32 @dollars()
+declare i64 @clobbers(i64, i64, i64)
+declare i32 @tied_memory()
+declare double @add_double(double, double)
+}
+g = import generic
+func @control_word {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [1]
+    %word:llvm<ptr> = g.alloca [align=2, allocated_type=llvm<i16>] %1
+    %2:state = g.inline_asm_call [argument_attributes=((Attribute(name="elementtype", argument=llvm<i16>, is_string=false))), asm_string=bytes("666e73746377202430"), constraints=bytes("3d2a6d2c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"void (ptr)">, side_effects=true] %word, %0
+    %old:llvm<i16>, %3:state = g.load %word, %2
+    %4:state = g.inline_asm_call [argument_attributes=((Attribute(name="elementtype", argument=llvm<i16>, is_string=false))), asm_string=bytes("666c646377202430"), constraints=bytes("2a6d2c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"void (ptr)">, side_effects=true] %word, %3
+    %result:llvm<i32> = g.zext %old
+    g.return
+    > ^exit %4, %result
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @add_tied {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %sum:llvm<i32>, %1:state = g.inline_asm_call [asm_string=bytes("6164646c2024322c202430"), constraints=bytes("3d722c302c722c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"i32 (i32, i32)">] %a, %b, %0
+    g.return
+    > ^exit %1, %sum
+  ^exit(%2:state, %3:llvm<i32>):
+}
+func @fixed {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %sum:llvm<i32>, %1:state = g.inline_asm_call [asm_string=bytes("6d6f766c20256563782c20256561780a096164646c20256564782c2025656178"), constraints=bytes("3d7b61787d2c7b63787d2c7b64787d2c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"i32 (i32, i32)">] %a, %b, %0
+    g.return
+    > ^exit %1, %sum
+  ^exit(%2:state, %3:llvm<i32>):
+}
+func @modifier_immediate {
+  ^entry(%0:state, %a:llvm<i64>):
+    %1:llvm<i32> = g.iconst [3]
+    %shifted:llvm<i32>, %2:state = g.inline_asm_call [asm_string=bytes("6d6f766c20247b313a6b7d2c2024300a0973686c6c2024322c202430"), constraints=bytes("3d722c722c692c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"i32 (i64, i32)">] %a, %1, %0
+    g.return
+    > ^exit %2, %shifted
+  ^exit(%3:state, %4:llvm<i32>):
+}
+func @low_byte {
+  ^entry(%0:state, %a:llvm<i64>):
+    %byte:llvm<i64>, %1:state = g.inline_asm_call [asm_string=bytes("6d6f767a626c20247b313a627d2c20247b303a6b7d"), constraints=bytes("3d722c722c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"i64 (i64)">] %a, %0
+    g.return
+    > ^exit %1, %byte
+  ^exit(%2:state, %3:llvm<i64>):
+}
+func @two_outputs {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %1:llvm<i32> = g.iconst [10]
+    %pair:llvm<{ i32, i32 }>, %2:state = g.inline_asm_call [asm_string=bytes("6d6f766c2024322c2024300a096d6f766c2024332c202431"), constraints=bytes("3d722c3d722c722c722c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"{ i32, i32 } (i32, i32)">] %a, %b, %0
+    %first:llvm<i32> = g.extract_value [indices=(0)] %pair
+    %second:llvm<i32> = g.extract_value [indices=(1)] %pair
+    %scaled:llvm<i32> = g.mul %first, %1
+    %result:llvm<i32> = g.add %scaled, %second
+    g.return
+    > ^exit %2, %result
+  ^exit(%3:state, %4:llvm<i32>):
+}
+func @dollars {
+  ^entry(%0:state):
+    %five:llvm<i32>, %1:state = g.inline_asm_call [asm_string=bytes("6d6f766c202424352c202430"), constraints=bytes("3d722c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"i32 ()">] %0
+    %seven:llvm<i32>, %2:state = g.inline_asm_call [asm_string=bytes("24286d6f766c202424372c202430247c6d6f762024302c20372429"), constraints=bytes("3d722c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"i32 ()">] %1
+    %result:llvm<i32> = g.add %five, %seven
+    g.return
+    > ^exit %2, %result
+  ^exit(%3:state, %4:llvm<i32>):
+}
+func @clobbers {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>):
+    %1:state = g.inline_asm_call [asm_string=bytes(""), constraints=bytes("7e7b7262787d2c7e7b7263787d2c7e7b7264787d2c7e7b7273697d2c7e7b7264697d2c7e7b7262707d2c7e7b72387d2c7e7b72397d2c7e7b7231307d2c7e7b7231317d2c7e7b7231327d2c7e7b7231337d2c7e7b7231347d2c7e7b7231357d2c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"void ()">, side_effects=true] %0
+    %ab:llvm<i64>, %2:state = g.inline_asm_call [asm_string=bytes("696d756c712024322c202430"), constraints=bytes("3d722c302c722c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"i64 (i64, i64)">, side_effects=true] %a, %b, %1
+    %result:llvm<i64> = g.add %ab, %c
+    g.return
+    > ^exit %2, %result
+  ^exit(%3:state, %4:llvm<i64>):
+}
+func @tied_memory {
+  ^entry(%0:state):
+    %cell:llvm<ptr> = g.global [@cell]
+    %old:llvm<i32>, %1:state = g.load %cell, %0
+    %2:state = g.inline_asm_call [argument_attributes=((Attribute(name="elementtype", argument=llvm<i32>, is_string=false)), ()), asm_string=bytes("6164646c202424312c202430"), constraints=bytes("3d2a6d2c302c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"void (ptr, i32)">, side_effects=true] %cell, %old, %1
+    %new:llvm<i32>, %3:state = g.load %cell, %2
+    g.return
+    > ^exit %3, %new
+  ^exit(%4:state, %5:llvm<i32>):
+}
+func @add_double {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %sum:llvm<double>, %1:state = g.inline_asm_call [asm_string=bytes("61646473642024322c202430"), constraints=bytes("3d782c302c782c7e7b646972666c61677d2c7e7b667073727d2c7e7b666c6167737d"), function_type=llvm<"double (double, double)">] %a, %b, %0
+    g.return
+    > ^exit %1, %sum
+  ^exit(%2:state, %3:llvm<double>):
+}

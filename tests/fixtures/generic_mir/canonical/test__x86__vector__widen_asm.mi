@@ -1,0 +1,172 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @sext_v16i16_i64_avx2(ptr, ptr) #0
+declare void @zext_v16i16_i64_avx2(ptr, ptr) #0
+declare void @sext_v8i16_i64_avx2(ptr, ptr) #0
+declare void @sext_v32i8_i32_avx2(ptr, ptr) #0
+declare void @zext_v32i8_i64_avx2(ptr, ptr) #0
+declare void @sext_v16i16_i32_avx2(ptr, ptr) #0
+declare void @zext_add_v16i16_i64_avx2(ptr, ptr) #0
+declare void @sext_add_v32i8_i64_avx2(ptr, ptr) #0
+declare void @both_v16i16_i64_avx2(ptr, ptr, ptr) #0
+declare void @copy_v16i16_i64_avx2(ptr, ptr, ptr) #0
+declare i64 @dot40_avx2(ptr, ptr) #0
+declare void @sext_v16i16_i64_sse41(ptr, ptr) #1
+declare void @zext_add_v16i16_i64_sse41(ptr, ptr) #1
+attributes #0 = { nounwind "target-features"="+avx2" }
+attributes #1 = { nounwind "target-features"="+sse4.1" }
+}
+g = import generic
+func @sext_v16i16_i64_avx2 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %s:llvm<ptr>, %d:llvm<ptr>):
+    %a:llvm<<16 x i16>>, %1:state = g.load [align=1] %s, %0
+    %w:llvm<<16 x i64>> = g.sext %a
+    %2:state = g.store [align=1] %w, %d, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @zext_v16i16_i64_avx2 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %s:llvm<ptr>, %d:llvm<ptr>):
+    %a:llvm<<16 x i16>>, %1:state = g.load [align=1] %s, %0
+    %w:llvm<<16 x i64>> = g.zext %a
+    %2:state = g.store [align=1] %w, %d, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @sext_v8i16_i64_avx2 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %s:llvm<ptr>, %d:llvm<ptr>):
+    %a:llvm<<8 x i16>>, %1:state = g.load [align=1] %s, %0
+    %w:llvm<<8 x i64>> = g.sext %a
+    %2:state = g.store [align=1] %w, %d, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @sext_v32i8_i32_avx2 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %s:llvm<ptr>, %d:llvm<ptr>):
+    %a:llvm<<32 x i8>>, %1:state = g.load [align=1] %s, %0
+    %w:llvm<<32 x i32>> = g.sext %a
+    %2:state = g.store [align=1] %w, %d, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @zext_v32i8_i64_avx2 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %s:llvm<ptr>, %d:llvm<ptr>):
+    %a:llvm<<32 x i8>>, %1:state = g.load [align=1] %s, %0
+    %w:llvm<<32 x i64>> = g.zext %a
+    %2:state = g.store [align=1] %w, %d, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @sext_v16i16_i32_avx2 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %s:llvm<ptr>, %d:llvm<ptr>):
+    %a:llvm<<16 x i16>>, %1:state = g.load [align=1] %s, %0
+    %w:llvm<<16 x i32>> = g.sext %a
+    %2:state = g.store [align=1] %w, %d, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @zext_add_v16i16_i64_avx2 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %s:llvm<ptr>, %d:llvm<ptr>):
+    %a:llvm<<16 x i16>>, %1:state = g.load [align=1] %s, %0
+    %b:llvm<<16 x i16>> = g.add %a, %a
+    %w:llvm<<16 x i64>> = g.zext %b
+    %2:state = g.store [align=1] %w, %d, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @sext_add_v32i8_i64_avx2 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %s:llvm<ptr>, %d:llvm<ptr>):
+    %a:llvm<<32 x i8>>, %1:state = g.load [align=1] %s, %0
+    %b:llvm<<32 x i8>> = g.add %a, %a
+    %w:llvm<<32 x i64>> = g.sext %b
+    %2:state = g.store [align=1] %w, %d, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @both_v16i16_i64_avx2 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %s:llvm<ptr>, %d:llvm<ptr>, %e:llvm<ptr>):
+    %a:llvm<<16 x i16>>, %1:state = g.load [align=2] %s, %0
+    %w:llvm<<16 x i64>> = g.sext %a
+    %z:llvm<<16 x i64>> = g.zext %a
+    %2:state = g.store [align=8] %w, %d, %1
+    %3:state = g.store [align=8] %z, %e, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+func @copy_v16i16_i64_avx2 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %s:llvm<ptr>, %d:llvm<ptr>, %e:llvm<ptr>):
+    %a:llvm<<16 x i16>>, %1:state = g.load [align=2] %s, %0
+    %w:llvm<<16 x i64>> = g.sext %a
+    %2:state = g.store [align=8] %w, %d, %1
+    %3:state = g.store [align=2] %a, %e, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+func @dot40_avx2 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %wt:llvm<ptr>, %dp:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [64]
+    %2:llvm<i64> = g.iconst [64]
+    %a:llvm<<32 x i16>>, %3:state = g.load [align=2] %wt, %0
+    %b:llvm<<32 x i16>>, %4:state = g.load [align=2] %dp, %0
+    %sa:llvm<<32 x i64>> = g.sext %a
+    %sb:llvm<<32 x i64>> = g.sext %b
+    %m:llvm<<32 x i64>> = g.mul [flags=("nsw")] %sa, %sb
+    %r:llvm<i64>, %5:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v32i64", function_type=llvm<"i64 (<32 x i64>)">] %m, %9
+    %wt8:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %wt, %2
+    %dp8:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %dp, %1
+    %c:llvm<<8 x i16>>, %6:state = g.load [align=2] %wt8, %5
+    %d:llvm<<8 x i16>>, %7:state = g.load [align=2] %dp8, %5
+    %sc:llvm<<8 x i64>> = g.sext %c
+    %sd:llvm<<8 x i64>> = g.sext %d
+    %n:llvm<<8 x i64>> = g.mul [flags=("nsw")] %sc, %sd
+    %q:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v8i64", function_type=llvm<"i64 (<8 x i64>)">] %n, %10
+    %t:llvm<i64> = g.add %r, %q
+    %9:state = g.state_join %3:state, %4:state
+    %10:state = g.state_join %6:state, %7:state
+    g.return
+    > ^exit %8, %t
+  ^exit(%11:state, %12:llvm<i64>):
+}
+func @sext_v16i16_i64_sse41 {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %s:llvm<ptr>, %d:llvm<ptr>):
+    %a:llvm<<16 x i16>>, %1:state = g.load [align=1] %s, %0
+    %w:llvm<<16 x i64>> = g.sext %a
+    %2:state = g.store [align=1] %w, %d, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @zext_add_v16i16_i64_sse41 {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %s:llvm<ptr>, %d:llvm<ptr>):
+    %a:llvm<<16 x i16>>, %1:state = g.load [align=1] %s, %0
+    %b:llvm<<16 x i16>> = g.add %a, %a
+    %w:llvm<<16 x i64>> = g.zext %b
+    %2:state = g.store [align=1] %w, %d, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}

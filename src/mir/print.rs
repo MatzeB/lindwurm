@@ -73,9 +73,16 @@ fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -
             ];
             let mut entries: Vec<_> = source.attributes.iter().collect();
             entries.sort_by_key(|(k, _)| {
-                SYMBOL_ORDER.iter().position(|o| o == &k.as_str()).unwrap_or(SYMBOL_ORDER.len())
+                SYMBOL_ORDER
+                    .iter()
+                    .position(|o| o == &k.as_str())
+                    .unwrap_or(SYMBOL_ORDER.len())
             });
-            attrs.extend(entries.iter().map(|(k, v)| format!("{k}={}", format_data(v))));
+            attrs.extend(
+                entries
+                    .iter()
+                    .map(|(k, v)| format!("{k}={}", format_data(v))),
+            );
         }
         GenericProps::Arbitrary(arbitrary) if arbitrary.register_class.is_none() => {
             return vec!["state".into()];
@@ -116,13 +123,20 @@ fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -
                 _ => true,
             });
             fields.sort_by_key(|(name, _)| *name);
-            if let GenericProps::Call(_) | GenericProps::BuiltinCall(_) | GenericProps::InlineAsmCall(_) = generic {
+            if let GenericProps::Call(_)
+            | GenericProps::BuiltinCall(_)
+            | GenericProps::InlineAsmCall(_) = generic
+            {
                 fields.retain(|(name, value)| {
                     *name != "argument_attributes"
                         || matches!(value, DataValue::Tuple(items) if items.iter().any(|i| !matches!(i, DataValue::Tuple(t) if t.is_empty())))
                 });
             }
-            attrs.extend(fields.iter().map(|(k, v)| format!("{k}={}", format_data(v))));
+            attrs.extend(
+                fields
+                    .iter()
+                    .map(|(k, v)| format!("{k}={}", format_data(v))),
+            );
             if let GenericProps::Select(select) = generic
                 && let Some(probabilities) = &select.probabilities
             {
@@ -351,8 +365,13 @@ pub fn print_file(module: &Module) -> String {
     );
     if !module.data_blocks.is_empty() {
         out.push_str("data {\n");
+        let functions: String = module
+            .functions
+            .iter()
+            .map(|f| print_function(&module.context, f))
+            .collect();
         for block in &module.data_blocks {
-            out.push_str(&block.text);
+            out.push_str(&prune_declarations(&block.text, &functions));
         }
         out.push_str("}\n");
     }
@@ -367,4 +386,73 @@ pub fn print_file(module: &Module) -> String {
         out.push_str(&print_function(&module.context, f));
     }
     out
+}
+
+/// Interim stand-in for Python's data closure: keeps only definitions (`declare`, globals,
+/// aliases, comdats, attribute groups) reachable from the MIR functions through other kept lines.
+fn prune_declarations(text: &str, functions: &str) -> String {
+    let name_char = |c: char| c.is_alphanumeric() || "._$-".contains(c);
+    let mentions = |haystack: &str, sigil: char, name: &str| {
+        let needle = format!("{sigil}{name}");
+        haystack.match_indices(&needle).any(|(i, _)| {
+            needle.ends_with('"') || !haystack[i + needle.len()..].starts_with(name_char)
+        })
+    };
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    // (sigil, name) each definition line defines; None for lines that are always kept.
+    let defines: Vec<Option<(char, String)>> = lines
+        .iter()
+        .map(|line| {
+            let (sigil, rest) = if let Some(rest) = line.strip_prefix("declare ") {
+                ('@', &rest[rest.find('@')? + 1..])
+            } else if let Some(rest) = line.strip_prefix("attributes #") {
+                ('#', rest)
+            } else if let Some(rest) = line.strip_prefix(['@', '$']) {
+                (line.chars().next()?, rest)
+            } else {
+                return None;
+            };
+            let name: String = if let Some(quoted) = rest.strip_prefix('"') {
+                format!("\"{}\"", &quoted[..quoted.find('"')?])
+            } else {
+                rest.chars().take_while(|&c| name_char(c)).collect()
+            };
+            (!name.is_empty()).then_some((sigil, name))
+        })
+        .collect();
+    let mut keep: Vec<bool> = defines.iter().map(Option::is_none).collect();
+    loop {
+        let mut changed = false;
+        for (i, define) in defines.iter().enumerate() {
+            let Some((sigil, name)) = define else {
+                continue;
+            };
+            if keep[i] {
+                continue;
+            }
+            let used = mentions(functions, *sigil, name)
+                // A trailing bare `comdat` names the comdat of the same name.
+                || (*sigil == '$'
+                    && lines.iter().enumerate().any(|(j, line)| {
+                        keep[j]
+                            && (line.trim_end().ends_with(" comdat") || line.contains(", comdat"))
+                            && defines[j].as_ref().is_some_and(|d| d.0 == '@' && d.1 == *name)
+                    }))
+                || lines.iter().enumerate().any(|(j, line)| {
+                    j != i && keep[j] && mentions(line, *sigil, name)
+                });
+            if used {
+                keep[i] = true;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    lines
+        .iter()
+        .zip(&keep)
+        .filter_map(|(line, &k)| k.then_some(*line))
+        .collect()
 }

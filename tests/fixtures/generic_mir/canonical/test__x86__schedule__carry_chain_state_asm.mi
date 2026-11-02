@@ -1,0 +1,22 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @montmul(ptr, ptr)
+declare i1 @load_then_calls(ptr, ptr)
+}
+g = import generic
+func @load_then_calls {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i128> = g.iconst [0]
+    %montmul:llvm<ptr> = g.global [@montmul]
+    %2:llvm<i128> = g.iconst [79228162509652651575116562433]
+    %a:llvm<i64>, %3:state = g.load [align=8] %p, %0
+    %b:llvm<i128> = g.zext %a
+    %s:llvm<i128> = g.add %b, %2
+    %4:state = g.call [function_type=llvm<"void (ptr, ptr)">] %montmul, %p, %q, %3
+    %5:state = g.call [function_type=llvm<"void (ptr, ptr)">] %montmul, %q, %p, %4
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %s, %1
+    g.return
+    > ^exit %5, %c
+  ^exit(%6:state, %7:llvm<i1>):
+}

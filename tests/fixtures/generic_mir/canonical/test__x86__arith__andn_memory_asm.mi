@@ -1,0 +1,71 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @loaded64(ptr, i64) #0
+declare i32 @loaded32(ptr, i32) #0
+declare i64 @both_loaded(ptr, ptr, i64) #0
+declare i64 @shared(ptr, i64) #0
+declare i16 @narrow(ptr, i16) #0
+attributes #0 = { "target-features"="+bmi" }
+}
+g = import generic
+func @loaded64 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %p:llvm<ptr>, %y:llvm<i64>):
+    %1:llvm<i64> = g.iconst [-1]
+    %x:llvm<i64>, %2:state = g.load [align=8] %p, %0
+    %not:llvm<i64> = g.xor %y, %1
+    %r:llvm<i64> = g.and %x, %not
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+func @loaded32 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %p:llvm<ptr>, %y:llvm<i32>):
+    %1:llvm<i32> = g.iconst [-1]
+    %x:llvm<i32>, %2:state = g.load [align=4] %p, %0
+    %not:llvm<i32> = g.xor %y, %1
+    %r:llvm<i32> = g.and %not, %x
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+func @both_loaded {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %i:llvm<i64>):
+    %1:llvm<i64> = g.iconst [-1]
+    %pi:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i64>] %p, %i
+    %qi:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i64>] %q, %i
+    %x:llvm<i64>, %2:state = g.load [align=8] %pi, %0
+    %y:llvm<i64>, %3:state = g.load [align=8] %qi, %0
+    %not:llvm<i64> = g.xor %y, %1
+    %r:llvm<i64> = g.and %x, %not
+    %4:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<i64>):
+}
+func @shared {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %p:llvm<ptr>, %y:llvm<i64>):
+    %1:llvm<i64> = g.iconst [-1]
+    %x:llvm<i64>, %2:state = g.load [align=8] %p, %0
+    %not:llvm<i64> = g.xor %y, %1
+    %r:llvm<i64> = g.and %x, %not
+    %s:llvm<i64> = g.add %r, %x
+    g.return
+    > ^exit %2, %s
+  ^exit(%3:state, %4:llvm<i64>):
+}
+func @narrow {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %p:llvm<ptr>, %y:llvm<i16>):
+    %1:llvm<i16> = g.iconst [-1]
+    %x:llvm<i16>, %2:state = g.load [align=2] %p, %0
+    %not:llvm<i16> = g.xor %y, %1
+    %r:llvm<i16> = g.and %x, %not
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i16>):
+}

@@ -1,0 +1,201 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @smin_8i16(ptr, ptr, ptr) "target-features"=""
+declare void @smax_8i16(ptr, ptr, ptr) "target-features"=""
+declare void @umin_16i8(ptr, ptr, ptr) "target-features"=""
+declare void @umax_16i8(ptr, ptr, ptr) "target-features"=""
+declare void @smin_16i8(ptr, ptr, ptr) "target-features"="+sse4.1"
+declare void @smax_4i32(ptr, ptr, ptr) "target-features"="+sse4.1"
+declare void @umin_8i16(ptr, ptr, ptr) "target-features"="+sse4.1"
+declare void @umax_4i32(ptr, ptr, ptr) "target-features"="+sse4.1"
+declare void @smin_8i32(ptr, ptr, ptr) "target-features"="+avx2"
+declare void @umax_16i16(ptr, ptr, ptr) "target-features"="+avx2"
+declare void @smin_4i32(ptr, ptr, ptr) "target-features"=""
+declare void @umax_2i64(ptr, ptr, ptr) "target-features"="+sse4.2"
+declare i16 @reduce_smin_8i16(ptr) "target-features"=""
+declare i32 @reduce_smax_8i32(ptr) "target-features"="+avx2"
+declare i8 @reduce_umin_16i8(ptr) "target-features"=""
+declare i16 @reduce_umax_8i16(ptr) "target-features"="+sse4.1"
+}
+g = import generic
+func @smin_8i16 {
+  attributes "target-features"=""
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<8 x i16>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<8 x i16>>, %2:state = g.load [align=1] %q, %0
+    %v:llvm<<8 x i16>>, %3:state = g.builtin_call [callee_name="llvm.smin.v8i16", function_type=llvm<"<8 x i16> (<8 x i16>, <8 x i16>)">] %a, %b, %5
+    %4:state = g.store [align=1] %v, %out, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @smax_8i16 {
+  attributes "target-features"=""
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<8 x i16>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<8 x i16>>, %2:state = g.load [align=1] %q, %0
+    %v:llvm<<8 x i16>>, %3:state = g.builtin_call [callee_name="llvm.smax.v8i16", function_type=llvm<"<8 x i16> (<8 x i16>, <8 x i16>)">] %a, %b, %5
+    %4:state = g.store [align=1] %v, %out, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @umin_16i8 {
+  attributes "target-features"=""
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<16 x i8>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<16 x i8>>, %2:state = g.load [align=1] %q, %0
+    %v:llvm<<16 x i8>>, %3:state = g.builtin_call [callee_name="llvm.umin.v16i8", function_type=llvm<"<16 x i8> (<16 x i8>, <16 x i8>)">] %a, %b, %5
+    %4:state = g.store [align=1] %v, %out, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @umax_16i8 {
+  attributes "target-features"=""
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<16 x i8>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<16 x i8>>, %2:state = g.load [align=1] %q, %0
+    %v:llvm<<16 x i8>>, %3:state = g.builtin_call [callee_name="llvm.umax.v16i8", function_type=llvm<"<16 x i8> (<16 x i8>, <16 x i8>)">] %a, %b, %5
+    %4:state = g.store [align=1] %v, %out, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @smin_16i8 {
+  attributes "target-features"="+sse4.1"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<16 x i8>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<16 x i8>>, %2:state = g.load [align=1] %q, %0
+    %v:llvm<<16 x i8>>, %3:state = g.builtin_call [callee_name="llvm.smin.v16i8", function_type=llvm<"<16 x i8> (<16 x i8>, <16 x i8>)">] %a, %b, %5
+    %4:state = g.store [align=1] %v, %out, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @smax_4i32 {
+  attributes "target-features"="+sse4.1"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<4 x i32>>, %2:state = g.load [align=1] %q, %0
+    %v:llvm<<4 x i32>>, %3:state = g.builtin_call [callee_name="llvm.smax.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>)">] %a, %b, %5
+    %4:state = g.store [align=1] %v, %out, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @umin_8i16 {
+  attributes "target-features"="+sse4.1"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<8 x i16>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<8 x i16>>, %2:state = g.load [align=1] %q, %0
+    %v:llvm<<8 x i16>>, %3:state = g.builtin_call [callee_name="llvm.umin.v8i16", function_type=llvm<"<8 x i16> (<8 x i16>, <8 x i16>)">] %a, %b, %5
+    %4:state = g.store [align=1] %v, %out, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @umax_4i32 {
+  attributes "target-features"="+sse4.1"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<4 x i32>>, %2:state = g.load [align=1] %q, %0
+    %v:llvm<<4 x i32>>, %3:state = g.builtin_call [callee_name="llvm.umax.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>)">] %a, %b, %5
+    %4:state = g.store [align=1] %v, %out, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @smin_8i32 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<8 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<8 x i32>>, %2:state = g.load [align=1] %q, %0
+    %v:llvm<<8 x i32>>, %3:state = g.builtin_call [callee_name="llvm.smin.v8i32", function_type=llvm<"<8 x i32> (<8 x i32>, <8 x i32>)">] %a, %b, %5
+    %4:state = g.store [align=1] %v, %out, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @umax_16i16 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<16 x i16>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<16 x i16>>, %2:state = g.load [align=1] %q, %0
+    %v:llvm<<16 x i16>>, %3:state = g.builtin_call [callee_name="llvm.umax.v16i16", function_type=llvm<"<16 x i16> (<16 x i16>, <16 x i16>)">] %a, %b, %5
+    %4:state = g.store [align=1] %v, %out, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @smin_4i32 {
+  attributes "target-features"=""
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<4 x i32>>, %2:state = g.load [align=1] %q, %0
+    %v:llvm<<4 x i32>>, %3:state = g.builtin_call [callee_name="llvm.smin.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>)">] %a, %b, %5
+    %4:state = g.store [align=1] %v, %out, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @umax_2i64 {
+  attributes "target-features"="+sse4.2"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<2 x i64>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<2 x i64>>, %2:state = g.load [align=1] %q, %0
+    %v:llvm<<2 x i64>>, %3:state = g.builtin_call [callee_name="llvm.umax.v2i64", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %a, %b, %5
+    %4:state = g.store [align=1] %v, %out, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @reduce_smin_8i16 {
+  attributes "target-features"=""
+  ^entry(%0:state, %p:llvm<ptr>):
+    %a:llvm<<8 x i16>>, %1:state = g.load [align=1] %p, %0
+    %v:llvm<i16>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.smin.v8i16", function_type=llvm<"i16 (<8 x i16>)">] %a, %1
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<i16>):
+}
+func @reduce_smax_8i32 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %a:llvm<<8 x i32>>, %1:state = g.load [align=1] %p, %0
+    %v:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.smax.v8i32", function_type=llvm<"i32 (<8 x i32>)">] %a, %1
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<i32>):
+}
+func @reduce_umin_16i8 {
+  attributes "target-features"=""
+  ^entry(%0:state, %p:llvm<ptr>):
+    %a:llvm<<16 x i8>>, %1:state = g.load [align=1] %p, %0
+    %v:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.umin.v16i8", function_type=llvm<"i8 (<16 x i8>)">] %a, %1
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<i8>):
+}
+func @reduce_umax_8i16 {
+  attributes "target-features"="+sse4.1"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %a:llvm<<8 x i16>>, %1:state = g.load [align=1] %p, %0
+    %v:llvm<i16>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.umax.v8i16", function_type=llvm<"i16 (<8 x i16>)">] %a, %1
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<i16>):
+}

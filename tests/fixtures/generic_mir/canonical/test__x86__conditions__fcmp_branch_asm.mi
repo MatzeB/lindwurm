@@ -1,0 +1,288 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @br_oeq(double, double)
+declare i32 @br_ogt(double, double)
+declare i32 @br_oge(double, double)
+declare i32 @br_olt(double, double)
+declare i32 @br_ole(double, double)
+declare i32 @br_one(double, double)
+declare i32 @br_ord(double, double)
+declare i32 @br_ueq(double, double)
+declare i32 @br_ugt(double, double)
+declare i32 @br_uge(double, double)
+declare i32 @br_ult(double, double)
+declare i32 @br_ule(double, double)
+declare i32 @br_une(double, double)
+declare i32 @br_uno(double, double)
+declare i64 @select_olt(float, float, i64, i64)
+declare i64 @select_oeq(double, double, i64, i64)
+declare i64 @select_une(double, double, i64, i64)
+declare i32 @value_oeq(double, double)
+declare i32 @value_une(double, double)
+}
+g = import generic
+func @br_oeq {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %1:llvm<i32> = g.iconst [2]
+    %2:llvm<i32> = g.iconst [1]
+    %c:llvm<i1> = g.fcmp [pred=$g.oeq] %a, %b
+    g.br [probabilities=(0x50000000, 0x30000000)] %c
+    > ^yes %0
+    > ^no %0
+  ^yes(%3:state):
+    g.return
+    > ^exit %3, %2
+  ^no(%4:state):
+    g.return
+    > ^exit %4, %1
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @br_ogt {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %1:llvm<i32> = g.iconst [2]
+    %2:llvm<i32> = g.iconst [1]
+    %c:llvm<i1> = g.fcmp [pred=$g.ogt] %a, %b
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^yes %0
+    > ^no %0
+  ^yes(%3:state):
+    g.return
+    > ^exit %3, %2
+  ^no(%4:state):
+    g.return
+    > ^exit %4, %1
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @br_oge {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %1:llvm<i32> = g.iconst [2]
+    %2:llvm<i32> = g.iconst [1]
+    %c:llvm<i1> = g.fcmp [pred=$g.oge] %a, %b
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^yes %0
+    > ^no %0
+  ^yes(%3:state):
+    g.return
+    > ^exit %3, %2
+  ^no(%4:state):
+    g.return
+    > ^exit %4, %1
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @br_olt {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %1:llvm<i32> = g.iconst [2]
+    %2:llvm<i32> = g.iconst [1]
+    %c:llvm<i1> = g.fcmp [pred=$g.olt] %a, %b
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^yes %0
+    > ^no %0
+  ^yes(%3:state):
+    g.return
+    > ^exit %3, %2
+  ^no(%4:state):
+    g.return
+    > ^exit %4, %1
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @br_ole {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %1:llvm<i32> = g.iconst [2]
+    %2:llvm<i32> = g.iconst [1]
+    %c:llvm<i1> = g.fcmp [pred=$g.ole] %a, %b
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^yes %0
+    > ^no %0
+  ^yes(%3:state):
+    g.return
+    > ^exit %3, %2
+  ^no(%4:state):
+    g.return
+    > ^exit %4, %1
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @br_one {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %1:llvm<i32> = g.iconst [2]
+    %2:llvm<i32> = g.iconst [1]
+    %c:llvm<i1> = g.fcmp [pred=$g.one] %a, %b
+    g.br [probabilities=(0x50000000, 0x30000000)] %c
+    > ^yes %0
+    > ^no %0
+  ^yes(%3:state):
+    g.return
+    > ^exit %3, %2
+  ^no(%4:state):
+    g.return
+    > ^exit %4, %1
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @br_ord {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %1:llvm<i32> = g.iconst [2]
+    %2:llvm<i32> = g.iconst [1]
+    %c:llvm<i1> = g.fcmp [pred=$g.ord] %a, %b
+    g.br [probabilities=(0x7ffff800, 0x00000800)] %c
+    > ^yes %0
+    > ^no %0
+  ^yes(%3:state):
+    g.return
+    > ^exit %3, %2
+  ^no(%4:state):
+    g.return
+    > ^exit %4, %1
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @br_ueq {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %1:llvm<i32> = g.iconst [2]
+    %2:llvm<i32> = g.iconst [1]
+    %c:llvm<i1> = g.fcmp [pred=$g.ueq] %a, %b
+    g.br [probabilities=(0x30000000, 0x50000000)] %c
+    > ^yes %0
+    > ^no %0
+  ^yes(%3:state):
+    g.return
+    > ^exit %3, %2
+  ^no(%4:state):
+    g.return
+    > ^exit %4, %1
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @br_ugt {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %1:llvm<i32> = g.iconst [2]
+    %2:llvm<i32> = g.iconst [1]
+    %c:llvm<i1> = g.fcmp [pred=$g.ugt] %a, %b
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^yes %0
+    > ^no %0
+  ^yes(%3:state):
+    g.return
+    > ^exit %3, %2
+  ^no(%4:state):
+    g.return
+    > ^exit %4, %1
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @br_uge {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %1:llvm<i32> = g.iconst [2]
+    %2:llvm<i32> = g.iconst [1]
+    %c:llvm<i1> = g.fcmp [pred=$g.uge] %a, %b
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^yes %0
+    > ^no %0
+  ^yes(%3:state):
+    g.return
+    > ^exit %3, %2
+  ^no(%4:state):
+    g.return
+    > ^exit %4, %1
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @br_ult {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %1:llvm<i32> = g.iconst [2]
+    %2:llvm<i32> = g.iconst [1]
+    %c:llvm<i1> = g.fcmp [pred=$g.ult] %a, %b
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^yes %0
+    > ^no %0
+  ^yes(%3:state):
+    g.return
+    > ^exit %3, %2
+  ^no(%4:state):
+    g.return
+    > ^exit %4, %1
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @br_ule {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %1:llvm<i32> = g.iconst [2]
+    %2:llvm<i32> = g.iconst [1]
+    %c:llvm<i1> = g.fcmp [pred=$g.ule] %a, %b
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^yes %0
+    > ^no %0
+  ^yes(%3:state):
+    g.return
+    > ^exit %3, %2
+  ^no(%4:state):
+    g.return
+    > ^exit %4, %1
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @br_une {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %1:llvm<i32> = g.iconst [2]
+    %2:llvm<i32> = g.iconst [1]
+    %c:llvm<i1> = g.fcmp [pred=$g.une] %a, %b
+    g.br [probabilities=(0x50000000, 0x30000000)] %c
+    > ^yes %0
+    > ^no %0
+  ^yes(%3:state):
+    g.return
+    > ^exit %3, %2
+  ^no(%4:state):
+    g.return
+    > ^exit %4, %1
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @br_uno {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %1:llvm<i32> = g.iconst [2]
+    %2:llvm<i32> = g.iconst [1]
+    %c:llvm<i1> = g.fcmp [pred=$g.uno] %a, %b
+    g.br [probabilities=(0x00000800, 0x7ffff800)] %c
+    > ^yes %0
+    > ^no %0
+  ^yes(%3:state):
+    g.return
+    > ^exit %3, %2
+  ^no(%4:state):
+    g.return
+    > ^exit %4, %1
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @select_olt {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>, %x:llvm<i64>, %y:llvm<i64>):
+    %c:llvm<i1> = g.fcmp [pred=$g.olt] %a, %b
+    %r:llvm<i64> = g.select %c, %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+func @select_oeq {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %x:llvm<i64>, %y:llvm<i64>):
+    %c:llvm<i1> = g.fcmp [pred=$g.oeq] %a, %b
+    %r:llvm<i64> = g.select [probabilities=(0x50000000, 0x30000000)] %c, %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+func @select_une {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %x:llvm<i64>, %y:llvm<i64>):
+    %c:llvm<i1> = g.fcmp [pred=$g.une] %a, %b
+    %r:llvm<i64> = g.select [probabilities=(0x50000000, 0x30000000)] %c, %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+func @value_oeq {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %c:llvm<i1> = g.fcmp [pred=$g.oeq] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+func @value_une {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %c:llvm<i1> = g.fcmp [pred=$g.une] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}

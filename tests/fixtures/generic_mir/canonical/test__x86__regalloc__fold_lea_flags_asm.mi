@@ -1,0 +1,56 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @count(ptr, i64)
+declare i64 @lea_flags_from_predecessor(ptr, i64, i64, i64, i64, i64, i64)
+}
+g = import generic
+func @lea_flags_from_predecessor {
+  ^entry(%0:state, %p:llvm<ptr>, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %f:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %count:llvm<ptr> = g.global [@count]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [1]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %p, %4
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %p, %3
+    %v1:llvm<i64>, %5:state = g.load %p1, %0
+    %v2:llvm<i64>, %6:state = g.load %p2, %0
+    %r:llvm<i64>, %7:state = g.call [function_type=llvm<"i64 (ptr, i64)">] %count, %p, %a, %8
+    %neg:llvm<i1> = g.icmp [pred=$g.slt] %r, %2
+    %8:state = g.state_join %5:state, %6:state
+    g.br [probabilities=(0x30000000, 0x50000000)] %neg
+    > ^fail %7
+    > ^next %7
+  ^next(%9:state):
+    %q:llvm<ptr>, %10:state = g.load %p, %9
+    %g:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %q, %v1
+    %s:llvm<i64> = g.ptrtoint %g
+    %zero:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    g.br [probabilities=(0x30000000, 0x50000000)] %zero
+    > ^none %10
+    > ^some %10
+  ^none(%11:state):
+    %t0:llvm<i64> = g.add %s, %b
+    %t1:llvm<i64> = g.add %t0, %c
+    %t2:llvm<i64> = g.add %t1, %d
+    %t3:llvm<i64> = g.add %t2, %e
+    %t4:llvm<i64> = g.add %t3, %f
+    %t5:llvm<i64> = g.add %t4, %v2
+    g.return
+    > ^exit %11, %t5
+  ^some(%12:state):
+    %u0:llvm<i64> = g.mul %s, %b
+    %u1:llvm<i64> = g.mul %u0, %c
+    %u2:llvm<i64> = g.mul %u1, %d
+    %u3:llvm<i64> = g.mul %u2, %e
+    %u4:llvm<i64> = g.mul %u3, %f
+    %u5:llvm<i64> = g.mul %u4, %v2
+    %u6:llvm<i64> = g.add %u5, %r
+    g.return
+    > ^exit %12, %u6
+  ^fail(%13:state):
+    g.return
+    > ^exit %13, %r
+  ^exit(%14:state, %15:llvm<i64>):
+}

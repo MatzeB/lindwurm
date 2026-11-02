@@ -1,0 +1,137 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i8 @eq_8i32(ptr, ptr) #0
+declare i8 @sgt_8i32_sse2(ptr, ptr) #1
+declare i32 @eq_32i8(ptr, ptr) #0
+declare i16 @ult_16i16(ptr, ptr) #0
+declare i4 @olt_4f64(ptr, ptr) #0
+declare i8 @ogt_8f32(ptr, ptr) #0
+declare i16 @sgt_16i32(ptr, ptr) #0
+declare i64 @eq_64i8(ptr, ptr) #0
+declare i8 @slt_8i64(ptr, ptr) #0
+declare i24 @ne_24i32(ptr, ptr) #0
+attributes #0 = { nounwind "target-cpu"="x86-64-v3" }
+attributes #1 = { nounwind }
+}
+g = import generic
+func @eq_8i32 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<8 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<8 x i32>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.eq] %a, %b
+    %m:llvm<i8> = g.bitcast %c
+    %3:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3, %m
+  ^exit(%4:state, %5:llvm<i8>):
+}
+func @sgt_8i32_sse2 {
+  attributes nounwind
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<8 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<8 x i32>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.sgt] %a, %b
+    %m:llvm<i8> = g.bitcast %c
+    %3:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3, %m
+  ^exit(%4:state, %5:llvm<i8>):
+}
+func @eq_32i8 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<32 x i8>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<32 x i8>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<32 x i1>> = g.icmp [pred=$g.eq] %a, %b
+    %m:llvm<i32> = g.bitcast %c
+    %3:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3, %m
+  ^exit(%4:state, %5:llvm<i32>):
+}
+func @ult_16i16 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<16 x i16>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<16 x i16>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<16 x i1>> = g.icmp [pred=$g.ult] %a, %b
+    %m:llvm<i16> = g.bitcast %c
+    %3:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3, %m
+  ^exit(%4:state, %5:llvm<i16>):
+}
+func @olt_4f64 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<4 x double>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<4 x double>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.olt] %a, %b
+    %m:llvm<i4> = g.bitcast %c
+    %3:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3, %m
+  ^exit(%4:state, %5:llvm<i4>):
+}
+func @ogt_8f32 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<8 x float>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<8 x float>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<8 x i1>> = g.fcmp [pred=$g.ogt] %a, %b
+    %m:llvm<i8> = g.bitcast %c
+    %3:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3, %m
+  ^exit(%4:state, %5:llvm<i8>):
+}
+func @sgt_16i32 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<16 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<16 x i32>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<16 x i1>> = g.icmp [pred=$g.sgt] %a, %b
+    %m:llvm<i16> = g.bitcast %c
+    %3:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3, %m
+  ^exit(%4:state, %5:llvm<i16>):
+}
+func @eq_64i8 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<64 x i8>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<64 x i8>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<64 x i1>> = g.icmp [pred=$g.eq] %a, %b
+    %m:llvm<i64> = g.bitcast %c
+    %3:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3, %m
+  ^exit(%4:state, %5:llvm<i64>):
+}
+func @slt_8i64 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<8 x i64>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<8 x i64>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.slt] %a, %b
+    %m:llvm<i8> = g.bitcast %c
+    %3:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3, %m
+  ^exit(%4:state, %5:llvm<i8>):
+}
+func @ne_24i32 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<24 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<24 x i32>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<24 x i1>> = g.icmp [pred=$g.ne] %a, %b
+    %m:llvm<i24> = g.bitcast %c
+    %3:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3, %m
+  ^exit(%4:state, %5:llvm<i24>):
+}

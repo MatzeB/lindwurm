@@ -286,10 +286,7 @@ impl ApplicationPlan {
                         .collect();
                     for register in registers {
                         if let Some(value) = super::compared::compared_invariant(
-                            analysis,
-                            header,
-                            fixup.user,
-                            &register,
+                            analysis, header, fixup.user, &register,
                         )? {
                             kept.push((register, value));
                         }
@@ -560,7 +557,9 @@ impl ExpressionExpander<'_, '_, '_> {
                     }
                     _ => fixup.source.operand,
                 };
-                if let Some(counter) = super::super::reuse::plain_counter(&self.emitter, header, phi)? {
+                if let Some(counter) =
+                    super::super::reuse::plain_counter(&self.emitter, header, phi)?
+                {
                     self.reused.borrow_mut().push(counter);
                     // `phi + 0` is the phi: Python reuses the phi itself.
                     let adds_nothing = match self.emitter.module.value(fixup.source.operand)?.kind {
@@ -581,7 +580,11 @@ impl ExpressionExpander<'_, '_, '_> {
                         }
                         _ => false,
                     };
-                    return Ok(if adds_nothing { phi } else { fixup.source.operand });
+                    return Ok(if adds_nothing {
+                        phi
+                    } else {
+                        fixup.source.operand
+                    });
                 }
             }
         }

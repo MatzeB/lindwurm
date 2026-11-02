@@ -1,0 +1,606 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @clobber()
+declare void @poly(ptr, ptr, ptr, i64) #0
+declare void @poly_call(ptr, ptr, ptr, i64) #0
+declare void @floor_mixed(ptr, ptr, ptr, i64) #0
+declare void @poly8(ptr, ptr, ptr, i64) #0
+declare void @mullq(ptr, ptr, ptr, i64) #0
+declare void @convert(ptr, ptr, i64) #0
+attributes #0 = { "target-features"="+avx2,+avx512f,+avx512vl,+avx512dq,+avx512bw,+sse4.1" "min-legal-vector-width"="256" }
+}
+g = import generic
+func @poly {
+  attributes "target-features"="+avx2,+avx512f,+avx512vl,+avx512dq,+avx512bw,+sse4.1"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>, %c:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [2]
+    %5:llvm<i64> = g.iconst [76]
+    %6:llvm<i64> = g.iconst [72]
+    %7:llvm<i64> = g.iconst [68]
+    %8:llvm<i64> = g.iconst [64]
+    %9:llvm<i64> = g.iconst [60]
+    %10:llvm<i64> = g.iconst [56]
+    %11:llvm<i64> = g.iconst [52]
+    %12:llvm<i64> = g.iconst [48]
+    %13:llvm<i64> = g.iconst [44]
+    %14:llvm<i64> = g.iconst [40]
+    %15:llvm<i64> = g.iconst [36]
+    %16:llvm<i64> = g.iconst [32]
+    %17:llvm<i64> = g.iconst [28]
+    %18:llvm<i64> = g.iconst [24]
+    %19:llvm<i64> = g.iconst [20]
+    %20:llvm<i64> = g.iconst [16]
+    %21:llvm<i64> = g.iconst [12]
+    %22:llvm<i64> = g.iconst [8]
+    %23:llvm<i64> = g.iconst [4]
+    %c0:llvm<float>, %24:state = g.load %c, %0
+    %p1:llvm<ptr> = g.ptr_add %c, %23
+    %c1:llvm<float>, %25:state = g.load %p1, %0
+    %p2:llvm<ptr> = g.ptr_add %c, %22
+    %c2:llvm<float>, %26:state = g.load %p2, %0
+    %p3:llvm<ptr> = g.ptr_add %c, %21
+    %c3:llvm<float>, %27:state = g.load %p3, %0
+    %p4:llvm<ptr> = g.ptr_add %c, %20
+    %c4:llvm<float>, %28:state = g.load %p4, %0
+    %p5:llvm<ptr> = g.ptr_add %c, %19
+    %c5:llvm<float>, %29:state = g.load %p5, %0
+    %p6:llvm<ptr> = g.ptr_add %c, %18
+    %c6:llvm<float>, %30:state = g.load %p6, %0
+    %p7:llvm<ptr> = g.ptr_add %c, %17
+    %c7:llvm<float>, %31:state = g.load %p7, %0
+    %p8:llvm<ptr> = g.ptr_add %c, %16
+    %c8:llvm<float>, %32:state = g.load %p8, %0
+    %p9:llvm<ptr> = g.ptr_add %c, %15
+    %c9:llvm<float>, %33:state = g.load %p9, %0
+    %p10:llvm<ptr> = g.ptr_add %c, %14
+    %c10:llvm<float>, %34:state = g.load %p10, %0
+    %p11:llvm<ptr> = g.ptr_add %c, %13
+    %c11:llvm<float>, %35:state = g.load %p11, %0
+    %p12:llvm<ptr> = g.ptr_add %c, %12
+    %c12:llvm<float>, %36:state = g.load %p12, %0
+    %p13:llvm<ptr> = g.ptr_add %c, %11
+    %c13:llvm<float>, %37:state = g.load %p13, %0
+    %p14:llvm<ptr> = g.ptr_add %c, %10
+    %c14:llvm<float>, %38:state = g.load %p14, %0
+    %p15:llvm<ptr> = g.ptr_add %c, %9
+    %c15:llvm<float>, %39:state = g.load %p15, %0
+    %p16:llvm<ptr> = g.ptr_add %c, %8
+    %c16:llvm<float>, %40:state = g.load %p16, %0
+    %p17:llvm<ptr> = g.ptr_add %c, %7
+    %c17:llvm<float>, %41:state = g.load %p17, %0
+    %p18:llvm<ptr> = g.ptr_add %c, %6
+    %c18:llvm<float>, %42:state = g.load %p18, %0
+    %p19:llvm<ptr> = g.ptr_add %c, %5
+    %c19:llvm<float>, %43:state = g.load %p19, %0
+    %44:state = g.state_join %24:state, %25:state, %26:state, %27:state, %28:state, %29:state, %30:state, %31:state, %32:state, %33:state, %34:state, %35:state, %36:state, %37:state, %38:state, %39:state, %40:state, %41:state, %42:state, %43:state
+    g.br
+    > ^loop %44, %1
+  ^loop(%45:state, %i:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %scevgep1:llvm<ptr> = g.ptr_add %in, %lsr.shl1
+    %x:llvm<float>, %46:state = g.load %scevgep1, %45
+    %h1:llvm<float> = g.fmul %x, %c19
+    %s1:llvm<float> = g.fadd %h1, %c18
+    %h2:llvm<float> = g.fmul %s1, %x
+    %s2:llvm<float> = g.fadd %h2, %c17
+    %h3:llvm<float> = g.fmul %s2, %x
+    %s3:llvm<float> = g.fadd %h3, %c16
+    %h4:llvm<float> = g.fmul %s3, %x
+    %s4:llvm<float> = g.fadd %h4, %c15
+    %h5:llvm<float> = g.fmul %s4, %x
+    %s5:llvm<float> = g.fadd %h5, %c14
+    %h6:llvm<float> = g.fmul %s5, %x
+    %s6:llvm<float> = g.fadd %h6, %c13
+    %h7:llvm<float> = g.fmul %s6, %x
+    %s7:llvm<float> = g.fadd %h7, %c12
+    %h8:llvm<float> = g.fmul %s7, %x
+    %s8:llvm<float> = g.fadd %h8, %c11
+    %h9:llvm<float> = g.fmul %s8, %x
+    %s9:llvm<float> = g.fadd %h9, %c10
+    %h10:llvm<float> = g.fmul %s9, %x
+    %s10:llvm<float> = g.fadd %h10, %c9
+    %h11:llvm<float> = g.fmul %s10, %x
+    %s11:llvm<float> = g.fadd %h11, %c8
+    %h12:llvm<float> = g.fmul %s11, %x
+    %s12:llvm<float> = g.fadd %h12, %c7
+    %h13:llvm<float> = g.fmul %s12, %x
+    %s13:llvm<float> = g.fadd %h13, %c6
+    %h14:llvm<float> = g.fmul %s13, %x
+    %s14:llvm<float> = g.fadd %h14, %c5
+    %h15:llvm<float> = g.fmul %s14, %x
+    %s15:llvm<float> = g.fadd %h15, %c4
+    %h16:llvm<float> = g.fmul %s15, %x
+    %s16:llvm<float> = g.fadd %h16, %c3
+    %h17:llvm<float> = g.fmul %s16, %x
+    %s17:llvm<float> = g.fadd %h17, %c2
+    %h18:llvm<float> = g.fmul %s17, %x
+    %s18:llvm<float> = g.fadd %h18, %c1
+    %h19:llvm<float> = g.fmul %s18, %x
+    %s19:llvm<float> = g.fadd %h19, %c0
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %out, %lsr.shl
+    %47:state = g.store %s19, %scevgep, %46
+    %i.next:llvm<i64> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %i.next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %47
+    > ^loop %47, %i.next
+  ^exit(%48:state):
+    g.return
+    > ^abi_exit %48
+  ^abi_exit(%49:state):
+}
+func @poly_call {
+  attributes "target-features"="+avx2,+avx512f,+avx512vl,+avx512dq,+avx512bw,+sse4.1"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>, %c:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [2]
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %4:llvm<i64> = g.iconst [2]
+    %5:llvm<i64> = g.iconst [76]
+    %6:llvm<i64> = g.iconst [72]
+    %7:llvm<i64> = g.iconst [68]
+    %8:llvm<i64> = g.iconst [64]
+    %9:llvm<i64> = g.iconst [60]
+    %10:llvm<i64> = g.iconst [56]
+    %11:llvm<i64> = g.iconst [52]
+    %12:llvm<i64> = g.iconst [48]
+    %13:llvm<i64> = g.iconst [44]
+    %14:llvm<i64> = g.iconst [40]
+    %15:llvm<i64> = g.iconst [36]
+    %16:llvm<i64> = g.iconst [32]
+    %17:llvm<i64> = g.iconst [28]
+    %18:llvm<i64> = g.iconst [24]
+    %19:llvm<i64> = g.iconst [20]
+    %20:llvm<i64> = g.iconst [16]
+    %21:llvm<i64> = g.iconst [12]
+    %22:llvm<i64> = g.iconst [8]
+    %23:llvm<i64> = g.iconst [4]
+    %c0:llvm<float>, %24:state = g.load %c, %0
+    %p1:llvm<ptr> = g.ptr_add %c, %23
+    %c1:llvm<float>, %25:state = g.load %p1, %0
+    %p2:llvm<ptr> = g.ptr_add %c, %22
+    %c2:llvm<float>, %26:state = g.load %p2, %0
+    %p3:llvm<ptr> = g.ptr_add %c, %21
+    %c3:llvm<float>, %27:state = g.load %p3, %0
+    %p4:llvm<ptr> = g.ptr_add %c, %20
+    %c4:llvm<float>, %28:state = g.load %p4, %0
+    %p5:llvm<ptr> = g.ptr_add %c, %19
+    %c5:llvm<float>, %29:state = g.load %p5, %0
+    %p6:llvm<ptr> = g.ptr_add %c, %18
+    %c6:llvm<float>, %30:state = g.load %p6, %0
+    %p7:llvm<ptr> = g.ptr_add %c, %17
+    %c7:llvm<float>, %31:state = g.load %p7, %0
+    %p8:llvm<ptr> = g.ptr_add %c, %16
+    %c8:llvm<float>, %32:state = g.load %p8, %0
+    %p9:llvm<ptr> = g.ptr_add %c, %15
+    %c9:llvm<float>, %33:state = g.load %p9, %0
+    %p10:llvm<ptr> = g.ptr_add %c, %14
+    %c10:llvm<float>, %34:state = g.load %p10, %0
+    %p11:llvm<ptr> = g.ptr_add %c, %13
+    %c11:llvm<float>, %35:state = g.load %p11, %0
+    %p12:llvm<ptr> = g.ptr_add %c, %12
+    %c12:llvm<float>, %36:state = g.load %p12, %0
+    %p13:llvm<ptr> = g.ptr_add %c, %11
+    %c13:llvm<float>, %37:state = g.load %p13, %0
+    %p14:llvm<ptr> = g.ptr_add %c, %10
+    %c14:llvm<float>, %38:state = g.load %p14, %0
+    %p15:llvm<ptr> = g.ptr_add %c, %9
+    %c15:llvm<float>, %39:state = g.load %p15, %0
+    %p16:llvm<ptr> = g.ptr_add %c, %8
+    %c16:llvm<float>, %40:state = g.load %p16, %0
+    %p17:llvm<ptr> = g.ptr_add %c, %7
+    %c17:llvm<float>, %41:state = g.load %p17, %0
+    %p18:llvm<ptr> = g.ptr_add %c, %6
+    %c18:llvm<float>, %42:state = g.load %p18, %0
+    %p19:llvm<ptr> = g.ptr_add %c, %5
+    %c19:llvm<float>, %43:state = g.load %p19, %0
+    %44:state = g.state_join %24:state, %25:state, %26:state, %27:state, %28:state, %29:state, %30:state, %31:state, %32:state, %33:state, %34:state, %35:state, %36:state, %37:state, %38:state, %39:state, %40:state, %41:state, %42:state, %43:state
+    g.br
+    > ^loop %44, %1
+  ^loop(%45:state, %i:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %scevgep1:llvm<ptr> = g.ptr_add %in, %lsr.shl1
+    %x:llvm<float>, %46:state = g.load %scevgep1, %45
+    %h1:llvm<float> = g.fmul %x, %c19
+    %s1:llvm<float> = g.fadd %h1, %c18
+    %h2:llvm<float> = g.fmul %s1, %x
+    %s2:llvm<float> = g.fadd %h2, %c17
+    %h3:llvm<float> = g.fmul %s2, %x
+    %s3:llvm<float> = g.fadd %h3, %c16
+    %h4:llvm<float> = g.fmul %s3, %x
+    %s4:llvm<float> = g.fadd %h4, %c15
+    %h5:llvm<float> = g.fmul %s4, %x
+    %s5:llvm<float> = g.fadd %h5, %c14
+    %h6:llvm<float> = g.fmul %s5, %x
+    %s6:llvm<float> = g.fadd %h6, %c13
+    %h7:llvm<float> = g.fmul %s6, %x
+    %s7:llvm<float> = g.fadd %h7, %c12
+    %h8:llvm<float> = g.fmul %s7, %x
+    %s8:llvm<float> = g.fadd %h8, %c11
+    %h9:llvm<float> = g.fmul %s8, %x
+    %s9:llvm<float> = g.fadd %h9, %c10
+    %h10:llvm<float> = g.fmul %s9, %x
+    %s10:llvm<float> = g.fadd %h10, %c9
+    %47:state = g.call [function_type=llvm<"void ()">] %clobber, %46
+    %h11:llvm<float> = g.fmul %s10, %x
+    %s11:llvm<float> = g.fadd %h11, %c8
+    %h12:llvm<float> = g.fmul %s11, %x
+    %s12:llvm<float> = g.fadd %h12, %c7
+    %h13:llvm<float> = g.fmul %s12, %x
+    %s13:llvm<float> = g.fadd %h13, %c6
+    %h14:llvm<float> = g.fmul %s13, %x
+    %s14:llvm<float> = g.fadd %h14, %c5
+    %h15:llvm<float> = g.fmul %s14, %x
+    %s15:llvm<float> = g.fadd %h15, %c4
+    %h16:llvm<float> = g.fmul %s15, %x
+    %s16:llvm<float> = g.fadd %h16, %c3
+    %h17:llvm<float> = g.fmul %s16, %x
+    %s17:llvm<float> = g.fadd %h17, %c2
+    %h18:llvm<float> = g.fmul %s17, %x
+    %s18:llvm<float> = g.fadd %h18, %c1
+    %h19:llvm<float> = g.fmul %s18, %x
+    %s19:llvm<float> = g.fadd %h19, %c0
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %out, %lsr.shl
+    %48:state = g.store %s19, %scevgep, %47
+    %i.next:llvm<i64> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %i.next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %48
+    > ^loop %48, %i.next
+  ^exit(%49:state):
+    g.return
+    > ^abi_exit %49
+  ^abi_exit(%50:state):
+}
+func @floor_mixed {
+  attributes "target-features"="+avx2,+avx512f,+avx512vl,+avx512dq,+avx512bw,+sse4.1"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>, %c:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [2]
+    %5:llvm<i64> = g.iconst [64]
+    %6:llvm<i64> = g.iconst [60]
+    %7:llvm<i64> = g.iconst [56]
+    %8:llvm<i64> = g.iconst [52]
+    %9:llvm<i64> = g.iconst [48]
+    %10:llvm<i64> = g.iconst [44]
+    %11:llvm<i64> = g.iconst [40]
+    %12:llvm<i64> = g.iconst [36]
+    %13:llvm<i64> = g.iconst [32]
+    %14:llvm<i64> = g.iconst [28]
+    %15:llvm<i64> = g.iconst [24]
+    %16:llvm<i64> = g.iconst [20]
+    %17:llvm<i64> = g.iconst [16]
+    %18:llvm<i64> = g.iconst [12]
+    %19:llvm<i64> = g.iconst [8]
+    %20:llvm<i64> = g.iconst [4]
+    %21:state = g.arbitrary [state]
+    %c0:llvm<float>, %22:state = g.load %c, %0
+    %p1:llvm<ptr> = g.ptr_add %c, %20
+    %c1:llvm<float>, %23:state = g.load %p1, %0
+    %p2:llvm<ptr> = g.ptr_add %c, %19
+    %c2:llvm<float>, %24:state = g.load %p2, %0
+    %p3:llvm<ptr> = g.ptr_add %c, %18
+    %c3:llvm<float>, %25:state = g.load %p3, %0
+    %p4:llvm<ptr> = g.ptr_add %c, %17
+    %c4:llvm<float>, %26:state = g.load %p4, %0
+    %p5:llvm<ptr> = g.ptr_add %c, %16
+    %c5:llvm<float>, %27:state = g.load %p5, %0
+    %p6:llvm<ptr> = g.ptr_add %c, %15
+    %c6:llvm<float>, %28:state = g.load %p6, %0
+    %p7:llvm<ptr> = g.ptr_add %c, %14
+    %c7:llvm<float>, %29:state = g.load %p7, %0
+    %p8:llvm<ptr> = g.ptr_add %c, %13
+    %c8:llvm<float>, %30:state = g.load %p8, %0
+    %p9:llvm<ptr> = g.ptr_add %c, %12
+    %c9:llvm<float>, %31:state = g.load %p9, %0
+    %p10:llvm<ptr> = g.ptr_add %c, %11
+    %c10:llvm<float>, %32:state = g.load %p10, %0
+    %p11:llvm<ptr> = g.ptr_add %c, %10
+    %c11:llvm<float>, %33:state = g.load %p11, %0
+    %p12:llvm<ptr> = g.ptr_add %c, %9
+    %c12:llvm<float>, %34:state = g.load %p12, %0
+    %p13:llvm<ptr> = g.ptr_add %c, %8
+    %c13:llvm<float>, %35:state = g.load %p13, %0
+    %p14:llvm<ptr> = g.ptr_add %c, %7
+    %c14:llvm<float>, %36:state = g.load %p14, %0
+    %p15:llvm<ptr> = g.ptr_add %c, %6
+    %c15:llvm<float>, %37:state = g.load %p15, %0
+    %p16:llvm<ptr> = g.ptr_add %c, %5
+    %c16:llvm<float>, %38:state = g.load %p16, %0
+    %39:state = g.state_join %22:state, %23:state, %24:state, %25:state, %26:state, %27:state, %28:state, %29:state, %30:state, %31:state, %32:state, %33:state, %34:state, %35:state, %36:state, %37:state, %38:state
+    g.br
+    > ^loop %39, %1
+  ^loop(%40:state, %i:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %scevgep1:llvm<ptr> = g.ptr_add %in, %lsr.shl1
+    %x:llvm<float>, %41:state = g.load %scevgep1, %40
+    %h1:llvm<float> = g.fmul %x, %c16
+    %s1:llvm<float> = g.fadd %h1, %c15
+    %h2:llvm<float> = g.fmul %s1, %x
+    %s2:llvm<float> = g.fadd %h2, %c14
+    %h3:llvm<float> = g.fmul %s2, %x
+    %s3:llvm<float> = g.fadd %h3, %c13
+    %h4:llvm<float> = g.fmul %s3, %x
+    %s4:llvm<float> = g.fadd %h4, %c12
+    %f4:llvm<float>, %42:state = g.builtin_call [callee_name="llvm.floor.f32", function_type=llvm<"float (float)">] %s4, %21
+    %h5:llvm<float> = g.fmul %f4, %x
+    %s5:llvm<float> = g.fadd %h5, %c11
+    %h6:llvm<float> = g.fmul %s5, %x
+    %s6:llvm<float> = g.fadd %h6, %c10
+    %h7:llvm<float> = g.fmul %s6, %x
+    %s7:llvm<float> = g.fadd %h7, %c9
+    %h8:llvm<float> = g.fmul %s7, %x
+    %s8:llvm<float> = g.fadd %h8, %c8
+    %h9:llvm<float> = g.fmul %s8, %x
+    %s9:llvm<float> = g.fadd %h9, %c7
+    %h10:llvm<float> = g.fmul %s9, %x
+    %s10:llvm<float> = g.fadd %h10, %c6
+    %h11:llvm<float> = g.fmul %s10, %x
+    %s11:llvm<float> = g.fadd %h11, %c5
+    %h12:llvm<float> = g.fmul %s11, %x
+    %s12:llvm<float> = g.fadd %h12, %c4
+    %h13:llvm<float> = g.fmul %s12, %x
+    %s13:llvm<float> = g.fadd %h13, %c3
+    %h14:llvm<float> = g.fmul %s13, %x
+    %s14:llvm<float> = g.fadd %h14, %c2
+    %h15:llvm<float> = g.fmul %s14, %x
+    %s15:llvm<float> = g.fadd %h15, %c1
+    %h16:llvm<float> = g.fmul %s15, %x
+    %s16:llvm<float> = g.fadd %h16, %c0
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %out, %lsr.shl
+    %43:state = g.store %s16, %scevgep, %41
+    %i.next:llvm<i64> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %i.next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %43
+    > ^loop %43, %i.next
+  ^exit(%44:state):
+    g.return
+    > ^abi_exit %44
+  ^abi_exit(%45:state):
+}
+func @poly8 {
+  attributes "target-features"="+avx2,+avx512f,+avx512vl,+avx512dq,+avx512bw,+sse4.1"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>, %c:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [32]
+    %4:llvm<i64> = g.iconst [-1]
+    %5:llvm<i64> = g.iconst [544]
+    %6:llvm<i64> = g.iconst [512]
+    %7:llvm<i64> = g.iconst [480]
+    %8:llvm<i64> = g.iconst [448]
+    %9:llvm<i64> = g.iconst [416]
+    %10:llvm<i64> = g.iconst [384]
+    %11:llvm<i64> = g.iconst [352]
+    %12:llvm<i64> = g.iconst [320]
+    %13:llvm<i64> = g.iconst [288]
+    %14:llvm<i64> = g.iconst [256]
+    %15:llvm<i64> = g.iconst [224]
+    %16:llvm<i64> = g.iconst [192]
+    %17:llvm<i64> = g.iconst [160]
+    %18:llvm<i64> = g.iconst [128]
+    %19:llvm<i64> = g.iconst [96]
+    %20:llvm<i64> = g.iconst [64]
+    %21:llvm<i64> = g.iconst [32]
+    %c0:llvm<<8 x float>>, %22:state = g.load [align=4] %c, %0
+    %p1:llvm<ptr> = g.ptr_add %c, %21
+    %c1:llvm<<8 x float>>, %23:state = g.load [align=4] %p1, %0
+    %p2:llvm<ptr> = g.ptr_add %c, %20
+    %c2:llvm<<8 x float>>, %24:state = g.load [align=4] %p2, %0
+    %p3:llvm<ptr> = g.ptr_add %c, %19
+    %c3:llvm<<8 x float>>, %25:state = g.load [align=4] %p3, %0
+    %p4:llvm<ptr> = g.ptr_add %c, %18
+    %c4:llvm<<8 x float>>, %26:state = g.load [align=4] %p4, %0
+    %p5:llvm<ptr> = g.ptr_add %c, %17
+    %c5:llvm<<8 x float>>, %27:state = g.load [align=4] %p5, %0
+    %p6:llvm<ptr> = g.ptr_add %c, %16
+    %c6:llvm<<8 x float>>, %28:state = g.load [align=4] %p6, %0
+    %p7:llvm<ptr> = g.ptr_add %c, %15
+    %c7:llvm<<8 x float>>, %29:state = g.load [align=4] %p7, %0
+    %p8:llvm<ptr> = g.ptr_add %c, %14
+    %c8:llvm<<8 x float>>, %30:state = g.load [align=4] %p8, %0
+    %p9:llvm<ptr> = g.ptr_add %c, %13
+    %c9:llvm<<8 x float>>, %31:state = g.load [align=4] %p9, %0
+    %p10:llvm<ptr> = g.ptr_add %c, %12
+    %c10:llvm<<8 x float>>, %32:state = g.load [align=4] %p10, %0
+    %p11:llvm<ptr> = g.ptr_add %c, %11
+    %c11:llvm<<8 x float>>, %33:state = g.load [align=4] %p11, %0
+    %p12:llvm<ptr> = g.ptr_add %c, %10
+    %c12:llvm<<8 x float>>, %34:state = g.load [align=4] %p12, %0
+    %p13:llvm<ptr> = g.ptr_add %c, %9
+    %c13:llvm<<8 x float>>, %35:state = g.load [align=4] %p13, %0
+    %p14:llvm<ptr> = g.ptr_add %c, %8
+    %c14:llvm<<8 x float>>, %36:state = g.load [align=4] %p14, %0
+    %p15:llvm<ptr> = g.ptr_add %c, %7
+    %c15:llvm<<8 x float>>, %37:state = g.load [align=4] %p15, %0
+    %p16:llvm<ptr> = g.ptr_add %c, %6
+    %c16:llvm<<8 x float>>, %38:state = g.load [align=4] %p16, %0
+    %p17:llvm<ptr> = g.ptr_add %c, %5
+    %c17:llvm<<8 x float>>, %39:state = g.load [align=4] %p17, %0
+    %40:state = g.state_join %22:state, %23:state, %24:state, %25:state, %26:state, %27:state, %28:state, %29:state, %30:state, %31:state, %32:state, %33:state, %34:state, %35:state, %36:state, %37:state, %38:state, %39:state
+    g.br
+    > ^loop %40, %1, %n
+  ^loop(%41:state, %lsr.iv1:llvm<i64>, %lsr.iv:llvm<i64>):
+    %scevgep1:llvm<ptr> = g.ptr_add %in, %lsr.iv1
+    %x:llvm<<8 x float>>, %42:state = g.load [align=4] %scevgep1, %41
+    %h1:llvm<<8 x float>> = g.fmul %x, %c17
+    %s1:llvm<<8 x float>> = g.fadd %h1, %c16
+    %h2:llvm<<8 x float>> = g.fmul %s1, %x
+    %s2:llvm<<8 x float>> = g.fadd %h2, %c15
+    %h3:llvm<<8 x float>> = g.fmul %s2, %x
+    %s3:llvm<<8 x float>> = g.fadd %h3, %c14
+    %h4:llvm<<8 x float>> = g.fmul %s3, %x
+    %s4:llvm<<8 x float>> = g.fadd %h4, %c13
+    %h5:llvm<<8 x float>> = g.fmul %s4, %x
+    %s5:llvm<<8 x float>> = g.fadd %h5, %c12
+    %h6:llvm<<8 x float>> = g.fmul %s5, %x
+    %s6:llvm<<8 x float>> = g.fadd %h6, %c11
+    %h7:llvm<<8 x float>> = g.fmul %s6, %x
+    %s7:llvm<<8 x float>> = g.fadd %h7, %c10
+    %h8:llvm<<8 x float>> = g.fmul %s7, %x
+    %s8:llvm<<8 x float>> = g.fadd %h8, %c9
+    %h9:llvm<<8 x float>> = g.fmul %s8, %x
+    %s9:llvm<<8 x float>> = g.fadd %h9, %c8
+    %h10:llvm<<8 x float>> = g.fmul %s9, %x
+    %s10:llvm<<8 x float>> = g.fadd %h10, %c7
+    %h11:llvm<<8 x float>> = g.fmul %s10, %x
+    %s11:llvm<<8 x float>> = g.fadd %h11, %c6
+    %h12:llvm<<8 x float>> = g.fmul %s11, %x
+    %s12:llvm<<8 x float>> = g.fadd %h12, %c5
+    %h13:llvm<<8 x float>> = g.fmul %s12, %x
+    %s13:llvm<<8 x float>> = g.fadd %h13, %c4
+    %h14:llvm<<8 x float>> = g.fmul %s13, %x
+    %s14:llvm<<8 x float>> = g.fadd %h14, %c3
+    %h15:llvm<<8 x float>> = g.fmul %s14, %x
+    %s15:llvm<<8 x float>> = g.fadd %h15, %c2
+    %h16:llvm<<8 x float>> = g.fmul %s15, %x
+    %s16:llvm<<8 x float>> = g.fadd %h16, %c1
+    %h17:llvm<<8 x float>> = g.fmul %s16, %x
+    %s17:llvm<<8 x float>> = g.fadd %h17, %c0
+    %scevgep:llvm<ptr> = g.ptr_add %out, %lsr.iv1
+    %43:state = g.store [align=4] %s17, %scevgep, %42
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %4
+    %lsr.iv.next1:llvm<i64> = g.add %lsr.iv1, %3
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %2
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %43
+    > ^loop %43, %lsr.iv.next1, %lsr.iv.next
+  ^exit(%44:state):
+    g.return
+    > ^abi_exit %44
+  ^abi_exit(%45:state):
+}
+func @mullq {
+  attributes "target-features"="+avx2,+avx512f,+avx512vl,+avx512dq,+avx512bw,+sse4.1"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>, %c:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [32]
+    %4:llvm<i64> = g.iconst [-1]
+    %5:llvm<i64> = g.iconst [544]
+    %6:llvm<i64> = g.iconst [512]
+    %7:llvm<i64> = g.iconst [480]
+    %8:llvm<i64> = g.iconst [448]
+    %9:llvm<i64> = g.iconst [416]
+    %10:llvm<i64> = g.iconst [384]
+    %11:llvm<i64> = g.iconst [352]
+    %12:llvm<i64> = g.iconst [320]
+    %13:llvm<i64> = g.iconst [288]
+    %14:llvm<i64> = g.iconst [256]
+    %15:llvm<i64> = g.iconst [224]
+    %16:llvm<i64> = g.iconst [192]
+    %17:llvm<i64> = g.iconst [160]
+    %18:llvm<i64> = g.iconst [128]
+    %19:llvm<i64> = g.iconst [96]
+    %20:llvm<i64> = g.iconst [64]
+    %21:llvm<i64> = g.iconst [32]
+    %c0:llvm<<4 x i64>>, %22:state = g.load [align=8] %c, %0
+    %p1:llvm<ptr> = g.ptr_add %c, %21
+    %c1:llvm<<4 x i64>>, %23:state = g.load [align=8] %p1, %0
+    %p2:llvm<ptr> = g.ptr_add %c, %20
+    %c2:llvm<<4 x i64>>, %24:state = g.load [align=8] %p2, %0
+    %p3:llvm<ptr> = g.ptr_add %c, %19
+    %c3:llvm<<4 x i64>>, %25:state = g.load [align=8] %p3, %0
+    %p4:llvm<ptr> = g.ptr_add %c, %18
+    %c4:llvm<<4 x i64>>, %26:state = g.load [align=8] %p4, %0
+    %p5:llvm<ptr> = g.ptr_add %c, %17
+    %c5:llvm<<4 x i64>>, %27:state = g.load [align=8] %p5, %0
+    %p6:llvm<ptr> = g.ptr_add %c, %16
+    %c6:llvm<<4 x i64>>, %28:state = g.load [align=8] %p6, %0
+    %p7:llvm<ptr> = g.ptr_add %c, %15
+    %c7:llvm<<4 x i64>>, %29:state = g.load [align=8] %p7, %0
+    %p8:llvm<ptr> = g.ptr_add %c, %14
+    %c8:llvm<<4 x i64>>, %30:state = g.load [align=8] %p8, %0
+    %p9:llvm<ptr> = g.ptr_add %c, %13
+    %c9:llvm<<4 x i64>>, %31:state = g.load [align=8] %p9, %0
+    %p10:llvm<ptr> = g.ptr_add %c, %12
+    %c10:llvm<<4 x i64>>, %32:state = g.load [align=8] %p10, %0
+    %p11:llvm<ptr> = g.ptr_add %c, %11
+    %c11:llvm<<4 x i64>>, %33:state = g.load [align=8] %p11, %0
+    %p12:llvm<ptr> = g.ptr_add %c, %10
+    %c12:llvm<<4 x i64>>, %34:state = g.load [align=8] %p12, %0
+    %p13:llvm<ptr> = g.ptr_add %c, %9
+    %c13:llvm<<4 x i64>>, %35:state = g.load [align=8] %p13, %0
+    %p14:llvm<ptr> = g.ptr_add %c, %8
+    %c14:llvm<<4 x i64>>, %36:state = g.load [align=8] %p14, %0
+    %p15:llvm<ptr> = g.ptr_add %c, %7
+    %c15:llvm<<4 x i64>>, %37:state = g.load [align=8] %p15, %0
+    %p16:llvm<ptr> = g.ptr_add %c, %6
+    %c16:llvm<<4 x i64>>, %38:state = g.load [align=8] %p16, %0
+    %p17:llvm<ptr> = g.ptr_add %c, %5
+    %c17:llvm<<4 x i64>>, %39:state = g.load [align=8] %p17, %0
+    %40:state = g.state_join %22:state, %23:state, %24:state, %25:state, %26:state, %27:state, %28:state, %29:state, %30:state, %31:state, %32:state, %33:state, %34:state, %35:state, %36:state, %37:state, %38:state, %39:state
+    g.br
+    > ^loop %40, %1, %n
+  ^loop(%41:state, %lsr.iv1:llvm<i64>, %lsr.iv:llvm<i64>):
+    %scevgep1:llvm<ptr> = g.ptr_add %in, %lsr.iv1
+    %x:llvm<<4 x i64>>, %42:state = g.load [align=8] %scevgep1, %41
+    %m0:llvm<<4 x i64>> = g.mul %x, %c17
+    %a0:llvm<<4 x i64>> = g.add %m0, %c16
+    %m1:llvm<<4 x i64>> = g.mul %a0, %c15
+    %a1:llvm<<4 x i64>> = g.add %m1, %c14
+    %m2:llvm<<4 x i64>> = g.mul %a1, %c13
+    %a2:llvm<<4 x i64>> = g.add %m2, %c12
+    %m3:llvm<<4 x i64>> = g.mul %a2, %c11
+    %a3:llvm<<4 x i64>> = g.add %m3, %c10
+    %m4:llvm<<4 x i64>> = g.mul %a3, %c9
+    %a4:llvm<<4 x i64>> = g.add %m4, %c8
+    %m5:llvm<<4 x i64>> = g.mul %a4, %c7
+    %a5:llvm<<4 x i64>> = g.add %m5, %c6
+    %m6:llvm<<4 x i64>> = g.mul %a5, %c5
+    %a6:llvm<<4 x i64>> = g.add %m6, %c4
+    %m7:llvm<<4 x i64>> = g.mul %a6, %c3
+    %a7:llvm<<4 x i64>> = g.add %m7, %c2
+    %m8:llvm<<4 x i64>> = g.mul %a7, %c1
+    %a8:llvm<<4 x i64>> = g.add %m8, %c0
+    %scevgep:llvm<ptr> = g.ptr_add %out, %lsr.iv1
+    %43:state = g.store [align=8] %a8, %scevgep, %42
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %4
+    %lsr.iv.next1:llvm<i64> = g.add %lsr.iv1, %3
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %2
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %43
+    > ^loop %43, %lsr.iv.next1, %lsr.iv.next
+  ^exit(%44:state):
+    g.return
+    > ^abi_exit %44
+  ^abi_exit(%45:state):
+}
+func @convert {
+  attributes "target-features"="+avx2,+avx512f,+avx512vl,+avx512dq,+avx512bw,+sse4.1"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [2]
+    g.br
+    > ^loop %0, %1
+  ^loop(%5:state, %i:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %scevgep1:llvm<ptr> = g.ptr_add %in, %lsr.shl1
+    %x:llvm<i32>, %6:state = g.load %scevgep1, %5
+    %f:llvm<float> = g.sitofp %x
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %out, %lsr.shl
+    %7:state = g.store %f, %scevgep, %6
+    %i.next:llvm<i64> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %i.next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %7
+    > ^loop %7, %i.next
+  ^exit(%8:state):
+    g.return
+    > ^abi_exit %8
+  ^abi_exit(%9:state):
+}

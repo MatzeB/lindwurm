@@ -1,0 +1,156 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@dispatch = internal constant [4 x ptr] [ptr blockaddress(@interpret, %halt), ptr blockaddress(@interpret, %add), ptr blockaddress(@interpret, %double), ptr blockaddress(@interpret, %negate)]
+declare i64 @interpret(ptr)
+declare i32 @pick(i1, i32)
+@offsets = internal constant [2 x i32] [i32 0, i32 trunc (i64 sub (i64 ptrtoint (ptr blockaddress(@relative, %far) to i64), i64 ptrtoint (ptr blockaddress(@relative, %near) to i64)) to i32)]
+declare i32 @relative(i64)
+declare i32 @merged(i32)
+declare i32 @jump(ptr)
+declare i32 @jump_second()
+declare ptr @jump_first_address()
+}
+g = import generic
+func @interpret {
+  block_addresses ["add", "double", "negate", "halt"]
+  ^entry(%0:state, %code:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<i64> = g.iconst [0]
+    %dispatch:llvm<ptr> = g.global [@dispatch]
+    %5:llvm<i64> = g.iconst [8]
+    %6:llvm<i64> = g.iconst [4]
+    %7:llvm<i64> = g.iconst [0]
+    %8:llvm<i64> = g.iconst [1]
+    %9:llvm<i64> = g.iconst [3]
+    %10:llvm<i32> = g.iconst [3]
+    %11:llvm<i32> = g.iconst [2]
+    %12:llvm<i32> = g.iconst [1]
+    %13:llvm<i64> = g.iconst [4]
+    %first:llvm<i32>, %14:state = g.load %code, %0
+    %rest:llvm<ptr> = g.ptr_add %code, %13
+    g.switch [probabilities=(0x20000000, 0x20000000, 0x20000000, 0x20000000)] %first, %12, %11, %10
+    > ^halt %14, %4
+    > ^add %14, %3, %rest
+    > ^double %14, %2, %rest
+    > ^negate %14, %1, %rest
+  ^add(%15:state, %add.acc:llvm<i64>, %add.pc:llvm<ptr>) block_address="add":
+    %added:llvm<i64> = g.add %add.acc, %9
+    g.br
+    > ^next %15, %added, %add.pc
+  ^double(%16:state, %double.acc:llvm<i64>, %double.pc:llvm<ptr>) block_address="double":
+    %doubled:llvm<i64> = g.shl %double.acc, %8
+    g.br
+    > ^next %16, %doubled, %double.pc
+  ^negate(%17:state, %negate.acc:llvm<i64>, %negate.pc:llvm<ptr>) block_address="negate":
+    %negated:llvm<i64> = g.sub %7, %negate.acc
+    g.br
+    > ^next %17, %negated, %negate.pc
+  ^next(%18:state, %acc:llvm<i64>, %pc:llvm<ptr>):
+    %opcode:llvm<i32>, %19:state = g.load %pc, %18
+    %pc.next:llvm<ptr> = g.ptr_add %pc, %6
+    %index:llvm<i64> = g.sext %opcode
+    %gep.prep.2:llvm<i64> = g.mul [flags=("nsw")] %index, %5
+    %slot:llvm<ptr> = g.ptr_add %dispatch, %gep.prep.2
+    %target:llvm<ptr>, %20:state = g.load %slot, %18
+    %21:state = g.state_join %19:state, %20:state
+    g.indirect_br [probabilities=(0x02000000, 0x02000000, 0x3e000000, 0x3e000000)] %target
+    > ^halt %21, %acc
+    > ^add %21, %acc, %pc.next
+    > ^double %21, %acc, %pc.next
+    > ^negate %21, %acc, %pc.next
+  ^halt(%22:state, %result:llvm<i64>) block_address="halt":
+    g.return
+    > ^exit %22, %result
+  ^exit(%23:state, %24:llvm<i64>):
+}
+func @pick {
+  block_addresses ["one", "two"]
+  ^entry(%0:state, %which:llvm<i1>, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [2]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<ptr> = g.constant [constant="ptr blockaddress(@pick, %two)"]
+    %4:llvm<ptr> = g.constant [constant="ptr blockaddress(@pick, %one)"]
+    %target:llvm<ptr> = g.select %which, %4, %3
+    g.indirect_br [probabilities=(0x55555556, 0x2aaaaaab)] %target
+    > ^one %0
+    > ^two %0
+  ^one(%5:state) block_address="one":
+    %plus:llvm<i32> = g.add %x, %2
+    g.return
+    > ^exit %5, %plus
+  ^two(%6:state) block_address="two":
+    %times:llvm<i32> = g.mul %x, %1
+    g.return
+    > ^exit %6, %times
+  ^exit(%7:state, %8:llvm<i32>):
+}
+func @relative {
+  block_addresses ["near", "far"]
+  ^entry(%0:state, %i:llvm<i64>):
+    %1:llvm<i32> = g.iconst [20]
+    %2:llvm<i32> = g.iconst [10]
+    %3:llvm<ptr> = g.constant [constant="ptr blockaddress(@relative, %near)"]
+    %4:llvm<i64> = g.iconst [0]
+    %offsets:llvm<ptr> = g.global [@offsets]
+    %slot:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<[2 x i32]>] %offsets, %4, %i
+    %offset:llvm<i32>, %5:state = g.load %slot, %0
+    %wide:llvm<i64> = g.sext %offset
+    %target:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %3, %wide
+    g.indirect_br [probabilities=(0x40000000, 0x40000000)] %target
+    > ^near %5
+    > ^far %5
+  ^near(%6:state) block_address="near":
+    g.return
+    > ^exit %6, %2
+  ^far(%7:state) block_address="far":
+    g.return
+    > ^exit %7, %1
+  ^exit(%8:state, %9:llvm<i32>):
+}
+func @merged {
+  block_addresses ["later"]
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [7]
+    g.br
+    > ^later %0
+  ^later(%2:state):
+    %y:llvm<i32> = g.add %x, %1
+    g.return
+    > ^exit %2, %y
+  ^exit(%3:state, %4:llvm<i32>):
+}
+func @jump {
+  block_addresses ["first", "second"]
+  ^entry(%0:state, %target:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [200]
+    %2:llvm<i32> = g.iconst [100]
+    g.indirect_br [probabilities=(0x40000000, 0x40000000)] %target
+    > ^first %0
+    > ^second %0
+  ^first(%3:state) block_address="first":
+    g.return
+    > ^exit %3, %2
+  ^second(%4:state) block_address="second":
+    g.return
+    > ^exit %4, %1
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @jump_second {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.constant [constant="ptr blockaddress(@jump, %second)"]
+    %jump:llvm<ptr> = g.global [@jump]
+    %result:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (ptr)">] %jump, %1, %0
+    g.return
+    > ^exit %2, %result
+  ^exit(%3:state, %4:llvm<i32>):
+}
+func @jump_first_address {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.constant [constant="ptr blockaddress(@jump, %first)"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<ptr>):
+}

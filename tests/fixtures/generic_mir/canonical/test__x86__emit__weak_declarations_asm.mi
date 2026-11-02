@@ -1,0 +1,40 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@weak_variable = extern_weak hidden global i32
+declare extern_weak i64 @hook(i32)
+declare hidden void @hidden_function()
+declare protected void @protected_function()
+declare i64 @call_hook(i32)
+declare ptr @calls()
+}
+g = import generic
+func @call_hook {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<ptr> = g.constant [constant="ptr null"]
+    %hook:llvm<ptr> = g.global [@hook]
+    %present:llvm<i1> = g.icmp [pred=$g.ne] %hook, %2
+    g.br [probabilities=(0x50000000, 0x30000000)] %present
+    > ^call %0
+    > ^absent %0
+  ^call(%3:state):
+    %r:llvm<i64>, %4:state = g.call [function_type=llvm<"i64 (i32)">] %hook, %x, %3
+    g.return
+    > ^exit %4, %r
+  ^absent(%5:state):
+    g.return
+    > ^exit %5, %1
+  ^exit(%6:state, %7:llvm<i64>):
+}
+func @calls {
+  ^entry(%0:state):
+    %weak_variable:llvm<ptr> = g.global [@weak_variable]
+    %protected_function:llvm<ptr> = g.global [@protected_function]
+    %hidden_function:llvm<ptr> = g.global [@hidden_function]
+    %1:state = g.call [function_type=llvm<"void ()">] %hidden_function, %0
+    %2:state = g.call [function_type=llvm<"void ()">] %protected_function, %1
+    g.return
+    > ^exit %2, %weak_variable
+  ^exit(%3:state, %4:llvm<ptr>):
+}

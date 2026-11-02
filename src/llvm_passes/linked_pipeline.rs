@@ -281,7 +281,8 @@ fn run_stages<E: From<GepPreparationError> + From<IrError>>(
         // irreducible (no natural loop, but a cycle): there the strength
         // reduction itself finds nothing to reduce.
         return Ok(LsrPipelineReport {
-            gep_lowered: has_cycle(module, function)? && lower_scalar_geps(module, function, layout)?,
+            gep_lowered: has_cycle(module, function)?
+                && lower_scalar_geps(module, function, layout)?,
             ..LsrPipelineReport::default()
         });
     }

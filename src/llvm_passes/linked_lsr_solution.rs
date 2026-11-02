@@ -331,7 +331,7 @@ fn select_and_materialize(
         emitted_instructions: 0,
         removed_instructions: 0,
         prepared_edges: vec![],
-            joined_increments: vec![],
+        joined_increments: vec![],
     };
     if selection.selected().is_empty() && chain_count == 0 {
         return Ok(Materialization::Done(report));

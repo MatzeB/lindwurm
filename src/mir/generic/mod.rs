@@ -3,15 +3,17 @@
 //!
 //! A MIR `Context` registers the generic opcodes first and in the generated order, so an
 //! opcode's `OpId` is `GenericOp as usize`, and matching on `GenericOp` is exhaustive.
-mod tables;
 mod props;
 mod records;
 mod symbols;
+mod tables;
 use crate::ir::{OpId, OperationName, Trait};
+pub use props::{
+    Attributes, Bytes, FConst, Field, Flags, IConst, LlvmSource, LlvmType, Plain, Record,
+};
+pub use records::*;
 use std::collections::HashMap;
 use std::sync::OnceLock;
-pub use props::{Attributes, Bytes, Field, FConst, Flags, IConst, LlvmSource, LlvmType, Plain, Record};
-pub use records::*;
 pub use symbols::*;
 pub use tables::*;
 

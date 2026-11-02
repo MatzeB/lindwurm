@@ -1,0 +1,317 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare void @abs2_sse2(ptr, ptr) #0
+declare void @abs4_sse2(ptr, ptr) #0
+declare void @abs4d_sse2(ptr, ptr) #0
+declare i64 @difference_sum_sse2(ptr, ptr) #0
+declare void @abs2_ssse3(ptr, ptr) #1
+declare void @abs4_ssse3(ptr, ptr) #1
+declare void @abs4d_ssse3(ptr, ptr) #1
+declare i64 @difference_sum_ssse3(ptr, ptr) #1
+declare void @abs2_sse41(ptr, ptr) #2
+declare void @abs4_sse41(ptr, ptr) #2
+declare void @abs4d_sse41(ptr, ptr) #2
+declare i64 @difference_sum_sse41(ptr, ptr) #2
+declare void @abs2_avx(ptr, ptr) #3
+declare void @abs4_avx(ptr, ptr) #3
+declare void @abs4d_avx(ptr, ptr) #3
+declare i64 @difference_sum_avx(ptr, ptr) #3
+declare void @abs2_avx2(ptr, ptr) #4
+declare void @abs4_avx2(ptr, ptr) #4
+declare void @abs4d_avx2(ptr, ptr) #4
+declare i64 @difference_sum_avx2(ptr, ptr) #4
+declare void @abs2_avx512(ptr, ptr) #5
+declare void @abs4_avx512(ptr, ptr) #5
+declare void @abs4d_avx512(ptr, ptr) #5
+declare i64 @difference_sum_avx512(ptr, ptr) #5
+attributes #0 = { nounwind "target-cpu"="x86-64" }
+attributes #1 = { nounwind "target-features"="+ssse3" }
+attributes #2 = { nounwind "target-features"="+sse4.1" }
+attributes #3 = { nounwind "target-features"="+avx" }
+attributes #4 = { nounwind "target-cpu"="x86-64-v3" }
+attributes #5 = { nounwind "target-cpu"="x86-64-v4" }
+}
+g = import generic
+func @abs2_sse2 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [0]
+    %x:llvm<<2 x i64>>, %2:state = g.load %p, %0
+    %r:llvm<<2 x i64>>, %3:state = g.builtin_call [callee_name="llvm.abs.v2i64", function_type=llvm<"<2 x i64> (<2 x i64>, i1)">] %x, %1, %2
+    %4:state = g.store %r, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @abs4_sse2 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [1]
+    %x:llvm<<4 x i64>>, %2:state = g.load %p, %0
+    %r:llvm<<4 x i64>>, %3:state = g.builtin_call [callee_name="llvm.abs.v4i64", function_type=llvm<"<4 x i64> (<4 x i64>, i1)">] %x, %1, %2
+    %4:state = g.store %r, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @abs4d_sse2 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [0]
+    %x:llvm<<4 x i32>>, %2:state = g.load %p, %0
+    %r:llvm<<4 x i32>>, %3:state = g.builtin_call [callee_name="llvm.abs.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, i1)">] %x, %1, %2
+    %4:state = g.store %r, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @difference_sum_sse2 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [1]
+    %x:llvm<<4 x i64>>, %2:state = g.load %a, %0
+    %y:llvm<<4 x i64>>, %3:state = g.load %b, %0
+    %d:llvm<<4 x i64>> = g.sub %x, %y
+    %r:llvm<<4 x i64>>, %4:state = g.builtin_call [callee_name="llvm.abs.v4i64", function_type=llvm<"<4 x i64> (<4 x i64>, i1)">] %d, %1, %6
+    %s:llvm<i64>, %5:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v4i64", function_type=llvm<"i64 (<4 x i64>)">] %r, %4
+    %6:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %5, %s
+  ^exit(%7:state, %8:llvm<i64>):
+}
+func @abs2_ssse3 {
+  attributes nounwind "target-features"="+ssse3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [0]
+    %x:llvm<<2 x i64>>, %2:state = g.load %p, %0
+    %r:llvm<<2 x i64>>, %3:state = g.builtin_call [callee_name="llvm.abs.v2i64", function_type=llvm<"<2 x i64> (<2 x i64>, i1)">] %x, %1, %2
+    %4:state = g.store %r, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @abs4_ssse3 {
+  attributes nounwind "target-features"="+ssse3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [1]
+    %x:llvm<<4 x i64>>, %2:state = g.load %p, %0
+    %r:llvm<<4 x i64>>, %3:state = g.builtin_call [callee_name="llvm.abs.v4i64", function_type=llvm<"<4 x i64> (<4 x i64>, i1)">] %x, %1, %2
+    %4:state = g.store %r, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @abs4d_ssse3 {
+  attributes nounwind "target-features"="+ssse3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [0]
+    %x:llvm<<4 x i32>>, %2:state = g.load %p, %0
+    %r:llvm<<4 x i32>>, %3:state = g.builtin_call [callee_name="llvm.abs.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, i1)">] %x, %1, %2
+    %4:state = g.store %r, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @difference_sum_ssse3 {
+  attributes nounwind "target-features"="+ssse3"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [1]
+    %x:llvm<<4 x i64>>, %2:state = g.load %a, %0
+    %y:llvm<<4 x i64>>, %3:state = g.load %b, %0
+    %d:llvm<<4 x i64>> = g.sub %x, %y
+    %r:llvm<<4 x i64>>, %4:state = g.builtin_call [callee_name="llvm.abs.v4i64", function_type=llvm<"<4 x i64> (<4 x i64>, i1)">] %d, %1, %6
+    %s:llvm<i64>, %5:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v4i64", function_type=llvm<"i64 (<4 x i64>)">] %r, %4
+    %6:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %5, %s
+  ^exit(%7:state, %8:llvm<i64>):
+}
+func @abs2_sse41 {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [0]
+    %x:llvm<<2 x i64>>, %2:state = g.load %p, %0
+    %r:llvm<<2 x i64>>, %3:state = g.builtin_call [callee_name="llvm.abs.v2i64", function_type=llvm<"<2 x i64> (<2 x i64>, i1)">] %x, %1, %2
+    %4:state = g.store %r, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @abs4_sse41 {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [1]
+    %x:llvm<<4 x i64>>, %2:state = g.load %p, %0
+    %r:llvm<<4 x i64>>, %3:state = g.builtin_call [callee_name="llvm.abs.v4i64", function_type=llvm<"<4 x i64> (<4 x i64>, i1)">] %x, %1, %2
+    %4:state = g.store %r, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @abs4d_sse41 {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [0]
+    %x:llvm<<4 x i32>>, %2:state = g.load %p, %0
+    %r:llvm<<4 x i32>>, %3:state = g.builtin_call [callee_name="llvm.abs.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, i1)">] %x, %1, %2
+    %4:state = g.store %r, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @difference_sum_sse41 {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [1]
+    %x:llvm<<4 x i64>>, %2:state = g.load %a, %0
+    %y:llvm<<4 x i64>>, %3:state = g.load %b, %0
+    %d:llvm<<4 x i64>> = g.sub %x, %y
+    %r:llvm<<4 x i64>>, %4:state = g.builtin_call [callee_name="llvm.abs.v4i64", function_type=llvm<"<4 x i64> (<4 x i64>, i1)">] %d, %1, %6
+    %s:llvm<i64>, %5:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v4i64", function_type=llvm<"i64 (<4 x i64>)">] %r, %4
+    %6:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %5, %s
+  ^exit(%7:state, %8:llvm<i64>):
+}
+func @abs2_avx {
+  attributes nounwind "target-features"="+avx"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [0]
+    %x:llvm<<2 x i64>>, %2:state = g.load %p, %0
+    %r:llvm<<2 x i64>>, %3:state = g.builtin_call [callee_name="llvm.abs.v2i64", function_type=llvm<"<2 x i64> (<2 x i64>, i1)">] %x, %1, %2
+    %4:state = g.store %r, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @abs4_avx {
+  attributes nounwind "target-features"="+avx"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [1]
+    %x:llvm<<4 x i64>>, %2:state = g.load %p, %0
+    %r:llvm<<4 x i64>>, %3:state = g.builtin_call [callee_name="llvm.abs.v4i64", function_type=llvm<"<4 x i64> (<4 x i64>, i1)">] %x, %1, %2
+    %4:state = g.store %r, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @abs4d_avx {
+  attributes nounwind "target-features"="+avx"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [0]
+    %x:llvm<<4 x i32>>, %2:state = g.load %p, %0
+    %r:llvm<<4 x i32>>, %3:state = g.builtin_call [callee_name="llvm.abs.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, i1)">] %x, %1, %2
+    %4:state = g.store %r, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @difference_sum_avx {
+  attributes nounwind "target-features"="+avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [1]
+    %x:llvm<<4 x i64>>, %2:state = g.load %a, %0
+    %y:llvm<<4 x i64>>, %3:state = g.load %b, %0
+    %d:llvm<<4 x i64>> = g.sub %x, %y
+    %r:llvm<<4 x i64>>, %4:state = g.builtin_call [callee_name="llvm.abs.v4i64", function_type=llvm<"<4 x i64> (<4 x i64>, i1)">] %d, %1, %6
+    %s:llvm<i64>, %5:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v4i64", function_type=llvm<"i64 (<4 x i64>)">] %r, %4
+    %6:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %5, %s
+  ^exit(%7:state, %8:llvm<i64>):
+}
+func @abs2_avx2 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [0]
+    %x:llvm<<2 x i64>>, %2:state = g.load %p, %0
+    %r:llvm<<2 x i64>>, %3:state = g.builtin_call [callee_name="llvm.abs.v2i64", function_type=llvm<"<2 x i64> (<2 x i64>, i1)">] %x, %1, %2
+    %4:state = g.store %r, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @abs4_avx2 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [1]
+    %x:llvm<<4 x i64>>, %2:state = g.load %p, %0
+    %r:llvm<<4 x i64>>, %3:state = g.builtin_call [callee_name="llvm.abs.v4i64", function_type=llvm<"<4 x i64> (<4 x i64>, i1)">] %x, %1, %2
+    %4:state = g.store %r, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @abs4d_avx2 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [0]
+    %x:llvm<<4 x i32>>, %2:state = g.load %p, %0
+    %r:llvm<<4 x i32>>, %3:state = g.builtin_call [callee_name="llvm.abs.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, i1)">] %x, %1, %2
+    %4:state = g.store %r, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @difference_sum_avx2 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [1]
+    %x:llvm<<4 x i64>>, %2:state = g.load %a, %0
+    %y:llvm<<4 x i64>>, %3:state = g.load %b, %0
+    %d:llvm<<4 x i64>> = g.sub %x, %y
+    %r:llvm<<4 x i64>>, %4:state = g.builtin_call [callee_name="llvm.abs.v4i64", function_type=llvm<"<4 x i64> (<4 x i64>, i1)">] %d, %1, %6
+    %s:llvm<i64>, %5:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v4i64", function_type=llvm<"i64 (<4 x i64>)">] %r, %4
+    %6:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %5, %s
+  ^exit(%7:state, %8:llvm<i64>):
+}
+func @abs2_avx512 {
+  attributes nounwind "target-cpu"="x86-64-v4"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [0]
+    %x:llvm<<2 x i64>>, %2:state = g.load %p, %0
+    %r:llvm<<2 x i64>>, %3:state = g.builtin_call [callee_name="llvm.abs.v2i64", function_type=llvm<"<2 x i64> (<2 x i64>, i1)">] %x, %1, %2
+    %4:state = g.store %r, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @abs4_avx512 {
+  attributes nounwind "target-cpu"="x86-64-v4"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [1]
+    %x:llvm<<4 x i64>>, %2:state = g.load %p, %0
+    %r:llvm<<4 x i64>>, %3:state = g.builtin_call [callee_name="llvm.abs.v4i64", function_type=llvm<"<4 x i64> (<4 x i64>, i1)">] %x, %1, %2
+    %4:state = g.store %r, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @abs4d_avx512 {
+  attributes nounwind "target-cpu"="x86-64-v4"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [0]
+    %x:llvm<<4 x i32>>, %2:state = g.load %p, %0
+    %r:llvm<<4 x i32>>, %3:state = g.builtin_call [callee_name="llvm.abs.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, i1)">] %x, %1, %2
+    %4:state = g.store %r, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @difference_sum_avx512 {
+  attributes nounwind "target-cpu"="x86-64-v4"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [1]
+    %x:llvm<<4 x i64>>, %2:state = g.load %a, %0
+    %y:llvm<<4 x i64>>, %3:state = g.load %b, %0
+    %d:llvm<<4 x i64>> = g.sub %x, %y
+    %r:llvm<<4 x i64>>, %4:state = g.builtin_call [callee_name="llvm.abs.v4i64", function_type=llvm<"<4 x i64> (<4 x i64>, i1)">] %d, %1, %6
+    %s:llvm<i64>, %5:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v4i64", function_type=llvm<"i64 (<4 x i64>)">] %r, %4
+    %6:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %5, %s
+  ^exit(%7:state, %8:llvm<i64>):
+}

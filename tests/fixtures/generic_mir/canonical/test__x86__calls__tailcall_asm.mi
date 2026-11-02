@@ -1,0 +1,168 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @record(i64, i64, i64, i64, i64, i64)
+declare i64 @integer_sink(i64)
+declare i8 @byte_sink(i8)
+declare ptr @pointer_sink(ptr)
+declare i64 @variadic_sink(i64, ...)
+declare void @touch()
+declare void @byval_sink(ptr byval(i64))
+declare void @tail_void(i64)
+declare i64 @tail_integer(i64)
+declare i8 @tail_byte(i8)
+declare ptr @tail_pointer(ptr)
+declare void @tail_swap(i64, i64, i64, i64, i64, i64)
+declare i64 @tail_variadic(i64, i64)
+declare i64 @tail_after_call(i64, i64, i64, i64, i64, i64)
+declare i64 @ordinary_modified(i64)
+declare i64 @ordinary_different(i64)
+declare i64 @ordinary_store(i64, ptr)
+declare i64 @ordinary_load(i64, ptr)
+declare void @ordinary_alloca()
+declare void @ordinary_byval(ptr)
+declare dso_local i64 @tail_count(i64, i64)
+}
+g = import generic
+func @tail_void {
+  ^entry(%0:state, %a:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %record:llvm<ptr> = g.global [@record]
+    %2:state = g.call [function_type=llvm<"void (i64, i64, i64, i64, i64, i64)">] %record, %a, %a, %a, %a, %a, %a, %0
+    %dead:llvm<i64> = g.add %a, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @tail_integer {
+  ^entry(%0:state, %a:llvm<i64>):
+    %integer_sink:llvm<ptr> = g.global [@integer_sink]
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (i64)">] %integer_sink, %a, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+func @tail_byte {
+  ^entry(%0:state, %a:llvm<i8>):
+    %byte_sink:llvm<ptr> = g.global [@byte_sink]
+    %r:llvm<i8>, %1:state = g.call [function_type=llvm<"i8 (i8)">] %byte_sink, %a, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+func @tail_pointer {
+  ^entry(%0:state, %a:llvm<ptr>):
+    %pointer_sink:llvm<ptr> = g.global [@pointer_sink]
+    %r:llvm<ptr>, %1:state = g.call [function_type=llvm<"ptr (ptr)">] %pointer_sink, %a, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<ptr>):
+}
+func @tail_swap {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %f:llvm<i64>):
+    %record:llvm<ptr> = g.global [@record]
+    %1:state = g.call [function_type=llvm<"void (i64, i64, i64, i64, i64, i64)">] %record, %f, %e, %d, %c, %b, %a, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @tail_variadic {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %variadic_sink:llvm<ptr> = g.global [@variadic_sink]
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (i64, ...)">] %variadic_sink, %b, %a, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+func @tail_after_call {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %f:llvm<i64>):
+    %variadic_sink:llvm<ptr> = g.global [@variadic_sink]
+    %touch:llvm<ptr> = g.global [@touch]
+    %1:state = g.call [function_type=llvm<"void ()">] %touch, %0
+    %ab:llvm<i64> = g.add %a, %b
+    %cd:llvm<i64> = g.add %c, %d
+    %ef:llvm<i64> = g.add %e, %f
+    %abcd:llvm<i64> = g.add %ab, %cd
+    %sum:llvm<i64> = g.add %abcd, %ef
+    %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (i64, ...)">] %variadic_sink, %sum, %a, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+func @ordinary_modified {
+  ^entry(%0:state, %a:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %integer_sink:llvm<ptr> = g.global [@integer_sink]
+    %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (i64)">] %integer_sink, %a, %0
+    %s:llvm<i64> = g.add %r, %1
+    g.return
+    > ^exit %2, %s
+  ^exit(%3:state, %4:llvm<i64>):
+}
+func @ordinary_different {
+  ^entry(%0:state, %a:llvm<i64>):
+    %1:llvm<i64> = g.iconst [42]
+    %integer_sink:llvm<ptr> = g.global [@integer_sink]
+    %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (i64)">] %integer_sink, %a, %0
+    g.return
+    > ^exit %2, %1
+  ^exit(%3:state, %4:llvm<i64>):
+}
+func @ordinary_store {
+  ^entry(%0:state, %a:llvm<i64>, %p:llvm<ptr>):
+    %integer_sink:llvm<ptr> = g.global [@integer_sink]
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (i64)">] %integer_sink, %a, %0
+    %2:state = g.store %r, %p, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+func @ordinary_load {
+  ^entry(%0:state, %a:llvm<i64>, %p:llvm<ptr>):
+    %integer_sink:llvm<ptr> = g.global [@integer_sink]
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (i64)">] %integer_sink, %a, %0
+    %unused:llvm<i64>, %2:state = g.load [volatile=true] %p, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+func @ordinary_alloca {
+  ^entry(%0:state):
+    %touch:llvm<ptr> = g.global [@touch]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    %slot:llvm<ptr> = g.alloca [allocated_type=llvm<i64>] %2
+    %3:state = g.store [volatile=true] %1, %slot, %0
+    %4:state = g.call [function_type=llvm<"void ()">] %touch, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @ordinary_byval {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %byval_sink:llvm<ptr> = g.global [@byval_sink]
+    %1:state = g.call [argument_attributes=((Attribute(name="byval", argument=llvm<i64>, is_string=false))), function_type=llvm<"void (ptr)">] %byval_sink, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @tail_count {
+  ^entry(%0:state, %n:llvm<i64>, %acc:llvm<i64>):
+    %tail_count:llvm<ptr> = g.global [@tail_count]
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [0]
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %2
+    g.br [probabilities=(0x30000000, 0x50000000)] %done
+    > ^base %0
+    > ^recurse %0
+  ^base(%3:state):
+    g.return
+    > ^exit %3, %acc
+  ^recurse(%4:state):
+    %next:llvm<i64> = g.sub %n, %1
+    %sum:llvm<i64> = g.add %acc, %n
+    %r:llvm<i64>, %5:state = g.call [function_type=llvm<"i64 (i64, i64)">] %tail_count, %next, %sum, %4
+    g.return
+    > ^exit %5, %r
+  ^exit(%6:state, %7:llvm<i64>):
+}

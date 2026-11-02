@@ -19,7 +19,10 @@ impl Flags {
         self.0 & bits == bits
     }
     pub fn keyword_bit(keyword: &str) -> Option<u32> {
-        Self::KEYWORDS.iter().find(|(_, k)| *k == keyword).map(|(b, _)| *b)
+        Self::KEYWORDS
+            .iter()
+            .find(|(_, k)| *k == keyword)
+            .map(|(b, _)| *b)
     }
 }
 /// Bytes, printed `bytes("hex")`.
@@ -71,7 +74,9 @@ impl Field for i64 {
 }
 impl Field for BigInt {
     fn from_data(value: &DataValue) -> Result<Self, String> {
-        number(value)?.parse().map_err(|_| "expected an integer".into())
+        number(value)?
+            .parse()
+            .map_err(|_| "expected an integer".into())
     }
     fn to_data(&self) -> DataValue {
         DataValue::Number(self.to_string())
@@ -151,9 +156,7 @@ impl<T: Symbol + PartialEq> Field for T {
         let DataValue::Enum(text) = value else {
             return Err(format!("expected a ${}.{} symbol", "g", T::KIND));
         };
-        let name = text
-            .strip_prefix("g.")
-            .ok_or("expected a generic symbol")?;
+        let name = text.strip_prefix("g.").ok_or("expected a generic symbol")?;
         let name = if T::UNQUALIFIED {
             name.strip_prefix(&format!("{}.", T::KIND)).unwrap_or(name)
         } else {
@@ -240,13 +243,19 @@ macro_rules! init_field {
 macro_rules! print_field {
     ($out:ident, $self:ident, $f:ident, $ty:ty) => {
         if !$crate::mir::generic::Field::falsy(&$self.$f) {
-            $out.push((stringify!($f), $crate::mir::generic::Field::to_data(&$self.$f)));
+            $out.push((
+                stringify!($f),
+                $crate::mir::generic::Field::to_data(&$self.$f),
+            ));
         }
     };
     ($out:ident, $self:ident, $f:ident, $ty:ty, $d:expr) => {
         let default: $ty = $d;
         if !$crate::mir::generic::Field::falsy(&$self.$f) && $self.$f != default {
-            $out.push((stringify!($f), $crate::mir::generic::Field::to_data(&$self.$f)));
+            $out.push((
+                stringify!($f),
+                $crate::mir::generic::Field::to_data(&$self.$f),
+            ));
         }
     };
 }

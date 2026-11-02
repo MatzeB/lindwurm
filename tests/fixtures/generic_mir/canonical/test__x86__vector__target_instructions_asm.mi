@@ -1,0 +1,130 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @pshufb_128(ptr, ptr, ptr) #0
+declare void @pshufb_256(ptr, ptr, ptr) #1
+declare void @pmulhu_128(ptr, ptr, ptr) #2
+declare void @pmulhu_256(ptr, ptr, ptr) #1
+declare void @pmulh_128(ptr, ptr, ptr) #2
+declare void @pmulh_256(ptr, ptr, ptr) #1
+declare void @pblendvb_128(ptr, ptr, ptr, ptr) #3
+declare void @pblendvb_128_avx(ptr, ptr, ptr, ptr) #4
+declare void @pblendvb_256(ptr, ptr, ptr, ptr) #1
+attributes #0 = { "target-features"="+ssse3" }
+attributes #1 = { "target-features"="+avx2" }
+attributes #2 = { "target-features"="+sse2" }
+attributes #3 = { "target-features"="+sse4.1" }
+attributes #4 = { "target-features"="+avx" }
+}
+g = import generic
+func @pshufb_128 {
+  attributes "target-features"="+ssse3"
+  ^entry(%0:state, %r:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
+    %x:llvm<<16 x i8>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<16 x i8>>, %2:state = g.load [align=1] %b, %0
+    %v:llvm<<16 x i8>>, %3:state = g.builtin_call [callee_name="llvm.x86.ssse3.pshuf.b.128", function_type=llvm<"<16 x i8> (<16 x i8>, <16 x i8>)">] %x, %y, %5
+    %4:state = g.store [align=1] %v, %r, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @pshufb_256 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %r:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
+    %x:llvm<<32 x i8>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<32 x i8>>, %2:state = g.load [align=1] %b, %0
+    %v:llvm<<32 x i8>>, %3:state = g.builtin_call [callee_name="llvm.x86.avx2.pshuf.b", function_type=llvm<"<32 x i8> (<32 x i8>, <32 x i8>)">] %x, %y, %5
+    %4:state = g.store [align=1] %v, %r, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @pmulhu_128 {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %r:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
+    %x:llvm<<8 x i16>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<8 x i16>>, %2:state = g.load [align=1] %b, %0
+    %v:llvm<<8 x i16>>, %3:state = g.builtin_call [callee_name="llvm.x86.sse2.pmulhu.w", function_type=llvm<"<8 x i16> (<8 x i16>, <8 x i16>)">] %x, %y, %5
+    %4:state = g.store [align=1] %v, %r, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @pmulhu_256 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %r:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
+    %x:llvm<<16 x i16>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<16 x i16>>, %2:state = g.load [align=1] %b, %0
+    %v:llvm<<16 x i16>>, %3:state = g.builtin_call [callee_name="llvm.x86.avx2.pmulhu.w", function_type=llvm<"<16 x i16> (<16 x i16>, <16 x i16>)">] %x, %y, %5
+    %4:state = g.store [align=1] %v, %r, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @pmulh_128 {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %r:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
+    %x:llvm<<8 x i16>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<8 x i16>>, %2:state = g.load [align=1] %b, %0
+    %v:llvm<<8 x i16>>, %3:state = g.builtin_call [callee_name="llvm.x86.sse2.pmulh.w", function_type=llvm<"<8 x i16> (<8 x i16>, <8 x i16>)">] %x, %y, %5
+    %4:state = g.store [align=1] %v, %r, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @pmulh_256 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %r:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
+    %x:llvm<<16 x i16>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<16 x i16>>, %2:state = g.load [align=1] %b, %0
+    %v:llvm<<16 x i16>>, %3:state = g.builtin_call [callee_name="llvm.x86.avx2.pmulh.w", function_type=llvm<"<16 x i16> (<16 x i16>, <16 x i16>)">] %x, %y, %5
+    %4:state = g.store [align=1] %v, %r, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @pblendvb_128 {
+  attributes "target-features"="+sse4.1"
+  ^entry(%0:state, %r:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>, %m:llvm<ptr>):
+    %x:llvm<<16 x i8>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<16 x i8>>, %2:state = g.load [align=1] %b, %0
+    %z:llvm<<16 x i8>>, %3:state = g.load [align=1] %m, %0
+    %v:llvm<<16 x i8>>, %4:state = g.builtin_call [callee_name="llvm.x86.sse41.pblendvb", function_type=llvm<"<16 x i8> (<16 x i8>, <16 x i8>, <16 x i8>)">] %x, %y, %z, %6
+    %5:state = g.store [align=1] %v, %r, %4
+    %6:state = g.state_join %1:state, %2:state, %3:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+func @pblendvb_128_avx {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %r:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>, %m:llvm<ptr>):
+    %x:llvm<<16 x i8>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<16 x i8>>, %2:state = g.load [align=1] %b, %0
+    %z:llvm<<16 x i8>>, %3:state = g.load [align=1] %m, %0
+    %v:llvm<<16 x i8>>, %4:state = g.builtin_call [callee_name="llvm.x86.sse41.pblendvb", function_type=llvm<"<16 x i8> (<16 x i8>, <16 x i8>, <16 x i8>)">] %x, %y, %z, %6
+    %5:state = g.store [align=1] %v, %r, %4
+    %6:state = g.state_join %1:state, %2:state, %3:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+func @pblendvb_256 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %r:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>, %m:llvm<ptr>):
+    %x:llvm<<32 x i8>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<32 x i8>>, %2:state = g.load [align=1] %b, %0
+    %z:llvm<<32 x i8>>, %3:state = g.load [align=1] %m, %0
+    %v:llvm<<32 x i8>>, %4:state = g.builtin_call [callee_name="llvm.x86.avx2.pblendvb", function_type=llvm<"<32 x i8> (<32 x i8>, <32 x i8>, <32 x i8>)">] %x, %y, %z, %6
+    %5:state = g.store [align=1] %v, %r, %4
+    %6:state = g.state_join %1:state, %2:state, %3:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}

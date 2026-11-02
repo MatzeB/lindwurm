@@ -106,7 +106,12 @@ impl ExpressionExpander<'_, '_, '_> {
                 .phi_incomings()
                 .ok_or(IrError::InvalidPhi)?
             {
-                starts.push(module.operand(edge.value)?.value.ok_or(IrError::BrokenLink)?);
+                starts.push(
+                    module
+                        .operand(edge.value)?
+                        .value
+                        .ok_or(IrError::BrokenLink)?,
+                );
             }
         }
         for start in starts {

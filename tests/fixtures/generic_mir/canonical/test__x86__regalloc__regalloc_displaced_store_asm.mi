@@ -1,0 +1,43 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @fib(i64)
+}
+g = import generic
+func @fib {
+  ^entry(%0:state, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [3]
+    %5:llvm<i64> = g.iconst [-1]
+    %fib:llvm<ptr> = g.global [@fib]
+    %6:llvm<i64> = g.iconst [-3]
+    %7:llvm<i64> = g.iconst [1]
+    %8:llvm<i64> = g.iconst [2]
+    %small:llvm<i1> = g.icmp [pred=$g.ult] %n, %8
+    g.br [probabilities=(0x40000000, 0x40000000)] %small
+    > ^done %0, %2
+    > ^loop.preheader %0
+  ^loop.preheader(%9:state):
+    %lsr.add:llvm<i64> = g.add %n, %7
+    g.br
+    > ^loop %9, %lsr.add, %1
+  ^loop(%10:state, %lsr.iv:llvm<i64>, %sum:llvm<i64>):
+    %lsr.add1:llvm<i64> = g.add %lsr.iv, %6
+    %f:llvm<i64>, %11:state = g.call [function_type=llvm<"i64 (i64)">] %fib, %lsr.add1, %10
+    %sum.next:llvm<i64> = g.add %f, %sum
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %5
+    %last:llvm<i1> = g.icmp [pred=$g.ult] %lsr.iv.next, %4
+    g.br [probabilities=(0x04000000, 0x7c000000)] %last
+    > ^exit %11
+    > ^loop %11, %lsr.iv.next, %sum.next
+  ^exit(%12:state):
+    %result:llvm<i64> = g.add %sum.next, %3
+    g.br
+    > ^done %12, %result
+  ^done(%13:state, %r:llvm<i64>):
+    g.return
+    > ^abi_exit %13, %r
+  ^abi_exit(%14:state, %15:llvm<i64>):
+}

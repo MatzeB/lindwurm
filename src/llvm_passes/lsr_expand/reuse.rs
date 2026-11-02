@@ -442,8 +442,8 @@ fn plain_chain(
             return Ok(false);
         };
         let update = module.instruction(id)?;
-        let opcode = matches!(update.opcode, Opcode::Add | Opcode::Sub)
-            && update.integer_flags().is_some();
+        let opcode =
+            matches!(update.opcode, Opcode::Add | Opcode::Sub) && update.integer_flags().is_some();
         let byte_gep = update.opcode == Opcode::GetElementPtr
             && update.gep_properties().is_some_and(|p| {
                 p.source_element_type == Type::Integer(8)
@@ -828,9 +828,7 @@ pub(super) fn plain_counter(
     if let ValueKind::Instruction(join) = e.module.value(increment)?.kind
         && e.module.instruction(join)?.opcode == Opcode::Phi
         && e.module.instruction(join)?.parent != header
-        && loop_
-            .members
-            .contains(&e.module.instruction(join)?.parent)
+        && loop_.members.contains(&e.module.instruction(join)?.parent)
     {
         chains.clear();
         for edge in e

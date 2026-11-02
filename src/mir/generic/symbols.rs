@@ -9,7 +9,10 @@ pub trait Symbol: Copy + Sized + 'static {
     const ALL: &'static [Self];
     fn name(self) -> &'static str;
     fn from_name(name: &str) -> Option<Self> {
-        Self::ALL.iter().copied().find(|member| member.name() == name)
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|member| member.name() == name)
     }
 }
 
@@ -135,12 +138,7 @@ pub enum TailCallKind {
 impl Symbol for TailCallKind {
     const KIND: &'static str = "tail_call";
     const UNQUALIFIED: bool = false;
-    const ALL: &'static [Self] = &[
-        Self::None,
-        Self::Tail,
-        Self::Musttail,
-        Self::Notail,
-    ];
+    const ALL: &'static [Self] = &[Self::None, Self::Tail, Self::Musttail, Self::Notail];
     fn name(self) -> &'static str {
         match self {
             Self::None => "none",
@@ -159,10 +157,7 @@ pub enum LandingPadClause {
 impl Symbol for LandingPadClause {
     const KIND: &'static str = "landing_pad";
     const UNQUALIFIED: bool = false;
-    const ALL: &'static [Self] = &[
-        Self::Catch,
-        Self::Filter,
-    ];
+    const ALL: &'static [Self] = &[Self::Catch, Self::Filter];
     fn name(self) -> &'static str {
         match self {
             Self::Catch => "catch",
@@ -227,11 +222,7 @@ pub enum Visibility {
 impl Symbol for Visibility {
     const KIND: &'static str = "visibility";
     const UNQUALIFIED: bool = false;
-    const ALL: &'static [Self] = &[
-        Self::Default,
-        Self::Hidden,
-        Self::Protected,
-    ];
+    const ALL: &'static [Self] = &[Self::Default, Self::Hidden, Self::Protected];
     fn name(self) -> &'static str {
         match self {
             Self::Default => "default",
@@ -250,11 +241,7 @@ pub enum DLLStorageClass {
 impl Symbol for DLLStorageClass {
     const KIND: &'static str = "dll_storage";
     const UNQUALIFIED: bool = false;
-    const ALL: &'static [Self] = &[
-        Self::Default,
-        Self::Dllimport,
-        Self::Dllexport,
-    ];
+    const ALL: &'static [Self] = &[Self::Default, Self::Dllimport, Self::Dllexport];
     fn name(self) -> &'static str {
         match self {
             Self::Default => "default",
@@ -273,11 +260,7 @@ pub enum UnnamedAddr {
 impl Symbol for UnnamedAddr {
     const KIND: &'static str = "unnamed_addr";
     const UNQUALIFIED: bool = false;
-    const ALL: &'static [Self] = &[
-        Self::None,
-        Self::Global,
-        Self::Local,
-    ];
+    const ALL: &'static [Self] = &[Self::None, Self::Global, Self::Local];
     fn name(self) -> &'static str {
         match self {
             Self::None => "none",

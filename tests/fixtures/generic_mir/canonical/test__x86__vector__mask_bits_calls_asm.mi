@@ -1,0 +1,32 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @two_arguments(i32, i32, i32, i32) #0
+declare i32 @one_argument(i32, i32) #0
+attributes #0 = { nounwind "target-cpu"="x86-64-v3" }
+}
+g = import generic
+func @two_arguments {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>, %c:llvm<i32>, %d:llvm<i32>):
+    %1:llvm<i32> = g.iconst [4]
+    %x:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.smax.i32", function_type=llvm<"i32 (i32, i32)">] %a, %b, %0
+    %y:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.umin.i32", function_type=llvm<"i32 (i32, i32)">] %c, %d, %2
+    %s:llvm<i32> = g.shl %y, %1
+    %o:llvm<i32> = g.or %x, %s
+    g.return
+    > ^exit %3, %o
+  ^exit(%4:state, %5:llvm<i32>):
+}
+func @one_argument {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %a:llvm<i32>, %c:llvm<i32>):
+    %1:llvm<i32> = g.iconst [4]
+    %x:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.ctpop.i32", function_type=llvm<"i32 (i32)">] %a, %0
+    %y:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.ctpop.i32", function_type=llvm<"i32 (i32)">] %c, %2
+    %s:llvm<i32> = g.shl %y, %1
+    %o:llvm<i32> = g.or %x, %s
+    g.return
+    > ^exit %3, %o
+  ^exit(%4:state, %5:llvm<i32>):
+}

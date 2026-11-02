@@ -1,0 +1,60 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @extract_v4i32(ptr, i64)
+declare double @extract_v4f64(ptr, i32)
+declare float @extract_v3f32(ptr, i64)
+declare void @insert_v8i16(ptr, i16, i32)
+declare double @first_above(ptr, double)
+}
+g = import generic
+func @extract_v4i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %i:llvm<i64>):
+    %v:llvm<<4 x i32>>, %1:state = g.load [align=4] %p, %0
+    %e:llvm<i32> = g.extract_element %v, %i
+    g.return
+    > ^exit %1, %e
+  ^exit(%2:state, %3:llvm<i32>):
+}
+func @extract_v4f64 {
+  ^entry(%0:state, %p:llvm<ptr>, %i:llvm<i32>):
+    %v:llvm<<4 x double>>, %1:state = g.load [align=8] %p, %0
+    %e:llvm<double> = g.extract_element %v, %i
+    g.return
+    > ^exit %1, %e
+  ^exit(%2:state, %3:llvm<double>):
+}
+func @extract_v3f32 {
+  ^entry(%0:state, %p:llvm<ptr>, %i:llvm<i64>):
+    %v:llvm<<3 x float>>, %1:state = g.load [align=4] %p, %0
+    %e:llvm<float> = g.extract_element %v, %i
+    g.return
+    > ^exit %1, %e
+  ^exit(%2:state, %3:llvm<float>):
+}
+func @insert_v8i16 {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i16>, %i:llvm<i32>):
+    %v:llvm<<8 x i16>>, %1:state = g.load [align=2] %p, %0
+    %w:llvm<<8 x i16>> = g.insert_element %v, %x, %i
+    %2:state = g.store [align=2] %w, %p, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @first_above {
+  ^entry(%0:state, %p:llvm<ptr>, %limit:llvm<double>):
+    %1:llvm<i1> = g.iconst [0]
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %3:llvm<<4 x double>> = g.poison
+    %4:llvm<i64> = g.iconst [0]
+    %5:llvm<<4 x double>> = g.poison
+    %v:llvm<<4 x double>>, %6:state = g.load [align=8] %p, %0
+    %head:llvm<<4 x double>> = g.insert_element %5, %limit, %4
+    %splat:llvm<<4 x double>> = g.shuffle_vector %head, %3, %2
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.ogt] %v, %splat
+    %n:llvm<i64>, %7:state = g.builtin_call [callee_name="llvm.experimental.cttz.elts.i64.v4i1", function_type=llvm<"i64 (<4 x i1>, i1)">] %c, %1, %6
+    %e:llvm<double> = g.extract_element %v, %n
+    g.return
+    > ^exit %7, %e
+  ^exit(%8:state, %9:llvm<double>):
+}

@@ -1,0 +1,150 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare double @sub_div64(double) #0
+declare float @sub_div32(float) #0
+declare double @sub_div_negative(double) #0
+declare double @sub_div_zero(double) #0
+declare double @sub_div_sse(double) #1
+declare double @sub_div_zero_divisor(double) #0
+declare double @sub_div_inf(double) #0
+declare double @sub_div_shared(double, ptr) #0
+declare double @sub_div_variable(double, double, double) #0
+declare <2 x double> @sub_div_vector(<2 x double>) #0
+declare double @sub_div_overflow64(double) #0
+declare float @sub_div_overflow32(float) #0
+attributes #0 = { "target-features"="+avx" }
+attributes #1 = { "target-features"="-avx" }
+}
+g = import generic
+func @sub_div64 {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<double> = g.fconst [-0x1p+1]
+    %2:llvm<double> = g.fconst [0x1.388p+12]
+    %q:llvm<double> = g.fdiv %x, %2
+    %r:llvm<double> = g.fsub %1, %q
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+func @sub_div32 {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %x:llvm<float>):
+    %1:llvm<float> = g.fconst [-0x1p+1]
+    %2:llvm<float> = g.fconst [0x1.388p+12]
+    %q:llvm<float> = g.fdiv %x, %2
+    %r:llvm<float> = g.fsub %1, %q
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+func @sub_div_negative {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<double> = g.fconst [0x1p+1]
+    %2:llvm<double> = g.fconst [-0x1.8p+1]
+    %q:llvm<double> = g.fdiv %x, %2
+    %r:llvm<double> = g.fsub %1, %q
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+func @sub_div_zero {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<double> = g.fconst [-0x0p+0]
+    %2:llvm<double> = g.fconst [0x1p+3]
+    %q:llvm<double> = g.fdiv %x, %2
+    %r:llvm<double> = g.fsub %1, %q
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+func @sub_div_sse {
+  attributes "target-features"="-avx"
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<double> = g.fconst [-0x1p+1]
+    %2:llvm<double> = g.fconst [0x1.388p+12]
+    %q:llvm<double> = g.fdiv %x, %2
+    %r:llvm<double> = g.fsub %1, %q
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+func @sub_div_zero_divisor {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<double> = g.fconst [-0x1p+1]
+    %2:llvm<double> = g.fconst [0x0p+0]
+    %q:llvm<double> = g.fdiv %x, %2
+    %r:llvm<double> = g.fsub %1, %q
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+func @sub_div_inf {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<double> = g.fconst [inf]
+    %2:llvm<double> = g.fconst [0x1p+3]
+    %q:llvm<double> = g.fdiv %x, %2
+    %r:llvm<double> = g.fsub %1, %q
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+func @sub_div_shared {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %x:llvm<double>, %out:llvm<ptr>):
+    %1:llvm<double> = g.fconst [-0x1p+1]
+    %2:llvm<double> = g.fconst [0x1.388p+12]
+    %q:llvm<double> = g.fdiv %x, %2
+    %3:state = g.store [volatile=true] %q, %out, %0
+    %r:llvm<double> = g.fsub %1, %q
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<double>):
+}
+func @sub_div_variable {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %x:llvm<double>, %k:llvm<double>, %c:llvm<double>):
+    %q:llvm<double> = g.fdiv %x, %k
+    %r:llvm<double> = g.fsub %c, %q
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+func @sub_div_vector {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %x:llvm<<2 x double>>):
+    %1:llvm<<2 x double>> = g.constant [constant="<2 x double> <double -2.000000e+00, double -2.000000e+00>"]
+    %2:llvm<<2 x double>> = g.constant [constant="<2 x double> <double 5.000000e+03, double 5.000000e+03>"]
+    %q:llvm<<2 x double>> = g.fdiv %x, %2
+    %r:llvm<<2 x double>> = g.fsub %1, %q
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<2 x double>>):
+}
+func @sub_div_overflow64 {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<double> = g.fconst [-0x1p+1]
+    %2:llvm<double> = g.fconst [0x1p-3]
+    %q:llvm<double> = g.fdiv %x, %2
+    %r:llvm<double> = g.fsub %1, %q
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+func @sub_div_overflow32 {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %x:llvm<float>):
+    %1:llvm<float> = g.fconst [-0x1p+1]
+    %2:llvm<float> = g.fconst [0x1p-3]
+    %q:llvm<float> = g.fdiv %x, %2
+    %r:llvm<float> = g.fsub %1, %q
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}

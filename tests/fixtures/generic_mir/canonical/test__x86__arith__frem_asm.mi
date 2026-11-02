@@ -1,0 +1,49 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @frem_f64(double, double)
+declare float @frem_f32(float, float)
+declare double @frem_f64_scaled(double, double)
+declare void @frem_v2f64(ptr, <2 x double>, <2 x double>)
+declare void @frem_v4f32(ptr, <4 x float>, <4 x float>)
+}
+g = import generic
+func @frem_f64 {
+  ^entry(%0:state, %x:llvm<double>, %y:llvm<double>):
+    %r:llvm<double> = g.frem %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+func @frem_f32 {
+  ^entry(%0:state, %x:llvm<float>, %y:llvm<float>):
+    %r:llvm<float> = g.frem %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>):
+}
+func @frem_f64_scaled {
+  ^entry(%0:state, %x:llvm<double>, %y:llvm<double>):
+    %1:llvm<double> = g.fconst [0x1p+1]
+    %r:llvm<double> = g.frem %x, %y
+    %s:llvm<double> = g.fmul %r, %1
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<double>):
+}
+func @frem_v2f64 {
+  ^entry(%0:state, %out:llvm<ptr>, %x:llvm<<2 x double>>, %y:llvm<<2 x double>>):
+    %r:llvm<<2 x double>> = g.frem %x, %y
+    %1:state = g.store [align=16] %r, %out, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @frem_v4f32 {
+  ^entry(%0:state, %out:llvm<ptr>, %x:llvm<<4 x float>>, %y:llvm<<4 x float>>):
+    %r:llvm<<4 x float>> = g.frem %x, %y
+    %1:state = g.store [align=16] %r, %out, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}

@@ -235,7 +235,12 @@ impl MIFunction {
                         }
                     }
                     GenericOp::Undef | GenericOp::Poison | GenericOp::Arbitrary
-                        if (!inputs.is_empty() || outputs.len() != 1 || !matches!(p.generic, GenericProps::Plain(_) | GenericProps::Arbitrary(_))) =>
+                        if (!inputs.is_empty()
+                            || outputs.len() != 1
+                            || !matches!(
+                                p.generic,
+                                GenericProps::Plain(_) | GenericProps::Arbitrary(_)
+                            )) =>
                     {
                         report(
                             &mut errors,

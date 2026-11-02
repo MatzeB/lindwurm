@@ -1,0 +1,29 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @call_floor(double)
+declare float @call_floorf(float)
+declare double @call_pow(double, double)
+}
+g = import generic
+func @call_floor {
+  ^entry(%0:state, %x:llvm<double>):
+    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.floor.f64", function_type=llvm<"double (double)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+func @call_floorf {
+  ^entry(%0:state, %x:llvm<float>):
+    %r:llvm<float>, %1:state = g.builtin_call [callee_name="llvm.floor.f32", function_type=llvm<"float (float)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<float>):
+}
+func @call_pow {
+  ^entry(%0:state, %x:llvm<double>, %y:llvm<double>):
+    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.pow.f64", function_type=llvm<"double (double, double)">] %x, %y, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}

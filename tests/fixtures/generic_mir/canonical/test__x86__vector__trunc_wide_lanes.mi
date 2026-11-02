@@ -1,0 +1,39 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @trunc_i128_lanes(ptr, ptr) #0
+declare void @zext_i64_lanes(ptr, ptr) #0
+declare void @sext_i64_lanes(ptr, ptr) #0
+attributes #0 = { "target-features"="+avx2" }
+}
+g = import generic
+func @trunc_i128_lanes {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %wide:llvm<<4 x i128>>, %1:state = g.load [align=8] %in, %0
+    %narrow:llvm<<4 x i64>> = g.trunc %wide
+    %2:state = g.store [align=8] %narrow, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @zext_i64_lanes {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %narrow:llvm<<4 x i64>>, %1:state = g.load [align=8] %in, %0
+    %wide:llvm<<4 x i128>> = g.zext %narrow
+    %2:state = g.store [align=8] %wide, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @sext_i64_lanes {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %narrow:llvm<<4 x i64>>, %1:state = g.load [align=8] %in, %0
+    %wide:llvm<<4 x i128>> = g.sext %narrow
+    %2:state = g.store [align=8] %wide, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}

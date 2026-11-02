@@ -1,0 +1,208 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+%Big = type { i64, i64, i64 }
+%S12 = type { i32, i32, i32 }
+%Odd = type { i8, i16, i8, i8 }
+%A16 = type { i64, i64 }
+%Huge = type { [40 x i64] }
+declare i64 @check_big(i64, ptr byval(%Big) align 8)
+declare i64 @check_after_registers(i64, i64, i64, i64, i64, i64, ptr byval(%S12) align 4, i64)
+declare i64 @check_huge(ptr byval(%Huge) align 8, double)
+declare void @check_make(ptr sret(%Big) align 8, i64)
+declare i64 @sum_big(i64, ptr byval(%Big) align 8)
+declare i64 @clobber_big(ptr byval(%Big) align 8)
+declare i64 @after_registers(i64, i64, i64, i64, i64, i64, ptr byval(%S12) align 4, i64)
+declare i64 @odd_and_aligned(i64, i64, i64, i64, i64, i64, i64, ptr byval(%Odd), ptr byval(%A16) align 16)
+declare i64 @sum_huge(ptr byval(%Huge) align 8, double)
+declare void @make_big(ptr sret(%Big) align 8, i64)
+declare i64 @call_big(ptr)
+declare i64 @call_after_registers(ptr)
+declare i64 @call_huge(ptr)
+declare i64 @call_make(i64)
+}
+g = import generic
+func @sum_big {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [16]
+    %2:llvm<i64> = g.iconst [8]
+    %m0:llvm<i64>, %3:state = g.load %b, %0
+    %p1:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %b, %2
+    %m1:llvm<i64>, %4:state = g.load %p1, %0
+    %p2:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %b, %1
+    %m2:llvm<i64>, %5:state = g.load %p2, %0
+    %s0:llvm<i64> = g.add %a, %m0
+    %s1:llvm<i64> = g.add %s0, %m1
+    %s2:llvm<i64> = g.add %s1, %m2
+    %6:state = g.state_join %3:state, %4:state, %5:state
+    g.return
+    > ^exit %6, %s2
+  ^exit(%7:state, %8:llvm<i64>):
+}
+func @clobber_big {
+  ^entry(%0:state, %b:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [0]
+    %m0:llvm<i64>, %2:state = g.load %b, %0
+    %3:state = g.store %1, %b, %2
+    g.return
+    > ^exit %3, %m0
+  ^exit(%4:state, %5:llvm<i64>):
+}
+func @after_registers {
+  ^entry(%0:state, %r1:llvm<i64>, %r2:llvm<i64>, %r3:llvm<i64>, %r4:llvm<i64>, %r5:llvm<i64>, %r6:llvm<i64>, %s:llvm<ptr>, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1000]
+    %2:llvm<i64> = g.iconst [100]
+    %3:llvm<i64> = g.iconst [10]
+    %4:llvm<i64> = g.iconst [8]
+    %5:llvm<i64> = g.iconst [4]
+    %m0:llvm<i32>, %6:state = g.load %s, %0
+    %p1:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %s, %5
+    %m1:llvm<i32>, %7:state = g.load %p1, %0
+    %p2:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %s, %4
+    %m2:llvm<i32>, %8:state = g.load %p2, %0
+    %w0:llvm<i64> = g.sext %m0
+    %w1:llvm<i64> = g.sext %m1
+    %w2:llvm<i64> = g.sext %m2
+    %t1:llvm<i64> = g.mul %w1, %3
+    %t2:llvm<i64> = g.mul %w2, %2
+    %t3:llvm<i64> = g.mul %x, %1
+    %s0:llvm<i64> = g.add %w0, %t1
+    %s1:llvm<i64> = g.add %s0, %t2
+    %s2:llvm<i64> = g.add %s1, %t3
+    %9:state = g.state_join %6:state, %7:state, %8:state
+    g.return
+    > ^exit %9, %s2
+  ^exit(%10:state, %11:llvm<i64>):
+}
+func @odd_and_aligned {
+  ^entry(%0:state, %r1:llvm<i64>, %r2:llvm<i64>, %r3:llvm<i64>, %r4:llvm<i64>, %r5:llvm<i64>, %r6:llvm<i64>, %y:llvm<i64>, %o:llvm<ptr>, %a:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [7]
+    %2:llvm<i64> = g.iconst [6]
+    %3:llvm<i64> = g.iconst [5]
+    %4:llvm<i64> = g.iconst [4]
+    %5:llvm<i64> = g.iconst [3]
+    %6:llvm<i64> = g.iconst [2]
+    %7:llvm<i64> = g.iconst [8]
+    %8:llvm<i64> = g.iconst [5]
+    %9:llvm<i64> = g.iconst [4]
+    %10:llvm<i64> = g.iconst [2]
+    %m0:llvm<i8>, %11:state = g.load %o, %0
+    %p1:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %o, %10
+    %m1:llvm<i16>, %12:state = g.load %p1, %0
+    %p2:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %o, %9
+    %m2:llvm<i8>, %13:state = g.load %p2, %0
+    %p3:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %o, %8
+    %m3:llvm<i8>, %14:state = g.load %p3, %0
+    %a0:llvm<i64>, %15:state = g.load %a, %0
+    %pa1:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %a, %7
+    %a1:llvm<i64>, %16:state = g.load %pa1, %0
+    %w0:llvm<i64> = g.zext %m0
+    %w1:llvm<i64> = g.zext %m1
+    %w2:llvm<i64> = g.zext %m2
+    %w3:llvm<i64> = g.zext %m3
+    %t1:llvm<i64> = g.mul %w1, %6
+    %t2:llvm<i64> = g.mul %w2, %5
+    %t3:llvm<i64> = g.mul %w3, %4
+    %t4:llvm<i64> = g.mul %a0, %3
+    %t5:llvm<i64> = g.mul %a1, %2
+    %t6:llvm<i64> = g.mul %y, %1
+    %s1:llvm<i64> = g.add %w0, %t1
+    %s2:llvm<i64> = g.add %s1, %t2
+    %s3:llvm<i64> = g.add %s2, %t3
+    %s4:llvm<i64> = g.add %s3, %t4
+    %s5:llvm<i64> = g.add %s4, %t5
+    %s6:llvm<i64> = g.add %s5, %t6
+    %17:state = g.state_join %11:state, %12:state, %13:state, %14:state, %15:state, %16:state
+    g.return
+    > ^exit %17, %s6
+  ^exit(%18:state, %19:llvm<i64>):
+}
+func @sum_huge {
+  ^entry(%0:state, %h:llvm<ptr>, %d:llvm<double>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [40]
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<i64> = g.iconst [3]
+    g.br
+    > ^loop %0, %2, %1
+  ^loop(%6:state, %i:llvm<i64>, %sum:llvm<i64>):
+    %lsr.shl:llvm<i64> = g.shl %i, %5
+    %scevgep:llvm<ptr> = g.ptr_add %h, %lsr.shl
+    %v:llvm<i64>, %7:state = g.load %scevgep, %6
+    %add:llvm<i64> = g.add %sum, %v
+    %next:llvm<i64> = g.add %i, %4
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %next, %3
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %7
+    > ^loop %7, %next, %add
+  ^exit(%8:state):
+    %di:llvm<i64> = g.fptosi %d
+    %r:llvm<i64> = g.add %add, %di
+    g.return
+    > ^abi_exit %8, %r
+  ^abi_exit(%9:state, %10:llvm<i64>):
+}
+func @make_big {
+  ^entry(%0:state, %out:llvm<ptr>, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [2]
+    %2:llvm<i64> = g.iconst [16]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [8]
+    %5:state = g.store %x, %out, %0
+    %p1:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %out, %4
+    %x1:llvm<i64> = g.add %x, %3
+    %6:state = g.store %x1, %p1, %5
+    %p2:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %out, %2
+    %x2:llvm<i64> = g.add %x, %1
+    %7:state = g.store %x2, %p2, %6
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+func @call_big {
+  ^entry(%0:state, %b:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [7]
+    %check_big:llvm<ptr> = g.global [@check_big]
+    %r:llvm<i64>, %2:state = g.call [argument_attributes=((), (Attribute(name="byval", argument=llvm<%Big>, is_string=false), Attribute(name="align", argument=8, is_string=false))), function_type=llvm<"i64 (i64, ptr)">] %check_big, %1, %b, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+func @call_after_registers {
+  ^entry(%0:state, %s:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [9]
+    %2:llvm<i64> = g.iconst [6]
+    %3:llvm<i64> = g.iconst [5]
+    %4:llvm<i64> = g.iconst [4]
+    %5:llvm<i64> = g.iconst [3]
+    %6:llvm<i64> = g.iconst [2]
+    %7:llvm<i64> = g.iconst [1]
+    %check_after_registers:llvm<ptr> = g.global [@check_after_registers]
+    %r:llvm<i64>, %8:state = g.call [argument_attributes=((), (), (), (), (), (), (Attribute(name="byval", argument=llvm<%S12>, is_string=false), Attribute(name="align", argument=4, is_string=false)), ()), function_type=llvm<"i64 (i64, i64, i64, i64, i64, i64, ptr, i64)">] %check_after_registers, %7, %6, %5, %4, %3, %2, %s, %1, %0
+    g.return
+    > ^exit %8, %r
+  ^exit(%9:state, %10:llvm<i64>):
+}
+func @call_huge {
+  ^entry(%0:state, %h:llvm<ptr>):
+    %1:llvm<double> = g.fconst [0x1.4p+2]
+    %check_huge:llvm<ptr> = g.global [@check_huge]
+    %r:llvm<i64>, %2:state = g.call [argument_attributes=((Attribute(name="byval", argument=llvm<%Huge>, is_string=false), Attribute(name="align", argument=8, is_string=false)), ()), function_type=llvm<"i64 (ptr, double)">] %check_huge, %h, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+func @call_make {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [16]
+    %check_make:llvm<ptr> = g.global [@check_make]
+    %2:llvm<i32> = g.iconst [1]
+    %s:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<%Big>] %2
+    %3:state = g.call [argument_attributes=((Attribute(name="sret", argument=llvm<%Big>, is_string=false), Attribute(name="align", argument=8, is_string=false)), ()), function_type=llvm<"void (ptr, i64)">] %check_make, %s, %x, %0
+    %p2:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %s, %1
+    %v:llvm<i64>, %4:state = g.load %p2, %3
+    g.return
+    > ^exit %4, %v
+  ^exit(%5:state, %6:llvm<i64>):
+}

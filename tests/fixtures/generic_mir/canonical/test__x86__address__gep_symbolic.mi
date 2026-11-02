@@ -1,0 +1,78 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-p:64:64-i64:64"
+data {
+@address_object = dso_local global [64 x i8] zeroinitializer
+declare ptr @symbolic_scaled()
+declare ptr @symbolic_narrow()
+declare ptr @symbolic_nested()
+declare ptr @symbolic_phi(i1)
+declare ptr @symbolic_loop(i32)
+declare ptr @symbolic_segment_cast()
+}
+g = import generic
+func @symbolic_scaled {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.constant [constant="ptr getelementptr (i32, ptr null, i64 ptrtoint (ptr @address_object to i64))"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<ptr>):
+}
+func @symbolic_narrow {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.constant [constant="ptr getelementptr (i32, ptr null, i32 trunc (i64 ptrtoint (ptr @address_object to i64) to i32))"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<ptr>):
+}
+func @symbolic_nested {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.constant [constant="ptr getelementptr (i8, ptr getelementptr (i8, ptr null, i64 ptrtoint (ptr @address_object to i64)), i64 12)"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<ptr>):
+}
+func @symbolic_phi {
+  ^entry(%0:state, %choose:llvm<i1>):
+    %1:llvm<ptr> = g.constant [constant="ptr getelementptr (i32, ptr null, i64 ptrtoint (ptr @address_object to i64))"]
+    %2:llvm<ptr> = g.constant [constant="ptr getelementptr (i8, ptr null, i64 ptrtoint (ptr @address_object to i64))"]
+    g.br [probabilities=(0x40000000, 0x40000000)] %choose
+    > ^a %0
+    > ^b %0
+  ^a(%3:state):
+    g.br
+    > ^join %3, %2
+  ^b(%4:state):
+    g.br
+    > ^join %4, %1
+  ^join(%5:state, %p:llvm<ptr>):
+    g.return
+    > ^exit %5, %p
+  ^exit(%6:state, %7:llvm<ptr>):
+}
+func @symbolic_loop {
+  ^entry(%0:state, %count:llvm<i32>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<ptr> = g.constant [constant="ptr getelementptr (i8, ptr null, i64 ptrtoint (ptr @address_object to i64))"]
+    %3:llvm<i64> = g.iconst [1]
+    g.br
+    > ^loop %0, %1
+  ^loop(%4:state, %lsr.iv:llvm<i64>):
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %3
+    %lsr.cast:llvm<i32> = g.trunc %lsr.iv.next
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %lsr.cast, %count
+    %scevgep:llvm<ptr> = g.ptr_add %2, %lsr.iv.next
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %4, %lsr.iv.next
+    > ^exit %4
+  ^exit(%5:state):
+    g.return
+    > ^abi_exit %5, %scevgep
+  ^abi_exit(%6:state, %7:llvm<ptr>):
+}
+func @symbolic_segment_cast {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.constant [constant="ptr getelementptr (i8, ptr null, i64 ptrtoint (ptr addrspacecast (ptr addrspace(256) inttoptr (i64 1234 to ptr addrspace(256)) to ptr) to i64))"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<ptr>):
+}

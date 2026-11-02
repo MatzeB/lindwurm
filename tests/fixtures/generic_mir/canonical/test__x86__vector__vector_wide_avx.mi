@@ -1,0 +1,243 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @add_v8i32(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @mul_v4i64(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @ashr_v32i8_3(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @fneg_v8float(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @sext_v16i8_i32(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @trunc_v16i32_i16(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @deinterleave_v64i8(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @reverse_v8i32(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @interleave_v8i32(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @reduce_add_v16i32(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @loop_v8i32(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @zext_v16i8_i64(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @trunc_v32i32_i8(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @mul_v32i8(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @lshr_lanes_v4i64(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @ashr_v4i64_13(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @zext_v3i8_i64(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @fmuladd_v8float(ptr, ptr, ptr) "target-cpu"="haswell"
+}
+g = import generic
+func @add_v8i32 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<8 x i32>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<8 x i32>>, %2:state = g.load [align=1] %in2, %0
+    %r:llvm<<8 x i32>> = g.add %a, %b
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+func @mul_v4i64 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<4 x i64>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<4 x i64>>, %2:state = g.load [align=1] %in2, %0
+    %r:llvm<<4 x i64>> = g.mul %a, %b
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+func @ashr_v32i8_3 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<32 x i8>> = g.constant [constant="<32 x i8> <i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3>"]
+    %a:llvm<<32 x i8>>, %2:state = g.load [align=1] %in, %0
+    %r:llvm<<32 x i8>> = g.ashr %a, %1
+    %3:state = g.store [align=1] %r, %out, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+func @fneg_v8float {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<8 x float>>, %1:state = g.load [align=1] %in, %0
+    %r:llvm<<8 x float>> = g.fneg %a
+    %2:state = g.store [align=1] %r, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @sext_v16i8_i32 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<16 x i8>>, %1:state = g.load [align=1] %in, %0
+    %r:llvm<<16 x i32>> = g.sext %a
+    %2:state = g.store [align=1] %r, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @trunc_v16i32_i16 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<16 x i32>>, %1:state = g.load [align=1] %in, %0
+    %r:llvm<<16 x i16>> = g.trunc %a
+    %2:state = g.store [align=1] %r, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @deinterleave_v64i8 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<32 x i32>> = g.constant [constant="<32 x i32> <i32 1, i32 3, i32 5, i32 7, i32 9, i32 11, i32 13, i32 15, i32 17, i32 19, i32 21, i32 23, i32 25, i32 27, i32 29, i32 31, i32 33, i32 35, i32 37, i32 39, i32 41, i32 43, i32 45, i32 47, i32 49, i32 51, i32 53, i32 55, i32 57, i32 59, i32 61, i32 63>"]
+    %2:llvm<<64 x i8>> = g.poison
+    %3:llvm<<32 x i32>> = g.constant [constant="<32 x i32> <i32 0, i32 2, i32 4, i32 6, i32 8, i32 10, i32 12, i32 14, i32 16, i32 18, i32 20, i32 22, i32 24, i32 26, i32 28, i32 30, i32 32, i32 34, i32 36, i32 38, i32 40, i32 42, i32 44, i32 46, i32 48, i32 50, i32 52, i32 54, i32 56, i32 58, i32 60, i32 62>"]
+    %4:llvm<<64 x i8>> = g.poison
+    %a:llvm<<64 x i8>>, %5:state = g.load [align=1] %in, %0
+    %e:llvm<<32 x i8>> = g.shuffle_vector %a, %4, %3
+    %o:llvm<<32 x i8>> = g.shuffle_vector %a, %2, %1
+    %r:llvm<<32 x i8>> = g.add %e, %o
+    %6:state = g.store [align=1] %r, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+func @reverse_v8i32 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 7, i32 6, i32 5, i32 4, i32 3, i32 2, i32 1, i32 0>"]
+    %2:llvm<<8 x i32>> = g.poison
+    %a:llvm<<8 x i32>>, %3:state = g.load [align=1] %in, %0
+    %r:llvm<<8 x i32>> = g.shuffle_vector %a, %2, %1
+    %4:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @interleave_v8i32 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 4, i32 1, i32 5, i32 2, i32 6, i32 3, i32 7>"]
+    %a:llvm<<4 x i32>>, %2:state = g.load [align=1] %in, %0
+    %b:llvm<<4 x i32>>, %3:state = g.load [align=1] %in2, %0
+    %r:llvm<<8 x i32>> = g.shuffle_vector %a, %b, %1
+    %4:state = g.store [align=1] %r, %out, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @reduce_add_v16i32 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<16 x i32>>, %1:state = g.load [align=1] %in, %0
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v16i32", function_type=llvm<"i32 (<16 x i32>)">] %a, %1
+    %3:state = g.store [align=1] %r, %out, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+func @loop_v8i32 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [32]
+    %4:llvm<i64> = g.iconst [8]
+    %5:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7>"]
+    %6:llvm<i64> = g.iconst [2]
+    g.br
+    > ^loop %0, %2, %1
+  ^loop(%7:state, %i:llvm<i64>, %acc:llvm<<8 x i32>>):
+    %lsr.shl:llvm<i64> = g.shl %i, %6
+    %scevgep:llvm<ptr> = g.ptr_add %in, %lsr.shl
+    %v:llvm<<8 x i32>>, %8:state = g.load [align=1] %scevgep, %7
+    %m:llvm<<8 x i32>> = g.mul %v, %5
+    %acc.next:llvm<<8 x i32>> = g.add %acc, %m
+    %i.next:llvm<i64> = g.add %i, %4
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %3
+    g.br %c
+    > ^loop %8, %i.next, %acc.next
+    > ^done %8
+  ^done(%9:state):
+    %10:state = g.store [align=1] %acc.next, %out, %9
+    g.return
+    > ^exit %10
+  ^exit(%11:state):
+}
+func @zext_v16i8_i64 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<16 x i8>>, %1:state = g.load [align=1] %in, %0
+    %r:llvm<<16 x i64>> = g.zext %a
+    %2:state = g.store [align=1] %r, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @trunc_v32i32_i8 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<32 x i32>>, %1:state = g.load [align=1] %in, %0
+    %r:llvm<<32 x i8>> = g.trunc %a
+    %2:state = g.store [align=1] %r, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @mul_v32i8 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<32 x i8>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<32 x i8>>, %2:state = g.load [align=1] %in2, %0
+    %r:llvm<<32 x i8>> = g.mul %a, %b
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+func @lshr_lanes_v4i64 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 32, i64 40, i64 48, i64 56>"]
+    %a:llvm<<4 x i64>>, %2:state = g.load [align=1] %in, %0
+    %r:llvm<<4 x i64>> = g.lshr %a, %1
+    %3:state = g.store [align=1] %r, %out, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+func @ashr_v4i64_13 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 13, i64 13, i64 13, i64 13>"]
+    %a:llvm<<4 x i64>>, %2:state = g.load [align=1] %in, %0
+    %r:llvm<<4 x i64>> = g.ashr %a, %1
+    %3:state = g.store [align=1] %r, %out, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+func @zext_v3i8_i64 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<3 x i8>>, %1:state = g.load [align=1] %in, %0
+    %r:llvm<<3 x i64>> = g.zext %a
+    %2:state = g.store [align=1] %r, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @fmuladd_v8float {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<8 x float>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<8 x float>>, %2:state = g.load [align=1] %in2, %0
+    %r:llvm<<8 x float>>, %3:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %a, %b, %a, %5
+    %4:state = g.store [align=1] %r, %out, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}

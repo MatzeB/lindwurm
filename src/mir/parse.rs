@@ -1,5 +1,5 @@
-use super::scan::{Kind, Token, scan};
 use super::generic::PropsKind;
+use super::scan::{Kind, Token, scan};
 use super::*;
 use std::collections::HashMap;
 use std::error::Error;
@@ -124,7 +124,10 @@ impl<'a> Parser<'a> {
         let mut line = open.line + 1;
         loop {
             if offset >= self.input.len() {
-                return Err(Self::at(&open, "missing '}' alone on a line to end the block"));
+                return Err(Self::at(
+                    &open,
+                    "missing '}' alone on a line to end the block",
+                ));
             }
             let end = self.input[offset..]
                 .find('\n')
@@ -158,8 +161,12 @@ impl<'a> Parser<'a> {
         let column = word.column + (from - word.start);
         let text = self.input[from..end].trim().to_string();
         self.tokens.truncate(self.pos);
-        self.tokens
-            .append(&mut scan::scan_from(self.input, end, line, column + (end - from)));
+        self.tokens.append(&mut scan::scan_from(
+            self.input,
+            end,
+            line,
+            column + (end - from),
+        ));
         text
     }
     fn skip_lines(&mut self) {
@@ -461,8 +468,9 @@ impl<'a> Parser<'a> {
                                 .into_iter()
                                 .map(|v| {
                                     let DataValue::Number(s) = v else {
-                                        return Err(self
-                                            .error("probabilities must be unsigned integers"));
+                                        return Err(
+                                            self.error("probabilities must be unsigned integers")
+                                        );
                                     };
                                     unsigned(&s)
                                         .and_then(|n| u32::try_from(n).ok())
@@ -560,7 +568,10 @@ impl<'a> Parser<'a> {
             .module
             .context
             .add_operation(block, generic_op.id(), properties);
-        if let Some(properties) = self.module.context.properties_mut::<OperationProperties>(op)
+        if let Some(properties) = self
+            .module
+            .context
+            .properties_mut::<OperationProperties>(op)
             && properties.generic.num_arguments() == Some(-1)
         {
             s.calls.push(op);

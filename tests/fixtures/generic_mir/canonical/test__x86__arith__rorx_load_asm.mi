@@ -1,0 +1,154 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @rotl64_load(ptr) #0
+declare i32 @rotr32_load(ptr) #0
+declare i32 @rotr32_or_load(ptr) #0
+declare i64 @rotl64_or_load(ptr, i64) #0
+declare i64 @rotl64_store_between(ptr) #0
+declare i64 @rotl64_shared(ptr) #0
+declare i32 @rotr32_volatile(ptr) #0
+declare i32 @rotr32_of_byte(ptr) #0
+declare i32 @sigma(ptr) #0
+declare i64 @funnel_load(ptr, i64) #0
+declare i64 @rotl64_load_rol(ptr) #1
+attributes #0 = { nounwind "target-features"="+bmi2" }
+attributes #1 = { nounwind }
+}
+g = import generic
+func @rotl64_load {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [17]
+    %2:state = g.arbitrary [state]
+    %x:llvm<i64>, %3:state = g.load %p, %0
+    %r:llvm<i64>, %4:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %x, %x, %1, %2
+    g.return
+    > ^exit %3, %r
+  ^exit(%5:state, %6:llvm<i64>):
+}
+func @rotr32_load {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [3]
+    %2:state = g.arbitrary [state]
+    %x:llvm<i32>, %3:state = g.load %p, %0
+    %r:llvm<i32>, %4:state = g.builtin_call [callee_name="llvm.fshr.i32", function_type=llvm<"i32 (i32, i32, i32)">] %x, %x, %1, %2
+    g.return
+    > ^exit %3, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @rotr32_or_load {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [25]
+    %2:llvm<i32> = g.iconst [7]
+    %x:llvm<i32>, %3:state = g.load %p, %0
+    %a:llvm<i32> = g.lshr %x, %2
+    %b:llvm<i32> = g.shl %x, %1
+    %r:llvm<i32> = g.or %a, %b
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+func @rotl64_or_load {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %p:llvm<ptr>, %i:llvm<i64>):
+    %1:llvm<i64> = g.iconst [55]
+    %2:llvm<i64> = g.iconst [9]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %p, %i
+    %x:llvm<i64>, %3:state = g.load %q, %0
+    %a:llvm<i64> = g.shl %x, %2
+    %b:llvm<i64> = g.lshr %x, %1
+    %r:llvm<i64> = g.or %b, %a
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+func @rotl64_store_between {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [5]
+    %2:llvm<i64> = g.iconst [0]
+    %3:state = g.arbitrary [state]
+    %x:llvm<i64>, %4:state = g.load %p, %0
+    %5:state = g.store %2, %p, %4
+    %r:llvm<i64>, %6:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %x, %x, %1, %3
+    g.return
+    > ^exit %5, %r
+  ^exit(%7:state, %8:llvm<i64>):
+}
+func @rotl64_shared {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [17]
+    %2:state = g.arbitrary [state]
+    %x:llvm<i64>, %3:state = g.load %p, %0
+    %r:llvm<i64>, %4:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %x, %x, %1, %2
+    %s:llvm<i64> = g.add %r, %x
+    g.return
+    > ^exit %3, %s
+  ^exit(%5:state, %6:llvm<i64>):
+}
+func @rotr32_volatile {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [3]
+    %2:state = g.arbitrary [state]
+    %x:llvm<i32>, %3:state = g.load [volatile=true] %p, %0
+    %r:llvm<i32>, %4:state = g.builtin_call [callee_name="llvm.fshr.i32", function_type=llvm<"i32 (i32, i32, i32)">] %x, %x, %1, %2
+    g.return
+    > ^exit %3, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @rotr32_of_byte {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [3]
+    %2:state = g.arbitrary [state]
+    %b:llvm<i8>, %3:state = g.load %p, %0
+    %x:llvm<i32> = g.zext %b
+    %r:llvm<i32>, %4:state = g.builtin_call [callee_name="llvm.fshr.i32", function_type=llvm<"i32 (i32, i32, i32)">] %x, %x, %1, %2
+    g.return
+    > ^exit %3, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @sigma {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [22]
+    %2:llvm<i32> = g.iconst [13]
+    %3:llvm<i32> = g.iconst [2]
+    %4:state = g.arbitrary [state]
+    %x:llvm<i32>, %5:state = g.load %p, %0
+    %a:llvm<i32>, %6:state = g.builtin_call [callee_name="llvm.fshr.i32", function_type=llvm<"i32 (i32, i32, i32)">] %x, %x, %3, %4
+    %b:llvm<i32>, %7:state = g.builtin_call [callee_name="llvm.fshr.i32", function_type=llvm<"i32 (i32, i32, i32)">] %x, %x, %2, %4
+    %c:llvm<i32>, %8:state = g.builtin_call [callee_name="llvm.fshr.i32", function_type=llvm<"i32 (i32, i32, i32)">] %x, %x, %1, %4
+    %ab:llvm<i32> = g.xor %a, %b
+    %r:llvm<i32> = g.xor %ab, %c
+    g.return
+    > ^exit %5, %r
+  ^exit(%9:state, %10:llvm<i32>):
+}
+func @funnel_load {
+  attributes nounwind "target-features"="+bmi2"
+  ^entry(%0:state, %p:llvm<ptr>, %y:llvm<i64>):
+    %1:llvm<i64> = g.iconst [17]
+    %2:state = g.arbitrary [state]
+    %x:llvm<i64>, %3:state = g.load %p, %0
+    %r:llvm<i64>, %4:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %x, %y, %1, %2
+    g.return
+    > ^exit %3, %r
+  ^exit(%5:state, %6:llvm<i64>):
+}
+func @rotl64_load_rol {
+  attributes nounwind
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [17]
+    %2:state = g.arbitrary [state]
+    %x:llvm<i64>, %3:state = g.load %p, %0
+    %r:llvm<i64>, %4:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %x, %x, %1, %2
+    g.return
+    > ^exit %3, %r
+  ^exit(%5:state, %6:llvm<i64>):
+}

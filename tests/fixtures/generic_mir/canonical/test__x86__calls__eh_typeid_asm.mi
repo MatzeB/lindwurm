@@ -1,0 +1,79 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@_ZTI1A = external constant ptr
+@_ZTI1B = external constant ptr
+@_ZTIi = external constant ptr
+@_ZTId = external constant ptr
+declare i32 @dispatch(i32)
+declare i32 @unnamed()
+declare void @f(i32)
+declare i32 @__gxx_personality_v0(...)
+declare ptr @__cxa_begin_catch(ptr)
+declare void @__cxa_end_catch()
+}
+g = import generic
+func @dispatch {
+  personality ptr @__gxx_personality_v0
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [1]
+    %2:llvm<i32> = g.iconst [2]
+    %3:llvm<i32> = g.iconst [0]
+    %4:llvm<i32> = g.iconst [4]
+    %5:llvm<i32> = g.iconst [3]
+    %__cxa_end_catch:llvm<ptr> = g.global [@__cxa_end_catch]
+    %__cxa_begin_catch:llvm<ptr> = g.global [@__cxa_begin_catch]
+    %6:llvm<ptr> = g.constant [constant="ptr null"]
+    %_ZTIi:llvm<ptr> = g.global [@_ZTIi]
+    %_ZTI1A:llvm<ptr> = g.global [@_ZTI1A]
+    %_ZTI1B:llvm<ptr> = g.global [@_ZTI1B]
+    %f:llvm<ptr> = g.global [@f]
+    %7:state = g.invoke [function_type=llvm<"void (i32)">, probabilities=(0x7ffff800, 0x00000800)] %f, %x, %0
+    > ^done %7, %3
+    > ^pad %7
+  ^pad(%8:state):
+    %lp:llvm<{ ptr, i32 }> = g.landing_pad [clauses=($g.landing_pad.catch, $g.landing_pad.catch, $g.landing_pad.catch, $g.landing_pad.catch)] %_ZTI1B, %_ZTI1A, %_ZTIi, %6
+    %exception:llvm<ptr> = g.extract_value [indices=(0)] %lp
+    %selector:llvm<i32> = g.extract_value [indices=(1)] %lp
+    %b:llvm<i32>, %9:state = g.builtin_call [callee_name="llvm.eh.typeid.for.p0", function_type=llvm<"i32 (ptr)">] %_ZTI1B, %8
+    %is_b:llvm<i1> = g.icmp [pred=$g.eq] %selector, %b
+    g.br [probabilities=(0x40000000, 0x40000000)] %is_b
+    > ^caught_b %9
+    > ^not_b %9
+  ^caught_b(%10:state):
+    %11:llvm<ptr>, %12:state = g.call [function_type=llvm<"ptr (ptr)">] %__cxa_begin_catch, %exception, %10
+    %13:state = g.call [function_type=llvm<"void ()">] %__cxa_end_catch, %12
+    g.br
+    > ^done %13, %2
+  ^not_b(%14:state):
+    %a:llvm<i32>, %15:state = g.builtin_call [callee_name="llvm.eh.typeid.for.p0", function_type=llvm<"i32 (ptr)">] %_ZTI1A, %14
+    %is_a:llvm<i1> = g.icmp [pred=$g.eq] %selector, %a
+    g.br [probabilities=(0x40000000, 0x40000000)] %is_a
+    > ^caught_a %15
+    > ^not_a %15
+  ^caught_a(%16:state):
+    %17:llvm<ptr>, %18:state = g.call [function_type=llvm<"ptr (ptr)">] %__cxa_begin_catch, %exception, %16
+    %19:state = g.call [function_type=llvm<"void ()">] %__cxa_end_catch, %18
+    g.br
+    > ^done %19, %1
+  ^not_a(%20:state):
+    %i:llvm<i32>, %21:state = g.builtin_call [callee_name="llvm.eh.typeid.for.p0", function_type=llvm<"i32 (ptr)">] %_ZTIi, %20
+    %is_int:llvm<i1> = g.icmp [pred=$g.eq] %selector, %i
+    %22:llvm<ptr>, %23:state = g.call [function_type=llvm<"ptr (ptr)">] %__cxa_begin_catch, %exception, %21
+    %24:state = g.call [function_type=llvm<"void ()">] %__cxa_end_catch, %23
+    %which:llvm<i32> = g.select %is_int, %5, %4
+    g.br
+    > ^done %24, %which
+  ^done(%25:state, %result:llvm<i32>):
+    g.return
+    > ^exit %25, %result
+  ^exit(%26:state, %27:llvm<i32>):
+}
+func @unnamed {
+  ^entry(%0:state):
+    %_ZTId:llvm<ptr> = g.global [@_ZTId]
+    %d:llvm<i32>, %1:state = g.builtin_call [callee_name="llvm.eh.typeid.for.p0", function_type=llvm<"i32 (ptr)">] %_ZTId, %0
+    g.return
+    > ^exit %1, %d
+  ^exit(%2:state, %3:llvm<i32>):
+}

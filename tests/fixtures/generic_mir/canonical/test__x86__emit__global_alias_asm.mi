@@ -1,0 +1,47 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+%struct.S = type { i32, i32 }
+$_ZN1SC2Ei = comdat any
+@table = global [4 x i32] [i32 1, i32 2, i32 3, i32 4], align 16
+@second = alias i32, getelementptr inbounds ([4 x i32], ptr @table, i64 0, i64 1)
+@local_table = internal alias [4 x i32], ptr @table
+@_ZN1SC1Ev = unnamed_addr alias void (ptr), ptr @_ZN1SC2Ev
+@_ZN1SC1Ei = weak_odr unnamed_addr alias void (ptr, i32), ptr @_ZN1SC2Ei
+declare void @_ZN1SC2Ev(ptr) unnamed_addr
+declare weak_odr void @_ZN1SC2Ei(ptr, i32) unnamed_addr comdat
+declare i32 @use(ptr)
+}
+g = import generic
+func @_ZN1SC2Ev {
+  ^entry(%0:state, %this:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:state = g.store [align=4] %1, %this, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @_ZN1SC2Ei {
+  ^entry(%0:state, %this:llvm<ptr>, %v:llvm<i32>):
+    %1:state = g.store [align=4] %v, %this, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @use {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %local_table:llvm<ptr> = g.global [@local_table]
+    %second:llvm<ptr> = g.global [@second]
+    %1:llvm<i32> = g.iconst [3]
+    %_ZN1SC1Ei:llvm<ptr> = g.global [@_ZN1SC1Ei]
+    %_ZN1SC1Ev:llvm<ptr> = g.global [@_ZN1SC1Ev]
+    %2:state = g.call [function_type=llvm<"void (ptr)">] %_ZN1SC1Ev, %p, %0
+    %3:state = g.call [function_type=llvm<"void (ptr, i32)">] %_ZN1SC1Ei, %p, %1, %2
+    %a:llvm<i32>, %4:state = g.load [align=4] %second, %3
+    %b:llvm<i32>, %5:state = g.load [align=4] %local_table, %3
+    %c:llvm<i32> = g.add %a, %b
+    %6:state = g.state_join %4:state, %5:state
+    g.return
+    > ^exit %6, %c
+  ^exit(%7:state, %8:llvm<i32>):
+}
