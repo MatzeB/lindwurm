@@ -1,6 +1,7 @@
 use super::*;
 use crate::ir::{ValueProducer, VerifyError, VerifyOptions};
-use std::collections::{HashMap, HashSet, VecDeque};
+use crate::ir::{FastMap as HashMap, FastSet as HashSet};
+use std::collections::VecDeque;
 
 fn report(errors: &mut Vec<VerifyError>, context: &str, message: impl Into<String>) {
     errors.push(VerifyError {
@@ -31,9 +32,9 @@ impl MIFunction {
             ..Default::default()
         };
         let mut errors = c.verify_region(self.body, options);
-        let mut labels = HashSet::new();
-        let mut names = HashSet::new();
-        let mut stack_names = HashSet::new();
+        let mut labels = HashSet::default();
+        let mut names = HashSet::default();
+        let mut stack_names = HashSet::default();
         for slot in &self.stack_objects {
             if !stack_names.insert(&slot.name) {
                 report(&mut errors, &self.name, "duplicate stack object name");
@@ -101,7 +102,7 @@ impl MIFunction {
             }
             for &o in block.operations() {
                 let op = c.operation(o);
-                let ctx = format!("{ctx}, g.{}", c.op_name(op.name).name);
+                let ctx = crate::ir::LazyStr::new(|| format!("{ctx}, g.{}", c.op_name(op.name).name));
                 let Some(generic_op) = GenericOp::from_id(op.name) else {
                     if super::x86_ops::X86Op::from_id(op.name).is_none() {
                         report(&mut errors, &ctx, "only generic and x86 operations are supported");
@@ -292,7 +293,7 @@ fn boolean_type(t: &Type) -> bool {
 fn check_cycles(c: &Context, b: BlockId, ctx: &str, errors: &mut Vec<VerifyError>) {
     let operations = c.block(b).operations();
     let mut degree: HashMap<_, usize> = operations.iter().map(|&o| (o, 0)).collect();
-    let mut users: HashMap<_, Vec<_>> = HashMap::new();
+    let mut users: HashMap<_, Vec<_>> = HashMap::default();
     for &o in operations {
         for &id in c.operation(o).operands() {
             if let Some(v) = c.operand(id).value

@@ -1,6 +1,6 @@
 use super::*;
 use crate::graph::dominance::compute_dominator_tree;
-use std::collections::{HashMap, HashSet};
+use super::{FastMap, FastSet};
 use std::fmt;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,9 +30,9 @@ impl Default for VerifyOptions {
         }
     }
 }
-fn error(errors: &mut Vec<VerifyError>, context: impl Into<String>, message: impl Into<String>) {
+fn error(errors: &mut Vec<VerifyError>, context: &str, message: impl Into<String>) {
     errors.push(VerifyError {
-        context: context.into(),
+        context: context.to_string(),
         message: message.into(),
     });
 }
@@ -42,9 +42,9 @@ impl<T, B> Context<T, B> {
     pub fn verify_region(&self, region: RegionId, options: VerifyOptions) -> Vec<VerifyError> {
         let blocks = self.region(region).blocks();
         let mut errors = Vec::new();
-        let mut attached_values = HashSet::new();
-        let mut attached_operands = HashSet::new();
-        let mut positions = HashMap::new();
+        let mut attached_values = FastSet::default();
+        let mut attached_operands = FastSet::default();
+        let mut positions = FastMap::default();
         for (bi, &b) in blocks.iter().enumerate() {
             let block = self.block(b);
             if block.parent != region {
@@ -68,7 +68,7 @@ impl<T, B> Context<T, B> {
             }
             for (oi, &o) in block.operations.iter().enumerate() {
                 let op = self.operation(o);
-                let ctx = format!("{ctx}, operation {}", self.op_name(op.name).name);
+                let ctx = LazyStr::new(|| format!("{ctx}, operation {}", self.op_name(op.name).name));
                 positions.insert(o, oi);
                 if op.block != Some(b) {
                     error(&mut errors, &ctx, "bad operation block link");
@@ -118,7 +118,7 @@ impl<T, B> Context<T, B> {
                 }
                 for (i, &id) in edge.operands.iter().enumerate() {
                     attached_operands.insert(id);
-                    self.verify_operand(id, OperandOwner::Edge(e), i, &ctx, &mut errors);
+                    self.verify_operand(id, OperandOwner::Edge(e), i, &LazyStr::new(|| ctx.clone()), &mut errors);
                 }
             }
             for &e in &block.ins {
@@ -137,15 +137,16 @@ impl<T, B> Context<T, B> {
                 }
             }
         }
-        // Check both directions, including detached values that may still have users.
+        // Check both directions, including detached values that may still have users: every use
+        // is a distinct operand of its value, and every operand of an attached value is listed.
+        let mut listed = FastSet::default();
         for (i, v) in self.values.iter().enumerate() {
             let id = ValueId(i);
             if !attached_values.contains(&id) {
                 continue;
             }
-            let mut seen = HashSet::new();
             for &u in &v.uses {
-                if !seen.insert(u)
+                if !listed.insert(u)
                     || self
                         .operands
                         .get(u.0)
@@ -154,19 +155,22 @@ impl<T, B> Context<T, B> {
                 {
                     error(
                         &mut errors,
-                        format!("value {i}"),
+                        &format!("value {i}"),
                         "stale, repeated, or disconnected use",
                     );
                 }
             }
         }
         for &id in &attached_operands {
+            if self.operand(id).value.is_some() && !listed.contains(&id) {
+                error(&mut errors, &format!("operand {}", id.0), "operand missing or repeated in use list");
+            }
             if let Some(v) = self.operand(id).value
                 && !attached_values.contains(&v)
             {
                 error(
                     &mut errors,
-                    format!("operand {}", id.0),
+                    &format!("operand {}", id.0),
                     "definition is detached",
                 );
             }
@@ -198,7 +202,7 @@ impl<T, B> Context<T, B> {
                 let def = self.value_block(v).unwrap();
                 let ctx = format!("block ^{}, operand {}", block.label, operand.number);
                 if !dom.is_reachable(def) || !dom.dominates(def, b) {
-                    error(&mut errors, ctx, "definition does not dominate use");
+                    error(&mut errors, &ctx, "definition does not dominate use");
                     continue;
                 }
                 if options.scheduled
@@ -207,7 +211,7 @@ impl<T, B> Context<T, B> {
                         (self.value(v).owner, operand.owner)
                     && positions[&producer] >= positions[&user]
                 {
-                    error(&mut errors, ctx, "scheduled use precedes definition");
+                    error(&mut errors, &ctx, "scheduled use precedes definition");
                 }
             }
         }
@@ -218,20 +222,35 @@ impl<T, B> Context<T, B> {
         id: OperandId,
         owner: OperandOwner,
         number: usize,
-        ctx: &str,
+        ctx: &LazyStr<impl Fn() -> String>,
         errors: &mut Vec<VerifyError>,
     ) {
         let operand = self.operand(id);
         if operand.owner != owner || operand.number != number {
             error(errors, ctx, "bad operand owner or number");
         }
-        match operand.value {
-            None => error(errors, ctx, "operand value is unresolved"),
-            Some(v) => {
-                if self.value(v).uses.iter().filter(|&&u| u == id).count() != 1 {
-                    error(errors, ctx, "operand missing or repeated in use list");
-                }
-            }
+        if operand.value.is_none() {
+            error(errors, ctx, "operand value is unresolved");
         }
+    }
+}
+
+/// A context string made only if an error asks for it: checks run on every operation of every
+/// pass, and errors are rare.
+pub struct LazyStr<F: Fn() -> String> {
+    make: F,
+    text: std::cell::OnceCell<String>,
+}
+
+impl<F: Fn() -> String> LazyStr<F> {
+    pub fn new(make: F) -> Self {
+        LazyStr { make, text: std::cell::OnceCell::new() }
+    }
+}
+
+impl<F: Fn() -> String> std::ops::Deref for LazyStr<F> {
+    type Target = str;
+    fn deref(&self) -> &str {
+        self.text.get_or_init(&self.make)
     }
 }

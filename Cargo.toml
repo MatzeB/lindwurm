@@ -8,3 +8,13 @@ publish = false
 [dependencies]
 num-bigint = "0.4"
 num-traits = "0.2"
+
+# The dev build runs the test suite and the Python comparison: unoptimized code is ten times
+# slower than optimized, so optimize lightly.
+[profile.dev]
+opt-level = 1
+
+# `cargo build --profile profiling` is the release build with symbols, for `sample` or `perf`.
+[profile.profiling]
+inherits = "release"
+debug = "line-tables-only"
