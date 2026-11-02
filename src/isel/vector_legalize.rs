@@ -1091,7 +1091,7 @@ impl Legalizer<'_> {
         } else if matches!(name, GenericOp::Undef | GenericOp::Poison) {
             constant(cx, anchor, if name == GenericOp::Poison { Const::Poison(part_type.clone()) } else { Const::Undef(part_type.clone()) })
         } else if !lanes && super::masked_memory::masked_kind(cx, anchor) == Some(super::masked_memory::MaskedKind::Load) {
-            panic!("masked pieces are not ported");
+            self.masked_part(cx, anchor, number as u64, &part_type, offset).expect("a loaded piece")
         } else if name == GenericOp::Load {
             let align = self.alignment(cx, anchor, 0);
             self.load_part(cx, anchor, inputs[0], offset, &part_type, total - start, None, align)
@@ -1583,7 +1583,14 @@ impl Legalizer<'_> {
         let inputs = matchers::data_inputs(cx.context, operation);
         let lanes = self.unrolled.contains(&operation);
         if name == GenericOp::BuiltinCall && super::masked_memory::masked_kind(cx, operation) == Some(super::masked_memory::MaskedKind::Store) {
-            panic!("masked stores are not ported");
+            let parts = super::masked_memory::masked_parts(cx, operation).expect("a masked call");
+            assert!(!lanes);
+            let mut offset = 0i64;
+            for (n, part_type) in self.part_types(&parts.ty, false).iter().enumerate() {
+                self.masked_part(cx, operation, n as u64, part_type, offset);
+                offset += t_store_size(cx, part_type).expect("a sized part") as i64;
+            }
+            return;
         }
         if name == GenericOp::Store {
             let (vector, ptr) = (inputs[0], inputs[1]);
@@ -2024,5 +2031,45 @@ impl Legalizer<'_> {
             });
         }
         result.expect("a reduction")
+    }
+}
+
+impl Legalizer<'_> {
+    /// Piece `number` of masked load or store `anchor`, `offset` bytes into its memory: the same
+    /// call on the pieces of its data and mask, after the pieces before it in the state chain.
+    /// The loaded piece, none for a store.
+    fn masked_part(&mut self, cx: Cx<'_, '_>, anchor: OperationId, number: u64, part_type: &LlvmType, offset: i64) -> Option<ValueId> {
+        let parts = super::masked_memory::masked_parts(cx, anchor).expect("a masked call");
+        let mask_piece = self.get_piece(cx, parts.mask, number as i64);
+        let (name, function_type) =
+            super::masked_memory::masked_signature(cx, anchor, part_type, &cx.value_type(mask_piece), None);
+        cx.declare_function(&name, &function_type);
+        // The callee's address, a definition nothing reads.
+        constant(cx, anchor, Const::Global(LlvmType::Pointer { address_space: 0 }, name.clone()));
+        let address = self.address(cx, anchor, parts.pointer, offset);
+        let mut arguments: Vec<ValueId> = Vec::new();
+        if let Some(stored) = parts.stored {
+            arguments.push(self.get_piece(cx, stored, number as i64));
+        }
+        arguments.push(address);
+        if let Some(align) = parts.align {
+            let aligned = if offset != 0 { gcd(align, offset) } else { align };
+            arguments.push(integer(cx, anchor, i128::from(aligned), 32));
+        }
+        arguments.push(mask_piece);
+        if let Some(passthru) = parts.passthru {
+            arguments.push(self.get_piece(cx, passthru, number as i64));
+        }
+        let mut state = Self::input_state(cx, anchor);
+        if state.is_some()
+            && let Some(last) = self.states.get(&anchor).and_then(|s| s.last())
+        {
+            state = Some(*last);
+        }
+        let mut fields = Fields::new().function_type(&function_type).num_arguments(arguments.len());
+        fields.set("callee_name", name);
+        let result_type = if parts.stored.is_some() { LlvmType::Void } else { part_type.clone() };
+        let call = self.emit(cx, anchor, GenericOp::BuiltinCall, &result_type, &arguments, state, None, fields);
+        if parts.stored.is_some() { None } else { Some(cx.result(call)) }
     }
 }
