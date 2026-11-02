@@ -1374,3 +1374,60 @@ fn narrow_extended_comparison(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 pub fn rule_narrow_extended_comparison() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| narrow_extended_comparison(cx, op)).on_operations(&[GenericOp::Icmp])
 }
+
+/// `x` if `value` is `0 - x` that nothing else reads.
+fn negation_operand(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> Option<ValueId> {
+    if !matchers::matches(cx.context, value, &[GenericOp::Sub]) || cx.context.value(value).uses().len() != 1 {
+        return None;
+    }
+    let producer = matchers::defining_op(cx.context, value)?;
+    let inputs = matchers::data_inputs(cx.context, producer);
+    (matchers::int_constant(cx.context, inputs[0]) == Some(&BigInt::from(0))).then_some(inputs[1])
+}
+
+/// `x * -1` is `0 - x` and `x * -2**k` is `0 - (x << k)`; `a - (0 - b)` is `a + b` and
+/// `a + (0 - b)` is `a - b`, as DAGCombiner folds them.
+fn fold_negation(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    let name = GenericOp::from_id(cx.context.opcode(operation)).expect("arithmetic");
+    let LlvmType::Integer(bits) = cx.value_type(cx.result(operation)) else { return false };
+    let result_type = LlvmType::Integer(bits);
+    let inputs = matchers::data_inputs(cx.context, operation);
+    let (mut lhs, mut rhs) = (inputs[0], inputs[1]);
+    if name == GenericOp::Mul {
+        if matchers::int_constant(cx.context, lhs).is_some() {
+            (lhs, rhs) = (rhs, lhs);
+        }
+        let Some(factor) = matchers::int_constant(cx.context, rhs).cloned() else { return false };
+        if bits > 64 {
+            return false;
+        }
+        let magnitude = -signed_low_bits(&factor, bits);
+        if magnitude <= BigInt::from(0) || (&magnitude & (&magnitude - 1)) != BigInt::from(0) {
+            return false;
+        }
+        if magnitude > BigInt::from(1) {
+            let amount = constant(cx, operation, &result_type, magnitude.bits() - 1);
+            lhs = emit(cx, operation, GenericOp::Shl, &[lhs, amount], &result_type, 0, None);
+        }
+        let zero = constant(cx, operation, &result_type, 0);
+        let negation = emit(cx, operation, GenericOp::Sub, &[zero, lhs], &result_type, 0, None);
+        replace(cx, operation, negation);
+        return true;
+    }
+    if name == GenericOp::Add && negation_operand(cx, rhs).is_none() {
+        (lhs, rhs) = (rhs, lhs);
+    }
+    let Some(negated) = negation_operand(cx, rhs) else { return false };
+    let new_name = if name == GenericOp::Sub { GenericOp::Add } else { GenericOp::Sub };
+    let result = emit(cx, operation, new_name, &[lhs, negated], &result_type, 0, None);
+    replace(cx, operation, result);
+    if cx.context.value(rhs).uses().is_empty() {
+        let producer = matchers::defining_op(cx.context, rhs).expect("a subtraction");
+        cx.context.invalidate_operation(producer);
+    }
+    true
+}
+
+pub fn rule_fold_negation() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| fold_negation(cx, op)).on_operations(&[GenericOp::Mul, GenericOp::Sub, GenericOp::Add])
+}
