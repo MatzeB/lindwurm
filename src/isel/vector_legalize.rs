@@ -155,6 +155,12 @@ pub struct Legalizer<'p> {
     pub states: HashMap<OperationId, Vec<ValueId>>,
     /// Lanes put together into a vector for a reader of pieces, by (value, first lane, lanes).
     pub built: HashMap<(ValueId, u64, u64), ValueId>,
+    /// Chunks of lanes taken out of a piece for a reader, by (value, first lane, lanes, reader).
+    pub chunks: HashMap<(ValueId, u64, u64, OperationId), ValueId>,
+    /// The chunks and lanes of narrowed loads, by (value, first lane, type, load).
+    pub narrowed_chunks: HashMap<(ValueId, u64, String, OperationId), ValueId>,
+    /// Loads whose chunks extensions load on their own.
+    pub narrowed: Vec<OperationId>,
 }
 
 impl<'p> Legalizer<'p> {
@@ -168,6 +174,9 @@ impl<'p> Legalizer<'p> {
             cache: HashMap::new(),
             states: HashMap::new(),
             built: HashMap::new(),
+            chunks: HashMap::new(),
+            narrowed_chunks: HashMap::new(),
+            narrowed: Vec::new(),
         }
     }
 
@@ -949,7 +958,7 @@ impl Legalizer<'_> {
             return self.reassemble(cx, value, start, lanes);
         }
         if narrowable_load(cx, value) && start + lanes <= lanes_of_vector(&ty) {
-            panic!("narrowed loads are not ported");
+            return self.narrowed_load(cx, value, start, &part);
         }
         if let ValueProducer::Operation(owner) = cx.context.value(value).owner
             && Self::mask_compare(cx, owner)
@@ -980,12 +989,17 @@ impl Legalizer<'_> {
         if index == 0 && lanes == lanes_of_vector(&piece_type) {
             return piece;
         }
+        if let Some(&chunk) = self.chunks.get(&(value, start, lanes, anchor)) {
+            return chunk;
+        }
         let mut mask: Vec<String> = (0..available).map(|i| format!("i32 {}", index + i)).collect();
         mask.extend((available..lanes).map(|_| "i32 undef".to_string()));
         let mask_type = vector_of(lanes, &LlvmType::Integer(32));
         let poison = constant(cx, anchor, Const::Poison(piece_type));
         let mask = constant(cx, anchor, Const::Text(mask_type, format!("<{}>", mask.join(", "))));
-        self.emit_value(cx, anchor, GenericOp::ShuffleVector, &part, &[piece, poison, mask])
+        let chunk = self.emit_value(cx, anchor, GenericOp::ShuffleVector, &part, &[piece, poison, mask]);
+        self.chunks.insert((value, start, lanes, anchor), chunk);
+        chunk
     }
 }
 
@@ -1351,7 +1365,11 @@ impl Legalizer<'_> {
             && cx.context.opcode(anchor) != GenericOp::Gather.id()
             && vectors.iter().any(|t| element_type_of(t) != LlvmType::Integer(1) && u64::from(size_in_bits(cx, &element_type_of(t))) * lanes < 32)
         {
-            panic!("chunks narrower than a register are not ported");
+            let name = GenericOp::from_id(cx.context.opcode(anchor)).unwrap();
+            if let Some(extended) = self.extend_in_register(cx, anchor, name, start, part_type, lanes) {
+                return extended;
+            }
+            return self.chunk_by_lanes(cx, anchor, start, part_type, &inputs);
         }
         let name = GenericOp::from_id(cx.context.opcode(anchor)).unwrap();
         let mut chunks = Vec::new();
@@ -1783,6 +1801,150 @@ impl Legalizer<'_> {
                 cx.context.invalidate_operation(operation);
             }
         }
+        self.finish_narrowed(cx, &affected);
         true
+    }
+}
+
+impl Legalizer<'_> {
+    /// The lanes of load `value` from lane `start` on as `ty`, a vector of those lanes or one
+    /// lane's element, loaded on their own at their offset, once per function.
+    fn narrowed_load(&mut self, cx: Cx<'_, '_>, value: ValueId, start: u64, ty: &LlvmType) -> ValueId {
+        let ValueProducer::Operation(owner) = cx.context.value(value).owner else { unreachable!() };
+        let vector = cx.value_type(value);
+        let lanes = lanes_if_vector(ty);
+        assert!(start + lanes <= lanes_of_vector(&vector), "narrowed load past its end");
+        if !self.narrowed.contains(&owner) {
+            self.narrowed.push(owner);
+        }
+        let key = (value, start, ty.mir_text(), owner);
+        if !self.narrowed_chunks.contains_key(&key) {
+            let element = element_type_of(&vector);
+            let offset = start as i64 * t_store_size(cx, &element).expect("a sized element") as i64;
+            let base = matchers::data_inputs(cx.context, owner)[0];
+            let address = self.address(cx, owner, base, offset);
+            let state = self.load_state(cx, owner);
+            let align = self.alignment(cx, owner, offset);
+            let load = self.emit(cx, owner, GenericOp::Load, ty, &[address], state, Some(align), Fields::new());
+            let loaded = cx.result(load);
+            self.narrowed_chunks.insert(key.clone(), loaded);
+        }
+        self.narrowed_chunks[&key]
+    }
+
+    /// Lane `number` of an operand of a lane-wise operation: of a load that only extensions read,
+    /// loaded on its own, and otherwise taken out of its piece.
+    fn operand_lane(&mut self, cx: Cx<'_, '_>, anchor: OperationId, value: ValueId, number: u64) -> ValueId {
+        let ty = cx.value_type(value);
+        if narrowable_load(cx, value) {
+            return self.narrowed_load(cx, value, number, &element_type_of(&ty));
+        }
+        self.extract(cx, anchor, value, number)
+    }
+
+    /// The piece of extension `anchor` from lane `start` where a chunk of `lanes` lanes of its
+    /// source would be narrower than a register: each chunk extended from the low lanes of a
+    /// source chunk of 32 bits or more.
+    fn extend_in_register(
+        &mut self,
+        cx: Cx<'_, '_>,
+        anchor: OperationId,
+        name: GenericOp,
+        start: u64,
+        part_type: &LlvmType,
+        lanes: u64,
+    ) -> Option<ValueId> {
+        if !matches!(name, GenericOp::Zext | GenericOp::Sext) {
+            return None;
+        }
+        let source = matchers::data_inputs(cx.context, anchor)[0];
+        let source_type = cx.value_type(source);
+        let result_type = cx.value_type(cx.result(anchor));
+        if narrowable_load(cx, source) || self.lanes(cx, source) {
+            return None;
+        }
+        let bits = size_in_bits(cx, &element_type_of(&source_type));
+        let mut source_lanes = lanes;
+        while source_lanes * u64::from(bits) < 32 {
+            source_lanes *= 2;
+        }
+        let in_register = if name == GenericOp::Zext { GenericOp::ZextInReg } else { GenericOp::SextInReg };
+        let chunk_type = vector_of(lanes, &element_type_of(&result_type));
+        let firsts: Vec<u64> = (start..start + lanes_of_vector(part_type)).step_by(lanes as usize).collect();
+        for &first in &firsts {
+            let (piece, index) = self.lane(cx, anchor, source, first);
+            if index + source_lanes > lanes_of_vector(&cx.value_type(piece)) {
+                return None;
+            }
+        }
+        let mut chunks = Vec::new();
+        for first in firsts {
+            let sub = self.subvector(cx, anchor, source, first, source_lanes);
+            chunks.push(self.emit_value(cx, anchor, in_register, &chunk_type, &[sub]));
+        }
+        Some(self.concat(cx, anchor, chunks))
+    }
+
+    /// The piece of lane-wise `anchor` from lane `start`, computed lane by lane where its chunks
+    /// would be too narrow: each lane of the vector operands taken out, the operation on the
+    /// scalars, the results put into the piece.
+    fn chunk_by_lanes(&mut self, cx: Cx<'_, '_>, anchor: OperationId, start: u64, part_type: &LlvmType, inputs: &[ValueId]) -> ValueId {
+        let result_type = cx.value_type(cx.result(anchor));
+        let name = GenericOp::from_id(cx.context.opcode(anchor)).unwrap();
+        let mut result = constant(cx, anchor, Const::Poison(part_type.clone()));
+        for number in 0..lanes_of_vector(part_type) {
+            let lane = start + number;
+            if lane >= lanes_of_vector(&result_type) {
+                break; // Padding of a widened piece.
+            }
+            let operands: Vec<ValueId> = inputs
+                .iter()
+                .map(|&v| if vector_type(cx, v).is_some() { self.operand_lane(cx, anchor, v, lane) } else { v })
+                .collect();
+            let mut state = crate::mir::state::optional_input_state(cx.context, anchor);
+            if state.is_some()
+                && let Some(last) = self.states.get(&anchor).and_then(|s| s.last())
+            {
+                state = Some(*last);
+            }
+            let scalar = self.emit(cx, anchor, name, &element_type_of(&result_type), &operands, state, None, Fields::new());
+            let scalar = cx.result(scalar);
+            let position = integer(cx, anchor, i128::from(number), 32);
+            result = self.emit_value(cx, anchor, GenericOp::InsertElement, part_type, &[result, scalar, position]);
+        }
+        result
+    }
+
+    /// Order what came after a whole load whose chunks were loaded on their own after those loads
+    /// too, and drop the load once nothing reads it.
+    pub fn finish_narrowed(&mut self, cx: Cx<'_, '_>, rewritten: &[OperationId]) {
+        let loads = std::mem::take(&mut self.narrowed);
+        for load in loads {
+            if rewritten.contains(&load) {
+                continue;
+            }
+            let chunks = self.states.get(&load).cloned().unwrap_or_default();
+            let state = crate::mir::state::state_result(cx.context, load);
+            let uses = cx.context.value(state).uses().to_vec();
+            let block = cx.block_of(load);
+            let loaded_used = !cx.context.value(cx.result(load)).uses().is_empty();
+            let replacement = if loaded_used {
+                let mut all = vec![state];
+                all.extend(chunks);
+                crate::mir::state::join_states(cx.context, block, &all, None)
+            } else {
+                let fallback = Self::input_state(cx, load);
+                crate::mir::state::join_states(cx.context, block, &chunks, fallback)
+            };
+            for use_ in uses {
+                cx.context.set_operand(use_, Some(replacement));
+            }
+            if !loaded_used {
+                for operand in cx.context.operation(load).operands().to_vec() {
+                    cx.context.set_operand(operand, None);
+                }
+                cx.context.invalidate_operation(load);
+            }
+        }
     }
 }
