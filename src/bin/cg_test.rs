@@ -8,6 +8,10 @@ struct Arguments {
     input: String,
     output: Option<String>,
     options: Options,
+    check: bool,
+    update: bool,
+    preamble: bool,
+    postamble: bool,
 }
 
 fn parse_arguments(
@@ -17,6 +21,7 @@ fn parse_arguments(
     let mut input = None;
     let mut output = None;
     let mut function = None;
+    let (mut check, mut update, mut preamble, mut postamble) = (false, false, false, false);
     let mut selection_args = Vec::new();
     let mut iter = args.into_iter();
     while let Some(arg) = iter.next() {
@@ -40,6 +45,10 @@ fn parse_arguments(
                         .ok_or("--output requires a value")?,
                 );
             }
+            "--check" => check = true,
+            "--update" => update = true,
+            "--preamble" => preamble = true,
+            "--postamble" => postamble = true,
             "--function" => {
                 function = Some(
                     inline
@@ -89,10 +98,26 @@ fn parse_arguments(
     } else {
         selection
     };
+    if (preamble || postamble) && !(check || update) {
+        return Err("--preamble/--postamble require --check or --update".into());
+    }
+    if check && update {
+        return Err("--check and --update cannot be combined".into());
+    }
+    if (check || update) && output.is_some() {
+        return Err("--check/--update cannot be combined with --output".into());
+    }
+    if (check || update) && !input.ends_with(".mi") {
+        return Err("--check/--update require MIR input".into());
+    }
     Ok(Some(Arguments {
         input,
         output,
         options,
+        check,
+        update,
+        preamble,
+        postamble,
     }))
 }
 
@@ -115,6 +140,24 @@ fn main() {
         }
     };
     match driver::compile(&arguments.input, &text, &arguments.options) {
+        Ok(actual) if arguments.check || arguments.update => {
+            let mode = driver::BlockMode {
+                update: arguments.update,
+                preamble: arguments.preamble,
+                postamble: arguments.postamble,
+            };
+            let report = driver::check_output_blocks(
+                std::path::Path::new(&arguments.input),
+                &text,
+                &actual,
+                mode,
+            );
+            print!("{}", report.stdout);
+            eprint!("{}", report.stderr);
+            if !report.ok {
+                std::process::exit(1);
+            }
+        }
         Ok(text) => match &arguments.output {
             Some(path) if path != "-" => std::fs::write(path, text).expect("writable output"),
             _ => print!("{text}"),

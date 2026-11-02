@@ -74,5 +74,11 @@ names are made unique after the pipeline in creation order, as Python's `Namer` 
 (`GepProperties::ptr_add`) so that it becomes `g.ptr_add`, where an `i8` GEP of the input stays
 `g.gep`.
 
-Not yet: `--check`/`--update` with the output blocks of `mir/output_blocks.py` (no `.mi` test
-can run before the passes after `llvm2mir` exist), MIR passes, the stages after `llvm2mir`.
+`cg_test --check` / `--update` (with `--preamble` / `--postamble`) work on `.mi` tests as in
+Python: `mir::output_blocks` is the port of `mir/output_blocks.py`, `driver::check_output_blocks`
+the file handling (`FILE.err` after a failed check, update through a temporary file). Checked
+against Python on a test with a stale, a missing and an out-of-place block: same diff, same
+`.err`, same updated file. No `.mi` test of the corpus can run yet, since almost all need a pass
+after `llvm2mir`.
+
+Not yet: MIR passes, the stages after `llvm2mir`.

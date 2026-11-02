@@ -251,3 +251,108 @@ pub fn compile(path: &str, text: &str, options: &Options) -> Result<String> {
         compile_llvm(text, options)
     }
 }
+
+/// How `--check` and `--update` treat the output blocks of a MIR test.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct BlockMode {
+    pub update: bool,
+    /// Track the preamble and postamble even where the test has no block for them yet.
+    pub preamble: bool,
+    pub postamble: bool,
+}
+
+/// What a check or update did: what to print, and whether the test passed.
+#[derive(Debug)]
+pub struct BlockReport {
+    pub stdout: String,
+    pub stderr: String,
+    pub ok: bool,
+}
+
+/// Compare the output blocks of the test at `path` (with contents `text`) with `actual`, or
+/// replace them. A failed check leaves the file an update would write next to the test as
+/// `FILE.err`; a passing one removes a stale one.
+pub fn check_output_blocks(
+    path: &std::path::Path,
+    text: &str,
+    actual: &str,
+    mode: BlockMode,
+) -> BlockReport {
+    use crate::mir::output_blocks::{check_text, read_test_file, split_output, update_text};
+    let shown = path.display().to_string();
+    let error_path = {
+        let mut name = path.file_name().unwrap_or_default().to_os_string();
+        name.push(".err");
+        path.with_file_name(name)
+    };
+    let error_shown = error_path.display().to_string();
+    let run = || -> std::result::Result<BlockReport, Box<dyn std::error::Error>> {
+        let test = read_test_file(text)?;
+        let output = split_output(actual)?;
+        let (preamble, postamble) = (mode.preamble, mode.postamble);
+        if mode.update {
+            let updated = update_text(&test, &output, preamble, postamble)?;
+            if updated == text {
+                return Ok(BlockReport {
+                    stdout: String::new(),
+                    stderr: String::new(),
+                    ok: true,
+                });
+            }
+            let mut stdout: String =
+                check_text(&test, &output, &shown, &shown, preamble, postamble, true)?.concat();
+            let mut temporary = path.as_os_str().to_os_string();
+            temporary.push(".tmp");
+            std::fs::write(&temporary, &updated)?;
+            std::fs::rename(&temporary, path)?;
+            stdout.push_str(&format!("{shown}: updated\n"));
+            return Ok(BlockReport {
+                stdout,
+                stderr: String::new(),
+                ok: true,
+            });
+        }
+        let problems = check_text(
+            &test,
+            &output,
+            &shown,
+            &error_shown,
+            preamble,
+            postamble,
+            false,
+        )?;
+        if problems.is_empty() {
+            let _ = std::fs::remove_file(&error_path);
+            return Ok(BlockReport {
+                stdout: String::new(),
+                stderr: String::new(),
+                ok: true,
+            });
+        }
+        let mut known = output.clone();
+        known
+            .functions
+            .retain(|(name, _)| test.functions.iter().any(|f| &f.span.name == name));
+        std::fs::write(
+            &error_path,
+            update_text(&test, &known, preamble, postamble)?,
+        )?;
+        let mut stdout: String = problems.concat();
+        stdout.push_str(&format!(
+            "{shown}: output differs; see {error_shown} or use --update\n"
+        ));
+        Ok(BlockReport {
+            stdout,
+            stderr: String::new(),
+            ok: false,
+        })
+    };
+    match run() {
+        Ok(report) => report,
+        Err(error) => BlockReport {
+            stdout: String::new(),
+            stderr: format!("{shown}: {error}\n"),
+            ok: false,
+        },
+    }
+}
