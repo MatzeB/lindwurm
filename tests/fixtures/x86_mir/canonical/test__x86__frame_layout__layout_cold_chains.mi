@@ -1,0 +1,32 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+x = import x86
+func @cold_chain_last scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:x.eflags = x.CMP32ri [100] %1:x.gr64<sub_32bit>
+    x.JCC_1 [$x.above, probabilities=(0x00200000, 0x7fe00000)] %10:x.eflags
+    > ^cold %0
+    > ^test %0
+  ^test(%11:state):
+    %12:x.eflags = x.CMP32ri [7] %2:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal, probabilities=(0x40000000, 0x40000000)] %12:x.eflags
+    > ^left %11
+    > ^right %11
+  ^left(%13:state):
+    %14:state = x.MOV32mr [(#2)] %13:state, %1:x.gr64<sub_32bit>, %2:x.gr64
+    x.JMP_1
+    > ^join %14
+  ^right(%15:state):
+    %16:state = x.MOV32mr [4(#2)] %15:state, %1:x.gr64<sub_32bit>, %2:x.gr64
+    x.JMP_1
+    > ^join %16
+  ^join(%17:state):
+    %18:x.gr64[x.rax] = x.MOV64rr %1:x.gr64
+    x.RET64
+    > ^exit %17, %18, %3, %4, %5, %6, %7, %8, %9
+  ^cold(%19:state):
+    %20:x.gr64[x.rax] = x.MOV64rr %2:x.gr64
+    x.RET64
+    > ^exit %19, %20, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%21:state, %22:x.rax, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
+}

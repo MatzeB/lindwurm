@@ -1,0 +1,272 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @insert_i8(ptr, ptr, ptr) #1
+declare void @insert_i16(ptr, ptr, ptr) #0
+declare void @insert_i32(ptr, ptr, ptr) #1
+declare void @insert_i64lo(ptr, ptr, ptr) #1
+declare void @insert_i64hi(ptr, ptr, ptr) #1
+declare void @insert_f32(ptr, ptr, ptr) #1
+declare void @insert_f64lo(ptr, ptr, ptr) #1
+declare void @insert_f64hi(ptr, ptr, ptr) #1
+declare void @insert_sse2_f64hi(ptr, ptr, ptr) #0
+declare void @insert_undef32(ptr, ptr, ptr) #1
+declare void @insert_undef32hi(ptr, ptr, ptr) #1
+declare void @insert_undef64hi(ptr, ptr, ptr) #1
+declare void @insert_undef8(ptr, ptr, ptr) #1
+declare void @insert_undef16(ptr, ptr, ptr) #1
+declare void @insert_volatile(ptr, ptr, ptr) #1
+declare void @insert_barrier(ptr, ptr, ptr) #1
+declare void @insert_shared(ptr, ptr, ptr) #1
+declare void @insert_i32wide(ptr, ptr, ptr) #1
+declare void @insert_f64wide(ptr, ptr, ptr) #1
+attributes #1 = { "target-features"="+avx2" }
+attributes #0 = { "target-features"="+sse2,-sse4.1,-avx,-avx2" }
+}
+g = import generic
+x = import x86
+func @insert_i8 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:i32 = g.iconst [5]
+    %v:llvm<<16 x i8>>, %2:state = g.load [align=1] %a, %0
+    %s:i32<i8>, %3:state = g.load [align=1] %b, %0
+    %r:llvm<<16 x i8>> = g.insert_element %v, %s, %1
+    %4:state = g.store [align=1] %r, %out, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @insert_i16 {
+  attributes "target-features"="+sse2,-sse4.1,-avx,-avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:i32 = g.iconst [3]
+    %v:llvm<<8 x i16>>, %2:state = g.load [align=1] %a, %0
+    %s:i32<i16>, %3:state = g.load [align=1] %b, %0
+    %r:llvm<<8 x i16>> = g.insert_element %v, %s, %1
+    %4:state = g.store [align=1] %r, %out, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @insert_i32 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:i32 = g.iconst [2]
+    %v:llvm<<4 x i32>>, %2:state = g.load [align=1] %a, %0
+    %s:i32, %3:state = g.load [align=1] %b, %0
+    %r:llvm<<4 x i32>> = g.insert_element %v, %s, %1
+    %4:state = g.store [align=1] %r, %out, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @insert_i64lo {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:i32 = g.iconst [0]
+    %v:llvm<<2 x i64>>, %2:state = g.load [align=1] %a, %0
+    %s:i64, %3:state = g.load [align=1] %b, %0
+    %r:llvm<<2 x i64>> = g.insert_element %v, %s, %1
+    %4:state = g.store [align=1] %r, %out, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @insert_i64hi {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:i32 = g.iconst [1]
+    %v:llvm<<2 x i64>>, %2:state = g.load [align=1] %a, %0
+    %s:i64, %3:state = g.load [align=1] %b, %0
+    %r:llvm<<2 x i64>> = g.insert_element %v, %s, %1
+    %4:state = g.store [align=1] %r, %out, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @insert_f32 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:i32 = g.iconst [2]
+    %v:llvm<<4 x float>>, %2:state = g.load [align=1] %a, %0
+    %s:llvm<float>, %3:state = g.load [align=1] %b, %0
+    %r:llvm<<4 x float>> = g.insert_element %v, %s, %1
+    %4:state = g.store [align=1] %r, %out, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @insert_f64lo {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:i32 = g.iconst [0]
+    %v:llvm<<2 x double>>, %2:state = g.load [align=1] %a, %0
+    %s:llvm<double>, %3:state = g.load [align=1] %b, %0
+    %r:llvm<<2 x double>> = g.insert_element %v, %s, %1
+    %4:state = g.store [align=1] %r, %out, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @insert_f64hi {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:i32 = g.iconst [1]
+    %v:llvm<<2 x double>>, %2:state = g.load [align=1] %a, %0
+    %s:llvm<double>, %3:state = g.load [align=1] %b, %0
+    %r:llvm<<2 x double>> = g.insert_element %v, %s, %1
+    %4:state = g.store [align=1] %r, %out, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @insert_sse2_f64hi {
+  attributes "target-features"="+sse2,-sse4.1,-avx,-avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:i32 = g.iconst [1]
+    %v:llvm<<2 x double>>, %2:state = g.load [align=1] %a, %0
+    %s:llvm<double>, %3:state = g.load [align=1] %b, %0
+    %r:llvm<<2 x double>> = g.insert_element %v, %s, %1
+    %4:state = g.store [align=1] %r, %out, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @insert_undef32 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:i32 = g.iconst [0]
+    %2:llvm<<4 x i32>> = g.poison
+    %s:i32, %3:state = g.load [align=1] %b, %0
+    %r:llvm<<4 x i32>> = g.insert_element %2, %s, %1
+    %4:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @insert_undef32hi {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:i32 = g.iconst [2]
+    %2:llvm<<4 x i32>> = g.poison
+    %s:i32, %3:state = g.load [align=1] %b, %0
+    %r:llvm<<4 x i32>> = g.insert_element %2, %s, %1
+    %4:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @insert_undef64hi {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:i32 = g.iconst [1]
+    %2:llvm<<2 x i64>> = g.poison
+    %s:i64, %3:state = g.load [align=1] %b, %0
+    %r:llvm<<2 x i64>> = g.insert_element %2, %s, %1
+    %4:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @insert_undef8 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:i32 = g.iconst [0]
+    %2:llvm<<16 x i8>> = g.poison
+    %s:i32<i8>, %3:state = g.load [align=1] %b, %0
+    %r:llvm<<16 x i8>> = g.insert_element %2, %s, %1
+    %4:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @insert_undef16 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:i32 = g.iconst [0]
+    %2:llvm<<8 x i16>> = g.poison
+    %s:i32<i16>, %3:state = g.load [align=1] %b, %0
+    %r:llvm<<8 x i16>> = g.insert_element %2, %s, %1
+    %4:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @insert_volatile {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:i32 = g.iconst [1]
+    %v:llvm<<4 x i32>>, %2:state = g.load [align=1] %a, %0
+    %s:i32, %3:state = g.load [align=1, volatile=true] %b, %2
+    %r:llvm<<4 x i32>> = g.insert_element %v, %s, %1
+    %4:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @insert_barrier {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:i32 = g.iconst [1]
+    %2:i32 = g.iconst [99]
+    %v:llvm<<4 x i32>>, %3:state = g.load [align=1] %a, %0
+    %s:i32, %4:state = g.load [align=1] %b, %0
+    %5:state = g.store [align=1] %2, %b, %7
+    %r:llvm<<4 x i32>> = g.insert_element %v, %s, %1
+    %6:state = g.store [align=1] %r, %out, %5
+    %7:state = g.state_join %3:state, %4:state
+    g.return
+    > ^exit %6
+  ^exit(%8:state):
+}
+func @insert_shared {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:i32 = g.iconst [3]
+    %2:i32 = g.iconst [0]
+    %v:llvm<<4 x i32>>, %3:state = g.load [align=1] %a, %0
+    %s:i32, %4:state = g.load [align=1] %b, %0
+    %r:llvm<<4 x i32>> = g.insert_element %v, %s, %2
+    %r2:llvm<<4 x i32>> = g.insert_element %r, %s, %1
+    %5:state = g.store [align=1] %r2, %out, %6
+    %6:state = g.state_join %3:state, %4:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+func @insert_i32wide {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:i32 = g.iconst [6]
+    %v:llvm<<8 x i32>>, %2:state = g.load [align=1] %a, %0
+    %s:i32, %3:state = g.load [align=1] %b, %0
+    %r:llvm<<8 x i32>> = g.insert_element %v, %s, %1
+    %4:state = g.store [align=1] %r, %out, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @insert_f64wide {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:i32 = g.iconst [3]
+    %v:llvm<<4 x double>>, %2:state = g.load [align=1] %a, %0
+    %s:llvm<double>, %3:state = g.load [align=1] %b, %0
+    %r:llvm<<4 x double>> = g.insert_element %v, %s, %1
+    %4:state = g.store [align=1] %r, %out, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}

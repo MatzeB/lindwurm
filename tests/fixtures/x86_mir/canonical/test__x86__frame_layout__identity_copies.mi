@@ -1,0 +1,48 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+x = import x86
+func @whole scheduled registers_assigned {
+  ^entry(%s:state, %p:x.rdi):
+    %c:x.gr64[x.rdi] = x.MOV64rr %p:x.gr64
+    %r:x.gr64[x.rax] = x.LEA64r [1(#0)] %c:x.gr64
+    x.RET64
+    > ^exit %s, %r
+  ^exit(%out_s:state, %out:x.rax):
+}
+func @zero_extended scheduled registers_assigned {
+  ^entry(%s:state, %p:x.rdi):
+    %v:x.gr64<sub_32bit>[x.rdi] = x.LEA64_32r [1(#0)] %p:x.gr64
+    %c:x.gr64<sub_32bit>[x.rdi] = x.MOV32rr %v:x.gr64<sub_32bit>
+    %r:x.gr64[x.rax] = x.LEA64r [1(#0)] %c:x.gr64
+    x.RET64
+    > ^exit %s, %r
+  ^exit(%out_s:state, %out:x.rax):
+}
+func @unknown_upper scheduled registers_assigned {
+  ^entry(%s:state, %p:x.rdi):
+    %c:x.gr64<sub_32bit>[x.rdi] = x.MOV32rr %p:x.gr64<sub_32bit>
+    %r:x.gr64[x.rax] = x.LEA64r [1(#0)] %c:x.gr64
+    x.RET64
+    > ^exit %s, %r
+  ^exit(%out_s:state, %out:x.rax):
+}
+func @narrow_readers scheduled registers_assigned {
+  ^entry(%s:state, %p:x.rdi):
+    %c:x.gr64<sub_32bit>[x.rdi] = x.MOV32rr %p:x.gr64<sub_32bit>
+    %r:x.gr64<sub_32bit>[x.rax] = x.LEA64_32r [1(#0)] %c:x.gr64
+    %q:x.gr64<sub_32bit>[x.rax], %f:x.eflags = x.XOR32rr %r:x.gr64<sub_32bit>, %c:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %s, %q
+  ^exit(%out_s:state, %out:x.rax):
+}
+func @edge_reader scheduled registers_assigned {
+  ^entry(%s:state, %p:x.rdi):
+    %c:x.gr64<sub_32bit>[x.rdi] = x.MOV32rr %p:x.gr64<sub_32bit>
+    x.JMP_1
+    > ^next %s, %c
+  ^next(%t:state, %v:x.gr64<sub_32bit>[x.rdi]):
+    %r:x.gr64<sub_32bit>[x.rax] = x.LEA64_32r [1(#0)] %v:x.gr64
+    x.RET64
+    > ^exit %t, %r
+  ^exit(%out_s:state, %out:x.rax):
+}

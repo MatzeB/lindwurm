@@ -1,0 +1,74 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @upper_left {
+  ^entry(%0:state, %cell:i64<ptr>[x.rdi], %grid:i64<ptr>[x.rsi]):
+    %1:i32 = g.iconst [-1]
+    %2:i64 = g.iconst [12]
+    %3:i64 = g.iconst [8]
+    %4:i64 = g.iconst [8]
+    %row.p:i64<ptr> = g.ptr_add %cell, %4
+    %5:i64 = g.iconst [12]
+    %col.p:i64<ptr> = g.ptr_add %cell, %5
+    %row:i32, %6:state = g.load [align=4] %row.p, %0
+    %col:i32, %7:state = g.load [align=4] %col.p, %0
+    %8:i64 = g.sext %row
+    %9:i64 = g.iconst [320]
+    %10:i64 = g.iconst [5]
+    %11:i64 = g.mul %8, %10
+    %12:i64 = g.iconst [6]
+    %13:i64 = g.shl %11, %12
+    %14:i64<ptr> = g.ptr_add %grid, %13
+    %15:i64 = g.sext %col
+    %16:i64 = g.iconst [8]
+    %17:i64 = g.mul %15, %16
+    %18:i64<ptr> = g.ptr_add %14, %17
+    %19:i64 = g.iconst [-328]
+    %p:i64<ptr> = g.ptr_add %18, %19
+    %v:i64<ptr>, %20:state = g.load [align=8] %p, %0
+    %21:state = g.state_join %6:state, %7:state, %20:state
+    g.return
+    > ^exit %21, %v
+  ^exit(%22:state, %23:i64<ptr>[x.rax]):
+}
+func @narrow_index {
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %i:i32[x.rsi]):
+    %1:i32 = g.iconst [-3]
+    %2:i64 = g.sext %i
+    %3:i64 = g.iconst [4]
+    %4:i64 = g.mul %2, %3
+    %5:i64<ptr> = g.ptr_add %a, %4
+    %6:i64 = g.iconst [12]
+    %p:i64<ptr> = g.ptr_add %5, %6
+    %v:i32, %7:state = g.load [align=4] %p, %0
+    g.return
+    > ^exit %7, %v
+  ^exit(%8:state, %9:i32[x.rax]):
+}
+func @wide_index {
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %i:i64[x.rsi]):
+    %1:i64 = g.iconst [5]
+    %2:i64 = g.iconst [8]
+    %3:i64 = g.mul %i, %2
+    %4:i64<ptr> = g.ptr_add %a, %3
+    %5:i64 = g.iconst [40]
+    %p:i64<ptr> = g.ptr_add %4, %5
+    %v:i64, %6:state = g.load [align=8] %p, %0
+    g.return
+    > ^exit %6, %v
+  ^exit(%7:state, %8:i64[x.rax]):
+}
+func @wrapping_index {
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %i:i32[x.rsi]):
+    %1:i32 = g.iconst [-1]
+    %j:i32 = g.add %i, %1
+    %k:i64 = g.sext %j
+    %2:i64 = g.iconst [4]
+    %3:i64 = g.mul %k, %2
+    %p:i64<ptr> = g.ptr_add %a, %3
+    %v:i32, %4:state = g.load [align=4] %p, %0
+    g.return
+    > ^exit %4, %v
+  ^exit(%5:state, %6:i32[x.rax]):
+}

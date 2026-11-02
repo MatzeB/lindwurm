@@ -1,0 +1,85 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @crc_index {
+  ^entry(%0:state, %crc:i64[x.rdi], %c:i32[x.rsi]):
+    %1:i64 = g.iconst [255]
+    %z:i64 = g.zext %c
+    %x:i64 = g.xor %crc, %z
+    %i:i64 = g.and %x, %1
+    g.return
+    > ^exit %0, %i
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+func @truncated {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i64[x.rsi]):
+    %z:i64 = g.zext %a
+    %m:i64 = g.mul %z, %b
+    %s:i64 = g.sub %m, %b
+    %t:i32 = g.trunc %s
+    g.return
+    > ^exit %0, %t
+  ^exit(%1:state, %2:i32[x.rax]):
+}
+func @narrow_sum {
+  ^entry(%0:state, %a:i32<i8>[x.rdi], %b:i32<i8>[x.rsi], %x:i64[x.rdx]):
+    %1:i64 = g.iconst [255]
+    %s:i32<i8> = g.add [bits=32] %a, %b
+    %z:i64 = g.zext %s
+    %o:i64 = g.or %z, %x
+    %r:i64 = g.and %o, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+func @shifted {
+  ^entry(%0:state, %a:i32[x.rdi]):
+    %1:i64 = g.iconst [40]
+    %z:i64 = g.zext %a
+    %r:i64 = g.shl %z, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+func @sign_masked {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i64[x.rsi]):
+    %1:i64 = g.iconst [65535]
+    %s:i64 = g.sext %a
+    %x:i64 = g.add %s, %b
+    %r:i64 = g.and %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+func @wide_mask {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i64[x.rsi]):
+    %1:i64 = g.iconst [8589934591]
+    %z:i64 = g.zext %a
+    %x:i64 = g.xor %z, %b
+    %r:i64 = g.and %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+func @shifted_right {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i64[x.rsi]):
+    %1:i64 = g.iconst [255]
+    %2:i64 = g.iconst [4]
+    %z:i64 = g.zext %a
+    %x:i64 = g.xor %z, %b
+    %s:i64 = g.lshr %x, %2
+    %r:i64 = g.and %s, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i64[x.rax]):
+}
+func @shifted_too_little {
+  ^entry(%0:state, %a:i32[x.rdi]):
+    %1:i64 = g.iconst [31]
+    %z:i64 = g.zext %a
+    %s:i64 = g.shl %z, %1
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:i64[x.rax]):
+}

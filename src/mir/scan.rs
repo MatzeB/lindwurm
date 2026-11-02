@@ -124,11 +124,13 @@ pub(super) fn scan_from(input: &str, offset: usize, line: usize, column: usize) 
             column += 1;
             Kind::Punct(b as char)
         } else {
+            if b == b'#' && !bytes.get(i + 1).is_some_and(u8::is_ascii_digit) {
+                bad!('tokens, line, column, "MIR comments use '//'; operand indices are '#' and digits");
+            }
             if b == b'#' {
-                bad!('tokens, line,
-                    column,
-                    "MIR comments use '//'; target operand indices are not supported yet"
-                );
+                // An operand index in an address: `#12`.
+                i += 1;
+                column += 1;
             }
             if b == b'/' {
                 bad!('tokens, line, column, "unexpected '/'; comments use '//'");

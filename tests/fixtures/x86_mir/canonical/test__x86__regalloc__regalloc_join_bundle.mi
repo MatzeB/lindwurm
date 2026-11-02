@@ -1,0 +1,62 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @summed_join scheduled {
+  ^entry(%s:state, %a:x.rdi, %saved:x.rbx):
+    %frame:state = g.frame_setup %s:state
+    %flags:x.eflags = x.TEST64rr %a:x.gr64, %a:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x28000000, 0x58000000)] %flags:x.eflags
+    > ^early_a
+    > ^second
+  ^early_a:
+    x.JMP_1
+    > ^join %s
+  ^second:
+    %flags2:x.eflags = x.CMP64ri32 [1] %a:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x3a2e8ba3, 0x45d1745d)] %flags2:x.eflags
+    > ^early_b
+    > ^busy
+  ^early_b:
+    x.JMP_1
+    > ^join %s
+  ^busy:
+    %overwrite:x.rbx = x.MOV64ri [42]
+    %used:x.gr64 = x.LEA64r [(#0,#1)] %a:x.gr64, %overwrite:x.gr64
+    %state:state = x.MOV64mr [(#2)] %s:state, %used:x.gr64, %a:x.gr64
+    x.JMP_1
+    > ^join %state
+  ^join(%state_join:state):
+    x.RET64
+    > ^exit %state_join, %saved
+  ^exit(%state_exit:state, %restore:x.rbx):
+}
+func @hottest_bundle scheduled {
+  ^entry(%s:state, %a:x.rdi, %saved:x.rbx):
+    %frame:state = g.frame_setup %s:state
+    %flags:x.eflags = x.TEST64rr %a:x.gr64, %a:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x20000000, 0x60000000)] %flags:x.eflags
+    > ^early_a
+    > ^second
+  ^early_a:
+    x.JMP_1
+    > ^join %s
+  ^second:
+    %flags2:x.eflags = x.CMP64ri32 [1] %a:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x20000000, 0x60000000)] %flags2:x.eflags
+    > ^early_b
+    > ^busy
+  ^early_b:
+    x.JMP_1
+    > ^join %s
+  ^busy:
+    %overwrite:x.rbx = x.MOV64ri [42]
+    %used:x.gr64 = x.LEA64r [(#0,#1)] %a:x.gr64, %overwrite:x.gr64
+    %state:state = x.MOV64mr [(#2)] %s:state, %used:x.gr64, %a:x.gr64
+    x.JMP_1
+    > ^join %state
+  ^join(%state_join:state):
+    x.RET64
+    > ^exit %state_join, %saved
+  ^exit(%state_exit:state, %restore:x.rbx):
+}

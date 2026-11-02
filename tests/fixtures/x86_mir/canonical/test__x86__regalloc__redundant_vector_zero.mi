@@ -1,0 +1,104 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+x = import x86
+func @local scheduled registers_assigned {
+  ^entry(%s:state, %v:x.xmm1):
+    %a:x.vr128[x.xmm0] = x.V_SET0
+    %b:x.vr128[x.xmm0] = x.V_SET0
+    x.RET64
+    > ^exit %s, %b
+  ^exit(%es:state, %ret:x.xmm0):
+}
+func @local_ymm scheduled registers_assigned {
+  ^entry(%s:state, %v:x.xmm1):
+    %a:x.vr256[x.ymm0] = x.AVX_SET0
+    %b:x.vr256[x.ymm0] = x.AVX_SET0
+    x.RET64
+    > ^exit %s, %b
+  ^exit(%es:state, %ret:x.ymm0):
+}
+func @overwritten scheduled registers_assigned {
+  ^entry(%s:state, %v:x.xmm1):
+    %a:x.vr128[x.xmm0] = x.V_SET0
+    %write:x.vr128[x.xmm0] = x.VADDPSrr %a:x.vr128, %v:x.vr128
+    %b:x.vr128[x.xmm0] = x.V_SET0
+    x.RET64
+    > ^exit %s, %b
+  ^exit(%es:state, %ret:x.xmm0):
+}
+func @overlapping_ymm scheduled registers_assigned {
+  ^entry(%s:state, %v:x.xmm1):
+    %a:x.vr128[x.xmm0] = x.V_SET0
+    %write:x.vr256[x.ymm0] = x.AVX_SET0
+    %b:x.vr128[x.xmm0] = x.V_SET0
+    x.RET64
+    > ^exit %s, %b
+  ^exit(%es:state, %ret:x.xmm0):
+}
+func @predecessor scheduled registers_assigned {
+  ^entry(%s:state):
+    %a:x.vr128[x.xmm0] = x.V_SET0
+    x.JMP_1
+    > ^next
+  ^next:
+    %b:x.vr128[x.xmm0] = x.V_SET0
+    x.RET64
+    > ^exit %s, %b
+  ^exit(%es:state, %ret:x.xmm0):
+}
+func @edge_write scheduled registers_assigned {
+  ^entry(%s:state, %v:x.xmm1):
+    %a:x.vr128[x.xmm0] = x.V_SET0
+    x.JMP_1
+    > ^next %a
+  ^next(%arg:x.vr128[x.xmm0]):
+    %b:x.vr128[x.xmm0] = x.V_SET0
+    x.RET64
+    > ^exit %s, %b
+  ^exit(%es:state, %ret:x.xmm0):
+}
+func @join scheduled registers_assigned {
+  ^entry(%s:state, %cond:x.edi):
+    %a:x.vr128[x.xmm0] = x.V_SET0
+    %flags:x.eflags = x.TEST32rr %cond:x.gr32, %cond:x.gr32
+    x.JCC_1 [$x.equal] %flags:x.eflags
+    > ^left
+    > ^right
+  ^left:
+    %write:x.vr256[x.ymm0] = x.AVX_SET0
+    x.JMP_1
+    > ^merge
+  ^right:
+    x.JMP_1
+    > ^merge
+  ^merge:
+    %b:x.vr128[x.xmm0] = x.V_SET0
+    x.RET64
+    > ^exit %s, %b
+  ^exit(%es:state, %ret:x.xmm0):
+}
+func @call_clobber scheduled registers_assigned {
+  ^entry(%s:state):
+    %a:x.vr128[x.xmm0] = x.V_SET0
+    %cs:state = x.CALL64pcrel32 [@external@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state
+    %b:x.vr128[x.xmm0] = x.V_SET0
+    x.RET64
+    > ^exit %cs, %b
+  ^exit(%es:state, %ret:x.xmm0):
+}
+func @entry_backedge scheduled registers_assigned {
+  ^entry(%s:state, %cond:x.edi):
+    %b:x.vr128[x.xmm0] = x.V_SET0
+    %flags:x.eflags = x.TEST32rr %cond:x.gr32, %cond:x.gr32
+    x.JCC_1 [$x.equal] %flags:x.eflags
+    > ^done
+    > ^latch
+  ^latch:
+    %a:x.vr128[x.xmm0] = x.V_SET0
+    x.JMP_1
+    > ^entry %s, %cond
+  ^done:
+    x.RET64
+    > ^exit %s, %b
+  ^exit(%es:state, %ret:x.xmm0):
+}

@@ -1,0 +1,178 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i16 @llvm.bswap.i16(i16)
+declare i64 @llvm.bswap.i64(i64)
+}
+g = import generic
+x = import x86
+func @clz64 {
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %1:i32<i1> = g.iconst [0]
+    %r:i64, %2:state = g.builtin_call [callee_name="llvm.ctlz.i64", function_type=llvm<"i64 (i64, i1)">] %x, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:i64[x.rax]):
+}
+func @clz64p {
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %1:i32<i1> = g.iconst [1]
+    %r:i64, %2:state = g.builtin_call [callee_name="llvm.ctlz.i64", function_type=llvm<"i64 (i64, i1)">] %x, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:i64[x.rax]):
+}
+func @clz32 {
+  ^entry(%0:state, %x:i32[x.rdi]):
+    %1:i32<i1> = g.iconst [0]
+    %r:i32, %2:state = g.builtin_call [callee_name="llvm.ctlz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+func @clz16 {
+  ^entry(%0:state, %x:i32<i16>[x.rdi]):
+    %1:i32<i1> = g.iconst [0]
+    %r:i32<i16>, %2:state = g.builtin_call [callee_name="llvm.ctlz.i16", function_type=llvm<"i16 (i16, i1)">] %x, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:i32<i16>[x.rax]):
+}
+func @clz8 {
+  ^entry(%0:state, %x:i32<i8>[x.rdi]):
+    %1:i32<i1> = g.iconst [0]
+    %r:i32<i8>, %2:state = g.builtin_call [callee_name="llvm.ctlz.i8", function_type=llvm<"i8 (i8, i1)">] %x, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:i32<i8>[x.rax]):
+}
+func @clz8p {
+  ^entry(%0:state, %x:i32<i8>[x.rdi]):
+    %1:i32<i1> = g.iconst [1]
+    %r:i32<i8>, %2:state = g.builtin_call [callee_name="llvm.ctlz.i8", function_type=llvm<"i8 (i8, i1)">] %x, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:i32<i8>[x.rax]):
+}
+func @ctz64 {
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %1:i32<i1> = g.iconst [0]
+    %r:i64, %2:state = g.builtin_call [callee_name="llvm.cttz.i64", function_type=llvm<"i64 (i64, i1)">] %x, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:i64[x.rax]):
+}
+func @ctz64p {
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %1:i32<i1> = g.iconst [1]
+    %r:i64, %2:state = g.builtin_call [callee_name="llvm.cttz.i64", function_type=llvm<"i64 (i64, i1)">] %x, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:i64[x.rax]):
+}
+func @ctz16 {
+  ^entry(%0:state, %x:i32<i16>[x.rdi]):
+    %1:i32<i1> = g.iconst [0]
+    %r:i32<i16>, %2:state = g.builtin_call [callee_name="llvm.cttz.i16", function_type=llvm<"i16 (i16, i1)">] %x, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:i32<i16>[x.rax]):
+}
+func @ctz8 {
+  ^entry(%0:state, %x:i32<i8>[x.rdi]):
+    %1:i32<i1> = g.iconst [0]
+    %r:i32<i8>, %2:state = g.builtin_call [callee_name="llvm.cttz.i8", function_type=llvm<"i8 (i8, i1)">] %x, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:i32<i8>[x.rax]):
+}
+func @bswap16 {
+  ^entry(%0:state, %x:i32<i16>[x.rdi]):
+    %llvm.bswap.i16:i64<ptr> = g.global [@llvm.bswap.i16]
+    %1:i32<i16> = g.bswap %x
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:i32<i16>[x.rax]):
+}
+func @bswap64 {
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %llvm.bswap.i64:i64<ptr> = g.global [@llvm.bswap.i64]
+    %1:i64 = g.bswap %x
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+func @umulo2 {
+  ^entry(%0:state, %x:i64[x.rdi], %y:i64[x.rsi], %p:i64<ptr>[x.rdx]):
+    %r:llvm<{ i64, i1 }>, %1:state = g.builtin_call [callee_name="llvm.umul.with.overflow.i64", function_type=llvm<"{ i64, i1 } (i64, i64)">] %x, %y, %0
+    %v:i64 = g.extract_value [indices=(0)] %r
+    %2:state = g.store %v, %p, %1
+    %o:i32<i1> = g.extract_value [indices=(1)] %r
+    g.return
+    > ^exit %2, %o
+  ^exit(%3:state, %4:i32<i1>[x.rax]):
+}
+func @smulo32 {
+  ^entry(%0:state, %x:i32[x.rdi], %y:i32[x.rsi], %p:i64<ptr>[x.rdx]):
+    %r:llvm<{ i32, i1 }>, %1:state = g.builtin_call [callee_name="llvm.smul.with.overflow.i32", function_type=llvm<"{ i32, i1 } (i32, i32)">] %x, %y, %0
+    %v:i32 = g.extract_value [indices=(0)] %r
+    %2:state = g.store %v, %p, %1
+    %o:i32<i1> = g.extract_value [indices=(1)] %r
+    g.return
+    > ^exit %2, %o
+  ^exit(%3:state, %4:i32<i1>[x.rax]):
+}
+func @uaddo8 {
+  ^entry(%0:state, %x:i32<i8>[x.rdi], %y:i32<i8>[x.rsi], %p:i64<ptr>[x.rdx]):
+    %r:llvm<{ i8, i1 }>, %1:state = g.builtin_call [callee_name="llvm.uadd.with.overflow.i8", function_type=llvm<"{ i8, i1 } (i8, i8)">] %x, %y, %0
+    %v:i32<i8> = g.extract_value [indices=(0)] %r
+    %2:state = g.store %v, %p, %1
+    %o:i32<i1> = g.extract_value [indices=(1)] %r
+    g.return
+    > ^exit %2, %o
+  ^exit(%3:state, %4:i32<i1>[x.rax]):
+}
+func @trap {
+  ^entry(%0:state):
+    %1:state = g.builtin_call [callee_name="llvm.trap", function_type=llvm<"void ()">] %0
+    g.unreachable %1
+  ^exit(%2:state):
+}
+func @inv {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:i64 = g.iconst [4]
+    %t:i64<ptr>, %2:state = g.builtin_call [callee_name="llvm.invariant.start.p0", function_type=llvm<"ptr (i64, ptr)">] %1, %p, %0
+    %v:i32, %3:state = g.load %p, %2
+    %4:state = g.builtin_call [callee_name="llvm.invariant.end.p0", function_type=llvm<"void (ptr, i64, ptr)">] %t, %1, %p, %3
+    g.return
+    > ^exit %4, %v
+  ^exit(%5:state, %6:i32[x.rax]):
+}
+func @bitreverse8 {
+  ^entry(%0:state, %x:i32<i8>[x.rdi]):
+    %r:i32<i8>, %1:state = g.builtin_call [callee_name="llvm.bitreverse.i8", function_type=llvm<"i8 (i8)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:i32<i8>[x.rax]):
+}
+func @bitreverse16 {
+  ^entry(%0:state, %x:i32<i16>[x.rdi]):
+    %r:i32<i16>, %1:state = g.builtin_call [callee_name="llvm.bitreverse.i16", function_type=llvm<"i16 (i16)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:i32<i16>[x.rax]):
+}
+func @bitreverse32 {
+  ^entry(%0:state, %x:i32[x.rdi]):
+    %r:i32, %1:state = g.builtin_call [callee_name="llvm.bitreverse.i32", function_type=llvm<"i32 (i32)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+func @bitreverse64 {
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %r:i64, %1:state = g.builtin_call [callee_name="llvm.bitreverse.i64", function_type=llvm<"i64 (i64)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:i64[x.rax]):
+}

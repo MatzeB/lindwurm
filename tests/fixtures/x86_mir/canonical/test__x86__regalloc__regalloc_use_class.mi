@@ -1,0 +1,75 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare dso_local range(i32 -196602, 196603) i32 @predictor_zero(ptr nofree noundef readonly captures(none)) local_unnamed_addr #0
+declare hidden fastcc range(i32 -32767, 32768) i32 @fmult(i32 noundef range(i32 -8192, 8192), i32 noundef range(i32 -32768, 32768)) unnamed_addr #1
+attributes #0 = { mustprogress nofree norecurse nosync nounwind willreturn memory(read, inaccessiblemem: none, target_mem: none) uwtable "min-legal-vector-width"="0" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="znver4" "target-features"="+avx512bw,+avx512vl" }
+attributes #1 = { mustprogress nofree norecurse nosync nounwind willreturn memory(read, argmem: none, inaccessiblemem: none, target_mem: none) uwtable "min-legal-vector-width"="0" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="znver4" "target-features"="+avx512bw,+avx512vl" }
+!llvm.module.flags = !{!0, !1, !2}
+!0 = !{i32 8, !"PIC Level", i32 2}
+!1 = !{i32 7, !"PIE Level", i32 2}
+!2 = !{i32 7, !"uwtable", i32 2}
+}
+g = import generic
+x = import x86
+func @predictor_zero scheduled {
+  attributes nounwind uwtable "target-cpu"="znver4" "target-features"="+avx512bw,+avx512vl"
+  constant_pool {
+    @const.predictor_zero.v128.00000000000200020002000200020002 = private unnamed_addr constant <2 x i64> <i64 562958543486978, i64 131074>, align 16
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state = g.arbitrary [state]
+    %10:state = g.frame_setup %0:state
+    %11:state, %12:x.gr64<sub_32bit> = x.MOVSX32rm16 [44(#1)] %0:state, %1:x.gr64
+    %13:state, %14:x.gr64<sub_32bit> = x.MOVSX32rm16 [42(#1)] %0:state, %1:x.gr64
+    %15:state, %16:x.gr64<sub_32bit> = x.MOVSX32rm16 [40(#1)] %0:state, %1:x.gr64
+    %17:state = g.state_join %15:state, %13:state, %11:state
+    %18:state, %19:x.gr64<sub_32bit> = x.MOVZX32rm16 [20(#1)] %17:state, %1:x.gr64
+    %20:x.vr128 = x.VMOVDI2PDIrr %19:x.gr64<sub_32bit>
+    %21:state, %22:x.gr64<sub_32bit> = x.MOVZX32rm16 [22(#1)] %18:state, %1:x.gr64
+    %23:x.vr128 = x.VPINSRWrri [1] %20:x.vr128, %22:x.gr64<sub_32bit>
+    %24:state, %25:x.gr64<sub_32bit> = x.MOVZX32rm16 [24(#1)] %21:state, %1:x.gr64
+    %26:x.vr128 = x.VPINSRWrri [2] %23:x.vr128, %25:x.gr64<sub_32bit>
+    %27:state, %28:x.gr64<sub_32bit> = x.MOVZX32rm16 [26(#1)] %24:state, %1:x.gr64
+    %29:x.vr128 = x.VPINSRWrri [3] %26:x.vr128, %28:x.gr64<sub_32bit>
+    %30:state, %31:x.gr64<sub_32bit> = x.MOVZX32rm16 [28(#1)] %27:state, %1:x.gr64
+    %32:x.vr128 = x.VPINSRWrri [4] %29:x.vr128, %31:x.gr64<sub_32bit>
+    %33:state, %34:x.gr64<sub_32bit> = x.MOVZX32rm16 [30(#1)] %30:state, %1:x.gr64
+    %35:x.vr128 = x.VPINSRWrri [5] %32:x.vr128, %34:x.gr64<sub_32bit>
+    %36:state, %37:x.gr64<sub_32bit> = x.MOVZX32rm16 [36(#1)] %33:state, %1:x.gr64
+    %38:x.vr128 = x.VPINSRWrri [6] %35:x.vr128, %37:x.gr64<sub_32bit>
+    %39:state, %40:x.vr128 = x.VPINSRWrmi [38(#2), 7] %36:state, %38:x.vr128, %1:x.gr64
+    %41:state, %42:x.vr128 = x.VMOVUPSrm [@const.predictor_zero.v128.00000000000200020002000200020002@RIPREL] %9:state
+    %43:x.vr128x = x.VPSRAVWZ128rr %40:x.vr128x, %42:x.vr128x
+    %44:x.gr64<sub_32bit> = x.VMOVPDI2DIrr %43:x.vr128
+    %45:x.gr64<sub_32bit> = x.MOVSX32rr16 %44:x.gr64<sub_16bit>
+    %46:x.gr64<sub_32bit> = x.VPEXTRWrri [6] %43:x.vr128
+    %47:x.gr64<sub_32bit> = x.MOVSX32rr16 %46:x.gr64<sub_16bit>
+    %48:state, %49:x.rax = x.CALL64pcrel32 [@fmult@RIPREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %39:state, %45:x.rdi, %47:x.rsi, %10:state
+    %50:x.gr64<sub_32bit> = x.VPEXTRWrri [1] %43:x.vr128
+    %51:x.gr64<sub_32bit> = x.MOVSX32rr16 %50:x.gr64<sub_16bit>
+    %52:x.gr64<sub_32bit> = x.VPEXTRWrri [7] %43:x.vr128
+    %53:x.gr64<sub_32bit> = x.MOVSX32rr16 %52:x.gr64<sub_16bit>
+    %54:state, %55:x.rax = x.CALL64pcrel32 [@fmult@RIPREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %48:state, %51:x.rdi, %53:x.rsi, %10:state
+    %56:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %55:x.gr64, %49:x.gr64
+    %57:x.gr64<sub_32bit> = x.VPEXTRWrri [2] %43:x.vr128
+    %58:x.gr64<sub_32bit> = x.MOVSX32rr16 %57:x.gr64<sub_16bit>
+    %59:state, %60:x.rax = x.CALL64pcrel32 [@fmult@RIPREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %54:state, %58:x.rdi, %16:x.rsi, %10:state
+    %61:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %60:x.gr64, %56:x.gr64
+    %62:x.gr64<sub_32bit> = x.VPEXTRWrri [3] %43:x.vr128
+    %63:x.gr64<sub_32bit> = x.MOVSX32rr16 %62:x.gr64<sub_16bit>
+    %64:state, %65:x.rax = x.CALL64pcrel32 [@fmult@RIPREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %59:state, %63:x.rdi, %14:x.rsi, %10:state
+    %66:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %65:x.gr64, %61:x.gr64
+    %67:x.gr64<sub_32bit> = x.VPEXTRWrri [4] %43:x.vr128
+    %68:x.gr64<sub_32bit> = x.MOVSX32rr16 %67:x.gr64<sub_16bit>
+    %69:state, %70:x.rax = x.CALL64pcrel32 [@fmult@RIPREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %64:state, %68:x.rdi, %12:x.rsi, %10:state
+    %71:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %70:x.gr64, %66:x.gr64
+    %72:x.gr64<sub_32bit> = x.VPEXTRWrri [5] %43:x.vr128
+    %73:x.gr64<sub_32bit> = x.MOVSX32rr16 %72:x.gr64<sub_16bit>
+    %74:state, %75:x.gr64<sub_32bit> = x.MOVSX32rm16 [46(#1)] %69:state, %1:x.gr64
+    %76:state, %77:x.rax = x.CALL64pcrel32 [@fmult@RIPREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %74:state, %73:x.rdi, %75:x.rsi, %10:state
+    %78:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %77:x.gr64, %71:x.gr64
+    x.RET64
+    > ^exit %76, %78, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%79:state, %80:x.rax, %81:x.rsp, %82:x.rbx, %83:x.rbp, %84:x.r12, %85:x.r13, %86:x.r14, %87:x.r15):
+}

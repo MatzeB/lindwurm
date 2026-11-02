@@ -1,0 +1,158 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @multi_exit_profiled(ptr, i64)
+declare i64 @multi_exit_unprofiled(ptr, i64)
+declare i64 @multi_exit_hot_exit(ptr, i64)
+}
+x = import x86
+func @multi_exit_profiled scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:x.gr64[x.rsi], %11:x.eflags = x.DEC64r %2:x.gr64
+    %12:x.gr64<sub_32bit>[x.rax], %13:x.eflags = x.MOV32r0
+    x.JMP_1
+    > ^header %0, %12, %1, %10
+  ^middle(%14:state) align=16:
+    %15:x.eflags = x.CMP64rr %22:x.gr64, %20:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %15:x.eflags
+    > ^exit2 %14
+    > ^header.backedge %14
+  ^header.backedge(%16:state):
+    %17:x.gr64[x.rax], %18:x.eflags = x.INC64r %20:x.gr64
+    x.JMP_1
+    > ^header %16, %17, %21, %22
+  ^header(%19:state, %20:x.gr64[x.rax], %21:x.gr64[x.rdi], %22:x.gr64[x.rsi]):
+    %23:state, %24:x.gr64<sub_32bit>[x.rcx] = x.MOVZX32rm8 [(#1,#2)] %19:state, %21:x.gr64, %20:x.gr64
+    %25:x.eflags = x.TEST8rr %24:x.gr64<sub_8bit>, %24:x.gr64<sub_8bit>
+    x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %25:x.eflags
+    > ^left %23
+    > ^dispatch %23
+  ^dispatch(%26:state):
+    %27:x.eflags = x.CMP8ri [1] %24:x.gr64<sub_8bit>
+    x.JCC_1 [$x.equal, probabilities=(0x40000000, 0x40000000)] %27:x.eflags
+    > ^middle %26
+    > ^right %26
+  ^right(%28:state):
+    %29:x.eflags = x.CMP64rr %22:x.gr64, %20:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %29:x.eflags
+    > ^exit3 %28
+    > ^header.backedge %28
+  ^left(%30:state) align=16:
+    %31:x.eflags = x.CMP64rr %22:x.gr64, %20:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %31:x.eflags
+    > ^exit1 %30
+    > ^header.backedge %30
+  ^exit1(%32:state):
+    %33:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [1]
+    x.RET64
+    > ^exit %32, %33, %3, %4, %5, %6, %7, %8, %9
+  ^exit3(%34:state):
+    %35:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [3]
+    x.RET64
+    > ^exit %34, %35, %3, %4, %5, %6, %7, %8, %9
+  ^exit2(%36:state):
+    %37:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [2]
+    x.RET64
+    > ^exit %36, %37, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%38:state, %39:x.rax, %40:x.rsp, %41:x.rbx, %42:x.rbp, %43:x.r12, %44:x.r13, %45:x.r14, %46:x.r15):
+}
+func @multi_exit_unprofiled scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:x.gr64[x.rsi], %11:x.eflags = x.DEC64r %2:x.gr64
+    %12:x.gr64<sub_32bit>[x.rax], %13:x.eflags = x.MOV32r0
+    x.JMP_1
+    > ^header %0, %12, %1, %10
+  ^middle(%14:state) align=16:
+    %15:x.eflags = x.CMP64rr %22:x.gr64, %20:x.gr64
+    x.JCC_1 [$x.equal] %15:x.eflags
+    > ^exit2 %14
+    > ^header.backedge %14
+  ^header.backedge(%16:state):
+    %17:x.gr64[x.rax], %18:x.eflags = x.INC64r %20:x.gr64
+    x.JMP_1
+    > ^header %16, %17, %21, %22
+  ^header(%19:state, %20:x.gr64[x.rax], %21:x.gr64[x.rdi], %22:x.gr64[x.rsi]):
+    %23:state, %24:x.gr64<sub_32bit>[x.rcx] = x.MOVZX32rm8 [(#1,#2)] %19:state, %21:x.gr64, %20:x.gr64
+    %25:x.eflags = x.TEST8rr %24:x.gr64<sub_8bit>, %24:x.gr64<sub_8bit>
+    x.JCC_1 [$x.equal] %25:x.eflags
+    > ^left %23
+    > ^dispatch %23
+  ^dispatch(%26:state):
+    %27:x.eflags = x.CMP8ri [1] %24:x.gr64<sub_8bit>
+    x.JCC_1 [$x.equal] %27:x.eflags
+    > ^middle %26
+    > ^right %26
+  ^right(%28:state):
+    %29:x.eflags = x.CMP64rr %22:x.gr64, %20:x.gr64
+    x.JCC_1 [$x.equal] %29:x.eflags
+    > ^exit3 %28
+    > ^header.backedge %28
+  ^left(%30:state) align=16:
+    %31:x.eflags = x.CMP64rr %22:x.gr64, %20:x.gr64
+    x.JCC_1 [$x.equal] %31:x.eflags
+    > ^exit1 %30
+    > ^header.backedge %30
+  ^exit1(%32:state):
+    %33:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [1]
+    x.RET64
+    > ^exit %32, %33, %3, %4, %5, %6, %7, %8, %9
+  ^exit3(%34:state):
+    %35:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [3]
+    x.RET64
+    > ^exit %34, %35, %3, %4, %5, %6, %7, %8, %9
+  ^exit2(%36:state):
+    %37:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [2]
+    x.RET64
+    > ^exit %36, %37, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%38:state, %39:x.rax, %40:x.rsp, %41:x.rbx, %42:x.rbp, %43:x.r12, %44:x.r13, %45:x.r14, %46:x.r15):
+}
+func @multi_exit_hot_exit scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:x.gr64[x.rsi], %11:x.eflags = x.DEC64r %2:x.gr64
+    %12:x.gr64<sub_32bit>[x.rax], %13:x.eflags = x.MOV32r0
+    x.JMP_1
+    > ^header %0, %12, %1, %10
+  ^middle(%14:state) align=16:
+    %15:x.eflags = x.CMP64rr %22:x.gr64, %20:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x7c000000, 0x04000000)] %15:x.eflags
+    > ^exit2 %14
+    > ^header.backedge %14
+  ^header.backedge(%16:state):
+    %17:x.gr64[x.rax], %18:x.eflags = x.INC64r %20:x.gr64
+    x.JMP_1
+    > ^header %16, %17, %21, %22
+  ^header(%19:state, %20:x.gr64[x.rax], %21:x.gr64[x.rdi], %22:x.gr64[x.rsi]):
+    %23:state, %24:x.gr64<sub_32bit>[x.rcx] = x.MOVZX32rm8 [(#1,#2)] %19:state, %21:x.gr64, %20:x.gr64
+    %25:x.eflags = x.TEST8rr %24:x.gr64<sub_8bit>, %24:x.gr64<sub_8bit>
+    x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %25:x.eflags
+    > ^left %23
+    > ^dispatch %23
+  ^dispatch(%26:state):
+    %27:x.eflags = x.CMP8ri [1] %24:x.gr64<sub_8bit>
+    x.JCC_1 [$x.equal, probabilities=(0x40000000, 0x40000000)] %27:x.eflags
+    > ^middle %26
+    > ^right %26
+  ^right(%28:state):
+    %29:x.eflags = x.CMP64rr %22:x.gr64, %20:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x7c000000, 0x04000000)] %29:x.eflags
+    > ^exit3 %28
+    > ^header.backedge %28
+  ^left(%30:state) align=16:
+    %31:x.eflags = x.CMP64rr %22:x.gr64, %20:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x7c000000, 0x04000000)] %31:x.eflags
+    > ^exit1 %30
+    > ^header.backedge %30
+  ^exit1(%32:state):
+    %33:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [1]
+    x.RET64
+    > ^exit %32, %33, %3, %4, %5, %6, %7, %8, %9
+  ^exit3(%34:state):
+    %35:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [3]
+    x.RET64
+    > ^exit %34, %35, %3, %4, %5, %6, %7, %8, %9
+  ^exit2(%36:state):
+    %37:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [2]
+    x.RET64
+    > ^exit %36, %37, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%38:state, %39:x.rax, %40:x.rsp, %41:x.rbx, %42:x.rbp, %43:x.r12, %44:x.r13, %45:x.r14, %46:x.r15):
+}

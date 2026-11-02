@@ -1,0 +1,1140 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i1 @llvm.vector.reduce.and.v8i1(<8 x i1>)
+declare i1 @llvm.vector.reduce.xor.v32i1(<32 x i1>)
+declare i32 @llvm.ctpop.i32(i32)
+}
+g = import generic
+x = import x86
+func @icmp_eq_v8i32 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7>"]
+    %a:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
+    %r0:llvm<<8 x i32>>, %3:state = g.load [align=1] %in2, %0
+    %m:llvm<<8 x i32>> = g.and %a, %1
+    %b:llvm<<8 x i32>> = g.xor %r0, %m
+    %4:llvm<<8 x i32>> = g.sext %c
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.eq] %a, %b
+    %5:llvm<<8 x i32>> = g.and %4, %a
+    %6:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %7:llvm<<8 x i32>> = g.xor %4, %6
+    %8:llvm<<8 x i32>> = g.and %7, %b
+    %9:llvm<<8 x i32>> = g.or %5, %8
+    %10:state = g.store [align=1] %9, %out, %11
+    %11:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %10
+  ^exit(%12:state):
+}
+func @icmp_ne_v8i32 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7>"]
+    %a:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
+    %r0:llvm<<8 x i32>>, %3:state = g.load [align=1] %in2, %0
+    %m:llvm<<8 x i32>> = g.and %a, %1
+    %b:llvm<<8 x i32>> = g.xor %r0, %m
+    %4:llvm<<8 x i32>> = g.sext %c
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.ne] %a, %b
+    %5:llvm<<8 x i32>> = g.and %4, %a
+    %6:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %7:llvm<<8 x i32>> = g.xor %4, %6
+    %8:llvm<<8 x i32>> = g.and %7, %b
+    %9:llvm<<8 x i32>> = g.or %5, %8
+    %10:state = g.store [align=1] %9, %out, %11
+    %11:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %10
+  ^exit(%12:state):
+}
+func @icmp_sgt_v8i32 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7>"]
+    %a:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
+    %r0:llvm<<8 x i32>>, %3:state = g.load [align=1] %in2, %0
+    %m:llvm<<8 x i32>> = g.and %a, %1
+    %b:llvm<<8 x i32>> = g.xor %r0, %m
+    %4:llvm<<8 x i32>> = g.sext %c
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.sgt] %a, %b
+    %5:llvm<<8 x i32>> = g.and %4, %a
+    %6:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %7:llvm<<8 x i32>> = g.xor %4, %6
+    %8:llvm<<8 x i32>> = g.and %7, %b
+    %9:llvm<<8 x i32>> = g.or %5, %8
+    %10:state = g.store [align=1] %9, %out, %11
+    %11:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %10
+  ^exit(%12:state):
+}
+func @icmp_sge_v8i32 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7>"]
+    %a:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
+    %r0:llvm<<8 x i32>>, %3:state = g.load [align=1] %in2, %0
+    %m:llvm<<8 x i32>> = g.and %a, %1
+    %b:llvm<<8 x i32>> = g.xor %r0, %m
+    %4:llvm<<8 x i32>> = g.sext %c
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.sge] %a, %b
+    %5:llvm<<8 x i32>> = g.and %4, %a
+    %6:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %7:llvm<<8 x i32>> = g.xor %4, %6
+    %8:llvm<<8 x i32>> = g.and %7, %b
+    %9:llvm<<8 x i32>> = g.or %5, %8
+    %10:state = g.store [align=1] %9, %out, %11
+    %11:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %10
+  ^exit(%12:state):
+}
+func @icmp_slt_v8i32 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7>"]
+    %a:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
+    %r0:llvm<<8 x i32>>, %3:state = g.load [align=1] %in2, %0
+    %m:llvm<<8 x i32>> = g.and %a, %1
+    %b:llvm<<8 x i32>> = g.xor %r0, %m
+    %4:llvm<<8 x i32>> = g.sext %c
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.slt] %a, %b
+    %5:llvm<<8 x i32>> = g.and %4, %a
+    %6:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %7:llvm<<8 x i32>> = g.xor %4, %6
+    %8:llvm<<8 x i32>> = g.and %7, %b
+    %9:llvm<<8 x i32>> = g.or %5, %8
+    %10:state = g.store [align=1] %9, %out, %11
+    %11:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %10
+  ^exit(%12:state):
+}
+func @icmp_sle_v8i32 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7>"]
+    %a:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
+    %r0:llvm<<8 x i32>>, %3:state = g.load [align=1] %in2, %0
+    %m:llvm<<8 x i32>> = g.and %a, %1
+    %b:llvm<<8 x i32>> = g.xor %r0, %m
+    %4:llvm<<8 x i32>> = g.sext %c
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.sle] %a, %b
+    %5:llvm<<8 x i32>> = g.and %4, %a
+    %6:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %7:llvm<<8 x i32>> = g.xor %4, %6
+    %8:llvm<<8 x i32>> = g.and %7, %b
+    %9:llvm<<8 x i32>> = g.or %5, %8
+    %10:state = g.store [align=1] %9, %out, %11
+    %11:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %10
+  ^exit(%12:state):
+}
+func @icmp_ugt_v8i32 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7>"]
+    %a:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
+    %r0:llvm<<8 x i32>>, %3:state = g.load [align=1] %in2, %0
+    %m:llvm<<8 x i32>> = g.and %a, %1
+    %b:llvm<<8 x i32>> = g.xor %r0, %m
+    %4:llvm<<8 x i32>> = g.sext %c
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.ugt] %a, %b
+    %5:llvm<<8 x i32>> = g.and %4, %a
+    %6:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %7:llvm<<8 x i32>> = g.xor %4, %6
+    %8:llvm<<8 x i32>> = g.and %7, %b
+    %9:llvm<<8 x i32>> = g.or %5, %8
+    %10:state = g.store [align=1] %9, %out, %11
+    %11:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %10
+  ^exit(%12:state):
+}
+func @icmp_uge_v8i32 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7>"]
+    %a:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
+    %r0:llvm<<8 x i32>>, %3:state = g.load [align=1] %in2, %0
+    %m:llvm<<8 x i32>> = g.and %a, %1
+    %b:llvm<<8 x i32>> = g.xor %r0, %m
+    %4:llvm<<8 x i32>> = g.sext %c
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.uge] %a, %b
+    %5:llvm<<8 x i32>> = g.and %4, %a
+    %6:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %7:llvm<<8 x i32>> = g.xor %4, %6
+    %8:llvm<<8 x i32>> = g.and %7, %b
+    %9:llvm<<8 x i32>> = g.or %5, %8
+    %10:state = g.store [align=1] %9, %out, %11
+    %11:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %10
+  ^exit(%12:state):
+}
+func @icmp_ult_v8i32 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7>"]
+    %a:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
+    %r0:llvm<<8 x i32>>, %3:state = g.load [align=1] %in2, %0
+    %m:llvm<<8 x i32>> = g.and %a, %1
+    %b:llvm<<8 x i32>> = g.xor %r0, %m
+    %4:llvm<<8 x i32>> = g.sext %c
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.ult] %a, %b
+    %5:llvm<<8 x i32>> = g.and %4, %a
+    %6:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %7:llvm<<8 x i32>> = g.xor %4, %6
+    %8:llvm<<8 x i32>> = g.and %7, %b
+    %9:llvm<<8 x i32>> = g.or %5, %8
+    %10:state = g.store [align=1] %9, %out, %11
+    %11:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %10
+  ^exit(%12:state):
+}
+func @icmp_ule_v8i32 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7>"]
+    %a:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
+    %r0:llvm<<8 x i32>>, %3:state = g.load [align=1] %in2, %0
+    %m:llvm<<8 x i32>> = g.and %a, %1
+    %b:llvm<<8 x i32>> = g.xor %r0, %m
+    %4:llvm<<8 x i32>> = g.sext %c
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.ule] %a, %b
+    %5:llvm<<8 x i32>> = g.and %4, %a
+    %6:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %7:llvm<<8 x i32>> = g.xor %4, %6
+    %8:llvm<<8 x i32>> = g.and %7, %b
+    %9:llvm<<8 x i32>> = g.or %5, %8
+    %10:state = g.store [align=1] %9, %out, %11
+    %11:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %10
+  ^exit(%12:state):
+}
+func @icmp_sgt_v4i64 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 7, i64 7, i64 7, i64 7>"]
+    %a:llvm<<4 x i64>>, %2:state = g.load [align=1] %in, %0
+    %r0:llvm<<4 x i64>>, %3:state = g.load [align=1] %in2, %0
+    %m:llvm<<4 x i64>> = g.and %a, %1
+    %b:llvm<<4 x i64>> = g.xor %r0, %m
+    %4:llvm<<4 x i64>> = g.sext %c
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %a, %b
+    %5:llvm<<4 x i64>> = g.and %4, %a
+    %6:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 -1, i64 -1, i64 -1, i64 -1>"]
+    %7:llvm<<4 x i64>> = g.xor %4, %6
+    %8:llvm<<4 x i64>> = g.and %7, %b
+    %9:llvm<<4 x i64>> = g.or %5, %8
+    %10:state = g.store [align=1] %9, %out, %11
+    %11:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %10
+  ^exit(%12:state):
+}
+func @fcmp_oeq_v8float {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609>"]
+    %ai:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
+    %bi:llvm<<8 x i32>>, %3:state = g.load [align=1] %in2, %0
+    %am:llvm<<8 x i32>> = g.and %ai, %1
+    %a:llvm<<8 x float>> = g.bitcast %am
+    %b:llvm<<8 x float>> = g.bitcast %bi
+    %4:llvm<<8 x i32>> = g.sext %c
+    %c:llvm<<8 x i1>> = g.fcmp [pred=$g.oeq] %a, %b
+    %5:llvm<<8 x i32>> = g.bitcast %a
+    %6:llvm<<8 x i32>> = g.bitcast %b
+    %7:llvm<<8 x i32>> = g.and %4, %5
+    %8:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %9:llvm<<8 x i32>> = g.xor %4, %8
+    %10:llvm<<8 x i32>> = g.and %9, %6
+    %11:llvm<<8 x i32>> = g.or %7, %10
+    %12:llvm<<8 x float>> = g.bitcast %11
+    %13:state = g.store [align=1] %12, %out, %14
+    %14:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %13
+  ^exit(%15:state):
+}
+func @fcmp_ogt_v8float {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609>"]
+    %ai:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
+    %bi:llvm<<8 x i32>>, %3:state = g.load [align=1] %in2, %0
+    %am:llvm<<8 x i32>> = g.and %ai, %1
+    %a:llvm<<8 x float>> = g.bitcast %am
+    %b:llvm<<8 x float>> = g.bitcast %bi
+    %4:llvm<<8 x i32>> = g.sext %c
+    %c:llvm<<8 x i1>> = g.fcmp [pred=$g.ogt] %a, %b
+    %5:llvm<<8 x i32>> = g.bitcast %a
+    %6:llvm<<8 x i32>> = g.bitcast %b
+    %7:llvm<<8 x i32>> = g.and %4, %5
+    %8:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %9:llvm<<8 x i32>> = g.xor %4, %8
+    %10:llvm<<8 x i32>> = g.and %9, %6
+    %11:llvm<<8 x i32>> = g.or %7, %10
+    %12:llvm<<8 x float>> = g.bitcast %11
+    %13:state = g.store [align=1] %12, %out, %14
+    %14:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %13
+  ^exit(%15:state):
+}
+func @fcmp_oge_v8float {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609>"]
+    %ai:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
+    %bi:llvm<<8 x i32>>, %3:state = g.load [align=1] %in2, %0
+    %am:llvm<<8 x i32>> = g.and %ai, %1
+    %a:llvm<<8 x float>> = g.bitcast %am
+    %b:llvm<<8 x float>> = g.bitcast %bi
+    %4:llvm<<8 x i32>> = g.sext %c
+    %c:llvm<<8 x i1>> = g.fcmp [pred=$g.oge] %a, %b
+    %5:llvm<<8 x i32>> = g.bitcast %a
+    %6:llvm<<8 x i32>> = g.bitcast %b
+    %7:llvm<<8 x i32>> = g.and %4, %5
+    %8:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %9:llvm<<8 x i32>> = g.xor %4, %8
+    %10:llvm<<8 x i32>> = g.and %9, %6
+    %11:llvm<<8 x i32>> = g.or %7, %10
+    %12:llvm<<8 x float>> = g.bitcast %11
+    %13:state = g.store [align=1] %12, %out, %14
+    %14:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %13
+  ^exit(%15:state):
+}
+func @fcmp_olt_v8float {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609>"]
+    %ai:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
+    %bi:llvm<<8 x i32>>, %3:state = g.load [align=1] %in2, %0
+    %am:llvm<<8 x i32>> = g.and %ai, %1
+    %a:llvm<<8 x float>> = g.bitcast %am
+    %b:llvm<<8 x float>> = g.bitcast %bi
+    %4:llvm<<8 x i32>> = g.sext %c
+    %c:llvm<<8 x i1>> = g.fcmp [pred=$g.olt] %a, %b
+    %5:llvm<<8 x i32>> = g.bitcast %a
+    %6:llvm<<8 x i32>> = g.bitcast %b
+    %7:llvm<<8 x i32>> = g.and %4, %5
+    %8:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %9:llvm<<8 x i32>> = g.xor %4, %8
+    %10:llvm<<8 x i32>> = g.and %9, %6
+    %11:llvm<<8 x i32>> = g.or %7, %10
+    %12:llvm<<8 x float>> = g.bitcast %11
+    %13:state = g.store [align=1] %12, %out, %14
+    %14:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %13
+  ^exit(%15:state):
+}
+func @fcmp_ole_v8float {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609>"]
+    %ai:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
+    %bi:llvm<<8 x i32>>, %3:state = g.load [align=1] %in2, %0
+    %am:llvm<<8 x i32>> = g.and %ai, %1
+    %a:llvm<<8 x float>> = g.bitcast %am
+    %b:llvm<<8 x float>> = g.bitcast %bi
+    %4:llvm<<8 x i32>> = g.sext %c
+    %c:llvm<<8 x i1>> = g.fcmp [pred=$g.ole] %a, %b
+    %5:llvm<<8 x i32>> = g.bitcast %a
+    %6:llvm<<8 x i32>> = g.bitcast %b
+    %7:llvm<<8 x i32>> = g.and %4, %5
+    %8:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %9:llvm<<8 x i32>> = g.xor %4, %8
+    %10:llvm<<8 x i32>> = g.and %9, %6
+    %11:llvm<<8 x i32>> = g.or %7, %10
+    %12:llvm<<8 x float>> = g.bitcast %11
+    %13:state = g.store [align=1] %12, %out, %14
+    %14:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %13
+  ^exit(%15:state):
+}
+func @fcmp_one_v8float {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609>"]
+    %ai:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
+    %bi:llvm<<8 x i32>>, %3:state = g.load [align=1] %in2, %0
+    %am:llvm<<8 x i32>> = g.and %ai, %1
+    %a:llvm<<8 x float>> = g.bitcast %am
+    %b:llvm<<8 x float>> = g.bitcast %bi
+    %4:llvm<<8 x i32>> = g.sext %c
+    %c:llvm<<8 x i1>> = g.fcmp [pred=$g.one] %a, %b
+    %5:llvm<<8 x i32>> = g.bitcast %a
+    %6:llvm<<8 x i32>> = g.bitcast %b
+    %7:llvm<<8 x i32>> = g.and %4, %5
+    %8:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %9:llvm<<8 x i32>> = g.xor %4, %8
+    %10:llvm<<8 x i32>> = g.and %9, %6
+    %11:llvm<<8 x i32>> = g.or %7, %10
+    %12:llvm<<8 x float>> = g.bitcast %11
+    %13:state = g.store [align=1] %12, %out, %14
+    %14:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %13
+  ^exit(%15:state):
+}
+func @fcmp_ord_v8float {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609>"]
+    %ai:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
+    %bi:llvm<<8 x i32>>, %3:state = g.load [align=1] %in2, %0
+    %am:llvm<<8 x i32>> = g.and %ai, %1
+    %a:llvm<<8 x float>> = g.bitcast %am
+    %b:llvm<<8 x float>> = g.bitcast %bi
+    %4:llvm<<8 x i32>> = g.sext %c
+    %c:llvm<<8 x i1>> = g.fcmp [pred=$g.ord] %a, %b
+    %5:llvm<<8 x i32>> = g.bitcast %a
+    %6:llvm<<8 x i32>> = g.bitcast %b
+    %7:llvm<<8 x i32>> = g.and %4, %5
+    %8:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %9:llvm<<8 x i32>> = g.xor %4, %8
+    %10:llvm<<8 x i32>> = g.and %9, %6
+    %11:llvm<<8 x i32>> = g.or %7, %10
+    %12:llvm<<8 x float>> = g.bitcast %11
+    %13:state = g.store [align=1] %12, %out, %14
+    %14:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %13
+  ^exit(%15:state):
+}
+func @fcmp_ueq_v8float {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609>"]
+    %ai:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
+    %bi:llvm<<8 x i32>>, %3:state = g.load [align=1] %in2, %0
+    %am:llvm<<8 x i32>> = g.and %ai, %1
+    %a:llvm<<8 x float>> = g.bitcast %am
+    %b:llvm<<8 x float>> = g.bitcast %bi
+    %4:llvm<<8 x i32>> = g.sext %c
+    %c:llvm<<8 x i1>> = g.fcmp [pred=$g.ueq] %a, %b
+    %5:llvm<<8 x i32>> = g.bitcast %a
+    %6:llvm<<8 x i32>> = g.bitcast %b
+    %7:llvm<<8 x i32>> = g.and %4, %5
+    %8:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %9:llvm<<8 x i32>> = g.xor %4, %8
+    %10:llvm<<8 x i32>> = g.and %9, %6
+    %11:llvm<<8 x i32>> = g.or %7, %10
+    %12:llvm<<8 x float>> = g.bitcast %11
+    %13:state = g.store [align=1] %12, %out, %14
+    %14:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %13
+  ^exit(%15:state):
+}
+func @fcmp_ugt_v8float {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609>"]
+    %ai:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
+    %bi:llvm<<8 x i32>>, %3:state = g.load [align=1] %in2, %0
+    %am:llvm<<8 x i32>> = g.and %ai, %1
+    %a:llvm<<8 x float>> = g.bitcast %am
+    %b:llvm<<8 x float>> = g.bitcast %bi
+    %4:llvm<<8 x i32>> = g.sext %c
+    %c:llvm<<8 x i1>> = g.fcmp [pred=$g.ugt] %a, %b
+    %5:llvm<<8 x i32>> = g.bitcast %a
+    %6:llvm<<8 x i32>> = g.bitcast %b
+    %7:llvm<<8 x i32>> = g.and %4, %5
+    %8:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %9:llvm<<8 x i32>> = g.xor %4, %8
+    %10:llvm<<8 x i32>> = g.and %9, %6
+    %11:llvm<<8 x i32>> = g.or %7, %10
+    %12:llvm<<8 x float>> = g.bitcast %11
+    %13:state = g.store [align=1] %12, %out, %14
+    %14:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %13
+  ^exit(%15:state):
+}
+func @fcmp_uge_v8float {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609>"]
+    %ai:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
+    %bi:llvm<<8 x i32>>, %3:state = g.load [align=1] %in2, %0
+    %am:llvm<<8 x i32>> = g.and %ai, %1
+    %a:llvm<<8 x float>> = g.bitcast %am
+    %b:llvm<<8 x float>> = g.bitcast %bi
+    %4:llvm<<8 x i32>> = g.sext %c
+    %c:llvm<<8 x i1>> = g.fcmp [pred=$g.uge] %a, %b
+    %5:llvm<<8 x i32>> = g.bitcast %a
+    %6:llvm<<8 x i32>> = g.bitcast %b
+    %7:llvm<<8 x i32>> = g.and %4, %5
+    %8:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %9:llvm<<8 x i32>> = g.xor %4, %8
+    %10:llvm<<8 x i32>> = g.and %9, %6
+    %11:llvm<<8 x i32>> = g.or %7, %10
+    %12:llvm<<8 x float>> = g.bitcast %11
+    %13:state = g.store [align=1] %12, %out, %14
+    %14:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %13
+  ^exit(%15:state):
+}
+func @fcmp_ult_v8float {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609>"]
+    %ai:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
+    %bi:llvm<<8 x i32>>, %3:state = g.load [align=1] %in2, %0
+    %am:llvm<<8 x i32>> = g.and %ai, %1
+    %a:llvm<<8 x float>> = g.bitcast %am
+    %b:llvm<<8 x float>> = g.bitcast %bi
+    %4:llvm<<8 x i32>> = g.sext %c
+    %c:llvm<<8 x i1>> = g.fcmp [pred=$g.ult] %a, %b
+    %5:llvm<<8 x i32>> = g.bitcast %a
+    %6:llvm<<8 x i32>> = g.bitcast %b
+    %7:llvm<<8 x i32>> = g.and %4, %5
+    %8:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %9:llvm<<8 x i32>> = g.xor %4, %8
+    %10:llvm<<8 x i32>> = g.and %9, %6
+    %11:llvm<<8 x i32>> = g.or %7, %10
+    %12:llvm<<8 x float>> = g.bitcast %11
+    %13:state = g.store [align=1] %12, %out, %14
+    %14:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %13
+  ^exit(%15:state):
+}
+func @fcmp_ule_v8float {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609>"]
+    %ai:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
+    %bi:llvm<<8 x i32>>, %3:state = g.load [align=1] %in2, %0
+    %am:llvm<<8 x i32>> = g.and %ai, %1
+    %a:llvm<<8 x float>> = g.bitcast %am
+    %b:llvm<<8 x float>> = g.bitcast %bi
+    %4:llvm<<8 x i32>> = g.sext %c
+    %c:llvm<<8 x i1>> = g.fcmp [pred=$g.ule] %a, %b
+    %5:llvm<<8 x i32>> = g.bitcast %a
+    %6:llvm<<8 x i32>> = g.bitcast %b
+    %7:llvm<<8 x i32>> = g.and %4, %5
+    %8:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %9:llvm<<8 x i32>> = g.xor %4, %8
+    %10:llvm<<8 x i32>> = g.and %9, %6
+    %11:llvm<<8 x i32>> = g.or %7, %10
+    %12:llvm<<8 x float>> = g.bitcast %11
+    %13:state = g.store [align=1] %12, %out, %14
+    %14:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %13
+  ^exit(%15:state):
+}
+func @fcmp_une_v8float {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609>"]
+    %ai:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
+    %bi:llvm<<8 x i32>>, %3:state = g.load [align=1] %in2, %0
+    %am:llvm<<8 x i32>> = g.and %ai, %1
+    %a:llvm<<8 x float>> = g.bitcast %am
+    %b:llvm<<8 x float>> = g.bitcast %bi
+    %4:llvm<<8 x i32>> = g.sext %c
+    %c:llvm<<8 x i1>> = g.fcmp [pred=$g.une] %a, %b
+    %5:llvm<<8 x i32>> = g.bitcast %a
+    %6:llvm<<8 x i32>> = g.bitcast %b
+    %7:llvm<<8 x i32>> = g.and %4, %5
+    %8:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %9:llvm<<8 x i32>> = g.xor %4, %8
+    %10:llvm<<8 x i32>> = g.and %9, %6
+    %11:llvm<<8 x i32>> = g.or %7, %10
+    %12:llvm<<8 x float>> = g.bitcast %11
+    %13:state = g.store [align=1] %12, %out, %14
+    %14:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %13
+  ^exit(%15:state):
+}
+func @fcmp_uno_v8float {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609>"]
+    %ai:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
+    %bi:llvm<<8 x i32>>, %3:state = g.load [align=1] %in2, %0
+    %am:llvm<<8 x i32>> = g.and %ai, %1
+    %a:llvm<<8 x float>> = g.bitcast %am
+    %b:llvm<<8 x float>> = g.bitcast %bi
+    %4:llvm<<8 x i32>> = g.sext %c
+    %c:llvm<<8 x i1>> = g.fcmp [pred=$g.uno] %a, %b
+    %5:llvm<<8 x i32>> = g.bitcast %a
+    %6:llvm<<8 x i32>> = g.bitcast %b
+    %7:llvm<<8 x i32>> = g.and %4, %5
+    %8:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %9:llvm<<8 x i32>> = g.xor %4, %8
+    %10:llvm<<8 x i32>> = g.and %9, %6
+    %11:llvm<<8 x i32>> = g.or %7, %10
+    %12:llvm<<8 x float>> = g.bitcast %11
+    %13:state = g.store [align=1] %12, %out, %14
+    %14:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %13
+  ^exit(%15:state):
+}
+func @fcmp_true_v8float {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609>"]
+    %ai:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
+    %bi:llvm<<8 x i32>>, %3:state = g.load [align=1] %in2, %0
+    %am:llvm<<8 x i32>> = g.and %ai, %1
+    %a:llvm<<8 x float>> = g.bitcast %am
+    %b:llvm<<8 x float>> = g.bitcast %bi
+    %4:llvm<<8 x i32>> = g.sext %c
+    %c:llvm<<8 x i1>> = g.fcmp [pred=$g.fcmp_true] %a, %b
+    %5:llvm<<8 x i32>> = g.bitcast %a
+    %6:llvm<<8 x i32>> = g.bitcast %b
+    %7:llvm<<8 x i32>> = g.and %4, %5
+    %8:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %9:llvm<<8 x i32>> = g.xor %4, %8
+    %10:llvm<<8 x i32>> = g.and %9, %6
+    %11:llvm<<8 x i32>> = g.or %7, %10
+    %12:llvm<<8 x float>> = g.bitcast %11
+    %13:state = g.store [align=1] %12, %out, %14
+    %14:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %13
+  ^exit(%15:state):
+}
+func @fcmp_false_v8float {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609>"]
+    %ai:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
+    %bi:llvm<<8 x i32>>, %3:state = g.load [align=1] %in2, %0
+    %am:llvm<<8 x i32>> = g.and %ai, %1
+    %a:llvm<<8 x float>> = g.bitcast %am
+    %b:llvm<<8 x float>> = g.bitcast %bi
+    %4:llvm<<8 x i32>> = g.sext %c
+    %c:llvm<<8 x i1>> = g.fcmp [pred=$g.fcmp_false] %a, %b
+    %5:llvm<<8 x i32>> = g.bitcast %a
+    %6:llvm<<8 x i32>> = g.bitcast %b
+    %7:llvm<<8 x i32>> = g.and %4, %5
+    %8:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %9:llvm<<8 x i32>> = g.xor %4, %8
+    %10:llvm<<8 x i32>> = g.and %9, %6
+    %11:llvm<<8 x i32>> = g.or %7, %10
+    %12:llvm<<8 x float>> = g.bitcast %11
+    %13:state = g.store [align=1] %12, %out, %14
+    %14:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %13
+  ^exit(%15:state):
+}
+func @zext_v8i32 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:i64 = g.iconst [32]
+    %2:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 50, i32 50, i32 50, i32 50, i32 50, i32 50, i32 50, i32 50>"]
+    %a:llvm<<8 x i32>>, %3:state = g.load [align=1] %in, %0
+    %b:llvm<<8 x i32>>, %4:state = g.load [align=1] %in2, %0
+    %5:llvm<<8 x i32>> = g.sext %c1
+    %c1:llvm<<8 x i1>> = g.icmp [pred=$g.sgt] %a, %b
+    %6:llvm<<8 x i32>> = g.sext %c2
+    %c2:llvm<<8 x i1>> = g.icmp [pred=$g.ult] %a, %2
+    %7:llvm<<8 x i32>> = g.and %5, %6
+    %8:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1>"]
+    %9:llvm<<8 x i32>> = g.and %7, %8
+    %10:llvm<<8 x i16>> = g.trunc %5
+    %11:state = g.store [align=1] %9, %out, %14
+    %12:i64 = g.iconst [32]
+    %o:i64<ptr> = g.ptr_add %out, %12
+    %13:state = g.store [align=1] %10, %o, %11
+    %14:state = g.state_join %3:state, %4:state
+    g.return
+    > ^exit %13
+  ^exit(%15:state):
+}
+func @reduce_and_v8i32 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %llvm.vector.reduce.and.v8i1:i64<ptr> = g.global [@llvm.vector.reduce.and.v8i1]
+    %1:llvm<<4 x i32>>, %2:state = g.load [align=1] %in, %0
+    %3:i64<ptr> = g.ptr_add %in, %8
+    %4:llvm<<4 x i32>>, %5:state = g.load [align=1] %3, %0
+    %6:llvm<<4 x i32>>, %7:state = g.load [align=1] %in2, %0
+    %8:i64 = g.iconst [16]
+    %9:i64<ptr> = g.ptr_add %in2, %8
+    %10:llvm<<4 x i32>>, %11:state = g.load [align=1] %9, %0
+    %12:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %1, %6
+    %13:llvm<<4 x i32>> = g.sext %12
+    %14:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %4, %10
+    %15:llvm<<4 x i32>> = g.sext %14
+    %16:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 50, i32 50, i32 50, i32 50>"]
+    %17:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %1, %16
+    %18:llvm<<4 x i32>> = g.sext %17
+    %19:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 50, i32 50, i32 50, i32 50>"]
+    %20:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %4, %19
+    %21:llvm<<4 x i32>> = g.sext %20
+    %22:llvm<<4 x i32>> = g.or %13, %18
+    %23:llvm<<4 x i32>> = g.or %15, %21
+    %24:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+    %25:llvm<<4 x i32>> = g.shuffle_vector %22, %22, %24
+    %26:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+    %27:llvm<<4 x i32>> = g.shuffle_vector %23, %23, %26
+    %28:llvm<<4 x i32>> = g.and %25, %27
+    %29:llvm<<4 x i32>> = g.freeze %28
+    %30:llvm<<4 x i32>> = g.poison
+    %31:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+    %32:llvm<<4 x i32>> = g.shuffle_vector %29, %30, %31
+    %33:llvm<<4 x float>> = g.bitcast %32
+    %34:i32 = g.builtin_call [callee_name="llvm.x86.sse.movmsk.ps", function_type=llvm<"i32 (<4 x float>)">] %33
+    %35:i32<i8> = g.trunc %34
+    %36:i32<i8> = g.iconst [15]
+    %37:i32<i1> = g.icmp [pred=$g.eq] %35, %36
+    %rz:i32<i8> = g.zext %37
+    %38:state = g.store [align=1] %rz, %out, %39
+    %39:state = g.state_join %40:state, %41:state
+    %40:state = g.state_join %2:state, %5:state
+    %41:state = g.state_join %7:state, %11:state
+    g.return
+    > ^exit %38
+  ^exit(%42:state):
+}
+func @bits_v32i8 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<16 x i8>>, %2:state = g.load [align=1] %in, %0
+    %3:i64<ptr> = g.ptr_add %in, %8
+    %4:llvm<<16 x i8>>, %5:state = g.load [align=1] %3, %0
+    %6:llvm<<16 x i8>>, %7:state = g.load [align=1] %in2, %0
+    %8:i64 = g.iconst [16]
+    %9:i64<ptr> = g.ptr_add %in2, %8
+    %10:llvm<<16 x i8>>, %11:state = g.load [align=1] %9, %0
+    %12:llvm<<16 x i1>> = g.icmp [pred=$g.sgt] %1, %6
+    %13:llvm<<16 x i8>> = g.sext %12
+    %14:llvm<<16 x i1>> = g.icmp [pred=$g.sgt] %4, %10
+    %15:llvm<<16 x i8>> = g.sext %14
+    %16:llvm<<16 x i8>> = g.constant [constant="<16 x i8> <i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50>"]
+    %17:llvm<<16 x i1>> = g.icmp [pred=$g.ult] %1, %16
+    %18:llvm<<16 x i8>> = g.sext %17
+    %19:llvm<<16 x i8>> = g.constant [constant="<16 x i8> <i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50>"]
+    %20:llvm<<16 x i1>> = g.icmp [pred=$g.ult] %4, %19
+    %21:llvm<<16 x i8>> = g.sext %20
+    %22:llvm<<16 x i8>> = g.or %13, %18
+    %23:llvm<<16 x i8>> = g.or %15, %21
+    %24:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
+    %25:llvm<<16 x i8>> = g.shuffle_vector %22, %22, %24
+    %26:i32 = g.builtin_call [callee_name="llvm.x86.sse2.pmovmskb.128", function_type=llvm<"i32 (<16 x i8>)">] %25
+    %27:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
+    %28:llvm<<16 x i8>> = g.shuffle_vector %23, %23, %27
+    %29:i32 = g.builtin_call [callee_name="llvm.x86.sse2.pmovmskb.128", function_type=llvm<"i32 (<16 x i8>)">] %28
+    %30:i32 = g.iconst [16]
+    %31:i32 = g.shl %29, %30
+    %32:i32 = g.or %26, %31
+    %bz:i64 = g.zext %32
+    %33:state = g.store [align=1] %bz, %out, %34
+    %34:state = g.state_join %35:state, %36:state
+    %35:state = g.state_join %2:state, %5:state
+    %36:state = g.state_join %7:state, %11:state
+    g.return
+    > ^exit %33
+  ^exit(%37:state):
+}
+func @reduce_xor_v32i8 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %llvm.vector.reduce.xor.v32i1:i64<ptr> = g.global [@llvm.vector.reduce.xor.v32i1]
+    %1:llvm<<16 x i8>>, %2:state = g.load [align=1] %in, %0
+    %3:i64<ptr> = g.ptr_add %in, %8
+    %4:llvm<<16 x i8>>, %5:state = g.load [align=1] %3, %0
+    %6:llvm<<16 x i8>>, %7:state = g.load [align=1] %in2, %0
+    %8:i64 = g.iconst [16]
+    %9:i64<ptr> = g.ptr_add %in2, %8
+    %10:llvm<<16 x i8>>, %11:state = g.load [align=1] %9, %0
+    %12:llvm<<16 x i1>> = g.icmp [pred=$g.sgt] %1, %6
+    %13:llvm<<16 x i8>> = g.sext %12
+    %14:llvm<<16 x i1>> = g.icmp [pred=$g.sgt] %4, %10
+    %15:llvm<<16 x i8>> = g.sext %14
+    %16:llvm<<16 x i8>> = g.constant [constant="<16 x i8> <i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50>"]
+    %17:llvm<<16 x i1>> = g.icmp [pred=$g.ult] %1, %16
+    %18:llvm<<16 x i8>> = g.sext %17
+    %19:llvm<<16 x i8>> = g.constant [constant="<16 x i8> <i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50>"]
+    %20:llvm<<16 x i1>> = g.icmp [pred=$g.ult] %4, %19
+    %21:llvm<<16 x i8>> = g.sext %20
+    %22:llvm<<16 x i8>> = g.and %13, %18
+    %23:llvm<<16 x i8>> = g.and %15, %21
+    %24:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
+    %25:llvm<<16 x i8>> = g.shuffle_vector %22, %22, %24
+    %26:i32 = g.builtin_call [callee_name="llvm.x86.sse2.pmovmskb.128", function_type=llvm<"i32 (<16 x i8>)">] %25
+    %27:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
+    %28:llvm<<16 x i8>> = g.shuffle_vector %23, %23, %27
+    %29:i32 = g.builtin_call [callee_name="llvm.x86.sse2.pmovmskb.128", function_type=llvm<"i32 (<16 x i8>)">] %28
+    %30:i32 = g.iconst [16]
+    %31:i32 = g.shl %29, %30
+    %32:i32 = g.or %26, %31
+    %33:i64<ptr> = g.global [@llvm.ctpop.i32]
+    %34:i32 = g.freeze %32
+    %35:i32 = g.lshr %34, %60
+    %36:i32 = g.and %34, %61
+    %37:i32 = g.and %35, %62
+    %38:i32 = g.add %36, %37
+    %39:i32 = g.lshr %38, %63
+    %40:i32 = g.and %38, %64
+    %41:i32 = g.and %39, %65
+    %42:i32 = g.add %40, %41
+    %43:i32 = g.lshr %42, %66
+    %44:i32 = g.and %42, %67
+    %45:i32 = g.and %43, %68
+    %46:i32 = g.add %44, %45
+    %47:i32 = g.lshr %46, %69
+    %48:i32 = g.and %46, %70
+    %49:i32 = g.and %47, %71
+    %50:i32 = g.add %48, %49
+    %51:i32 = g.lshr %50, %72
+    %52:i32 = g.and %50, %73
+    %53:i32 = g.and %51, %74
+    %54:i32 = g.add %52, %53
+    %55:i32<i1> = g.trunc %54
+    %rz:i32<i8> = g.zext %55
+    %56:state = g.store [align=1] %rz, %out, %57
+    %57:state = g.state_join %58:state, %59:state
+    %58:state = g.state_join %2:state, %5:state
+    %59:state = g.state_join %7:state, %11:state
+    %60:i32 = g.iconst [1]
+    %61:i32 = g.iconst [1431655765]
+    %62:i32 = g.iconst [1431655765]
+    %63:i32 = g.iconst [2]
+    %64:i32 = g.iconst [858993459]
+    %65:i32 = g.iconst [858993459]
+    %66:i32 = g.iconst [4]
+    %67:i32 = g.iconst [252645135]
+    %68:i32 = g.iconst [252645135]
+    %69:i32 = g.iconst [8]
+    %70:i32 = g.iconst [16711935]
+    %71:i32 = g.iconst [16711935]
+    %72:i32 = g.iconst [16]
+    %73:i32 = g.iconst [65535]
+    %74:i32 = g.iconst [65535]
+    g.return
+    > ^exit %56
+  ^exit(%75:state):
+}
+func @loop_mask_v8i32 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:i64 = g.iconst [0]
+    %2:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 2, i32 2, i32 2, i32 2, i32 2, i32 2, i32 2, i32 2>"]
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1>"]
+    %4:i64 = g.iconst [32]
+    %5:i64 = g.iconst [8]
+    %6:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1294967296, i32 -1294967296, i32 -1294967296, i32 -1294967296, i32 -1294967296, i32 -1294967296, i32 -1294967296, i32 -1294967296>"]
+    %7:i64 = g.iconst [2]
+    %8:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0>"]
+    g.br
+    > ^loop %0, %1, %8
+  ^loop(%9:state, %i:i64, %10:llvm<<8 x i32>>):
+    %lsr.shl:i64 = g.shl %i, %7
+    %scevgep:i64<ptr> = g.ptr_add %in, %lsr.shl
+    %v:llvm<<8 x i32>>, %11:state = g.load [align=1] %scevgep, %9
+    %12:llvm<<8 x i32>> = g.sext %c
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.ugt] %v, %6
+    %13:llvm<<8 x i32>> = g.or %10, %12
+    %i.next:i64 = g.add %i, %5
+    %more:i32<i1> = g.icmp [pred=$g.ult] %i.next, %4
+    g.br %more
+    > ^loop %11, %i.next, %13
+    > ^done %11
+  ^done(%14:state):
+    %15:llvm<<8 x i32>> = g.and %13, %3
+    %16:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %17:llvm<<8 x i32>> = g.xor %13, %16
+    %18:llvm<<8 x i32>> = g.and %17, %2
+    %19:llvm<<8 x i32>> = g.or %15, %18
+    %20:state = g.store [align=1] %19, %out, %14
+    g.return
+    > ^exit %20
+  ^exit(%21:state):
+}
+func @hex_v32i8 {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<16 x i8>>, %2:state = g.load [align=1] %in, %0
+    %3:i64<ptr> = g.ptr_add %in, %267
+    %4:llvm<<16 x i8>>, %5:state = g.load [align=1] %3, %0
+    %6:llvm<<16 x i8>> = g.poison
+    %7:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+    %8:llvm<<4 x i8>> = g.shuffle_vector %1, %6, %7
+    %9:llvm<<4 x i32>> = g.sext %8
+    %10:llvm<<16 x i8>> = g.poison
+    %11:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 5, i32 6, i32 7>"]
+    %12:llvm<<4 x i8>> = g.shuffle_vector %1, %10, %11
+    %13:llvm<<4 x i32>> = g.sext %12
+    %14:llvm<<16 x i8>> = g.poison
+    %15:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 8, i32 9, i32 10, i32 11>"]
+    %16:llvm<<4 x i8>> = g.shuffle_vector %1, %14, %15
+    %17:llvm<<4 x i32>> = g.sext %16
+    %18:llvm<<16 x i8>> = g.poison
+    %19:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 12, i32 13, i32 14, i32 15>"]
+    %20:llvm<<4 x i8>> = g.shuffle_vector %1, %18, %19
+    %21:llvm<<4 x i32>> = g.sext %20
+    %22:llvm<<16 x i8>> = g.poison
+    %23:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+    %24:llvm<<4 x i8>> = g.shuffle_vector %4, %22, %23
+    %25:llvm<<4 x i32>> = g.sext %24
+    %26:llvm<<16 x i8>> = g.poison
+    %27:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 5, i32 6, i32 7>"]
+    %28:llvm<<4 x i8>> = g.shuffle_vector %4, %26, %27
+    %29:llvm<<4 x i32>> = g.sext %28
+    %30:llvm<<16 x i8>> = g.poison
+    %31:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 8, i32 9, i32 10, i32 11>"]
+    %32:llvm<<4 x i8>> = g.shuffle_vector %4, %30, %31
+    %33:llvm<<4 x i32>> = g.sext %32
+    %34:llvm<<16 x i8>> = g.poison
+    %35:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 12, i32 13, i32 14, i32 15>"]
+    %36:llvm<<4 x i8>> = g.shuffle_vector %4, %34, %35
+    %37:llvm<<4 x i32>> = g.sext %36
+    %38:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -48, i32 -48, i32 -48, i32 -48>"]
+    %39:llvm<<4 x i32>> = g.add [flags=("nsw")] %9, %38
+    %40:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -48, i32 -48, i32 -48, i32 -48>"]
+    %41:llvm<<4 x i32>> = g.add [flags=("nsw")] %13, %40
+    %42:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -48, i32 -48, i32 -48, i32 -48>"]
+    %43:llvm<<4 x i32>> = g.add [flags=("nsw")] %17, %42
+    %44:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -48, i32 -48, i32 -48, i32 -48>"]
+    %45:llvm<<4 x i32>> = g.add [flags=("nsw")] %21, %44
+    %46:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -48, i32 -48, i32 -48, i32 -48>"]
+    %47:llvm<<4 x i32>> = g.add [flags=("nsw")] %25, %46
+    %48:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -48, i32 -48, i32 -48, i32 -48>"]
+    %49:llvm<<4 x i32>> = g.add [flags=("nsw")] %29, %48
+    %50:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -48, i32 -48, i32 -48, i32 -48>"]
+    %51:llvm<<4 x i32>> = g.add [flags=("nsw")] %33, %50
+    %52:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -48, i32 -48, i32 -48, i32 -48>"]
+    %53:llvm<<4 x i32>> = g.add [flags=("nsw")] %37, %52
+    %54:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 10, i32 10, i32 10, i32 10>"]
+    %55:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %39, %54
+    %56:llvm<<4 x i32>> = g.sext %55
+    %57:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 10, i32 10, i32 10, i32 10>"]
+    %58:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %41, %57
+    %59:llvm<<4 x i32>> = g.sext %58
+    %60:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 10, i32 10, i32 10, i32 10>"]
+    %61:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %43, %60
+    %62:llvm<<4 x i32>> = g.sext %61
+    %63:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 10, i32 10, i32 10, i32 10>"]
+    %64:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %45, %63
+    %65:llvm<<4 x i32>> = g.sext %64
+    %66:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 10, i32 10, i32 10, i32 10>"]
+    %67:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %47, %66
+    %68:llvm<<4 x i32>> = g.sext %67
+    %69:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 10, i32 10, i32 10, i32 10>"]
+    %70:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %49, %69
+    %71:llvm<<4 x i32>> = g.sext %70
+    %72:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 10, i32 10, i32 10, i32 10>"]
+    %73:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %51, %72
+    %74:llvm<<4 x i32>> = g.sext %73
+    %75:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 10, i32 10, i32 10, i32 10>"]
+    %76:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %53, %75
+    %77:llvm<<4 x i32>> = g.sext %76
+    %78:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -97, i32 -97, i32 -97, i32 -97>"]
+    %79:llvm<<4 x i32>> = g.add [flags=("nsw")] %9, %78
+    %80:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -97, i32 -97, i32 -97, i32 -97>"]
+    %81:llvm<<4 x i32>> = g.add [flags=("nsw")] %13, %80
+    %82:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -97, i32 -97, i32 -97, i32 -97>"]
+    %83:llvm<<4 x i32>> = g.add [flags=("nsw")] %17, %82
+    %84:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -97, i32 -97, i32 -97, i32 -97>"]
+    %85:llvm<<4 x i32>> = g.add [flags=("nsw")] %21, %84
+    %86:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -97, i32 -97, i32 -97, i32 -97>"]
+    %87:llvm<<4 x i32>> = g.add [flags=("nsw")] %25, %86
+    %88:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -97, i32 -97, i32 -97, i32 -97>"]
+    %89:llvm<<4 x i32>> = g.add [flags=("nsw")] %29, %88
+    %90:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -97, i32 -97, i32 -97, i32 -97>"]
+    %91:llvm<<4 x i32>> = g.add [flags=("nsw")] %33, %90
+    %92:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -97, i32 -97, i32 -97, i32 -97>"]
+    %93:llvm<<4 x i32>> = g.add [flags=("nsw")] %37, %92
+    %94:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 6, i32 6, i32 6, i32 6>"]
+    %95:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %79, %94
+    %96:llvm<<4 x i32>> = g.sext %95
+    %97:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 6, i32 6, i32 6, i32 6>"]
+    %98:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %81, %97
+    %99:llvm<<4 x i32>> = g.sext %98
+    %100:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 6, i32 6, i32 6, i32 6>"]
+    %101:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %83, %100
+    %102:llvm<<4 x i32>> = g.sext %101
+    %103:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 6, i32 6, i32 6, i32 6>"]
+    %104:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %85, %103
+    %105:llvm<<4 x i32>> = g.sext %104
+    %106:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 6, i32 6, i32 6, i32 6>"]
+    %107:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %87, %106
+    %108:llvm<<4 x i32>> = g.sext %107
+    %109:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 6, i32 6, i32 6, i32 6>"]
+    %110:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %89, %109
+    %111:llvm<<4 x i32>> = g.sext %110
+    %112:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 6, i32 6, i32 6, i32 6>"]
+    %113:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %91, %112
+    %114:llvm<<4 x i32>> = g.sext %113
+    %115:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 6, i32 6, i32 6, i32 6>"]
+    %116:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %93, %115
+    %117:llvm<<4 x i32>> = g.sext %116
+    %118:llvm<<4 x i32>> = g.or %56, %96
+    %119:llvm<<4 x i32>> = g.or %59, %99
+    %120:llvm<<4 x i32>> = g.or %62, %102
+    %121:llvm<<4 x i32>> = g.or %65, %105
+    %122:llvm<<4 x i32>> = g.or %68, %108
+    %123:llvm<<4 x i32>> = g.or %71, %111
+    %124:llvm<<4 x i32>> = g.or %74, %114
+    %125:llvm<<4 x i32>> = g.or %77, %117
+    %126:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -87, i32 -87, i32 -87, i32 -87>"]
+    %127:llvm<<4 x i32>> = g.add [flags=("nsw")] %9, %126
+    %128:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -87, i32 -87, i32 -87, i32 -87>"]
+    %129:llvm<<4 x i32>> = g.add [flags=("nsw")] %13, %128
+    %130:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -87, i32 -87, i32 -87, i32 -87>"]
+    %131:llvm<<4 x i32>> = g.add [flags=("nsw")] %17, %130
+    %132:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -87, i32 -87, i32 -87, i32 -87>"]
+    %133:llvm<<4 x i32>> = g.add [flags=("nsw")] %21, %132
+    %134:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -87, i32 -87, i32 -87, i32 -87>"]
+    %135:llvm<<4 x i32>> = g.add [flags=("nsw")] %25, %134
+    %136:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -87, i32 -87, i32 -87, i32 -87>"]
+    %137:llvm<<4 x i32>> = g.add [flags=("nsw")] %29, %136
+    %138:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -87, i32 -87, i32 -87, i32 -87>"]
+    %139:llvm<<4 x i32>> = g.add [flags=("nsw")] %33, %138
+    %140:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -87, i32 -87, i32 -87, i32 -87>"]
+    %141:llvm<<4 x i32>> = g.add [flags=("nsw")] %37, %140
+    %142:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -55, i32 -55, i32 -55, i32 -55>"]
+    %143:llvm<<4 x i32>> = g.add [flags=("nsw")] %9, %142
+    %144:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -55, i32 -55, i32 -55, i32 -55>"]
+    %145:llvm<<4 x i32>> = g.add [flags=("nsw")] %13, %144
+    %146:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -55, i32 -55, i32 -55, i32 -55>"]
+    %147:llvm<<4 x i32>> = g.add [flags=("nsw")] %17, %146
+    %148:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -55, i32 -55, i32 -55, i32 -55>"]
+    %149:llvm<<4 x i32>> = g.add [flags=("nsw")] %21, %148
+    %150:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -55, i32 -55, i32 -55, i32 -55>"]
+    %151:llvm<<4 x i32>> = g.add [flags=("nsw")] %25, %150
+    %152:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -55, i32 -55, i32 -55, i32 -55>"]
+    %153:llvm<<4 x i32>> = g.add [flags=("nsw")] %29, %152
+    %154:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -55, i32 -55, i32 -55, i32 -55>"]
+    %155:llvm<<4 x i32>> = g.add [flags=("nsw")] %33, %154
+    %156:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -55, i32 -55, i32 -55, i32 -55>"]
+    %157:llvm<<4 x i32>> = g.add [flags=("nsw")] %37, %156
+    %158:llvm<<4 x i32>> = g.and %96, %127
+    %159:llvm<<4 x i32>> = g.and %99, %129
+    %160:llvm<<4 x i32>> = g.and %102, %131
+    %161:llvm<<4 x i32>> = g.and %105, %133
+    %162:llvm<<4 x i32>> = g.and %108, %135
+    %163:llvm<<4 x i32>> = g.and %111, %137
+    %164:llvm<<4 x i32>> = g.and %114, %139
+    %165:llvm<<4 x i32>> = g.and %117, %141
+    %166:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %167:llvm<<4 x i32>> = g.xor %96, %166
+    %168:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %169:llvm<<4 x i32>> = g.xor %99, %168
+    %170:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %171:llvm<<4 x i32>> = g.xor %102, %170
+    %172:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %173:llvm<<4 x i32>> = g.xor %105, %172
+    %174:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %175:llvm<<4 x i32>> = g.xor %108, %174
+    %176:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %177:llvm<<4 x i32>> = g.xor %111, %176
+    %178:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %179:llvm<<4 x i32>> = g.xor %114, %178
+    %180:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %181:llvm<<4 x i32>> = g.xor %117, %180
+    %182:llvm<<4 x i32>> = g.and %167, %143
+    %183:llvm<<4 x i32>> = g.and %169, %145
+    %184:llvm<<4 x i32>> = g.and %171, %147
+    %185:llvm<<4 x i32>> = g.and %173, %149
+    %186:llvm<<4 x i32>> = g.and %175, %151
+    %187:llvm<<4 x i32>> = g.and %177, %153
+    %188:llvm<<4 x i32>> = g.and %179, %155
+    %189:llvm<<4 x i32>> = g.and %181, %157
+    %190:llvm<<4 x i32>> = g.or %158, %182
+    %191:llvm<<4 x i32>> = g.or %159, %183
+    %192:llvm<<4 x i32>> = g.or %160, %184
+    %193:llvm<<4 x i32>> = g.or %161, %185
+    %194:llvm<<4 x i32>> = g.or %162, %186
+    %195:llvm<<4 x i32>> = g.or %163, %187
+    %196:llvm<<4 x i32>> = g.or %164, %188
+    %197:llvm<<4 x i32>> = g.or %165, %189
+    %198:llvm<<4 x i32>> = g.and %56, %39
+    %199:llvm<<4 x i32>> = g.and %59, %41
+    %200:llvm<<4 x i32>> = g.and %62, %43
+    %201:llvm<<4 x i32>> = g.and %65, %45
+    %202:llvm<<4 x i32>> = g.and %68, %47
+    %203:llvm<<4 x i32>> = g.and %71, %49
+    %204:llvm<<4 x i32>> = g.and %74, %51
+    %205:llvm<<4 x i32>> = g.and %77, %53
+    %206:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %207:llvm<<4 x i32>> = g.xor %56, %206
+    %208:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %209:llvm<<4 x i32>> = g.xor %59, %208
+    %210:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %211:llvm<<4 x i32>> = g.xor %62, %210
+    %212:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %213:llvm<<4 x i32>> = g.xor %65, %212
+    %214:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %215:llvm<<4 x i32>> = g.xor %68, %214
+    %216:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %217:llvm<<4 x i32>> = g.xor %71, %216
+    %218:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %219:llvm<<4 x i32>> = g.xor %74, %218
+    %220:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %221:llvm<<4 x i32>> = g.xor %77, %220
+    %222:llvm<<4 x i32>> = g.and %207, %190
+    %223:llvm<<4 x i32>> = g.and %209, %191
+    %224:llvm<<4 x i32>> = g.and %211, %192
+    %225:llvm<<4 x i32>> = g.and %213, %193
+    %226:llvm<<4 x i32>> = g.and %215, %194
+    %227:llvm<<4 x i32>> = g.and %217, %195
+    %228:llvm<<4 x i32>> = g.and %219, %196
+    %229:llvm<<4 x i32>> = g.and %221, %197
+    %230:llvm<<4 x i32>> = g.or %198, %222
+    %231:llvm<<4 x i32>> = g.or %199, %223
+    %232:llvm<<4 x i32>> = g.or %200, %224
+    %233:llvm<<4 x i32>> = g.or %201, %225
+    %234:llvm<<4 x i32>> = g.or %202, %226
+    %235:llvm<<4 x i32>> = g.or %203, %227
+    %236:llvm<<4 x i32>> = g.or %204, %228
+    %237:llvm<<4 x i32>> = g.or %205, %229
+    %238:llvm<<4 x i32>> = g.and %118, %230
+    %239:llvm<<4 x i32>> = g.and %119, %231
+    %240:llvm<<4 x i32>> = g.and %120, %232
+    %241:llvm<<4 x i32>> = g.and %121, %233
+    %242:llvm<<4 x i32>> = g.and %122, %234
+    %243:llvm<<4 x i32>> = g.and %123, %235
+    %244:llvm<<4 x i32>> = g.and %124, %236
+    %245:llvm<<4 x i32>> = g.and %125, %237
+    %246:llvm<<4 x i8>> = g.trunc %238
+    %247:llvm<<4 x i8>> = g.trunc %239
+    %248:llvm<<4 x i8>> = g.trunc %240
+    %249:llvm<<4 x i8>> = g.trunc %241
+    %250:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>"]
+    %251:llvm<<8 x i8>> = g.shuffle_vector %246, %247, %250
+    %252:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>"]
+    %253:llvm<<8 x i8>> = g.shuffle_vector %248, %249, %252
+    %254:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
+    %255:llvm<<16 x i8>> = g.shuffle_vector %251, %253, %254
+    %256:llvm<<4 x i8>> = g.trunc %242
+    %257:llvm<<4 x i8>> = g.trunc %243
+    %258:llvm<<4 x i8>> = g.trunc %244
+    %259:llvm<<4 x i8>> = g.trunc %245
+    %260:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>"]
+    %261:llvm<<8 x i8>> = g.shuffle_vector %256, %257, %260
+    %262:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>"]
+    %263:llvm<<8 x i8>> = g.shuffle_vector %258, %259, %262
+    %264:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
+    %265:llvm<<16 x i8>> = g.shuffle_vector %261, %263, %264
+    %266:state = g.store [align=1] %255, %out, %270
+    %267:i64 = g.iconst [16]
+    %268:i64<ptr> = g.ptr_add %out, %267
+    %269:state = g.store [align=1] %265, %268, %266
+    %270:state = g.state_join %2:state, %5:state
+    g.return
+    > ^exit %269
+  ^exit(%271:state):
+}

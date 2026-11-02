@@ -1,0 +1,223 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @qmul_signed2(ptr, ptr, ptr) #1
+declare void @qmul_signed4(ptr, ptr, ptr) #2
+declare void @qmul_unsigned2(ptr, ptr, ptr) #0
+declare void @qmul_unsigned4(ptr, ptr, ptr) #2
+declare void @qmul_signed_sse2(ptr, ptr, ptr) #0
+declare void @qmul_mixed(ptr, ptr, ptr) #1
+declare void @qmul_full(ptr, ptr, ptr) #1
+declare void @qmul_shift48(ptr, ptr, ptr) #1
+declare void @qmul_shift31(ptr, ptr, ptr) #1
+declare void @dmul_aligned(ptr, ptr, ptr) #1
+declare void @dmul_unaligned(ptr, ptr, ptr) #1
+declare void @dmul_avx2(ptr, ptr, ptr) #2
+declare void @dmul_short(ptr, ptr, ptr) #1
+declare void @dmul_volatile(ptr, ptr, ptr) #1
+declare void @dmul_avx128(ptr, ptr, ptr) #2
+attributes #1 = { "target-features"="+sse4.1,-avx,-avx2" }
+attributes #2 = { "target-features"="+avx2" }
+attributes #0 = { "target-features"="+sse2,-sse4.1,-avx,-avx2" }
+}
+g = import generic
+x = import x86
+func @qmul_signed2 {
+  attributes "target-features"="+sse4.1,-avx,-avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %x:llvm<<2 x i32>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x i32>>, %2:state = g.load [align=1] %b, %0
+    %aw:llvm<<2 x i64>> = g.sext %x
+    %bw:llvm<<2 x i64>> = g.sext %y
+    %r:llvm<<2 x i64>> = g.mul %aw, %bw
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+func @qmul_signed4 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %x:llvm<<4 x i32>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i32>>, %2:state = g.load [align=1] %b, %0
+    %aw:llvm<<4 x i64>> = g.sext %x
+    %bw:llvm<<4 x i64>> = g.sext %y
+    %r:llvm<<4 x i64>> = g.mul %aw, %bw
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+func @qmul_unsigned2 {
+  attributes "target-features"="+sse2,-sse4.1,-avx,-avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %x:llvm<<2 x i32>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x i32>>, %2:state = g.load [align=1] %b, %0
+    %aw:llvm<<2 x i64>> = g.zext %x
+    %bw:llvm<<2 x i64>> = g.zext %y
+    %r:llvm<<2 x i64>> = g.mul %aw, %bw
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+func @qmul_unsigned4 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %x:llvm<<4 x i32>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i32>>, %2:state = g.load [align=1] %b, %0
+    %aw:llvm<<4 x i64>> = g.zext %x
+    %bw:llvm<<4 x i64>> = g.zext %y
+    %r:llvm<<4 x i64>> = g.mul %aw, %bw
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+func @qmul_signed_sse2 {
+  attributes "target-features"="+sse2,-sse4.1,-avx,-avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %x:llvm<<2 x i32>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x i32>>, %2:state = g.load [align=1] %b, %0
+    %aw:llvm<<2 x i64>> = g.sext %x
+    %bw:llvm<<2 x i64>> = g.sext %y
+    %r:llvm<<2 x i64>> = g.mul %aw, %bw
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+func @qmul_mixed {
+  attributes "target-features"="+sse4.1,-avx,-avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %x:llvm<<2 x i32>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x i32>>, %2:state = g.load [align=1] %b, %0
+    %aw:llvm<<2 x i64>> = g.sext %x
+    %bw:llvm<<2 x i64>> = g.zext %y
+    %r:llvm<<2 x i64>> = g.mul %aw, %bw
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+func @qmul_full {
+  attributes "target-features"="+sse4.1,-avx,-avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %x:llvm<<2 x i64>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x i64>>, %2:state = g.load [align=1] %b, %0
+    %r:llvm<<2 x i64>> = g.mul %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+func @qmul_shift48 {
+  attributes "target-features"="+sse4.1,-avx,-avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 48, i64 48>"]
+    %2:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 48, i64 48>"]
+    %x:llvm<<2 x i64>>, %3:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x i64>>, %4:state = g.load [align=1] %b, %0
+    %xs:llvm<<2 x i64>> = g.ashr %x, %2
+    %ys:llvm<<2 x i64>> = g.ashr %y, %1
+    %r:llvm<<2 x i64>> = g.mul %xs, %ys
+    %5:state = g.store [align=1] %r, %out, %6
+    %6:state = g.state_join %3:state, %4:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+func @qmul_shift31 {
+  attributes "target-features"="+sse4.1,-avx,-avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 31, i64 31>"]
+    %2:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 31, i64 31>"]
+    %x:llvm<<2 x i64>>, %3:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x i64>>, %4:state = g.load [align=1] %b, %0
+    %xs:llvm<<2 x i64>> = g.ashr %x, %2
+    %ys:llvm<<2 x i64>> = g.ashr %y, %1
+    %r:llvm<<2 x i64>> = g.mul %xs, %ys
+    %5:state = g.store [align=1] %r, %out, %6
+    %6:state = g.state_join %3:state, %4:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+func @dmul_aligned {
+  attributes "target-features"="+sse4.1,-avx,-avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %x:llvm<<4 x i32>>, %1:state = g.load [align=16] %a, %0
+    %y:llvm<<4 x i32>>, %2:state = g.load [align=16] %b, %0
+    %r:llvm<<4 x i32>> = g.mul %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+func @dmul_unaligned {
+  attributes "target-features"="+sse4.1,-avx,-avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %x:llvm<<4 x i32>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i32>>, %2:state = g.load [align=1] %b, %0
+    %r:llvm<<4 x i32>> = g.mul %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+func @dmul_avx2 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %x:llvm<<8 x i32>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<8 x i32>>, %2:state = g.load [align=1] %b, %0
+    %r:llvm<<8 x i32>> = g.mul %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+func @dmul_short {
+  attributes "target-features"="+sse4.1,-avx,-avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %x:llvm<<2 x i32>>, %1:state = g.load [align=16] %a, %0
+    %y:llvm<<2 x i32>>, %2:state = g.load [align=16] %b, %0
+    %r:llvm<<2 x i32>> = g.mul %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+func @dmul_volatile {
+  attributes "target-features"="+sse4.1,-avx,-avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %x:llvm<<4 x i32>>, %1:state = g.load [align=16] %a, %0
+    %y:llvm<<4 x i32>>, %2:state = g.load [align=16, volatile=true] %b, %1
+    %r:llvm<<4 x i32>> = g.mul %x, %y
+    %3:state = g.store [align=1] %r, %out, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+func @dmul_avx128 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %x:llvm<<4 x i32>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i32>>, %2:state = g.load [align=1] %b, %0
+    %r:llvm<<4 x i32>> = g.mul %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}

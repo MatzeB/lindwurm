@@ -82,10 +82,28 @@ table: `features`, `registers`, `instructions`) and checked against Python's out
      `Parser::machine_constraint`; the ABI's fixed registers are typed now). Machine operand constraints in `mir::Type`: register class with subregister index,
      early clobber, outer class (`x.vr128<in x.vr256>`), assigned register (`[x.rax]`), fixed
      register with subregister; `$x.rdi` physical-register operands.
-   - 4c. Parse and print of `x.NAME` operations: opcode lookup by name (lazy registration),
+   - 4c. **Done** (`mir/parse/machine.rs`, `print.rs`; `#N` operand indices in the scanner;
+     `g.arbitrary [x.gr64]`, `pushed=` and `lifetime_scoped=` on frame slots; import lines follow
+     Python's `function_dialects`). Check: `tests/mir_machine_corpus.rs`, Python's canonical print of
+     the 255 supported files of `tests/fixtures/x86_mir/canonical` round-trips byte for byte.
+     Parse and print of `x.NAME` operations: opcode lookup by name (lazy registration),
      properties by the spec list, constraints on operands and results.
-   - 4d. Verify (Python's `mir/verify_registers.py`, doc/mir_verify.md): operand counts and kinds
+   - 4d. **Done** (`mir/verify_machine.rs`; negative tests in `tests/mir_machine.rs`). Verify (Python's `mir/verify_registers.py`, doc/mir_verify.md): operand counts and kinds
      against the specs, ties, classes of address base/index.
    Not in this step: the special opcodes outside the generated table (INLINEASM, TRAP_KEEP,
    SETCC32r, DIV64r_FAST32, FP80 families, lifetime markers, FRAME_SETUP, STATE_JOIN, ARBITRARY,
    LOOP_INFINITE).
+
+## Left over from step 4
+
+- Opcodes outside the generated table: `TRAP_KEEP`, `LIFETIME_START/END`, `INLINEASM`,
+  `X87_LOAD80` and the other FP80 families, `SETCC32r`, `DIV64r_FAST32`, `LOOP_INFINITE`,
+  `FRAME_SETUP`/`STATE_JOIN`/`ARBITRARY` (generic ones exist). 12 corpus files use them (listed by
+  error text in `tests/mir_machine_corpus.rs`).
+- Function-level exception tables (`type_infos [...]`), one corpus file.
+- Frame slots in addresses are by name, jump tables by their printed number: no resolution
+  against `stack_objects` or the jump-table section beyond the existence check of slot names.
+- The ties of results (`tied_to`) are read from the opcode's description, not stored in the
+  constraint as Python's `RegisterClassResult.tied_to` is.
+- Python's `mir/verify.py` checks not ported: frame-lowering states (FRAME_LAYOUTED/LOWERED),
+  dominance of register definitions, landing-pad arguments, `_check_register_definitions`.

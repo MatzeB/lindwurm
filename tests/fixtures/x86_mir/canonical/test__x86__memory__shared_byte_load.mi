@@ -1,0 +1,77 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+x = import x86
+func @shared_phi {
+  ^entry(%s:state, %p:x.rdi):
+    %s1:state, %first:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %s:state, %p:x.gr64
+    x.JMP_1
+    > ^loop %s1, %first
+  ^loop(%sl:state, %c:x.gr64):
+    %wide:x.gr64 = x.MOVSX64rr8 %c:x.gr64<sub_8bit>
+    %nextp:x.gr64 = x.LEA64r [1(#0)] %p:x.gr64
+    %s2:state, %next:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %sl:state, %nextp:x.gr64
+    %flag:x.eflags = x.TEST8rr %next:x.gr64<sub_8bit>, %next:x.gr64<sub_8bit>
+    x.JCC_1 [$x.not_equal] %flag:x.eflags
+    > ^loop %s2, %next
+    > ^done %s2
+  ^done(%sd:state):
+    x.RET64
+    > ^exit %sd, %wide
+  ^exit(%se:state, %out:x.rax):
+}
+func @observed_upper_bits {
+  ^entry(%s:state, %p:x.rdi):
+    %s1:state, %first:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %s:state, %p:x.gr64
+    x.JMP_1
+    > ^loop %s1, %first
+  ^loop(%sl:state, %c:x.gr64):
+    %wide:x.gr64 = x.MOVSX64rr8 %c:x.gr64<sub_8bit>
+    %observed:x.gr64 = x.MOV64rr %next:x.gr64
+    %nextp:x.gr64 = x.LEA64r [1(#0)] %p:x.gr64
+    %s2:state, %next:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %sl:state, %nextp:x.gr64
+    %flag:x.eflags = x.TEST8rr %next:x.gr64<sub_8bit>, %next:x.gr64<sub_8bit>
+    x.JCC_1 [$x.not_equal] %flag:x.eflags
+    > ^loop %s2, %next
+    > ^done %s2
+  ^done(%sd:state):
+    x.RET64
+    > ^exit %sd, %wide, %observed
+  ^exit(%se:state, %out:x.rax, %out_view:x.rdx):
+}
+func @phi_cycle {
+  ^entry(%s:state, %p:x.rdi):
+    %s1:state, %first:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %s:state, %p:x.gr64
+    x.JMP_1
+    > ^loop %s1, %first
+  ^loop(%sl:state, %c:x.gr64):
+    %wide:x.gr64 = x.MOVSX64rr8 %c:x.gr64<sub_8bit>
+    %nextp:x.gr64 = x.LEA64r [1(#0)] %p:x.gr64
+    %s2:state, %next:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %sl:state, %nextp:x.gr64
+    %flag:x.eflags = x.TEST8rr %next:x.gr64<sub_8bit>, %next:x.gr64<sub_8bit>
+    x.JCC_1 [$x.not_equal] %flag:x.eflags
+    > ^loop %s2, %c
+    > ^done %s2
+  ^done(%sd:state):
+    x.RET64
+    > ^exit %sd, %wide
+  ^exit(%se:state, %out:x.rax):
+}
+func @unknown_input {
+  ^entry(%s:state, %p:x.rdi, %unknown:x.rsi):
+    %s1:state, %first:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %s:state, %p:x.gr64
+    %f:x.eflags = x.TEST64rr %unknown:x.gr64, %unknown:x.gr64
+    x.JCC_1 [$x.equal] %f:x.eflags
+    > ^left
+    > ^right
+  ^left:
+    x.JMP_1
+    > ^done %first
+  ^right:
+    x.JMP_1
+    > ^done %unknown
+  ^done(%c:x.gr64):
+    %wide:x.gr64 = x.MOVSX64rr8 %c:x.gr64<sub_8bit>
+    x.RET64
+    > ^exit %s1, %wide
+  ^exit(%se:state, %out:x.rax):
+}

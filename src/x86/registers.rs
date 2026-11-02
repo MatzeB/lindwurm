@@ -108,6 +108,17 @@ impl Register {
     pub fn text_name(self) -> String {
         self.name().to_lowercase()
     }
+    /// `sub_register`, searching through the first sub-register as far as needed (Python's
+    /// `get_recursive_sub_register`): the 32-bit part of RAX's XMM-less ancestors, say.
+    pub fn recursive_sub_register(self, index: SubRegIndex) -> Option<Self> {
+        let mut register = self;
+        loop {
+            if let Some(found) = register.sub_register(index) {
+                return Some(found);
+            }
+            register = register.info().sub_registers.first()?.1;
+        }
+    }
     /// The register that is the `index` part of this one, if the register has one.
     pub fn sub_register(self, index: SubRegIndex) -> Option<Self> {
         self.info().sub_registers.iter().find(|(i, _)| *i == index).map(|(_, r)| *r)

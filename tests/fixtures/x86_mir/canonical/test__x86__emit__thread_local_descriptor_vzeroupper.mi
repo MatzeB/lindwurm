@@ -1,0 +1,26 @@
+target triple = "x86_64-unknown-fuchsia"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+!llvm.module.flags = !{!0}
+!0 = !{i32 8, !"PIC Level", i32 2}
+}
+x = import x86
+func @ymm_across scheduled registers_assigned frame_layouted frame_lowered {
+  attributes "target-features"="+avx,+avx2,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:x.gr64[x.rsp], %10:x.eflags, %11:state = x.SUB64ri32 [8] %2:x.gr64, %0:state
+    %12:x.rax = x.TLS_desc64 [@vec@TLSDESC, 0x400000000000000000000000000000000000000000000000000000000000010000800000000003] %11:state
+    %13:state, %14:x.vr256[x.ymm0] = x.VMOVUPSYrm [$x.segment.fs:0(#1)] %0:state, %12:x.gr64
+    %15:x.gr64[x.rcx] = x.MOV64rr %12:x.gr64
+    %16:x.rax = x.TLS_desc64 [@gd@TLSDESC, 0x400000000000000000000000000000000000000000000000000000000000010000800000000003] %11:state
+    %17:state = x.MOV32mr [$x.segment.fs:0(#2)] %13:state, %1:x.gr64<sub_32bit>, %16:x.gr64
+    %18:x.vr256[x.ymm0] = x.VPADDDYrr %14:x.vr256, %14:x.vr256
+    %19:state = x.VMOVUPSYmr [$x.segment.fs:0(#2)] %17:state, %18:x.vr256, %15:x.gr64
+    %20:x.gr64[x.rsp], %21:x.eflags, %22:state = x.ADD64ri32 [8] %9:x.gr64, %19:state
+    x.RET64 %22:state
+    > ^exit %22, %20, %3, %4, %5, %6, %7, %8
+  ^exit(%23:state, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
+  frame {
+    size=8
+  }
+}

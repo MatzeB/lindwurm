@@ -1,0 +1,46 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @fptosi_i8 {
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %r:i32<i8> = g.fptosi %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i32<i8>[x.rax]):
+}
+func @fptoui_i16 {
+  ^entry(%0:state, %x:llvm<float>[x.xmm0]):
+    %r:i32<i16> = g.fptoui %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i32<i16>[x.rax]):
+}
+func @sitofp_i8 {
+  ^entry(%0:state, %x:i32<i8>[x.rdi]):
+    %r:llvm<double> = g.sitofp %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>[x.xmm0]):
+}
+func @uitofp_i16 {
+  ^entry(%0:state, %x:i32<i16>[x.rdi]):
+    %r:llvm<float> = g.uitofp %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>[x.xmm0]):
+}
+func @uitofp_i1 {
+  ^entry(%0:state, %x:i32<i1>[x.rdi]):
+    %r:llvm<double> = g.uitofp %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>[x.xmm0]):
+}
+func @sitofp_i1 {
+  ^entry(%0:state, %x:i32<i1>[x.rdi]):
+    %r:llvm<double> = g.sitofp %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>[x.xmm0]):
+}

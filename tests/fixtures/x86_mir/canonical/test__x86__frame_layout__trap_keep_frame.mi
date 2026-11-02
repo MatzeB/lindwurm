@@ -1,0 +1,57 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @insert scheduled registers_assigned {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state = g.frame_setup %0:state
+    %10:x.gr64 = g.arbitrary [x.gr64]
+    %11:state = x.MOV64mr [stack] %9:state, %3:x.gr64
+    %12:state, %13:x.gr64<sub_32bit>[x.rbx] = x.MOVZX32rm8 [(#1)] %0:state, %1:x.gr64
+    %14:x.eflags = x.TEST8rr %13:x.gr64<sub_8bit>, %13:x.gr64<sub_8bit>
+    x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %14:x.eflags
+    > ^entry_bb5
+    > ^bb1 %12
+  ^entry_bb5:
+    %15:state, %16:x.gr64[x.rbx] = x.MOV64rm [stack] %9:state
+    x.RET64
+    > ^exit %12, %10, %2, %16, %4, %5, %6, %7, %8
+  ^bb2(%17:state):
+    %18:state = x.CALL64pcrel32 [@abort@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %17:state, %9:state
+    %19:state = x.TRAP_KEEP [6: stack] %18:state, %4:x.gr64, %8:x.gr64, %7:x.gr64, %6:x.gr64, %5:x.gr64, %10:x.gr64
+  ^bb1(%20:state):
+    %21:x.gr64<sub_32bit>[x.rsi] = x.MOV32ri [32]
+    %22:state = x.MOV64mr [stack.0] %9:state, %1:x.gr64
+    %23:x.gr64<sub_32bit>[x.rdi] = x.MOV32ri [1]
+    %24:state, %25:x.rax = x.CALL64pcrel32 [@calloc@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %20:state, %23:x.rdi, %21:x.rsi, %9:state
+    %26:x.eflags = x.TEST64rr %25:x.gr64, %25:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x00000800, 0x7ffff800)] %26:x.eflags
+    > ^bb2 %24
+    > ^bb3 %24
+  ^bb4(%27:state):
+    %28:state = x.MOV32mi [4(#1), 4294967295] %27:state, %25:x.gr64
+    %29:state, %30:x.gr64[x.rbx] = x.MOV64rm [stack] %9:state
+    x.RET64
+    > ^exit %28, %25, %2, %30, %4, %5, %6, %7, %8
+  ^bb6(%31:state):
+    %32:x.gr64[x.rdi] = x.LEA64r [1(#0)] %43:x.gr64
+    %33:x.gr64[x.rbx] = x.MOV64rr %25:x.gr64
+    %34:state, %35:x.rax = x.CALL64pcrel32 [@insert@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %31:state, %32:x.rdi, %9:state
+    %36:state = x.MOV64mr [16(#2)] %34:state, %35:x.gr64, %33:x.gr64
+    %37:x.gr64[x.rax] = x.MOV64rr %33:x.gr64
+    %38:state, %39:x.gr64[x.rbx] = x.MOV64rm [stack] %9:state
+    x.RET64
+    > ^exit %36, %37, %2, %39, %4, %5, %6, %7, %8
+  ^bb3(%40:state):
+    %41:state = x.MOV8mr [(#2)] %40:state, %13:x.gr64<sub_8bit>, %25:x.gr64
+    %42:state, %43:x.gr64[x.rcx] = x.MOV64rm [stack.0] %9:state
+    %44:state, %45:x.eflags = x.CMP8mi [1(#1), 0] %41:state, %43:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %45:x.eflags
+    > ^bb4 %44
+    > ^bb6 %44
+  ^exit(%46:state, %47:x.rax, %48:x.rsp, %49:x.rbx, %50:x.rbp, %51:x.r12, %52:x.r13, %53:x.r14, %54:x.r15):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=direct
+    stack.0: size=8, align=8, does_not_escape=true, model=direct
+  }
+}

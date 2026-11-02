@@ -1,0 +1,66 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @use(ptr)
+declare i32 @aligned(i32)
+declare i32 @aligned_array(i32, i64)
+declare i64 @aligned_arguments(i64, i64, i64, i64, i64, i64, i64, i64)
+}
+g = import generic
+x = import x86
+func @aligned {
+  ^entry(%0:state, %x:i32[x.rdi]):
+    %use:i64<ptr> = g.global [@use]
+    %1:i32 = g.iconst [1]
+    %a:i64<ptr>, %2:state = g.alloca [align=4096, allocated_type=llvm<i8>, dynamic_size_lowered=true] %11, %0
+    %b:i64<ptr>, %3:state = g.alloca [align=64, allocated_type=llvm<i8>, dynamic_size_lowered=true] %12, %2
+    %c:i64<ptr> = g.alloca [align=4, allocated_type=llvm<i32>] %1
+    %4:state = g.store [volatile=true] %x, %a, %3
+    %5:state = g.store %x, %c, %4
+    %6:state = g.call [function_type=llvm<"void (ptr)">] %use, %a:x.rdi, %5
+    %7:state = g.call [function_type=llvm<"void (ptr)">] %use, %b:x.rdi, %6
+    %8:state = g.call [function_type=llvm<"void (ptr)">] %use, %c:x.rdi, %7
+    %r:i32, %9:state = g.load [volatile=true] %a, %8
+    %s:i32, %10:state = g.load %c, %9
+    %t:i32 = g.add %r, %s
+    %11:i64 = g.iconst [16]
+    %12:i64 = g.iconst [16]
+    g.return
+    > ^exit %10, %t
+  ^exit(%13:state, %14:i32[x.rax]):
+}
+func @aligned_array {
+  ^entry(%0:state, %x:i32[x.rdi], %n:i64[x.rsi]):
+    %use:i64<ptr> = g.global [@use]
+    %1:i32 = g.iconst [1]
+    %a:i64<ptr>, %2:state = g.alloca [align=4096, allocated_type=llvm<i8>, dynamic_size_lowered=true] %12, %0
+    %3:state = g.store [volatile=true] %x, %a, %2
+    %sp:i64<ptr>, %4:state = g.builtin_call [callee_name="llvm.stacksave.p0", function_type=llvm<"ptr ()">] %3
+    %5:i64 = g.add %n, %13
+    %6:i64 = g.and %5, %14
+    %d:i64<ptr>, %7:state = g.alloca [align=2048, allocated_type=llvm<i8>, dynamic_size_lowered=true] %6, %4
+    %8:state = g.call [function_type=llvm<"void (ptr)">] %use, %d:x.rdi, %7
+    %9:state = g.builtin_call [callee_name="llvm.stackrestore.p0", function_type=llvm<"void (ptr)">] %sp, %8
+    %10:state = g.call [function_type=llvm<"void (ptr)">] %use, %a:x.rdi, %9
+    %r:i32, %11:state = g.load [volatile=true] %a, %10
+    %12:i64 = g.iconst [16]
+    %13:i64 = g.iconst [15]
+    %14:i64 = g.iconst [-16]
+    g.return
+    > ^exit %11, %r
+  ^exit(%15:state, %16:i32[x.rax]):
+}
+func @aligned_arguments {
+  ^entry(%0:state, %a:i64, %b:i64, %c:i64, %d:i64, %e:i64, %f:i64, %g:i64, %h:i64):
+    %use:i64<ptr> = g.global [@use]
+    %1:i32 = g.iconst [1]
+    %slot:i64<ptr>, %2:state = g.alloca [align=256, allocated_type=llvm<i8>, dynamic_size_lowered=true] %6, %0
+    %3:state = g.store [volatile=true] %h, %slot, %2
+    %4:state = g.call [function_type=llvm<"void (ptr)">] %use, %slot:x.rdi, %3
+    %v:i64, %5:state = g.load [volatile=true] %slot, %4
+    %s:i64 = g.add %v, %g
+    %6:i64 = g.iconst [16]
+    g.return
+    > ^exit %5, %s
+  ^exit(%7:state, %8:i64[x.rax]):
+}

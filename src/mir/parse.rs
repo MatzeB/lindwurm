@@ -4,6 +4,8 @@ use super::*;
 use std::collections::HashMap;
 use std::error::Error;
 
+mod machine;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParseError {
     pub line: usize,
@@ -589,18 +591,27 @@ impl<'a> Parser<'a> {
         let mut payload = None;
         let mut map = BTreeMap::new();
         let mut probabilities = None;
-        // `g.arbitrary [state]`: a bare register class, none for the state type.
+        // `g.arbitrary [state]` or `g.arbitrary [x.gr64]`: a bare register class, none for the
+        // state type.
         if op == GenericOp::Arbitrary
             && self.is('[')
-            && matches!(&self.tokens[self.pos + 1].kind, Kind::Word(w) if w == "state")
             && self.tokens[self.pos + 2].kind == Kind::Punct(']')
+            && let Kind::Word(word) = &self.tokens[self.pos + 1].kind
+            && (word == "state" || word.starts_with("x."))
         {
+            let class = if word == "state" {
+                None
+            } else {
+                Some(
+                    crate::x86::registers::RegisterClass::by_text_name(&word[2..]).ok_or_else(
+                        || self.error(format!("unknown register class '{word}'")),
+                    )?,
+                )
+            };
             for _ in 0..3 {
                 self.bump();
             }
-            return Ok(OperationProperties::new(generic::Arbitrary {
-                register_class: None,
-            }));
+            return Ok(OperationProperties::new(generic::Arbitrary { register_class: class }));
         }
         if self.eat('[') {
             self.skip_lines();
@@ -720,9 +731,25 @@ impl<'a> Parser<'a> {
                 (generic_op.id(), self.attributes(generic_op)?)
             }
             Some("x86") => {
-                let x86_op = super::x86_ops::X86Op::from_spelling(mnemonic)
-                    .ok_or_else(|| self.error(format!("unknown x86 operation '{mnemonic}'")))?;
-                (x86_op.id(), self.x86_attributes()?)
+                if let Some(x86_op) = super::x86_ops::X86Op::from_spelling(mnemonic) {
+                    (x86_op.id(), self.x86_attributes()?)
+                } else if let Some(instruction) = crate::x86::instructions::Opcode::by_name(mnemonic)
+                {
+                    let id = super::x86_instructions::instruction_op(
+                        &mut self.module.context,
+                        instruction,
+                    );
+                    (id, self.machine_properties(instruction)?)
+                } else if let Some((_, reason)) = crate::x86::instructions::UNSUPPORTED
+                    .iter()
+                    .find(|(name, _)| *name == mnemonic)
+                {
+                    return Err(self.error(format!(
+                        "x86 instruction '{mnemonic}' is not modeled: {reason}"
+                    )));
+                } else {
+                    return Err(self.error(format!("unknown x86 operation '{mnemonic}'")));
+                }
             }
             _ => {
                 return Err(self.error(format!("unknown or unsupported dialect alias '{alias}'")));
@@ -936,6 +963,25 @@ impl<'a> Parser<'a> {
                         "incoming" => slot.incoming_offset = Some(self.i64()?),
                         "outgoing" => slot.outgoing_offset = Some(self.i64()?),
                         "offset" => slot.offset = Some(self.i64()?),
+                        "lifetime_scoped" => {
+                            slot.lifetime_scoped = match self.name()?.as_str() {
+                                "true" => true,
+                                "false" => false,
+                                _ => return Err(self.error("expected true or false")),
+                            }
+                        }
+                        "pushed" => {
+                            if !self.eat('$') {
+                                return Err(self.error("expected a register such as '$x.rbx'"));
+                            }
+                            let name = self.name()?;
+                            slot.pushed = name
+                                .strip_prefix("x.")
+                                .and_then(crate::x86::registers::Register::by_text_name);
+                            if slot.pushed.is_none() {
+                                return Err(self.error(format!("unknown register '{name}'")));
+                            }
+                        }
                         "does_not_escape" => {
                             slot.does_not_escape = match self.name()?.as_str() {
                                 "true" => true,

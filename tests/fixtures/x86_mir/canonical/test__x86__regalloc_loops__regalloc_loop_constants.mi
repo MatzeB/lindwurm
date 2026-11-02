@@ -1,0 +1,82 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @walk scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state = g.frame_setup %0:state
+    %10:x.eflags = x.TEST64rr %1:x.gr64, %1:x.gr64
+    x.JCC_1 [$x.equal] %10:x.eflags
+    > ^entry_exit.0
+    > ^loop.preheader %0
+  ^entry_exit.0:
+    x.JMP_1
+    > ^exit.0 %0
+  ^exit.0(%11:state):
+    x.RET64
+    > ^exit %11, %2, %3, %4, %5, %6, %7, %8
+  ^loop.preheader(%12:state):
+    %13:x.gr64<sub_32bit> = x.MOV32ri [244]
+    %14:x.gr64<sub_32bit> = x.MOV32ri [3]
+    %15:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.JMP_1
+    > ^loop %12, %1
+  ^loop.loopexit(%16:state):
+    x.JMP_1
+    > ^exit.0 %16
+  ^join(%17:state, %18:x.gr64):
+    %19:x.eflags = x.TEST64rr %18:x.gr64, %18:x.gr64
+    x.JCC_1 [$x.equal] %19:x.eflags
+    > ^join_loop.loopexit
+    > ^join_loop
+  ^join_loop:
+    x.JMP_1
+    > ^loop %17, %18
+  ^join_loop.loopexit:
+    x.JMP_1
+    > ^loop.loopexit %17
+  ^loop(%20:state, %21:x.gr64):
+    %22:state, %23:x.gr64<sub_32bit> = x.MOV32rm [8(#1)] %20:state, %21:x.gr64
+    %24:x.eflags = x.CMP32ri [7] %23:x.gr64<sub_32bit>
+    x.JCC_1 [$x.below_equal] %24:x.eflags
+    > ^switch10 %22
+    > ^switch11 %22
+  ^switch11(%25:state):
+    x.JMP_1
+    > ^loop.loopexit %25
+  ^invoke(%26:state, %27:x.gr64):
+    %28:state, %29:x.gr64 = x.MOV64rm [32(#1)] %26:state, %21:x.gr64
+    %30:state = g.state_join %28:state, %26:state
+    %31:state, %32:x.rax = x.CALL64m [24(#1), 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %30:state, %21:x.gr64, %27:x.rdi, %21:x.rsi, %9:state
+    %33:state = x.MOV64mr [@last_tag@RIPREL] %31:state, %29:x.gr64
+    x.JMP_1
+    > ^join %33, %32
+  ^skip(%34:state):
+    %35:state, %36:x.gr64 = x.MOV64rm [(#1)] %34:state, %21:x.gr64
+    x.JMP_1
+    > ^join %35, %36
+  ^switch10(%37:state):
+    %38:x.eflags = x.BT32rr %13:x.gr64<sub_32bit>, %23:x.gr64<sub_32bit>
+    x.JCC_1 [$x.below] %38:x.eflags
+    > ^switch12 %37
+    > ^switch13 %37
+  ^payload(%39:state):
+    %40:state, %41:x.gr64 = x.MOV64rm [16(#1)] %39:state, %21:x.gr64
+    x.JMP_1
+    > ^invoke %40, %41
+  ^switch14(%42:state):
+    x.JMP_1
+    > ^invoke %42, %15
+  ^switch12(%43:state):
+    x.JMP_1
+    > ^skip %43
+  ^switch13(%44:state):
+    %45:x.eflags = x.BT32rr %14:x.gr64<sub_32bit>, %23:x.gr64<sub_32bit>
+    x.JCC_1 [$x.below] %45:x.eflags
+    > ^switch14 %44
+    > ^switch15 %44
+  ^switch15(%46:state):
+    x.JMP_1
+    > ^payload %46
+  ^exit(%47:state, %48:x.rsp, %49:x.rbx, %50:x.rbp, %51:x.r12, %52:x.r13, %53:x.r14, %54:x.r15):
+}

@@ -1,0 +1,41 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @state_join scheduled registers_assigned {
+  ^entry(%s:state, %p:x.rdi, %v:x.rsi, %r:x.rdx):
+    %cs:state, %f:x.eflags = x.CMP64mr [8(#2)] %s:state, %v:x.gr64, %p:x.gr64
+    %js:state = g.state_join %s:state, %cs:state
+    x.JCC_1 [$x.equal] %f:x.eflags
+    > ^edge %js, %r
+    > ^other %js
+  ^edge(%es:state, %a:x.gr64[x.rdx]):
+    %copy:x.gr64[x.rax] = x.MOV64rr %a:x.gr64
+    x.JMP_1
+    > ^join %es, %copy
+  ^other(%os:state):
+    x.RET64
+    > ^exit %os
+  ^join(%s2:state, %r2:x.gr64[x.rax]):
+    x.RET64
+    > ^exit %s2
+  ^exit(%last:state):
+}
+func @producer_result scheduled registers_assigned {
+  ^entry(%s:state, %v:x.rax):
+    %next:x.gr64[x.rax], %f:x.eflags = x.SUB64ri32 [1] %v:x.gr64
+    x.JCC_1 [$x.equal] %f:x.eflags
+    > ^edge %s, %next
+    > ^other %s
+  ^edge(%es:state, %a:x.gr64[x.rax]):
+    %copy:x.gr64[x.rcx] = x.MOV64rr %a:x.gr64
+    x.JMP_1
+    > ^join %es, %copy
+  ^other(%os:state):
+    x.RET64
+    > ^exit %os
+  ^join(%s2:state, %r2:x.gr64[x.rcx]):
+    x.RET64
+    > ^exit %s2
+  ^exit(%last:state):
+}

@@ -1,0 +1,242 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare i1 @uno_zero_f32(float)
+declare i1 @ord_negzero_f32(float)
+declare i1 @uno_finite_f32(float)
+declare i1 @ord_inf_f32(float)
+declare i1 @uno_neginf_f32(float)
+declare i1 @ord_qnan_f32(float)
+declare i1 @uno_snan_f32(float)
+declare i1 @two_inputs_f32(float, float)
+declare i1 @volatile_nan_f32(ptr)
+declare i1 @uno_zero_f64(double)
+declare i1 @ord_negzero_f64(double)
+declare i1 @uno_finite_f64(double)
+declare i1 @ord_inf_f64(double)
+declare i1 @uno_neginf_f64(double)
+declare i1 @ord_qnan_f64(double)
+declare i1 @uno_snan_f64(double)
+declare i1 @two_inputs_f64(double, double)
+declare i1 @volatile_nan_f64(ptr)
+}
+g = import generic
+x = import x86
+func @uno_zero_f32 {
+  ^entry(%0:state, %x:llvm<float>[x.xmm0]):
+    %1:llvm<float> = g.fconst [0x0p+0]
+    %r:i32<i1> = g.fcmp [pred=$g.uno] %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i32<i1>[x.rax]):
+}
+func @ord_negzero_f32 {
+  constant_pool {
+    @const.ord_negzero_f32.f32.80000000 = private unnamed_addr constant float -0.000000e+00, align 4
+  }
+  ^entry(%0:state, %x:llvm<float>[x.xmm0]):
+    %1:i64<ptr> = g.global [@const.ord_negzero_f32.f32.80000000]
+    %2:state = g.arbitrary [state]
+    %3:llvm<float>, %4:state = g.load [align=4] %1, %2
+    %r:i32<i1> = g.fcmp [pred=$g.ord] %3, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:i32<i1>[x.rax]):
+}
+func @uno_finite_f32 {
+  constant_pool {
+    @const.uno_finite_f32.f32.3fc00000 = private unnamed_addr constant float 1.500000e+00, align 4
+  }
+  ^entry(%0:state, %x:llvm<float>[x.xmm0]):
+    %1:i64<ptr> = g.global [@const.uno_finite_f32.f32.3fc00000]
+    %2:state = g.arbitrary [state]
+    %3:llvm<float>, %4:state = g.load [align=4] %1, %2
+    %r:i32<i1> = g.fcmp [pred=$g.uno] %3, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:i32<i1>[x.rax]):
+}
+func @ord_inf_f32 {
+  constant_pool {
+    @const.ord_inf_f32.f32.7f800000 = private unnamed_addr constant float 0x7FF0000000000000, align 4
+  }
+  ^entry(%0:state, %x:llvm<float>[x.xmm0]):
+    %1:i64<ptr> = g.global [@const.ord_inf_f32.f32.7f800000]
+    %2:state = g.arbitrary [state]
+    %3:llvm<float>, %4:state = g.load [align=4] %1, %2
+    %r:i32<i1> = g.fcmp [pred=$g.ord] %x, %3
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:i32<i1>[x.rax]):
+}
+func @uno_neginf_f32 {
+  constant_pool {
+    @const.uno_neginf_f32.f32.ff800000 = private unnamed_addr constant float 0xFFF0000000000000, align 4
+  }
+  ^entry(%0:state, %x:llvm<float>[x.xmm0]):
+    %1:i64<ptr> = g.global [@const.uno_neginf_f32.f32.ff800000]
+    %2:state = g.arbitrary [state]
+    %3:llvm<float>, %4:state = g.load [align=4] %1, %2
+    %r:i32<i1> = g.fcmp [pred=$g.uno] %x, %3
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:i32<i1>[x.rax]):
+}
+func @ord_qnan_f32 {
+  constant_pool {
+    @const.ord_qnan_f32.f32.7fc00000 = private unnamed_addr constant float 0x7FF8000000000000, align 4
+  }
+  ^entry(%0:state, %x:llvm<float>[x.xmm0]):
+    %1:i64<ptr> = g.global [@const.ord_qnan_f32.f32.7fc00000]
+    %2:state = g.arbitrary [state]
+    %3:llvm<float>, %4:state = g.load [align=4] %1, %2
+    %r:i32<i1> = g.fcmp [pred=$g.ord] %x, %3
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:i32<i1>[x.rax]):
+}
+func @uno_snan_f32 {
+  constant_pool {
+    @const.uno_snan_f32.f32.7f800001 = private unnamed_addr constant float 0x7FF0000020000000, align 4
+  }
+  ^entry(%0:state, %x:llvm<float>[x.xmm0]):
+    %1:i64<ptr> = g.global [@const.uno_snan_f32.f32.7f800001]
+    %2:state = g.arbitrary [state]
+    %3:llvm<float>, %4:state = g.load [align=4] %1, %2
+    %r:i32<i1> = g.fcmp [pred=$g.uno] %3, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:i32<i1>[x.rax]):
+}
+func @two_inputs_f32 {
+  ^entry(%0:state, %x:llvm<float>[x.xmm0], %y:llvm<float>[x.xmm1]):
+    %r:i32<i1> = g.fcmp [pred=$g.uno] %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i32<i1>[x.rax]):
+}
+func @volatile_nan_f32 {
+  constant_pool {
+    @const.volatile_nan_f32.f32.3f800000 = private unnamed_addr constant float 1.000000e+00, align 4
+  }
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:llvm<float> = g.fconst [0x0p+0]
+    %2:i64<ptr> = g.global [@const.volatile_nan_f32.f32.3f800000]
+    %3:state = g.arbitrary [state]
+    %4:llvm<float>, %5:state = g.load [align=4] %2, %3
+    %x:llvm<float>, %6:state = g.load [volatile=true] %p, %0
+    %7:state = g.store [volatile=true] %4, %p, %6
+    %r:i32<i1> = g.fcmp [pred=$g.uno] %x, %1
+    g.return
+    > ^exit %7, %r
+  ^exit(%8:state, %9:i32<i1>[x.rax]):
+}
+func @uno_zero_f64 {
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %1:llvm<double> = g.fconst [0x0p+0]
+    %r:i32<i1> = g.fcmp [pred=$g.uno] %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i32<i1>[x.rax]):
+}
+func @ord_negzero_f64 {
+  constant_pool {
+    @const.ord_negzero_f64.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8
+  }
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %1:i64<ptr> = g.global [@const.ord_negzero_f64.f64.8000000000000000]
+    %2:state = g.arbitrary [state]
+    %3:llvm<double>, %4:state = g.load [align=8] %1, %2
+    %r:i32<i1> = g.fcmp [pred=$g.ord] %3, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:i32<i1>[x.rax]):
+}
+func @uno_finite_f64 {
+  constant_pool {
+    @const.uno_finite_f64.f64.3ff8000000000000 = private unnamed_addr constant double 1.500000e+00, align 8
+  }
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %1:i64<ptr> = g.global [@const.uno_finite_f64.f64.3ff8000000000000]
+    %2:state = g.arbitrary [state]
+    %3:llvm<double>, %4:state = g.load [align=8] %1, %2
+    %r:i32<i1> = g.fcmp [pred=$g.uno] %3, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:i32<i1>[x.rax]):
+}
+func @ord_inf_f64 {
+  constant_pool {
+    @const.ord_inf_f64.f64.7ff0000000000000 = private unnamed_addr constant double 0x7FF0000000000000, align 8
+  }
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %1:i64<ptr> = g.global [@const.ord_inf_f64.f64.7ff0000000000000]
+    %2:state = g.arbitrary [state]
+    %3:llvm<double>, %4:state = g.load [align=8] %1, %2
+    %r:i32<i1> = g.fcmp [pred=$g.ord] %x, %3
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:i32<i1>[x.rax]):
+}
+func @uno_neginf_f64 {
+  constant_pool {
+    @const.uno_neginf_f64.f64.fff0000000000000 = private unnamed_addr constant double 0xFFF0000000000000, align 8
+  }
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %1:i64<ptr> = g.global [@const.uno_neginf_f64.f64.fff0000000000000]
+    %2:state = g.arbitrary [state]
+    %3:llvm<double>, %4:state = g.load [align=8] %1, %2
+    %r:i32<i1> = g.fcmp [pred=$g.uno] %x, %3
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:i32<i1>[x.rax]):
+}
+func @ord_qnan_f64 {
+  constant_pool {
+    @const.ord_qnan_f64.f64.7ff8000000000042 = private unnamed_addr constant double 0x7FF8000000000042, align 8
+  }
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %1:i64<ptr> = g.global [@const.ord_qnan_f64.f64.7ff8000000000042]
+    %2:state = g.arbitrary [state]
+    %3:llvm<double>, %4:state = g.load [align=8] %1, %2
+    %r:i32<i1> = g.fcmp [pred=$g.ord] %x, %3
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:i32<i1>[x.rax]):
+}
+func @uno_snan_f64 {
+  constant_pool {
+    @const.uno_snan_f64.f64.7ff0000000000001 = private unnamed_addr constant double 0x7FF0000000000001, align 8
+  }
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %1:i64<ptr> = g.global [@const.uno_snan_f64.f64.7ff0000000000001]
+    %2:state = g.arbitrary [state]
+    %3:llvm<double>, %4:state = g.load [align=8] %1, %2
+    %r:i32<i1> = g.fcmp [pred=$g.uno] %3, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:i32<i1>[x.rax]):
+}
+func @two_inputs_f64 {
+  ^entry(%0:state, %x:llvm<double>[x.xmm0], %y:llvm<double>[x.xmm1]):
+    %r:i32<i1> = g.fcmp [pred=$g.uno] %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i32<i1>[x.rax]):
+}
+func @volatile_nan_f64 {
+  constant_pool {
+    @const.volatile_nan_f64.f64.3ff0000000000000 = private unnamed_addr constant double 1.000000e+00, align 8
+  }
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:llvm<double> = g.fconst [0x0p+0]
+    %2:i64<ptr> = g.global [@const.volatile_nan_f64.f64.3ff0000000000000]
+    %3:state = g.arbitrary [state]
+    %4:llvm<double>, %5:state = g.load [align=8] %2, %3
+    %x:llvm<double>, %6:state = g.load [volatile=true] %p, %0
+    %7:state = g.store [volatile=true] %4, %p, %6
+    %r:i32<i1> = g.fcmp [pred=$g.uno] %x, %1
+    g.return
+    > ^exit %7, %r
+  ^exit(%8:state, %9:i32<i1>[x.rax]):
+}

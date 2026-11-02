@@ -39,6 +39,21 @@ pub trait Field: Sized + PartialEq {
         false
     }
 }
+/// A register class is written `x.gr64`.
+impl Field for crate::x86::registers::RegisterClass {
+    fn from_data(value: &DataValue) -> Result<Self, String> {
+        match value {
+            DataValue::Enum(name) | DataValue::Symbol(name) => name
+                .strip_prefix("x.")
+                .and_then(Self::by_text_name)
+                .ok_or_else(|| format!("unknown register class '{name}'")),
+            _ => Err("expected a register class".into()),
+        }
+    }
+    fn to_data(&self) -> DataValue {
+        DataValue::Enum(format!("x.{}", self.text_name()))
+    }
+}
 fn number(value: &DataValue) -> Result<&str, String> {
     match value {
         DataValue::Number(text) => Ok(text),

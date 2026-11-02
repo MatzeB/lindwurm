@@ -1,0 +1,112 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+x = import x86
+func @main scheduled {
+  ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+    %8:x.gr64<sub_32bit> = x.MOV32ri [0]
+    %9:x.gr64<sub_32bit> = x.MOV32ri [1]
+    %10:x.gr64<sub_32bit> = x.MOV32ri [2]
+    %11:x.gr64<sub_32bit> = x.MOV32ri [3]
+    %12:x.gr64<sub_32bit> = x.MOV32ri [4]
+    %13:x.gr64<sub_32bit> = x.MOV32ri [5]
+    %14:x.gr64<sub_32bit> = x.MOV32ri [6]
+    %15:x.gr64<sub_32bit> = x.MOV32ri [7]
+    %16:x.gr64<sub_32bit> = x.MOV32ri [8]
+    %17:x.gr64<sub_32bit> = x.MOV32ri [9]
+    %18:x.gr64<sub_32bit> = x.MOV32ri [10]
+    %19:x.gr64<sub_32bit> = x.MOV32ri [11]
+    %20:x.gr64<sub_32bit> = x.MOV32ri [12]
+    %21:x.gr64<sub_32bit> = x.MOV32ri [13]
+    %22:x.gr64<sub_32bit> = x.MOV32ri [14]
+    %23:x.gr64<sub_32bit> = x.MOV32ri [15]
+    %24:x.gr64<sub_32bit> = x.MOV32ri [16]
+    %25:x.gr64<sub_32bit> = x.MOV32ri [17]
+    %26:x.gr64<sub_32bit> = x.MOV32ri [18]
+    %27:x.gr64<sub_32bit> = x.MOV32ri [19]
+    %28:x.gr64<sub_32bit> = x.MOV32ri [20]
+    x.JMP_1
+    > ^loop %0, %8, %9, %10, %11, %12, %13, %14, %15, %16, %17, %18, %19, %20, %21, %22, %23, %24, %25, %26, %27, %28
+  ^exit.0(%29:state):
+    %30:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %50:x.gr64, %51:x.gr64
+    %31:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %30:x.gr64, %52:x.gr64
+    %32:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %31:x.gr64, %53:x.gr64
+    %33:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %32:x.gr64, %54:x.gr64
+    %34:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %33:x.gr64, %55:x.gr64
+    %35:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %34:x.gr64, %56:x.gr64
+    %36:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %35:x.gr64, %57:x.gr64
+    %37:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %36:x.gr64, %58:x.gr64
+    %38:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %37:x.gr64, %59:x.gr64
+    %39:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %38:x.gr64, %60:x.gr64
+    %40:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %39:x.gr64, %61:x.gr64
+    %41:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %40:x.gr64, %62:x.gr64
+    %42:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %41:x.gr64, %63:x.gr64
+    %43:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %42:x.gr64, %64:x.gr64
+    %44:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %43:x.gr64, %65:x.gr64
+    %45:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %44:x.gr64, %66:x.gr64
+    %46:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %45:x.gr64, %67:x.gr64
+    %47:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %46:x.gr64, %68:x.gr64
+    %48:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %47:x.gr64, %69:x.gr64
+    x.RET64
+    > ^exit %29, %48, %1, %2, %3, %4, %5, %6, %7
+  ^join(%49:state, %50:x.gr64, %51:x.gr64, %52:x.gr64, %53:x.gr64, %54:x.gr64, %55:x.gr64, %56:x.gr64, %57:x.gr64, %58:x.gr64, %59:x.gr64, %60:x.gr64, %61:x.gr64, %62:x.gr64, %63:x.gr64, %64:x.gr64, %65:x.gr64, %66:x.gr64, %67:x.gr64, %68:x.gr64, %69:x.gr64):
+    %70:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %73:x.gr64
+    %71:x.eflags = x.CMP32ri [12] %70:x.gr64<sub_32bit>
+    x.JCC_1 [$x.less] %71:x.eflags
+    > ^join_loop
+    > ^exit.0 %49
+  ^join_loop:
+    x.JMP_1
+    > ^loop %49, %70, %50, %51, %52, %53, %54, %55, %56, %57, %58, %59, %60, %61, %62, %63, %64, %65, %66, %67, %68, %69
+  ^loop(%72:state, %73:x.gr64, %74:x.gr64, %75:x.gr64, %76:x.gr64, %77:x.gr64, %78:x.gr64, %79:x.gr64, %80:x.gr64, %81:x.gr64, %82:x.gr64, %83:x.gr64, %84:x.gr64, %85:x.gr64, %86:x.gr64, %87:x.gr64, %88:x.gr64, %89:x.gr64, %90:x.gr64, %91:x.gr64, %92:x.gr64, %93:x.gr64):
+    %94:x.eflags = x.CMP32ri [6] %73:x.gr64<sub_32bit>
+    x.JCC_1 [$x.less] %94:x.eflags
+    > ^then %72
+    > ^else %72
+  ^then(%95:state):
+    %96:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %74:x.gr64
+    %97:x.gr64<sub_32bit> = x.LEA64_32r [2(#0)] %75:x.gr64
+    %98:x.gr64<sub_32bit> = x.LEA64_32r [3(#0)] %76:x.gr64
+    %99:x.gr64<sub_32bit> = x.LEA64_32r [4(#0)] %77:x.gr64
+    %100:x.gr64<sub_32bit> = x.LEA64_32r [5(#0)] %78:x.gr64
+    %101:x.gr64<sub_32bit> = x.LEA64_32r [6(#0)] %79:x.gr64
+    %102:x.gr64<sub_32bit> = x.LEA64_32r [7(#0)] %80:x.gr64
+    %103:x.gr64<sub_32bit> = x.LEA64_32r [8(#0)] %81:x.gr64
+    %104:x.gr64<sub_32bit> = x.LEA64_32r [9(#0)] %82:x.gr64
+    %105:x.gr64<sub_32bit> = x.LEA64_32r [10(#0)] %83:x.gr64
+    %106:x.gr64<sub_32bit> = x.LEA64_32r [11(#0)] %84:x.gr64
+    %107:x.gr64<sub_32bit> = x.LEA64_32r [12(#0)] %85:x.gr64
+    %108:x.gr64<sub_32bit> = x.LEA64_32r [13(#0)] %86:x.gr64
+    %109:x.gr64<sub_32bit> = x.LEA64_32r [14(#0)] %87:x.gr64
+    %110:x.gr64<sub_32bit> = x.LEA64_32r [15(#0)] %88:x.gr64
+    %111:x.gr64<sub_32bit> = x.LEA64_32r [16(#0)] %89:x.gr64
+    %112:x.gr64<sub_32bit> = x.LEA64_32r [17(#0)] %90:x.gr64
+    %113:x.gr64<sub_32bit> = x.LEA64_32r [18(#0)] %91:x.gr64
+    %114:x.gr64<sub_32bit> = x.LEA64_32r [19(#0)] %92:x.gr64
+    %115:x.gr64<sub_32bit> = x.LEA64_32r [20(#0)] %93:x.gr64
+    x.JMP_1
+    > ^join %95, %96, %97, %98, %99, %100, %101, %102, %103, %104, %105, %106, %107, %108, %109, %110, %111, %112, %113, %114, %115
+  ^else(%116:state):
+    %117:x.gr64<sub_32bit> = x.LEA64_32r [-1(#0)] %74:x.gr64
+    %118:x.gr64<sub_32bit> = x.LEA64_32r [-2(#0)] %75:x.gr64
+    %119:x.gr64<sub_32bit> = x.LEA64_32r [-3(#0)] %76:x.gr64
+    %120:x.gr64<sub_32bit> = x.LEA64_32r [-4(#0)] %77:x.gr64
+    %121:x.gr64<sub_32bit> = x.LEA64_32r [-5(#0)] %78:x.gr64
+    %122:x.gr64<sub_32bit> = x.LEA64_32r [-6(#0)] %79:x.gr64
+    %123:x.gr64<sub_32bit> = x.LEA64_32r [-7(#0)] %80:x.gr64
+    %124:x.gr64<sub_32bit> = x.LEA64_32r [-8(#0)] %81:x.gr64
+    %125:x.gr64<sub_32bit> = x.LEA64_32r [-9(#0)] %82:x.gr64
+    %126:x.gr64<sub_32bit> = x.LEA64_32r [-10(#0)] %83:x.gr64
+    %127:x.gr64<sub_32bit> = x.LEA64_32r [-11(#0)] %84:x.gr64
+    %128:x.gr64<sub_32bit> = x.LEA64_32r [-12(#0)] %85:x.gr64
+    %129:x.gr64<sub_32bit> = x.LEA64_32r [-13(#0)] %86:x.gr64
+    %130:x.gr64<sub_32bit> = x.LEA64_32r [-14(#0)] %87:x.gr64
+    %131:x.gr64<sub_32bit> = x.LEA64_32r [-15(#0)] %88:x.gr64
+    %132:x.gr64<sub_32bit> = x.LEA64_32r [-16(#0)] %89:x.gr64
+    %133:x.gr64<sub_32bit> = x.LEA64_32r [-17(#0)] %90:x.gr64
+    %134:x.gr64<sub_32bit> = x.LEA64_32r [-18(#0)] %91:x.gr64
+    %135:x.gr64<sub_32bit> = x.LEA64_32r [-19(#0)] %92:x.gr64
+    %136:x.gr64<sub_32bit> = x.LEA64_32r [-20(#0)] %93:x.gr64
+    x.JMP_1
+    > ^join %116, %117, %118, %119, %120, %121, %122, %123, %124, %125, %126, %127, %128, %129, %130, %131, %132, %133, %134, %135, %136
+  ^exit(%137:state, %138:x.rax, %139:x.rsp, %140:x.rbx, %141:x.rbp, %142:x.r12, %143:x.r13, %144:x.r14, %145:x.r15):
+}

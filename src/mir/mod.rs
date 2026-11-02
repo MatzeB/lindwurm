@@ -8,6 +8,7 @@ mod print;
 mod scan;
 pub mod state;
 mod verify;
+mod verify_machine;
 pub mod x86_instructions;
 pub mod x86_ops;
 use crate::ir::{self, BlockId, OperandId, OperandOwner, OperationId, RegionId, Trait, ValueId};
@@ -317,7 +318,11 @@ pub struct StackObject {
     pub outgoing_offset: Option<i64>,
     pub offset: Option<i64>,
     pub does_not_escape: bool,
+    /// All indirect uses are ordered inside whole-object lifetime regions.
+    pub lifetime_scoped: bool,
     pub model: StackModel,
+    /// The callee-saved register the slot is pushed from (`pushed=$x.rbx`).
+    pub pushed: Option<crate::x86::registers::Register>,
 }
 impl StackObject {
     pub fn new(name: impl Into<String>, size_bytes: u64, alignment: u64) -> Self {
@@ -329,7 +334,9 @@ impl StackObject {
             outgoing_offset: None,
             offset: None,
             does_not_escape: false,
+            lifetime_scoped: false,
             model: StackModel::Opaque,
+            pushed: None,
         }
     }
 }

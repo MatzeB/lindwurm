@@ -1,0 +1,86 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @udiv32_14 {
+  ^entry(%0:state, %x:i32[x.rdi]):
+    %1:i32 = g.iconst [14]
+    %2:state = g.arbitrary [state]
+    %r:i32 = g.udiv %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+func @srem32_8 {
+  ^entry(%0:state, %x:i32[x.rdi]):
+    %1:i32 = g.iconst [8]
+    %2:state = g.arbitrary [state]
+    %r:i32 = g.srem %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+func @sdivx32_m12 {
+  ^entry(%0:state, %x:i32[x.rdi]):
+    %1:i32 = g.iconst [-12]
+    %2:state = g.arbitrary [state]
+    %r:i32 = g.sdiv [flags=("exact")] %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+func @udiv64_7 {
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %1:i64 = g.iconst [7]
+    %2:state = g.arbitrary [state]
+    %r:i64 = g.udiv %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i64[x.rax]):
+}
+func @urem64_1000000000 {
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %1:i64 = g.iconst [1000000000]
+    %2:state = g.arbitrary [state]
+    %r:i64 = g.urem %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i64[x.rax]):
+}
+func @sdiv64_7 {
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %1:i64 = g.iconst [7]
+    %2:state = g.arbitrary [state]
+    %r:i64 = g.sdiv %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i64[x.rax]):
+}
+func @sdiv64_m8 {
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %1:i64 = g.iconst [-8]
+    %2:state = g.arbitrary [state]
+    %r:i64 = g.sdiv %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i64[x.rax]):
+}
+func @udivx64_24 {
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %1:i64 = g.iconst [24]
+    %2:state = g.arbitrary [state]
+    %r:i64 = g.udiv [flags=("exact")] %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i64[x.rax]):
+}
+func @udiv64_bmi2_1000000000 {
+  attributes "target-features"="+bmi2"
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %1:i64 = g.iconst [1000000000]
+    %2:state = g.arbitrary [state]
+    %r:i64 = g.udiv %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i64[x.rax]):
+}

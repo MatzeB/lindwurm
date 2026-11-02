@@ -1,0 +1,400 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @vfmadd_sd_retie_213 scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.xmm0, %b:x.xmm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr128 = x.VFMADD213SDr %a:x.vr128, %b:x.vr128, %c:x.vr128
+    %result:x.vr128 = x.VMULSDrr %fma:x.vr128, %a:x.vr128
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.xmm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfmadd_sd_swap_factors scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.xmm0, %b:x.xmm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr128 = x.VFMADD213SDr %a:x.vr128, %c:x.vr128, %b:x.vr128
+    %result:x.vr128 = x.VMULSDrr %fma:x.vr128, %a:x.vr128
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.xmm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfmadd_sd_retie_231 scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.xmm0, %b:x.xmm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr128 = x.VFMADD231SDr %a:x.vr128, %b:x.vr128, %c:x.vr128
+    %result:x.vr128 = x.VMULSDrr %fma:x.vr128, %a:x.vr128
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.xmm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfnmadd_sd_retie_213 scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.xmm0, %b:x.xmm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr128 = x.VFNMADD213SDr %a:x.vr128, %b:x.vr128, %c:x.vr128
+    %result:x.vr128 = x.VMULSDrr %fma:x.vr128, %a:x.vr128
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.xmm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfnmadd_sd_swap_factors scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.xmm0, %b:x.xmm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr128 = x.VFNMADD213SDr %a:x.vr128, %c:x.vr128, %b:x.vr128
+    %result:x.vr128 = x.VMULSDrr %fma:x.vr128, %a:x.vr128
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.xmm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfnmadd_sd_retie_231 scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.xmm0, %b:x.xmm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr128 = x.VFNMADD231SDr %a:x.vr128, %b:x.vr128, %c:x.vr128
+    %result:x.vr128 = x.VMULSDrr %fma:x.vr128, %a:x.vr128
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.xmm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfmadd_ss_retie_213 scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.xmm0, %b:x.xmm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr128 = x.VFMADD213SSr %a:x.vr128, %b:x.vr128, %c:x.vr128
+    %result:x.vr128 = x.VMULSSrr %fma:x.vr128, %a:x.vr128
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.xmm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfmadd_ss_swap_factors scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.xmm0, %b:x.xmm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr128 = x.VFMADD213SSr %a:x.vr128, %c:x.vr128, %b:x.vr128
+    %result:x.vr128 = x.VMULSSrr %fma:x.vr128, %a:x.vr128
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.xmm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfmadd_ss_retie_231 scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.xmm0, %b:x.xmm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr128 = x.VFMADD231SSr %a:x.vr128, %b:x.vr128, %c:x.vr128
+    %result:x.vr128 = x.VMULSSrr %fma:x.vr128, %a:x.vr128
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.xmm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfnmadd_ss_retie_213 scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.xmm0, %b:x.xmm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr128 = x.VFNMADD213SSr %a:x.vr128, %b:x.vr128, %c:x.vr128
+    %result:x.vr128 = x.VMULSSrr %fma:x.vr128, %a:x.vr128
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.xmm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfnmadd_ss_swap_factors scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.xmm0, %b:x.xmm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr128 = x.VFNMADD213SSr %a:x.vr128, %c:x.vr128, %b:x.vr128
+    %result:x.vr128 = x.VMULSSrr %fma:x.vr128, %a:x.vr128
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.xmm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfnmadd_ss_retie_231 scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.xmm0, %b:x.xmm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr128 = x.VFNMADD231SSr %a:x.vr128, %b:x.vr128, %c:x.vr128
+    %result:x.vr128 = x.VMULSSrr %fma:x.vr128, %a:x.vr128
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.xmm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfmadd_pd_retie_213 scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.xmm0, %b:x.xmm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr128 = x.VFMADD213PDr %a:x.vr128, %b:x.vr128, %c:x.vr128
+    %result:x.vr128 = x.VMULPDrr %fma:x.vr128, %a:x.vr128
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.xmm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfmadd_pd_swap_factors scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.xmm0, %b:x.xmm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr128 = x.VFMADD213PDr %a:x.vr128, %c:x.vr128, %b:x.vr128
+    %result:x.vr128 = x.VMULPDrr %fma:x.vr128, %a:x.vr128
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.xmm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfmadd_pd_retie_231 scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.xmm0, %b:x.xmm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr128 = x.VFMADD231PDr %a:x.vr128, %b:x.vr128, %c:x.vr128
+    %result:x.vr128 = x.VMULPDrr %fma:x.vr128, %a:x.vr128
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.xmm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfnmadd_pd_retie_213 scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.xmm0, %b:x.xmm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr128 = x.VFNMADD213PDr %a:x.vr128, %b:x.vr128, %c:x.vr128
+    %result:x.vr128 = x.VMULPDrr %fma:x.vr128, %a:x.vr128
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.xmm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfnmadd_pd_swap_factors scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.xmm0, %b:x.xmm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr128 = x.VFNMADD213PDr %a:x.vr128, %c:x.vr128, %b:x.vr128
+    %result:x.vr128 = x.VMULPDrr %fma:x.vr128, %a:x.vr128
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.xmm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfnmadd_pd_retie_231 scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.xmm0, %b:x.xmm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr128 = x.VFNMADD231PDr %a:x.vr128, %b:x.vr128, %c:x.vr128
+    %result:x.vr128 = x.VMULPDrr %fma:x.vr128, %a:x.vr128
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.xmm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfmadd_ps_retie_213 scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.xmm0, %b:x.xmm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr128 = x.VFMADD213PSr %a:x.vr128, %b:x.vr128, %c:x.vr128
+    %result:x.vr128 = x.VMULPSrr %fma:x.vr128, %a:x.vr128
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.xmm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfmadd_ps_swap_factors scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.xmm0, %b:x.xmm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr128 = x.VFMADD213PSr %a:x.vr128, %c:x.vr128, %b:x.vr128
+    %result:x.vr128 = x.VMULPSrr %fma:x.vr128, %a:x.vr128
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.xmm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfmadd_ps_retie_231 scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.xmm0, %b:x.xmm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr128 = x.VFMADD231PSr %a:x.vr128, %b:x.vr128, %c:x.vr128
+    %result:x.vr128 = x.VMULPSrr %fma:x.vr128, %a:x.vr128
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.xmm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfnmadd_ps_retie_213 scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.xmm0, %b:x.xmm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr128 = x.VFNMADD213PSr %a:x.vr128, %b:x.vr128, %c:x.vr128
+    %result:x.vr128 = x.VMULPSrr %fma:x.vr128, %a:x.vr128
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.xmm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfnmadd_ps_swap_factors scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.xmm0, %b:x.xmm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr128 = x.VFNMADD213PSr %a:x.vr128, %c:x.vr128, %b:x.vr128
+    %result:x.vr128 = x.VMULPSrr %fma:x.vr128, %a:x.vr128
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.xmm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfnmadd_ps_retie_231 scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.xmm0, %b:x.xmm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr128 = x.VFNMADD231PSr %a:x.vr128, %b:x.vr128, %c:x.vr128
+    %result:x.vr128 = x.VMULPSrr %fma:x.vr128, %a:x.vr128
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.xmm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfmadd_pdy_retie_213 scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.ymm0, %b:x.ymm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.ymm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr256 = x.VFMADD213PDYr %a:x.vr256, %b:x.vr256, %c:x.vr256
+    %result:x.vr256 = x.VMULPDYrr %fma:x.vr256, %a:x.vr256
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.ymm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfmadd_pdy_swap_factors scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.ymm0, %b:x.ymm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.ymm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr256 = x.VFMADD213PDYr %a:x.vr256, %c:x.vr256, %b:x.vr256
+    %result:x.vr256 = x.VMULPDYrr %fma:x.vr256, %a:x.vr256
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.ymm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfmadd_pdy_retie_231 scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.ymm0, %b:x.ymm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.ymm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr256 = x.VFMADD231PDYr %a:x.vr256, %b:x.vr256, %c:x.vr256
+    %result:x.vr256 = x.VMULPDYrr %fma:x.vr256, %a:x.vr256
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.ymm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfnmadd_pdy_retie_213 scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.ymm0, %b:x.ymm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.ymm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr256 = x.VFNMADD213PDYr %a:x.vr256, %b:x.vr256, %c:x.vr256
+    %result:x.vr256 = x.VMULPDYrr %fma:x.vr256, %a:x.vr256
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.ymm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfnmadd_pdy_swap_factors scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.ymm0, %b:x.ymm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.ymm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr256 = x.VFNMADD213PDYr %a:x.vr256, %c:x.vr256, %b:x.vr256
+    %result:x.vr256 = x.VMULPDYrr %fma:x.vr256, %a:x.vr256
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.ymm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfnmadd_pdy_retie_231 scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.ymm0, %b:x.ymm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.ymm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr256 = x.VFNMADD231PDYr %a:x.vr256, %b:x.vr256, %c:x.vr256
+    %result:x.vr256 = x.VMULPDYrr %fma:x.vr256, %a:x.vr256
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.ymm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfmadd_psy_retie_213 scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.ymm0, %b:x.ymm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.ymm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr256 = x.VFMADD213PSYr %a:x.vr256, %b:x.vr256, %c:x.vr256
+    %result:x.vr256 = x.VMULPSYrr %fma:x.vr256, %a:x.vr256
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.ymm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfmadd_psy_swap_factors scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.ymm0, %b:x.ymm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.ymm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr256 = x.VFMADD213PSYr %a:x.vr256, %c:x.vr256, %b:x.vr256
+    %result:x.vr256 = x.VMULPSYrr %fma:x.vr256, %a:x.vr256
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.ymm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfmadd_psy_retie_231 scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.ymm0, %b:x.ymm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.ymm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr256 = x.VFMADD231PSYr %a:x.vr256, %b:x.vr256, %c:x.vr256
+    %result:x.vr256 = x.VMULPSYrr %fma:x.vr256, %a:x.vr256
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.ymm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfnmadd_psy_retie_213 scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.ymm0, %b:x.ymm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.ymm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr256 = x.VFNMADD213PSYr %a:x.vr256, %b:x.vr256, %c:x.vr256
+    %result:x.vr256 = x.VMULPSYrr %fma:x.vr256, %a:x.vr256
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.ymm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfnmadd_psy_swap_factors scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.ymm0, %b:x.ymm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.ymm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr256 = x.VFNMADD213PSYr %a:x.vr256, %c:x.vr256, %b:x.vr256
+    %result:x.vr256 = x.VMULPSYrr %fma:x.vr256, %a:x.vr256
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.ymm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}
+func @vfnmadd_psy_retie_231 scheduled {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+  ^entry(%0:state, %a:x.ymm0, %b:x.ymm1, %sp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %frame:state = g.frame_setup %0:state
+    %state:state, %c:x.ymm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %frame:state
+    %fma:x.vr256 = x.VFNMADD231PSYr %a:x.vr256, %b:x.vr256, %c:x.vr256
+    %result:x.vr256 = x.VMULPSYrr %fma:x.vr256, %a:x.vr256
+    x.RET64
+    > ^exit %state, %result, %sp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%s:state, %r:x.ymm0, %p:x.rsp, %b0:x.rbx, %b1:x.rbp, %b2:x.r12, %b3:x.r13, %b4:x.r14, %b5:x.r15):
+}

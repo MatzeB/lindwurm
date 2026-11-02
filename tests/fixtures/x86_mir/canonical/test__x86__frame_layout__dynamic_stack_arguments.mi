@@ -1,0 +1,92 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @many(i64, i64, i64, i64, i64, i64, i64, ptr, double)
+declare i64 @vla_args(i64)
+declare i64 @loop_args(i64)
+}
+g = import generic
+x = import x86
+func @vla_args {
+  constant_pool {
+    @const.vla_args.f64.3fe0000000000000 = private unnamed_addr constant double 5.000000e-01, align 8
+  }
+  ^entry(%0:state, %n:i64[x.rdi]):
+    %1:i64<ptr> = g.global [@const.vla_args.f64.3fe0000000000000]
+    %2:state = g.arbitrary [state]
+    %3:llvm<double>, %4:state = g.load [align=8] %1, %2
+    %5:i64 = g.iconst [7]
+    %6:i64 = g.iconst [6]
+    %7:i64 = g.iconst [5]
+    %8:i64 = g.iconst [4]
+    %9:i64 = g.iconst [3]
+    %10:i64 = g.iconst [2]
+    %11:i64 = g.iconst [1]
+    %many:i64<ptr> = g.global [@many]
+    %12:i64 = g.iconst [100]
+    %13:i64 = g.mul %n, %20
+    %14:i64 = g.add %13, %21
+    %15:i64 = g.and %14, %22
+    %a:i64<ptr>, %16:state = g.alloca [align=16, allocated_type=llvm<i8>, dynamic_size_lowered=true] %15, %0
+    %17:state = g.store %12, %a, %16
+    %r:i64, %18:state = g.call [function_type=llvm<"i64 (i64, i64, i64, i64, i64, i64, i64, ptr, double)">] %many, %11, %10, %9, %8, %7, %6, %5, %a, %3, %17
+    %x:i64, %19:state = g.load %a, %18
+    %s:i64 = g.add %r, %x
+    %20:i64 = g.iconst [8]
+    %21:i64 = g.iconst [15]
+    %22:i64 = g.iconst [-16]
+    g.return
+    > ^exit %19, %s
+  ^exit(%23:state, %24:i64[x.rax]):
+}
+func @loop_args {
+  constant_pool {
+    @const.loop_args.f64.3fe0000000000000 = private unnamed_addr constant double 5.000000e-01, align 8
+  }
+  ^entry(%0:state, %n:i64[x.rdi]):
+    %1:i64 = g.iconst [0]
+    %2:i64<ptr> = g.global [@const.loop_args.f64.3fe0000000000000]
+    %3:state = g.arbitrary [state]
+    %4:llvm<double>, %5:state = g.load [align=8] %2, %3
+    %6:i64 = g.iconst [7]
+    %7:i64 = g.iconst [6]
+    %8:i64 = g.iconst [5]
+    %9:i64 = g.iconst [4]
+    %10:i64 = g.iconst [3]
+    %11:i64 = g.iconst [2]
+    %many:i64<ptr> = g.global [@many]
+    %12:i64 = g.iconst [1]
+    %13:i32 = g.iconst [1]
+    %fixed:i64<ptr> = g.alloca [align=8, allocated_type=llvm<i64>] %13
+    %14:state = g.store %12, %fixed, %0
+    %first:i64, %15:state = g.call [function_type=llvm<"i64 (i64, i64, i64, i64, i64, i64, i64, ptr, double)">] %many, %12, %11, %10, %9, %8, %7, %6, %fixed, %4, %14
+    g.br
+    > ^loop %15, %1, %first
+  ^loop(%16:state, %i:i64, %sum:i64):
+    %sp:i64<ptr>, %17:state = g.builtin_call [callee_name="llvm.stacksave.p0", function_type=llvm<"ptr ()">] %16
+    %18:i64 = g.iconst [8]
+    %19:i64 = g.mul %i, %18
+    %20:i64 = g.iconst [8]
+    %21:i64 = g.iconst [23]
+    %22:i64 = g.add %19, %21
+    %23:i64 = g.and %22, %31
+    %a:i64<ptr>, %24:state = g.alloca [align=16, allocated_type=llvm<i8>, dynamic_size_lowered=true] %23, %17
+    %25:state = g.store %i, %a, %24
+    %r:i64, %26:state = g.call [function_type=llvm<"i64 (i64, i64, i64, i64, i64, i64, i64, ptr, double)">] %many, %i, %11, %10, %9, %8, %7, %6, %a, %4, %25
+    %x:i64, %27:state = g.load %a, %26
+    %28:state = g.builtin_call [callee_name="llvm.stackrestore.p0", function_type=llvm<"void (ptr)">] %sp, %27
+    %rx:i64 = g.add %r, %x
+    %total:i64 = g.add %sum, %rx
+    %next:i64 = g.add %i, %12
+    %more:i32<i1> = g.icmp [pred=$g.ult] %next, %n
+    %29:i64 = g.iconst [8]
+    %30:i64 = g.iconst [15]
+    %31:i64 = g.iconst [-16]
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %28, %next, %total
+    > ^done %28
+  ^done(%32:state):
+    g.return
+    > ^exit %32, %total
+  ^exit(%33:state, %34:i64[x.rax]):
+}

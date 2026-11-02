@@ -1,0 +1,32 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <2 x i64> @by_128(<2 x i64>)
+declare <2 x i64> @by_16000(<2 x i64>)
+declare <2 x i64> @by_wide(<2 x i64>)
+}
+g = import generic
+func @by_128 {
+  ^entry(%0:state, %x:llvm<<2 x i64>>):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 128, i64 128>"]
+    %r:llvm<<2 x i64>> = g.mul %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+func @by_16000 {
+  ^entry(%0:state, %x:llvm<<2 x i64>>):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 16000, i64 16000>"]
+    %r:llvm<<2 x i64>> = g.mul %1, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+func @by_wide {
+  ^entry(%0:state, %x:llvm<<2 x i64>>):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 1099511627779, i64 1099511627779>"]
+    %r:llvm<<2 x i64>> = g.mul %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}

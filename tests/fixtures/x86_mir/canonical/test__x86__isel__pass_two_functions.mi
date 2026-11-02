@@ -1,0 +1,25 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @shl_add(i32, i32)
+declare i64 @below(i32, i32)
+}
+g = import generic
+x = import x86
+func @shl_add {
+  ^entry(%0:state, %x:i32[x.rdi], %y:i32[x.rsi]):
+    %1:i32 = g.iconst [2]
+    %shifted:i32 = g.shl %x, %1
+    %sum:i32 = g.add %shifted, %y
+    g.return
+    > ^exit %0, %sum
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+func @below {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
+    %lt:i32<i1> = g.icmp [pred=$g.ult] %a, %b
+    %wide:i64 = g.zext %lt
+    g.return
+    > ^exit %0, %wide
+  ^exit(%1:state, %2:i64[x.rax]):
+}

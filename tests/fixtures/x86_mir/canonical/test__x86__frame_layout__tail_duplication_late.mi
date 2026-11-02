@@ -1,0 +1,211 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+x = import x86
+func @varint scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state, %11:x.gr64<sub_32bit>[x.rax] = x.MOVZX32rm8 [(#1)] %0:state, %1:x.gr64
+    %12:x.gr64<sub_32bit>[x.rcx] = x.MOV32ri [1]
+    %13:x.eflags = x.TEST8rr %11:x.gr64<sub_8bit>, %11:x.gr64<sub_8bit>
+    x.JCC_1 [$x.not_sign] %13:x.eflags
+    > ^one %10
+    > ^more %10
+  ^done(%14:state, %15:x.gr64[x.rax], %16:x.gr64[x.rcx]):
+    %17:state = x.MOV64mr [(#2)] %14:state, %15:x.gr64, %2:x.gr64
+    %18:x.gr64[x.rax] = x.MOV64rr %16:x.gr64
+    x.RET64
+    > ^exit %17, %18, %3, %4, %5, %6, %7, %8, %9
+  ^one(%19:state):
+    x.JMP_1
+    > ^done %19, %11, %12
+  ^two(%20:state):
+    %21:x.gr64<sub_32bit>[x.rcx], %22:x.eflags = x.OR32rr %46:x.gr64<sub_32bit>, %43:x.gr64<sub_32bit>
+    %23:x.gr64[x.rdx] = x.MOV64rr %21:x.gr64
+    %24:x.gr64<sub_32bit>[x.rcx] = x.MOV32ri [2]
+    %25:x.gr64[x.rax] = x.MOV64rr %23:x.gr64
+    x.JMP_1
+    > ^done %20, %25, %24
+  ^three(%26:state):
+    %27:x.gr64<sub_32bit>[x.rcx], %28:x.eflags = x.AND32ri [127] %46:x.gr64<sub_32bit>
+    %29:x.gr64<sub_32bit>[x.rcx], %30:x.eflags = x.OR32rr %27:x.gr64<sub_32bit>, %43:x.gr64<sub_32bit>
+    %31:x.gr64<sub_32bit>[x.rcx], %32:x.eflags = x.SHL32ri [7] %29:x.gr64<sub_32bit>
+    %33:state, %34:x.gr64<sub_32bit>[x.rdi] = x.MOVZX32rm8 [2(#1)] %26:state, %1:x.gr64
+    %35:x.gr64<sub_32bit>[x.rcx], %36:x.eflags = x.OR32rr %31:x.gr64<sub_32bit>, %34:x.gr64<sub_32bit>
+    %37:x.gr64[x.rdx] = x.MOV64rr %35:x.gr64
+    %38:x.gr64<sub_32bit>[x.rcx] = x.MOV32ri [3]
+    %39:x.gr64[x.rax] = x.MOV64rr %37:x.gr64
+    x.JMP_1
+    > ^done %33, %39, %38
+  ^more(%40:state):
+    %41:x.gr64<sub_32bit>[x.rax], %42:x.eflags = x.AND32ri [127] %11:x.gr64<sub_32bit>
+    %43:x.gr64<sub_32bit>[x.rax], %44:x.eflags = x.SHL32ri [7] %41:x.gr64<sub_32bit>
+    %45:state, %46:x.gr64<sub_32bit>[x.rcx] = x.MOVZX32rm8 [1(#1)] %40:state, %1:x.gr64
+    %47:x.eflags = x.TEST8rr %46:x.gr64<sub_8bit>, %46:x.gr64<sub_8bit>
+    x.JCC_1 [$x.not_sign] %47:x.eflags
+    > ^two %45
+    > ^three %45
+  ^exit(%48:state, %49:x.rax, %50:x.rsp, %51:x.rbx, %52:x.rbp, %53:x.r12, %54:x.r13, %55:x.r14, %56:x.r15):
+}
+func @serial_get scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:x.eflags = x.CMP32ri [3] %2:x.gr64<sub_32bit>
+    x.JCC_1 [$x.less] %11:x.eflags
+    > ^switch8 %0
+    > ^switch9 %0
+  ^done(%12:state, %13:x.gr64[x.rax]):
+    x.RET64
+    > ^exit %12, %13, %4, %5, %6, %7, %8, %9, %10
+  ^one(%14:state):
+    %15:state, %16:x.gr64[x.rdi] = x.MOVSX64rm8 [(#1)] %14:state, %1:x.gr64
+    %17:state = x.MOV64mr [(#2)] %15:state, %16:x.gr64, %3:x.gr64
+    %18:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [1]
+    x.JMP_1
+    > ^done %17, %18
+  ^two(%19:state):
+    %20:state, %21:x.gr64[x.rdi] = x.MOVSX64rm16 [(#1)] %19:state, %1:x.gr64
+    %22:state = x.MOV64mr [(#2)] %20:state, %21:x.gr64, %3:x.gr64
+    %23:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [2]
+    x.JMP_1
+    > ^done %22, %23
+  ^three(%24:state):
+    %25:state, %26:x.gr64[x.rdi] = x.MOVSX64rm32 [(#1)] %24:state, %1:x.gr64
+    %27:state = x.MOV64mr [(#2)] %25:state, %26:x.gr64, %3:x.gr64
+    %28:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [4]
+    x.JMP_1
+    > ^done %27, %28
+  ^four(%29:state):
+    %30:state, %31:x.gr64[x.rdi] = x.MOV64rm [(#1)] %29:state, %1:x.gr64
+    %32:state = x.MOV64mr [(#2)] %30:state, %31:x.gr64, %3:x.gr64
+    %33:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [8]
+    x.JMP_1
+    > ^done %32, %33
+  ^other(%34:state):
+    %35:state = x.MOV64mi32 [(#1), 0] %34:state, %3:x.gr64
+    %36:x.gr64<sub_32bit>[x.rax], %37:x.eflags = x.MOV32r0
+    x.JMP_1
+    > ^done %35, %36
+  ^switch12(%38:state):
+    x.JMP_1
+    > ^one %38
+  ^switch10(%39:state):
+    %40:x.eflags = x.CMP32ri [1] %2:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal] %40:x.eflags
+    > ^switch12 %39
+    > ^switch13 %39
+  ^switch13(%41:state):
+    x.JMP_1
+    > ^other %41
+  ^switch8(%42:state):
+    %43:x.eflags = x.CMP32ri [2] %2:x.gr64<sub_32bit>
+    x.JCC_1 [$x.less] %43:x.eflags
+    > ^switch10 %42
+    > ^switch11 %42
+  ^switch11(%44:state):
+    x.JMP_1
+    > ^two %44
+  ^switch9(%45:state):
+    %46:x.eflags = x.CMP32ri [4] %2:x.gr64<sub_32bit>
+    x.JCC_1 [$x.less] %46:x.eflags
+    > ^switch14 %45
+    > ^switch15 %45
+  ^switch14(%47:state):
+    x.JMP_1
+    > ^three %47
+  ^switch15(%48:state):
+    %49:x.eflags = x.CMP32ri [4] %2:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal] %49:x.eflags
+    > ^switch16 %48
+    > ^switch17 %48
+  ^switch16(%50:state):
+    x.JMP_1
+    > ^four %50
+  ^switch17(%51:state):
+    x.JMP_1
+    > ^other %51
+  ^exit(%52:state, %53:x.rax, %54:x.rsp, %55:x.rbx, %56:x.rbp, %57:x.r12, %58:x.r13, %59:x.r14, %60:x.r15):
+}
+func @frame scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:x.gr64[x.rsp], %12:x.eflags, %13:state = x.SUB64ri32 [24] %4:x.gr64, %0:state
+    %14:state, %15:contents(stack) = x.MOV64mr [0(#2)] %13:state, %3:x.gr64, %11:x.gr64
+    %16:state, %17:contents(stack.0) = x.MOV64mr [8(#2)] %13:state, %2:x.gr64, %11:x.gr64
+    %18:state, %19:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %13:state
+    %20:state, %21:x.gr64[x.rdi] = x.MOV64rm [8(#2)] %13:state, %17:contents(stack.0), %11:x.gr64
+    %22:state, %23:contents(stack.1) = x.MOV64mr [8(#2)] %13:state, %19:x.gr64, %11:x.gr64
+    %24:state, %25:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %18:state, %21:x.rdi, %13:state
+    %26:state, %27:x.gr64[x.rcx] = x.MOV64rm [8(#2)] %13:state, %23:contents(stack.1), %11:x.gr64
+    %28:x.eflags = x.CMP64rr %27:x.gr64, %25:x.gr64
+    x.JCC_1 [$x.equal] %28:x.eflags
+    > ^t %24
+    > ^e %24
+  ^done(%29:state, %30:x.gr64[x.rax]):
+    %31:x.gr64[x.rsp], %32:x.eflags, %33:state = x.ADD64ri32 [24] %11:x.gr64, %29:state
+    x.RET64 %33:state
+    > ^exit %33, %30, %31, %5, %6, %7, %8, %9, %10
+  ^t(%34:state):
+    %35:state, %36:x.gr64[x.rax] = x.MOV64rm [0(#2)] %13:state, %15:contents(stack), %11:x.gr64
+    %37:x.gr64[x.rax], %38:x.eflags = x.ADD64rr %36:x.gr64, %27:x.gr64
+    x.JMP_1
+    > ^done %34, %37
+  ^e(%39:state):
+    %40:state, %41:x.gr64[x.rdi] = x.MOV64rm [0(#2)] %13:state, %15:contents(stack), %11:x.gr64
+    %42:state, %43:contents(stack.2) = x.MOV64mr [0(#2)] %13:state, %25:x.gr64, %11:x.gr64
+    %44:state, %45:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %39:state, %41:x.rdi, %13:state
+    %46:state, %47:x.gr64[x.rax], %48:x.eflags = x.IMUL64rm [0(#3)] %13:state, %45:x.gr64, %43:contents(stack.2), %11:x.gr64
+    x.JMP_1
+    > ^done %44, %47
+  ^exit(%49:state, %50:x.rax, %51:x.rsp, %52:x.rbx, %53:x.rbp, %54:x.r12, %55:x.r13, %56:x.r14, %57:x.r15):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=ssa, offset=0
+    stack.0: size=8, align=8, does_not_escape=true, model=ssa, offset=8
+    stack.1: size=8, align=8, does_not_escape=true, model=ssa, offset=8
+    stack.2: size=8, align=8, does_not_escape=true, model=ssa, offset=0
+    size=24
+  }
+}
+func @tail_call_join scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
+    %12:x.gr64[x.rdi] = x.LEA64r [1(#0)] %2:x.gr64
+    x.JCC_1 [$x.not_equal] %11:x.eflags
+    > ^a %0
+    > ^b %0
+  ^done(%13:state, %14:x.gr64[x.rdi]):
+    %15:state = x.TAILJMPd64 [@use@PLT] %13:state, %14:x.rdi, %0:state
+    > ^exit %15, %4, %5, %6, %7, %8, %9, %10
+  ^a(%16:state):
+    x.JMP_1
+    > ^done %16, %12
+  ^b(%17:state):
+    %18:x.gr64[x.rdi] = x.LEA64r [(#0,#1,2)] %3:x.gr64, %3:x.gr64
+    x.JMP_1
+    > ^done %17, %18
+  ^exit(%19:state, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
+}
+func @join_with_call scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:state, %12:x.rsp, %13:contents(stack) = x.PUSH64r %0:state, %4:x.rsp, %5:x.gr64
+    %14:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
+    x.JCC_1 [$x.not_equal] %14:x.eflags
+    > ^a %0
+    > ^b %0
+  ^done(%15:state, %16:x.gr64[x.rbx]):
+    %17:x.gr64[x.rdi] = x.MOV64rr %16:x.gr64
+    %18:state, %19:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %15:state, %17:x.rdi, %11:state
+    %20:x.gr64[x.rax], %21:x.eflags = x.ADD64rr %19:x.gr64, %16:x.gr64
+    %22:state, %23:x.gr64[x.rbx], %24:x.rsp = x.POP64r %18:state, %12:x.rsp, %13:contents(stack)
+    x.RET64 %22:state
+    > ^exit %22, %20, %24, %23, %6, %7, %8, %9, %10
+  ^a(%25:state):
+    %26:x.gr64[x.rbx] = x.LEA64r [1(#0)] %2:x.gr64
+    x.JMP_1
+    > ^done %25, %26
+  ^b(%27:state):
+    %28:x.gr64[x.rbx] = x.LEA64r [(#0,#1,2)] %3:x.gr64, %3:x.gr64
+    x.JMP_1
+    > ^done %27, %28
+  ^exit(%29:state, %30:x.rax, %31:x.rsp, %32:x.rbx, %33:x.rbp, %34:x.r12, %35:x.r13, %36:x.r14, %37:x.r15):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=ssa, offset=0, pushed=$x.rbx
+    size=8
+  }
+}

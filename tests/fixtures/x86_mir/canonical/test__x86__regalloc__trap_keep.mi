@@ -1,0 +1,45 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @insert scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state = g.frame_setup %0:state
+    %10:x.gr64 = g.arbitrary [x.gr64]
+    %11:state, %12:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %0:state, %1:x.gr64
+    %13:x.eflags = x.TEST8rr %12:x.gr64<sub_8bit>, %12:x.gr64<sub_8bit>
+    x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %13:x.eflags
+    > ^entry_bb5
+    > ^bb1 %11
+  ^entry_bb5:
+    x.RET64
+    > ^exit %11, %10, %2, %3, %4, %5, %6, %7, %8
+  ^bb2(%14:state):
+    %15:state = x.CALL64pcrel32 [@abort@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %14:state, %9:state
+    %16:state = x.TRAP_KEEP %15:state, %4:x.gr64, %8:x.gr64, %7:x.gr64, %6:x.gr64, %5:x.gr64, %3:x.gr64
+  ^bb1(%17:state):
+    %18:x.gr64<sub_32bit> = x.MOV32ri [32]
+    %19:x.gr64<sub_32bit> = x.MOV32ri [1]
+    %20:state, %21:x.rax = x.CALL64pcrel32 [@calloc@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %17:state, %19:x.rdi, %18:x.rsi, %9:state
+    %22:x.eflags = x.TEST64rr %21:x.gr64, %21:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x00000800, 0x7ffff800)] %22:x.eflags
+    > ^bb2 %20
+    > ^bb3 %20
+  ^bb4(%23:state):
+    %24:state = x.MOV32mi [4(#1), 4294967295] %23:state, %21:x.gr64
+    x.RET64
+    > ^exit %24, %21, %2, %3, %4, %5, %6, %7, %8
+  ^bb6(%25:state):
+    %26:x.gr64 = x.LEA64r [1(#0)] %1:x.gr64
+    %27:state, %28:x.rax = x.CALL64pcrel32 [@insert@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %25:state, %26:x.rdi, %9:state
+    %29:state = x.MOV64mr [16(#2)] %27:state, %28:x.gr64, %21:x.gr64
+    x.RET64
+    > ^exit %29, %21, %2, %3, %4, %5, %6, %7, %8
+  ^bb3(%30:state):
+    %31:state = x.MOV8mr [(#2)] %30:state, %12:x.gr64<sub_8bit>, %21:x.gr64
+    %32:state, %33:x.eflags = x.CMP8mi [1(#1), 0] %31:state, %1:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %33:x.eflags
+    > ^bb4 %32
+    > ^bb6 %32
+  ^exit(%34:state, %35:x.rax, %36:x.rsp, %37:x.rbx, %38:x.rbp, %39:x.r12, %40:x.r13, %41:x.r14, %42:x.r15):
+}

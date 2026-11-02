@@ -1,0 +1,207 @@
+//! Parsing the properties of x86 machine instructions: bare values in the order of the
+//! instruction's layout (`x86/operands.rs`, Python's `x86/parse.py`).
+use super::*;
+use crate::x86::instructions::{AddressKind, Opcode, PropKind, traits};
+use crate::x86::operands::{
+    AddressProps, AddressTarget, CondCode, ConstantAddress, PropValue, Relocation, Segment,
+};
+use crate::x86::registers::{RegisterUnits, UNIT_LIMBS};
+
+impl Parser<'_> {
+    /// `[value, ...]` for an instruction with properties, then optionally `probabilities=(...)`;
+    /// an instruction without may still have `[probabilities=(...)]`.
+    pub(super) fn machine_properties(&mut self, opcode: Opcode) -> Result<OperationProperties> {
+        let info = opcode.info();
+        let layout = info.properties();
+        let mut properties = OperationProperties::machine(opcode);
+        if layout.is_empty() {
+            if self.eat('[') {
+                properties.successor_probabilities = Some(self.machine_probabilities(opcode)?);
+                self.expect(']')?;
+            }
+            return Ok(properties);
+        }
+        if !self.eat('[') {
+            return Err(self.error(format!(
+                "expected '[' before the properties of x.{}; x86 properties are written \
+                 '[value, ...]' ahead of the operands",
+                info.name
+            )));
+        }
+        for (position, &kind) in layout.iter().enumerate() {
+            if position != 0 {
+                self.expect(',')?;
+            }
+            properties.machine[position] = self.property_value(kind)?;
+        }
+        if self.eat(',') {
+            properties.successor_probabilities = Some(self.machine_probabilities(opcode)?);
+        }
+        self.expect(']')?;
+        Ok(properties)
+    }
+    fn machine_probabilities(&mut self, opcode: Opcode) -> Result<Vec<u32>> {
+        if !opcode.info().has_trait(traits::TERMINATOR) {
+            return Err(self.error("successor probabilities require a terminator"));
+        }
+        if !self.eat_word("probabilities") {
+            return Err(self.error("expected 'probabilities=(...)' after the properties"));
+        }
+        self.expect('=')?;
+        let DataValue::Tuple(values) = self.data(0)? else {
+            return Err(self.error("probabilities require a tuple"));
+        };
+        values
+            .into_iter()
+            .map(|value| {
+                let DataValue::Number(text) = value else {
+                    return Err(self.error("probabilities must be unsigned integers"));
+                };
+                unsigned(&text)
+                    .and_then(|n| u32::try_from(n).ok())
+                    .ok_or_else(|| self.error("probability does not fit u32"))
+            })
+            .collect()
+    }
+    fn i128(&mut self) -> Result<i128> {
+        let text = self.name()?;
+        let (negative, digits) = match text.strip_prefix('-') {
+            Some(rest) => (true, rest),
+            None => (false, text.strip_prefix('+').unwrap_or(&text)),
+        };
+        let magnitude = match digits.strip_prefix("0x") {
+            Some(hex) => i128::from_str_radix(hex, 16),
+            None => digits.parse(),
+        }
+        .map_err(|_| self.error("expected an integer"))?;
+        Ok(if negative { -magnitude } else { magnitude })
+    }
+    fn is_number(&self) -> bool {
+        matches!(&self.token().kind, Kind::Word(w) if numeric(w))
+    }
+    fn property_value(&mut self, kind: PropKind) -> Result<PropValue> {
+        Ok(match kind {
+            PropKind::Int => PropValue::Int(self.i128()?),
+            PropKind::IntOrAddress if self.is_number() => PropValue::Int(self.i128()?),
+            PropKind::IntOrAddress | PropKind::ConstantAddress => {
+                PropValue::Address(self.constant_address()?)
+            }
+            PropKind::Address(kind) => PropValue::Mem(self.address(kind)?),
+            PropKind::CondCode => {
+                if !self.eat('$') {
+                    return Err(self.error("expected an x86 condition code such as '$x.sign'"));
+                }
+                let name = self.name()?;
+                let code = name.strip_prefix("x.").and_then(CondCode::from_name);
+                PropValue::Cond(code.ok_or_else(|| {
+                    self.error("expected an x86 condition code such as '$x.sign'")
+                })?)
+            }
+            PropKind::Clobbers => PropValue::Clobbers(self.register_units()?),
+        })
+    }
+    fn register_units(&mut self) -> Result<RegisterUnits> {
+        let text = self.name()?;
+        let digits = text.strip_prefix("0x").unwrap_or(&text);
+        let invalid = || self.error("expected a register unit mask");
+        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(invalid());
+        }
+        let mut units = RegisterUnits::EMPTY;
+        // Sixteen hex digits to a limb, from the right.
+        for (limb, chunk) in digits.as_bytes().rchunks(16).enumerate() {
+            if limb >= UNIT_LIMBS {
+                if chunk.iter().any(|&b| b != b'0') {
+                    return Err(invalid());
+                }
+                continue;
+            }
+            let text = std::str::from_utf8(chunk).expect("hexadecimal digits");
+            units.0[limb] = u64::from_str_radix(text, 16).map_err(|_| invalid())?;
+        }
+        Ok(units)
+    }
+    /// `@bar@PLT`, `@arr@RIPREL +28`, `jt(2)`, a frame slot name, or a bare offset.
+    fn constant_address(&mut self) -> Result<ConstantAddress> {
+        if self.is_number() {
+            return Ok(ConstantAddress::offset(self.i64()?));
+        }
+        let global = self.eat('@');
+        let name = self.name()?;
+        let mut target = AddressTarget::Symbol(name.clone());
+        if !global && name == "jt" && self.eat('(') {
+            target = AddressTarget::JumpTable(self.u64()? as usize);
+            self.expect(')')?;
+        } else if !global {
+            // Bare names refer to frame slots.
+            target = AddressTarget::FrameSlot(name);
+        }
+        let mut relocation = if matches!(target, AddressTarget::FrameSlot(_)) {
+            Relocation::StackAddress
+        } else {
+            Relocation::Absolute
+        };
+        if self.eat('@') {
+            let name = self.name()?;
+            let found = Relocation::from_name(&name)
+                .ok_or_else(|| self.error(format!("unknown relocation '{name}'")))?;
+            // A frame slot is always STACK_ADDRESS, whatever was written.
+            if !matches!(target, AddressTarget::FrameSlot(_)) {
+                relocation = found;
+            }
+        }
+        let offset = if self.is_number() { self.i64()? } else { 0 };
+        Ok(ConstantAddress { offset, relocation, target })
+    }
+    fn operand_index(&mut self) -> Result<Option<i32>> {
+        if let Kind::Word(w) = &self.token().kind
+            && let Some(digits) = w.strip_prefix('#')
+        {
+            let index = digits.parse().map_err(|_| self.error("expected an operand index"))?;
+            self.bump();
+            return Ok(Some(index));
+        }
+        Ok(None)
+    }
+    /// `12345(#1,#2,4)`: the constant part, then base, index and scale, with a segment in front:
+    /// `$x.segment.fs:@x@TPOFF`.
+    fn address(&mut self, kind: AddressKind) -> Result<AddressProps> {
+        let mut address = AddressProps::new(kind);
+        if self.eat('$') {
+            let name = self.name()?;
+            address.segment = name
+                .strip_prefix("x.segment.")
+                .and_then(Segment::from_name);
+            if address.segment.is_none() {
+                return Err(
+                    self.error("expected an x86 segment constant such as '$x.segment.fs'")
+                );
+            }
+            self.expect(':')?;
+        }
+        if !self.is('(') {
+            address.address = Some(self.constant_address()?);
+        }
+        if self.eat('(') {
+            if let Some(base) = self.operand_index()? {
+                address.base = base;
+            }
+            if self.eat(',') {
+                address.index = self
+                    .operand_index()?
+                    .ok_or_else(|| self.error("expected an index operand"))?;
+                if self.eat(',') {
+                    let multiplier = self.u64()?;
+                    if !multiplier.is_power_of_two() {
+                        return Err(self.error(format!(
+                            "address scale {multiplier} is not a power of two"
+                        )));
+                    }
+                    address.scale = multiplier.trailing_zeros() as u8;
+                }
+            }
+            self.expect(')')?;
+        }
+        Ok(address)
+    }
+}

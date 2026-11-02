@@ -1,0 +1,38 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @dependent_chains {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.r9, %7:x.rsp, %8:x.rbx, %9:x.rbp, %10:x.r12, %11:x.r13, %12:x.r14, %13:x.r15):
+    %14:x.gr64 = g.arbitrary [x.gr64]
+    %15:state = g.frame_setup %0:state
+    %16:state, %17:x.gr64 = x.MOV64rm [stack] %0:state, %15:state
+    %18:state, %19:x.gr64 = x.MOV64rm [stack.0] %16:state, %15:state
+    %20:state, %21:x.gr64 = x.MOV64rm [stack.1] %18:state, %15:state
+    %22:x.gr64, %23:x.eflags = x.ADD64rr %28:x.gr64, %21:x.gr64
+    %24:x.gr64, %25:x.eflags = x.ADC64ri32 [0] %23:x.eflags, %30:x.gr64
+    %26:x.gr64, %27:x.eflags = x.AND64ri32 [1] %32:x.gr64
+    %28:x.gr64, %29:x.eflags = x.SUB64rr %34:x.gr64, %36:x.gr64
+    %30:x.gr64, %31:x.eflags = x.SBB64ri32 [0] %29:x.eflags, %37:x.gr64
+    %32:x.gr64, %33:x.eflags = x.ADC64ri32 [0] %25:x.eflags, %39:x.gr64
+    %34:x.gr64, %35:x.eflags = x.ADD64rr %41:x.gr64, %1:x.gr64
+    %36:x.gr64<sub_32bit> = x.MOV32rr %5:x.gr64<sub_32bit>
+    %37:x.gr64, %38:x.eflags = x.ADC64ri32 [0] %35:x.eflags, %43:x.gr64
+    %39:x.gr64, %40:x.eflags = x.AND64ri32 [1] %45:x.gr64
+    %41:x.gr64, %42:x.eflags = x.XOR64rr %2:x.gr64, %6:x.gr64
+    %43:x.gr64, %44:x.eflags = x.XOR64rr %3:x.gr64, %17:x.gr64
+    %45:x.gr64, %46:x.eflags = x.SBB64ri32 [0] %31:x.eflags, %47:x.gr64
+    %47:x.gr64, %48:x.eflags = x.AND64ri32 [1] %49:x.gr64
+    %49:x.gr64, %50:x.eflags = x.ADC64ri32 [0] %38:x.eflags, %51:x.gr64
+    %51:x.gr64, %52:x.eflags = x.XOR64rr %53:x.gr64, %55:x.gr64
+    %53:x.gr64, %54:x.eflags = x.AND64ri32 [1] %4:x.gr64
+    %55:x.gr64, %56:x.eflags = x.AND64ri32 [1] %19:x.gr64
+    x.RET64
+    > ^exit %20, %22, %24, %26, %7, %8, %9, %10, %11, %12, %13
+  ^exit(%57:state, %58:x.rax, %59:x.rdx, %60:x.rcx, %61:x.rsp, %62:x.rbx, %63:x.rbp, %64:x.r12, %65:x.r13, %66:x.r14, %67:x.r15):
+  frame {
+    stack: size=8, align=8, incoming=8
+    stack.0: size=8, align=8, incoming=16
+    stack.1: size=8, align=8, incoming=24
+  }
+}

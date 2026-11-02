@@ -1,0 +1,436 @@
+//! Checks of x86 machine instructions (Python's `mir/verify.py` and `mir/verify_registers.py`):
+//! operands and results against the instruction's description, register constraints, ties,
+//! referenced operands and control flow.
+use super::*;
+use crate::ir::VerifyError;
+use crate::x86::instructions::{
+    AddressKind, ControlFlow, Constraint, Opcode, OperandSpec, traits,
+};
+use crate::x86::operands::{AddressProps, AddressTarget, PropValue};
+use crate::x86::registers::{
+    CLS_GR64, CLS_GR64_NOREX, CLS_VR128, CLS_VR256, Register, RegisterClass, RegisterUnits,
+    SubRegIndex,
+};
+
+pub(super) struct MachineCheck<'a> {
+    pub context: &'a Context,
+    pub function: &'a MIFunction,
+    pub registers_assigned: bool,
+    pub errors: &'a mut Vec<VerifyError>,
+    /// The context of an error, made when there is one.
+    pub location: &'a dyn Fn() -> String,
+}
+
+impl MachineCheck<'_> {
+    fn error(&mut self, message: impl Into<String>) {
+        self.errors.push(VerifyError { context: (self.location)(), message: message.into() });
+    }
+}
+
+/// The register a value is in: `None` for a value that is not a register value, `Some(None)`
+/// for a register value that has not been given a register.
+fn value_register(ty: &Type) -> Option<Option<Register>> {
+    match ty {
+        Type::Class(class) => Some(class.assigned),
+        Type::Register(fixed) => Some(Some(fixed.register)),
+        Type::Fixed(_, constraint) => Some(Register::by_text_name(&constraint.register)),
+        // A generic value is a register value without a register yet.
+        Type::Scalar { .. } | Type::Llvm(_) => Some(None),
+        _ => None,
+    }
+}
+
+fn selected(register: Option<Register>, subregister: Option<SubRegIndex>) -> Option<Register> {
+    match (register, subregister) {
+        (Some(register), Some(index)) => register.recursive_sub_register(index),
+        (register, None) => register,
+        (None, Some(_)) => None,
+    }
+}
+
+fn constraint_units(constraint: &Type) -> Option<RegisterUnits> {
+    match constraint {
+        Type::Register(fixed) => Some(fixed.register.units()),
+        Type::Class(class) => Some(class.class.info().units),
+        _ => None,
+    }
+}
+
+fn expected_units(constraint: Constraint) -> RegisterUnits {
+    match constraint {
+        Constraint::Register(register) => register.units(),
+        Constraint::Class(class) => class.info().units,
+    }
+}
+
+fn expected_name(constraint: Constraint) -> String {
+    match constraint {
+        Constraint::Register(register) => register.text_name(),
+        Constraint::Class(class) => class.text_name(),
+    }
+}
+
+impl MachineCheck<'_> {
+    fn check_subregister(&mut self, register: Register, subregister: Option<SubRegIndex>) {
+        if let Some(index) = subregister
+            && register.recursive_sub_register(index).is_none()
+        {
+            self.error(format!("No subregister {} for {}", index.name(), register.name()));
+        }
+    }
+
+    fn check_result_constraint(&mut self, constraint: &Type) {
+        match constraint {
+            Type::Register(fixed) => self.check_subregister(fixed.register, fixed.subregister),
+            Type::Class(class) => match class.assigned {
+                None if self.registers_assigned => self.error("No register assigned"),
+                None => {}
+                Some(register) => {
+                    self.check_subregister(register, class.subregister);
+                    if !class.class.contains(register) {
+                        self.error(format!(
+                            "Register {} not a member of x.{}",
+                            register.name(),
+                            class.class.text_name()
+                        ));
+                    }
+                }
+            },
+            _ => {}
+        }
+    }
+
+    /// The register checks of an operand constrained by `constraint` reading `value_type`.
+    fn check_operand_constraint(&mut self, constraint: &Type, value_type: &Type) {
+        match constraint {
+            Type::State => {
+                if !matches!(value_type, Type::State | Type::AntiDependency) {
+                    self.error("Expected state value for state operand");
+                }
+            }
+            Type::Register(fixed) => {
+                self.check_subregister(fixed.register, fixed.subregister);
+                let Some(register) = value_register(value_type) else {
+                    self.error("value is not a register value");
+                    return;
+                };
+                let expected = selected(Some(fixed.register), fixed.subregister);
+                let got = selected(register, fixed.subregister);
+                if self.registers_assigned && register.is_some() && got != expected {
+                    self.error(format!(
+                        "expected value in register {}, got {}",
+                        expected.map_or("?", Register::name),
+                        got.map_or("?", Register::name)
+                    ));
+                }
+                if self.registers_assigned && let Some(register) = register {
+                    self.check_subregister(register, fixed.subregister);
+                }
+            }
+            Type::Class(class) => {
+                let Some(register) = value_register(value_type) else {
+                    self.error("value is not a register value");
+                    return;
+                };
+                // The value is in a register sharing units with the class: no flags value feeds a
+                // GR64 operand. Units rather than members, so a subregister class passes.
+                let wanted = class.class.info().units;
+                match value_type {
+                    Type::Register(fixed) if !fixed.register.units().intersects(&wanted) => {
+                        self.error(format!(
+                            "value in {} read by an operand of x.{}",
+                            fixed.register.name(),
+                            class.class.text_name()
+                        ));
+                    }
+                    Type::Class(value_class) if !value_class.class.info().units.intersects(&wanted) => {
+                        self.error(format!(
+                            "value of x.{} read by an operand of x.{}",
+                            value_class.class.text_name(),
+                            class.class.text_name()
+                        ));
+                    }
+                    _ => {}
+                }
+                if self.registers_assigned && let Some(register) = register {
+                    if !class.class.contains(register) {
+                        self.error(format!(
+                            "Register {} not a member of x.{}",
+                            register.name(),
+                            class.class.text_name()
+                        ));
+                    }
+                    self.check_subregister(register, class.subregister);
+                    if let Some(outer) = class.outer
+                        && !outer.members().any(|m| m.units().contains(&register.units()))
+                    {
+                        self.error(format!(
+                            "No register of x.{} around {}",
+                            outer.text_name(),
+                            register.name()
+                        ));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// `constraint`, of an operand or a result, names registers sharing units with `expected`.
+    fn check_register_constraint(&mut self, what: &str, constraint: Option<&Type>, expected: Constraint) {
+        let Some(units) = constraint.and_then(constraint_units) else {
+            self.error(format!("{what} must be a register"));
+            return;
+        };
+        if !units.intersects(&expected_units(expected)) {
+            self.error(format!("{what} must be in {}", expected_name(expected)));
+        }
+    }
+
+    fn check_tie(&mut self, operand_type: &Type, operand: &Type, result: &Type) {
+        if !self.registers_assigned {
+            return;
+        }
+        let (Type::Class(operand_class), Type::Class(result_class)) = (operand, result) else {
+            return;
+        };
+        let operand_register = value_register(operand_type).flatten();
+        let operand_register = selected(operand_register, operand_class.subregister);
+        let result_register = selected(result_class.assigned, result_class.subregister);
+        if let (Some(a), Some(b)) = (operand_register, result_register)
+            && a != b
+        {
+            self.error(format!(
+                "Registers on tied operands do not match: {}, {}",
+                a.name(),
+                b.name()
+            ));
+        }
+    }
+
+    /// The address properties of the `n`th address operand description.
+    fn nth_address(machine: &[PropValue], n: usize) -> Option<&AddressProps> {
+        machine
+            .iter()
+            .filter_map(|value| match value {
+                PropValue::Mem(address) => Some(address),
+                _ => None,
+            })
+            .nth(n)
+    }
+
+    pub(super) fn check_operation(&mut self, op: &crate::ir::Operation, opcode: Opcode, edges: usize) {
+        let c = self.context;
+        let info = opcode.info();
+        let Some(properties) = op.properties::<OperationProperties>() else {
+            self.error("wrong property object type for MIR");
+            return;
+        };
+        let layout = info.properties();
+        if properties.machine.len() != layout.len()
+            || !properties.machine.iter().zip(layout).all(|(value, &kind)| value.fits(kind))
+        {
+            self.error("properties do not match the layout of the opcode");
+            return;
+        }
+        let constraints = &properties.operand_constraints;
+        let results: Vec<&Type> = op.results().iter().map(|&v| &c.value(v).ty).collect();
+        let operand_values: Vec<Option<&Type>> = op
+            .operands()
+            .iter()
+            .map(|&id| c.operand(id).value.map(|v| &c.value(v).ty))
+            .collect();
+        if constraints.len() != operand_values.len() {
+            self.error("Number of constraints does not match number of operands");
+        }
+        // Results.
+        for (index, &result) in results.iter().enumerate() {
+            self.check_result_constraint(result);
+            let _ = index;
+        }
+        // Operands.
+        for (index, value_type) in operand_values.iter().enumerate() {
+            if let (Some(Some(constraint)), Some(value_type)) = (constraints.get(index), value_type) {
+                self.check_operand_constraint(constraint, value_type);
+            }
+        }
+        // Ties, from the opcode's description.
+        for spec in info.operands() {
+            if let OperandSpec::WriteRegister { result, tied_to: Some(tied), .. } = *spec {
+                let (Some(result_type), Some(Some(constraint)), Some(Some(value_type))) = (
+                    results.get(usize::from(result)),
+                    constraints.get(usize::from(tied)),
+                    operand_values.get(usize::from(tied)),
+                ) else {
+                    continue;
+                };
+                self.check_tie(value_type, constraint, result_type);
+            }
+        }
+        // Operands and results against the description.
+        let mut described = std::collections::BTreeSet::new();
+        let mut address_number = 0;
+        for spec in info.operands() {
+            match *spec {
+                OperandSpec::ReadState { operand } => {
+                    let index = usize::from(operand);
+                    described.insert(index);
+                    match constraints.get(index) {
+                        None => self.error(format!("missing operand {index} ()")),
+                        Some(Some(Type::State)) => {}
+                        Some(_) => self.error(format!("operand {index} () must be a state")),
+                    }
+                }
+                OperandSpec::ReadRegister { name, operand, constraint } => {
+                    let index = usize::from(operand);
+                    let what = format!("operand {index} ({name})");
+                    described.insert(index);
+                    match constraints.get(index) {
+                        None => self.error(format!("missing {what}")),
+                        Some(found) => {
+                            self.check_register_constraint(&what, found.as_ref(), constraint)
+                        }
+                    }
+                }
+                OperandSpec::WriteState { result } | OperandSpec::AntiDependencyState { result } => {
+                    if let Some(found) = results.get(usize::from(result))
+                        && !matches!(found, Type::State | Type::AntiDependency)
+                    {
+                        self.error(format!("result {result} () must be a state"));
+                    }
+                }
+                OperandSpec::WriteRegister { name, result, constraint, .. } => {
+                    if let Some(found) = results.get(usize::from(result)) {
+                        let what = format!("result {result} ({name})");
+                        self.check_register_constraint(&what, Some(found), constraint);
+                    }
+                }
+                OperandSpec::Address { name, kind, .. } => {
+                    let Some(address) = Self::nth_address(&properties.machine, address_number)
+                    else {
+                        continue;
+                    };
+                    address_number += 1;
+                    let (base_class, index_class) = match kind {
+                        AddressKind::Plain => (CLS_GR64, CLS_GR64),
+                        AddressKind::NoRex => (CLS_GR64_NOREX, CLS_GR64_NOREX),
+                        AddressKind::XmmIndex => (CLS_GR64, CLS_VR128),
+                        AddressKind::YmmIndex => (CLS_GR64, CLS_VR256),
+                    };
+                    for (index, class) in [(address.base, base_class), (address.index, index_class)] {
+                        let Ok(index) = usize::try_from(index) else { continue };
+                        if index >= constraints.len() {
+                            continue; // reported with the referenced operands
+                        }
+                        described.insert(index);
+                        let what = format!("operand {index} ({name} address)");
+                        self.check_register_constraint(
+                            &what,
+                            constraints[index].as_ref(),
+                            Constraint::Class(class),
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
+        for (index, constraint) in constraints.iter().enumerate() {
+            if !described.contains(&index) && matches!(constraint, Some(Type::Class(_))) {
+                self.error(format!(
+                    "operand {index} is none the opcode describes, so it must be in a fixed register"
+                ));
+            }
+        }
+        // Referenced operands and frame slots.
+        for value in &properties.machine {
+            let (address, constant) = match value {
+                PropValue::Mem(address) => (Some(address), address.address.as_ref()),
+                PropValue::Address(constant) => (None, Some(constant)),
+                _ => (None, None),
+            };
+            if let Some(address) = address {
+                for index in [address.base, address.index] {
+                    if index >= 0 && index as usize >= operand_values.len() {
+                        self.error(format!(
+                            "address refers to operand {index}, operation has {}",
+                            operand_values.len()
+                        ));
+                    }
+                }
+            }
+            if let Some(constant) = constant
+                && let AddressTarget::FrameSlot(name) = &constant.target
+                && !self.function.stack_objects.iter().any(|slot| &slot.name == name)
+            {
+                self.error(format!("unknown stack slot '{name}'; globals require @"));
+            }
+        }
+        // Control flow.
+        let expected = match info.control_flow {
+            ControlFlow::None => None,
+            ControlFlow::Jump | ControlFlow::Exit => Some(1),
+            ControlFlow::Conditional | ControlFlow::ConditionalFixed | ControlFlow::Invoke | ControlFlow::Always => Some(2),
+            ControlFlow::NoReturn => Some(0),
+            ControlFlow::Indirect => None,
+        };
+        if let Some(expected) = expected
+            && edges != expected
+        {
+            self.error(format!("{:?} terminator needs {expected} outgoing edges, has {edges}", info.control_flow));
+        }
+        if info.has_trait(traits::TERMINATOR) != (info.control_flow != ControlFlow::None) {
+            self.error("a terminator has a control-flow shape, and only a terminator");
+        }
+        if let Some(probabilities) = &properties.successor_probabilities {
+            if !info.has_trait(traits::TERMINATOR) || probabilities.len() != edges {
+                self.error("probability count must match terminator successor count");
+            }
+            let sum: u64 = probabilities.iter().map(|&n| u64::from(n)).sum();
+            if sum.abs_diff(1 << 31) > probabilities.len() as u64
+                || probabilities.iter().any(|&p| p > 1 << 31)
+            {
+                self.error("successor probabilities must sum to 2^31 within rounding");
+            }
+        }
+    }
+}
+
+/// Whether an edge may feed `value_type` to a block argument of machine type `argument`: the
+/// registers match when both are known (Python's `_check_block_edge_operand`). `Err` is the
+/// message.
+pub(super) fn check_edge(
+    argument: &Type,
+    value_type: &Type,
+    registers_assigned: bool,
+) -> Result<(), String> {
+    match argument {
+        Type::State => {
+            if matches!(value_type, Type::State | Type::AntiDependency) {
+                Ok(())
+            } else {
+                Err("Expected state value to match block argument".into())
+            }
+        }
+        Type::Register(_) | Type::Class(_) | Type::Fixed(..) => {
+            let Some(register) = value_register(value_type) else {
+                return Err("value is not a register value".into());
+            };
+            let subregister = match argument {
+                Type::Register(fixed) => fixed.subregister,
+                Type::Class(class) => class.subregister,
+                _ => None,
+            };
+            let argument_register = selected(value_register(argument).flatten(), subregister);
+            let operand_register = selected(register, subregister);
+            match (registers_assigned, operand_register, argument_register) {
+                (true, Some(a), Some(b)) if a != b => Err(format!(
+                    "Register does not match block argument: {}, expected {}",
+                    a.name(),
+                    b.name()
+                )),
+                _ => Ok(()),
+            }
+        }
+        _ => Ok(()),
+    }
+}

@@ -1,0 +1,90 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+x = import x86
+func @byte32_dil {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi, %c:x.r8):
+    %v:x.gr64<sub_32bit>, %f:x.eflags = x.AND32ri [255] %a:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %s, %v
+  ^exit(%end:state, %out:x.gr64):
+}
+func @word32 {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi, %c:x.r8):
+    %v:x.gr64<sub_32bit>, %f:x.eflags = x.AND32ri [65535] %a:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %s, %v
+  ^exit(%end:state, %out:x.gr64):
+}
+func @byte64_sil {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi, %c:x.r8):
+    %v:x.gr64, %f:x.eflags = x.AND64ri32 [255] %b:x.gr64
+    x.RET64
+    > ^exit %s, %v
+  ^exit(%end:state, %out:x.gr64):
+}
+func @word64 {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi, %c:x.r8):
+    %v:x.gr64, %f:x.eflags = x.AND64ri32 [65535] %a:x.gr64
+    x.RET64
+    > ^exit %s, %v
+  ^exit(%end:state, %out:x.gr64):
+}
+func @byte32_r8 {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi, %c:x.r8):
+    %v:x.gr64<sub_32bit>, %f:x.eflags = x.AND32ri [255] %c:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %s, %v
+  ^exit(%end:state, %out:x.gr64):
+}
+func @word_constant_rhs {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi, %c:x.r8):
+    %m:x.gr64 = x.MOV64ri [65535]
+    %v:x.gr64, %f:x.eflags = x.AND64rr %a:x.gr64, %m:x.gr64
+    x.RET64
+    > ^exit %s, %v
+  ^exit(%end:state, %out:x.gr64):
+}
+func @byte_constant_lhs {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi, %c:x.r8):
+    %m:x.gr64<sub_32bit> = x.MOV32ri [255]
+    %v:x.gr64<sub_32bit>, %f:x.eflags = x.AND32rr %m:x.gr64<sub_32bit>, %a:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %s, %v
+  ^exit(%end:state, %out:x.gr64):
+}
+func @live_flags {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi, %c:x.r8):
+    %v:x.gr64<sub_32bit>, %f:x.eflags = x.AND32ri [65535] %a:x.gr64<sub_32bit>
+    %z:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %f:x.eflags
+    x.RET64
+    > ^exit %s, %v, %z
+  ^exit(%end:state, %out:x.gr64, %zout:x.gr64):
+}
+func @other_mask {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi, %c:x.r8):
+    %v:x.gr64, %f:x.eflags = x.AND64ri32 [4095] %a:x.gr64
+    x.RET64
+    > ^exit %s, %v
+  ^exit(%end:state, %out:x.gr64):
+}
+func @noncontiguous_mask {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi, %c:x.r8):
+    %v:x.gr64<sub_32bit>, %f:x.eflags = x.AND32ri [65534] %a:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %s, %v
+  ^exit(%end:state, %out:x.gr64):
+}
+func @variable_mask {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi, %c:x.r8):
+    %v:x.gr64, %f:x.eflags = x.AND64rr %a:x.gr64, %b:x.gr64
+    x.RET64
+    > ^exit %s, %v
+  ^exit(%end:state, %out:x.gr64):
+}
+func @shared_source {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi, %c:x.r8):
+    %v:x.gr64<sub_32bit>, %f:x.eflags = x.AND32ri [255] %a:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %s, %v, %a
+  ^exit(%end:state, %out:x.gr64, %original:x.gr64):
+}

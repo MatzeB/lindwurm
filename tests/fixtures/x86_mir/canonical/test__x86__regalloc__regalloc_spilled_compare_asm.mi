@@ -1,0 +1,70 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @signed_compare scheduled {
+  ^entry(%s:state, %x:x.rdi, %sp:x.rsp, %saved0:x.rbx, %saved1:x.rbp, %saved2:x.r12, %saved3:x.r13, %saved4:x.r14, %saved5:x.r15):
+    %frame:state = g.frame_setup %s:state
+    %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
+    %flags:x.eflags = x.CMP64rr %x:x.gr64, %rhs:x.gr64
+    %unsigned:x.gr64<sub_8bit> = x.SETCCr [$x.above] %flags:x.eflags
+    %equal:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %flags:x.eflags
+    %u:x.gr64<sub_32bit> = x.MOVZX32rr8 %unsigned:x.gr64<sub_8bit>
+    %e:x.gr64<sub_32bit> = x.MOVZX32rr8 %equal:x.gr64<sub_8bit>
+    x.JCC_1 [$x.less, probabilities=(0x30000000, 0x50000000)] %flags:x.eflags
+    > ^yes
+    > ^no
+  ^yes:
+    %one:x.gr64<sub_32bit> = x.MOV32ri [1]
+    x.RET64
+    > ^exit %called, %one, %u, %e, %sp, %saved0, %saved1, %saved2, %saved3, %saved4, %saved5
+  ^no:
+    %zero:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.RET64
+    > ^exit %called, %zero, %u, %e, %sp, %saved0, %saved1, %saved2, %saved3, %saved4, %saved5
+  ^exit(%s_out:state, %r:x.rax, %u_out:x.rdx, %e_out:x.rcx, %sp_out:x.rsp, %restore0:x.rbx, %restore1:x.rbp, %restore2:x.r12, %restore3:x.r13, %restore4:x.r14, %restore5:x.r15):
+}
+func @unsigned_compare32 scheduled {
+  ^entry(%s:state, %x:x.rdi, %sp:x.rsp, %saved0:x.rbx, %saved1:x.rbp, %saved2:x.r12, %saved3:x.r13, %saved4:x.r14, %saved5:x.r15):
+    %frame:state = g.frame_setup %s:state
+    %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
+    %flags:x.eflags = x.CMP32rr %x:x.gr64<sub_32bit>, %rhs:x.gr64<sub_32bit>
+    %unsigned:x.gr64<sub_8bit> = x.SETCCr [$x.above] %flags:x.eflags
+    %equal:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %flags:x.eflags
+    %u:x.gr64<sub_32bit> = x.MOVZX32rr8 %unsigned:x.gr64<sub_8bit>
+    %e:x.gr64<sub_32bit> = x.MOVZX32rr8 %equal:x.gr64<sub_8bit>
+    x.JCC_1 [$x.above, probabilities=(0x30000000, 0x50000000)] %flags:x.eflags
+    > ^yes
+    > ^no
+  ^yes:
+    %one:x.gr64<sub_32bit> = x.MOV32ri [1]
+    x.RET64
+    > ^exit %called, %one, %u, %e, %sp, %saved0, %saved1, %saved2, %saved3, %saved4, %saved5
+  ^no:
+    %zero:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.RET64
+    > ^exit %called, %zero, %u, %e, %sp, %saved0, %saved1, %saved2, %saved3, %saved4, %saved5
+  ^exit(%s_out:state, %r:x.rax, %u_out:x.rdx, %e_out:x.rcx, %sp_out:x.rsp, %restore0:x.rbx, %restore1:x.rbp, %restore2:x.r12, %restore3:x.r13, %restore4:x.r14, %restore5:x.r15):
+}
+func @sign_cannot_swap scheduled {
+  ^entry(%s:state, %x:x.rdi, %sp:x.rsp, %saved0:x.rbx, %saved1:x.rbp, %saved2:x.r12, %saved3:x.r13, %saved4:x.r14, %saved5:x.r15):
+    %frame:state = g.frame_setup %s:state
+    %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
+    %flags:x.eflags = x.CMP64rr %x:x.gr64, %rhs:x.gr64
+    %unsigned:x.gr64<sub_8bit> = x.SETCCr [$x.above] %flags:x.eflags
+    %equal:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %flags:x.eflags
+    %u:x.gr64<sub_32bit> = x.MOVZX32rr8 %unsigned:x.gr64<sub_8bit>
+    %e:x.gr64<sub_32bit> = x.MOVZX32rr8 %equal:x.gr64<sub_8bit>
+    x.JCC_1 [$x.sign, probabilities=(0x30000000, 0x50000000)] %flags:x.eflags
+    > ^yes
+    > ^no
+  ^yes:
+    %one:x.gr64<sub_32bit> = x.MOV32ri [1]
+    x.RET64
+    > ^exit %called, %one, %u, %e, %sp, %saved0, %saved1, %saved2, %saved3, %saved4, %saved5
+  ^no:
+    %zero:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.RET64
+    > ^exit %called, %zero, %u, %e, %sp, %saved0, %saved1, %saved2, %saved3, %saved4, %saved5
+  ^exit(%s_out:state, %r:x.rax, %u_out:x.rdx, %e_out:x.rcx, %sp_out:x.rsp, %restore0:x.rbx, %restore1:x.rbp, %restore2:x.r12, %restore3:x.r13, %restore4:x.r14, %restore5:x.r15):
+}

@@ -1,0 +1,58 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @abort()
+declare i32 @next(i32)
+}
+g = import generic
+x = import x86
+func @checked {
+  ^entry(%0:state, %a:i32[x.rdi]):
+    %abort:i64<ptr> = g.global [@abort]
+    %1:i32 = g.iconst [0]
+    %bad:i32<i1> = g.icmp [pred=$g.slt] %a, %1
+    g.br %bad
+    > ^dead %0
+    > ^live %0
+  ^dead(%2:state):
+    %3:state = g.call [function_type=llvm<"void ()">] %abort, %2
+    g.unreachable %3
+  ^live(%4:state):
+    g.return
+    > ^exit %4, %a
+  ^exit(%5:state, %6:i32[x.rax]):
+}
+func @never {
+  attributes nounwind
+  ^entry(%0:state):
+    g.unreachable %0
+  ^exit(%1:state):
+}
+func @pressure {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi], %c:i32[x.rdx]):
+    %abort:i64<ptr> = g.global [@abort]
+    %1:i32 = g.iconst [0]
+    %next:i64<ptr> = g.global [@next]
+    %x:i32[x.rax], %2:state = g.call [function_type=llvm<"i32 (i32)">] %next, %a:x.rdi, %0
+    %bad:i32<i1> = g.icmp [pred=$g.eq] %x, %1
+    g.br %bad
+    > ^dead %2
+    > ^loop.preheader %2
+  ^dead(%3:state):
+    %4:state = g.call [function_type=llvm<"void ()">] %abort, %3
+    g.unreachable %4
+  ^loop.preheader(%5:state):
+    g.br
+    > ^loop %5, %x
+  ^loop(%6:state, %i:i32):
+    %n:i32[x.rax], %7:state = g.call [function_type=llvm<"i32 (i32)">] %next, %i:x.rdi, %6
+    %sum:i32 = g.add %n, %b
+    %done:i32<i1> = g.icmp [pred=$g.eq] %sum, %c
+    g.br %done
+    > ^exit %7
+    > ^loop %7, %n
+  ^exit(%8:state):
+    g.return
+    > ^abi_exit %8, %sum
+  ^abi_exit(%9:state, %10:i32[x.rax]):
+}

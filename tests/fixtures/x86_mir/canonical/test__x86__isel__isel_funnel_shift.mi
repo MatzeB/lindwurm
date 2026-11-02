@@ -1,0 +1,89 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @_fshl32 {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi], %count:i32[x.rdx]):
+    %res:i32, %1:state = g.builtin_call [callee_name="llvm.fshl.i32", function_type=llvm<"i32 (i32, i32, i32)">] %a, %b, %count, %0
+    g.return
+    > ^exit %1, %res
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+func @_fshl64_7 {
+  ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
+    %1:i64 = g.iconst [7]
+    %res:i64, %2:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %res
+  ^exit(%3:state, %4:i64[x.rax]):
+}
+func @_fshr32 {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi], %count:i32[x.rdx]):
+    %res:i32, %1:state = g.builtin_call [callee_name="llvm.fshr.i32", function_type=llvm<"i32 (i32, i32, i32)">] %a, %b, %count, %0
+    g.return
+    > ^exit %1, %res
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+func @_fshr64_7 {
+  ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
+    %1:i64 = g.iconst [7]
+    %res:i64, %2:state = g.builtin_call [callee_name="llvm.fshr.i64", function_type=llvm<"i64 (i64, i64, i64)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %res
+  ^exit(%3:state, %4:i64[x.rax]):
+}
+func @_rotl32 {
+  ^entry(%0:state, %a:i32[x.rdi], %count:i32[x.rsi]):
+    %res:i32, %1:state = g.builtin_call [callee_name="llvm.fshl.i32", function_type=llvm<"i32 (i32, i32, i32)">] %a, %a, %count, %0
+    g.return
+    > ^exit %1, %res
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+func @_rotl64_7 {
+  ^entry(%0:state, %a:i64[x.rdi]):
+    %1:i64 = g.iconst [7]
+    %res:i64, %2:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %a, %a, %1, %0
+    g.return
+    > ^exit %2, %res
+  ^exit(%3:state, %4:i64[x.rax]):
+}
+func @_rotr32 {
+  ^entry(%0:state, %a:i32[x.rdi], %count:i32[x.rsi]):
+    %res:i32, %1:state = g.builtin_call [callee_name="llvm.fshr.i32", function_type=llvm<"i32 (i32, i32, i32)">] %a, %a, %count, %0
+    g.return
+    > ^exit %1, %res
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+func @_rotr64_7 {
+  ^entry(%0:state, %a:i64[x.rdi]):
+    %1:i64 = g.iconst [7]
+    %res:i64, %2:state = g.builtin_call [callee_name="llvm.fshr.i64", function_type=llvm<"i64 (i64, i64, i64)">] %a, %a, %1, %0
+    g.return
+    > ^exit %2, %res
+  ^exit(%3:state, %4:i64[x.rax]):
+}
+func @_rotl32_pattern {
+  ^entry(%0:state, %a:i32[x.rdi], %count:i32[x.rsi]):
+    %1:i32 = g.iconst [0]
+    %2:i32 = g.iconst [31]
+    %masked:i32 = g.and %count, %2
+    %neg:i32 = g.sub %1, %masked
+    %complement:i32 = g.and %neg, %2
+    %shl:i32 = g.shl %a, %masked
+    %shr:i32 = g.lshr %a, %complement
+    %res:i32 = g.or %shl, %shr
+    g.return
+    > ^exit %0, %res
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+func @_fshl32_pattern {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
+    %1:i32 = g.iconst [25]
+    %2:i32 = g.iconst [7]
+    %shl:i32 = g.shl %a, %2
+    %shr:i32 = g.lshr %b, %1
+    %res:i32 = g.or %shl, %shr
+    g.return
+    > ^exit %0, %res
+  ^exit(%3:state, %4:i32[x.rax]):
+}

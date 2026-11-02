@@ -1,0 +1,18 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @load_gep(ptr, i64) "target-cpu"="core2"
+}
+g = import generic
+x = import x86
+func @load_gep {
+  attributes "target-cpu"="core2"
+  ^entry(%0:state, %base:i64<ptr>[x.rdi], %index:i64[x.rsi]):
+    %1:i64 = g.iconst [4]
+    %2:i64 = g.mul %index, %1
+    %address:i64<ptr> = g.ptr_add %base, %2
+    %value:i32, %3:state = g.load [align=4] %address, %0
+    g.return
+    > ^exit %3, %value
+  ^exit(%4:state, %5:i32[x.rax]):
+}

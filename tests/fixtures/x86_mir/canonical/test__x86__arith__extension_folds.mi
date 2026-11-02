@@ -1,0 +1,129 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @c()
+declare void @b()
+declare void @a()
+}
+g = import generic
+x = import x86
+func @load_and_index {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %k:i32[x.rdx]):
+    %1:i32<i8> = g.iconst [0]
+    %v:i32, %2:state = g.load %p, %0
+    %i:i64 = g.sext %v
+    %3:i32 = g.trunc %i
+    %a:i64<ptr> = g.ptr_add %b, %i
+    %4:state = g.store %1, %a, %2
+    %r:i32 = g.add %3, %k
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:i32[x.rax]):
+}
+func @extension_chain {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %x:i32<i8>, %1:state = g.load %p, %0
+    %b:i64 = g.sext %x
+    g.return
+    > ^exit %1, %b
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+func @truncated_extension {
+  ^entry(%0:state, %x:i32<i8>[x.rdi]):
+    %b:i32 = g.sext %x
+    g.return
+    > ^exit %0, %b
+  ^exit(%1:state, %2:i32[x.rax]):
+}
+func @tag {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %c:i64<ptr> = g.global [@c]
+    %b:i64<ptr> = g.global [@b]
+    %a:i64<ptr> = g.global [@a]
+    %1:i32<i16> = g.iconst [1]
+    %2:i32<i16> = g.iconst [4]
+    %3:i32<i16> = g.iconst [3]
+    %t:i32<i16>, %4:state = g.load %p, %0
+    %5:i32 = g.zext %t
+    %6:i32 = g.iconst [3]
+    %7:i32 = g.sub %5, %6
+    %8:i32 = g.iconst [1]
+    %9:i32<i1> = g.icmp [pred=$g.ule] %7, %8
+    g.br %9
+    > ^switch5 %4
+    > ^switch6 %4
+  ^x(%10:state):
+    %11:state = g.call [function_type=llvm<"void ()">] %a, %10
+    g.return
+    > ^exit %11
+  ^y(%12:state):
+    %13:state = g.call [function_type=llvm<"void ()">] %b, %12
+    g.return
+    > ^exit %13
+  ^d(%14:state):
+    %15:state = g.call [function_type=llvm<"void ()">] %c, %14
+    g.return
+    > ^exit %15
+  ^switch5(%16:state):
+    g.br
+    > ^x %16
+  ^switch6(%17:state):
+    %18:i32 = g.iconst [1]
+    %19:i32<i1> = g.icmp [pred=$g.eq] %5, %18
+    g.br %19
+    > ^switch7 %17
+    > ^switch8 %17
+  ^switch7(%20:state):
+    g.br
+    > ^y %20
+  ^switch8(%21:state):
+    g.br
+    > ^d %21
+  ^exit(%22:state):
+}
+func @around_zero {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %c:i64<ptr> = g.global [@c]
+    %b:i64<ptr> = g.global [@b]
+    %a:i64<ptr> = g.global [@a]
+    %1:i32<i8> = g.iconst [9]
+    %2:i32<i8> = g.iconst [0]
+    %3:i32<i8> = g.iconst [-1]
+    %t:i32<i8>, %4:state = g.load %p, %0
+    %5:i32 = g.sext %t
+    %6:i32 = g.iconst [-1]
+    %7:i32 = g.sub %5, %6
+    %8:i32 = g.iconst [1]
+    %9:i32<i1> = g.icmp [pred=$g.ule] %7, %8
+    g.br %9
+    > ^switch5 %4
+    > ^switch6 %4
+  ^x(%10:state):
+    %11:state = g.call [function_type=llvm<"void ()">] %a, %10
+    g.return
+    > ^exit %11
+  ^y(%12:state):
+    %13:state = g.call [function_type=llvm<"void ()">] %b, %12
+    g.return
+    > ^exit %13
+  ^d(%14:state):
+    %15:state = g.call [function_type=llvm<"void ()">] %c, %14
+    g.return
+    > ^exit %15
+  ^switch5(%16:state):
+    g.br
+    > ^x %16
+  ^switch6(%17:state):
+    %18:i32 = g.iconst [9]
+    %19:i32<i1> = g.icmp [pred=$g.eq] %5, %18
+    g.br %19
+    > ^switch7 %17
+    > ^switch8 %17
+  ^switch7(%20:state):
+    g.br
+    > ^y %20
+  ^switch8(%21:state):
+    g.br
+    > ^d %21
+  ^exit(%22:state):
+}

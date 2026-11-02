@@ -1,0 +1,29 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@move = external global [400 x i8]
+}
+x = import x86
+func @overwritten_twin scheduled registers_assigned {
+  attributes "target-features"="-macrofusion"
+  ^entry(%state:state, %row:x.r14, %side:x.rdi):
+    %flags:x.eflags = x.TEST32rr %side:x.gr64<sub_32bit>, %side:x.gr64<sub_32bit>
+    x.JCC_1 [$x.sign] %flags:x.eflags
+    > ^first %state
+    > ^second %state
+  ^first(%first_state:state):
+    %table1:x.gr64[x.rcx] = x.LEA64r [@move@RIPREL]
+    %element1:x.gr64[x.rcx] = x.LEA64r [92(#0,#1)] %table1:x.gr64, %row:x.gr64
+    x.JMP_1
+    > ^done %first_state, %element1
+  ^second(%second_state:state):
+    %table2:x.gr64[x.rcx] = x.LEA64r [@move@RIPREL]
+    %element2:x.gr64[x.rcx] = x.LEA64r [88(#0,#1)] %table2:x.gr64, %row:x.gr64
+    x.JMP_1
+    > ^done %second_state, %element2
+  ^done(%done_state:state, %element:x.gr64[x.rcx]):
+    %result:x.gr64[x.rax] = x.MOV64rr %element:x.gr64
+    x.RET64
+    > ^exit %done_state, %result
+  ^exit(%exit_state:state, %return:x.rax):
+}

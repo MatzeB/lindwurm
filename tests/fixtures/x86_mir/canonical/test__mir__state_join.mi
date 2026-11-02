@@ -1,0 +1,15 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @joined {
+  ^entry(%s:state, %p:x.rdi, %q:x.rsi, %rsp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %left:state, %a:x.gr64 = x.MOV64rm [(#1)] %s:state, %p:x.gr64
+    %right:state, %b:x.gr64 = x.MOV64rm [(#1)] %s:state, %q:x.gr64
+    %joined:state = g.state_join %left:state, %right:state
+    %stored:state = x.MOV64mr [(#2)] %joined:state, %a:x.gr64, %q:x.gr64
+    %difference:x.gr64, %flags:x.eflags = x.SUB64rr %a:x.gr64, %b:x.gr64
+    x.RET64
+    > ^exit %stored, %difference, %rsp, %bx, %bp, %r12, %r13, %r14, %r15
+  ^exit(%out:state, %result:x.rax, %rsp.out:x.rsp, %bx.out:x.rbx, %bp.out:x.rbp, %r12.out:x.r12, %r13.out:x.r13, %r14.out:x.r14, %r15.out:x.r15):
+}

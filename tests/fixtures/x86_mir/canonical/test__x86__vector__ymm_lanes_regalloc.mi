@@ -1,0 +1,20 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare void @loaded_lane(ptr, ptr, ptr) #0
+attributes #0 = { nounwind "target-cpu"="x86-64-v3" }
+}
+g = import generic
+x = import x86
+func @loaded_lane scheduled {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:state, %12:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
+    %13:state, %14:x.vr128 = x.VMOVSDrm [(#1)] %0:state, %3:x.gr64
+    %15:x.vr256 = x.VBLENDPDYrri [1] %12:x.vr256, %14:x.vr128<in x.vr256>
+    %16:state = g.state_join %11:state, %13:state
+    %17:state = x.VMOVUPSYmr [(#2)] %16:state, %15:x.vr256, %1:x.gr64
+    x.RET64
+    > ^exit %17, %4, %5, %6, %7, %8, %9, %10
+  ^exit(%18:state, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
+}

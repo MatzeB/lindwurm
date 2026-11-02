@@ -1,0 +1,294 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @best_pair scheduled {
+  attributes "target-cpu"="x86-64"
+  constant_pool {
+    @const.best_pair.f32.cb189680 = private unnamed_addr constant float -1.000000e+07, align 4
+    @const.best_pair.f32.c0000000 = private unnamed_addr constant float -2.000000e+00, align 4
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.rsp, %7:x.rbx, %8:x.rbp, %9:x.r12, %10:x.r13, %11:x.r14, %12:x.r15):
+    %13:state = g.arbitrary [state]
+    %14:state, %15:x.vr128 = x.MOVSSrm [@const.best_pair.f32.cb189680@RIPREL] %13:state
+    %16:x.gr64<sub_32bit> = x.MOV32ri [0]
+    %17:x.eflags = x.TEST64rr %1:x.gr64, %1:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x20000000, 0x60000000)] %17:x.eflags
+    > ^entry_bb6
+    > ^entry.cond.split %0
+  ^entry_bb6:
+    x.JMP_1
+    > ^bb6 %0, %15, %16, %16, %16
+  ^bb6(%18:state, %19:x.vr128, %20:x.gr64, %21:x.gr64, %22:x.gr64):
+    %23:state = x.MOV64mr [(#2)] %18:state, %20:x.gr64, %3:x.gr64
+    %24:state = x.MOV64mr [(#2)] %23:state, %21:x.gr64, %4:x.gr64
+    %25:state = x.MOV64mr [(#2)] %24:state, %22:x.gr64, %5:x.gr64
+    x.RET64
+    > ^exit %25, %19, %6, %7, %8, %9, %10, %11, %12
+  ^entry.cond.split(%26:state):
+    %27:x.eflags = x.TEST64rr %2:x.gr64, %2:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x2aaaaaab, 0x55555555)] %27:x.eflags
+    > ^entry.cond.split_bb6
+    > ^entry.cond.split_bb1
+  ^entry.cond.split_bb1:
+    %28:state, %29:x.gr64 = x.MOV64rm [@cost@GOTPCREL] %13:state
+    %30:state, %31:x.vr128 = x.MOVSSrm [@const.best_pair.f32.c0000000@RIPREL] %13:state
+    %32:state, %33:x.gr64 = x.MOV64rm [@nets@GOTPCREL] %13:state
+    %34:state, %35:x.gr64 = x.MOV64rm [@D@GOTPCREL] %13:state
+    x.JMP_1
+    > ^bb1 %26, %1, %16, %16, %16, %15
+  ^entry.cond.split_bb6:
+    x.JMP_1
+    > ^bb6 %26, %15, %16, %16, %16
+  ^bb8(%36:state, %37:x.vr128, %38:x.gr64, %39:x.gr64, %40:x.gr64):
+    %41:state, %42:x.gr64 = x.MOV64rm [(#1)] %36:state, %45:x.gr64
+    %43:x.eflags = x.TEST64rr %42:x.gr64, %42:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %43:x.eflags
+    > ^bb8_bb6
+    > ^bb8_bb1
+  ^bb8_bb1:
+    x.JMP_1
+    > ^bb1 %41, %42, %40, %39, %38, %37
+  ^bb8_bb6:
+    x.JMP_1
+    > ^bb6 %41, %37, %38, %39, %40
+  ^bb1(%44:state, %45:x.gr64, %46:x.gr64, %47:x.gr64, %48:x.gr64, %49:x.vr128):
+    %50:state, %51:x.gr64 = x.MOV64rm [8(#1)] %44:state, %45:x.gr64
+    %52:state, %53:x.vr128 = x.MOVSSrm [(#1,#2,4)] %44:state, %35:x.gr64, %51:x.gr64
+    %54:state, %55:x.gr64 = x.MOV64rm [(#1,#2,8)] %44:state, %33:x.gr64, %51:x.gr64
+    %56:state = g.state_join %50:state, %52:state, %54:state
+    %57:x.eflags = x.TEST64rr %55:x.gr64, %55:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %57:x.eflags
+    > ^.preheader %56
+    > ^bb1_bb9
+  ^bb1_bb9:
+    x.JMP_1
+    > ^bb9 %56, %2, %16, %46, %47, %48, %49
+  ^.loopexit(%58:state):
+    x.JMP_1
+    > ^bb8 %58, %80, %81, %82, %83
+  ^bb19(%59:state, %60:x.vr128, %61:x.gr64, %62:x.gr64, %63:x.gr64):
+    %64:state, %65:x.gr64 = x.MOV64rm [(#1)] %59:state, %68:x.gr64
+    %66:x.eflags = x.TEST64rr %65:x.gr64, %65:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %66:x.eflags
+    > ^bb19_bb8
+    > ^bb19_bb9
+  ^bb19_bb9:
+    x.JMP_1
+    > ^bb9 %64, %65, %68, %63, %62, %61, %60
+  ^bb19_bb8:
+    x.JMP_1
+    > ^bb8 %64, %60, %61, %62, %63
+  ^bb9(%67:state, %68:x.gr64, %69:x.gr64, %70:x.gr64, %71:x.gr64, %72:x.gr64, %73:x.vr128):
+    %74:state, %75:x.gr64 = x.MOV64rm [8(#1)] %67:state, %68:x.gr64
+    %76:state, %77:x.vr128 = x.ADDSSrm [(#2,#3,4)] %67:state, %53:x.vr128, %35:x.gr64, %75:x.gr64
+    %78:state = g.state_join %74:state, %76:state
+    x.JMP_1
+    > ^bb13 %78, %55, %77
+  ^bb5(%79:state, %80:x.vr128, %81:x.gr64, %82:x.gr64, %83:x.gr64):
+    %84:state, %85:x.gr64 = x.MOV64rm [(#1)] %79:state, %88:x.gr64
+    %86:x.eflags = x.TEST64rr %85:x.gr64, %85:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %86:x.eflags
+    > ^.loopexit %84
+    > ^bb5_bb3
+  ^bb5_bb3:
+    x.JMP_1
+    > ^bb3 %84, %85, %88, %83, %82, %81, %80
+  ^bb3(%87:state, %88:x.gr64, %89:x.gr64, %90:x.gr64, %91:x.gr64, %92:x.gr64, %93:x.vr128):
+    %94:state, %95:x.gr64 = x.MOV64rm [8(#1)] %87:state, %88:x.gr64
+    %96:state, %97:x.vr128 = x.ADDSSrm [(#2,#3,4)] %87:state, %53:x.vr128, %35:x.gr64, %95:x.gr64
+    %98:state = g.state_join %94:state, %96:state
+    %99:x.eflags = x.UCOMISSrr %97:x.vr128, %93:x.vr128
+    x.JCC_1 [$x.float_above, probabilities=(0x40000000, 0x40000000)] %99:x.eflags
+    > ^bb4 %98
+    > ^bb3_bb5
+  ^bb3_bb5:
+    x.JMP_1
+    > ^bb5 %98, %93, %92, %91, %90
+  ^bb12(%100:state):
+    %101:x.eflags = x.UCOMISSrr %105:x.vr128, %73:x.vr128
+    x.JCC_1 [$x.float_above, probabilities=(0x40000000, 0x40000000)] %101:x.eflags
+    > ^bb18 %100
+    > ^bb12_bb19
+  ^bb12_bb19:
+    x.JMP_1
+    > ^bb19 %100, %73, %72, %71, %70
+  ^bb18(%102:state):
+    x.JMP_1
+    > ^bb19 %102, %105, %45, %68, %69
+  ^bb4(%103:state):
+    x.JMP_1
+    > ^bb5 %103, %97, %45, %88, %89
+  ^bb11(%104:state, %105:x.vr128):
+    %106:state, %107:x.gr64 = x.MOV64rm [(#1)] %104:state, %110:x.gr64
+    %108:x.eflags = x.TEST64rr %107:x.gr64, %107:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %108:x.eflags
+    > ^bb12 %106
+    > ^bb11_bb13
+  ^bb11_bb13:
+    x.JMP_1
+    > ^bb13 %106, %107, %105
+  ^bb13(%109:state, %110:x.gr64, %111:x.vr128):
+    %112:state, %113:x.gr64 = x.MOV64rm [8(#1)] %109:state, %110:x.gr64
+    %114:state, %115:x.gr64 = x.MOV64rm [(#1,#2,8)] %109:state, %33:x.gr64, %113:x.gr64
+    %116:state = g.state_join %112:state, %114:state
+    %117:x.eflags = x.TEST64rr %115:x.gr64, %115:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %117:x.eflags
+    > ^bb13_bb11
+    > ^bb14 %116
+  ^bb13_bb11:
+    x.JMP_1
+    > ^bb11 %116, %111
+  ^.preheader(%118:state):
+    x.JMP_1
+    > ^bb3 %118, %2, %16, %46, %47, %48, %49
+  ^.loopexit1(%119:state):
+    x.JMP_1
+    > ^bb11 %119, %122
+  ^bb14(%120:state):
+    x.JMP_1
+    > ^bb15 %120, %115, %111
+  ^bb17(%121:state, %122:x.vr128):
+    %123:state, %124:x.gr64 = x.MOV64rm [(#1)] %121:state, %127:x.gr64
+    %125:x.eflags = x.TEST64rr %124:x.gr64, %124:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %125:x.eflags
+    > ^.loopexit1 %123
+    > ^bb17_bb15
+  ^bb17_bb15:
+    x.JMP_1
+    > ^bb15 %123, %124, %122
+  ^bb15(%126:state, %127:x.gr64, %128:x.vr128):
+    %129:state, %130:x.eflags = x.CMP64mr [8(#2)] %126:state, %75:x.gr64, %127:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x40000000, 0x40000000)] %130:x.eflags
+    > ^bb16 %129
+    > ^bb15_bb17
+  ^bb15_bb17:
+    x.JMP_1
+    > ^bb17 %129, %128
+  ^bb16(%131:state):
+    %132:state, %133:x.vr128 = x.MULSSrm [(#2,#3,4)] %131:state, %31:x.vr128, %29:x.gr64, %113:x.gr64
+    %134:x.vr128 = x.ADDSSrr %133:x.vr128, %128:x.vr128
+    x.JMP_1
+    > ^bb17 %132, %134
+  ^exit(%135:state, %136:x.xmm0, %137:x.rsp, %138:x.rbx, %139:x.rbp, %140:x.r12, %141:x.r13, %142:x.r14, %143:x.r15):
+}
+func @prev_in_callee_saved scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:state, %12:x.gr64 = x.MOV64rm [56(#1)] %0:state, %1:x.gr64
+    %13:state, %14:x.gr64 = x.MOV64rm [48(#1)] %0:state, %1:x.gr64
+    %15:state, %16:x.gr64 = x.MOV64rm [40(#1)] %0:state, %1:x.gr64
+    %17:state, %18:x.gr64 = x.MOV64rm [32(#1)] %0:state, %1:x.gr64
+    %19:state, %20:x.gr64 = x.MOV64rm [24(#1)] %0:state, %1:x.gr64
+    %21:state, %22:x.gr64 = x.MOV64rm [16(#1)] %0:state, %1:x.gr64
+    %23:state, %24:x.gr64 = x.MOV64rm [8(#1)] %0:state, %1:x.gr64
+    %25:state, %26:x.gr64 = x.MOV64rm [(#1)] %0:state, %1:x.gr64
+    %27:x.gr64<sub_32bit> = x.MOV32ri [0]
+    %28:x.gr64 = x.MOV64ri32 [-1]
+    %29:state = g.state_join %25:state, %23:state, %21:state, %19:state, %17:state, %15:state, %13:state, %11:state
+    x.JMP_1
+    > ^loop %29, %27, %28, %27
+  ^exit.0(%30:state):
+    %31:x.gr64 = x.LEA64r [(#0,#1)] %54:x.gr64, %34:x.gr64
+    x.RET64
+    > ^exit %30, %31, %4, %5, %6, %7, %8, %9, %10
+  ^loop(%32:state, %33:x.gr64, %34:x.gr64, %35:x.gr64):
+    %36:state, %37:x.gr64 = x.MOV64rm [(#1,#2,8)] %32:state, %2:x.gr64, %33:x.gr64
+    %38:x.gr64, %39:x.eflags = x.XOR64rr %37:x.gr64, %26:x.gr64
+    %40:x.gr64, %41:x.eflags = x.XOR64rr %38:x.gr64, %24:x.gr64
+    %42:x.gr64, %43:x.eflags = x.XOR64rr %40:x.gr64, %22:x.gr64
+    %44:x.gr64, %45:x.eflags = x.XOR64rr %42:x.gr64, %20:x.gr64
+    %46:x.gr64, %47:x.eflags = x.XOR64rr %44:x.gr64, %18:x.gr64
+    %48:x.gr64, %49:x.eflags = x.XOR64rr %46:x.gr64, %16:x.gr64
+    %50:x.gr64, %51:x.eflags = x.XOR64rr %48:x.gr64, %14:x.gr64
+    %52:x.gr64, %53:x.eflags = x.XOR64rr %50:x.gr64, %12:x.gr64
+    %54:x.gr64 = x.LEA64r [(#0,#1)] %35:x.gr64, %52:x.gr64
+    %55:x.gr64 = x.LEA64r [1(#0)] %33:x.gr64
+    %56:x.eflags = x.CMP64rr %55:x.gr64, %3:x.gr64
+    x.JCC_1 [$x.below, probabilities=(0x7c000000, 0x04000000)] %56:x.eflags
+    > ^loop_loop
+    > ^exit.0 %36
+  ^loop_loop:
+    x.JMP_1
+    > ^loop %36, %55, %37, %54
+  ^exit(%57:state, %58:x.rax, %59:x.rsp, %60:x.rbx, %61:x.rbp, %62:x.r12, %63:x.r13, %64:x.r14, %65:x.r15):
+}
+func @all_registers_hot scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:state, %12:x.gr64 = x.MOV64rm [80(#1)] %0:state, %1:x.gr64
+    %13:state, %14:x.gr64 = x.MOV64rm [72(#1)] %0:state, %1:x.gr64
+    %15:state, %16:x.gr64 = x.MOV64rm [64(#1)] %0:state, %1:x.gr64
+    %17:state, %18:x.gr64 = x.MOV64rm [56(#1)] %0:state, %1:x.gr64
+    %19:state, %20:x.gr64 = x.MOV64rm [48(#1)] %0:state, %1:x.gr64
+    %21:state, %22:x.gr64 = x.MOV64rm [40(#1)] %0:state, %1:x.gr64
+    %23:state, %24:x.gr64 = x.MOV64rm [32(#1)] %0:state, %1:x.gr64
+    %25:state, %26:x.gr64 = x.MOV64rm [24(#1)] %0:state, %1:x.gr64
+    %27:state, %28:x.gr64 = x.MOV64rm [16(#1)] %0:state, %1:x.gr64
+    %29:state, %30:x.gr64 = x.MOV64rm [8(#1)] %0:state, %1:x.gr64
+    %31:state, %32:x.gr64 = x.MOV64rm [(#1)] %0:state, %1:x.gr64
+    %33:x.gr64<sub_32bit> = x.MOV32ri [0]
+    %34:x.gr64 = x.MOV64ri32 [-1]
+    %35:state = g.state_join %31:state, %29:state, %27:state, %25:state, %23:state, %21:state, %19:state, %17:state, %15:state, %13:state, %11:state
+    x.JMP_1
+    > ^loop %35, %33, %34, %33
+  ^exit.0(%36:state):
+    %37:x.gr64 = x.LEA64r [(#0,#1)] %66:x.gr64, %40:x.gr64
+    x.RET64
+    > ^exit %36, %37, %4, %5, %6, %7, %8, %9, %10
+  ^loop(%38:state, %39:x.gr64, %40:x.gr64, %41:x.gr64):
+    %42:state, %43:x.gr64 = x.MOV64rm [(#1,#2,8)] %38:state, %2:x.gr64, %39:x.gr64
+    %44:x.gr64, %45:x.eflags = x.XOR64rr %43:x.gr64, %32:x.gr64
+    %46:x.gr64, %47:x.eflags = x.XOR64rr %44:x.gr64, %30:x.gr64
+    %48:x.gr64, %49:x.eflags = x.XOR64rr %46:x.gr64, %28:x.gr64
+    %50:x.gr64, %51:x.eflags = x.XOR64rr %48:x.gr64, %26:x.gr64
+    %52:x.gr64, %53:x.eflags = x.XOR64rr %50:x.gr64, %24:x.gr64
+    %54:x.gr64, %55:x.eflags = x.XOR64rr %52:x.gr64, %22:x.gr64
+    %56:x.gr64, %57:x.eflags = x.XOR64rr %54:x.gr64, %20:x.gr64
+    %58:x.gr64, %59:x.eflags = x.XOR64rr %56:x.gr64, %18:x.gr64
+    %60:x.gr64, %61:x.eflags = x.XOR64rr %58:x.gr64, %16:x.gr64
+    %62:x.gr64, %63:x.eflags = x.XOR64rr %60:x.gr64, %14:x.gr64
+    %64:x.gr64, %65:x.eflags = x.XOR64rr %62:x.gr64, %12:x.gr64
+    %66:x.gr64 = x.LEA64r [(#0,#1)] %41:x.gr64, %64:x.gr64
+    %67:x.gr64 = x.LEA64r [1(#0)] %39:x.gr64
+    %68:x.eflags = x.CMP64rr %67:x.gr64, %3:x.gr64
+    x.JCC_1 [$x.below, probabilities=(0x7c000000, 0x04000000)] %68:x.eflags
+    > ^loop_loop
+    > ^exit.0 %42
+  ^loop_loop:
+    x.JMP_1
+    > ^loop %42, %67, %43, %66
+  ^exit(%69:state, %70:x.rax, %71:x.rsp, %72:x.rbx, %73:x.rbp, %74:x.r12, %75:x.r13, %76:x.r14, %77:x.r15):
+}
+func @hot_across_call scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:state = g.frame_setup %0:state
+    %12:state, %13:x.gr64 = x.MOV64rm [24(#1)] %0:state, %1:x.gr64
+    %14:state, %15:x.gr64 = x.MOV64rm [16(#1)] %0:state, %1:x.gr64
+    %16:state, %17:x.gr64 = x.MOV64rm [8(#1)] %0:state, %1:x.gr64
+    %18:state, %19:x.gr64 = x.MOV64rm [(#1)] %0:state, %1:x.gr64
+    %20:x.gr64<sub_32bit> = x.MOV32ri [0]
+    %21:x.gr64 = x.MOV64ri32 [-1]
+    %22:state = g.state_join %18:state, %16:state, %14:state, %12:state
+    x.JMP_1
+    > ^loop %22, %20, %21, %20
+  ^exit.0(%23:state):
+    %24:x.gr64 = x.LEA64r [(#0,#1)] %41:x.gr64, %27:x.gr64
+    x.RET64
+    > ^exit %23, %24, %4, %5, %6, %7, %8, %9, %10
+  ^loop(%25:state, %26:x.gr64, %27:x.gr64, %28:x.gr64):
+    %29:state, %30:x.gr64 = x.MOV64rm [(#1,#2,8)] %25:state, %2:x.gr64, %26:x.gr64
+    %31:x.gr64, %32:x.eflags = x.XOR64rr %30:x.gr64, %19:x.gr64
+    %33:x.gr64, %34:x.eflags = x.XOR64rr %31:x.gr64, %17:x.gr64
+    %35:x.gr64, %36:x.eflags = x.XOR64rr %33:x.gr64, %15:x.gr64
+    %37:x.gr64, %38:x.eflags = x.XOR64rr %35:x.gr64, %13:x.gr64
+    %39:state, %40:x.rax = x.CALL64pcrel32 [@step@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %29:state, %37:x.rdi, %11:state
+    %41:x.gr64 = x.LEA64r [(#0,#1)] %28:x.gr64, %40:x.gr64
+    %42:x.gr64 = x.LEA64r [1(#0)] %26:x.gr64
+    %43:x.eflags = x.CMP64rr %42:x.gr64, %3:x.gr64
+    x.JCC_1 [$x.below, probabilities=(0x7c000000, 0x04000000)] %43:x.eflags
+    > ^loop_loop
+    > ^exit.0 %39
+  ^loop_loop:
+    x.JMP_1
+    > ^loop %39, %42, %30, %41
+  ^exit(%44:state, %45:x.rax, %46:x.rsp, %47:x.rbx, %48:x.rbp, %49:x.r12, %50:x.r13, %51:x.r14, %52:x.r15):
+}

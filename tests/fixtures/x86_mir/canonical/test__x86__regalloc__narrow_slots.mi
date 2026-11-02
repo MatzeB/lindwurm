@@ -1,0 +1,112 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@g = global [8 x i32] zeroinitializer
+declare void @f()
+declare i32 @narrow() nounwind
+declare i64 @whole() nounwind
+declare i64 @sign_extended(i1, i8, i8) nounwind
+declare i64 @zero_extended(i1, i8, i8) nounwind
+}
+g = import generic
+x = import x86
+func @narrow scheduled {
+  attributes nounwind
+  ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+    %8:state = g.arbitrary [state]
+    %9:state = g.frame_setup %0:state
+    %10:state, %11:x.gr64 = x.MOV64rm [@g@GOTPCREL] %8:state
+    %12:state, %13:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %0:state, %11:x.gr64
+    %14:state, %15:x.gr64<sub_32bit> = x.MOV32rm [4(#1)] %12:state, %11:x.gr64
+    %16:state, %17:x.gr64<sub_32bit> = x.MOV32rm [8(#1)] %14:state, %11:x.gr64
+    %18:state, %19:x.gr64<sub_32bit> = x.MOV32rm [12(#1)] %16:state, %11:x.gr64
+    %20:state, %21:x.gr64<sub_32bit> = x.MOV32rm [16(#1)] %18:state, %11:x.gr64
+    %22:state, %23:x.gr64<sub_32bit> = x.MOV32rm [20(#1)] %20:state, %11:x.gr64
+    %24:state, %25:x.gr64<sub_32bit> = x.MOV32rm [24(#1)] %22:state, %11:x.gr64
+    %26:state, %27:x.gr64<sub_32bit> = x.MOV32rm [28(#1)] %24:state, %11:x.gr64
+    %28:state = x.CALL64pcrel32 [@f@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %26:state, %9:state
+    %29:state, %30:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %28:state, %11:x.gr64
+    %31:x.gr64<sub_32bit>, %32:x.eflags = x.XOR32rr %30:x.gr64<sub_32bit>, %13:x.gr64<sub_32bit>
+    %33:x.gr64<sub_32bit>, %34:x.eflags = x.XOR32rr %31:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
+    %35:x.gr64<sub_32bit>, %36:x.eflags = x.XOR32rr %33:x.gr64<sub_32bit>, %17:x.gr64<sub_32bit>
+    %37:x.gr64<sub_32bit>, %38:x.eflags = x.XOR32rr %35:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
+    %39:x.gr64<sub_32bit>, %40:x.eflags = x.XOR32rr %37:x.gr64<sub_32bit>, %21:x.gr64<sub_32bit>
+    %41:x.gr64<sub_32bit>, %42:x.eflags = x.XOR32rr %39:x.gr64<sub_32bit>, %23:x.gr64<sub_32bit>
+    %43:x.gr64<sub_32bit>, %44:x.eflags = x.XOR32rr %41:x.gr64<sub_32bit>, %25:x.gr64<sub_32bit>
+    %45:x.gr64<sub_32bit>, %46:x.eflags = x.XOR32rr %43:x.gr64<sub_32bit>, %27:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %29, %45, %1, %2, %3, %4, %5, %6, %7
+  ^exit(%47:state, %48:x.rax, %49:x.rsp, %50:x.rbx, %51:x.rbp, %52:x.r12, %53:x.r13, %54:x.r14, %55:x.r15):
+}
+func @whole scheduled {
+  attributes nounwind
+  ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+    %8:state = g.arbitrary [state]
+    %9:state = g.frame_setup %0:state
+    %10:state, %11:x.gr64 = x.MOV64rm [@g@GOTPCREL] %8:state
+    %12:state, %13:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %0:state, %11:x.gr64
+    %14:state, %15:x.gr64<sub_32bit> = x.MOV32rm [4(#1)] %12:state, %11:x.gr64
+    %16:state, %17:x.gr64<sub_32bit> = x.MOV32rm [8(#1)] %14:state, %11:x.gr64
+    %18:state, %19:x.gr64<sub_32bit> = x.MOV32rm [12(#1)] %16:state, %11:x.gr64
+    %20:state, %21:x.gr64<sub_32bit> = x.MOV32rm [16(#1)] %18:state, %11:x.gr64
+    %22:state, %23:x.gr64<sub_32bit> = x.MOV32rm [20(#1)] %20:state, %11:x.gr64
+    %24:state, %25:x.gr64<sub_32bit> = x.MOV32rm [24(#1)] %22:state, %11:x.gr64
+    %26:state, %27:x.gr64<sub_32bit> = x.MOV32rm [28(#1)] %24:state, %11:x.gr64
+    %28:state = x.CALL64pcrel32 [@f@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %26:state, %9:state
+    %29:state, %30:x.gr64 = x.MOV64rm [(#1)] %28:state, %11:x.gr64
+    %31:x.gr64, %32:x.eflags = x.SUB64rr %30:x.gr64, %13:x.gr64
+    %33:x.gr64, %34:x.eflags = x.SUB64rr %31:x.gr64, %15:x.gr64
+    %35:x.gr64, %36:x.eflags = x.SUB64rr %33:x.gr64, %17:x.gr64
+    %37:x.gr64, %38:x.eflags = x.SUB64rr %35:x.gr64, %19:x.gr64
+    %39:x.gr64, %40:x.eflags = x.SUB64rr %37:x.gr64, %21:x.gr64
+    %41:x.gr64, %42:x.eflags = x.SUB64rr %39:x.gr64, %23:x.gr64
+    %43:x.gr64, %44:x.eflags = x.SUB64rr %41:x.gr64, %25:x.gr64
+    %45:x.gr64, %46:x.eflags = x.SUB64rr %43:x.gr64, %27:x.gr64
+    x.RET64
+    > ^exit %29, %45, %1, %2, %3, %4, %5, %6, %7
+  ^exit(%47:state, %48:x.rax, %49:x.rsp, %50:x.rbx, %51:x.rbp, %52:x.r12, %53:x.r13, %54:x.r14, %55:x.r15):
+}
+func @sign_extended scheduled {
+  attributes nounwind
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:state = g.frame_setup %0:state
+    %12:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
+    x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %12:x.eflags
+    > ^left %0
+    > ^right %0
+  ^join(%13:state, %14:x.gr64<sub_32bit>):
+    %15:state = x.CALL64pcrel32 [@f@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %11:state
+    x.RET64
+    > ^exit %15, %14, %4, %5, %6, %7, %8, %9, %10
+  ^left(%16:state):
+    %17:x.gr64 = x.MOVSX64rr8 %2:x.gr64<sub_8bit>
+    x.JMP_1
+    > ^join %16, %17
+  ^right(%18:state):
+    %19:x.gr64 = x.MOVSX64rr8 %3:x.gr64<sub_8bit>
+    x.JMP_1
+    > ^join %18, %19
+  ^exit(%20:state, %21:x.rax, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
+}
+func @zero_extended scheduled {
+  attributes nounwind
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:state = g.frame_setup %0:state
+    %12:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
+    x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %12:x.eflags
+    > ^left %0
+    > ^right %0
+  ^join(%13:state, %14:x.gr64<sub_32bit>):
+    %15:state = x.CALL64pcrel32 [@f@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %11:state
+    x.RET64
+    > ^exit %15, %14, %4, %5, %6, %7, %8, %9, %10
+  ^left(%16:state):
+    %17:x.gr64<sub_32bit> = x.MOVZX32rr8 %2:x.gr64<sub_8bit>
+    x.JMP_1
+    > ^join %16, %17
+  ^right(%18:state):
+    %19:x.gr64<sub_32bit> = x.MOVZX32rr8 %3:x.gr64<sub_8bit>
+    x.JMP_1
+    > ^join %18, %19
+  ^exit(%20:state, %21:x.rax, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
+}

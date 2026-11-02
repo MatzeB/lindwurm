@@ -1,0 +1,187 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @float_below_false(double, double)
+declare i32 @float_below_equal_false(double, double)
+declare i32 @float_equal_false(double, double)
+declare i32 @float_unordered_above_equal_false(double, double)
+declare i32 @float_unordered_above_false(double, double)
+declare i32 @float_not_equal_false(double, double)
+declare i32 @float_equal_true(double, double)
+declare i32 @float_not_equal_true(double, double)
+declare i32 @float_equal_neither(double, double)
+declare i32 @float_not_equal_neither_hot_false(double, double)
+}
+x = import x86
+func @float_below_false scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  ^entry(%s:state, %a:x.xmm0, %b:x.xmm1, %rsp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %flags:x.eflags = x.UCOMISDrr %a:x.vr128, %b:x.vr128
+    x.JCC_1 [$x.float_below] %flags:x.eflags
+    > ^yes %s
+    > ^no %s
+  ^no(%ns:state):
+    %zero:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
+    x.RET64
+    > ^exit %ns, %zero, %rsp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^yes(%ys:state):
+    %one:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [1]
+    x.RET64
+    > ^exit %ys, %one, %rsp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%es:state, %result:x.rax, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %e12:x.r12, %e13:x.r13, %e14:x.r14, %e15:x.r15):
+}
+func @float_below_equal_false scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  ^entry(%s:state, %a:x.xmm0, %b:x.xmm1, %rsp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %flags:x.eflags = x.UCOMISDrr %a:x.vr128, %b:x.vr128
+    x.JCC_1 [$x.float_below_equal] %flags:x.eflags
+    > ^yes %s
+    > ^no %s
+  ^no(%ns:state):
+    %zero:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
+    x.RET64
+    > ^exit %ns, %zero, %rsp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^yes(%ys:state):
+    %one:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [1]
+    x.RET64
+    > ^exit %ys, %one, %rsp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%es:state, %result:x.rax, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %e12:x.r12, %e13:x.r13, %e14:x.r14, %e15:x.r15):
+}
+func @float_equal_false scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  ^entry(%s:state, %a:x.xmm0, %b:x.xmm1, %rsp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %flags:x.eflags = x.UCOMISDrr %a:x.vr128, %b:x.vr128
+    x.JCC_1 [$x.float_equal] %flags:x.eflags
+    > ^yes %s
+    > ^no %s
+  ^no(%ns:state):
+    %zero:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
+    x.RET64
+    > ^exit %ns, %zero, %rsp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^yes(%ys:state):
+    %one:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [1]
+    x.RET64
+    > ^exit %ys, %one, %rsp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%es:state, %result:x.rax, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %e12:x.r12, %e13:x.r13, %e14:x.r14, %e15:x.r15):
+}
+func @float_unordered_above_equal_false scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  ^entry(%s:state, %a:x.xmm0, %b:x.xmm1, %rsp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %flags:x.eflags = x.UCOMISDrr %a:x.vr128, %b:x.vr128
+    x.JCC_1 [$x.float_unordered_above_equal] %flags:x.eflags
+    > ^yes %s
+    > ^no %s
+  ^no(%ns:state):
+    %zero:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
+    x.RET64
+    > ^exit %ns, %zero, %rsp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^yes(%ys:state):
+    %one:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [1]
+    x.RET64
+    > ^exit %ys, %one, %rsp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%es:state, %result:x.rax, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %e12:x.r12, %e13:x.r13, %e14:x.r14, %e15:x.r15):
+}
+func @float_unordered_above_false scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  ^entry(%s:state, %a:x.xmm0, %b:x.xmm1, %rsp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %flags:x.eflags = x.UCOMISDrr %a:x.vr128, %b:x.vr128
+    x.JCC_1 [$x.float_unordered_above] %flags:x.eflags
+    > ^yes %s
+    > ^no %s
+  ^no(%ns:state):
+    %zero:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
+    x.RET64
+    > ^exit %ns, %zero, %rsp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^yes(%ys:state):
+    %one:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [1]
+    x.RET64
+    > ^exit %ys, %one, %rsp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%es:state, %result:x.rax, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %e12:x.r12, %e13:x.r13, %e14:x.r14, %e15:x.r15):
+}
+func @float_not_equal_false scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  ^entry(%s:state, %a:x.xmm0, %b:x.xmm1, %rsp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %flags:x.eflags = x.UCOMISDrr %a:x.vr128, %b:x.vr128
+    x.JCC_1 [$x.float_not_equal] %flags:x.eflags
+    > ^yes %s
+    > ^no %s
+  ^no(%ns:state):
+    %zero:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
+    x.RET64
+    > ^exit %ns, %zero, %rsp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^yes(%ys:state):
+    %one:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [1]
+    x.RET64
+    > ^exit %ys, %one, %rsp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%es:state, %result:x.rax, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %e12:x.r12, %e13:x.r13, %e14:x.r14, %e15:x.r15):
+}
+func @float_equal_true scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  ^entry(%s:state, %a:x.xmm0, %b:x.xmm1, %rsp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %flags:x.eflags = x.UCOMISDrr %a:x.vr128, %b:x.vr128
+    x.JCC_1 [$x.float_equal] %flags:x.eflags
+    > ^yes %s
+    > ^no %s
+  ^yes(%ys:state):
+    %one:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [1]
+    x.RET64
+    > ^exit %ys, %one, %rsp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^no(%ns:state):
+    %zero:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
+    x.RET64
+    > ^exit %ns, %zero, %rsp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%es:state, %result:x.rax, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %e12:x.r12, %e13:x.r13, %e14:x.r14, %e15:x.r15):
+}
+func @float_not_equal_true scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  ^entry(%s:state, %a:x.xmm0, %b:x.xmm1, %rsp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %flags:x.eflags = x.UCOMISDrr %a:x.vr128, %b:x.vr128
+    x.JCC_1 [$x.float_not_equal] %flags:x.eflags
+    > ^yes %s
+    > ^no %s
+  ^yes(%ys:state):
+    %one:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [1]
+    x.RET64
+    > ^exit %ys, %one, %rsp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^no(%ns:state):
+    %zero:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
+    x.RET64
+    > ^exit %ns, %zero, %rsp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%es:state, %result:x.rax, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %e12:x.r12, %e13:x.r13, %e14:x.r14, %e15:x.r15):
+}
+func @float_equal_neither scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  ^entry(%s:state, %a:x.xmm0, %b:x.xmm1, %rsp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    x.JMP_1
+    > ^compare %s
+  ^yes(%ys:state):
+    %one:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [1]
+    x.RET64
+    > ^exit %ys, %one, %rsp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^compare(%cs:state):
+    %flags:x.eflags = x.UCOMISDrr %a:x.vr128, %b:x.vr128
+    x.JCC_1 [$x.float_equal] %flags:x.eflags
+    > ^yes %cs
+    > ^no %cs
+  ^bridge(%bs:state):
+    %zero:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
+    x.RET64
+    > ^exit %bs, %zero, %rsp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^no(%ns:state):
+    x.JMP_1
+    > ^bridge %ns
+  ^exit(%es:state, %result:x.rax, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %e12:x.r12, %e13:x.r13, %e14:x.r14, %e15:x.r15):
+}
+func @float_not_equal_neither_hot_false scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  ^entry(%s:state, %a:x.xmm0, %b:x.xmm1, %rsp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    x.JMP_1
+    > ^compare %s
+  ^yes(%ys:state):
+    %one:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [1]
+    x.RET64
+    > ^exit %ys, %one, %rsp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^compare(%cs:state):
+    %flags:x.eflags = x.UCOMISDrr %a:x.vr128, %b:x.vr128
+    x.JCC_1 [$x.float_not_equal, probabilities=(0x04000000, 0x7c000000)] %flags:x.eflags
+    > ^yes %cs
+    > ^no %cs
+  ^bridge(%bs:state):
+    %zero:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
+    x.RET64
+    > ^exit %bs, %zero, %rsp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^no(%ns:state):
+    x.JMP_1
+    > ^bridge %ns
+  ^exit(%es:state, %result:x.rax, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %e12:x.r12, %e13:x.r13, %e14:x.r14, %e15:x.r15):
+}

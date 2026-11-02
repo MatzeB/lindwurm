@@ -1,0 +1,75 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+x = import x86
+func @signed_constant scheduled registers_assigned {
+  ^entry(%s:state, %v:x.rdi):
+    %copy:x.gr64[x.rax] = x.MOV64rr %v:x.gr64
+    %magic:x.gr64[x.r8] = x.MOV64ri [11263004207485179015]
+    %lo:x.rax, %hi:x.rdx, %f:x.eflags = x.IMUL64r %copy:x.rax, %magic:x.gr64
+    %overflow:x.gr8[x.cl] = x.SETCCr [$x.overflow] %f:x.eflags
+    x.RET64
+    > ^exit %s, %lo, %hi, %overflow
+  ^exit(%se:state, %out_lo:x.rax, %out_hi:x.rdx, %out_overflow:x.cl):
+}
+func @unsigned_constant scheduled registers_assigned {
+  ^entry(%s:state, %v:x.rdi):
+    %copy:x.gr64[x.rax] = x.MOV64rr %v:x.gr64
+    %magic:x.gr64[x.r8] = x.MOV64ri [11263004207485179015]
+    %lo:x.rax, %hi:x.rdx, %f:x.eflags = x.MUL64r %copy:x.rax, %magic:x.gr64
+    %overflow:x.gr8[x.cl] = x.SETCCr [$x.overflow] %f:x.eflags
+    x.RET64
+    > ^exit %s, %lo, %hi, %overflow
+  ^exit(%se:state, %out_lo:x.rax, %out_hi:x.rdx, %out_overflow:x.cl):
+}
+func @source_in_rdx scheduled registers_assigned {
+  ^entry(%s:state, %v:x.rdx):
+    %copy:x.gr64[x.rax] = x.MOV64rr %v:x.gr64
+    %magic:x.gr64[x.rdx] = x.MOV64ri [11263004207485179015]
+    %lo:x.rax, %hi:x.rdx, %f:x.eflags = x.IMUL64r %copy:x.rax, %magic:x.gr64
+    %overflow:x.gr8[x.cl] = x.SETCCr [$x.overflow] %f:x.eflags
+    x.RET64
+    > ^exit %s, %lo, %hi, %overflow
+  ^exit(%se:state, %out_lo:x.rax, %out_hi:x.rdx, %out_overflow:x.cl):
+}
+func @shared_constant scheduled registers_assigned {
+  ^entry(%s:state, %v:x.rdi):
+    %copy:x.gr64[x.rax] = x.MOV64rr %v:x.gr64
+    %magic:x.gr64[x.r8] = x.MOV64ri [11263004207485179015]
+    %lo:x.rax, %hi:x.rdx, %f:x.eflags = x.IMUL64r %copy:x.rax, %magic:x.gr64
+    %overflow:x.gr8[x.cl] = x.SETCCr [$x.overflow] %f:x.eflags
+    x.RET64
+    > ^exit %s, %lo, %hi, %overflow, %magic
+  ^exit(%se:state, %out_lo:x.rax, %out_hi:x.rdx, %out_overflow:x.cl, %out_magic:x.r8):
+}
+func @overwritten_variable scheduled registers_assigned {
+  ^entry(%s:state, %v:x.rdi):
+    %copy:x.gr64[x.rax] = x.MOV64rr %v:x.gr64
+    %magic:x.gr64[x.r8] = x.MOV64ri [11263004207485179015]
+    %overwrite:x.gr64[x.rdi] = x.MOV64ri [42]
+    %lo:x.rax, %hi:x.rdx, %f:x.eflags = x.IMUL64r %copy:x.rax, %magic:x.gr64
+    %overflow:x.gr8[x.cl] = x.SETCCr [$x.overflow] %f:x.eflags
+    x.RET64
+    > ^exit %s, %lo, %hi, %overflow
+  ^exit(%se:state, %out_lo:x.rax, %out_hi:x.rdx, %out_overflow:x.cl):
+}
+func @constant_before_copy scheduled registers_assigned {
+  ^entry(%s:state, %v:x.rdi, %old:x.rax):
+    %magic:x.gr64[x.r8] = x.MOV64ri [11263004207485179015]
+    %saved:x.gr64[x.r9] = x.MOV64rr %old:x.gr64
+    %copy:x.gr64[x.rax] = x.MOV64rr %v:x.gr64
+    %lo:x.rax, %hi:x.rdx, %f:x.eflags = x.IMUL64r %copy:x.rax, %magic:x.gr64
+    %overflow:x.gr8[x.cl] = x.SETCCr [$x.overflow] %f:x.eflags
+    x.RET64
+    > ^exit %s, %lo, %hi, %overflow, %saved
+  ^exit(%se:state, %out_lo:x.rax, %out_hi:x.rdx, %out_overflow:x.cl, %out_saved:x.r9):
+}
+func @already_rax scheduled registers_assigned {
+  ^entry(%s:state, %v:x.rax):
+    %copy:x.gr64[x.rax] = x.MOV64rr %v:x.gr64
+    %magic:x.gr64[x.r8] = x.MOV64ri [11263004207485179015]
+    %lo:x.rax, %hi:x.rdx, %f:x.eflags = x.IMUL64r %copy:x.rax, %magic:x.gr64
+    %overflow:x.gr8[x.cl] = x.SETCCr [$x.overflow] %f:x.eflags
+    x.RET64
+    > ^exit %s, %lo, %hi, %overflow
+  ^exit(%se:state, %out_lo:x.rax, %out_hi:x.rdx, %out_overflow:x.cl):
+}

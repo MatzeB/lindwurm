@@ -1,0 +1,25 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+x = import x86
+func @tied_edge_hint scheduled {
+  attributes "target-features"="+bmi2"
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.rsp, %7:x.rbx, %8:x.rbp, %9:x.r12, %10:x.r13, %11:x.r14, %12:x.r15):
+    x.JMP_1
+    > ^loop %0, %1, %2, %5
+  ^exit.0(%13:state):
+    x.RET64
+    > ^exit %13, %24, %6, %7, %8, %9, %10, %11, %12
+  ^loop(%14:state, %15:x.gr64, %16:x.gr64, %17:x.gr64):
+    %18:state = x.MOV32mr [(#2)] %14:state, %15:x.gr64<sub_32bit>, %4:x.gr64
+    %19:x.gr64<sub_32bit> = x.RORX32ri [25] %16:x.gr64<sub_32bit>
+    %20:x.gr64<sub_32bit>, %21:x.eflags = x.XOR32rr %19:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
+    %22:x.gr64<sub_32bit>, %23:x.eflags = x.ADD32ri [4294967295] %17:x.gr64<sub_32bit>
+    %24:x.gr64<sub_32bit> = x.LEA64_32r [5(#0)] %20:x.gr64
+    x.JCC_1 [$x.equal] %23:x.eflags
+    > ^exit.0 %18
+    > ^loop_loop
+  ^loop_loop:
+    x.JMP_1
+    > ^loop %18, %20, %24, %22
+  ^exit(%25:state, %26:x.rax, %27:x.rsp, %28:x.rbx, %29:x.rbp, %30:x.r12, %31:x.r13, %32:x.r14, %33:x.r15):
+}

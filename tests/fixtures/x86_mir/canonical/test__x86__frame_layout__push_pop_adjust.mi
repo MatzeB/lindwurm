@@ -1,0 +1,106 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+x = import x86
+func @void_return scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+    %8:x.gr64[x.rsp], %9:x.eflags, %10:state = x.SUB64ri32 [8] %1:x.gr64, %0:state
+    %11:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %10:state
+    %12:x.gr64[x.rsp], %13:x.eflags, %14:state = x.ADD64ri32 [8] %8:x.gr64, %11:state
+    %15:state = x.TAILJMPd64 [@g@PLT] %14:state, %10:state
+    > ^exit %15, %12, %2, %3, %4, %5, %6, %7
+  ^exit(%16:state, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+  frame {
+    size=8
+  }
+}
+func @int_return scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:x.gr64[x.rsp], %10:x.eflags, %11:state = x.SUB64ri32 [8] %2:x.gr64, %0:state
+    %12:state, %13:x.rax = x.CALL64pcrel32 [@h@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %11:state
+    %14:x.gr64<sub_32bit>[x.rax] = x.LEA64_32r [1(#0)] %13:x.gr64
+    %15:x.gr64[x.rsp], %16:x.eflags, %17:state = x.ADD64ri32 [8] %9:x.gr64, %12:state
+    x.RET64 %17:state
+    > ^exit %17, %14, %15, %3, %4, %5, %6, %7, %8
+  ^exit(%18:state, %19:x.rax, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
+  frame {
+    size=8
+  }
+}
+func @pair_return scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+    %8:x.gr64[x.rsp], %9:x.eflags, %10:state = x.SUB64ri32 [8] %1:x.gr64, %0:state
+    %11:state, %12:x.rax, %13:x.rdx = x.CALL64pcrel32 [@pair@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %10:state
+    %14:x.gr64[x.rdx], %15:x.gr64[x.rax] = x.XCHG64rr %13:x.gr64, %12:x.gr64
+    %16:x.gr64[x.rsp], %17:x.eflags, %18:state = x.ADD64ri32 [8] %8:x.gr64, %11:state
+    x.RET64 %18:state
+    > ^exit %18, %15, %14, %16, %2, %3, %4, %5, %6, %7
+  ^exit(%19:state, %20:x.rax, %21:x.rdx, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
+  frame {
+    size=8
+  }
+}
+func @fp_return scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:x.gr64[x.rsp], %10:x.eflags, %11:state = x.SUB64ri32 [8] %2:x.gr64, %0:state
+    %12:state, %13:x.xmm0 = x.CALL64pcrel32 [@fp@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.xmm0, %11:state
+    %14:x.vr128[x.xmm1] = x.MOVAPSrr %13:x.vr128
+    %15:x.vr128[x.xmm1] = x.MULSDrr %14:x.vr128, %13:x.vr128
+    %16:x.vr128[x.xmm0] = x.MOVAPSrr %15:x.vr128
+    %17:x.gr64[x.rsp], %18:x.eflags, %19:state = x.ADD64ri32 [8] %9:x.gr64, %12:state
+    x.RET64 %19:state
+    > ^exit %19, %16, %17, %3, %4, %5, %6, %7, %8
+  ^exit(%20:state, %21:x.xmm0, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
+  frame {
+    size=8
+  }
+}
+func @tail_call scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:x.gr64[x.rsp], %10:x.eflags, %11:state = x.SUB64ri32 [8] %2:x.gr64, %0:state
+    %12:state, %13:contents(stack) = x.MOV64mr [0(#2)] %11:state, %1:x.gr64, %9:x.gr64
+    %14:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %11:state
+    %15:state, %16:x.gr64[x.rdi] = x.MOV64rm [0(#2)] %11:state, %13:contents(stack), %9:x.gr64
+    %17:x.gr64[x.rsp], %18:x.eflags, %19:state = x.ADD64ri32 [8] %9:x.gr64, %14:state
+    %20:state = x.TAILJMPd64 [@k@PLT] %19:state, %16:x.rdi, %11:state
+    > ^exit %20, %17, %3, %4, %5, %6, %7, %8
+  ^exit(%21:state, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=ssa, offset=0
+    size=8
+  }
+}
+func @after_saves scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state, %10:x.rsp, %11:contents(stack) = x.PUSH64r %0:state, %2:x.rsp, %8:x.gr64
+    %12:state, %13:x.rsp, %14:contents(stack.0) = x.PUSH64r %9:state, %10:x.rsp, %7:x.gr64
+    %15:x.gr64[x.rsp], %16:x.eflags, %17:state = x.SUB64ri32 [8] %13:x.gr64, %12:state
+    %18:x.gr64<sub_32bit>[x.r15] = x.MOV32ri [0]
+    %19:x.gr64[x.r14] = x.MOV64rr %1:x.gr64
+    x.JMP_1
+    > ^loop %0, %18, %19
+  ^exit.0(%20:state):
+    %21:x.gr64[x.rax] = x.MOV64rr %38:x.gr64
+    %22:x.gr64[x.rsp], %23:x.eflags, %24:state = x.ADD64ri32 [8] %15:x.gr64, %20:state
+    %25:state, %26:x.gr64[x.r14], %27:x.rsp = x.POP64r %24:state, %22:x.rsp, %14:contents(stack.0)
+    %28:state, %29:x.gr64[x.r15], %30:x.rsp = x.POP64r %25:state, %27:x.rsp, %11:contents(stack)
+    x.RET64 %28:state
+    > ^exit %28, %21, %30, %3, %4, %5, %6, %26, %29
+  ^loop(%31:state, %32:x.gr64[x.r15], %33:x.gr64[x.r14]):
+    %34:x.gr64<sub_32bit>[x.rdi] = x.MOV32ri [0]
+    %35:state, %36:x.rax = x.CALL64pcrel32 [@h@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %31:state, %34:x.rdi, %17:state
+    %37:x.gr64<sub_32bit>[x.rax] = x.MOV32rr %36:x.gr64<sub_32bit>
+    %38:x.gr64[x.r15] = x.LEA64r [(#0,#1)] %32:x.gr64, %37:x.gr64
+    %39:x.eflags = x.CMP64rr %38:x.gr64, %33:x.gr64
+    x.JCC_1 [$x.below] %39:x.eflags
+    > ^loop_loop
+    > ^exit.0 %35
+  ^loop_loop:
+    x.JMP_1
+    > ^loop %35, %38, %33
+  ^exit(%40:state, %41:x.rax, %42:x.rsp, %43:x.rbx, %44:x.rbp, %45:x.r12, %46:x.r13, %47:x.r14, %48:x.r15):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=ssa, offset=16, pushed=$x.r15
+    stack.0: size=8, align=8, does_not_escape=true, model=ssa, offset=8, pushed=$x.r14
+    size=24
+  }
+}

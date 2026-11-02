@@ -1,0 +1,61 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+x = import x86
+func @stack_copy_with_flags scheduled registers_assigned {
+  ^entry(%s:state, %stack:x.rsp, %p:x.rdi):
+    %f:x.eflags = x.TEST64rr %p:x.gr64, %p:x.gr64
+    %copy:x.gr64[x.rax] = x.LEA64r [0(#0)] %stack:x.gr64
+    %bit:x.gr8[x.dl] = x.SETCCr [$x.not_equal] %f:x.eflags
+    x.RET64
+    > ^exit %s, %copy, %bit
+  ^exit(%out_s:state, %out:x.rax, %out_bit:x.dl):
+}
+func @same_register scheduled registers_assigned {
+  ^entry(%s:state, %p:x.rax):
+    %copy:x.gr64[x.rax] = x.LEA64r [(#0)] %p:x.gr64
+    x.RET64
+    > ^exit %s, %copy
+  ^exit(%out_s:state, %out:x.rax):
+}
+func @displacement scheduled registers_assigned {
+  ^entry(%s:state, %p:x.rdi):
+    %copy:x.gr64[x.rax] = x.LEA64r [8(#0)] %p:x.gr64
+    x.RET64
+    > ^exit %s, %copy
+  ^exit(%out_s:state, %out:x.rax):
+}
+func @indexed scheduled registers_assigned {
+  ^entry(%s:state, %p:x.rdi, %i:x.rsi):
+    %copy:x.gr64[x.rax] = x.LEA64r [(#0,#1,4)] %p:x.gr64, %i:x.gr64
+    x.RET64
+    > ^exit %s, %copy
+  ^exit(%out_s:state, %out:x.rax):
+}
+func @narrowing scheduled registers_assigned {
+  ^entry(%s:state, %p:x.rdi):
+    %copy:x.gr32[x.eax] = x.LEA64_32r [(#0)] %p:x.gr64
+    x.RET64
+    > ^exit %s, %copy
+  ^exit(%out_s:state, %out:x.eax):
+}
+func @stateful_anchor scheduled registers_assigned {
+  ^entry(%s:state, %p:x.rdi):
+    %copy:x.gr64[x.rax], %s1:state = x.LEA64r [0(#0)] %p:x.gr64, %s:state
+    x.RET64
+    > ^exit %s1, %copy
+  ^exit(%out_s:state, %out:x.rax):
+}
+func @frame_dependency scheduled registers_assigned {
+  ^entry(%s:state, %stack:x.rsp):
+    %copy:x.gr64[x.rax] = x.LEA64r [0(#1)] %s:state, %stack:x.gr64
+    x.RET64
+    > ^exit %s, %copy
+  ^exit(%out_s:state, %out:x.rax):
+}
+func @identity_with_dependency scheduled registers_assigned {
+  ^entry(%s:state, %p:x.rax):
+    %copy:x.gr64[x.rax] = x.LEA64r [0(#1)] %s:state, %p:x.gr64
+    x.RET64
+    > ^exit %s, %copy
+  ^exit(%out_s:state, %out:x.rax):
+}

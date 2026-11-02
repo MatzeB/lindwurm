@@ -1,0 +1,66 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @vla scheduled registers_assigned frame_layouted dynamic_stack {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state = g.frame_setup %0:state
+    %10:x.gr64<sub_32bit>[x.rdi] = x.MOV32rr %1:x.gr64<sub_32bit>
+    %11:x.gr64[x.rdi] = x.LEA64r [15(,#0,8)] %10:x.gr64
+    %12:x.gr64[x.rdi], %13:x.eflags = x.AND64ri32 [-16] %11:x.gr64
+    %14:x.rsp, %15:x.eflags = x.SUB64rr %2:x.rsp, %12:x.gr64
+    %16:x.gr64[x.rdi] = x.MOV64rr %14:x.gr64
+    %17:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %16:x.rdi, %9:state
+    x.RET64
+    > ^exit %17, %14, %3, %4, %5, %6, %7, %8
+  ^exit(%18:state, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
+  frame {
+    size=8
+  }
+}
+func @branches scheduled registers_assigned frame_layouted dynamic_stack {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state = g.frame_setup %0:state
+    %11:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
+    x.JCC_1 [$x.not_equal] %11:x.eflags
+    > ^big %0
+    > ^small %0
+  ^big(%12:state):
+    %13:x.rsp, %14:x.eflags = x.SUB64ri32 [16000] %3:x.rsp
+    %15:x.gr64[x.rdi] = x.MOV64rr %13:x.gr64
+    x.JMP_1
+    > ^join %12, %15, %13
+  ^small(%16:state):
+    %17:x.gr64[x.rsi] = x.LEA64r [15(,#0,8)] %2:x.gr64
+    %18:x.gr64[x.rsi], %19:x.eflags = x.AND64ri32 [-16] %17:x.gr64
+    %20:x.rsp, %21:x.eflags = x.SUB64rr %3:x.rsp, %18:x.gr64
+    %22:x.gr64[x.rdi] = x.MOV64rr %20:x.gr64
+    x.JMP_1
+    > ^join %16, %22, %20
+  ^join(%23:state, %24:x.gr64[x.rdi], %25:x.rsp):
+    %26:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %23:state, %24:x.rdi, %10:state
+    x.RET64
+    > ^exit %26, %25, %4, %5, %6, %7, %8, %9
+  ^exit(%27:state, %28:x.rsp, %29:x.rbx, %30:x.rbp, %31:x.r12, %32:x.r13, %33:x.r14, %34:x.r15):
+  frame {
+    size=8
+  }
+}
+func @two scheduled registers_assigned frame_layouted dynamic_stack {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state = g.frame_setup %0:state
+    %10:x.gr64[x.rdi] = x.LEA64r [15(,#0,4)] %1:x.gr64
+    %11:x.gr64[x.rdi], %12:x.eflags = x.AND64ri32 [-16] %10:x.gr64
+    %13:x.rsp, %14:x.eflags = x.SUB64rr %2:x.rsp, %11:x.gr64
+    %15:x.gr64[x.rax] = x.MOV64rr %13:x.gr64
+    %16:x.rsp, %17:x.eflags = x.SUB64rr %13:x.rsp, %11:x.gr64
+    %18:x.gr64[x.rsi] = x.MOV64rr %16:x.gr64
+    %19:x.gr64[x.rdi] = x.MOV64rr %15:x.gr64
+    %20:state = x.CALL64pcrel32 [@use2@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %19:x.rdi, %18:x.rsi, %9:state
+    x.RET64
+    > ^exit %20, %16, %3, %4, %5, %6, %7, %8
+  ^exit(%21:state, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
+  frame {
+    size=8
+  }
+}

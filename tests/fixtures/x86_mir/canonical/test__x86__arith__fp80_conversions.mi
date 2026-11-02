@@ -1,0 +1,266 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare i16 @fptosi16_sse3(double) "target-features"="+sse3"
+declare i16 @fptoui16_sse3(double) "target-features"="+sse3"
+declare double @sitofp16_sse3(i16) "target-features"="+sse3"
+declare double @uitofp16_sse3(i16) "target-features"="+sse3"
+declare i32 @fptosi32_sse3(double) "target-features"="+sse3"
+declare i32 @fptoui32_sse3(double) "target-features"="+sse3"
+declare double @sitofp32_sse3(i32) "target-features"="+sse3"
+declare double @uitofp32_sse3(i32) "target-features"="+sse3"
+declare i64 @fptosi64_sse3(double) "target-features"="+sse3"
+declare i64 @fptoui64_sse3(double) "target-features"="+sse3"
+declare double @sitofp64_sse3(i64) "target-features"="+sse3"
+declare double @uitofp64_sse3(i64) "target-features"="+sse3"
+declare i16 @fptosi16_sse2(double) "target-features"="-sse3"
+declare i16 @fptoui16_sse2(double) "target-features"="-sse3"
+declare double @sitofp16_sse2(i16) "target-features"="-sse3"
+declare double @uitofp16_sse2(i16) "target-features"="-sse3"
+declare i32 @fptosi32_sse2(double) "target-features"="-sse3"
+declare i32 @fptoui32_sse2(double) "target-features"="-sse3"
+declare double @sitofp32_sse2(i32) "target-features"="-sse3"
+declare double @uitofp32_sse2(i32) "target-features"="-sse3"
+declare i64 @fptosi64_sse2(double) "target-features"="-sse3"
+declare i64 @fptoui64_sse2(double) "target-features"="-sse3"
+declare double @sitofp64_sse2(i64) "target-features"="-sse3"
+declare double @uitofp64_sse2(i64) "target-features"="-sse3"
+declare i64 @roundtrip_u64(i64) "target-features"="+sse3"
+declare i64 @roundtrip_i64(i64) "target-features"="+sse3"
+}
+g = import generic
+x = import x86
+func @fptosi16_sse3 {
+  attributes "target-features"="+sse3"
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %v:llvm<x86_fp80> = g.fpext %x
+    %r:i32<i16> = g.fptosi %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i32<i16>[x.rax]):
+}
+func @fptoui16_sse3 {
+  attributes "target-features"="+sse3"
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %v:llvm<x86_fp80> = g.fpext %x
+    %r:i32<i16> = g.fptoui %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i32<i16>[x.rax]):
+}
+func @sitofp16_sse3 {
+  attributes "target-features"="+sse3"
+  ^entry(%0:state, %x:i32<i16>[x.rdi]):
+    %v:llvm<x86_fp80> = g.sitofp %x
+    %r:llvm<double> = g.fptrunc %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>[x.xmm0]):
+}
+func @uitofp16_sse3 {
+  attributes "target-features"="+sse3"
+  ^entry(%0:state, %x:i32<i16>[x.rdi]):
+    %v:llvm<x86_fp80> = g.uitofp %x
+    %r:llvm<double> = g.fptrunc %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>[x.xmm0]):
+}
+func @fptosi32_sse3 {
+  attributes "target-features"="+sse3"
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %v:llvm<x86_fp80> = g.fpext %x
+    %r:i32 = g.fptosi %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i32[x.rax]):
+}
+func @fptoui32_sse3 {
+  attributes "target-features"="+sse3"
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %v:llvm<x86_fp80> = g.fpext %x
+    %r:i32 = g.fptoui %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i32[x.rax]):
+}
+func @sitofp32_sse3 {
+  attributes "target-features"="+sse3"
+  ^entry(%0:state, %x:i32[x.rdi]):
+    %v:llvm<x86_fp80> = g.sitofp %x
+    %r:llvm<double> = g.fptrunc %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>[x.xmm0]):
+}
+func @uitofp32_sse3 {
+  attributes "target-features"="+sse3"
+  ^entry(%0:state, %x:i32[x.rdi]):
+    %v:llvm<x86_fp80> = g.uitofp %x
+    %r:llvm<double> = g.fptrunc %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>[x.xmm0]):
+}
+func @fptosi64_sse3 {
+  attributes "target-features"="+sse3"
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %v:llvm<x86_fp80> = g.fpext %x
+    %r:i64 = g.fptosi %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i64[x.rax]):
+}
+func @fptoui64_sse3 {
+  attributes "target-features"="+sse3"
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %v:llvm<x86_fp80> = g.fpext %x
+    %r:i64 = g.fptoui %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i64[x.rax]):
+}
+func @sitofp64_sse3 {
+  attributes "target-features"="+sse3"
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %v:llvm<x86_fp80> = g.sitofp %x
+    %r:llvm<double> = g.fptrunc %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>[x.xmm0]):
+}
+func @uitofp64_sse3 {
+  attributes "target-features"="+sse3"
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %v:llvm<x86_fp80> = g.uitofp %x
+    %r:llvm<double> = g.fptrunc %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>[x.xmm0]):
+}
+func @fptosi16_sse2 {
+  attributes "target-features"="-sse3"
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %v:llvm<x86_fp80> = g.fpext %x
+    %r:i32<i16> = g.fptosi %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i32<i16>[x.rax]):
+}
+func @fptoui16_sse2 {
+  attributes "target-features"="-sse3"
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %v:llvm<x86_fp80> = g.fpext %x
+    %r:i32<i16> = g.fptoui %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i32<i16>[x.rax]):
+}
+func @sitofp16_sse2 {
+  attributes "target-features"="-sse3"
+  ^entry(%0:state, %x:i32<i16>[x.rdi]):
+    %v:llvm<x86_fp80> = g.sitofp %x
+    %r:llvm<double> = g.fptrunc %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>[x.xmm0]):
+}
+func @uitofp16_sse2 {
+  attributes "target-features"="-sse3"
+  ^entry(%0:state, %x:i32<i16>[x.rdi]):
+    %v:llvm<x86_fp80> = g.uitofp %x
+    %r:llvm<double> = g.fptrunc %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>[x.xmm0]):
+}
+func @fptosi32_sse2 {
+  attributes "target-features"="-sse3"
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %v:llvm<x86_fp80> = g.fpext %x
+    %r:i32 = g.fptosi %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i32[x.rax]):
+}
+func @fptoui32_sse2 {
+  attributes "target-features"="-sse3"
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %v:llvm<x86_fp80> = g.fpext %x
+    %r:i32 = g.fptoui %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i32[x.rax]):
+}
+func @sitofp32_sse2 {
+  attributes "target-features"="-sse3"
+  ^entry(%0:state, %x:i32[x.rdi]):
+    %v:llvm<x86_fp80> = g.sitofp %x
+    %r:llvm<double> = g.fptrunc %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>[x.xmm0]):
+}
+func @uitofp32_sse2 {
+  attributes "target-features"="-sse3"
+  ^entry(%0:state, %x:i32[x.rdi]):
+    %v:llvm<x86_fp80> = g.uitofp %x
+    %r:llvm<double> = g.fptrunc %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>[x.xmm0]):
+}
+func @fptosi64_sse2 {
+  attributes "target-features"="-sse3"
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %v:llvm<x86_fp80> = g.fpext %x
+    %r:i64 = g.fptosi %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i64[x.rax]):
+}
+func @fptoui64_sse2 {
+  attributes "target-features"="-sse3"
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %v:llvm<x86_fp80> = g.fpext %x
+    %r:i64 = g.fptoui %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i64[x.rax]):
+}
+func @sitofp64_sse2 {
+  attributes "target-features"="-sse3"
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %v:llvm<x86_fp80> = g.sitofp %x
+    %r:llvm<double> = g.fptrunc %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>[x.xmm0]):
+}
+func @uitofp64_sse2 {
+  attributes "target-features"="-sse3"
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %v:llvm<x86_fp80> = g.uitofp %x
+    %r:llvm<double> = g.fptrunc %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>[x.xmm0]):
+}
+func @roundtrip_u64 {
+  attributes "target-features"="+sse3"
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %v:llvm<x86_fp80> = g.uitofp %x
+    %r:i64 = g.fptoui %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i64[x.rax]):
+}
+func @roundtrip_i64 {
+  attributes "target-features"="+sse3"
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %v:llvm<x86_fp80> = g.sitofp %x
+    %r:i64 = g.fptosi %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i64[x.rax]):
+}

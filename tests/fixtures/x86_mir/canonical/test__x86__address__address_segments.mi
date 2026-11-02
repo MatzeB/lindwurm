@@ -1,0 +1,93 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @gs_index {
+  ^entry(%0:state, %p:i64<ptr addrspace(256)>[x.rdi], %i:i64[x.rsi]):
+    %1:i64 = g.iconst [4]
+    %2:i64 = g.mul %i, %1
+    %q:i64<ptr addrspace(256)> = g.ptr_add %p, %2
+    %v:i32, %3:state = g.load %q, %0
+    g.return
+    > ^exit %3, %v
+  ^exit(%4:state, %5:i32[x.rax]):
+}
+func @fs_offset {
+  ^entry(%0:state, %p:i64<ptr addrspace(257)>[x.rdi], %v:i32[x.rsi]):
+    %1:i64 = g.iconst [4]
+    %2:i64 = g.iconst [16]
+    %q:i64<ptr addrspace(257)> = g.ptr_add %p, %2
+    %3:state = g.store %v, %q, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+func @fs_absolute {
+  ^entry(%0:state):
+    %1:i64<ptr addrspace(257)> = g.inttoptr %3
+    %v:i64, %2:state = g.load %1, %0
+    %3:i64 = g.iconst [40]
+    g.return
+    > ^exit %2, %v
+  ^exit(%4:state, %5:i64[x.rax]):
+}
+func @ss_load {
+  ^entry(%0:state, %p:i64<ptr addrspace(258)>[x.rdi]):
+    %v:i32, %1:state = g.load %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+func @gs_increment {
+  ^entry(%0:state, %p:i64<ptr addrspace(256)>[x.rdi]):
+    %1:i32 = g.iconst [1]
+    %v:i32, %2:state = g.load %p, %0
+    %w:i32 = g.add %v, %1
+    %3:state = g.store %w, %p, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+func @gs_compare {
+  ^entry(%0:state, %p:i64<ptr addrspace(256)>[x.rdi], %x:i32[x.rsi]):
+    %v:i32, %1:state = g.load %p, %0
+    %c:i32<i1> = g.icmp [pred=$g.eq] %v, %x
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+func @gs_vector {
+  ^entry(%0:state, %p:i64<ptr addrspace(256)>[x.rdi], %q:i64<ptr addrspace(256)>[x.rsi]):
+    %v:llvm<<4 x i32>>, %1:state = g.load %p, %0
+    %2:state = g.store %v, %q, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @gs_global {
+  ^entry(%0:state):
+    %local:i64<ptr addrspace(256)> = g.global [ptr addrspace(256) @local, dso_local=true]
+    %v:i32, %1:state = g.load %local, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+func @gs_cast {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %g:i64<ptr> = g.global [@g]
+    %q:i64<ptr addrspace(256)> = g.addr_space_cast %g
+    %v:i32, %1:state = g.load %q, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+func @gs_address {
+  ^entry(%0:state, %p:i64<ptr addrspace(256)>[x.rdi], %i:i64[x.rsi]):
+    %1:i64 = g.iconst [4]
+    %2:i64 = g.mul %i, %1
+    %q:i64<ptr addrspace(256)> = g.ptr_add %p, %2
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:i64<ptr addrspace(256)>[x.rax]):
+}

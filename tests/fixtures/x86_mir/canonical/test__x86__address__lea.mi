@@ -1,0 +1,60 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @add_rr {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
+    %r:i32 = g.add %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i32[x.rax]):
+}
+func @add_imm {
+  ^entry(%0:state, %a:i32[x.rdi]):
+    %1:i32 = g.iconst [7]
+    %r:i32 = g.add %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+func @sub_imm {
+  ^entry(%0:state, %a:i32[x.rdi]):
+    %1:i32 = g.iconst [7]
+    %r:i32 = g.sub %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+func @add_self {
+  ^entry(%0:state, %a:i32[x.rdi]):
+    %r:i32 = g.add %a, %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i32[x.rax]):
+}
+func @add_keeps_input {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
+    %1:i32 = g.iconst [1]
+    %r:i32 = g.add %a, %b
+    %s:i32 = g.lshr %r, %1
+    %t:i32 = g.sub %s, %a
+    g.return
+    > ^exit %0, %t
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+func @sub_flags_shared {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
+    %1:i32 = g.iconst [7]
+    %r:i32 = g.sub %a, %1
+    %c:i32<i1> = g.icmp [pred=$g.eq] %a, %1
+    g.br %c
+    > ^yes %0
+    > ^no %0
+  ^yes(%2:state):
+    g.return
+    > ^exit %2, %r
+  ^no(%3:state):
+    g.return
+    > ^exit %3, %b
+  ^exit(%4:state, %5:i32[x.rax]):
+}

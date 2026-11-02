@@ -1,0 +1,25 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @inner_bound scheduled {
+  ^entry(%s:state, %sp:x.rsp, %v0:x.rax, %v1:x.rcx, %v2:x.rdx, %v3:x.rbx, %v4:x.rbp, %v5:x.rsi, %v6:x.rdi, %v7:x.r8, %v8:x.r9, %v9:x.r10, %v10:x.r11, %v11:x.r12, %v12:x.r13, %v13:x.r14, %v14:x.r15):
+    %frame:state = g.frame_setup %s:state
+    %replacement:x.rax = x.MOV64ri [42]
+    %zero:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.JMP_1
+    > ^loop %s, %zero
+  ^loop(%state:state, %index:x.gr64):
+    %next:x.gr64 = x.LEA64r [1(#0)] %index:x.gr64
+    %flags:x.eflags = x.CMP64rr %v0:x.gr64, %next:x.gr64
+    x.JCC_1 [$x.above, probabilities=(0x7c000000, 0x04000000)] %flags:x.eflags
+    > ^back
+    > ^done
+  ^back:
+    x.JMP_1
+    > ^loop %state, %next
+  ^done:
+    x.RET64
+    > ^exit %state, %sp, %replacement, %v1, %v2, %v3, %v4, %v5, %v6, %v7, %v8, %v9, %v10, %v11, %v12, %v13, %v14
+  ^exit(%out_state:state, %out_sp:x.rsp, %out0:x.rax, %out1:x.rcx, %out2:x.rdx, %out3:x.rbx, %out4:x.rbp, %out5:x.rsi, %out6:x.rdi, %out7:x.r8, %out8:x.r9, %out9:x.r10, %out10:x.r11, %out11:x.r12, %out12:x.r13, %out13:x.r14, %out14:x.r15):
+}

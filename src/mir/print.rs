@@ -43,26 +43,115 @@ pub(super) fn format_data(value: &DataValue) -> String {
         ),
     }
 }
-/// Whether the function has an operation of the x86 dialect.
-fn uses_x86(context: &Context, function: &MIFunction) -> bool {
-    let fixed = |ty: &Type| matches!(ty, Type::Fixed(..) | Type::Register(_) | Type::Class(_));
-    function.blocks(context).iter().any(|&b| {
-        context.block(b).arguments().iter().any(|&a| fixed(&context.value(a).ty))
-            || context.block(b).operations().iter().any(|&o| {
-                let op = context.operation(o);
-                super::x86_ops::X86Op::from_id(op.name).is_some()
-                    || op.results().iter().any(|&r| fixed(&context.value(r).ty))
-                    || op
-                        .properties::<OperationProperties>()
-                        .is_some_and(|p| p.operand_constraints.iter().flatten().any(fixed))
-            })
-    })
+/// The dialects a function uses: (generic, x86). x86 is used by its operations, by operands
+/// constrained to a fixed register and by values in a fixed or an assigned register (Python's
+/// `function_dialects`).
+fn function_dialects(context: &Context, function: &MIFunction) -> (bool, bool) {
+    let in_register = |ty: &Type| match ty {
+        Type::Fixed(..) | Type::Register(_) => true,
+        Type::Class(class) => class.assigned.is_some(),
+        _ => false,
+    };
+    let (mut generic, mut x86) = (false, false);
+    for &b in function.blocks(context) {
+        let block = context.block(b);
+        x86 |= block.arguments().iter().any(|&a| in_register(&context.value(a).ty));
+        for &o in block.operations() {
+            let op = context.operation(o);
+            if GenericOp::from_id(op.name).is_some() {
+                generic = true;
+            } else {
+                x86 = true;
+            }
+            x86 |= op.results().iter().any(|&r| in_register(&context.value(r).ty));
+            x86 |= op.properties::<OperationProperties>().is_some_and(|p| {
+                p.operand_constraints.iter().flatten().any(|t| matches!(t, Type::Register(_)))
+            });
+        }
+    }
+    (generic, x86)
+}
+/// A symbol, relocation and offset as the assembler would write them (Python's
+/// `_constant_address_str`).
+fn format_constant_address(address: &crate::x86::operands::ConstantAddress) -> String {
+    use crate::x86::operands::{AddressTarget, Relocation};
+    let mut show_relocation = address.relocation != Relocation::Absolute;
+    let mut result = match &address.target {
+        AddressTarget::Symbol(name) => format!("@{}", quote_symbol(name)),
+        AddressTarget::FrameSlot(name) => {
+            // The name already says this is a frame slot.
+            show_relocation = address.relocation != Relocation::StackAddress;
+            quote_name(name)
+        }
+        AddressTarget::JumpTable(table) => format!("jt({table})"),
+        AddressTarget::None => String::new(),
+    };
+    if show_relocation {
+        write!(result, "@{}", address.relocation.name()).unwrap();
+    }
+    if result.is_empty() {
+        write!(result, "{}", address.offset).unwrap();
+    } else if address.offset != 0 {
+        write!(result, " {:+}", address.offset).unwrap();
+    }
+    result
+}
+/// An addressing mode in AT&T layout; base and index are operand indices (`#1`).
+fn format_address(address: &crate::x86::operands::AddressProps) -> String {
+    let mut result = address.address.as_ref().map(format_constant_address).unwrap_or_default();
+    if let Some(segment) = address.segment {
+        let constant = if result.is_empty() { "0".to_string() } else { result };
+        result = format!("$x.segment.{}:{constant}", segment.name());
+    }
+    if address.base < 0 && address.index < 0 {
+        return if result.is_empty() { "()".into() } else { result };
+    }
+    result.push('(');
+    if address.base >= 0 {
+        write!(result, "#{}", address.base).unwrap();
+    }
+    if address.index >= 0 {
+        write!(result, ",#{}", address.index).unwrap();
+        if address.scale > 0 {
+            write!(result, ",{}", 1u32 << address.scale).unwrap();
+        }
+    }
+    result.push(')');
+    result
+}
+fn format_machine_value(value: &crate::x86::operands::PropValue) -> String {
+    use crate::x86::operands::PropValue;
+    match value {
+        PropValue::Int(n) => n.to_string(),
+        PropValue::Address(address) => format_constant_address(address),
+        PropValue::Mem(address) => format_address(address),
+        PropValue::Cond(code) => match code.name() {
+            Some(name) => format!("$x.{name}"),
+            None => format!("$x.{:#x}", code.0),
+        },
+        PropValue::Clobbers(units) => {
+            let mut digits = String::new();
+            for limb in units.0.iter().rev() {
+                if digits.is_empty() {
+                    if *limb != 0 {
+                        write!(digits, "{limb:x}").unwrap();
+                    }
+                } else {
+                    write!(digits, "{limb:016x}").unwrap();
+                }
+            }
+            format!("0x{}", if digits.is_empty() { "0" } else { &digits })
+        }
+    }
 }
 /// The `[...]` entries of an operation, as Python's generic printer writes them.
 fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -> Vec<String> {
     use generic::{GenericProps, SPECIAL_CALLS};
     let op = context.operation(o);
     let Some(generic_op) = GenericOp::from_id(op.name) else {
+        if super::x86_instructions::instruction_of(context, op.name).is_some() {
+            return p.machine.iter().map(format_machine_value).collect();
+        }
         // x86 preparation operations: no attributes, or keyed ones in key order.
         return match &p.generic {
             GenericProps::LlvmSource(source) => source
@@ -110,8 +199,11 @@ fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -
                     .map(|(k, v)| format!("{k}={}", format_data(v))),
             );
         }
-        GenericProps::Arbitrary(arbitrary) if arbitrary.register_class.is_none() => {
-            return vec!["state".into()];
+        GenericProps::Arbitrary(arbitrary) => {
+            return vec![match arbitrary.register_class {
+                None => "state".into(),
+                Some(class) => format!("x.{}", class.text_name()),
+            }];
         }
         generic => {
             let mut fields = generic.to_attributes();
@@ -361,6 +453,9 @@ pub fn print_function(context: &Context, function: &MIFunction) -> String {
             if slot.does_not_escape {
                 out.push_str(", does_not_escape=true");
             }
+            if slot.lifetime_scoped {
+                out.push_str(", lifetime_scoped=true");
+            }
             match slot.model {
                 StackModel::Opaque => {}
                 StackModel::DirectAccesses => out.push_str(", model=direct"),
@@ -374,6 +469,9 @@ pub fn print_function(context: &Context, function: &MIFunction) -> String {
             }
             if let Some(n) = slot.offset {
                 write!(out, ", offset={n}").unwrap();
+            }
+            if let Some(register) = slot.pushed {
+                write!(out, ", pushed=$x.{}", register.text_name()).unwrap();
             }
             out.push('\n');
         }
@@ -426,14 +524,12 @@ pub fn print_file(module: &Module) -> String {
         }
         out.push_str("}\n");
     }
-    if module.functions.iter().any(|f| {
-        f.blocks(&module.context)
-            .iter()
-            .any(|&b| !module.context.block(b).operations().is_empty())
-    }) {
+    let dialects: Vec<_> =
+        module.functions.iter().map(|f| function_dialects(&module.context, f)).collect();
+    if dialects.iter().any(|d| d.0) {
         out.push_str("g = import generic\n");
     }
-    if module.functions.iter().any(|f| uses_x86(&module.context, f)) {
+    if dialects.iter().any(|d| d.1) {
         out.push_str("x = import x86\n");
     }
     for f in &module.functions {
@@ -672,15 +768,12 @@ impl FilePrinter {
                 out.push_str("}\n");
             }
         }
-        let has_operations = function
-            .blocks(&module.context)
-            .iter()
-            .any(|&b| !module.context.block(b).operations().is_empty());
-        if has_operations && !self.imported {
+        let (generic, x86) = function_dialects(&module.context, function);
+        if generic && !self.imported {
             out.push_str("g = import generic\n");
             self.imported = true;
         }
-        if !self.x86_imported && uses_x86(&module.context, function) {
+        if !self.x86_imported && x86 {
             out.push_str("x = import x86\n");
             self.x86_imported = true;
         }

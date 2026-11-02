@@ -31,6 +31,7 @@ impl MIFunction {
             scheduled: self.properties.contains(&FunctionProperty::Scheduled),
             ..Default::default()
         };
+        let registers_assigned = self.properties.contains(&FunctionProperty::RegistersAssigned);
         let mut errors = c.verify_region(self.body, options);
         let mut labels = HashSet::default();
         let mut names = HashSet::default();
@@ -86,6 +87,22 @@ impl MIFunction {
             for &e in block.outgoing() {
                 let edge = c.edge(e);
                 for (&operand, &arg) in edge.operands().iter().zip(c.block(edge.dest).arguments()) {
+                    let machine = |ty: &Type| matches!(ty, Type::Register(_) | Type::Class(_));
+                    let operand_machine = c.operand(operand).value.is_some_and(|v| machine(&c.value(v).ty));
+                    if machine(&c.value(arg).ty)
+                        || (operand_machine && matches!(c.value(arg).ty, Type::Fixed(..)))
+                    {
+                        if let Some(v) = c.operand(operand).value
+                            && let Err(message) = super::verify_machine::check_edge(
+                                &c.value(arg).ty,
+                                &c.value(v).ty,
+                                registers_assigned,
+                            )
+                        {
+                            report(&mut errors, &ctx, message);
+                        }
+                        continue;
+                    }
                     if let Some(v) = c.operand(operand).value
                         && c.value(v).ty.unconstrained() != c.value(arg).ty.unconstrained()
                         // Legalized carriers may be wider than the argument they feed (ABI extensions).
@@ -104,6 +121,18 @@ impl MIFunction {
                 let op = c.operation(o);
                 let ctx = crate::ir::LazyStr::new(|| format!("{ctx}, g.{}", c.op_name(op.name).name));
                 let Some(generic_op) = GenericOp::from_id(op.name) else {
+                    if let Some(opcode) = super::x86_instructions::instruction_of(c, op.name) {
+                        let location = || ctx.to_string();
+                        super::verify_machine::MachineCheck {
+                            context: c,
+                            function: self,
+                            registers_assigned,
+                            errors: &mut errors,
+                            location: &location,
+                        }
+                        .check_operation(op, opcode, block.outgoing().len());
+                        continue;
+                    }
                     if super::x86_ops::X86Op::from_id(op.name).is_none() {
                         report(&mut errors, &ctx, "only generic and x86 operations are supported");
                     }

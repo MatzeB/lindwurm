@@ -1,0 +1,119 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p:64:64-i64:64-n8:16:32:64-S128"
+data {
+declare i64 @disjoint(i64, i64)
+declare i64 @overlap(i64, i64)
+declare i64 @partial_extent(i64, i64)
+declare void @unused()
+declare i64 @regions(i1, i32)
+}
+g = import generic
+x = import x86
+func @disjoint scheduled registers_assigned {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state = g.frame_setup %0:state
+    %11:state, %12:contents(a) = x.LIFETIME_START [a] %0:state, %10:state
+    %13:state, %14:contents(a) = x.MOV64mr [a] %11:state, %1:x.gr64, %10:state, %12:contents(a)
+    %15:state, %16:x.gr64[x.rax] = x.MOV64rm [a] %13:state, %10:state, %14:contents(a)
+    %17:state, %18:contents(a) = x.LIFETIME_END [a] %15:state, %10:state
+    %19:state, %20:contents(b) = x.LIFETIME_START [b] %17:state, %10:state
+    %21:state, %22:contents(b) = x.MOV64mr [b] %19:state, %2:x.gr64, %10:state, %20:contents(b)
+    %23:state, %24:x.gr64[x.rcx] = x.MOV64rm [b] %21:state, %10:state, %22:contents(b)
+    %25:x.gr64[x.rax], %26:x.eflags = x.ADD64rr %16:x.gr64, %24:x.gr64
+    %27:state, %28:contents(b) = x.LIFETIME_END [b] %23:state, %10:state
+    x.RET64
+    > ^exit %27, %25, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%29:state, %30:x.rax, %31:x.rsp, %32:x.rbx, %33:x.rbp, %34:x.r12, %35:x.r13, %36:x.r14, %37:x.r15):
+  frame {
+    a: size=16, align=16, does_not_escape=true, model=ssa
+    b: size=16, align=16, does_not_escape=true, model=ssa
+  }
+}
+func @overlap scheduled registers_assigned {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state = g.frame_setup %0:state
+    %11:state, %12:contents(a) = x.LIFETIME_START [a] %0:state, %10:state
+    %13:state, %14:contents(b) = x.LIFETIME_START [b] %11:state, %10:state
+    %15:state, %16:contents(a) = x.MOV64mr [a] %13:state, %1:x.gr64, %10:state, %12:contents(a)
+    %17:state, %18:contents(b) = x.MOV64mr [b] %15:state, %2:x.gr64, %10:state, %14:contents(b)
+    %19:state, %20:x.gr64[x.rax] = x.MOV64rm [a] %17:state, %10:state, %16:contents(a)
+    %21:state, %22:x.gr64[x.rcx] = x.MOV64rm [b] %19:state, %10:state, %18:contents(b)
+    %23:x.gr64[x.rax], %24:x.eflags = x.ADD64rr %20:x.gr64, %22:x.gr64
+    %25:state, %26:contents(a) = x.LIFETIME_END [a] %21:state, %10:state
+    %27:state, %28:contents(b) = x.LIFETIME_END [b] %25:state, %10:state
+    x.RET64
+    > ^exit %27, %23, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%29:state, %30:x.rax, %31:x.rsp, %32:x.rbx, %33:x.rbp, %34:x.r12, %35:x.r13, %36:x.r14, %37:x.r15):
+  frame {
+    a: size=16, align=16, does_not_escape=true, model=ssa
+    b: size=16, align=16, does_not_escape=true, model=ssa
+  }
+}
+func @partial_extent scheduled registers_assigned {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15, %10:contents(a), %11:contents(b)):
+    %12:state = g.frame_setup %0:state
+    %13:state, %14:contents(a) = x.MOV64mr [a] %0:state, %1:x.gr64, %12:state, %10:contents(a)
+    %15:state, %16:x.gr64[x.rax] = x.MOV64rm [a] %13:state, %12:state, %14:contents(a)
+    %17:state, %18:contents(b) = x.MOV64mr [b] %15:state, %2:x.gr64, %12:state, %11:contents(b)
+    %19:state, %20:x.gr64[x.rcx] = x.MOV64rm [b] %17:state, %12:state, %18:contents(b)
+    %21:x.gr64[x.rax], %22:x.eflags = x.ADD64rr %16:x.gr64, %20:x.gr64
+    x.RET64
+    > ^exit %19, %21, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%23:state, %24:x.rax, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
+  frame {
+    a: size=16, align=16, does_not_escape=true, model=ssa
+    b: size=16, align=16, does_not_escape=true, model=ssa
+  }
+}
+func @unused scheduled registers_assigned {
+  ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+    %8:state = g.frame_setup %0:state
+    x.RET64
+    > ^exit %0, %1, %2, %3, %4, %5, %6, %7
+  ^exit(%9:state, %10:x.rsp, %11:x.rbx, %12:x.rbp, %13:x.r12, %14:x.r13, %15:x.r14, %16:x.r15):
+}
+func @regions scheduled registers_assigned {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state = g.frame_setup %0:state
+    %11:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
+    %12:x.gr64<sub_32bit>[x.rcx] = x.MOV32ri [0]
+    x.JMP_1
+    > ^loop %0, %12, %11, %1, %2
+  ^exit.0(%13:state):
+    x.RET64
+    > ^exit %13, %16, %3, %4, %5, %6, %7, %8, %9
+  ^join(%14:state, %15:x.gr64[x.rdx]):
+    %16:x.gr64[x.rax] = x.LEA64r [(#0,#1)] %21:x.gr64, %15:x.gr64
+    %17:x.gr64<sub_32bit>[x.rcx] = x.LEA64_32r [1(#0)] %20:x.gr64
+    %18:x.eflags = x.CMP32rr %17:x.gr64<sub_32bit>, %23:x.gr64<sub_32bit>
+    x.JCC_1 [$x.below, probabilities=(0x7c000000, 0x04000000)] %18:x.eflags
+    > ^join_loop
+    > ^exit.0 %14
+  ^join_loop:
+    x.JMP_1
+    > ^loop %14, %17, %16, %22, %23
+  ^loop(%19:state, %20:x.gr64[x.rcx], %21:x.gr64[x.rax], %22:x.gr64[x.rdi], %23:x.gr64[x.rsi]):
+    %24:x.eflags = x.TEST8ri [1] %22:x.gr64<sub_8bit>
+    x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %24:x.eflags
+    > ^left %19
+    > ^right %19
+  ^left(%25:state):
+    %26:state, %27:contents(a) = x.LIFETIME_START [a] %25:state, %10:state
+    %28:state, %29:contents(a) = x.MOV64mi32 [a, 11] %26:state, %10:state, %27:contents(a)
+    %30:state, %31:x.gr64[x.rdx] = x.MOV64rm [a] %28:state, %10:state, %29:contents(a)
+    %32:state, %33:contents(a) = x.LIFETIME_END [a] %30:state, %10:state
+    x.JMP_1
+    > ^join %32, %31
+  ^right(%34:state):
+    %35:state, %36:contents(b) = x.LIFETIME_START [b] %34:state, %10:state
+    %37:state, %38:contents(b) = x.MOV64mi32 [b, 13] %35:state, %10:state, %36:contents(b)
+    %39:state, %40:x.gr64[x.rdx] = x.MOV64rm [b] %37:state, %10:state, %38:contents(b)
+    %41:state, %42:contents(b) = x.LIFETIME_END [b] %39:state, %10:state
+    x.JMP_1
+    > ^join %41, %40
+  ^exit(%43:state, %44:x.rax, %45:x.rsp, %46:x.rbx, %47:x.rbp, %48:x.r12, %49:x.r13, %50:x.r14, %51:x.r15):
+  frame {
+    a: size=16, align=16, does_not_escape=true, model=ssa
+    b: size=16, align=16, does_not_escape=true, model=ssa
+  }
+}

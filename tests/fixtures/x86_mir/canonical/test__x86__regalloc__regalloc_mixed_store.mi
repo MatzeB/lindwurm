@@ -1,0 +1,79 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @grow()
+declare i64 @mixed(ptr, i32, i64, i64, i1, ptr, i64, ptr)
+}
+g = import generic
+x = import x86
+func @mixed scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.r9, %7:x.rsp, %8:x.rbx, %9:x.rbp, %10:x.r12, %11:x.r13, %12:x.r14, %13:x.r15):
+    %14:state = g.frame_setup %0:state
+    %15:state, %16:x.gr64 = x.MOV64rm [stack] %0:state, %14:state
+    %17:state, %18:x.gr64 = x.MOV64rm [stack.0] %15:state, %14:state
+    %19:x.eflags = x.TEST8ri [1] %5:x.gr64<sub_8bit>
+    x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %19:x.eflags
+    > ^entry_grown
+    > ^grow %17
+  ^entry_grown:
+    x.JMP_1
+    > ^grown %17
+  ^read(%20:state):
+    %21:x.gr64 = x.LEA64r [(#0,#1)] %6:x.gr64, %16:x.gr64
+    %22:x.gr64, %23:x.eflags = x.OR64rr %35:x.gr64, %21:x.gr64
+    %24:x.gr64, %25:x.eflags = x.SHR64ri [4] %22:x.gr64
+    %26:x.gr64, %27:x.eflags = x.SHL64ri [4] %24:x.gr64
+    %28:state, %29:x.gr64 = x.MOV64rm [(#1,#2)] %20:state, %18:x.gr64, %26:x.gr64
+    x.RET64
+    > ^exit %28, %29, %7, %8, %9, %10, %11, %12, %13
+  ^done(%30:state):
+    x.RET64
+    > ^exit %30, %35, %7, %8, %9, %10, %11, %12, %13
+  ^record(%31:state):
+    %32:state = x.MOV64mr [()] %31:state, %1:x.gr64
+    %33:state = x.MOV32mr [()] %32:state, %2:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %33, %35, %7, %8, %9, %10, %11, %12, %13
+  ^grown(%34:state):
+    %35:x.gr64<sub_32bit> = x.MOV32ri [0]
+    %36:x.eflags = x.TEST8ri [1] %5:x.gr64<sub_8bit>
+    x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %36:x.eflags
+    > ^done %34
+    > ^find %34
+  ^find(%37:state):
+    %38:x.eflags = x.TEST8ri [1] %5:x.gr64<sub_8bit>
+    x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %38:x.eflags
+    > ^find_record
+    > ^loop.preheader %37
+  ^find_record:
+    x.JMP_1
+    > ^record %37
+  ^exit.0(%39:state):
+    %40:x.eflags = x.TEST8ri [1] %5:x.gr64<sub_8bit>
+    x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %40:x.eflags
+    > ^exit.0_record
+    > ^read %39
+  ^exit.0_record:
+    x.JMP_1
+    > ^record %39
+  ^grow(%41:state):
+    %42:state = x.CALL64pcrel32 [@grow@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %41:state, %14:state
+    x.JMP_1
+    > ^grown %42
+  ^loop(%43:state, %44:x.gr64):
+    %45:x.eflags = x.CMP64rr %44:x.gr64, %4:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %45:x.eflags
+    > ^exit.0 %43
+    > ^loop_loop
+  ^loop_loop:
+    x.JMP_1
+    > ^loop %43, %3
+  ^loop.preheader(%46:state):
+    x.JMP_1
+    > ^loop %46, %35
+  ^exit(%47:state, %48:x.rax, %49:x.rsp, %50:x.rbx, %51:x.rbp, %52:x.r12, %53:x.r13, %54:x.r14, %55:x.r15):
+  frame {
+    stack: size=8, align=8, incoming=8
+    stack.0: size=8, align=8, incoming=16
+  }
+}

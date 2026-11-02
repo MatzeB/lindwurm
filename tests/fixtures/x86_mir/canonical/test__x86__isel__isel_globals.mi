@@ -1,0 +1,47 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @_get_self {
+  ^entry(%0:state):
+    %_get_self:i64<ptr> = g.global [@_get_self]
+    g.return
+    > ^exit %0, %_get_self
+  ^exit(%1:state, %2:i64<ptr>[x.rax]):
+}
+func @_get_ptr {
+  ^entry(%0:state):
+    %_g_var:i64<ptr> = g.global [@_g_var]
+    g.return
+    > ^exit %0, %_g_var
+  ^exit(%1:state, %2:i64<ptr>[x.rax]):
+}
+func @_get_a {
+  ^entry(%0:state, %a:i64[x.rdi]):
+    %_g_array:i64<ptr> = g.global [@_g_array]
+    %1:i64 = g.iconst [2]
+    %2:i64 = g.mul %a, %1
+    %addr:i64<ptr> = g.ptr_add %_g_array, %2
+    %val:i64, %3:state = g.load %addr, %0
+    g.return
+    > ^exit %3, %val
+  ^exit(%4:state, %5:i64[x.rax]):
+}
+func @_get_local_ptr {
+  ^entry(%0:state):
+    %_g_local:i64<ptr> = g.global [@_g_local, dso_local=true]
+    g.return
+    > ^exit %0, %_g_local
+  ^exit(%1:state, %2:i64<ptr>[x.rax]):
+}
+func @_get_local {
+  ^entry(%0:state, %a:i64[x.rdi]):
+    %_g_local:i64<ptr> = g.global [@_g_local, dso_local=true]
+    %1:i64 = g.iconst [4]
+    %2:i64 = g.mul %a, %1
+    %addr:i64<ptr> = g.ptr_add %_g_local, %2
+    %val:i32, %3:state = g.load %addr, %0
+    g.return
+    > ^exit %3, %val
+  ^exit(%4:state, %5:i32[x.rax]):
+}

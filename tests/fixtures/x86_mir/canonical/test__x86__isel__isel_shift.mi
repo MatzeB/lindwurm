@@ -1,0 +1,94 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @_shl_7 {
+  ^entry(%0:state, %a:i32[x.rdi]):
+    %1:i32 = g.iconst [7]
+    %res:i32 = g.shl %a, %1
+    g.return
+    > ^exit %0, %res
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+func @_shl {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
+    %res:i32 = g.shl %a, %b
+    g.return
+    > ^exit %0, %res
+  ^exit(%1:state, %2:i32[x.rax]):
+}
+func @_ashr_7 {
+  ^entry(%0:state, %a:i32[x.rdi]):
+    %1:i32 = g.iconst [7]
+    %res:i32 = g.ashr %a, %1
+    g.return
+    > ^exit %0, %res
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+func @_ashr {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
+    %res:i32 = g.ashr %a, %b
+    g.return
+    > ^exit %0, %res
+  ^exit(%1:state, %2:i32[x.rax]):
+}
+func @_lshr_7 {
+  ^entry(%0:state, %a:i32[x.rdi]):
+    %1:i32 = g.iconst [7]
+    %res:i32 = g.lshr %a, %1
+    g.return
+    > ^exit %0, %res
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+func @_lshr {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
+    %res:i32 = g.lshr %a, %b
+    g.return
+    > ^exit %0, %res
+  ^exit(%1:state, %2:i32[x.rax]):
+}
+func @_shl64_7 {
+  ^entry(%0:state, %a:i64[x.rdi]):
+    %1:i64 = g.iconst [7]
+    %res:i64 = g.shl %a, %1
+    g.return
+    > ^exit %0, %res
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+func @_shl64 {
+  ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
+    %res:i64 = g.shl %a, %b
+    g.return
+    > ^exit %0, %res
+  ^exit(%1:state, %2:i64[x.rax]):
+}
+func @_ashr64_7 {
+  ^entry(%0:state, %a:i64[x.rdi]):
+    %1:i64 = g.iconst [7]
+    %res:i64 = g.ashr %a, %1
+    g.return
+    > ^exit %0, %res
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+func @_ashr64 {
+  ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
+    %res:i64 = g.ashr %a, %b
+    g.return
+    > ^exit %0, %res
+  ^exit(%1:state, %2:i64[x.rax]):
+}
+func @_lshr64_7 {
+  ^entry(%0:state, %a:i64[x.rdi]):
+    %1:i64 = g.iconst [7]
+    %res:i64 = g.lshr %a, %1
+    g.return
+    > ^exit %0, %res
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+func @_lshr64 {
+  ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
+    %res:i64 = g.lshr %a, %b
+    g.return
+    > ^exit %0, %res
+  ^exit(%1:state, %2:i64[x.rax]):
+}

@@ -129,8 +129,8 @@ pub enum AddressTarget {
     None,
     /// A global symbol (`@name`).
     Symbol(String),
-    /// A frame slot of the function, by index in `MIFunction::stack_objects`.
-    FrameSlot(usize),
+    /// A frame slot of the function, by its name in `MIFunction::stack_objects`.
+    FrameSlot(String),
     /// A jump table of the function, by its number.
     JumpTable(usize),
 }
@@ -170,7 +170,7 @@ impl AddressProps {
 /// The value of one field of an instruction's properties.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PropValue {
-    Int(i64),
+    Int(i128),
     /// An immediate that is the address of a symbol.
     Address(ConstantAddress),
     Mem(AddressProps),

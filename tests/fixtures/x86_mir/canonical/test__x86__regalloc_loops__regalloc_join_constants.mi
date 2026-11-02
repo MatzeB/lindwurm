@@ -1,0 +1,53 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+x = import x86
+func @tree_member scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:x.gr64<sub_32bit> = x.MOV32ri [0]
+    %11:x.eflags = x.TEST64rr %1:x.gr64, %1:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %11:x.eflags
+    > ^entry_bb6
+    > ^.preheader %0
+  ^entry_bb6:
+    x.RET64
+    > ^exit %0, %10, %3, %4, %5, %6, %7, %8, %9
+  ^.preheader(%12:state):
+    %13:x.gr64<sub_32bit> = x.MOV32ri [8]
+    %14:x.gr64<sub_32bit> = x.MOV32ri [16]
+    x.JMP_1
+    > ^bb2 %12, %1
+  ^bb3(%15:state):
+    %16:x.eflags = x.CMP32rr %2:x.gr64<sub_32bit>, %26:x.gr64<sub_32bit>
+    x.JCC_1 [$x.greater, probabilities=(0x7c000000, 0x04000000)] %16:x.eflags
+    > ^bb3_bb4
+    > ^bb3_.loopexit
+  ^bb3_.loopexit:
+    %17:x.gr64<sub_32bit> = x.MOV32ri [1]
+    x.RET64
+    > ^exit %15, %17, %3, %4, %5, %6, %7, %8, %9
+  ^bb3_bb4:
+    x.JMP_1
+    > ^bb4 %15, %14
+  ^bb4(%18:state, %19:x.gr64):
+    %20:state, %21:x.gr64 = x.MOV64rm [(#1,#2)] %18:state, %24:x.gr64, %19:x.gr64
+    %22:x.eflags = x.TEST64rr %21:x.gr64, %21:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %22:x.eflags
+    > ^bb4_.loopexit
+    > ^bb4_bb2
+  ^bb4_bb2:
+    x.JMP_1
+    > ^bb2 %20, %21
+  ^bb4_.loopexit:
+    x.RET64
+    > ^exit %20, %10, %3, %4, %5, %6, %7, %8, %9
+  ^bb2(%23:state, %24:x.gr64):
+    %25:state, %26:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %23:state, %24:x.gr64
+    %27:x.eflags = x.CMP32rr %2:x.gr64<sub_32bit>, %26:x.gr64<sub_32bit>
+    x.JCC_1 [$x.less, probabilities=(0x40000000, 0x40000000)] %27:x.eflags
+    > ^bb2_bb4
+    > ^bb3 %25
+  ^bb2_bb4:
+    x.JMP_1
+    > ^bb4 %25, %13
+  ^exit(%28:state, %29:x.rax, %30:x.rsp, %31:x.rbx, %32:x.rbp, %33:x.r12, %34:x.r13, %35:x.r14, %36:x.r15):
+}

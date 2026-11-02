@@ -1,0 +1,147 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+%struct.buffer = type { ptr, ptr, i32 }
+}
+g = import generic
+x = import x86
+func @pass scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.rsp, %7:x.rbx, %8:x.rbp, %9:x.r12, %10:x.r13, %11:x.r14, %12:x.r15):
+    %13:state = g.arbitrary [state]
+    %14:state = g.frame_setup %0:state
+    %15:x.gr64<sub_32bit> = x.MOV32ri [0]
+    %16:state = x.CALL64pcrel32 [@start@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %15:x.rax<sub_8bit>, %14:state
+    %17:x.eflags = x.TEST8rr %15:x.gr64<sub_8bit>, %15:x.gr64<sub_8bit>
+    x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %17:x.eflags
+    > ^entry_record
+    > ^done %16
+  ^entry_record:
+    %18:x.gr64<sub_32bit>, %19:x.eflags = x.SAR32ri [0] %15:x.gr64<sub_32bit>
+    %20:x.gr64<sub_32bit> = x.MOV32ri [68]
+    x.JMP_1
+    > ^record %16
+  ^finish(%21:state):
+    %22:state, %23:x.gr64<sub_32bit> = x.MOV32rm [count] %21:state, %14:state
+    x.RET64
+    > ^exit %22, %23, %6, %7, %8, %9, %10, %11, %12
+  ^text_end(%24:state):
+    %25:state, %26:x.gr64<sub_32bit> = x.MOVZX32rm8 [flag] %24:state, %14:state
+    x.RET64
+    > ^exit %25, %15, %6, %7, %8, %9, %10, %11, %12
+  ^end(%27:state):
+    %28:state, %29:x.gr64 = x.MOV64rm [@buffer@GOTPCREL] %13:state
+    %30:state = x.CALL64pcrel32 [@flush@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %27:state, %29:x.rdi, %15:x.rsi, %15:x.rdx, %15:x.rax<sub_8bit>, %14:state
+    %31:state, %32:x.gr64 = x.MOV64rm [@main_routine@GOTPCREL] %13:state
+    %33:state, %34:x.rax = x.CALL64pcrel32 [@lookup@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %30:state, %32:x.rdi, %15:x.rsi, %14:state
+    x.RET64
+    > ^exit %33, %15, %6, %7, %8, %9, %10, %11, %12
+  ^done(%35:state):
+    x.RET64
+    > ^exit %35, %15, %6, %7, %8, %9, %10, %11, %12
+  ^record(%36:state):
+    %37:x.eflags = x.CMP32ri [69] %18:x.gr64<sub_32bit>
+    x.JCC_1 [$x.less, probabilities=(0x3e800000, 0x41800000)] %37:x.eflags
+    > ^switch11 %36
+    > ^switch12 %36
+  ^switch16(%38:state):
+    x.JMP_1
+    > ^finish %38
+  ^switch18(%39:state):
+    x.JMP_1
+    > ^finish %39
+  ^switch24(%40:state):
+    x.JMP_1
+    > ^finish %40
+  ^switch28(%41:state):
+    x.JMP_1
+    > ^finish %41
+  ^switch13(%42:state):
+    %43:x.eflags = x.TEST32rr %18:x.gr64<sub_32bit>, %18:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal, probabilities=(0x7df7df7e, 0x02082082)] %43:x.eflags
+    > ^switch15 %42
+    > ^switch16 %42
+  ^switch15(%44:state):
+    x.JMP_1
+    > ^block %44
+  ^switch14(%45:state):
+    %46:x.eflags = x.CMP32ri [1] %18:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal, probabilities=(0x7fffffff, 0x00000001)] %46:x.eflags
+    > ^switch17 %45
+    > ^switch18 %45
+  ^switch17(%47:state):
+    x.JMP_1
+    > ^record %47
+  ^switch22(%48:state):
+    %49:x.eflags = x.CMP32ri [69] %18:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal, probabilities=(0x3ffffffb, 0x40000005)] %49:x.eflags
+    > ^switch23 %48
+    > ^switch24 %48
+  ^switch23(%50:state):
+    x.JMP_1
+    > ^end %50
+  ^switch26(%51:state):
+    %52:x.eflags = x.CMP32ri [116] %18:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal, probabilities=(0x5555556f, 0x2aaaaa91)] %52:x.eflags
+    > ^switch27 %51
+    > ^switch28 %51
+  ^switch27(%53:state):
+    x.JMP_1
+    > ^text_end %53
+  ^switch11(%54:state):
+    %55:x.eflags = x.CMP32ri [1] %18:x.gr64<sub_32bit>
+    x.JCC_1 [$x.less, probabilities=(0x4083126e, 0x3f7ced92)] %55:x.eflags
+    > ^switch13 %54
+    > ^switch14 %54
+  ^switch19(%56:state):
+    %57:x.eflags = x.CMP32ri [77] %18:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal, probabilities=(0x783e0f83, 0x07c1f07d)] %57:x.eflags
+    > ^switch21 %56
+    > ^switch22 %56
+  ^switch21(%58:state):
+    x.JMP_1
+    > ^record %58
+  ^switch20(%59:state):
+    %60:x.eflags = x.CMP32ri [116] %18:x.gr64<sub_32bit>
+    x.JCC_1 [$x.less, probabilities=(0x7a17a17c, 0x05e85e84)] %60:x.eflags
+    > ^switch25 %59
+    > ^switch26 %59
+  ^switch25(%61:state):
+    x.JMP_1
+    > ^text %61
+  ^switch12(%62:state):
+    %63:x.eflags = x.CMP32ri [115] %18:x.gr64<sub_32bit>
+    x.JCC_1 [$x.less, probabilities=(0x407d1197, 0x3f82ee69)] %63:x.eflags
+    > ^switch19 %62
+    > ^switch20 %62
+  ^body.loopexit(%64:state):
+    x.JMP_1
+    > ^record %64
+  ^text(%65:state):
+    %66:state, %67:x.gr64 = x.MOV64rm [()] %65:state
+    %68:state, %69:x.rax = x.CALL64pcrel32 [@size@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %66:state, %15:x.rdi, %14:state
+    %70:state, %71:x.rax = x.CALL64pcrel32 [@copy@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %68:state, %1:x.rdi, %67:x.rsi, %15:x.rdx, %14:state
+    x.JMP_1
+    > ^record %70
+  ^body(%72:state):
+    %73:state, %74:x.rax = x.CALL64pcrel32 [@fetch@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %72:state, %15:x.rdi, %1:x.rsi, %3:x.rdx, %15:x.rax<sub_8bit>, %14:state
+    %75:state, %76:x.rax = x.CALL64pcrel32 [@store@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %73:state, %2:x.rdi, %15:x.rsi, %4:x.rdx, %15:x.rax<sub_8bit>, %14:state
+    %77:state, %78:x.gr64 = x.MOV64rm [(#1)] %75:state, %5:x.gr64
+    %79:x.eflags = x.TEST8rr %15:x.gr64<sub_8bit>, %15:x.gr64<sub_8bit>
+    x.JCC_1 [$x.not_equal, probabilities=(0x7c000000, 0x04000000)] %79:x.eflags
+    > ^body_body
+    > ^body.loopexit %77
+  ^body_body:
+    x.JMP_1
+    > ^body %77
+  ^block(%80:state):
+    %81:state, %82:x.rax = x.CALL64pcrel32 [@emit@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %80:state, %20:x.rdi, %15:x.rsi, %14:state
+    %83:state, %84:x.gr64 = x.MOV64rm [saved] %81:state, %14:state
+    x.JMP_1
+    > ^body %83
+  ^exit(%85:state, %86:x.rax, %87:x.rsp, %88:x.rbx, %89:x.rbp, %90:x.r12, %91:x.r13, %92:x.r14, %93:x.r15):
+  frame {
+    count: size=4, align=4
+    flag: size=1, align=1
+    saved: size=8, align=8
+  }
+}

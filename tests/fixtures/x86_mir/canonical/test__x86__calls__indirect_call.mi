@@ -1,0 +1,34 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @_indirect_argument {
+  ^entry(%0:state, %function:i64<ptr>[x.rdi], %value:i64[x.rsi]):
+    %result:i64[x.rax], %1:state = g.call [function_type=llvm<"i64 (i64)">] %function, %value:x.rdi, %0
+    g.return
+    > ^exit %1, %result
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+func @_virtual_call {
+  ^entry(%0:state, %object:i64<ptr>[x.rdi], %value:i64[x.rsi]):
+    %vtable:i64<ptr>, %1:state = g.load %object, %0
+    %function:i64<ptr>, %2:state = g.load %vtable, %0
+    %result:i64[x.rax], %3:state = g.call [function_type=llvm<"i64 (ptr, i64)">] %function, %object:x.rdi, %value:x.rsi, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3, %result
+  ^exit(%5:state, %6:i64[x.rax]):
+}
+func @_virtual_offset_call {
+  ^entry(%0:state, %object:i64<ptr>[x.rdi], %value:i64[x.rsi]):
+    %1:i64 = g.iconst [1]
+    %vtable:i64<ptr>, %2:state = g.load %object, %0
+    %3:i64 = g.iconst [8]
+    %slot:i64<ptr> = g.ptr_add %vtable, %3
+    %function:i64<ptr>, %4:state = g.load %slot, %0
+    %result:i64[x.rax], %5:state = g.call [function_type=llvm<"i64 (ptr, i64)">] %function, %object:x.rdi, %value:x.rsi, %6
+    %6:state = g.state_join %2:state, %4:state
+    g.return
+    > ^exit %5, %result
+  ^exit(%7:state, %8:i64[x.rax]):
+}

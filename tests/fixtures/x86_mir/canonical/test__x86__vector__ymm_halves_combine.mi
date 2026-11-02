@@ -1,0 +1,46 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @words(ptr, ptr) #0
+declare double @lane(ptr) #0
+attributes #0 = { nounwind "target-cpu"="x86-64-v3" }
+}
+g = import generic
+x = import x86
+func @words {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  constant_pool {
+    @const.words.v128.0d0c0f0e09080b0a0504070601000302 = private unnamed_addr constant <2 x i64> <i64 361421592464458498, i64 940142975169071882>, align 16
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state = x.VMOVUPSYmr [(#2)] %18:state, %11:x.vr256, %2:x.gr64
+    %11:x.vr256 = x.VPSUBWYrr %12:x.vr256, %13:x.vr256
+    %12:x.vr256 = x.VXORPSYrr %14:x.vr256, %17:x.vr256
+    %13:x.vr256 = x.VPADDWYrr %17:x.vr256, %19:x.vr256
+    %14:x.vr256 = x.VPMULLWYrr %13:x.vr256, %19:x.vr256
+    %15:x.vr256 = x.VINSERTI128rri [0] %16:x.vr256, %23:x.vr128
+    %16:x.vr256 = x.AVX_SET0
+    %17:x.vr256 = x.VINSERTI128rri [1] %15:x.vr256, %26:x.vr128
+    %18:state, %19:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
+    %20:state, %21:x.vr128 = x.VMOVUPSrm [@const.words.v128.0d0c0f0e09080b0a0504070601000302@RIPREL] %22:state
+    %22:state = g.arbitrary [state]
+    %23:x.vr128 = x.VPSHUFBrr %27:x.vr128, %21:x.vr128
+    %24:state, %25:x.vr128 = x.VMOVUPSrm [@const.words.v128.0d0c0f0e09080b0a0504070601000302@RIPREL] %22:state
+    %26:x.vr128 = x.VPSHUFBrr %28:x.vr128, %25:x.vr128
+    %27:x.vr128 = x.VEXTRACTI128rri [0] %19:x.vr256
+    %28:x.vr128 = x.VEXTRACTI128rri [1] %19:x.vr256
+    x.RET64
+    > ^exit %10, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%29:state, %30:x.rsp, %31:x.rbx, %32:x.rbp, %33:x.r12, %34:x.r13, %35:x.r14, %36:x.r15):
+}
+func @lane {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:x.vr128 = x.VEXTRACTI128rri [0] %11:x.vr256
+    %10:x.vr128 = x.VPSRLDQri [8] %9:x.vr128
+    %11:x.vr256 = x.VADDPDYrr %13:x.vr256, %13:x.vr256
+    %12:state, %13:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
+    x.RET64
+    > ^exit %12, %10, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%14:state, %15:x.xmm0, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+}

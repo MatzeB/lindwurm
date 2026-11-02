@@ -1,0 +1,94 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @_sext_8 {
+  ^entry(%0:state, %a:i32<i8>[x.rdi]):
+    %res:i64 = g.sext %a
+    g.return
+    > ^exit %0, %res
+  ^exit(%1:state, %2:i64[x.rax]):
+}
+func @_sext_16 {
+  ^entry(%0:state, %a:i32<i16>[x.rdi]):
+    %res:i64 = g.sext %a
+    g.return
+    > ^exit %0, %res
+  ^exit(%1:state, %2:i64[x.rax]):
+}
+func @_sext_32 {
+  ^entry(%0:state, %a:i32[x.rdi]):
+    %res:i64 = g.sext %a
+    g.return
+    > ^exit %0, %res
+  ^exit(%1:state, %2:i64[x.rax]):
+}
+func @_sext_8_32 {
+  ^entry(%0:state, %a:i32<i8>[x.rdi]):
+    %res:i32 = g.sext %a
+    g.return
+    > ^exit %0, %res
+  ^exit(%1:state, %2:i32[x.rax]):
+}
+func @_sext_16_32 {
+  ^entry(%0:state, %a:i32<i16>[x.rdi]):
+    %res:i32 = g.sext %a
+    g.return
+    > ^exit %0, %res
+  ^exit(%1:state, %2:i32[x.rax]):
+}
+func @_sext_8_16 {
+  ^entry(%0:state, %a:i32<i8>[x.rdi]):
+    %res:i32<i16> = g.sext %a
+    g.return
+    > ^exit %0, %res
+  ^exit(%1:state, %2:i32<i16>[x.rax]):
+}
+func @_sext_m8 {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %v:i32<i8>, %1:state = g.load %p, %0
+    %res:i64 = g.sext %v
+    g.return
+    > ^exit %1, %res
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+func @_sext_m16 {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %v:i32<i16>, %1:state = g.load %p, %0
+    %res:i64 = g.sext %v
+    g.return
+    > ^exit %1, %res
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+func @_sext_m32 {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %v:i32, %1:state = g.load %p, %0
+    %res:i64 = g.sext %v
+    g.return
+    > ^exit %1, %res
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+func @_sext_8m_32 {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %v:i32<i8>, %1:state = g.load %p, %0
+    %res:i32 = g.sext %v
+    g.return
+    > ^exit %1, %res
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+func @_sext_16m_32 {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %v:i32<i16>, %1:state = g.load %p, %0
+    %res:i32 = g.sext %v
+    g.return
+    > ^exit %1, %res
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+func @_sext_8m_16 {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %v:i32<i8>, %1:state = g.load %p, %0
+    %res:i32<i16> = g.sext %v
+    g.return
+    > ^exit %1, %res
+  ^exit(%2:state, %3:i32<i16>[x.rax]):
+}

@@ -1,0 +1,33 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+%struct.S = type { i32, ptr }
+@table = private unnamed_addr constant [2 x ptr] [ptr @callee, ptr @counter]
+@counter = internal global i32 0, align 4
+@other = global i64 1
+@tls = external thread_local(initialexec) global i32
+declare void @callee(i32 signext) #0
+attributes #0 = { nounwind }
+!llvm.module.flags = !{!0}
+!0 = !{i32 8, !"PIC Level", i32 2}
+}
+g = import generic
+x = import x86
+func @f {
+  ^entry(%0:state):
+    %table:llvm<ptr> = g.global [@table]
+    %tls:llvm<ptr> = g.thread_local [@tls]
+    %element:llvm<ptr> = g.constant [constant="ptr getelementptr inbounds (i8, ptr @counter, i64 4)"]
+    %callee:llvm<ptr> = g.global [@callee]
+    %1:state = g.call [function_type=llvm<"void (i32)">] %0, %callee, %table
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @g {
+  ^entry(%0:state):
+    %1:x.gr64 = x.LEA64r [@other@RIPREL]
+    x.RET64
+    > ^exit %0, %1
+  ^exit(%2:state, %3:i64[x.rax]):
+}

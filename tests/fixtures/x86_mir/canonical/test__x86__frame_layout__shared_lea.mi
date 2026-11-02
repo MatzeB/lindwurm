@@ -1,0 +1,44 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+x = import x86
+func @shared_sum scheduled registers_assigned {
+  ^entry(%s:state, %base:x.rdi, %index:x.rsi):
+    %address:x.gr64[x.r10] = x.LEA64r [(#0,#1,8)] %base:x.gr64, %index:x.gr64
+    %s1:state, %a:x.gr64[x.rax] = x.MOV64rm [8(#1)] %s:state, %address:x.gr64
+    %s2:state, %b:x.gr64[x.rdx] = x.MOV64rm [16(#1)] %s1:state, %address:x.gr64
+    %sum:x.gr64[x.rax], %flags:x.eflags = x.ADD64rr %a:x.gr64, %b:x.gr64
+    x.RET64
+    > ^exit %s2, %sum
+  ^exit(%out_s:state, %out:x.rax):
+}
+func @clobbered_source scheduled registers_assigned {
+  ^entry(%s:state, %base:x.rdi, %index:x.rsi):
+    %address:x.gr64[x.r10] = x.LEA64r [(#0,#1,8)] %base:x.gr64, %index:x.gr64
+    %s1:state, %a:x.gr64[x.rax] = x.MOV64rm [8(#1)] %s:state, %address:x.gr64
+    %overwrite:x.gr64[x.rdi] = x.MOV64ri [42]
+    %s2:state, %b:x.gr64[x.rdx] = x.MOV64rm [16(#1)] %s1:state, %address:x.gr64
+    %sum:x.gr64[x.rax], %flags:x.eflags = x.ADD64rr %a:x.gr64, %b:x.gr64
+    x.RET64
+    > ^exit %s2, %sum
+  ^exit(%out_s:state, %out:x.rax):
+}
+func @last_reader_overwrites scheduled registers_assigned {
+  ^entry(%s:state, %base:x.rdi, %index:x.rsi):
+    %address:x.gr64[x.r10] = x.LEA64r [(#0,#1,8)] %base:x.gr64, %index:x.gr64
+    %s1:state, %a:x.gr64[x.rax] = x.MOV64rm [8(#1)] %s:state, %address:x.gr64
+    %s2:state, %b:x.gr64[x.rdi] = x.MOV64rm [16(#1)] %s1:state, %address:x.gr64
+    %sum:x.gr64[x.rax], %flags:x.eflags = x.ADD64rr %a:x.gr64, %b:x.gr64
+    x.RET64
+    > ^exit %s2, %sum
+  ^exit(%out_s:state, %out:x.rax):
+}
+func @non_address_reader scheduled registers_assigned {
+  ^entry(%s:state, %base:x.rdi, %index:x.rsi):
+    %address:x.gr64[x.r10] = x.LEA64r [(#0,#1,8)] %base:x.gr64, %index:x.gr64
+    %s1:state, %a:x.gr64[x.rax] = x.MOV64rm [8(#1)] %s:state, %address:x.gr64
+    %s2:state, %b:x.gr64[x.rdx] = x.MOV64rm [16(#1)] %s1:state, %address:x.gr64
+    %sum:x.gr64[x.rax], %flags:x.eflags = x.ADD64rr %a:x.gr64, %b:x.gr64
+    x.RET64
+    > ^exit %s2, %address
+  ^exit(%out_s:state, %out:x.r10):
+}

@@ -1,0 +1,71 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @shared_by_addresses {
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %j:i64[x.rdx]):
+    %two:i64 = g.iconst [2]
+    %scaled:i64 = g.shl %j, %two
+    %from:i64<ptr> = g.ptr_add %a, %scaled
+    %to:i64<ptr> = g.ptr_add %b, %scaled
+    %v:i32, %1:state = g.load %from, %0
+    %2:state = g.store %v, %to, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @shared_stride {
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %j:i64[x.rdx]):
+    %four:i64 = g.iconst [4]
+    %scaled:i64 = g.mul %j, %four
+    %from:i64<ptr> = g.ptr_add %a, %scaled
+    %to:i64<ptr> = g.ptr_add %b, %scaled
+    %v:i32, %1:state = g.load %from, %0
+    %2:state = g.store %v, %to, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @shared_beyond_scale {
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %j:i64[x.rdx]):
+    %four:i64 = g.iconst [4]
+    %scaled:i64 = g.shl %j, %four
+    %from:i64<ptr> = g.ptr_add %a, %scaled
+    %to:i64<ptr> = g.ptr_add %b, %scaled
+    %v:i32, %1:state = g.load %from, %0
+    %2:state = g.store %v, %to, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @shared_with_data {
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %j:i64[x.rdx]):
+    %two:i64 = g.iconst [2]
+    %scaled:i64 = g.shl %j, %two
+    %from:i64<ptr> = g.ptr_add %a, %scaled
+    %to:i64<ptr> = g.ptr_add %b, %scaled
+    %v:i32, %1:state = g.load %from, %0
+    %2:state = g.store %scaled, %to, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @shared_across_blocks {
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %j:i64[x.rdx], %c:i32<i1>[x.rcx]):
+    %two:i64 = g.iconst [2]
+    %scaled:i64 = g.shl %j, %two
+    %from:i64<ptr> = g.ptr_add %a, %scaled
+    %v:i32, %1:state = g.load %from, %0
+    g.br %c
+    > ^store %1
+    > ^skip %1
+  ^store(%2:state):
+    %to:i64<ptr> = g.ptr_add %b, %scaled
+    %3:state = g.store %v, %to, %2
+    g.return
+    > ^exit %3
+  ^skip(%4:state):
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}

@@ -1,0 +1,46 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @Ack scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state = g.frame_setup %0:state
+    %11:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal] %11:x.eflags
+    > ^entry_done
+    > ^loop.preheader %0
+  ^entry_done:
+    %12:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %2:x.gr64
+    x.RET64
+    > ^exit %0, %12, %3, %4, %5, %6, %7, %8, %9
+  ^loop.preheader(%13:state):
+    %14:x.gr64<sub_32bit> = x.MOV32ri [1]
+    x.JMP_1
+    > ^loop %13, %2, %1
+  ^loop.loopexit(%15:state):
+    %16:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %18:x.gr64
+    x.RET64
+    > ^exit %15, %16, %3, %4, %5, %6, %7, %8, %9
+  ^latch(%17:state, %18:x.gr64):
+    %19:x.gr64<sub_32bit>, %20:x.eflags = x.ADD32ri [4294967295] %23:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal] %20:x.eflags
+    > ^loop.loopexit %17
+    > ^latch_loop
+  ^latch_loop:
+    x.JMP_1
+    > ^loop %17, %18, %19
+  ^loop(%21:state, %22:x.gr64, %23:x.gr64):
+    %24:x.eflags = x.TEST32rr %22:x.gr64<sub_32bit>, %22:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal] %24:x.eflags
+    > ^loop_latch
+    > ^recurse %21
+  ^loop_latch:
+    x.JMP_1
+    > ^latch %21, %14
+  ^recurse(%25:state):
+    %26:x.gr64<sub_32bit> = x.LEA64_32r [-1(#0)] %22:x.gr64
+    %27:state, %28:x.rax = x.CALL64pcrel32 [@Ack@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %25:state, %23:x.rdi, %26:x.rsi, %10:state
+    x.JMP_1
+    > ^latch %27, %28
+  ^exit(%29:state, %30:x.rax, %31:x.rsp, %32:x.rbx, %33:x.rbp, %34:x.r12, %35:x.r13, %36:x.r14, %37:x.r15):
+}

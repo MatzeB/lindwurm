@@ -1,0 +1,47 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @preserve_rcx scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
+    %12:x.gr64, %13:x.eflags = x.SHL64rCL %2:x.rcx<sub_8bit>, %1:x.gr64
+    %14:x.gr64 = x.LEA64r [(#0,#1)] %12:x.gr64, %4:x.gr64
+    x.RET64
+    > ^exit %0, %14, %5, %6, %7, %8, %9, %10, %11
+  ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+}
+func @preserve_rdx scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:x.gr64<sub_32bit> = x.MOV32ri [0]
+    %12:state, %13:x.rax, %14:x.rdx, %15:x.eflags = x.DIV64r %0:state, %1:x.rax, %11:x.rdx, %2:x.gr64
+    %16:x.gr64 = x.LEA64r [(#0,#1)] %13:x.gr64, %3:x.gr64
+    x.RET64
+    > ^exit %12, %16, %4, %5, %6, %7, %8, %9, %10
+  ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
+}
+func @permute scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state = g.frame_setup %0:state
+    %11:state, %12:x.rax = x.TAILJMPd64 [@mix@PLT] %0:state, %2:x.rdi, %1:x.rsi, %1:x.rdx, %10:state
+    > ^exit %11, %12, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+}
+func @permute_fp scheduled {
+  ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state = g.frame_setup %0:state
+    %11:state, %12:x.xmm0 = x.TAILJMPd64 [@mix_fp@PLT] %0:state, %2:x.xmm0, %1:x.xmm1, %1:x.xmm2, %10:state
+    > ^exit %11, %12, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%13:state, %14:x.xmm0, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+}
+func @preserve_then_spill scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
+    %12:state = g.frame_setup %0:state
+    %13:x.gr64, %14:x.eflags = x.SHL64rCL %2:x.rcx<sub_8bit>, %1:x.gr64
+    %15:x.gr64<sub_32bit> = x.MOV32ri [2]
+    %16:x.gr64<sub_32bit> = x.MOV32ri [3]
+    %17:state, %18:x.rax = x.CALL64pcrel32 [@mix@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %13:x.rdi, %15:x.rsi, %16:x.rdx, %12:state
+    %19:x.gr64 = x.LEA64r [(#0,#1)] %18:x.gr64, %4:x.gr64
+    x.RET64
+    > ^exit %17, %19, %5, %6, %7, %8, %9, %10, %11
+  ^exit(%20:state, %21:x.rax, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
+}

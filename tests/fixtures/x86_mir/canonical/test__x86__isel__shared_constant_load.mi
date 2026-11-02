@@ -1,0 +1,76 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @shared_constant {
+  constant_pool {
+    @const.shared_constant.f64.4010000000000000 = private unnamed_addr constant double 4.000000e+00, align 8
+  }
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %1:i64<ptr> = g.global [@const.shared_constant.f64.4010000000000000]
+    %2:state = g.arbitrary [state]
+    %3:llvm<double>, %4:state = g.load [align=8] %1, %2
+    %a:llvm<double> = g.fmul %x, %3
+    %b:llvm<double> = g.fdiv %x, %3
+    %r:llvm<double> = g.fadd %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:llvm<double>[x.xmm0]):
+}
+func @single_constant {
+  constant_pool {
+    @const.single_constant.f64.4010000000000000 = private unnamed_addr constant double 4.000000e+00, align 8
+  }
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %1:i64<ptr> = g.global [@const.single_constant.f64.4010000000000000]
+    %2:state = g.arbitrary [state]
+    %3:llvm<double>, %4:state = g.load [align=8] %1, %2
+    %r:llvm<double> = g.fmul %x, %3
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:llvm<double>[x.xmm0]):
+}
+func @ordered_shared {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %x:llvm<double>[x.xmm0]):
+    %c:llvm<double>, %1:state = g.load %p, %0
+    %a:llvm<double> = g.fmul %x, %c
+    %b:llvm<double> = g.fdiv %x, %c
+    %r:llvm<double> = g.fadd %a, %b
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>[x.xmm0]):
+}
+func @volatile_single {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %x:llvm<double>[x.xmm0]):
+    %c:llvm<double>, %1:state = g.load [volatile=true] %p, %0
+    %r:llvm<double> = g.fmul %x, %c
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>[x.xmm0]):
+}
+func @loop_shared_constant {
+  constant_pool {
+    @const.loop_shared_constant.f64.4010000000000000 = private unnamed_addr constant double 4.000000e+00, align 8
+  }
+  ^entry(%0:state, %x:llvm<double>[x.xmm0], %n:i32[x.rdi]):
+    %1:i32 = g.iconst [0]
+    %2:i32 = g.iconst [1]
+    %3:i64<ptr> = g.global [@const.loop_shared_constant.f64.4010000000000000]
+    %4:state = g.arbitrary [state]
+    %5:llvm<double>, %6:state = g.load [align=8] %3, %4
+    g.br
+    > ^loop %0, %x, %n
+  ^loop(%7:state, %v:llvm<double>, %i:i32):
+    %a:llvm<double> = g.fmul %v, %5
+    %b:llvm<double> = g.fdiv %v, %5
+    %r:llvm<double> = g.fadd %a, %b
+    %next:i32 = g.sub %i, %2
+    %done:i32<i1> = g.icmp [pred=$g.eq] %next, %1
+    g.br %done
+    > ^exit %7
+    > ^loop %7, %r, %next
+  ^exit(%8:state):
+    g.return
+    > ^abi_exit %8, %r
+  ^abi_exit(%9:state, %10:llvm<double>[x.xmm0]):
+}

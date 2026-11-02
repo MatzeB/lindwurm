@@ -1,0 +1,331 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @smin_8i16(ptr, ptr, ptr) "target-features"=""
+declare void @smax_8i16(ptr, ptr, ptr) "target-features"=""
+declare void @umin_16i8(ptr, ptr, ptr) "target-features"=""
+declare void @umax_16i8(ptr, ptr, ptr) "target-features"=""
+declare void @smin_16i8(ptr, ptr, ptr) "target-features"="+sse4.1"
+declare void @smax_4i32(ptr, ptr, ptr) "target-features"="+sse4.1"
+declare void @umin_8i16(ptr, ptr, ptr) "target-features"="+sse4.1"
+declare void @umax_4i32(ptr, ptr, ptr) "target-features"="+sse4.1"
+declare void @smin_8i32(ptr, ptr, ptr) "target-features"="+avx2"
+declare void @umax_16i16(ptr, ptr, ptr) "target-features"="+avx2"
+declare <4 x i32> @llvm.smin.v4i32(<4 x i32>, <4 x i32>)
+declare void @smin_4i32(ptr, ptr, ptr) "target-features"=""
+declare <2 x i64> @llvm.umax.v2i64(<2 x i64>, <2 x i64>)
+declare void @umax_2i64(ptr, ptr, ptr) "target-features"="+sse4.2"
+declare i16 @llvm.vector.reduce.smin.v8i16(<8 x i16>)
+declare i16 @reduce_smin_8i16(ptr) "target-features"=""
+declare i32 @llvm.vector.reduce.smax.v8i32(<8 x i32>)
+declare i32 @reduce_smax_8i32(ptr) "target-features"="+avx2"
+declare i8 @llvm.vector.reduce.umin.v16i8(<16 x i8>)
+declare i8 @reduce_umin_16i8(ptr) "target-features"=""
+declare i16 @llvm.vector.reduce.umax.v8i16(<8 x i16>)
+declare i16 @reduce_umax_8i16(ptr) "target-features"="+sse4.1"
+declare i32 @llvm.smin.i32(i32, i32)
+declare i64 @llvm.umax.i64(i64, i64)
+declare <8 x i32> @llvm.smax.v8i32(<8 x i32>, <8 x i32>)
+}
+g = import generic
+x = import x86
+func @smin_8i16 {
+  attributes "target-features"=""
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %a:llvm<<8 x i16>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<8 x i16>>, %2:state = g.load [align=1] %q, %0
+    %v:llvm<<8 x i16>>, %3:state = g.builtin_call [callee_name="llvm.smin.v8i16", function_type=llvm<"<8 x i16> (<8 x i16>, <8 x i16>)">] %a, %b, %5
+    %4:state = g.store [align=1] %v, %out, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @smax_8i16 {
+  attributes "target-features"=""
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %a:llvm<<8 x i16>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<8 x i16>>, %2:state = g.load [align=1] %q, %0
+    %v:llvm<<8 x i16>>, %3:state = g.builtin_call [callee_name="llvm.smax.v8i16", function_type=llvm<"<8 x i16> (<8 x i16>, <8 x i16>)">] %a, %b, %5
+    %4:state = g.store [align=1] %v, %out, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @umin_16i8 {
+  attributes "target-features"=""
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %a:llvm<<16 x i8>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<16 x i8>>, %2:state = g.load [align=1] %q, %0
+    %v:llvm<<16 x i8>>, %3:state = g.builtin_call [callee_name="llvm.umin.v16i8", function_type=llvm<"<16 x i8> (<16 x i8>, <16 x i8>)">] %a, %b, %5
+    %4:state = g.store [align=1] %v, %out, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @umax_16i8 {
+  attributes "target-features"=""
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %a:llvm<<16 x i8>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<16 x i8>>, %2:state = g.load [align=1] %q, %0
+    %v:llvm<<16 x i8>>, %3:state = g.builtin_call [callee_name="llvm.umax.v16i8", function_type=llvm<"<16 x i8> (<16 x i8>, <16 x i8>)">] %a, %b, %5
+    %4:state = g.store [align=1] %v, %out, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @smin_16i8 {
+  attributes "target-features"="+sse4.1"
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %a:llvm<<16 x i8>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<16 x i8>>, %2:state = g.load [align=1] %q, %0
+    %v:llvm<<16 x i8>>, %3:state = g.builtin_call [callee_name="llvm.smin.v16i8", function_type=llvm<"<16 x i8> (<16 x i8>, <16 x i8>)">] %a, %b, %5
+    %4:state = g.store [align=1] %v, %out, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @smax_4i32 {
+  attributes "target-features"="+sse4.1"
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<4 x i32>>, %2:state = g.load [align=1] %q, %0
+    %v:llvm<<4 x i32>>, %3:state = g.builtin_call [callee_name="llvm.smax.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>)">] %a, %b, %5
+    %4:state = g.store [align=1] %v, %out, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @umin_8i16 {
+  attributes "target-features"="+sse4.1"
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %a:llvm<<8 x i16>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<8 x i16>>, %2:state = g.load [align=1] %q, %0
+    %v:llvm<<8 x i16>>, %3:state = g.builtin_call [callee_name="llvm.umin.v8i16", function_type=llvm<"<8 x i16> (<8 x i16>, <8 x i16>)">] %a, %b, %5
+    %4:state = g.store [align=1] %v, %out, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @umax_4i32 {
+  attributes "target-features"="+sse4.1"
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<4 x i32>>, %2:state = g.load [align=1] %q, %0
+    %v:llvm<<4 x i32>>, %3:state = g.builtin_call [callee_name="llvm.umax.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>)">] %a, %b, %5
+    %4:state = g.store [align=1] %v, %out, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @smin_8i32 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %a:llvm<<8 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<8 x i32>>, %2:state = g.load [align=1] %q, %0
+    %v:llvm<<8 x i32>>, %3:state = g.builtin_call [callee_name="llvm.smin.v8i32", function_type=llvm<"<8 x i32> (<8 x i32>, <8 x i32>)">] %a, %b, %5
+    %4:state = g.store [align=1] %v, %out, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @umax_16i16 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %a:llvm<<16 x i16>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<16 x i16>>, %2:state = g.load [align=1] %q, %0
+    %v:llvm<<16 x i16>>, %3:state = g.builtin_call [callee_name="llvm.umax.v16i16", function_type=llvm<"<16 x i16> (<16 x i16>, <16 x i16>)">] %a, %b, %5
+    %4:state = g.store [align=1] %v, %out, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @smin_4i32 {
+  attributes "target-features"=""
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %llvm.smin.v4i32:i64<ptr> = g.global [@llvm.smin.v4i32]
+    %1:i32, %2:state = g.load [align=1] %p, %0
+    %3:i64<ptr> = g.ptr_add %p, %41
+    %4:i32, %5:state = g.load [align=1] %3, %0
+    %6:i64<ptr> = g.ptr_add %p, %44
+    %7:i32, %8:state = g.load [align=1] %6, %0
+    %9:i64<ptr> = g.ptr_add %p, %47
+    %10:i32, %11:state = g.load [align=1] %9, %0
+    %12:i32, %13:state = g.load [align=1] %q, %0
+    %14:i64<ptr> = g.ptr_add %q, %41
+    %15:i32, %16:state = g.load [align=1] %14, %0
+    %17:i64<ptr> = g.ptr_add %q, %44
+    %18:i32, %19:state = g.load [align=1] %17, %0
+    %20:i64<ptr> = g.ptr_add %q, %47
+    %21:i32, %22:state = g.load [align=1] %20, %0
+    %23:i32 = g.freeze %1
+    %24:i32 = g.freeze %12
+    %25:i32<i1> = g.icmp [pred=$g.slt] %23, %24
+    %26:i32 = g.select %25, %23, %24
+    %27:i32 = g.freeze %4
+    %28:i32 = g.freeze %15
+    %29:i32<i1> = g.icmp [pred=$g.slt] %27, %28
+    %30:i32 = g.select %29, %27, %28
+    %31:i32 = g.freeze %7
+    %32:i32 = g.freeze %18
+    %33:i32<i1> = g.icmp [pred=$g.slt] %31, %32
+    %34:i32 = g.select %33, %31, %32
+    %35:i64<ptr> = g.global [@llvm.smin.i32]
+    %36:i32 = g.freeze %10
+    %37:i32 = g.freeze %21
+    %38:i32<i1> = g.icmp [pred=$g.slt] %36, %37
+    %39:i32 = g.select %38, %36, %37
+    %40:state = g.store [align=1] %26, %out, %50
+    %41:i64 = g.iconst [4]
+    %42:i64<ptr> = g.ptr_add %out, %41
+    %43:state = g.store [align=1] %30, %42, %40
+    %44:i64 = g.iconst [8]
+    %45:i64<ptr> = g.ptr_add %out, %44
+    %46:state = g.store [align=1] %34, %45, %43
+    %47:i64 = g.iconst [12]
+    %48:i64<ptr> = g.ptr_add %out, %47
+    %49:state = g.store [align=1] %39, %48, %46
+    %50:state = g.state_join %51:state, %52:state
+    %51:state = g.state_join %2:state, %5:state, %8:state, %11:state
+    %52:state = g.state_join %13:state, %16:state, %19:state, %22:state
+    g.return
+    > ^exit %49
+  ^exit(%53:state):
+}
+func @umax_2i64 {
+  attributes "target-features"="+sse4.2"
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %llvm.umax.v2i64:i64<ptr> = g.global [@llvm.umax.v2i64]
+    %1:i64, %2:state = g.load [align=1] %p, %0
+    %3:i64<ptr> = g.ptr_add %p, %21
+    %4:i64, %5:state = g.load [align=1] %3, %0
+    %6:i64, %7:state = g.load [align=1] %q, %0
+    %8:i64<ptr> = g.ptr_add %q, %21
+    %9:i64, %10:state = g.load [align=1] %8, %0
+    %11:i64 = g.freeze %1
+    %12:i64 = g.freeze %6
+    %13:i32<i1> = g.icmp [pred=$g.ugt] %11, %12
+    %14:i64 = g.select %13, %11, %12
+    %15:i64<ptr> = g.global [@llvm.umax.i64]
+    %16:i64 = g.freeze %4
+    %17:i64 = g.freeze %9
+    %18:i32<i1> = g.icmp [pred=$g.ugt] %16, %17
+    %19:i64 = g.select %18, %16, %17
+    %20:state = g.store [align=1] %14, %out, %24
+    %21:i64 = g.iconst [8]
+    %22:i64<ptr> = g.ptr_add %out, %21
+    %23:state = g.store [align=1] %19, %22, %20
+    %24:state = g.state_join %25:state, %26:state
+    %25:state = g.state_join %2:state, %5:state
+    %26:state = g.state_join %7:state, %10:state
+    g.return
+    > ^exit %23
+  ^exit(%27:state):
+}
+func @reduce_smin_8i16 {
+  attributes "target-features"=""
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %llvm.vector.reduce.smin.v8i16:i64<ptr> = g.global [@llvm.vector.reduce.smin.v8i16]
+    %a:llvm<<8 x i16>>, %1:state = g.load [align=1] %p, %0
+    %2:llvm<<8 x i16>> = g.shuffle_vector %a, %9, %10
+    %3:llvm<<8 x i16>> = g.builtin_call [callee_name="llvm.smin.v8i16", function_type=llvm<"<8 x i16> (<8 x i16>, <8 x i16>)">] %a, %2
+    %4:llvm<<8 x i16>> = g.shuffle_vector %3, %11, %12
+    %5:llvm<<8 x i16>> = g.builtin_call [callee_name="llvm.smin.v8i16", function_type=llvm<"<8 x i16> (<8 x i16>, <8 x i16>)">] %3, %4
+    %6:llvm<<8 x i16>> = g.shuffle_vector %5, %13, %14
+    %7:llvm<<8 x i16>> = g.builtin_call [callee_name="llvm.smin.v8i16", function_type=llvm<"<8 x i16> (<8 x i16>, <8 x i16>)">] %5, %6
+    %8:i32<i16> = g.extract_element %7, %15
+    %9:llvm<<8 x i16>> = g.poison
+    %10:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 4, i32 5, i32 6, i32 7, i32 undef, i32 undef, i32 undef, i32 undef>"]
+    %11:llvm<<8 x i16>> = g.poison
+    %12:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 2, i32 3, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef>"]
+    %13:llvm<<8 x i16>> = g.poison
+    %14:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef>"]
+    %15:i64 = g.iconst [0]
+    g.return
+    > ^exit %1, %8
+  ^exit(%16:state, %17:i32<i16>[x.rax]):
+}
+func @reduce_smax_8i32 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %llvm.vector.reduce.smax.v8i32:i64<ptr> = g.global [@llvm.vector.reduce.smax.v8i32]
+    %1:llvm<<4 x i32>>, %2:state = g.load [align=1] %p, %0
+    %3:i64 = g.iconst [16]
+    %4:i64<ptr> = g.ptr_add %p, %3
+    %5:llvm<<4 x i32>>, %6:state = g.load [align=1] %4, %0
+    %7:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+    %8:llvm<<4 x i32>> = g.shuffle_vector %5, %5, %7
+    %9:llvm<<4 x i32>> = g.builtin_call [callee_name="llvm.smax.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>)">] %1, %8
+    %10:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 2, i32 3, i32 undef, i32 undef>"]
+    %11:llvm<<4 x i32>> = g.shuffle_vector %9, %9, %10
+    %12:llvm<<4 x i32>> = g.builtin_call [callee_name="llvm.smax.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>)">] %9, %11
+    %13:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 undef, i32 undef, i32 undef>"]
+    %14:llvm<<4 x i32>> = g.shuffle_vector %12, %12, %13
+    %15:llvm<<4 x i32>> = g.builtin_call [callee_name="llvm.smax.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>)">] %12, %14
+    %16:i32 = g.iconst [0]
+    %17:i32 = g.extract_element %15, %16
+    %18:i64<ptr> = g.global [@llvm.smax.v8i32]
+    %19:state = g.state_join %2:state, %6:state
+    g.return
+    > ^exit %19, %17
+  ^exit(%20:state, %21:i32[x.rax]):
+}
+func @reduce_umin_16i8 {
+  attributes "target-features"=""
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %llvm.vector.reduce.umin.v16i8:i64<ptr> = g.global [@llvm.vector.reduce.umin.v16i8]
+    %a:llvm<<16 x i8>>, %1:state = g.load [align=1] %p, %0
+    %2:llvm<<16 x i8>> = g.shuffle_vector %a, %11, %12
+    %3:llvm<<16 x i8>> = g.builtin_call [callee_name="llvm.umin.v16i8", function_type=llvm<"<16 x i8> (<16 x i8>, <16 x i8>)">] %a, %2
+    %4:llvm<<16 x i8>> = g.shuffle_vector %3, %13, %14
+    %5:llvm<<16 x i8>> = g.builtin_call [callee_name="llvm.umin.v16i8", function_type=llvm<"<16 x i8> (<16 x i8>, <16 x i8>)">] %3, %4
+    %6:llvm<<16 x i8>> = g.shuffle_vector %5, %15, %16
+    %7:llvm<<16 x i8>> = g.builtin_call [callee_name="llvm.umin.v16i8", function_type=llvm<"<16 x i8> (<16 x i8>, <16 x i8>)">] %5, %6
+    %8:llvm<<16 x i8>> = g.shuffle_vector %7, %17, %18
+    %9:llvm<<16 x i8>> = g.builtin_call [callee_name="llvm.umin.v16i8", function_type=llvm<"<16 x i8> (<16 x i8>, <16 x i8>)">] %7, %8
+    %10:i32<i8> = g.extract_element %9, %19
+    %11:llvm<<16 x i8>> = g.poison
+    %12:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef>"]
+    %13:llvm<<16 x i8>> = g.poison
+    %14:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 4, i32 5, i32 6, i32 7, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef>"]
+    %15:llvm<<16 x i8>> = g.poison
+    %16:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 2, i32 3, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef>"]
+    %17:llvm<<16 x i8>> = g.poison
+    %18:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 1, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef>"]
+    %19:i64 = g.iconst [0]
+    g.return
+    > ^exit %1, %10
+  ^exit(%20:state, %21:i32<i8>[x.rax]):
+}
+func @reduce_umax_8i16 {
+  attributes "target-features"="+sse4.1"
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %llvm.vector.reduce.umax.v8i16:i64<ptr> = g.global [@llvm.vector.reduce.umax.v8i16]
+    %a:llvm<<8 x i16>>, %1:state = g.load [align=1] %p, %0
+    %2:llvm<<8 x i16>> = g.shuffle_vector %a, %9, %10
+    %3:llvm<<8 x i16>> = g.builtin_call [callee_name="llvm.umax.v8i16", function_type=llvm<"<8 x i16> (<8 x i16>, <8 x i16>)">] %a, %2
+    %4:llvm<<8 x i16>> = g.shuffle_vector %3, %11, %12
+    %5:llvm<<8 x i16>> = g.builtin_call [callee_name="llvm.umax.v8i16", function_type=llvm<"<8 x i16> (<8 x i16>, <8 x i16>)">] %3, %4
+    %6:llvm<<8 x i16>> = g.shuffle_vector %5, %13, %14
+    %7:llvm<<8 x i16>> = g.builtin_call [callee_name="llvm.umax.v8i16", function_type=llvm<"<8 x i16> (<8 x i16>, <8 x i16>)">] %5, %6
+    %8:i32<i16> = g.extract_element %7, %15
+    %9:llvm<<8 x i16>> = g.poison
+    %10:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 4, i32 5, i32 6, i32 7, i32 undef, i32 undef, i32 undef, i32 undef>"]
+    %11:llvm<<8 x i16>> = g.poison
+    %12:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 2, i32 3, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef>"]
+    %13:llvm<<8 x i16>> = g.poison
+    %14:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef>"]
+    %15:i64 = g.iconst [0]
+    g.return
+    > ^exit %1, %8
+  ^exit(%16:state, %17:i32<i16>[x.rax]):
+}

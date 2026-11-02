@@ -1,0 +1,44 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @branch {
+  ^entry(%0:state, %x:i32<i8>[x.rdi]):
+    %1:i32 = g.iconst [2]
+    %2:i32 = g.iconst [1]
+    %t:i32<i1> = g.trunc %x
+    g.br %t
+    > ^a %0
+    > ^b %0
+  ^a(%3:state):
+    g.return
+    > ^exit %3, %2
+  ^b(%4:state):
+    g.return
+    > ^exit %4, %1
+  ^exit(%5:state, %6:i32[x.rax]):
+}
+func @select {
+  ^entry(%0:state, %x:i32[x.rdi], %a:i32[x.rsi], %b:i32[x.rdx]):
+    %t:i32<i1> = g.trunc %x
+    %r:i32 = g.select %t, %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i32[x.rax]):
+}
+func @compare {
+  ^entry(%0:state, %x:i32[x.rdi], %y:i32[x.rsi]):
+    %1:i32 = g.iconst [2]
+    %2:i32 = g.iconst [1]
+    %c:i32<i1> = g.icmp [pred=$g.slt] %x, %y
+    g.br %c
+    > ^a %0
+    > ^b %0
+  ^a(%3:state):
+    g.return
+    > ^exit %3, %2
+  ^b(%4:state):
+    g.return
+    > ^exit %4, %1
+  ^exit(%5:state, %6:i32[x.rax]):
+}

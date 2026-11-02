@@ -1,0 +1,187 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @low_byte_32(i32)
+declare i32 @low_byte_16(i16)
+declare i32 @high_byte_16(i16)
+declare i32 @sign_16(i16)
+declare i32 @low_32_of_64(i64)
+declare i32 @sign_byte_32(i32)
+declare i32 @memory_high_byte_16(ptr)
+declare i32 @memory_sign_16(ptr)
+declare i32 @memory_byte_2_of_64(ptr)
+declare i32 @memory_narrowed_load(ptr)
+declare i32 @memory_volatile(ptr)
+declare i32 @whole_byte_32(i32)
+declare i32 @extended_register(i16)
+declare i32 @memory_extension_elsewhere(ptr)
+}
+g = import generic
+x = import x86
+func @low_byte_32 {
+  ^entry(%0:state, %x:i32[x.rdi]):
+    %1:i32 = g.iconst [0]
+    %2:i32 = g.iconst [2]
+    %a:i32 = g.and %x, %2
+    %c:i32<i1> = g.icmp [pred=$g.ne] %a, %1
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+func @low_byte_16 {
+  ^entry(%0:state, %x:i32<i16>[x.rdi]):
+    %1:i32<i16> = g.iconst [0]
+    %2:i32<i16> = g.iconst [64]
+    %a:i32<i16> = g.and [bits=32] %x, %2
+    %c:i32<i1> = g.icmp [pred=$g.eq] %a, %1
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+func @high_byte_16 {
+  ^entry(%0:state, %x:i32<i16>[x.rdi]):
+    %1:i32<i16> = g.iconst [0]
+    %2:i32<i16> = g.iconst [2048]
+    %a:i32<i16> = g.and [bits=32] %x, %2
+    %c:i32<i1> = g.icmp [pred=$g.eq] %a, %1
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+func @sign_16 {
+  ^entry(%0:state, %x:i32<i16>[x.rdi]):
+    %1:i32<i16> = g.iconst [0]
+    %2:i32<i16> = g.iconst [-32768]
+    %a:i32<i16> = g.and [bits=32] %x, %2
+    %c:i32<i1> = g.icmp [pred=$g.slt] %a, %1
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+func @low_32_of_64 {
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %1:i64 = g.iconst [0]
+    %2:i64 = g.iconst [4096]
+    %a:i64 = g.and %x, %2
+    %c:i32<i1> = g.icmp [pred=$g.eq] %a, %1
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+func @sign_byte_32 {
+  ^entry(%0:state, %x:i32[x.rdi]):
+    %1:i32 = g.iconst [0]
+    %2:i32 = g.iconst [128]
+    %a:i32 = g.and %x, %2
+    %c:i32<i1> = g.icmp [pred=$g.slt] %a, %1
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+func @memory_high_byte_16 {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:i32<i16> = g.iconst [0]
+    %2:i32<i16> = g.iconst [2048]
+    %x:i32<i16>, %3:state = g.load %p, %0
+    %a:i32<i16> = g.and [bits=32] %x, %2
+    %c:i32<i1> = g.icmp [pred=$g.ne] %a, %1
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:i32[x.rax]):
+}
+func @memory_sign_16 {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:i32<i16> = g.iconst [0]
+    %2:i32<i16> = g.iconst [-32768]
+    %x:i32<i16>, %3:state = g.load %p, %0
+    %a:i32<i16> = g.and [bits=32] %x, %2
+    %c:i32<i1> = g.icmp [pred=$g.slt] %a, %1
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:i32[x.rax]):
+}
+func @memory_byte_2_of_64 {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:i64 = g.iconst [0]
+    %2:i64 = g.iconst [196608]
+    %3:i32, %4:state = g.load %p, %0
+    %5:i64 = g.zext %3
+    %a:i64 = g.and %5, %2
+    %c:i32<i1> = g.icmp [pred=$g.ne] %a, %1
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %4, %r
+  ^exit(%6:state, %7:i32[x.rax]):
+}
+func @memory_narrowed_load {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:i32 = g.iconst [0]
+    %2:i32 = g.iconst [12]
+    %3:i32<i8>, %4:state = g.load %p, %0
+    %5:i32 = g.zext %3
+    %a:i32 = g.and %5, %2
+    %c:i32<i1> = g.icmp [pred=$g.eq] %a, %1
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %4, %r
+  ^exit(%6:state, %7:i32[x.rax]):
+}
+func @memory_volatile {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:i32 = g.iconst [0]
+    %2:i32 = g.iconst [2048]
+    %x:i32, %3:state = g.load [volatile=true] %p, %0
+    %a:i32 = g.and %x, %2
+    %c:i32<i1> = g.icmp [pred=$g.eq] %a, %1
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:i32[x.rax]):
+}
+func @whole_byte_32 {
+  ^entry(%0:state, %x:i32[x.rdi]):
+    %1:i32 = g.iconst [0]
+    %2:i32 = g.iconst [255]
+    %a:i32 = g.and %x, %2
+    %c:i32<i1> = g.icmp [pred=$g.ne] %a, %1
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+func @extended_register {
+  ^entry(%0:state, %x:i32<i16>[x.rdi]):
+    %1:i32 = g.iconst [0]
+    %2:i32 = g.iconst [4]
+    %e:i32 = g.zext %x
+    %a:i32 = g.and %e, %2
+    %c:i32<i1> = g.icmp [pred=$g.ne] %a, %1
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+func @memory_extension_elsewhere {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:i32 = g.iconst [0]
+    %2:i32 = g.iconst [12]
+    %3:i32<i8>, %4:state = g.load %p, %0
+    %5:i32 = g.zext %3
+    g.br
+    > ^next %4
+  ^next(%6:state):
+    %a:i32 = g.and %5, %2
+    %c:i32<i1> = g.icmp [pred=$g.eq] %a, %1
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %6, %r
+  ^exit(%7:state, %8:i32[x.rax]):
+}

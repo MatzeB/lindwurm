@@ -1,0 +1,104 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @direct scheduled registers_assigned {
+  ^entry(%s:state, %x:x.rdi):
+    %f:state = g.frame_setup %s:state
+    %s1:state = x.MOV64mr [a] %f:state, %x:x.gr64
+    %s2:state, %v:x.gr64[x.rax] = x.MOV64rm [a] %f:state
+    %s3:state = x.MOV32mr [a +4] %f:state, %x:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %s2, %v
+  ^exit(%e:state, %r:x.rax):
+  frame {
+    a: size=8, align=8
+  }
+}
+func @materialized scheduled registers_assigned {
+  ^entry(%s:state, %x:x.rdi):
+    %f:state = g.frame_setup %s:state
+    %s1:state = x.MOV64mr [a] %f:state, %x:x.gr64
+    %s2:state, %v:x.gr64[x.rax] = x.MOV64rm [a] %f:state
+    %p:x.gr64[x.rcx] = x.LEA64r [a] %f:state
+    x.RET64
+    > ^exit %s2, %v
+  ^exit(%e:state, %r:x.rax):
+  frame {
+    a: size=8, align=8, does_not_escape=true
+  }
+}
+func @indexed scheduled registers_assigned {
+  ^entry(%s:state, %x:x.rdi):
+    %f:state = g.frame_setup %s:state
+    %s1:state = x.MOV64mr [a] %f:state, %x:x.gr64
+    %s2:state, %v:x.gr64[x.rax] = x.MOV64rm [a] %f:state
+    %s3:state, %v2:x.gr64[x.rcx] = x.MOV64rm [a(#1)] %f:state, %x:x.gr64
+    x.RET64
+    > ^exit %s2, %v
+  ^exit(%e:state, %r:x.rax):
+  frame {
+    a: size=8, align=8
+  }
+}
+func @out_of_bounds scheduled registers_assigned {
+  ^entry(%s:state, %x:x.rdi):
+    %f:state = g.frame_setup %s:state
+    %s1:state = x.MOV64mr [a] %f:state, %x:x.gr64
+    %s2:state, %v:x.gr64[x.rax] = x.MOV64rm [a] %f:state
+    %s3:state, %v2:x.gr64[x.rcx] = x.MOV64rm [a +8] %f:state
+    x.RET64
+    > ^exit %s2, %v
+  ^exit(%e:state, %r:x.rax):
+  frame {
+    a: size=8, align=8
+  }
+}
+func @incoming scheduled registers_assigned {
+  ^entry(%s:state, %x:x.rdi):
+    %f:state = g.frame_setup %s:state
+    %s1:state = x.MOV64mr [a] %f:state, %x:x.gr64
+    %s2:state, %v:x.gr64[x.rax] = x.MOV64rm [a] %f:state
+    x.RET64
+    > ^exit %s2, %v
+  ^exit(%e:state, %r:x.rax):
+  frame {
+    a: size=8, align=8, incoming=8
+  }
+}
+func @outgoing scheduled registers_assigned {
+  ^entry(%s:state, %x:x.rdi):
+    %f:state = g.frame_setup %s:state
+    %s1:state = x.MOV64mr [a] %f:state, %x:x.gr64
+    %s2:state, %v:x.gr64[x.rax] = x.MOV64rm [a] %f:state
+    x.RET64
+    > ^exit %s2, %v
+  ^exit(%e:state, %r:x.rax):
+  frame {
+    a: size=8, align=8, outgoing=0
+  }
+}
+func @unbounded_opcode scheduled registers_assigned {
+  ^entry(%s:state, %x:x.rdi):
+    %f:state = g.frame_setup %s:state
+    %s1:state = x.MOV64mr [a] %f:state, %x:x.gr64
+    %s2:state, %flags:x.eflags = x.BT64mr [a] %f:state, %x:x.gr64
+    x.RET64
+    > ^exit %s2
+  ^exit(%e:state):
+  frame {
+    a: size=8, align=8
+  }
+}
+func @immediate_store scheduled registers_assigned {
+  ^entry(%s:state):
+    %f:state = g.frame_setup %s:state
+    %s1:state = x.MOV64mi32 [a, 42] %f:state
+    %s2:state, %v:x.gr64[x.rax] = x.MOV64rm [a] %f:state
+    x.RET64
+    > ^exit %s2, %v
+  ^exit(%e:state, %r:x.rax):
+  frame {
+    a: size=8, align=8
+  }
+}

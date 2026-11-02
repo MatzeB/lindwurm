@@ -1,0 +1,31 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @loop_fixed_read scheduled {
+  attributes "target-features"="+bmi2"
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
+    %12:state = g.arbitrary [state]
+    %13:x.gr64 = x.MOV64ri [14757395258967641293]
+    %14:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.JMP_1
+    > ^loop %0, %3, %14
+  ^exit.0(%15:state):
+    x.RET64
+    > ^exit %15, %24, %5, %6, %7, %8, %9, %10, %11
+  ^loop(%16:state, %17:x.gr64, %18:x.gr64):
+    %19:state, %20:x.gr64 = x.MOV64rm [(#1,#2,8)] %16:state, %1:x.gr64, %17:x.gr64
+    %21:x.gr64 = x.MULX64Hrr %20:x.rdx, %13:x.gr64
+    %22:x.gr64, %23:x.eflags = x.SHR64ri [3] %21:x.gr64
+    %24:x.gr64 = x.LEA64r [(#0,#1)] %18:x.gr64, %22:x.gr64
+    %25:state = x.MOV64mr [(#2,#3,8)] %19:state, %22:x.gr64, %2:x.gr64, %17:x.gr64
+    %26:x.gr64 = x.LEA64r [1(#0)] %17:x.gr64
+    %27:x.eflags = x.CMP64rr %4:x.gr64, %26:x.gr64
+    x.JCC_1 [$x.equal] %27:x.eflags
+    > ^exit.0 %25
+    > ^loop_loop
+  ^loop_loop:
+    x.JMP_1
+    > ^loop %25, %26, %24
+  ^exit(%28:state, %29:x.rax, %30:x.rsp, %31:x.rbx, %32:x.rbp, %33:x.r12, %34:x.r13, %35:x.r14, %36:x.r15):
+}

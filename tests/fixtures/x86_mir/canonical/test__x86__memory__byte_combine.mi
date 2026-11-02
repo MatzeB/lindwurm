@@ -1,0 +1,178 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @read_be32 {
+  attributes "target-features"="+movbe"
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %v:i32[x.rsi]):
+    %1:i64 = g.iconst [3]
+    %2:i32 = g.iconst [8]
+    %3:i64 = g.iconst [2]
+    %4:i32 = g.iconst [16]
+    %5:i64 = g.iconst [1]
+    %6:i32 = g.iconst [24]
+    %7:i64 = g.iconst [0]
+    %8:i64 = g.iconst [1]
+    %p1:i64<ptr> = g.ptr_add %p, %8
+    %9:i64 = g.iconst [2]
+    %p2:i64<ptr> = g.ptr_add %p, %9
+    %10:i64 = g.iconst [3]
+    %p3:i64<ptr> = g.ptr_add %p, %10
+    %11:i32, %12:state = g.load [align=1] %p, %0
+    %13:i32 = g.bswap %11
+    %14:state = g.state_join %12:state, %12:state, %12:state, %12:state
+    g.return
+    > ^exit %14, %13
+  ^exit(%15:state, %16:i32[x.rax]):
+}
+func @write_be32 {
+  attributes "target-features"="+movbe"
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %v:i32[x.rsi]):
+    %1:i64 = g.iconst [3]
+    %2:i32 = g.iconst [8]
+    %3:i64 = g.iconst [2]
+    %4:i32 = g.iconst [16]
+    %5:i64 = g.iconst [1]
+    %6:i32 = g.iconst [24]
+    %7:i64 = g.iconst [0]
+    %s0:i32 = g.lshr %v, %6
+    %b0:i32<i8> = g.trunc %s0
+    %8:i64 = g.iconst [1]
+    %p1:i64<ptr> = g.ptr_add %p, %8
+    %s1:i32 = g.lshr %v, %4
+    %b1:i32<i8> = g.trunc %s1
+    %9:i64 = g.iconst [2]
+    %p2:i64<ptr> = g.ptr_add %p, %9
+    %s2:i32 = g.lshr %v, %2
+    %b2:i32<i8> = g.trunc %s2
+    %10:i64 = g.iconst [3]
+    %p3:i64<ptr> = g.ptr_add %p, %10
+    %b3:i32<i8> = g.trunc %v
+    %11:i32 = g.bswap %v
+    %12:state = g.store [align=1] %11, %p, %0
+    g.return
+    > ^exit %12
+  ^exit(%13:state):
+}
+func @write_be16 {
+  attributes "target-features"="+movbe"
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %v:i32<i16>[x.rsi]):
+    %1:i64 = g.iconst [1]
+    %2:i32<i16> = g.iconst [8]
+    %3:i64 = g.iconst [0]
+    %s0:i32<i16> = g.lshr %v, %2
+    %b0:i32<i8> = g.trunc %s0
+    %4:i64 = g.iconst [1]
+    %p1:i64<ptr> = g.ptr_add %p, %4
+    %b1:i32<i8> = g.trunc %v
+    %5:i32<i16> = g.bswap %v
+    %6:state = g.store [align=1] %5, %p, %0
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+func @read_le32 {
+  attributes "target-features"="+movbe"
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %v:i32[x.rsi]):
+    %1:i32 = g.iconst [24]
+    %2:i64 = g.iconst [3]
+    %3:i32 = g.iconst [16]
+    %4:i64 = g.iconst [2]
+    %5:i32 = g.iconst [8]
+    %6:i64 = g.iconst [1]
+    %7:i64 = g.iconst [0]
+    %8:i64 = g.iconst [1]
+    %p1:i64<ptr> = g.ptr_add %p, %8
+    %9:i64 = g.iconst [2]
+    %p2:i64<ptr> = g.ptr_add %p, %9
+    %10:i64 = g.iconst [3]
+    %p3:i64<ptr> = g.ptr_add %p, %10
+    %11:i32, %12:state = g.load [align=1] %p, %0
+    %13:state = g.state_join %12:state, %12:state, %12:state, %12:state
+    g.return
+    > ^exit %13, %11
+  ^exit(%14:state, %15:i32[x.rax]):
+}
+func @write_le32 {
+  attributes "target-features"="+movbe"
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %v:i32[x.rsi]):
+    %1:i32 = g.iconst [24]
+    %2:i64 = g.iconst [3]
+    %3:i32 = g.iconst [16]
+    %4:i64 = g.iconst [2]
+    %5:i32 = g.iconst [8]
+    %6:i64 = g.iconst [1]
+    %7:i64 = g.iconst [0]
+    %b0:i32<i8> = g.trunc %v
+    %8:i64 = g.iconst [1]
+    %p1:i64<ptr> = g.ptr_add %p, %8
+    %s1:i32 = g.lshr %v, %5
+    %b1:i32<i8> = g.trunc %s1
+    %9:i64 = g.iconst [2]
+    %p2:i64<ptr> = g.ptr_add %p, %9
+    %s2:i32 = g.lshr %v, %3
+    %b2:i32<i8> = g.trunc %s2
+    %10:i64 = g.iconst [3]
+    %p3:i64<ptr> = g.ptr_add %p, %10
+    %s3:i32 = g.lshr %v, %1
+    %b3:i32<i8> = g.trunc %s3
+    %11:state = g.store [align=1] %v, %p, %0
+    g.return
+    > ^exit %11
+  ^exit(%12:state):
+}
+func @read_be64_fallback {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %v:i64[x.rsi]):
+    %1:i64 = g.iconst [7]
+    %2:i64 = g.iconst [8]
+    %3:i64 = g.iconst [6]
+    %4:i64 = g.iconst [16]
+    %5:i64 = g.iconst [5]
+    %6:i64 = g.iconst [24]
+    %7:i64 = g.iconst [4]
+    %8:i64 = g.iconst [32]
+    %9:i64 = g.iconst [3]
+    %10:i64 = g.iconst [40]
+    %11:i64 = g.iconst [2]
+    %12:i64 = g.iconst [48]
+    %13:i64 = g.iconst [1]
+    %14:i64 = g.iconst [56]
+    %15:i64 = g.iconst [0]
+    %16:i64 = g.iconst [1]
+    %p1:i64<ptr> = g.ptr_add %p, %16
+    %17:i64 = g.iconst [2]
+    %p2:i64<ptr> = g.ptr_add %p, %17
+    %18:i64 = g.iconst [3]
+    %p3:i64<ptr> = g.ptr_add %p, %18
+    %19:i64 = g.iconst [4]
+    %p4:i64<ptr> = g.ptr_add %p, %19
+    %20:i64 = g.iconst [5]
+    %p5:i64<ptr> = g.ptr_add %p, %20
+    %21:i64 = g.iconst [6]
+    %p6:i64<ptr> = g.ptr_add %p, %21
+    %22:i64 = g.iconst [7]
+    %p7:i64<ptr> = g.ptr_add %p, %22
+    %23:i64, %24:state = g.load [align=1] %p, %0
+    %25:i64 = g.bswap %23
+    %26:state = g.state_join %24:state, %24:state, %24:state, %24:state, %24:state, %24:state, %24:state, %24:state
+    g.return
+    > ^exit %26, %25
+  ^exit(%27:state, %28:i64[x.rax]):
+}
+func @read_le32_mixed {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:i64 = g.iconst [24]
+    %2:i64 = g.iconst [3]
+    %3:i64 = g.iconst [16]
+    %4:i64 = g.iconst [2]
+    %5:i64 = g.iconst [2]
+    %p2:i64<ptr> = g.ptr_add %p, %5
+    %6:i64 = g.iconst [3]
+    %p3:i64<ptr> = g.ptr_add %p, %6
+    %7:i32, %8:state = g.load [align=1] %p, %0
+    %9:i64 = g.zext %7
+    %10:state = g.state_join %8:state, %8:state, %8:state
+    g.return
+    > ^exit %10, %9
+  ^exit(%11:state, %12:i64[x.rax]):
+}

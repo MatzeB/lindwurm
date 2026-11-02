@@ -164,7 +164,7 @@ record!(InlineAsmCall {
     can_unwind: bool = false,
 });
 record!(Arbitrary {
-    register_class: Option<DataValue> = None,
+    register_class: Option<crate::x86::registers::RegisterClass> = None,
 });
 
 // Which record each properties kind carries, for `GenericProps`.

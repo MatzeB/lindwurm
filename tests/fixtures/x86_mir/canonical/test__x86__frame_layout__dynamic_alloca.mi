@@ -1,0 +1,74 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @use(ptr)
+declare void @use2(ptr, ptr)
+}
+g = import generic
+x = import x86
+func @vla {
+  ^entry(%0:state, %n:i32[x.rdi]):
+    %use:i64<ptr> = g.global [@use]
+    %z:i64 = g.zext %n
+    %1:i64 = g.mul %z, %6
+    %2:i64 = g.add %1, %7
+    %3:i64 = g.and %2, %8
+    %a:i64<ptr>, %4:state = g.alloca [align=16, allocated_type=llvm<i8>, dynamic_size_lowered=true] %3, %0
+    %5:state = g.call [function_type=llvm<"void (ptr)">] %use, %a:x.rdi, %4
+    %6:i64 = g.iconst [8]
+    %7:i64 = g.iconst [15]
+    %8:i64 = g.iconst [-16]
+    g.return
+    > ^exit %5
+  ^exit(%9:state):
+}
+func @branches {
+  ^entry(%0:state, %c:i32<i1>[x.rdi], %n:i64[x.rsi]):
+    %use:i64<ptr> = g.global [@use]
+    %1:i32 = g.iconst [1]
+    g.br %c
+    > ^big %0
+    > ^small %0
+  ^big(%2:state):
+    %a:i64<ptr>, %3:state = g.alloca [align=16, allocated_type=llvm<i8>, dynamic_size_lowered=true] %4, %2
+    %4:i64 = g.iconst [16000]
+    g.br
+    > ^join %3, %a
+  ^small(%5:state):
+    %6:i64 = g.mul %n, %10
+    %7:i64 = g.add %6, %11
+    %8:i64 = g.and %7, %12
+    %b:i64<ptr>, %9:state = g.alloca [align=16, allocated_type=llvm<i8>, dynamic_size_lowered=true] %8, %5
+    %10:i64 = g.iconst [8]
+    %11:i64 = g.iconst [15]
+    %12:i64 = g.iconst [-16]
+    g.br
+    > ^join %9, %b
+  ^join(%13:state, %p:i64<ptr>):
+    %14:state = g.call [function_type=llvm<"void (ptr)">] %use, %p:x.rdi, %13
+    g.return
+    > ^exit %14
+  ^exit(%15:state):
+}
+func @two {
+  ^entry(%0:state, %n:i64[x.rdi]):
+    %use2:i64<ptr> = g.global [@use2]
+    %1:i64 = g.mul %n, %10
+    %2:i64 = g.add %1, %11
+    %3:i64 = g.and %2, %12
+    %a:i64<ptr>, %4:state = g.alloca [align=16, allocated_type=llvm<i8>, dynamic_size_lowered=true] %3, %0
+    %5:i64 = g.mul %n, %13
+    %6:i64 = g.add %5, %14
+    %7:i64 = g.and %6, %15
+    %b:i64<ptr>, %8:state = g.alloca [align=16, allocated_type=llvm<i8>, dynamic_size_lowered=true] %7, %4
+    %9:state = g.call [function_type=llvm<"void (ptr, ptr)">] %use2, %a:x.rdi, %b:x.rsi, %8
+    %10:i64 = g.iconst [4]
+    %11:i64 = g.iconst [15]
+    %12:i64 = g.iconst [-16]
+    %13:i64 = g.iconst [4]
+    %14:i64 = g.iconst [15]
+    %15:i64 = g.iconst [-16]
+    g.return
+    > ^exit %9
+  ^exit(%16:state):
+}

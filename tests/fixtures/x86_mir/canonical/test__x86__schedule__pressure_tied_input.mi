@@ -1,0 +1,47 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @tied_input_read_later(i64, double, <2 x double>, <2 x double>) #0
+attributes #0 = { "target-cpu"="x86-64-v3" }
+}
+g = import generic
+x = import x86
+func @tied_input_read_later {
+  attributes "target-cpu"="x86-64-v3"
+  constant_pool {
+    @const.tied_input_read_later.f64.3ea5f9c4ff20f589 = private unnamed_addr constant double 0x3EA5F9C4FF20F589, align 8
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.xmm0, %3:x.xmm1, %4:x.xmm2, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
+    %12:state = g.arbitrary [state]
+    %13:x.vr128 = x.V_SET0
+    %14:x.gr64<sub_32bit> = x.MOV32ri [1]
+    %15:x.vr128 = g.arbitrary [x.vr128]
+    x.JMP_1
+    > ^loop %0, %13, %14
+  ^exit.0(%16:state):
+    x.RET64
+    > ^exit %16, %20, %5, %6, %7, %8, %9, %10, %11
+  ^loop(%17:state, %18:x.vr128, %19:x.gr64):
+    %20:x.vr128 = x.VSUBSDrr %22:x.vr128, %23:x.vr128
+    %21:x.eflags = x.CMP64rr %1:x.gr64, %24:x.gr64
+    %22:x.vr128 = x.VSUBSDrr %25:x.vr128, %26:x.vr128
+    %23:x.vr128 = x.VDIVSDrr %27:x.vr128, %28:x.vr128
+    %24:x.gr64 = x.LEA64r [1(#0)] %19:x.gr64
+    %25:x.vr128 = x.VSUBSDrr %18:x.vr128, %29:x.vr128
+    %26:x.vr128 = x.VPSRLDQri [8] %29:x.vr128
+    %27:x.vr128 = x.VMULSDrr %31:x.vr128, %31:x.vr128
+    %28:x.vr128 = x.VFMADD213SDr %31:x.vr128, %27:x.vr128, %2:x.vr128
+    %29:x.vr128 = x.VDIVPDrr %32:x.vr128, %33:x.vr128
+    %30:state, %31:x.vr128 = x.VMULSDrm [@const.tied_input_read_later.f64.3ea5f9c4ff20f589@RIPREL] %12:state, %34:x.vr128
+    %32:x.vr128 = x.VSHUFPDrri [0] %3:x.vr128, %31:x.vr128
+    %33:x.vr128 = x.VADDPDrr %4:x.vr128, %35:x.vr128
+    %34:x.vr128 = x.VCVTSI642SDrr %15:x.vr128, %19:x.gr64
+    %35:x.vr128 = x.VSHUFPDrri [0] %31:x.vr128, %27:x.vr128
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %21:x.eflags
+    > ^exit.0 %17
+    > ^loop_loop
+  ^loop_loop:
+    x.JMP_1
+    > ^loop %17, %20, %24
+  ^exit(%36:state, %37:x.xmm0, %38:x.rsp, %39:x.rbx, %40:x.rbp, %41:x.r12, %42:x.r13, %43:x.r14, %44:x.r15):
+}

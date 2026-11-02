@@ -1,0 +1,303 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare void @build8(ptr, ptr) #0
+declare void @build16(ptr, ptr) #0
+declare void @replace(i32, i32, ptr, ptr) #0
+declare void @sparse(i32, i32, ptr, ptr) #0
+declare void @overwrite(i32, i32, ptr, ptr) #0
+declare void @shared(i32, i32, ptr, ptr) #0
+declare void @native(i32, i32, ptr, ptr) #1
+declare void @short(i32, i32, ptr, ptr) #0
+declare void @constant(i32, i32, ptr, ptr) #0
+attributes #0 = { "target-cpu"="x86-64" }
+attributes #1 = { "target-cpu"="penryn" }
+}
+g = import generic
+x = import x86
+func @build8 {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
+    %1:i32 = g.iconst [7]
+    %2:i32 = g.iconst [6]
+    %3:i32 = g.iconst [5]
+    %4:i32 = g.iconst [4]
+    %5:i32 = g.iconst [3]
+    %6:i32 = g.iconst [2]
+    %7:i32 = g.iconst [1]
+    %8:i32 = g.iconst [0]
+    %9:llvm<<8 x i8>> = g.poison
+    %10:i64 = g.iconst [14]
+    %11:i64 = g.iconst [12]
+    %12:i64 = g.iconst [10]
+    %13:i64 = g.iconst [8]
+    %14:i64 = g.iconst [6]
+    %15:i64 = g.iconst [4]
+    %16:i64 = g.iconst [2]
+    %17:i64 = g.iconst [0]
+    %b0:i32<i8>, %18:state = g.load [align=1] %in, %0
+    %19:i64 = g.iconst [2]
+    %p1:i64<ptr> = g.ptr_add %in, %19
+    %b1:i32<i8>, %20:state = g.load [align=1] %p1, %0
+    %21:i64 = g.iconst [4]
+    %p2:i64<ptr> = g.ptr_add %in, %21
+    %b2:i32<i8>, %22:state = g.load [align=1] %p2, %0
+    %23:i64 = g.iconst [6]
+    %p3:i64<ptr> = g.ptr_add %in, %23
+    %b3:i32<i8>, %24:state = g.load [align=1] %p3, %0
+    %25:i64 = g.iconst [8]
+    %p4:i64<ptr> = g.ptr_add %in, %25
+    %b4:i32<i8>, %26:state = g.load [align=1] %p4, %0
+    %27:i64 = g.iconst [10]
+    %p5:i64<ptr> = g.ptr_add %in, %27
+    %b5:i32<i8>, %28:state = g.load [align=1] %p5, %0
+    %29:i64 = g.iconst [12]
+    %p6:i64<ptr> = g.ptr_add %in, %29
+    %b6:i32<i8>, %30:state = g.load [align=1] %p6, %0
+    %31:i64 = g.iconst [14]
+    %p7:i64<ptr> = g.ptr_add %in, %31
+    %b7:i32<i8>, %32:state = g.load [align=1] %p7, %0
+    %v0:llvm<<8 x i8>> = g.insert_element %9, %b0, %8
+    %v1:llvm<<8 x i8>> = g.insert_element %v0, %b1, %7
+    %v2:llvm<<8 x i8>> = g.insert_element %v1, %b2, %6
+    %v3:llvm<<8 x i8>> = g.insert_element %v2, %b3, %5
+    %v4:llvm<<8 x i8>> = g.insert_element %v3, %b4, %4
+    %v5:llvm<<8 x i8>> = g.insert_element %v4, %b5, %3
+    %v6:llvm<<8 x i8>> = g.insert_element %v5, %b6, %2
+    %v7:llvm<<8 x i8>> = g.insert_element %v6, %b7, %1
+    %33:state = g.store [align=1] %v7, %out, %34
+    %34:state = g.state_join %18:state, %20:state, %22:state, %24:state, %26:state, %28:state, %30:state, %32:state
+    g.return
+    > ^exit %33
+  ^exit(%35:state):
+}
+func @build16 {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
+    %1:i32 = g.iconst [15]
+    %2:i32 = g.iconst [14]
+    %3:i32 = g.iconst [13]
+    %4:i32 = g.iconst [12]
+    %5:i32 = g.iconst [11]
+    %6:i32 = g.iconst [10]
+    %7:i32 = g.iconst [9]
+    %8:i32 = g.iconst [8]
+    %9:i32 = g.iconst [7]
+    %10:i32 = g.iconst [6]
+    %11:i32 = g.iconst [5]
+    %12:i32 = g.iconst [4]
+    %13:i32 = g.iconst [3]
+    %14:i32 = g.iconst [2]
+    %15:i32 = g.iconst [1]
+    %16:i32 = g.iconst [0]
+    %17:llvm<<16 x i8>> = g.poison
+    %18:i64 = g.iconst [30]
+    %19:i64 = g.iconst [28]
+    %20:i64 = g.iconst [26]
+    %21:i64 = g.iconst [24]
+    %22:i64 = g.iconst [22]
+    %23:i64 = g.iconst [20]
+    %24:i64 = g.iconst [18]
+    %25:i64 = g.iconst [16]
+    %26:i64 = g.iconst [14]
+    %27:i64 = g.iconst [12]
+    %28:i64 = g.iconst [10]
+    %29:i64 = g.iconst [8]
+    %30:i64 = g.iconst [6]
+    %31:i64 = g.iconst [4]
+    %32:i64 = g.iconst [2]
+    %33:i64 = g.iconst [0]
+    %b0:i32<i8>, %34:state = g.load [align=1] %in, %0
+    %35:i64 = g.iconst [2]
+    %p1:i64<ptr> = g.ptr_add %in, %35
+    %b1:i32<i8>, %36:state = g.load [align=1] %p1, %0
+    %37:i64 = g.iconst [4]
+    %p2:i64<ptr> = g.ptr_add %in, %37
+    %b2:i32<i8>, %38:state = g.load [align=1] %p2, %0
+    %39:i64 = g.iconst [6]
+    %p3:i64<ptr> = g.ptr_add %in, %39
+    %b3:i32<i8>, %40:state = g.load [align=1] %p3, %0
+    %41:i64 = g.iconst [8]
+    %p4:i64<ptr> = g.ptr_add %in, %41
+    %b4:i32<i8>, %42:state = g.load [align=1] %p4, %0
+    %43:i64 = g.iconst [10]
+    %p5:i64<ptr> = g.ptr_add %in, %43
+    %b5:i32<i8>, %44:state = g.load [align=1] %p5, %0
+    %45:i64 = g.iconst [12]
+    %p6:i64<ptr> = g.ptr_add %in, %45
+    %b6:i32<i8>, %46:state = g.load [align=1] %p6, %0
+    %47:i64 = g.iconst [14]
+    %p7:i64<ptr> = g.ptr_add %in, %47
+    %b7:i32<i8>, %48:state = g.load [align=1] %p7, %0
+    %49:i64 = g.iconst [16]
+    %p8:i64<ptr> = g.ptr_add %in, %49
+    %b8:i32<i8>, %50:state = g.load [align=1] %p8, %0
+    %51:i64 = g.iconst [18]
+    %p9:i64<ptr> = g.ptr_add %in, %51
+    %b9:i32<i8>, %52:state = g.load [align=1] %p9, %0
+    %53:i64 = g.iconst [20]
+    %p10:i64<ptr> = g.ptr_add %in, %53
+    %b10:i32<i8>, %54:state = g.load [align=1] %p10, %0
+    %55:i64 = g.iconst [22]
+    %p11:i64<ptr> = g.ptr_add %in, %55
+    %b11:i32<i8>, %56:state = g.load [align=1] %p11, %0
+    %57:i64 = g.iconst [24]
+    %p12:i64<ptr> = g.ptr_add %in, %57
+    %b12:i32<i8>, %58:state = g.load [align=1] %p12, %0
+    %59:i64 = g.iconst [26]
+    %p13:i64<ptr> = g.ptr_add %in, %59
+    %b13:i32<i8>, %60:state = g.load [align=1] %p13, %0
+    %61:i64 = g.iconst [28]
+    %p14:i64<ptr> = g.ptr_add %in, %61
+    %b14:i32<i8>, %62:state = g.load [align=1] %p14, %0
+    %63:i64 = g.iconst [30]
+    %p15:i64<ptr> = g.ptr_add %in, %63
+    %b15:i32<i8>, %64:state = g.load [align=1] %p15, %0
+    %v0:llvm<<16 x i8>> = g.insert_element %17, %b0, %16
+    %v1:llvm<<16 x i8>> = g.insert_element %v0, %b1, %15
+    %v2:llvm<<16 x i8>> = g.insert_element %v1, %b2, %14
+    %v3:llvm<<16 x i8>> = g.insert_element %v2, %b3, %13
+    %v4:llvm<<16 x i8>> = g.insert_element %v3, %b4, %12
+    %v5:llvm<<16 x i8>> = g.insert_element %v4, %b5, %11
+    %v6:llvm<<16 x i8>> = g.insert_element %v5, %b6, %10
+    %v7:llvm<<16 x i8>> = g.insert_element %v6, %b7, %9
+    %v8:llvm<<16 x i8>> = g.insert_element %v7, %b8, %8
+    %v9:llvm<<16 x i8>> = g.insert_element %v8, %b9, %7
+    %v10:llvm<<16 x i8>> = g.insert_element %v9, %b10, %6
+    %v11:llvm<<16 x i8>> = g.insert_element %v10, %b11, %5
+    %v12:llvm<<16 x i8>> = g.insert_element %v11, %b12, %4
+    %v13:llvm<<16 x i8>> = g.insert_element %v12, %b13, %3
+    %v14:llvm<<16 x i8>> = g.insert_element %v13, %b14, %2
+    %v15:llvm<<16 x i8>> = g.insert_element %v14, %b15, %1
+    %65:state = g.store [align=1] %v15, %out, %66
+    %66:state = g.state_join %34:state, %36:state, %38:state, %40:state, %42:state, %44:state, %46:state, %48:state, %50:state, %52:state, %54:state, %56:state, %58:state, %60:state, %62:state, %64:state
+    g.return
+    > ^exit %65
+  ^exit(%67:state):
+}
+func @replace {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %a32:i32[x.rdi], %b32:i32[x.rsi], %in:i64<ptr>[x.rdx], %out:i64<ptr>[x.rcx]):
+    %1:i32 = g.iconst [6]
+    %2:i32 = g.iconst [7]
+    %a:i32<i8> = g.trunc %a32
+    %b:i32<i8> = g.trunc %b32
+    %base:llvm<<16 x i8>>, %3:state = g.load [align=1] %in, %0
+    %v0:llvm<<16 x i8>> = g.insert_element %base, %b, %2
+    %v1:llvm<<16 x i8>> = g.insert_element %v0, %a, %1
+    %4:state = g.store [align=1] %v1, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @sparse {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %a32:i32[x.rdi], %b32:i32[x.rsi], %in:i64<ptr>[x.rdx], %out:i64<ptr>[x.rcx]):
+    %1:i32 = g.iconst [3]
+    %2:i32 = g.iconst [15]
+    %3:i32 = g.iconst [14]
+    %4:llvm<<16 x i8>> = g.constant [constant="<16 x i8> zeroinitializer"]
+    %a:i32<i8> = g.trunc %a32
+    %b:i32<i8> = g.trunc %b32
+    %v0:llvm<<16 x i8>> = g.insert_element %4, %a, %3
+    %v1:llvm<<16 x i8>> = g.insert_element %v0, %b, %2
+    %v2:llvm<<16 x i8>> = g.insert_element %v1, %a, %1
+    %5:state = g.store [align=1] %v2, %out, %0
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+func @overwrite {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %a32:i32[x.rdi], %b32:i32[x.rsi], %in:i64<ptr>[x.rdx], %out:i64<ptr>[x.rcx]):
+    %1:i32 = g.iconst [7]
+    %2:i32 = g.iconst [6]
+    %3:llvm<<16 x i8>> = g.constant [constant="<16 x i8> zeroinitializer"]
+    %a:i32<i8> = g.trunc %a32
+    %b:i32<i8> = g.trunc %b32
+    %v0:llvm<<16 x i8>> = g.insert_element %3, %b, %2
+    %v1:llvm<<16 x i8>> = g.insert_element %v0, %b, %1
+    %v2:llvm<<16 x i8>> = g.insert_element %v1, %a, %2
+    %4:state = g.store [align=1] %v2, %out, %0
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @shared {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %a32:i32[x.rdi], %b32:i32[x.rsi], %in:i64<ptr>[x.rdx], %out:i64<ptr>[x.rcx]):
+    %1:i32 = g.iconst [7]
+    %2:i32 = g.iconst [6]
+    %3:llvm<<16 x i8>> = g.constant [constant="<16 x i8> zeroinitializer"]
+    %a:i32<i8> = g.trunc %a32
+    %b:i32<i8> = g.trunc %b32
+    %v0:llvm<<16 x i8>> = g.insert_element %3, %a, %2
+    %4:state = g.store [align=1] %v0, %in, %0
+    %v1:llvm<<16 x i8>> = g.insert_element %v0, %b, %1
+    %5:state = g.store [align=1] %v1, %out, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+func @native {
+  attributes "target-cpu"="penryn"
+  ^entry(%0:state, %a32:i32[x.rdi], %b32:i32[x.rsi], %in:i64<ptr>[x.rdx], %out:i64<ptr>[x.rcx]):
+    %1:i32 = g.iconst [6]
+    %2:i32 = g.iconst [7]
+    %a:i32<i8> = g.trunc %a32
+    %b:i32<i8> = g.trunc %b32
+    %base:llvm<<16 x i8>>, %3:state = g.load [align=1] %in, %0
+    %v0:llvm<<16 x i8>> = g.insert_element %base, %b, %2
+    %v1:llvm<<16 x i8>> = g.insert_element %v0, %a, %1
+    %4:state = g.store [align=1] %v1, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @short {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %a32:i32[x.rdi], %b32:i32[x.rsi], %in:i64<ptr>[x.rdx], %out:i64<ptr>[x.rcx]):
+    %1:llvm<<4 x i8>> = g.constant [constant="<4 x i8> zeroinitializer"]
+    %a:i32<i8> = g.trunc %a32
+    %b:i32<i8> = g.trunc %b32
+    %2:llvm<<4 x i8>> = g.insert_element %1, %a, %5
+    %3:llvm<<4 x i8>> = g.insert_element %2, %b, %7
+    %4:llvm<<4 x i8>> = g.insert_element %3, %a, %9
+    %5:i32 = g.iconst [0]
+    %6:i32<i8> = g.extract_element %4, %5
+    %7:i32 = g.iconst [1]
+    %8:i32<i8> = g.extract_element %4, %7
+    %9:i32 = g.iconst [2]
+    %10:i32<i8> = g.extract_element %4, %9
+    %11:state = g.store [align=1] %6, %out, %0
+    %12:i64 = g.iconst [1]
+    %13:i64<ptr> = g.ptr_add %out, %12
+    %14:state = g.store [align=1] %8, %13, %11
+    %15:i64 = g.iconst [2]
+    %16:i64<ptr> = g.ptr_add %out, %15
+    %17:state = g.store [align=1] %10, %16, %14
+    g.return
+    > ^exit %17
+  ^exit(%18:state):
+}
+func @constant {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %a32:i32[x.rdi], %b32:i32[x.rsi], %in:i64<ptr>[x.rdx], %out:i64<ptr>[x.rcx]):
+    %1:i32 = g.iconst [15]
+    %2:i32 = g.iconst [14]
+    %3:i32<i8> = g.iconst [42]
+    %4:i32 = g.iconst [1]
+    %5:i32<i8> = g.iconst [-97]
+    %6:i32 = g.iconst [0]
+    %7:llvm<<16 x i8>> = g.constant [constant="<16 x i8> zeroinitializer"]
+    %a:i32<i8> = g.trunc %a32
+    %b:i32<i8> = g.trunc %b32
+    %v0:llvm<<16 x i8>> = g.insert_element %7, %a, %6
+    %v1:llvm<<16 x i8>> = g.insert_element %v0, %5, %4
+    %v2:llvm<<16 x i8>> = g.insert_element %v1, %3, %2
+    %v3:llvm<<16 x i8>> = g.insert_element %v2, %b, %1
+    %8:state = g.store [align=1] %v3, %out, %0
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}

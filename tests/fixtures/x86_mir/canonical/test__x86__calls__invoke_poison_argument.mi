@@ -1,0 +1,26 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @poison_argument scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state = g.frame_setup %0:state
+    %10:x.gr64 = g.arbitrary [x.gr64]
+    %11:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.JMP_1
+    > ^loop %0
+  ^lpad(%12:state):
+    x.RET64
+    > ^exit %12, %2, %3, %4, %5, %6, %7, %8
+  ^loop(%13:state):
+    %14:state = x.CALL64r_INVOKE [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %1:x.gr64, %11:x.rdi, %11:x.rsi, %10:x.rdx, %9:state
+    > ^loop_loop
+    > ^lpad.pad %14
+  ^loop_loop:
+    x.JMP_1
+    > ^loop %14
+  ^lpad.pad(%15:state) landing_pad:
+    x.JMP_1
+    > ^lpad %15
+  ^exit(%16:state, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+}

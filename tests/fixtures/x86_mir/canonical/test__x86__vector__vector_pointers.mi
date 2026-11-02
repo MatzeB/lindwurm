@@ -1,0 +1,77 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @clobber() "target-cpu"="x86-64" "target-features"="+sse2,-sse3,-ssse3,-sse4.1,-sse4.2,-avx,-avx2,-fma"
+}
+g = import generic
+x = import x86
+func @swap_loop {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi], %count:i32[x.rdx]):
+    %1:i32 = g.iconst [0]
+    %2:i32 = g.iconst [-1]
+    %3:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 1, i32 0>"]
+    %4:llvm<<2 x ptr>> = g.poison
+    %clobber:i64<ptr> = g.global [@clobber]
+    %initial:llvm<<2 x ptr>>, %5:state = g.load [align=1] %in, %0
+    g.br
+    > ^loop %5, %count, %initial
+  ^loop(%6:state, %lsr.iv:i32, %v:llvm<<2 x ptr>>):
+    %7:state = g.call [function_type=llvm<"void ()">] %clobber, %6
+    %swap:llvm<<2 x ptr>> = g.shuffle_vector %v, %4, %3
+    %lsr.iv.next:i32 = g.add %lsr.iv, %2
+    %done:i32<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %1
+    g.br %done
+    > ^exit %7
+    > ^loop %7, %lsr.iv.next, %swap
+  ^exit(%8:state):
+    %9:state = g.store [align=1] %swap, %out, %8
+    g.return
+    > ^abi_exit %9
+  ^abi_exit(%10:state):
+}
+func @broadcast {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
+    %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
+    %2:llvm<<2 x ptr>> = g.poison
+    %3:i32 = g.iconst [0]
+    %4:llvm<<2 x ptr>> = g.poison
+    %v:llvm<<2 x ptr>> = g.insert_element %4, %p, %3
+    %s:llvm<<2 x ptr>> = g.shuffle_vector %v, %2, %1
+    %5:state = g.store [align=1] %s, %out, %0
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+func @replace {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:i32 = g.iconst [1]
+    %2:llvm<<2 x ptr>> = g.insert_element %4, %5, %6
+    %3:llvm<<2 x ptr>> = g.insert_element %2, %7, %8
+    %v:llvm<<2 x ptr>> = g.insert_element %3, %p, %1
+    %r:i64<ptr> = g.extract_element %v, %1
+    %4:llvm<<2 x ptr>> = g.undef
+    %5:i64<ptr> = g.global [@first]
+    %6:i32 = g.iconst [0]
+    %7:i64<ptr> = g.iconst [0]
+    %8:i32 = g.iconst [1]
+    g.return
+    > ^exit %0, %r
+  ^exit(%9:state, %10:i64<ptr>[x.rax]):
+}
+func @single {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:i32 = g.iconst [0]
+    %2:llvm<<1 x ptr>> = g.insert_element %3, %4, %5
+    %v:llvm<<1 x ptr>> = g.insert_element %2, %p, %1
+    %r:i64<ptr> = g.extract_element %v, %1
+    %3:llvm<<1 x ptr>> = g.undef
+    %4:i64<ptr> = g.iconst [0]
+    %5:i32 = g.iconst [0]
+    g.return
+    > ^exit %0, %r
+  ^exit(%6:state, %7:i64<ptr>[x.rax]):
+}

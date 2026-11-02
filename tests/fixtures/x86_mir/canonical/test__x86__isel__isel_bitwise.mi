@@ -1,0 +1,142 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @_and32_reg {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
+    %res:i32 = g.and %a, %b
+    g.return
+    > ^exit %0, %res
+  ^exit(%1:state, %2:i32[x.rax]):
+}
+func @_and32_imm {
+  ^entry(%0:state, %a:i32[x.rdi]):
+    %1:i32 = g.iconst [305419896]
+    %res:i32 = g.and %a, %1
+    g.return
+    > ^exit %0, %res
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+func @_and32_load {
+  ^entry(%0:state, %a:i32[x.rdi], %p:i64<ptr>[x.rsi]):
+    %b:i32, %1:state = g.load %p, %0
+    %res:i32 = g.and %a, %b
+    g.return
+    > ^exit %1, %res
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+func @_and64_reg {
+  ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
+    %res:i64 = g.and %a, %b
+    g.return
+    > ^exit %0, %res
+  ^exit(%1:state, %2:i64[x.rax]):
+}
+func @_and64_imm {
+  ^entry(%0:state, %a:i64[x.rdi]):
+    %1:i64 = g.iconst [-1]
+    %res:i64 = g.and %a, %1
+    g.return
+    > ^exit %0, %res
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+func @_and64_load {
+  ^entry(%0:state, %a:i64[x.rdi], %p:i64<ptr>[x.rsi]):
+    %b:i64, %1:state = g.load %p, %0
+    %res:i64 = g.and %a, %b
+    g.return
+    > ^exit %1, %res
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+func @_or32_reg {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
+    %res:i32 = g.or %a, %b
+    g.return
+    > ^exit %0, %res
+  ^exit(%1:state, %2:i32[x.rax]):
+}
+func @_or32_imm {
+  ^entry(%0:state, %a:i32[x.rdi]):
+    %1:i32 = g.iconst [305419896]
+    %res:i32 = g.or %a, %1
+    g.return
+    > ^exit %0, %res
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+func @_or32_load {
+  ^entry(%0:state, %a:i32[x.rdi], %p:i64<ptr>[x.rsi]):
+    %b:i32, %1:state = g.load %p, %0
+    %res:i32 = g.or %a, %b
+    g.return
+    > ^exit %1, %res
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+func @_or64_reg {
+  ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
+    %res:i64 = g.or %a, %b
+    g.return
+    > ^exit %0, %res
+  ^exit(%1:state, %2:i64[x.rax]):
+}
+func @_or64_imm {
+  ^entry(%0:state, %a:i64[x.rdi]):
+    %1:i64 = g.iconst [-1]
+    %res:i64 = g.or %a, %1
+    g.return
+    > ^exit %0, %res
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+func @_or64_load {
+  ^entry(%0:state, %a:i64[x.rdi], %p:i64<ptr>[x.rsi]):
+    %b:i64, %1:state = g.load %p, %0
+    %res:i64 = g.or %a, %b
+    g.return
+    > ^exit %1, %res
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+func @_xor32_reg {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
+    %res:i32 = g.xor %a, %b
+    g.return
+    > ^exit %0, %res
+  ^exit(%1:state, %2:i32[x.rax]):
+}
+func @_xor32_imm {
+  ^entry(%0:state, %a:i32[x.rdi]):
+    %1:i32 = g.iconst [305419896]
+    %res:i32 = g.xor %a, %1
+    g.return
+    > ^exit %0, %res
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+func @_xor32_load {
+  ^entry(%0:state, %a:i32[x.rdi], %p:i64<ptr>[x.rsi]):
+    %b:i32, %1:state = g.load %p, %0
+    %res:i32 = g.xor %a, %b
+    g.return
+    > ^exit %1, %res
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+func @_xor64_reg {
+  ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
+    %res:i64 = g.xor %a, %b
+    g.return
+    > ^exit %0, %res
+  ^exit(%1:state, %2:i64[x.rax]):
+}
+func @_xor64_imm {
+  ^entry(%0:state, %a:i64[x.rdi]):
+    %1:i64 = g.iconst [-1]
+    %res:i64 = g.xor %a, %1
+    g.return
+    > ^exit %0, %res
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+func @_xor64_load {
+  ^entry(%0:state, %a:i64[x.rdi], %p:i64<ptr>[x.rsi]):
+    %b:i64, %1:state = g.load %p, %0
+    %res:i64 = g.xor %a, %b
+    g.return
+    > ^exit %1, %res
+  ^exit(%2:state, %3:i64[x.rax]):
+}

@@ -1,0 +1,220 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @cast0 {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state):
+    %1:i32 = g.iconst [-2147450971]
+    %2:i32<i8> = g.iconst [-128]
+    %3:i32 = g.iconst [3]
+    %4:i32<i8> = g.iconst [0]
+    %5:i32 = g.iconst [2]
+    %6:i32<i8> = g.iconst [127]
+    %7:i32 = g.iconst [1]
+    %8:i32<i8> = g.iconst [-91]
+    %9:i32 = g.iconst [0]
+    %bits0:i64<ptr> = g.global [@bits0, linkage=$g.linkage.private, dso_local=true]
+    %10:state = g.arbitrary [state]
+    %s:i32, %11:state = g.load [align=1] %bits0, %10
+    %v:llvm<<4 x i8>> = g.bitcast %s
+    %e0:i32<i8> = g.extract_element %v, %9
+    %ok0:i32<i1> = g.icmp [pred=$g.eq] %e0, %8
+    %e1:i32<i8> = g.extract_element %v, %7
+    %ok1:i32<i1> = g.icmp [pred=$g.eq] %e1, %6
+    %e2:i32<i8> = g.extract_element %v, %5
+    %ok2:i32<i1> = g.icmp [pred=$g.eq] %e2, %4
+    %e3:i32<i8> = g.extract_element %v, %3
+    %ok3:i32<i1> = g.icmp [pred=$g.eq] %e3, %2
+    %loaded:llvm<<4 x i8>>, %12:state = g.load [align=1] %bits0, %10
+    %back:i32 = g.bitcast %loaded
+    %same:i32<i1> = g.icmp [pred=$g.eq] %back, %1
+    %a0:i32<i1> = g.and [bits=32] %same, %ok0
+    %a1:i32<i1> = g.and [bits=32] %a0, %ok1
+    %a2:i32<i1> = g.and [bits=32] %a1, %ok2
+    %a3:i32<i1> = g.and [bits=32] %a2, %ok3
+    g.return
+    > ^exit %0, %a3
+  ^exit(%13:state, %14:i32<i1>[x.rax]):
+}
+func @cast1 {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state):
+    %1:i64 = g.iconst [-81985529216486896]
+    %2:i32<i16> = g.iconst [-292]
+    %3:i32 = g.iconst [3]
+    %4:i32<i16> = g.iconst [-17768]
+    %5:i32 = g.iconst [2]
+    %6:i32<i16> = g.iconst [30292]
+    %7:i32 = g.iconst [1]
+    %8:i32<i16> = g.iconst [12816]
+    %9:i32 = g.iconst [0]
+    %bits1:i64<ptr> = g.global [@bits1, linkage=$g.linkage.private, dso_local=true]
+    %10:state = g.arbitrary [state]
+    %s:i64, %11:state = g.load [align=1] %bits1, %10
+    %v:llvm<<4 x i16>> = g.bitcast %s
+    %e0:i32<i16> = g.extract_element %v, %9
+    %ok0:i32<i1> = g.icmp [pred=$g.eq] %e0, %8
+    %e1:i32<i16> = g.extract_element %v, %7
+    %ok1:i32<i1> = g.icmp [pred=$g.eq] %e1, %6
+    %e2:i32<i16> = g.extract_element %v, %5
+    %ok2:i32<i1> = g.icmp [pred=$g.eq] %e2, %4
+    %e3:i32<i16> = g.extract_element %v, %3
+    %ok3:i32<i1> = g.icmp [pred=$g.eq] %e3, %2
+    %loaded:llvm<<4 x i16>>, %12:state = g.load [align=1] %bits1, %10
+    %back:i64 = g.bitcast %loaded
+    %same:i32<i1> = g.icmp [pred=$g.eq] %back, %1
+    %a0:i32<i1> = g.and [bits=32] %same, %ok0
+    %a1:i32<i1> = g.and [bits=32] %a0, %ok1
+    %a2:i32<i1> = g.and [bits=32] %a1, %ok2
+    %a3:i32<i1> = g.and [bits=32] %a2, %ok3
+    g.return
+    > ^exit %0, %a3
+  ^exit(%13:state, %14:i32<i1>[x.rax]):
+}
+func @cast2 {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state):
+    %1:i64 = g.iconst [-9223372034711411899]
+    %2:i32 = g.iconst [-2147483648]
+    %3:i32 = g.iconst [1]
+    %4:i32 = g.iconst [2143363909]
+    %5:i32 = g.iconst [0]
+    %bits2:i64<ptr> = g.global [@bits2, linkage=$g.linkage.private, dso_local=true]
+    %6:state = g.arbitrary [state]
+    %s:i64, %7:state = g.load [align=1] %bits2, %6
+    %v:llvm<<2 x float>> = g.bitcast %s
+    %e0:llvm<float> = g.extract_element %v, %5
+    %b0:i32 = g.bitcast %e0
+    %ok0:i32<i1> = g.icmp [pred=$g.eq] %b0, %4
+    %e1:llvm<float> = g.extract_element %v, %3
+    %b1:i32 = g.bitcast %e1
+    %ok1:i32<i1> = g.icmp [pred=$g.eq] %b1, %2
+    %loaded:llvm<<2 x float>>, %8:state = g.load [align=1] %bits2, %6
+    %back:i64 = g.bitcast %loaded
+    %same:i32<i1> = g.icmp [pred=$g.eq] %back, %1
+    %a0:i32<i1> = g.and [bits=32] %same, %ok0
+    %a1:i32<i1> = g.and [bits=32] %a0, %ok1
+    g.return
+    > ^exit %0, %a1
+  ^exit(%9:state, %10:i32<i1>[x.rax]):
+}
+func @cast3 {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state):
+    %1:i32 = g.iconst [2141266757]
+    %2:i32 = g.iconst [0]
+    %bits3:i64<ptr> = g.global [@bits3, linkage=$g.linkage.private, dso_local=true]
+    %3:state = g.arbitrary [state]
+    %s:i32, %4:state = g.load [align=1] %bits3, %3
+    %v:llvm<<1 x float>> = g.bitcast %s
+    %e0:llvm<float> = g.extract_element %v, %2
+    %b0:i32 = g.bitcast %e0
+    %ok0:i32<i1> = g.icmp [pred=$g.eq] %b0, %1
+    %loaded:llvm<<1 x float>>, %5:state = g.load [align=1] %bits3, %3
+    %back:i32 = g.bitcast %loaded
+    %same:i32<i1> = g.icmp [pred=$g.eq] %back, %1
+    %a0:i32<i1> = g.and [bits=32] %same, %ok0
+    g.return
+    > ^exit %0, %a0
+  ^exit(%6:state, %7:i32<i1>[x.rax]):
+}
+func @cast4 {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state):
+    %1:i32 = g.iconst [2143363909]
+    %2:i32<i16> = g.iconst [32705]
+    %3:i32 = g.iconst [1]
+    %4:i32<i16> = g.iconst [9029]
+    %5:i32 = g.iconst [0]
+    %bits4:i64<ptr> = g.global [@bits4, linkage=$g.linkage.private, dso_local=true]
+    %6:state = g.arbitrary [state]
+    %s:llvm<float>, %7:state = g.load [align=1] %bits4, %6
+    %v:llvm<<2 x i16>> = g.bitcast %s
+    %e0:i32<i16> = g.extract_element %v, %5
+    %ok0:i32<i1> = g.icmp [pred=$g.eq] %e0, %4
+    %e1:i32<i16> = g.extract_element %v, %3
+    %ok1:i32<i1> = g.icmp [pred=$g.eq] %e1, %2
+    %loaded:llvm<<2 x i16>>, %8:state = g.load [align=1] %bits4, %6
+    %back:llvm<float> = g.bitcast %loaded
+    %raw:i32 = g.bitcast %back
+    %same:i32<i1> = g.icmp [pred=$g.eq] %raw, %1
+    %a0:i32<i1> = g.and [bits=32] %same, %ok0
+    %a1:i32<i1> = g.and [bits=32] %a0, %ok1
+    g.return
+    > ^exit %0, %a1
+  ^exit(%9:state, %10:i32<i1>[x.rax]):
+}
+func @cast5 {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state):
+    %1:i64 = g.iconst [-9223372036854775808]
+    %2:i32 = g.iconst [-2147483648]
+    %3:i32 = g.iconst [1]
+    %4:i32 = g.iconst [0]
+    %bits5:i64<ptr> = g.global [@bits5, linkage=$g.linkage.private, dso_local=true]
+    %5:state = g.arbitrary [state]
+    %s:llvm<double>, %6:state = g.load [align=1] %bits5, %5
+    %v:llvm<<2 x i32>> = g.bitcast %s
+    %e0:i32 = g.extract_element %v, %4
+    %ok0:i32<i1> = g.icmp [pred=$g.eq] %e0, %4
+    %e1:i32 = g.extract_element %v, %3
+    %ok1:i32<i1> = g.icmp [pred=$g.eq] %e1, %2
+    %loaded:llvm<<2 x i32>>, %7:state = g.load [align=1] %bits5, %5
+    %back:llvm<double> = g.bitcast %loaded
+    %raw:i64 = g.bitcast %back
+    %same:i32<i1> = g.icmp [pred=$g.eq] %raw, %1
+    %a0:i32<i1> = g.and [bits=32] %same, %ok0
+    %a1:i32<i1> = g.and [bits=32] %a0, %ok1
+    g.return
+    > ^exit %0, %a1
+  ^exit(%8:state, %9:i32<i1>[x.rax]):
+}
+func @cast6 {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state):
+    %1:i64 = g.iconst [-36028794875600059]
+    %2:i32 = g.iconst [-8388608]
+    %3:i32 = g.iconst [1]
+    %4:i32 = g.iconst [2143363909]
+    %5:i32 = g.iconst [0]
+    %bits6:i64<ptr> = g.global [@bits6, linkage=$g.linkage.private, dso_local=true]
+    %6:state = g.arbitrary [state]
+    %s:llvm<double>, %7:state = g.load [align=1] %bits6, %6
+    %v:llvm<<2 x float>> = g.bitcast %s
+    %e0:llvm<float> = g.extract_element %v, %5
+    %b0:i32 = g.bitcast %e0
+    %ok0:i32<i1> = g.icmp [pred=$g.eq] %b0, %4
+    %e1:llvm<float> = g.extract_element %v, %3
+    %b1:i32 = g.bitcast %e1
+    %ok1:i32<i1> = g.icmp [pred=$g.eq] %b1, %2
+    %loaded:llvm<<2 x float>>, %8:state = g.load [align=1] %bits6, %6
+    %back:llvm<double> = g.bitcast %loaded
+    %raw:i64 = g.bitcast %back
+    %same:i32<i1> = g.icmp [pred=$g.eq] %raw, %1
+    %a0:i32<i1> = g.and [bits=32] %same, %ok0
+    %a1:i32<i1> = g.and [bits=32] %a0, %ok1
+    g.return
+    > ^exit %0, %a1
+  ^exit(%9:state, %10:i32<i1>[x.rax]):
+}
+func @cast7 {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state):
+    %1:i64 = g.iconst [9221140253039434428]
+    %2:i32 = g.iconst [0]
+    %bits7:i64<ptr> = g.global [@bits7, linkage=$g.linkage.private, dso_local=true]
+    %3:state = g.arbitrary [state]
+    %s:i64, %4:state = g.load [align=1] %bits7, %3
+    %v:llvm<<1 x double>> = g.bitcast %s
+    %e0:llvm<double> = g.extract_element %v, %2
+    %b0:i64 = g.bitcast %e0
+    %ok0:i32<i1> = g.icmp [pred=$g.eq] %b0, %1
+    %loaded:llvm<<1 x double>>, %5:state = g.load [align=1] %bits7, %3
+    %back:i64 = g.bitcast %loaded
+    %same:i32<i1> = g.icmp [pred=$g.eq] %back, %1
+    %a0:i32<i1> = g.and [bits=32] %same, %ok0
+    g.return
+    > ^exit %0, %a0
+  ^exit(%6:state, %7:i32<i1>[x.rax]):
+}

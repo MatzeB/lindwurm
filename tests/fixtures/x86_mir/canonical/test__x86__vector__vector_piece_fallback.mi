@@ -1,0 +1,39 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @narrow {
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
+    %1:llvm<<2 x double>>, %2:state = g.load [align=8] %in, %0
+    %3:i64 = g.iconst [16]
+    %4:i64<ptr> = g.ptr_add %in, %3
+    %5:llvm<<2 x double>>, %6:state = g.load [align=8] %4, %0
+    %7:llvm<<2 x float>> = g.fptrunc %1
+    %8:llvm<<2 x float>> = g.fptrunc %5
+    %9:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+    %10:llvm<<4 x float>> = g.shuffle_vector %7, %8, %9
+    %11:state = g.store [align=4] %10, %out, %12
+    %12:state = g.state_join %2:state, %6:state
+    g.return
+    > ^exit %11
+  ^exit(%13:state):
+}
+func @widen {
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
+    %x:llvm<<4 x float>>, %1:state = g.load [align=4] %in, %0
+    %2:llvm<<4 x float>> = g.poison
+    %3:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
+    %4:llvm<<2 x float>> = g.shuffle_vector %x, %2, %3
+    %5:llvm<<2 x double>> = g.fpext %4
+    %6:llvm<<4 x float>> = g.poison
+    %7:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 2, i32 3>"]
+    %8:llvm<<2 x float>> = g.shuffle_vector %x, %6, %7
+    %9:llvm<<2 x double>> = g.fpext %8
+    %10:state = g.store [align=8] %5, %out, %1
+    %11:i64 = g.iconst [16]
+    %12:i64<ptr> = g.ptr_add %out, %11
+    %13:state = g.store [align=8] %9, %12, %10
+    g.return
+    > ^exit %13
+  ^exit(%14:state):
+}
