@@ -198,6 +198,7 @@ fn property_and_operand_rewrites_bind_types_and_rollback_invalid_gep_paths() {
         nusw: false,
         nuw: false,
         inrange: None,
+        ptr_add: false,
     };
     let before = stable(&module);
     assert_eq!(

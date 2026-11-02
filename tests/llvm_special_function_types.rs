@@ -126,6 +126,7 @@ fn indirect_callee_edits_and_dependent_constant_edits_restore_exact_graphs() {
                 nusw: false,
                 nuw: false,
                 inrange: None,
+                ptr_add: false,
             },
             vec![original, zero],
         )

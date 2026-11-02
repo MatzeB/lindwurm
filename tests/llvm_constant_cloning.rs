@@ -189,6 +189,7 @@ fn late_invalid_gep_restores_new_constants_existing_uses_and_active_hints() {
                 nusw: false,
                 nuw: false,
                 inrange: None,
+                ptr_add: false,
             },
             vec![null, zero, one],
         )

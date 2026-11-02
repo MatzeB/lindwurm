@@ -316,6 +316,7 @@ fn native_construction_and_rauw_are_visible_to_pointer_queries() {
                 nusw: false,
                 nuw: false,
                 inrange: None,
+                ptr_add: false,
             })),
             &[p, zero],
         )

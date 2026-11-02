@@ -433,3 +433,55 @@ pub fn format_floating_bits(ty: &Type, bits: u128) -> Option<String> {
     }
     Some(format!("0x{double_bits:016X}"))
 }
+
+/// Spell an encoding as its value: C style hexadecimal such as `0x1.8p+3` or `-0x1p-1074`,
+/// `inf`, `qnan`, `nan(0x...)` or `snan(0x...)`. `None` when no value spells it, which is
+/// the case for the non-canonical `x86_fp80` encodings and for `ppc_fp128`: the spelling
+/// has to encode back to `bits`.
+pub fn format_value_literal(ty: &Type, bits: u128) -> Option<String> {
+    let fmt = format(ty)?;
+    let text = match decode(fmt, bits) {
+        Value::Infinity { negative } => format!("{}inf", if negative { "-" } else { "" }),
+        Value::Nan {
+            negative,
+            payload,
+            signaling,
+        } => {
+            let sign = if negative { "-" } else { "" };
+            if !signaling && payload == 0 {
+                format!("{sign}qnan")
+            } else {
+                let kind = if signaling { "snan" } else { "nan" };
+                format!("{sign}{kind}(0x{payload:x})")
+            }
+        }
+        Value::Finite {
+            negative,
+            numerator,
+            denominator,
+        } => {
+            let sign = if negative { "-" } else { "" };
+            if numerator.is_zero() {
+                format!("{sign}0x0p+0")
+            } else {
+                // The denominator is a power of two: value = numerator * 2^-shift.
+                let shift = denominator.bits() as i64 - 1;
+                let exponent = numerator.bits() as i64 - 1 - shift;
+                let length = numerator.bits() as usize - 1;
+                let fraction = &numerator - (BigUint::one() << length);
+                let mut digits = String::new();
+                if length > 0 {
+                    let padded = length.div_ceil(4) * 4;
+                    let scaled = fraction << (padded - length);
+                    digits = format!("{scaled:0width$x}", width = padded / 4);
+                    digits.truncate(digits.trim_end_matches('0').len());
+                }
+                let point = if digits.is_empty() { String::new() } else { format!(".{digits}") };
+                format!("{sign}0x1{point}p{exponent:+}")
+            }
+        }
+    };
+    // The spelling has to read back as the same encoding.
+    let reread = parse_value(&text.replacen('p', ".p", 1).replace("inf.p", "inf"))?;
+    (encode_value(fmt, reread)?.0 == bits).then_some(text)
+}

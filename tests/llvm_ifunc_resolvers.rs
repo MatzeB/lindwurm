@@ -117,6 +117,7 @@ fn gep_and_cast_edits_recheck_resolvers_and_final_batches() {
                 nusw: false,
                 nuw: false,
                 inrange: None,
+                ptr_add: false,
             },
             vec![base_value, zero],
         )
@@ -284,6 +285,7 @@ fn predicate_edits_and_rauw_preserve_resolver_paths_and_use_orders() {
                 nusw: false,
                 nuw: false,
                 inrange: None,
+                ptr_add: false,
             },
             vec![base, compare],
         )

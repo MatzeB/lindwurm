@@ -9,6 +9,7 @@ fn properties(source: &str) -> GepProperties {
         nusw: false,
         nuw: false,
         inrange: None,
+        ptr_add: false,
     }
 }
 

@@ -1,6 +1,6 @@
 //! Spelling of operand-free constants.
 use crate::llvm_ir::Constant;
-pub use crate::llvm_text::floating::format_floating_bits;
+pub use crate::llvm_text::floating::{format_floating_bits, format_value_literal};
 
 pub fn literal_spelling(constant: &Constant) -> Option<String> {
     match constant {

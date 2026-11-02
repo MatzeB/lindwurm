@@ -2534,6 +2534,7 @@ fn parse_gep_constant_parts(
             nusw,
             nuw,
             inrange,
+            ptr_add: false,
         },
         operands,
     ))
@@ -3297,6 +3298,7 @@ fn parse_instruction(
                 nusw,
                 nuw,
                 inrange: None,
+                ptr_add: false,
             });
             (Some(result_type), operands)
         }

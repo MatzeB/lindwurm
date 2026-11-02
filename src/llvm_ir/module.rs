@@ -1326,6 +1326,9 @@ pub struct GepProperties {
     pub nuw: bool,
     /// Only constant expressions may have an inrange constraint.
     pub inrange: Option<GepInRange>,
+    /// A byte-offset add made by a pass (Python's `PtrAdd`), not a GEP written in the
+    /// input; both print as `getelementptr i8` but become different generic operations.
+    pub ptr_add: bool,
 }
 
 /// Operand layout of the instruction forms currently accepted by the editable

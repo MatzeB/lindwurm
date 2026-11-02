@@ -84,6 +84,7 @@ fn linked_paths_distinguish_every_step_and_preserve_nominal_type_identity() {
                 nusw: false,
                 nuw: false,
                 inrange: None,
+                ptr_add: false,
             },
             vec![null],
         )

@@ -1,4 +1,5 @@
 //! Analyses over the native LLVM value graph.
+pub mod branch_probability;
 pub mod iv_users;
 pub mod lsr_candidates;
 pub mod lsr_chains;

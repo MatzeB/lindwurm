@@ -779,6 +779,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
                     nusw: false,
                     nuw: false,
                     inrange: None,
+                    ptr_add: true,
                 })),
                 &[base, offset],
                 at,

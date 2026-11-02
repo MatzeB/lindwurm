@@ -25,6 +25,7 @@ fn gep() -> GepProperties {
         nusw: false,
         nuw: false,
         inrange: None,
+        ptr_add: false,
     }
 }
 fn stable(module: &Module) -> String {

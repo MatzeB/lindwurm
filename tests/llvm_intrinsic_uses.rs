@@ -28,6 +28,7 @@ fn gep(module: &mut Module, base: ValueId, index: ValueId) -> ValueId {
                 nusw: false,
                 nuw: false,
                 inrange: None,
+                ptr_add: false,
             },
             vec![base, index],
         )

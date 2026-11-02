@@ -11,6 +11,7 @@ use crate::llvm_ir::{
     BlockId, FunctionId, InstructionData, InstructionId, Module as LlvmModule, OperandId, Opcode,
     Type as LlvmType, ValueId as LlvmValueId, ValueKind,
 };
+use crate::llvm_analysis::branch_probability::{llvm_branch_probabilities, select_probabilities};
 use crate::llvm_print::ValuePrinter;
 use crate::mir::generic::{
     Field, Flags, GenericProps, IConst, LlvmSource, Plain, Predicate, PropsKind, Symbol,
@@ -52,6 +53,13 @@ fn unsupported<T>(message: impl Into<String>) -> Result<T, Error> {
 }
 
 /// The generic opcode an LLVM instruction becomes.
+fn instruction_op(data: &crate::llvm_ir::Instruction) -> Option<GenericOp> {
+    if data.opcode == Opcode::GetElementPtr && data.gep_properties().is_some_and(|p| p.ptr_add) {
+        return Some(GenericOp::PtrAdd);
+    }
+    generic_op(data.opcode)
+}
+
 fn generic_op(opcode: Opcode) -> Option<GenericOp> {
     use GenericOp as G;
     Some(match opcode {
@@ -338,7 +346,7 @@ impl Transfer<'_> {
             C::Floating(bits) => (
                 GenericOp::Fconst,
                 GenericProps::FConst(mir::generic::FConst {
-                    text: crate::llvm_print::format_floating_bits(ty, *bits)
+                    text: crate::llvm_print::format_value_literal(ty, *bits).or_else(|| Some(format!("0x{bits:x}")))
                         .ok_or_else(|| Error::Unsupported("floating constant".into()))?,
                 }),
             ),
@@ -462,7 +470,7 @@ pub fn llvm2mir(
             if data.opcode == Opcode::Phi {
                 continue;
             }
-            let Some(op) = generic_op(data.opcode) else {
+            let Some(op) = instruction_op(data) else {
                 return unsupported(format!("LLVM-to-MIR transfer of {:?}", data.opcode));
             };
             let operation = transfer.context.add_operation(
@@ -558,6 +566,17 @@ pub fn llvm2mir(
         let properties = instruction_properties(llvm, printer, instruction)?;
         transfer.context.set_properties(operation, properties);
     }
+    // The successors in the order of the IR's, which the edges keep.
+    for (source, probabilities) in llvm_branch_probabilities(llvm, function_id)? {
+        let terminator = *llvm.block(source)?.instructions().last().unwrap();
+        let operation = transfer.operations[&terminator];
+        let probabilities = probabilities.into_iter().map(|p| p as u32).collect();
+        transfer
+            .context
+            .properties_mut::<OperationProperties>(operation)
+            .expect("MIR properties")
+            .successor_probabilities = Some(probabilities);
+    }
     module.functions.push(mir_function);
     Ok(())
 }
@@ -603,13 +622,23 @@ fn instruction_properties(
     instruction: InstructionId,
 ) -> Result<OperationProperties, Error> {
     let data = llvm.instruction(instruction)?;
-    let op = generic_op(data.opcode).expect("only transferred instructions get properties");
+    let op = instruction_op(data).expect("only transferred instructions get properties");
     let flags = flags_of(data.data());
     let mut fields = Fields::default();
     let none = |fields: &mut Fields| fields.set_if("flags", flags.0 != 0, || flags.to_data());
     match op.info().props {
         PropsKind::Plain | PropsKind::Branch => {}
-        PropsKind::Select | PropsKind::FNeg | PropsKind::BinOp | PropsKind::Cast => none(&mut fields),
+        PropsKind::FNeg | PropsKind::BinOp | PropsKind::Cast => none(&mut fields),
+        PropsKind::Select => {
+            none(&mut fields);
+            // For the branch a select may become, while its LLVM condition is at hand.
+            if let Some(probabilities) = select_probabilities(llvm, instruction) {
+                fields.0.insert(
+                    "probabilities".into(),
+                    DataValue::Tuple(probabilities.iter().map(|&p| DataValue::integer(p)).collect()),
+                );
+            }
+        }
         PropsKind::Compare => {
             none(&mut fields);
             let predicate = match data.opcode {

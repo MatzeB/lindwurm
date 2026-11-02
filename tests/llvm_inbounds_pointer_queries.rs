@@ -17,6 +17,7 @@ fn properties(inbounds: bool) -> GepProperties {
         nusw: false,
         nuw: false,
         inrange: None,
+        ptr_add: false,
     }
 }
 

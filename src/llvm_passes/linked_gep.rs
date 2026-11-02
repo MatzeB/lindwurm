@@ -172,6 +172,7 @@ fn byte_properties() -> GepProperties {
         nusw: false,
         nuw: false,
         inrange: None,
+        ptr_add: true,
     }
 }
 
