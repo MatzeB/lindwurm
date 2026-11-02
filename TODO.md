@@ -1055,12 +1055,6 @@ choice is the allocator's). Smaller, untaken: `abs` of qwords and without
 SSSE3 (a sign mask, `pxor`, `psub`), and transposes whose sources give
 several lanes each.
 
-**L3. Extracted lanes stored one by one (selection, S).** TSVC `s128` (flt):
-+327M (+25.7%); `s1111` (flt): +86M (+17.6%). llpc shifts each lane down with
-`vpsrldq` and stores it with `vmovss`, where llc stores it with
-`vextractps $k, %xmm, mem` (SSE4.1; `vpextrd`/`vpextrq` for integers). The
-double version (`vmovhps`) is already fine.
-
 **L4. Rows of one global at constant distances get one pointer each (LSR,
 M).** TSVC `s1232`: +169M (+80.7%), with 12 pointer IVs and 12 `add $0x2000`
 per iteration, where llc has one IV, displacements and `cmp`. Also `s231`

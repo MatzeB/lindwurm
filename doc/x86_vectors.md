@@ -718,9 +718,14 @@ together. A splat of one lane of a wide vector, which the SLP vectorizer
 makes for GSM's products, reads a single piece of it.
 
 An extract takes the lane out of the 128-bit half that holds it
-(`vextracti128`, then as for 128 bits). A store of qword lane 1 of a half
-that only the store reads is `vmovhps` of the half (`select_lane_store()`),
-as llc's `vmovhpd`, rather than a shift down and `vmovsd`. A chain of inserts, each read only
+(`vextracti128`, then as for 128 bits). A store of a lane that only the
+store reads goes to memory from the half that holds it
+(`select_lane_store()`), rather than shifted down first and stored with
+`vmovss`, `vmovsd` or a general register: qword lane 1 is `vmovhps`, as
+llc's `vmovhpd`; with SSE4.1 any other lane but the first is `extractps
+$k` for a float and `pextrb`, `pextrw` or `pextrd $k` for an integer, as
+llc stores them (TSVC `s128`, test/x86/vector/lane_stores.ll). The first
+lane is a plain store. A chain of inserts, each read only
 by the next, builds each half it sets in an XMM register as for 128 bits,
 from that half of the chain's first vector or from nothing, and puts it in
 place with `vinserti128` (`_insert_ymm()`).
