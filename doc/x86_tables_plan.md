@@ -1,8 +1,24 @@
 # Generating the x86 register and instruction tables
 
-Input: LLVM TableGen's JSON dump of X86.td, as the Python repository filters it
-(`build/features.json`, `registers.json`, `instructions.json`, `instruction_flags.json`). Output: checked-in Rust
+Input: LLVM TableGen's JSON dump of X86.td
+(see above). Output: checked-in Rust
 under `src/x86/gen/` (no `build.rs`: the dump is 199 MB).
+
+## Pinned input (Nix)
+
+`flake.nix` has a second input, `nixpkgs-llvm`, pinned to nixpkgs revision 4975466d (the one
+the Python repository's tables come from; LLVM 23.1.0 is only on unstable), so the Rust
+toolchain stays on 26.05. `nix build .#tablegen --out-link build/gen` produces
+
+    build/gen/x86.json              llvm-tblgen --dump-json for X86.td
+    build/gen/X86GenInstrInfo.inc   llvm-tblgen -gen-instr-info (memory/side effects LLVM infers)
+    build/gen/llvm-version
+
+Same store path as Python's `build/gen`, so the tables can be diffed against Python's. The
+generator filters the records itself (superclasses `SubtargetFeature`/`Processor`, `Register`/
+`RegisterClass`/`SubRegIndex`/`RegisterTuples`, `X86Inst`/...), instead of Python's separate
+`build/*.json` files. `build/` is gitignored. To update LLVM: `nix flake update nixpkgs-llvm`,
+regenerate, review the diff.
 
 ## Scheme
 
