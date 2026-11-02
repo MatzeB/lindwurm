@@ -1768,3 +1768,192 @@ fn extend_through_add(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 pub fn rule_extend_through_add() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| extend_through_add(cx, op)).on_operations(&[GenericOp::Sext])
 }
+
+/// A multiplication by a constant whose product is read only in its low n bits multiplies by the
+/// constant's n-bit signed value where that is smaller: `trunc(x * 255) to i8` is
+/// `trunc(x * -1)`, as LLVM's SimplifyDemandedBits shrinks constants. The wrap flags go.
+fn narrow_demanded_multiply(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    let LlvmType::Integer(bits) = cx.value_type(cx.result(operation)) else { return false };
+    if bits > 64 {
+        return false;
+    }
+    let inputs = matchers::data_inputs(cx.context, operation);
+    let (mut value, mut amount) = (inputs[0], inputs[1]);
+    let mut number = matchers::int_constant(cx.context, amount).cloned();
+    if number.is_none() {
+        (value, amount) = (amount, value);
+        number = matchers::int_constant(cx.context, amount).cloned();
+    }
+    let Some(number) = number else { return false };
+    let demanded = super::demanded_bits::demanded_low_bits(
+        cx.context,
+        cx.result(operation),
+        super::demanded_bits::DEMAND_DEPTH,
+    );
+    if demanded == 0 || demanded >= bits {
+        return false;
+    }
+    let narrow = signed_low_bits(&number, demanded);
+    if num_traits::Signed::abs(&narrow) >= num_traits::Signed::abs(&signed_low_bits(&number, bits)) {
+        return false;
+    }
+    let ty = LlvmType::Integer(bits);
+    let factor = constant(cx, operation, &ty, narrow);
+    let product = emit(cx, operation, GenericOp::Mul, &[value, factor], &ty, 0, None);
+    replace(cx, operation, product);
+    true
+}
+
+pub fn rule_narrow_demanded_multiply() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| narrow_demanded_multiply(cx, op)).on_operations(&[GenericOp::Mul])
+}
+
+/// Two comparisons of values with the same constant, joined by `and` or `or`, as one comparison
+/// of the values joined bitwise (DAGCombiner's foldLogicOfSetCCs): (whether `and`, predicate,
+/// constant) -> the join.
+fn logic_of_comparisons_join(is_and: bool, predicate: Predicate, constant: i64) -> Option<GenericOp> {
+    Some(match (is_and, predicate, constant) {
+        (true, Predicate::Eq, 0) | (false, Predicate::Ne, 0) | (true, Predicate::Sgt, -1) | (false, Predicate::Slt, 0) => {
+            GenericOp::Or
+        }
+        (true, Predicate::Eq, -1) | (false, Predicate::Ne, -1) | (true, Predicate::Slt, 0) | (false, Predicate::Sgt, -1) => {
+            GenericOp::And
+        }
+        _ => return None,
+    })
+}
+
+fn constant_or_null(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> Option<BigInt> {
+    if matchers::is_null_pointer(cx.context, value) {
+        return Some(BigInt::from(0));
+    }
+    matchers::int_constant(cx.context, value).cloned()
+}
+
+/// The value, predicate and constant of an `icmp` that only `value`'s one user reads, with the
+/// constant second.
+fn compared_with_constant(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> Option<(ValueId, Predicate, BigInt)> {
+    if !matchers::matches(cx.context, value, &[GenericOp::Icmp]) || cx.context.value(value).uses().len() != 1 {
+        return None;
+    }
+    let comparison = matchers::defining_op(cx.context, value)?;
+    let inputs = matchers::data_inputs(cx.context, comparison);
+    let (mut first, second) = (inputs[0], inputs[1]);
+    let GenericProps::Compare(compare) = matchers::generic(cx.context, comparison) else { return None };
+    let mut predicate = Some(compare.pred);
+    let mut number = constant_or_null(cx, second);
+    if number.is_none() {
+        number = constant_or_null(cx, first);
+        predicate = match compare.pred {
+            Predicate::Eq => Some(Predicate::Eq),
+            Predicate::Ne => Some(Predicate::Ne),
+            Predicate::Slt => Some(Predicate::Sgt),
+            Predicate::Sgt => Some(Predicate::Slt),
+            _ => None,
+        };
+        first = second;
+    }
+    Some((first, predicate?, number?))
+}
+
+/// The operation defining `value` if it is a `name` and nothing else reads `value`.
+fn single_use_of(cx: &RewriteContext<'_, GenericExtra>, value: ValueId, name: GenericOp) -> Option<OperationId> {
+    if !matchers::matches(cx.context, value, &[name]) || cx.context.value(value).uses().len() != 1 {
+        return None;
+    }
+    matchers::defining_op(cx.context, value)
+}
+
+/// Whether `operation` is an `and` (or else an `or`) of two `i1` values, and the two: bitwise, or
+/// as the `select` that keeps the second from deciding when the first does.
+fn logic_of_comparisons(cx: &RewriteContext<'_, GenericExtra>, operation: OperationId) -> Option<(bool, ValueId, ValueId)> {
+    let name = GenericOp::from_id(cx.context.opcode(operation))?;
+    if !matches!(name, GenericOp::And | GenericOp::Or | GenericOp::Select)
+        || cx.value_type(cx.result(operation)) != LlvmType::Integer(1)
+    {
+        return None;
+    }
+    let inputs = matchers::data_inputs(cx.context, operation);
+    if name != GenericOp::Select {
+        return Some((name == GenericOp::And, inputs[0], inputs[1]));
+    }
+    let (condition, if_true, if_false) = (inputs[0], inputs[1], inputs[2]);
+    let is = |v, n: i64| matchers::int_constant(cx.context, v) == Some(&BigInt::from(n));
+    if is(if_true, 1) {
+        return Some((false, condition, if_false));
+    }
+    if is(if_false, 0) {
+        return Some((true, condition, if_true));
+    }
+    None
+}
+
+/// `x != 0 || y != 0` is `(x | y) != 0`, `x == 0 && y == 0` is `(x | y) == 0`, and likewise for
+/// the signs and for -1: one `or` and one test where each comparison would otherwise set a flag
+/// of its own. Two `and`s with one mask join before it: `(x & m) | (y & m)` is `(x | y) & m`. A
+/// `select` that is a logical `and` or `or` becomes bitwise with its second value frozen. Pointers
+/// compare with null as integers.
+fn merge_comparisons(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    let Some((is_and, first, second)) = logic_of_comparisons(cx, operation) else { return false };
+    let (Some((mut x, predicate, number)), Some((mut y, other_predicate, other_number))) =
+        (compared_with_constant(cx, first), compared_with_constant(cx, second))
+    else {
+        return false;
+    };
+    let mut ty = cx.value_type(x);
+    if other_predicate != predicate || other_number != number || cx.value_type(y) != ty {
+        return false;
+    }
+    let Ok(small) = i64::try_from(&number) else { return false };
+    let Some(join) = logic_of_comparisons_join(is_and, predicate, small) else { return false };
+    match ty.clone() {
+        LlvmType::Pointer { address_space } => {
+            if !matches!(predicate, Predicate::Eq | Predicate::Ne) {
+                return false;
+            }
+            ty = LlvmType::Integer(cx.layout.pointer_size_bits(address_space).unwrap_or(64) as u32);
+            x = emit(cx, operation, GenericOp::Ptrtoint, &[x], &ty, 0, None);
+            y = emit(cx, operation, GenericOp::Ptrtoint, &[y], &ty, 0, None);
+        }
+        LlvmType::Integer(bits) if bits <= 64 => {}
+        _ => return false,
+    }
+    // The two `and`s defining x and y, when nothing else reads them, and the operand they share.
+    let masked = single_use_of(cx, x, GenericOp::And).zip(single_use_of(cx, y, GenericOp::And)).and_then(|(a, b)| {
+        let a_inputs = matchers::data_inputs(cx.context, a);
+        let b_inputs = matchers::data_inputs(cx.context, b);
+        a_inputs.iter().find(|m| b_inputs.contains(m)).map(|&m| (a, b, m))
+    });
+    if let Some((a, b, mask)) = masked {
+        let other = |cx: &RewriteContext<'_, GenericExtra>, op| {
+            let inputs = matchers::data_inputs(cx.context, op);
+            if inputs[0] == mask { inputs[1] } else { inputs[0] }
+        };
+        (x, y) = (other(cx, a), other(cx, b));
+    }
+    if cx.context.opcode(operation) == GenericOp::Select.id() {
+        // The select kept a poison `y` from mattering when the first comparison decided; the join
+        // reads it always.
+        y = emit(cx, operation, GenericOp::Freeze, &[y], &ty, 0, None);
+    }
+    let mut joined = emit(cx, operation, join, &[x, y], &ty, 0, None);
+    if let Some((_, _, mask)) = masked {
+        joined = emit(cx, operation, GenericOp::And, &[joined, mask], &ty, 0, None);
+    }
+    let bound = constant(cx, operation, &ty, number);
+    let compared = emit(cx, operation, GenericOp::Icmp, &[joined, bound], &LlvmType::Integer(1), 0, Some(predicate));
+    replace(cx, operation, compared);
+    for value in [first, second] {
+        let producer = matchers::defining_op(cx.context, value).expect("a comparison");
+        cx.context.invalidate_operation(producer);
+    }
+    if let Some((a, b, _)) = masked {
+        cx.context.invalidate_operation(a);
+        cx.context.invalidate_operation(b);
+    }
+    true
+}
+
+pub fn rule_merge_comparisons() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| merge_comparisons(cx, op)).on_operations(&[GenericOp::And, GenericOp::Or, GenericOp::Select])
+}
