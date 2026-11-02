@@ -119,3 +119,59 @@ pub fn push_negations<X>(cx: &mut RewriteContext<'_, X>) -> bool {
     }
     changed
 }
+
+/// Put the sign of a sole subtracted quotient into its constant divisor: `C - (x / K)` becomes
+/// `(x / -K) + C`. In the default FP environment, round-to-nearest is symmetric under negation,
+/// including underflow and overflow, and the subtraction's signed-zero behavior is exactly
+/// addition of the negated quotient. Shared quotients, variable divisors, vectors, non-finite
+/// constants and zero divisors stay.
+pub fn fold_subtracted_constant_divisions<X>(cx: &mut RewriteContext<'_, X>) -> bool {
+    use crate::mir::LlvmType;
+    let mut changed = false;
+    for block in cx.blocks() {
+        for operation in cx.context.block(block).operations().to_vec() {
+            if cx.context.opcode(operation) != GenericOp::Fsub.id() {
+                continue;
+            }
+            let ty = cx.value_type(cx.result(operation));
+            let (exponent_bits, mantissa_bits) = match ty {
+                LlvmType::Float => (8u32, 23u32),
+                LlvmType::Double => (11, 52),
+                _ => continue,
+            };
+            let llvm = ty.to_llvm().expect("a float type");
+            let inputs = matchers::data_inputs(cx.context, operation);
+            let (constant, quotient) = (inputs[0], inputs[1]);
+            let bits_of = |cx: &RewriteContext<'_, X>, value| {
+                matchers::float_constant(cx.context, value)
+                    .and_then(|text| crate::llvm_text::floating::parse_value_literal(&llvm, text))
+            };
+            let Some(bits) = bits_of(cx, constant) else { continue };
+            let Some(division) = matchers::defining_op(cx.context, quotient) else { continue };
+            if cx.context.opcode(division) != GenericOp::Fdiv.id() || cx.context.value(quotient).uses().len() != 1 {
+                continue;
+            }
+            let divisor = matchers::operand_value(cx.context, cx.context.operation(division).operands()[1]);
+            let Some(divisor_bits) = bits_of(cx, divisor) else { continue };
+            let magnitude = (1u128 << (exponent_bits + mantissa_bits)) - 1;
+            if divisor_bits & magnitude == 0 {
+                continue;
+            }
+            let finite = |pattern: u128| (pattern >> mantissa_bits) & ((1 << exponent_bits) - 1) != (1 << exponent_bits) - 1;
+            if !finite(bits) || !finite(divisor_bits) {
+                continue;
+            }
+            let sign = 1u128 << (exponent_bits + mantissa_bits);
+            let text = crate::llvm_text::floating::format_value_literal(&llvm, divisor_bits ^ sign).expect("a float literal");
+            let negative = cx.constant_before(division, super::rewrite::builder::Const::Float(ty.clone(), text));
+            let slot = cx.context.operation(division).operands()[1];
+            cx.context.set_operand(slot, Some(negative));
+            cx.context.set_operation_name(operation, GenericOp::Fadd.id());
+            let slots = cx.context.operation(operation).operands().to_vec();
+            cx.context.set_operand(slots[0], Some(quotient));
+            cx.context.set_operand(slots[1], Some(constant));
+            changed = true;
+        }
+    }
+    changed
+}

@@ -1476,6 +1476,7 @@ pub fn lower_x86_mir(module: &mut Module, function: usize) -> Result<bool, Strin
     };
     let mut cx = RewriteContext::new(context, &functions[function], data, extra).with_layout(layout);
     lower_dynamic_allocas(&mut cx);
+    crate::isel::negation::fold_subtracted_constant_divisions(&mut cx);
     if policy.features.contains(super::features::FeatureFMA) {
         crate::isel::negation::push_negations(&mut cx);
     }
