@@ -769,3 +769,8 @@ fn lane_bound_masks(cx: &RewriteContext<'_, ()>, vectors: &X86VectorLegalization
         })
         .collect()
 }
+
+/// Whether `low | high << lanes` joins the `movmsk`s of two halves of one 256-bit vector.
+pub fn movmsk_pair_exists(cx: &RewriteContext<'_, ()>, low: ValueId, high: ValueId) -> bool {
+    movmsk_pair(cx, low, high).is_some()
+}

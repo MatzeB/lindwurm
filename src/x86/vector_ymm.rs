@@ -269,8 +269,9 @@ pub fn narrow_lanes(policy: &X86VectorLegalization, cx: &RewriteContext<'_, ()>,
 
 fn cost(policy: &X86VectorLegalization, cx: &RewriteContext<'_, ()>, component: &[OperationId]) -> u64 {
     let mut total = 0;
+    let joined = if policy.policy.ymm { joined_movmsk_halves(cx, component) } else { std::collections::HashSet::new() };
     for &operation in component {
-        if is_constant_operation(cx.context.opcode(operation)) {
+        if is_constant_operation(cx.context.opcode(operation)) || joined.contains(&operation) {
             continue;
         }
         let types = vector_types(cx, operation);
@@ -539,4 +540,68 @@ fn shuffle_plans(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Option<
         return None;
     }
     Some(plans)
+}
+
+/// The one operation reading `value`, if that is its only use.
+fn only_reader(cx: &RewriteContext<'_, ()>, value: ValueId) -> Option<OperationId> {
+    let uses = cx.context.value(value).uses();
+    if uses.len() != 1 {
+        return None;
+    }
+    match cx.context.operand(uses[0]).owner {
+        crate::ir::OperandOwner::Operation(o) => Some(o),
+        _ => None,
+    }
+}
+
+/// The operations of `component` that a 256-bit `movmsk` replaces in `R_JOIN_MOVMSK_PAIRS`, once
+/// its vector stays 256 bits: the shuffles taking the halves, the bitcasts between them and the
+/// `movmsk` of each half but the low one's, which the new `movmsk` stands for.
+fn joined_movmsk_halves(cx: &RewriteContext<'_, ()>, component: &[OperationId]) -> std::collections::HashSet<OperationId> {
+    let members: std::collections::HashSet<OperationId> = component.iter().copied().collect();
+    let mut joined = std::collections::HashSet::new();
+    for &operation in component {
+        if cx.context.opcode(operation) != GenericOp::BuiltinCall.id() {
+            continue;
+        }
+        let Some(&result) = cx.context.operation(operation).results().first() else { continue };
+        if cx.context.value(result).ty == Type::State {
+            continue;
+        }
+        let mut user = only_reader(cx, result);
+        if let Some(u) = user
+            && cx.context.opcode(u) == GenericOp::Shl.id()
+        {
+            user = only_reader(cx, cx.result(u));
+        }
+        let Some(user) = user else { continue };
+        if cx.context.opcode(user) != GenericOp::Or.id() {
+            continue;
+        }
+        let inputs = matchers::data_inputs(cx.context, user);
+        if inputs.len() != 2 || !super::vector_legalize::movmsk_pair_exists(cx, inputs[0], inputs[1]) {
+            continue;
+        }
+        if Some(operation) != matchers::defining_op(cx.context, inputs[0]) {
+            joined.insert(operation);
+        }
+        // The bitcast and the shuffles from the call's operand to the half.
+        let mut value = cx.call_arguments(operation)[0];
+        while let Some(producer) = matchers::defining_op(cx.context, value) {
+            if !members.contains(&producer) {
+                break;
+            }
+            let opcode = cx.context.opcode(producer);
+            if opcode != GenericOp::Bitcast.id() && opcode != GenericOp::ShuffleVector.id() {
+                break;
+            }
+            joined.insert(producer);
+            let source = matchers::data_inputs(cx.context, producer)[0];
+            if opcode == GenericOp::ShuffleVector.id() && cx.value_type(source) != cx.value_type(value) {
+                break;
+            }
+            value = source;
+        }
+    }
+    joined
 }
