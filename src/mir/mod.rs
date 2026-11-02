@@ -34,8 +34,37 @@ pub enum Type {
     Llvm(String),
     /// A value the ABI puts in a fixed register: the type and the register (`x.rdi`).
     Fixed(Box<Type>, Constraint),
-    /// The type of an operand constrained to a fixed register: `x.rdi`.
-    Register(String),
+    /// A machine operand or result constrained to a fixed register: `x.rdi`, `x.rdi<sub_32bit>`.
+    Register(FixedRegister),
+    /// A machine operand or result in a register class: `x.gr64<sub_32bit>`, `x.vr128<in x.vr256>`,
+    /// `x.gr64<early_clobber>[x.rax]`.
+    Class(ClassConstraint),
+}
+
+/// A fixed register, or a part of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FixedRegister {
+    pub register: crate::x86::registers::Register,
+    pub subregister: Option<crate::x86::registers::SubRegIndex>,
+}
+
+/// A register class constraint (Python's `RegisterClassOperand` and `RegisterClassResult`).
+/// `outer` is only for operands, `early_clobber` and `assigned` only for results.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClassConstraint {
+    pub class: crate::x86::registers::RegisterClass,
+    pub subregister: Option<crate::x86::registers::SubRegIndex>,
+    /// The instruction reads the register of this class that contains the value's register.
+    pub outer: Option<crate::x86::registers::RegisterClass>,
+    /// Written before the instruction has read its operands.
+    pub early_clobber: bool,
+    /// The register register allocation gave the value.
+    pub assigned: Option<crate::x86::registers::Register>,
+}
+impl ClassConstraint {
+    pub fn new(class: crate::x86::registers::RegisterClass) -> Self {
+        Self { class, subregister: None, outer: None, early_clobber: false, assigned: None }
+    }
 }
 
 /// An extension an ABI promises of an integer in its register: of `source_bits` to `extent_bits`.
@@ -113,7 +142,29 @@ impl fmt::Display for Type {
                 }
                 f.write_str("]")
             }
-            Self::Register(register) => write!(f, "x.{register}"),
+            Self::Register(fixed) => {
+                write!(f, "x.{}", fixed.register.text_name())?;
+                if let Some(sub) = fixed.subregister {
+                    write!(f, "<{}>", sub.name())?;
+                }
+                Ok(())
+            }
+            Self::Class(c) => {
+                write!(f, "x.{}", c.class.text_name())?;
+                if let Some(sub) = c.subregister {
+                    write!(f, "<{}>", sub.name())?;
+                }
+                if let Some(outer) = c.outer {
+                    write!(f, "<in x.{}>", outer.text_name())?;
+                }
+                if c.early_clobber {
+                    f.write_str("<early_clobber>")?;
+                }
+                if let Some(register) = c.assigned {
+                    write!(f, "[x.{}]", register.text_name())?;
+                }
+                Ok(())
+            }
         }
     }
 }

@@ -45,7 +45,7 @@ pub(super) fn format_data(value: &DataValue) -> String {
 }
 /// Whether the function has an operation of the x86 dialect.
 fn uses_x86(context: &Context, function: &MIFunction) -> bool {
-    let fixed = |ty: &Type| matches!(ty, Type::Fixed(..) | Type::Register(_));
+    let fixed = |ty: &Type| matches!(ty, Type::Fixed(..) | Type::Register(_) | Type::Class(_));
     function.blocks(context).iter().any(|&b| {
         context.block(b).arguments().iter().any(|&a| fixed(&context.value(a).ty))
             || context.block(b).operations().iter().any(|&o| {

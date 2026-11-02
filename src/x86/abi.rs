@@ -509,7 +509,7 @@ pub fn materialize_x86_abi(module: &mut Module, index: usize) -> Result<(), Stri
             context
                 .properties_mut::<crate::mir::OperationProperties>(call)
                 .unwrap()
-                .operand_constraints[position + 1] = Some(Type::Register(register.clone()));
+                .operand_constraints[position + 1] = Some(Type::Register(fixed_register(register)));
         }
         if let Some(register) = convention.return_values.first() {
             let result = context.operation(call).results()[0];
@@ -528,4 +528,11 @@ pub fn materialize_x86_abi(module: &mut Module, index: usize) -> Result<(), Stri
 #[allow(dead_code)]
 fn unused(_: BlockId, _: ValueId) {
     let _ = input_state;
+}
+
+/// The machine register constraint for an ABI register named as the text writes it (`rdi`).
+fn fixed_register(name: &str) -> crate::mir::FixedRegister {
+    let register = crate::x86::registers::Register::by_text_name(name)
+        .unwrap_or_else(|| panic!("the ABI names an unknown register '{name}'"));
+    crate::mir::FixedRegister { register, subregister: None }
 }

@@ -78,7 +78,8 @@ table: `features`, `registers`, `instructions`) and checked against Python's out
      immediate (`int`, or symbolic `ConstantAddress` for MOV32ri/MOV64ri/MOV64ri32), condition
      code, call target, clobber mask (`RegisterUnits`), successor probabilities. Printed as bare
      values in field order: `x.MOV32rm [(#1,#2,4)] ...`, `x.CALL64pcrel32 [@f@PLT, 0x1e7f...]`.
-   - 4b. Machine operand constraints in `mir::Type`: register class with subregister index,
+   - 4b. **Done** (`mir::Type::{Register(FixedRegister), Class(ClassConstraint)}`, parsed by
+     `Parser::machine_constraint`; the ABI's fixed registers are typed now). Machine operand constraints in `mir::Type`: register class with subregister index,
      early clobber, outer class (`x.vr128<in x.vr256>`), assigned register (`[x.rax]`), fixed
      register with subregister; `$x.rdi` physical-register operands.
    - 4c. Parse and print of `x.NAME` operations: opcode lookup by name (lazy registration),

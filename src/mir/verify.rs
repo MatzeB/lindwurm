@@ -126,7 +126,7 @@ impl MIFunction {
                 }
                 for (&id, constraint) in op.operands().iter().zip(&p.operand_constraints) {
                     if let (Some(v), Some(t)) = (c.operand(id).value, constraint)
-                        && !matches!(t, Type::Register(_))
+                        && !matches!(t, Type::Register(_) | Type::Class(_))
                         && &c.value(v).ty != t
                     {
                         report(

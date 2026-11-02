@@ -276,6 +276,63 @@ impl<'a> Parser<'a> {
         }
         Err(self.error("unterminated type parameter"))
     }
+    /// A machine constraint after `x.`: a fixed register (`rdi`, `rdi<sub_32bit>`) or a register
+    /// class with its parameters (`gr64<sub_32bit>`, `vr128<in x.vr256>`,
+    /// `gr64<early_clobber>[x.rax]`).
+    fn machine_constraint(&mut self, name: &str) -> Result<Type> {
+        use crate::x86::registers::{Register, RegisterClass, SubRegIndex};
+        let subregister = |p: &mut Self, word: &str| {
+            SubRegIndex::by_name(word)
+                .ok_or_else(|| p.error(format!("unknown subregister index '{word}'")))
+        };
+        if let Some(register) = Register::by_text_name(name) {
+            let mut subreg = None;
+            if self.eat('<') {
+                let word = self.name()?;
+                subreg = Some(subregister(self, &word)?);
+                self.expect('>')?;
+            }
+            return Ok(Type::Register(FixedRegister { register, subregister: subreg }));
+        }
+        let Some(class) = RegisterClass::by_text_name(name) else {
+            return Err(self.error(format!(
+                "unknown register class 'x.{name}'; use a qualified name such as 'x.gr64'"
+            )));
+        };
+        let mut constraint = ClassConstraint::new(class);
+        while self.eat('<') {
+            let word = self.name()?;
+            match word.as_str() {
+                "early_clobber" => constraint.early_clobber = true,
+                "in" => {
+                    let outer = self.name()?;
+                    constraint.outer = outer
+                        .strip_prefix("x.")
+                        .and_then(RegisterClass::by_text_name)
+                        .map(Some)
+                        .ok_or_else(|| self.error(format!("unknown register class '{outer}'")))?;
+                }
+                _ => constraint.subregister = Some(subregister(self, &word)?),
+            }
+            self.expect('>')?;
+        }
+        if self.eat('[') {
+            let word = self.name()?;
+            let register = word
+                .strip_prefix("x.")
+                .and_then(Register::by_text_name)
+                .ok_or_else(|| self.error(format!("unknown register '{word}'")))?;
+            if !class.contains(register) {
+                return Err(self.error(format!(
+                    "register 'x.{}' is not in class 'x.{name}'",
+                    register.text_name()
+                )));
+            }
+            constraint.assigned = Some(register);
+            self.expect(']')?;
+        }
+        Ok(Type::Class(constraint))
+    }
     fn ty(&mut self) -> Result<Type> {
         let name = self.name()?;
         let ty = match name.as_str() {
@@ -289,7 +346,7 @@ impl<'a> Parser<'a> {
                 Type::StackContents(slot)
             }
             "llvm" => Type::Llvm(self.angle_text()?),
-            _ if name.starts_with("x.") => Type::Register(name[2..].to_string()),
+            _ if name.starts_with("x.") => return self.machine_constraint(&name[2..]),
             _ if name.starts_with('i') && name[1..].bytes().all(|b| b.is_ascii_digit()) => {
                 let bits: u32 = name[1..]
                     .parse()
