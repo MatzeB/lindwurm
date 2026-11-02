@@ -222,7 +222,7 @@ pub fn successor_probabilities(context: &Context, block: BlockId) -> Option<Vec<
         .clone()
 }
 
-fn set_successor_probabilities(context: &mut Context, block: BlockId, probabilities: Vec<u32>) {
+pub fn set_successor_probabilities(context: &mut Context, block: BlockId, probabilities: Vec<u32>) {
     let terminator = context.block(block).terminator().expect("a terminator");
     context
         .properties_mut::<OperationProperties>(terminator)

@@ -1,0 +1,93 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+$shared = comdat any
+declare i32 @answer()
+declare internal ptr @resolve()
+declare linkonce_odr i32 @shared(i32) comdat
+declare i32 @shared_here(i32)
+}
+g = import generic
+func @answer {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [42]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<i32>):
+}
+func @resolve {
+  ^entry(%0:state):
+    %answer:llvm<ptr> = g.global [@answer]
+    g.return
+    > ^exit %0, %answer
+  ^exit(%1:state, %2:llvm<ptr>):
+}
+func @shared {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [-1]
+    %2:llvm<i32> = g.iconst [64]
+    %3:llvm<i32> = g.iconst [50]
+    %4:llvm<i32> = g.iconst [100]
+    %5:llvm<i32> = g.iconst [7]
+    %6:llvm<i32> = g.iconst [6]
+    %7:llvm<i32> = g.iconst [5]
+    %8:llvm<i32> = g.iconst [4]
+    %9:llvm<i32> = g.iconst [3]
+    %10:llvm<i32> = g.iconst [2]
+    %11:llvm<i32> = g.iconst [1]
+    %12:llvm<i32> = g.iconst [0]
+    g.switch [probabilities=(0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e)] %x, %12, %11, %10, %9, %8, %7, %6, %5
+    > ^other %0
+    > ^a %0
+    > ^b %0
+    > ^c %0
+    > ^d %0
+    > ^e %0
+    > ^f %0
+    > ^g %0
+    > ^h %0
+  ^a(%13:state):
+    %ra:llvm<i32> = g.mul %x, %9
+    g.return
+    > ^exit %13, %ra
+  ^b(%14:state):
+    %rb:llvm<i32> = g.add %x, %4
+    g.return
+    > ^exit %14, %rb
+  ^c(%15:state):
+    %rc:llvm<i32> = g.xor %x, %7
+    g.return
+    > ^exit %15, %rc
+  ^d(%16:state):
+    %rd:llvm<i32> = g.mul %x, %x
+    g.return
+    > ^exit %16, %rd
+  ^e(%17:state):
+    %re:llvm<i32> = g.shl %x, %8
+    g.return
+    > ^exit %17, %re
+  ^f(%18:state):
+    %rf:llvm<i32> = g.sub %3, %x
+    g.return
+    > ^exit %18, %rf
+  ^g(%19:state):
+    %rg:llvm<i32> = g.or %x, %2
+    g.return
+    > ^exit %19, %rg
+  ^h(%20:state):
+    %rh:llvm<i32> = g.lshr %x, %11
+    g.return
+    > ^exit %20, %rh
+  ^other(%21:state):
+    g.return
+    > ^exit %21, %1
+  ^exit(%22:state, %23:llvm<i32>):
+}
+func @shared_here {
+  ^entry(%0:state, %x:llvm<i32>):
+    %shared:llvm<ptr> = g.global [@shared]
+    %r:llvm<i32>, %1:state = g.call [function_type=llvm<"i32 (i32)">] %shared, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}

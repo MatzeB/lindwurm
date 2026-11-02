@@ -62,3 +62,8 @@ fn wide_integers_become_limbs_as_python_does() {
         3,
     );
 }
+
+#[test]
+fn switches_are_lowered_as_python_does() {
+    check("switches", "x86.isel.lower_switch.lower_x86_switches", 3);
+}

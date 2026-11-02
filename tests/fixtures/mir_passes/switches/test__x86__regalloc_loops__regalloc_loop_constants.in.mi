@@ -1,0 +1,75 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@last_tag = dso_local global i64 0
+declare void @walk(ptr)
+}
+g = import generic
+func @walk {
+  ^entry(%0:state, %first:llvm<ptr>):
+    %last_tag:llvm<ptr> = g.global [@last_tag]
+    %1:llvm<i64> = g.iconst [32]
+    %2:llvm<i64> = g.iconst [24]
+    %3:llvm<i64> = g.iconst [16]
+    %4:llvm<i32> = g.iconst [7]
+    %5:llvm<i32> = g.iconst [6]
+    %6:llvm<i32> = g.iconst [5]
+    %7:llvm<i32> = g.iconst [4]
+    %8:llvm<i32> = g.iconst [3]
+    %9:llvm<i32> = g.iconst [2]
+    %10:llvm<i32> = g.iconst [1]
+    %11:llvm<i32> = g.iconst [0]
+    %12:llvm<i64> = g.iconst [8]
+    %13:llvm<ptr> = g.constant [constant="ptr null"]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %first, %13
+    g.br [probabilities=(0x30000000, 0x50000000)] %empty
+    > ^exit %0
+    > ^loop.preheader %0
+  ^loop.preheader(%14:state):
+    g.br
+    > ^loop %14, %first
+  ^loop(%15:state, %node:llvm<ptr>):
+    %state_addr:llvm<ptr> = g.ptr_add %node, %12
+    %state:llvm<i32>, %16:state = g.load %state_addr, %15
+    g.switch [probabilities=(0x00839930, 0x0fef8cda, 0x0fef8cda, 0x0fef8cda, 0x0fef8cda, 0x0fef8cda, 0x0fef8cda, 0x0fef8cda, 0x0fef8cda)] %state, %11, %10, %9, %8, %7, %6, %5, %4
+    > ^loop.loopexit %16
+    > ^invoke %16, %13
+    > ^invoke %16, %13
+    > ^skip %16
+    > ^payload %16
+    > ^skip %16
+    > ^skip %16
+    > ^skip %16
+    > ^skip %16
+  ^payload(%17:state):
+    %payload_addr:llvm<ptr> = g.ptr_add %node, %3
+    %p:llvm<ptr>, %18:state = g.load %payload_addr, %17
+    g.br
+    > ^invoke %18, %p
+  ^invoke(%19:state, %arg:llvm<ptr>):
+    %fn_addr:llvm<ptr> = g.ptr_add %node, %2
+    %fn:llvm<ptr>, %20:state = g.load %fn_addr, %19
+    %tag_addr:llvm<ptr> = g.ptr_add %node, %1
+    %tag:llvm<i64>, %21:state = g.load %tag_addr, %19
+    %returned:llvm<ptr>, %22:state = g.call [function_type=llvm<"ptr (ptr, ptr)">] %fn, %arg, %node, %24
+    %23:state = g.store %tag, %last_tag, %22
+    %24:state = g.state_join %20:state, %21:state
+    g.br
+    > ^join %23, %returned
+  ^skip(%25:state):
+    %link:llvm<ptr>, %26:state = g.load %node, %25
+    g.br
+    > ^join %26, %link
+  ^join(%27:state, %next:llvm<ptr>):
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %next, %13
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^loop.loopexit %27
+    > ^loop %27, %next
+  ^loop.loopexit(%28:state):
+    g.br
+    > ^exit %28
+  ^exit(%29:state):
+    g.return
+    > ^abi_exit %29
+  ^abi_exit(%30:state):
+}

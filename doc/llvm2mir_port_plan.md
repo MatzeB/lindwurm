@@ -147,12 +147,12 @@ are in `tests/fixtures/{rewrite,rewrite_tail,rewrite_memory,mir_passes}`; the te
 | `duplicate_returns_for_tail_calls` | 519 of 519 |
 | `x86_rewrite_memory_calls` (memory intrinsics, masked accesses, gathers) | 519 of 519 |
 | `remove_unread_loads`, `cse_constants` | 514 of 522 (the rest do not parse as MIR) |
+| `lower_x86_switches` (planner, bit tests, jump tables, value computation) | 518 of 523 |
 | `lower_wide_integers` | 501 of 527 |
 | `lower_x86_selects`, `split_x86_conditions` | 501 of 527 |
-| `lower_x86_mir` (partial) | 422 of 527 |
+| `lower_x86_mir` (partial) | 432 of 527 |
 
-Not ported yet, in pipeline order: `legalize_x86_vectors`, `lower_x86_switches` (needs jump tables
-in the MIR parser and printer), the rest of `lower_x86_mir` (round, i128 runtime, modf, typeid, odd
+Not ported yet, in pipeline order: `legalize_x86_vectors`, the rest of `lower_x86_mir` (round, i128 runtime, modf, typeid, odd
 memory and struct splitting, dynamic allocas, thread-local operations, and the generic narrowing,
 extension, comparison and multiply rules), `plan_x86_abi`, `legalize_scalar_types`,
 `materialize_x86_abi`, `legalize_scalar_operations`. The ABI and scalar legalization passes need

@@ -126,3 +126,27 @@ pub fn lower_x86_selects(module: &mut Module, function: usize) -> Result<bool, S
     let policy = crate::isel::lower_selects::SelectLoweringPolicy::new(&profitable);
     Ok(crate::isel::lower_selects::lower_selects(&mut cx, &policy))
 }
+
+/// Choose x86 switch strategies and materialize their CFG before legalization (Python's
+/// `x86/isel/lower_switch.py`).
+pub fn lower_x86_switches(module: &mut Module, function: usize) -> Result<bool, String> {
+    let policy = crate::x86::policy::X86Policy::from_attributes(module.functions[function].attributes.as_deref())?;
+    let Module {
+        context,
+        functions,
+        data,
+        target,
+        ..
+    } = module;
+    let layout = crate::isel::rewrite::module_layout(target, data.as_ref());
+    let mut cx = RewriteContext::new(context, &functions[function], data, ()).with_layout(layout);
+    let switch_policy = crate::isel::switch::SwitchLoweringPolicy {
+        allow_jump_tables: policy.jump_tables,
+        allow_value_tables: false,
+        bit_test_cost: 0.0,
+        jump_table_cost: 2.0,
+        min_table_density: policy.jump_table_density,
+        ..Default::default()
+    };
+    crate::isel::lower_switch::lower_switches(&mut cx, &switch_policy)
+}

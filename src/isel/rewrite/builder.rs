@@ -249,6 +249,7 @@ fn emit_x86(
     options: Options,
 ) -> Result<OperationId, String> {
     let properties = OperationProperties::new(GenericProps::Plain(Plain));
+    let values: Vec<ValueId> = operands.iter().map(|o| as_value(context, block, o)).collect();
     let operation = context.add_operation(block, op.id(), properties);
     if let Some(anchor) = options.before {
         let index = context
@@ -259,8 +260,7 @@ fn emit_x86(
             .ok_or("the anchor is not in the block")?;
         context.move_operation(operation, block, index);
     }
-    for operand in operands {
-        let value = as_value(context, block, operand);
+    for value in values {
         add_mi_operand(context, operation, Some(value), None);
     }
     if let Some(ty) = ty.filter(|t| **t != LlvmType::Void) {
@@ -281,6 +281,8 @@ fn emit(
     fields: Fields,
 ) -> Result<OperationId, String> {
     let generic = build_properties(context, op, fields, options.source)?;
+    // Constants among the operands are defined first, at the end of the block.
+    let values: Vec<ValueId> = operands.iter().map(|o| as_value(context, block, o)).collect();
     let operation = match options.before {
         None => new_mi_operation(context, block, op, OperationProperties::new(generic)),
         Some(anchor) => {
@@ -295,8 +297,7 @@ fn emit(
             created
         }
     };
-    for operand in operands {
-        let value = as_value(context, block, operand);
+    for value in values {
         add_mi_operand(context, operation, Some(value), None);
     }
     if let Some(ty) = ty.filter(|t| **t != LlvmType::Void) {

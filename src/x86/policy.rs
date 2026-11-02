@@ -14,6 +14,11 @@ pub struct X86Policy {
     pub optimize_for_size: bool,
     /// Turn expensive integer-conditioned FP selects into conditional work; off for size.
     pub select_diamonds: bool,
+    /// Jump tables for switches; `"no-jump-tables"="true"` turns them off.
+    pub jump_tables: bool,
+    /// The share of a jump table's range that must be cases, as LLVM's
+    /// getMinimumJumpTableDensity(): 10%, or 40% when optimizing for size.
+    pub jump_table_density: f64,
 }
 
 /// The attributes of a function's text (`nounwind "target-cpu"="x86-64"`), as name and value.
@@ -74,6 +79,7 @@ impl X86Policy {
         let mut minsize = false;
         let mut tail_calls = true;
         let mut optsize = false;
+        let mut jump_tables = true;
         for (name, value) in attribute_list(attributes.unwrap_or("")) {
             match (name.as_str(), value) {
                 ("target-cpu", Some(value)) => target_cpu = value,
@@ -84,6 +90,7 @@ impl X86Policy {
                     optsize = true;
                 }
                 ("optsize", None) => optsize = true,
+                ("no-jump-tables", Some(value)) => jump_tables = value == "false",
                 ("disable-tail-calls", Some(value)) => tail_calls = value != "true",
                 _ => {}
             }
@@ -102,6 +109,8 @@ impl X86Policy {
             tail_calls,
             optimize_for_size: optsize,
             select_diamonds: !optsize,
+            jump_tables,
+            jump_table_density: if optsize { 0.4 } else { 0.1 },
         })
     }
 }
