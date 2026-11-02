@@ -977,7 +977,7 @@ pub fn rule_abs() -> RewriteRule<GenericExtra> {
 }
 
 /// `value` in an integer type, or in every lane of an integer vector.
-fn splat(cx: Cx<'_, '_>, anchor: OperationId, ty: &LlvmType, value: BigInt) -> ValueId {
+pub fn splat(cx: Cx<'_, '_>, anchor: OperationId, ty: &LlvmType, value: BigInt) -> ValueId {
     match ty {
         LlvmType::Vector { count, element, .. } => {
             let lanes: Vec<String> = (0..*count).map(|_| format!("{element} {value}")).collect();

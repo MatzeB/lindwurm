@@ -28,6 +28,7 @@ use num_bigint::BigInt;
 use crate::mir::DataValue;
 use crate::isel::rewrite::{RewriteRule, matchers};
 use crate::ir::{OperationId, ValueId};
+use crate::mir::x86_ops::X86Op;
 use crate::mir::generic::Fields;
 use crate::mir::{GenericOp, LlvmType, Module};
 
@@ -676,6 +677,94 @@ fn lower_deposit_extract(cx: &mut RewriteContext<'_, GenericExtra>, operation: O
     expand_intrinsic(cx, operation, expand_deposit_extract)
 }
 
+/// The largest value below one half, by lane width: added with the sign of the argument before
+/// truncating, it rounds halfway cases away from zero and nothing else up.
+fn below_half(bits: u32) -> u64 {
+    if bits == 32 { 0x3EFF_FFFF } else { 0x3FDF_FFFF_FFFF_FFFF }
+}
+
+/// Expand a call to `llvm.round`. Float or double, or vectors of them, follow LLVM's x86
+/// LowerFROUND with SSE4.1: `trunc(x + copysign(0.5 - ulp, x))`, the call retargeted to
+/// `llvm.trunc`, `roundsd`/`roundpd` with immediate 11. Scalars take the sign through
+/// `FloatSign`/`FloatOr` in an XMM register; vectors through integer `and`/`or`, which vector
+/// legalization keeps packed.
+fn expand_round(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId, sse41: bool) -> bool {
+    if !sse41 || !matchers::call_view(cx.context, operation).expect("a call").bundles.is_empty() {
+        return false;
+    }
+    let Some(name) = cx.callee_name(operation) else { return false };
+    let parts: Vec<&str> = name.split('.').collect();
+    if parts.len() != 3 || parts[..2] != ["llvm", "round"] {
+        return false;
+    }
+    let function_type = match matchers::call_view(cx.context, operation).and_then(|v| match v.function_type {
+        crate::mir::Type::Llvm(text) => Some(LlvmType::from_mir_text(text)),
+        _ => None,
+    }) {
+        Some(ty) => ty,
+        None => return false,
+    };
+    let LlvmType::Function { result, .. } = &function_type else { return false };
+    let ty = (**result).clone();
+    let element = ty.scalar().clone();
+    let arguments = cx.call_arguments(operation);
+    if !is_float_or_double(&element) || arguments.len() != 1 || cx.value_type(arguments[0]) != ty {
+        return false;
+    }
+    let x = arguments[0];
+    let bits: u32 = if element == LlvmType::Float { 32 } else { 64 };
+    let sign = BigInt::from(1) << (bits - 1);
+    let offset = if let LlvmType::Vector { count, scalable, .. } = &ty {
+        let integer = LlvmType::Vector { count: *count, scalable: *scalable, element: Box::new(LlvmType::Integer(bits)) };
+        let splat_of = |cx: &mut RewriteContext<'_, GenericExtra>, value: BigInt| {
+            let signed = if value.clone() >> (bits - 1) == BigInt::from(1) { value - (BigInt::from(1) << bits) } else { value };
+            crate::isel::generic_rewrite::splat(cx, operation, &integer, signed)
+        };
+        let pattern = cx.build(GenericOp::Bitcast).before(operation).fresh().ty(&integer).operand(x).emit().expect("bitcast");
+        let pattern = cx.result(pattern);
+        let sign_mask = splat_of(cx, sign);
+        let sign_bits = cx.build(GenericOp::And).before(operation).fresh().ty(&integer).operands([pattern, sign_mask]).emit().expect("and");
+        let sign_bits = cx.result(sign_bits);
+        let half_mask = splat_of(cx, BigInt::from(below_half(bits)));
+        let offset_bits = cx.build(GenericOp::Or).before(operation).fresh().ty(&integer).operands([sign_bits, half_mask]).emit().expect("or");
+        let offset_bits = cx.result(offset_bits);
+        let offset = cx.build(GenericOp::Bitcast).before(operation).fresh().ty(&ty).operand(offset_bits).emit().expect("bitcast");
+        cx.result(offset)
+    } else {
+        let sign_bit = cx
+            .build_x86(X86Op::FloatSign)
+            .before(operation)
+            .ty(&ty)
+            .operands([Arg::Value(x), Arg::Const(float_const(&ty, sign))])
+            .emit()
+            .expect("an x86 operation");
+        let offset = cx
+            .build_x86(X86Op::FloatOr)
+            .before(operation)
+            .ty(&ty)
+            .operands([Arg::Op(sign_bit), Arg::Const(float_const(&ty, BigInt::from(below_half(bits))))])
+            .emit()
+            .expect("an x86 operation");
+        cx.result(offset)
+    };
+    let total = cx.build(GenericOp::Fadd).before(operation).fresh().ty(&ty).operands([x, offset]).emit().expect("fadd");
+    let total = cx.result(total);
+    let target = format!("llvm.trunc.{}", parts[2]);
+    cx.declare_function(&target, &function_type);
+    if let Some(props) = cx.context.properties_mut::<crate::mir::OperationProperties>(operation)
+        && let GenericProps::BuiltinCall(call) = &mut props.generic
+    {
+        call.callee_name = target;
+    }
+    builder::set_operand(cx.context, operation, 0, &Arg::Value(total));
+    true
+}
+
+fn rule_expand_round(sse41: bool) -> RewriteRule<GenericExtra> {
+    RewriteRule::new(move |cx, op| expand_round(cx, op, sse41))
+        .on_callee_prefixes(&["llvm.round."])
+}
+
 /// `(offset, bytes)` of the power-of-two pieces of `size` bytes, largest first, as LLVM splits a
 /// load or store of a size no register access has.
 fn byte_pieces(size: u32) -> Vec<(u32, u32)> {
@@ -1059,6 +1148,7 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
     let thread_policy = policy.clone();
     rewrites_of(vec![
         rule_lower_constant(),
+        rule_expand_round(policy.features.contains(FeatureSSE41)),
         RewriteRule::new(move |cx, op| lower_libm_call(cx, op, &libm_policy)).on_callee_prefixes(&libm_prefix_refs),
         rule_lower_memory_call(),
         RewriteRule::new(move |cx, op| lower_fmuladd(cx, op, fma))
