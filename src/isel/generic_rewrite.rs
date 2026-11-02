@@ -1957,3 +1957,32 @@ fn merge_comparisons(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 pub fn rule_merge_comparisons() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| merge_comparisons(cx, op)).on_operations(&[GenericOp::And, GenericOp::Or, GenericOp::Select])
 }
+
+/// `zext(trunc x to iN)` back to x's width, N no register width, is `x & (2**N - 1)`, which
+/// scalar legalization would make of it later; as a mask the shifts around fold into one `and`.
+fn mask_odd_truncation(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    let truncated = cx.input(cx.result(operation), 0);
+    if !matchers::matches(cx.context, truncated, &[GenericOp::Trunc]) {
+        return false;
+    }
+    let source = cx.input(truncated, 0);
+    let ty = cx.value_type(cx.result(operation));
+    let (LlvmType::Integer(narrow), LlvmType::Integer(bits)) = (cx.value_type(truncated), ty.clone()) else {
+        return false;
+    };
+    if cx.value_type(source) != ty || [1, 8, 16, 32, 64].contains(&narrow) || bits > 64 {
+        return false;
+    }
+    let mask = constant(cx, operation, &ty, (BigInt::from(1) << narrow) - 1);
+    let result = emit(cx, operation, GenericOp::And, &[source, mask], &ty, 0, None);
+    replace(cx, operation, result);
+    if cx.context.value(truncated).uses().is_empty() {
+        let producer = matchers::defining_op(cx.context, truncated).expect("a truncation");
+        cx.context.invalidate_operation(producer);
+    }
+    true
+}
+
+pub fn rule_mask_odd_truncation() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| mask_odd_truncation(cx, op)).on_operations(&[GenericOp::Zext])
+}
