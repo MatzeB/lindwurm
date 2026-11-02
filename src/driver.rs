@@ -406,9 +406,10 @@ fn run_stage(stage: usize, module: &mut mir::Module, function: usize) -> Result<
         }
         "x86.isel.vector_legalize.legalize_x86_vectors" => {
             // Only the functions without vectors, for which the pass has nothing to do.
-            if function_has_vectors(module, function) {
+            if function_has_vectors(module, function) && std::env::var_os("LLPARSE_PARTIAL_VECTORS").is_none() {
                 return fail("x86.isel.vector_legalize.legalize_x86_vectors is not ported yet for vector code");
             }
+            crate::x86::vector_legalize::legalize_x86_vectors(module, function).map_err(DriverError)?;
         }
         other if UNPORTED.contains(&other) => return fail(format!("{other} is not ported yet")),
         other => return fail(format!("{other} is not a MIR pass")),

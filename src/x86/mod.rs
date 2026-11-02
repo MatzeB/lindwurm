@@ -6,4 +6,6 @@ pub mod features;
 pub mod lower_generic;
 mod features_table;
 pub mod policy;
+pub mod vector_legalize;
+pub mod vector_masks;
 pub mod vector_policy;
