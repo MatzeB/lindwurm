@@ -33,10 +33,12 @@ fn exit_phi(
     for &predecessor in &exit.predecessors {
         operands.extend([value, module.block(predecessor)?.value]);
     }
+    // Python names it after the value, which may have no name.
+    let name = format!("{}.lcssa", module.name(value)?.unwrap_or_default());
     module.insert_instruction_with_operands_before(
         anchor,
         Opcode::Phi,
-        Some((module.value(value)?.ty.clone(), None)),
+        Some((module.value(value)?.ty.clone(), Some(name.into()))),
         InstructionData::Phi(FastMathFlags::default()),
         &operands,
     )

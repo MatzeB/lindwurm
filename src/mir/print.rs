@@ -1,4 +1,4 @@
-use super::scan::{quote_name, quote_string, quote_symbol};
+use super::scan::{quote_block_name, quote_name, quote_string, quote_symbol};
 use super::*;
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -229,7 +229,7 @@ pub fn print_function(context: &Context, function: &MIFunction) -> String {
     }
     for &b in function.blocks(context) {
         let block = context.block(b);
-        write!(out, "  ^{}", quote_name(&block.label)).unwrap();
+        write!(out, "  ^{}", quote_block_name(&block.label)).unwrap();
         if !block.arguments().is_empty() {
             let args = block
                 .arguments()
@@ -305,7 +305,7 @@ pub fn print_function(context: &Context, function: &MIFunction) -> String {
             write!(
                 out,
                 "    > ^{}",
-                quote_name(&context.block(edge.dest).label)
+                quote_block_name(&context.block(edge.dest).label)
             )
             .unwrap();
             for (i, &operand) in edge.operands().iter().enumerate() {

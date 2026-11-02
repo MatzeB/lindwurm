@@ -153,10 +153,14 @@ impl Module {
                 for (value, predecessor) in plan.moved {
                     inputs.extend([value, self.block(predecessor)?.value]);
                 }
+                let merged_name = match self.name(result)? {
+                    Some(name) if !name.is_empty() => format!("{name}.merge"),
+                    _ => "merge".to_string(),
+                };
                 let merged = self.append_instruction_with_operands(
                     split,
                     Opcode::Phi,
-                    Some((self.value(result)?.ty.clone(), None)),
+                    Some((self.value(result)?.ty.clone(), Some(merged_name.into()))),
                     InstructionData::Phi(FastMathFlags::default()),
                     &inputs,
                 )?;

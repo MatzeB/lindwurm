@@ -179,11 +179,25 @@ pub fn quote_string(s: &str) -> String {
     out.push('"');
     out
 }
+/// `s` as the scanner reads it back: as it is if it is an identifier, in quotes otherwise.
 pub(super) fn quote_name(s: &str) -> String {
-    if simple_name(s) {
+    let mut chars = s.chars();
+    let identifier = chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_' || c == '.')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.');
+    if identifier {
         s.into()
     } else {
         quote_string(s)
+    }
+}
+/// A block label: the names of the frame and jump table pseudo-blocks are always quoted.
+pub(super) fn quote_block_name(s: &str) -> String {
+    if matches!(s, "frame" | "jump_tables") {
+        quote_string(s)
+    } else {
+        quote_name(s)
     }
 }
 pub(super) fn quote_symbol(s: &str) -> String {

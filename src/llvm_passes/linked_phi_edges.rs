@@ -32,7 +32,20 @@ pub fn prepare_lsr_phi_edges(
                 .unwrap_or_default()
                 .to_string())
         };
-        let split_name = format!("{}.{}_crit_edge", name(edge.source)?, name(target)?);
+        let wanted = format!("{}.{}_crit_edge", name(edge.source)?, name(target)?);
+        // A name of the function's own is made unique as Python's `Namer` does.
+        let taken: HashSet<String> = module
+            .function(function)?
+            .blocks()
+            .iter()
+            .filter_map(|&b| name(b).ok())
+            .collect();
+        let mut split_name = wanted.clone();
+        let mut serial = 0;
+        while taken.contains(&split_name) {
+            serial += 1;
+            split_name = format!("{wanted}{serial}");
+        }
         let block = module.split_phi_incoming_edge(slot, Some(split_name.into()))?;
         // Python inserts the split block in front of its target.
         module.move_block_before(block, target)?;
