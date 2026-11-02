@@ -1585,3 +1585,186 @@ fn sign_extend_in_register(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 pub fn rule_sign_extend_in_register() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| sign_extend_in_register(cx, op)).on_operations(&[GenericOp::Ashr])
 }
+
+/// The block where `value` is defined.
+fn value_block(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> BlockId {
+    match cx.context.value(value).owner {
+        crate::ir::ValueProducer::Block(block) => block,
+        crate::ir::ValueProducer::Operation(operation) => cx.block_of(operation),
+    }
+}
+
+/// The loop tree, computed when first asked; no rule changes the CFG.
+fn ensure_loops(cx: Cx<'_, '_>) {
+    if cx.extra.loops.is_some() {
+        return;
+    }
+    let context = &*cx.context;
+    let entry = cx.function.entry(context).expect("an entry block");
+    let predecessors = |block: BlockId| -> Vec<BlockId> {
+        context.block(block).incoming().iter().map(|&e| context.edge(e).source).collect()
+    };
+    let successors = |block: BlockId| -> Vec<BlockId> {
+        context.block(block).outgoing().iter().map(|&e| context.edge(e).dest).collect()
+    };
+    let info = crate::graph::loops::compute_loopinfo(entry, predecessors, successors);
+    cx.extra.loops = Some(info);
+}
+
+/// `source` sign-extended to `wide`, if computed where it dominates `user`: the truncation's
+/// operand where `source` truncates a sign extension, or a `sext` of `source` in its own block.
+fn sign_extended(cx: &RewriteContext<'_, GenericExtra>, source: ValueId, user: OperationId, wide: &LlvmType) -> Option<ValueId> {
+    if matchers::matches(cx.context, source, &[GenericOp::Trunc]) {
+        let inner = cx.input(source, 0);
+        if matchers::matches(cx.context, inner, &[GenericOp::Sext]) && cx.value_type(inner) == *wide {
+            return Some(inner);
+        }
+    }
+    let home = value_block(cx, source);
+    let operations = cx.context.block(home).operations();
+    let user_block = cx.block_of(user);
+    for &use_ in cx.context.value(source).uses() {
+        let crate::ir::OperandOwner::Operation(extension) = cx.context.operand(use_).owner else { continue };
+        if cx.context.opcode(extension) == GenericOp::Sext.id()
+            && cx.block_of(extension) == home
+            && cx.value_type(cx.result(extension)) == *wide
+            && (user_block != home
+                || operations.iter().position(|&o| o == extension) < operations.iter().position(|&o| o == user))
+        {
+            return Some(cx.result(extension));
+        }
+    }
+    None
+}
+
+/// Whether `value` sign-extended to `wide` costs nothing where `user` runs: the extension is
+/// already computed, the target folds it into the load of `value`, or `value` is defined outside
+/// the innermost loop around `user`, so that the extension runs less often than `user`.
+fn extends_for_free(cx: Cx<'_, '_>, value: ValueId, user: OperationId, wide: &LlvmType) -> bool {
+    if sign_extended(cx, value, user, wide).is_some() {
+        return true;
+    }
+    if cx.extra.free_load_extensions
+        && let Some(load) = matchers::defining_op(cx.context, value)
+        && cx.context.opcode(load) == GenericOp::Load.id()
+        && matches!(cx.value_type(value), LlvmType::Integer(8 | 16 | 32))
+        && matches!(matchers::generic(cx.context, load), GenericProps::Load(r) if !r.volatile && r.ordering.is_none())
+    {
+        return true;
+    }
+    ensure_loops(cx);
+    let loops = cx.extra.loops.as_ref().unwrap();
+    let Some(&loop_id) = loops.node_to_loop.get(&cx.block_of(user)) else { return false };
+    if loops.loops[loop_id.0].depth == 0 {
+        return false;
+    }
+    let mut inner = loops.node_to_loop.get(&value_block(cx, value)).copied();
+    while let Some(id) = inner {
+        if id == loop_id {
+            return false;
+        }
+        inner = loops.loops[id.0].parent;
+    }
+    true
+}
+
+/// `value` sign-extended to `wide` where it dominates `user`: the extension at hand, or a new one
+/// right behind the definition of `value`, where a load folds it and from where it serves all of
+/// its loop.
+fn extend_at_definition(cx: Cx<'_, '_>, value: ValueId, user: OperationId, wide: &LlvmType) -> ValueId {
+    if let Some(extended) = sign_extended(cx, value, user, wide) {
+        return extended;
+    }
+    let extended = emit(cx, user, GenericOp::Sext, &[value], wide, 0, None);
+    let extension = matchers::defining_op(cx.context, extended).expect("an extension");
+    let (block, index) = match cx.context.value(value).owner {
+        crate::ir::ValueProducer::Block(block) => (block, 0),
+        crate::ir::ValueProducer::Operation(definition) => {
+            let block = cx.block_of(definition);
+            let index = cx
+                .context
+                .block(block)
+                .operations()
+                .iter()
+                .filter(|&&o| o != extension)
+                .position(|&o| o == definition)
+                .unwrap()
+                + 1;
+            (block, index)
+        }
+    };
+    cx.context.move_operation(extension, block, index);
+    extended
+}
+
+/// Whether every use of `value` is the offset of a `ptr_add`, directly or scaled by a constant
+/// multiplication or shift.
+fn only_indexes(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> bool {
+    for &use_ in cx.context.value(value).uses() {
+        let crate::ir::OperandOwner::Operation(user) = cx.context.operand(use_).owner else { return false };
+        let operands = cx.context.operation(user).operands();
+        let name = GenericOp::from_id(cx.context.opcode(user));
+        if name == Some(GenericOp::PtrAdd) && operands[1] == use_ {
+            continue;
+        }
+        if !matches!(name, Some(GenericOp::Mul | GenericOp::Shl))
+            || operands[0] != use_
+            || matchers::int_constant(cx.context, matchers::operand_value(cx.context, operands[1])).is_none()
+            || !only_indexes(cx, cx.result(user))
+        {
+            return false;
+        }
+    }
+    true
+}
+
+/// `sext(x + C)` of an `add nsw` is `sext(x) + C`, and the narrow sum `trunc(sext(x) + C)`, where
+/// `sext(x)` is already computed in x's own block: the sum then needs no extension and no narrow
+/// copy. An extension that only indexes memory, of a sum that is also used narrow, is left alone.
+/// `sext(x + y)` of two values is `sext(x) + sext(y)` where neither extension costs anything in
+/// the sum's loop.
+fn extend_through_add(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    let total = cx.input(cx.result(operation), 0);
+    let Some(add) = matchers::defining_op(cx.context, total) else { return false };
+    let wide = cx.value_type(cx.result(operation));
+    if cx.context.opcode(add) != GenericOp::Add.id() || !matches!(wide, LlvmType::Integer(_)) {
+        return false;
+    }
+    if !matches!(matchers::generic(cx.context, add), GenericProps::BinOp(b) if b.flags.0 & FLAG_NSW != 0) {
+        return false;
+    }
+    let inputs = matchers::data_inputs(cx.context, add);
+    let (source, addend) = (inputs[0], inputs[1]);
+    let constant_value = matchers::int_constant(cx.context, addend).cloned();
+    let LlvmType::Integer(narrow) = cx.value_type(total) else { return false };
+    let operands = match constant_value {
+        None => {
+            if !(extends_for_free(cx, source, add, &wide) && extends_for_free(cx, addend, add, &wide)) {
+                return false;
+            }
+            [extend_at_definition(cx, source, add, &wide), extend_at_definition(cx, addend, add, &wide)]
+        }
+        Some(number) => {
+            if only_indexes(cx, cx.result(operation))
+                && cx.context.value(total).uses().iter().any(|&u| {
+                    cx.context.operand(u).owner != crate::ir::OperandOwner::Operation(operation)
+                })
+            {
+                return false;
+            }
+            let Some(extended) = sign_extended(cx, source, add, &wide) else { return false };
+            [extended, constant(cx, add, &wide, signed_low_bits(&number, narrow))]
+        }
+    };
+    let value = emit(cx, add, GenericOp::Add, &operands, &wide, FLAG_NSW, None);
+    let truncated = emit(cx, add, GenericOp::Trunc, &[value], &LlvmType::Integer(narrow), 0, None);
+    let old = cx.result(operation);
+    cx.context.replace_uses_with(old, Some(value));
+    cx.context.invalidate_operation(operation);
+    replace(cx, add, truncated);
+    true
+}
+
+pub fn rule_extend_through_add() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| extend_through_add(cx, op)).on_operations(&[GenericOp::Sext])
+}
