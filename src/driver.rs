@@ -283,6 +283,18 @@ fn write_functions(
     Ok(out)
 }
 
+/// Whether the MIR is verified after each pass: by default in debug builds (which `cargo test`
+/// uses), not in release builds, where it is a large part of the run time. The environment
+/// variable `LLPARSE_VERIFY` (`1`/`0`) overrides the default.
+fn verify_between_passes() -> bool {
+    static CHOICE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *CHOICE.get_or_init(|| match std::env::var("LLPARSE_VERIFY").as_deref() {
+        Ok("1") => true,
+        Ok("0") => false,
+        _ => cfg!(debug_assertions),
+    })
+}
+
 fn run_stages(
     module: &mut mir::Module,
     stages: impl Iterator<Item = usize>,
@@ -290,6 +302,9 @@ fn run_stages(
 ) -> Result<()> {
     for stage in stages {
         run_stage(stage, module, index)?;
+        if !verify_between_passes() {
+            continue;
+        }
         if let Some(error) = module.functions[index].verify(&module.context).first() {
             return fail(format!(
                 "verification failed after {}: {}",

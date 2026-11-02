@@ -2,8 +2,9 @@
 
 A dependency-free Rust port of the target-independent foundations in
 `~/dev/llparse/{ir,mir,graph}`. See [TODO.md](TODO.md) for remaining port work
-and scope boundaries, and [doc/log.md](doc/log.md) for completed work and
-comparison results.
+and scope boundaries, [doc/log.md](doc/log.md) for completed work and
+comparison results, and [doc/rust_build.md](doc/rust_build.md) for build modes, the
+verifier switch and profiling.
 
 Enter the pinned Rust environment and run the example:
 
