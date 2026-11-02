@@ -1431,3 +1431,121 @@ fn fold_negation(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 pub fn rule_fold_negation() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| fold_negation(cx, op)).on_operations(&[GenericOp::Mul, GenericOp::Sub, GenericOp::Add])
 }
+
+const FLAG_NNEG: u32 = 16;
+
+/// Whether `other` extends the same value to the same result as `operation`: the same extension
+/// to `wide`, or a `zext nneg` where `operation` is a `sext`.
+fn same_extension(cx: &RewriteContext<'_, GenericExtra>, operation: OperationId, other: OperationId, wide: &LlvmType) -> bool {
+    let (name, other_name) = (cx.context.opcode(operation), cx.context.opcode(other));
+    if other_name != name {
+        let nneg = matches!(matchers::generic(cx.context, other), GenericProps::Cast(c) if c.flags.0 & FLAG_NNEG != 0);
+        if !(name == GenericOp::Sext.id() && other_name == GenericOp::Zext.id() && nneg) {
+            return false;
+        }
+    }
+    cx.value_type(cx.result(other)) == *wide
+}
+
+/// A `sext` or `zext` of a plain load that has other users takes the load for itself, and those
+/// users read the extension truncated, as LLVM's DAGCombiner (ExtendUsesToFormExtLoad) makes an
+/// extending load: the target folds the load into the extension and the truncation costs
+/// nothing. An extension in another block moves into the load's, as CodeGenPrepare's
+/// moveExtToFormExtLoad does; equal extensions of the load in other blocks become this one, and
+/// so does a `zext nneg` of a `sext`'s width.
+fn extend_load_for_its_users(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    if !cx.extra.free_load_extensions {
+        return false;
+    }
+    let loaded = cx.input(cx.result(operation), 0);
+    let Some(load) = matchers::defining_op(cx.context, loaded) else { return false };
+    let narrow = cx.value_type(loaded);
+    let wide = cx.value_type(cx.result(operation));
+    let (LlvmType::Integer(narrow_bits), LlvmType::Integer(wide_bits)) = (&narrow, &wide) else { return false };
+    let GenericProps::Load(record) = matchers::generic(cx.context, load) else { return false };
+    let is_zext = cx.context.opcode(operation) == GenericOp::Zext.id();
+    if cx.context.opcode(load) != GenericOp::Load.id()
+        || (cx.block_of(load) == cx.block_of(operation) && cx.context.value(loaded).uses().len() < 2)
+        || ![8, 16, 32].contains(narrow_bits)
+        || *wide_bits > 64
+        || record.volatile
+        || record.ordering.is_some()
+        // A 32-bit load zero-extends to 64 bits by itself.
+        || (is_zext && *narrow_bits == 32)
+    {
+        return false;
+    }
+    let owner_of = |cx: &RewriteContext<'_, GenericExtra>, use_| match cx.context.operand(use_).owner {
+        crate::ir::OperandOwner::Operation(o) => Some(o),
+        _ => None,
+    };
+    let users: Vec<_> = cx
+        .context
+        .value(loaded)
+        .uses()
+        .iter()
+        .copied()
+        .filter(|&u| owner_of(cx, u) != Some(operation))
+        .collect();
+    let equal: Vec<OperationId> = users
+        .iter()
+        .filter_map(|&u| owner_of(cx, u))
+        .filter(|&o| same_extension(cx, operation, o, &wide))
+        .collect();
+    if users.iter().filter_map(|&u| owner_of(cx, u)).any(|o| {
+        matches!(GenericOp::from_id(cx.context.opcode(o)), Some(GenericOp::Sext | GenericOp::Zext)) && !equal.contains(&o)
+    }) {
+        // Different extensions: leave the choice to selection.
+        return false;
+    }
+    if let GenericProps::Cast(cast) = matchers::generic(cx.context, operation)
+        && cast.flags.0 & FLAG_NNEG != 0
+        && equal.iter().any(|&e| !matches!(matchers::generic(cx.context, e), GenericProps::Cast(c) if c.flags.0 & FLAG_NNEG != 0))
+    {
+        // The merged extensions promise nothing about the sign.
+        if let Some(props) = cx.context.properties_mut::<crate::mir::OperationProperties>(operation)
+            && let GenericProps::Cast(cast) = &mut props.generic
+        {
+            cast.flags = crate::mir::generic::Flags(cast.flags.0 & !FLAG_NNEG);
+        }
+    }
+    let block = cx.block_of(load);
+    if cx.block_of(operation) != block {
+        let index = cx.context.block(block).operations().iter().position(|&o| o == load).unwrap() + 1;
+        cx.context.move_operation(operation, block, index);
+    }
+    let extended = cx.result(operation);
+    for &extension in &equal {
+        let old = cx.result(extension);
+        cx.context.replace_uses_with(old, Some(extended));
+        cx.context.invalidate_operation(extension);
+    }
+    let users: Vec<_> = cx
+        .context
+        .value(loaded)
+        .uses()
+        .iter()
+        .copied()
+        .filter(|&u| owner_of(cx, u) != Some(operation))
+        .collect();
+    if users.is_empty() {
+        return true;
+    }
+    let truncated = emit(cx, operation, GenericOp::Trunc, &[extended], &narrow, 0, None);
+    // Emitted in front of the extension it reads; it belongs behind it.
+    let truncation = matchers::defining_op(cx.context, truncated).expect("a truncation");
+    let block = cx.block_of(operation);
+    let index = {
+        let operations = cx.context.block(block).operations();
+        operations.iter().filter(|&&o| o != truncation).position(|&o| o == operation).unwrap() + 1
+    };
+    cx.context.move_operation(truncation, block, index);
+    for use_ in users {
+        cx.context.set_operand(use_, Some(truncated));
+    }
+    true
+}
+
+pub fn rule_extend_load_for_its_users() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| extend_load_for_its_users(cx, op)).on_operations(&[GenericOp::Sext, GenericOp::Zext])
+}
