@@ -1024,7 +1024,7 @@ fn integer_lane_bits(ty: &LlvmType) -> Option<u32> {
 }
 
 /// `(x, c)` if `value` is `x + c` for a constant c, in every lane of a vector.
-fn constant_add(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> Option<(ValueId, BigInt)> {
+pub fn constant_add(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> Option<(ValueId, BigInt)> {
     if !matchers::matches(cx.context, value, &[GenericOp::Add]) {
         return None;
     }
