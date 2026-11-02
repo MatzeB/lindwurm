@@ -3230,22 +3230,3 @@ The Rust port's comparison listed ways our LSR output could improve
   checks what LLVM's verifier checks**: the reader keeps the text as
   written on purpose (`llvm_parse/parser.py:parse()`); neither changes
   code.
-
-## Allocation: a 256-bit copy for a 128-bit operand (mafft)
-
-mafft's `Calignm1` (MultiSource/Benchmarks/mafft/pairlocalalign, one of
-the two cached IR versions, raptorlake) fails verification after
-allocation on main, without AVX-512 too: `x.VMOVAPSYrr` result XMM15 not a
-member of `x.vr256`. A broadcast `%v:x.vr256` is read by scalar FMAs, once
-through `x.vr256<sub_xmm>` and once by an operand of `x.vr128`.
-`_copy_into_class()` and the tie path copy it with `make_copy()`, which
-picks the move by the value's width (`vmovaps` of YMM), and give the copy
-an XMM register from the operand's class or the tied result. What the
-reader needs is a 128-bit copy of the low half, `vmovaps` of XMM reading
-`x.vr256<sub_xmm>`. Giving the copy the YMM register around the XMM one
-(`outer_register()`) is not enough: the reader of `x.vr128` then sees a
-YMM register, and the frees that name the XMM register leave the upper
-half held. The fix wants a copy hook that takes the class the copy is for
-(`make_copy(before, value, register_class)`) and x86 narrowing the move.
-Found by the AVX-512 corpus sweep of `claude_2_ymm16_verify`
-(~/bench_reports_keep/claude2_ymm16_verify.md).

@@ -697,6 +697,17 @@ subregister. Such a value has a clean upper half for `vzeroupper`. CSE
 compares the register classes of results too (x86/cse.py): the same
 instruction with a result of `x.vr128` is no replacement for it.
 
+Such a read stays with its value through allocation. Swapping two operands
+(`CommutationInfo.commute()`) swaps their classes and subregister indices
+too, so the scalar FMAs that read a broadcast's low element keep reading the
+XMM register inside it whichever factor goes first. A swap or a reload fold
+can put the read on a tied operand; the tied result then starts from a copy
+of that XMM register, a 128-bit `vmovaps` reading `x.vr256<sub_xmm>`: the
+allocator asks `make_copy()` for a copy in the tied result's class, and x86
+copies a YMM value for a class of XMM registers so (`_copy_low_half()`). A
+value only in memory is reloaded whole first, and a zero is copied rather
+than recreated, since `vxorps` of the YMM value would write a YMM register.
+
 An insert of a float or double into lane 0 of a 256-bit vector is one
 `vblendps $1`/`vblendpd $1` (`_blend_lane_zero()`), as in LLVM, which puts
 the scalar into an undefined YMM register with INSERT_SUBREG: the blend
