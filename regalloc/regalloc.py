@@ -12,7 +12,7 @@ backedges among their available incoming registers. See doc/regalloc.md.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from copy import copy
 from dataclasses import dataclass, field
 from itertools import chain, groupby
@@ -296,6 +296,16 @@ class RegAllocContext:
     # that narrower type.
     stand_in_type: Callable[[Value, RegisterClass], RegisterClassResult] = field(
         default=stand_in_type
+    )
+    # Per class, a subclass whose registers are cheaper to use and how many
+    # of them to keep free for the values that need them: a free register of
+    # the class comes from the subclass while more than that many of its
+    # registers are free, and from the rest of the class first once fewer
+    # are. x86 under AVX-512 keeps xmm0 to xmm15, which VEX encodes in
+    # fewer bytes, for values that may be in xmm16 to xmm31 as well, until
+    # four of them are left for the values that only VEX instructions read.
+    cheaper_registers: dict[RegisterClass, tuple[RegisterClass, int]] = field(
+        default_factory=dict
     )
     loop_rematerialization: dict[Value, dict[Loop[Block], float]] = field(
         default_factory=dict, repr=False
@@ -748,11 +758,21 @@ def _fallback_clobbers(
     flow = state.ctx.flow
     if not avoid_units or flow is None or flow.loops.node2loop[state.block].depth == 0:
         return avoid_units
-    free = _available_from_class(state.assigned_units, register_class, avoid_units)
+    free = _available_from_class(
+        state.assigned_units,
+        register_class,
+        avoid_units,
+        state.ctx.cheaper_registers.get(register_class),
+    )
     if free is None or not _clobbered(avoid_units, free):
         return avoid_units
     actual = state.next_uses.lookahead(value).may_clobber
-    fallback = _available_from_class(state.assigned_units, register_class, actual)
+    fallback = _available_from_class(
+        state.assigned_units,
+        register_class,
+        actual,
+        state.ctx.cheaper_registers.get(register_class),
+    )
     if fallback is not None and not _clobbered(actual, fallback):
         return actual
     return avoid_units
@@ -823,7 +843,10 @@ def _free_beside_arguments(
     if units == 0:
         return None
     register = _available_from_class(
-        state.assigned_units, register_class, avoid_units | units
+        state.assigned_units,
+        register_class,
+        avoid_units | units,
+        state.ctx.cheaper_registers.get(register_class),
     )
     if register is None or _clobbered(avoid_units | units, register):
         return None
@@ -844,11 +867,23 @@ def _available_from_class(
     assigned_units: RegisterUnits,
     register_class: RegisterClass,
     avoid_units: RegisterUnits = 0,
+    cheaper: tuple[RegisterClass, int] | None = None,
 ) -> Register | None:
     """Free register from `register_class`, preferring ones outside
-    `avoid_units`."""
+    `avoid_units`; with `cheaper`, a subclass and a count, those of the
+    subclass first while more than the count of them are free, and the
+    others first once fewer are (RegAllocContext.cheaper_registers)."""
     fallback: Register | None = None
-    for register in register_class:
+    order: Iterable[Register] = register_class
+    if cheaper is not None:
+        subclass, reserve = cheaper
+        free = sum(1 for r in subclass if _available(assigned_units, r))
+        if free <= reserve:
+            order = (
+                *(r for r in register_class if r not in subclass),
+                *subclass,
+            )
+    for register in order:
         if not _available(assigned_units, register):
             continue
         if not _clobbered(avoid_units, register):
@@ -1332,7 +1367,12 @@ def _take_register(
     `distance` is how far off the next use of whatever is being placed is, which
     decides who is worth turning out for it.
     """
-    available = _available_from_class(state.assigned_units, register_class, avoid_units)
+    available = _available_from_class(
+        state.assigned_units,
+        register_class,
+        avoid_units,
+        state.ctx.cheaper_registers.get(register_class),
+    )
     if available is not None and not _clobbered(avoid_units, available):
         return available
     if avoid_units != 0:
@@ -1406,6 +1446,7 @@ def _try_preserve(
             forbidden | state.assigned_units,
             register_class,
             _avoid_units(state, original),
+            ctx.cheaper_registers.get(register_class),
         )
         if register is None and before in ctx.call_positions:
             register = _exchange_entry_value(

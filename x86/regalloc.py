@@ -33,6 +33,8 @@ from .gen.registers import (
     CLS_GR64,
     CLS_VR128,
     CLS_VR128X,
+    CLS_VR256,
+    CLS_VR256X,
     R_EFLAGS,
     R_EIP,
     R_RBP,
@@ -279,6 +281,29 @@ def _widen_sign_extended_arguments(function: MIFunction) -> None:
                 typ.subregister_index = None
 
 
+# The free xmm0 to xmm15 kept for values that VEX instructions read, which
+# cannot be in xmm16 to xmm31 (x86/evex.py), once a value that may be in
+# either takes its register. Four keep libquantum's quantum_swaptheleads
+# from spilling around its vextracti128 and change few other functions;
+# taking xmm16 to xmm31 first everywhere costs an EVEX prefix byte or two
+# in every instruction that names one.
+_LOW_VECTOR_RESERVE = 4
+
+
+def _cheaper_registers(
+    policy: X86Policy,
+) -> dict[RegisterClass, tuple[RegisterClass, int]]:
+    """Under AVX-512, take xmm0 to xmm15 first for values of the EVEX
+    classes, which VEX encodes in fewer bytes, until _LOW_VECTOR_RESERVE are
+    left, then xmm16 to xmm31 (RegAllocContext.cheaper_registers)."""
+    if not evex_forms(policy.features):
+        return {}
+    return {
+        CLS_VR128X: (CLS_VR128, _LOW_VECTOR_RESERVE),
+        CLS_VR256X: (CLS_VR256, _LOW_VECTOR_RESERVE),
+    }
+
+
 def x86_allocate_registers(
     function: MIFunction,
     policy: X86Policy | None = None,
@@ -334,6 +359,7 @@ def x86_allocate_registers(
         copy_register_class=copy_register_class,
         copy_cheaper=_copy_cheaper,
         pressure_banks=pressure_banks,
+        cheaper_registers=_cheaper_registers(policy),
         carry_loop_invariants=carry_loop_invariants,
         experiments=experiments,
     )

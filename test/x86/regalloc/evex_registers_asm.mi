@@ -157,56 +157,56 @@ func @poly {
 // 	vmovss	36(%rdx), %xmm9
 // 	vmovss	40(%rdx), %xmm10
 // 	vmovss	44(%rdx), %xmm11
-// 	vmovss	48(%rdx), %xmm12
-// 	vmovss	52(%rdx), %xmm13
-// 	vmovss	56(%rdx), %xmm14
-// 	vmovss	60(%rdx), %xmm15
-// 	vmovss	64(%rdx), %xmm16
-// 	vmovss	68(%rdx), %xmm17
-// 	vmovss	72(%rdx), %xmm18
-// 	vmovss	76(%rdx), %xmm19
+// 	vmovss	48(%rdx), %xmm16
+// 	vmovss	52(%rdx), %xmm17
+// 	vmovss	56(%rdx), %xmm18
+// 	vmovss	60(%rdx), %xmm19
+// 	vmovss	64(%rdx), %xmm20
+// 	vmovss	68(%rdx), %xmm21
+// 	vmovss	72(%rdx), %xmm22
+// 	vmovss	76(%rdx), %xmm23
 // 	.p2align	4
 // .LBB0_1:
-// 	vmovss	(%rsi,%rax,4), %xmm20
-// 	vmulss	%xmm19, %xmm20, %xmm21
-// 	vaddss	%xmm18, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm17, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm16, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm15, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm14, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm13, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm12, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm11, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm10, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm9, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm8, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm7, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm6, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm5, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm4, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm3, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm2, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm1, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm0, %xmm21, %xmm21
-// 	vmovss	%xmm21, (%rdi,%rax,4)
+// 	vmovss	(%rsi,%rax,4), %xmm24
+// 	vmulss	%xmm23, %xmm24, %xmm25
+// 	vaddss	%xmm22, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm21, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm20, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm19, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm18, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm17, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm16, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm11, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm10, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm9, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm8, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm7, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm6, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm5, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm4, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm3, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm2, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm1, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm0, %xmm25, %xmm25
+// 	vmovss	%xmm25, (%rdi,%rax,4)
 // 	incq	%rax
 // 	cmpq	%rax, %rcx
 // 	jne	.LBB0_1
@@ -379,22 +379,22 @@ func @poly_call {
 // 	vmovups	%xmm10, 176(%rsp)
 // 	vmovss	44(%rdx), %xmm11
 // 	vmovups	%xmm11, 192(%rsp)
-// 	vmovss	48(%rdx), %xmm12
-// 	vmovups	%xmm12, 208(%rsp)
-// 	vmovss	52(%rdx), %xmm13
-// 	vmovups	%xmm13, 224(%rsp)
-// 	vmovss	56(%rdx), %xmm14
-// 	vmovups	%xmm14, 240(%rsp)
-// 	vmovss	60(%rdx), %xmm15
-// 	vmovups	%xmm15, 256(%rsp)
-// 	vmovss	64(%rdx), %xmm16
-// 	vmovups	%xmm16, 272(%rsp)
-// 	vmovss	68(%rdx), %xmm17
-// 	vmovups	%xmm17, 288(%rsp)
-// 	vmovss	72(%rdx), %xmm18
-// 	vmovups	%xmm18, 304(%rsp)
-// 	vmovss	76(%rdx), %xmm19
-// 	vmovups	%xmm19, 320(%rsp)
+// 	vmovss	48(%rdx), %xmm16
+// 	vmovups	%xmm16, 208(%rsp)
+// 	vmovss	52(%rdx), %xmm17
+// 	vmovups	%xmm17, 224(%rsp)
+// 	vmovss	56(%rdx), %xmm18
+// 	vmovups	%xmm18, 240(%rsp)
+// 	vmovss	60(%rdx), %xmm19
+// 	vmovups	%xmm19, 256(%rsp)
+// 	vmovss	64(%rdx), %xmm20
+// 	vmovups	%xmm20, 272(%rsp)
+// 	vmovss	68(%rdx), %xmm21
+// 	vmovups	%xmm21, 288(%rsp)
+// 	vmovss	72(%rdx), %xmm22
+// 	vmovups	%xmm22, 304(%rsp)
+// 	vmovss	76(%rdx), %xmm23
+// 	vmovups	%xmm23, 320(%rsp)
 // 	xorl	%r15d, %r15d
 // 	movq	%rdi, %r13
 // 	movq	%rsi, %r14
@@ -414,55 +414,55 @@ func @poly_call {
 // 	vmovups	160(%rsp), %xmm9
 // 	vmovups	176(%rsp), %xmm10
 // 	vmovups	192(%rsp), %xmm11
-// 	vmovups	208(%rsp), %xmm12
-// 	vmovups	224(%rsp), %xmm13
-// 	vmovups	240(%rsp), %xmm14
-// 	vmovups	256(%rsp), %xmm15
-// 	vmovups	272(%rsp), %xmm16
-// 	vmovups	288(%rsp), %xmm17
-// 	vmovups	304(%rsp), %xmm18
-// 	vmovups	320(%rsp), %xmm19
+// 	vmovups	208(%rsp), %xmm16
+// 	vmovups	224(%rsp), %xmm17
+// 	vmovups	240(%rsp), %xmm18
+// 	vmovups	256(%rsp), %xmm19
+// 	vmovups	272(%rsp), %xmm20
+// 	vmovups	288(%rsp), %xmm21
+// 	vmovups	304(%rsp), %xmm22
+// 	vmovups	320(%rsp), %xmm23
 // .LBB1_2:
-// 	vmovss	(%r14,%r15,4), %xmm20
-// 	vmulss	%xmm19, %xmm20, %xmm21
-// 	vaddss	%xmm18, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm17, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm16, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm15, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm14, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm13, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm12, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm11, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm10, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm9, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm8, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm7, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm6, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm5, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm4, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm3, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm2, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm1, %xmm21, %xmm21
-// 	vmulss	%xmm20, %xmm21, %xmm21
-// 	vaddss	%xmm0, %xmm21, %xmm20
-// 	vmovups	%xmm20, (%rsp)
+// 	vmovss	(%r14,%r15,4), %xmm24
+// 	vmulss	%xmm23, %xmm24, %xmm25
+// 	vaddss	%xmm22, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm21, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm20, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm19, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm18, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm17, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm16, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm11, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm10, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm9, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm8, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm7, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm6, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm5, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm4, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm3, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm2, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm1, %xmm25, %xmm25
+// 	vmulss	%xmm24, %xmm25, %xmm25
+// 	vaddss	%xmm0, %xmm25, %xmm24
+// 	vmovups	%xmm24, (%rsp)
 // 	callq	clobber@PLT
 // 	vmovups	(%rsp), %xmm0
 // 	vmovss	%xmm0, (%r13,%r15,4)
@@ -595,8 +595,6 @@ func @floor_mixed {
 // ```output
 // floor_mixed:
 // 	.cfi_startproc
-// 	subq	$24, %rsp
-// 	.cfi_def_cfa_offset 32
 // 	xorl	%eax, %eax
 // 	vmovss	(%rdx), %xmm0
 // 	vmovss	4(%rdx), %xmm1
@@ -610,57 +608,51 @@ func @floor_mixed {
 // 	vmovss	36(%rdx), %xmm9
 // 	vmovss	40(%rdx), %xmm10
 // 	vmovss	44(%rdx), %xmm11
-// 	vmovss	48(%rdx), %xmm12
-// 	vmovss	52(%rdx), %xmm13
-// 	vmovss	56(%rdx), %xmm14
-// 	vmovss	60(%rdx), %xmm15
-// 	vmovss	64(%rdx), %xmm16
-// 	jmp	.LBB2_2
+// 	vmovss	48(%rdx), %xmm16
+// 	vmovss	52(%rdx), %xmm17
+// 	vmovss	56(%rdx), %xmm18
+// 	vmovss	60(%rdx), %xmm19
+// 	vmovss	64(%rdx), %xmm20
 // 	.p2align	4
 // .LBB2_1:
-// 	vmovups	(%rsp), %xmm13
-// .LBB2_2:
-// 	vmovss	(%rsi,%rax,4), %xmm17
-// 	vmulss	%xmm16, %xmm17, %xmm18
-// 	vaddss	%xmm15, %xmm18, %xmm18
-// 	vmulss	%xmm17, %xmm18, %xmm18
-// 	vaddss	%xmm14, %xmm18, %xmm18
-// 	vmulss	%xmm17, %xmm18, %xmm18
-// 	vaddss	%xmm13, %xmm18, %xmm18
-// 	vmulss	%xmm17, %xmm18, %xmm18
-// 	vmovups	%xmm13, (%rsp)
-// 	vaddss	%xmm12, %xmm18, %xmm13
-// 	vroundss	$9, %xmm13, %xmm13, %xmm13
-// 	vmulss	%xmm17, %xmm13, %xmm13
-// 	vaddss	%xmm11, %xmm13, %xmm13
-// 	vmulss	%xmm17, %xmm13, %xmm13
-// 	vaddss	%xmm10, %xmm13, %xmm13
-// 	vmulss	%xmm17, %xmm13, %xmm13
-// 	vaddss	%xmm9, %xmm13, %xmm13
-// 	vmulss	%xmm17, %xmm13, %xmm13
-// 	vaddss	%xmm8, %xmm13, %xmm13
-// 	vmulss	%xmm17, %xmm13, %xmm13
-// 	vaddss	%xmm7, %xmm13, %xmm13
-// 	vmulss	%xmm17, %xmm13, %xmm13
-// 	vaddss	%xmm6, %xmm13, %xmm13
-// 	vmulss	%xmm17, %xmm13, %xmm13
-// 	vaddss	%xmm5, %xmm13, %xmm13
-// 	vmulss	%xmm17, %xmm13, %xmm13
-// 	vaddss	%xmm4, %xmm13, %xmm13
-// 	vmulss	%xmm17, %xmm13, %xmm13
-// 	vaddss	%xmm3, %xmm13, %xmm13
-// 	vmulss	%xmm17, %xmm13, %xmm13
-// 	vaddss	%xmm2, %xmm13, %xmm13
-// 	vmulss	%xmm17, %xmm13, %xmm13
-// 	vaddss	%xmm1, %xmm13, %xmm13
-// 	vmulss	%xmm17, %xmm13, %xmm13
-// 	vaddss	%xmm0, %xmm13, %xmm13
-// 	vmovss	%xmm13, (%rdi,%rax,4)
+// 	vmovss	(%rsi,%rax,4), %xmm21
+// 	vmulss	%xmm20, %xmm21, %xmm22
+// 	vaddss	%xmm19, %xmm22, %xmm22
+// 	vmulss	%xmm21, %xmm22, %xmm22
+// 	vaddss	%xmm18, %xmm22, %xmm22
+// 	vmulss	%xmm21, %xmm22, %xmm22
+// 	vaddss	%xmm17, %xmm22, %xmm22
+// 	vmulss	%xmm21, %xmm22, %xmm22
+// 	vaddss	%xmm16, %xmm22, %xmm12
+// 	vroundss	$9, %xmm12, %xmm12, %xmm12
+// 	vmulss	%xmm21, %xmm12, %xmm12
+// 	vaddss	%xmm11, %xmm12, %xmm12
+// 	vmulss	%xmm21, %xmm12, %xmm12
+// 	vaddss	%xmm10, %xmm12, %xmm12
+// 	vmulss	%xmm21, %xmm12, %xmm12
+// 	vaddss	%xmm9, %xmm12, %xmm12
+// 	vmulss	%xmm21, %xmm12, %xmm12
+// 	vaddss	%xmm8, %xmm12, %xmm12
+// 	vmulss	%xmm21, %xmm12, %xmm12
+// 	vaddss	%xmm7, %xmm12, %xmm12
+// 	vmulss	%xmm21, %xmm12, %xmm12
+// 	vaddss	%xmm6, %xmm12, %xmm12
+// 	vmulss	%xmm21, %xmm12, %xmm12
+// 	vaddss	%xmm5, %xmm12, %xmm12
+// 	vmulss	%xmm21, %xmm12, %xmm12
+// 	vaddss	%xmm4, %xmm12, %xmm12
+// 	vmulss	%xmm21, %xmm12, %xmm12
+// 	vaddss	%xmm3, %xmm12, %xmm12
+// 	vmulss	%xmm21, %xmm12, %xmm12
+// 	vaddss	%xmm2, %xmm12, %xmm12
+// 	vmulss	%xmm21, %xmm12, %xmm12
+// 	vaddss	%xmm1, %xmm12, %xmm12
+// 	vmulss	%xmm21, %xmm12, %xmm12
+// 	vaddss	%xmm0, %xmm12, %xmm12
+// 	vmovss	%xmm12, (%rdi,%rax,4)
 // 	incq	%rax
 // 	cmpq	%rax, %rcx
 // 	jne	.LBB2_1
-// 	addq	$24, %rsp
-// 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -792,50 +784,50 @@ func @poly8 {
 // 	vmovups	288(%rdx), %ymm9
 // 	vmovups	320(%rdx), %ymm10
 // 	vmovups	352(%rdx), %ymm11
-// 	vmovups	384(%rdx), %ymm12
-// 	vmovups	416(%rdx), %ymm13
-// 	vmovups	448(%rdx), %ymm14
-// 	vmovups	480(%rdx), %ymm15
-// 	vmovups	512(%rdx), %ymm16
-// 	vmovups	544(%rdx), %ymm17
+// 	vmovups	384(%rdx), %ymm16
+// 	vmovups	416(%rdx), %ymm17
+// 	vmovups	448(%rdx), %ymm18
+// 	vmovups	480(%rdx), %ymm19
+// 	vmovups	512(%rdx), %ymm20
+// 	vmovups	544(%rdx), %ymm21
 // 	.p2align	4
 // .LBB3_1:
-// 	vmovups	(%rsi,%rax), %ymm18
-// 	vmulps	%ymm17, %ymm18, %ymm19
-// 	vaddps	%ymm16, %ymm19, %ymm19
-// 	vmulps	%ymm18, %ymm19, %ymm19
-// 	vaddps	%ymm15, %ymm19, %ymm19
-// 	vmulps	%ymm18, %ymm19, %ymm19
-// 	vaddps	%ymm14, %ymm19, %ymm19
-// 	vmulps	%ymm18, %ymm19, %ymm19
-// 	vaddps	%ymm13, %ymm19, %ymm19
-// 	vmulps	%ymm18, %ymm19, %ymm19
-// 	vaddps	%ymm12, %ymm19, %ymm19
-// 	vmulps	%ymm18, %ymm19, %ymm19
-// 	vaddps	%ymm11, %ymm19, %ymm19
-// 	vmulps	%ymm18, %ymm19, %ymm19
-// 	vaddps	%ymm10, %ymm19, %ymm19
-// 	vmulps	%ymm18, %ymm19, %ymm19
-// 	vaddps	%ymm9, %ymm19, %ymm19
-// 	vmulps	%ymm18, %ymm19, %ymm19
-// 	vaddps	%ymm8, %ymm19, %ymm19
-// 	vmulps	%ymm18, %ymm19, %ymm19
-// 	vaddps	%ymm7, %ymm19, %ymm19
-// 	vmulps	%ymm18, %ymm19, %ymm19
-// 	vaddps	%ymm6, %ymm19, %ymm19
-// 	vmulps	%ymm18, %ymm19, %ymm19
-// 	vaddps	%ymm5, %ymm19, %ymm19
-// 	vmulps	%ymm18, %ymm19, %ymm19
-// 	vaddps	%ymm4, %ymm19, %ymm19
-// 	vmulps	%ymm18, %ymm19, %ymm19
-// 	vaddps	%ymm3, %ymm19, %ymm19
-// 	vmulps	%ymm18, %ymm19, %ymm19
-// 	vaddps	%ymm2, %ymm19, %ymm19
-// 	vmulps	%ymm18, %ymm19, %ymm19
-// 	vaddps	%ymm1, %ymm19, %ymm19
-// 	vmulps	%ymm18, %ymm19, %ymm19
-// 	vaddps	%ymm0, %ymm19, %ymm19
-// 	vmovups	%ymm19, (%rdi,%rax)
+// 	vmovups	(%rsi,%rax), %ymm22
+// 	vmulps	%ymm21, %ymm22, %ymm23
+// 	vaddps	%ymm20, %ymm23, %ymm23
+// 	vmulps	%ymm22, %ymm23, %ymm23
+// 	vaddps	%ymm19, %ymm23, %ymm23
+// 	vmulps	%ymm22, %ymm23, %ymm23
+// 	vaddps	%ymm18, %ymm23, %ymm23
+// 	vmulps	%ymm22, %ymm23, %ymm23
+// 	vaddps	%ymm17, %ymm23, %ymm23
+// 	vmulps	%ymm22, %ymm23, %ymm23
+// 	vaddps	%ymm16, %ymm23, %ymm23
+// 	vmulps	%ymm22, %ymm23, %ymm23
+// 	vaddps	%ymm11, %ymm23, %ymm23
+// 	vmulps	%ymm22, %ymm23, %ymm23
+// 	vaddps	%ymm10, %ymm23, %ymm23
+// 	vmulps	%ymm22, %ymm23, %ymm23
+// 	vaddps	%ymm9, %ymm23, %ymm23
+// 	vmulps	%ymm22, %ymm23, %ymm23
+// 	vaddps	%ymm8, %ymm23, %ymm23
+// 	vmulps	%ymm22, %ymm23, %ymm23
+// 	vaddps	%ymm7, %ymm23, %ymm23
+// 	vmulps	%ymm22, %ymm23, %ymm23
+// 	vaddps	%ymm6, %ymm23, %ymm23
+// 	vmulps	%ymm22, %ymm23, %ymm23
+// 	vaddps	%ymm5, %ymm23, %ymm23
+// 	vmulps	%ymm22, %ymm23, %ymm23
+// 	vaddps	%ymm4, %ymm23, %ymm23
+// 	vmulps	%ymm22, %ymm23, %ymm23
+// 	vaddps	%ymm3, %ymm23, %ymm23
+// 	vmulps	%ymm22, %ymm23, %ymm23
+// 	vaddps	%ymm2, %ymm23, %ymm23
+// 	vmulps	%ymm22, %ymm23, %ymm23
+// 	vaddps	%ymm1, %ymm23, %ymm23
+// 	vmulps	%ymm22, %ymm23, %ymm23
+// 	vaddps	%ymm0, %ymm23, %ymm23
+// 	vmovups	%ymm23, (%rdi,%rax)
 // 	addq	$32, %rax
 // 	decq	%rcx
 // 	jne	.LBB3_1
@@ -955,33 +947,33 @@ func @mullq {
 // 	vmovups	288(%rdx), %ymm9
 // 	vmovups	320(%rdx), %ymm10
 // 	vmovups	352(%rdx), %ymm11
-// 	vmovups	384(%rdx), %ymm12
-// 	vmovups	416(%rdx), %ymm13
-// 	vmovups	448(%rdx), %ymm14
-// 	vmovups	480(%rdx), %ymm15
-// 	vmovups	512(%rdx), %ymm16
-// 	vmovups	544(%rdx), %ymm17
+// 	vmovups	384(%rdx), %ymm16
+// 	vmovups	416(%rdx), %ymm17
+// 	vmovups	448(%rdx), %ymm18
+// 	vmovups	480(%rdx), %ymm19
+// 	vmovups	512(%rdx), %ymm20
+// 	vmovups	544(%rdx), %ymm21
 // 	.p2align	4
 // .LBB4_1:
-// 	vpmullq	(%rsi,%rax), %ymm17, %ymm18
-// 	vpaddq	%ymm16, %ymm18, %ymm18
-// 	vpmullq	%ymm15, %ymm18, %ymm18
-// 	vpaddq	%ymm14, %ymm18, %ymm18
-// 	vpmullq	%ymm13, %ymm18, %ymm18
-// 	vpaddq	%ymm12, %ymm18, %ymm18
-// 	vpmullq	%ymm11, %ymm18, %ymm18
-// 	vpaddq	%ymm10, %ymm18, %ymm18
-// 	vpmullq	%ymm9, %ymm18, %ymm18
-// 	vpaddq	%ymm8, %ymm18, %ymm18
-// 	vpmullq	%ymm7, %ymm18, %ymm18
-// 	vpaddq	%ymm6, %ymm18, %ymm18
-// 	vpmullq	%ymm5, %ymm18, %ymm18
-// 	vpaddq	%ymm4, %ymm18, %ymm18
-// 	vpmullq	%ymm3, %ymm18, %ymm18
-// 	vpaddq	%ymm2, %ymm18, %ymm18
-// 	vpmullq	%ymm1, %ymm18, %ymm18
-// 	vpaddq	%ymm0, %ymm18, %ymm18
-// 	vmovups	%ymm18, (%rdi,%rax)
+// 	vpmullq	(%rsi,%rax), %ymm21, %ymm22
+// 	vpaddq	%ymm20, %ymm22, %ymm22
+// 	vpmullq	%ymm19, %ymm22, %ymm22
+// 	vpaddq	%ymm18, %ymm22, %ymm22
+// 	vpmullq	%ymm17, %ymm22, %ymm22
+// 	vpaddq	%ymm16, %ymm22, %ymm22
+// 	vpmullq	%ymm11, %ymm22, %ymm22
+// 	vpaddq	%ymm10, %ymm22, %ymm22
+// 	vpmullq	%ymm9, %ymm22, %ymm22
+// 	vpaddq	%ymm8, %ymm22, %ymm22
+// 	vpmullq	%ymm7, %ymm22, %ymm22
+// 	vpaddq	%ymm6, %ymm22, %ymm22
+// 	vpmullq	%ymm5, %ymm22, %ymm22
+// 	vpaddq	%ymm4, %ymm22, %ymm22
+// 	vpmullq	%ymm3, %ymm22, %ymm22
+// 	vpaddq	%ymm2, %ymm22, %ymm22
+// 	vpmullq	%ymm1, %ymm22, %ymm22
+// 	vpaddq	%ymm0, %ymm22, %ymm22
+// 	vmovups	%ymm22, (%rdi,%rax)
 // 	addq	$32, %rax
 // 	decq	%rcx
 // 	jne	.LBB4_1

@@ -1,0 +1,576 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc --asm=body
+// Keep: no stack access in the loop of fourteen loaded vectors whose
+// shuffles feed vextracti128 under AVX-512; the loads go to ymm16 and up
+// once four of ymm0 to ymm15 are left. evex_reserve.ll is the input.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @pairs(ptr, i64, i64, i64) #0
+attributes #0 = { "target-cpu"="znver4" "target-features"="+avx2,+avx512f,+avx512vl,+avx512dq,+avx512bw" "min-legal-vector-width"="256" }
+}
+g = import generic
+func @pairs {
+  attributes "target-cpu"="znver4" "target-features"="+avx2,+avx512f,+avx512vl,+avx512dq,+avx512bw"
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>, %m:llvm<i64>, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [56]
+    %3:llvm<i64> = g.iconst [-8]
+    %4:llvm<i64> = g.iconst [3]
+    %5:llvm<i64> = g.iconst [3]
+    %6:llvm<i64> = g.iconst [0]
+    %7:llvm<i64> = g.iconst [3]
+    %8:llvm<i64> = g.iconst [-16]
+    %9:llvm<i64> = g.iconst [3]
+    %10:llvm<i64> = g.iconst [2]
+    %11:llvm<i64> = g.iconst [0]
+    %12:llvm<i64> = g.iconst [2]
+    %13:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 4, i32 2, i32 6>"]
+    %14:llvm<i64> = g.iconst [-72]
+    %15:llvm<i64> = g.iconst [3]
+    %16:llvm<i64> = g.iconst [3]
+    %17:llvm<i64> = g.iconst [0]
+    %18:llvm<i64> = g.iconst [3]
+    %19:llvm<i64> = g.iconst [-80]
+    %20:llvm<i64> = g.iconst [3]
+    %21:llvm<i64> = g.iconst [2]
+    %22:llvm<i64> = g.iconst [0]
+    %23:llvm<i64> = g.iconst [2]
+    %24:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 4, i32 2, i32 6>"]
+    %25:llvm<i64> = g.iconst [-136]
+    %26:llvm<i64> = g.iconst [3]
+    %27:llvm<i64> = g.iconst [3]
+    %28:llvm<i64> = g.iconst [0]
+    %29:llvm<i64> = g.iconst [3]
+    %30:llvm<i64> = g.iconst [-144]
+    %31:llvm<i64> = g.iconst [3]
+    %32:llvm<i64> = g.iconst [2]
+    %33:llvm<i64> = g.iconst [0]
+    %34:llvm<i64> = g.iconst [2]
+    %35:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 4, i32 2, i32 6>"]
+    %36:llvm<i64> = g.iconst [-200]
+    %37:llvm<i64> = g.iconst [3]
+    %38:llvm<i64> = g.iconst [3]
+    %39:llvm<i64> = g.iconst [0]
+    %40:llvm<i64> = g.iconst [3]
+    %41:llvm<i64> = g.iconst [-208]
+    %42:llvm<i64> = g.iconst [3]
+    %43:llvm<i64> = g.iconst [2]
+    %44:llvm<i64> = g.iconst [0]
+    %45:llvm<i64> = g.iconst [2]
+    %46:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 4, i32 2, i32 6>"]
+    %47:llvm<i64> = g.iconst [-264]
+    %48:llvm<i64> = g.iconst [3]
+    %49:llvm<i64> = g.iconst [3]
+    %50:llvm<i64> = g.iconst [0]
+    %51:llvm<i64> = g.iconst [3]
+    %52:llvm<i64> = g.iconst [-272]
+    %53:llvm<i64> = g.iconst [3]
+    %54:llvm<i64> = g.iconst [2]
+    %55:llvm<i64> = g.iconst [0]
+    %56:llvm<i64> = g.iconst [2]
+    %57:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 4, i32 2, i32 6>"]
+    %58:llvm<i64> = g.iconst [-328]
+    %59:llvm<i64> = g.iconst [3]
+    %60:llvm<i64> = g.iconst [3]
+    %61:llvm<i64> = g.iconst [0]
+    %62:llvm<i64> = g.iconst [3]
+    %63:llvm<i64> = g.iconst [-336]
+    %64:llvm<i64> = g.iconst [3]
+    %65:llvm<i64> = g.iconst [2]
+    %66:llvm<i64> = g.iconst [0]
+    %67:llvm<i64> = g.iconst [2]
+    %68:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 4, i32 2, i32 6>"]
+    %69:llvm<i64> = g.iconst [-392]
+    %70:llvm<i64> = g.iconst [3]
+    %71:llvm<i64> = g.iconst [3]
+    %72:llvm<i64> = g.iconst [0]
+    %73:llvm<i64> = g.iconst [3]
+    %74:llvm<i64> = g.iconst [-400]
+    %75:llvm<i64> = g.iconst [3]
+    %76:llvm<i64> = g.iconst [2]
+    %77:llvm<i64> = g.iconst [0]
+    %78:llvm<i64> = g.iconst [2]
+    %79:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 4, i32 2, i32 6>"]
+    %80:llvm<i64> = g.iconst [3]
+    %81:llvm<i64> = g.iconst [-32]
+    %82:llvm<i64> = g.iconst [3]
+    %83:llvm<i64> = g.iconst [-64]
+    %84:llvm<i64> = g.iconst [3]
+    %85:llvm<i64> = g.iconst [-96]
+    %86:llvm<i64> = g.iconst [3]
+    %87:llvm<i64> = g.iconst [-128]
+    %88:llvm<i64> = g.iconst [3]
+    %89:llvm<i64> = g.iconst [-160]
+    %90:llvm<i64> = g.iconst [3]
+    %91:llvm<i64> = g.iconst [-192]
+    %92:llvm<i64> = g.iconst [3]
+    %93:llvm<i64> = g.iconst [-224]
+    %94:llvm<i64> = g.iconst [3]
+    %95:llvm<i64> = g.iconst [-256]
+    %96:llvm<i64> = g.iconst [3]
+    %97:llvm<i64> = g.iconst [-288]
+    %98:llvm<i64> = g.iconst [3]
+    %99:llvm<i64> = g.iconst [-320]
+    %100:llvm<i64> = g.iconst [3]
+    %101:llvm<i64> = g.iconst [-352]
+    %102:llvm<i64> = g.iconst [3]
+    %103:llvm<i64> = g.iconst [-384]
+    %104:llvm<i64> = g.iconst [3]
+    %105:llvm<i64> = g.iconst [-416]
+    %106:llvm<i64> = g.iconst [3]
+    %107:llvm<i64> = g.iconst [416]
+    %108:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %109:llvm<<4 x i64>> = g.poison
+    %110:llvm<i64> = g.iconst [0]
+    %111:llvm<<4 x i64>> = g.poison
+    %112:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %113:llvm<<4 x i64>> = g.poison
+    %114:llvm<i64> = g.iconst [0]
+    %115:llvm<<4 x i64>> = g.poison
+    %mi:llvm<<4 x i64>> = g.insert_element %115, %m, %114
+    %mask:llvm<<4 x i64>> = g.shuffle_vector %mi, %113, %112
+    %xi:llvm<<4 x i64>> = g.insert_element %111, %x, %110
+    %flip:llvm<<4 x i64>> = g.shuffle_vector %xi, %109, %108
+    %scevgep:llvm<ptr> = g.ptr_add %p, %107
+    g.br
+    > ^loop %0, %1
+  ^loop(%116:state, %i:llvm<i64>):
+    %lsr.shl27:llvm<i64> = g.shl %i, %106
+    %scevgep54:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl27
+    %scevgep55:llvm<ptr> = g.ptr_add %scevgep54, %105
+    %v0:llvm<<4 x i64>>, %117:state = g.load %scevgep55, %116
+    %lsr.shl26:llvm<i64> = g.shl %i, %104
+    %scevgep52:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl26
+    %scevgep53:llvm<ptr> = g.ptr_add %scevgep52, %103
+    %v1:llvm<<4 x i64>>, %118:state = g.load %scevgep53, %116
+    %lsr.shl25:llvm<i64> = g.shl %i, %102
+    %scevgep50:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl25
+    %scevgep51:llvm<ptr> = g.ptr_add %scevgep50, %101
+    %v2:llvm<<4 x i64>>, %119:state = g.load %scevgep51, %116
+    %lsr.shl24:llvm<i64> = g.shl %i, %100
+    %scevgep48:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl24
+    %scevgep49:llvm<ptr> = g.ptr_add %scevgep48, %99
+    %v3:llvm<<4 x i64>>, %120:state = g.load %scevgep49, %116
+    %lsr.shl23:llvm<i64> = g.shl %i, %98
+    %scevgep46:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl23
+    %scevgep47:llvm<ptr> = g.ptr_add %scevgep46, %97
+    %v4:llvm<<4 x i64>>, %121:state = g.load %scevgep47, %116
+    %lsr.shl22:llvm<i64> = g.shl %i, %96
+    %scevgep44:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl22
+    %scevgep45:llvm<ptr> = g.ptr_add %scevgep44, %95
+    %v5:llvm<<4 x i64>>, %122:state = g.load %scevgep45, %116
+    %lsr.shl21:llvm<i64> = g.shl %i, %94
+    %scevgep42:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl21
+    %scevgep43:llvm<ptr> = g.ptr_add %scevgep42, %93
+    %v6:llvm<<4 x i64>>, %123:state = g.load %scevgep43, %116
+    %lsr.shl20:llvm<i64> = g.shl %i, %92
+    %scevgep40:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl20
+    %scevgep41:llvm<ptr> = g.ptr_add %scevgep40, %91
+    %v7:llvm<<4 x i64>>, %124:state = g.load %scevgep41, %116
+    %lsr.shl19:llvm<i64> = g.shl %i, %90
+    %scevgep38:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl19
+    %scevgep39:llvm<ptr> = g.ptr_add %scevgep38, %89
+    %v8:llvm<<4 x i64>>, %125:state = g.load %scevgep39, %116
+    %lsr.shl18:llvm<i64> = g.shl %i, %88
+    %scevgep36:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl18
+    %scevgep37:llvm<ptr> = g.ptr_add %scevgep36, %87
+    %v9:llvm<<4 x i64>>, %126:state = g.load %scevgep37, %116
+    %lsr.shl17:llvm<i64> = g.shl %i, %86
+    %scevgep34:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl17
+    %scevgep35:llvm<ptr> = g.ptr_add %scevgep34, %85
+    %v10:llvm<<4 x i64>>, %127:state = g.load %scevgep35, %116
+    %lsr.shl16:llvm<i64> = g.shl %i, %84
+    %scevgep32:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl16
+    %scevgep33:llvm<ptr> = g.ptr_add %scevgep32, %83
+    %v11:llvm<<4 x i64>>, %128:state = g.load %scevgep33, %116
+    %lsr.shl15:llvm<i64> = g.shl %i, %82
+    %scevgep30:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl15
+    %scevgep31:llvm<ptr> = g.ptr_add %scevgep30, %81
+    %v12:llvm<<4 x i64>>, %129:state = g.load %scevgep31, %116
+    %lsr.shl14:llvm<i64> = g.shl %i, %80
+    %scevgep29:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl14
+    %v13:llvm<<4 x i64>>, %130:state = g.load %scevgep29, %116
+    %s0:llvm<<4 x i64>> = g.shuffle_vector %v0, %v1, %79
+    %t0:llvm<<4 x i64>> = g.xor %s0, %flip
+    %u0:llvm<<4 x i64>> = g.and %s0, %mask
+    %c0_2:llvm<i64> = g.extract_element %u0, %78
+    %z0_2:llvm<i1> = g.icmp [pred=$g.eq] %c0_2, %77
+    %131:state = g.state_join %117:state, %118:state, %119:state, %120:state, %121:state, %122:state, %123:state, %124:state, %125:state, %126:state, %127:state, %128:state, %129:state, %130:state
+    g.br [probabilities=(0x30000000, 0x50000000)] %z0_2
+    > ^skip0_2 %131
+    > ^store0_2 %131
+  ^store0_2(%132:state):
+    %e0_2:llvm<i64> = g.extract_element %t0, %76
+    %lsr.shl13:llvm<i64> = g.shl %i, %75
+    %scevgep27:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl13
+    %scevgep28:llvm<ptr> = g.ptr_add %scevgep27, %74
+    %133:state = g.store %e0_2, %scevgep28, %132
+    g.br
+    > ^skip0_2 %133
+  ^skip0_2(%134:state):
+    %c0_3:llvm<i64> = g.extract_element %u0, %73
+    %z0_3:llvm<i1> = g.icmp [pred=$g.eq] %c0_3, %72
+    g.br [probabilities=(0x30000000, 0x50000000)] %z0_3
+    > ^skip0_3 %134
+    > ^store0_3 %134
+  ^store0_3(%135:state):
+    %e0_3:llvm<i64> = g.extract_element %t0, %71
+    %lsr.shl12:llvm<i64> = g.shl %i, %70
+    %scevgep25:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl12
+    %scevgep26:llvm<ptr> = g.ptr_add %scevgep25, %69
+    %136:state = g.store %e0_3, %scevgep26, %135
+    g.br
+    > ^skip0_3 %136
+  ^skip0_3(%137:state):
+    %s1:llvm<<4 x i64>> = g.shuffle_vector %v2, %v3, %68
+    %t1:llvm<<4 x i64>> = g.xor %s1, %flip
+    %u1:llvm<<4 x i64>> = g.and %s1, %mask
+    %c1_2:llvm<i64> = g.extract_element %u1, %67
+    %z1_2:llvm<i1> = g.icmp [pred=$g.eq] %c1_2, %66
+    g.br [probabilities=(0x30000000, 0x50000000)] %z1_2
+    > ^skip1_2 %137
+    > ^store1_2 %137
+  ^store1_2(%138:state):
+    %e1_2:llvm<i64> = g.extract_element %t1, %65
+    %lsr.shl11:llvm<i64> = g.shl %i, %64
+    %scevgep23:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl11
+    %scevgep24:llvm<ptr> = g.ptr_add %scevgep23, %63
+    %139:state = g.store %e1_2, %scevgep24, %138
+    g.br
+    > ^skip1_2 %139
+  ^skip1_2(%140:state):
+    %c1_3:llvm<i64> = g.extract_element %u1, %62
+    %z1_3:llvm<i1> = g.icmp [pred=$g.eq] %c1_3, %61
+    g.br [probabilities=(0x30000000, 0x50000000)] %z1_3
+    > ^skip1_3 %140
+    > ^store1_3 %140
+  ^store1_3(%141:state):
+    %e1_3:llvm<i64> = g.extract_element %t1, %60
+    %lsr.shl10:llvm<i64> = g.shl %i, %59
+    %scevgep21:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl10
+    %scevgep22:llvm<ptr> = g.ptr_add %scevgep21, %58
+    %142:state = g.store %e1_3, %scevgep22, %141
+    g.br
+    > ^skip1_3 %142
+  ^skip1_3(%143:state):
+    %s2:llvm<<4 x i64>> = g.shuffle_vector %v4, %v5, %57
+    %t2:llvm<<4 x i64>> = g.xor %s2, %flip
+    %u2:llvm<<4 x i64>> = g.and %s2, %mask
+    %c2_2:llvm<i64> = g.extract_element %u2, %56
+    %z2_2:llvm<i1> = g.icmp [pred=$g.eq] %c2_2, %55
+    g.br [probabilities=(0x30000000, 0x50000000)] %z2_2
+    > ^skip2_2 %143
+    > ^store2_2 %143
+  ^store2_2(%144:state):
+    %e2_2:llvm<i64> = g.extract_element %t2, %54
+    %lsr.shl9:llvm<i64> = g.shl %i, %53
+    %scevgep19:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl9
+    %scevgep20:llvm<ptr> = g.ptr_add %scevgep19, %52
+    %145:state = g.store %e2_2, %scevgep20, %144
+    g.br
+    > ^skip2_2 %145
+  ^skip2_2(%146:state):
+    %c2_3:llvm<i64> = g.extract_element %u2, %51
+    %z2_3:llvm<i1> = g.icmp [pred=$g.eq] %c2_3, %50
+    g.br [probabilities=(0x30000000, 0x50000000)] %z2_3
+    > ^skip2_3 %146
+    > ^store2_3 %146
+  ^store2_3(%147:state):
+    %e2_3:llvm<i64> = g.extract_element %t2, %49
+    %lsr.shl8:llvm<i64> = g.shl %i, %48
+    %scevgep17:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl8
+    %scevgep18:llvm<ptr> = g.ptr_add %scevgep17, %47
+    %148:state = g.store %e2_3, %scevgep18, %147
+    g.br
+    > ^skip2_3 %148
+  ^skip2_3(%149:state):
+    %s3:llvm<<4 x i64>> = g.shuffle_vector %v6, %v7, %46
+    %t3:llvm<<4 x i64>> = g.xor %s3, %flip
+    %u3:llvm<<4 x i64>> = g.and %s3, %mask
+    %c3_2:llvm<i64> = g.extract_element %u3, %45
+    %z3_2:llvm<i1> = g.icmp [pred=$g.eq] %c3_2, %44
+    g.br [probabilities=(0x30000000, 0x50000000)] %z3_2
+    > ^skip3_2 %149
+    > ^store3_2 %149
+  ^store3_2(%150:state):
+    %e3_2:llvm<i64> = g.extract_element %t3, %43
+    %lsr.shl7:llvm<i64> = g.shl %i, %42
+    %scevgep15:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl7
+    %scevgep16:llvm<ptr> = g.ptr_add %scevgep15, %41
+    %151:state = g.store %e3_2, %scevgep16, %150
+    g.br
+    > ^skip3_2 %151
+  ^skip3_2(%152:state):
+    %c3_3:llvm<i64> = g.extract_element %u3, %40
+    %z3_3:llvm<i1> = g.icmp [pred=$g.eq] %c3_3, %39
+    g.br [probabilities=(0x30000000, 0x50000000)] %z3_3
+    > ^skip3_3 %152
+    > ^store3_3 %152
+  ^store3_3(%153:state):
+    %e3_3:llvm<i64> = g.extract_element %t3, %38
+    %lsr.shl6:llvm<i64> = g.shl %i, %37
+    %scevgep13:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl6
+    %scevgep14:llvm<ptr> = g.ptr_add %scevgep13, %36
+    %154:state = g.store %e3_3, %scevgep14, %153
+    g.br
+    > ^skip3_3 %154
+  ^skip3_3(%155:state):
+    %s4:llvm<<4 x i64>> = g.shuffle_vector %v8, %v9, %35
+    %t4:llvm<<4 x i64>> = g.xor %s4, %flip
+    %u4:llvm<<4 x i64>> = g.and %s4, %mask
+    %c4_2:llvm<i64> = g.extract_element %u4, %34
+    %z4_2:llvm<i1> = g.icmp [pred=$g.eq] %c4_2, %33
+    g.br [probabilities=(0x30000000, 0x50000000)] %z4_2
+    > ^skip4_2 %155
+    > ^store4_2 %155
+  ^store4_2(%156:state):
+    %e4_2:llvm<i64> = g.extract_element %t4, %32
+    %lsr.shl5:llvm<i64> = g.shl %i, %31
+    %scevgep11:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl5
+    %scevgep12:llvm<ptr> = g.ptr_add %scevgep11, %30
+    %157:state = g.store %e4_2, %scevgep12, %156
+    g.br
+    > ^skip4_2 %157
+  ^skip4_2(%158:state):
+    %c4_3:llvm<i64> = g.extract_element %u4, %29
+    %z4_3:llvm<i1> = g.icmp [pred=$g.eq] %c4_3, %28
+    g.br [probabilities=(0x30000000, 0x50000000)] %z4_3
+    > ^skip4_3 %158
+    > ^store4_3 %158
+  ^store4_3(%159:state):
+    %e4_3:llvm<i64> = g.extract_element %t4, %27
+    %lsr.shl4:llvm<i64> = g.shl %i, %26
+    %scevgep9:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl4
+    %scevgep10:llvm<ptr> = g.ptr_add %scevgep9, %25
+    %160:state = g.store %e4_3, %scevgep10, %159
+    g.br
+    > ^skip4_3 %160
+  ^skip4_3(%161:state):
+    %s5:llvm<<4 x i64>> = g.shuffle_vector %v10, %v11, %24
+    %t5:llvm<<4 x i64>> = g.xor %s5, %flip
+    %u5:llvm<<4 x i64>> = g.and %s5, %mask
+    %c5_2:llvm<i64> = g.extract_element %u5, %23
+    %z5_2:llvm<i1> = g.icmp [pred=$g.eq] %c5_2, %22
+    g.br [probabilities=(0x30000000, 0x50000000)] %z5_2
+    > ^skip5_2 %161
+    > ^store5_2 %161
+  ^store5_2(%162:state):
+    %e5_2:llvm<i64> = g.extract_element %t5, %21
+    %lsr.shl3:llvm<i64> = g.shl %i, %20
+    %scevgep7:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl3
+    %scevgep8:llvm<ptr> = g.ptr_add %scevgep7, %19
+    %163:state = g.store %e5_2, %scevgep8, %162
+    g.br
+    > ^skip5_2 %163
+  ^skip5_2(%164:state):
+    %c5_3:llvm<i64> = g.extract_element %u5, %18
+    %z5_3:llvm<i1> = g.icmp [pred=$g.eq] %c5_3, %17
+    g.br [probabilities=(0x30000000, 0x50000000)] %z5_3
+    > ^skip5_3 %164
+    > ^store5_3 %164
+  ^store5_3(%165:state):
+    %e5_3:llvm<i64> = g.extract_element %t5, %16
+    %lsr.shl2:llvm<i64> = g.shl %i, %15
+    %scevgep5:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl2
+    %scevgep6:llvm<ptr> = g.ptr_add %scevgep5, %14
+    %166:state = g.store %e5_3, %scevgep6, %165
+    g.br
+    > ^skip5_3 %166
+  ^skip5_3(%167:state):
+    %s6:llvm<<4 x i64>> = g.shuffle_vector %v12, %v13, %13
+    %t6:llvm<<4 x i64>> = g.xor %s6, %flip
+    %u6:llvm<<4 x i64>> = g.and %s6, %mask
+    %c6_2:llvm<i64> = g.extract_element %u6, %12
+    %z6_2:llvm<i1> = g.icmp [pred=$g.eq] %c6_2, %11
+    g.br [probabilities=(0x30000000, 0x50000000)] %z6_2
+    > ^skip6_2 %167
+    > ^store6_2 %167
+  ^store6_2(%168:state):
+    %e6_2:llvm<i64> = g.extract_element %t6, %10
+    %lsr.shl1:llvm<i64> = g.shl %i, %9
+    %scevgep3:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl1
+    %scevgep4:llvm<ptr> = g.ptr_add %scevgep3, %8
+    %169:state = g.store %e6_2, %scevgep4, %168
+    g.br
+    > ^skip6_2 %169
+  ^skip6_2(%170:state):
+    %c6_3:llvm<i64> = g.extract_element %u6, %7
+    %z6_3:llvm<i1> = g.icmp [pred=$g.eq] %c6_3, %6
+    g.br [probabilities=(0x30000000, 0x50000000)] %z6_3
+    > ^skip6_3 %170
+    > ^store6_3 %170
+  ^store6_3(%171:state):
+    %e6_3:llvm<i64> = g.extract_element %t6, %5
+    %lsr.shl:llvm<i64> = g.shl %i, %4
+    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl
+    %scevgep2:llvm<ptr> = g.ptr_add %scevgep1, %3
+    %172:state = g.store %e6_3, %scevgep2, %171
+    g.br
+    > ^skip6_3 %172
+  ^skip6_3(%173:state):
+    g.br
+    > ^next %173
+  ^next(%174:state):
+    %i.next:llvm<i64> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.uge] %i.next, %n
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %174
+    > ^loop %174, %i.next
+  ^exit(%175:state):
+    g.return
+    > ^abi_exit %175
+  ^abi_exit(%176:state):
+}
+// ```output
+// pairs:
+// 	.cfi_startproc
+// 	vmovq	%rdx, %xmm0
+// 	vpbroadcastq	%xmm0, %ymm0
+// 	vmovq	%rcx, %xmm1
+// 	vpbroadcastq	%xmm1, %ymm1
+// 	xorl	%eax, %eax
+// 	jmp	.LBB0_28
+// 	.p2align	4
+// .LBB0_1:
+// 	vpextrq	$1, %xmm2, %rcx
+// 	testq	%rcx, %rcx
+// 	je	.LBB0_3
+// 	vextracti128	$1, %ymm3, %xmm2
+// 	vmovhps	%xmm2, 24(%rdi,%rax,8)
+// .LBB0_3:
+// 	vshufpd	$0, %ymm19, %ymm18, %ymm18
+// 	vxorps	%ymm1, %ymm18, %ymm2
+// 	vandps	%ymm0, %ymm18, %ymm3
+// 	vextracti128	$1, %ymm3, %xmm3
+// 	vmovq	%xmm3, %rcx
+// 	testq	%rcx, %rcx
+// 	je	.LBB0_5
+// 	vextracti128	$1, %ymm2, %xmm12
+// 	vmovq	%xmm12, %rcx
+// 	movq	%rcx, 80(%rdi,%rax,8)
+// .LBB0_5:
+// 	vpextrq	$1, %xmm3, %rcx
+// 	testq	%rcx, %rcx
+// 	je	.LBB0_7
+// 	vextracti128	$1, %ymm2, %xmm2
+// 	vmovhps	%xmm2, 88(%rdi,%rax,8)
+// .LBB0_7:
+// 	vshufpd	$0, %ymm17, %ymm16, %ymm16
+// 	vxorps	%ymm1, %ymm16, %ymm2
+// 	vandps	%ymm0, %ymm16, %ymm3
+// 	vextracti128	$1, %ymm3, %xmm3
+// 	vmovq	%xmm3, %rcx
+// 	testq	%rcx, %rcx
+// 	je	.LBB0_9
+// 	vextracti128	$1, %ymm2, %xmm12
+// 	vmovq	%xmm12, %rcx
+// 	movq	%rcx, 144(%rdi,%rax,8)
+// .LBB0_9:
+// 	vpextrq	$1, %xmm3, %rcx
+// 	testq	%rcx, %rcx
+// 	je	.LBB0_11
+// 	vextracti128	$1, %ymm2, %xmm2
+// 	vmovhps	%xmm2, 152(%rdi,%rax,8)
+// .LBB0_11:
+// 	vshufpd	$0, %ymm11, %ymm10, %ymm10
+// 	vxorps	%ymm1, %ymm10, %ymm2
+// 	vandps	%ymm0, %ymm10, %ymm10
+// 	vextracti128	$1, %ymm10, %xmm3
+// 	vmovq	%xmm3, %rcx
+// 	testq	%rcx, %rcx
+// 	je	.LBB0_13
+// 	vextracti128	$1, %ymm2, %xmm10
+// 	vmovq	%xmm10, %rcx
+// 	movq	%rcx, 208(%rdi,%rax,8)
+// .LBB0_13:
+// 	vpextrq	$1, %xmm3, %rcx
+// 	testq	%rcx, %rcx
+// 	je	.LBB0_15
+// 	vextracti128	$1, %ymm2, %xmm2
+// 	vmovhps	%xmm2, 216(%rdi,%rax,8)
+// .LBB0_15:
+// 	vshufpd	$0, %ymm9, %ymm8, %ymm8
+// 	vxorps	%ymm1, %ymm8, %ymm2
+// 	vandps	%ymm0, %ymm8, %ymm8
+// 	vextracti128	$1, %ymm8, %xmm3
+// 	vmovq	%xmm3, %rcx
+// 	testq	%rcx, %rcx
+// 	je	.LBB0_17
+// 	vextracti128	$1, %ymm2, %xmm8
+// 	vmovq	%xmm8, %rcx
+// 	movq	%rcx, 272(%rdi,%rax,8)
+// .LBB0_17:
+// 	vpextrq	$1, %xmm3, %rcx
+// 	testq	%rcx, %rcx
+// 	je	.LBB0_19
+// 	vextracti128	$1, %ymm2, %xmm2
+// 	vmovhps	%xmm2, 280(%rdi,%rax,8)
+// .LBB0_19:
+// 	vshufpd	$0, %ymm7, %ymm6, %ymm6
+// 	vxorps	%ymm1, %ymm6, %ymm2
+// 	vandps	%ymm0, %ymm6, %ymm6
+// 	vextracti128	$1, %ymm6, %xmm3
+// 	vmovq	%xmm3, %rcx
+// 	testq	%rcx, %rcx
+// 	je	.LBB0_21
+// 	vextracti128	$1, %ymm2, %xmm6
+// 	vmovq	%xmm6, %rcx
+// 	movq	%rcx, 336(%rdi,%rax,8)
+// .LBB0_21:
+// 	vpextrq	$1, %xmm3, %rcx
+// 	testq	%rcx, %rcx
+// 	je	.LBB0_23
+// 	vextracti128	$1, %ymm2, %xmm2
+// 	vmovhps	%xmm2, 344(%rdi,%rax,8)
+// .LBB0_23:
+// 	vshufpd	$0, %ymm5, %ymm4, %ymm4
+// 	vxorps	%ymm1, %ymm4, %ymm2
+// 	vandps	%ymm0, %ymm4, %ymm4
+// 	vextracti128	$1, %ymm4, %xmm3
+// 	vmovq	%xmm3, %rcx
+// 	testq	%rcx, %rcx
+// 	je	.LBB0_25
+// 	vextracti128	$1, %ymm2, %xmm4
+// 	vmovq	%xmm4, %rcx
+// 	movq	%rcx, 400(%rdi,%rax,8)
+// .LBB0_25:
+// 	vpextrq	$1, %xmm3, %rcx
+// 	testq	%rcx, %rcx
+// 	je	.LBB0_27
+// 	vextracti128	$1, %ymm2, %xmm2
+// 	vmovhps	%xmm2, 408(%rdi,%rax,8)
+// .LBB0_27:
+// 	addq	$56, %rax
+// 	cmpq	%rsi, %rax
+// 	jae	.LBB0_30
+// .LBB0_28:
+// 	vmovups	(%rdi,%rax,8), %ymm2
+// 	vmovups	32(%rdi,%rax,8), %ymm3
+// 	vshufpd	$0, %ymm3, %ymm2, %ymm2
+// 	vxorps	%ymm1, %ymm2, %ymm3
+// 	vandps	%ymm0, %ymm2, %ymm2
+// 	vextracti128	$1, %ymm2, %xmm2
+// 	vmovups	384(%rdi,%rax,8), %ymm4
+// 	vmovups	416(%rdi,%rax,8), %ymm5
+// 	vmovups	320(%rdi,%rax,8), %ymm6
+// 	vmovups	352(%rdi,%rax,8), %ymm7
+// 	vmovups	256(%rdi,%rax,8), %ymm8
+// 	vmovups	288(%rdi,%rax,8), %ymm9
+// 	vmovups	192(%rdi,%rax,8), %ymm10
+// 	vmovups	224(%rdi,%rax,8), %ymm11
+// 	vmovups	128(%rdi,%rax,8), %ymm16
+// 	vmovups	160(%rdi,%rax,8), %ymm17
+// 	vmovups	64(%rdi,%rax,8), %ymm18
+// 	vmovups	96(%rdi,%rax,8), %ymm19
+// 	vmovq	%xmm2, %rcx
+// 	testq	%rcx, %rcx
+// 	je	.LBB0_1
+// 	vextracti128	$1, %ymm3, %xmm12
+// 	vmovq	%xmm12, %rcx
+// 	movq	%rcx, 16(%rdi,%rax,8)
+// 	jmp	.LBB0_1
+// .LBB0_30:
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```

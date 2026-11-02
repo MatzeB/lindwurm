@@ -265,12 +265,23 @@ Calls clobber xmm16 to xmm31 in every x86-64 convention, and the clobber
 masks of calls and of Darwin's thread-local calls say so; the allocator
 counts all 32 registers in its XMM pressure bank on such targets. What is
 left: block arguments stay in xmm0 to xmm15, so loop-carried values do not
-use the upper bank; the allocator hands out xmm0 to xmm15 first, which
-can leave nothing there for a value that needs them while invariants that
-could live above sit below (`floor_mixed` in
-`test/x86/regalloc/evex_registers.ll`, whose `vroundss` has no EVEX form
-of the same name); and instructions whose EVEX form has another name, such
+use the upper bank; and instructions whose EVEX form has another name, such
 as `vpxor` (`vpxord`), keep their values below 16.
+
+The allocator takes xmm0 to xmm15 first, which VEX encodes in fewer
+bytes, but for values that may be in xmm16 to xmm31 too only while more
+than four of them are free (`_cheaper_registers()` in x86/regalloc.py,
+`RegAllocContext.cheaper_registers`). Taking them to the last left
+nothing below 16 for a value only a VEX instruction reads, and the
+allocator spilled one around it: libquantum's `quantum_swaptheleads`
+stores and reloads a vector around each `vextracti128`
+(test/x86/regalloc/evex_reserve.ll). Taking the upper registers first
+everywhere avoids that as well, but every instruction that names one
+costs an EVEX prefix, in functions that never run short of registers too;
+the reserve changes few functions besides those that do
+(doc/benchmark_log.md). Moving a value up when a VEX instruction needs its
+register, rather than spilling it, costs a copy there and back, where the
+reserve costs nothing.
 `test/x86/regalloc/evex_registers_asm.mi` holds the assembly and
 `cg.evex_registers.t` runs it on AVX-512 CPUs, with a callee that
 overwrites the upper registers.

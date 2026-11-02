@@ -143,50 +143,42 @@ exit:
   ret void
 }
 
-; A zero for the tied operand: vxorps (AVX_SET0) has no EVEX form; its
-; rematerialization in ymm16 and up is vpxord.
-define void @tie_zero(ptr %out, ptr %in, ptr %c, i64 %n) #0 {
+; A zero for the tied operand, rematerialized after the call into the tied
+; result's register: vxorps (AVX_SET0) has no EVEX form; in ymm16 and up it
+; is vpxord.
+define void @tie_zero(ptr %out, ptr %in) #0 {
 entry:
-  %p0 = getelementptr <4 x double>, ptr %c, i64 0
-  %c0 = load <4 x double>, ptr %p0
-  %p1 = getelementptr <4 x double>, ptr %c, i64 1
-  %c1 = load <4 x double>, ptr %p1
-  %p2 = getelementptr <4 x double>, ptr %c, i64 2
-  %c2 = load <4 x double>, ptr %p2
-  %p3 = getelementptr <4 x double>, ptr %c, i64 3
-  %c3 = load <4 x double>, ptr %p3
-  %p4 = getelementptr <4 x double>, ptr %c, i64 4
-  %c4 = load <4 x double>, ptr %p4
-  %p5 = getelementptr <4 x double>, ptr %c, i64 5
-  %c5 = load <4 x double>, ptr %p5
-  %p6 = getelementptr <4 x double>, ptr %c, i64 6
-  %c6 = load <4 x double>, ptr %p6
-  %p7 = getelementptr <4 x double>, ptr %c, i64 7
-  %c7 = load <4 x double>, ptr %p7
-  %p8 = getelementptr <4 x double>, ptr %c, i64 8
-  %c8 = load <4 x double>, ptr %p8
-  %p9 = getelementptr <4 x double>, ptr %c, i64 9
-  %c9 = load <4 x double>, ptr %p9
-  %p10 = getelementptr <4 x double>, ptr %c, i64 10
-  %c10 = load <4 x double>, ptr %p10
-  %p11 = getelementptr <4 x double>, ptr %c, i64 11
-  %c11 = load <4 x double>, ptr %p11
-  %p12 = getelementptr <4 x double>, ptr %c, i64 12
-  %c12 = load <4 x double>, ptr %p12
-  %p13 = getelementptr <4 x double>, ptr %c, i64 13
-  %c13 = load <4 x double>, ptr %p13
-  br label %loop
-loop:
-  %i = phi i64 [0, %entry], [%i.next, %loop]
-  %pa = getelementptr <4 x double>, ptr %in, i64 %i
-  %a = load <4 x double>, ptr %pa
-  %pb = getelementptr <4 x double>, ptr %pa, i64 1
-  %b = load <4 x double>, ptr %pb
-  %pc = getelementptr <4 x double>, ptr %pa, i64 2
-  %d = load <4 x double>, ptr %pc
-  %x = fadd <4 x double> %a, %a
-  %f1 = call <4 x double> @llvm.fma.v4f64(<4 x double> %b, <4 x double> %d, <4 x double> zeroinitializer)
-  %f2 = call <4 x double> @llvm.fma.v4f64(<4 x double> %d, <4 x double> %a, <4 x double> zeroinitializer)
+  call void @clobber()
+  %p0 = getelementptr <4 x double>, ptr %in, i64 3
+  %c0 = load volatile <4 x double>, ptr %p0
+  %p1 = getelementptr <4 x double>, ptr %in, i64 4
+  %c1 = load volatile <4 x double>, ptr %p1
+  %p2 = getelementptr <4 x double>, ptr %in, i64 5
+  %c2 = load volatile <4 x double>, ptr %p2
+  %p3 = getelementptr <4 x double>, ptr %in, i64 6
+  %c3 = load volatile <4 x double>, ptr %p3
+  %p4 = getelementptr <4 x double>, ptr %in, i64 7
+  %c4 = load volatile <4 x double>, ptr %p4
+  %p5 = getelementptr <4 x double>, ptr %in, i64 8
+  %c5 = load volatile <4 x double>, ptr %p5
+  %p6 = getelementptr <4 x double>, ptr %in, i64 9
+  %c6 = load volatile <4 x double>, ptr %p6
+  %p7 = getelementptr <4 x double>, ptr %in, i64 10
+  %c7 = load volatile <4 x double>, ptr %p7
+  %p8 = getelementptr <4 x double>, ptr %in, i64 11
+  %c8 = load volatile <4 x double>, ptr %p8
+  %p9 = getelementptr <4 x double>, ptr %in, i64 12
+  %c9 = load volatile <4 x double>, ptr %p9
+  %p10 = getelementptr <4 x double>, ptr %in, i64 13
+  %c10 = load volatile <4 x double>, ptr %p10
+  %p11 = getelementptr <4 x double>, ptr %in, i64 14
+  %c11 = load volatile <4 x double>, ptr %p11
+  %pb = getelementptr <4 x double>, ptr %in, i64 1
+  %b = load volatile <4 x double>, ptr %pb
+  %pd = getelementptr <4 x double>, ptr %in, i64 2
+  %d = load volatile <4 x double>, ptr %pd
+  %f1 = call <4 x double> @llvm.fma.v4f64(<4 x double> zeroinitializer, <4 x double> %b, <4 x double> %d)
+  %f2 = call <4 x double> @llvm.fma.v4f64(<4 x double> zeroinitializer, <4 x double> %d, <4 x double> %b)
   %v = shufflevector <4 x double> %f2, <4 x double> %b, <4 x i32> <i32 0, i32 1, i32 4, i32 5>
   %s0 = fmul <4 x double> %f1, %c0
   %s1 = fmul <4 x double> %s0, %c1
@@ -200,65 +192,46 @@ loop:
   %s9 = fmul <4 x double> %s8, %c9
   %s10 = fmul <4 x double> %s9, %c10
   %s11 = fmul <4 x double> %s10, %c11
-  %s12 = fmul <4 x double> %s11, %c12
-  %s13 = fmul <4 x double> %s12, %c13
-  %r0 = fadd <4 x double> %s13, %v
-  %r1 = fadd <4 x double> %r0, %b
-  %r2 = fadd <4 x double> %r1, %d
-  %r = fadd <4 x double> %r2, %a
-  %dst = getelementptr <4 x double>, ptr %out, i64 %i
-  store <4 x double> %r, ptr %dst
-  %i.next = add i64 %i, 1
-  %done = icmp eq i64 %i.next, %n
-  br i1 %done, label %exit, label %loop
-exit:
+  %r = fadd <4 x double> %s11, %v
+  store <4 x double> %r, ptr %out
   ret void
 }
 
 ; All ones the same way: vpcmpeqd (AVX2_SETALLONES) becomes vpternlogd.
-define void @tie_ones(ptr %out, ptr %in, ptr %c, i64 %n) #0 {
+define void @tie_ones(ptr %out, ptr %in) #0 {
 entry:
-  %p0 = getelementptr <4 x double>, ptr %c, i64 0
-  %c0 = load <4 x double>, ptr %p0
-  %p1 = getelementptr <4 x double>, ptr %c, i64 1
-  %c1 = load <4 x double>, ptr %p1
-  %p2 = getelementptr <4 x double>, ptr %c, i64 2
-  %c2 = load <4 x double>, ptr %p2
-  %p3 = getelementptr <4 x double>, ptr %c, i64 3
-  %c3 = load <4 x double>, ptr %p3
-  %p4 = getelementptr <4 x double>, ptr %c, i64 4
-  %c4 = load <4 x double>, ptr %p4
-  %p5 = getelementptr <4 x double>, ptr %c, i64 5
-  %c5 = load <4 x double>, ptr %p5
-  %p6 = getelementptr <4 x double>, ptr %c, i64 6
-  %c6 = load <4 x double>, ptr %p6
-  %p7 = getelementptr <4 x double>, ptr %c, i64 7
-  %c7 = load <4 x double>, ptr %p7
-  %p8 = getelementptr <4 x double>, ptr %c, i64 8
-  %c8 = load <4 x double>, ptr %p8
-  %p9 = getelementptr <4 x double>, ptr %c, i64 9
-  %c9 = load <4 x double>, ptr %p9
-  %p10 = getelementptr <4 x double>, ptr %c, i64 10
-  %c10 = load <4 x double>, ptr %p10
-  %p11 = getelementptr <4 x double>, ptr %c, i64 11
-  %c11 = load <4 x double>, ptr %p11
-  %p12 = getelementptr <4 x double>, ptr %c, i64 12
-  %c12 = load <4 x double>, ptr %p12
-  %p13 = getelementptr <4 x double>, ptr %c, i64 13
-  %c13 = load <4 x double>, ptr %p13
-  br label %loop
-loop:
-  %ones = bitcast <4 x i64> <i64 -1, i64 -1, i64 -1, i64 -1> to <4 x double>
-  %i = phi i64 [0, %entry], [%i.next, %loop]
-  %pa = getelementptr <4 x double>, ptr %in, i64 %i
-  %a = load <4 x double>, ptr %pa
-  %pb = getelementptr <4 x double>, ptr %pa, i64 1
-  %b = load <4 x double>, ptr %pb
-  %pc = getelementptr <4 x double>, ptr %pa, i64 2
-  %d = load <4 x double>, ptr %pc
-  %x = fadd <4 x double> %a, %a
-  %f1 = call <4 x double> @llvm.fma.v4f64(<4 x double> %b, <4 x double> %d, <4 x double> %ones)
-  %f2 = call <4 x double> @llvm.fma.v4f64(<4 x double> %d, <4 x double> %a, <4 x double> %ones)
+  %x = bitcast <4 x i64> <i64 -1, i64 -1, i64 -1, i64 -1> to <4 x double>
+  call void @clobber()
+  %p0 = getelementptr <4 x double>, ptr %in, i64 3
+  %c0 = load volatile <4 x double>, ptr %p0
+  %p1 = getelementptr <4 x double>, ptr %in, i64 4
+  %c1 = load volatile <4 x double>, ptr %p1
+  %p2 = getelementptr <4 x double>, ptr %in, i64 5
+  %c2 = load volatile <4 x double>, ptr %p2
+  %p3 = getelementptr <4 x double>, ptr %in, i64 6
+  %c3 = load volatile <4 x double>, ptr %p3
+  %p4 = getelementptr <4 x double>, ptr %in, i64 7
+  %c4 = load volatile <4 x double>, ptr %p4
+  %p5 = getelementptr <4 x double>, ptr %in, i64 8
+  %c5 = load volatile <4 x double>, ptr %p5
+  %p6 = getelementptr <4 x double>, ptr %in, i64 9
+  %c6 = load volatile <4 x double>, ptr %p6
+  %p7 = getelementptr <4 x double>, ptr %in, i64 10
+  %c7 = load volatile <4 x double>, ptr %p7
+  %p8 = getelementptr <4 x double>, ptr %in, i64 11
+  %c8 = load volatile <4 x double>, ptr %p8
+  %p9 = getelementptr <4 x double>, ptr %in, i64 12
+  %c9 = load volatile <4 x double>, ptr %p9
+  %p10 = getelementptr <4 x double>, ptr %in, i64 13
+  %c10 = load volatile <4 x double>, ptr %p10
+  %p11 = getelementptr <4 x double>, ptr %in, i64 14
+  %c11 = load volatile <4 x double>, ptr %p11
+  %pb = getelementptr <4 x double>, ptr %in, i64 1
+  %b = load volatile <4 x double>, ptr %pb
+  %pd = getelementptr <4 x double>, ptr %in, i64 2
+  %d = load volatile <4 x double>, ptr %pd
+  %f1 = call <4 x double> @llvm.fma.v4f64(<4 x double> %x, <4 x double> %b, <4 x double> %d)
+  %f2 = call <4 x double> @llvm.fma.v4f64(<4 x double> %x, <4 x double> %d, <4 x double> %b)
   %v = shufflevector <4 x double> %f2, <4 x double> %b, <4 x i32> <i32 0, i32 1, i32 4, i32 5>
   %s0 = fmul <4 x double> %f1, %c0
   %s1 = fmul <4 x double> %s0, %c1
@@ -272,18 +245,8 @@ loop:
   %s9 = fmul <4 x double> %s8, %c9
   %s10 = fmul <4 x double> %s9, %c10
   %s11 = fmul <4 x double> %s10, %c11
-  %s12 = fmul <4 x double> %s11, %c12
-  %s13 = fmul <4 x double> %s12, %c13
-  %r0 = fadd <4 x double> %s13, %v
-  %r1 = fadd <4 x double> %r0, %b
-  %r2 = fadd <4 x double> %r1, %d
-  %r = fadd <4 x double> %r2, %a
-  %dst = getelementptr <4 x double>, ptr %out, i64 %i
-  store <4 x double> %r, ptr %dst
-  %i.next = add i64 %i, 1
-  %done = icmp eq i64 %i.next, %n
-  br i1 %done, label %exit, label %loop
-exit:
+  %r = fadd <4 x double> %s11, %v
+  store <4 x double> %r, ptr %out
   ret void
 }
 
