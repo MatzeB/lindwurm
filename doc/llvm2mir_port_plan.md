@@ -82,3 +82,28 @@ against Python on a test with a stale, a missing and an out-of-place block: same
 after `llvm2mir`.
 
 Not yet: MIR passes, the stages after `llvm2mir`.
+
+## Rewrite framework (`src/isel/rewrite/`)
+
+Port of `isel/rewrite.py`, `rewrite_utils.py`, `matchers.py` and `split_block.py`, for the passes
+after `llvm2mir` (first `x86_rewrite_libcalls`):
+
+- `RewriteContext<X>`: the MIR `Context`, the function, the module's data blocks (for
+  `declare_function`), the target's extra state `X`, and lazily the block names.
+- `Rewrites<X>` / `rewrites_of(Vec<RewriteRule<X>>)`: rules by opcode in a dense table indexed
+  by opcode id, callee rules (exact, by prefix, non-overlapping) found by one cached name
+  lookup and tried before the call's opcode chain. `apply_rewrites` (per-block snapshots,
+  optional fixpoint), `rewrite_calls` (one snapshot of the calls), `rewrite_operation`; a rule
+  that renames its operation hands it on, cycles are an error.
+- `matchers`: the queries on `&Context` and ids; value types are the structured view
+  `mir::LlvmType` of the MIR text (`LlvmType::from_mir_text`, `mir_text`).
+- `builder`: `emit`/`emit_before` (fields as `Fields`, starting from a source operation of the
+  same opcode), `as_value` for constants, `replace_pure`, `replace_call`, `set_operand`,
+  `update_fields`.
+- `split_block::split_after`, with `mir::state` (`join_states`, state queries) shared with
+  `llvm2mir`.
+
+Differences from Python: a payload that is an LLVM `Function` object is a symbol name here, so
+`direct_callee` takes any global as a function (a call through a global variable is not told
+apart); `constant_source` and the declaration queries (`function_declaration`, `noundef_argument`)
+wait for the rules that need them, with the data module.

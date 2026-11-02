@@ -1,13 +1,16 @@
 //! Target-neutral machine IR on the shared Context, with llparse `.mi` text support.
 pub mod dead_code;
 pub mod generic;
+pub mod llvm_type;
 pub mod output_blocks;
 mod parse;
 mod print;
 mod scan;
+pub mod state;
 mod verify;
 use crate::ir::{self, BlockId, OperandId, OperandOwner, OperationId, RegionId, Trait, ValueId};
 pub use generic::{GenericOp, GenericProps};
+pub use llvm_type::LlvmType;
 pub use parse::{ParseError, parse_file};
 pub use print::{print_file, print_function};
 pub use scan::quote_string;

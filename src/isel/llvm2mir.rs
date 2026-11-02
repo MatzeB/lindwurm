@@ -16,12 +16,12 @@ use crate::llvm_ir::{
 };
 use crate::llvm_print::ValuePrinter;
 use crate::mir::generic::{
-    AtomicOrdering, Field, Flags, GenericProps, IConst, LandingPadClause, LlvmSource, Plain,
-    Predicate, PropsKind, Symbol, TailCallKind,
+    AtomicOrdering, Field, Fields, Flags, GenericProps, IConst, LandingPadClause, LlvmSource,
+    Plain, Predicate, PropsKind, Symbol, TailCallKind,
 };
 use crate::mir::{
     self, BlockProperties, Context, DataValue, GenericOp, MIFunction, OperationProperties, Type,
-    add_mi_operand, new_mi_operation,
+    add_mi_operand,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -552,47 +552,12 @@ impl Transfer<'_> {
                 }
                 let (block, inputs) = self.plan.joins[join.0].clone();
                 let inputs: Vec<_> = inputs.into_iter().map(|input| self.state(input)).collect();
-                let known = self.join_states(self.blocks[&block], inputs);
+                let known =
+                    mir::state::join_states(self.context, self.blocks[&block], &inputs, None);
                 self.joins.insert(join.0, known);
                 known
             }
         }
-    }
-
-    /// Combine states, flattening joins of the same block and dropping repeated inputs.
-    fn join_states(&mut self, block: MirBlock, states: Vec<MirValue>) -> MirValue {
-        let mut inputs: Vec<MirValue> = Vec::new();
-        let mut visited = HashSet::new();
-        let mut pending: Vec<_> = states.into_iter().rev().collect();
-        while let Some(value) = pending.pop() {
-            if !visited.insert(value) {
-                continue;
-            }
-            if let crate::ir::ValueProducer::Operation(owner) = self.context.value(value).owner
-                && self.context.opcode(owner) == GenericOp::StateJoin.id()
-                && self.context.operation(owner).block == Some(block)
-            {
-                for &operand in self.context.operation(owner).operands().iter().rev() {
-                    pending.push(self.context.operand(operand).value.unwrap());
-                }
-                continue;
-            }
-            inputs.push(value);
-        }
-        assert!(!inputs.is_empty(), "an empty state join needs a fallback");
-        if let [only] = inputs[..] {
-            return only;
-        }
-        let operation = new_mi_operation(
-            self.context,
-            block,
-            GenericOp::StateJoin,
-            OperationProperties::new(GenericProps::Plain(Plain)),
-        );
-        for input in inputs {
-            add_mi_operand(self.context, operation, Some(input), Some(Type::State));
-        }
-        self.context.add_result(operation, Type::State)
     }
 
     /// The MIR value an operand reads.
@@ -1152,21 +1117,6 @@ fn phi_input(
     match matches.get(occurrence) {
         Some(&value) if matches.len() == 1 || occurrence < matches.len() => Ok(value),
         _ => unsupported("missing incoming value for phi"),
-    }
-}
-
-/// The fields MIR keeps of an instruction, by the names of the text format.
-#[derive(Default)]
-struct Fields(BTreeMap<String, DataValue>);
-impl Fields {
-    fn set<T: Field>(&mut self, name: &str, value: T) {
-        self.0.insert(name.to_string(), value.to_data());
-    }
-    /// Set a field the record omits at its default (zero, false, absent).
-    fn set_if(&mut self, name: &str, present: bool, value: impl FnOnce() -> DataValue) {
-        if present {
-            self.0.insert(name.to_string(), value());
-        }
     }
 }
 

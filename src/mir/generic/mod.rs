@@ -9,7 +9,7 @@ mod symbols;
 mod tables;
 use crate::ir::{OpId, OperationName, Trait};
 pub use props::{
-    Attributes, Bytes, FConst, Field, Flags, IConst, LlvmSource, LlvmType, Plain, Record,
+    Attributes, Bytes, FConst, Field, Fields, Flags, IConst, LlvmSource, LlvmType, Plain, Record,
 };
 pub use records::*;
 use std::collections::HashMap;

@@ -1,0 +1,329 @@
+//! Build replacements in generic MIR before legalization and selection (Python's
+//! `isel/rewrite_utils.py`).
+//!
+//! [`emit`] and its relatives make operations, [`replace_pure`] and [`replace_call`] retire the
+//! old one. Emitted operations belong to the anchor's real block. Pure replacements forward
+//! state; replacement calls own ordinary state inputs and results. Builders accept MIR values,
+//! result-producing operations, or constants, which [`as_value`] wraps in generic definitions
+//! before they become operands.
+use super::matchers;
+use crate::ir::{BlockId, OperationId, ValueId};
+use crate::mir::generic::{Fields, GenericProps, IConst, LlvmSource, Plain, PropsKind};
+use crate::mir::state::{input_state, optional_input_state};
+use crate::mir::{
+    Context, DataValue, GenericOp, LlvmType, OperationProperties, Type, add_mi_operand,
+    new_mi_operation,
+};
+use num_bigint::BigInt;
+
+/// A constant an operand is made of, defined where it is first needed.
+#[derive(Clone, Debug)]
+pub enum Const {
+    Int(LlvmType, BigInt),
+    /// The spelling of a floating-point value, such as `0x1p+0`.
+    Float(LlvmType, String),
+    Null(LlvmType),
+    Undef(LlvmType),
+    Poison(LlvmType),
+    /// Any other constant, as LLVM writes its value after the type.
+    Text(LlvmType, String),
+}
+
+/// An operand: a MIR value, the first data result of an operation, or a constant.
+#[derive(Clone, Debug)]
+pub enum Arg {
+    Value(ValueId),
+    Op(OperationId),
+    Const(Const),
+}
+impl From<ValueId> for Arg {
+    fn from(value: ValueId) -> Self {
+        Self::Value(value)
+    }
+}
+impl From<OperationId> for Arg {
+    fn from(op: OperationId) -> Self {
+        Self::Op(op)
+    }
+}
+impl From<Const> for Arg {
+    fn from(constant: Const) -> Self {
+        Self::Const(constant)
+    }
+}
+
+/// Where and with what an emitted operation goes.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Options {
+    /// A state to read, which makes a state result as well.
+    pub state: Option<ValueId>,
+    /// Insert before this operation, else before the block's terminator.
+    pub before: Option<OperationId>,
+    /// An operation whose fields a rebuilt operation of the same opcode starts from.
+    pub source: Option<OperationId>,
+}
+
+fn call_record(op: GenericOp) -> bool {
+    matches!(
+        op.info().props,
+        PropsKind::Call | PropsKind::BuiltinCall | PropsKind::InlineAsmCall
+    )
+}
+
+/// Build an opcode's record from builder fields. Rebuilding the same opcode copies the fields of
+/// `source` that are not overridden; calls start from nothing, except that an intrinsic keeps
+/// the attributes of its callee when the callee is the same.
+fn build_properties(
+    context: &Context,
+    op: GenericOp,
+    mut fields: Fields,
+    source: Option<OperationId>,
+) -> Result<GenericProps, String> {
+    let kind = op.info().props;
+    if let Some(source) = source
+        && let Some(opcode) = context.try_opcode(source)
+    {
+        let old = matchers::generic(context, source);
+        if call_record(op) {
+            if op == GenericOp::BuiltinCall
+                && opcode == op.id()
+                && let GenericProps::BuiltinCall(old_call) = old
+                && fields.0.get("callee_name")
+                    == Some(&DataValue::String(old_call.callee_name.clone()))
+            {
+                for (name, value) in old.to_attributes() {
+                    if matches!(
+                        name,
+                        "callee_return_attributes" | "callee_argument_attributes"
+                    ) {
+                        fields.0.entry(name.to_string()).or_insert(value);
+                    }
+                }
+            }
+        } else if opcode == op.id() {
+            for (name, value) in old.to_attributes() {
+                fields.0.entry(name.to_string()).or_insert(value);
+            }
+        }
+    }
+    GenericProps::from_attributes(kind, fields.0)
+}
+
+/// Make an operation. `ty` is the type of its one data result, none for a void operation.
+pub fn emit(
+    context: &mut Context,
+    block: BlockId,
+    op: GenericOp,
+    ty: Option<&LlvmType>,
+    operands: &[Arg],
+    options: Options,
+    fields: Fields,
+) -> Result<OperationId, String> {
+    let generic = build_properties(context, op, fields, options.source)?;
+    let operation = match options.before {
+        None => new_mi_operation(context, block, op, OperationProperties::new(generic)),
+        Some(anchor) => {
+            let created = context.add_operation(block, op.id(), OperationProperties::new(generic));
+            let index = context
+                .block(block)
+                .operations()
+                .iter()
+                .position(|&o| o == anchor)
+                .ok_or("the anchor is not in the block")?;
+            context.move_operation(created, block, index);
+            created
+        }
+    };
+    for operand in operands {
+        let value = as_value(context, block, operand);
+        add_mi_operand(context, operation, Some(value), None);
+    }
+    if let Some(ty) = ty.filter(|t| **t != LlvmType::Void) {
+        context.add_result(operation, Type::Llvm(ty.mir_text()));
+    }
+    if let Some(state) = options.state {
+        add_mi_operand(context, operation, Some(state), None);
+        context.add_result(operation, Type::State);
+    }
+    specialize_call(context, operation, op)?;
+    Ok(operation)
+}
+
+/// [`emit`] before `anchor`, in its block, with its fields as the starting point.
+pub fn emit_before(
+    context: &mut Context,
+    anchor: OperationId,
+    op: GenericOp,
+    ty: Option<&LlvmType>,
+    operands: &[Arg],
+    fields: Fields,
+) -> Result<OperationId, String> {
+    let block = context
+        .operation(anchor)
+        .block
+        .ok_or("the anchor is erased")?;
+    let options = Options {
+        before: Some(anchor),
+        source: Some(anchor),
+        ..Options::default()
+    };
+    emit(context, block, op, ty, operands, options, fields)
+}
+
+/// Finish a call made by a builder: the number of arguments is what remains of the operands.
+fn specialize_call(
+    context: &mut Context,
+    operation: OperationId,
+    op: GenericOp,
+) -> Result<(), String> {
+    if !call_record(op) {
+        return Ok(());
+    }
+    if let Some(callee) = matchers::callee_name(context, operation)
+        && op == GenericOp::Call
+        && callee.starts_with("llvm.")
+    {
+        return Err(format!(
+            "a call of the intrinsic {callee} must be a builtin call"
+        ));
+    }
+    let data = matchers::data_inputs(context, operation).len();
+    let arguments = data - usize::from(!matchers::is_special_call(op.id()));
+    let properties = context
+        .properties_mut::<OperationProperties>(operation)
+        .expect("MIR properties");
+    match &mut properties.generic {
+        GenericProps::Call(c) if c.num_arguments < 0 => c.num_arguments = arguments as i64,
+        GenericProps::BuiltinCall(c) if c.num_arguments < 0 => c.num_arguments = arguments as i64,
+        GenericProps::InlineAsmCall(c) if c.num_arguments < 0 => c.num_arguments = arguments as i64,
+        _ => {}
+    }
+    Ok(())
+}
+
+/// The MIR value of an argument, defining a constant if needed (before the block's terminator).
+pub fn as_value(context: &mut Context, block: BlockId, arg: &Arg) -> ValueId {
+    let constant = match arg {
+        Arg::Value(value) => return *value,
+        Arg::Op(op) => return matchers::result_value(context, *op),
+        Arg::Const(constant) => constant,
+    };
+    let opaque = |ty: &LlvmType, text: String| {
+        GenericProps::LlvmSource(LlvmSource {
+            payload: DataValue::Null,
+            attributes: [(
+                "constant".to_string(),
+                DataValue::String(format!("{ty} {text}")),
+            )]
+            .into(),
+        })
+    };
+    let (op, ty, props) = match constant {
+        Const::Int(ty, value) => (
+            GenericOp::Iconst,
+            ty,
+            GenericProps::IConst(IConst {
+                value: value.clone(),
+            }),
+        ),
+        Const::Float(ty, text) => (
+            GenericOp::Fconst,
+            ty,
+            GenericProps::FConst(crate::mir::generic::FConst { text: text.clone() }),
+        ),
+        Const::Undef(ty) => (GenericOp::Undef, ty, GenericProps::Plain(Plain)),
+        Const::Poison(ty) => (GenericOp::Poison, ty, GenericProps::Plain(Plain)),
+        Const::Null(ty) => (GenericOp::Constant, ty, opaque(ty, "null".into())),
+        Const::Text(ty, text) => (GenericOp::Constant, ty, opaque(ty, text.clone())),
+    };
+    let operation = new_mi_operation(context, block, op, OperationProperties::new(props));
+    context.add_result(operation, Type::Llvm(ty.mir_text()))
+}
+
+/// Replace one data result and bypass any state on the old operation.
+pub fn replace_pure(context: &mut Context, operation: OperationId, replacement: &Arg) {
+    let result = match replacement {
+        Arg::Value(v) => *v,
+        Arg::Op(op) => matchers::result_value(context, *op),
+        Arg::Const(_) => panic!("a replacement is an existing value"),
+    };
+    let state = optional_input_state(context, operation);
+    for old in context.operation(operation).results().to_vec() {
+        if context.value(old).ty == Type::State {
+            context.replace_uses_with(old, state);
+        } else {
+            context.replace_uses_with(old, Some(result));
+        }
+    }
+    context.invalidate_operation(operation);
+}
+
+/// Attach a real call to the old state position, including unused results.
+pub fn replace_call(context: &mut Context, original: OperationId, call: OperationId) {
+    let input = input_state(context, original);
+    add_mi_operand(context, call, Some(input), None);
+    let state = context.add_result(call, Type::State);
+    let data = context.operation(call).results().first().copied();
+    for old in context.operation(original).results().to_vec() {
+        if context.value(old).ty == Type::State {
+            context.replace_uses_with(old, Some(state));
+        } else {
+            context.replace_uses_with(old, data.filter(|&d| d != state));
+        }
+    }
+    context.invalidate_operation(original);
+}
+
+/// Replace operand `index` of an operation.
+pub fn set_operand(context: &mut Context, operation: OperationId, index: usize, operand: &Arg) {
+    let block = context
+        .operation(operation)
+        .block
+        .expect("a placed operation");
+    let value = as_value(context, block, operand);
+    let slot = context.operation(operation).operands()[index];
+    context.set_operand(slot, Some(value));
+}
+
+/// Move `new` to just before `anchor`.
+pub fn insert_before(context: &mut Context, anchor: OperationId, new: OperationId) {
+    let block = context.operation(anchor).block.expect("a placed anchor");
+    let mut index = context
+        .block(block)
+        .operations()
+        .iter()
+        .position(|&o| o == anchor)
+        .expect("the anchor is in its block");
+    if context.operation(new).block == Some(block)
+        && let Some(old) = context
+            .block(block)
+            .operations()
+            .iter()
+            .position(|&o| o == new)
+        && old < index
+    {
+        index -= 1;
+    }
+    context.move_operation(new, block, index);
+}
+
+/// Change fields of an operation's record.
+pub fn update_fields(
+    context: &mut Context,
+    operation: OperationId,
+    change: impl FnOnce(&mut Fields),
+) -> Result<(), String> {
+    let generic = matchers::generic(context, operation);
+    let kind = generic.kind();
+    let mut fields = Fields::default();
+    for (name, value) in generic.to_attributes() {
+        fields.0.insert(name.to_string(), value);
+    }
+    change(&mut fields);
+    let rebuilt = GenericProps::from_attributes(kind, fields.0)?;
+    context
+        .properties_mut::<OperationProperties>(operation)
+        .expect("MIR properties")
+        .generic = rebuilt;
+    Ok(())
+}

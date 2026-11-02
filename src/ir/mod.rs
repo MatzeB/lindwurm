@@ -385,6 +385,45 @@ impl<T, B> Context<T, B> {
             .trait_mask(t)
             .is_some_and(|mask| self.ops.entries[id.index()].traits & mask != 0)
     }
+    /// The opcode of an operation that has not been invalidated.
+    pub fn try_opcode(&self, op: OperationId) -> Option<OpId> {
+        self.operations[op.0].as_ref().map(|o| o.name)
+    }
+    /// Whether the operation has not been invalidated.
+    pub fn is_live(&self, op: OperationId) -> bool {
+        self.operations[op.0].is_some()
+    }
+    /// Move the operations of `from` for which `moved` holds to the end of `to`, keeping their
+    /// order, in one pass over the block.
+    pub fn move_operations_where(
+        &mut self,
+        from: BlockId,
+        to: BlockId,
+        moved: impl Fn(OperationId) -> bool,
+    ) {
+        assert_eq!(self.block(from).parent, self.block(to).parent);
+        let (taken, kept): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut self.block_data[from.0].operations)
+                .into_iter()
+                .partition(|&op| moved(op));
+        self.block_data[from.0].operations = kept;
+        for &op in &taken {
+            self.operations[op.0].as_mut().unwrap().block = Some(to);
+        }
+        self.block_data[to.0].operations.extend(taken);
+    }
+    /// Put `block` of a region directly after `after`.
+    pub fn move_block_after(&mut self, block: BlockId, after: BlockId) {
+        let region = self.block(after).parent;
+        assert_eq!(self.block(block).parent, region);
+        let blocks = &mut self.regions[region.0].blocks;
+        blocks.retain(|&b| b != block);
+        let position = blocks
+            .iter()
+            .position(|&b| b == after)
+            .expect("block of the region");
+        blocks.insert(position + 1, block);
+    }
     /// The opcode of an operation.
     pub fn opcode(&self, op: OperationId) -> OpId {
         self.operation(op).name

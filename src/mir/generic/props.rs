@@ -312,6 +312,21 @@ macro_rules! generic_props {
 }
 pub(super) use {generic_props, init_field, print_field, record};
 
+/// The fields of an operation being made, by the names of the text format.
+#[derive(Default, Clone, Debug)]
+pub struct Fields(pub BTreeMap<String, DataValue>);
+impl Fields {
+    pub fn set<T: Field>(&mut self, name: &str, value: T) {
+        self.0.insert(name.to_string(), value.to_data());
+    }
+    /// Set a field the record omits at its default (zero, false, absent).
+    pub fn set_if(&mut self, name: &str, present: bool, value: impl FnOnce() -> DataValue) {
+        if present {
+            self.0.insert(name.to_string(), value());
+        }
+    }
+}
+
 /// No properties.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Plain;

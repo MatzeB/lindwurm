@@ -3,6 +3,7 @@
 pub mod calls;
 pub mod infinite_loops;
 pub mod llvm2mir;
+pub mod rewrite;
 pub mod state;
 
 use crate::llvm_ir::IrError;

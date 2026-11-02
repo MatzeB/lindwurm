@@ -1,0 +1,410 @@
+//! A structured view of the LLVM types MIR keeps as text (`Type::Llvm`), for the rules that
+//! look at widths, element counts and signatures. Parsing and printing round-trip the text the
+//! LLVM printer writes; what the view does not model (target extension types) stays text.
+use std::fmt;
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum LlvmType {
+    Void,
+    Token,
+    Metadata,
+    Integer(u32),
+    Half,
+    BFloat,
+    Float,
+    Double,
+    X86Fp80,
+    Fp128,
+    PpcFp128,
+    Pointer {
+        address_space: u32,
+    },
+    Vector {
+        count: u64,
+        scalable: bool,
+        element: Box<LlvmType>,
+    },
+    Array {
+        count: u64,
+        element: Box<LlvmType>,
+    },
+    Struct {
+        fields: Vec<LlvmType>,
+        packed: bool,
+    },
+    /// `%name` or `%"quoted name"`, as written.
+    Named(String),
+    Function {
+        result: Box<LlvmType>,
+        parameters: Vec<LlvmType>,
+        variadic: bool,
+    },
+    /// Anything else, as written.
+    Other(String),
+}
+
+impl LlvmType {
+    pub fn is_float(&self) -> bool {
+        matches!(
+            self,
+            Self::Half
+                | Self::BFloat
+                | Self::Float
+                | Self::Double
+                | Self::X86Fp80
+                | Self::Fp128
+                | Self::PpcFp128
+        )
+    }
+    /// The width of an integer type.
+    pub fn integer_bits(&self) -> Option<u32> {
+        match self {
+            Self::Integer(bits) => Some(*bits),
+            _ => None,
+        }
+    }
+    /// The element type of a vector, or the type itself.
+    pub fn scalar(&self) -> &LlvmType {
+        match self {
+            Self::Vector { element, .. } => element,
+            other => other,
+        }
+    }
+    pub fn is_vector(&self) -> bool {
+        matches!(self, Self::Vector { .. })
+    }
+    pub fn address_space(&self) -> Option<u32> {
+        match self {
+            Self::Pointer { address_space } => Some(*address_space),
+            _ => None,
+        }
+    }
+
+    /// Parse the text of a type; `None` if it is not one the printer writes.
+    pub fn parse(text: &str) -> Option<Self> {
+        let mut parser = Parser {
+            text: text.as_bytes(),
+            pos: 0,
+        };
+        let ty = parser.ty()?;
+        parser.skip_space();
+        (parser.pos == text.len()).then_some(ty)
+    }
+    /// The type of a `Type::Llvm` text, which quotes function and target types.
+    pub fn from_mir_text(text: &str) -> Self {
+        let unquoted = text
+            .strip_prefix('"')
+            .and_then(|t| t.strip_suffix('"'))
+            .map(|t| t.replace("\\\"", "\"").replace("\\\\", "\\"));
+        let body = unquoted.as_deref().unwrap_or(text);
+        Self::parse(body).unwrap_or_else(|| Self::Other(body.to_string()))
+    }
+    /// The text a `Type::Llvm` holds: function and target types are quoted.
+    pub fn mir_text(&self) -> String {
+        let text = self.to_string();
+        if matches!(self, Self::Function { .. }) || text.starts_with("target(") {
+            super::quote_string(&text)
+        } else {
+            text
+        }
+    }
+}
+
+impl fmt::Display for LlvmType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Void => f.write_str("void"),
+            Self::Token => f.write_str("token"),
+            Self::Metadata => f.write_str("metadata"),
+            Self::Integer(bits) => write!(f, "i{bits}"),
+            Self::Half => f.write_str("half"),
+            Self::BFloat => f.write_str("bfloat"),
+            Self::Float => f.write_str("float"),
+            Self::Double => f.write_str("double"),
+            Self::X86Fp80 => f.write_str("x86_fp80"),
+            Self::Fp128 => f.write_str("fp128"),
+            Self::PpcFp128 => f.write_str("ppc_fp128"),
+            Self::Pointer { address_space: 0 } => f.write_str("ptr"),
+            Self::Pointer { address_space } => write!(f, "ptr addrspace({address_space})"),
+            Self::Vector {
+                count,
+                scalable,
+                element,
+            } => {
+                write!(
+                    f,
+                    "<{}{count} x {element}>",
+                    if *scalable { "vscale x " } else { "" }
+                )
+            }
+            Self::Array { count, element } => write!(f, "[{count} x {element}]"),
+            Self::Struct { fields, packed } => {
+                f.write_str(if *packed { "<{" } else { "{" })?;
+                for (index, field) in fields.iter().enumerate() {
+                    f.write_str(if index == 0 { " " } else { ", " })?;
+                    write!(f, "{field}")?;
+                }
+                if !fields.is_empty() {
+                    f.write_str(" ")?;
+                }
+                f.write_str(if *packed { "}>" } else { "}" })
+            }
+            Self::Named(name) | Self::Other(name) => f.write_str(name),
+            Self::Function {
+                result,
+                parameters,
+                variadic,
+            } => {
+                write!(f, "{result} (")?;
+                for (index, parameter) in parameters.iter().enumerate() {
+                    if index > 0 {
+                        f.write_str(", ")?;
+                    }
+                    write!(f, "{parameter}")?;
+                }
+                if *variadic {
+                    f.write_str(if parameters.is_empty() {
+                        "..."
+                    } else {
+                        ", ..."
+                    })?;
+                }
+                f.write_str(")")
+            }
+        }
+    }
+}
+
+struct Parser<'a> {
+    text: &'a [u8],
+    pos: usize,
+}
+impl Parser<'_> {
+    fn skip_space(&mut self) {
+        while self.text.get(self.pos) == Some(&b' ') {
+            self.pos += 1;
+        }
+    }
+    fn eat(&mut self, token: &str) -> bool {
+        self.skip_space();
+        if self.text[self.pos..].starts_with(token.as_bytes()) {
+            self.pos += token.len();
+            true
+        } else {
+            false
+        }
+    }
+    fn number(&mut self) -> Option<u64> {
+        self.skip_space();
+        let start = self.pos;
+        while self.text.get(self.pos).is_some_and(u8::is_ascii_digit) {
+            self.pos += 1;
+        }
+        std::str::from_utf8(&self.text[start..self.pos])
+            .ok()?
+            .parse()
+            .ok()
+    }
+    fn word(&mut self) -> &str {
+        self.skip_space();
+        let start = self.pos;
+        while self
+            .text
+            .get(self.pos)
+            .is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_' || *c == b'.')
+        {
+            self.pos += 1;
+        }
+        std::str::from_utf8(&self.text[start..self.pos]).unwrap_or("")
+    }
+    fn ty(&mut self) -> Option<LlvmType> {
+        let base = self.base()?;
+        // A function type: `result (parameters)`.
+        self.skip_space();
+        if self.text.get(self.pos) == Some(&b'(') {
+            self.pos += 1;
+            let mut parameters = Vec::new();
+            let mut variadic = false;
+            if !self.eat(")") {
+                loop {
+                    if self.eat("...") {
+                        variadic = true;
+                    } else {
+                        parameters.push(self.ty()?);
+                    }
+                    if self.eat(")") {
+                        break;
+                    }
+                    if !self.eat(",") {
+                        return None;
+                    }
+                }
+            }
+            return Some(LlvmType::Function {
+                result: Box::new(base),
+                parameters,
+                variadic,
+            });
+        }
+        Some(base)
+    }
+    fn base(&mut self) -> Option<LlvmType> {
+        self.skip_space();
+        match self.text.get(self.pos)? {
+            b'<' => {
+                self.pos += 1;
+                if self.eat("{") {
+                    let fields = self.fields("}")?;
+                    return self.eat(">").then_some(LlvmType::Struct {
+                        fields,
+                        packed: true,
+                    });
+                }
+                let scalable = self.eat("vscale x");
+                let count = self.number()?;
+                if !self.eat("x") {
+                    return None;
+                }
+                let element = Box::new(self.ty()?);
+                self.eat(">").then_some(LlvmType::Vector {
+                    count,
+                    scalable,
+                    element,
+                })
+            }
+            b'[' => {
+                self.pos += 1;
+                let count = self.number()?;
+                if !self.eat("x") {
+                    return None;
+                }
+                let element = Box::new(self.ty()?);
+                self.eat("]").then_some(LlvmType::Array { count, element })
+            }
+            b'{' => {
+                self.pos += 1;
+                let fields = self.fields("}")?;
+                Some(LlvmType::Struct {
+                    fields,
+                    packed: false,
+                })
+            }
+            b'%' => {
+                let start = self.pos;
+                self.pos += 1;
+                if self.text.get(self.pos) == Some(&b'"') {
+                    self.pos += 1;
+                    while self.text.get(self.pos).is_some_and(|c| *c != b'"') {
+                        self.pos += 1;
+                    }
+                    self.pos += 1;
+                } else {
+                    while self
+                        .text
+                        .get(self.pos)
+                        .is_some_and(|c| c.is_ascii_alphanumeric() || b"_.$-".contains(c))
+                    {
+                        self.pos += 1;
+                    }
+                }
+                Some(LlvmType::Named(
+                    String::from_utf8_lossy(&self.text[start..self.pos]).into_owned(),
+                ))
+            }
+            _ => {
+                let word = self.word().to_string();
+                Some(match word.as_str() {
+                    "void" => LlvmType::Void,
+                    "token" => LlvmType::Token,
+                    "metadata" => LlvmType::Metadata,
+                    "half" => LlvmType::Half,
+                    "bfloat" => LlvmType::BFloat,
+                    "float" => LlvmType::Float,
+                    "double" => LlvmType::Double,
+                    "x86_fp80" => LlvmType::X86Fp80,
+                    "fp128" => LlvmType::Fp128,
+                    "ppc_fp128" => LlvmType::PpcFp128,
+                    "ptr" => {
+                        let mut address_space = 0;
+                        let save = self.pos;
+                        if self.word() == "addrspace" && self.eat("(") {
+                            address_space = u32::try_from(self.number()?).ok()?;
+                            if !self.eat(")") {
+                                return None;
+                            }
+                        } else {
+                            self.pos = save;
+                        }
+                        LlvmType::Pointer { address_space }
+                    }
+                    w if w.starts_with('i')
+                        && w.len() > 1
+                        && w[1..].bytes().all(|c| c.is_ascii_digit()) =>
+                    {
+                        LlvmType::Integer(w[1..].parse().ok()?)
+                    }
+                    _ => return None,
+                })
+            }
+        }
+    }
+    /// The comma-separated types up to `close`.
+    fn fields(&mut self, close: &str) -> Option<Vec<LlvmType>> {
+        let mut fields = Vec::new();
+        if self.eat(close) {
+            return Some(fields);
+        }
+        loop {
+            fields.push(self.ty()?);
+            if self.eat(close) {
+                return Some(fields);
+            }
+            if !self.eat(",") {
+                return None;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LlvmType;
+
+    #[test]
+    fn the_types_the_printer_writes_round_trip() {
+        for text in [
+            "i32",
+            "ptr",
+            "ptr addrspace(256)",
+            "float",
+            "<4 x i32>",
+            "<vscale x 2 x i64>",
+            "[8 x i8]",
+            "{ ptr, i32 }",
+            "<{ i8, i16 }>",
+            "{}",
+            "void (i1, ptr)",
+            "i32 (ptr, ...)",
+            "void (...)",
+            "%struct.S",
+            "<2 x ptr addrspace(1)>",
+            "{ { i8 }, [2 x float] }",
+        ] {
+            let ty = LlvmType::parse(text).unwrap_or_else(|| panic!("{text}"));
+            assert_eq!(ty.to_string(), text);
+        }
+        assert!(LlvmType::parse("target(\"x\")").is_none());
+        assert_eq!(
+            LlvmType::from_mir_text("\"void (i1, ptr)\"").to_string(),
+            "void (i1, ptr)"
+        );
+        assert_eq!(
+            LlvmType::from_mir_text("\"void (i1, ptr)\"").mir_text(),
+            "\"void (i1, ptr)\""
+        );
+        assert_eq!(
+            LlvmType::parse("<4 x i1>").unwrap().scalar().integer_bits(),
+            Some(1)
+        );
+    }
+}

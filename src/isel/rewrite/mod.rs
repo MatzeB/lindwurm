@@ -1,0 +1,457 @@
+//! Ordered generic MIR rewrites selected by operation or callee name (Python's
+//! `isel/rewrite.py`).
+//!
+//! `Rewrites` keeps a chain of rules per operation. Rules for a callee name, exact or by
+//! prefix, are tried first for call operations, so a call tries its callee's chain before the
+//! other rules of its opcode. Callee keys do not overlap: a name selects at most one of them.
+//! The first rule that returns true wins; a declining rule must not mutate MIR. A rule that
+//! changes its operation's opcode in place hands it on to the chain of the new opcode, and
+//! rules that change opcodes in a cycle are an error.
+//!
+//! Modules export rules as [`RewriteRule`]s; a client builds its registry from the ones it
+//! wants with [`rewrites_of`], which also makes their order explicit.
+//!
+//! [`apply_rewrites`] follows per-block operation snapshots, optionally rescanning the whole
+//! function to a fixpoint. [`rewrite_calls`] takes one snapshot of the calls: emitted calls are
+//! not revisited, even in new blocks. [`rewrite_operation`] applies the rules to one operation,
+//! as a scan would. An erased operation has no rules, so dispatch skips stale snapshot entries
+//! by itself.
+//!
+//! Dispatch is by opcode id into a dense table, and a callee's chain is looked up by name once
+//! (callee keys are few), so a scan costs one table access per operation.
+pub mod builder;
+pub mod matchers;
+pub mod split_block;
+
+use crate::ir::{BlockId, OpId, OperationId};
+use crate::mir::{Context, DataBlock, GenericOp, MIFunction};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+pub use split_block::BlockNames;
+
+/// The fixpoint scans after which [`apply_rewrites`] gives up: twenty times the most that any
+/// function of the tests needed (5).
+const MAX_SCANS: usize = 100;
+
+/// Function-local state shared by the rules of one run. `X` is what a target adds to it. The
+/// block names are made when a rule first asks for them.
+pub struct RewriteContext<'a, X = ()> {
+    pub context: &'a mut Context,
+    pub function: &'a MIFunction,
+    /// The data blocks of the module, which a rule that calls a new function adds a declaration
+    /// to.
+    pub data: &'a mut Vec<DataBlock>,
+    pub extra: X,
+    names: Option<BlockNames>,
+}
+
+impl<'a, X> RewriteContext<'a, X> {
+    pub fn new(
+        context: &'a mut Context,
+        function: &'a MIFunction,
+        data: &'a mut Vec<DataBlock>,
+        extra: X,
+    ) -> Self {
+        Self {
+            context,
+            function,
+            data,
+            extra,
+            names: None,
+        }
+    }
+
+    /// The blocks of the function, now.
+    pub fn blocks(&self) -> Vec<BlockId> {
+        self.function.blocks(self.context).to_vec()
+    }
+
+    /// Make sure the module's data declares the external function `name`, so that a call made
+    /// at an anchor names it in MIR text as it names any other. A name the data declares
+    /// already is left as it is.
+    pub fn declare_function(&mut self, name: &str, function_type: &crate::mir::LlvmType) {
+        let crate::mir::LlvmType::Function {
+            result,
+            parameters,
+            variadic,
+        } = function_type
+        else {
+            panic!("a function type");
+        };
+        let needle = format!("@{name}(");
+        let declared = |line: &str| line.starts_with("declare ") && line.contains(&needle);
+        if self
+            .data
+            .iter()
+            .any(|block| block.text.lines().any(declared))
+        {
+            return;
+        }
+        let mut arguments: Vec<String> = parameters.iter().map(ToString::to_string).collect();
+        if *variadic {
+            arguments.push("...".into());
+        }
+        let line = format!("declare {result} @{name}({})\n", arguments.join(", "));
+        let Some(block) = self.data.last_mut() else {
+            self.data.push(DataBlock {
+                line: 0,
+                text: line,
+                closed: true,
+            });
+            return;
+        };
+        // Globals come before the attribute groups and the metadata.
+        let at = block
+            .text
+            .split_inclusive('\n')
+            .scan(0, |offset, l| {
+                let start = *offset;
+                *offset += l.len();
+                Some((start, l))
+            })
+            .find(|(_, l)| l.starts_with("attributes #") || l.starts_with('!'))
+            .map_or(block.text.len(), |(start, _)| start);
+        block.text.insert_str(at, &line);
+    }
+
+    /// A new block with a state argument and a name of its own, at the end of the function.
+    pub fn new_block(&mut self, stem: &str) -> BlockId {
+        let names = self
+            .names
+            .get_or_insert_with(|| BlockNames::new(self.context, self.function));
+        names.new_block(self.context, self.function, stem)
+    }
+}
+
+/// True handles the operation and stops its chain; false must not mutate it.
+pub type Rule<X> = Rc<dyn for<'a> Fn(&mut RewriteContext<'a, X>, OperationId) -> bool>;
+
+/// A rule with the keys it applies under: operations, exact callee names and callee-name
+/// prefixes.
+pub struct RewriteRule<X = ()> {
+    pub callback: Rule<X>,
+    pub operations: Vec<GenericOp>,
+    pub callees: Vec<String>,
+    pub callee_prefixes: Vec<String>,
+}
+
+impl<X> RewriteRule<X> {
+    pub fn new(
+        callback: impl for<'a> Fn(&mut RewriteContext<'a, X>, OperationId) -> bool + 'static,
+    ) -> Self {
+        Self {
+            callback: Rc::new(callback),
+            operations: Vec::new(),
+            callees: Vec::new(),
+            callee_prefixes: Vec::new(),
+        }
+    }
+    pub fn on_operations(mut self, operations: &[GenericOp]) -> Self {
+        self.operations.extend_from_slice(operations);
+        self
+    }
+    pub fn on_callees(mut self, callees: &[&str]) -> Self {
+        self.callees.extend(callees.iter().map(|c| c.to_string()));
+        self
+    }
+    pub fn on_callee_prefixes(mut self, prefixes: &[&str]) -> Self {
+        self.callee_prefixes
+            .extend(prefixes.iter().map(|c| c.to_string()));
+        self
+    }
+}
+
+/// A registry of `rules`, tried in this order where they share a key.
+pub fn rewrites_of<X>(rules: Vec<RewriteRule<X>>) -> Rewrites<X> {
+    let mut rewrites = Rewrites::new();
+    for rule in rules {
+        for &operation in &rule.operations {
+            rewrites.on_operation(operation.id(), rule.callback.clone());
+        }
+        for callee in &rule.callees {
+            rewrites.on_call(callee, rule.callback.clone());
+        }
+        for prefix in &rule.callee_prefixes {
+            rewrites.on_call_prefix(prefix, rule.callback.clone());
+        }
+    }
+    rewrites
+}
+
+type Chain<X> = Rc<[Rule<X>]>;
+
+/// Ordered operation rules and non-overlapping callee rules.
+pub struct Rewrites<X = ()> {
+    /// The chain of each opcode, by opcode index.
+    operations: Vec<Option<Chain<X>>>,
+    exact: HashMap<String, Chain<X>>,
+    prefix: Vec<(String, Chain<X>)>,
+    cache: RefCell<HashMap<String, Option<Chain<X>>>>,
+}
+
+fn is_call(op: OpId) -> bool {
+    op == GenericOp::Call.id() || op == GenericOp::BuiltinCall.id()
+}
+
+fn append<X>(chain: Option<&Chain<X>>, rule: Rule<X>) -> Chain<X> {
+    chain
+        .into_iter()
+        .flat_map(|c| c.iter().cloned())
+        .chain(std::iter::once(rule))
+        .collect()
+}
+
+impl<X> Rewrites<X> {
+    pub fn new() -> Self {
+        Self {
+            operations: Vec::new(),
+            exact: HashMap::new(),
+            prefix: Vec::new(),
+            cache: RefCell::default(),
+        }
+    }
+
+    pub fn on_operation(&mut self, op: OpId, rule: Rule<X>) {
+        let index = op.index();
+        if self.operations.len() <= index {
+            self.operations.resize(index + 1, None);
+        }
+        self.operations[index] = Some(append(self.operations[index].as_ref(), rule));
+    }
+
+    pub fn on_call(&mut self, callee: &str, rule: Rule<X>) {
+        if !self.exact.contains_key(callee) {
+            self.check_overlap(callee, false);
+        }
+        self.exact
+            .insert(callee.to_string(), append(self.exact.get(callee), rule));
+        self.cache.borrow_mut().clear();
+    }
+
+    pub fn on_call_prefix(&mut self, prefix: &str, rule: Rule<X>) {
+        match self.prefix.iter().position(|(p, _)| p == prefix) {
+            Some(index) => {
+                let chain = append(Some(&self.prefix[index].1), rule);
+                self.prefix[index].1 = chain;
+            }
+            None => {
+                self.check_overlap(prefix, true);
+                self.prefix.push((prefix.to_string(), append(None, rule)));
+            }
+        }
+        self.cache.borrow_mut().clear();
+    }
+
+    /// Refuse a key that would share a callee name with an existing one.
+    fn check_overlap(&self, key: &str, prefix: bool) {
+        let clash = if prefix {
+            self.exact.keys().find(|e| e.starts_with(key)).or_else(|| {
+                self.prefix
+                    .iter()
+                    .map(|(p, _)| p)
+                    .find(|p| p.starts_with(key) || key.starts_with(p.as_str()))
+            })
+        } else {
+            self.prefix
+                .iter()
+                .map(|(p, _)| p)
+                .find(|p| key.starts_with(p.as_str()))
+        };
+        if let Some(clash) = clash {
+            panic!("Callee key {key:?} overlaps {clash:?}");
+        }
+    }
+
+    fn has_callee_rules(&self) -> bool {
+        !self.exact.is_empty() || !self.prefix.is_empty()
+    }
+
+    fn chain(&self, op: OpId) -> Option<&Chain<X>> {
+        self.operations.get(op.index()).and_then(Option::as_ref)
+    }
+
+    /// Whether an operation with this opcode has any rule.
+    pub fn has_rules(&self, op: OpId) -> bool {
+        self.chain(op).is_some() || (is_call(op) && self.has_callee_rules())
+    }
+
+    /// The chain of the one key that selects `callee`, if any.
+    pub fn lookup(&self, callee: &str) -> Option<Chain<X>> {
+        if let Some(known) = self.cache.borrow().get(callee) {
+            return known.clone();
+        }
+        let found = self
+            .exact
+            .get(callee)
+            .or_else(|| {
+                self.prefix
+                    .iter()
+                    .find(|(p, _)| callee.starts_with(p.as_str()))
+                    .map(|(_, c)| c)
+            })
+            .cloned();
+        self.cache
+            .borrow_mut()
+            .insert(callee.to_string(), found.clone());
+        found
+    }
+
+    /// Try the callee's chain of a call, then the chain of its opcode.
+    fn apply(&self, cx: &mut RewriteContext<'_, X>, op: OperationId, opcode: OpId) -> bool {
+        if is_call(opcode)
+            && self.has_callee_rules()
+            && let Some(name) = matchers::callee_name(cx.context, op)
+            && let Some(chain) = self.lookup(&name)
+            && chain.iter().any(|rule| rule(cx, op))
+        {
+            return true;
+        }
+        self.chain(opcode)
+            .is_some_and(|chain| chain.iter().any(|rule| rule(cx, op)))
+    }
+}
+
+impl<X> Default for Rewrites<X> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Follow `op`, which a rule of `opcode` renamed in place, through the chains of its new
+/// opcodes until one leaves the opcode as it is.
+fn apply_renamed<X>(
+    rewrites: &Rewrites<X>,
+    cx: &mut RewriteContext<'_, X>,
+    op: OperationId,
+    mut opcode: OpId,
+) -> Result<(), String> {
+    let mut seen: Vec<OpId> = Vec::new();
+    // An erased operation has no opcode and no rules.
+    while let Some(current) = cx.context.try_opcode(op).filter(|&c| c != opcode) {
+        if !rewrites.has_rules(current) {
+            return Ok(());
+        }
+        if seen.is_empty() {
+            seen.push(opcode);
+        }
+        if seen.contains(&current) {
+            return Err(format!(
+                "Rewrites change opcodes in a cycle: {}",
+                cx.context.op_name(current).name
+            ));
+        }
+        seen.push(current);
+        opcode = current;
+        if !rewrites.apply(cx, op, current) {
+            return Ok(());
+        }
+    }
+    Ok(())
+}
+
+/// Apply the chain of `op`'s opcode, and of the opcodes its rules give it; return whether one
+/// handled it.
+pub fn rewrite_operation<X>(
+    rewrites: &Rewrites<X>,
+    cx: &mut RewriteContext<'_, X>,
+    op: OperationId,
+) -> Result<bool, String> {
+    let Some(opcode) = cx.context.try_opcode(op) else {
+        return Ok(false);
+    };
+    if !rewrites.has_rules(opcode) || !rewrites.apply(cx, op, opcode) {
+        return Ok(false);
+    }
+    if cx.context.try_opcode(op) != Some(opcode) {
+        apply_renamed(rewrites, cx, op, opcode)?;
+    }
+    Ok(true)
+}
+
+/// Use per-block snapshots; optionally rescan the whole function to stability.
+///
+/// Each block is snapshotted as it is reached, rather than snapshotting the entire function up
+/// front. New operations in the current block wait for a later scan, and so do blocks a rule
+/// adds. The first successful rule wins for each operation. A fixpoint that has not settled
+/// after [`MAX_SCANS`] scans is an error naming the operations whose rules still changed
+/// something: rules that undo each other would otherwise run forever.
+pub fn apply_rewrites<X>(
+    rewrites: &Rewrites<X>,
+    cx: &mut RewriteContext<'_, X>,
+    fixpoint: bool,
+) -> Result<bool, String> {
+    let mut changed = false;
+    let mut rewritten: Vec<OpId> = Vec::new();
+    for _ in 0..if fixpoint { MAX_SCANS } else { 1 } {
+        rewritten.clear();
+        for block in cx.blocks() {
+            let snapshot = cx.context.block(block).operations().to_vec();
+            for op in snapshot {
+                let Some(opcode) = cx.context.try_opcode(op) else {
+                    continue;
+                };
+                if rewrites.has_rules(opcode) && rewrites.apply(cx, op, opcode) {
+                    rewritten.push(opcode);
+                    if cx.context.try_opcode(op) != Some(opcode) {
+                        apply_renamed(rewrites, cx, op, opcode)?;
+                    }
+                }
+            }
+        }
+        if rewritten.is_empty() {
+            return Ok(changed);
+        }
+        changed = true;
+        if !fixpoint {
+            return Ok(changed);
+        }
+    }
+    let mut names: Vec<_> = rewritten
+        .iter()
+        .map(|&o| cx.context.op_name(o).name.clone())
+        .collect();
+    names.sort();
+    names.dedup();
+    Err(format!(
+        "Rewrites did not settle in {MAX_SCANS} scans: {}",
+        names.join(", ")
+    ))
+}
+
+/// The call-preparation stage's one snapshot of the calls. Unlike [`apply_rewrites`], this
+/// never visits emitted calls, even in blocks created by earlier callbacks. Families that must
+/// see each other's results run one registry after the other with the same context, which keeps
+/// sharing its block names.
+pub fn rewrite_calls<X>(
+    rewrites: &Rewrites<X>,
+    cx: &mut RewriteContext<'_, X>,
+) -> Result<bool, String> {
+    let others: Vec<_> = rewrites
+        .operations
+        .iter()
+        .enumerate()
+        .filter(|(index, chain)| chain.is_some() && !is_call(OpId::from_index(*index)))
+        .map(|(index, _)| cx.context.op_name(OpId::from_index(index)).name.clone())
+        .collect();
+    if !others.is_empty() {
+        return Err(format!(
+            "rewrite_calls() runs only call rules, not {}",
+            others.join(", ")
+        ));
+    }
+    let mut calls = Vec::new();
+    for block in cx.blocks() {
+        for &op in cx.context.block(block).operations() {
+            if cx.context.try_opcode(op).is_some_and(is_call) {
+                calls.push(op);
+            }
+        }
+    }
+    let mut changed = false;
+    for op in calls {
+        changed |= rewrite_operation(rewrites, cx, op)?;
+    }
+    Ok(changed)
+}
