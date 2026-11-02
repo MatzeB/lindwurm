@@ -45,6 +45,10 @@ def test_constant_and_symbol_uses_share_definitions() -> None:
         }
     """)
     calls = [op for block in function for op in block if op.name is ops.I_Call]
+    # Rewriters can create separate MIR definitions even though parsing
+    # already shares the underlying LLVM literals.
+    calls[1].operands[2].set(as_value(calls[1].block, ConstantInt(IntegerType(32), 17)))
+    calls[1].operands[3].set(as_value(calls[1].block, ConstantFP(typ_double, 1 << 63)))
     before = len(function.entry().operations)
     cse_constants(function)
     _verify(function)

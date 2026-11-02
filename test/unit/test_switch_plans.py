@@ -377,8 +377,16 @@ def test_shared_destination_with_equal_constant_bindings(
         default: ret i32 44
         }}
     """)
-    # Equal constants deliberately arrive as distinct SSA definitions.
+    # Deliberately create separate MIR definitions; parsed scalar literals
+    # already share their definitions through LLVM constant uniquing.
     first = switch.block.outs[1].operands[1].value
+    if typ == "i32":
+        duplicate = ConstantInt(IntegerType(32), 17)
+    elif typ == "double":
+        duplicate = ConstantFP(typ_double, 1 << 63)
+    else:
+        duplicate = ConstantPointerNull(g.value_type(first))
+    switch.block.outs[2].operands[1].set(as_value(switch.block, duplicate))
     second = switch.block.outs[2].operands[1].value
     assert first is not second
     cse_constants(_function(switch))
