@@ -4,6 +4,7 @@ pub mod branch_conditions;
 pub mod call_rewrites;
 pub mod features;
 pub mod integer_minmax;
+pub mod integer_multiply;
 pub mod lower_generic;
 mod features_table;
 pub mod policy;

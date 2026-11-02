@@ -28,7 +28,7 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
     let mut changed = apply_rewrites(&rewrites_of(super::zero_tests::zero_test_rules(&policy.features)), &mut cx, false)?;
     changed |= crate::isel::wide_integers::lower_wide_integer_bitcasts(&mut cx)?;
     let sse41 = policy.features.contains(FeatureSSE41);
-    let mut scan_rules = vec![crate::isel::shuffle_chains::rule_compose_shuffle_chains()];
+    let mut scan_rules = vec![crate::isel::shuffle_chains::rule_compose_shuffle_chains(), super::integer_multiply::word_product_rule(&policy.features)];
     scan_rules.extend(crate::isel::vector_intrinsics::vector_intrinsic_rules());
     scan_rules.push(
         RewriteRule::new(move |cx, op| {
@@ -37,6 +37,9 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
         .on_callee_prefixes(&["llvm.round."]),
     );
     changed |= apply_rewrites(&rewrites_of(scan_rules), &mut cx, false)?;
+    // After the intrinsics: a vector umul/smul.with.overflow of words expands into the products of
+    // dwords whose high halves this takes.
+    changed |= apply_rewrites(&rewrites_of(vec![super::integer_multiply::word_high_product_rule(&policy.features)]), &mut cx, false)?;
     for block in cx.blocks() {
         for operation in cx.context.block(block).operations().to_vec() {
             changed |= packed_memory(&mut cx, operation);
