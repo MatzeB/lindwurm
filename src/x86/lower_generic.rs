@@ -125,6 +125,15 @@ pub fn gep_lanes(count: usize, element: &LlvmType, text: &str) -> Option<Vec<Con
         let mut operands = Vec::new();
         for (operand_type, value) in &expr.operands {
             match operand_type {
+                LlvmType::Vector { element: inner, .. } if value.starts_with("getelementptr") => {
+                    // A vector GEP as operand: the lane of its lanes.
+                    let nested = gep_lanes(count, inner, &format!("{} {value}", operand_type.mir_text()))?;
+                    let Const::Text(_, text) = nested.get(lane)? else { return None };
+                    operands.push(format!("{} {text}", inner.mir_text()));
+                }
+                LlvmType::Vector { element: inner, .. } if value == "zeroinitializer" => {
+                    operands.push(format!("{} {}", inner.mir_text(), if matches!(**inner, LlvmType::Pointer { .. }) { "null" } else { "0" }));
+                }
                 LlvmType::Vector { element: inner, .. } => {
                     let items = value.strip_prefix('<')?.strip_suffix('>')?;
                     let item = crate::isel::constant_expr::split_top_level(items).get(lane)?.trim().to_string();
