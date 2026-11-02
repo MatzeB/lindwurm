@@ -47,12 +47,11 @@ from llvm_analysis.recurrence import (
     Quotient,
     Rec,
     Term,
-    same_value,
     type_bits,
     wrap,
 )
 from llvm_ir.basic_block import BasicBlock, Instruction
-from llvm_ir.constants import ConstantInt, ConstantPointerNull
+from llvm_ir.constants import ConstantInt
 from llvm_ir.instructions import (
     FLAG_NSW,
     FLAG_NUW,
@@ -324,6 +323,7 @@ class Expander:
         fresh_name: Callable[[str], str],
     ) -> None:
         self.manager = manager
+        self.constants = dominators.root.node.parent.parent.constants
         self.dominators = dominators
         self.fresh_name = fresh_name
         self.inserted: set[Instruction] = set()
@@ -446,7 +446,7 @@ class Expander:
             assert bits is not None
             folded = _fold(kind, lhs.value, rhs.value, bits)
             if folded is not None:
-                return ConstantInt(type=lhs.type, value=folded)
+                return self.constants.integer(lhs.type, folded)
         found = self._scan(before, kind, (lhs, rhs))
         if found is not None:
             return found
@@ -464,7 +464,7 @@ class Expander:
     ) -> Instruction | None:
         """`InsertBinop`'s search: an instruction of `kind` without flags on
         `operands`, of type `result` if given, among the six before
-        `before`. Constants match by value, as LLVM's uniqued ones do. An
+        `before`. Constants come from the module pool and match by identity. An
         `add` or `mul` matches with its operands either way round: the
         program's `mul %a, %n` is our `mul %n, %a`, which LLVM finds as the
         value SCEV already knows for the product."""
@@ -477,10 +477,16 @@ class Expander:
                 and not candidate.flags
                 and (result is None or candidate.type == result)
                 and (
-                    all(map(same_value, candidate.operands, operands))
+                    all(
+                        a is b
+                        for a, b in zip(candidate.operands, operands, strict=False)
+                    )
                     or (
                         swapped is not None
-                        and all(map(same_value, candidate.operands, swapped))
+                        and all(
+                            a is b
+                            for a, b in zip(candidate.operands, swapped, strict=False)
+                        )
                     )
                 )
             ):
@@ -495,7 +501,7 @@ class Expander:
             number = value.value
             if kind is ZExt:
                 number %= 1 << source
-            return ConstantInt(type=type, value=wrap(number, bits))
+            return self.constants.integer(type, wrap(number, bits))
         before = self._hoisted(before, value)
         found = self._scan(before, kind, (value,), type)
         if found is not None:
@@ -509,7 +515,7 @@ class Expander:
             return value
         if isinstance(type, PointerType):
             if isinstance(value, ConstantInt) and value.value == 0:
-                return ConstantPointerNull(type=type)
+                return self.constants.null(type)
             return self._cast(IntToPtr, value, type, before)
         if isinstance(value.type, PointerType):
             value = self._cast(PtrToInt, value, _integer(64), before)
@@ -578,8 +584,8 @@ class Expander:
         if isinstance(node, ConstantNode):
             if isinstance(node.type, PointerType):
                 assert node.value == 0
-                return ConstantPointerNull(type=node.type)
-            return ConstantInt(type=node.type, value=node.value)
+                return self.constants.null(node.type)
+            return self.constants.integer(node.type, node.value)
         if isinstance(node, UnknownNode):
             return node.value
         if isinstance(node, AddRecNode):
@@ -605,12 +611,12 @@ class Expander:
         operand = self.expand(node.operand, before)
         divisor = node.divisor
         if divisor & (divisor - 1) == 0:
-            shift = ConstantInt(type=node.type, value=divisor.bit_length() - 1)
+            shift = self.constants.integer(node.type, divisor.bit_length() - 1)
             return self._binop(LShr, operand, shift, before, "lsr.udiv")
         return self._binop(
             UDiv,
             operand,
-            ConstantInt(type=node.type, value=divisor),
+            self.constants.integer(node.type, divisor),
             before,
             "lsr.udiv",
         )
@@ -693,13 +699,13 @@ class Expander:
         bits = type_bits(node.type)
         assert bits is not None
         if factor == -1:
-            zero = ConstantInt(type=node.type, value=0)
+            zero = self.constants.integer(node.type, 0)
             return self._binop(Sub, zero, operand, before, "lsr.neg")
         unsigned = factor % (1 << bits)
         if unsigned & (unsigned - 1) == 0:
-            shift = ConstantInt(type=node.type, value=unsigned.bit_length() - 1)
+            shift = self.constants.integer(node.type, unsigned.bit_length() - 1)
             return self._binop(Shl, operand, shift, before, "lsr.shl")
-        constant = ConstantInt(type=node.type, value=factor)
+        constant = self.constants.integer(node.type, factor)
         return self._binop(Mul, operand, constant, before, "lsr.mul")
 
     def _product(self, node: ProductNode, before: Instruction) -> Value:
@@ -934,14 +940,7 @@ def _same_increment(phi: Phi, first: Value, other: Value) -> bool:
     if first.operands[0] is not phi or other.operands[0] is not phi:
         return False
     step, other_step = first.operands[1], other.operands[1]
-    if step is other_step:
-        return True
-    return (
-        isinstance(step, ConstantInt)
-        and isinstance(other_step, ConstantInt)
-        and step.type == other_step.type
-        and step.value == other_step.value
-    )
+    return step is other_step
 
 
 def _fold(kind: type, lhs: int, rhs: int, bits: int) -> int | None:

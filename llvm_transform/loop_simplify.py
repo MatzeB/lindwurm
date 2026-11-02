@@ -4,8 +4,8 @@
 the one block outside the loop that enters it and branches nowhere else; a
 single latch; and exit blocks that only the loop reaches. It adds blocks as
 `SplitBlockPredecessors()` does, with phis taking the values that arrive
-along the edges moved; where those are all one value, constants equal by
-their contents included, the phi takes it and the new block gets none. It
+along the edges moved; where those are all one value, including literals
+from the module's constant pool, the phi takes it and the new block gets none. It
 counts edges, not blocks: a predecessor that branches to the header twice
 still needs a preheader or latch of its own. It
 declines where a predecessor ends in something other than `br` or `switch`,
@@ -32,13 +32,6 @@ from collections.abc import Callable, Iterable
 from graph.dominance import DominatorTree
 from llvm_analysis.loops import LoopBlocks
 from llvm_ir.basic_block import BasicBlock, Instruction
-from llvm_ir.constants import (
-    ConstantFP,
-    ConstantInt,
-    ConstantPointerNull,
-    PoisonValue,
-    UndefValue,
-)
 from llvm_ir.instructions import Alloca, Br, DbgRecord, Phi, Switch
 from llvm_ir.transform import erase_instruction, replace_all_uses_with, set_operand
 from llvm_ir.types import typ_token, typ_void
@@ -131,22 +124,9 @@ def remove_trivial_phis(phis: Iterable[Phi]) -> None:
         values = {value: value for value in phi.operands[0::2] if value is not phi}
         if len(values) != 1:
             continue
-        (value,) = values.values()
+        (value,) = values
         replace_all_uses_with(phi, value)
         erase_instruction(phi)
-
-
-def _value_key(value: Value) -> object:
-    """`value`, or for a constant of a scalar its contents: LLVM's constants
-    are unique, so its `SplitBlockPredecessors()` finds incoming `i64 0`
-    from two blocks equal and makes no phi of them."""
-    if isinstance(value, ConstantInt):
-        return (ConstantInt, value.type, value.value)
-    if isinstance(value, ConstantFP):
-        return (ConstantFP, value.type, value.bits)
-    if isinstance(value, (ConstantPointerNull, PoisonValue, UndefValue)):
-        return (type(value), value.type)
-    return value
 
 
 def _split_predecessors(
@@ -180,12 +160,12 @@ def _split_predecessors(
                 incoming += [operands[index], operands[index + 1]]
             else:
                 kept += [operands[index], operands[index + 1]]
-        values = {_value_key(value): value for value in incoming[0::2]}
+        values = dict.fromkeys(incoming[0::2])
         if len(set(incoming[1::2])) == 1:
             # Parallel edges from one block carry the same value.
             value = incoming[0]
         elif len(values) == 1:
-            (value,) = values.values()
+            (value,) = values
         else:
             merged = Phi(None, phi.type, incoming)
             merged.name = fresh_name(f"{phi.name}.merge" if phi.name else "merge")

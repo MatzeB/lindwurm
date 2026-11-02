@@ -401,15 +401,15 @@ join copy (SIBsim4's `exon_cores`), where a new phi increments once.
 
 Reuse of nearby identical instructions, LLVM's search of the six
 instructions before the insertion point in `InsertBinop`, compares
-constant operands by value: ours are not uniqued as LLVM's are, and by
-identity a constant never matches. An `add` or `mul` matches with its
+constant operands by identity: parsing and LLVM builders use the module's
+literal pool (doc/llvm_constants.md). An `add` or `mul` matches with its
 operands either way round. SCEV orders a product's operands its own way
 and finds the program's `mul %a, %n` as the value it already knows for
 the product (`ExprValueMap`). Our order can be `%n * %a`, and without the
 swap a second product and its negation went before the loop
 (test/x86/loops/lsr_commuted_product.ll). The analysis recognizes a
 `select` of its compared values as a minimum or maximum by the same
-comparison (`same_value()`), so `select (icmp sgt %x, 3), %x, 3` is
+identity comparison, so `select (icmp sgt %x, 3), %x, 3` is
 `3 smax %x` as in SCEV, not an opaque value. Casts are searched for the
 same way.
 LLVM's expander creates its truncations and extensions anew and leaves

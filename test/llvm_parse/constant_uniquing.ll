@@ -54,5 +54,18 @@ join:
   ret i64 %same
 }
 
+define ptr @indexed(ptr %base, i64 %index) {
+entry:
+  %result = getelementptr inbounds i32, ptr %base, i64 %index
+  ret ptr %result
+}
+
+define <2 x i32> @vector_uses(<2 x i32> %input) {
+entry:
+  %added = add <2 x i32> %input, <i32 3, i32 3>
+  %changed = xor <2 x i32> %added, <i32 3, i32 3>
+  ret <2 x i32> %changed
+}
+
 !values = !{!0}
 !0 = !{i64 17, i64 17}

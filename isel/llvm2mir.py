@@ -37,6 +37,7 @@ from llvm_ir.constant_bytes import constant_global_address
 from llvm_ir.constants import (
     BlockAddress,
     Constant,
+    ConstantFP,
     ConstantInt,
     PoisonValue,
     UndefValue,
@@ -463,9 +464,16 @@ class _Transfer:
         return self.operations[reference].results[-1]
 
     def value(self, source: LLVMValue) -> Value:
-        known = self.values.get(source)
-        if known is not None:
-            return known
+        # Native scalar constants have MIR CSE keys. Other LLVM literals do
+        # not choose MIR graph sharing: keep their occurrences explicit for
+        # vector lowering and other consumers, independent of LLVM allocation.
+        literal = isinstance(source, Constant) and not isinstance(
+            source, (ConstantInt, ConstantFP, GlobalValue)
+        )
+        if not literal:
+            known = self.values.get(source)
+            if known is not None:
+                return known
         if isinstance(source, BasicBlock):
             raise ValueError("block labels are CFG edges, not SSA values")
         if not isinstance(source, (Constant, InlineAsm, MetadataAsValue)):
@@ -480,7 +488,8 @@ class _Transfer:
         )
         entry.operations.insert(0, operation)
         result = operation.add_result(LLVMValueType(source.type))
-        self.values[source] = result
+        if not literal:
+            self.values[source] = result
         if source.name:
             set_value_name(result, source.name)
         if not isinstance(source, Constant):
@@ -563,7 +572,7 @@ def _phi_input(phi: Phi, source: BasicBlock, occurrence: int) -> LLVMValue:
         # on a real predecessor.  An unspecified incoming value is undefined.
         if phi.uses:
             raise ValueError("Missing incoming value for live phi")
-        return UndefValue(type=phi.type)
+        return phi.parent.parent.parent.constants.undef(phi.type)
     return matches[occurrence]
 
 

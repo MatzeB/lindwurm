@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import gc
 import weakref
+from io import StringIO
 
 from graph.dominance import compute_dominator_tree
 from llvm_analysis.recurrence import LoopRecurrences
@@ -9,6 +10,7 @@ from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.transform import erase_instruction
 from llvm_ir.types import IntegerType, typ_void
 from llvm_ir.values import Value
+from llvm_parse.parser import parse
 from llvm_transform.lsr_expand import Expander, MulNode, UnknownNode
 
 
@@ -21,7 +23,10 @@ def _no_edges(_block: BasicBlock) -> tuple[BasicBlock, ...]:
 
 
 def test_expansion_cache_retains_erased_insertion_anchors() -> None:
-    block = BasicBlock()
+    module = parse(StringIO("define void @f() { ret void }"))
+    assert module is not None
+    block = module.functions[0].basic_blocks[0]
+    erase_instruction(block.instructions[0])
     dominators = compute_dominator_tree(block, _no_edges, _no_edges)
     expander = Expander(LoopRecurrences([]), dominators, str)
     anchor = _Anchor(typ_void, [], None)

@@ -450,8 +450,15 @@ would not import. The `.t` files need bash, `cc` and grep (`grep -qw flag
   holds the encoding of its value in its own type's format rather than a
   Python `float`, and `zeroinitializer` of a scalar becomes that scalar's zero
   (`ConstantInt` 0, `ConstantPointerNull`, `ConstantFP` +0.0), so only
-  aggregates yield `ConstantAggregateZero`. Constants are not uniqued; compare
-  their contents, not their identity. `_parse_constant()` checks every constant
+  aggregates yield `ConstantAggregateZero`. Create module-owned literals with
+  `module.constants` (`llvm_ir/constant_pool.py`): equal typed scalar encodings
+  and immutable literal graphs share one Value and its combined use list.
+  Different literal spellings remain distinct. Reference-bearing expressions
+  and aggregates stay unpooled because reference resolution can mutate their
+  operands; direct constructors and temporary MIR builder payloads also have
+  no uniquing guarantee. Do not mutate pooled contents or assume identity
+  equality for those unpooled cases (doc/llvm_constants.md).
+  `_parse_constant()` checks every constant
   against the type it is expected to have, the way LLVM's
   `convertValIDToValue()` does.
 - **Generic MIR constants have native forms**: an integer is `I_IConst`

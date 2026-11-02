@@ -1,5 +1,15 @@
 # TODO
 
+## LLVM constant graphs
+
+Module-local literal uniquing covers scalar encodings, immutable aggregates
+and pure constant expressions (doc/llvm_constants.md). Reference-bearing
+expressions and aggregates remain outside the pool: forward symbol resolution
+and block-address stripping mutate their operands. Full LLVMContext-style
+uniquing for those graphs needs rekeying, recursive user replacement and
+merging when a rewrite makes two constants equivalent. Preserve literal
+spellings and symbol use lists if that work is undertaken.
+
 ## Round leads: CPython interpreter dispatch
 
 `_PyEval_EvalFrameDefault` in `cpython/unpack-list` has a shared computed-goto

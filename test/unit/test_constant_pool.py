@@ -3,6 +3,8 @@ from __future__ import annotations
 from io import StringIO
 from pathlib import Path
 
+from isel.generic_ops import I_Constant, LLVMSourceProperties
+from isel.preparation import lower_geps
 from llvm_ir.constant_pool import ConstantPool
 from llvm_ir.constants import (
     BlockAddress,
@@ -12,8 +14,14 @@ from llvm_ir.constants import (
     ConstantVector,
 )
 from llvm_ir.globals import GlobalVariable
+from llvm_ir.metadata import MDTuple, ValueAsMetadata
 from llvm_ir.module import Module
-from llvm_ir.transform import strip_definition
+from llvm_ir.transform import (
+    clear_operands,
+    replace_all_uses_with,
+    set_operand,
+    strip_definition,
+)
 from llvm_ir.types import (
     IntegerType,
     PointerType,
@@ -25,6 +33,7 @@ from llvm_ir.types import (
 from llvm_ir.values import User, Value
 from llvm_parse.parser import parse
 from test.llvm_parse.check_llvm_uses import check_uses
+from test.mir.fixtures import transfer_to_mir
 
 
 def test_scalar_literals_are_module_local_and_normalized() -> None:
@@ -166,3 +175,55 @@ def test_module_pools_do_not_share_parsed_values() -> None:
     a, b = parse(StringIO(source)), parse(StringIO(source))
     assert a is not None and b is not None
     assert _initializer(a, "x") is not _initializer(b, "x")
+
+
+def test_shared_literal_uses_survive_operand_mutation() -> None:
+    pool = ConstantPool()
+    typ = IntegerType(64)
+    one, two = pool.integer(typ, 1), pool.integer(typ, 2)
+    left, right = User(typ, [one, one]), User(typ, [one])
+    set_operand(left, 0, two)
+    check_uses([left, right])
+    clear_operands(left)
+    check_uses([left, right])
+    assert len(one.uses) == 1 and one.uses[0].user is right
+    replace_all_uses_with(one, two)
+    check_uses([left, right])
+    assert not one.uses and right.operands[0] is two
+
+
+def test_metadata_and_gep_preparation_use_module_literals() -> None:
+    path = Path(__file__).parents[1] / "llvm_parse/constant_uniquing.ll"
+    with path.open() as file:
+        module = parse(file)
+    assert module is not None
+    metadata = module.metadata_nodes[0]
+    assert isinstance(metadata, MDTuple)
+    for operand in metadata.operands:
+        assert isinstance(operand, ValueAsMetadata)
+        assert operand.value is _initializer(module, "integer_a")
+    function = next(f for f in module.functions if f.name == "indexed")
+    assert function.name == "indexed" and lower_geps(function)
+    scaled = function.basic_blocks[0].instructions[0]
+    assert scaled.operands[1] is module.constants.integer(IntegerType(64), 4)
+    check_uses(module.globals)
+
+
+def test_llvm_literal_identity_does_not_choose_mir_materialization() -> None:
+    path = Path(__file__).parents[1] / "llvm_parse/constant_uniquing.ll"
+    with path.open() as file:
+        module = parse(file)
+    assert module is not None
+    source = module.functions[-1]
+    assert source.name == "vector_uses"
+    added, changed, _ = source.basic_blocks[0].instructions
+    assert added.operands[1] is changed.operands[1]
+    function = transfer_to_mir(source)
+    definitions = [
+        operation
+        for block in function.blocks
+        for operation in block.operations
+        if operation.name is I_Constant
+        and operation.props(LLVMSourceProperties).value is added.operands[1]
+    ]
+    assert len(definitions) == 2

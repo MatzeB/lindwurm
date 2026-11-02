@@ -143,7 +143,8 @@ def _rotate(
     assert isinstance(phi_type, IntegerType)
     header = phi.parent
     first = next(inst for inst in header.instructions if not isinstance(inst, Phi))
-    current = Add(None, phi_type, phi, ConstantInt(type=phi_type, value=step))
+    constants = header.parent.parent.constants
+    current = Add(None, phi_type, phi, constants.integer(phi_type, step))
     current.name = fresh_name()
     insert_before(first, current)
 
@@ -161,16 +162,15 @@ def _rotate(
             continue
         entry_value = operands[index]
         if isinstance(entry_value, ConstantInt):
-            start: Value = ConstantInt(
-                type=phi_type,
-                value=signed_index(entry_value.value - step, phi_type.bits),
+            start: Value = constants.integer(
+                phi_type, signed_index(entry_value.value - step, phi_type.bits)
             )
         else:
             start = Add(
                 None,
                 phi_type,
                 entry_value,
-                ConstantInt(type=phi_type, value=signed_index(-step, phi_type.bits)),
+                constants.integer(phi_type, signed_index(-step, phi_type.bits)),
             )
             start.name = fresh_name()
             insert_before(block.terminator(), start)
@@ -348,7 +348,9 @@ def _count_down(candidate: _CountDown, fresh_name: Callable[[], str]) -> None:
     bits = phi_type.bits
 
     def constant(value: int) -> ConstantInt:
-        return ConstantInt(type=phi_type, value=signed_index(value, bits))
+        return phi.parent.parent.parent.constants.integer(
+            phi_type, signed_index(value, bits)
+        )
 
     def emit(instruction: Instruction, before: Instruction) -> Instruction:
         instruction.name = fresh_name()
@@ -410,8 +412,8 @@ def _count_down(candidate: _CountDown, fresh_name: Callable[[], str]) -> None:
                     None,
                     sub_type,
                     replacement,
-                    ConstantInt(
-                        type=sub_type, value=signed_index(delta, sub_type.bits)
+                    phi.parent.parent.parent.constants.integer(
+                        sub_type, signed_index(delta, sub_type.bits)
                     ),
                 ),
                 sub,

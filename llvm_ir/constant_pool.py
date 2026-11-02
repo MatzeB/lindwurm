@@ -53,8 +53,8 @@ def signed_integer(value: int, bits: int) -> int:
 
 @dataclass(slots=True)
 class ConstantPool:
-    _integers: dict[tuple[Type, int], ConstantInt] = field(default_factory=dict)
-    _bytes: dict[tuple[Type, int], ConstantByte] = field(default_factory=dict)
+    _integers: dict[tuple[int, int], ConstantInt] = field(default_factory=dict)
+    _bytes: dict[tuple[int, int], ConstantByte] = field(default_factory=dict)
     _floats: dict[tuple[Type, int], ConstantFP] = field(default_factory=dict)
     _strings: dict[tuple[Type, bytes], ConstantDataArray] = field(default_factory=dict)
     _singletons: dict[tuple[type[ConstantData], Type], ConstantData] = field(
@@ -66,7 +66,7 @@ class ConstantPool:
     def integer(self, typ: Type, value: int) -> ConstantInt:
         assert isinstance(typ, IntegerType)
         value = signed_integer(value, typ.bits)
-        key = (typ, value)
+        key = (typ.bits, value)
         result = self._integers.get(key)
         if result is None:
             result = ConstantInt(typ, value)
@@ -77,7 +77,7 @@ class ConstantPool:
     def byte(self, typ: Type, value: int) -> ConstantByte:
         assert isinstance(typ, ByteType)
         value = signed_integer(value, typ.bits)
-        key = (typ, value)
+        key = (typ.bits, value)
         result = self._bytes.get(key)
         if result is None:
             result = ConstantByte(typ, value)

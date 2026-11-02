@@ -15,7 +15,6 @@ from isel.metadata import metadata_values
 from llvm_ir.basic_block import Instruction
 from llvm_ir.constants import (
     Constant,
-    ConstantInt,
     GetElementPtrConstantExpr,
     PtrAddConstantExpr,
 )
@@ -83,6 +82,7 @@ def lower_geps(function: Function, *, scalar_only: bool = False) -> bool:
     with symbolic indices stay typed GEPs until MIR can expose their arithmetic.
     """
     data_layout = function.parent.data_layout
+    constants = function.parent.constants
     instructions = [inst for block in function for inst in block]
     plans: dict[GetElementPtr | GetElementPtrConstantExpr, GEPOffset] = {}
     visited: set[Value] = set()
@@ -141,7 +141,7 @@ def lower_geps(function: Function, *, scalar_only: bool = False) -> bool:
             result = operands[0]
             if plan.constant:
                 result = PtrAddConstantExpr(
-                    result, ConstantInt(type=plan.index_type, value=plan.constant)
+                    result, constants.integer(plan.index_type, plan.constant)
                 )
         elif any(a is not b for a, b in zip(operands, value.operands, strict=True)):
             result = copy(value)
@@ -172,7 +172,7 @@ def lower_geps(function: Function, *, scalar_only: bool = False) -> bool:
                     None,
                     plan.index_type,
                     index,
-                    ConstantInt(type=plan.index_type, value=stride),
+                    constants.integer(plan.index_type, stride),
                 )
                 # `inbounds` and `nusw` promise that scaling an index does
                 # not wrap signed, `nuw` that it does not wrap unsigned.
@@ -185,9 +185,7 @@ def lower_geps(function: Function, *, scalar_only: bool = False) -> bool:
         if plan.constant:
             base = emit(
                 instruction,
-                PtrAdd(
-                    None, base, ConstantInt(type=plan.index_type, value=plan.constant)
-                ),
+                PtrAdd(None, base, constants.integer(plan.index_type, plan.constant)),
             )
         # Only the instructions emitted for this GEP can be the new result.
         if isinstance(base, Instruction) and base is not instruction.operands[0]:

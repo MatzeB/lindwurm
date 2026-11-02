@@ -48,7 +48,8 @@ from llvm_analysis.recurrence import (
     wrap,
 )
 from llvm_ir.basic_block import BasicBlock, Instruction
-from llvm_ir.constants import Constant, ConstantFP, ConstantInt, PoisonValue
+from llvm_ir.constant_pool import ConstantPool
+from llvm_ir.constants import Constant, ConstantFP, ConstantInt
 from llvm_ir.float_format import DOUBLE, SINGLE, X87_EXTENDED, FloatFormat
 from llvm_ir.float_format import FORMATS as FLOAT_FORMATS
 from llvm_ir.float_format import encode as float_encode
@@ -570,6 +571,7 @@ class _Instance:
         manager: LoopRecurrences,
     ) -> None:
         self.loop = loop
+        self.constants = loop.header.parent.parent.constants
         self.blocks = loop.blocks
         self.preheader = preheader
         self.latch = latch
@@ -659,7 +661,7 @@ class _Instance:
     def _poison_unreachable_operands(self, use: CounterUse, dead: list[Value]) -> None:
         indices = self._unreachable_operands(use)
         for index in indices:
-            set_operand(use.user, index, PoisonValue(use.operand.type))
+            set_operand(use.user, index, self.constants.poison(use.operand.type))
         if indices:
             dead.append(use.operand)
 
@@ -771,12 +773,18 @@ class _Instance:
             insert_before(phi, shadow)
             operation = FAdd if isinstance(increment, Add) else FSub
             next_value = operation(
-                None, destination, shadow, _float_constant(fmt, destination, step.value)
+                None,
+                destination,
+                shadow,
+                _float_constant(self.constants, fmt, destination, step.value),
             )
             next_value.name = self.fresh_name("IV.S.next.")
             insert_before(increment, next_value)
             incoming = [
-                (_float_constant(fmt, destination, start), phi.operands[2 * entry + 1]),
+                (
+                    _float_constant(self.constants, fmt, destination, start),
+                    phi.operands[2 * entry + 1],
+                ),
                 (next_value, phi.operands[2 * latch + 1]),
             ]
             if entry == 1:
@@ -3080,8 +3088,8 @@ class _Instance:
             if use.kind is UseKind.ICMP_ZERO:
                 # A negated immediate on the compare's other side.
                 if compare_scaled is None:
-                    compare_scaled = ConstantInt(
-                        type=integer, value=wrap(-offset, bits)
+                    compare_scaled = self.constants.integer(
+                        integer, wrap(-offset, bits)
                     )
                 else:
                     # -scaled + offset + unfolded == 0 compares as
@@ -3089,7 +3097,7 @@ class _Instance:
                     # register here.
                     assert not operands
                     operands.append(unknown(compare_scaled))
-                    compare_scaled = ConstantInt(type=integer, value=wrap(offset, bits))
+                    compare_scaled = self.constants.integer(integer, wrap(offset, bits))
                     negated = True
             else:
                 operands.append(ConstantNode(integer, wrap(offset, bits)))
@@ -3109,7 +3117,7 @@ class _Instance:
                 assert compare_scaled is not None
                 value = expander.convert(compare_scaled, operand_type, before)
             else:
-                constant = ConstantInt(type=integer, value=wrap(-offset, bits))
+                constant = self.constants.integer(integer, wrap(-offset, bits))
                 value = expander.convert(constant, operand_type, before)
             set_operand(compare, other, value)
         return full
@@ -3484,7 +3492,7 @@ class _Instance:
             if described.is_constant() and not isinstance(phi.type, PointerType):
                 constant = self.registers.constant_value(described)
                 assert constant is not None
-                replace_all_uses_with(phi, ConstantInt(type=phi.type, value=constant))
+                replace_all_uses_with(phi, self.constants.integer(phi.type, constant))
                 continue
             original = seen.get(described)
             if original is None:
@@ -3526,9 +3534,11 @@ class _Instance:
         replace_all_uses_with(increment, original_increment)
 
 
-def _float_constant(fmt: FloatFormat, type: Type, value: int) -> ConstantFP:
+def _float_constant(
+    constants: ConstantPool, fmt: FloatFormat, type: Type, value: int
+) -> ConstantFP:
     encoded, _ = float_encode(fmt, value < 0, Fraction(abs(value)))
-    return ConstantFP(type=type, bits=encoded)
+    return constants.floating(type, encoded)
 
 
 _REMOVABLE = (
@@ -3661,18 +3671,6 @@ _INVERSE_PREDICATE = {
 }
 
 
-def _same(a: Value, b: Value) -> bool:
-    """The same value; constants are not uniqued."""
-    if a is b:
-        return True
-    return (
-        isinstance(a, ConstantInt)
-        and isinstance(b, ConstantInt)
-        and a.type == b.type
-        and a.value == b.value
-    )
-
-
 def _select_maximum(select: Select) -> tuple[bool, Value, Value] | None:
     """`select (icmp a, b), a, b` as a maximum: whether it is signed, and its
     operands with a constant first, as SCEV orders them."""
@@ -3693,9 +3691,9 @@ def _select_maximum(select: Select) -> tuple[bool, Value, Value] | None:
         Predicate.ULT: False,
         Predicate.ULE: False,
     }
-    if predicate in greater and _same(if_true, lhs) and _same(if_false, rhs):
+    if predicate in greater and if_true is lhs and if_false is rhs:
         signed = greater[predicate]
-    elif predicate in less and _same(if_true, rhs) and _same(if_false, lhs):
+    elif predicate in less and if_true is rhs and if_false is lhs:
         signed = less[predicate]
     else:
         return None
