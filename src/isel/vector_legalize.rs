@@ -1624,7 +1624,7 @@ impl Legalizer<'_> {
             assert!(!lanes);
             result = self.chunked(cx, operation, 0, &ty);
         } else if name == GenericOp::BuiltinCall && !lanes {
-            panic!("reductions of pieces are not ported");
+            result = self.reduce_pieces(cx, operation);
         } else if name == GenericOp::BuiltinCall {
             let vector = cx.call_arguments(operation)[0];
             let vector_type = cx.value_type(vector);
@@ -1946,5 +1946,83 @@ impl Legalizer<'_> {
                 cx.context.invalidate_operation(load);
             }
         }
+    }
+}
+
+/// The value reduction `kind` of `bits`-bit lanes leaves unchanged, as a signed value.
+fn identity(kind: &str, bits: u32) -> BigInt {
+    match kind {
+        "add" | "or" | "xor" | "umax" => BigInt::from(0),
+        "and" | "umin" => BigInt::from(-1),
+        "mul" => BigInt::from(1),
+        "smax" => -(BigInt::from(1) << (bits - 1)),
+        "smin" => (BigInt::from(1) << (bits - 1)) - 1,
+        other => panic!("no identity for {other}"),
+    }
+}
+
+fn reduction_op(kind: &str) -> GenericOp {
+    match kind {
+        "add" => GenericOp::Add,
+        "mul" => GenericOp::Mul,
+        "and" => GenericOp::And,
+        "or" => GenericOp::Or,
+        _ => GenericOp::Xor,
+    }
+}
+
+impl Legalizer<'_> {
+    /// A reduction of a split vector: its pieces combined lane by lane with the reduction's
+    /// operation, then the reduction of what is left, which the target reduces in one register.
+    fn reduce_pieces(&mut self, cx: Cx<'_, '_>, operation: OperationId) -> ValueId {
+        let vector = cx.call_arguments(operation)[0];
+        let vector_type = cx.value_type(vector);
+        let name = cx.callee_name(operation).unwrap_or_default();
+        let kind = name.split('.').nth(3).unwrap_or("").to_string();
+        let ty = cx.value_type(cx.result(operation));
+        let parts = self.piece_types(&vector_type);
+        let mut pieces: Vec<ValueId> = (0..parts.len()).map(|n| self.get_piece(cx, vector, n as i64)).collect();
+        let minmax = ["smax", "smin", "umax", "umin"].contains(&kind.as_str());
+        // The padding of a widened vector must not change the result: fill it with the
+        // reduction's identity.
+        let padding = parts.iter().map(lanes_if_vector).sum::<u64>() - lanes_of_vector(&vector_type);
+        if padding > 0 {
+            let last = cx.value_type(*pieces.last().unwrap());
+            let LlvmType::Integer(bits) = element_type_of(&last) else { panic!("integer lanes") };
+            let width = lanes_of_vector(&last);
+            let lane = format!("{} {}", element_type_of(&last).mir_text(), identity(&kind, bits));
+            let neutral = constant(cx, operation, Const::Text(last.clone(), format!("<{}>", vec![lane; width as usize].join(", "))));
+            let indices: Vec<Option<u64>> = (0..width).map(|i| Some(if i < width - padding { i } else { width + i })).collect();
+            let at = pieces.len() - 1;
+            pieces[at] = self.shuffle_of(cx, operation, pieces[at], neutral, &indices);
+        }
+        let first_type = cx.value_type(pieces[0]);
+        let whole: Vec<ValueId> = pieces.iter().copied().filter(|&p| cx.value_type(p) == first_type).collect();
+        let rest: Vec<ValueId> = pieces.iter().copied().filter(|&p| cx.value_type(p) != first_type).collect();
+        let mut combined = whole[0];
+        for &piece in &whole[1..] {
+            if minmax {
+                let LlvmType::Integer(bits) = element_type_of(&first_type) else { panic!("integer lanes") };
+                let call_name = format!("llvm.{kind}.v{}i{bits}", lanes_of_vector(&first_type));
+                combined = self.scalar_call(cx, operation, &call_name, &first_type, &[combined, piece], true);
+            } else {
+                combined = self.emit_value(cx, operation, reduction_op(&kind), &first_type, &[combined, piece]);
+            }
+        }
+        let mut result: Option<ValueId> = None;
+        for piece in std::iter::once(combined).chain(rest) {
+            let piece_type = cx.value_type(piece);
+            let call_name = regex_lanes(&name, lanes_of_vector(&piece_type));
+            let reduced = self.scalar_call(cx, operation, &call_name, &ty, &[piece], true);
+            result = Some(match result {
+                None => reduced,
+                Some(r) if minmax => {
+                    let LlvmType::Integer(bits) = ty else { panic!("an integer reduction") };
+                    self.scalar_call(cx, operation, &format!("llvm.{kind}.i{bits}"), &ty, &[r, reduced], false)
+                }
+                Some(r) => self.emit_value(cx, operation, reduction_op(&kind), &ty, &[r, reduced]),
+            });
+        }
+        result.expect("a reduction")
     }
 }
