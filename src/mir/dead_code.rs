@@ -13,7 +13,7 @@ pub fn has_effect(c: &Context, o: OperationId) -> bool {
             Trait::Clobbers,
         ]
         .iter()
-        .any(|t| op.has_trait(t))
+        .any(|t| c.op_has_trait(op.name, t))
     {
         return true;
     }
@@ -23,8 +23,8 @@ pub fn has_effect(c: &Context, o: OperationId) -> bool {
         {
             let ignored = match c.value(v).owner {
                 ValueProducer::Operation(o) => matches!(
-                    c.operation(o).name.name.as_str(),
-                    "arbitrary" | "frame_setup"
+                    GenericOp::from_id(c.operation(o).name),
+                    Some(GenericOp::Arbitrary | GenericOp::FrameSetup)
                 ),
                 _ => false,
             };

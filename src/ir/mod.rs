@@ -3,7 +3,7 @@
 pub mod ssa_construction;
 mod verify;
 use std::any::Any;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 use std::sync::Arc;
 pub use verify::{VerifyError, VerifyOptions};
@@ -25,6 +25,20 @@ id!(OperationId);
 id!(ValueId);
 id!(OperandId);
 id!(EdgeId);
+
+/// A packed opcode identity, local to a Context's registry. Dialects register their
+/// opcodes in a fixed order, so a dialect can map its own enum onto consecutive ids.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct OpId(u32);
+impl OpId {
+    pub fn index(self) -> usize {
+        self.0 as usize
+    }
+    /// The id the `index`-th registered opcode of a registry has.
+    pub fn from_index(index: usize) -> Self {
+        Self(u32::try_from(index).expect("opcode index fits an OpId"))
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Trait {
@@ -63,6 +77,100 @@ impl OperationName {
         self.traits.contains(t)
     }
 }
+impl Trait {
+    /// Bit of a built-in trait in an opcode's trait mask; custom traits get theirs from the
+    /// registry, after these.
+    const BUILTIN: [Trait; 7] = [
+        Trait::Terminator,
+        Trait::Keep,
+        Trait::Unscheduled,
+        Trait::NoCode,
+        Trait::Rematerializable,
+        Trait::AsCheapAsMove,
+        Trait::Clobbers,
+    ];
+}
+#[derive(Debug)]
+struct OpEntry {
+    name: OperationName,
+    traits: u64,
+}
+/// The opcodes a Context knows. An opcode is registered once per (namespace, name).
+#[derive(Debug, Default)]
+struct OpRegistry {
+    entries: Vec<OpEntry>,
+    by_name: HashMap<(Option<String>, String), OpId>,
+    custom_traits: Vec<String>,
+}
+impl OpRegistry {
+    fn trait_bit(&mut self, t: &Trait) -> u64 {
+        if let Some(index) = Trait::BUILTIN.iter().position(|known| known == t) {
+            return 1 << index;
+        }
+        let Trait::Custom(name) = t else {
+            unreachable!("every built-in trait is listed")
+        };
+        let index = match self.custom_traits.iter().position(|known| known == name) {
+            Some(index) => index,
+            None => {
+                self.custom_traits.push(name.clone());
+                self.custom_traits.len() - 1
+            }
+        };
+        let bit = Trait::BUILTIN.len() + index;
+        assert!(bit < 64, "too many custom operation traits");
+        1 << bit
+    }
+    fn trait_mask(&self, t: &Trait) -> Option<u64> {
+        if let Some(index) = Trait::BUILTIN.iter().position(|known| known == t) {
+            return Some(1 << index);
+        }
+        let Trait::Custom(name) = t else { return None };
+        let index = self.custom_traits.iter().position(|known| known == name)?;
+        Some(1 << (Trait::BUILTIN.len() + index))
+    }
+    fn register(&mut self, name: OperationName) -> OpId {
+        let key = (name.namespace.clone(), name.name.clone());
+        if let Some(&id) = self.by_name.get(&key) {
+            assert_eq!(
+                self.entries[id.index()].name.traits, name.traits,
+                "opcode {key:?} registered twice with different traits"
+            );
+            return id;
+        }
+        let traits = name.traits.iter().fold(0, |mask, t| mask | self.trait_bit(t));
+        let id = OpId::from_index(self.entries.len());
+        self.entries.push(OpEntry { name, traits });
+        self.by_name.insert(key, id);
+        id
+    }
+}
+/// What `Context::add_operation` accepts as an opcode: a registered id, or a name that is
+/// registered (or found) on use.
+pub trait IntoOp {
+    fn into_op<T, B>(self, context: &mut Context<T, B>) -> OpId;
+}
+impl IntoOp for OpId {
+    fn into_op<T, B>(self, _: &mut Context<T, B>) -> OpId {
+        self
+    }
+}
+impl IntoOp for OperationName {
+    fn into_op<T, B>(self, context: &mut Context<T, B>) -> OpId {
+        context.register(self)
+    }
+}
+impl IntoOp for &OperationName {
+    fn into_op<T, B>(self, context: &mut Context<T, B>) -> OpId {
+        context.register(self.clone())
+    }
+}
+impl IntoOp for Arc<OperationName> {
+    fn into_op<T, B>(self, context: &mut Context<T, B>) -> OpId {
+        context.register((*self).clone())
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ValueProducer {
     Block(BlockId),
@@ -93,10 +201,11 @@ pub struct Operand {
     pub number: usize,
     pub value: Option<ValueId>,
 }
-/// Fixed-layout instruction. Its shared opcode describes its identity/traits;
-/// its owned property box may contain a different concrete type for each opcode.
+/// Fixed-layout instruction. Its opcode id selects a registry entry holding its
+/// identity and traits; its owned property box may contain a different concrete type for
+/// each opcode.
 pub struct Operation {
-    pub name: Arc<OperationName>,
+    pub name: OpId,
     properties: Box<dyn Any>,
     pub block: Option<BlockId>,
     operands: Vec<OperandId>,
@@ -123,9 +232,6 @@ impl Operation {
     }
     pub fn results(&self) -> &[ValueId] {
         &self.results
-    }
-    pub fn has_trait(&self, t: &Trait) -> bool {
-        self.name.has_trait(t)
     }
 }
 #[derive(Debug)]
@@ -185,6 +291,7 @@ impl Region {
 /// Removed objects retain their IDs as tombstones. Arena memory is released with the Context.
 #[derive(Debug)]
 pub struct Context<T, B = ()> {
+    ops: OpRegistry,
     regions: Vec<Region>,
     block_data: Vec<Block<B>>,
     operations: Vec<Option<Operation>>,
@@ -200,6 +307,7 @@ impl<T, B> Default for Context<T, B> {
 impl<T, B> Context<T, B> {
     pub fn new() -> Self {
         Self {
+            ops: OpRegistry::default(),
             regions: Vec::new(),
             block_data: Vec::new(),
             operations: Vec::new(),
@@ -247,8 +355,41 @@ impl<T, B> Context<T, B> {
             .properties
             .downcast_mut()
     }
-    pub fn set_operation_name(&mut self, id: OperationId, name: impl Into<Arc<OperationName>>) {
-        self.operations[id.0].as_mut().unwrap().name = name.into();
+    pub fn set_operation_name(&mut self, id: OperationId, name: impl IntoOp) {
+        let name = name.into_op(self);
+        self.operations[id.0].as_mut().unwrap().name = name;
+    }
+    /// Register an opcode, or find it if its (namespace, name) is known. Dialects register
+    /// theirs in a fixed order to give them stable ids.
+    pub fn register(&mut self, name: OperationName) -> OpId {
+        self.ops.register(name)
+    }
+    pub fn lookup_op(&self, namespace: Option<&str>, name: &str) -> Option<OpId> {
+        self.ops
+            .by_name
+            .get(&(namespace.map(str::to_owned), name.to_owned()))
+            .copied()
+    }
+    pub fn registered_ops(&self) -> usize {
+        self.ops.entries.len()
+    }
+    pub fn op_name(&self, id: OpId) -> &OperationName {
+        &self.ops.entries[id.index()].name
+    }
+    pub fn op_has_trait(&self, id: OpId, t: &Trait) -> bool {
+        self.ops
+            .trait_mask(t)
+            .is_some_and(|mask| self.ops.entries[id.index()].traits & mask != 0)
+    }
+    /// The opcode of an operation.
+    pub fn opcode(&self, op: OperationId) -> OpId {
+        self.operation(op).name
+    }
+    pub fn operation_name(&self, op: OperationId) -> &OperationName {
+        self.op_name(self.opcode(op))
+    }
+    pub fn has_trait(&self, op: OperationId, t: &Trait) -> bool {
+        self.op_has_trait(self.opcode(op), t)
     }
     pub fn set_properties<P: Any>(&mut self, id: OperationId, properties: P) {
         self.operations[id.0].as_mut().unwrap().properties = Box::new(properties);
@@ -322,12 +463,13 @@ impl<T, B> Context<T, B> {
     pub fn add_operation<P: Any>(
         &mut self,
         block: BlockId,
-        name: impl Into<Arc<OperationName>>,
+        name: impl IntoOp,
         properties: P,
     ) -> OperationId {
+        let name = name.into_op(self);
         let id = OperationId(self.operations.len());
         self.operations.push(Some(Operation {
-            name: name.into(),
+            name,
             properties: Box::new(properties),
             block: Some(block),
             operands: Vec::new(),

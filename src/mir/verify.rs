@@ -98,10 +98,11 @@ impl MIFunction {
             }
             for &o in block.operations() {
                 let op = c.operation(o);
-                let ctx = format!("{ctx}, g.{}", op.name.name);
-                if op.name.namespace.as_deref() != Some("generic") {
+                let ctx = format!("{ctx}, g.{}", c.op_name(op.name).name);
+                let Some(generic_op) = GenericOp::from_id(op.name) else {
                     report(&mut errors, &ctx, "only generic operations are supported");
-                }
+                    continue;
+                };
                 let Some(p) = op.properties::<OperationProperties>() else {
                     report(
                         &mut errors,
@@ -129,7 +130,7 @@ impl MIFunction {
                     }
                 }
                 if let Some(probs) = &p.successor_probabilities {
-                    if !op.has_trait(&Trait::Terminator) || probs.len() != block.outgoing().len() {
+                    if !generic_op.is_terminator() || probs.len() != block.outgoing().len() {
                         report(
                             &mut errors,
                             &ctx,
@@ -158,8 +159,8 @@ impl MIFunction {
                 };
                 let outputs: Vec<_> = op.results().iter().map(|&v| &c.value(v).ty).collect();
                 let edges = block.outgoing().len();
-                match op.name.name.as_str() {
-                    "br" => {
+                match generic_op {
+                    GenericOp::Br => {
                         if !outputs.is_empty()
                             || !((inputs.is_empty() && edges == 1)
                                 || (inputs.len() == 1 && edges == 2))
@@ -178,7 +179,7 @@ impl MIFunction {
                             );
                         }
                     }
-                    "return" => {
+                    GenericOp::Return => {
                         if !inputs.is_empty() || !outputs.is_empty() || edges != 1 {
                             report(
                                 &mut errors,
@@ -198,16 +199,31 @@ impl MIFunction {
                             );
                         }
                     }
-                    "unreachable" if (!inputs.is_empty() || !outputs.is_empty() || edges != 0) => {
+                    GenericOp::Unreachable if (!inputs.is_empty() || !outputs.is_empty() || edges != 0) => {
                         report(
                             &mut errors,
                             &ctx,
                             "unreachable cannot have inputs, results or successors",
                         );
                     }
-                    "add" | "sub" | "mul" | "udiv" | "sdiv" | "urem" | "srem" | "shl" | "lshr"
-                    | "ashr" | "and" | "or" | "xor" | "fadd" | "fsub" | "fmul" | "fdiv"
-                    | "frem"
+                    GenericOp::Add
+                    | GenericOp::Sub
+                    | GenericOp::Mul
+                    | GenericOp::Udiv
+                    | GenericOp::Sdiv
+                    | GenericOp::Urem
+                    | GenericOp::Srem
+                    | GenericOp::Shl
+                    | GenericOp::Lshr
+                    | GenericOp::Ashr
+                    | GenericOp::And
+                    | GenericOp::Or
+                    | GenericOp::Xor
+                    | GenericOp::Fadd
+                    | GenericOp::Fsub
+                    | GenericOp::Fmul
+                    | GenericOp::Fdiv
+                    | GenericOp::Frem
                         if (inputs.len() != 2
                             || outputs.len() != 1
                             || inputs[0] != inputs[1]
@@ -219,7 +235,7 @@ impl MIFunction {
                             "binary operation requires two operands and one result of the same type",
                         );
                     }
-                    "icmp" | "fcmp" => {
+                    GenericOp::Icmp | GenericOp::Fcmp => {
                         if inputs.len() != 2
                             || outputs.len() != 1
                             || inputs[0] != inputs[1]
@@ -239,7 +255,7 @@ impl MIFunction {
                             );
                         }
                     }
-                    "select"
+                    GenericOp::Select
                         if (inputs.len() != 3
                             || outputs.len() != 1
                             || !boolean_type(inputs[0])
@@ -252,7 +268,11 @@ impl MIFunction {
                             "select requires an i1 condition and two values matching its result type",
                         );
                     }
-                    "iconst" | "fconst" | "constant" | "global" | "thread_local" => {
+                    GenericOp::Iconst
+                    | GenericOp::Fconst
+                    | GenericOp::Constant
+                    | GenericOp::Global
+                    | GenericOp::ThreadLocal => {
                         if !inputs.is_empty() || outputs.len() != 1 || p.payload.is_none() {
                             report(
                                 &mut errors,
@@ -260,13 +280,13 @@ impl MIFunction {
                                 "constant/global requires a payload, one result and no operands",
                             );
                         }
-                        if op.name.name == "iconst"
+                        if generic_op == GenericOp::Iconst
                             && !matches!(&p.payload,Some(DataValue::Number(s)) if integer_literal(s))
                         {
                             report(&mut errors, &ctx, "iconst payload must be an integer");
                         }
                     }
-                    "undef" | "poison" | "arbitrary"
+                    GenericOp::Undef | GenericOp::Poison | GenericOp::Arbitrary
                         if (!inputs.is_empty() || outputs.len() != 1 || p.payload.is_some()) =>
                     {
                         report(
@@ -275,7 +295,7 @@ impl MIFunction {
                             "undefined/arbitrary value requires one result, no operands and no payload",
                         );
                     }
-                    "state_join"
+                    GenericOp::StateJoin
                         if (inputs.is_empty()
                             || inputs.iter().any(|t| **t != Type::State)
                             || outputs != vec![&Type::State]) =>
@@ -286,7 +306,7 @@ impl MIFunction {
                             "state_join requires state inputs and one state result",
                         );
                     }
-                    "frame_setup"
+                    GenericOp::FrameSetup
                         if (inputs != vec![&Type::State] || outputs != vec![&Type::State]) =>
                     {
                         report(

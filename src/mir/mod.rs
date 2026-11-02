@@ -1,17 +1,18 @@
 //! Target-neutral machine IR on the shared Context, with llparse `.mi` text support.
 pub mod dead_code;
+pub mod generic;
 mod parse;
 mod print;
 mod scan;
 mod verify;
 use crate::ir::{
-    self, BlockId, OperandId, OperandOwner, OperationId, OperationName, RegionId, Trait, ValueId,
+    self, BlockId, OperandId, OperandOwner, OperationId, RegionId, Trait, ValueId,
 };
+pub use generic::GenericOp;
 pub use parse::{ParseError, parse_file};
 pub use print::{print_file, print_function};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::sync::{Arc, OnceLock};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Type {
@@ -94,6 +95,12 @@ impl Default for BlockProperties {
     }
 }
 pub type Context = ir::Context<Type, BlockProperties>;
+/// A context whose first registered opcodes are the generic dialect's.
+pub fn new_context() -> Context {
+    let mut context = Context::new();
+    generic::register_generic_ops(&mut context);
+    context
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MIRTarget {
@@ -205,7 +212,7 @@ impl Module {
     pub fn new(target: MIRTarget) -> Self {
         Self {
             target,
-            context: Context::new(),
+            context: new_context(),
             functions: Vec::new(),
         }
     }
@@ -214,50 +221,6 @@ impl fmt::Display for Module {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&print_file(self))
     }
-}
-
-/// The current generic spellings. Semantic checks cover the core scalar/CFG subset;
-/// the remaining operations retain attributes but do not perform instruction selection.
-pub fn generic_operation(name: &str) -> Option<Arc<OperationName>> {
-    const NAMES: &str = "alloca return unreachable br switch jump_table bit_test bswap load store atomic_cmp_xchg atomic_rmw fence dbg_record call invoke call_br landing_pad resume indirect_br catch_switch catch_pad cleanup_pad catch_ret cleanup_ret gep ptr_add extract_element insert_element shuffle_vector select icmp fcmp fneg freeze va_arg extract_value insert_value trunc sext zext fptrunc fpext uitofp sitofp fptoui fptosi inttoptr ptrtoint ptrtoaddr bitcast addr_space_cast add sub fadd fsub mul fmul udiv sdiv fdiv urem srem frem shl lshr ashr and or xor undef poison iconst fconst constant global thread_local inline_asm metadata_as_value arbitrary state_join frame_setup";
-    static NAMES_BY_SPELLING: OnceLock<BTreeMap<&'static str, Arc<OperationName>>> =
-        OnceLock::new();
-    NAMES_BY_SPELLING
-        .get_or_init(|| {
-            NAMES
-                .split_whitespace()
-                .map(|name| {
-                    let mut op = OperationName::new(name).in_namespace("generic");
-                    if [
-                        "return",
-                        "unreachable",
-                        "br",
-                        "switch",
-                        "jump_table",
-                        "invoke",
-                        "call_br",
-                        "resume",
-                        "indirect_br",
-                        "catch_switch",
-                        "catch_ret",
-                        "cleanup_ret",
-                    ]
-                    .contains(&name)
-                    {
-                        op = op.with_trait(Trait::Terminator);
-                    }
-                    if name == "frame_setup" {
-                        op = op.with_trait(Trait::Keep).with_trait(Trait::Unscheduled);
-                    }
-                    if name == "state_join" {
-                        op = op.with_trait(Trait::NoCode);
-                    }
-                    (name, Arc::new(op))
-                })
-                .collect()
-        })
-        .get(name)
-        .cloned()
 }
 
 pub fn add_mi_operand(
@@ -291,16 +254,15 @@ pub fn remove_mi_operands(context: &mut Context, op: OperationId, start: usize, 
 pub fn new_mi_operation(
     context: &mut Context,
     block: BlockId,
-    name: impl Into<Arc<OperationName>>,
+    name: GenericOp,
     properties: OperationProperties,
 ) -> OperationId {
-    let name = name.into();
     let before = context
         .block(block)
         .terminator()
-        .filter(|&o| context.operation(o).has_trait(&Trait::Terminator));
-    let terminates = name.has_trait(&Trait::Terminator);
-    let op = context.add_operation(block, name, properties);
+        .filter(|&o| context.has_trait(o, &Trait::Terminator));
+    let terminates = name.is_terminator();
+    let op = context.add_operation(block, name.id(), properties);
     if before.is_some() && !terminates {
         let index = context.block(block).operations().len() - 2;
         context.move_operation(op, block, index);

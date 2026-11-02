@@ -17,7 +17,7 @@ fn operation(
 ) -> Vec<ValueId> {
     let o = c.add_operation(
         b,
-        mir::generic_operation(name).unwrap(),
+        mir::GenericOp::from_spelling(name).unwrap().id(),
         OperationProperties {
             payload,
             ..Default::default()

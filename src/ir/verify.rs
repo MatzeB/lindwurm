@@ -68,12 +68,12 @@ impl<T, B> Context<T, B> {
             }
             for (oi, &o) in block.operations.iter().enumerate() {
                 let op = self.operation(o);
-                let ctx = format!("{ctx}, operation {}", op.name.name);
+                let ctx = format!("{ctx}, operation {}", self.op_name(op.name).name);
                 positions.insert(o, oi);
                 if op.block != Some(b) {
                     error(&mut errors, &ctx, "bad operation block link");
                 }
-                if op.has_trait(&Trait::Terminator) != (oi + 1 == block.operations.len()) {
+                if self.op_has_trait(op.name, &Trait::Terminator) != (oi + 1 == block.operations.len()) {
                     error(
                         &mut errors,
                         &ctx,

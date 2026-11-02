@@ -220,3 +220,23 @@ fn lazy_ssa_retains_a_real_merge() {
     assert_eq!(c.operand(c.edge(b).operands()[0]).value, Some(y));
     assert!(c.verify_region(r, VerifyOptions::default()).is_empty());
 }
+
+#[test]
+fn opcodes_are_registered_once_with_a_trait_mask() {
+    let mut c = Context::<(), ()>::new();
+    let jump = c.register(terminator());
+    let custom = c.register(
+        OperationName::new("special").with_trait(Trait::Custom("MI_CLOBBERS".into())),
+    );
+    assert_eq!(c.register(terminator()), jump);
+    assert_ne!(jump, custom);
+    assert_eq!(c.registered_ops(), 2);
+    assert_eq!(c.lookup_op(None, "jump"), Some(jump));
+    assert_eq!(c.lookup_op(Some("x"), "jump"), None);
+    assert_eq!(c.op_name(custom).name, "special");
+    assert!(c.op_has_trait(jump, &Trait::Terminator));
+    assert!(!c.op_has_trait(jump, &Trait::Keep));
+    assert!(c.op_has_trait(custom, &Trait::Custom("MI_CLOBBERS".into())));
+    assert!(!c.op_has_trait(jump, &Trait::Custom("MI_CLOBBERS".into())));
+    assert!(!c.op_has_trait(custom, &Trait::Custom("unknown".into())));
+}

@@ -403,8 +403,9 @@ impl<'a> Parser<'a> {
         if self.aliases.get(alias).map(String::as_str) != Some("generic") {
             return Err(self.error(format!("unknown or unsupported dialect alias '{alias}'")));
         }
-        let name = generic_operation(mnemonic)
-            .ok_or_else(|| self.error(format!("unknown generic operation '{mnemonic}'")))?;
+        let name = GenericOp::from_spelling(mnemonic)
+            .ok_or_else(|| self.error(format!("unknown generic operation '{mnemonic}'")))?
+            .id();
         let properties = self.attributes()?;
         let op = self.module.context.add_operation(block, name, properties);
         for (name, ty) in results {
@@ -519,12 +520,7 @@ impl<'a> Parser<'a> {
                 .context
                 .block(block)
                 .terminator()
-                .is_some_and(|o| {
-                    self.module
-                        .context
-                        .operation(o)
-                        .has_trait(&Trait::Terminator)
-                });
+                .is_some_and(|o| self.module.context.has_trait(o, &Trait::Terminator));
             if self.is('>') {
                 if !terminated {
                     return Err(self.error("edge must follow a terminator"));

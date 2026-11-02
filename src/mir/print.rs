@@ -116,7 +116,7 @@ pub fn print_function(context: &Context, function: &MIFunction) -> String {
                     .join(", ");
                 write!(out, "{results} = ").unwrap();
             }
-            write!(out, "g.{}", op.name.name).unwrap();
+            write!(out, "g.{}", context.op_name(op.name).name).unwrap();
             let p = op
                 .properties::<OperationProperties>()
                 .expect("MIR operation properties");
