@@ -1,12 +1,12 @@
 {
-  "python_revision": "af583f584cd339bab94fe36ddfd19d3b73b85670",
+  "python_revision": "3b9f1be0d80153c399ab7f70d6b7be83a5df626f",
   "inputs": {
-    "llvm_analysis/recurrence.py": "f12491d352f608bcd26a4e7ce1699cab073b7f0f643d55545e20539baa8b1294",
+    "llvm_analysis/recurrence.py": "371148788c8639490ea4ad0141fc189bd45478b844a96fa4b6fe6f8c1e04a004",
     "llvm_analysis/loops.py": "97c91bce31e8a590ec2886b32e2e65c1755fe5d7ebc59c1090a4ee17edad07b7",
-    "isel/preparation.py": "d3bde8ff0ecea3e15c89bd314b892b9ccf7ff8427f03ffc818285f4ff133e41c",
-    "isel/strength_reduction.py": "f9b77195a6f1d88205d8e23538d4df293b178d7ba1f2c2b175d3b271ed069e7e",
-    "isel/lsr_formula.py": "8679a6a4b617cc1caf67eb1db77eeae6aabfdf8975f7aa5c8823605cf3c7cce0",
-    "x86/strength_reduction.py": "3cdf809b17f5565d4f3dfc6fff93c55539ccfd482d0f74031a69f3b6a049c7c8"
+    "isel/preparation.py": "ff5a5f1d93dcdbac8e4807b605ec59e8e944f8955ae72ebedac8f081930ab5ab",
+    "llvm_transform/strength_reduction.py": "ccdfc59edfd11c37385a75bef3b9b347397bcf0e07312931f1fb563ea751b429",
+    "llvm_transform/lsr_formula.py": "d1c20069e6c6f490d478ed5b359815a62264a3769ab8f8aeef9d99a2f8b93e0d",
+    "x86/strength_reduction.py": "e571902bbe4553471fb49e64ff9f965295ea8fcd22d20172b5afe555ec1ce1a1"
   },
   "fixtures": {
     "recurrence_expressions.ll": "1e0734a3ec65a37976e59bd92333a4ab515df53e819efc0fe7c77f61c0e1785b",
@@ -27,10 +27,10 @@
     "lsr_widening.ll": "59fba9b67fbbd7714f7df44e5b104d6c42dd72e318d859ee802cb7dffd2c8472",
     "lsr_cross_use.ll": "40032d66af68df46099626397d4142b0f91b2b37a923b91fd98663822ee71745"
   },
-  "observations": 6535,
+  "observations": 6520,
   "uses": 0,
   "loops": 50,
-  "output_sha256": "cca749590542b0eb72e019976520f83443f08aef9bb7b1787991732d6c6e7755",
+  "output_sha256": "73eee2e2a25aa3d317c5c2f0ac82359d7eedda6f8eb345e5cd956e9d54f6fa10",
   "slot_role_refinements": [
     {
       "key": [
@@ -83,8 +83,8 @@
     "widen",
     "cross_use_offset"
   ],
-  "final_formulas": 959,
-  "candidate_observations": 4995,
-  "tracker_observations": 632,
+  "final_formulas": 957,
+  "candidate_observations": 4982,
+  "tracker_observations": 630,
   "factor_inputs": "Actual _collect_interesting_types_and_factors plus EQ/NE negated factors from initial use classification."
 }

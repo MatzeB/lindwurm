@@ -346,16 +346,14 @@ impl<P: StrengthReductionPolicy> Generator<'_, '_, P> {
             }
         }
         let offset = group.min_offset;
-        let Some(expression) = base.reconstruct(self.analysis, self.header, bits)? else {
-            return Ok(());
-        };
-        let complete =
-            Registers::new(self.analysis, self.header)?.add_constant(&expression, offset)?;
+
         let fits = |value: i64| {
             let limit = BigInt::from(1) << (bits - 1);
             let value = BigInt::from(value);
             value >= -&limit && value < limit
         };
+        let group_min = group.min_offset;
+        let flagged = Registers::new(self.analysis, self.header)?.no_signed_wrap()?;
         for &factor in factors {
             if factor == 0 || !fits(factor) {
                 continue;
@@ -374,39 +372,45 @@ impl<P: StrengthReductionPolicy> Generator<'_, '_, P> {
             else {
                 continue;
             };
-            // Python (and LLVM's exact-division round trip) never scales an
-            // opaque value by anything but -1.
-            if factor != -1 {
-                let mut opaque = false;
-                for register in base.registers() {
-                    opaque |= Registers::new(self.analysis, self.header)?
-                        .unknown_value(register)?
-                        .is_some();
-                }
-                if opaque {
-                    continue;
+            // Python's proofs, register by register.
+            if !Registers::new(self.analysis, self.header)?.scaled_sum_fits(
+                base,
+                group_min,
+                factor,
+            )? {
+                continue;
+            }
+            let mut scaled_bases = Vec::new();
+            let mut ok = true;
+            for register in &base.base_regs {
+                match Registers::new(self.analysis, self.header)?
+                    .scalable_compare(register, factor, &flagged)?
+                {
+                    Some(scaled) => scaled_bases.push(scaled),
+                    None => {
+                        ok = false;
+                        break;
+                    }
                 }
             }
-            // Prove the entire comparison, not its registers individually.
-            // Independent nonwrapping products may still wrap when summed.
-            if Registers::new(self.analysis, self.header)?
-                .scale_for_zero_compare(&complete, factor)?
-                .is_none()
-            {
+            let mut scaled_register = None;
+            if ok && let Some(scaled) = &base.scaled {
+                match Registers::new(self.analysis, self.header)?
+                    .scalable_compare(&scaled.register, factor, &flagged)?
+                {
+                    Some(register) => scaled_register = Some(register),
+                    None => ok = false,
+                }
+            }
+            if !ok {
                 continue;
             }
             let mut formula = base.clone();
             formula.base_offset = base_offset.wrapping_add(scaled_offset).wrapping_sub(offset);
             formula.unfolded_offset = unfolded_offset;
-            for register in &mut formula.base_regs {
-                *register = Registers::new(self.analysis, self.header)?
-                    .multiply(register, factor)?
-                    .expect("integer registers checked above");
-            }
-            if let Some(scaled) = &mut formula.scaled {
-                scaled.register = Registers::new(self.analysis, self.header)?
-                    .multiply(&scaled.register, factor)?
-                    .expect("integer registers checked above");
+            formula.base_regs = scaled_bases;
+            if let (Some(scaled), Some(register)) = (&mut formula.scaled, scaled_register) {
+                scaled.register = register;
             }
             formula.canonicalize();
             if self.legal(&formula)? {

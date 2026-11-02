@@ -23,7 +23,7 @@ def generate(python_root, extensions=False, refinements=None):
     from llvm_ir.data_layout import DataLayout
     from llvm_parse.parser import parse
     from isel.preparation import lower_geps
-    from isel.lsr_formula import Registers
+    from llvm_transform.lsr_formula import Registers
     from llvm_print.print import print_context,print_type
     from x86.emit_data import DEFAULT_DATA_LAYOUT
     lines=[]
@@ -35,7 +35,7 @@ def generate(python_root, extensions=False, refinements=None):
         for function in module.functions:
             if not function.basic_blocks:continue
             original={v.name for v in [*function.arguments,*(i for b in function for i in b)] if v.name is not None}
-            lower_geps(function,DataLayout(module.data_layout or DEFAULT_DATA_LAYOUT),scalar_only=True)
+            lower_geps(function,scalar_only=True)
             loops=function_loops(function)
             manager=LoopRecurrences(loops)
             def encode(form):
@@ -90,7 +90,7 @@ def generate(python_root, extensions=False, refinements=None):
                     for index,part in enumerate(parts):lines.append("\t".join([*prefix,"part",str(index),*register(part)]))
                     for divisor in [0,1,-1,2,-2,3,8]:lines.append("\t".join([*prefix,"divide",str(divisor),*register(registers.exact_divide(expression,divisor))]))
     text="\n".join(lines)+"\n"
-    inputs=["isel/lsr_formula.py","llvm_analysis/recurrence.py","llvm_analysis/loops.py","isel/preparation.py"]
+    inputs=["llvm_transform/lsr_formula.py","llvm_analysis/recurrence.py","llvm_analysis/loops.py","isel/preparation.py"]
     manifest=dict(python_revision=subprocess.check_output(["git","-C",str(python_root),"rev-parse","HEAD"],text=True).strip(),inputs={f:hashlib.sha256((python_root/f).read_bytes()).hexdigest() for f in inputs},fixtures=hashes,observations=len(lines),descriptions=sum(r.split("\t")[4]=="summary" for r in lines),output_sha256=hashlib.sha256(text.encode()).hexdigest())
     if extensions:
         manifest["descriptions"]=len({tuple(r.split("\t")[:4]) for r in lines})

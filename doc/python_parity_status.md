@@ -2,7 +2,7 @@
 
 State: Python `3b9f1be0` (`main`, includes the fixes of `claude2_lsr_bugs.md`),
 Rust `rusty`. Run `scripts/compare_x86_strength_reduce.py --ignore-local-names`
-over `~/dev/llparse/test/**/*.ll`: **485 of 502 files match** (up from 335 of
+over `~/dev/llparse/test/**/*.ll`: **485 of 502 files match** (489 against Python with `~/lsr_python_fixes.patch` applied) (up from 335 of
 476 when the sweep started). Ignored Rust tests that pinned Rust-only behaviour
 carry `#[ignore = "..."]` with the reason.
 
@@ -39,36 +39,30 @@ Parser-only, where Rust is stricter or follows LLVM (no LSR involved):
 `x86/address/gep_symbolic.ll`, `x86/frame_layout/lifetime_coloring.ll`,
 `unit/inputs/bench_{exec_fail,exec_image,processes,tail}.ll`.
 
-Remaining differences, each with a verdict. The Python verdicts were checked by
-patching a scratch copy of Python (`~/lsr_python_fixes.patch`) and running
-`scripts/compare_x86_strength_reduce.py --python-root <copy>`:
+Remaining differences, each with a verdict. The four files that differ only by a
+Python defect match when Python carries `~/lsr_python_fixes.patch`; checked over the
+whole `test/` suite with `scripts/compare_x86_strength_reduce.py --python-root <copy>`
+(485 files match unpatched Python, 489 patched, no file lost):
 
-- `inputs/heapsort.ll`: **Python should change** (confirmed). With `_min_max` comparing
-  constants by value (`llvm_analysis/recurrence.py`) and `Select` added to the removable
-  instructions, plus a function-wide `_delete_dead` after the rewrite, Python's output
-  equals Rust's, for this file and for a reduced loop with a `zext(smax(n + 1, 3))` bound.
-  Before the patch Python kept the original `add nuw` chain because it did not see the
-  `smax`, and left the dead `add` of the outer loop.
-- `x86/vector/odd_casts_check.ll`: **Python should change** (confirmed). Making
-  `_scan()` in `lsr_expand.py` try the swapped operands of `Add` and `Mul` makes Python
-  reuse the program's `mul` and `sub` as Rust does; the file then matches.
-- `x86/loops/lsr_epilogue_resume.ll`, two separate causes:
-  - the `ymm` loop: **Python differs from LLVM 23 and Rust** (confirmed). Python's
-    `_fits_over_loop` proves from the trip count that `32 * zext(... /u 8)` fits, so it
-    scales the exit compare by 4 and uses byte-stride counters `{0,+,32}`. With that
-    proof disabled in the scratch copy Python picks the element counters Rust and LLVM
-    pick. Whether the extra proof is wanted is Python's call; the output is shorter
-    (no `shl` per iteration) but unlike LLVM's.
-  - the outer recurrence `{99,+,-1}<outer>`: fixed in Rust. Python builds a new phi
-    because `remember_tested` skips every node containing a recurrence, an enclosing
-    loop's included; Rust now does the same.
-  - the `xmm` loop: **Rust is wrong**, cause not found. Both sides keep formula lists of
-    the same sizes and Rust rates its own pick at (insns 1, regs 4, setup 12) against
-    Python's (1, 3, setup 5) from the same candidates, and LLVM 23 keeps the element
-    counter like Python. Python's pick is `reg(4 * zext(...)) + -1*reg({%s,+,4})`,
-    `reg(%colk) + 4*reg({%s,+,4})` and `reg(@a + {4,+,804}<outer>) + 4*reg({%s,+,4})`
-    (the outer phi exists, so it is free). Rust's store-use filter keeps a `+4` offset
-    variant (`#52`) and drops the equivalent plain one (`#42`) that Python's best needs.
+- `inputs/heapsort.ll`: **Python should change.** `_min_max` compares constants by
+  identity, so `select (icmp sgt x, 3), x, 3` is not an `smax`, and Python leaves the
+  dead `add` of the outer loop. Patched: matches.
+- `x86/vector/odd_casts_check.ll`: **Python should change.** `_scan()` only matches the
+  same operand order for `mul`. Patched (`Mul` only; extending it to `Add` changes the
+  operand order of two more files): matches.
+- `x86/loops/lsr_epilogue_resume.ll`: **Python should change.** Rust's output equals
+  Python's except for `%n4 = and %rem, -4`, which Python leaves dead after the rewrite
+  (the same dead-instruction defect as heapsort). Patched: matches. Three Rust-side causes
+  were fixed on the way: the outer `{99,+,-1}` phi (Python's `remember_tested` skips every
+  node with a recurrence), `CollectSubexprs` depth (Python deepens one level per add
+  with several operands and keeps `@a + 4` whole at depth 2; the port split it, which
+  hid the `reg(@a + {4,+,804}) + 4*reg({%s,+,4})` formula the best solution needs), and the
+  compare-scale proofs (now Python's per-register `_scalable_compare`, `_scaled_sum_fits`,
+  `_loop_range` and the `nsw` address rule instead of one proof for the whole sum).
+- `x86/memory/out_of_bounds_store.ll`: **Python should change** (dead preheader phi).
+  Patched: matches.
+- `llvm_parse/misc_instructions.ll` (`#42`), `x86/emit/global_data.ll` (constant folding):
+  Python-side leniency, documented in `~/lsr_python_bugs.md`.
 
 Python-side improvements found on the way are collected in
 `~/python_improvements.md`.

@@ -2165,12 +2165,11 @@ recurrence_enclosing.ll	three_levels	middle	scaled	divide	2	-
 recurrence_enclosing.ll	three_levels	middle	scaled	divide	-2	-
 recurrence_enclosing.ll	three_levels	middle	scaled	divide	3	-
 recurrence_enclosing.ll	three_levels	middle	scaled	divide	8	-
-recurrence_enclosing.ll	three_levels	middle	address	summary	false	-	-	-	5
-recurrence_enclosing.ll	three_levels	middle	address	part	0	i64	-	64:3:	64:0:
-recurrence_enclosing.ll	three_levels	middle	address	part	1	ptr	base	64:0:	64:0:
-recurrence_enclosing.ll	three_levels	middle	address	part	2	i64	-	64:0:router(64:0:;64:18:)=1	64:0:
-recurrence_enclosing.ll	three_levels	middle	address	part	3	i64	-	64:0:k=1	64:0:
-recurrence_enclosing.ll	three_levels	middle	address	part	4	i64	-	64:0:	64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	address	summary	false	-	-	-	4
+recurrence_enclosing.ll	three_levels	middle	address	part	0	ptr	base	64:3:	64:0:
+recurrence_enclosing.ll	three_levels	middle	address	part	1	i64	-	64:0:router(64:0:;64:18:)=1	64:0:
+recurrence_enclosing.ll	three_levels	middle	address	part	2	i64	-	64:0:k=1	64:0:
+recurrence_enclosing.ll	three_levels	middle	address	part	3	i64	-	64:0:	64:8:stride=1
 recurrence_enclosing.ll	three_levels	middle	address	divide	0	-
 recurrence_enclosing.ll	three_levels	middle	address	divide	1	ptr	base	64:0:k=1;router(64:3:;64:18:)=1	64:8:stride=1
 recurrence_enclosing.ll	three_levels	middle	address	divide	-1	-
@@ -2367,12 +2366,11 @@ recurrence_enclosing.ll	three_levels	inner	scaled	divide	2	-
 recurrence_enclosing.ll	three_levels	inner	scaled	divide	-2	-
 recurrence_enclosing.ll	three_levels	inner	scaled	divide	3	-
 recurrence_enclosing.ll	three_levels	inner	scaled	divide	8	-
-recurrence_enclosing.ll	three_levels	inner	address	summary	false	-	-	-	5
-recurrence_enclosing.ll	three_levels	inner	address	part	0	i64	-	64:3:	64:0:
-recurrence_enclosing.ll	three_levels	inner	address	part	1	ptr	base	64:0:	64:0:
-recurrence_enclosing.ll	three_levels	inner	address	part	2	i64	-	64:0:router(64:0:;64:18:)=1	64:0:
-recurrence_enclosing.ll	three_levels	inner	address	part	3	i64	-	64:0:rmiddle(64:0:;64:8:stride=1)=1	64:0:
-recurrence_enclosing.ll	three_levels	inner	address	part	4	i64	-	64:0:	64:1:
+recurrence_enclosing.ll	three_levels	inner	address	summary	false	-	-	-	4
+recurrence_enclosing.ll	three_levels	inner	address	part	0	ptr	base	64:3:	64:0:
+recurrence_enclosing.ll	three_levels	inner	address	part	1	i64	-	64:0:router(64:0:;64:18:)=1	64:0:
+recurrence_enclosing.ll	three_levels	inner	address	part	2	i64	-	64:0:rmiddle(64:0:;64:8:stride=1)=1	64:0:
+recurrence_enclosing.ll	three_levels	inner	address	part	3	i64	-	64:0:	64:1:
 recurrence_enclosing.ll	three_levels	inner	address	divide	0	-
 recurrence_enclosing.ll	three_levels	inner	address	divide	1	ptr	base	64:0:rmiddle(64:0:router(64:3:;64:18:)=1;64:8:stride=1)=1	64:1:
 recurrence_enclosing.ll	three_levels	inner	address	divide	-1	-
@@ -4253,12 +4251,11 @@ lsr_registers.ll	deep_pointer	level2	p1	divide	2	-
 lsr_registers.ll	deep_pointer	level2	p1	divide	-2	-
 lsr_registers.ll	deep_pointer	level2	p1	divide	3	-
 lsr_registers.ll	deep_pointer	level2	p1	divide	8	-
-lsr_registers.ll	deep_pointer	level2	p2	summary	false	-	-	-	5
-lsr_registers.ll	deep_pointer	level2	p2	part	0	i64	-	64:7:	64:0:
-lsr_registers.ll	deep_pointer	level2	p2	part	1	ptr	base	64:0:	64:0:
-lsr_registers.ll	deep_pointer	level2	p2	part	2	i64	-	64:0:rlevel0(64:0:;64:1:)=1	64:0:
-lsr_registers.ll	deep_pointer	level2	p2	part	3	i64	-	64:0:rlevel1(64:0:;64:2:)=1	64:0:
-lsr_registers.ll	deep_pointer	level2	p2	part	4	i64	-	64:0:	64:4:
+lsr_registers.ll	deep_pointer	level2	p2	summary	false	-	-	-	4
+lsr_registers.ll	deep_pointer	level2	p2	part	0	ptr	base	64:7:	64:0:
+lsr_registers.ll	deep_pointer	level2	p2	part	1	i64	-	64:0:rlevel0(64:0:;64:1:)=1	64:0:
+lsr_registers.ll	deep_pointer	level2	p2	part	2	i64	-	64:0:rlevel1(64:0:;64:2:)=1	64:0:
+lsr_registers.ll	deep_pointer	level2	p2	part	3	i64	-	64:0:	64:4:
 lsr_registers.ll	deep_pointer	level2	p2	divide	0	-
 lsr_registers.ll	deep_pointer	level2	p2	divide	1	ptr	base	64:0:rlevel1(64:0:rlevel0(64:7:;64:1:)=1;64:2:)=1	64:4:
 lsr_registers.ll	deep_pointer	level2	p2	divide	-1	-
@@ -4304,12 +4301,11 @@ lsr_registers.ll	deep_pointer	level2	next3	divide	2	-
 lsr_registers.ll	deep_pointer	level2	next3	divide	-2	-
 lsr_registers.ll	deep_pointer	level2	next3	divide	3	-
 lsr_registers.ll	deep_pointer	level2	next3	divide	8	-
-lsr_registers.ll	deep_pointer	level2	next2	summary	false	-	-	-	5
-lsr_registers.ll	deep_pointer	level2	next2	part	0	i64	-	64:11:	64:0:
-lsr_registers.ll	deep_pointer	level2	next2	part	1	ptr	base	64:0:	64:0:
-lsr_registers.ll	deep_pointer	level2	next2	part	2	i64	-	64:0:rlevel0(64:0:;64:1:)=1	64:0:
-lsr_registers.ll	deep_pointer	level2	next2	part	3	i64	-	64:0:rlevel1(64:0:;64:2:)=1	64:0:
-lsr_registers.ll	deep_pointer	level2	next2	part	4	i64	-	64:0:	64:4:
+lsr_registers.ll	deep_pointer	level2	next2	summary	false	-	-	-	4
+lsr_registers.ll	deep_pointer	level2	next2	part	0	ptr	base	64:11:	64:0:
+lsr_registers.ll	deep_pointer	level2	next2	part	1	i64	-	64:0:rlevel0(64:0:;64:1:)=1	64:0:
+lsr_registers.ll	deep_pointer	level2	next2	part	2	i64	-	64:0:rlevel1(64:0:;64:2:)=1	64:0:
+lsr_registers.ll	deep_pointer	level2	next2	part	3	i64	-	64:0:	64:4:
 lsr_registers.ll	deep_pointer	level2	next2	divide	0	-
 lsr_registers.ll	deep_pointer	level2	next2	divide	1	ptr	base	64:0:rlevel1(64:0:rlevel0(64:11:;64:1:)=1;64:2:)=1	64:4:
 lsr_registers.ll	deep_pointer	level2	next2	divide	-1	-
@@ -4391,12 +4387,11 @@ lsr_registers.ll	deep_pointer	level3	p1	divide	2	-
 lsr_registers.ll	deep_pointer	level3	p1	divide	-2	-
 lsr_registers.ll	deep_pointer	level3	p1	divide	3	-
 lsr_registers.ll	deep_pointer	level3	p1	divide	8	-
-lsr_registers.ll	deep_pointer	level3	p2	summary	false	-	-	level2	5
-lsr_registers.ll	deep_pointer	level3	p2	part	0	i64	-	64:7:	64:0:
-lsr_registers.ll	deep_pointer	level3	p2	part	1	ptr	base	64:0:	64:0:
-lsr_registers.ll	deep_pointer	level3	p2	part	2	i64	-	64:0:rlevel0(64:0:;64:1:)=1	64:0:
-lsr_registers.ll	deep_pointer	level3	p2	part	3	i64	-	64:0:rlevel1(64:0:;64:2:)=1	64:0:
-lsr_registers.ll	deep_pointer	level3	p2	part	4	i64	-	64:0:rlevel2(64:0:;64:4:)=1	64:0:
+lsr_registers.ll	deep_pointer	level3	p2	summary	false	-	-	level2	4
+lsr_registers.ll	deep_pointer	level3	p2	part	0	ptr	base	64:7:	64:0:
+lsr_registers.ll	deep_pointer	level3	p2	part	1	i64	-	64:0:rlevel0(64:0:;64:1:)=1	64:0:
+lsr_registers.ll	deep_pointer	level3	p2	part	2	i64	-	64:0:rlevel1(64:0:;64:2:)=1	64:0:
+lsr_registers.ll	deep_pointer	level3	p2	part	3	i64	-	64:0:rlevel2(64:0:;64:4:)=1	64:0:
 lsr_registers.ll	deep_pointer	level3	p2	divide	0	-
 lsr_registers.ll	deep_pointer	level3	p2	divide	1	ptr	base	64:0:rlevel2(64:0:rlevel1(64:0:rlevel0(64:7:;64:1:)=1;64:2:)=1;64:4:)=1	64:0:
 lsr_registers.ll	deep_pointer	level3	p2	divide	-1	-
@@ -4404,12 +4399,11 @@ lsr_registers.ll	deep_pointer	level3	p2	divide	2	-
 lsr_registers.ll	deep_pointer	level3	p2	divide	-2	-
 lsr_registers.ll	deep_pointer	level3	p2	divide	3	-
 lsr_registers.ll	deep_pointer	level3	p2	divide	8	-
-lsr_registers.ll	deep_pointer	level3	p3	summary	false	-	-	-	5
-lsr_registers.ll	deep_pointer	level3	p3	part	0	ptr	base	64:0:	64:0:
-lsr_registers.ll	deep_pointer	level3	p3	part	1	i64	-	64:0:rlevel0(64:7:;64:1:)=1	64:0:
-lsr_registers.ll	deep_pointer	level3	p3	part	2	i64	-	64:0:rlevel1(64:0:;64:2:)=1	64:0:
-lsr_registers.ll	deep_pointer	level3	p3	part	3	i64	-	64:0:rlevel2(64:0:;64:4:)=1	64:0:
-lsr_registers.ll	deep_pointer	level3	p3	part	4	i64	-	64:0:	64:8:
+lsr_registers.ll	deep_pointer	level3	p3	summary	false	-	-	-	4
+lsr_registers.ll	deep_pointer	level3	p3	part	0	ptr	base	64:0:rlevel0(64:7:;64:1:)=1	64:0:
+lsr_registers.ll	deep_pointer	level3	p3	part	1	i64	-	64:0:rlevel1(64:0:;64:2:)=1	64:0:
+lsr_registers.ll	deep_pointer	level3	p3	part	2	i64	-	64:0:rlevel2(64:0:;64:4:)=1	64:0:
+lsr_registers.ll	deep_pointer	level3	p3	part	3	i64	-	64:0:	64:8:
 lsr_registers.ll	deep_pointer	level3	p3	divide	0	-
 lsr_registers.ll	deep_pointer	level3	p3	divide	1	ptr	base	64:0:rlevel2(64:0:rlevel1(64:0:rlevel0(64:7:;64:1:)=1;64:2:)=1;64:4:)=1	64:8:
 lsr_registers.ll	deep_pointer	level3	p3	divide	-1	-
@@ -4436,12 +4430,11 @@ lsr_registers.ll	deep_pointer	level3	next4	divide	2	-
 lsr_registers.ll	deep_pointer	level3	next4	divide	-2	-
 lsr_registers.ll	deep_pointer	level3	next4	divide	3	-
 lsr_registers.ll	deep_pointer	level3	next4	divide	8	-
-lsr_registers.ll	deep_pointer	level3	next3	summary	false	-	-	-	5
-lsr_registers.ll	deep_pointer	level3	next3	part	0	ptr	base	64:0:	64:0:
-lsr_registers.ll	deep_pointer	level3	next3	part	1	i64	-	64:0:rlevel0(64:15:;64:1:)=1	64:0:
-lsr_registers.ll	deep_pointer	level3	next3	part	2	i64	-	64:0:rlevel1(64:0:;64:2:)=1	64:0:
-lsr_registers.ll	deep_pointer	level3	next3	part	3	i64	-	64:0:rlevel2(64:0:;64:4:)=1	64:0:
-lsr_registers.ll	deep_pointer	level3	next3	part	4	i64	-	64:0:	64:8:
+lsr_registers.ll	deep_pointer	level3	next3	summary	false	-	-	-	4
+lsr_registers.ll	deep_pointer	level3	next3	part	0	ptr	base	64:0:rlevel0(64:15:;64:1:)=1	64:0:
+lsr_registers.ll	deep_pointer	level3	next3	part	1	i64	-	64:0:rlevel1(64:0:;64:2:)=1	64:0:
+lsr_registers.ll	deep_pointer	level3	next3	part	2	i64	-	64:0:rlevel2(64:0:;64:4:)=1	64:0:
+lsr_registers.ll	deep_pointer	level3	next3	part	3	i64	-	64:0:	64:8:
 lsr_registers.ll	deep_pointer	level3	next3	divide	0	-
 lsr_registers.ll	deep_pointer	level3	next3	divide	1	ptr	base	64:0:rlevel2(64:0:rlevel1(64:0:rlevel0(64:15:;64:1:)=1;64:2:)=1;64:4:)=1	64:8:
 lsr_registers.ll	deep_pointer	level3	next3	divide	-1	-
@@ -4449,12 +4442,11 @@ lsr_registers.ll	deep_pointer	level3	next3	divide	2	-
 lsr_registers.ll	deep_pointer	level3	next3	divide	-2	-
 lsr_registers.ll	deep_pointer	level3	next3	divide	3	-
 lsr_registers.ll	deep_pointer	level3	next3	divide	8	-
-lsr_registers.ll	deep_pointer	level3	next2	summary	false	-	-	level2	5
-lsr_registers.ll	deep_pointer	level3	next2	part	0	i64	-	64:11:	64:0:
-lsr_registers.ll	deep_pointer	level3	next2	part	1	ptr	base	64:0:	64:0:
-lsr_registers.ll	deep_pointer	level3	next2	part	2	i64	-	64:0:rlevel0(64:0:;64:1:)=1	64:0:
-lsr_registers.ll	deep_pointer	level3	next2	part	3	i64	-	64:0:rlevel1(64:0:;64:2:)=1	64:0:
-lsr_registers.ll	deep_pointer	level3	next2	part	4	i64	-	64:0:rlevel2(64:0:;64:4:)=1	64:0:
+lsr_registers.ll	deep_pointer	level3	next2	summary	false	-	-	level2	4
+lsr_registers.ll	deep_pointer	level3	next2	part	0	ptr	base	64:11:	64:0:
+lsr_registers.ll	deep_pointer	level3	next2	part	1	i64	-	64:0:rlevel0(64:0:;64:1:)=1	64:0:
+lsr_registers.ll	deep_pointer	level3	next2	part	2	i64	-	64:0:rlevel1(64:0:;64:2:)=1	64:0:
+lsr_registers.ll	deep_pointer	level3	next2	part	3	i64	-	64:0:rlevel2(64:0:;64:4:)=1	64:0:
 lsr_registers.ll	deep_pointer	level3	next2	divide	0	-
 lsr_registers.ll	deep_pointer	level3	next2	divide	1	ptr	base	64:0:rlevel2(64:0:rlevel1(64:0:rlevel0(64:11:;64:1:)=1;64:2:)=1;64:4:)=1	64:0:
 lsr_registers.ll	deep_pointer	level3	next2	divide	-1	-
@@ -4536,12 +4528,11 @@ lsr_registers.ll	deep_pointer	level4	p1	divide	2	-
 lsr_registers.ll	deep_pointer	level4	p1	divide	-2	-
 lsr_registers.ll	deep_pointer	level4	p1	divide	3	-
 lsr_registers.ll	deep_pointer	level4	p1	divide	8	-
-lsr_registers.ll	deep_pointer	level4	p2	summary	false	-	-	level2	5
-lsr_registers.ll	deep_pointer	level4	p2	part	0	i64	-	64:7:	64:0:
-lsr_registers.ll	deep_pointer	level4	p2	part	1	ptr	base	64:0:	64:0:
-lsr_registers.ll	deep_pointer	level4	p2	part	2	i64	-	64:0:rlevel0(64:0:;64:1:)=1	64:0:
-lsr_registers.ll	deep_pointer	level4	p2	part	3	i64	-	64:0:rlevel1(64:0:;64:2:)=1	64:0:
-lsr_registers.ll	deep_pointer	level4	p2	part	4	i64	-	64:0:rlevel2(64:0:;64:4:)=1	64:0:
+lsr_registers.ll	deep_pointer	level4	p2	summary	false	-	-	level2	4
+lsr_registers.ll	deep_pointer	level4	p2	part	0	ptr	base	64:7:	64:0:
+lsr_registers.ll	deep_pointer	level4	p2	part	1	i64	-	64:0:rlevel0(64:0:;64:1:)=1	64:0:
+lsr_registers.ll	deep_pointer	level4	p2	part	2	i64	-	64:0:rlevel1(64:0:;64:2:)=1	64:0:
+lsr_registers.ll	deep_pointer	level4	p2	part	3	i64	-	64:0:rlevel2(64:0:;64:4:)=1	64:0:
 lsr_registers.ll	deep_pointer	level4	p2	divide	0	-
 lsr_registers.ll	deep_pointer	level4	p2	divide	1	ptr	base	64:0:rlevel2(64:0:rlevel1(64:0:rlevel0(64:7:;64:1:)=1;64:2:)=1;64:4:)=1	64:0:
 lsr_registers.ll	deep_pointer	level4	p2	divide	-1	-
@@ -4549,12 +4540,11 @@ lsr_registers.ll	deep_pointer	level4	p2	divide	2	-
 lsr_registers.ll	deep_pointer	level4	p2	divide	-2	-
 lsr_registers.ll	deep_pointer	level4	p2	divide	3	-
 lsr_registers.ll	deep_pointer	level4	p2	divide	8	-
-lsr_registers.ll	deep_pointer	level4	p3	summary	false	-	-	level3	5
-lsr_registers.ll	deep_pointer	level4	p3	part	0	ptr	base	64:0:	64:0:
-lsr_registers.ll	deep_pointer	level4	p3	part	1	i64	-	64:0:rlevel0(64:7:;64:1:)=1	64:0:
-lsr_registers.ll	deep_pointer	level4	p3	part	2	i64	-	64:0:rlevel1(64:0:;64:2:)=1	64:0:
-lsr_registers.ll	deep_pointer	level4	p3	part	3	i64	-	64:0:rlevel2(64:0:;64:4:)=1	64:0:
-lsr_registers.ll	deep_pointer	level4	p3	part	4	i64	-	64:0:rlevel3(64:0:;64:8:)=1	64:0:
+lsr_registers.ll	deep_pointer	level4	p3	summary	false	-	-	level3	4
+lsr_registers.ll	deep_pointer	level4	p3	part	0	ptr	base	64:0:rlevel0(64:7:;64:1:)=1	64:0:
+lsr_registers.ll	deep_pointer	level4	p3	part	1	i64	-	64:0:rlevel1(64:0:;64:2:)=1	64:0:
+lsr_registers.ll	deep_pointer	level4	p3	part	2	i64	-	64:0:rlevel2(64:0:;64:4:)=1	64:0:
+lsr_registers.ll	deep_pointer	level4	p3	part	3	i64	-	64:0:rlevel3(64:0:;64:8:)=1	64:0:
 lsr_registers.ll	deep_pointer	level4	p3	divide	0	-
 lsr_registers.ll	deep_pointer	level4	p3	divide	1	ptr	base	64:0:rlevel3(64:0:rlevel2(64:0:rlevel1(64:0:rlevel0(64:7:;64:1:)=1;64:2:)=1;64:4:)=1;64:8:)=1	64:0:
 lsr_registers.ll	deep_pointer	level4	p3	divide	-1	-
@@ -4562,12 +4552,11 @@ lsr_registers.ll	deep_pointer	level4	p3	divide	2	-
 lsr_registers.ll	deep_pointer	level4	p3	divide	-2	-
 lsr_registers.ll	deep_pointer	level4	p3	divide	3	-
 lsr_registers.ll	deep_pointer	level4	p3	divide	8	-
-lsr_registers.ll	deep_pointer	level4	p4	summary	false	-	-	-	5
-lsr_registers.ll	deep_pointer	level4	p4	part	0	ptr	base	64:0:	64:0:
-lsr_registers.ll	deep_pointer	level4	p4	part	1	i64	-	64:0:rlevel1(64:0:rlevel0(64:7:;64:1:)=1;64:2:)=1	64:0:
-lsr_registers.ll	deep_pointer	level4	p4	part	2	i64	-	64:0:rlevel2(64:0:;64:4:)=1	64:0:
-lsr_registers.ll	deep_pointer	level4	p4	part	3	i64	-	64:0:rlevel3(64:0:;64:8:)=1	64:0:
-lsr_registers.ll	deep_pointer	level4	p4	part	4	i64	-	64:0:	64:16:
+lsr_registers.ll	deep_pointer	level4	p4	summary	false	-	-	-	4
+lsr_registers.ll	deep_pointer	level4	p4	part	0	ptr	base	64:0:rlevel1(64:0:rlevel0(64:7:;64:1:)=1;64:2:)=1	64:0:
+lsr_registers.ll	deep_pointer	level4	p4	part	1	i64	-	64:0:rlevel2(64:0:;64:4:)=1	64:0:
+lsr_registers.ll	deep_pointer	level4	p4	part	2	i64	-	64:0:rlevel3(64:0:;64:8:)=1	64:0:
+lsr_registers.ll	deep_pointer	level4	p4	part	3	i64	-	64:0:	64:16:
 lsr_registers.ll	deep_pointer	level4	p4	divide	0	-
 lsr_registers.ll	deep_pointer	level4	p4	divide	1	ptr	base	64:0:rlevel3(64:0:rlevel2(64:0:rlevel1(64:0:rlevel0(64:7:;64:1:)=1;64:2:)=1;64:4:)=1;64:8:)=1	64:16:
 lsr_registers.ll	deep_pointer	level4	p4	divide	-1	-
@@ -4575,12 +4564,11 @@ lsr_registers.ll	deep_pointer	level4	p4	divide	2	-
 lsr_registers.ll	deep_pointer	level4	p4	divide	-2	-
 lsr_registers.ll	deep_pointer	level4	p4	divide	3	-
 lsr_registers.ll	deep_pointer	level4	p4	divide	8	-
-lsr_registers.ll	deep_pointer	level4	next4	summary	false	-	-	-	5
-lsr_registers.ll	deep_pointer	level4	next4	part	0	ptr	base	64:0:	64:0:
-lsr_registers.ll	deep_pointer	level4	next4	part	1	i64	-	64:0:rlevel1(64:0:rlevel0(64:23:;64:1:)=1;64:2:)=1	64:0:
-lsr_registers.ll	deep_pointer	level4	next4	part	2	i64	-	64:0:rlevel2(64:0:;64:4:)=1	64:0:
-lsr_registers.ll	deep_pointer	level4	next4	part	3	i64	-	64:0:rlevel3(64:0:;64:8:)=1	64:0:
-lsr_registers.ll	deep_pointer	level4	next4	part	4	i64	-	64:0:	64:16:
+lsr_registers.ll	deep_pointer	level4	next4	summary	false	-	-	-	4
+lsr_registers.ll	deep_pointer	level4	next4	part	0	ptr	base	64:0:rlevel1(64:0:rlevel0(64:23:;64:1:)=1;64:2:)=1	64:0:
+lsr_registers.ll	deep_pointer	level4	next4	part	1	i64	-	64:0:rlevel2(64:0:;64:4:)=1	64:0:
+lsr_registers.ll	deep_pointer	level4	next4	part	2	i64	-	64:0:rlevel3(64:0:;64:8:)=1	64:0:
+lsr_registers.ll	deep_pointer	level4	next4	part	3	i64	-	64:0:	64:16:
 lsr_registers.ll	deep_pointer	level4	next4	divide	0	-
 lsr_registers.ll	deep_pointer	level4	next4	divide	1	ptr	base	64:0:rlevel3(64:0:rlevel2(64:0:rlevel1(64:0:rlevel0(64:23:;64:1:)=1;64:2:)=1;64:4:)=1;64:8:)=1	64:16:
 lsr_registers.ll	deep_pointer	level4	next4	divide	-1	-
@@ -4588,12 +4576,11 @@ lsr_registers.ll	deep_pointer	level4	next4	divide	2	-
 lsr_registers.ll	deep_pointer	level4	next4	divide	-2	-
 lsr_registers.ll	deep_pointer	level4	next4	divide	3	-
 lsr_registers.ll	deep_pointer	level4	next4	divide	8	-
-lsr_registers.ll	deep_pointer	level4	next3	summary	false	-	-	level3	5
-lsr_registers.ll	deep_pointer	level4	next3	part	0	ptr	base	64:0:	64:0:
-lsr_registers.ll	deep_pointer	level4	next3	part	1	i64	-	64:0:rlevel0(64:15:;64:1:)=1	64:0:
-lsr_registers.ll	deep_pointer	level4	next3	part	2	i64	-	64:0:rlevel1(64:0:;64:2:)=1	64:0:
-lsr_registers.ll	deep_pointer	level4	next3	part	3	i64	-	64:0:rlevel2(64:0:;64:4:)=1	64:0:
-lsr_registers.ll	deep_pointer	level4	next3	part	4	i64	-	64:0:rlevel3(64:0:;64:8:)=1	64:0:
+lsr_registers.ll	deep_pointer	level4	next3	summary	false	-	-	level3	4
+lsr_registers.ll	deep_pointer	level4	next3	part	0	ptr	base	64:0:rlevel0(64:15:;64:1:)=1	64:0:
+lsr_registers.ll	deep_pointer	level4	next3	part	1	i64	-	64:0:rlevel1(64:0:;64:2:)=1	64:0:
+lsr_registers.ll	deep_pointer	level4	next3	part	2	i64	-	64:0:rlevel2(64:0:;64:4:)=1	64:0:
+lsr_registers.ll	deep_pointer	level4	next3	part	3	i64	-	64:0:rlevel3(64:0:;64:8:)=1	64:0:
 lsr_registers.ll	deep_pointer	level4	next3	divide	0	-
 lsr_registers.ll	deep_pointer	level4	next3	divide	1	ptr	base	64:0:rlevel3(64:0:rlevel2(64:0:rlevel1(64:0:rlevel0(64:15:;64:1:)=1;64:2:)=1;64:4:)=1;64:8:)=1	64:0:
 lsr_registers.ll	deep_pointer	level4	next3	divide	-1	-
@@ -4601,12 +4588,11 @@ lsr_registers.ll	deep_pointer	level4	next3	divide	2	-
 lsr_registers.ll	deep_pointer	level4	next3	divide	-2	-
 lsr_registers.ll	deep_pointer	level4	next3	divide	3	-
 lsr_registers.ll	deep_pointer	level4	next3	divide	8	-
-lsr_registers.ll	deep_pointer	level4	next2	summary	false	-	-	level2	5
-lsr_registers.ll	deep_pointer	level4	next2	part	0	i64	-	64:11:	64:0:
-lsr_registers.ll	deep_pointer	level4	next2	part	1	ptr	base	64:0:	64:0:
-lsr_registers.ll	deep_pointer	level4	next2	part	2	i64	-	64:0:rlevel0(64:0:;64:1:)=1	64:0:
-lsr_registers.ll	deep_pointer	level4	next2	part	3	i64	-	64:0:rlevel1(64:0:;64:2:)=1	64:0:
-lsr_registers.ll	deep_pointer	level4	next2	part	4	i64	-	64:0:rlevel2(64:0:;64:4:)=1	64:0:
+lsr_registers.ll	deep_pointer	level4	next2	summary	false	-	-	level2	4
+lsr_registers.ll	deep_pointer	level4	next2	part	0	ptr	base	64:11:	64:0:
+lsr_registers.ll	deep_pointer	level4	next2	part	1	i64	-	64:0:rlevel0(64:0:;64:1:)=1	64:0:
+lsr_registers.ll	deep_pointer	level4	next2	part	2	i64	-	64:0:rlevel1(64:0:;64:2:)=1	64:0:
+lsr_registers.ll	deep_pointer	level4	next2	part	3	i64	-	64:0:rlevel2(64:0:;64:4:)=1	64:0:
 lsr_registers.ll	deep_pointer	level4	next2	divide	0	-
 lsr_registers.ll	deep_pointer	level4	next2	divide	1	ptr	base	64:0:rlevel2(64:0:rlevel1(64:0:rlevel0(64:11:;64:1:)=1;64:2:)=1;64:4:)=1	64:0:
 lsr_registers.ll	deep_pointer	level4	next2	divide	-1	-

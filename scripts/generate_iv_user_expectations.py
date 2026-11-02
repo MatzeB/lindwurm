@@ -25,8 +25,8 @@ def generate(python_root: Path, classify: bool = False, groups: bool = False, fo
     from llvm_ir.data_layout import DataLayout
     from llvm_parse.parser import parse
     from isel.preparation import lower_geps
-    from isel.strength_reduction import collect_uses, _Instance, _RegUses, _access_type, dominator_tree
-    from isel.lsr_formula import Registers, UseKind, legal_use
+    from llvm_transform.strength_reduction import collect_uses, _Instance, _RegUses, _access_type, dominator_tree
+    from llvm_transform.lsr_formula import Registers, UseKind, legal_use
     from llvm_print.print import print_context, print_type
     from types import SimpleNamespace, MethodType
     from x86.strength_reduction import X86StrengthReductionPolicy
@@ -43,7 +43,7 @@ def generate(python_root: Path, classify: bool = False, groups: bool = False, fo
         for function in module.functions:
             if not function.basic_blocks:
                 continue
-            lower_geps(function, DataLayout(module.data_layout or DEFAULT_DATA_LAYOUT), scalar_only=True)
+            lower_geps(function, scalar_only=True)
             loops = function_loops(function)
             manager = LoopRecurrences(loops)
             labels = {}
@@ -189,7 +189,7 @@ def generate(python_root: Path, classify: bool = False, groups: bool = False, fo
                 visited = ",".join(labels[value][1] for value in sorted(processed, key=lambda value: labels[value][0])) or "-"
                 lines.append("\t".join([*prefix, "processed", visited]))
     text = "\n".join(lines) + "\n"
-    sources = ["llvm_analysis/recurrence.py", "llvm_analysis/loops.py", "isel/preparation.py", "isel/strength_reduction.py"]
+    sources = ["llvm_analysis/recurrence.py", "llvm_analysis/loops.py", "isel/preparation.py", "llvm_transform/strength_reduction.py"]
     manifest = {
         "python_revision": subprocess.check_output(["git", "-C", str(python_root), "rev-parse", "HEAD"], text=True).strip(),
         "inputs": {name: hashlib.sha256((python_root / name).read_bytes()).hexdigest() for name in sources},
@@ -204,7 +204,7 @@ def generate(python_root: Path, classify: bool = False, groups: bool = False, fo
         manifest["phase"] = "post-increment and initial use classification, before target offset grouping"
     if groups:
         manifest["phase"] = "initial target-aware fixup grouping before exit preparation, formulas or search"
-        manifest["inputs"].update({name: hashlib.sha256((python_root / name).read_bytes()).hexdigest() for name in ["isel/lsr_formula.py", "x86/strength_reduction.py"]})
+        manifest["inputs"].update({name: hashlib.sha256((python_root / name).read_bytes()).hexdigest() for name in ["llvm_transform/lsr_formula.py", "x86/strength_reduction.py"]})
         manifest["groups"] = sum(row.split("\t")[3] == "group" for row in lines)
         manifest["fixups"] = sum(row.split("\t")[3] == "fixup" for row in lines)
         manifest["slot_semantics"] = "Invoke actual _get_use/_reconcile_new_offset once per exact operand role; repeated operands remain separate fixups."

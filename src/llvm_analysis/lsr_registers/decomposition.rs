@@ -109,6 +109,19 @@ impl Registers<'_, '_> {
     ) -> Result<Vec<Register>, RecurrenceError> {
         let bits = value.bits();
         let mut parts = Vec::new();
+        // A sum of several operands is an add, whose operands are one level
+        // deeper; the pointer base belongs to a recurrence's start.
+        let absorbed = value.terms().iter().any(|(term, coefficient)| {
+            coefficient.to_bigint() == BigInt::from(1)
+                && matches!(
+                    self.analysis.expressions().term(*term),
+                    Ok(Term::Recurrence { .. })
+                )
+        });
+        let operands = usize::from(value.constant().to_bigint() != BigInt::from(0))
+            + value.terms().len()
+            + usize::from(base.is_some() && !absorbed);
+        let inner_depth = if operands > 1 { depth + 1 } else { depth };
         if value.constant().to_bigint() != BigInt::from(0) {
             parts.push((0, self.constant(bits, value.constant().to_bigint())?));
         }
@@ -118,7 +131,7 @@ impl Registers<'_, '_> {
             if let Term::Recurrence { .. } = description
                 && factor == BigInt::from(1)
             {
-                let (inner, rest) = self.split_recurrence(*term, base, depth)?;
+                let (inner, rest) = self.split_recurrence(*term, base, inner_depth)?;
                 base = None;
                 parts.extend(inner.into_iter().map(|part| (3, part)));
                 let step = self.analysis.expressions_mut().constant(bits, 0)?;
@@ -181,15 +194,35 @@ impl Registers<'_, '_> {
                 )?,
             ));
         }
-        if base.is_none()
+        let nested_recurrence = base.is_none()
             && start.constant().to_bigint() == BigInt::from(0)
-            && let [(nested, coefficient)] = start.terms()
-            && coefficient.to_bigint() == BigInt::from(1)
-            && matches!(
-                self.analysis.expressions().term(*nested)?,
-                Term::Recurrence { .. }
-            )
-        {
+            && matches!(start.terms(), [(nested, coefficient)]
+                if coefficient.to_bigint() == BigInt::from(1)
+                    && matches!(
+                        self.analysis.expressions().term(*nested),
+                        Ok(Term::Recurrence { .. })
+                    ));
+        if depth >= 2 && !nested_recurrence {
+            // The start, one level deeper, stays whole with the base:
+            // `{(4 + @a),+,804}` splits into `4 + @a` and `{0,+,804}`.
+            let zero = self.analysis.expressions_mut().constant(bits, 0)?;
+            let whole = Expression {
+                ty: match base {
+                    Some(base) => self.analysis.module().value(base)?.ty.clone(),
+                    None => Type::Integer(bits),
+                },
+                start: start.clone(),
+                step: zero.clone(),
+                base,
+            };
+            let rest = self
+                .analysis
+                .expressions_mut()
+                .recurrence(header, &zero, &step)?;
+            return Ok((vec![whole], rest));
+        }
+        if nested_recurrence {
+            let [(nested, _)] = start.terms() else { unreachable!() };
             let (parts, rest) = self.split_recurrence(*nested, None, depth + 1)?;
             let rebuilt = self
                 .analysis
