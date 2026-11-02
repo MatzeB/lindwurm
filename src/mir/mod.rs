@@ -8,6 +8,7 @@ mod print;
 mod scan;
 pub mod state;
 mod verify;
+pub mod x86_instructions;
 pub mod x86_ops;
 use crate::ir::{self, BlockId, OperandId, OperandOwner, OperationId, RegionId, Trait, ValueId};
 pub use generic::{GenericOp, GenericProps};

@@ -42,9 +42,8 @@ regenerate, review the diff.
   a range into a shared pool of operand specs. Operand specs (read/write register or class,
   state read/write/anti-dependency, immediate(bits, symbolic), address(bits, kind),
   branch target, call target, ccode, tied-to) are deduplicated into the pool.
-- Registration: each supported instruction registers in the MIR context as an
-  `OperationName` in namespace `x86`, in table order after the generic and x86 preparation ops, so
-  `OpId = base + n`.
+- Registration: an instruction registers in the MIR context on first use, as an `OperationName`
+  in namespace `x86` with its trait bits.
 - Check: a test compares the tables with a Python dump (names, traits, shapes, asm, operand specs,
   register units, class members) for every instruction and register.
 
@@ -64,6 +63,7 @@ table: `features`, `registers`, `instructions`) and checked against Python's out
    operand types are ported and checked against Python for all 18004 instructions (4032 are
    unsupported). `src/x86/gen_tables/instructions.rs` is 4 MB (13495 shared operand specs);
    the lib builds in ~20 s. Types and queries in `src/x86/instructions.rs`.
-3b. Registration of the opcodes in the MIR context (not done; 18004 eager registrations per
-   context may be too costly, measure first), and porting `adjust` into this repository.
+3b. Registration: **done, lazily** (`mir::x86_instructions::instruction_op`; eager registration
+   of all 18004 measured 14 ms per context, too much for the many short-lived contexts). Still
+   open: porting `adjust` into this repository (see doc/x86_shared_python_module.md).
 4. Properties kinds (address, immediate, clobbers); MIR parse/print/verify of machine ops.
