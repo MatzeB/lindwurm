@@ -18,7 +18,7 @@ use super::features::{FeatureFMA, FeaturePOPCNT, FeatureSSE41};
 use super::policy::X86Policy;
 use crate::isel::expand::{
     expand_abs_difference, expand_byte_funnel_shift, expand_fmuladd, expand_integer_intrinsic, expand_minmax,
-    expand_odd_bitreverse, expand_three_way_compare,
+    expand_deposit_extract, expand_odd_bitreverse, expand_three_way_compare,
 };
 use crate::isel::constant_expr::{operand_const, parse_constant_expr};
 use crate::isel::generic_rewrite::{GepIndex, decompose_indices};
@@ -665,6 +665,17 @@ fn rule_lower_modf() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| lower_modf(cx, op)).on_callees(&["llvm.modf.f32", "llvm.modf.f64"])
 }
 
+/// With BMI2 the 8 to 64 bit forms stay for `pdep`/`pext`; the rest expand.
+fn lower_deposit_extract(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId, bmi2: bool) -> bool {
+    let name = matchers::builtin_record(cx.context, operation).map(|r| r.callee_name.clone()).unwrap_or_default();
+    if bmi2 && let LlvmType::Integer(bits @ (8 | 16 | 32 | 64)) = cx.value_type(cx.result(operation)) {
+        if name.ends_with(&format!(".i{bits}")) {
+            return false;
+        }
+    }
+    expand_intrinsic(cx, operation, expand_deposit_extract)
+}
+
 /// `(offset, bytes)` of the power-of-two pieces of `size` bytes, largest first, as LLVM splits a
 /// load or store of a size no register access has.
 fn byte_pieces(size: u32) -> Vec<(u32, u32)> {
@@ -1034,6 +1045,7 @@ fn lower_type_id(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operation
 /// both have rules for a key, then the generic rules.
 pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
     let popcnt = policy.features.contains(FeaturePOPCNT);
+    let bmi2 = policy.features.contains(super::features::FeatureBMI2);
     let fma = policy.features.contains(FeatureFMA);
     let libm_policy = policy.clone();
     let libm_prefixes: Vec<String> = {
@@ -1053,6 +1065,8 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
             .on_callees(&["llvm.fmuladd.f32", "llvm.fmuladd.f64", "llvm.fmuladd.f80"]),
         RewriteRule::new(lower_minmax).on_callee_prefixes(&["llvm.smin.", "llvm.smax.", "llvm.umin.", "llvm.umax."]),
         RewriteRule::new(move |cx, op| lower_ctpop(cx, op, popcnt)).on_callee_prefixes(&["llvm.ctpop."]),
+        RewriteRule::new(move |cx, op| lower_deposit_extract(cx, op, bmi2))
+            .on_callee_prefixes(&["llvm.pdep.", "llvm.pext."]),
         RewriteRule::new(expansion_rule(expand_odd_bitreverse)).on_callee_prefixes(&["llvm.bitreverse."]),
         RewriteRule::new(expansion_rule(expand_integer_intrinsic))
             .on_callee_prefixes(&["llvm.uadd.sat.", "llvm.usub.sat.", "llvm.sadd.sat.", "llvm.ssub.sat."]),

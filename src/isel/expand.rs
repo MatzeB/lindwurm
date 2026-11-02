@@ -444,3 +444,135 @@ pub fn expand_fmuladd<X>(cx: &mut RewriteContext<'_, X>, value: OperationId) -> 
     let product = eb(cx, value, GenericOp::Fmul, &ty, vec![Arg::Value(a), Arg::Value(b)], fields())?;
     Ok(Some(eb(cx, value, GenericOp::Fadd, &ty, vec![Arg::Value(product), Arg::Value(c)], fields())?))
 }
+
+/// `llvm.pdep` and `llvm.pext` of a scalar integer up to 64 bits in shifts, ANDs and XORs, as
+/// LLVM's expandPDEP() and expandPEXT() do (Hacker's Delight 7-4 and 7-5).
+///
+/// `pext` compresses the selected bits towards bit 0 in log2(width) rounds, moving the bits that
+/// have to go an odd multiple of the round's distance; `pdep` computes the same move masks first,
+/// then runs the rounds backwards, from the farthest distance down, moving bits up. A move mask
+/// comes from the parallel suffix of the mask's complement, the XOR of all bits below each bit.
+/// Operands read more than once are frozen.
+pub fn expand_deposit_extract<X>(cx: &mut RewriteContext<'_, X>, value: OperationId) -> R<Option<ValueId>> {
+    let Some(info) = call_info(cx, value) else {
+        return Ok(None);
+    };
+    let Some(bits) = int_bits(&info.result) else {
+        return Ok(None);
+    };
+    let stem = info.name.rsplit_once('.').map_or("", |(stem, _)| stem).to_string();
+    if info.name != format!("{stem}.i{bits}") || !["llvm.pdep", "llvm.pext"].contains(&stem.as_str()) {
+        return Ok(None);
+    }
+    if !(1..=64).contains(&bits)
+        || info.arguments.len() != 2
+        || info.arguments.iter().any(|&a| cx.value_type(a) != info.result)
+        || info.variadic
+    {
+        return Err(format!("Unsupported integer intrinsic {}", info.name));
+    }
+    let ty = info.result.clone();
+    let mut frozen = Vec::new();
+    for &argument in &info.arguments {
+        frozen.push(eb(cx, value, GenericOp::Freeze, &ty, vec![Arg::Value(argument)], Fields::new())?);
+    }
+    let (source, mask) = (frozen[0], frozen[1]);
+    // The powers of two below the width: one round per bit of `bits - 1`.
+    let shifts: Vec<u32> = (0..u32::BITS - (bits - 1).leading_zeros()).map(|i| 1 << i).collect();
+    if stem == "llvm.pext" {
+        extract_bits(cx, value, source, mask, &ty, &shifts).map(Some)
+    } else {
+        deposit_bits(cx, value, source, mask, &ty, &shifts).map(Some)
+    }
+}
+
+fn not_value<X>(cx: &mut RewriteContext<'_, X>, anchor: OperationId, operand: ValueId, ty: &LlvmType) -> R<ValueId> {
+    simple(cx, anchor, GenericOp::Xor, ty, operand, int(ty, -1))
+}
+
+fn binary<X>(cx: &mut RewriteContext<'_, X>, anchor: OperationId, op: GenericOp, lhs: ValueId, rhs: ValueId, ty: &LlvmType) -> R<ValueId> {
+    simple(cx, anchor, op, ty, lhs, rhs)
+}
+
+fn shifted_by<X>(cx: &mut RewriteContext<'_, X>, anchor: OperationId, op: GenericOp, lhs: ValueId, amount: u32, ty: &LlvmType) -> R<ValueId> {
+    simple(cx, anchor, op, ty, lhs, int(ty, amount))
+}
+
+/// Each bit the XOR of itself and all bits below it.
+fn parallel_suffix<X>(cx: &mut RewriteContext<'_, X>, anchor: OperationId, operand: ValueId, ty: &LlvmType) -> R<ValueId> {
+    let bits = int_bits(ty).expect("an integer");
+    let (mut result, mut shift) = (operand, 1);
+    while shift < bits {
+        let shifted = shifted_by(cx, anchor, GenericOp::Shl, result, shift, ty)?;
+        result = binary(cx, anchor, GenericOp::Xor, result, shifted, ty)?;
+        shift *= 2;
+    }
+    Ok(result)
+}
+
+/// The bits of `mask` that move by each of `shifts`, the powers of two below the width, in
+/// compression towards bit 0.
+fn move_masks<X>(
+    cx: &mut RewriteContext<'_, X>,
+    anchor: OperationId,
+    mut mask: ValueId,
+    ty: &LlvmType,
+    shifts: &[u32],
+) -> R<Vec<ValueId>> {
+    // The zeros of the mask, counted at the bit above each.
+    let inverted = not_value(cx, anchor, mask, ty)?;
+    let mut marks = shifted_by(cx, anchor, GenericOp::Shl, inverted, 1, ty)?;
+    let mut moves = Vec::new();
+    for (i, &shift) in shifts.iter().enumerate() {
+        let prefix = parallel_suffix(cx, anchor, marks, ty)?;
+        let step = binary(cx, anchor, GenericOp::And, prefix, mask, ty)?;
+        moves.push(step);
+        if i + 1 < shifts.len() {
+            let kept = binary(cx, anchor, GenericOp::Xor, mask, step, ty)?;
+            let moved = shifted_by(cx, anchor, GenericOp::Lshr, step, shift, ty)?;
+            mask = binary(cx, anchor, GenericOp::Or, kept, moved, ty)?;
+            let unprefixed = not_value(cx, anchor, prefix, ty)?;
+            marks = binary(cx, anchor, GenericOp::And, marks, unprefixed, ty)?;
+        }
+    }
+    Ok(moves)
+}
+
+fn extract_bits<X>(
+    cx: &mut RewriteContext<'_, X>,
+    anchor: OperationId,
+    source: ValueId,
+    mask: ValueId,
+    ty: &LlvmType,
+    shifts: &[u32],
+) -> R<ValueId> {
+    let mut result = binary(cx, anchor, GenericOp::And, source, mask, ty)?;
+    let moves = move_masks(cx, anchor, mask, ty, shifts)?;
+    for (&shift, &step) in shifts.iter().zip(&moves) {
+        let moving = binary(cx, anchor, GenericOp::And, result, step, ty)?;
+        let kept = binary(cx, anchor, GenericOp::Xor, result, moving, ty)?;
+        let moved = shifted_by(cx, anchor, GenericOp::Lshr, moving, shift, ty)?;
+        result = binary(cx, anchor, GenericOp::Or, kept, moved, ty)?;
+    }
+    Ok(result)
+}
+
+fn deposit_bits<X>(
+    cx: &mut RewriteContext<'_, X>,
+    anchor: OperationId,
+    source: ValueId,
+    mask: ValueId,
+    ty: &LlvmType,
+    shifts: &[u32],
+) -> R<ValueId> {
+    let moves = move_masks(cx, anchor, mask, ty, shifts)?;
+    let mut result = source;
+    for (&shift, &step) in shifts.iter().zip(&moves).rev() {
+        let shifted = shifted_by(cx, anchor, GenericOp::Shl, result, shift, ty)?;
+        let unmoved = not_value(cx, anchor, step, ty)?;
+        let kept = binary(cx, anchor, GenericOp::And, result, unmoved, ty)?;
+        let moved = binary(cx, anchor, GenericOp::And, shifted, step, ty)?;
+        result = binary(cx, anchor, GenericOp::Or, kept, moved, ty)?;
+    }
+    binary(cx, anchor, GenericOp::And, result, mask, ty)
+}
