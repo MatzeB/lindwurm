@@ -92,6 +92,29 @@ fn constant_text(cx: &RewriteContext<'_, GenericExtra>, value: crate::ir::ValueI
     }
 }
 
+/// The lanes of a vector constant written `<type> <lane type value, ...>`.
+fn vector_lanes(ty: &LlvmType, count: usize, element: &LlvmType, text: &str) -> Option<Vec<Const>> {
+    let value = text.strip_prefix(&ty.mir_text())?.trim();
+    let inner = value.strip_prefix('<')?.strip_suffix('>')?;
+    let (mut parts, mut depth, mut start) = (Vec::new(), 0i32, 0);
+    for (i, c) in inner.char_indices() {
+        match c {
+            '{' | '[' | '<' | '(' => depth += 1,
+            '}' | ']' | '>' | ')' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(&inner[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&inner[start..]);
+    if parts.len() != count {
+        return None;
+    }
+    parts.iter().map(|part| operand_const(element, part.trim().strip_prefix(&element.mir_text())?.trim())).collect()
+}
+
 /// The members of a struct constant, `zeroinitializer` or `{ type value, ... }`.
 fn struct_elements(ty: &LlvmType, fields: &[LlvmType], text: &str) -> Option<Vec<Const>> {
     let value = text.strip_prefix(&ty.mir_text())?.trim();
@@ -147,12 +170,35 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
     use GenericOp::*;
     let value = cx.result(operation);
     let ty = cx.value_type(value);
-    if matches!(ty, LlvmType::Vector { .. }) {
-        return false;
-    }
     let Some(text) = constant_text(cx, value) else {
         return false;
     };
+    if let LlvmType::Vector { count, scalable: false, element } = &ty {
+        // The lanes of a vector of pointers are scalar constants like any other.
+        if !matches!(**element, LlvmType::Pointer { .. }) {
+            return false;
+        }
+        let Some(lanes) = vector_lanes(&ty, *count as usize, element, &text) else { return false };
+        let mut result = Arg::Const(Const::Undef(ty.clone()));
+        for (index, lane) in lanes.into_iter().enumerate() {
+            let insert = cx
+                .build(InsertElement)
+                .before(operation)
+                .fresh()
+                .ty(&ty)
+                .operand(result)
+                .operand(Arg::Const(lane))
+                .operand(Arg::Const(Const::Int(LlvmType::Integer(32), BigInt::from(index))))
+                .emit()
+                .expect("insert_element");
+            result = Arg::Op(insert);
+        }
+        replace_pure(cx.context, operation, &result);
+        return true;
+    }
+    if matches!(ty, LlvmType::Vector { .. }) {
+        return false;
+    }
     if let LlvmType::Struct { fields, packed: false } = &ty
         && let Some(elements) = struct_elements(&ty, fields, &text)
     {
