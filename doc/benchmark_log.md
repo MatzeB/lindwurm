@@ -45,8 +45,42 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-02: vector lanes stored with extractps and pextr (TODO L3)
 
+`claude_2_tsuite_lane_stores` (`09638bcb`) against main `849fdf9e`, llpc
+both, and llc -O3 for the gap; this laptop (i5-1340P, raptorlake IR from
+the cached bench state), LLVM 23.1.0. DynamoRIO executed instructions,
+one position, only for the programs whose assembly changes; every run
+matched its reference.
 
+**Assembly:** 439 cached files (the 226-file sample and every cached TSVC
+file) differ in 11 files and 17 functions, all shorter, by 156
+instructions. ClamAV's `cli_scanautoit` loses 60; TSVC `s111`, `s128`,
+`s1111`, `s257`, netbench-url's `find_lcs`, `NewStrTreeNode`,
+`NewPatternNode` and `calculate_bm_table` 4 to 8 each; SMG2000's
+`hypre_StructGridPeriodicAllBoxes` 2.
+
+| Program | base | new | llc |
+|---|---:|---:|---:|
+| TSVC InductionVariable-flt | 9,325,089,039 | 9,106,798,239 | 9,115,815,472 |
+| TSVC LinearDependence-flt | 5,808,821,336 | 5,666,049,898 | 5,402,575,418 |
+| TSVC Expansion-flt | 4,091,903,282 | 4,084,028,882 | 4,167,407,062 |
+| Trimaran netbench-url | 8,211,300,490 | 8,211,010,722 | 7,468,550,340 |
+| ClamAV clamscan | 409,107,874 | 409,109,292 | 406,747,604 |
+| SMG2000 | 4,579,871,561 | 4,579,871,561 | 4,485,855,992 |
+
+Seven functions run fewer instructions and none more:
+
+- **TSVC:**
+  - `s128` −218,290,800 (−13.6%), 1,383,728,634 against llc's
+    1,274,637,847.
+  - `s1111` −85,679,999 (−15.0%), to llc's count within 14,290.
+  - `s111` −57,091,439 (−20.5%), below llc's 228,725,100.
+  - `s257` −7,874,400 (−10.9%).
+- **netbench-url:** `find_lcs` −284,910, `NewStrTreeNode` −2,776,
+  `NewPatternNode` −2,082.
+
+ClamAV's +1,418 lies outside its functions, which run the same.
 
 ## 2026-11-02: four low vector registers reserved, focused Genoa DynamoRIO comparison
 
