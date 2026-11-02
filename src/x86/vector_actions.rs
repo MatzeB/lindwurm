@@ -462,6 +462,14 @@ impl VectorPolicy for X86VectorLegalization {
         if self.unroll(cx, operation) { OperationAction::Unroll } else { OperationAction::Legal }
     }
 
+    fn interleave_lanes(&self, ty: &LlvmType) -> u64 {
+        // `vpunpck*` of YMM registers interleave each 128-bit half by itself.
+        if u64::from(element_bits(ty)) * lanes_of(ty) == 256 {
+            return u64::from(128 / element_bits(ty));
+        }
+        lanes_of(ty)
+    }
+
     fn narrow_lanes(&self, cx: &RewriteContext<'_, ()>, operation: OperationId) -> Option<u64> {
         super::vector_ymm::narrow_lanes(self, cx, operation)
     }

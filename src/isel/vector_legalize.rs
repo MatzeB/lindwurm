@@ -37,6 +37,10 @@ pub trait VectorPolicy {
     fn narrow_lanes(&self, _cx: &RewriteContext<'_, ()>, _operation: OperationId) -> Option<u64> {
         None
     }
+    /// The lanes of a piece of type `ty` within which an interleave of two such pieces works.
+    fn interleave_lanes(&self, ty: &LlvmType) -> u64 {
+        lanes_of_vector(ty)
+    }
     /// Whether `name` is one of the target's own intrinsics, which selection takes as they are.
     fn target_intrinsic(&self, _name: &str) -> bool {
         false
@@ -1566,6 +1570,9 @@ impl Legalizer<'_> {
                 selected.iter().map(|item| item.map(|(v, i)| i + if v != a { at } else { 0 })).collect();
             return self.shuffle_of(cx, anchor, a, b, &indices);
         }
+        if let Some(transposed) = self.transpose(cx, anchor, &selected, &ty) {
+            return transposed;
+        }
         if !sources.is_empty() && sources.iter().all(|&v| cx.value_type(v) == ty) {
             // More sources of the result's own type: fold them in one at a time.
             return self.fold_sources(cx, anchor, &selected, &sources, &ty);
@@ -2080,5 +2087,91 @@ impl Legalizer<'_> {
         let result_type = if parts.stored.is_some() { LlvmType::Void } else { part_type.clone() };
         let call = self.emit(cx, anchor, GenericOp::BuiltinCall, &result_type, &arguments, state, None, fields);
         if parts.stored.is_some() { None } else { Some(cx.result(call)) }
+    }
+}
+
+impl Legalizer<'_> {
+    /// A shuffle that takes lane k of a different source for each of its lanes, as a column of a
+    /// transpose: a tree of interleaves, each of the low or high halves of two values, units of
+    /// one lane first, then of two and so on, as LLVM lowers the strided shuffles of a transpose.
+    /// None for any other shuffle.
+    fn transpose(&mut self, cx: Cx<'_, '_>, anchor: OperationId, selected: &[Option<(ValueId, u64)>], ty: &LlvmType) -> Option<ValueId> {
+        let lanes = lanes_of_vector(ty);
+        if lanes < 2 || lanes & (lanes - 1) != 0 || selected.len() as u64 != lanes {
+            return None;
+        }
+        let items: Vec<(ValueId, u64)> = selected.iter().flatten().copied().collect();
+        let mut values: Vec<ValueId> = items.iter().map(|i| i.0).collect();
+        let positions: HashSet<u64> = items.iter().map(|i| i.1).collect();
+        let distinct: HashSet<ValueId> = values.iter().copied().collect();
+        if items.len() as u64 != lanes || distinct.len() as u64 != lanes || positions.len() != 1 {
+            return None;
+        }
+        let source = cx.value_type(values[0]);
+        if !matches!(source, LlvmType::Vector { .. })
+            || element_type_of(&source) != element_type_of(ty)
+            || values.iter().any(|&v| cx.value_type(v) != source)
+            || lanes_of_vector(&source) % lanes != 0
+            || lanes_of_vector(&source) & (lanes_of_vector(&source) - 1) != 0
+        {
+            return None;
+        }
+        let width = lanes_of_vector(&source);
+        let part = width.min(self.policy.interleave_lanes(&source));
+        let element = element_type_of(&source);
+        // A unit of several lanes is one integer lane of its width where one fits.
+        let bits = match element {
+            LlvmType::Integer(_) | LlvmType::Float | LlvmType::Double => Some(size_in_bits(cx, &element)),
+            _ => None,
+        };
+        let mut position = *positions.iter().next().unwrap();
+        let mut unit = 1u64;
+        while values.len() > 1 {
+            // Within parts while the units are smaller than a part, then across them.
+            let span = if unit < part { part } else { width };
+            let half = span / unit / 2;
+            let base = position - position % span;
+            let local = position % span / unit;
+            let high = local >= half;
+            let mut level = source.clone();
+            if unit > 1 && bits.is_some_and(|b| u64::from(b) * unit <= 64) {
+                level = vector_of(width / unit, &LlvmType::Integer(bits.unwrap() * unit as u32));
+            }
+            let step = if level != source { 1 } else { unit };
+            let count = width / unit * step;
+            let mut indices: Vec<Option<u64>> = Vec::new();
+            let mut start = 0;
+            while start < width / unit {
+                for q in 0..span / unit {
+                    let first = (start + q / 2 + if high { half } else { 0 }) * step;
+                    for t in 0..step {
+                        indices.push(Some(first + t + if q % 2 == 1 { count } else { 0 }));
+                    }
+                }
+                start += span / unit;
+            }
+            let mask_text: Vec<String> = indices.iter().map(|i| format!("i32 {}", i.unwrap())).collect();
+            let mask_type = vector_of(count, &LlvmType::Integer(32));
+            let mut next = Vec::new();
+            for pair in values.chunks(2) {
+                let a = self.recast(cx, anchor, pair[0], &level);
+                let b = self.recast(cx, anchor, pair[1], &level);
+                let mask = constant(cx, anchor, Const::Text(mask_type.clone(), format!("<{}>", mask_text.join(", "))));
+                next.push(self.emit_value(cx, anchor, GenericOp::ShuffleVector, &level, &[a, b, mask]));
+            }
+            values = next;
+            // Unit `local` of a half is unit `local % half` of twice the lanes.
+            position = base + local % half * 2 * unit;
+            unit *= 2;
+        }
+        values[0] = self.recast(cx, anchor, values[0], &source);
+        if width == lanes {
+            return Some(values[0]);
+        }
+        let mask_text: Vec<String> = (0..lanes).map(|t| format!("i32 {}", position + t)).collect();
+        let mask_type = vector_of(lanes, &LlvmType::Integer(32));
+        let mask = constant(cx, anchor, Const::Text(mask_type, format!("<{}>", mask_text.join(", "))));
+        let poison = constant(cx, anchor, Const::Poison(source));
+        Some(self.emit_value(cx, anchor, GenericOp::ShuffleVector, ty, &[values[0], poison, mask]))
     }
 }
