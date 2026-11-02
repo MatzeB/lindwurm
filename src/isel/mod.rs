@@ -28,6 +28,7 @@ pub mod store_merging;
 pub mod switch;
 pub mod tail_returns;
 pub mod unread_loads;
+pub mod vector_components;
 pub mod wide_integers;
 
 use crate::llvm_ir::IrError;
