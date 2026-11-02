@@ -115,6 +115,34 @@ fn vector_lanes(ty: &LlvmType, count: usize, element: &LlvmType, text: &str) -> 
     parts.iter().map(|part| operand_const(element, part.trim().strip_prefix(&element.mir_text())?.trim())).collect()
 }
 
+/// The lanes of a `getelementptr` of vectors: the scalar `getelementptr` of each lane's operands,
+/// a scalar operand serving all lanes.
+fn gep_lanes(count: usize, element: &LlvmType, text: &str) -> Option<Vec<Const>> {
+    let expr = parse_constant_expr(text).filter(|e| e.opcode == "getelementptr")?;
+    let source = expr.source_type.as_ref()?;
+    let mut lanes = Vec::new();
+    for lane in 0..count {
+        let mut operands = Vec::new();
+        for (operand_type, value) in &expr.operands {
+            match operand_type {
+                LlvmType::Vector { element: inner, .. } => {
+                    let items = value.strip_prefix('<')?.strip_suffix('>')?;
+                    let item = crate::isel::constant_expr::split_top_level(items).get(lane)?.trim().to_string();
+                    let item = item.strip_prefix(&inner.mir_text())?.trim().to_string();
+                    operands.push(format!("{} {item}", inner.mir_text()));
+                }
+                other => operands.push(format!("{} {value}", other.mir_text())),
+            }
+        }
+        let flags = if expr.flags.is_empty() { String::new() } else { format!("{} ", expr.flags.join(" ")) };
+        lanes.push(Const::Text(
+            element.clone(),
+            format!("getelementptr {flags}({}, {})", source.mir_text(), operands.join(", ")),
+        ));
+    }
+    Some(lanes)
+}
+
 /// The members of a struct constant, `zeroinitializer` or `{ type value, ... }`.
 fn struct_elements(ty: &LlvmType, fields: &[LlvmType], text: &str) -> Option<Vec<Const>> {
     let value = text.strip_prefix(&ty.mir_text())?.trim();
@@ -178,7 +206,9 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
         if !matches!(**element, LlvmType::Pointer { .. }) {
             return false;
         }
-        let Some(lanes) = vector_lanes(&ty, *count as usize, element, &text) else { return false };
+        let Some(lanes) = vector_lanes(&ty, *count as usize, element, &text).or_else(|| gep_lanes(*count as usize, element, &text)) else {
+            return false;
+        };
         let mut result = Arg::Const(Const::Undef(ty.clone()));
         for (index, lane) in lanes.into_iter().enumerate() {
             let insert = cx
