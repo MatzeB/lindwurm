@@ -150,13 +150,12 @@ are in `tests/fixtures/{rewrite,rewrite_tail,rewrite_memory,mir_passes}`; the te
 | `lower_x86_switches` (planner, bit tests, jump tables, value computation) | 518 of 523 |
 | `lower_wide_integers` | 501 of 527 |
 | `lower_x86_selects`, `split_x86_conditions` | 501 of 527 |
-| `lower_x86_mir` (partial) | 441 of 527 |
+| `lower_x86_mir` (partial) | 497 of 527 |
 | `plan_x86_abi`, `legalize_scalar_types`, `materialize_x86_abi`, `legalize_scalar_operations` (scalar boundaries only; run together) | 511 of 527 |
 
-Not ported yet, in pipeline order: `legalize_x86_vectors`, the rest of `lower_x86_mir` (round, i128 runtime, modf, typeid, odd
-memory and struct splitting, dynamic allocas, thread-local operations, and the generic narrowing,
-extension, comparison and multiply rules), the ABI for aggregates, variadic calls, stack arguments, vectors and wide integers (only scalar
-register boundaries are planned, as in Python's first slice).
+Not ported yet, in pipeline order: `legalize_x86_vectors`, the rest of `lower_x86_mir` (see below), the ABI for
+aggregates, variadic calls, stack arguments, vectors and wide integers (only scalar register
+boundaries are planned, as in Python's first slice).
 
 The x86 dialect so far has the preparation operations `float_neg`, `float_abs`, `float_sign`,
 `float_or` and `fptoui64` (`src/mir/x86_ops.rs`); x86 features and the per-function policy are in
@@ -167,15 +166,12 @@ Input a MIR file is read as: the first data block is written as the functions ne
 first one is done (Python writes it then), later functions get blocks of their own with what is
 new (`driver::run_mir`).
 
-`lower_x86_mir` still lacks (by the first difference in the remaining 76 files): thread-local
-operations (`x.tls_*`, needing the object format and module flags in the policy), `llvm.eh.typeid.for`,
-`llvm.modf`, the i128 runtime calls, odd-size memory and struct-select splitting, `round`, and
-the generic rules `merge_comparisons`, `narrow_demanded_multiply`, `fold_negation`,
-`sign_extend_in_register`, the load-narrowing and extension rules, `extend_through_add`,
-`distribute_multiply`, `relative_load`, `widen_signed_byte_compose`,
-`duplicate_over_invariant_phi`, `fold_shifted_mask_scale`, `narrow_masked_shift`,
-`mask_odd_truncation`, plus the offset-argument merging, vector induction scaling, byte-access
-combining and constant-store merging steps of `rewrite_generic_mir`.
+`lower_x86_mir` still lacks (by the first difference in the remaining 30 files; 4 do not parse as
+MIR, e.g. block addresses): the generic rules `relative_load`, `widen_signed_byte_compose`,
+`duplicate_over_invariant_phi`, plus the offset-argument merging, address-argument factoring,
+vector induction scaling, byte-access combining and constant-store merging steps of
+`rewrite_generic_mir`, FMA addend negation (`push_negations`), subtracted-constant divisions, and
+vector constants made from splats.
 
 Register constraints are `Type::Fixed(inner, Constraint { register, extension })` (printed
 `i32[x.rdi,signext=32]`) and operand constraints `Type::Register` (`%x:x.rdi`); the ABI plan lives
