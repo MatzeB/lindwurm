@@ -44,6 +44,8 @@ pub struct RewriteContext<'a, X = ()> {
     /// The module's data, which a rule that calls a new function adds a declaration to.
     pub data: &'a mut Option<llvm_ir::Module>,
     pub extra: X,
+    /// The data layout of the module (its target's, with the data's named types).
+    pub layout: crate::llvm_ir::DataLayout,
     names: Option<BlockNames>,
 }
 
@@ -59,7 +61,23 @@ impl<'a, X> RewriteContext<'a, X> {
             function,
             data,
             extra,
+            layout: crate::llvm_ir::DataLayout::default(),
             names: None,
+        }
+    }
+
+    pub fn with_layout(mut self, layout: crate::llvm_ir::DataLayout) -> Self {
+        self.layout = layout;
+        self
+    }
+
+    /// Move `block` to just before `anchor` in the function.
+    pub fn move_block_before(&mut self, block: BlockId, anchor: BlockId) {
+        let blocks = self.blocks();
+        let position = blocks.iter().position(|&b| b == anchor).expect("a block of the function");
+        match blocks[..position].iter().rev().find(|&&b| b != block) {
+            Some(&previous) => self.context.move_block_after(block, previous),
+            None => panic!("a block in front of the entry"),
         }
     }
 

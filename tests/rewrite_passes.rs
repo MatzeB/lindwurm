@@ -4,10 +4,25 @@ use llparse::driver::{self, Options, Selection};
 
 #[test]
 fn libcalls_are_rewritten_as_python_does() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/rewrite");
+    check_fixtures("rewrite", "x86.isel.call_rewrites.x86_rewrite_libcalls", 4);
+}
+
+#[test]
+fn returns_are_duplicated_into_tail_calls_as_python_does() {
+    check_fixtures(
+        "rewrite_tail",
+        "isel.tail_returns.duplicate_returns_for_tail_calls",
+        3,
+    );
+}
+
+fn check_fixtures(directory: &str, stop_after: &str, at_least: usize) {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(directory);
     let options = Options {
         selection: Selection {
-            stop_after: Some("x86.isel.call_rewrites.x86_rewrite_libcalls".into()),
+            stop_after: Some(stop_after.into()),
             ..Selection::default()
         },
         ..Options::default()
@@ -24,7 +39,7 @@ fn libcalls_are_rewritten_as_python_does() {
         assert_eq!(actual, expected, "{}", path.display());
         checked += 1;
     }
-    assert!(checked >= 2);
+    assert!(checked >= at_least);
 }
 
 #[test]

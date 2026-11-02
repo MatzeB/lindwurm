@@ -121,6 +121,10 @@ fn build_properties(
 ///     .fields(Fields::new().pred(Predicate::Oge)).emit()?
 /// ```
 ///
+/// Where an operation goes in its block does not matter before scheduling; `before` exists so
+/// that the printed MIR matches Python's, whose passes place some operations in front of the
+/// operation they replace. Otherwise an operation goes before the block's terminator.
+///
 /// With `before(anchor)` the operation goes in front of the anchor, in its block, and a rebuilt
 /// operation of the anchor's opcode starts from the anchor's fields; `at_end(block)` puts it
 /// before the block's terminator; `like(op)` names another operation to start from. A call of

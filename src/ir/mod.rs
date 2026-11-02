@@ -646,6 +646,20 @@ impl<T, B> Context<T, B> {
             self.values[v.0].number = i;
         }
     }
+    /// Take an empty block with no edges out of its region; nothing may use its arguments.
+    pub fn remove_block(&mut self, block: BlockId) {
+        let data = self.block(block);
+        assert!(
+            data.ins.is_empty() && data.outs.is_empty() && data.operations.is_empty(),
+            "remove_block needs an empty, unconnected block"
+        );
+        assert!(
+            data.arguments.iter().all(|&a| self.value(a).uses.is_empty()),
+            "a removed block's arguments are still used"
+        );
+        let region = data.parent;
+        self.regions[region.0].blocks.retain(|&b| b != block);
+    }
     pub fn add_successor(&mut self, source: BlockId, dest: BlockId, values: &[ValueId]) -> EdgeId {
         self.insert_successor(source, self.block(source).outs.len(), dest, values)
     }

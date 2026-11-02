@@ -10,10 +10,12 @@ use crate::llvm_print::ValuePrinter;
 use crate::{llvm_parse, llvm_passes, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
-pub const STAGES: [&str; 3] = [
+pub const STAGES: [&str; 5] = [
     "x86.strength_reduction.x86_strength_reduce",
     "isel.llvm2mir.llvm2mir",
     "x86.isel.call_rewrites.x86_rewrite_libcalls",
+    "isel.tail_returns.duplicate_returns_for_tail_calls",
+    "x86.isel.call_rewrites.x86_rewrite_memory_calls",
 ];
 const DEFAULT_TRIPLE: &str = "x86_64-unknown-linux-gnu";
 const DEFAULT_DATA_LAYOUT: &str =
@@ -272,6 +274,24 @@ fn run_stage(stage: usize, module: &mut mir::Module, function: usize) -> Result<
         "x86.isel.call_rewrites.x86_rewrite_libcalls" => {
             crate::x86::call_rewrites::x86_rewrite_libcalls(module, function)
                 .map_err(DriverError)?;
+        }
+        "x86.isel.call_rewrites.x86_rewrite_memory_calls" => {
+            crate::x86::call_rewrites::x86_rewrite_memory_calls(module, function)
+                .map_err(DriverError)?;
+        }
+        "isel.tail_returns.duplicate_returns_for_tail_calls" => {
+            let policy = crate::x86::policy::X86Policy::from_attributes(
+                module.functions[function].attributes.as_deref(),
+            )
+            .map_err(DriverError)?;
+            let mir::Module {
+                context, functions, ..
+            } = module;
+            crate::isel::tail_returns::duplicate_returns_for_tail_calls(
+                context,
+                &functions[function],
+                policy.tail_calls,
+            );
         }
         other => return fail(format!("{other} is not a MIR pass")),
     }

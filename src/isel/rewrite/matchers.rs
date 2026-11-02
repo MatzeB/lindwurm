@@ -158,6 +158,7 @@ pub struct CallView<'a> {
     pub bundles: &'a [DataValue],
     pub forwards_variadic_arguments: bool,
     pub range: Option<&'a [i64]>,
+    pub tail_kind: crate::mir::generic::TailCallKind,
 }
 
 macro_rules! view {
@@ -173,6 +174,7 @@ macro_rules! view {
             bundles: &$call.bundles,
             forwards_variadic_arguments: $call.forwards_variadic_arguments,
             range: $call.range.as_deref(),
+            tail_kind: $call.tail_kind,
         }
     };
 }
@@ -324,4 +326,32 @@ pub fn select_probabilities(context: &Context, op: OperationId) -> Option<&[i64]
         GenericProps::Select(select) => select.probabilities.as_deref(),
         _ => None,
     }
+}
+
+/// The constant global and byte offset a copy reads from, if known: the global itself or
+/// byte offsets added to it. (A constant expression addressing a global is not looked into.)
+pub fn constant_source(
+    context: &Context,
+    data: Option<&crate::llvm_ir::Module>,
+    value: ValueId,
+    depth: usize,
+) -> Option<(crate::llvm_ir::GlobalId, i128)> {
+    let data = data?;
+    if let Some(name) = global_symbol(context, value) {
+        let global = data.named_global(name.as_bytes())?;
+        return match data.value(global).ok()?.kind {
+            crate::llvm_ir::ValueKind::Global(id) => Some((id, 0)),
+            _ => None,
+        };
+    }
+    if depth < 8 && matches(context, value, &[GenericOp::PtrAdd]) {
+        let operation = defining_op(context, value)?;
+        let operands = context.operation(operation).operands();
+        let base = operand_value(context, operands[0]);
+        let amount = operand_value(context, operands[1]);
+        let offset = i128::try_from(int_constant(context, amount)?).ok()?;
+        let (global, base) = constant_source(context, Some(data), base, depth + 1)?;
+        return Some((global, base + offset));
+    }
+    None
 }

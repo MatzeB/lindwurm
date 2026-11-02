@@ -1,0 +1,546 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@hello = private unnamed_addr constant [6 x i8] c"hello\00", align 1
+@digits = private unnamed_addr constant [17 x i8] c"0123456789abcdef\00", align 1
+declare i32 @bcmp(ptr, ptr, i64)
+declare i32 @memcmp(ptr, ptr, i64)
+declare i1 @bcmp_5(ptr, ptr) #0
+declare i1 @bcmp_24(ptr, ptr) #0
+declare i1 @bcmp_24_sse41(ptr, ptr) #1
+declare i1 @bcmp_24_sse2(ptr, ptr) #2
+declare i1 @bcmp_33(ptr, ptr) #0
+declare i1 @bcmp_65(ptr, ptr) #0
+declare i1 @bcmp_hello(ptr) #0
+declare i1 @bcmp_digits(ptr) #0
+declare i32 @bcmp_value(ptr, ptr) #0
+declare i1 @memcmp_eq_16(ptr, ptr) #0
+declare i32 @memcmp_1(ptr, ptr) #0
+declare i32 @memcmp_2(ptr, ptr) #2
+declare i32 @memcmp_4(ptr, ptr) #0
+declare i32 @memcmp_3(ptr, ptr) #2
+declare i32 @memcmp_12(ptr, ptr) #0
+declare i32 @memcmp_7(ptr, ptr) #0
+declare i1 @memcmp_lt_8(ptr, ptr) #0
+declare i1 @memcmp_ge_4(ptr, ptr) #2
+declare i32 @memcmp_sign_8(ptr, ptr) #0
+declare i32 @memcmp_17(ptr, ptr) #0
+declare i1 @bcmp_minsize(ptr, ptr) #3
+declare i1 @bcmp_nobuiltin(ptr, ptr) #0
+declare i1 @bcmp_variable(ptr, ptr, i64) #0
+attributes #0 = { nounwind "target-cpu"="x86-64-v3" }
+attributes #1 = { nounwind "target-cpu"="x86-64" "target-features"="+sse4.1" }
+attributes #2 = { nounwind "target-cpu"="x86-64" }
+attributes #3 = { minsize nounwind optsize "target-cpu"="x86-64-v3" }
+}
+g = import generic
+func @bcmp_5 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [5]
+    %bcmp:llvm<ptr> = g.global [@bcmp]
+    %3:llvm<i32>, %4:state = g.load [align=1] %a, %0
+    %5:llvm<i32>, %6:state = g.load [align=1] %b, %0
+    %7:llvm<i64> = g.iconst [1]
+    %8:llvm<ptr> = g.ptr_add %a, %7
+    %9:llvm<i32>, %10:state = g.load [align=1] %8, %0
+    %11:llvm<i64> = g.iconst [1]
+    %12:llvm<ptr> = g.ptr_add %b, %11
+    %13:llvm<i32>, %14:state = g.load [align=1] %12, %0
+    %15:llvm<i32> = g.xor %3, %5
+    %16:llvm<i32> = g.xor %9, %13
+    %17:llvm<i32> = g.or %15, %16
+    %18:llvm<i32> = g.iconst [0]
+    %19:llvm<i1> = g.icmp [pred=$g.eq] %17, %18
+    %20:state = g.state_join %4:state, %6:state, %10:state, %14:state
+    g.return
+    > ^exit %20, %19
+  ^exit(%21:state, %22:llvm<i1>):
+}
+func @bcmp_24 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [24]
+    %bcmp:llvm<ptr> = g.global [@bcmp]
+    %3:llvm<<16 x i8>>, %4:state = g.load [align=1] %a, %0
+    %5:llvm<<16 x i8>>, %6:state = g.load [align=1] %b, %0
+    %7:llvm<i64> = g.iconst [8]
+    %8:llvm<ptr> = g.ptr_add %a, %7
+    %9:llvm<<16 x i8>>, %10:state = g.load [align=1] %8, %0
+    %11:llvm<i64> = g.iconst [8]
+    %12:llvm<ptr> = g.ptr_add %b, %11
+    %13:llvm<<16 x i8>>, %14:state = g.load [align=1] %12, %0
+    %15:llvm<<16 x i8>> = g.xor %3, %5
+    %16:llvm<<16 x i8>> = g.xor %9, %13
+    %17:llvm<<16 x i8>> = g.or %15, %16
+    %18:llvm<i128> = g.bitcast %17
+    %19:llvm<i128> = g.iconst [0]
+    %20:llvm<i1> = g.icmp [pred=$g.eq] %18, %19
+    %21:state = g.state_join %4:state, %6:state, %10:state, %14:state
+    g.return
+    > ^exit %21, %20
+  ^exit(%22:state, %23:llvm<i1>):
+}
+func @bcmp_24_sse41 {
+  attributes nounwind "target-cpu"="x86-64" "target-features"="+sse4.1"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [24]
+    %bcmp:llvm<ptr> = g.global [@bcmp]
+    %3:llvm<<16 x i8>>, %4:state = g.load [align=1] %a, %0
+    %5:llvm<<16 x i8>>, %6:state = g.load [align=1] %b, %0
+    %7:llvm<i64> = g.iconst [8]
+    %8:llvm<ptr> = g.ptr_add %a, %7
+    %9:llvm<<16 x i8>>, %10:state = g.load [align=1] %8, %0
+    %11:llvm<i64> = g.iconst [8]
+    %12:llvm<ptr> = g.ptr_add %b, %11
+    %13:llvm<<16 x i8>>, %14:state = g.load [align=1] %12, %0
+    %15:llvm<<16 x i8>> = g.xor %3, %5
+    %16:llvm<<16 x i8>> = g.xor %9, %13
+    %17:llvm<<16 x i8>> = g.or %15, %16
+    %18:llvm<i128> = g.bitcast %17
+    %19:llvm<i128> = g.iconst [0]
+    %20:llvm<i1> = g.icmp [pred=$g.ne] %18, %19
+    %21:state = g.state_join %4:state, %6:state, %10:state, %14:state
+    g.return
+    > ^exit %21, %20
+  ^exit(%22:state, %23:llvm<i1>):
+}
+func @bcmp_24_sse2 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [24]
+    %bcmp:llvm<ptr> = g.global [@bcmp]
+    %3:llvm<<16 x i8>>, %4:state = g.load [align=1] %a, %0
+    %5:llvm<<16 x i8>>, %6:state = g.load [align=1] %b, %0
+    %7:llvm<i64> = g.iconst [8]
+    %8:llvm<ptr> = g.ptr_add %a, %7
+    %9:llvm<<16 x i8>>, %10:state = g.load [align=1] %8, %0
+    %11:llvm<i64> = g.iconst [8]
+    %12:llvm<ptr> = g.ptr_add %b, %11
+    %13:llvm<<16 x i8>>, %14:state = g.load [align=1] %12, %0
+    %15:llvm<<16 x i8>> = g.xor %3, %5
+    %16:llvm<<16 x i8>> = g.xor %9, %13
+    %17:llvm<<16 x i8>> = g.or %15, %16
+    %18:llvm<i128> = g.bitcast %17
+    %19:llvm<i128> = g.iconst [0]
+    %20:llvm<i1> = g.icmp [pred=$g.eq] %18, %19
+    %21:state = g.state_join %4:state, %6:state, %10:state, %14:state
+    g.return
+    > ^exit %21, %20
+  ^exit(%22:state, %23:llvm<i1>):
+}
+func @bcmp_33 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [33]
+    %bcmp:llvm<ptr> = g.global [@bcmp]
+    %3:llvm<<32 x i8>>, %4:state = g.load [align=1] %a, %0
+    %5:llvm<<32 x i8>>, %6:state = g.load [align=1] %b, %0
+    %7:llvm<i64> = g.iconst [1]
+    %8:llvm<ptr> = g.ptr_add %a, %7
+    %9:llvm<<32 x i8>>, %10:state = g.load [align=1] %8, %0
+    %11:llvm<i64> = g.iconst [1]
+    %12:llvm<ptr> = g.ptr_add %b, %11
+    %13:llvm<<32 x i8>>, %14:state = g.load [align=1] %12, %0
+    %15:llvm<<32 x i8>> = g.xor %3, %5
+    %16:llvm<<32 x i8>> = g.xor %9, %13
+    %17:llvm<<32 x i8>> = g.or %15, %16
+    %18:llvm<i256> = g.bitcast %17
+    %19:llvm<i256> = g.iconst [0]
+    %20:llvm<i1> = g.icmp [pred=$g.eq] %18, %19
+    %21:state = g.state_join %4:state, %6:state, %10:state, %14:state
+    g.return
+    > ^exit %21, %20
+  ^exit(%22:state, %23:llvm<i1>):
+}
+func @bcmp_65 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [65]
+    %bcmp:llvm<ptr> = g.global [@bcmp]
+    %r:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %bcmp, %a, %b, %2, %0
+    %z:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    g.return
+    > ^exit %3, %z
+  ^exit(%4:state, %5:llvm<i1>):
+}
+func @bcmp_hello {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %a:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [5]
+    %hello:llvm<ptr> = g.global [@hello]
+    %bcmp:llvm<ptr> = g.global [@bcmp]
+    %3:llvm<i32>, %4:state = g.load [align=1] %a, %0
+    %5:llvm<i32> = g.iconst [1819043176]
+    %6:llvm<i64> = g.iconst [1]
+    %7:llvm<ptr> = g.ptr_add %a, %6
+    %8:llvm<i32>, %9:state = g.load [align=1] %7, %0
+    %10:llvm<i32> = g.iconst [1869376613]
+    %11:llvm<i32> = g.xor %3, %5
+    %12:llvm<i32> = g.xor %8, %10
+    %13:llvm<i32> = g.or %11, %12
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i1> = g.icmp [pred=$g.eq] %13, %14
+    %16:state = g.state_join %4:state, %9:state
+    g.return
+    > ^exit %16, %15
+  ^exit(%17:state, %18:llvm<i1>):
+}
+func @bcmp_digits {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %a:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [16]
+    %digits:llvm<ptr> = g.global [@digits]
+    %bcmp:llvm<ptr> = g.global [@bcmp]
+    %3:llvm<<16 x i8>>, %4:state = g.load [align=1] %a, %0
+    %5:llvm<<16 x i8>> = g.constant [constant="<16 x i8> <i8 48, i8 49, i8 50, i8 51, i8 52, i8 53, i8 54, i8 55, i8 56, i8 57, i8 97, i8 98, i8 99, i8 100, i8 101, i8 102>"]
+    %6:llvm<<16 x i8>> = g.xor %3, %5
+    %7:llvm<i128> = g.bitcast %6
+    %8:llvm<i128> = g.iconst [0]
+    %9:llvm<i1> = g.icmp [pred=$g.eq] %7, %8
+    g.return
+    > ^exit %4, %9
+  ^exit(%10:state, %11:llvm<i1>):
+}
+func @bcmp_value {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [8]
+    %bcmp:llvm<ptr> = g.global [@bcmp]
+    %2:llvm<i64>, %3:state = g.load [align=1] %a, %0
+    %4:llvm<i64>, %5:state = g.load [align=1] %b, %0
+    %6:llvm<i1> = g.icmp [pred=$g.ne] %2, %4
+    %7:llvm<i32> = g.zext %6
+    %8:state = g.state_join %3:state, %5:state
+    g.return
+    > ^exit %8, %7
+  ^exit(%9:state, %10:llvm<i32>):
+}
+func @memcmp_eq_16 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [16]
+    %memcmp:llvm<ptr> = g.global [@memcmp]
+    %3:llvm<<16 x i8>>, %4:state = g.load [align=1] %a, %0
+    %5:llvm<<16 x i8>>, %6:state = g.load [align=1] %b, %0
+    %7:llvm<<16 x i8>> = g.xor %3, %5
+    %8:llvm<i128> = g.bitcast %7
+    %9:llvm<i128> = g.iconst [0]
+    %10:llvm<i1> = g.icmp [pred=$g.eq] %8, %9
+    %11:state = g.state_join %4:state, %6:state
+    g.return
+    > ^exit %11, %10
+  ^exit(%12:state, %13:llvm<i1>):
+}
+func @memcmp_1 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [1]
+    %memcmp:llvm<ptr> = g.global [@memcmp]
+    %2:llvm<i8>, %3:state = g.load [align=1] %a, %0
+    %4:llvm<i32> = g.zext %2
+    %5:llvm<i8>, %6:state = g.load [align=1] %b, %0
+    %7:llvm<i32> = g.zext %5
+    %8:llvm<i32> = g.sub %4, %7
+    %9:state = g.state_join %3:state, %6:state
+    g.return
+    > ^exit %9, %8
+  ^exit(%10:state, %11:llvm<i32>):
+}
+data {
+declare i16 @llvm.bswap.i16(i16)
+}
+func @memcmp_2 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:state = g.arbitrary [state]
+    %2:llvm<i64> = g.iconst [2]
+    %memcmp:llvm<ptr> = g.global [@memcmp]
+    %3:llvm<i16>, %4:state = g.load [align=1] %a, %0
+    %5:llvm<i16>, %6:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %3, %1
+    %7:llvm<i32> = g.zext %5
+    %8:llvm<i16>, %9:state = g.load [align=1] %b, %0
+    %10:llvm<i16>, %11:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %8, %1
+    %12:llvm<i32> = g.zext %10
+    %13:llvm<i32> = g.sub %7, %12
+    %14:llvm<ptr> = g.global [@llvm.bswap.i16]
+    %15:llvm<ptr> = g.global [@llvm.bswap.i16]
+    %16:state = g.state_join %4:state, %9:state
+    g.return
+    > ^exit %16, %13
+  ^exit(%17:state, %18:llvm<i32>):
+}
+data {
+declare i32 @llvm.bswap.i32(i32)
+declare i32 @llvm.ucmp.i32.i32(i32, i32)
+}
+func @memcmp_4 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:state = g.arbitrary [state]
+    %2:llvm<i64> = g.iconst [4]
+    %memcmp:llvm<ptr> = g.global [@memcmp]
+    %3:llvm<i32>, %4:state = g.load [align=1] %a, %0
+    %5:llvm<i32>, %6:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %3, %1
+    %7:llvm<i32>, %8:state = g.load [align=1] %b, %0
+    %9:llvm<i32>, %10:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %7, %1
+    %11:llvm<i32>, %12:state = g.builtin_call [callee_name="llvm.ucmp.i32.i32", function_type=llvm<"i32 (i32, i32)">] %5, %9, %1
+    %13:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %14:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %15:llvm<ptr> = g.global [@llvm.ucmp.i32.i32]
+    %16:state = g.state_join %4:state, %8:state
+    g.return
+    > ^exit %16, %11
+  ^exit(%17:state, %18:llvm<i32>):
+}
+func @memcmp_3 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:state = g.arbitrary [state]
+    %2:llvm<i64> = g.iconst [3]
+    %memcmp:llvm<ptr> = g.global [@memcmp]
+    %3:llvm<i16>, %4:state = g.load [align=1] %a, %0
+    %5:llvm<ptr> = g.global [@llvm.bswap.i16]
+    %6:llvm<i16>, %7:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %3, %1
+    %8:llvm<i16>, %9:state = g.load [align=1] %b, %0
+    %10:llvm<ptr> = g.global [@llvm.bswap.i16]
+    %11:llvm<i16>, %12:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %8, %1
+    %13:llvm<i1> = g.icmp [pred=$g.eq] %6, %11
+    %14:state = g.state_join %4:state, %9:state
+    g.br %13
+    > ^loadbb %14
+    > ^res_block %14, %6, %11
+  ^loadbb(%15:state):
+    %16:llvm<i64> = g.iconst [2]
+    %17:llvm<ptr> = g.ptr_add %a, %16
+    %18:llvm<i8>, %19:state = g.load [align=1] %17, %15
+    %20:llvm<i32> = g.zext %18
+    %21:llvm<i64> = g.iconst [2]
+    %22:llvm<ptr> = g.ptr_add %b, %21
+    %23:llvm<i8>, %24:state = g.load [align=1] %22, %15
+    %25:llvm<i32> = g.zext %23
+    %26:llvm<i32> = g.sub %20, %25
+    %27:state = g.state_join %19:state, %24:state
+    g.br
+    > ^endblock %27, %26
+  ^res_block(%28:state, %29:llvm<i16>, %30:llvm<i16>):
+    %31:llvm<i1> = g.icmp [pred=$g.ult] %29, %30
+    %32:llvm<i32> = g.iconst [-1]
+    %33:llvm<i32> = g.iconst [1]
+    %34:llvm<i32> = g.select %31, %32, %33
+    g.br
+    > ^endblock %28, %34
+  ^endblock(%35:state, %36:llvm<i32>):
+    g.return
+    > ^exit %35, %36
+  ^exit(%37:state, %38:llvm<i32>):
+}
+data {
+declare i64 @llvm.bswap.i64(i64)
+}
+func @memcmp_12 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:state = g.arbitrary [state]
+    %2:llvm<i64> = g.iconst [12]
+    %memcmp:llvm<ptr> = g.global [@memcmp]
+    %3:llvm<i64>, %4:state = g.load [align=1] %a, %0
+    %5:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %6:llvm<i64>, %7:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %3, %1
+    %8:llvm<i64>, %9:state = g.load [align=1] %b, %0
+    %10:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %11:llvm<i64>, %12:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %8, %1
+    %13:llvm<i1> = g.icmp [pred=$g.eq] %6, %11
+    %14:state = g.state_join %4:state, %9:state
+    g.br %13
+    > ^loadbb %14
+    > ^res_block %14, %6, %11
+  ^loadbb(%15:state):
+    %16:llvm<i64> = g.iconst [8]
+    %17:llvm<ptr> = g.ptr_add %a, %16
+    %18:llvm<i32>, %19:state = g.load [align=1] %17, %15
+    %20:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %21:llvm<i32>, %22:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %18, %1
+    %23:llvm<i64> = g.zext %21
+    %24:llvm<i64> = g.iconst [8]
+    %25:llvm<ptr> = g.ptr_add %b, %24
+    %26:llvm<i32>, %27:state = g.load [align=1] %25, %15
+    %28:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %29:llvm<i32>, %30:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %26, %1
+    %31:llvm<i64> = g.zext %29
+    %32:llvm<i1> = g.icmp [pred=$g.eq] %23, %31
+    %33:state = g.state_join %19:state, %27:state
+    %34:llvm<i32> = g.iconst [0]
+    g.br %32
+    > ^endblock %33, %34
+    > ^res_block %33, %23, %31
+  ^res_block(%35:state, %36:llvm<i64>, %37:llvm<i64>):
+    %38:llvm<i1> = g.icmp [pred=$g.ult] %36, %37
+    %39:llvm<i32> = g.iconst [-1]
+    %40:llvm<i32> = g.iconst [1]
+    %41:llvm<i32> = g.select %38, %39, %40
+    g.br
+    > ^endblock %35, %41
+  ^endblock(%42:state, %43:llvm<i32>):
+    g.return
+    > ^exit %42, %43
+  ^exit(%44:state, %45:llvm<i32>):
+}
+func @memcmp_7 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:state = g.arbitrary [state]
+    %2:llvm<i64> = g.iconst [7]
+    %memcmp:llvm<ptr> = g.global [@memcmp]
+    %3:llvm<i32>, %4:state = g.load [align=1] %a, %0
+    %5:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %6:llvm<i32>, %7:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %3, %1
+    %8:llvm<i32>, %9:state = g.load [align=1] %b, %0
+    %10:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %11:llvm<i32>, %12:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %8, %1
+    %13:llvm<i1> = g.icmp [pred=$g.eq] %6, %11
+    %14:state = g.state_join %4:state, %9:state
+    g.br %13
+    > ^loadbb %14
+    > ^res_block %14, %6, %11
+  ^loadbb(%15:state):
+    %16:llvm<i64> = g.iconst [3]
+    %17:llvm<ptr> = g.ptr_add %a, %16
+    %18:llvm<i32>, %19:state = g.load [align=1] %17, %15
+    %20:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %21:llvm<i32>, %22:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %18, %1
+    %23:llvm<i64> = g.iconst [3]
+    %24:llvm<ptr> = g.ptr_add %b, %23
+    %25:llvm<i32>, %26:state = g.load [align=1] %24, %15
+    %27:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %28:llvm<i32>, %29:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %25, %1
+    %30:llvm<i1> = g.icmp [pred=$g.eq] %21, %28
+    %31:state = g.state_join %19:state, %26:state
+    %32:llvm<i32> = g.iconst [0]
+    g.br %30
+    > ^endblock %31, %32
+    > ^res_block %31, %21, %28
+  ^res_block(%33:state, %34:llvm<i32>, %35:llvm<i32>):
+    %36:llvm<i1> = g.icmp [pred=$g.ult] %34, %35
+    %37:llvm<i32> = g.iconst [-1]
+    %38:llvm<i32> = g.iconst [1]
+    %39:llvm<i32> = g.select %36, %37, %38
+    g.br
+    > ^endblock %33, %39
+  ^endblock(%40:state, %41:llvm<i32>):
+    g.return
+    > ^exit %40, %41
+  ^exit(%42:state, %43:llvm<i32>):
+}
+func @memcmp_lt_8 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:state = g.arbitrary [state]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [8]
+    %memcmp:llvm<ptr> = g.global [@memcmp]
+    %4:llvm<i64>, %5:state = g.load [align=1] %a, %0
+    %6:llvm<i64>, %7:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %4, %1
+    %8:llvm<i64>, %9:state = g.load [align=1] %b, %0
+    %10:llvm<i64>, %11:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %8, %1
+    %12:llvm<i1> = g.icmp [pred=$g.ult] %6, %10
+    %13:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %14:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %15:state = g.state_join %5:state, %9:state
+    g.return
+    > ^exit %15, %12
+  ^exit(%16:state, %17:llvm<i1>):
+}
+func @memcmp_ge_4 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:state = g.arbitrary [state]
+    %2:llvm<i32> = g.iconst [-1]
+    %3:llvm<i64> = g.iconst [4]
+    %memcmp:llvm<ptr> = g.global [@memcmp]
+    %4:llvm<i32>, %5:state = g.load [align=1] %a, %0
+    %6:llvm<i32>, %7:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %4, %1
+    %8:llvm<i32>, %9:state = g.load [align=1] %b, %0
+    %10:llvm<i32>, %11:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %8, %1
+    %12:llvm<i1> = g.icmp [pred=$g.uge] %6, %10
+    %13:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %14:llvm<ptr> = g.global [@llvm.bswap.i32]
+    %15:state = g.state_join %5:state, %9:state
+    g.return
+    > ^exit %15, %12
+  ^exit(%16:state, %17:llvm<i1>):
+}
+func @memcmp_sign_8 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:state = g.arbitrary [state]
+    %2:llvm<i32> = g.iconst [31]
+    %3:llvm<i64> = g.iconst [8]
+    %memcmp:llvm<ptr> = g.global [@memcmp]
+    %4:llvm<i64>, %5:state = g.load [align=1] %a, %0
+    %6:llvm<i64>, %7:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %4, %1
+    %8:llvm<i64>, %9:state = g.load [align=1] %b, %0
+    %10:llvm<i64>, %11:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %8, %1
+    %12:llvm<i1> = g.icmp [pred=$g.ult] %6, %10
+    %13:llvm<i32> = g.zext %12
+    %14:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %15:llvm<ptr> = g.global [@llvm.bswap.i64]
+    %16:state = g.state_join %5:state, %9:state
+    g.return
+    > ^exit %16, %13
+  ^exit(%17:state, %18:llvm<i32>):
+}
+func @memcmp_17 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [17]
+    %memcmp:llvm<ptr> = g.global [@memcmp]
+    %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %memcmp, %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+func @bcmp_minsize {
+  attributes minsize nounwind optsize "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [8]
+    %bcmp:llvm<ptr> = g.global [@bcmp]
+    %r:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %bcmp, %a, %b, %2, %0
+    %z:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    g.return
+    > ^exit %3, %z
+  ^exit(%4:state, %5:llvm<i1>):
+}
+func @bcmp_nobuiltin {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [8]
+    %bcmp:llvm<ptr> = g.global [@bcmp]
+    %r:llvm<i32>, %3:state = g.call [attributes=(Attribute(name="nobuiltin", argument=null, is_string=false)), function_type=llvm<"i32 (ptr, ptr, i64)">] %bcmp, %a, %b, %2, %0
+    %z:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    g.return
+    > ^exit %3, %z
+  ^exit(%4:state, %5:llvm<i1>):
+}
+func @bcmp_variable {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i32> = g.iconst [0]
+    %bcmp:llvm<ptr> = g.global [@bcmp]
+    %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %bcmp, %a, %b, %n, %0
+    %z:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    g.return
+    > ^exit %2, %z
+  ^exit(%3:state, %4:llvm<i1>):
+}

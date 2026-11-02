@@ -1,0 +1,83 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @probe()
+declare i64 @jumps()
+declare i64 @disabled() #0
+declare i64 @disabled_musttail() #0
+declare i64 @notail_call()
+declare i64 @disabled_join(i1) #0
+declare i64 @enabled_join(i1)
+attributes #0 = { "disable-tail-calls"="true" }
+}
+g = import generic
+func @jumps {
+  ^entry(%0:state):
+    %probe:llvm<ptr> = g.global [@probe]
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 ()">, tail_kind=$g.tail_call.tail] %probe, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+func @disabled {
+  attributes "disable-tail-calls"="true"
+  ^entry(%0:state):
+    %probe:llvm<ptr> = g.global [@probe]
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 ()">, tail_kind=$g.tail_call.tail] %probe, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+func @disabled_musttail {
+  attributes "disable-tail-calls"="true"
+  ^entry(%0:state):
+    %probe:llvm<ptr> = g.global [@probe]
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 ()">, tail_kind=$g.tail_call.musttail] %probe, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+func @notail_call {
+  ^entry(%0:state):
+    %probe:llvm<ptr> = g.global [@probe]
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 ()">, tail_kind=$g.tail_call.notail] %probe, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+func @disabled_join {
+  attributes "disable-tail-calls"="true"
+  ^entry(%0:state, %c:llvm<i1>):
+    %probe:llvm<ptr> = g.global [@probe]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^then %0
+    > ^else %0
+  ^then(%1:state):
+    %a:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 ()">, tail_kind=$g.tail_call.tail] %probe, %1
+    g.br
+    > ^join %2, %a
+  ^else(%3:state):
+    %b:llvm<i64>, %4:state = g.call [function_type=llvm<"i64 ()">, tail_kind=$g.tail_call.tail] %probe, %3
+    g.br
+    > ^join %4, %b
+  ^join(%5:state, %r:llvm<i64>):
+    g.return
+    > ^exit %5, %r
+  ^exit(%6:state, %7:llvm<i64>):
+}
+func @enabled_join {
+  ^entry(%0:state, %c:llvm<i1>):
+    %probe:llvm<ptr> = g.global [@probe]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^then %0
+    > ^else %0
+  ^then(%1:state):
+    %a:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 ()">, tail_kind=$g.tail_call.tail] %probe, %1
+    g.return
+    > ^exit %2, %a
+  ^else(%3:state):
+    %b:llvm<i64>, %4:state = g.call [function_type=llvm<"i64 ()">, tail_kind=$g.tail_call.tail] %probe, %3
+    g.return
+    > ^exit %4, %b
+  ^exit(%5:state, %6:llvm<i64>):
+}
