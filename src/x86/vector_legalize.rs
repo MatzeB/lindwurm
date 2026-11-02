@@ -13,9 +13,10 @@ use crate::isel::vector_masks::lower_vector_masks;
 use crate::isel::generic_rewrite::signed_low_bits;
 use crate::isel::rewrite::builder::{Arg, Const, replace_pure};
 use crate::isel::rewrite::{RewriteRule, apply_rewrites, matchers, rewrites_of};
-use crate::ir::OperationId;
+use crate::ir::{OperationId, ValueId};
 use crate::mir::{GenericOp, LlvmType, Module};
 use num_bigint::BigInt;
+use crate::mir::generic::Fields;
 use std::collections::HashSet;
 
 pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool, String> {
@@ -80,6 +81,7 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
             changed = true;
         }
     }
+    changed |= apply_rewrites(&rewrites_of(vec![rule_join_movmsk_pairs()]), &mut cx, false)?;
     Ok(changed)
 }
 
@@ -586,4 +588,118 @@ fn step_casts(cx: &mut RewriteContext<'_, ()>, features: &Features) {
         pending.push(operation);
         pending.push(middle);
     }
+}
+
+/// The 256-bit `movmsk` for each 128-bit one, its vector type, and the lanes of the 128-bit operand.
+fn wide_movmsk(name: &str) -> Option<(&'static str, LlvmType, u64)> {
+    let vector = |count, element| LlvmType::Vector { count, scalable: false, element: Box::new(element) };
+    match name {
+        "llvm.x86.sse2.pmovmskb.128" => Some(("llvm.x86.avx2.pmovmskb", vector(32, LlvmType::Integer(8)), 16)),
+        "llvm.x86.sse.movmsk.ps" => Some(("llvm.x86.avx.movmsk.ps.256", vector(8, LlvmType::Float), 4)),
+        "llvm.x86.sse2.movmsk.pd" => Some(("llvm.x86.avx.movmsk.pd.256", vector(4, LlvmType::Double), 2)),
+        _ => None,
+    }
+}
+
+/// `value` without the shuffles that leave every lane of their first input in place, which
+/// legalization leaves between pieces.
+fn through_identities(cx: &RewriteContext<'_, ()>, mut value: ValueId) -> ValueId {
+    while matchers::matches(cx.context, value, &[GenericOp::ShuffleVector]) {
+        let source = matchers::data_inputs(cx.context, matchers::defining_op(cx.context, value).unwrap())[0];
+        let ty = cx.value_type(value);
+        let lanes = match &ty {
+            LlvmType::Vector { count, .. } => *count as usize,
+            _ => break,
+        };
+        let identity: Vec<Option<usize>> = (0..lanes).map(Some).collect();
+        if cx.value_type(source) != ty || matchers::vector_mask(cx.context, value).as_ref() != Some(&identity) {
+            break;
+        }
+        value = source;
+    }
+    value
+}
+
+/// The 256-bit vector whose halves `low` and `high << lanes` take the `movmsk` of, the name of its
+/// 256-bit `movmsk` and the type that takes.
+fn movmsk_pair(cx: &RewriteContext<'_, ()>, low: ValueId, high: ValueId) -> Option<(ValueId, &'static str, LlvmType)> {
+    let shift = matchers::defining_op(cx.context, high)?;
+    if cx.context.opcode(shift) != GenericOp::Shl.id() || cx.context.value(high).uses().len() != 1 {
+        return None;
+    }
+    let shift_inputs = matchers::data_inputs(cx.context, shift);
+    let (high, amount) = (shift_inputs[0], shift_inputs[1]);
+    let mut halves = Vec::new();
+    for value in [low, high] {
+        let call = matchers::defining_op(cx.context, value)?;
+        if cx.context.opcode(call) != GenericOp::BuiltinCall.id() || cx.context.value(value).uses().len() != 1 {
+            return None;
+        }
+        let name = cx.callee_name(call).unwrap_or_default();
+        let arguments = cx.call_arguments(call);
+        // Only a 128-bit movmsk, not another call with an `or` and a shift around it.
+        if wide_movmsk(&name).is_none() || arguments.len() != 1 {
+            return None;
+        }
+        let mut argument = arguments[0];
+        if matchers::matches(cx.context, argument, &[GenericOp::Bitcast]) {
+            argument = matchers::data_inputs(cx.context, matchers::defining_op(cx.context, argument).unwrap())[0];
+        }
+        argument = through_identities(cx, argument);
+        if !matchers::matches(cx.context, argument, &[GenericOp::ShuffleVector]) {
+            return None;
+        }
+        let shuffle = matchers::defining_op(cx.context, argument).unwrap();
+        halves.push((name, matchers::data_inputs(cx.context, shuffle)[0], matchers::vector_mask(cx.context, argument)));
+    }
+    let (name, vector_value, low_mask) = halves[0].clone();
+    let (high_name, high_vector, high_mask) = halves[1].clone();
+    let ty = cx.value_type(vector_value);
+    let (wide_name, wide_type, amount_lanes) = wide_movmsk(&name)?;
+    let LlvmType::Vector { count, .. } = &ty else { return None };
+    if high_name != name || high_vector != vector_value || u64::from(super::vector_policy::element_bits(&ty)) * count != 256 {
+        return None;
+    }
+    let lanes = (*count / 2) as usize;
+    let low_expected: Vec<Option<usize>> = (0..lanes).map(Some).collect();
+    let high_expected: Vec<Option<usize>> = (lanes..2 * lanes).map(Some).collect();
+    if low_mask.as_ref() != Some(&low_expected)
+        || high_mask.as_ref() != Some(&high_expected)
+        || matchers::int_constant(cx.context, amount) != Some(&BigInt::from(amount_lanes))
+    {
+        return None;
+    }
+    Some((vector_value, wide_name, wide_type))
+}
+
+/// Make `movmsk(lo) | movmsk(hi) << lanes` of the two halves of a vector that stayed 256 bits one
+/// `vmovmskps` and the like of the whole YMM register.
+fn join_movmsk_pair(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
+    let inputs = matchers::data_inputs(cx.context, operation);
+    if inputs.len() != 2 {
+        return false;
+    }
+    let Some((mut vector, name, ty)) = movmsk_pair(cx, inputs[0], inputs[1]) else { return false };
+    if cx.value_type(vector) != ty {
+        let cast = cx.build(GenericOp::Bitcast).before(operation).fresh().ty(&ty).operand(vector).emit().expect("bitcast");
+        vector = cx.result(cast);
+    }
+    let result_type = LlvmType::Integer(32);
+    let function_type = LlvmType::Function { result: Box::new(result_type.clone()), parameters: vec![ty.clone()], variadic: false };
+    cx.declare_function(name, &function_type);
+    let block = cx.block_of(operation);
+    crate::isel::rewrite::builder::as_value(
+        cx.context,
+        block,
+        &Arg::Const(Const::Global(LlvmType::Pointer { address_space: 0 }, name.to_string())),
+    );
+    let mut fields = Fields::new().function_type(&function_type).num_arguments(1);
+    fields.set("callee_name", name.to_string());
+    let call = cx.build(GenericOp::BuiltinCall).before(operation).fresh().ty(&result_type).operand(vector).fields(fields).emit().expect("call");
+    replace_pure(cx.context, operation, &Arg::Op(call));
+    true
+}
+
+fn rule_join_movmsk_pairs() -> RewriteRule<()> {
+    RewriteRule::new(|cx, op| join_movmsk_pair(cx, op)).on_operations(&[GenericOp::Or])
 }

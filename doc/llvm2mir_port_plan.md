@@ -179,26 +179,26 @@ together on a function.
 
 ## Vector legalization: what is ported and what is left
 
-Ported (`src/x86/vector_legalize.rs`, `vector_policy.rs`, `vector_masks.rs`, `integer_minmax.rs`,
-`src/isel/{vector_components,vector_masks}.rs`): the type actions and pieces, the connected vector
-graphs, `lower_vector_masks` with the x86 mask target, sub-byte memory as integers, conversions
-through dwords, step casts, narrowing of truncated arithmetic, truncations as shuffles, the
-expansion of reductions, min/max and abs on legal types, and the final removal of unused
-constants. The stage runs for vector code only with `LLPARSE_PARTIAL_VECTORS=1`; compare with
+Ported (`src/x86/{vector_legalize,vector_policy,vector_actions,vector_ymm,ymm_shuffle,vector_masks,
+integer_minmax}.rs`, `src/isel/{vector_legalize,vector_components,vector_masks,vector_intrinsics}.rs`):
+type actions and pieces, the x86 operation actions (expand, stack, unroll) and YMM pieces with their
+shuffle plans and costs, the connected vector graphs and the engine that splits, widens and unrolls
+them (parts, lanes, chunks, loads and stores of widened pieces, masked pieces, narrowed loads,
+transposes, reductions of pieces, stack slots), `lower_vector_masks` and
+`lower_masked_memory_masks`, `lower_wide_integer_bitcasts`, the vector intrinsic expansions
+(ordered reductions, last active lane, `cttz.elts`, overflow arithmetic), sub-byte memory, dword
+conversions, step casts, narrowing of truncated arithmetic, truncations as shuffles, the expansion
+of reductions, min/max and abs, the join of `movmsk` pairs, and the removal of unused constants.
+The stage runs for vector code only with `LLPARSE_PARTIAL_VECTORS=1`; compare with
 `scripts/llvm2mir_compare.py WORKDIR --stop-after=x86.isel.vector_legalize.legalize_x86_vectors
---from-stage=x86.isel.call_rewrites.x86_rewrite_memory_calls` (430 of 527 match).
+--from-stage=x86.isel.call_rewrites.x86_rewrite_memory_calls` (494 of 527 match; 21 differ, 7 stop
+at an unported path, 4 do not parse as MIR, 5 fail in Python).
 
-Left, in the order of the Python `legalize_x86_vectors()`:
-1. `zero_test_rules` (x86/isel/zero_tests.py), `lower_wide_integer_bitcasts`.
-2. `R_COMPOSE_SHUFFLE_CHAINS` (isel/shuffle_chains.py), `word_product_rule` /
-   `word_high_product_rule` (x86/isel/integer_multiply.py), `VECTOR_INTRINSIC_RULES`
-   (isel/vector_intrinsics.py), `R_REDUCE_WITHOUT_PERMUTATIONS` (isel/permuted_reductions.py),
-   `vector_round_rule`.
-3. `form_saturating_arithmetic` and the saturation expansions (isel/vector_saturation.py).
-4. `lower_masked_memory_masks` and `_lane_bound_masks` (excluded masks for `lower_vector_masks`).
-5. The engine `legalize_vectors()` of isel/vector_legalize.py: `Context`, `_decide`, `_run`,
-   `_rewrite`, `_piece`/`_get_piece`/`_get_lane`/`_reassemble`, `_chunked`/`_subvector`/`_concat`,
-   `_load_part`/`_store_part`/`_masked_part`, `_shuffle`/`_transpose`, `_stack_*`, `_reduce_pieces`,
-   and the x86 operation actions (`X86VectorLegalization.operation_action/_unroll`,
-   `_component_policy` for YMM pieces, `narrow_lanes`).
-6. `R_JOIN_MOVMSK_PAIRS` and `require_vector_features`.
+Left:
+1. `zero_test_rules` (x86/isel/zero_tests.py), `R_COMPOSE_SHUFFLE_CHAINS` (isel/shuffle_chains.py),
+   `word_product_rule` / `word_high_product_rule` (x86/isel/integer_multiply.py),
+   `R_REDUCE_WITHOUT_PERMUTATIONS` (isel/permuted_reductions.py), `vector_round_rule`.
+2. `form_saturating_arithmetic` and the saturation expansions (isel/vector_saturation.py), and the
+   clamp analysis of `folded_saturation_only` (stubbed as never folded).
+3. `_lane_bound_masks` (the masks `lower_vector_masks` must leave), `require_vector_features`.
+4. Vector constants that are expressions other than GEPs (`constant_lane`).

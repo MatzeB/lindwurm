@@ -2065,8 +2065,6 @@ impl Legalizer<'_> {
         let (name, function_type) =
             super::masked_memory::masked_signature(cx, anchor, part_type, &cx.value_type(mask_piece), None);
         cx.declare_function(&name, &function_type);
-        // The callee's address, a definition nothing reads.
-        constant(cx, anchor, Const::Global(LlvmType::Pointer { address_space: 0 }, name.clone()));
         let address = self.address(cx, anchor, parts.pointer, offset);
         let mut arguments: Vec<ValueId> = Vec::new();
         if let Some(stored) = parts.stored {
@@ -2087,6 +2085,8 @@ impl Legalizer<'_> {
         {
             state = Some(*last);
         }
+        // The callee's address, a definition nothing reads.
+        constant(cx, anchor, Const::Global(LlvmType::Pointer { address_space: 0 }, name.clone()));
         let mut fields = Fields::new().function_type(&function_type).num_arguments(arguments.len());
         fields.set("callee_name", name);
         let result_type = if parts.stored.is_some() { LlvmType::Void } else { part_type.clone() };
