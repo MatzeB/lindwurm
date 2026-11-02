@@ -30,6 +30,7 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
     }
     changed |= expand_vector_operations(&mut cx, &policy.features);
     convert_through_dwords(&mut cx);
+    step_casts(&mut cx, &policy.features);
     changed |= apply_rewrites(&rewrites_of(vec![rule_narrow_truncated_arithmetic()]), &mut cx, false)?;
     changed |= apply_rewrites(&rewrites_of(vec![rule_truncations_as_shuffles()]), &mut cx, false)?;
     changed |= lower_vector_masks(&mut cx, &target, &HashSet::new());
@@ -490,5 +491,58 @@ fn convert_through_dwords(cx: &mut RewriteContext<'_, ()>) {
             };
             replace_pure(cx.context, operation, &Arg::Op(replacement));
         }
+    }
+}
+
+/// Split integer vector casts whose chunks would be narrower than 32 bits into casts of half or
+/// double the lane width: `trunc <8 x i64>` to `<8 x i8>` works on chunks of two lanes, `<2 x i8>`,
+/// which no register holds; through `i32` and `i16` each step's chunk is legal.
+fn step_casts(cx: &mut RewriteContext<'_, ()>, features: &Features) {
+    let policy = X86VectorPolicy::default();
+    let mut pending: Vec<OperationId> =
+        cx.blocks().into_iter().flat_map(|b| cx.context.block(b).operations().to_vec()).collect();
+    while let Some(operation) = pending.pop() {
+        let Some(name) = GenericOp::from_id(cx.context.opcode(operation)) else { continue };
+        if !matches!(name, GenericOp::Trunc | GenericOp::Zext | GenericOp::Sext) {
+            continue;
+        }
+        let input = matchers::data_inputs(cx.context, operation)[0];
+        let (source, ty) = (cx.value_type(input), cx.value_type(cx.result(operation)));
+        let (
+            LlvmType::Vector { element: from, .. },
+            LlvmType::Vector { count, element: to, .. },
+        ) = (&source, &ty)
+        else {
+            continue;
+        };
+        let (LlvmType::Integer(from_bits), LlvmType::Integer(to_bits)) = (&**from, &**to) else { continue };
+        if ![8, 16, 32, 64].contains(from_bits) || ![8, 16, 32, 64].contains(to_bits) {
+            continue;
+        }
+        let actions = [policy.type_action(&source), policy.type_action(&ty)];
+        if actions.contains(&TypeAction::Scalarize)
+            || (actions.contains(&TypeAction::Widen)
+                && (name == GenericOp::Trunc
+                    || matchers::matches(cx.context, input, &[GenericOp::Load])
+                    || features.contains(FeatureSSE41)))
+        {
+            // Padded pieces: such a truncation goes lane by lane, as does an extension of a load;
+            // another extension takes its chunks in the register.
+            continue;
+        }
+        let (narrow, wide) = (*from_bits.min(to_bits), *from_bits.max(to_bits));
+        let lanes = policy.chunk_lanes(&[source.clone(), ty.clone()]);
+        if wide < 4 * narrow || u64::from(narrow) * lanes.min(*count) >= 32 {
+            continue;
+        }
+        // One step of a factor two from the source, then the rest.
+        let step = if name == GenericOp::Trunc { from_bits / 2 } else { from_bits * 2 };
+        let middle_type = LlvmType::Vector { count: *count, scalable: false, element: Box::new(LlvmType::Integer(step)) };
+        let middle = cx.build(name).before(operation).fresh().ty(&middle_type).operand(input).emit().expect("a cast");
+        let result = cx.result(middle);
+        let slot = cx.context.operation(operation).operands()[0];
+        cx.context.set_operand(slot, Some(result));
+        pending.push(operation);
+        pending.push(middle);
     }
 }

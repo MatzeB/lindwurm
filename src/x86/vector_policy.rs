@@ -77,6 +77,19 @@ impl X86VectorPolicy {
         parts
     }
 
+    /// The lanes a lane-wise operation on vectors of `types` handles at once when split: the most
+    /// that never cross a piece of any of them.
+    pub fn chunk_lanes(&self, types: &[LlvmType]) -> u64 {
+        types
+            .iter()
+            .map(|t| match &self.pieces(t)[0] {
+                LlvmType::Vector { count, .. } => *count,
+                _ => unreachable!(),
+            })
+            .min()
+            .expect("a type")
+    }
+
     /// What vector type `ty` becomes, whatever the operations around.
     pub fn type_action(&self, ty: &LlvmType) -> TypeAction {
         let LlvmType::Vector { count, element, .. } = ty else { panic!("a vector type") };
