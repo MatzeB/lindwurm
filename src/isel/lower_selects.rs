@@ -1,0 +1,382 @@
+//! Expose conditional pure computations in unscheduled generic MIR (Python's
+//! `isel/lower_selects.py`).
+//!
+//! Target policy selects profitable exclusive arm slices. Splitting follows SSA users and
+//! unconditional suffix effects, forwards the state dependencies crossing the split, and retains
+//! outgoing edges (including loop backedges) on the merge. Run before ABI materialization and
+//! scalar operation legalization.
+//!
+//! (Blocks with a jump table are not handled: jump tables are not in the Rust MIR yet.)
+use super::rewrite::{RewriteContext, matchers};
+use crate::ir::{BlockId, OperandOwner, OperationId, ValueId, ValueProducer};
+use crate::mir::generic::GenericProps;
+use crate::mir::state::join_states;
+use crate::mir::{Context, GenericOp, LlvmType, Type};
+use std::collections::{HashSet, VecDeque};
+
+const SINKABLE: [GenericOp; 20] = [
+    GenericOp::Fadd,
+    GenericOp::Fsub,
+    GenericOp::Fmul,
+    GenericOp::Fdiv,
+    GenericOp::Fneg,
+    GenericOp::Fpext,
+    GenericOp::Fptrunc,
+    GenericOp::Add,
+    GenericOp::Sub,
+    GenericOp::Mul,
+    GenericOp::And,
+    GenericOp::Or,
+    GenericOp::Xor,
+    GenericOp::Shl,
+    GenericOp::Lshr,
+    GenericOp::Ashr,
+    GenericOp::Sext,
+    GenericOp::Zext,
+    GenericOp::Trunc,
+    GenericOp::Bitcast,
+];
+
+/// Whether the arms' slices are worth a diamond: the select and the operations of the true and
+/// false slice.
+pub type Profitable = dyn Fn(&Context, OperationId, &[OperationId], &[OperationId]) -> bool;
+
+pub struct SelectLoweringPolicy<'a> {
+    pub profitable: &'a Profitable,
+    pub max_diamonds: usize,
+    pub max_slice_size: usize,
+}
+
+impl<'a> SelectLoweringPolicy<'a> {
+    pub fn new(profitable: &'a Profitable) -> Self {
+        Self {
+            profitable,
+            max_diamonds: 32,
+            max_slice_size: 32,
+        }
+    }
+}
+
+fn operand_value_at(context: &Context, op: OperationId, index: usize) -> ValueId {
+    matchers::operand_value(context, context.operation(op).operands()[index])
+}
+
+/// The operations only the arm `arm` (1 true, 2 false) of the select uses, bottom up reversed.
+pub fn arm_slice(context: &Context, select: OperationId, arm: usize, limit: usize) -> Vec<OperationId> {
+    let mut selected: HashSet<OperationId> = HashSet::new();
+    let mut result: Vec<OperationId> = Vec::new();
+    let mut pending = VecDeque::from([operand_value_at(context, select, arm)]);
+    let block = context.operation(select).block;
+    while result.len() < limit {
+        let Some(value) = pending.pop_front() else {
+            break;
+        };
+        let ValueProducer::Operation(operation) = context.value(value).owner else {
+            continue;
+        };
+        if selected.contains(&operation) || context.operation(operation).block != block {
+            continue;
+        }
+        if !SINKABLE.iter().any(|o| o.id() == context.opcode(operation))
+            || context.operation(operation).results().len() != 1
+        {
+            continue;
+        }
+        let only_used_by_slice = context.value(value).uses().iter().all(|&u| {
+            match context.operand(u).owner {
+                OperandOwner::Operation(owner) => {
+                    selected.contains(&owner)
+                        || (owner == select && context.operand(u).number == arm)
+                }
+                OperandOwner::Edge(_) => false,
+            }
+        });
+        if !only_used_by_slice {
+            continue;
+        }
+        selected.insert(operation);
+        result.push(operation);
+        pending.extend(
+            context
+                .operation(operation)
+                .operands()
+                .iter()
+                .filter_map(|&o| context.operand(o).value),
+        );
+    }
+    result.reverse();
+    result
+}
+
+/// Move users and unconditional suffix effects behind the merge. An independent load following a
+/// select must still execute on both paths, but need not remain in the diamond prefix. Leaving
+/// it there can extend its result's lifetime and split the comparison/branch pair. Protect all
+/// inputs of the select, including forward references in unscheduled MIR.
+fn dependent_operations(context: &Context, select: OperationId) -> HashSet<OperationId> {
+    use crate::ir::Trait;
+    let block = context.operation(select).block.expect("a placed select");
+    let mut required: HashSet<OperationId> = HashSet::new();
+    let mut work = vec![select];
+    while let Some(operation) = work.pop() {
+        for &operand in context.operation(operation).operands() {
+            let Some(value) = context.operand(operand).value else {
+                continue;
+            };
+            if let ValueProducer::Operation(definition) = context.value(value).owner
+                && context.operation(definition).block == Some(block)
+                && required.insert(definition)
+            {
+                work.push(definition);
+            }
+        }
+    }
+    let mut selected: HashSet<OperationId> = HashSet::from([select]);
+    selected.extend(context.block(block).terminator());
+    let operations = context.block(block).operations();
+    let position = operations.iter().position(|&o| o == select).expect("in block");
+    let effects: Vec<OperationId> = operations[position + 1..]
+        .iter()
+        .copied()
+        .filter(|&operation| {
+            !required.contains(&operation)
+                && !context.has_trait(operation, &Trait::NoCode)
+                && !context.has_trait(operation, &Trait::Unscheduled)
+                && context
+                    .operation(operation)
+                    .results()
+                    .iter()
+                    .copied()
+                    .chain(
+                        context
+                            .operation(operation)
+                            .operands()
+                            .iter()
+                            .filter_map(|&o| context.operand(o).value),
+                    )
+                    .any(|v| context.value(v).ty == Type::State)
+        })
+        .collect();
+    selected.extend(effects.iter().copied());
+    let mut pending = vec![select];
+    pending.extend(effects);
+    while let Some(operation) = pending.pop() {
+        for &result in context.operation(operation).results() {
+            for &use_ in context.value(result).uses() {
+                if let OperandOwner::Operation(user) = context.operand(use_).owner
+                    && context.operation(user).block == Some(block)
+                    && selected.insert(user)
+                {
+                    pending.push(user);
+                }
+            }
+        }
+    }
+    selected.remove(&select);
+    selected
+}
+
+fn move_to_end(context: &mut Context, operation: OperationId, block: BlockId) {
+    let end = context.block(block).operations().len();
+    context.move_operation(operation, block, end);
+}
+
+fn lower<X>(
+    cx: &mut RewriteContext<'_, X>,
+    select: OperationId,
+    slices: [&[OperationId]; 2],
+) -> Result<(), String> {
+    let block = cx.block_of(select);
+    let moved = dependent_operations(cx.context, select);
+    let merge = cx.new_block("select.end");
+    let select_result = cx.result(select);
+    let result_type = cx.context.value(select_result).ty.clone();
+    let result = cx.context.add_argument(merge, result_type);
+    for operation in cx.context.block(block).operations().to_vec() {
+        if moved.contains(&operation) {
+            move_to_end(cx.context, operation, merge);
+        }
+    }
+    // (The successor probabilities are on the terminator, which moved.)
+    for edge in cx.context.block(block).outgoing().to_vec() {
+        cx.context.set_edge_source(edge, merge);
+    }
+    // Consolidate state crossing the split. All remaining prefix effects stay unconditional,
+    // and every suffix effect depends on the chosen arm's state.
+    let mut boundary_uses = Vec::new();
+    let mut candidates: Vec<crate::ir::OperandId> = Vec::new();
+    for &operation in cx.context.block(merge).operations() {
+        candidates.extend(cx.context.operation(operation).operands());
+    }
+    for &edge in cx.context.block(merge).outgoing() {
+        candidates.extend(cx.context.edge(edge).operands());
+    }
+    for operand in candidates {
+        let Some(value) = cx.context.operand(operand).value else {
+            continue;
+        };
+        let from_moved = matches!(
+            cx.context.value(value).owner,
+            ValueProducer::Operation(op) if moved.contains(&op)
+        );
+        if cx.context.value(value).ty == Type::State && !from_moved {
+            boundary_uses.push(operand);
+        }
+    }
+    let boundary_values: Vec<ValueId> = boundary_uses
+        .iter()
+        .map(|&u| cx.context.operand(u).value.unwrap())
+        .collect();
+    let entry_state = cx.context.block(block).arguments()[0];
+    let state = join_states(cx.context, block, &boundary_values, Some(entry_state));
+    let merge_state = cx.context.block(merge).arguments()[0];
+    for use_ in boundary_uses {
+        cx.context.set_operand(use_, Some(merge_state));
+    }
+    let inputs = matchers::data_inputs(cx.context, select);
+    let [mut condition, true_value, false_value] = inputs[..] else {
+        return Err("a select takes three values".into());
+    };
+    let mut destinations: Vec<BlockId> = Vec::new();
+    let mut arms: Vec<BlockId> = Vec::new();
+    for ((suffix, instructions), value) in [("select.true", slices[0]), ("select.false", slices[1])]
+        .into_iter()
+        .zip([true_value, false_value])
+    {
+        if instructions.is_empty() {
+            destinations.push(merge);
+            continue;
+        }
+        let arm = cx.new_block(suffix);
+        cx.context.block_properties_mut(arm).no_edge_hoist = true;
+        arms.push(arm);
+        destinations.push(arm);
+        for &instruction in instructions {
+            move_to_end(cx.context, instruction, arm);
+        }
+        cx.build(GenericOp::Br).at_end(arm).like(select).emit()?;
+        let arm_state = cx.context.block(arm).arguments()[0];
+        cx.context.add_successor(arm, merge, &[arm_state, value]);
+    }
+    if !matchers::matches(cx.context, condition, &[GenericOp::Freeze]) {
+        let frozen = cx
+            .build(GenericOp::Freeze)
+            .at_end(block)
+            .like(select)
+            .ty(&LlvmType::Integer(1))
+            .operand(condition)
+            .emit()?;
+        condition = cx.result(frozen);
+    }
+    let branch = cx
+        .build(GenericOp::Br)
+        .at_end(block)
+        .like(select)
+        .operand(condition)
+        .emit()?;
+    for (&destination, value) in destinations.iter().zip([true_value, false_value]) {
+        if destination == merge {
+            cx.context.add_successor(block, destination, &[state, value]);
+        } else {
+            cx.context.add_successor(block, destination, &[state]);
+        }
+    }
+    // What llvm2mir found for a branch on the select's condition.
+    let probabilities = matchers::select_probabilities(cx.context, select)
+        .map(|p| p.iter().map(|&x| x as u32).collect::<Vec<u32>>());
+    cx.context
+        .properties_mut::<crate::mir::OperationProperties>(branch)
+        .expect("MIR properties")
+        .successor_probabilities = probabilities;
+    cx.context.replace_uses_with(select_result, Some(result));
+    let (name, numbered) = {
+        let old = cx.context.value(select_result);
+        (old.name.clone(), old.numbered)
+    };
+    if let Some(name) = name {
+        if numbered {
+            cx.context.set_numbered_value_name(result, name);
+        } else {
+            cx.context.set_value_name(result, name);
+        }
+    }
+    cx.context.invalidate_operation(select);
+    let mut previous = block;
+    for new in arms.into_iter().chain([merge]) {
+        cx.context.move_block_after(new, previous);
+        previous = new;
+    }
+    Ok(())
+}
+
+/// Make bounded, profitable diamonds while retaining SSA and explicit state.
+pub fn lower_selects<X>(cx: &mut RewriteContext<'_, X>, policy: &SelectLoweringPolicy<'_>) -> bool {
+    if policy.max_diamonds == 0 || policy.max_slice_size == 0 {
+        return false;
+    }
+    let mut joins: HashSet<BlockId> = HashSet::new();
+    for block in cx.blocks() {
+        if cx.context.block(block).properties.no_edge_hoist {
+            joins.extend(
+                cx.context
+                    .block(block)
+                    .outgoing()
+                    .iter()
+                    .map(|&e| cx.context.edge(e).dest),
+            );
+        }
+    }
+    if joins.len() >= policy.max_diamonds {
+        return false;
+    }
+    let mut remaining = policy.max_diamonds - joins.len();
+    let mut changed = false;
+    let candidates: Vec<OperationId> = cx
+        .blocks()
+        .into_iter()
+        .flat_map(|b| cx.context.block(b).operations().to_vec())
+        .filter(|&op| cx.context.opcode(op) == GenericOp::Select.id())
+        .collect();
+    for select in candidates {
+        if remaining == 0 {
+            break;
+        }
+        let context = &*cx.context;
+        let inputs = matchers::data_inputs(context, select);
+        let [condition, true_value, false_value] = inputs[..] else {
+            panic!("a select takes three values");
+        };
+        let result = cx.result(select);
+        let unpredictable = matches!(
+            matchers::generic(context, select),
+            GenericProps::Select(s) if s.unpredictable
+        );
+        if context.value(result).uses().is_empty()
+            || matchers::value_type(context, condition) != LlvmType::Integer(1)
+            || matchers::matches(
+                context,
+                condition,
+                &[
+                    GenericOp::Constant,
+                    GenericOp::Iconst,
+                    GenericOp::Undef,
+                    GenericOp::Poison,
+                ],
+            )
+            || matches!(matchers::value_type(context, result), LlvmType::Vector { .. })
+            || true_value == false_value
+            || unpredictable
+        {
+            continue;
+        }
+        let true_slice = arm_slice(context, select, 1, policy.max_slice_size);
+        let false_slice = arm_slice(context, select, 2, policy.max_slice_size);
+        if (!true_slice.is_empty() || !false_slice.is_empty())
+            && (policy.profitable)(context, select, &true_slice, &false_slice)
+        {
+            lower(cx, select, [&true_slice, &false_slice]).expect("a diamond");
+            remaining -= 1;
+            changed = true;
+        }
+    }
+    changed
+}

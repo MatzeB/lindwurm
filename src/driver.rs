@@ -10,7 +10,7 @@ use crate::llvm_print::ValuePrinter;
 use crate::{llvm_parse, llvm_passes, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
-pub const STAGES: [&str; 8] = [
+pub const STAGES: [&str; 17] = [
     "x86.strength_reduction.x86_strength_reduce",
     "isel.llvm2mir.llvm2mir",
     "x86.isel.call_rewrites.x86_rewrite_libcalls",
@@ -19,10 +19,28 @@ pub const STAGES: [&str; 8] = [
     "x86.isel.vector_legalize.legalize_x86_vectors",
     "isel.unread_loads.remove_unread_loads",
     "isel.cse.cse_constants",
+    "x86.isel.lower_switch.lower_x86_switches",
+    "x86.isel.lower_generic.lower_x86_mir",
+    "isel.wide_integers.lower_wide_integers",
+    "x86.isel.lower_selects.lower_x86_selects",
+    "x86.isel.branch_conditions.split_x86_conditions",
+    "x86.isel.abi_phases.plan_x86_abi",
+    "isel.legalize.legalize_scalar_types",
+    "x86.isel.abi_phases.materialize_x86_abi",
+    "isel.legalize.legalize_scalar_operations",
 ];
 /// Stages of the pipeline that are not ported yet: LLVM input stops in front of the first one
 /// unless a stop is named, and MIR input cannot run them.
-const UNPORTED: [&str; 1] = ["x86.isel.vector_legalize.legalize_x86_vectors"];
+const UNPORTED: [&str; 8] = [
+    "x86.isel.vector_legalize.legalize_x86_vectors",
+    "x86.isel.lower_switch.lower_x86_switches",
+    "x86.isel.lower_generic.lower_x86_mir",
+    "isel.wide_integers.lower_wide_integers",
+    "x86.isel.abi_phases.plan_x86_abi",
+    "isel.legalize.legalize_scalar_types",
+    "x86.isel.abi_phases.materialize_x86_abi",
+    "isel.legalize.legalize_scalar_operations",
+];
 
 /// The stage at which a run without a stop ends: the first one not ported.
 fn default_end() -> usize {
@@ -303,6 +321,14 @@ fn run_stage(stage: usize, module: &mut mir::Module, function: usize) -> Result<
                 context, functions, ..
             } = module;
             crate::isel::unread_loads::remove_unread_loads(context, &functions[function]);
+        }
+        "x86.isel.lower_selects.lower_x86_selects" => {
+            crate::x86::branch_conditions::lower_x86_selects(module, function)
+                .map_err(DriverError)?;
+        }
+        "x86.isel.branch_conditions.split_x86_conditions" => {
+            crate::x86::branch_conditions::split_x86_conditions(module, function)
+                .map_err(DriverError)?;
         }
         "isel.cse.cse_constants" => {
             let mir::Module {

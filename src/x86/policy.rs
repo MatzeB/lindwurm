@@ -12,6 +12,8 @@ pub struct X86Policy {
     pub tail_calls: bool,
     /// `optsize` or `minsize`: smaller store budgets for inlined memory operations.
     pub optimize_for_size: bool,
+    /// Turn expensive integer-conditioned FP selects into conditional work; off for size.
+    pub select_diamonds: bool,
 }
 
 /// The attributes of a function's text (`nounwind "target-cpu"="x86-64"`), as name and value.
@@ -99,6 +101,7 @@ impl X86Policy {
             expand_memcmp: !minsize,
             tail_calls,
             optimize_for_size: optsize,
+            select_diamonds: !optsize,
         })
     }
 }

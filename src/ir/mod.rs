@@ -660,6 +660,15 @@ impl<T, B> Context<T, B> {
         let region = data.parent;
         self.regions[region.0].blocks.retain(|&b| b != block);
     }
+    /// Put the block's outgoing edges in another order (the same edges).
+    pub fn set_outgoing_order(&mut self, block: BlockId, order: Vec<EdgeId>) {
+        let mut sorted = order.clone();
+        sorted.sort_by_key(|e| e.0);
+        let mut current = self.block(block).outs.clone();
+        current.sort_by_key(|e| e.0);
+        assert_eq!(sorted, current, "the same edges in another order");
+        self.block_data[block.0].outs = order;
+    }
     pub fn add_successor(&mut self, source: BlockId, dest: BlockId, values: &[ValueId]) -> EdgeId {
         self.insert_successor(source, self.block(source).outs.len(), dest, values)
     }

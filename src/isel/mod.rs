@@ -1,11 +1,13 @@
 //! Instruction selection stages. `llvm2mir` transfers LLVM SSA into generic MIR
 //! (doc/llvm2mir_port_plan.md).
+pub mod branch_conditions;
 pub mod calls;
 pub mod constant_bytes;
 pub mod cse;
 pub mod infinite_loops;
 pub mod memcmp;
 pub mod llvm2mir;
+pub mod lower_selects;
 pub mod lower_memops;
 pub mod partial_libcalls;
 pub mod rewrite;

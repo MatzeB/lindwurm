@@ -77,6 +77,22 @@ pub fn probabilities_from_weights(weights: &[u64]) -> Vec<u64> {
     weights.iter().map(|&w| probability(w, total)).collect()
 }
 
+/// Above this a branch edge is hot: more than 80% (LLVM's `isEdgeHot`).
+pub const HOT_PROBABILITY: u64 = (4 * DENOMINATOR + 2) / 5;
+
+/// Numerators for the shares of nonnegative masses, such as a sum of probabilities on each side
+/// of a new branch; all equal when the masses are all zero. (Python's `round` goes to even.)
+pub fn probabilities_from_masses(masses: &[f64]) -> Vec<u64> {
+    let total: f64 = masses.iter().sum();
+    if total.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
+        return uniform_probabilities(masses.len());
+    }
+    masses
+        .iter()
+        .map(|mass| (mass / total * DENOMINATOR as f64).round_ties_even() as u64)
+        .collect()
+}
+
 /// What LLVM assumes for a node without probabilities: 1/n each.
 pub fn uniform_probabilities(count: usize) -> Vec<u64> {
     vec![probability(1, count as u64); count]

@@ -1,0 +1,80 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@ok = private constant [24 x i8] c"loop cold pressure: OK\0A\00"
+@failed = private constant [29 x i8] c"loop cold pressure: %ld %ld\0A\00"
+declare i32 @printf(ptr, ...)
+declare i64 @loop_cold_pressure(ptr, i64)
+declare i32 @main()
+}
+g = import generic
+func @main {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %failed:llvm<ptr> = g.global [@failed]
+    %ok:llvm<ptr> = g.global [@ok]
+    %printf:llvm<ptr> = g.global [@printf]
+    %3:llvm<i64> = g.iconst [33]
+    %4:llvm<i64> = g.iconst [888]
+    %5:llvm<i64> = g.iconst [832]
+    %6:llvm<i64> = g.iconst [800]
+    %7:llvm<i64> = g.iconst [12891]
+    %8:llvm<i64> = g.iconst [20]
+    %loop_cold_pressure:llvm<ptr> = g.global [@loop_cold_pressure]
+    %9:llvm<i64> = g.iconst [12345]
+    %10:llvm<i64> = g.iconst [56]
+    %11:llvm<i64> = g.iconst [16]
+    %12:llvm<i64> = g.iconst [2]
+    %13:llvm<i64> = g.iconst [1]
+    %14:llvm<i64> = g.iconst [360]
+    %15:llvm<i64> = g.iconst [8]
+    %16:llvm<i64> = g.iconst [3]
+    %17:llvm<i32> = g.iconst [1]
+    %array:llvm<ptr> = g.alloca [allocated_type=llvm<[120 x i64]>] %17
+    g.br
+    > ^fill %0, %array, %2
+  ^fill(%18:state, %lsr.iv1:llvm<ptr>, %lsr.iv:llvm<i64>):
+    %19:state = g.store %lsr.iv, %lsr.iv1, %18
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %16
+    %scevgep:llvm<ptr> = g.ptr_add %lsr.iv1, %15
+    %filled:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %14
+    g.br [probabilities=(0x04000000, 0x7c000000)] %filled
+    > ^prepare %19
+    > ^fill %19, %scevgep, %lsr.iv.next
+  ^prepare(%20:state):
+    %21:state = g.store %13, %array, %20
+    %p1:llvm<ptr> = g.ptr_add %array, %15
+    %22:state = g.store %12, %p1, %21
+    %p2:llvm<ptr> = g.ptr_add %array, %11
+    %23:state = g.store %16, %p2, %22
+    %p7:llvm<ptr> = g.ptr_add %array, %10
+    %24:state = g.store %9, %p7, %23
+    %sum:llvm<i64>, %25:state = g.call [function_type=llvm<"i64 (ptr, i64)">] %loop_cold_pressure, %array, %8, %24
+    %sum.ok:llvm<i1> = g.icmp [pred=$g.eq] %sum, %7
+    %s100:llvm<ptr> = g.ptr_add %array, %6
+    %v100:llvm<i64>, %26:state = g.load %s100, %25
+    %s104:llvm<ptr> = g.ptr_add %array, %5
+    %v104:llvm<i64>, %27:state = g.load %s104, %25
+    %s111:llvm<ptr> = g.ptr_add %array, %4
+    %v111:llvm<i64>, %28:state = g.load %s111, %25
+    %a:llvm<i1> = g.icmp [pred=$g.eq] %v100, %3
+    %b:llvm<i1> = g.icmp [pred=$g.eq] %v104, %9
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %v111, %13
+    %ab:llvm<i1> = g.and %a, %b
+    %abc:llvm<i1> = g.and %ab, %c
+    %all:llvm<i1> = g.and %sum.ok, %abc
+    %29:state = g.state_join %26:state, %27:state, %28:state
+    g.br [probabilities=(0x40000000, 0x40000000)] %all
+    > ^good %29
+    > ^bad %29
+  ^good(%30:state):
+    %r:llvm<i32>, %31:state = g.call [function_type=llvm<"i32 (ptr, ...)">] %printf, %ok, %30
+    g.return
+    > ^exit %31, %1
+  ^bad(%32:state):
+    %r2:llvm<i32>, %33:state = g.call [function_type=llvm<"i32 (ptr, ...)">] %printf, %failed, %sum, %v104, %32
+    g.return
+    > ^exit %33, %17
+  ^exit(%34:state, %35:llvm<i32>):
+}

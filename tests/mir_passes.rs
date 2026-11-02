@@ -3,7 +3,7 @@
 //! `cg_test.py --run-pass=PASS NAME.in.mi`; see scripts/llvm2mir_compare.py `--from-stage`).
 use llparse::driver::{self, Options, Selection};
 
-fn check(directory: &str, pass: &str) {
+fn check(directory: &str, pass: &str, at_least: usize) {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/mir_passes")
         .join(directory);
@@ -27,15 +27,29 @@ fn check(directory: &str, pass: &str) {
         assert_eq!(actual, expected, "{}", path.display());
         checked += 1;
     }
-    assert!(checked >= 3);
+    assert!(checked >= at_least);
 }
 
 #[test]
 fn unread_loads_are_removed_as_python_does() {
-    check("unread_loads", "isel.unread_loads.remove_unread_loads");
+    check("unread_loads", "isel.unread_loads.remove_unread_loads", 3);
 }
 
 #[test]
 fn constants_are_shared_as_python_does() {
-    check("cse_constants", "isel.cse.cse_constants");
+    check("cse_constants", "isel.cse.cse_constants", 3);
+}
+
+#[test]
+fn selects_become_diamonds_as_python_does() {
+    check("lower_selects", "x86.isel.lower_selects.lower_x86_selects", 2);
+}
+
+#[test]
+fn conditions_are_split_as_python_does() {
+    check(
+        "split_conditions",
+        "x86.isel.branch_conditions.split_x86_conditions",
+        3,
+    );
 }

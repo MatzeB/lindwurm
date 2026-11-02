@@ -355,3 +355,19 @@ pub fn constant_source(
     }
     None
 }
+
+/// Whether the value is a `ptr null` constant (of any address space).
+pub fn is_null_pointer(context: &Context, value: ValueId) -> bool {
+    let Some(op) = defining_op(context, value) else {
+        return false;
+    };
+    let GenericProps::LlvmSource(source) = generic(context, op) else {
+        return false;
+    };
+    context.opcode(op) == GenericOp::Constant.id()
+        && matches!(
+            source.attributes.get("constant"),
+            Some(DataValue::String(text))
+                if text.strip_suffix(" null").is_some_and(|ty| ty == "ptr" || ty.starts_with("ptr addrspace("))
+        )
+}
