@@ -80,6 +80,108 @@ impl LlvmType {
         }
     }
 
+    /// The same type as the LLVM IR model has it; `None` for a named or unmodeled type.
+    pub fn to_llvm(&self) -> Option<crate::llvm_ir::Type> {
+        use crate::llvm_ir::Type as T;
+        Some(match self {
+            Self::Void => T::Void,
+            Self::Token => T::Token,
+            Self::Metadata => T::Metadata,
+            Self::Integer(bits) => T::Integer(*bits),
+            Self::Half => T::Half,
+            Self::BFloat => T::BFloat,
+            Self::Float => T::Float,
+            Self::Double => T::Double,
+            Self::X86Fp80 => T::X86Fp80,
+            Self::Fp128 => T::Fp128,
+            Self::PpcFp128 => T::PpcFp128,
+            Self::Pointer { address_space } => T::Pointer {
+                address_space: *address_space,
+            },
+            Self::Vector {
+                count,
+                scalable,
+                element,
+            } => T::Vector {
+                count: *count,
+                scalable: *scalable,
+                element: Box::new(element.to_llvm()?),
+            },
+            Self::Array { count, element } => T::Array {
+                count: *count,
+                element: Box::new(element.to_llvm()?),
+            },
+            Self::Struct { fields, packed } => T::Struct {
+                fields: fields.iter().map(Self::to_llvm).collect::<Option<_>>()?,
+                packed: *packed,
+            },
+            Self::Function {
+                result,
+                parameters,
+                variadic,
+            } => T::Function {
+                result: Box::new(result.to_llvm()?),
+                parameters: parameters
+                    .iter()
+                    .map(Self::to_llvm)
+                    .collect::<Option<_>>()?,
+                variadic: *variadic,
+            },
+            Self::Named(_) | Self::Other(_) => return None,
+        })
+    }
+
+    /// The type of the LLVM IR model; `None` for a named or unmodeled one.
+    pub fn from_llvm(ty: &crate::llvm_ir::Type) -> Option<Self> {
+        use crate::llvm_ir::Type as T;
+        Some(match ty {
+            T::Void => Self::Void,
+            T::Token => Self::Token,
+            T::Metadata => Self::Metadata,
+            T::Integer(bits) => Self::Integer(*bits),
+            T::Half => Self::Half,
+            T::BFloat => Self::BFloat,
+            T::Float => Self::Float,
+            T::Double => Self::Double,
+            T::X86Fp80 => Self::X86Fp80,
+            T::Fp128 => Self::Fp128,
+            T::PpcFp128 => Self::PpcFp128,
+            T::Pointer { address_space } => Self::Pointer {
+                address_space: *address_space,
+            },
+            T::Vector {
+                count,
+                scalable,
+                element,
+            } => Self::Vector {
+                count: *count,
+                scalable: *scalable,
+                element: Box::new(Self::from_llvm(element)?),
+            },
+            T::Array { count, element } => Self::Array {
+                count: *count,
+                element: Box::new(Self::from_llvm(element)?),
+            },
+            T::Struct { fields, packed } => Self::Struct {
+                fields: fields.iter().map(Self::from_llvm).collect::<Option<_>>()?,
+                packed: *packed,
+            },
+            T::Function {
+                result,
+                parameters,
+                variadic,
+            } => Self::Function {
+                result: Box::new(Self::from_llvm(result)?),
+                parameters: parameters
+                    .iter()
+                    .map(Self::from_llvm)
+                    .collect::<Option<_>>()?,
+                variadic: *variadic,
+            },
+            _ => return None,
+        })
+    }
+
     /// Parse the text of a type; `None` if it is not one the printer writes.
     pub fn parse(text: &str) -> Option<Self> {
         let mut parser = Parser {

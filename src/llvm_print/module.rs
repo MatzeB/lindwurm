@@ -23,7 +23,9 @@ struct ValuePrintContext<'a> {
 }
 
 impl<'a> ValuePrintContext<'a> {
-    fn new(module: &'a Module) -> Result<Self, IrError> {
+    /// The naming of a module's values. Without `bodies`, the locals of functions are left
+    /// unnamed, for printing declarations alone.
+    fn new(module: &'a Module, bodies: bool) -> Result<Self, IrError> {
         let metadata = metadata_slots::MetadataSlots::new(module)?;
         let constants = constant_plan::ConstantPlan::new(module, &metadata)?;
         let mut context = Self {
@@ -42,7 +44,7 @@ impl<'a> ValuePrintContext<'a> {
             };
             context.assign(value, &mut number)?;
         }
-        for (_, function) in module.functions() {
+        for (_, function) in module.functions().filter(|_| bodies) {
             let mut locals = function.arguments().to_vec();
             for &block in function.blocks() {
                 let block = module.block(block)?;
@@ -699,7 +701,9 @@ fn print_items(
     items: Vec<ModuleItem>,
     symbol_only: bool,
 ) -> Result<String, IrError> {
-    let context = &ValuePrintContext::new(module)?;
+    // The labels of blocks a `blockaddress` names are the one thing of a body that data prints.
+    let bodies = !symbol_only || has_block_address(module, &items)?;
+    let context = &ValuePrintContext::new(module, bodies)?;
     let program_address_space = module.data_layout().program_address_space();
     let mut out = String::new();
     for item in &items {
@@ -2099,7 +2103,7 @@ pub struct ValuePrinter<'a> {
 impl<'a> ValuePrinter<'a> {
     pub fn new(module: &'a Module) -> Result<Self, IrError> {
         Ok(Self {
-            context: ValuePrintContext::new(module)?,
+            context: ValuePrintContext::new(module, true)?,
         })
     }
 
@@ -2128,163 +2132,234 @@ impl ValuePrinter<'_> {
     }
 }
 
+/// Whether the initializer of a global among `items` contains a `blockaddress`.
+fn has_block_address(module: &Module, items: &[ModuleItem]) -> Result<bool, IrError> {
+    let mut pending: Vec<ValueId> = Vec::new();
+    for item in items {
+        match *item {
+            ModuleItem::Global(id) => {
+                if let Some(slot) = module.global(id)?.initializer {
+                    pending.extend(module.operand(slot)?.value);
+                }
+            }
+            ModuleItem::IndirectSymbol(id) => {
+                pending.extend(module.operand(module.indirect_symbol(id)?.target)?.value)
+            }
+            _ => {}
+        }
+    }
+    let mut seen = HashSet::new();
+    while let Some(value) = pending.pop() {
+        if !seen.insert(value) {
+            continue;
+        }
+        if let Some(constant) = &module.value(value)?.constant {
+            if matches!(constant, Constant::BlockAddress(_)) {
+                return Ok(true);
+            }
+            for &slot in constant.operands() {
+                pending.extend(module.operand(slot)?.value);
+            }
+        }
+    }
+    Ok(false)
+}
+
 /// The data a MIR file keeps for `roots`: those globals and everything their data refers to
 /// (initializers, alias targets, a declaration's personality, prefix and prologue), printed
 /// as a module of its own would hold it. Functions print as their symbols. Port of Python's
 /// `data_closure` and `DataPrinter`.
 pub fn print_data(module: &Module, roots: &[ValueId]) -> Result<String, IrError> {
-    // The closure.
-    let mut selected: HashSet<ValueId> = HashSet::new();
-    let mut worklist: Vec<ValueId> = roots.to_vec();
-    while let Some(global) = worklist.pop() {
-        if !selected.insert(global) {
-            continue;
-        }
-        let mut constants: Vec<crate::llvm_ir::OperandId> = Vec::new();
-        match module.value(global)?.kind {
-            ValueKind::Function(id) => {
-                let function = module.function(id)?;
-                if function.declaration {
-                    constants.extend(function.data().iter().map(|d| d.operand));
+    DataPrinter::default().print(module, roots)
+}
+
+/// Prints the data of a module in parts: each holds what its globals need that no earlier part
+/// held, and the parts read back as one module. The first part has module asm, the identified
+/// struct types and the module flags.
+#[derive(Default)]
+pub struct DataPrinter {
+    printed: HashSet<ValueId>,
+    comdats: HashSet<crate::llvm_ir::ComdatId>,
+    groups: HashSet<crate::llvm_ir::AttributeGroupId>,
+    started: bool,
+}
+
+impl DataPrinter {
+    /// The next part, for the globals `roots` reach.
+    pub fn print(&mut self, module: &Module, roots: &[ValueId]) -> Result<String, IrError> {
+        let first = !self.started;
+        self.started = true;
+        self.part(module, roots, first)
+    }
+
+    fn part(&mut self, module: &Module, roots: &[ValueId], first: bool) -> Result<String, IrError> {
+        // The closure.
+        let mut selected: HashSet<ValueId> = HashSet::new();
+        let mut worklist: Vec<ValueId> = roots.to_vec();
+        while let Some(global) = worklist.pop() {
+            if !selected.insert(global) {
+                continue;
+            }
+            let mut constants: Vec<crate::llvm_ir::OperandId> = Vec::new();
+            match module.value(global)?.kind {
+                ValueKind::Function(id) => {
+                    let function = module.function(id)?;
+                    if function.declaration {
+                        constants.extend(function.data().iter().map(|d| d.operand));
+                    }
+                }
+                ValueKind::Global(id) => constants.extend(module.global(id)?.initializer),
+                ValueKind::IndirectSymbol(id) => constants.push(module.indirect_symbol(id)?.target),
+                _ => {}
+            }
+            let mut seen_constants = HashSet::new();
+            while let Some(operand) = constants.pop() {
+                let Some(value) = module.operand(operand)?.value else {
+                    continue;
+                };
+                match module.value(value)? {
+                    v if matches!(
+                        v.kind,
+                        ValueKind::Function(_)
+                            | ValueKind::Global(_)
+                            | ValueKind::IndirectSymbol(_)
+                    ) =>
+                    {
+                        worklist.push(value);
+                    }
+                    v if v.kind == ValueKind::Constant && seen_constants.insert(value) => {
+                        if let Some(constant) = &v.constant {
+                            constants.extend(constant.operands().iter().copied());
+                        }
+                    }
+                    _ => {}
                 }
             }
-            ValueKind::Global(id) => constants.extend(module.global(id)?.initializer),
-            ValueKind::IndirectSymbol(id) => constants.push(module.indirect_symbol(id)?.target),
-            _ => {}
         }
-        let mut seen_constants = HashSet::new();
-        while let Some(operand) = constants.pop() {
-            let Some(value) = module.operand(operand)?.value else {
-                continue;
-            };
-            match module.value(value)? {
-                v if matches!(
-                    v.kind,
-                    ValueKind::Function(_) | ValueKind::Global(_) | ValueKind::IndirectSymbol(_)
-                ) =>
-                {
-                    worklist.push(value);
+        let global_of = |item: &ModuleItem| -> Option<ValueId> {
+            match *item {
+                ModuleItem::Function(id) => module.function(id).ok().map(|f| f.value),
+                ModuleItem::Global(id) => module.global(id).ok().map(|g| g.value),
+                ModuleItem::IndirectSymbol(id) => module.indirect_symbol(id).ok().map(|s| s.value),
+                _ => None,
+            }
+        };
+        let chosen: Vec<ModuleItem> = module
+            .items()
+            .iter()
+            .copied()
+            .filter(|item| {
+                global_of(item).is_some_and(|v| selected.contains(&v) && !self.printed.contains(&v))
+            })
+            .collect();
+        self.printed
+            .extend(chosen.iter().filter_map(|item| global_of(item)));
+        // Comdats and attribute groups the chosen globals use.
+        let mut comdats = HashSet::new();
+        let mut groups = HashSet::new();
+        for item in &chosen {
+            match *item {
+                ModuleItem::Function(id) => {
+                    let function = module.function(id)?;
+                    comdats.extend(function.properties().comdat);
+                    groups.extend(function.attribute_groups().iter().copied());
                 }
-                v if v.kind == ValueKind::Constant && seen_constants.insert(value) => {
-                    if let Some(constant) = &v.constant {
-                        constants.extend(constant.operands().iter().copied());
-                    }
+                ModuleItem::Global(id) => {
+                    let global = module.global(id)?;
+                    comdats.extend(global.properties().comdat);
+                    groups.extend(global.attribute_groups().iter().copied());
                 }
                 _ => {}
             }
         }
-    }
-    let global_of = |item: &ModuleItem| -> Option<ValueId> {
-        match *item {
-            ModuleItem::Function(id) => module.function(id).ok().map(|f| f.value),
-            ModuleItem::Global(id) => module.global(id).ok().map(|g| g.value),
-            ModuleItem::IndirectSymbol(id) => module.indirect_symbol(id).ok().map(|s| s.value),
-            _ => None,
+        let all = module.items();
+        let mut ordered: Vec<ModuleItem> = Vec::new();
+        if first {
+            ordered.extend(
+                all.iter()
+                    .copied()
+                    .filter(|i| matches!(i, ModuleItem::ModuleAsm(_))),
+            );
+            ordered.extend(
+                all.iter()
+                    .copied()
+                    .filter(|i| matches!(i, ModuleItem::TypeDefinition(_))),
+            );
         }
-    };
-    let chosen: Vec<ModuleItem> = module
-        .items()
-        .iter()
-        .copied()
-        .filter(|item| global_of(item).is_some_and(|v| selected.contains(&v)))
-        .collect();
-    // Comdats and attribute groups the chosen globals use.
-    let mut comdats = HashSet::new();
-    let mut groups = HashSet::new();
-    for item in &chosen {
-        match *item {
-            ModuleItem::Function(id) => {
-                let function = module.function(id)?;
-                comdats.extend(function.properties().comdat);
-                groups.extend(function.attribute_groups().iter().copied());
-            }
-            ModuleItem::Global(id) => {
-                let global = module.global(id)?;
-                comdats.extend(global.properties().comdat);
-                groups.extend(global.attribute_groups().iter().copied());
-            }
-            _ => {}
-        }
-    }
-    let all = module.items();
-    let mut ordered: Vec<ModuleItem> = Vec::new();
-    ordered.extend(
-        all.iter()
-            .copied()
-            .filter(|i| matches!(i, ModuleItem::ModuleAsm(_))),
-    );
-    ordered.extend(
-        all.iter()
-            .copied()
-            .filter(|i| matches!(i, ModuleItem::TypeDefinition(_))),
-    );
-    ordered.extend(all.iter().copied().filter(|i| match i {
-        ModuleItem::Comdat(index) => comdats.contains(index),
-        _ => false,
-    }));
-    ordered.extend(chosen);
-    // Groups come in the order the module first refers to them, as Python's parser makes them.
-    let mut first_use: Vec<crate::llvm_ir::AttributeGroupId> = Vec::new();
-    for item in all {
-        let used: &[crate::llvm_ir::AttributeGroupId] = match *item {
-            ModuleItem::Function(id) => module.function(id)?.attribute_groups(),
-            ModuleItem::Global(id) => module.global(id)?.attribute_groups(),
-            _ => continue,
-        };
-        for group in used {
-            if !first_use.contains(group) {
-                first_use.push(*group);
-            }
-        }
-    }
-    for group in first_use {
-        if groups.contains(&group)
-            && module
-                .attribute_group(group)?
-                .attributes
-                .as_ref()
-                .is_some_and(|a| !a.is_empty())
-        {
-            ordered.push(ModuleItem::AttributeGroup(group));
-        }
-    }
-    // The module flags, and the numbered nodes they reach.
-    let mut flags_roots = Vec::new();
-    for item in all {
-        if let ModuleItem::NamedMetadata(index) = item {
-            let named = module.named_metadata(*index)?;
-            if named.name == "llvm.module.flags".into() {
+        for item in all {
+            if let ModuleItem::Comdat(index) = item
+                && comdats.contains(index)
+                && self.comdats.insert(*index)
+            {
                 ordered.push(*item);
-                flags_roots.extend(named.operands.iter().copied());
             }
         }
-    }
-    let mut nodes: Vec<MetadataId> = Vec::new();
-    let mut seen = HashSet::new();
-    let mut pending = flags_roots;
-    while let Some(node) = pending.pop() {
-        if !seen.insert(node) {
-            continue;
-        }
-        let data = module.metadata_node(node)?;
-        if data.number.is_some() {
-            nodes.push(node);
-        }
-        if let Some(body) = &data.data {
-            for value in body.values() {
-                if let MetadataValue::Node(inner) = value {
-                    pending.push(*inner);
+        ordered.extend(chosen);
+        // Groups come in the order the module first refers to them, as Python's parser makes them.
+        let mut first_use: Vec<crate::llvm_ir::AttributeGroupId> = Vec::new();
+        for item in all {
+            let used: &[crate::llvm_ir::AttributeGroupId] = match *item {
+                ModuleItem::Function(id) => module.function(id)?.attribute_groups(),
+                ModuleItem::Global(id) => module.global(id)?.attribute_groups(),
+                _ => continue,
+            };
+            for group in used {
+                if !first_use.contains(group) {
+                    first_use.push(*group);
                 }
             }
         }
+        for group in first_use {
+            if groups.contains(&group)
+                && !self.groups.contains(&group)
+                && module
+                    .attribute_group(group)?
+                    .attributes
+                    .as_ref()
+                    .is_some_and(|a| !a.is_empty())
+            {
+                self.groups.insert(group);
+                ordered.push(ModuleItem::AttributeGroup(group));
+            }
+        }
+        // The module flags, and the numbered nodes they reach.
+        let mut flags_roots = Vec::new();
+        for item in all.iter().filter(|_| first) {
+            if let ModuleItem::NamedMetadata(index) = item {
+                let named = module.named_metadata(*index)?;
+                if named.name == "llvm.module.flags".into() {
+                    ordered.push(*item);
+                    flags_roots.extend(named.operands.iter().copied());
+                }
+            }
+        }
+        let mut nodes: Vec<MetadataId> = Vec::new();
+        let mut seen = HashSet::new();
+        let mut pending = flags_roots;
+        while let Some(node) = pending.pop() {
+            if !seen.insert(node) {
+                continue;
+            }
+            let data = module.metadata_node(node)?;
+            if data.number.is_some() {
+                nodes.push(node);
+            }
+            if let Some(body) = &data.data {
+                for value in body.values() {
+                    if let MetadataValue::Node(inner) = value {
+                        pending.push(*inner);
+                    }
+                }
+            }
+        }
+        nodes.sort_by_key(|&n| {
+            module
+                .metadata_node(n)
+                .ok()
+                .and_then(|d| d.number)
+                .unwrap_or(0)
+        });
+        ordered.extend(nodes.into_iter().map(ModuleItem::Metadata));
+        print_items(module, ordered, true)
     }
-    nodes.sort_by_key(|&n| {
-        module
-            .metadata_node(n)
-            .ok()
-            .and_then(|d| d.number)
-            .unwrap_or(0)
-    });
-    ordered.extend(nodes.into_iter().map(ModuleItem::Metadata));
-    print_items(module, ordered, true)
 }

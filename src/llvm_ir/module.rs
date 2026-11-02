@@ -2359,6 +2359,8 @@ pub struct Module {
     inline_asm: Vec<InlineAsm>,
     metadata_values: Vec<Option<MetadataAsValue>>,
     sync_scopes: Vec<Vec<u8>>,
+    /// Declarations made for a call that had none.
+    implicit_functions: HashSet<FunctionId>,
     sync_scope_ids: HashMap<Vec<u8>, SyncScopeId>,
     debug_records: Vec<Option<DebugRecord>>,
     use_list_orders: Vec<UseListOrder>,
@@ -2407,6 +2409,7 @@ impl Module {
             inline_asm: Vec::new(),
             metadata_values: Vec::new(),
             sync_scopes: Vec::new(),
+            implicit_functions: HashSet::new(),
             sync_scope_ids: HashMap::new(),
             debug_records: Vec::new(),
             use_list_orders: Vec::new(),
@@ -2627,6 +2630,11 @@ impl Module {
             .get(id.slot)
             .map(Vec::as_slice)
             .ok_or(IrError::InvalidHandle)
+    }
+
+    /// Whether the declaration was made for a call of a function the module did not declare.
+    pub fn is_implicit_declaration(&self, function: FunctionId) -> bool {
+        self.implicit_functions.contains(&function)
     }
 
     pub fn attribute_group(&self, id: AttributeGroupId) -> Result<&AttributeGroup, IrError> {
@@ -3938,6 +3946,7 @@ impl Module {
     ) -> Result<FunctionId, IrError> {
         let return_type = self.prepare_type(return_type)?;
         let function = self.add_function_signature(name, return_type, variadic, true)?;
+        self.implicit_functions.insert(function);
         self.items.pop();
         let position = self
             .items

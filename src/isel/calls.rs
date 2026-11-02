@@ -69,6 +69,30 @@ impl PyAttribute {
         })
     }
 
+    /// The attribute without needing the module's printer: flags, strings and integers.
+    pub fn simple(attribute: &Attribute) -> Option<Self> {
+        Some(match attribute {
+            Attribute::String { name, value } => Self {
+                name: String::from_utf8_lossy(name).into_owned(),
+                argument: value.as_ref().map_or(Argument::None, |v| {
+                    Argument::Text(String::from_utf8_lossy(v).into_owned())
+                }),
+                is_string: true,
+            },
+            Attribute::Flag(kind) => Self {
+                name: kind.to_string(),
+                argument: Argument::None,
+                is_string: false,
+            },
+            Attribute::Integer { kind, value } => Self {
+                name: kind.to_string(),
+                argument: Argument::Integer(value.to_string()),
+                is_string: false,
+            },
+            _ => return None,
+        })
+    }
+
     pub fn to_data(&self) -> DataValue {
         let argument = match &self.argument {
             Argument::None => DataValue::Null,
@@ -200,4 +224,165 @@ pub fn is_intrinsic(llvm: &LlvmModule, instruction: InstructionId) -> bool {
 
 pub fn function_type_text(printer: &ValuePrinter<'_>, ty: &Type) -> Result<String, Error> {
     Ok(printer.type_text(ty)?)
+}
+
+// What may be said of a call to the C library's functions, as LLVM's TargetLibraryInfo would.
+
+/// The attributes of a function as (name, argument) pairs of the non-string ones; the argument
+/// of `memory` is its effects as text when those are `none` or `read`.
+fn attribute_pairs(attributes: &[&Attribute]) -> Vec<(String, Option<String>)> {
+    attributes
+        .iter()
+        .filter_map(|attribute| match attribute {
+            Attribute::String { .. } => None,
+            Attribute::Memory(effects) => {
+                let argument = match (effects.default, effects.locations.is_empty()) {
+                    (crate::llvm_ir::MemoryAccess::None, true) => "none",
+                    (crate::llvm_ir::MemoryAccess::Read, true) => "read",
+                    _ => "other",
+                };
+                Some(("memory".to_string(), Some(argument.to_string())))
+            }
+            other => Some((other.kind()?.to_string(), None)),
+        })
+        .collect()
+}
+
+/// The non-string attributes of a call, as (name, argument text) pairs.
+fn call_attribute_pairs(
+    context: &crate::mir::Context,
+    call: crate::ir::OperationId,
+) -> Vec<(String, Option<String>)> {
+    let Some(view) = crate::isel::rewrite::matchers::call_view(context, call) else {
+        return Vec::new();
+    };
+    view.attributes
+        .iter()
+        .filter_map(|attribute| {
+            let DataValue::Constructor(_, fields) = attribute else {
+                return None;
+            };
+            let field = |name: &str| fields.iter().find(|(k, _)| k == name).map(|(_, v)| v);
+            if field("is_string") == Some(&DataValue::Bool(true)) {
+                return None;
+            }
+            let Some(DataValue::String(name)) = field("name") else {
+                return None;
+            };
+            let argument = match field("argument") {
+                Some(DataValue::String(text)) => Some(text.clone()),
+                Some(DataValue::Number(n)) => Some(n.clone()),
+                _ => None,
+            };
+            Some((name.clone(), argument))
+        })
+        .collect()
+}
+
+fn writes_no_memory(attributes: &[(String, Option<String>)]) -> bool {
+    attributes.iter().any(|(name, argument)| {
+        name == "readnone"
+            || name == "readonly"
+            || (name == "memory" && matches!(argument.as_deref(), Some("none" | "read")))
+    })
+}
+
+fn declared_function(
+    data: &crate::llvm_ir::Module,
+    name: &str,
+) -> Option<crate::llvm_ir::FunctionId> {
+    let value = data.named_global(name.as_bytes())?;
+    match data.value(value).ok()?.kind {
+        crate::llvm_ir::ValueKind::Function(function) => Some(function),
+        _ => None,
+    }
+}
+
+/// Whether a function with `attributes` (the text of its `attributes` entry) calls the C
+/// library's function `name` as an ordinary function: `"no-builtins"` (clang's -fno-builtin) says
+/// so for all of them, `"no-builtin-NAME"` (-fno-builtin-NAME) for one.
+pub fn builtin_disabled(attributes: Option<&str>, name: &str) -> bool {
+    attributes.is_some_and(|text| {
+        text.contains("\"no-builtins\"") || text.contains(&format!("\"no-builtin-{name}\""))
+    })
+}
+
+/// The name of the C library function a call calls, if it calls one of `function_type` as LLVM's
+/// TargetLibraryInfo would recognize it: the callee has external linkage and that prototype, the
+/// call is not `nobuiltin`, `strictfp` or `musttail` and has no operand bundles, and the calling
+/// function does not turn the builtin off.
+pub fn library_function(
+    context: &crate::mir::Context,
+    data: Option<&crate::llvm_ir::Module>,
+    caller: &crate::mir::MIFunction,
+    call: crate::ir::OperationId,
+    function_type: &crate::mir::LlvmType,
+) -> Option<String> {
+    use crate::isel::rewrite::matchers;
+    let name = matchers::direct_callee(context, call)?;
+    let view = matchers::call_view(context, call)?;
+    if !view.bundles.is_empty() {
+        return None;
+    }
+    let data = data?;
+    let function = declared_function(data, name)?;
+    let declaration = data.function(function).ok()?;
+    if declaration.properties().linkage.is_local() {
+        return None;
+    }
+    let declared = crate::mir::LlvmType::Function {
+        result: Box::new(crate::mir::LlvmType::from_llvm(&declaration.return_type)?),
+        parameters: declaration
+            .arguments()
+            .iter()
+            .map(|&a| crate::mir::LlvmType::from_llvm(&data.value(a).ok()?.ty))
+            .collect::<Option<_>>()?,
+        variadic: declaration.variadic,
+    };
+    let crate::mir::Type::Llvm(text) = view.function_type else {
+        return None;
+    };
+    if crate::mir::LlvmType::from_mir_text(text) != *function_type || declared != *function_type {
+        return None;
+    }
+    if matchers::call_record(context, call)?.tail_kind
+        == crate::mir::generic::TailCallKind::Musttail
+    {
+        return None;
+    }
+    let attributes = call_attribute_pairs(context, call);
+    let has = |attributes: &[(String, Option<String>)], name: &str| {
+        attributes.iter().any(|(n, _)| n == name)
+    };
+    if has(&attributes, "strictfp") {
+        return None;
+    }
+    let callee_attributes = attribute_pairs(&data.function_attributes(function).ok()?);
+    if has(&attributes, "nobuiltin")
+        || (has(&callee_attributes, "nobuiltin") && !has(&attributes, "builtin"))
+    {
+        return None;
+    }
+    if builtin_disabled(caller.attributes.as_deref(), name) {
+        return None;
+    }
+    Some(name.to_string())
+}
+
+/// Whether a direct call may write memory, by its attributes and its callee's.
+pub fn call_writes_memory(
+    context: &crate::mir::Context,
+    data: Option<&crate::llvm_ir::Module>,
+    call: crate::ir::OperationId,
+) -> bool {
+    let attributes = call_attribute_pairs(context, call);
+    if writes_no_memory(&attributes) {
+        return false;
+    }
+    let callee = crate::isel::rewrite::matchers::direct_callee(context, call);
+    let declared = data.zip(callee).and_then(|(data, name)| {
+        let function = declared_function(data, name)?;
+        Some(attribute_pairs(&data.function_attributes(function).ok()?))
+    });
+    !declared.is_some_and(|a| writes_no_memory(&a))
 }

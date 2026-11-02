@@ -4,7 +4,7 @@ mod module;
 mod summary;
 pub use module::{
     ParseOptions, parse_module, parse_module as parse, parse_module_unverified,
-    parse_module_with_options,
+    parse_module_unverified_with_options, parse_module_with_options,
 };
 use std::fmt;
 

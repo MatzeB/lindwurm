@@ -3951,6 +3951,14 @@ pub fn parse_module_unverified(input: &str) -> Result<Module, ParseError> {
     parse_module_impl(input, false, ParseOptions::default())
 }
 
+/// [`parse_module_unverified`] with explicit reader switches.
+pub fn parse_module_unverified_with_options(
+    input: &str,
+    options: ParseOptions,
+) -> Result<Module, ParseError> {
+    parse_module_impl(input, false, options)
+}
+
 /// Find the end of one metadata definition without consuming an adjacent
 /// definition. Node contents may contain nested delimiters and quoted text.
 fn metadata_definition_end(text: &str) -> Option<usize> {

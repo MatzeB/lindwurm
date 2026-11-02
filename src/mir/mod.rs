@@ -12,7 +12,7 @@ use crate::ir::{self, BlockId, OperandId, OperandOwner, OperationId, RegionId, T
 pub use generic::{GenericOp, GenericProps};
 pub use llvm_type::LlvmType;
 pub use parse::{ParseError, parse_file};
-pub use print::{print_file, print_function};
+pub use print::{FilePrinter, print_file, print_function};
 pub use scan::quote_string;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -272,15 +272,17 @@ pub struct DataBlock {
     /// Line of the block's first text line in the file it was read from.
     pub line: usize,
     pub text: String,
-    /// Whether `text` is exactly what the functions need, as a transfer from LLVM makes it;
-    /// the text of a file is cut down to what its functions refer to when printed.
-    pub closed: bool,
 }
 #[derive(Debug)]
 pub struct Module {
     pub target: MIRTarget,
     pub context: Context,
+    /// The data as text, as a file has it. It is cut down to what the functions refer to when
+    /// printed. A module with `data` prints that instead.
     pub data_blocks: Vec<DataBlock>,
+    /// The module's data as an LLVM module: the declarations and variables the functions
+    /// refer to, and more. What prints is the part the functions refer to.
+    pub data: Option<crate::llvm_ir::Module>,
     pub functions: Vec<MIFunction>,
 }
 impl Module {
@@ -289,6 +291,7 @@ impl Module {
             target,
             context: new_context(),
             data_blocks: Vec::new(),
+            data: None,
             functions: Vec::new(),
         }
     }

@@ -8,6 +8,9 @@
 //! before they become operands.
 use super::matchers;
 use crate::ir::{BlockId, OperationId, ValueId};
+use crate::isel::calls::{PyAttribute, attributes_data};
+use crate::llvm_ir;
+use crate::llvm_print::ValuePrinter;
 use crate::mir::generic::{Fields, GenericProps, IConst, LlvmSource, Plain, PropsKind};
 use crate::mir::state::{input_state, optional_input_state};
 use crate::mir::{
@@ -27,6 +30,8 @@ pub enum Const {
     Poison(LlvmType),
     /// Any other constant, as LLVM writes its value after the type.
     Text(LlvmType, String),
+    /// The address of a global or function of the module's data.
+    Global(LlvmType, String),
 }
 
 /// An operand: a MIR value, the first data result of an operation, or a constant.
@@ -112,6 +117,7 @@ fn build_properties(
 /// Make an operation. `ty` is the type of its one data result, none for a void operation.
 pub fn emit(
     context: &mut Context,
+    data: Option<&llvm_ir::Module>,
     block: BlockId,
     op: GenericOp,
     ty: Option<&LlvmType>,
@@ -145,13 +151,14 @@ pub fn emit(
         add_mi_operand(context, operation, Some(state), None);
         context.add_result(operation, Type::State);
     }
-    specialize_call(context, operation, op)?;
+    specialize_call(context, data, operation)?;
     Ok(operation)
 }
 
 /// [`emit`] before `anchor`, in its block, with its fields as the starting point.
 pub fn emit_before(
     context: &mut Context,
+    data: Option<&llvm_ir::Module>,
     anchor: OperationId,
     op: GenericOp,
     ty: Option<&LlvmType>,
@@ -167,31 +174,110 @@ pub fn emit_before(
         source: Some(anchor),
         ..Options::default()
     };
-    emit(context, block, op, ty, operands, options, fields)
+    emit(context, data, block, op, ty, operands, options, fields)
 }
 
-/// Finish a call made by a builder: the number of arguments is what remains of the operands.
-fn specialize_call(
-    context: &mut Context,
-    operation: OperationId,
-    op: GenericOp,
-) -> Result<(), String> {
-    if !call_record(op) {
-        return Ok(());
+/// The attributes of a declared function's return value and parameters as MIR keeps them.
+fn declared_attributes(
+    data: &llvm_ir::Module,
+    function: llvm_ir::FunctionId,
+) -> Result<(Vec<PyAttribute>, Vec<Vec<PyAttribute>>), String> {
+    let declaration = data.function(function).map_err(|e| format!("{e:?}"))?;
+    let mut printer = None;
+    let mut convert = |attributes: &[llvm_ir::Attribute]| -> Result<Vec<PyAttribute>, String> {
+        attributes
+            .iter()
+            .map(|attribute| match PyAttribute::simple(attribute) {
+                Some(simple) => Ok(simple),
+                None => {
+                    if printer.is_none() {
+                        printer = Some(ValuePrinter::new(data).map_err(|e| format!("{e:?}"))?);
+                    }
+                    PyAttribute::from_llvm(printer.as_ref().unwrap(), attribute)
+                        .map_err(|e| e.to_string())
+                }
+            })
+            .collect()
+    };
+    let returned = convert(declaration.return_attributes())?;
+    let mut parameters = Vec::new();
+    for index in 0..declaration.arguments().len() {
+        parameters.push(convert(
+            declaration.argument_attributes(index).unwrap_or(&[]),
+        )?);
     }
-    if let Some(callee) = matchers::callee_name(context, operation)
-        && op == GenericOp::Call
+    Ok((returned, parameters))
+}
+
+/// Finish a call made by a builder. A call whose callee is an intrinsic becomes a builtin call:
+/// the callee operand goes, its name and the attributes of its declaration become fields. Then
+/// the number of arguments is what remains of the operands.
+pub fn specialize_call(
+    context: &mut Context,
+    data: Option<&llvm_ir::Module>,
+    operation: OperationId,
+) -> Result<(), String> {
+    let opcode = context.opcode(operation);
+    if opcode == GenericOp::Call.id()
+        && let Some(callee) = matchers::callee_name(context, operation)
         && callee.starts_with("llvm.")
     {
-        return Err(format!(
-            "a call of the intrinsic {callee} must be a builtin call"
-        ));
+        let old = matchers::call_record(context, operation)
+            .expect("a call record")
+            .clone();
+        let mut fields = Fields::default();
+        for (name, value) in GenericProps::Call(old).to_attributes() {
+            fields.0.insert(name.to_string(), value);
+        }
+        // The bundles' operand positions lose the callee.
+        if let Some(DataValue::Tuple(bundles)) = fields.0.get_mut("bundles") {
+            for bundle in bundles {
+                if let DataValue::Constructor(_, parts) = bundle {
+                    for (name, value) in parts {
+                        if matches!(name.as_str(), "start" | "end")
+                            && let DataValue::Number(n) = value
+                        {
+                            *value =
+                                DataValue::Number((n.parse::<i64>().unwrap_or(1) - 1).to_string());
+                        }
+                    }
+                }
+            }
+        }
+        fields.set("callee_name", callee.clone());
+        if let Some(data) = data
+            && let Some(value) = data.named_global(callee.as_bytes())
+            && let llvm_ir::ValueKind::Function(function) =
+                data.value(value).map_err(|e| format!("{e:?}"))?.kind
+        {
+            let (returned, parameters) = declared_attributes(data, function)?;
+            fields.set_if("callee_return_attributes", !returned.is_empty(), || {
+                attributes_data(&returned)
+            });
+            fields.set_if(
+                "callee_argument_attributes",
+                parameters.iter().any(|p| !p.is_empty()),
+                || DataValue::Tuple(parameters.iter().map(|p| attributes_data(p)).collect()),
+            );
+        }
+        let rebuilt = GenericProps::from_attributes(PropsKind::BuiltinCall, fields.0)?;
+        let properties = context
+            .properties_mut::<OperationProperties>(operation)
+            .expect("MIR properties");
+        properties.generic = rebuilt;
+        context.set_operation_name(operation, GenericOp::BuiltinCall.id());
+        crate::mir::remove_mi_operands(context, operation, 0, 1);
     }
-    let data = matchers::data_inputs(context, operation).len();
-    let arguments = data - usize::from(!matchers::is_special_call(op.id()));
+    let opcode = context.opcode(operation);
+    let Some(op) = GenericOp::from_id(opcode).filter(|&op| call_record(op)) else {
+        return Ok(());
+    };
+    let data_inputs = matchers::data_inputs(context, operation).len();
+    let arguments = data_inputs - usize::from(!matchers::is_special_call(opcode));
     let properties = context
         .properties_mut::<OperationProperties>(operation)
         .expect("MIR properties");
+    let _ = op;
     match &mut properties.generic {
         GenericProps::Call(c) if c.num_arguments < 0 => c.num_arguments = arguments as i64,
         GenericProps::BuiltinCall(c) if c.num_arguments < 0 => c.num_arguments = arguments as i64,
@@ -234,6 +320,17 @@ pub fn as_value(context: &mut Context, block: BlockId, arg: &Arg) -> ValueId {
         Const::Undef(ty) => (GenericOp::Undef, ty, GenericProps::Plain(Plain)),
         Const::Poison(ty) => (GenericOp::Poison, ty, GenericProps::Plain(Plain)),
         Const::Null(ty) => (GenericOp::Constant, ty, opaque(ty, "null".into())),
+        Const::Global(ty, name) => (
+            GenericOp::Global,
+            ty,
+            GenericProps::LlvmSource(LlvmSource {
+                payload: match ty.address_space() {
+                    Some(0) | None => DataValue::Symbol(name.clone()),
+                    Some(_) => DataValue::TypedSymbol(ty.to_string(), name.clone()),
+                },
+                attributes: Default::default(),
+            }),
+        ),
         Const::Text(ty, text) => (GenericOp::Constant, ty, opaque(ty, text.clone())),
     };
     let operation = new_mi_operation(context, block, op, OperationProperties::new(props));

@@ -24,7 +24,8 @@ pub mod matchers;
 pub mod split_block;
 
 use crate::ir::{BlockId, OpId, OperationId};
-use crate::mir::{Context, DataBlock, GenericOp, MIFunction};
+use crate::llvm_ir;
+use crate::mir::{Context, GenericOp, MIFunction};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -40,9 +41,8 @@ const MAX_SCANS: usize = 100;
 pub struct RewriteContext<'a, X = ()> {
     pub context: &'a mut Context,
     pub function: &'a MIFunction,
-    /// The data blocks of the module, which a rule that calls a new function adds a declaration
-    /// to.
-    pub data: &'a mut Vec<DataBlock>,
+    /// The module's data, which a rule that calls a new function adds a declaration to.
+    pub data: &'a mut Option<llvm_ir::Module>,
     pub extra: X,
     names: Option<BlockNames>,
 }
@@ -51,7 +51,7 @@ impl<'a, X> RewriteContext<'a, X> {
     pub fn new(
         context: &'a mut Context,
         function: &'a MIFunction,
-        data: &'a mut Vec<DataBlock>,
+        data: &'a mut Option<llvm_ir::Module>,
         extra: X,
     ) -> Self {
         Self {
@@ -70,8 +70,14 @@ impl<'a, X> RewriteContext<'a, X> {
 
     /// Make sure the module's data declares the external function `name`, so that a call made
     /// at an anchor names it in MIR text as it names any other. A name the data declares
-    /// already is left as it is.
+    /// already is left as it is; a module without data has nothing to declare in.
     pub fn declare_function(&mut self, name: &str, function_type: &crate::mir::LlvmType) {
+        let Some(data) = self.data.as_mut() else {
+            return;
+        };
+        if data.named_global(name.as_bytes()).is_some() {
+            return;
+        }
         let crate::mir::LlvmType::Function {
             result,
             parameters,
@@ -80,40 +86,22 @@ impl<'a, X> RewriteContext<'a, X> {
         else {
             panic!("a function type");
         };
-        let needle = format!("@{name}(");
-        let declared = |line: &str| line.starts_with("declare ") && line.contains(&needle);
-        if self
-            .data
-            .iter()
-            .any(|block| block.text.lines().any(declared))
-        {
-            return;
+        let to_llvm = |ty: &crate::mir::LlvmType| ty.to_llvm().expect("a type the data can hold");
+        let function = data
+            .add_function_signature(name, to_llvm(result), *variadic, true)
+            .expect("a new declaration");
+        for parameter in parameters {
+            data.add_argument(function, to_llvm(parameter), None)
+                .expect("a parameter");
         }
-        let mut arguments: Vec<String> = parameters.iter().map(ToString::to_string).collect();
-        if *variadic {
-            arguments.push("...".into());
-        }
-        let line = format!("declare {result} @{name}({})\n", arguments.join(", "));
-        let Some(block) = self.data.last_mut() else {
-            self.data.push(DataBlock {
-                line: 0,
-                text: line,
-                closed: true,
-            });
-            return;
-        };
-        // Globals come before the attribute groups and the metadata.
-        let at = block
-            .text
-            .split_inclusive('\n')
-            .scan(0, |offset, l| {
-                let start = *offset;
-                *offset += l.len();
-                Some((start, l))
-            })
-            .find(|(_, l)| l.starts_with("attributes #") || l.starts_with('!'))
-            .map_or(block.text.len(), |(start, _)| start);
-        block.text.insert_str(at, &line);
+    }
+
+    /// [`split_block::split_after`] with this run's block names.
+    pub fn split_after(&mut self, op: OperationId, stem: &str) -> (BlockId, crate::ir::ValueId) {
+        let names = self
+            .names
+            .get_or_insert_with(|| BlockNames::new(self.context, self.function));
+        split_block::split_after(self.context, self.function, names, op, stem)
     }
 
     /// A new block with a state argument and a name of its own, at the end of the function.

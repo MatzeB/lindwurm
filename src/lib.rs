@@ -11,3 +11,4 @@ pub mod llvm_print;
 pub mod mir;
 
 mod llvm_text;
+pub mod x86;

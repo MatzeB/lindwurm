@@ -80,6 +80,6 @@ fn mir_input_is_reprinted_and_selected_by_function() {
         driver::compile("abs.mi", &mir, &passes)
             .unwrap_err()
             .to_string()
-            .contains("not ported")
+            .contains("take LLVM input")
     );
 }

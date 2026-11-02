@@ -10,9 +10,10 @@ use crate::llvm_print::ValuePrinter;
 use crate::{llvm_parse, llvm_passes, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
-pub const STAGES: [&str; 2] = [
+pub const STAGES: [&str; 3] = [
     "x86.strength_reduction.x86_strength_reduce",
     "isel.llvm2mir.llvm2mir",
+    "x86.isel.call_rewrites.x86_rewrite_libcalls",
 ];
 const DEFAULT_TRIPLE: &str = "x86_64-unknown-linux-gnu";
 const DEFAULT_DATA_LAYOUT: &str =
@@ -178,6 +179,20 @@ pub fn compile_llvm(text: &str, options: &Options) -> Result<String> {
     }
     if last >= 1 {
         for &function in &targets {
+            // A function without loops needs no LLVM preparation.
+            // (Loops through an indirect branch are not found by the loop analysis here.)
+            let indirect = llvm.function(function).ctx()?.blocks().iter().any(|&b| {
+                llvm.block(b)
+                    .ok()
+                    .and_then(|b| b.instructions().last().copied())
+                    .is_some_and(|i| {
+                        llvm.instruction(i)
+                            .is_ok_and(|i| i.opcode == crate::llvm_ir::Opcode::IndirectBr)
+                    })
+            });
+            if !indirect && llvm.loop_info(function).ctx()?.loops().is_empty() {
+                continue;
+            }
             let before = llvm_passes::snapshot_values(&llvm, function).ctx()?;
             llvm_passes::x86_strength_reduce_with_layout(&mut llvm, function, &layout).ctx()?;
             llvm_passes::uniquify_new_names(&mut llvm, function, &before).ctx()?;
@@ -197,38 +212,95 @@ pub fn compile_llvm(text: &str, options: &Options) -> Result<String> {
         triple,
         data_layout,
     });
-    let printer = ValuePrinter::new(&llvm).ctx()?;
-    let roots = llvm2mir::llvm_references(&llvm, &targets).ctx()?;
-    let data = crate::llvm_print::print_data(&llvm, &roots).ctx()?;
-    if !data.is_empty() {
-        module.data_blocks.push(mir::DataBlock {
-            line: 0,
-            text: data,
-            closed: true,
-        });
+    // The data block that starts the file holds what the functions still to come need; a stop
+    // right after the transfer keeps the definitions whole, and so needs everything. Later, the
+    // function in hand has been transferred and its definition stripped.
+    let roots = llvm2mir::llvm_references(
+        &llvm,
+        if last == 2 {
+            &targets
+        } else {
+            &targets[targets.len().min(1)..]
+        },
+    )
+    .ctx()?;
+    {
+        let printer = ValuePrinter::new(&llvm).ctx()?;
+        for function in targets {
+            llvm2mir::llvm2mir(
+                &llvm,
+                &printer,
+                function,
+                &mut module,
+                &TransferOptions::default(),
+            )
+            .map_err(|error| DriverError(error.to_string()))?;
+        }
     }
-    for function in targets {
-        llvm2mir::llvm2mir(
-            &llvm,
-            &printer,
-            function,
-            &mut module,
-            &TransferOptions::default(),
-        )
-        .map_err(|error| DriverError(error.to_string()))?;
-    }
-    Ok(mir::print_file(&module))
+    module.data = Some(llvm);
+    // The data block of a transfer that stops here holds everything the functions reach.
+    let extra = roots;
+    write_functions(&mut module, 2..last, extra)
 }
 
-/// Run MIR text through the passes its options select and print it. No MIR pass is ported
-/// yet, so that only parses, verifies and prints.
+/// Run the MIR passes `stages` on each function in turn, as the driver does: a function is
+/// done, and written, before the next one starts.
+fn write_functions(
+    module: &mut mir::Module,
+    stages: impl Iterator<Item = usize> + Clone,
+    extra: Vec<crate::llvm_ir::ValueId>,
+) -> Result<String> {
+    let (mut printer, mut out) = mir::FilePrinter::new(module, extra);
+    for index in 0..module.functions.len() {
+        for stage in stages.clone() {
+            run_stage(stage, module, index)?;
+            if let Some(error) = module.functions[index].verify(&module.context).first() {
+                return fail(format!(
+                    "verification failed after {}: {}",
+                    STAGES[stage], error.message
+                ));
+            }
+        }
+        out.push_str(&printer.function(module, index));
+    }
+    Ok(out)
+}
+
+/// Run the MIR pass `STAGES[stage]` on one function of the module.
+fn run_stage(stage: usize, module: &mut mir::Module, function: usize) -> Result<()> {
+    match STAGES[stage] {
+        "x86.isel.call_rewrites.x86_rewrite_libcalls" => {
+            crate::x86::call_rewrites::x86_rewrite_libcalls(module, function)
+                .map_err(DriverError)?;
+        }
+        other => return fail(format!("{other} is not a MIR pass")),
+    }
+    Ok(())
+}
+
+/// Run MIR text through the passes its options select and print it.
 pub fn run_mir(text: &str, options: &Options) -> Result<String> {
     let selection = &options.selection;
-    if selection.run_pass.as_ref().is_some_and(|p| !p.is_empty())
-        || selection.start_before.is_some()
-        || selection.start_after.is_some()
+    let index = |name: &Option<String>| {
+        name.as_deref()
+            .and_then(|n| STAGES.iter().position(|s| *s == n))
+    };
+    let stages: Vec<usize> = if let Some(list) = &selection.run_pass {
+        list.iter()
+            .filter_map(|n| STAGES.iter().position(|s| s == n))
+            .collect()
+    } else if let Some(first) =
+        index(&selection.start_before).or_else(|| index(&selection.start_after).map(|i| i + 1))
     {
-        return fail("the MIR passes are not ported yet; only parsing and printing run");
+        let last = index(&selection.stop_before)
+            .or_else(|| index(&selection.stop_after).map(|i| i + 1))
+            .unwrap_or(STAGES.len());
+        (first..last).collect()
+    } else {
+        Vec::new()
+    };
+    if stages.iter().any(|&stage| stage < 2) {
+        return fail("the passes before llvm2mir take LLVM input");
     }
     let mut module = mir::parse_file(text).ctx()?;
     if let Some(error) = module.verify().first() {
@@ -240,7 +312,20 @@ pub fn run_mir(text: &str, options: &Options) -> Result<String> {
             return fail(format!("no definition of @{name}"));
         }
     }
-    Ok(mir::print_file(&module))
+    if !module.data_blocks.is_empty() {
+        let source: String = module.data_blocks.iter().map(|b| b.text.as_str()).collect();
+        let data = llvm_parse::parse_module_unverified_with_options(
+            &source,
+            llvm_parse::ParseOptions {
+                llvm_intrinsic_attributes: false,
+                python_declarations: true,
+                ..Default::default()
+            },
+        )
+        .ctx()?;
+        module.data = Some(data);
+    }
+    write_functions(&mut module, stages.into_iter(), Vec::new())
 }
 
 /// Compile a file of either kind; MIR is recognized by its extension.

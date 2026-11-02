@@ -43,14 +43,18 @@ def main() -> None:
     parser.add_argument("workdir", type=Path)
     parser.add_argument("--python-repo", type=Path, default=Path.home() / "dev/llparse")
     parser.add_argument("--refresh", action="store_true", help="make the oracle again")
+    parser.add_argument(
+        "--stop-after", default="isel.llvm2mir.llvm2mir", help="the pass to compare the output after"
+    )
     parser.add_argument("files", nargs="*", help="`.ll` paths relative to the Python repo")
     args = parser.parse_args()
     repo = args.python_repo
     files = args.files or sorted(
         str(p.relative_to(repo)) for p in (repo / "test").rglob("*.ll")
     )
-    oracle = args.workdir / "oracle"
-    rust = args.workdir / "rust"
+    suffix = "" if args.stop_after == "isel.llvm2mir.llvm2mir" else "-" + args.stop_after.rsplit(".", 1)[-1]
+    oracle = args.workdir / ("oracle" + suffix)
+    rust = args.workdir / ("rust" + suffix)
     oracle.mkdir(parents=True, exist_ok=True)
     rust.mkdir(parents=True, exist_ok=True)
 
@@ -62,7 +66,7 @@ def main() -> None:
         if target.exists() and not args.refresh:
             return
         result = subprocess.run(
-            [repo / ".venv/bin/python", "cg_test.py", "--stop-after=isel.llvm2mir.llvm2mir", path],
+            [repo / ".venv/bin/python", "cg_test.py", f"--stop-after={args.stop_after}", path],
             cwd=repo, capture_output=True, text=True, timeout=300,
         )
         target.write_text(result.stdout if result.returncode == 0 else "")
@@ -72,7 +76,7 @@ def main() -> None:
         if not want:
             return path, "skipped", "Python fails"
         result = subprocess.run(
-            [BIN, "--stop-after=isel.llvm2mir.llvm2mir", path],
+            [BIN, f"--stop-after={args.stop_after}", path],
             cwd=repo, capture_output=True, text=True, timeout=300,
         )
         (rust / key(path)).write_text(result.stdout)
@@ -91,7 +95,7 @@ def main() -> None:
     print(dict(counts))
     for message, count in collections.Counter(m for _, s, m in results if s == "error").most_common(15):
         print(f"{count:4} {message}")
-    (args.workdir / "results.txt").write_text(
+    (args.workdir / ("results" + suffix + ".txt")).write_text(
         "".join(f"{status} {path} {message}\n" for path, status, message in results)
     )
     sys.exit(0 if counts["exact"] + counts["skipped"] == len(results) else 1)

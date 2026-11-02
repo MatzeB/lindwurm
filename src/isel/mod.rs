@@ -3,6 +3,7 @@
 pub mod calls;
 pub mod infinite_loops;
 pub mod llvm2mir;
+pub mod partial_libcalls;
 pub mod rewrite;
 pub mod state;
 

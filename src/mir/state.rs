@@ -116,3 +116,26 @@ pub fn join_states(
     }
     context.add_result(operation, Type::State)
 }
+
+/// The function's `arbitrary` value of the state type, made at the start of its entry block if
+/// it has none yet: an operation that reads it is ordered after nothing.
+pub fn arbitrary_state(context: &mut Context, entry: BlockId) -> ValueId {
+    for &op in context.block(entry).operations() {
+        if context.opcode(op) == GenericOp::Arbitrary.id()
+            && let Some(&first) = context.operation(op).results().first()
+            && context.value(first).ty == Type::State
+        {
+            return first;
+        }
+    }
+    let props =
+        GenericProps::from_attributes(super::generic::PropsKind::Arbitrary, Default::default())
+            .expect("arbitrary properties");
+    let op = context.add_operation(
+        entry,
+        GenericOp::Arbitrary.id(),
+        OperationProperties::new(props),
+    );
+    context.move_operation(op, entry, 0);
+    context.add_result(op, Type::State)
+}

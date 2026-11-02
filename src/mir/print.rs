@@ -364,7 +364,14 @@ pub fn print_file(module: &Module) -> String {
         quote_string(&module.target.triple),
         quote_string(&module.target.data_layout)
     );
-    if !module.data_blocks.is_empty() {
+    if let Some(data) = &module.data {
+        let text = data_text(module, data);
+        if !text.is_empty() {
+            out.push_str("data {\n");
+            out.push_str(&text);
+            out.push_str("}\n");
+        }
+    } else if !module.data_blocks.is_empty() {
         out.push_str("data {\n");
         let functions: String = module
             .functions
@@ -372,11 +379,7 @@ pub fn print_file(module: &Module) -> String {
             .map(|f| print_function(&module.context, f))
             .collect();
         for block in &module.data_blocks {
-            if block.closed {
-                out.push_str(&block.text);
-            } else {
-                out.push_str(&prune_declarations(&block.text, &functions));
-            }
+            out.push_str(&prune_declarations(&block.text, &functions));
         }
         out.push_str("}\n");
     }
@@ -468,4 +471,163 @@ fn prune_declarations(text: &str, functions: &str) -> String {
         .zip(&keep)
         .filter_map(|(line, &k)| k.then_some(*line))
         .collect()
+}
+
+/// The `@name`s in a piece of LLVM text.
+fn symbols_in(text: &str) -> Vec<String> {
+    let bytes = text.as_bytes();
+    let mut names = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] != b'@' {
+            i += 1;
+            continue;
+        }
+        i += 1;
+        if bytes.get(i) == Some(&b'"') {
+            let start = i + 1;
+            i = start;
+            while i < bytes.len() && bytes[i] != b'"' {
+                i += 1;
+            }
+            names.push(text[start..i.min(text.len())].to_string());
+            i += 1;
+        } else {
+            let start = i;
+            while i < bytes.len()
+                && (bytes[i].is_ascii_alphanumeric() || b"_.$-".contains(&bytes[i]))
+            {
+                i += 1;
+            }
+            if i > start {
+                names.push(text[start..i].to_string());
+            }
+        }
+    }
+    names
+}
+
+/// The globals of the module's data one function refers to: its own declaration, the globals
+/// operations name, and the globals in constants and personalities. (The intrinsic a builtin
+/// call calls is not a reference.)
+fn function_roots(
+    module: &Module,
+    function: &MIFunction,
+    data: &crate::llvm_ir::Module,
+) -> Vec<crate::llvm_ir::ValueId> {
+    let mut roots = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut add = |name: &str, roots: &mut Vec<crate::llvm_ir::ValueId>| {
+        let Some(value) = data.named_global(name.as_bytes()) else {
+            return;
+        };
+        if seen.insert(value) {
+            roots.push(value);
+        }
+    };
+    add(&function.name, &mut roots);
+    if let Some(personality) = &function.personality {
+        for name in symbols_in(personality) {
+            add(&name, &mut roots);
+        }
+    }
+    for &block in function.blocks(&module.context) {
+        for &op in module.context.block(block).operations() {
+            let Some(properties) = module
+                .context
+                .operation(op)
+                .properties::<OperationProperties>()
+            else {
+                continue;
+            };
+            match &properties.generic {
+                GenericProps::LlvmSource(source) => {
+                    if let DataValue::Symbol(name) | DataValue::TypedSymbol(_, name) =
+                        &source.payload
+                    {
+                        add(name, &mut roots);
+                    }
+                    for value in source.attributes.values() {
+                        if let DataValue::String(text) = value {
+                            for name in symbols_in(text) {
+                                add(&name, &mut roots);
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    roots
+}
+
+/// The part of the module's data all its functions refer to.
+fn data_text(module: &Module, data: &crate::llvm_ir::Module) -> String {
+    let mut roots = Vec::new();
+    for function in &module.functions {
+        roots.extend(function_roots(module, function, data));
+    }
+    crate::llvm_print::print_data(data, &roots).unwrap_or_default()
+}
+
+/// Writes a MIR file function by function, as the driver does as each function is done: the
+/// first data block holds what the functions to come need, as far as that is known up front
+/// (`extra`); a function that needs more gets it in a block of its own before it. A dialect is
+/// imported where one first needs it.
+pub struct FilePrinter {
+    data: crate::llvm_print::DataPrinter,
+    extra: Vec<crate::llvm_ir::ValueId>,
+    started: bool,
+    imported: bool,
+}
+
+impl FilePrinter {
+    /// The target lines, and the printer for the functions.
+    pub fn new(module: &Module, extra: Vec<crate::llvm_ir::ValueId>) -> (Self, String) {
+        let header = format!(
+            "target triple = {}\ntarget datalayout = {}\n",
+            quote_string(&module.target.triple),
+            quote_string(&module.target.data_layout)
+        );
+        (
+            Self {
+                data: Default::default(),
+                extra,
+                started: false,
+                imported: false,
+            },
+            header,
+        )
+    }
+
+    /// The text for one function of the module: its data block if it needs one, the import of
+    /// the dialect, and the function.
+    pub fn function(&mut self, module: &Module, index: usize) -> String {
+        let function = &module.functions[index];
+        let mut out = String::new();
+        if let Some(data) = &module.data {
+            let mut roots = function_roots(module, function, data);
+            if !self.started {
+                roots.extend(self.extra.iter().copied());
+            }
+            self.started = true;
+            let text = self.data.print(data, &roots).unwrap_or_default();
+            if !text.is_empty() {
+                out.push_str("data {\n");
+                out.push_str(&text);
+                out.push_str("}\n");
+            }
+        }
+        let has_operations = function
+            .blocks(&module.context)
+            .iter()
+            .any(|&b| !module.context.block(b).operations().is_empty());
+        if has_operations && !self.imported {
+            out.push_str("g = import generic\n");
+            self.imported = true;
+        }
+        out.push_str(&print_function(&module.context, function));
+        out
+    }
 }

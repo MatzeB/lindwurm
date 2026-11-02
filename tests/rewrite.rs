@@ -22,17 +22,29 @@ fn module() -> Module {
         ..Options::default()
     };
     let text = driver::compile_llvm(SOURCE, &options).unwrap();
-    mir::parse_file(&text).unwrap()
+    let mut module = mir::parse_file(&text).unwrap();
+    let source: String = module.data_blocks.iter().map(|b| b.text.as_str()).collect();
+    module.data = Some(
+        llparse::llvm_parse::parse_module_unverified_with_options(
+            &source,
+            llparse::llvm_parse::ParseOptions {
+                python_declarations: true,
+                ..Default::default()
+            },
+        )
+        .unwrap(),
+    );
+    module
 }
 
 fn with_context<R>(module: &mut Module, run: impl FnOnce(&mut RewriteContext<'_, ()>) -> R) -> R {
     let Module {
         context,
         functions,
-        data_blocks,
+        data,
         ..
     } = module;
-    let mut cx = RewriteContext::new(context, &functions[0], data_blocks, ());
+    let mut cx = RewriteContext::new(context, &functions[0], data, ());
     run(&mut cx)
 }
 
@@ -148,6 +160,7 @@ fn emit_replaces_a_call_and_splitting_keeps_the_module_valid() {
         fields.set("function_type", mir::Type::Llvm("\"i32 (i32)\"".into()));
         let new = builder::emit_before(
             cx.context,
+            None,
             call,
             GenericOp::Call,
             Some(&LlvmType::Integer(32)),
@@ -172,6 +185,7 @@ fn emit_replaces_a_call_and_splitting_keeps_the_module_valid() {
         let state = llparse::mir::state::state_result(cx.context, call);
         builder::emit(
             cx.context,
+            None,
             old,
             GenericOp::Br,
             None,
@@ -206,26 +220,21 @@ fn emit_replaces_a_call_and_splitting_keeps_the_module_valid() {
 }
 
 #[test]
-fn declaring_a_function_adds_one_line_to_the_data_once() {
+fn declaring_a_function_adds_it_to_the_data_once() {
     let mut module = module();
     let function_type = LlvmType::parse("double (double, ptr, ...)").unwrap();
-    // Printed as it is, not cut down to what the functions use.
-    module.data_blocks.iter_mut().for_each(|b| b.closed = true);
     with_context(&mut module, |cx| {
         cx.declare_function("sqrt", &function_type);
         cx.declare_function("sqrt", &function_type);
         cx.declare_function("foo", &LlvmType::parse("i32 (i32)").unwrap());
     });
-    let text = mir::print_file(&module);
+    let data = module.data.as_ref().unwrap();
+    let text = llparse::llvm_print::print_module_unverified(data).unwrap();
     assert_eq!(
         text.matches("declare double @sqrt(double, ptr, ...)")
             .count(),
         1,
         "{text}"
     );
-    assert_eq!(
-        text.matches("@foo(").count(),
-        1 + text.matches("g.global [@foo]").count() * 0,
-        "{text}"
-    );
+    assert_eq!(text.matches("@foo(").count(), 1, "{text}");
 }
