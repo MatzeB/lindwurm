@@ -10,7 +10,7 @@ use crate::llvm_print::ValuePrinter;
 use crate::{llvm_parse, llvm_passes, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
-pub const STAGES: [&str; 17] = [
+pub const STAGES: [&str; 18] = [
     "x86.strength_reduction.x86_strength_reduce",
     "isel.llvm2mir.llvm2mir",
     "x86.isel.call_rewrites.x86_rewrite_libcalls",
@@ -28,10 +28,11 @@ pub const STAGES: [&str; 17] = [
     "isel.legalize.legalize_scalar_types",
     "x86.isel.abi_phases.materialize_x86_abi",
     "isel.legalize.legalize_scalar_operations",
+    "x86.isel.x86_select_instructions",
 ];
 /// Stages of the pipeline that are not ported yet: LLVM input stops in front of the first one
 /// unless a stop is named, and MIR input cannot run them.
-const UNPORTED: [&str; 0] = [];
+const UNPORTED: [&str; 1] = ["x86.isel.x86_select_instructions"];
 
 /// The stage at which a run without a stop ends: the first one not ported.
 fn default_end() -> usize {
@@ -272,8 +273,17 @@ fn write_functions(
     extra: Vec<crate::llvm_ir::ValueId>,
 ) -> Result<String> {
     let (mut printer, mut out) = mir::FilePrinter::new(module, extra);
+    // With LLPARSE_KEEP_GOING a function a stage cannot handle is reported on standard error
+    // (`unsupported @name: message`) and left out, so that the others can be compared.
+    let keep_going = std::env::var_os("LLPARSE_KEEP_GOING").is_some();
     for index in 0..module.functions.len() {
-        run_stages(module, stages.clone(), index)?;
+        if let Err(error) = run_stages(module, stages.clone(), index) {
+            if !keep_going {
+                return Err(error);
+            }
+            eprintln!("unsupported @{}: {error}", module.functions[index].name);
+            continue;
+        }
         out.push_str(&timing::time("(print MIR)", || printer.function(module, index)));
     }
     Ok(out)
@@ -374,6 +384,9 @@ fn run_stage(stage: usize, module: &mut mir::Module, function: usize) -> Result<
         }
         "x86.isel.abi_phases.plan_x86_abi" => {
             crate::x86::abi::plan_x86_abi(module, function).map_err(DriverError)?;
+        }
+        "x86.isel.x86_select_instructions" => {
+            crate::x86::select::select_x86_instructions(module, function).map_err(DriverError)?;
         }
         "x86.isel.abi_phases.materialize_x86_abi" => {
             crate::x86::abi::materialize_x86_abi(module, function).map_err(DriverError)?;

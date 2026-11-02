@@ -51,6 +51,12 @@ def main() -> None:
         help="run the pass on Python's output after this earlier stage (MIR input, --run-pass) "
         "instead of running the pipeline on the `.ll` file",
     )
+    parser.add_argument(
+        "--per-function",
+        action="store_true",
+        help="compare function by function; Rust reports functions a stage cannot handle "
+        "(LLPARSE_KEEP_GOING) and the rest are compared",
+    )
     parser.add_argument("files", nargs="*", help="`.ll` paths relative to the Python repo")
     args = parser.parse_args()
     repo = args.python_repo
@@ -87,7 +93,53 @@ def main() -> None:
         result = subprocess.run(command, cwd=repo, capture_output=True, text=True, timeout=300)
         target.write_text(result.stdout if result.returncode == 0 else "")
 
+    def split_functions(text: str) -> dict[str, str]:
+        parts = re.split(r"(?m)^(?=func @)", text)
+        result = {}
+        for part in parts[1:] if parts and not parts[0].startswith("func @") else parts:
+            match = re.match(r"func @(\S+)", part)
+            if match:
+                # The import lines before the next function belong to no function.
+                result[match.group(1)] = re.sub(r"(?m)^[gx] = import \w+\n", "", part)
+        return result
+
+    function_results: list[tuple[str, str, str, str]] = []
+
+    def compare_functions(path: str) -> tuple[str, str, str]:
+        want = (oracle / key(path)).read_text()
+        if not want:
+            return path, "skipped", "Python fails"
+        command = [BIN, f"--stop-after={args.stop_after}", path]
+        if source_dir is not None:
+            command = [BIN, f"--run-pass={args.stop_after}", str(source_dir / key(path))]
+        env = dict(os.environ, LLPARSE_KEEP_GOING="1")
+        result = subprocess.run(command, cwd=repo, capture_output=True, text=True, timeout=300, env=env)
+        (rust / key(path)).write_text(result.stdout)
+        if result.returncode != 0:
+            return path, "error", (result.stderr.strip().splitlines() or [""])[0][:100]
+        wanted = split_functions(want)
+        got = split_functions(result.stdout)
+        unsupported = {}
+        for line in result.stderr.splitlines():
+            match = re.match(r"unsupported @(\S+?): (.*)", line)
+            if match:
+                unsupported[match.group(1)] = match.group(2)
+        for name in wanted:
+            if name in unsupported:
+                function_results.append((path, name, "unsupported", unsupported[name][:120]))
+            elif name not in got:
+                function_results.append((path, name, "missing", ""))
+            elif got[name] == wanted[name]:
+                function_results.append((path, name, "exact", ""))
+            elif normalize(got[name]) == normalize(wanted[name]):
+                function_results.append((path, name, "names", ""))
+            else:
+                function_results.append((path, name, "diff", ""))
+        return path, "compared", ""
+
     def compare(path: str) -> tuple[str, str, str]:
+        if args.per_function:
+            return compare_functions(path)
         want = (oracle / key(path)).read_text()
         if not want:
             return path, "skipped", "Python fails"
@@ -112,6 +164,17 @@ def main() -> None:
         results = list(pool.map(compare, files))
     counts = collections.Counter(status for _, status, _ in results)
     print(dict(counts))
+    if args.per_function:
+        by_status = collections.Counter(status for _, _, status, _ in function_results)
+        print("functions:", dict(by_status))
+        for message, count in collections.Counter(
+            m for _, _, s, m in function_results if s == "unsupported"
+        ).most_common(25):
+            print(f"{count:5} {message}")
+        (args.workdir / ("functions" + suffix + ".txt")).write_text(
+            "".join(f"{s} {p} @{n} {m}\n" for p, n, s, m in sorted(function_results))
+        )
+        sys.exit(0 if by_status["diff"] + by_status["missing"] == 0 else 1)
     for message, count in collections.Counter(m for _, s, m in results if s == "error").most_common(15):
         print(f"{count:4} {message}")
     (args.workdir / ("results" + suffix + ("-from-" + args.from_stage.rsplit(".", 1)[-1] if args.from_stage else "") + ".txt")).write_text(

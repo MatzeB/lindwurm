@@ -1,0 +1,26 @@
+//! x86 instruction selection, compared with Python's output (`cg_test.py
+//! --stop-after=x86.isel.x86_select_instructions`) for the inputs of each work item of
+//! doc/x86_isel_goal.md.
+use llparse::driver::{self, Options, Selection};
+
+fn select(path: &str) -> String {
+    let text = std::fs::read_to_string(format!("{}/tests/fixtures/{path}", env!("CARGO_MANIFEST_DIR")))
+        .unwrap();
+    let mut selection = Selection::default();
+    selection.stop_after = Some("x86.isel.x86_select_instructions".to_string());
+    driver::compile(path, &text, &Options { selection, ..Options::default() }).unwrap()
+}
+
+fn golden(input: &str, expected: &str) {
+    let want = std::fs::read_to_string(format!(
+        "{}/tests/fixtures/{expected}",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    assert_eq!(select(input), want);
+}
+
+#[test]
+fn constants_arguments_undef_and_void_returns() {
+    golden("x86_select_scalar_returns.ll", "x86_select_scalar_returns.mi");
+}

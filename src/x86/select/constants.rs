@@ -1,0 +1,61 @@
+//! Selecting constants and undefined values (Python's `_isel_native_int_constant`,
+//! `_isel_int_constant`, `_isel_undef_value`).
+use super::{Result, Selected, Selector};
+use crate::ir::{OperationId, ValueId};
+use crate::isel::rewrite::matchers;
+use crate::mir::{GenericProps, LlvmType, Type};
+use crate::x86::builder::MachineBuilder;
+use crate::x86::instructions::{MOV32ri, MOV64ri, MOV64ri32};
+use num_bigint::BigInt;
+use num_traits::{Signed, ToPrimitive};
+
+impl Selector<'_> {
+    /// The logical width of an integer, or the carrier width of a legalized scalar.
+    pub fn gpr_bits(&self, value: ValueId) -> Result<u32> {
+        if let LlvmType::Integer(bits) = matchers::value_type(self.cx, value) {
+            return Ok(bits);
+        }
+        match &self.cx.value(value).ty {
+            Type::Scalar { bits, .. } => Ok(*bits),
+            _ => Err("Expected an integer or legalized scalar value".into()),
+        }
+    }
+
+    pub(super) fn select_iconst(&mut self, operation: OperationId) -> Result<Selected> {
+        let GenericProps::IConst(constant) = matchers::generic(self.cx, operation).clone() else {
+            return Err("g.iconst without its value".into());
+        };
+        let result = self.cx.operation(operation).results()[0];
+        let bits = if constant.value.is_negative() { 64 } else { self.gpr_bits(result)? };
+        Ok(Selected::Value(self.int_constant(&constant.value, bits)?))
+    }
+
+    /// A constant in a register, made in the entry block: a 32-bit move zero-extends.
+    pub fn int_constant(&mut self, value: &BigInt, bits: u32) -> Result<ValueId> {
+        if !(0 < bits && bits <= 64) {
+            return Err("Integer constant width not supported".into());
+        }
+        let modulus = BigInt::from(1) << bits;
+        let value = ((value % &modulus) + &modulus) % &modulus;
+        let (opcode, immediate) = if value < BigInt::from(1u64 << 32) {
+            (MOV32ri, value.to_i128().expect("fits"))
+        } else if value >= (BigInt::from(1) << 64) - (BigInt::from(1) << 31) {
+            {
+                let wrapped: BigInt = &value - (BigInt::from(1) << 64);
+                (MOV64ri32, wrapped.to_i128().expect("fits"))
+            }
+        } else {
+            (MOV64ri, value.to_i128().expect("fits"))
+        };
+        let built = MachineBuilder::new(self.cx, opcode, self.entry).imm("src", immediate).build()?;
+        Ok(built.result("dst"))
+    }
+
+    /// Bits nobody may rely on: the one `arbitrary` value of the register class of the type.
+    pub(super) fn select_undef(&mut self, operation: OperationId) -> Result<Selected> {
+        let result = self.cx.operation(operation).results()[0];
+        let ty = self.cx.value(result).ty.clone();
+        let class = self.register_class_for(&ty)?;
+        Ok(Selected::Value(self.undef_value(class)))
+    }
+}

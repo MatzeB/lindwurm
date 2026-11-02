@@ -69,3 +69,15 @@ Output must match Python's, including value numbering, operand order and constra
 is the comparison). Where Python looks wrong, port it and note it in `doc/python_bugs.md`.
 Remaining Python-repo dependency: the generator still imports `adjust()` for the instruction
 table (doc/x86_shared_python_module.md).
+
+## Progress
+
+Measure: `scripts/llvm2mir_compare.py WORKDIR --stop-after=x86.isel.x86_select_instructions
+--per-function` (about 40 s; Rust with `LLPARSE_KEEP_GOING=1` reports each function a stage cannot
+handle as `unsupported @name: message` and leaves it out, so the rest are compared function by
+function; the unsupported messages by count are the work list). Per-function results go to
+`WORKDIR/functions-x86_select_instructions.txt`.
+
+| Item | Done | Functions exact (of ~7270) |
+| --- | --- | --- |
+| 1 Framework (`src/x86/select/`) | yes | 18 |

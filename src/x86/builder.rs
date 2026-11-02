@@ -19,7 +19,7 @@ use super::operands::{
     AddressProps, ConstantAddress, CondCode, PropValue, Relocation, Segment,
 };
 use super::registers::*;
-use crate::ir::{BlockId, OperationId, ValueId};
+use crate::ir::{BlockId, OperandId, OperationId, ValueId};
 use crate::mir::{
     ClassConstraint, Context, FixedRegister, OperationProperties, Type, add_mi_operand,
     x86_instructions::instruction_op,
@@ -80,13 +80,36 @@ fn fixed_register(register: Register) -> FixedRegister {
     FixedRegister { register, subregister: None }
 }
 
+/// What an operand reads: a value that exists, or a value of the source function that selection
+/// has not made yet (`Built::pending` names it; the caller sets or enqueues it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Input {
+    Now(ValueId),
+    Later(ValueId),
+}
+
+impl From<ValueId> for Input {
+    fn from(value: ValueId) -> Self {
+        Self::Now(value)
+    }
+}
+
+/// An operand the builder left empty: its value is `source` of the function being selected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pending {
+    pub operand: OperandId,
+    pub source: ValueId,
+    /// A state operand: `source` is a state of the source function.
+    pub state: bool,
+}
+
 /// An address operand: a constant part, a base and an index register with a power-of-two scale,
 /// and a segment.
 #[derive(Clone, Debug, Default)]
 pub struct Address {
     pub constant: Option<ConstantAddress>,
-    pub base: Option<ValueId>,
-    pub index: Option<ValueId>,
+    pub base: Option<Input>,
+    pub index: Option<Input>,
     /// A power of two: the index is shifted left by this much.
     pub scale: u8,
     pub segment: Option<Segment>,
@@ -94,18 +117,18 @@ pub struct Address {
 
 impl Address {
     /// `offset(base)`.
-    pub fn base(base: ValueId, offset: i64) -> Self {
+    pub fn base(base: impl Into<Input>, offset: i64) -> Self {
         Self {
             constant: (offset != 0).then(|| ConstantAddress::offset(offset)),
-            base: Some(base),
+            base: Some(base.into()),
             ..Self::default()
         }
     }
     pub fn constant(constant: ConstantAddress) -> Self {
         Self { constant: Some(constant), ..Self::default() }
     }
-    pub fn index(mut self, index: ValueId, scale: u8) -> Self {
-        self.index = Some(index);
+    pub fn index(mut self, index: impl Into<Input>, scale: u8) -> Self {
+        self.index = Some(index.into());
         self.scale = scale;
         self
     }
@@ -128,6 +151,8 @@ pub struct Built {
     /// The results, by the name the description gives them (`state` for a state result, the
     /// operand name for a register, the lowercase register name for an implicit one).
     results: Vec<(String, ValueId)>,
+    /// Operands made without a value, for the caller to set or enqueue.
+    pub pending: Vec<Pending>,
 }
 
 impl Built {
@@ -156,11 +181,11 @@ pub struct MachineBuilder<'c> {
     opcode: Opcode,
     block: BlockId,
     placement: Placement,
-    state: Option<ValueId>,
-    registers: Vec<(String, ValueId, bool)>,
+    state: Option<Input>,
+    registers: Vec<(String, Input, bool)>,
     values: Vec<(String, PropValue)>,
     addresses: Vec<(String, Address)>,
-    frame_state: Option<ValueId>,
+    frame_state: Option<Input>,
 }
 
 impl<'c> MachineBuilder<'c> {
@@ -184,20 +209,20 @@ impl<'c> MachineBuilder<'c> {
         self
     }
     /// The state a memory or side-effect instruction reads.
-    pub fn state(mut self, state: ValueId) -> Self {
-        self.state = Some(state);
+    pub fn state(mut self, state: impl Into<Input>) -> Self {
+        self.state = Some(state.into());
         self
     }
     /// The register operand `name`: the operand's name in the description, or the lowercase name
     /// of an implicit register (`eflags`, `al`).
-    pub fn reg(mut self, name: &str, value: ValueId) -> Self {
-        self.registers.push((name.into(), value, false));
+    pub fn reg(mut self, name: &str, value: impl Into<Input>) -> Self {
+        self.registers.push((name.into(), value.into(), false));
         self
     }
     /// Bits 8 to 15 of `value`, as the `GR8_NOREX` operand `name` of a NOREX instruction: AH, BH,
     /// CH or DH, which only RAX, RBX, RCX and RDX have.
-    pub fn high_byte(mut self, name: &str, value: ValueId) -> Self {
-        self.registers.push((name.into(), value, true));
+    pub fn high_byte(mut self, name: &str, value: impl Into<Input>) -> Self {
+        self.registers.push((name.into(), value.into(), true));
         self
     }
     /// The immediate `name`.
@@ -226,8 +251,8 @@ impl<'c> MachineBuilder<'c> {
         self
     }
     /// The state after frame setup, which an address of a frame slot reads.
-    pub fn frame_state(mut self, state: ValueId) -> Self {
-        self.frame_state = Some(state);
+    pub fn frame_state(mut self, state: impl Into<Input>) -> Self {
+        self.frame_state = Some(state.into());
         self
     }
 
@@ -309,6 +334,7 @@ impl<'c> MachineBuilder<'c> {
         let Self { context, opcode, block, placement, state, registers, values, addresses, frame_state } = self;
         let info = opcode.info();
         let layout = info.properties();
+        let mut pending = Vec::new();
         let mut properties = OperationProperties::machine(opcode);
         for (key, value) in values {
             let position = layout.iter().position(|field| field.name == key).expect("checked");
@@ -320,7 +346,7 @@ impl<'c> MachineBuilder<'c> {
         for spec in info.operands() {
             match *spec {
                 OperandSpec::ReadState { .. } => {
-                    add_mi_operand(context, op, state, Some(Type::State));
+                    add_input(context, op, state.expect("checked"), Type::State, true, &mut pending);
                 }
                 OperandSpec::ReadRegister { name, constraint, .. } => {
                     let key = if name.is_empty() { implicit_name(constraint) } else { name.into() };
@@ -333,7 +359,7 @@ impl<'c> MachineBuilder<'c> {
                     } else {
                         operand_constraint(constraint)
                     };
-                    add_mi_operand(context, op, Some(*value), Some(constraint));
+                    add_input(context, op, *value, constraint, false, &mut pending);
                 }
                 _ => {}
             }
@@ -355,7 +381,7 @@ impl<'c> MachineBuilder<'c> {
             for (value, class, is_base) in [(given.base, base_class, true), (given.index, index_class, false)] {
                 let Some(value) = value else { continue };
                 let number = context.operation(op).operands().len() as i32;
-                add_mi_operand(context, op, Some(value), Some(Type::Class(ClassConstraint::new(class))));
+                add_input(context, op, value, Type::Class(ClassConstraint::new(class)), false, &mut pending);
                 if is_base {
                     props.base = number;
                 } else {
@@ -364,7 +390,7 @@ impl<'c> MachineBuilder<'c> {
             }
             if given.constant.as_ref().is_some_and(|c| c.relocation == Relocation::StackAddress) {
                 // Direct stack accesses need the frame set up.
-                add_mi_operand(context, op, frame_state, Some(Type::State));
+                add_input(context, op, frame_state.expect("checked"), Type::State, true, &mut pending);
             }
             let position = layout
                 .iter()
@@ -404,7 +430,26 @@ impl<'c> MachineBuilder<'c> {
             }
             Placement::BeforeTerminator => {}
         }
-        Built { op, results }
+        Built { op, results, pending }
+    }
+}
+
+fn add_input(
+    context: &mut Context,
+    op: OperationId,
+    input: Input,
+    constraint: Type,
+    state: bool,
+    pending: &mut Vec<Pending>,
+) {
+    match input {
+        Input::Now(value) => {
+            add_mi_operand(context, op, Some(value), Some(constraint));
+        }
+        Input::Later(source) => {
+            let operand = add_mi_operand(context, op, None, Some(constraint));
+            pending.push(Pending { operand, source, state });
+        }
     }
 }
 

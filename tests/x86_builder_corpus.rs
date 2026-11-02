@@ -4,7 +4,7 @@
 //! assigned registers, early clobbers, outer classes).
 use llparse::ir::{OperationId, ValueId};
 use llparse::mir::{self, ClassConstraint, Module, OperationProperties, Type};
-use llparse::x86::builder::{Address, MachineBuilder};
+use llparse::x86::builder::{Address, Input, MachineBuilder};
 use llparse::x86::instructions::*;
 use llparse::x86::operands::{AddressTarget, PropValue, Relocation};
 use llparse::x86::registers::*;
@@ -33,7 +33,7 @@ fn rebuild(module: &mut Module, op: OperationId, opcode: Opcode) -> Result<Opera
     };
     let info = opcode.info();
     let layout = info.properties();
-    enum Input {
+    enum Item {
         State(ValueId),
         Reg(String, ValueId, bool),
         Imm(String, PropValue),
@@ -48,7 +48,7 @@ fn rebuild(module: &mut Module, op: OperationId, opcode: Opcode) -> Result<Opera
         .filter(|(f, _)| matches!(f.kind, PropKind::Address(_)));
     for spec in info.operands() {
         match *spec {
-            OperandSpec::ReadState { operand } => inputs.push(Input::State(value(operand.into()))),
+            OperandSpec::ReadState { operand } => inputs.push(Item::State(value(operand.into()))),
             OperandSpec::ReadRegister { name, operand, constraint } => {
                 let key = if name.is_empty() {
                     match constraint {
@@ -62,22 +62,22 @@ fn rebuild(module: &mut Module, op: OperationId, opcode: Opcode) -> Result<Opera
                     &properties.operand_constraints[usize::from(operand)],
                     Some(Type::Class(c)) if c.subregister == Some(sub_8bit_hi)
                 );
-                inputs.push(Input::Reg(key, value(operand.into()), high));
+                inputs.push(Item::Reg(key, value(operand.into()), high));
             }
             OperandSpec::Address { .. } => {
                 let (field, PropValue::Mem(props)) = addresses.next().unwrap() else { unreachable!() };
                 let operand_value = |n: i32| (n >= 0).then(|| value(n as usize));
                 let address = Address {
                     constant: props.address.clone(),
-                    base: operand_value(props.base),
-                    index: operand_value(props.index),
+                    base: operand_value(props.base).map(Input::Now),
+                    index: operand_value(props.index).map(Input::Now),
                     scale: props.scale,
                     segment: props.segment,
                 };
                 if props.address.as_ref().is_some_and(|a| a.relocation == Relocation::StackAddress) {
-                    inputs.push(Input::Frame(value(operation.operands().len() - 1)));
+                    inputs.push(Item::Frame(value(operation.operands().len() - 1)));
                 }
-                inputs.push(Input::Address(field.name.to_string(), address));
+                inputs.push(Item::Address(field.name.to_string(), address));
             }
             _ => {}
         }
@@ -85,24 +85,24 @@ fn rebuild(module: &mut Module, op: OperationId, opcode: Opcode) -> Result<Opera
     for (field, v) in layout.iter().zip(&properties.machine) {
         match field.kind {
             PropKind::Address(_) => {}
-            PropKind::Clobbers => inputs.push(Input::Clobbers(v.clone())),
-            _ => inputs.push(Input::Imm(field.name.to_string(), v.clone())),
+            PropKind::Clobbers => inputs.push(Item::Clobbers(v.clone())),
+            _ => inputs.push(Item::Imm(field.name.to_string(), v.clone())),
         }
     }
     let mut builder = MachineBuilder::new(&mut module.context, opcode, block).before(op);
     for input in inputs {
         builder = match input {
-            Input::State(v) => builder.state(v),
-            Input::Reg(name, v, true) => builder.high_byte(&name, v),
-            Input::Reg(name, v, false) => builder.reg(&name, v),
-            Input::Address(name, a) => builder.address(&name, a),
-            Input::Frame(v) => builder.frame_state(v),
-            Input::Clobbers(PropValue::Clobbers(units)) => builder.clobbers(units),
-            Input::Clobbers(_) => unreachable!(),
-            Input::Imm(name, PropValue::Int(n)) => builder.imm(&name, n),
-            Input::Imm(name, PropValue::Address(a)) => builder.symbol(&name, a),
-            Input::Imm(name, PropValue::Cond(c)) => builder.cond(&name, c),
-            Input::Imm(..) => unreachable!(),
+            Item::State(v) => builder.state(v),
+            Item::Reg(name, v, true) => builder.high_byte(&name, v),
+            Item::Reg(name, v, false) => builder.reg(&name, v),
+            Item::Address(name, a) => builder.address(&name, a),
+            Item::Frame(v) => builder.frame_state(v),
+            Item::Clobbers(PropValue::Clobbers(units)) => builder.clobbers(units),
+            Item::Clobbers(_) => unreachable!(),
+            Item::Imm(name, PropValue::Int(n)) => builder.imm(&name, n),
+            Item::Imm(name, PropValue::Address(a)) => builder.symbol(&name, a),
+            Item::Imm(name, PropValue::Cond(c)) => builder.cond(&name, c),
+            Item::Imm(..) => unreachable!(),
         };
     }
     builder.build().map(|built| built.op)

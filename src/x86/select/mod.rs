@@ -1,0 +1,580 @@
+//! x86 instruction selection (Python's `x86/isel/__init__.py` with the generic framework of
+//! `isel/isel.py`): legalized generic MIR in, x86 machine MIR out.
+//!
+//! Selection does not rewrite in place. It builds a new function and selects what the terminators
+//! demand: a worklist of operands waiting for the new value of a source value, and of operands
+//! waiting for the new state of a source instruction. A rule selects one source value or
+//! instruction and returns the new value, a [`Selected::Forward`] to another source value, or
+//! nothing. Blocks and their arguments are made when first needed, so the order of the worklists
+//! is the order of the output's blocks and operations, and must follow Python's.
+use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, ValueId, ValueProducer};
+use crate::mir::generic::{Arbitrary, GenericProps};
+use crate::mir::state::optional_input_state;
+use crate::mir::{
+    BlockProperties, ClassConstraint, Context, FixedRegister, GenericOp, MIFunction, Module,
+    OperationProperties, Type, add_mi_operand, new_mi_operation,
+};
+use crate::x86::abi::{CallingConvention, Location};
+use crate::x86::policy::X86Policy;
+use crate::x86::registers::*;
+use std::collections::{HashMap, VecDeque};
+
+mod constants;
+mod control;
+mod rules;
+
+/// What a rule makes of a source value or instruction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Selected {
+    /// The new value (or state).
+    Value(ValueId),
+    /// Select this source value instead.
+    Forward(ValueId),
+    /// A terminator that hands on no state.
+    Nothing,
+}
+
+enum Work {
+    /// An operand waiting for the new value of a source value.
+    Value { operand: OperandId, source: ValueId },
+    /// An operand waiting for the new state of a source instruction (none: a terminator to select).
+    State { operand: Option<OperandId>, instruction: OperationId },
+}
+
+/// A callee-saved register's value at entry and the argument that returns it at exit.
+#[derive(Clone, Copy, Debug)]
+pub struct CalleeSaved {
+    pub entry: ValueId,
+    pub exit: ValueId,
+}
+
+pub struct Selector<'a> {
+    pub cx: &'a mut Context,
+    pub source: &'a MIFunction,
+    pub function: MIFunction,
+    pub policy: X86Policy,
+    pub convention: CallingConvention,
+    pub entry: BlockId,
+    pub exit: BlockId,
+    pub entry_state: ValueId,
+    pub arguments: Vec<ValueId>,
+    pub return_values: Vec<ValueId>,
+    pub callee_saves: Vec<CalleeSaved>,
+    value_map: HashMap<ValueId, ValueId>,
+    block_map: HashMap<BlockId, BlockId>,
+    state_map: HashMap<OperationId, Selected>,
+    worklist: VecDeque<Work>,
+    low_priority: VecDeque<Work>,
+    /// The one `arbitrary` value of each register class, and under `None` of the state type.
+    arbitrary: HashMap<Option<RegisterClass>, ValueId>,
+    state_joins: HashMap<ValueId, ValueId>,
+}
+
+pub type Result<T> = std::result::Result<T, String>;
+
+/// The registers that are callee-saved: the stack pointer and the six that stay.
+pub const CALLEE_SAVED: [&str; 7] = ["rsp", "rbx", "rbp", "r12", "r13", "r14", "r15"];
+
+fn register(name: &str) -> Register {
+    Register::by_text_name(name).unwrap_or_else(|| panic!("unknown register '{name}'"))
+}
+
+fn fixed(name: &str) -> Type {
+    Type::Register(FixedRegister { register: register(name), subregister: None })
+}
+
+/// Select the instructions of function `index` of the module.
+pub fn select_x86_instructions(module: &mut Module, index: usize) -> Result<()> {
+    let policy = X86Policy::for_function(module, index)?;
+    let Module { context, functions, .. } = module;
+    let source = &functions[index];
+    let plan = source.abi_plan.as_ref().ok_or("x86 selection requires an ABI plan")?;
+    let convention = plan.function.clone().ok_or(
+        "x86 selection: this function's calling convention is not planned yet (aggregates, \
+         stack arguments, variadics)",
+    )?;
+    let mut selector = Selector::begin(context, source, policy, convention);
+    selector.select()?;
+    let function = selector.finish();
+    functions[index] = function;
+    Ok(())
+}
+
+impl<'a> Selector<'a> {
+    /// A selector for `source`, with the entry and exit blocks of the new function and their
+    /// arguments made (Python's `isel_begin_function`).
+    fn begin(
+        cx: &'a mut Context,
+        source: &'a MIFunction,
+        policy: X86Policy,
+        convention: CallingConvention,
+    ) -> Self {
+        let mut function = MIFunction::new(cx, source.name.clone());
+        function.attributes = source.attributes.clone();
+        function.personality = source.personality.clone();
+        function.block_addresses = source.block_addresses.clone();
+        function.constant_pool = source.constant_pool.clone();
+        let region = function.body;
+        let entry = cx.add_block(region, "entry", BlockProperties::default());
+        let exit = cx.add_block(region, "exit", BlockProperties::default());
+        let source_entry = source.entry(cx).expect("a source entry block");
+        let source_exit = source.exit(cx).expect("a source exit block");
+        let entry_state = cx.add_argument(entry, Type::State);
+        cx.add_argument(exit, Type::State);
+        let mut arguments = Vec::new();
+        for location in &convention.argument_locations {
+            if let Location::Register(name) = location {
+                arguments.push(cx.add_argument(entry, fixed(name)));
+            }
+        }
+        let mut return_values = Vec::new();
+        for (index, name) in convention.return_values.iter().enumerate() {
+            // The result keeps the register constraint its source argument had.
+            let source_type = cx
+                .block(source_exit)
+                .arguments()
+                .get(index + 1)
+                .map(|&argument| cx.value(argument).ty.clone());
+            let constraint = match source_type {
+                Some(Type::Fixed(_, constraint)) => {
+                    let register = Register::by_text_name(&constraint.register);
+                    register
+                        .map(|register| Type::Register(FixedRegister { register, subregister: None }))
+                        .unwrap_or_else(|| fixed(name))
+                }
+                _ => fixed(name),
+            };
+            return_values.push(cx.add_argument(exit, constraint));
+        }
+        let mut callee_saves = Vec::new();
+        for name in CALLEE_SAVED {
+            let entry_argument = cx.add_argument(entry, fixed(name));
+            let exit_argument = cx.add_argument(exit, fixed(name));
+            callee_saves.push(CalleeSaved { entry: entry_argument, exit: exit_argument });
+        }
+        let mut block_map = HashMap::new();
+        block_map.insert(source_entry, entry);
+        Self {
+            cx,
+            source,
+            function,
+            policy,
+            convention,
+            entry,
+            exit,
+            entry_state,
+            arguments,
+            return_values,
+            callee_saves,
+            value_map: HashMap::new(),
+            block_map,
+            state_map: HashMap::new(),
+            worklist: VecDeque::new(),
+            low_priority: VecDeque::new(),
+            arbitrary: HashMap::new(),
+            state_joins: HashMap::new(),
+        }
+    }
+
+    fn finish(self) -> MIFunction {
+        self.function
+    }
+
+    // The framework (Python's isel/isel.py).
+
+    pub fn map_value(&mut self, source: ValueId, value: ValueId) {
+        self.value_map.insert(source, value);
+    }
+
+    pub fn map_state(&mut self, instruction: OperationId, state: Selected) {
+        self.state_map.insert(instruction, state);
+    }
+
+    /// The new block for a source block, made before the exit on first use.
+    pub fn block(&mut self, source_block: BlockId) -> BlockId {
+        if let Some(&block) = self.block_map.get(&source_block) {
+            return block;
+        }
+        let source = self.cx.block(source_block);
+        let label = source.label.clone();
+        let properties = BlockProperties {
+            no_edge_hoist: source.properties.no_edge_hoist,
+            block_address: source.properties.block_address.clone(),
+            ..BlockProperties::default()
+        };
+        let block = self.cx.add_block(self.function.body, label, properties);
+        // Before the exit block.
+        let blocks = self.function.blocks(self.cx).to_vec();
+        let mut order: Vec<BlockId> = blocks.into_iter().filter(|&b| b != block).collect();
+        let position = order.len() - 1;
+        order.insert(position, block);
+        self.cx.reorder_blocks(self.function.body, order);
+        self.block_map.insert(source_block, block);
+        block
+    }
+
+    /// The block of a source instruction.
+    pub fn parent(&mut self, instruction: OperationId) -> BlockId {
+        let source_block = self.cx.operation(instruction).block.expect("a placed instruction");
+        self.block(source_block)
+    }
+
+    /// Whether the value belongs to the new function.
+    pub fn is_selected(&self, value: ValueId) -> bool {
+        self.cx
+            .value_block(value)
+            .is_some_and(|block| self.cx.block(block).parent == self.function.body)
+    }
+
+    pub fn enqueue_terminator(&mut self, instruction: OperationId) {
+        self.worklist.push_back(Work::State { operand: None, instruction });
+    }
+
+    fn enqueue_state_value(&mut self, operand: OperandId, instruction: OperationId) {
+        self.low_priority.push_back(Work::State { operand: Some(operand), instruction });
+    }
+
+    /// Set `operand` to the new value of `source` if it exists, else wait for it.
+    pub fn set_or_enqueue(&mut self, operand: OperandId, source: ValueId) {
+        match self.value_map.get(&source) {
+            Some(&value) => self.cx.set_operand(operand, Some(value)),
+            None => self.worklist.push_back(Work::Value { operand, source }),
+        }
+    }
+
+    /// Resolve the operands a builder left empty.
+    pub fn resolve(&mut self, built: &crate::x86::builder::Built) -> Result<()> {
+        for pending in &built.pending {
+            if pending.state {
+                self.set_or_enqueue_state(pending.operand, pending.source)?;
+            } else {
+                self.set_or_enqueue(pending.operand, pending.source);
+            }
+        }
+        Ok(())
+    }
+
+    // State.
+
+    /// The new state a state value of the source stands for: a block argument's, a join made
+    /// here, the one `arbitrary` state, or another instruction to select first.
+    fn state_ref_value(&mut self, reference: ValueId) -> Result<Selected> {
+        match self.cx.value(reference).owner {
+            ValueProducer::Block(source_block) => {
+                self.enqueue_predecessors(source_block);
+                Ok(Selected::Value(self.add_block_arguments(source_block)?))
+            }
+            ValueProducer::Operation(operation) => {
+                let opcode = self.cx.opcode(operation);
+                if opcode == GenericOp::Arbitrary.id() {
+                    return Ok(Selected::Value(self.arbitrary_state()));
+                }
+                if opcode != GenericOp::StateJoin.id() {
+                    return Ok(Selected::Forward(reference));
+                }
+                if let Some(&known) = self.state_joins.get(&reference) {
+                    return Ok(Selected::Value(known));
+                }
+                let source_block = self.cx.operation(operation).block.expect("a placed join");
+                let block = self.block(source_block);
+                let join = new_mi_operation(
+                    self.cx,
+                    block,
+                    GenericOp::StateJoin,
+                    OperationProperties::default(),
+                );
+                let result = self.cx.add_result(join, Type::State);
+                self.state_joins.insert(reference, result);
+                let inputs: Vec<ValueId> = self
+                    .cx
+                    .operation(operation)
+                    .operands()
+                    .iter()
+                    .map(|&o| self.cx.operand(o).value.expect("a join input"))
+                    .collect();
+                for input in inputs {
+                    let operand = add_mi_operand(self.cx, join, None, Some(Type::State));
+                    self.set_or_enqueue_state(operand, input)?;
+                }
+                Ok(Selected::Value(result))
+            }
+        }
+    }
+
+    pub fn set_or_enqueue_state(&mut self, operand: OperandId, reference: ValueId) -> Result<()> {
+        match self.state_ref_value(reference)? {
+            Selected::Forward(source) => {
+                let ValueProducer::Operation(owner) = self.cx.value(source).owner else {
+                    return Err("a forwarded state is an instruction's".into());
+                };
+                self.enqueue_state_value(operand, owner);
+            }
+            Selected::Value(state) => self.cx.set_operand(operand, Some(state)),
+            Selected::Nothing => unreachable!("a state reference is never nothing"),
+        }
+        Ok(())
+    }
+
+    /// The state an instruction reads, or the `arbitrary` one when it reads none.
+    pub fn state_input(&mut self, instruction: OperationId) -> ValueId {
+        match optional_input_state(self.cx, instruction) {
+            Some(state) => state,
+            None => self.arbitrary_state(),
+        }
+    }
+
+    /// A state value nothing is ordered after: the function's one `arbitrary` state.
+    pub fn arbitrary_state(&mut self) -> ValueId {
+        if let Some(&value) = self.arbitrary.get(&None) {
+            return value;
+        }
+        let operation = self.arbitrary_operation(None);
+        let value = self.cx.add_result(operation, Type::State);
+        self.arbitrary.insert(None, value);
+        value
+    }
+
+    /// The function's one `arbitrary` value of `class`: bits nobody may rely on (undef, poison).
+    pub fn undef_value(&mut self, class: RegisterClass) -> ValueId {
+        if let Some(&value) = self.arbitrary.get(&Some(class)) {
+            return value;
+        }
+        let operation = self.arbitrary_operation(Some(class));
+        let value = self.cx.add_result(operation, Type::Class(ClassConstraint::new(class)));
+        self.arbitrary.insert(Some(class), value);
+        value
+    }
+
+    fn arbitrary_operation(&mut self, class: Option<RegisterClass>) -> OperationId {
+        new_mi_operation(
+            self.cx,
+            self.entry,
+            GenericOp::Arbitrary,
+            OperationProperties::new(GenericProps::Arbitrary(Arbitrary { register_class: class })),
+        )
+    }
+
+    // Blocks.
+
+    fn enqueue_predecessors(&mut self, source_block: BlockId) {
+        let predecessors: Vec<BlockId> = self
+            .cx
+            .block(source_block)
+            .incoming()
+            .iter()
+            .map(|&edge| self.cx.edge(edge).source)
+            .collect();
+        for predecessor in predecessors {
+            let terminator = self.cx.block(predecessor).terminator().expect("a terminator");
+            self.enqueue_terminator(terminator);
+        }
+    }
+
+    /// Give the new block of `source_block` its arguments (the state, then one per source
+    /// argument); the first argument is the state.
+    pub fn add_block_arguments(&mut self, source_block: BlockId) -> Result<ValueId> {
+        let block = self.block(source_block);
+        if let Some(&first) = self.cx.block(block).arguments().first() {
+            return Ok(first);
+        }
+        let state = self.cx.add_argument(block, Type::State);
+        let arguments: Vec<ValueId> = self.cx.block(source_block).arguments()[1..].to_vec();
+        for argument in arguments {
+            let class = self.register_class_for(&self.cx.value(argument).ty.clone())?;
+            let new = self.cx.add_argument(block, Type::Class(ClassConstraint::new(class)));
+            self.map_value(argument, new);
+        }
+        Ok(state)
+    }
+
+    /// The edge from the new block of `source_block` to that of `source_dest`, carrying the block
+    /// end's state and what the destination's arguments take from this predecessor.
+    pub fn jump_target(&mut self, source_block: BlockId, source_dest: BlockId) -> Result<()> {
+        self.add_block_arguments(source_dest)?;
+        let source = self.block(source_block);
+        let dest = self.block(source_dest);
+        let edge = self.cx.add_successor(source, dest, &[]);
+        let state_operand = self.cx.add_operand(OperandOwner::Edge(edge), None);
+        self.set_or_enqueue_block_end(state_operand, source_block)?;
+        let arguments: Vec<ValueId> = self.cx.block(source_dest).arguments()[1..].to_vec();
+        for argument in arguments {
+            let value = crate::isel::rewrite::matchers::incoming_value(self.cx, argument, source_block);
+            let operand = self.cx.add_operand(OperandOwner::Edge(edge), None);
+            if self.is_selected(value) {
+                self.cx.set_operand(operand, Some(value));
+            } else {
+                self.set_or_enqueue(operand, value);
+            }
+        }
+        Ok(())
+    }
+
+    /// The state at the end of a source block: what its edges hand on.
+    pub fn set_or_enqueue_block_end(&mut self, operand: OperandId, source_block: BlockId) -> Result<()> {
+        let outgoing = self.cx.block(source_block).outgoing().to_vec();
+        let state = match outgoing.first() {
+            Some(&edge) => {
+                let first = self.cx.edge(edge).operands()[0];
+                self.cx.operand(first).value.expect("a state on the edge")
+            }
+            None => {
+                let terminator = self.cx.block(source_block).terminator().expect("a terminator");
+                self.state_input(terminator)
+            }
+        };
+        self.set_or_enqueue_state(operand, state)
+    }
+
+    /// Hand the callee-saved registers on to the exit.
+    pub fn add_callee_save_return_operands(&mut self, edge: crate::ir::EdgeId) {
+        for callee_saved in self.callee_saves.clone() {
+            self.cx.add_operand(OperandOwner::Edge(edge), Some(callee_saved.entry));
+        }
+    }
+
+    /// The register class of a value of this type.
+    pub fn register_class_for(&self, ty: &Type) -> Result<RegisterClass> {
+        use crate::mir::LlvmType;
+        match ty {
+            Type::Scalar { bits, source: None } | Type::Scalar { bits, .. } if *bits == 32 || *bits == 64 => {
+                Ok(CLS_GR64)
+            }
+            Type::Llvm(text) => match LlvmType::from_mir_text(text) {
+                LlvmType::Integer(bits) if bits <= 64 => Ok(CLS_GR64),
+                LlvmType::Pointer { .. } => Ok(CLS_GR64),
+                LlvmType::Float | LlvmType::Double => Ok(CLS_VR128),
+                other => Err(format!("no register class for {other:?} yet")),
+            },
+            other => Err(format!("no register class for the type {other}")),
+        }
+    }
+
+    // The loop.
+
+    fn select(&mut self) -> Result<()> {
+        self.setup_function_arguments()?;
+        let source_blocks: Vec<BlockId> = {
+            let blocks = self.source.blocks(self.cx);
+            blocks[..blocks.len() - 1].to_vec()
+        };
+        let source_exit = self.source.exit(self.cx).expect("an exit block");
+        // The blocks that lead only to the exit first, each with its predecessors; then the rest,
+        // for cycles the walks from the exit cannot reach.
+        let mut covered = std::collections::HashSet::new();
+        for &block in &source_blocks {
+            let outgoing = self.cx.block(block).outgoing().to_vec();
+            if outgoing.iter().all(|&e| self.cx.edge(e).dest == source_exit) {
+                let terminator = self.cx.block(block).terminator().expect("a terminator");
+                self.enqueue_terminator(terminator);
+                self.mark_covered(block, &mut covered);
+            }
+        }
+        for &block in source_blocks.iter().rev() {
+            if !covered.contains(&block) {
+                let terminator = self.cx.block(block).terminator().expect("a terminator");
+                self.enqueue_terminator(terminator);
+                self.mark_covered(block, &mut covered);
+            }
+        }
+        loop {
+            let item = match self.worklist.pop_front().or_else(|| self.low_priority.pop_front()) {
+                Some(item) => item,
+                None => break,
+            };
+            match item {
+                Work::Value { operand, source } => self.run_value(operand, source)?,
+                Work::State { operand, instruction } => self.run_state(operand, instruction)?,
+            }
+        }
+        Ok(())
+    }
+
+    fn mark_covered(&self, root: BlockId, covered: &mut std::collections::HashSet<BlockId>) {
+        let mut pending = vec![root];
+        while let Some(block) = pending.pop() {
+            if !covered.insert(block) {
+                continue;
+            }
+            pending.extend(
+                self.cx.block(block).incoming().iter().map(|&e| self.cx.edge(e).source),
+            );
+        }
+    }
+
+    fn run_value(&mut self, operand: OperandId, source: ValueId) -> Result<()> {
+        let mut source_value = source;
+        loop {
+            let selected = match self.value_map.get(&source_value) {
+                Some(&value) => Selected::Value(value),
+                None => self.select_value(source_value)?,
+            };
+            match selected {
+                Selected::Forward(next) => source_value = next,
+                Selected::Value(value) => {
+                    self.map_value(source_value, value);
+                    self.cx.set_operand(operand, Some(value));
+                    return Ok(());
+                }
+                Selected::Nothing => return Err("a value rule selected nothing".into()),
+            }
+        }
+    }
+
+    fn run_state(&mut self, operand: Option<OperandId>, instruction: OperationId) -> Result<()> {
+        let mut instruction = instruction;
+        loop {
+            // A terminator is enqueued once per edge into its successors; the map records one
+            // that hands on no state as nothing.
+            let state = match self.state_map.get(&instruction) {
+                Some(&state) => state,
+                None => self.select_state(instruction)?,
+            };
+            match state {
+                Selected::Forward(source) => {
+                    let ValueProducer::Operation(owner) = self.cx.value(source).owner else {
+                        return Err("a forwarded state is an instruction's".into());
+                    };
+                    instruction = owner;
+                }
+                other => {
+                    self.map_state(instruction, other);
+                    if let Some(operand) = operand {
+                        let Selected::Value(state) = other else {
+                            return Err("state read from a terminator".into());
+                        };
+                        self.cx.set_operand(operand, Some(state));
+                    }
+                    return Ok(());
+                }
+            }
+        }
+    }
+
+    /// Capture the incoming values before the body can overwrite their registers.
+    fn setup_function_arguments(&mut self) -> Result<()> {
+        let source_entry = self.source.entry(self.cx).expect("an entry block");
+        let arguments: Vec<ValueId> = self.cx.block(source_entry).arguments()[1..].to_vec();
+        let mut registers = self.arguments.clone().into_iter();
+        for (argument, location) in arguments.iter().zip(&self.convention.argument_locations.clone()) {
+            match location {
+                Location::Register(_) => {
+                    let value = registers.next().expect("an argument value per register");
+                    // The value keeps the constraint its source argument had.
+                    if let Type::Fixed(_, constraint) = self.cx.value(*argument).ty.clone()
+                        && let Some(register) = Register::by_text_name(&constraint.register)
+                    {
+                        self.cx.set_value_type(
+                            value,
+                            Type::Register(FixedRegister { register, subregister: None }),
+                        );
+                    }
+                    self.map_value(*argument, value);
+                }
+                Location::Stack(_) => {
+                    return Err("stack arguments are not selected yet".into());
+                }
+            }
+        }
+        Ok(())
+    }
+}
