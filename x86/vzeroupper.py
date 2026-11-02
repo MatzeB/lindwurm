@@ -2,7 +2,8 @@
 upper half of a YMM register dirty: in front of the calls, returns and
 tail calls that some path reaches dirty, as LLVM's VZeroUpperInserter
 does, or, for those in a loop that writes no YMM register, on the edges
-into that loop.
+into that loop. At acyclic clean/dirty joins it can instead clean only
+the uniformly dirty incoming paths, subject to liveness and frequency.
 
 `x86_insert_vzeroupper()` runs after register allocation and frame
 lowering, before block layout. See doc/x86_vectors.md, "vzeroupper".
@@ -183,9 +184,116 @@ def _vzeroupper_points(function: MIFunction) -> frozenset[Operation]:
     if not points:
         return points
     sites = _loop_entry_sites(function, points)
-    if not sites:
-        return points
-    return _dirty_points(blocks, sites)
+    points = _dirty_points(blocks, sites) if sites else points
+    sites |= _join_entry_sites(function, blocks, points, sites)
+    return _dirty_points(blocks, sites) if sites else points
+
+
+# Reachable paths whose upper halves are clean, dirty, or either.
+_CLEAN, _DIRTY = 1, 2
+
+
+def _dirty_states(blocks: list[Block], sites: frozenset[Operation]) -> dict[Block, int]:
+    """May-clean/may-dirty path facts, including planned cleanup sites.
+
+    Unlike the may-dirty query, these distinguish a uniformly dirty incoming
+    edge from a mixed one. Unreachable blocks have neither fact. Transfers
+    agree with `_dirty_points()`: calls clean unless they pass YMM values.
+    """
+    outgoing = dict.fromkeys(blocks, 0)
+    if not blocks:
+        return outgoing
+    entry = blocks[0].parent.entry()  # ty: ignore[unresolved-attribute]
+    initial = _DIRTY if any(_is_ymm(a) for a in entry.arguments) else _CLEAN
+    changed = True
+    while changed:
+        changed = False
+        for block in blocks:
+            state = initial if block is entry else 0
+            for edge in block.ins:
+                state |= outgoing.get(edge.source, 0)
+            if not state:
+                continue
+            for operation in block.operations:
+                if not is_mi_operation(operation):
+                    continue
+                if operation.name is I_VZEROUPPER or operation in sites:
+                    state = _CLEAN
+                elif _clears_ymm(operation):
+                    state = (
+                        _DIRTY
+                        if _passes_ymm(operation) and _dirties_ymm(operation)
+                        else _CLEAN
+                    )
+                elif _dirties_ymm(operation):
+                    state = _DIRTY
+            merged = outgoing[block] | state
+            if merged != outgoing[block]:
+                outgoing[block] = merged
+                changed = True
+    return outgoing
+
+
+def _join_entry_sites(
+    function: MIFunction,
+    blocks: list[Block],
+    points: frozenset[Operation],
+    sites: frozenset[Operation],
+) -> frozenset[Operation]:
+    """Move cleanup of acyclic clean/dirty joins onto pure dirty edges.
+
+    Only uniformly classified predecessors qualify, and dirty predecessors
+    must have this join as their sole successor. No dirtying operation or
+    earlier call may intervene in the join before the original point.
+    Liveness must allow every site and summed frequency must improve.
+    """
+    if not any(
+        point not in sites and 2 <= len(point.block.ins) <= 8 for point in points
+    ):
+        return frozenset()
+    loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
+    frequencies = _block_frequencies(loops)
+    states = _dirty_states(blocks, sites)
+    liveness: LivenessInfo | None = None
+    selected: set[Operation] = set()
+    for point in points:
+        block = point.block
+        loop = loops.node2loop.get(block)
+        if point in sites or (loop is not None and loop.parent is not None):
+            continue
+        if not 2 <= len(block.ins) <= 8:
+            continue
+        predecessors = {edge.source for edge in block.ins}
+        if any(states.get(pred, 0) not in (_CLEAN, _DIRTY) for pred in predecessors):
+            continue
+        dirty = [pred for pred in predecessors if states[pred] == _DIRTY]
+        if not dirty or len(dirty) == len(predecessors):
+            continue
+        if any(
+            len(pred.outs) != 1
+            or (
+                (loop := loops.node2loop.get(pred)) is not None
+                and loop.parent is not None
+            )
+            for pred in dirty
+        ):
+            continue
+        prefix = block.operations[: block.operations.index(point)]
+        if any(
+            is_mi_operation(op) and (_dirties_ymm(op) or _clears_ymm(op) or op in sites)
+            for op in prefix
+        ):
+            continue
+        old_cost = frequencies.bounded_weight(block)
+        new_cost = sum(frequencies.bounded_weight(pred) for pred in dirty)
+        if not new_cost < old_cost * (1.0 - 1e-9):
+            continue
+        if liveness is None:
+            liveness = compute_liveness(set(), function)
+        placed = [_site(pred, False, liveness) for pred in dirty]
+        if all(op is not None for op in placed):
+            selected.update(op for op in placed if op is not None)
+    return frozenset(selected)
 
 
 def _loop_blocks(loop: Loop[Block]) -> list[Block]:

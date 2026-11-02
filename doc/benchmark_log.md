@@ -140,6 +140,65 @@ DynamoRIO JSON, instruction-row CSVs and padding summaries, and validation
 logs. The fresh state is deleted after preserving the evidence. Numerical
 results stay in this log, not the design notes or narrative report.
 
+## 2026-11-02: VZEROUPPER on acyclic dirty incoming paths
+
+- Lead: TODO's GCC comparison, cleanup at acyclic clean/dirty joins.
+  Root cause: shared calls/returns ran cleanup even on paths that never
+  wrote YMM. The new rule prices dirty incoming paths and proves allocated
+  upper halves dead before moving cleanup. It leaves loop placement intact.
+- Base: `ad9b8567`; candidate: `codex11_leads_vzeroupper_joins`.
+  CPU: AMD EPYC-Genoa Processor, 32 logical CPUs; native `znver4`, AVX-512.
+  LLVM test-suite `4eee8855ad0dcf5683cb11822314401ea7ea1617`, LLVM 23.1.0.
+  DynamoRIO only, `-e '' --profile-summary --summary-top 0 --exact`;
+  fresh state, output checks enabled. No timing or default-selection run.
+- Assembly guard: 180 retained LLVM files, 1173 functions; 176 files
+  byte-identical, 4 changed files, 5 changed functions. Static instructions
+  262256 -> 262259 (+3), RSP accesses 47190 -> 47190, direct jumps
+  9333 -> 9334. VZEROUPPER sites 713 -> 715. Changed functions:
+
+  | File | Function | Base static instructions | New | Delta |
+  |---|---|---:|---:|---:|
+  | gobmk/random.c | next_rand | 91 | 91 | 0 |
+  | zstd/zstd_compress.c | ZSTD_reduceTable | 1974 | 1974 | 0 |
+  | zstd/zstd_opt.c | ZSTD_compressBlock_opt0 | 1750 | 1750 | 0 |
+  | zstd/zstd_opt.c | ZSTD_compressBlock_opt2 | 2070 | 2070 | 0 |
+  | zstd/zstdmt_compress.c | ZSTDMT_compressStream_generic | 1310 | 1313 | +3 |
+
+  ZSTDMT duplicates cleanup onto dirty paths; preserving an otherwise empty
+  edge adds a jump. The cost model prices cleanup frequency, not final
+  branch layout, so static instruction count can increase.
+- Assembly versus llc: `cg_test.py` captures and `bench_diff.py compile
+  --llc` for random.c and zstd_compress.c. In `next_rand`, both base and
+  llc put VZEROUPPER at the common return; the candidate puts it after the
+  vector state refresh, before scalar tempering. The rule improves this
+  cleanup placement beyond llc; unrelated instruction gaps remain.
+- Validation: lint passes; full `scripts/test.sh`: 9495 passed, 535 skipped.
+  Fresh LLVM IR, captured MIR and a separately compiled LLVM IR checker
+  cover clean/dirty paths, duplicated sites and live upper-lane rejection.
+
+- Focused workloads (main-image executed instructions, including padding):
+
+  | Workload | Base | New | Delta |
+  |---|---:|---:|---:|
+  | zstd/test | 5666919708 | 5666919678 | -30 |
+  | spec/445.gobmk/test.capture | 135221198 | 135214239 | -6959 |
+  | Total | 5802140906 | 5802133917 | -6989 |
+
+  Both configurations pass both output checks. All dynamic changes:
+
+  | Workload / function | Base | New | Delta |
+  |---|---:|---:|---:|
+  | zstd/test / ZSTD_compressBlock_opt2 | 2654350464 | 2654350434 | -30 |
+  | gobmk/test.capture / next_rand | 184519 | 177560 | -6959 |
+
+  Functions longer: none; gross positive instruction delta 0. RSP loads,
+  stores and read-modify-writes are unchanged in both workloads. The other
+  changed cached functions do not alter executed counts in these workloads.
+- Artifacts: `~/bench_reports_keep/codex11_leads3/vzeroupper_joins/` retains
+  the full assembly guard, changed-function list, llc comparisons, benchmark
+  JSON, per-instruction rows, padding summaries and dynamic difference ledger.
+  State is deleted after profile retention.
+
 ## 2026-11-02: module-local LLVM literal uniquing
 
 **Scope and setup.** Branch `codex_2_constant_uniquing`, initially based on

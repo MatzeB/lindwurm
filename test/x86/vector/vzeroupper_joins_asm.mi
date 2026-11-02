@@ -1,0 +1,202 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @observe(ptr)
+declare i32 @cold_join(i1, ptr, ptr) #0
+declare i32 @live_upper_join(i1, ptr, ptr) #0
+declare i32 @two_dirty_join(i32, ptr, ptr) #0
+attributes #0 = { "target-features"="+avx,+avx2" }
+}
+g = import generic
+func @cold_join {
+  attributes "target-features"="+avx,+avx2"
+  ^entry(%0:state, %dirty:llvm<i1>, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [7]
+    %observe:llvm<ptr> = g.global [@observe]
+    %2:llvm<i32> = g.iconst [11]
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8>"]
+    g.br [probabilities=(0x0020bc3a, 0x7fdf43c6)] %dirty
+    > ^wide %0
+    > ^clean %0
+  ^wide(%4:state):
+    %a:llvm<<8 x i32>>, %5:state = g.load [align=1] %p, %4
+    %b:llvm<<8 x i32>> = g.add %a, %3
+    %6:state = g.store [align=1] %b, %out, %5
+    g.br
+    > ^join %6
+  ^clean(%7:state):
+    %8:state = g.store [align=1] %2, %out, %7
+    g.br
+    > ^join %8
+  ^join(%9:state):
+    %n:llvm<i32>, %10:state = g.call [function_type=llvm<"i32 (ptr)">] %observe, %out, %9
+    %r:llvm<i32> = g.add %n, %1
+    g.return
+    > ^exit %10, %r
+  ^exit(%11:state, %12:llvm<i32>):
+}
+// ```output
+// cold_join:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	testb	$1, %dil
+// 	jne	.LBB0_3
+// 	movl	$11, (%rdx)
+// .LBB0_2:
+// 	movq	%rdx, %rdi
+// 	callq	observe@PLT
+// 	addl	$7, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_3:
+// 	.cfi_def_cfa_offset 16
+// 	vmovups	.Lconst.cold_join.v256.0000000800000007000000060000000500000004000000030000000200000001(%rip), %ymm0
+// 	vpaddd	(%rsi), %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdx)
+// 	vzeroupper
+// 	jmp	.LBB0_2
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.cold_join.v256.0000000800000007000000060000000500000004000000030000000200000001:
+// 	.quad	8589934593
+// 	.quad	17179869187
+// 	.quad	25769803781
+// 	.quad	34359738375
+// ```
+func @live_upper_join {
+  attributes "target-features"="+avx,+avx2"
+  ^entry(%0:state, %dirty:llvm<i1>, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %observe:llvm<ptr> = g.global [@observe]
+    %2:llvm<i32> = g.iconst [7]
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8>"]
+    g.br [probabilities=(0x0020bc3a, 0x7fdf43c6)] %dirty
+    > ^wide %0
+    > ^clean %0
+  ^wide(%4:state):
+    %a:llvm<<8 x i32>>, %5:state = g.load [align=1] %p, %4
+    %b:llvm<<8 x i32>> = g.add %a, %3
+    g.br
+    > ^join %5, %b
+  ^clean(%6:state):
+    g.br
+    > ^join %6, %1
+  ^join(%7:state, %v:llvm<<8 x i32>>):
+    %top:llvm<i32> = g.extract_element %v, %2
+    %8:state = g.store [align=1] %top, %out, %7
+    %n:llvm<i32>, %9:state = g.call [function_type=llvm<"i32 (ptr)">] %observe, %out, %8
+    %r:llvm<i32> = g.add %n, %2
+    g.return
+    > ^exit %9, %r
+  ^exit(%10:state, %11:llvm<i32>):
+}
+// ```output
+// live_upper_join:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	vxorps	%ymm0, %ymm0, %ymm0
+// 	testb	$1, %dil
+// 	jne	.LBB1_2
+// .LBB1_1:
+// 	vextracti128	$1, %ymm0, %xmm0
+// 	vpextrd	$3, %xmm0, %eax
+// 	movl	%eax, (%rdx)
+// 	movq	%rdx, %rdi
+// 	vzeroupper
+// 	callq	observe@PLT
+// 	addl	$7, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB1_2:
+// 	.cfi_def_cfa_offset 16
+// 	vmovups	.Lconst.live_upper_join.v256.0000000800000007000000060000000500000004000000030000000200000001(%rip), %ymm0
+// 	vpaddd	(%rsi), %ymm0, %ymm0
+// 	jmp	.LBB1_1
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.live_upper_join.v256.0000000800000007000000060000000500000004000000030000000200000001:
+// 	.quad	8589934593
+// 	.quad	17179869187
+// 	.quad	25769803781
+// 	.quad	34359738375
+// ```
+func @two_dirty_join {
+  attributes "target-features"="+avx,+avx2"
+  ^entry(%0:state, %which:llvm<i32>, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [7]
+    %observe:llvm<ptr> = g.global [@observe]
+    %2:llvm<i32> = g.iconst [11]
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8>"]
+    %4:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8>"]
+    %5:llvm<i32> = g.iconst [2]
+    %6:llvm<i32> = g.iconst [1]
+    g.switch [probabilities=(0x2aaaaaab, 0x2aaaaaab, 0x2aaaaaab)] %which, %6, %5
+    > ^clean %0
+    > ^first %0
+    > ^second %0
+  ^first(%7:state):
+    %a:llvm<<8 x i32>>, %8:state = g.load [align=1] %p, %7
+    %b:llvm<<8 x i32>> = g.add %a, %4
+    %9:state = g.store [align=1] %b, %out, %8
+    g.br
+    > ^join %9
+  ^second(%10:state):
+    %c:llvm<<8 x i32>>, %11:state = g.load [align=1] %p, %10
+    %d:llvm<<8 x i32>> = g.sub %c, %3
+    %12:state = g.store [align=1] %d, %out, %11
+    g.br
+    > ^join %12
+  ^clean(%13:state):
+    %14:state = g.store [align=1] %2, %out, %13
+    g.br
+    > ^join %14
+  ^join(%15:state):
+    %n:llvm<i32>, %16:state = g.call [function_type=llvm<"i32 (ptr)">] %observe, %out, %15
+    %r:llvm<i32> = g.add %n, %1
+    g.return
+    > ^exit %16, %r
+  ^exit(%17:state, %18:llvm<i32>):
+}
+// ```output
+// two_dirty_join:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	cmpl	$1, %edi
+// 	je	.LBB2_3
+// 	cmpl	$2, %edi
+// 	je	.LBB2_5
+// 	movl	$11, (%rdx)
+// 	jmp	.LBB2_4
+// .LBB2_3:
+// 	vmovups	.Lconst.two_dirty_join.v256.0000000800000007000000060000000500000004000000030000000200000001(%rip), %ymm0
+// 	vpaddd	(%rsi), %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdx)
+// 	vzeroupper
+// .LBB2_4:
+// 	movq	%rdx, %rdi
+// 	callq	observe@PLT
+// 	addl	$7, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB2_5:
+// 	.cfi_def_cfa_offset 16
+// 	vmovups	(%rsi), %ymm0
+// 	vpsubd	.Lconst.two_dirty_join.v256.0000000800000007000000060000000500000004000000030000000200000001(%rip), %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdx)
+// 	vzeroupper
+// 	jmp	.LBB2_4
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.two_dirty_join.v256.0000000800000007000000060000000500000004000000030000000200000001:
+// 	.quad	8589934593
+// 	.quad	17179869187
+// 	.quad	25769803781
+// 	.quad	34359738375
+// ```

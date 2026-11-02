@@ -831,15 +831,25 @@ helper](demand_placement.md) (`_loop_entry_sites()`):
   A site reached clean is dropped, and a call still reached dirty, through
   a path the sites do not cover, keeps its own `vzeroupper`.
 
-Not handled: placement from the dirty side. fhourstones' `ab` copies its
-history with YMM loops on some iterations of the loop that then calls
-`ab` recursively on all of them; a `vzeroupper` after the copy loops would
-run only when they did. That needs the YMM writes as a second boundary, a
-cut between writes and calls weighted by frequency, which the demand
-placement helper does not model. Its effect is small: four programs of
-the timed set run `vzeroupper` noticeably often, and the loop placement
-covers two of them (doc/benchmark_log.md, 2026-10-11, "vzeroupper on loop
-entries").
+Acyclic joins also admit cleanup from the dirty side (`_join_entry_sites()`).
+A second forward analysis tracks both may-clean and may-dirty facts, so a
+predecessor must be uniformly clean or uniformly dirty. The join must have
+both kinds, each dirty predecessor must lead only to that join, and neither
+the join nor its dirty predecessors may belong to a loop. No YMM write,
+cleaning call or planned cleanup may intervene before the original demand.
+Each dirty predecessor gets a site only if allocated YMM liveness permits
+all of them and their summed frequency is lower than the original demand's.
+The ordinary dirty analysis then reruns with those sites, retaining any
+cleanup still needed by another path. This can duplicate cleanup statically
+while avoiding it on the clean path.
+
+This cost compares cleanup frequency; it does not predict block layout's
+extra jumps or alignment changes when an otherwise empty edge block gains
+an instruction. Focused instruction-count ledgers therefore include those
+effects. Joins with mixed incoming facts, cyclic dirty paths and sites with
+live upper halves remain unchanged. In particular, fhourstones' recursive
+`ab` needs a more general cut between YMM writes and calls inside loops;
+this bounded acyclic rule does not solve that placement problem.
 
 ## Gathers
 
