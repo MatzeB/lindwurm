@@ -48,6 +48,90 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-11-02: module-local LLVM literal uniquing
+
+**Scope and setup.** Branch `codex_2_constant_uniquing`, initially based on
+`c4bef629`. The isolated compiler comparison below uses that base and
+pre-rebase feature commit `59da7d30`; the implementation was subsequently
+rebased onto `73d6e5b8`. Compiler source hashes are
+`7efcebc9f0c2d996e2fc9abb2fe9f2745608f0208f526da8c35a88c0dedb129d`
+before and
+`9384a96f7db0ab1531cca158bc7fcc31d3a178b5b25452589676807c5b913303`
+after. This isolates literal pooling from unrelated changes on main.
+No benchmark workloads, DynamoRIO profiles or application timings were run.
+
+The module pool shares immutable literal encodings and pure literal graphs,
+preserves spelling and combined operand-use lists, and excludes compounds
+whose global/block references can be mutated. LLVM builders, including GEP
+preparation, use the same factories as the parser. MIR retains its own
+materialization policy; LLVM vector identity does not impose early sharing
+on vector lowering. The ownership and mutation contract is in
+`doc/llvm_constants.md`.
+
+**Assembly identity.** Compile the first 160 retained llvm-test-suite IR
+units in the cached `identity-benchmarks/ir` corpus with `cg_test.py`, before
+and after, using the same inputs and options. All **160/160 compile** and
+their complete emitted assembly files are **byte-identical**. There are no
+exceptions or golden-output changes. Initial diagnostic differences found
+an unconverted GEP constant builder and early vector sharing at the MIR
+boundary; both were corrected before this comparison.
+
+Repeat the complete guard after rebasing: main `73d6e5b8` versus feature
+`84cb214a`, again **160/160 compile and are byte-identical**. This second
+comparison covers the integrated LSR dead-operand deletion and other main
+changes. The artifact directory retains both compiler content hashes and
+per-input assembly hashes for each comparison.
+
+**Allocation and compiler CPU time.** On the largest audit input,
+`01980.ll` (258,034 bytes), the reachable immutable literal graph contains
+**1,480 objects before, 174 after**. Integer objects fall from 1,220 to 136,
+null pointers from 182 to 1, and vectors from 18 to 4. The pool owns 184
+literals including metadata/default values outside this traversal's roots;
+that count is deliberately distinguished from reachable graph size. Named
+functions/globals, which also subclass `Constant`, are not counted as
+literals.
+
+Python 3.14.2, `PYTHONHASHSEED=0`, CPU 4, `nice -n 19`: nine parses per
+configuration, discard the first; one complete `cg_test.py` warm-up per
+configuration followed by four interleaved full compilations each, in
+ABBAABBA order. Parse uses process CPU time; full compilation uses child
+user+system CPU time, including interpreter startup and emission.
+
+| Median CPU seconds, `01980.ll` | Before | After | Change |
+|---|---:|---:|---:|
+| Parse | 0.100023 | 0.097908 | -2.1% |
+| Full `cg_test.py` | 3.972661 | 3.930827 | -1.1% |
+
+Repeat the same paired protocol on retained CPython `Objects/longobject.c`
+IR (`40.ll`, 1,131,907 bytes). Its complete emitted assembly is also
+byte-identical before and after:
+
+| Median CPU seconds, CPython `longobject` | Before | After | Change |
+|---|---:|---:|---:|
+| Parse | 1.126228 | 1.108433 | -1.6% |
+| Full `cg_test.py` | 20.253520 | 20.233312 | -0.1% |
+
+These small differences show no noticeable regression on these inputs; they
+do not establish a general speedup. Earlier unwarmed/unpinned diagnostic
+probes and all raw samples are retained with the final paired run rather
+than mixed into its medians. Combined use-list unlinking remains linear;
+these results do not justify dropping accurate uses or predict every
+pathological shared-literal workload.
+
+**Project checks.** On the rebased compiler, `scripts/lint.sh` passes and the
+complete `scripts/test.sh` run reports **9,488 passed, 534 skipped** with
+four workers. Print/parse checks, independent LLVM use-list checks and the
+runtime fixtures pass without golden changes. The CSE/switch unit fixtures
+now construct distinct MIR definitions explicitly instead of relying on
+duplicate LLVM parser allocations. An initial eight-worker run timed out
+compiling the large ANDN checker and left cascading working-directory
+errors; that fixture passes both in isolation and in the final full run
+without changing its timeout. Raw logs are retained.
+
+Evidence and the survey-first report:
+`~/bench_reports_keep/codex2_constant_uniquing.md`, with the accompanying
+`codex2_constant_uniquing/` artifact directory.
+
 ## 2026-11-02: default-selection correctness sweep at c73aeac1
 
 **Purpose and setup.** Correctness coverage of the integrated compiler, not

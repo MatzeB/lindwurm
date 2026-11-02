@@ -9,6 +9,9 @@ and block-address stripping mutate their operands. Full LLVMContext-style
 uniquing for those graphs needs rekeying, recursive user replacement and
 merging when a rewrite makes two constants equivalent. Preserve literal
 spellings and symbol use lists if that work is undertaken.
+Combined use lists still have linear removal costs in the LLVM mutators.
+If profiling exposes a large shared-literal list as a bottleneck, improve
+unlinking or batch removal while retaining accurate operand/use links.
 
 ## Round leads: CPython interpreter dispatch
 
@@ -3229,11 +3232,6 @@ The Rust port's comparison listed ways our LSR output could improve
   checks what LLVM's verifier checks**: the reader keeps the text as
   written on purpose (`llvm_parse/parser.py:parse()`); neither changes
   code.
-- **Unique constants, as LLVM's context does**, instead of comparing them
-  by contents where it matters (`_same`, `_same_value`,
-  `loop_simplify._value_key`): a task of its own. About 350 places build
-  constants, and shared constants with our list-scanning use removal would
-  turn quadratic unless constants stop recording uses.
 
 ## Allocation: a 256-bit copy for a 128-bit operand (mafft)
 
