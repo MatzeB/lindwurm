@@ -12,6 +12,18 @@ pub(super) fn format_data(value: &DataValue) -> String {
         DataValue::Symbol(s) => format!("@{}", quote_symbol(s)),
         DataValue::Enum(s) => format!("${s}"),
         DataValue::Type(t) => t.to_string(),
+        DataValue::Bytes(bytes) => {
+            let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+            format!("bytes({})", quote_string(&hex))
+        }
+        DataValue::Constructor(name, fields) => format!(
+            "{name}({})",
+            fields
+                .iter()
+                .map(|(k, v)| format!("{k}={}", format_data(v)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
         DataValue::List(items) => format!(
             "[{}]",
             items.iter().map(format_data).collect::<Vec<_>>().join(", ")
@@ -29,6 +41,93 @@ pub(super) fn format_data(value: &DataValue) -> String {
                 .join(", ")
         ),
     }
+}
+/// The `[...]` entries of an operation, as Python's generic printer writes them.
+fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -> Vec<String> {
+    use generic::{GenericProps, SPECIAL_CALLS};
+    let op = context.operation(o);
+    let generic_op = GenericOp::from_id(op.name).expect("generic operation");
+    let operand_type = |index: usize| {
+        op.operands()
+            .get(index)
+            .and_then(|&operand| context.operand(operand).value)
+            .map(|v| &context.value(v).ty)
+    };
+    let result_type = || op.results().first().map(|&v| &context.value(v).ty);
+    let mut attrs = Vec::new();
+    match &p.generic {
+        GenericProps::IConst(c) => return vec![c.value.to_string()],
+        GenericProps::FConst(c) => return vec![c.text.clone()],
+        GenericProps::LlvmSource(source) => {
+            if source.payload != DataValue::Null {
+                attrs.push(format_data(&source.payload));
+            }
+            attrs.extend(
+                source
+                    .attributes
+                    .iter()
+                    .map(|(k, v)| format!("{k}={}", format_data(v))),
+            );
+        }
+        generic => {
+            let mut fields = generic.to_attributes();
+            // The width only says something where the types do not: it prints as `bits`.
+            let implied = if generic_op == GenericOp::Icmp {
+                operand_type(0).and_then(Type::logical_bits)
+            } else {
+                result_type().and_then(Type::logical_bits)
+            };
+            fields.retain_mut(|(name, value)| match *name {
+                "operation_bits" => {
+                    *name = "bits";
+                    !matches!(value, DataValue::Number(n) if n.parse::<u32>().ok() == implied)
+                }
+                "memory_bits" => {
+                    let implied = match generic_op {
+                        GenericOp::Load => result_type().and_then(Type::logical_bits),
+                        GenericOp::Store => operand_type(0).and_then(Type::logical_bits),
+                        _ => None,
+                    };
+                    !matches!(value, DataValue::Number(n) if n.parse::<u32>().ok() == implied)
+                }
+                "num_arguments" => {
+                    // Every operand but the callee and the state is an argument.
+                    let arguments = op
+                        .operands()
+                        .iter()
+                        .filter_map(|&operand| context.operand(operand).value)
+                        .filter(|&v| context.value(v).ty != Type::State)
+                        .count() as i64
+                        - i64::from(!SPECIAL_CALLS.contains(&generic_op));
+                    generic.has_bundles()
+                        || !matches!(value, DataValue::Number(n) if n.parse() == Ok(arguments))
+                }
+                _ => true,
+            });
+            fields.sort_by_key(|(name, _)| *name);
+            if let GenericProps::Call(_) | GenericProps::BuiltinCall(_) | GenericProps::InlineAsmCall(_) = generic {
+                fields.retain(|(name, value)| {
+                    *name != "argument_attributes"
+                        || matches!(value, DataValue::Tuple(items) if items.iter().any(|i| !matches!(i, DataValue::Tuple(t) if t.is_empty())))
+                });
+            }
+            attrs.extend(fields.iter().map(|(k, v)| format!("{k}={}", format_data(v))));
+            if let GenericProps::Select(select) = generic
+                && let Some(probabilities) = &select.probabilities
+            {
+                attrs.retain(|a| !a.starts_with("probabilities="));
+                attrs.push(format!(
+                    "probabilities=({})",
+                    probabilities
+                        .iter()
+                        .map(|p| format!("0x{p:08x}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+            }
+        }
+    }
+    attrs
 }
 fn value_names(context: &Context, function: &MIFunction) -> HashMap<ValueId, String> {
     let mut names = HashMap::new();
@@ -73,6 +172,27 @@ pub fn print_function(context: &Context, function: &MIFunction) -> String {
         write!(out, " {}", p.keyword()).unwrap();
     }
     out.push_str(" {\n");
+    if let Some(attributes) = &function.attributes {
+        writeln!(out, "  attributes {attributes}").unwrap();
+    }
+    if let Some(personality) = &function.personality {
+        writeln!(out, "  personality {personality}").unwrap();
+    }
+    if !function.block_addresses.is_empty() {
+        let labels: Vec<_> = function
+            .block_addresses
+            .iter()
+            .map(|label| quote_string(label))
+            .collect();
+        writeln!(out, "  block_addresses [{}]", labels.join(", ")).unwrap();
+    }
+    if let Some(pool) = &function.constant_pool {
+        out.push_str("  constant_pool {\n");
+        for line in pool.lines() {
+            writeln!(out, "    {}", line.trim_start()).unwrap();
+        }
+        out.push_str("  }\n");
+    }
     if !function.context_data.is_empty() {
         writeln!(
             out,
@@ -99,9 +219,15 @@ pub fn print_function(context: &Context, function: &MIFunction) -> String {
         }
         if p.landing_pad {
             out.push_str(" landing_pad");
+            if let Some(actions) = &p.landing_pad_actions {
+                write!(out, "({actions})").unwrap();
+            }
         }
         if p.no_edge_hoist {
             out.push_str(" no_edge_hoist");
+        }
+        if let Some(label) = &p.block_address {
+            write!(out, " block_address={}", quote_string(label)).unwrap();
         }
         out.push_str(":\n");
         for &o in block.operations() {
@@ -120,15 +246,7 @@ pub fn print_function(context: &Context, function: &MIFunction) -> String {
             let p = op
                 .properties::<OperationProperties>()
                 .expect("MIR operation properties");
-            let mut attrs = Vec::new();
-            if let Some(v) = &p.payload {
-                attrs.push(format_data(v));
-            }
-            attrs.extend(
-                p.attributes
-                    .iter()
-                    .map(|(k, v)| format!("{k}={}", format_data(v))),
-            );
+            let mut attrs = attribute_texts(context, o, p);
             if let Some(probabilities) = &p.successor_probabilities {
                 attrs.push(format!(
                     "probabilities=({})",

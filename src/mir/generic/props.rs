@@ -1,0 +1,372 @@
+//! Typed properties of generic operations.
+//!
+//! Every opcode names a record (`PropsKind`); `GenericProps` holds it. Records are generated
+//! from Python's property dataclasses (`records.rs`) and convert to and from the
+//! `name=value` attribute list of the text format with the same defaults and omission rules
+//! as Python's generic printer.
+use super::symbols::Symbol;
+pub use super::symbols::*;
+use crate::mir::{DataValue, Type};
+use num_bigint::BigInt;
+use std::collections::BTreeMap;
+
+/// LLVM instruction flag bits, in the bit order of Python's `FLAG_KEYWORDS`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Flags(pub u32);
+impl Flags {
+    pub const KEYWORDS: [(u32, &'static str); 14] = [
+        (1, "nsw"),
+        (2, "nuw"),
+        (4, "exact"),
+        (8, "disjoint"),
+        (16, "nneg"),
+        (32, "samesign"),
+        (64, "reassoc"),
+        (128, "nnan"),
+        (256, "ninf"),
+        (512, "nsz"),
+        (1024, "arcp"),
+        (2048, "contract"),
+        (4096, "afn"),
+        (8192, "nonnull"),
+    ];
+    pub fn contains(self, bits: u32) -> bool {
+        self.0 & bits == bits
+    }
+    pub fn keyword_bit(keyword: &str) -> Option<u32> {
+        Self::KEYWORDS.iter().find(|(_, k)| *k == keyword).map(|(b, _)| *b)
+    }
+}
+/// Bytes, printed `bytes("hex")`.
+pub type Bytes = Vec<u8>;
+/// An LLVM type, kept as `Type::Llvm` text until MIR owns LLVM types.
+pub type LlvmType = Type;
+
+/// A value of a record field, in the text format's data syntax.
+pub trait Field: Sized + PartialEq {
+    fn from_data(value: &DataValue) -> Result<Self, String>;
+    fn to_data(&self) -> DataValue;
+    /// Python prints nothing for `None` and `False`.
+    fn falsy(&self) -> bool {
+        false
+    }
+}
+fn number(value: &DataValue) -> Result<&str, String> {
+    match value {
+        DataValue::Number(text) => Ok(text),
+        _ => Err("expected a number".into()),
+    }
+}
+impl Field for bool {
+    fn from_data(value: &DataValue) -> Result<Self, String> {
+        match value {
+            DataValue::Bool(b) => Ok(*b),
+            _ => Err("expected true or false".into()),
+        }
+    }
+    fn to_data(&self) -> DataValue {
+        DataValue::Bool(*self)
+    }
+    fn falsy(&self) -> bool {
+        !*self
+    }
+}
+impl Field for i64 {
+    fn from_data(value: &DataValue) -> Result<Self, String> {
+        let text = number(value)?;
+        match text.strip_prefix("0x") {
+            Some(hex) => i64::from_str_radix(hex, 16),
+            None => text.parse(),
+        }
+        .map_err(|_| "expected an integer".into())
+    }
+    fn to_data(&self) -> DataValue {
+        DataValue::Number(self.to_string())
+    }
+}
+impl Field for BigInt {
+    fn from_data(value: &DataValue) -> Result<Self, String> {
+        number(value)?.parse().map_err(|_| "expected an integer".into())
+    }
+    fn to_data(&self) -> DataValue {
+        DataValue::Number(self.to_string())
+    }
+}
+impl Field for String {
+    fn from_data(value: &DataValue) -> Result<Self, String> {
+        match value {
+            DataValue::String(s) => Ok(s.clone()),
+            _ => Err("expected a string".into()),
+        }
+    }
+    fn to_data(&self) -> DataValue {
+        DataValue::String(self.clone())
+    }
+}
+impl Field for Bytes {
+    fn from_data(value: &DataValue) -> Result<Self, String> {
+        match value {
+            DataValue::Bytes(b) => Ok(b.clone()),
+            _ => Err("expected bytes(\"...\")".into()),
+        }
+    }
+    fn to_data(&self) -> DataValue {
+        DataValue::Bytes(self.clone())
+    }
+}
+impl Field for Type {
+    fn from_data(value: &DataValue) -> Result<Self, String> {
+        match value {
+            DataValue::Type(t) => Ok(t.clone()),
+            _ => Err("expected a type".into()),
+        }
+    }
+    fn to_data(&self) -> DataValue {
+        DataValue::Type(self.clone())
+    }
+}
+impl Field for DataValue {
+    fn from_data(value: &DataValue) -> Result<Self, String> {
+        Ok(value.clone())
+    }
+    fn to_data(&self) -> DataValue {
+        self.clone()
+    }
+    fn falsy(&self) -> bool {
+        *self == DataValue::Null
+    }
+}
+impl<T: Field> Field for Option<T> {
+    fn from_data(value: &DataValue) -> Result<Self, String> {
+        match value {
+            DataValue::Null => Ok(None),
+            _ => T::from_data(value).map(Some),
+        }
+    }
+    fn to_data(&self) -> DataValue {
+        self.as_ref().map_or(DataValue::Null, T::to_data)
+    }
+    fn falsy(&self) -> bool {
+        self.is_none()
+    }
+}
+impl<T: Field> Field for Vec<T> {
+    fn from_data(value: &DataValue) -> Result<Self, String> {
+        match value {
+            DataValue::Tuple(items) => items.iter().map(T::from_data).collect(),
+            _ => Err("expected a tuple".into()),
+        }
+    }
+    fn to_data(&self) -> DataValue {
+        DataValue::Tuple(self.iter().map(T::to_data).collect())
+    }
+}
+impl<T: Symbol + PartialEq> Field for T {
+    fn from_data(value: &DataValue) -> Result<Self, String> {
+        let DataValue::Enum(text) = value else {
+            return Err(format!("expected a ${}.{} symbol", "g", T::KIND));
+        };
+        let name = text
+            .strip_prefix("g.")
+            .ok_or("expected a generic symbol")?;
+        let name = if T::UNQUALIFIED {
+            name.strip_prefix(&format!("{}.", T::KIND)).unwrap_or(name)
+        } else {
+            name.strip_prefix(&format!("{}.", T::KIND))
+                .ok_or_else(|| format!("expected $g.{}.<name>", T::KIND))?
+        };
+        T::from_name(name).ok_or_else(|| format!("unknown {} '{name}'", T::KIND))
+    }
+    fn to_data(&self) -> DataValue {
+        if T::UNQUALIFIED {
+            DataValue::Enum(format!("g.{}", self.name()))
+        } else {
+            DataValue::Enum(format!("g.{}.{}", T::KIND, self.name()))
+        }
+    }
+}
+impl Field for Flags {
+    fn from_data(value: &DataValue) -> Result<Self, String> {
+        let DataValue::Tuple(items) = value else {
+            return Err("expected an instruction flag list".into());
+        };
+        let mut bits = 0;
+        for item in items {
+            let DataValue::String(keyword) = item else {
+                return Err("expected an instruction flag list".into());
+            };
+            bits |= Flags::keyword_bit(keyword).ok_or("unknown generic instruction flag")?;
+        }
+        Ok(Flags(bits))
+    }
+    fn to_data(&self) -> DataValue {
+        DataValue::Tuple(
+            Self::KEYWORDS
+                .iter()
+                .filter(|(bit, _)| self.0 & bit != 0)
+                .map(|(_, keyword)| DataValue::String((*keyword).into()))
+                .collect(),
+        )
+    }
+}
+
+/// The attributes of an operation being read, consumed field by field; what is left over
+/// when the record is built are unknown fields.
+pub struct Attributes(BTreeMap<String, DataValue>);
+impl Attributes {
+    pub fn new(map: BTreeMap<String, DataValue>) -> Self {
+        Self(map)
+    }
+    pub fn require<T: Field>(&mut self, name: &str) -> Result<T, String> {
+        match self.0.remove(name) {
+            Some(value) => T::from_data(&value).map_err(|e| format!("attribute '{name}': {e}")),
+            None => Err(format!("missing required attribute '{name}'")),
+        }
+    }
+    pub fn optional<T: Field>(&mut self, name: &str, default: T) -> Result<T, String> {
+        match self.0.remove(name) {
+            Some(value) => T::from_data(&value).map_err(|e| format!("attribute '{name}': {e}")),
+            None => Ok(default),
+        }
+    }
+    pub fn finish(self) -> Result<(), String> {
+        match self.0.into_keys().next() {
+            Some(name) => Err(format!("unknown attribute '{name}'")),
+            None => Ok(()),
+        }
+    }
+}
+/// A record: a generated struct of fields with the text format's names and defaults.
+pub trait Record: Sized {
+    fn from_attributes(attributes: &mut Attributes) -> Result<Self, String>;
+    /// The fields to print, in no particular order: those that are neither falsy nor equal to
+    /// their default.
+    fn to_attributes(&self) -> Vec<(&'static str, DataValue)>;
+}
+
+macro_rules! init_field {
+    ($a:ident, $f:ident, $ty:ty) => {
+        $a.require::<$ty>(stringify!($f))?
+    };
+    ($a:ident, $f:ident, $ty:ty, $d:expr) => {
+        $a.optional::<$ty>(stringify!($f), $d)?
+    };
+}
+macro_rules! print_field {
+    ($out:ident, $self:ident, $f:ident, $ty:ty) => {
+        if !$crate::mir::generic::Field::falsy(&$self.$f) {
+            $out.push((stringify!($f), $crate::mir::generic::Field::to_data(&$self.$f)));
+        }
+    };
+    ($out:ident, $self:ident, $f:ident, $ty:ty, $d:expr) => {
+        let default: $ty = $d;
+        if !$crate::mir::generic::Field::falsy(&$self.$f) && $self.$f != default {
+            $out.push((stringify!($f), $crate::mir::generic::Field::to_data(&$self.$f)));
+        }
+    };
+}
+macro_rules! record {
+    ($name:ident { $($f:ident : $ty:ty $(= $d:expr)?),* $(,)? }) => {
+        #[derive(Clone, Debug, PartialEq)]
+        pub struct $name { $(pub $f: $ty),* }
+        impl $crate::mir::generic::Record for $name {
+            #[allow(unused_variables)]
+            fn from_attributes(a: &mut $crate::mir::generic::Attributes) -> Result<Self, String> {
+                Ok(Self { $($f: init_field!(a, $f, $ty $(, $d)?)),* })
+            }
+            #[allow(unused_variables, unused_mut)]
+            fn to_attributes(&self) -> Vec<(&'static str, $crate::mir::DataValue)> {
+                let mut out = Vec::new();
+                $(print_field!(out, self, $f, $ty $(, $d)?);)*
+                out
+            }
+        }
+    };
+}
+macro_rules! generic_props {
+    ($($kind:ident),* $(,)?) => {
+        /// The properties of a generic operation: the record its opcode names.
+        #[derive(Clone, Debug, PartialEq)]
+        pub enum GenericProps { $($kind($kind)),* }
+        impl GenericProps {
+            pub fn kind(&self) -> super::PropsKind {
+                match self { $(Self::$kind(_) => super::PropsKind::$kind),* }
+            }
+            /// Build the record of `kind` from attributes; unknown ones are an error.
+            pub fn from_attributes(
+                kind: super::PropsKind,
+                attributes: ::std::collections::BTreeMap<String, $crate::mir::DataValue>,
+            ) -> Result<Self, String> {
+                let mut attributes = $crate::mir::generic::Attributes::new(attributes);
+                let props = match kind {
+                    $(super::PropsKind::$kind => Self::$kind(<$kind as $crate::mir::generic::Record>::from_attributes(&mut attributes)?)),*
+                };
+                attributes.finish()?;
+                Ok(props)
+            }
+            /// The attributes to print, sorted by name.
+            pub fn to_attributes(&self) -> Vec<(&'static str, $crate::mir::DataValue)> {
+                let mut out = match self { $(Self::$kind(record) => $crate::mir::generic::Record::to_attributes(record)),* };
+                out.sort_by_key(|(name, _)| *name);
+                out
+            }
+        }
+        $(impl From<$kind> for GenericProps {
+            fn from(record: $kind) -> Self { Self::$kind(record) }
+        })*
+    };
+}
+pub(super) use {generic_props, init_field, print_field, record};
+
+/// No properties.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Plain;
+impl Record for Plain {
+    fn from_attributes(_: &mut Attributes) -> Result<Self, String> {
+        Ok(Plain)
+    }
+    fn to_attributes(&self) -> Vec<(&'static str, DataValue)> {
+        Vec::new()
+    }
+}
+/// `g.iconst [value]`: the signed value in the result's carrier type.
+#[derive(Clone, Debug, PartialEq)]
+pub struct IConst {
+    pub value: BigInt,
+}
+impl Record for IConst {
+    fn from_attributes(_: &mut Attributes) -> Result<Self, String> {
+        Err("g.iconst takes its value as a payload".into())
+    }
+    fn to_attributes(&self) -> Vec<(&'static str, DataValue)> {
+        Vec::new()
+    }
+}
+/// `g.fconst [0x1p+1]`: the encoding, as written; the result type names the format.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FConst {
+    pub text: String,
+}
+impl Record for FConst {
+    fn from_attributes(_: &mut Attributes) -> Result<Self, String> {
+        Err("g.fconst takes its value as a payload".into())
+    }
+    fn to_attributes(&self) -> Vec<(&'static str, DataValue)> {
+        Vec::new()
+    }
+}
+/// A global, thread-local variable or other LLVM constant: the payload comes first in the
+/// text, then the symbol attributes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LlvmSource {
+    pub payload: DataValue,
+    pub attributes: BTreeMap<String, DataValue>,
+}
+impl Record for LlvmSource {
+    fn from_attributes(_: &mut Attributes) -> Result<Self, String> {
+        Err("LLVM source operations take a payload".into())
+    }
+    fn to_attributes(&self) -> Vec<(&'static str, DataValue)> {
+        Vec::new()
+    }
+}

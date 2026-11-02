@@ -1,27 +1,34 @@
 //! `cargo run --example graph [-- file.mi]`: print MIR on stdout, CFG analysis on stderr.
 use llparse::graph::{dfs, dominance, loops};
 use llparse::ir::{BlockId, ValueId};
+use llparse::mir::generic::{BinOp, Branch, Compare, Flags, IConst, Plain, Predicate};
 use llparse::mir::{
-    self, BlockProperties, Context, DataValue, MIFunction, MIRTarget, Module, OperationProperties,
-    Type,
+    self, BlockProperties, Context, GenericProps, MIFunction, MIRTarget, Module,
+    OperationProperties, Type,
 };
 use std::error::Error;
 
+fn iconst(value: i64) -> GenericProps {
+    IConst {
+        value: value.into(),
+    }
+    .into()
+}
+fn branch() -> GenericProps {
+    Branch { unpredictable: false }.into()
+}
 fn operation(
     c: &mut Context,
     b: BlockId,
     name: &str,
     inputs: &[ValueId],
     outputs: &[Type],
-    payload: Option<DataValue>,
+    props: GenericProps,
 ) -> Vec<ValueId> {
     let o = c.add_operation(
         b,
         mir::GenericOp::from_spelling(name).unwrap().id(),
-        OperationProperties {
-            payload,
-            ..Default::default()
-        },
+        OperationProperties::new(props),
     );
     for &v in inputs {
         mir::add_mi_operand(c, o, Some(v), None);
@@ -59,7 +66,7 @@ fn build_graph() -> Module {
         "iconst",
         &[],
         &[Type::int(32)],
-        Some(DataValue::integer(0)),
+        iconst(0),
     )[0];
     c.set_value_name(zero, "zero");
     let one = operation(
@@ -68,28 +75,50 @@ fn build_graph() -> Module {
         "iconst",
         &[],
         &[Type::int(32)],
-        Some(DataValue::integer(1)),
+        iconst(1),
     )[0];
     c.set_value_name(one, "one");
-    operation(c, entry, "br", &[], &[], None);
+    operation(c, entry, "br", &[], &[], branch());
     c.add_successor(entry, header, &[state, zero]);
-    let test = operation(c, header, "icmp", &[i, n], &[Type::int(1)], None)[0];
+    let test = operation(
+        c,
+        header,
+        "icmp",
+        &[i, n],
+        &[Type::int(1)],
+        Compare {
+            pred: Predicate::Slt,
+            flags: Flags(0),
+            operation_bits: None,
+            nonnull: false,
+            range: None,
+            unpredictable: false,
+        }
+        .into(),
+    )[0];
     c.set_value_name(test, "test");
-    let llparse::ir::ValueProducer::Operation(compare) = c.value(test).owner else {
-        unreachable!()
-    };
-    c.properties_mut::<OperationProperties>(compare)
-        .unwrap()
-        .attributes
-        .insert("pred".into(), DataValue::Enum("g.slt".into()));
-    operation(c, header, "br", &[test], &[], None);
+    operation(c, header, "br", &[test], &[], branch());
     c.add_successor(header, body, &[]);
     c.add_successor(header, done, &[loop_state, i]);
-    let next = operation(c, body, "add", &[i, one], &[Type::int(32)], None)[0];
+    let next = operation(
+        c,
+        body,
+        "add",
+        &[i, one],
+        &[Type::int(32)],
+        BinOp {
+            flags: Flags(0),
+            operation_bits: None,
+            nonnull: false,
+            range: None,
+            unpredictable: false,
+        }
+        .into(),
+    )[0];
     c.set_value_name(next, "next");
-    operation(c, body, "br", &[], &[], None);
+    operation(c, body, "br", &[], &[], branch());
     c.add_successor(body, header, &[loop_state, next]);
-    operation(c, done, "return", &[], &[], None);
+    operation(c, done, "return", &[], &[], GenericProps::Plain(Plain));
     c.add_successor(done, exit, &[done_state, result]);
     module.functions.push(f);
     module

@@ -8,7 +8,7 @@ mod verify;
 use crate::ir::{
     self, BlockId, OperandId, OperandOwner, OperationId, RegionId, Trait, ValueId,
 };
-pub use generic::GenericOp;
+pub use generic::{GenericOp, GenericProps};
 pub use parse::{ParseError, parse_file};
 pub use print::{print_file, print_function};
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,6 +29,23 @@ pub enum Type {
     Llvm(String),
 }
 impl Type {
+    /// An integer's own width, or a pointer carrier's: what a value is logically computed in.
+    pub fn logical_bits(&self) -> Option<u32> {
+        let integer = |text: &str| {
+            text.strip_prefix('i')
+                .filter(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+                .and_then(|digits| digits.parse().ok())
+        };
+        match self {
+            Self::Scalar { bits, source: None } => Some(*bits),
+            Self::Scalar {
+                bits,
+                source: Some(source),
+            } => Some(integer(source).unwrap_or(*bits)),
+            Self::Llvm(text) => integer(text),
+            _ => None,
+        }
+    }
     pub fn int(bits: u32) -> Self {
         assert!(bits > 0);
         Self::Scalar { bits, source: None }
@@ -63,6 +80,10 @@ pub enum DataValue {
     Symbol(String),
     Enum(String),
     Type(Type),
+    /// `bytes("68656c6c6f")`
+    Bytes(Vec<u8>),
+    /// A record value such as `Attribute(name="align", argument=4, is_string=false)`.
+    Constructor(String, Vec<(String, DataValue)>),
     List(Vec<DataValue>),
     Tuple(Vec<DataValue>),
     Object(BTreeMap<String, DataValue>),
@@ -72,25 +93,47 @@ impl DataValue {
         Self::Number(value.to_string())
     }
 }
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// What a MIR operation carries beyond its opcode and SSA operands: its typed generic
+/// record, the operand constraints (target dialects) and, for a terminator, the successor
+/// probabilities (numerators over 2^31, one per outgoing edge).
+#[derive(Clone, Debug, PartialEq)]
 pub struct OperationProperties {
-    pub payload: Option<DataValue>,
-    pub attributes: BTreeMap<String, DataValue>,
+    pub generic: GenericProps,
     pub operand_constraints: Vec<Option<Type>>,
     pub successor_probabilities: Option<Vec<u32>>,
+}
+impl OperationProperties {
+    pub fn new(generic: impl Into<GenericProps>) -> Self {
+        Self {
+            generic: generic.into(),
+            operand_constraints: Vec::new(),
+            successor_probabilities: None,
+        }
+    }
+}
+impl Default for OperationProperties {
+    fn default() -> Self {
+        Self::new(generic::Plain)
+    }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BlockProperties {
     pub alignment: u32,
     pub landing_pad: bool,
+    /// The actions of a landing pad, as written in `landing_pad(...)`.
+    pub landing_pad_actions: Option<String>,
     pub no_edge_hoist: bool,
+    /// The label an indirect branch lands on this block for.
+    pub block_address: Option<String>,
 }
 impl Default for BlockProperties {
     fn default() -> Self {
         Self {
             alignment: 1,
             landing_pad: false,
+            landing_pad_actions: None,
             no_edge_hoist: false,
+            block_address: None,
         }
     }
 }
@@ -115,6 +158,7 @@ pub enum FunctionProperty {
     FrameLowered,
     BlocksLayouted,
     DynamicStack,
+    FrameAddressTaken,
 }
 impl FunctionProperty {
     pub fn keyword(self) -> &'static str {
@@ -125,6 +169,7 @@ impl FunctionProperty {
             Self::FrameLowered => "frame_lowered",
             Self::BlocksLayouted => "blocks_layouted",
             Self::DynamicStack => "dynamic_stack",
+            Self::FrameAddressTaken => "frame_address_taken",
         }
     }
     pub fn parse(s: &str) -> Option<Self> {
@@ -135,6 +180,7 @@ impl FunctionProperty {
             Self::FrameLowered,
             Self::BlocksLayouted,
             Self::DynamicStack,
+            Self::FrameAddressTaken,
         ]
         .into_iter()
         .find(|p| p.keyword() == s)
@@ -175,6 +221,14 @@ impl StackObject {
 #[derive(Debug)]
 pub struct MIFunction {
     pub name: String,
+    /// The function's LLVM attributes, in LLVM syntax.
+    pub attributes: Option<String>,
+    /// The personality constant, in LLVM syntax.
+    pub personality: Option<String>,
+    /// Labels of the blocks that indirect branches land on.
+    pub block_addresses: Vec<String>,
+    /// The function's constant pool: LLVM global variable definitions, one per line.
+    pub constant_pool: Option<String>,
     pub body: RegionId,
     pub properties: BTreeSet<FunctionProperty>,
     pub context_data: BTreeMap<String, DataValue>,
@@ -185,6 +239,10 @@ impl MIFunction {
     pub fn new(context: &mut Context, name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
+            attributes: None,
+            personality: None,
+            block_addresses: Vec::new(),
+            constant_pool: None,
             body: context.create_region(None),
             properties: BTreeSet::new(),
             context_data: BTreeMap::new(),

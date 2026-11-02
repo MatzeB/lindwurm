@@ -1,4 +1,5 @@
 use super::scan::{Kind, Token, scan};
+use super::generic::PropsKind;
 use super::*;
 use std::collections::HashMap;
 use std::error::Error;
@@ -28,6 +29,7 @@ struct FunctionState {
     order: Vec<BlockId>,
     deferred: Vec<(OperandId, ValueName, Token)>,
     has_context: bool,
+    calls: Vec<OperationId>,
 }
 struct Parser<'a> {
     input: &'a str,
@@ -139,6 +141,26 @@ impl<'a> Parser<'a> {
             offset = end + 1;
             line += 1;
         }
+    }
+    /// The text up to the end of the line after the word just read, unscanned, for text in
+    /// another language. Scanning continues at the end of the line.
+    fn rest_of_line(&mut self) -> String {
+        let word = &self.tokens[self.pos - 1];
+        let from = word.start
+            + match &word.kind {
+                Kind::Word(text) => text.len(),
+                _ => 1,
+            };
+        let end = self.input[from..]
+            .find('\n')
+            .map_or(self.input.len(), |n| from + n);
+        let line = word.line;
+        let column = word.column + (from - word.start);
+        let text = self.input[from..end].trim().to_string();
+        self.tokens.truncate(self.pos);
+        self.tokens
+            .append(&mut scan::scan_from(self.input, end, line, column + (end - from)));
+        text
     }
     fn skip_lines(&mut self) {
         while self.token().kind == Kind::Newline {
@@ -354,6 +376,42 @@ impl<'a> Parser<'a> {
                 }
                 Ok(DataValue::Number(s))
             }
+            Kind::Word(s) if s == "bytes" && self.tokens[self.pos + 1].kind == Kind::Punct('(') => {
+                self.bump();
+                self.bump();
+                let hex = self.quoted()?;
+                self.expect(')')?;
+                if hex.len() % 2 != 0 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return Err(self.error("bytes() takes an even number of hexadecimal digits"));
+                }
+                let bytes = (0..hex.len())
+                    .step_by(2)
+                    .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+                    .collect();
+                Ok(DataValue::Bytes(bytes))
+            }
+            Kind::Word(s)
+                if s.starts_with(|c: char| c.is_ascii_uppercase())
+                    && self.tokens[self.pos + 1].kind == Kind::Punct('(') =>
+            {
+                let name = s.clone();
+                self.bump();
+                self.bump();
+                let mut fields = Vec::new();
+                self.skip_lines();
+                while !self.eat(')') {
+                    let key = self.name()?;
+                    self.expect('=')?;
+                    fields.push((key, self.data(depth + 1)?));
+                    self.skip_lines();
+                    if !self.eat(',') {
+                        self.expect(')')?;
+                        break;
+                    }
+                    self.skip_lines();
+                }
+                Ok(DataValue::Constructor(name, fields))
+            }
             Kind::Word(s) if s == "llvm" || s == "ptr" || s.starts_with('i') => {
                 Ok(DataValue::Type(self.ty()?))
             }
@@ -363,60 +421,103 @@ impl<'a> Parser<'a> {
             )),
         }
     }
-    fn attributes(&mut self) -> Result<OperationProperties> {
-        let mut p = OperationProperties::default();
-        if !self.eat('[') {
-            return Ok(p);
-        }
-        self.skip_lines();
-        while !self.eat(']') {
-            let keyed = matches!(&self.token().kind, Kind::Word(_))
-                && self.tokens[self.pos + 1].kind == Kind::Punct('=');
-            if keyed {
-                let key = self.name()?;
-                self.expect('=')?;
-                if key == "probabilities" {
-                    if p.successor_probabilities.is_some() {
-                        return Err(self.error("duplicate probabilities"));
+    /// The `[...]` list after an operation name: a payload (constants and globals), keyed
+    /// attributes and the successor probabilities of a terminator.
+    fn attributes(&mut self, op: GenericOp) -> Result<OperationProperties> {
+        let start = self.token().clone();
+        let mut payload = None;
+        let mut map = BTreeMap::new();
+        let mut probabilities = None;
+        if self.eat('[') {
+            self.skip_lines();
+            while !self.eat(']') {
+                let keyed = matches!(&self.token().kind, Kind::Word(_))
+                    && self.tokens[self.pos + 1].kind == Kind::Punct('=');
+                if keyed {
+                    let key = self.name()?;
+                    self.expect('=')?;
+                    if key == "probabilities" && op != GenericOp::Select {
+                        if probabilities.is_some() {
+                            return Err(self.error("duplicate probabilities"));
+                        }
+                        let DataValue::Tuple(values) = self.data(0)? else {
+                            return Err(self.error("probabilities require a tuple"));
+                        };
+                        probabilities = Some(
+                            values
+                                .into_iter()
+                                .map(|v| {
+                                    let DataValue::Number(s) = v else {
+                                        return Err(self
+                                            .error("probabilities must be unsigned integers"));
+                                    };
+                                    unsigned(&s)
+                                        .and_then(|n| u32::try_from(n).ok())
+                                        .ok_or_else(|| self.error("probability does not fit u32"))
+                                })
+                                .collect::<Result<Vec<_>>>()?,
+                        );
+                    } else {
+                        let key = match key.as_str() {
+                            "operation_bits" => {
+                                return Err(self.error(
+                                    "the width an operation computes in is written 'bits=32'",
+                                ));
+                            }
+                            "bits" => "operation_bits".to_string(),
+                            _ => key,
+                        };
+                        let value = self.data(0)?;
+                        if map.insert(key, value).is_some() {
+                            return Err(self.error("duplicate operation attribute"));
+                        }
                     }
-                    let DataValue::Tuple(values) = self.data(0)? else {
-                        return Err(self.error("probabilities require a tuple"));
-                    };
-                    let probabilities = values
-                        .into_iter()
-                        .map(|v| {
-                            let DataValue::Number(s) = v else {
-                                return Err(self.error("probabilities must be unsigned integers"));
-                            };
-                            unsigned(&s)
-                                .and_then(|n| u32::try_from(n).ok())
-                                .ok_or_else(|| self.error("probability does not fit u32"))
-                        })
-                        .collect::<Result<Vec<_>>>()?;
-                    p.successor_probabilities = Some(probabilities);
                 } else {
-                    let value = self.data(0)?;
-                    if p.attributes.insert(key, value).is_some() {
-                        return Err(self.error("duplicate operation attribute"));
+                    if payload.is_some() || !map.is_empty() || probabilities.is_some() {
+                        return Err(self.error("payload must come first and appear once"));
                     }
+                    payload = Some(self.data(0)?);
                 }
-            } else {
-                if p.payload.is_some()
-                    || !p.attributes.is_empty()
-                    || p.successor_probabilities.is_some()
-                {
-                    return Err(self.error("payload must come first and appear once"));
+                self.skip_lines();
+                if !self.eat(',') {
+                    self.expect(']')?;
+                    break;
                 }
-                p.payload = Some(self.data(0)?);
+                self.skip_lines();
             }
-            self.skip_lines();
-            if !self.eat(',') {
-                self.expect(']')?;
-                break;
-            }
-            self.skip_lines();
         }
-        Ok(p)
+        let fail = |message: String| Self::at(&start, message);
+        let generic = match op.info().props {
+            PropsKind::IConst => match payload {
+                Some(DataValue::Number(text)) if map.is_empty() => text
+                    .parse()
+                    .map(|value| GenericProps::IConst(generic::IConst { value }))
+                    .map_err(|_| fail("g.iconst takes an integer".into()))?,
+                _ => return Err(fail("g.iconst takes an integer".into())),
+            },
+            PropsKind::FConst => match payload {
+                Some(DataValue::Number(text)) if map.is_empty() => {
+                    GenericProps::FConst(generic::FConst { text })
+                }
+                _ => return Err(fail("g.fconst takes a floating-point value".into())),
+            },
+            PropsKind::LlvmSource => GenericProps::LlvmSource(generic::LlvmSource {
+                payload: payload.unwrap_or(DataValue::Null),
+                attributes: map,
+            }),
+            PropsKind::Plain if map.is_empty() && payload.is_none() => {
+                GenericProps::Plain(generic::Plain)
+            }
+            kind => {
+                if payload.is_some() {
+                    return Err(fail(format!("g.{} takes no payload", op.spelling())));
+                }
+                GenericProps::from_attributes(kind, map).map_err(fail)?
+            }
+        };
+        let mut properties = OperationProperties::new(generic);
+        properties.successor_probabilities = probabilities;
+        Ok(properties)
     }
     fn operation(&mut self, s: &mut FunctionState, block: BlockId) -> Result<()> {
         let mut results = Vec::new();
@@ -439,11 +540,18 @@ impl<'a> Parser<'a> {
         if self.aliases.get(alias).map(String::as_str) != Some("generic") {
             return Err(self.error(format!("unknown or unsupported dialect alias '{alias}'")));
         }
-        let name = GenericOp::from_spelling(mnemonic)
-            .ok_or_else(|| self.error(format!("unknown generic operation '{mnemonic}'")))?
-            .id();
-        let properties = self.attributes()?;
-        let op = self.module.context.add_operation(block, name, properties);
+        let generic_op = GenericOp::from_spelling(mnemonic)
+            .ok_or_else(|| self.error(format!("unknown generic operation '{mnemonic}'")))?;
+        let properties = self.attributes(generic_op)?;
+        let op = self
+            .module
+            .context
+            .add_operation(block, generic_op.id(), properties);
+        if let Some(properties) = self.module.context.properties_mut::<OperationProperties>(op)
+            && properties.generic.num_arguments() == Some(-1)
+        {
+            s.calls.push(op);
+        }
         for (name, ty) in results {
             let result = self.module.context.add_result(op, ty);
             self.define(s, name, result)?;
@@ -539,7 +647,37 @@ impl<'a> Parser<'a> {
             }
         }
         props.landing_pad = self.eat_word("landing_pad");
+        if props.landing_pad && self.is('(') {
+            // The actions are text in another language, up to the closing parenthesis.
+            let open = self.tokens[self.pos].clone();
+            let mut depth = 0;
+            let mut end = open.start;
+            for (offset, c) in self.input[open.start..].char_indices() {
+                match c {
+                    '(' => depth += 1,
+                    ')' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            end = open.start + offset;
+                            break;
+                        }
+                    }
+                    '\n' => return Err(Self::at(&open, "unterminated landing pad actions")),
+                    _ => {}
+                }
+            }
+            props.landing_pad_actions = Some(self.input[open.start + 1..end].to_string());
+            let resume = end + 1;
+            self.tokens.truncate(self.pos);
+            let column = open.column + (resume - open.start);
+            self.tokens
+                .append(&mut scan::scan_from(self.input, resume, open.line, column));
+        }
         props.no_edge_hoist = self.eat_word("no_edge_hoist");
+        if self.eat_word("block_address") {
+            self.expect('=')?;
+            props.block_address = Some(self.quoted()?);
+        }
         *self.module.context.block_properties_mut(block) = props;
         self.expect(':')?;
         self.end_line()?;
@@ -654,6 +792,7 @@ impl<'a> Parser<'a> {
             order: Vec::new(),
             deferred: Vec::new(),
             has_context: false,
+            calls: Vec::new(),
         };
         while !self.is('{') {
             let keyword = self.name()?;
@@ -669,7 +808,31 @@ impl<'a> Parser<'a> {
         }
         self.skip_lines();
         while !self.eat('}') {
-            if self.eat_word("context") {
+            if s.order.is_empty() && self.word_is("attributes") {
+                self.bump();
+                s.function.attributes = Some(self.rest_of_line());
+                self.end_line()?;
+            } else if s.order.is_empty() && self.word_is("personality") {
+                self.bump();
+                s.function.personality = Some(self.rest_of_line());
+                self.end_line()?;
+            } else if s.order.is_empty() && self.word_is("block_addresses") {
+                self.bump();
+                self.expect('[')?;
+                while !self.eat(']') {
+                    s.function.block_addresses.push(self.quoted()?);
+                    if !self.eat(',') {
+                        self.expect(']')?;
+                        break;
+                    }
+                }
+                self.end_line()?;
+            } else if s.order.is_empty() && self.word_is("constant_pool") {
+                self.bump();
+                self.expect('{')?;
+                s.function.constant_pool = Some(self.raw_block()?);
+                self.end_line()?;
+            } else if self.eat_word("context") {
                 if s.has_context || !s.order.is_empty() {
                     return Err(self.error("context must appear once, before blocks"));
                 }
@@ -699,6 +862,30 @@ impl<'a> Parser<'a> {
                 .get(&name)
                 .ok_or_else(|| Self::at(&t, format!("'%{}' is not defined", name.text)))?;
             self.module.context.set_operand(operand, Some(*value));
+        }
+        // A call that does not count its arguments has every operand but the callee and the
+        // state as one.
+        for call in s.calls {
+            let context = &self.module.context;
+            let special = generic::SPECIAL_CALLS
+                .iter()
+                .any(|op| context.opcode(call) == op.id());
+            let arguments = context
+                .operation(call)
+                .operands()
+                .iter()
+                .filter_map(|&operand| context.operand(operand).value)
+                .filter(|&v| context.value(v).ty != Type::State)
+                .count() as i64
+                - i64::from(!special);
+            if let Some(count) = self
+                .module
+                .context
+                .properties_mut::<OperationProperties>(call)
+                .and_then(|p| p.generic.num_arguments_mut())
+            {
+                *count = arguments;
+            }
         }
         self.module.context.reorder_blocks(s.function.body, s.order);
         self.module.functions.push(s.function);

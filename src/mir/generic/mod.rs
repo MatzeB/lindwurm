@@ -4,9 +4,15 @@
 //! A MIR `Context` registers the generic opcodes first and in the generated order, so an
 //! opcode's `OpId` is `GenericOp as usize`, and matching on `GenericOp` is exhaustive.
 mod tables;
+mod props;
+mod records;
+mod symbols;
 use crate::ir::{OpId, OperationName, Trait};
 use std::collections::HashMap;
 use std::sync::OnceLock;
+pub use props::{Attributes, Bytes, Field, FConst, Flags, IConst, LlvmSource, LlvmType, Plain, Record};
+pub use records::*;
+pub use symbols::*;
 pub use tables::*;
 
 /// Namespace of the generic dialect.
@@ -79,3 +85,38 @@ pub fn register_generic_ops<T, B>(context: &mut crate::ir::Context<T, B>) {
         debug_assert_eq!(id, info.op.id());
     }
 }
+
+impl GenericProps {
+    /// The argument count of a call-like record, `-1` while it is implied by the operands.
+    pub fn num_arguments_mut(&mut self) -> Option<&mut i64> {
+        match self {
+            Self::Call(call) => Some(&mut call.num_arguments),
+            Self::BuiltinCall(call) => Some(&mut call.num_arguments),
+            Self::InlineAsmCall(call) => Some(&mut call.num_arguments),
+            _ => None,
+        }
+    }
+    pub fn num_arguments(&self) -> Option<i64> {
+        match self {
+            Self::Call(call) => Some(call.num_arguments),
+            Self::BuiltinCall(call) => Some(call.num_arguments),
+            Self::InlineAsmCall(call) => Some(call.num_arguments),
+            _ => None,
+        }
+    }
+    pub fn has_bundles(&self) -> bool {
+        match self {
+            Self::Call(call) => !call.bundles.is_empty(),
+            Self::BuiltinCall(call) => !call.bundles.is_empty(),
+            Self::InlineAsmCall(call) => !call.bundles.is_empty(),
+            _ => false,
+        }
+    }
+}
+/// Calls that name their callee by an attribute rather than by an operand.
+pub const SPECIAL_CALLS: [GenericOp; 4] = [
+    GenericOp::BuiltinCall,
+    GenericOp::InlineAsmCall,
+    GenericOp::BuiltinCallBr,
+    GenericOp::InlineAsmCallBr,
+];

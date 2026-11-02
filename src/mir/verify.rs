@@ -247,7 +247,7 @@ impl MIFunction {
                                 "comparison requires two matching inputs and an i1 result",
                             );
                         }
-                        if !matches!(p.attributes.get("pred"), Some(DataValue::Enum(_))) {
+                        if !matches!(p.generic, GenericProps::Compare(_)) {
                             report(
                                 &mut errors,
                                 &ctx,
@@ -273,7 +273,15 @@ impl MIFunction {
                     | GenericOp::Constant
                     | GenericOp::Global
                     | GenericOp::ThreadLocal => {
-                        if !inputs.is_empty() || outputs.len() != 1 || p.payload.is_none() {
+                        let has_payload = match &p.generic {
+                            GenericProps::IConst(_) | GenericProps::FConst(_) => true,
+                            GenericProps::LlvmSource(source) => {
+                                source.payload != DataValue::Null
+                                    || source.attributes.contains_key("constant")
+                            }
+                            _ => false,
+                        };
+                        if !inputs.is_empty() || outputs.len() != 1 || !has_payload {
                             report(
                                 &mut errors,
                                 &ctx,
@@ -281,13 +289,13 @@ impl MIFunction {
                             );
                         }
                         if generic_op == GenericOp::Iconst
-                            && !matches!(&p.payload,Some(DataValue::Number(s)) if integer_literal(s))
+                            && !matches!(p.generic, GenericProps::IConst(_))
                         {
                             report(&mut errors, &ctx, "iconst payload must be an integer");
                         }
                     }
                     GenericOp::Undef | GenericOp::Poison | GenericOp::Arbitrary
-                        if (!inputs.is_empty() || outputs.len() != 1 || p.payload.is_some()) =>
+                        if (!inputs.is_empty() || outputs.len() != 1 || !matches!(p.generic, GenericProps::Plain(_) | GenericProps::Arbitrary(_))) =>
                     {
                         report(
                             &mut errors,
