@@ -558,3 +558,82 @@ pub fn masked_memory_rules<X: 'static>(legal: Rc<MaskedMemoryLegality>) -> Vec<R
         })
         .collect()
 }
+
+/// The position of the mask among the call's arguments: last of a store, in front of the
+/// pass-through of a load.
+fn mask_index<X>(cx: &RewriteContext<'_, X>, call: OperationId) -> usize {
+    let stored = matches!(masked_kind(cx, call), Some(MaskedKind::Store | MaskedKind::Scatter));
+    cx.call_arguments(call).len() - if stored { 1 } else { 2 }
+}
+
+/// LLVM's intrinsic name mangling of a type: `v8f32`, `v4i64`, `v4p0`.
+fn type_name(ty: &LlvmType) -> String {
+    match ty {
+        LlvmType::Vector { count, element, .. } => format!("v{count}{}", type_name(element)),
+        LlvmType::Integer(bits) => format!("i{bits}"),
+        LlvmType::Pointer { address_space } => format!("p{address_space}"),
+        LlvmType::Float => "f32".into(),
+        LlvmType::Double => "f64".into(),
+        other => panic!("No intrinsic name for {other}"),
+    }
+}
+
+/// The name and function type of masked call `call` with data of `ty`, a mask of type `mask`
+/// and, for a gather or scatter, pointers of type `pointer`; the other parameters keep theirs.
+pub fn masked_signature<X>(
+    cx: &RewriteContext<'_, X>,
+    call: OperationId,
+    ty: &LlvmType,
+    mask: &LlvmType,
+    pointer: Option<&LlvmType>,
+) -> (String, LlvmType) {
+    let kind = masked_kind(cx, call).expect("a masked call");
+    let Some(crate::mir::Type::Llvm(text)) = matchers::call_view(cx.context, call).map(|v| v.function_type.clone())
+    else {
+        panic!("a function type");
+    };
+    let LlvmType::Function { mut parameters, variadic, .. } = LlvmType::from_mir_text(&text) else {
+        panic!("a function type");
+    };
+    let stored = matches!(kind, MaskedKind::Store | MaskedKind::Scatter);
+    let address = if stored {
+        parameters[0] = ty.clone();
+        1
+    } else {
+        *parameters.last_mut().unwrap() = ty.clone();
+        0
+    };
+    if let Some(pointer) = pointer {
+        parameters[address] = pointer.clone();
+    }
+    parameters[mask_index(cx, call)] = mask.clone();
+    let name = format!(
+        "llvm.masked.{}.{}.{}",
+        match kind {
+            MaskedKind::Load => "load",
+            MaskedKind::Store => "store",
+            MaskedKind::Gather => "gather",
+            MaskedKind::Scatter => "scatter",
+        },
+        type_name(ty),
+        type_name(&parameters[address])
+    );
+    let result = if stored { LlvmType::Void } else { ty.clone() };
+    (name, LlvmType::Function { result: Box::new(result), parameters, variadic })
+}
+
+/// Make masked call `call` read `mask`, an integer mask after mask lowering, and name the
+/// intrinsic of that type.
+pub fn set_masked_mask<X>(cx: &mut RewriteContext<'_, X>, call: OperationId, mask: ValueId) {
+    let parts = masked_parts(cx, call).expect("a masked call");
+    let (name, function_type) = masked_signature(cx, call, &parts.ty, &cx.value_type(mask), None);
+    let slot = cx.context.operation(call).operands()[mask_index(cx, call)];
+    cx.context.set_operand(slot, Some(mask));
+    cx.declare_function(&name, &function_type);
+    if let Some(props) = cx.context.properties_mut::<crate::mir::OperationProperties>(call)
+        && let crate::mir::generic::GenericProps::BuiltinCall(record) = &mut props.generic
+    {
+        record.callee_name = name;
+        record.function_type = Type::Llvm(function_type.mir_text());
+    }
+}
