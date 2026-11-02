@@ -637,3 +637,66 @@ pub fn set_masked_mask<X>(cx: &mut RewriteContext<'_, X>, call: OperationId, mas
         record.function_type = Type::Llvm(function_type.mir_text());
     }
 }
+
+/// After `lower_vector_masks()`: give the masked calls left with a constant `<N x i1>` mask its
+/// lanes as integers of the data's width, and expand those whose variable mask stayed `<N x i1>`,
+/// as the mask pass leaves a group whose other readers go lane by lane. A gather left with an
+/// integer mask becomes `g.gather`.
+pub fn lower_masked_memory_masks<X>(cx: &mut RewriteContext<'_, X>) -> Result<bool, String> {
+    let mut changed = false;
+    let calls: Vec<OperationId> = cx
+        .blocks()
+        .into_iter()
+        .flat_map(|b| cx.context.block(b).operations().to_vec())
+        .filter(|&op| masked_kind(cx, op).is_some())
+        .collect();
+    for call in calls {
+        let parts = masked_parts(cx, call)?;
+        let mask_type = cx.value_type(parts.mask);
+        let (element, _) = vector_element(&parts.ty);
+        if !matches!(&mask_type, LlvmType::Vector { element, .. } if **element == LlvmType::Integer(1)) {
+            continue;
+        }
+        changed = true;
+        let lanes = super::vector_masks::constant_mask(cx, parts.mask);
+        let undefined = matchers::matches(cx.context, parts.mask, &[GenericOp::Poison, GenericOp::Undef]);
+        if lanes.is_none() && !undefined {
+            let lanes = Lanes::new(cx, call)?;
+            expand_variable(cx, call, &lanes)?;
+            continue;
+        }
+        let data_bits = cx.layout.store_size(&element.to_llvm().ok_or("a data type")?).map_err(|e| format!("{e:?}"))? as u32 * 8;
+        let total = lanes.as_ref().map_or(parts.ty_lanes(), |l| l.len());
+        let text: Vec<String> = (0..total)
+            .map(|i| {
+                let active = lanes.as_ref().is_some_and(|l| l[i] == Some(true));
+                format!("i{data_bits} {}", if active { "-1" } else { "0" })
+            })
+            .collect();
+        let integer_type = LlvmType::Vector { count: total as u64, scalable: false, element: Box::new(LlvmType::Integer(data_bits)) };
+        let integer = cx.constant_before(call, Const::Text(integer_type, format!("<{}>", text.join(", "))));
+        set_masked_mask(cx, call, integer);
+    }
+    let gathers: Vec<OperationId> = cx
+        .blocks()
+        .into_iter()
+        .flat_map(|b| cx.context.block(b).operations().to_vec())
+        .filter(|&op| masked_kind(cx, op) == Some(MaskedKind::Gather))
+        .collect();
+    for call in gathers {
+        let parts = masked_parts(cx, call)?;
+        let passthru = parts.passthru.ok_or("a gather has a pass-through")?;
+        form_gather(cx, call, parts.pointer, parts.align.unwrap_or(1), parts.mask, passthru, &parts.ty)?;
+        changed = true;
+    }
+    Ok(changed)
+}
+
+impl MaskedParts {
+    fn ty_lanes(&self) -> usize {
+        match &self.ty {
+            LlvmType::Vector { count, .. } => *count as usize,
+            _ => 0,
+        }
+    }
+}

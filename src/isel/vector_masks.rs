@@ -46,7 +46,7 @@ fn is_constant<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> bool {
 }
 
 /// The lanes of a constant mask, none for an undefined one; no answer for a mask not constant.
-fn constant_mask<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> Option<Vec<Option<bool>>> {
+pub fn constant_mask<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> Option<Vec<Option<bool>>> {
     let LlvmType::Vector { count, .. } = cx.value_type(value) else { return None };
     let count = count as usize;
     if matchers::is_undef_or_poison(cx.context, value) {

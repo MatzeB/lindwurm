@@ -36,6 +36,7 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
     changed |= apply_rewrites(&rewrites_of(vec![rule_narrow_truncated_arithmetic()]), &mut cx, false)?;
     changed |= apply_rewrites(&rewrites_of(vec![rule_truncations_as_shuffles()]), &mut cx, false)?;
     changed |= lower_vector_masks(&mut cx, &target, &HashSet::new());
+    changed |= crate::isel::masked_memory::lower_masked_memory_masks(&mut cx)?;
     // `legalize_vectors()`: expansions again (masks may have made min/max), then each graph.
     changed |= expand_vector_operations(&mut cx, &policy.features);
     let operations: Vec<_> =
