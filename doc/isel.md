@@ -2070,7 +2070,16 @@ produced the value left them zero or copies of its sign already.
 - `KnownExtensions` computes the facts of a value on demand through a rule the
   target supplies for operation results, since which instruction leaves which
   bits defined is target knowledge. A block argument has the facts all its
-  incoming values share, and none on a cycle.
+  incoming values share. With `infer_argument_cycles=True`, transparent cycles
+  of forwarding arguments meet their entering definitions' facts instead of
+  treating a backedge as unknown. Each contributing component must have a
+  path to a real definition; a separate unseeded cycle cannot borrow another
+  input's guarantee. Operations remain boundaries governed by the target's
+  transfer rules, so
+  this is not a fixed-point analysis of arbitrary cyclic arithmetic. Unknown
+  entry bits, unresolved edges and unseeded cycles establish no facts. The
+  default stops at cycles, preserving value boundaries until a consumer
+  explicitly chooses the stronger analysis.
 - Selection asks before it extends and skips what is already true. It sets
   `infer_block_arguments=False`: incoming edges are built lazily, so even if
   every current input is extended, a later edge can invalidate that fact.

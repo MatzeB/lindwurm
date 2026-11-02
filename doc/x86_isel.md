@@ -98,8 +98,16 @@ unrestricted unsigned inputs, zero-extension, and a masked source.
   (`_zero_after_truncation()`). Combine removes the
   `movzx`, `movsx`, `movl %r, %r` and masking `and` that turn out redundant
   once block arguments are known — a 32-bit loop variable extended to 64
-  bits, for instance. Operations whose low result bits depend only on
-  the low operand bits use 32-bit instructions for narrower values: constants
+  bits, for instance. Late combine enables facts through transparent
+  forwarding cycles, so a byte-table index carried unchanged around a loop
+  needs no clearing move when each entering definition is a
+  32-bit write. A raw truncated input still needs its extension; an LLVM
+  integer width alone promises nothing about the upper physical bits.
+  Keep cycle inference disabled before allocation: bypassing an extension
+  there can widen a preserved value and its spill slot. Late inference
+  removes redundant physical self-copies after locations and slots are fixed.
+  Operations whose low result bits depend only on the low operand bits use
+  32-bit instructions for narrower values: constants
   (`movl`, also the `%al` count of a variadic call, which can then share a
   register with another zero), `add`, `sub`, `and`, `or`, `xor`, `mul` and
   left shifts. As an exception, `add`, `sub`, `and`, `or` and `xor` fold an

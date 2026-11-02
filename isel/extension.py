@@ -19,7 +19,9 @@ known, which is always safe to assume.
 Which instruction leaves which facts is target knowledge, supplied as an
 `ExtensionRule` for operation results; the rule may ask the
 `KnownExtensions` about the operands. A block argument has the facts all its
-incoming values share; on a cycle of block arguments nothing is assumed.
+incoming values share. With ``infer_argument_cycles=True``, transparent cycles
+carry the facts of their entering definitions; an unseeded cycle establishes
+nothing. The default stops at cycles, preserving preallocation value boundaries.
 `is_extended()` asks whether a value's facts imply a wanted extension.
 While constructing a CFG, use `infer_block_arguments=False`: even resolved
 incoming values cannot establish a fact until every incoming edge exists.
@@ -110,6 +112,7 @@ def implies_all(facts: Sequence[Extension], wanted: Sequence[Extension]) -> bool
 class KnownExtensions:
     rule: ExtensionRule
     infer_block_arguments: bool = field(default=True, kw_only=True)
+    infer_argument_cycles: bool = field(default=False, kw_only=True)
     _cache: dict[Value, Extensions] = field(default_factory=dict)
     _pending: set[Value] = field(default_factory=set)
 
@@ -137,20 +140,65 @@ class KnownExtensions:
         assert isinstance(argument.owner, Block)
         if not self.infer_block_arguments:
             return ()
+        if self.infer_argument_cycles:
+            return self._argument_graph(argument)
         edges = argument.owner.ins
         if not edges:
             return ()
         result: Extensions | None = None
         for edge in edges:
-            operand = edge.operands[argument.number]
-            incoming = operand.value
+            incoming = edge.operands[argument.number].value
             if incoming is INVALID_VALUE:
-                # Not selected yet.
                 return ()
             facts = self.facts(incoming)
             result = facts if result is None else meet(result, facts)
             if not result:
                 return ()
+        return result or ()
+
+    def _argument_graph(self, argument: Value) -> Extensions:
+        # Follow forwarding arguments together: a backedge does not erase a
+        # fact established by every definition entering their cycle. Stop at
+        # operations, whose transfer rules establish or weaken register facts.
+        pending = [argument]
+        seen: set[Value] = set()
+        parents: dict[Value, set[Value]] = {}
+        anchored: set[Value] = set()
+        result: Extensions | None = None
+        while pending:
+            current = pending.pop()
+            if current in seen:
+                continue
+            seen.add(current)
+            assert isinstance(current.owner, Block)
+            if not current.owner.ins:
+                return ()
+            for edge in current.owner.ins:
+                incoming = edge.operands[current.number].value
+                if incoming is INVALID_VALUE:
+                    # Not selected yet.
+                    return ()
+                cached = self._cache.get(incoming)
+                if isinstance(incoming.owner, Block) and cached is None:
+                    parents.setdefault(incoming, set()).add(current)
+                    pending.append(incoming)
+                    continue
+                facts = self.facts(incoming) if cached is None else cached
+                result = facts if result is None else meet(result, facts)
+                if not result:
+                    return ()
+                anchored.add(current)
+
+        # Every contributing component needs a path to a real definition.
+        # A separate unseeded cycle cannot borrow another input's guarantee.
+        pending = list(anchored)
+        while pending:
+            for parent in parents.get(pending.pop(), ()):
+                if parent not in anchored:
+                    anchored.add(parent)
+                    pending.append(parent)
+        if anchored != seen:
+            return ()
         return result or ()
 
     def is_extended(

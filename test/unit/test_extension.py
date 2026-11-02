@@ -63,7 +63,7 @@ def _rule(result: Value, _known: KnownExtensions) -> Extensions:
     return result.owner.props(_ExtensionProperties).facts
 
 
-def test_block_arguments_meet_their_edges_and_stop_at_cycles() -> None:
+def test_block_arguments_meet_their_edges_and_follow_anchored_cycles() -> None:
     function = MIFunction(container=None)
     entry, loop, exit_block = (Block(parent=function) for _ in range(3))
     function.blocks.extend((entry, loop, exit_block))
@@ -81,7 +81,7 @@ def test_block_arguments_meet_their_edges_and_stop_at_cycles() -> None:
     assert known.is_extended(argument, 16, ZERO, 64)
     assert not known.is_extended(argument, 8, ZERO, 64)
 
-    # A cycle of block arguments assumes nothing.
+    # Carrying a value unchanged preserves its entering definition's facts.
     function = MIFunction(container=None)
     entry, loop = Block(parent=function), Block(parent=function)
     function.blocks.extend((entry, loop))
@@ -92,6 +92,53 @@ def test_block_arguments_meet_their_edges_and_stop_at_cycles() -> None:
     entry.add_successor(loop, [start_value])
     loop.add_successor(loop, [carried])
     assert KnownExtensions(_rule).facts(carried) == ()
+    assert KnownExtensions(_rule, infer_argument_cycles=True).facts(carried) == (
+        Extension(8, ZERO),
+    )
+
+
+def test_mutually_carried_arguments_meet_all_entering_definitions() -> None:
+    function = MIFunction(container=None)
+    entry, first, second = (Block(parent=function) for _ in range(3))
+    function.blocks.extend((entry, first, second))
+    narrow = Operation(DEFINE, entry, _ExtensionProperties((Extension(8, ZERO),)))
+    wide = Operation(DEFINE, entry, _ExtensionProperties((Extension(16, ZERO),)))
+    entry.operations.extend((narrow, wide))
+    a, b = first.add_argument(type_state), second.add_argument(type_state)
+    entry.add_successor(first, [narrow.add_result(type_state)])
+    entry.add_successor(second, [wide.add_result(type_state)])
+    first.add_successor(second, [a])
+    second.add_successor(first, [b])
+    for order in ((a, b), (b, a)):
+        known = KnownExtensions(_rule, infer_argument_cycles=True)
+        assert known.facts(order[0]) == (Extension(16, ZERO),)
+        assert known.facts(order[1]) == (Extension(16, ZERO),)
+
+
+def test_unseeded_component_cannot_borrow_another_inputs_facts() -> None:
+    function = MIFunction(container=None)
+    entry, loop, join = (Block(parent=function) for _ in range(3))
+    function.blocks.extend((entry, loop, join))
+    seed = Operation(DEFINE, entry, _ExtensionProperties((Extension(8, ZERO),)))
+    entry.operations.append(seed)
+    carried, merged = loop.add_argument(type_state), join.add_argument(type_state)
+    loop.add_successor(loop, [carried])
+    loop.add_successor(join, [carried])
+    entry.add_successor(join, [seed.add_result(type_state)])
+    for order in ((carried, merged), (merged, carried)):
+        known = KnownExtensions(_rule, infer_argument_cycles=True)
+        assert known.facts(order[0]) == ()
+        assert known.facts(order[1]) == ()
+
+
+def test_carried_argument_does_not_extend_unknown_entry_bits() -> None:
+    function = MIFunction(container=None)
+    entry, loop = Block(parent=function), Block(parent=function)
+    function.blocks.extend((entry, loop))
+    unknown, carried = entry.add_argument(type_state), loop.add_argument(type_state)
+    entry.add_successor(loop, [unknown])
+    loop.add_successor(loop, [carried])
+    assert KnownExtensions(_rule, infer_argument_cycles=True).facts(carried) == ()
 
 
 def test_block_argument_inference_can_wait_for_complete_cfg() -> None:
@@ -103,7 +150,9 @@ def test_block_argument_inference_can_wait_for_complete_cfg() -> None:
     argument = loop.add_argument(type_state)
     entry.add_successor(loop, [start.add_result(type_state)])
 
-    selection = KnownExtensions(_rule, infer_block_arguments=False)
+    selection = KnownExtensions(
+        _rule, infer_block_arguments=False, infer_argument_cycles=True
+    )
     assert selection.facts(argument) == ()
 
     # The backedge is not there yet, rather than an edge with unset operands.

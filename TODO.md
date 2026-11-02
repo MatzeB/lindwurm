@@ -2019,9 +2019,6 @@ jumps. The parts, by owner:
     then picks another register by frequency (zstd's
     `ZSTD_compressBlock_fast`). Choosing the home by allocated incoming
     frequency fixed that and cost more in `ZSTD_decompressSequences`.
-  - `patternCompare` zero-extends a character it has just compared
-    against 128 (`mov %r12d,%r12d` before the table load): known bits,
-    not allocation.
   - `sqlite3VdbeExec` and `sqlite3BtreeMoveto` execute more moves than
     llc's code; most of the latter's are call argument setup.
 - **Stack accesses in place of pushes.** llc saves callee-saved registers

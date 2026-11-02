@@ -783,7 +783,9 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
     pop_liveness: RegisterLivenessQuery | None = None
     # Removing an identity copy leaves its readers a value with the same
     # facts, so they stay true.
-    extensions = KnownExtensions(x86_extension_rule)
+    # Allocation fixed copy locations and spill widths. Cyclic facts can now
+    # remove identity copies without widening values preserved across calls.
+    extensions = KnownExtensions(x86_extension_rule, infer_argument_cycles=True)
     for block in function.blocks:
         for operation in reversed(block.operations.copy()):
             if operation.block is not block:
