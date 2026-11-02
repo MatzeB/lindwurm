@@ -126,6 +126,19 @@ pub enum PropKind {
     Clobbers,
 }
 
+/// A field of an instruction's properties: its kind and the TableGen name of the operand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PropField {
+    pub kind: PropKind,
+    pub name: &'static str,
+}
+
+impl PropField {
+    pub const fn new(kind: PropKind, name: &'static str) -> Self {
+        Self { kind, name }
+    }
+}
+
 pub struct InstructionInfo {
     pub name: &'static str,
     /// The assembly template, empty if there is none (a pseudo instruction).
@@ -150,7 +163,7 @@ impl InstructionInfo {
         Self { name, asm, traits, control_flow, operands_start, operands_len, layout }
     }
     /// The fields of the properties, in the order the text format writes them.
-    pub fn properties(&self) -> &'static [PropKind] {
+    pub fn properties(&self) -> &'static [PropField] {
         PROP_LAYOUTS[usize::from(self.layout)]
     }
     /// The operands and results in Python's order (`operands_results`).

@@ -8,7 +8,7 @@ use crate::x86::instructions::{
 };
 use crate::x86::operands::{AddressProps, AddressTarget, PropValue};
 use crate::x86::registers::{
-    CLS_GR64, CLS_GR64_NOREX, CLS_VR128, CLS_VR256, Register, RegisterClass, RegisterUnits,
+    CLS_GR64, CLS_GR64_NOREX, CLS_VR128, CLS_VR256, Register, RegisterUnits,
     SubRegIndex,
 };
 
@@ -228,7 +228,7 @@ impl MachineCheck<'_> {
         };
         let layout = info.properties();
         if properties.machine.len() != layout.len()
-            || !properties.machine.iter().zip(layout).all(|(value, &kind)| value.fits(kind))
+            || !properties.machine.iter().zip(layout).all(|(value, field)| value.fits(field.kind))
         {
             self.error("properties do not match the layout of the opcode");
             return;

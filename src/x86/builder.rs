@@ -1,0 +1,417 @@
+//! Making x86 machine instructions (Python's `x86/operands.py` `add_*` helpers and the way
+//! `x86/isel` uses them).
+//!
+//! A [`MachineBuilder`] takes the inputs of an instruction by the TableGen names of its
+//! description (`src1`, `dst`, `cc`, ...; implicit registers by their lowercase name, `eflags`)
+//! and makes the operation: operands and results in the order of the description, register
+//! constraints widened the way selection does (a `GR32` operand is a `GR64` register read
+//! through `sub_32bit`), properties filled in, address operands appended after the others. A
+//! missing or surplus input is an error.
+//!
+//! ```ignore
+//! let add = MachineBuilder::new(context, ADD32rr, block)
+//!     .reg("src1", a).reg("src2", b)
+//!     .build()?;
+//! let sum = add.result("dst");
+//! ```
+use super::instructions::{AddressKind, Constraint, Opcode, OperandSpec, PropKind, traits};
+use super::operands::{
+    AddressProps, ConstantAddress, CondCode, PropValue, Relocation, Segment,
+};
+use super::registers::*;
+use crate::ir::{BlockId, OperationId, ValueId};
+use crate::mir::{
+    ClassConstraint, Context, FixedRegister, OperationProperties, Type, add_mi_operand,
+    x86_instructions::instruction_op,
+};
+
+/// The constraint of an operand the description gives as `constraint`, widened as selection
+/// does: scalar floating point lives in XMM registers, 8, 16 and 32-bit values are the low
+/// parts of 64-bit registers.
+pub fn operand_constraint(constraint: Constraint) -> Type {
+    match constraint {
+        Constraint::Class(class) => {
+            let mut result = ClassConstraint::new(class);
+            if class == CLS_FR32 || class == CLS_FR64 {
+                result.class = CLS_VR128;
+            } else if let Some(sub) = narrow_class(class) {
+                result.class = CLS_GR64;
+                result.subregister = Some(sub);
+            }
+            Type::Class(result)
+        }
+        Constraint::Register(register) => Type::Register(fixed_register(register)),
+    }
+}
+
+/// The constraint of a result; like [`operand_constraint`], and a 32-bit class without REX
+/// registers is the 64-bit one.
+pub fn result_constraint(constraint: Constraint) -> Type {
+    match constraint {
+        Constraint::Class(class) if class == CLS_GR32_NOREX => {
+            let mut result = ClassConstraint::new(CLS_GR64_NOREX);
+            result.subregister = Some(sub_32bit);
+            Type::Class(result)
+        }
+        other => operand_constraint(other),
+    }
+}
+
+fn narrow_class(class: RegisterClass) -> Option<SubRegIndex> {
+    if class == CLS_GR32 {
+        Some(sub_32bit)
+    } else if class == CLS_GR16 {
+        Some(sub_16bit)
+    } else if class == CLS_GR8 {
+        Some(sub_8bit)
+    } else {
+        None
+    }
+}
+
+/// A fixed register; a 32-bit one is the low part of its 64-bit register.
+fn fixed_register(register: Register) -> FixedRegister {
+    if CLS_GR32.contains(register)
+        && let Some(parent) =
+            CLS_GR64.members().find(|parent| parent.sub_register(sub_32bit) == Some(register))
+    {
+        return FixedRegister { register: parent, subregister: Some(sub_32bit) };
+    }
+    FixedRegister { register, subregister: None }
+}
+
+/// An address operand: a constant part, a base and an index register with a power-of-two scale,
+/// and a segment.
+#[derive(Clone, Debug, Default)]
+pub struct Address {
+    pub constant: Option<ConstantAddress>,
+    pub base: Option<ValueId>,
+    pub index: Option<ValueId>,
+    /// A power of two: the index is shifted left by this much.
+    pub scale: u8,
+    pub segment: Option<Segment>,
+}
+
+impl Address {
+    /// `offset(base)`.
+    pub fn base(base: ValueId, offset: i64) -> Self {
+        Self {
+            constant: (offset != 0).then(|| ConstantAddress::offset(offset)),
+            base: Some(base),
+            ..Self::default()
+        }
+    }
+    pub fn constant(constant: ConstantAddress) -> Self {
+        Self { constant: Some(constant), ..Self::default() }
+    }
+    pub fn index(mut self, index: ValueId, scale: u8) -> Self {
+        self.index = Some(index);
+        self.scale = scale;
+        self
+    }
+    pub fn segment(mut self, segment: Segment) -> Self {
+        self.segment = Some(segment);
+        self
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Placement {
+    BeforeTerminator,
+    Before(OperationId),
+}
+
+/// The operation a builder made.
+#[derive(Clone, Debug)]
+pub struct Built {
+    pub op: OperationId,
+    /// The results, by the name the description gives them (`state` for a state result, the
+    /// operand name for a register, the lowercase register name for an implicit one).
+    results: Vec<(String, ValueId)>,
+}
+
+impl Built {
+    /// The result named `name`; panics if the instruction has none.
+    pub fn result(&self, name: &str) -> ValueId {
+        self.results
+            .iter()
+            .find(|(n, _)| n == name)
+            .unwrap_or_else(|| {
+                let names: Vec<_> = self.results.iter().map(|(n, _)| n.as_str()).collect();
+                panic!("no result '{name}'; the instruction has {names:?}")
+            })
+            .1
+    }
+    /// The state result, if the instruction makes one.
+    pub fn state(&self) -> Option<ValueId> {
+        self.results.iter().find(|(n, _)| n == "state").map(|(_, v)| *v)
+    }
+    pub fn results(&self) -> impl Iterator<Item = (&str, ValueId)> {
+        self.results.iter().map(|(n, v)| (n.as_str(), *v))
+    }
+}
+
+pub struct MachineBuilder<'c> {
+    context: &'c mut Context,
+    opcode: Opcode,
+    block: BlockId,
+    placement: Placement,
+    state: Option<ValueId>,
+    registers: Vec<(String, ValueId, bool)>,
+    values: Vec<(String, PropValue)>,
+    addresses: Vec<(String, Address)>,
+    frame_state: Option<ValueId>,
+}
+
+impl<'c> MachineBuilder<'c> {
+    /// An instruction of `block`, before its terminator unless it is one.
+    pub fn new(context: &'c mut Context, opcode: Opcode, block: BlockId) -> Self {
+        Self {
+            context,
+            opcode,
+            block,
+            placement: Placement::BeforeTerminator,
+            state: None,
+            registers: Vec::new(),
+            values: Vec::new(),
+            addresses: Vec::new(),
+            frame_state: None,
+        }
+    }
+    /// Insert before `anchor` instead, which has to be in `block`.
+    pub fn before(mut self, anchor: OperationId) -> Self {
+        self.placement = Placement::Before(anchor);
+        self
+    }
+    /// The state a memory or side-effect instruction reads.
+    pub fn state(mut self, state: ValueId) -> Self {
+        self.state = Some(state);
+        self
+    }
+    /// The register operand `name`: the operand's name in the description, or the lowercase name
+    /// of an implicit register (`eflags`, `al`).
+    pub fn reg(mut self, name: &str, value: ValueId) -> Self {
+        self.registers.push((name.into(), value, false));
+        self
+    }
+    /// Bits 8 to 15 of `value`, as the `GR8_NOREX` operand `name` of a NOREX instruction: AH, BH,
+    /// CH or DH, which only RAX, RBX, RCX and RDX have.
+    pub fn high_byte(mut self, name: &str, value: ValueId) -> Self {
+        self.registers.push((name.into(), value, true));
+        self
+    }
+    /// The immediate `name`.
+    pub fn imm(mut self, name: &str, value: i128) -> Self {
+        self.values.push((name.into(), PropValue::Int(value)));
+        self
+    }
+    /// The symbolic immediate or call target `name`.
+    pub fn symbol(mut self, name: &str, address: ConstantAddress) -> Self {
+        self.values.push((name.into(), PropValue::Address(address)));
+        self
+    }
+    /// The condition code `name`.
+    pub fn cond(mut self, name: &str, code: CondCode) -> Self {
+        self.values.push((name.into(), PropValue::Cond(code)));
+        self
+    }
+    /// The mask of registers a call or inline assembly overwrites.
+    pub fn clobbers(mut self, units: RegisterUnits) -> Self {
+        self.values.push(("clobbers".into(), PropValue::Clobbers(units)));
+        self
+    }
+    /// The address operand `name`.
+    pub fn address(mut self, name: &str, address: Address) -> Self {
+        self.addresses.push((name.into(), address));
+        self
+    }
+    /// The state after frame setup, which an address of a frame slot reads.
+    pub fn frame_state(mut self, state: ValueId) -> Self {
+        self.frame_state = Some(state);
+        self
+    }
+
+    /// Make the instruction; `Err` says what is missing or surplus, and nothing is made then.
+    pub fn build(mut self) -> Result<Built, String> {
+        let name = self.opcode.name();
+        self.check().map_err(|message| format!("x.{name}: {message}"))?;
+        Ok(self.make())
+    }
+
+    /// Every input is one the description asks for, and every one it asks for is there.
+    fn check(&mut self) -> Result<(), String> {
+        let info = self.opcode.info();
+        let layout = info.properties();
+        let mut registers = std::collections::BTreeSet::new();
+        let mut addresses = std::collections::BTreeSet::new();
+        let mut needs_state = false;
+        for spec in info.operands() {
+            match *spec {
+                OperandSpec::ReadState { .. } => needs_state = true,
+                OperandSpec::ReadRegister { name, constraint, .. } => {
+                    let key = if name.is_empty() { implicit_name(constraint) } else { name.into() };
+                    if !self.registers.iter().any(|(n, _, _)| *n == key) {
+                        return Err(format!("missing register operand '{key}'"));
+                    }
+                    registers.insert(key);
+                }
+                OperandSpec::Address { name, .. } => {
+                    let Some((_, address)) = self.addresses.iter().find(|(n, _)| n == name) else {
+                        return Err(format!("missing address operand '{name}'"));
+                    };
+                    if address.constant.as_ref().is_some_and(|c| c.relocation == Relocation::StackAddress)
+                        && self.frame_state.is_none()
+                    {
+                        return Err("an address of a frame slot needs the frame state".into());
+                    }
+                    addresses.insert(name.to_string());
+                }
+                _ => {}
+            }
+        }
+        if needs_state && self.state.is_none() {
+            return Err("missing the state operand".into());
+        }
+        if !needs_state && self.state.is_some() {
+            return Err("this instruction takes no state".into());
+        }
+        if let Some((key, _, _)) = self.registers.iter().find(|(n, _, _)| !registers.contains(n)) {
+            return Err(format!("no register operand '{key}'"));
+        }
+        if let Some((key, _)) = self.addresses.iter().find(|(n, _)| !addresses.contains(n)) {
+            return Err(format!("no address operand '{key}'"));
+        }
+        // Properties: each field once, of the right kind; all but the clobber mask and the
+        // addresses given.
+        let mut given = std::collections::BTreeSet::new();
+        for (key, value) in &self.values {
+            let names = || layout.iter().map(|f| f.name).collect::<Vec<_>>();
+            let Some(field) = layout.iter().find(|field| field.name == key) else {
+                return Err(format!("no property '{key}'; the instruction has {:?}", names()));
+            };
+            if !value.fits(field.kind) {
+                return Err(format!("property '{key}' cannot be {value:?}, it is {:?}", field.kind));
+            }
+            if !given.insert(key.as_str()) {
+                return Err(format!("property '{key}' given twice"));
+            }
+        }
+        for field in layout {
+            let optional = matches!(field.kind, PropKind::Clobbers | PropKind::Address(_));
+            if !optional && !given.contains(field.name) {
+                return Err(format!("missing property '{}'", field.name));
+            }
+        }
+        Ok(())
+    }
+
+    fn make(self) -> Built {
+        let Self { context, opcode, block, placement, state, registers, values, addresses, frame_state } = self;
+        let info = opcode.info();
+        let layout = info.properties();
+        let mut properties = OperationProperties::machine(opcode);
+        for (key, value) in values {
+            let position = layout.iter().position(|field| field.name == key).expect("checked");
+            properties.machine[position] = value;
+        }
+        let id = instruction_op(context, opcode);
+        let op = context.add_operation(block, id, properties);
+        // Operands in the order of the description: the state and the registers, ...
+        for spec in info.operands() {
+            match *spec {
+                OperandSpec::ReadState { .. } => {
+                    add_mi_operand(context, op, state, Some(Type::State));
+                }
+                OperandSpec::ReadRegister { name, constraint, .. } => {
+                    let key = if name.is_empty() { implicit_name(constraint) } else { name.into() };
+                    let (_, value, high) =
+                        registers.iter().find(|(n, _, _)| *n == key).expect("checked");
+                    let constraint = if *high {
+                        let mut class = ClassConstraint::new(CLS_GR64_ABCD);
+                        class.subregister = Some(sub_8bit_hi);
+                        Type::Class(class)
+                    } else {
+                        operand_constraint(constraint)
+                    };
+                    add_mi_operand(context, op, Some(*value), Some(constraint));
+                }
+                _ => {}
+            }
+        }
+        // ... then the base and index of each address.
+        for spec in info.operands() {
+            let OperandSpec::Address { name, kind, .. } = *spec else { continue };
+            let (_, given) = addresses.iter().find(|(n, _)| n == name).expect("checked");
+            let mut props = AddressProps::new(kind);
+            props.address = given.constant.clone();
+            props.scale = given.scale;
+            props.segment = given.segment;
+            let (base_class, index_class) = match kind {
+                AddressKind::Plain => (CLS_GR64, CLS_GR64),
+                AddressKind::NoRex => (CLS_GR64_NOREX, CLS_GR64_NOREX),
+                AddressKind::XmmIndex => (CLS_GR64, CLS_VR128),
+                AddressKind::YmmIndex => (CLS_GR64, CLS_VR256),
+            };
+            for (value, class, is_base) in [(given.base, base_class, true), (given.index, index_class, false)] {
+                let Some(value) = value else { continue };
+                let number = context.operation(op).operands().len() as i32;
+                add_mi_operand(context, op, Some(value), Some(Type::Class(ClassConstraint::new(class))));
+                if is_base {
+                    props.base = number;
+                } else {
+                    props.index = number;
+                }
+            }
+            if given.constant.as_ref().is_some_and(|c| c.relocation == Relocation::StackAddress) {
+                // Direct stack accesses need the frame set up.
+                add_mi_operand(context, op, frame_state, Some(Type::State));
+            }
+            let position = layout
+                .iter()
+                .position(|field| field.name == name && matches!(field.kind, PropKind::Address(_)))
+                .expect("an address operand has an address property");
+            context.properties_mut::<OperationProperties>(op).expect("MIR properties").machine[position] =
+                PropValue::Mem(props);
+        }
+        // Results.
+        let mut results: Vec<(String, ValueId)> = Vec::new();
+        for spec in info.operands() {
+            match *spec {
+                OperandSpec::WriteState { .. } | OperandSpec::AntiDependencyState { .. } => {
+                    results.push(("state".into(), context.add_result(op, Type::State)));
+                }
+                OperandSpec::WriteRegister { name, constraint, .. } => {
+                    let key = if name.is_empty() { implicit_name(constraint) } else { name.into() };
+                    results.push((key, context.add_result(op, result_constraint(constraint))));
+                }
+                _ => {}
+            }
+        }
+        // Placement: before the block's terminator unless it is one.
+        match placement {
+            Placement::Before(anchor) => {
+                crate::isel::rewrite::builder::insert_before(context, anchor, op)
+            }
+            Placement::BeforeTerminator if !info.has_trait(traits::TERMINATOR) => {
+                let operations = context.block(block).operations();
+                if operations.len() >= 2 {
+                    let last = operations[operations.len() - 2];
+                    if context.has_trait(last, &crate::ir::Trait::Terminator) {
+                        let index = operations.len() - 2;
+                        context.move_operation(op, block, index);
+                    }
+                }
+            }
+            Placement::BeforeTerminator => {}
+        }
+        Built { op, results }
+    }
+}
+
+/// The key of an implicit register in the builder: its lowercase name.
+fn implicit_name(constraint: Constraint) -> String {
+    match constraint {
+        Constraint::Register(register) => register.text_name(),
+        Constraint::Class(class) => class.text_name(),
+    }
+}

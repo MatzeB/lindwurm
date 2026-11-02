@@ -28,11 +28,11 @@ impl Parser<'_> {
                 info.name
             )));
         }
-        for (position, &kind) in layout.iter().enumerate() {
+        for (position, field) in layout.iter().enumerate() {
             if position != 0 {
                 self.expect(',')?;
             }
-            properties.machine[position] = self.property_value(kind)?;
+            properties.machine[position] = self.property_value(field.kind)?;
         }
         if self.eat(',') {
             properties.successor_probabilities = Some(self.machine_probabilities(opcode)?);

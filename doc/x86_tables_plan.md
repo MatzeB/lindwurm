@@ -94,6 +94,24 @@ table: `features`, `registers`, `instructions`) and checked against Python's out
    SETCC32r, DIV64r_FAST32, FP80 families, lifetime markers, FRAME_SETUP, STATE_JOIN, ARBITRARY,
    LOOP_INFINITE).
 
+## Step 5: the machine instruction builder (`src/x86/builder.rs`)
+
+`MachineBuilder::new(context, ADD32rr, block).reg("src1", a).reg("src2", b).build()` makes an
+instruction from the inputs the description names (TableGen operand names, implicit registers by
+their lowercase name, `state`, `address(name, Address)`, `imm`, `symbol`, `cond`, `clobbers`,
+`high_byte`, `frame_state`, `before(op)`). It follows Python's `add_*` helpers: operands and
+results in the order of the description, constraints widened the way selection does
+(`GR32`/`GR16`/`GR8` read through a subregister of `GR64`, `FR32`/`FR64` are `VR128`, fixed
+32-bit registers are the low half of their 64-bit register), addresses after the other operands
+with `base`/`index` as operand numbers, a frame-slot address followed by the frame state.
+Missing or surplus inputs are an error and nothing is made. Property fields are named in the table
+(`PropField`), checked against Python's.
+
+Check: `tests/x86_builder.rs` (behavior and misuse) and `tests/x86_builder_corpus.rs`, which rebuilds
+every machine instruction of the corpus (4436) from its own inputs: 4005 come out identical; the rest
+differ only where the ABI, the frame code or the allocator added operands, results or pinned
+registers, or tests spell a class by hand (all listed by name in the test).
+
 ## Left over from step 4
 
 - Opcodes outside the generated table: `TRAP_KEEP`, `LIFETIME_START/END`, `INLINEASM`,

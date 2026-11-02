@@ -1,7 +1,7 @@
 //! The values in the properties of x86 machine instructions (Python's `x86/operands.py`):
 //! condition codes, addresses with their relocations, and the property values an instruction's
 //! layout (`InstructionInfo::properties`) asks for.
-use super::instructions::{AddressKind, PropKind};
+use super::instructions::{AddressKind, PropField, PropKind};
 use super::registers::RegisterUnits;
 
 /// An x86 condition code (Python's `CCODE`). Bit 0 negates; the low four bits are the hardware
@@ -48,7 +48,7 @@ impl CondCode {
 
     /// The canonical name; the first one listed for the value (as Python's Enum prints it).
     pub fn name(self) -> Option<&'static str> {
-        Self::NAMES.iter().find(|(name, v)| *v == self.0).map(|(n, _)| *n)
+        Self::NAMES.iter().find(|(_, v)| *v == self.0).map(|(n, _)| *n)
     }
     pub fn from_name(name: &str) -> Option<Self> {
         Self::NAMES.iter().find(|(n, _)| *n == name).map(|(_, v)| Self(*v))
@@ -204,8 +204,8 @@ impl PropValue {
 }
 
 /// The default properties of an instruction: one value per field of its layout.
-pub fn default_properties(layout: &[PropKind]) -> Vec<PropValue> {
-    layout.iter().map(|&kind| PropValue::default_for(kind)).collect()
+pub fn default_properties(layout: &[PropField]) -> Vec<PropValue> {
+    layout.iter().map(|field| PropValue::default_for(field.kind)).collect()
 }
 
 #[cfg(test)]
@@ -229,9 +229,12 @@ mod tests {
         let layout = MOV32mi.info().properties();
         assert_eq!(layout.len(), 2);
         let values = default_properties(layout);
-        assert!(values.iter().zip(layout).all(|(v, k)| v.fits(*k)));
-        assert!(MOV32ri.info().properties() == [PropKind::IntOrAddress]);
-        assert_eq!(CALL64pcrel32.info().properties(), [PropKind::ConstantAddress, PropKind::Clobbers]);
+        assert!(values.iter().zip(layout).all(|(v, field)| v.fits(field.kind)));
+        assert!(MOV32ri.info().properties() == [PropField::new(PropKind::IntOrAddress, "src")]);
+        assert_eq!(
+            CALL64pcrel32.info().properties(),
+            [PropField::new(PropKind::ConstantAddress, "dst"), PropField::new(PropKind::Clobbers, "clobbers")]
+        );
         assert_eq!(RET64.info().properties(), []);
     }
 

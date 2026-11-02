@@ -3,7 +3,7 @@
 use super::generic::GenericTrait;
 use super::x86_ops::NAMESPACE;
 use crate::ir::{Context, OpId, OperationName, Trait};
-use crate::x86::instructions::{INSTRUCTIONS, Opcode, traits};
+use crate::x86::instructions::{Opcode, traits};
 
 /// The trait of a machine instruction for a trait bit of its table entry.
 const TRAITS: [(u16, fn() -> Trait); 9] = [
