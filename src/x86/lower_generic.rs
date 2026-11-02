@@ -8,7 +8,7 @@
 //!
 //! Ported so far: the generic GEP and pointer-addition rules.
 use crate::isel::generic_rewrite::{
-    GenericExtra, rule_abs, rule_bswap, rule_combine_constant_adds, rule_fold_extension_chain, rule_freeze, rule_narrow_loaded_bits, rule_narrow_shifted_load, rule_sign_extend_in_register, rule_extend_load_for_its_users, rule_extend_through_add, rule_fold_negation, rule_distribute_multiply, rule_mask_odd_truncation, rule_merge_comparisons, rule_narrow_demanded_multiply, rule_fold_masked_extension, rule_narrow_extended_comparison,
+    GenericExtra, rule_abs, rule_bswap, rule_combine_constant_adds, rule_fold_extension_chain, rule_freeze, rule_narrow_loaded_bits, rule_narrow_shifted_load, rule_sign_extend_in_register, rule_extend_load_for_its_users, rule_extend_through_add, rule_fold_negation, rule_fold_shifted_mask_scale, rule_narrow_masked_shift, rule_distribute_multiply, rule_mask_odd_truncation, rule_merge_comparisons, rule_narrow_demanded_multiply, rule_fold_masked_extension, rule_narrow_extended_comparison,
     rule_split_multiply, rule_double_fmul, rule_fold_constant_cast, rule_fold_constant_select, rule_gep,
     rule_narrow_ptradd, rule_peel_ptradd_offset,
 };
@@ -752,6 +752,8 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         rule_freeze(),
         rule_fold_constant_cast(),
         rule_mask_odd_truncation(),
+        rule_fold_shifted_mask_scale(),
+        rule_narrow_masked_shift(),
         rule_merge_comparisons(),
         rule_narrow_demanded_multiply(),
         rule_fold_negation(),

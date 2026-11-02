@@ -2033,3 +2033,99 @@ fn distribute_multiply(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 pub fn rule_distribute_multiply() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| distribute_multiply(cx, op)).on_operations(&[GenericOp::Mul])
 }
+
+/// `((x >> c) & m) << s` with c <= s is `(x & (m << c)) << (s - c)`: the right shift only made
+/// room for a left shift that puts the bits back. A scaled index then needs no shift at all
+/// (LLVM's foldMaskedShiftToScaledMask). Multiplication by 2**s, as GEP expansion scales an
+/// index, counts as the shift. The product is exactly the same integer, so the flags stay.
+fn fold_shifted_mask_scale(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    let name = GenericOp::from_id(cx.context.opcode(operation)).expect("a shift or multiplication");
+    let inputs = matchers::data_inputs(cx.context, operation);
+    let (masked, amount) = (inputs[0], inputs[1]);
+    let LlvmType::Integer(bits) = cx.value_type(cx.result(operation)) else { return false };
+    let Some(factor) = matchers::int_constant(cx.context, amount).cloned() else { return false };
+    let scale = if name == GenericOp::Shl {
+        u32::try_from(&factor).ok().filter(|&f| f < bits)
+    } else {
+        let factor: BigInt = factor & ((BigInt::from(1) << bits) - 1);
+        ((&factor & (&factor - 1)) == BigInt::from(0)).then(|| (factor.bits() as u32).wrapping_sub(1))
+    };
+    let (Some(scale), Some(mask_operation)) = (scale, single_use_of(cx, masked, GenericOp::And)) else { return false };
+    let mask_inputs = matchers::data_inputs(cx.context, mask_operation);
+    let (shifted, mask) = (mask_inputs[0], mask_inputs[1]);
+    let (Some(mask_value), Some(shift_operation)) =
+        (matchers::int_constant(cx.context, mask).cloned(), single_use_of(cx, shifted, GenericOp::Lshr))
+    else {
+        return false;
+    };
+    let shift_inputs = matchers::data_inputs(cx.context, shift_operation);
+    let (source, count) = (shift_inputs[0], shift_inputs[1]);
+    let Some(shift) = matchers::int_constant(cx.context, count).and_then(|c| u32::try_from(c).ok()) else {
+        return false;
+    };
+    if shift == 0 || shift > scale {
+        return false;
+    }
+    let mut moved: BigInt = (mask_value << shift) & ((BigInt::from(1) << bits) - 1);
+    if bits > 1 && moved >= BigInt::from(1) << (bits - 1) {
+        moved -= BigInt::from(1) << bits;
+    }
+    let ty = LlvmType::Integer(bits);
+    let flags = match matchers::generic(cx.context, operation) {
+        GenericProps::BinOp(b) => b.flags.0,
+        _ => 0,
+    };
+    let bound = constant(cx, operation, &ty, moved);
+    let mut value = emit(cx, operation, GenericOp::And, &[source, bound], &ty, 0, None);
+    if scale > shift {
+        let amount = constant(cx, operation, &ty, scale - shift);
+        value = emit(cx, operation, GenericOp::Shl, &[value, amount], &ty, flags, None);
+    }
+    replace(cx, operation, value);
+    cx.context.invalidate_operation(mask_operation);
+    cx.context.invalidate_operation(shift_operation);
+    true
+}
+
+pub fn rule_fold_shifted_mask_scale() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| fold_shifted_mask_scale(cx, op)).on_operations(&[GenericOp::Shl, GenericOp::Mul])
+}
+
+/// `(x >> c) & (2**n - 1)` of a wide x, with c + n the free narrow width, is that narrow shift
+/// extended: it leaves n bits, so it needs no mask (DES's S-box indices `(x >> 26) & 63` become
+/// one `shrl $26`).
+fn narrow_masked_shift(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    let narrow = cx.extra.free_narrow_bits;
+    let LlvmType::Integer(bits) = cx.value_type(cx.result(operation)) else { return false };
+    if narrow == 0 || bits <= narrow {
+        return false;
+    }
+    let inputs = matchers::data_inputs(cx.context, operation);
+    let (mut shifted, mut mask) = (inputs[0], inputs[1]);
+    let mut shift_operation = single_use_of(cx, shifted, GenericOp::Lshr);
+    if shift_operation.is_none() {
+        (shifted, mask) = (mask, shifted);
+        shift_operation = single_use_of(cx, shifted, GenericOp::Lshr);
+    }
+    let (Some(width), Some(shift_operation)) = (low_mask_bits(cx, mask, bits), shift_operation) else { return false };
+    let shift_inputs = matchers::data_inputs(cx.context, shift_operation);
+    let (source, count) = (shift_inputs[0], shift_inputs[1]);
+    let Some(shift) = matchers::int_constant(cx.context, count).and_then(|c| u32::try_from(c).ok()) else {
+        return false;
+    };
+    if shift + width != narrow {
+        return false;
+    }
+    let narrow_type = LlvmType::Integer(narrow);
+    let low = emit(cx, operation, GenericOp::Trunc, &[source], &narrow_type, 0, None);
+    let amount = constant(cx, operation, &narrow_type, shift);
+    let value = emit(cx, operation, GenericOp::Lshr, &[low, amount], &narrow_type, 0, None);
+    let extended = emit(cx, operation, GenericOp::Zext, &[value], &LlvmType::Integer(bits), 0, None);
+    replace(cx, operation, extended);
+    cx.context.invalidate_operation(shift_operation);
+    true
+}
+
+pub fn rule_narrow_masked_shift() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| narrow_masked_shift(cx, op)).on_operations(&[GenericOp::And])
+}
