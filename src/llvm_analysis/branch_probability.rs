@@ -31,27 +31,46 @@ fn comparison_library_arguments(name: &str) -> Option<usize> {
     })
 }
 
-/// The attributes of a function, inline and from groups; for an intrinsic declared without
-/// any but string attributes, those LLVM gives it by its name.
+/// The attributes of a function, inline and from groups; for an intrinsic declared without any
+/// but string attributes, those LLVM gives it by its name (Python's table).
 pub fn function_attributes(
     module: &Module,
     function: FunctionId,
-) -> Result<Vec<Attribute>, IrError> {
-    let attributes: Vec<Attribute> = module
-        .function_attributes(function)?
-        .into_iter()
-        .cloned()
-        .collect();
+) -> Result<Vec<FunctionAttribute>, IrError> {
+    let declared: Vec<&Attribute> = module.function_attributes(function)?;
     let name = module.name(module.function(function)?.value)?;
-    if name.is_some_and(|n| n.starts_with("llvm."))
-        && attributes
+    if let Some(name) = name
+        && declared
             .iter()
             .all(|a| matches!(a, Attribute::String { .. }))
-        && let Some(schema) = module.intrinsic_attributes(function)?
+        && let Some(table) = super::python_intrinsics::lookup(name)
     {
-        return Ok(schema.function_attributes());
+        return Ok(table
+            .iter()
+            .map(|&(name, argument)| FunctionAttribute::Named(name, argument))
+            .collect());
     }
-    Ok(attributes)
+    Ok(declared
+        .into_iter()
+        .cloned()
+        .map(FunctionAttribute::Declared)
+        .collect())
+}
+
+/// An attribute of a function: as declared, or from the table of intrinsics.
+pub enum FunctionAttribute {
+    Declared(Attribute),
+    Named(&'static str, Option<&'static str>),
+}
+impl FunctionAttribute {
+    /// Whether this is the flag attribute `name`.
+    fn is_flag(&self, name: &str) -> bool {
+        match self {
+            Self::Declared(Attribute::Flag(kind)) => kind.to_string() == name,
+            Self::Named(n, None) => *n == name,
+            _ => false,
+        }
+    }
 }
 
 /// `CallBase::hasFnAttr()`: on the call or on the function it calls.
@@ -70,7 +89,9 @@ pub fn call_has_function_attribute(
         return Ok(true);
     }
     match module.called_function(call)? {
-        Some(function) => Ok(has(&function_attributes(module, function)?)),
+        Some(function) => Ok(function_attributes(module, function)?
+            .iter()
+            .any(|a| a.is_flag(&kind.to_string()))),
         None => Ok(false),
     }
 }

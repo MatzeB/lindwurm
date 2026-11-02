@@ -50,16 +50,18 @@ in the generic MIR plan; the llvm_print type and constant printers produce them.
 ## Status
 
 The transfer, the driver (`llparse::driver`, binary `cg_test`) and the data block are done for
-the cases of the test corpus: `scripts/llvm2mir_compare.py WORKDIR` reports 512 of 520 `.ll`
+the cases of the test corpus: `scripts/llvm2mir_compare.py WORKDIR` reports 519 of 527 `.ll`
 inputs byte-identical to Python's `--stop-after=isel.llvm2mir.llvm2mir` output (at Python
 2500084e, after its constants were unified), 4 that the LLVM reader rejects (they are not valid
-for it), and 4 that Python itself fails on. `tests/llvm2mir_golden.rs` keeps 20 of the
+for it), and 4 that Python itself fails on (519 + 4 + 4 = 527 files). `tests/llvm2mir_golden.rs` keeps 20 of the
 identical ones (chosen to cover every operation and property) as regression tests;
 `tests/driver.rs` covers pass selection and RUN headers.
 
-The 7 differences are all calls of intrinsics that Python's table of intrinsic attributes
-(built from a newer LLVM) knows as state-free and ours (LLVM 21's) does not:
-`llvm.pdep`/`llvm.pext` and `llvm.experimental.cttz.elts` (no `speculatable` here).
+Calls of intrinsics are state-free by the attributes LLVM gives them by name. Python's table
+(`llvm_ir/gen/intrinsics.py`, LLVM 23) is copied to `src/llvm_analysis/python_intrinsics_table.rs`
+by `scripts/generate_python_intrinsic_attributes.py`; the native IR keeps its own LLVM 21 table,
+whose per-parameter attributes the LLVM 23 intrinsics no longer fit (`llvm.lifetime.start` lost
+its size parameter).
 
 Constants: integer and floating-point literals are one `g.iconst`/`g.fconst` per type and
 value in a function (LLVM's are unique), everything else (`ptr null`, `poison`, vectors,

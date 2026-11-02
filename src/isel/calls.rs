@@ -1,6 +1,6 @@
 //! Classify callees and copy the attributes of calls (Python's `isel/calls.py`).
 use super::Error;
-use crate::llvm_analysis::branch_probability::function_attributes;
+use crate::llvm_analysis::branch_probability::{FunctionAttribute, function_attributes};
 use crate::llvm_ir::{Attribute, FunctionId, InstructionId, Module as LlvmModule, Type};
 use crate::llvm_print::ValuePrinter;
 use crate::mir::DataValue;
@@ -118,7 +118,14 @@ pub fn direct_call_attributes(
     };
     let mut result = Vec::new();
     for attribute in function_attributes(llvm, callee)? {
-        let py = PyAttribute::from_llvm(printer, &attribute)?;
+        let py = match attribute {
+            FunctionAttribute::Declared(attribute) => PyAttribute::from_llvm(printer, &attribute)?,
+            FunctionAttribute::Named(name, argument) => PyAttribute {
+                name: name.to_string(),
+                argument: argument.map_or(Argument::None, |a| Argument::Text(a.to_string())),
+                is_string: false,
+            },
+        };
         if !py.is_string {
             result.push(py.key());
         }

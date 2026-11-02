@@ -10,4 +10,5 @@ pub mod lsr_registers;
 mod lsr_scev;
 pub mod lsr_selection;
 pub mod lsr_uses;
+pub mod python_intrinsics;
 pub mod recurrence;
