@@ -515,7 +515,10 @@ impl Legalizer<'_> {
         if let Some(align) = align {
             fields = fields.align(align);
         }
-        let mut build = cx.build(op).before(anchor).fresh().operands(inputs.iter().copied()).fields(fields);
+        if align.is_some() {
+            fields = fields.volatile(false);
+        }
+        let mut build = cx.build(op).before(anchor).operands(inputs.iter().copied()).fields(fields);
         if *ty != LlvmType::Void {
             build = build.ty(ty);
         }
@@ -719,5 +722,824 @@ impl Legalizer<'_> {
             state = crate::mir::state::state_result(cx.context, store);
         }
         state
+    }
+}
+
+// ---- Parts: lanes and pieces ----
+
+fn vector_of(count: u64, element: &LlvmType) -> LlvmType {
+    LlvmType::Vector { count, scalable: false, element: Box::new(element.clone()) }
+}
+
+fn zero_of(ty: &LlvmType) -> Const {
+    match ty {
+        LlvmType::Vector { .. } => Const::Text(ty.clone(), "zeroinitializer".into()),
+        LlvmType::Pointer { .. } => Const::Null(ty.clone()),
+        LlvmType::Float | LlvmType::Double => Const::Float(ty.clone(), "0x0p+0".into()),
+        _ => Const::Int(ty.clone(), BigInt::from(0)),
+    }
+}
+
+/// Lane `number` of the vector constant `value` (a lane past the last, padding of a widened piece,
+/// is the last lane again, which keeps a splat a splat).
+fn constant_lane(cx: &RewriteContext<'_, ()>, value: ValueId, number: u64) -> Const {
+    let ty = cx.value_type(value);
+    let number = number.min(lanes_of_vector(&ty) - 1);
+    let element = element_type_of(&ty);
+    if matchers::is_undef_or_poison(cx.context, value) {
+        return if matchers::matches(cx.context, value, &[GenericOp::Poison]) {
+            Const::Poison(element)
+        } else {
+            Const::Undef(element)
+        };
+    }
+    if matchers::is_zeroinitializer(cx.context, value) {
+        return zero_of(&element);
+    }
+    let (_, text) = matchers::vector_constant_lane(cx.context, value, number as usize)
+        .unwrap_or_else(|| panic!("Cannot take apart vector constant"));
+    super::constant_expr::operand_const(&element, &text).expect("a lane constant")
+}
+
+impl Legalizer<'_> {
+    pub fn piece_types(&self, ty: &LlvmType) -> Vec<LlvmType> {
+        self.policy.pieces(ty)
+    }
+
+    pub fn part_types(&self, ty: &LlvmType, lanes: bool) -> Vec<LlvmType> {
+        if lanes {
+            vec![element_type_of(ty); lanes_of_vector(ty) as usize]
+        } else {
+            self.piece_types(ty)
+        }
+    }
+
+    /// Whether `value` is made in parts: lanes or pieces.
+    pub fn split(&self, cx: &RewriteContext<'_, ()>, value: ValueId) -> bool {
+        vector_type(cx, value).is_some() && (self.lanes(cx, value) || self.split_type(cx, value))
+    }
+
+    /// Where to put what is made from `value` for all of its readers: in front of the operation
+    /// that defines it, or of its block's first.
+    pub fn anchor(cx: &RewriteContext<'_, ()>, value: ValueId) -> OperationId {
+        match cx.context.value(value).owner {
+            ValueProducer::Operation(o) => o,
+            ValueProducer::Block(b) => cx.context.block(b).operations()[0],
+        }
+    }
+
+    /// Lanes `start` to `start + count` of `value`, which is made as lanes, put together into a
+    /// vector with `insertelement`.
+    pub fn reassemble(&mut self, cx: Cx<'_, '_>, value: ValueId, start: u64, count: u64) -> ValueId {
+        if let Some(&built) = self.built.get(&(value, start, count)) {
+            return built;
+        }
+        let ty = cx.value_type(value);
+        let anchor = Self::anchor(cx, value);
+        let part = vector_of(count, &element_type_of(&ty));
+        let mut result = constant(cx, anchor, Const::Poison(part.clone()));
+        for number in 0..count {
+            let lane = self.piece(cx, value, (start + number) as i64, true);
+            let position = integer(cx, anchor, i128::from(number), 32);
+            result = self.emit_value(cx, anchor, GenericOp::InsertElement, &part, &[result, lane, position]);
+        }
+        self.built.insert((value, start, count), result);
+        result
+    }
+
+    /// Piece `number` of `value` for an operation on pieces: its own piece, or, for a value made
+    /// as lanes, its lanes put together.
+    pub fn get_piece(&mut self, cx: Cx<'_, '_>, value: ValueId, number: i64) -> ValueId {
+        let Some(ty) = vector_type(cx, value) else { return value };
+        if !self.lanes(cx, value) {
+            return self.piece(cx, value, number, false);
+        }
+        let parts = self.piece_types(&ty);
+        if number < 0 || number as usize >= parts.len() {
+            let anchor = Self::anchor(cx, value);
+            return constant(cx, anchor, Const::Poison(element_type_of(&ty)));
+        }
+        let start: u64 = parts[..number as usize].iter().map(lanes_if_vector).sum();
+        let count = lanes_if_vector(&parts[number as usize]);
+        self.reassemble(cx, value, start, count)
+    }
+
+    /// Lane `number` of `value` for an operation that goes lane by lane, in front of `anchor`: the
+    /// lane itself where the value is made as lanes or is a constant, else taken out of its piece.
+    pub fn get_lane(&mut self, cx: Cx<'_, '_>, anchor: OperationId, value: ValueId, number: i64) -> ValueId {
+        let Some(ty) = vector_type(cx, value) else { return value };
+        let constant_value = matchers::defining_op(cx.context, value).is_some_and(|o| is_constant(cx, o));
+        if self.lanes(cx, value) || constant_value {
+            return self.piece(cx, value, number, true);
+        }
+        if number < 0 || number as u64 >= lanes_of_vector(&ty) {
+            return constant(cx, anchor, Const::Poison(element_type_of(&ty)));
+        }
+        self.extract(cx, anchor, value, number as u64)
+    }
+
+    /// The piece of `value` that holds lane `number` and the lane's index in it.
+    pub fn lane(&mut self, cx: Cx<'_, '_>, anchor: OperationId, value: ValueId, number: u64) -> (ValueId, u64) {
+        let ty = cx.value_type(value);
+        let parts = self.piece_types(&ty);
+        let total: u64 = parts.iter().map(lanes_if_vector).sum();
+        if number >= total {
+            return (constant(cx, anchor, Const::Poison(parts[0].clone())), 0);
+        }
+        let mut number = number;
+        for (index, part) in parts.iter().enumerate() {
+            let count = lanes_of_vector(part);
+            if number < count {
+                return (self.get_piece(cx, value, index as i64), number);
+            }
+            number -= count;
+        }
+        unreachable!("Invalid vector lane")
+    }
+
+    /// Whether every use of `value` extracts a constant lane.
+    fn only_extracted(cx: &RewriteContext<'_, ()>, value: ValueId) -> bool {
+        let uses = cx.context.value(value).uses();
+        !uses.is_empty()
+            && uses.iter().all(|&u| match cx.context.operand(u).owner {
+                crate::ir::OperandOwner::Operation(user) => {
+                    cx.context.opcode(user) == GenericOp::ExtractElement.id()
+                        && cx.context.operation(user).operands()[0] == u
+                        && matchers::int_constant(cx.context, matchers::data_inputs(cx.context, user)[1]).is_some()
+                }
+                _ => false,
+            })
+    }
+
+    /// Lane `number` of `value`, which is made as pieces, taken out of the piece that holds it in
+    /// front of `anchor`.
+    pub fn extract(&mut self, cx: Cx<'_, '_>, anchor: OperationId, value: ValueId, number: u64) -> ValueId {
+        let ty = cx.value_type(value);
+        if self.split_type(cx, value)
+            && let ValueProducer::Operation(owner) = cx.context.value(value).owner
+            && cx.context.opcode(owner) == GenericOp::Load.id()
+            && Self::only_extracted(cx, value)
+        {
+            // A split load whose lanes are only extracted loads them one by one, as unrolling would.
+            let element = element_type_of(&ty);
+            if number >= lanes_of_vector(&ty) {
+                return constant(cx, anchor, Const::Poison(element));
+            }
+            let key = (value, -1 - number as i64, true);
+            if !self.cache.contains_key(&key) {
+                let offset = number as i64 * t_store_size(cx, &element).expect("a sized element") as i64;
+                let base = matchers::data_inputs(cx.context, owner)[0];
+                let address = self.address(cx, owner, base, offset);
+                let state = self.load_state(cx, owner);
+                let align = self.alignment(cx, owner, offset);
+                let load = self.emit(cx, owner, GenericOp::Load, &element, &[address], state, Some(align), Fields::new());
+                let loaded = cx.result(load);
+                self.cache.insert(key, loaded);
+            }
+            return self.cache[&key];
+        }
+        let (piece, index) = self.lane(cx, anchor, value, number);
+        let piece_type = cx.value_type(piece);
+        let position = integer(cx, anchor, i128::from(index), 32);
+        self.emit_value(cx, anchor, GenericOp::ExtractElement, &element_type_of(&piece_type), &[piece, position])
+    }
+
+    /// `parts`, all of one type, one after the other in a vector.
+    pub fn concat(&mut self, cx: Cx<'_, '_>, anchor: OperationId, parts: Vec<ValueId>) -> ValueId {
+        let mut parts = parts;
+        while parts.len() > 1 {
+            let mut joined = Vec::new();
+            for pair in parts.chunks(2) {
+                let (a, b) = (pair[0], pair[1]);
+                let ty = cx.value_type(a);
+                let lanes = 2 * lanes_of_vector(&ty);
+                let indices: Vec<Option<u64>> = (0..lanes).map(Some).collect();
+                joined.push(self.shuffle_of(cx, anchor, a, b, &indices));
+            }
+            parts = joined;
+        }
+        parts[0]
+    }
+
+    /// Lanes `start` to `start + lanes` of `value`, which lie in one of its pieces: that piece, or
+    /// a shuffle that moves them to the bottom; for a value made as lanes, those lanes put
+    /// together.
+    pub fn subvector(&mut self, cx: Cx<'_, '_>, anchor: OperationId, value: ValueId, start: u64, lanes: u64) -> ValueId {
+        let ty = cx.value_type(value);
+        let part = vector_of(lanes, &element_type_of(&ty));
+        if matchers::is_zeroinitializer(cx.context, value) {
+            return constant(cx, anchor, Const::Text(part, "zeroinitializer".into()));
+        }
+        if matchers::is_undef_or_poison(cx.context, value) {
+            let c = if matchers::matches(cx.context, value, &[GenericOp::Poison]) { Const::Poison(part) } else { Const::Undef(part) };
+            return constant(cx, anchor, c);
+        }
+        if matchers::matches(cx.context, value, &[GenericOp::Constant]) {
+            let element = element_type_of(&ty);
+            let text: Vec<String> = (0..lanes)
+                .map(|n| const_text(&constant_lane(cx, value, start + n), &element))
+                .collect();
+            return constant(cx, anchor, Const::Text(part, format!("<{}>", text.join(", "))));
+        }
+        if self.lanes(cx, value) {
+            return self.reassemble(cx, value, start, lanes);
+        }
+        if narrowable_load(cx, value) && start + lanes <= lanes_of_vector(&ty) {
+            panic!("narrowed loads are not ported");
+        }
+        if let ValueProducer::Operation(owner) = cx.context.value(value).owner
+            && Self::mask_compare(cx, owner)
+        {
+            // A compare's mask, made chunk by chunk where its extension reads it.
+            let key = (value, -1 - (start * 1024 + lanes) as i64, false);
+            if !self.cache.contains_key(&key) {
+                let inputs = matchers::data_inputs(cx.context, owner);
+                let a = self.subvector(cx, anchor, inputs[0], start, lanes);
+                let b = self.subvector(cx, anchor, inputs[1], start, lanes);
+                let name = GenericOp::from_id(cx.context.opcode(owner)).unwrap();
+                let compare = self.emit(cx, anchor, name, &part, &[a, b], None, None, Fields::new());
+                let result = cx.result(compare);
+                self.cache.insert(key, result);
+            }
+            return self.cache[&key];
+        }
+        let (piece, index) = self.lane(cx, anchor, value, start);
+        let piece_type = cx.value_type(piece);
+        // A chunk may reach past the short last piece of a split vector into lanes that no piece
+        // holds: those beyond the vector's end, which the chunk's widened reader leaves undefined.
+        let available = lanes.min(lanes_of_vector(&piece_type) - index);
+        assert!(available == lanes || start + available >= lanes_of_vector(&ty), "chunk crosses a piece");
+        if index == 0 && lanes == lanes_of_vector(&piece_type) {
+            return piece;
+        }
+        let mut mask: Vec<String> = (0..available).map(|i| format!("i32 {}", index + i)).collect();
+        mask.extend((available..lanes).map(|_| "i32 undef".to_string()));
+        let mask_type = vector_of(lanes, &LlvmType::Integer(32));
+        let mask = constant(cx, anchor, Const::Text(mask_type, format!("<{}>", mask.join(", "))));
+        let poison = constant(cx, anchor, Const::Poison(piece_type));
+        self.emit_value(cx, anchor, GenericOp::ShuffleVector, &part, &[piece, poison, mask])
+    }
+}
+
+fn lanes_if_vector(ty: &LlvmType) -> u64 {
+    match ty {
+        LlvmType::Vector { count, .. } => *count,
+        _ => 1,
+    }
+}
+
+/// The text of a lane constant after its type.
+fn const_text(constant: &Const, element: &LlvmType) -> String {
+    let text = match constant {
+        Const::Int(_, n) => n.to_string(),
+        Const::Float(_, t) => t.clone(),
+        Const::Null(_) => "null".into(),
+        Const::Undef(_) => "undef".into(),
+        Const::Poison(_) => "poison".into(),
+        Const::Text(_, t) => t.clone(),
+        Const::Global(_, name) => format!("@{name}"),
+    };
+    format!("{} {text}", element.mir_text())
+}
+
+/// Whether `value` is a plain load that only extensions read, which their chunks and lanes load
+/// on their own.
+fn narrowable_load(cx: &RewriteContext<'_, ()>, value: ValueId) -> bool {
+    let ValueProducer::Operation(owner) = cx.context.value(value).owner else { return false };
+    if cx.context.opcode(owner) != GenericOp::Load.id() {
+        return false;
+    }
+    let simple = matches!(matchers::generic(cx.context, owner), crate::mir::generic::GenericProps::Load(r) if !r.volatile && r.ordering.is_none());
+    let uses = cx.context.value(value).uses();
+    simple
+        && !uses.is_empty()
+        && uses.iter().all(|&u| match cx.context.operand(u).owner {
+            crate::ir::OperandOwner::Operation(user) => {
+                cx.context.opcode(user) == GenericOp::Sext.id() || cx.context.opcode(user) == GenericOp::Zext.id()
+            }
+            _ => false,
+        })
+}
+
+impl Legalizer<'_> {
+    /// Part `number` of `value`: a lane where `lanes` holds, else a piece. It is made from the
+    /// operation that defines `value`, in front of it.
+    pub fn piece(&mut self, cx: Cx<'_, '_>, value: ValueId, number: i64, lanes: bool) -> ValueId {
+        let Some(ty) = vector_type(cx, value) else {
+            assert_eq!(number, 0);
+            return value;
+        };
+        if !lanes && !self.split(cx, value) {
+            assert_eq!(number, 0);
+            return value;
+        }
+        let key = (value, number, lanes);
+        if let Some(&cached) = self.cache.get(&key) {
+            return cached;
+        }
+        let ValueProducer::Operation(anchor) = cx.context.value(value).owner else {
+            panic!("Block argument pieces must be precreated");
+        };
+        let parts = self.part_types(&ty, lanes);
+        if number < 0 || number as usize >= parts.len() {
+            assert!(lanes);
+            return constant(cx, anchor, Const::Poison(element_type_of(&ty)));
+        }
+        let part_type = parts[number as usize].clone();
+        let offset: i64 = parts[..number as usize].iter().map(|t| t_store_size(cx, t).expect("a sized part") as i64).sum();
+        let start: u64 = if lanes { number as u64 } else { parts[..number as usize].iter().map(lanes_if_vector).sum() };
+        let inputs = matchers::data_inputs(cx.context, anchor);
+        let name = GenericOp::from_id(cx.context.opcode(anchor)).expect("a generic operation");
+        let total = lanes_of_vector(&ty);
+        let result: ValueId = if self.stacked.contains(&anchor) {
+            panic!("stack slots are not ported");
+        } else if matchers::is_zeroinitializer(cx.context, value) {
+            constant(cx, anchor, zero_of(&part_type))
+        } else if matchers::matches(cx.context, value, &[GenericOp::Constant]) {
+            if lanes {
+                let c = constant_lane(cx, value, start);
+                constant(cx, anchor, c)
+            } else {
+                let element = element_type_of(&part_type);
+                let text: Vec<String> = (0..lanes_of_vector(&part_type))
+                    .map(|n| const_text(&constant_lane(cx, value, start + n), &element))
+                    .collect();
+                constant(cx, anchor, Const::Text(part_type.clone(), format!("<{}>", text.join(", "))))
+            }
+        } else if matches!(name, GenericOp::Undef | GenericOp::Poison) {
+            constant(cx, anchor, if name == GenericOp::Poison { Const::Poison(part_type.clone()) } else { Const::Undef(part_type.clone()) })
+        } else if !lanes && super::masked_memory::masked_kind(cx, anchor) == Some(super::masked_memory::MaskedKind::Load) {
+            panic!("masked pieces are not ported");
+        } else if name == GenericOp::Load {
+            let align = self.alignment(cx, anchor, 0);
+            self.load_part(cx, anchor, inputs[0], offset, &part_type, total - start, None, align)
+        } else if lanes && name == GenericOp::InsertElement {
+            let index = index_of(cx, inputs[2]);
+            if index >= total {
+                constant(cx, anchor, Const::Poison(part_type.clone()))
+            } else if number as u64 == index {
+                inputs[1]
+            } else {
+                self.get_lane(cx, anchor, inputs[0], number)
+            }
+        } else if lanes && name == GenericOp::ShuffleVector {
+            let mask = matchers::vector_mask(cx.context, value).expect("a constant mask");
+            match mask[number as usize] {
+                None => constant(cx, anchor, Const::Poison(part_type.clone())),
+                Some(index) => {
+                    let source_lanes = lanes_of_vector(&cx.value_type(inputs[0])) as usize;
+                    self.get_lane(cx, anchor, inputs[index / source_lanes], (index % source_lanes) as i64)
+                }
+            }
+        } else if lanes && name == GenericOp::Gep {
+            let lane_inputs: Vec<ValueId> = inputs.iter().map(|&v| self.get_lane(cx, anchor, v, number)).collect();
+            let uniform: Vec<bool> = inputs.iter().map(|&v| vector_type(cx, v).is_none()).collect();
+            self.gep(cx, anchor, &lane_inputs, &part_type, Some(&uniform))
+        } else if lanes && name == GenericOp::BuiltinCall && lane_intrinsic(&cx.callee_name(anchor).unwrap_or_default()).is_some() {
+            let lane_name = lane_intrinsic(&cx.callee_name(anchor).unwrap_or_default()).unwrap();
+            self.lane_call(cx, anchor, &lane_name, &part_type, number)
+        } else if lanes && name == GenericOp::Bitcast && regroups(cx, inputs[0], &ty) {
+            self.bitcast_lane(cx, anchor, inputs[0], &ty, number as u64)
+        } else if !lanes && name == GenericOp::ShuffleVector {
+            let count = lanes_of_vector(&part_type);
+            self.shuffle(cx, anchor, start..start + count)
+        } else if !lanes && name == GenericOp::InsertElement {
+            let count = lanes_of_vector(&part_type);
+            let index = index_of(cx, inputs[2]);
+            let source_piece = self.get_piece(cx, inputs[0], number);
+            if start <= index && index < start + count {
+                let position = integer(cx, anchor, i128::from(index - start), 32);
+                self.emit_value(cx, anchor, name, &part_type, &[source_piece, inputs[1], position])
+            } else {
+                source_piece
+            }
+        } else if !lanes && name == GenericOp::Bitcast && regroups(cx, inputs[0], &ty) {
+            let source_piece = self.get_piece(cx, inputs[0], number);
+            self.emit_value(cx, anchor, name, &part_type, &[source_piece])
+        } else if !lanes
+            && (is_lanewise(name)
+                || name == GenericOp::Gather
+                || (name == GenericOp::BuiltinCall && lane_intrinsic(&cx.callee_name(anchor).unwrap_or_default()).is_some()))
+        {
+            self.chunked(cx, anchor, start, &part_type)
+        } else if lanes && is_lanewise(name) {
+            if inputs.iter().filter_map(|&v| vector_type(cx, v)).any(|t| lanes_of_vector(&t) != total) {
+                panic!("Cannot scalarize a vector cast that changes lane count");
+            }
+            let mut state = crate::mir::state::optional_input_state(cx.context, anchor);
+            if state.is_some()
+                && let Some(last) = self.states.get(&anchor).and_then(|s| s.last())
+            {
+                state = Some(*last);
+            }
+            let lane_inputs: Vec<ValueId> = inputs.iter().map(|&v| self.get_lane(cx, anchor, v, number)).collect();
+            let made = self.emit(cx, anchor, name, &part_type, &lane_inputs, state, None, Fields::new());
+            cx.result(made)
+        } else {
+            panic!("Cannot legalize vector source {name:?}");
+        };
+        self.cache.insert(key, result);
+        result
+    }
+}
+
+fn index_of(cx: &RewriteContext<'_, ()>, value: ValueId) -> u64 {
+    let number = matchers::int_constant(cx.context, value).expect("Vector indices must be constant");
+    let LlvmType::Integer(bits) = cx.value_type(value) else { panic!("an integer index") };
+    let modulus = BigInt::from(1) << bits;
+    u64::try_from(((number % &modulus) + &modulus) % &modulus).expect("a small index")
+}
+
+/// Whether a bitcast of `source` to `ty` puts other bits in a lane than the source lane of the
+/// same number: lane counts differ, or the source is a scalar.
+fn regroups(cx: &RewriteContext<'_, ()>, source: ValueId, ty: &LlvmType) -> bool {
+    let source_type = cx.value_type(source);
+    !matches!(source_type, LlvmType::Vector { .. }) || lanes_of_vector(&source_type) != lanes_of_vector(ty)
+}
+
+fn size_in_bits(cx: &RewriteContext<'_, ()>, ty: &LlvmType) -> u32 {
+    match ty {
+        LlvmType::Integer(bits) => *bits,
+        LlvmType::Float => 32,
+        LlvmType::Double => 64,
+        LlvmType::Pointer { address_space } => cx.layout.pointer_size_bits(*address_space).unwrap_or(64) as u32,
+        other => panic!("Cannot scalarize a bitcast of {other} lanes"),
+    }
+}
+
+impl Legalizer<'_> {
+    fn as_integer(&mut self, cx: Cx<'_, '_>, anchor: OperationId, value: ValueId, ty: &LlvmType) -> ValueId {
+        let current = cx.value_type(value);
+        if current == *ty {
+            return value;
+        }
+        let name = if matches!(current, LlvmType::Pointer { .. }) { GenericOp::Ptrtoint } else { GenericOp::Bitcast };
+        self.emit_value(cx, anchor, name, ty, &[value])
+    }
+
+    /// Lane `number` of a bitcast to `ty` that regroups bits: the source's lanes, a scalar source
+    /// one lane, as integers, little endian.
+    fn bitcast_lane(&mut self, cx: Cx<'_, '_>, anchor: OperationId, source: ValueId, ty: &LlvmType, number: u64) -> ValueId {
+        assert!(cx.layout.little_endian(), "Cannot scalarize a big-endian vector bitcast");
+        let source_type = cx.value_type(source);
+        let element = if matches!(source_type, LlvmType::Vector { .. }) { element_type_of(&source_type) } else { source_type.clone() };
+        let source_bits = size_in_bits(cx, &element);
+        let target_element = element_type_of(ty);
+        let lane_bits = size_in_bits(cx, &target_element);
+        let lane_type = LlvmType::Integer(lane_bits);
+        let first = number * u64::from(lane_bits);
+        let source_int = LlvmType::Integer(source_bits);
+        let result;
+        if lane_bits <= source_bits {
+            assert!(source_bits % lane_bits == 0, "Cannot scalarize a bitcast of unaligned lanes");
+            let lane = self.get_lane(cx, anchor, source, (first / u64::from(source_bits)) as i64);
+            let mut part = self.as_integer(cx, anchor, lane, &source_int);
+            if first % u64::from(source_bits) != 0 {
+                let shift = integer(cx, anchor, i128::from(first % u64::from(source_bits)), source_bits);
+                part = self.emit_value(cx, anchor, GenericOp::Lshr, &source_int, &[part, shift]);
+            }
+            if lane_bits < source_bits {
+                part = self.emit_value(cx, anchor, GenericOp::Trunc, &lane_type, &[part]);
+            }
+            result = part;
+        } else {
+            assert!(lane_bits % source_bits == 0, "Cannot scalarize a bitcast of unaligned lanes");
+            let mut accumulated = integer(cx, anchor, 0, lane_bits);
+            for index in 0..u64::from(lane_bits / source_bits) {
+                let lane = self.get_lane(cx, anchor, source, (first / u64::from(source_bits) + index) as i64);
+                let part = self.as_integer(cx, anchor, lane, &source_int);
+                let mut part = self.emit_value(cx, anchor, GenericOp::Zext, &lane_type, &[part]);
+                if index > 0 {
+                    let shift = integer(cx, anchor, i128::from(index * u64::from(source_bits)), lane_bits);
+                    part = self.emit_value(cx, anchor, GenericOp::Shl, &lane_type, &[part, shift]);
+                }
+                accumulated = self.emit_value(cx, anchor, GenericOp::Or, &lane_type, &[accumulated, part]);
+            }
+            result = accumulated;
+        }
+        if target_element == lane_type {
+            return result;
+        }
+        let name = if matches!(target_element, LlvmType::Pointer { .. }) { GenericOp::Inttoptr } else { GenericOp::Bitcast };
+        self.emit_value(cx, anchor, name, &target_element, &[result])
+    }
+
+    /// Lane `number` of an element-wise intrinsic call: the scalar intrinsic `name` on that lane
+    /// of each vector argument, other arguments as they are.
+    fn lane_call(&mut self, cx: Cx<'_, '_>, anchor: OperationId, name: &str, ty: &LlvmType, number: i64) -> ValueId {
+        let arguments: Vec<ValueId> = cx.call_arguments(anchor).into_iter().map(|v| self.get_lane(cx, anchor, v, number)).collect();
+        self.scalar_call(cx, anchor, name, ty, &arguments, true)
+    }
+
+    /// A call of scalar intrinsic `name` in place of vector call `anchor`, in its state chain.
+    pub fn scalar_call(&mut self, cx: Cx<'_, '_>, anchor: OperationId, name: &str, ty: &LlvmType, arguments: &[ValueId], _lanewise: bool) -> ValueId {
+        let function_type = LlvmType::Function {
+            result: Box::new(ty.clone()),
+            parameters: arguments.iter().map(|&a| cx.value_type(a)).collect(),
+            variadic: false,
+        };
+        cx.declare_function(name, &function_type);
+        let mut state = crate::mir::state::optional_input_state(cx.context, anchor);
+        if state.is_some()
+            && let Some(last) = self.states.get(&anchor).and_then(|s| s.last())
+        {
+            state = Some(*last);
+        }
+        let mut fields = Fields::new().function_type(&function_type).num_arguments(arguments.len());
+        fields.set("callee_name", name.to_string());
+        let call = self.emit(cx, anchor, GenericOp::BuiltinCall, ty, arguments, state, None, fields);
+        cx.result(call)
+    }
+
+    /// One lane of a vector GEP from the lanes of its operands. The scalar operands, the same in
+    /// every lane (`uniform`), are added first: their sum is then one value that every lane shares.
+    fn gep(&mut self, cx: Cx<'_, '_>, anchor: OperationId, inputs: &[ValueId], ty: &LlvmType, uniform: Option<&[bool]>) -> ValueId {
+        let LlvmType::Pointer { address_space } = ty else { panic!("a pointer") };
+        let mut base = inputs[0];
+        let record = match matchers::generic(cx.context, anchor) {
+            crate::mir::generic::GenericProps::Gep(r) => r.source_element_type.clone(),
+            _ => panic!("a gep"),
+        };
+        let Type::Llvm(text) = record else { panic!("a source element type") };
+        let mut current = LlvmType::from_mir_text(&text);
+        let bits = cx.layout.index_size_bits(*address_space).unwrap_or(64) as u32;
+        let index_type = LlvmType::Integer(bits);
+        // The terms of the lane's own operands, added after the shared ones.
+        let mut lane_terms: Vec<ValueId> = Vec::new();
+        let size_of = |cx: &RewriteContext<'_, ()>, t: &LlvmType, store: bool| -> i64 {
+            let llvm = t.to_llvm().expect("a sized type");
+            (if store { cx.layout.store_size(&llvm) } else { cx.layout.alloc_size(&llvm) }).expect("a size") as i64
+        };
+        for (position, &index) in inputs[1..].iter().enumerate() {
+            let stride: i64;
+            if position == 0 {
+                stride = size_of(cx, &current, false);
+            } else {
+                if let LlvmType::Named(_) = &current
+                    && let Some(resolved) = current.to_llvm().and_then(|t| cx.layout.resolve_named(&t).ok())
+                    && let Some(body) = LlvmType::from_llvm(&resolved)
+                {
+                    current = body;
+                }
+                match current.clone() {
+                    LlvmType::Struct { fields, .. } => {
+                        let field = usize::try_from(matchers::int_constant(cx.context, index).expect("a constant field")).expect("a field");
+                        let llvm = current.to_llvm().expect("a struct");
+                        let offset = cx.layout.struct_layout(&llvm).expect("a layout").field_offsets[field] as i64;
+                        base = self.address(cx, anchor, base, offset);
+                        current = fields[field].clone();
+                        continue;
+                    }
+                    LlvmType::Array { element, .. } => {
+                        current = *element;
+                        stride = size_of(cx, &current, false);
+                    }
+                    LlvmType::Vector { element, .. } => {
+                        current = *element;
+                        stride = size_of(cx, &current, true);
+                    }
+                    _ => panic!("GEP index descends into a non-aggregate type"),
+                }
+            }
+            let LlvmType::Integer(source_bits) = cx.value_type(index) else { panic!("an integer index") };
+            let mut index = index;
+            if source_bits != bits {
+                let name = if source_bits < bits { GenericOp::Sext } else { GenericOp::Trunc };
+                index = self.emit_value(cx, anchor, name, &index_type, &[index]);
+            }
+            if stride != 1 {
+                let factor = integer(cx, anchor, i128::from(stride), bits);
+                index = self.emit_value(cx, anchor, GenericOp::Mul, &index_type, &[index, factor]);
+            }
+            if uniform.is_some_and(|u| !u[position + 1]) {
+                lane_terms.push(index);
+                continue;
+            }
+            base = self.emit_value(cx, anchor, GenericOp::PtrAdd, ty, &[base, index]);
+        }
+        for index in lane_terms {
+            base = self.emit_value(cx, anchor, GenericOp::PtrAdd, ty, &[base, index]);
+        }
+        base
+    }
+
+    /// The piece of lane-wise `anchor` from lane `start`: the operation on chunks of lanes that
+    /// lie within one piece of every vector operand, put together where the piece has more lanes
+    /// than a chunk.
+    fn chunked(&mut self, cx: Cx<'_, '_>, anchor: OperationId, start: u64, part_type: &LlvmType) -> ValueId {
+        let result_type = cx.value_type(cx.result(anchor));
+        let is_call = cx.context.opcode(anchor) == GenericOp::BuiltinCall.id();
+        let inputs = if is_call { cx.call_arguments(anchor) } else { matchers::data_inputs(cx.context, anchor) };
+        let vectors: Vec<LlvmType> = inputs.iter().filter_map(|&v| vector_type(cx, v)).collect();
+        let mut types = vec![result_type.clone()];
+        // A compare's mask takes the chunks of its reader, made for it.
+        types.extend(vectors.iter().filter(|t| element_type_of(t) != LlvmType::Integer(1)).cloned());
+        let chunk = types.iter().map(|t| lanes_of_vector(&self.policy.pieces(t)[0])).min().unwrap();
+        let lanes = lanes_of_vector(part_type).min(chunk).min(self.policy.narrow_lanes(cx, anchor).unwrap_or(lanes_of_vector(part_type)));
+        assert!(lanes_of_vector(part_type) % lanes == 0);
+        if !is_call
+            && cx.context.opcode(anchor) != GenericOp::Gather.id()
+            && vectors.iter().any(|t| element_type_of(t) != LlvmType::Integer(1) && u64::from(size_in_bits(cx, &element_type_of(t))) * lanes < 32)
+        {
+            panic!("chunks narrower than a register are not ported");
+        }
+        let name = GenericOp::from_id(cx.context.opcode(anchor)).unwrap();
+        let mut chunks = Vec::new();
+        let mut first = start;
+        while first < start + lanes_of_vector(part_type) {
+            let operands: Vec<ValueId> = inputs
+                .iter()
+                .map(|&v| if vector_type(cx, v).is_some() { self.subvector(cx, anchor, v, first, lanes) } else { v })
+                .collect();
+            let chunk_type = vector_of(lanes, &element_type_of(&result_type));
+            if is_call {
+                let callee = cx.callee_name(anchor).unwrap_or_default();
+                let renamed = regex_lanes(&callee, lanes);
+                chunks.push(self.scalar_call(cx, anchor, &renamed, &chunk_type, &operands, true));
+            } else {
+                let state = if name == GenericOp::Gather {
+                    // Each chunk reads from the gather's state, as the pieces of a split load do.
+                    self.load_state(cx, anchor)
+                } else {
+                    let mut state = crate::mir::state::optional_input_state(cx.context, anchor);
+                    if state.is_some()
+                        && let Some(last) = self.states.get(&anchor).and_then(|s| s.last())
+                    {
+                        state = Some(*last);
+                    }
+                    state
+                };
+                let made = self.emit(cx, anchor, name, &chunk_type, &operands, state, None, Fields::new());
+                chunks.push(cx.result(made));
+            }
+            first += lanes;
+        }
+        self.concat(cx, anchor, chunks)
+    }
+}
+
+/// `.v8` in the intrinsic name becomes `.v{lanes}`.
+fn regex_lanes(name: &str, lanes: u64) -> String {
+    let mut out = String::new();
+    let mut rest = name;
+    while let Some(at) = rest.find(".v") {
+        let after = &rest[at + 2..];
+        let digits = after.chars().take_while(|c| c.is_ascii_digit()).count();
+        if digits == 0 {
+            out.push_str(&rest[..at + 2]);
+            rest = after;
+            continue;
+        }
+        out.push_str(&rest[..at]);
+        out.push_str(&format!(".v{lanes}"));
+        rest = &after[digits..];
+    }
+    out.push_str(rest);
+    out
+}
+
+impl Legalizer<'_> {
+    /// `value` bitcast to `ty`, unless it has that type.
+    fn recast(&mut self, cx: Cx<'_, '_>, anchor: OperationId, value: ValueId, ty: &LlvmType) -> ValueId {
+        if cx.value_type(value) == *ty {
+            return value;
+        }
+        self.emit_value(cx, anchor, GenericOp::Bitcast, ty, &[value])
+    }
+
+    /// The piece of `value` that holds lane `number` and the lane's index in it, or with `narrow`
+    /// lanes at a time the chunk of that many lanes that holds it.
+    fn narrow_lane(&mut self, cx: Cx<'_, '_>, anchor: OperationId, value: ValueId, number: u64, narrow: Option<u64>) -> (ValueId, u64) {
+        let Some(narrow) = narrow else { return self.lane(cx, anchor, value, number) };
+        let ty = cx.value_type(value);
+        let first = number - number % narrow;
+        (self.subvector(cx, anchor, value, first, narrow.min(lanes_of_vector(&ty))), number - first)
+    }
+
+    /// Sources of a shuffle's piece that differ only in their lane counts, each as a vector of
+    /// the most lanes among them and `ty`, lanes past its own undefined.
+    fn widen_sources(&mut self, cx: Cx<'_, '_>, anchor: OperationId, sources: &[ValueId], ty: &LlvmType) -> Option<HashMap<ValueId, ValueId>> {
+        let types: Vec<LlvmType> = sources.iter().map(|&v| cx.value_type(v)).collect();
+        if sources.len() < 2
+            || lanes_of_vector(ty) < 4
+            || !types.iter().all(|t| matches!(t, LlvmType::Vector { .. }) && element_type_of(t) == element_type_of(ty))
+        {
+            return None;
+        }
+        let lanes = types.iter().map(lanes_of_vector).max().unwrap().max(lanes_of_vector(ty));
+        if types.iter().all(|t| lanes_of_vector(t) == lanes) {
+            return None;
+        }
+        let wide = vector_of(lanes, &element_type_of(ty));
+        let mut widened = HashMap::new();
+        for (&value, t) in sources.iter().zip(&types) {
+            if lanes_of_vector(t) == lanes {
+                widened.insert(value, value);
+                continue;
+            }
+            let own = lanes_of_vector(t);
+            let indices: Vec<Option<u64>> = (0..lanes).map(|i| (i < own).then_some(i)).collect();
+            let poison = constant(cx, anchor, Const::Poison(t.clone()));
+            let made = self.shuffle_of(cx, anchor, value, poison, &indices);
+            let _ = &wide;
+            widened.insert(value, made);
+        }
+        Some(widened)
+    }
+
+    /// A shuffle from more than two sources of type `ty`, as shuffles of two.
+    fn fold_sources(&mut self, cx: Cx<'_, '_>, anchor: OperationId, selected: &[Option<(ValueId, u64)>], sources: &[ValueId], ty: &LlvmType) -> ValueId {
+        let lanes = lanes_of_vector(ty);
+        let (first, second) = (sources[0], sources[1]);
+        let indices: Vec<Option<u64>> = selected
+            .iter()
+            .map(|item| match item {
+                Some((v, i)) if *v == first || *v == second => Some(i + if *v == second { lanes } else { 0 }),
+                _ => None,
+            })
+            .collect();
+        let mut result = self.shuffle_of(cx, anchor, first, second, &indices);
+        let mut placed = vec![first, second];
+        for &source in &sources[2..] {
+            let indices: Vec<Option<u64>> = selected
+                .iter()
+                .enumerate()
+                .map(|(number, item)| match item {
+                    None => None,
+                    Some((v, i)) if *v == source => Some(lanes + i),
+                    Some((v, _)) if placed.contains(v) => Some(number as u64),
+                    _ => None,
+                })
+                .collect();
+            result = self.shuffle_of(cx, anchor, result, source, &indices);
+            placed.push(source);
+        }
+        result
+    }
+
+    /// Result lanes `lanes` of shuffle `anchor`, from the pieces of its inputs; where the policy
+    /// narrows the shuffle, chunk by chunk from chunks of its inputs, the result chunks put
+    /// together.
+    pub fn shuffle(&mut self, cx: Cx<'_, '_>, anchor: OperationId, lanes: std::ops::Range<u64>) -> ValueId {
+        let result = cx.result(anchor);
+        let mask = matchers::vector_mask(cx.context, result).expect("a constant mask");
+        let inputs = matchers::data_inputs(cx.context, anchor);
+        let source_lanes = lanes_of_vector(&cx.value_type(inputs[0]));
+        let full_type = cx.value_type(result);
+        let narrow = self.policy.narrow_lanes(cx, anchor);
+        if let Some(narrow) = narrow
+            && lanes.end - lanes.start > narrow
+        {
+            let mut parts = Vec::new();
+            let mut first = lanes.start;
+            while first < lanes.end {
+                parts.push(self.shuffle(cx, anchor, first..first + narrow));
+                first += narrow;
+            }
+            return self.concat(cx, anchor, parts);
+        }
+        // Lanes past the result's own are padding of a widened piece.
+        let wanted: Vec<Option<usize>> = lanes.clone().map(|i| mask.get(i as usize).copied().flatten()).collect();
+        let mut selected: Vec<Option<(ValueId, u64)>> = Vec::new();
+        for item in wanted {
+            selected.push(item.map(|i| {
+                self.narrow_lane(cx, anchor, inputs[i / source_lanes as usize], i as u64 % source_lanes, narrow)
+            }));
+        }
+        let mut sources: Vec<ValueId> = Vec::new();
+        for (v, _) in selected.iter().flatten() {
+            if !sources.contains(v) {
+                sources.push(*v);
+            }
+        }
+        let ty = vector_of(lanes.end - lanes.start, &element_type_of(&full_type));
+        if let Some(widened) = self.widen_sources(cx, anchor, &sources, &ty) {
+            selected = selected.into_iter().map(|item| item.map(|(v, i)| (widened[&v], i))).collect();
+            sources.clear();
+            for (v, _) in selected.iter().flatten() {
+                if !sources.contains(v) {
+                    sources.push(*v);
+                }
+            }
+        }
+        if (1..=2).contains(&sources.len()) && sources.iter().all(|&v| cx.value_type(v) == cx.value_type(sources[0])) {
+            let (a, b) = (sources[0], *sources.last().unwrap());
+            let at = lanes_of_vector(&cx.value_type(a));
+            let indices: Vec<Option<u64>> =
+                selected.iter().map(|item| item.map(|(v, i)| i + if v != a { at } else { 0 })).collect();
+            return self.shuffle_of(cx, anchor, a, b, &indices);
+        }
+        if !sources.is_empty() && sources.iter().all(|&v| cx.value_type(v) == ty) {
+            // More sources of the result's own type: fold them in one at a time.
+            return self.fold_sources(cx, anchor, &selected, &sources, &ty);
+        }
+        let mut result = constant(cx, anchor, Const::Poison(ty.clone()));
+        for (number, item) in selected.iter().enumerate() {
+            let Some((v, i)) = item else { continue };
+            let element = self.extract(cx, anchor, *v, *i);
+            let position = integer(cx, anchor, number as i128, 32);
+            result = self.emit_value(cx, anchor, GenericOp::InsertElement, &ty, &[result, element, position]);
+        }
+        result
     }
 }
