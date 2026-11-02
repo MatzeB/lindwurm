@@ -576,3 +576,80 @@ fn deposit_bits<X>(
     }
     binary(cx, anchor, GenericOp::And, result, mask, ty)
 }
+
+fn compare_bound<X>(cx: &mut RewriteContext<'_, X>, anchor: OperationId, predicate: Predicate, lhs: ValueId, bound: u64) -> R<ValueId> {
+    let ty = cx.value_type(lhs);
+    compare(cx, anchor, predicate, lhs, int(&ty, bound))
+}
+
+/// `low <= value < high`, unsigned, as one comparison.
+fn in_range<X>(cx: &mut RewriteContext<'_, X>, anchor: OperationId, value: ValueId, low: u64, high: u64) -> R<ValueId> {
+    let ty = cx.value_type(value);
+    let shifted = simple(cx, anchor, GenericOp::Sub, &ty, value, int(&ty, low))?;
+    compare_bound(cx, anchor, Predicate::Ult, shifted, high - low)
+}
+
+/// Expand scalar `llvm.is.fpclass` of a `float` or `double` into integer tests of its bits, as
+/// LLVM's expandIS_FPCLASS() does: the magnitude compared with the bit patterns that bound zero,
+/// the subnormals, the normals, infinity and the NaNs, quiet ones from the quiet bit on, and the
+/// sign bit where a class is tested for one sign only.
+pub fn expand_is_fpclass<X>(cx: &mut RewriteContext<'_, X>, value: OperationId) -> R<Option<ValueId>> {
+    let Some(info) = call_info(cx, value) else {
+        return Ok(None);
+    };
+    let (ty, bits, mantissa) = match info.name.as_str() {
+        "llvm.is.fpclass.f32" => (LlvmType::Float, 32u32, 23u32),
+        "llvm.is.fpclass.f64" => (LlvmType::Double, 64, 52),
+        _ => return Ok(None),
+    };
+    let mask = if info.arguments.len() == 2 { matchers::int_constant(cx.context, info.arguments[1]).cloned() } else { None };
+    let Some(mask) = mask.filter(|_| cx.value_type(info.arguments[0]) == ty) else {
+        return Err(format!("Invalid {}", info.name));
+    };
+    let mask: u64 = u64::try_from(&mask).map_err(|_| format!("Invalid {}", info.name))?;
+    let integer = LlvmType::Integer(bits);
+    let boolean = i1();
+    let infinity: u64 = ((1u64 << (bits - mantissa - 1)) - 1) << mantissa;
+    let quiet: u64 = 1 << (mantissa - 1);
+    let smallest_normal: u64 = 1 << mantissa;
+    let pattern = eb(cx, value, GenericOp::Bitcast, &integer, vec![Arg::Value(info.arguments[0])], Fields::new())?;
+    let magnitude = simple(cx, value, GenericOp::And, &integer, pattern, int(&integer, (1u128 << (bits - 1)) - 1))?;
+    let (signaling_nan, quiet_nan) = (1u64, 2u64);
+    let mut tests: Vec<ValueId> = Vec::new();
+    let nans = mask & (signaling_nan | quiet_nan);
+    if nans == signaling_nan | quiet_nan {
+        tests.push(compare_bound(cx, value, Predicate::Ugt, magnitude, infinity)?);
+    } else if nans == quiet_nan {
+        tests.push(compare_bound(cx, value, Predicate::Uge, magnitude, infinity | quiet)?);
+    } else if nans == signaling_nan {
+        tests.push(in_range(cx, value, magnitude, infinity + 1, infinity | quiet)?);
+    }
+    // inf, normal, subnormal, zero: each a pair of its negative and its positive test bit.
+    let classes = [(2u32, 9u32), (3, 8), (4, 7), (5, 6)];
+    let bounds = [(infinity, infinity + 1), (smallest_normal, infinity), (1, smallest_normal), (0, 1)];
+    for ((negative, positive), (low, high)) in classes.into_iter().zip(bounds) {
+        let wanted = ((mask >> negative) & 1, (mask >> positive) & 1);
+        if wanted == (0, 0) {
+            continue;
+        }
+        let mut test = if high == low + 1 {
+            compare_bound(cx, value, Predicate::Eq, magnitude, low)?
+        } else {
+            in_range(cx, value, magnitude, low, high)?
+        };
+        if wanted != (1, 1) {
+            let predicate = if wanted.0 == 1 { Predicate::Slt } else { Predicate::Sge };
+            let sign = compare_bound(cx, value, predicate, pattern, 0)?;
+            test = simple(cx, value, GenericOp::And, &boolean, test, sign)?;
+        }
+        tests.push(test);
+    }
+    if tests.is_empty() {
+        return eb(cx, value, GenericOp::Freeze, &boolean, vec![int(&boolean, 0)], Fields::new()).map(Some);
+    }
+    let mut result = tests[0];
+    for &test in &tests[1..] {
+        result = simple(cx, value, GenericOp::Or, &boolean, result, test)?;
+    }
+    Ok(Some(result))
+}

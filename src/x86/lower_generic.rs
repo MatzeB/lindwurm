@@ -18,7 +18,7 @@ use super::features::{FeatureFMA, FeaturePOPCNT, FeatureSSE41};
 use super::policy::X86Policy;
 use crate::isel::expand::{
     expand_abs_difference, expand_byte_funnel_shift, expand_fmuladd, expand_integer_intrinsic, expand_minmax,
-    expand_deposit_extract, expand_odd_bitreverse, expand_three_way_compare,
+    expand_deposit_extract, expand_is_fpclass, expand_odd_bitreverse, expand_three_way_compare,
 };
 use crate::isel::constant_expr::{operand_const, parse_constant_expr};
 use crate::isel::generic_rewrite::{GepIndex, decompose_indices};
@@ -1073,6 +1073,7 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         RewriteRule::new(expansion_rule(expand_abs_difference)).on_callee_prefixes(&["llvm.abs."]),
         RewriteRule::new(expansion_rule(expand_three_way_compare)).on_callee_prefixes(&["llvm.scmp.", "llvm.ucmp."]),
         RewriteRule::new(expansion_rule(expand_byte_funnel_shift)).on_callees(&["llvm.fshl.i8", "llvm.fshr.i8"]),
+        RewriteRule::new(expansion_rule(expand_is_fpclass)).on_callees(&["llvm.is.fpclass.f32", "llvm.is.fpclass.f64"]),
         rule_lower_i128_runtime(),
         rule_lower_float_helpers(),
         RewriteRule::new(|cx, op| lower_type_id(cx, op)).on_callee_prefixes(&["llvm.eh.typeid.for"]),
