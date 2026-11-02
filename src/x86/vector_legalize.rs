@@ -484,12 +484,24 @@ fn expand_vector_operations(cx: &mut RewriteContext<'_, ()>, features: &Features
     let all = |cx: &RewriteContext<'_, ()>| -> Vec<OperationId> {
         cx.blocks().into_iter().flat_map(|b| cx.context.block(b).operations().to_vec()).collect()
     };
+    let policy = X86VectorLegalization { features: features.clone(), policy: X86VectorPolicy::default() };
+    changed |= super::vector_saturation::form_saturating_arithmetic(cx, &policy);
     for operation in all(cx) {
         if cx.context.is_live(operation)
             && cx.callee_name(operation).is_some_and(|n| n.starts_with("llvm.vector.reduce."))
             && shuffle_reduction_expands(cx, operation, features)
         {
             let replacement = shuffle_reduction(cx, operation);
+            replace_pure(cx.context, operation, &Arg::Op(replacement));
+            changed = true;
+        }
+    }
+    for operation in all(cx) {
+        if cx.context.is_live(operation)
+            && super::vector_actions::saturating_kind(cx, operation).is_some()
+            && policy.expanded_saturation(cx, operation)
+        {
+            let replacement = super::vector_saturation::expand_saturating_arithmetic(cx, operation, &policy);
             replace_pure(cx.context, operation, &Arg::Op(replacement));
             changed = true;
         }

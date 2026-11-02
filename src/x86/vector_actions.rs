@@ -59,7 +59,7 @@ pub fn saturating_kind(cx: &RewriteContext<'_, ()>, operation: OperationId) -> O
     (name == format!("llvm.{kind}.sat.v{count}i{bits}")).then_some(*kind)
 }
 
-fn saturation_opcode(kind: &str, width: u32) -> bool {
+pub(super) fn saturation_opcode(kind: &str, width: u32) -> bool {
     [8, 16].contains(&width) && ["sadd.sat", "uadd.sat", "ssub.sat", "usub.sat"].contains(&kind)
 }
 
@@ -291,7 +291,7 @@ impl X86VectorLegalization {
             && expands_minmax(&kind, bits, &self.features)
     }
 
-    fn expanded_saturation(&self, cx: &RewriteContext<'_, ()>, operation: OperationId) -> bool {
+    pub(super) fn expanded_saturation(&self, cx: &RewriteContext<'_, ()>, operation: OperationId) -> bool {
         let Some(kind) = saturating_kind(cx, operation) else { return false };
         let Some((lanes, bits)) = call_return(cx, operation).as_ref().and_then(int_vector) else { return false };
         u64::from(bits) * lanes >= 32 && expands_saturation(&format!("{kind}.sat"), bits, &self.features)
