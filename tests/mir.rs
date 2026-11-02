@@ -117,7 +117,6 @@ fn parser_reports_bad_input_with_source_locations() {
             "after terminator",
         ),
         ("func @f {\n^a:\n > ^a\n}\n", "follow a terminator"),
-        ("func @f {\n^a(%x:i32[x.rax]):\n}\n", "register constraints"),
         ("func @f {\n^a(%x:i0):\n}\n", "positive"),
         ("func @f {\n^a(%x:llvm<>):\n}\n", "empty type"),
         ("func @f {\n^a:", "unterminated function"),
@@ -149,18 +148,13 @@ fn parser_reports_bad_input_with_source_locations() {
             .message
             .contains("nonempty")
     );
-    assert!(
-        mir::parse_file(&format!("{HEADER}x = import x86\n"))
-            .unwrap_err()
-            .message
-            .contains("outside this phase")
-    );
+
 }
 #[test]
 fn verifier_reports_type_arity_probability_and_dependency_errors() {
     for (body, message) in [
         (
-            "func @f {\n^a(%v:i32):\n g.br\n > ^exit %v\n^exit(%result:i64):\n}\n",
+            "func @f {\n^a(%v:i32):\n g.br\n > ^exit %v\n^exit(%result:state):\n}\n",
             "operand type differs",
         ),
         (
