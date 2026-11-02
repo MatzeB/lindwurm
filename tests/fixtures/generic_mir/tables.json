@@ -1,0 +1,2936 @@
+{
+ "operations": [
+  {
+   "constant": "I_Alloca",
+   "name": "alloca",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "AllocaProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_Return",
+   "name": "return",
+   "namespace": "generic",
+   "traits": [
+    "TERMINATOR"
+   ],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_Unreachable",
+   "name": "unreachable",
+   "namespace": "generic",
+   "traits": [
+    "TERMINATOR"
+   ],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_Br",
+   "name": "br",
+   "namespace": "generic",
+   "traits": [
+    "TERMINATOR"
+   ],
+   "properties_type": "BranchProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_Switch",
+   "name": "switch",
+   "namespace": "generic",
+   "traits": [
+    "TERMINATOR"
+   ],
+   "properties_type": "BranchProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_JumpTable",
+   "name": "jump_table",
+   "namespace": "generic",
+   "traits": [
+    "TERMINATOR",
+    "jump_table_dispatch"
+   ],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_BitTest",
+   "name": "bit_test",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_BSwap",
+   "name": "bswap",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_Load",
+   "name": "load",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "LoadProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_Gather",
+   "name": "gather",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "GatherProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_Store",
+   "name": "store",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "StoreProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_AtomicCmpXchg",
+   "name": "atomic_cmp_xchg",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "AtomicCmpXchgProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_AtomicRMW",
+   "name": "atomic_rmw",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "AtomicRMWProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_Fence",
+   "name": "fence",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "FenceProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_DbgRecord",
+   "name": "dbg_record",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "DbgRecordProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_Call",
+   "name": "call",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "CallProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_BuiltinCall",
+   "name": "builtin_call",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "BuiltinCallProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_InlineAsmCall",
+   "name": "inline_asm_call",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "InlineAsmCallProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_BuiltinCallBr",
+   "name": "builtin_call_br",
+   "namespace": "generic",
+   "traits": [
+    "TERMINATOR"
+   ],
+   "properties_type": "BuiltinCallProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_InlineAsmCallBr",
+   "name": "inline_asm_call_br",
+   "namespace": "generic",
+   "traits": [
+    "TERMINATOR"
+   ],
+   "properties_type": "InlineAsmCallProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_Invoke",
+   "name": "invoke",
+   "namespace": "generic",
+   "traits": [
+    "TERMINATOR"
+   ],
+   "properties_type": "CallProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_LandingPad",
+   "name": "landing_pad",
+   "namespace": "generic",
+   "traits": [
+    "KEEP"
+   ],
+   "properties_type": "LandingPadProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_Resume",
+   "name": "resume",
+   "namespace": "generic",
+   "traits": [
+    "TERMINATOR"
+   ],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_IndirectBr",
+   "name": "indirect_br",
+   "namespace": "generic",
+   "traits": [
+    "TERMINATOR",
+    "block_address_branch"
+   ],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_CatchSwitch",
+   "name": "catch_switch",
+   "namespace": "generic",
+   "traits": [
+    "TERMINATOR"
+   ],
+   "properties_type": "CatchSwitchProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_CatchPad",
+   "name": "catch_pad",
+   "namespace": "generic",
+   "traits": [
+    "KEEP"
+   ],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_CleanupPad",
+   "name": "cleanup_pad",
+   "namespace": "generic",
+   "traits": [
+    "KEEP"
+   ],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_CatchRet",
+   "name": "catch_ret",
+   "namespace": "generic",
+   "traits": [
+    "TERMINATOR"
+   ],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_CleanupRet",
+   "name": "cleanup_ret",
+   "namespace": "generic",
+   "traits": [
+    "TERMINATOR"
+   ],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_GetElementPtr",
+   "name": "gep",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "GetElementPtrProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_PtrAdd",
+   "name": "ptr_add",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_ExtractElement",
+   "name": "extract_element",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_InsertElement",
+   "name": "insert_element",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_ShuffleVector",
+   "name": "shuffle_vector",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_Select",
+   "name": "select",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "SelectProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_ICmp",
+   "name": "icmp",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "CompareProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_FCmp",
+   "name": "fcmp",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "CompareProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_FNeg",
+   "name": "fneg",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "FNegProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_Freeze",
+   "name": "freeze",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_VAArg",
+   "name": "va_arg",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_ExtractValue",
+   "name": "extract_value",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "IndicesProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_InsertValue",
+   "name": "insert_value",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "IndicesProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_JoinIntegers",
+   "name": "join_integers",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_ExtractInteger",
+   "name": "extract_integer",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "IndicesProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_UMulHigh",
+   "name": "umul_high",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_AddCarry",
+   "name": "add_carry",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_SubBorrow",
+   "name": "sub_borrow",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_Trunc",
+   "name": "trunc",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "CastProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_SExt",
+   "name": "sext",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "CastProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_ZExt",
+   "name": "zext",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "CastProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_ZExtInReg",
+   "name": "zext_in_reg",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "CastProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_SExtInReg",
+   "name": "sext_in_reg",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "CastProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_FPTrunc",
+   "name": "fptrunc",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "CastProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_FPExt",
+   "name": "fpext",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "CastProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_UIToFP",
+   "name": "uitofp",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "CastProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_SIToFP",
+   "name": "sitofp",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "CastProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_FPToUI",
+   "name": "fptoui",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "CastProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_FPToSI",
+   "name": "fptosi",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "CastProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_IntToPtr",
+   "name": "inttoptr",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "CastProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_PtrToInt",
+   "name": "ptrtoint",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "CastProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_PtrToAddr",
+   "name": "ptrtoaddr",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "CastProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_BitCast",
+   "name": "bitcast",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "CastProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_AddrSpaceCast",
+   "name": "addr_space_cast",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "CastProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_Add",
+   "name": "add",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "BinOpProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_Sub",
+   "name": "sub",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "BinOpProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_FAdd",
+   "name": "fadd",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "BinOpProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_FSub",
+   "name": "fsub",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "BinOpProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_Mul",
+   "name": "mul",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "BinOpProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_FMul",
+   "name": "fmul",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "BinOpProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_UDiv",
+   "name": "udiv",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "BinOpProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_SDiv",
+   "name": "sdiv",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "BinOpProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_FDiv",
+   "name": "fdiv",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "BinOpProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_URem",
+   "name": "urem",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "BinOpProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_SRem",
+   "name": "srem",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "BinOpProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_FRem",
+   "name": "frem",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "BinOpProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_Shl",
+   "name": "shl",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "BinOpProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_LShr",
+   "name": "lshr",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "BinOpProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_AShr",
+   "name": "ashr",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "BinOpProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_And",
+   "name": "and",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "BinOpProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_Or",
+   "name": "or",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "BinOpProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_Xor",
+   "name": "xor",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "BinOpProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_UndefValue",
+   "name": "undef",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_PoisonValue",
+   "name": "poison",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_IConst",
+   "name": "iconst",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "IConstProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_FConst",
+   "name": "fconst",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "FConstProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_Constant",
+   "name": "constant",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "LLVMSourceProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_Global",
+   "name": "global",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "LLVMSourceProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_ThreadLocal",
+   "name": "thread_local",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "LLVMSourceProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "I_MetadataAsValue",
+   "name": "metadata_as_value",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "LLVMSourceProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "ARBITRARY",
+   "name": "arbitrary",
+   "namespace": "generic",
+   "traits": [
+    "KEEP",
+    "MI_OPERATION",
+    "unscheduled"
+   ],
+   "properties_type": "ArbitraryProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
+   "constant": "STATE_JOIN",
+   "name": "state_join",
+   "namespace": "generic",
+   "traits": [
+    "MI_OPERATION",
+    "no_code"
+   ],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": [
+    {
+     "kind": "WriteState",
+     "name": null,
+     "result_index": 0
+    }
+   ]
+  },
+  {
+   "constant": "LOOP_INFINITE",
+   "name": "loop_infinite",
+   "namespace": "generic",
+   "traits": [
+    "MI_OPERATION",
+    "TERMINATOR"
+   ],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "ALWAYS",
+   "operands_results": []
+  },
+  {
+   "constant": "FRAME_SETUP",
+   "name": "frame_setup",
+   "namespace": "generic",
+   "traits": [
+    "KEEP",
+    "MI_OPERATION",
+    "unscheduled"
+   ],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": [
+    {
+     "kind": "ReadState",
+     "name": null,
+     "operand_index": 0
+    },
+    {
+     "kind": "WriteState",
+     "name": null,
+     "result_index": 0
+    }
+   ]
+  }
+ ],
+ "properties": [
+  {
+   "name": "IConstProperties",
+   "bases": [
+    "MIOperationProperties"
+   ],
+   "fields": [
+    {
+     "name": "operand_constraints",
+     "type": "list[OperandConstraintType | None]",
+     "init": false,
+     "kw_only": false,
+     "default": {
+      "factory": []
+     }
+    },
+    {
+     "name": "value",
+     "type": "int",
+     "init": true,
+     "kw_only": false,
+     "default": {
+      "missing": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "FConstProperties",
+   "bases": [
+    "MIOperationProperties"
+   ],
+   "fields": [
+    {
+     "name": "operand_constraints",
+     "type": "list[OperandConstraintType | None]",
+     "init": false,
+     "kw_only": false,
+     "default": {
+      "factory": []
+     }
+    },
+    {
+     "name": "bits",
+     "type": "int",
+     "init": true,
+     "kw_only": false,
+     "default": {
+      "missing": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "LLVMSourceProperties",
+   "bases": [
+    "MIOperationProperties"
+   ],
+   "fields": [
+    {
+     "name": "operand_constraints",
+     "type": "list[OperandConstraintType | None]",
+     "init": false,
+     "kw_only": false,
+     "default": {
+      "factory": []
+     }
+    },
+    {
+     "name": "value",
+     "type": "LLVMValue",
+     "init": true,
+     "kw_only": false,
+     "default": {
+      "missing": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "DbgRecordProperties",
+   "bases": [
+    "MIOperationProperties"
+   ],
+   "fields": [
+    {
+     "name": "operand_constraints",
+     "type": "list[OperandConstraintType | None]",
+     "init": false,
+     "kw_only": false,
+     "default": {
+      "factory": []
+     }
+    },
+    {
+     "name": "kind",
+     "type": "str",
+     "init": true,
+     "kw_only": false,
+     "default": {
+      "missing": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "CastProperties",
+   "bases": [
+    "MIOperationProperties"
+   ],
+   "fields": [
+    {
+     "name": "operand_constraints",
+     "type": "list[OperandConstraintType | None]",
+     "init": false,
+     "kw_only": false,
+     "default": {
+      "factory": []
+     }
+    },
+    {
+     "name": "flags",
+     "type": "int",
+     "init": true,
+     "kw_only": false,
+     "default": 0
+    },
+    {
+     "name": "operation_bits",
+     "type": "int | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
+    },
+    {
+     "name": "nonnull",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    },
+    {
+     "name": "range",
+     "type": "tuple[int, ...] | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
+    },
+    {
+     "name": "unpredictable",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    }
+   ]
+  },
+  {
+   "name": "BinOpProperties",
+   "bases": [
+    "MIOperationProperties"
+   ],
+   "fields": [
+    {
+     "name": "operand_constraints",
+     "type": "list[OperandConstraintType | None]",
+     "init": false,
+     "kw_only": false,
+     "default": {
+      "factory": []
+     }
+    },
+    {
+     "name": "flags",
+     "type": "int",
+     "init": true,
+     "kw_only": false,
+     "default": 0
+    },
+    {
+     "name": "operation_bits",
+     "type": "int | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
+    },
+    {
+     "name": "nonnull",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    },
+    {
+     "name": "range",
+     "type": "tuple[int, ...] | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
+    },
+    {
+     "name": "unpredictable",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    }
+   ]
+  },
+  {
+   "name": "CompareProperties",
+   "bases": [
+    "MIOperationProperties"
+   ],
+   "fields": [
+    {
+     "name": "operand_constraints",
+     "type": "list[OperandConstraintType | None]",
+     "init": false,
+     "kw_only": false,
+     "default": {
+      "factory": []
+     }
+    },
+    {
+     "name": "pred",
+     "type": "Predicate",
+     "init": true,
+     "kw_only": false,
+     "default": {
+      "missing": true
+     }
+    },
+    {
+     "name": "flags",
+     "type": "int",
+     "init": true,
+     "kw_only": false,
+     "default": 0
+    },
+    {
+     "name": "operation_bits",
+     "type": "int | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
+    },
+    {
+     "name": "nonnull",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    },
+    {
+     "name": "range",
+     "type": "tuple[int, ...] | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
+    },
+    {
+     "name": "unpredictable",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    }
+   ]
+  },
+  {
+   "name": "SelectProperties",
+   "bases": [
+    "MIOperationProperties"
+   ],
+   "fields": [
+    {
+     "name": "operand_constraints",
+     "type": "list[OperandConstraintType | None]",
+     "init": false,
+     "kw_only": false,
+     "default": {
+      "factory": []
+     }
+    },
+    {
+     "name": "flags",
+     "type": "int",
+     "init": true,
+     "kw_only": false,
+     "default": 0
+    },
+    {
+     "name": "probabilities",
+     "type": "tuple[int, ...] | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
+    },
+    {
+     "name": "unpredictable",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    }
+   ]
+  },
+  {
+   "name": "FNegProperties",
+   "bases": [
+    "MIOperationProperties"
+   ],
+   "fields": [
+    {
+     "name": "operand_constraints",
+     "type": "list[OperandConstraintType | None]",
+     "init": false,
+     "kw_only": false,
+     "default": {
+      "factory": []
+     }
+    },
+    {
+     "name": "flags",
+     "type": "int",
+     "init": true,
+     "kw_only": false,
+     "default": 0
+    }
+   ]
+  },
+  {
+   "name": "BranchProperties",
+   "bases": [
+    "MIOperationProperties"
+   ],
+   "fields": [
+    {
+     "name": "operand_constraints",
+     "type": "list[OperandConstraintType | None]",
+     "init": false,
+     "kw_only": false,
+     "default": {
+      "factory": []
+     }
+    },
+    {
+     "name": "unpredictable",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    }
+   ]
+  },
+  {
+   "name": "IndicesProperties",
+   "bases": [
+    "MIOperationProperties"
+   ],
+   "fields": [
+    {
+     "name": "operand_constraints",
+     "type": "list[OperandConstraintType | None]",
+     "init": false,
+     "kw_only": false,
+     "default": {
+      "factory": []
+     }
+    },
+    {
+     "name": "indices",
+     "type": "tuple[int, ...]",
+     "init": true,
+     "kw_only": false,
+     "default": {
+      "missing": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "LandingPadProperties",
+   "bases": [
+    "MIOperationProperties"
+   ],
+   "fields": [
+    {
+     "name": "operand_constraints",
+     "type": "list[OperandConstraintType | None]",
+     "init": false,
+     "kw_only": false,
+     "default": {
+      "factory": []
+     }
+    },
+    {
+     "name": "clauses",
+     "type": "tuple[LandingPadClause, ...]",
+     "init": true,
+     "kw_only": false,
+     "default": {
+      "missing": true
+     }
+    },
+    {
+     "name": "cleanup",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    }
+   ]
+  },
+  {
+   "name": "CatchSwitchProperties",
+   "bases": [
+    "MIOperationProperties"
+   ],
+   "fields": [
+    {
+     "name": "operand_constraints",
+     "type": "list[OperandConstraintType | None]",
+     "init": false,
+     "kw_only": false,
+     "default": {
+      "factory": []
+     }
+    },
+    {
+     "name": "unwinds_to_caller",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    }
+   ]
+  },
+  {
+   "name": "GetElementPtrProperties",
+   "bases": [
+    "MIOperationProperties"
+   ],
+   "fields": [
+    {
+     "name": "operand_constraints",
+     "type": "list[OperandConstraintType | None]",
+     "init": false,
+     "kw_only": false,
+     "default": {
+      "factory": []
+     }
+    },
+    {
+     "name": "source_element_type",
+     "type": "LLVMType",
+     "init": true,
+     "kw_only": false,
+     "default": {
+      "missing": true
+     }
+    },
+    {
+     "name": "inbounds",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    },
+    {
+     "name": "nusw",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    },
+    {
+     "name": "nuw",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    }
+   ]
+  },
+  {
+   "name": "AllocaProperties",
+   "bases": [
+    "MIOperationProperties"
+   ],
+   "fields": [
+    {
+     "name": "operand_constraints",
+     "type": "list[OperandConstraintType | None]",
+     "init": false,
+     "kw_only": false,
+     "default": {
+      "factory": []
+     }
+    },
+    {
+     "name": "allocated_type",
+     "type": "LLVMType",
+     "init": true,
+     "kw_only": false,
+     "default": {
+      "missing": true
+     }
+    },
+    {
+     "name": "align",
+     "type": "int",
+     "init": true,
+     "kw_only": false,
+     "default": 0
+    },
+    {
+     "name": "inalloca",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    },
+    {
+     "name": "swifterror",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    },
+    {
+     "name": "dynamic_size_lowered",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    }
+   ]
+  },
+  {
+   "name": "MemoryAccessProperties",
+   "bases": [
+    "MIOperationProperties"
+   ],
+   "fields": [
+    {
+     "name": "operand_constraints",
+     "type": "list[OperandConstraintType | None]",
+     "init": false,
+     "kw_only": false,
+     "default": {
+      "factory": []
+     }
+    },
+    {
+     "name": "align",
+     "type": "int",
+     "init": true,
+     "kw_only": false,
+     "default": 0
+    },
+    {
+     "name": "volatile",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    },
+    {
+     "name": "ordering",
+     "type": "AtomicOrdering | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
+    },
+    {
+     "name": "sync_scope",
+     "type": "bytes | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
+    },
+    {
+     "name": "memory_bits",
+     "type": "int | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
+    }
+   ]
+  },
+  {
+   "name": "LoadProperties",
+   "bases": [
+    "MemoryAccessProperties"
+   ],
+   "fields": [
+    {
+     "name": "operand_constraints",
+     "type": "list[OperandConstraintType | None]",
+     "init": false,
+     "kw_only": false,
+     "default": {
+      "factory": []
+     }
+    },
+    {
+     "name": "align",
+     "type": "int",
+     "init": true,
+     "kw_only": false,
+     "default": 0
+    },
+    {
+     "name": "volatile",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    },
+    {
+     "name": "ordering",
+     "type": "AtomicOrdering | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
+    },
+    {
+     "name": "sync_scope",
+     "type": "bytes | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
+    },
+    {
+     "name": "memory_bits",
+     "type": "int | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
+    },
+    {
+     "name": "elementwise",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    },
+    {
+     "name": "nonnull",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    },
+    {
+     "name": "range",
+     "type": "tuple[int, ...] | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
+    },
+    {
+     "name": "unpredictable",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    }
+   ]
+  },
+  {
+   "name": "StoreProperties",
+   "bases": [
+    "MemoryAccessProperties"
+   ],
+   "fields": [
+    {
+     "name": "operand_constraints",
+     "type": "list[OperandConstraintType | None]",
+     "init": false,
+     "kw_only": false,
+     "default": {
+      "factory": []
+     }
+    },
+    {
+     "name": "align",
+     "type": "int",
+     "init": true,
+     "kw_only": false,
+     "default": 0
+    },
+    {
+     "name": "volatile",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    },
+    {
+     "name": "ordering",
+     "type": "AtomicOrdering | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
+    },
+    {
+     "name": "sync_scope",
+     "type": "bytes | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
+    },
+    {
+     "name": "memory_bits",
+     "type": "int | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
+    }
+   ]
+  },
+  {
+   "name": "GatherProperties",
+   "bases": [
+    "MIOperationProperties"
+   ],
+   "fields": [
+    {
+     "name": "operand_constraints",
+     "type": "list[OperandConstraintType | None]",
+     "init": false,
+     "kw_only": false,
+     "default": {
+      "factory": []
+     }
+    },
+    {
+     "name": "scale",
+     "type": "int",
+     "init": true,
+     "kw_only": false,
+     "default": {
+      "missing": true
+     }
+    },
+    {
+     "name": "align",
+     "type": "int",
+     "init": true,
+     "kw_only": false,
+     "default": 0
+    }
+   ]
+  },
+  {
+   "name": "AtomicAccessProperties",
+   "bases": [
+    "MIOperationProperties"
+   ],
+   "fields": [
+    {
+     "name": "operand_constraints",
+     "type": "list[OperandConstraintType | None]",
+     "init": false,
+     "kw_only": false,
+     "default": {
+      "factory": []
+     }
+    },
+    {
+     "name": "align",
+     "type": "int",
+     "init": true,
+     "kw_only": true,
+     "default": 0
+    },
+    {
+     "name": "volatile",
+     "type": "bool",
+     "init": true,
+     "kw_only": true,
+     "default": false
+    },
+    {
+     "name": "sync_scope",
+     "type": "bytes | None",
+     "init": true,
+     "kw_only": true,
+     "default": null
+    }
+   ]
+  },
+  {
+   "name": "AtomicCmpXchgProperties",
+   "bases": [
+    "AtomicAccessProperties"
+   ],
+   "fields": [
+    {
+     "name": "operand_constraints",
+     "type": "list[OperandConstraintType | None]",
+     "init": false,
+     "kw_only": false,
+     "default": {
+      "factory": []
+     }
+    },
+    {
+     "name": "align",
+     "type": "int",
+     "init": true,
+     "kw_only": true,
+     "default": 0
+    },
+    {
+     "name": "volatile",
+     "type": "bool",
+     "init": true,
+     "kw_only": true,
+     "default": false
+    },
+    {
+     "name": "sync_scope",
+     "type": "bytes | None",
+     "init": true,
+     "kw_only": true,
+     "default": null
+    },
+    {
+     "name": "success_ordering",
+     "type": "AtomicOrdering",
+     "init": true,
+     "kw_only": false,
+     "default": {
+      "missing": true
+     }
+    },
+    {
+     "name": "failure_ordering",
+     "type": "AtomicOrdering",
+     "init": true,
+     "kw_only": false,
+     "default": {
+      "missing": true
+     }
+    },
+    {
+     "name": "weak",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    }
+   ]
+  },
+  {
+   "name": "AtomicRMWProperties",
+   "bases": [
+    "AtomicAccessProperties"
+   ],
+   "fields": [
+    {
+     "name": "operand_constraints",
+     "type": "list[OperandConstraintType | None]",
+     "init": false,
+     "kw_only": false,
+     "default": {
+      "factory": []
+     }
+    },
+    {
+     "name": "align",
+     "type": "int",
+     "init": true,
+     "kw_only": true,
+     "default": 0
+    },
+    {
+     "name": "volatile",
+     "type": "bool",
+     "init": true,
+     "kw_only": true,
+     "default": false
+    },
+    {
+     "name": "sync_scope",
+     "type": "bytes | None",
+     "init": true,
+     "kw_only": true,
+     "default": null
+    },
+    {
+     "name": "operation",
+     "type": "str",
+     "init": true,
+     "kw_only": false,
+     "default": {
+      "missing": true
+     }
+    },
+    {
+     "name": "ordering",
+     "type": "AtomicOrdering",
+     "init": true,
+     "kw_only": false,
+     "default": {
+      "missing": true
+     }
+    },
+    {
+     "name": "elementwise",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    }
+   ]
+  },
+  {
+   "name": "FenceProperties",
+   "bases": [
+    "MIOperationProperties"
+   ],
+   "fields": [
+    {
+     "name": "operand_constraints",
+     "type": "list[OperandConstraintType | None]",
+     "init": false,
+     "kw_only": false,
+     "default": {
+      "factory": []
+     }
+    },
+    {
+     "name": "ordering",
+     "type": "AtomicOrdering",
+     "init": true,
+     "kw_only": false,
+     "default": {
+      "missing": true
+     }
+    },
+    {
+     "name": "sync_scope",
+     "type": "bytes | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
+    }
+   ]
+  },
+  {
+   "name": "CallProperties",
+   "bases": [
+    "MIOperationProperties"
+   ],
+   "fields": [
+    {
+     "name": "operand_constraints",
+     "type": "list[OperandConstraintType | None]",
+     "init": false,
+     "kw_only": false,
+     "default": {
+      "factory": []
+     }
+    },
+    {
+     "name": "function_type",
+     "type": "FunctionType",
+     "init": true,
+     "kw_only": true,
+     "default": {
+      "missing": true
+     }
+    },
+    {
+     "name": "num_arguments",
+     "type": "int",
+     "init": true,
+     "kw_only": false,
+     "default": -1
+    },
+    {
+     "name": "calling_convention",
+     "type": "int",
+     "init": true,
+     "kw_only": false,
+     "default": 0
+    },
+    {
+     "name": "tail_kind",
+     "type": "TailCallKind",
+     "init": true,
+     "kw_only": false,
+     "default": {
+      "enum": "TailCallKind",
+      "member": "NONE"
+     }
+    },
+    {
+     "name": "flags",
+     "type": "int",
+     "init": true,
+     "kw_only": false,
+     "default": 0
+    },
+    {
+     "name": "attributes",
+     "type": "tuple[Attribute, ...]",
+     "init": true,
+     "kw_only": false,
+     "default": []
+    },
+    {
+     "name": "argument_attributes",
+     "type": "tuple[tuple[Attribute, ...], ...]",
+     "init": true,
+     "kw_only": false,
+     "default": []
+    },
+    {
+     "name": "return_attributes",
+     "type": "tuple[Attribute, ...]",
+     "init": true,
+     "kw_only": false,
+     "default": []
+    },
+    {
+     "name": "callee_return_attributes",
+     "type": "tuple[Attribute, ...]",
+     "init": true,
+     "kw_only": false,
+     "default": []
+    },
+    {
+     "name": "callee_argument_attributes",
+     "type": "tuple[tuple[Attribute, ...], ...]",
+     "init": true,
+     "kw_only": false,
+     "default": []
+    },
+    {
+     "name": "bundles",
+     "type": "tuple[OperandBundle, ...]",
+     "init": true,
+     "kw_only": false,
+     "default": []
+    },
+    {
+     "name": "forwards_variadic_arguments",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    },
+    {
+     "name": "runtime_call",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    },
+    {
+     "name": "nonnull",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    },
+    {
+     "name": "range",
+     "type": "tuple[int, ...] | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
+    },
+    {
+     "name": "unpredictable",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    }
+   ]
+  },
+  {
+   "name": "BuiltinCallProperties",
+   "bases": [
+    "CallProperties"
+   ],
+   "fields": [
+    {
+     "name": "operand_constraints",
+     "type": "list[OperandConstraintType | None]",
+     "init": false,
+     "kw_only": false,
+     "default": {
+      "factory": []
+     }
+    },
+    {
+     "name": "function_type",
+     "type": "FunctionType",
+     "init": true,
+     "kw_only": true,
+     "default": {
+      "missing": true
+     }
+    },
+    {
+     "name": "num_arguments",
+     "type": "int",
+     "init": true,
+     "kw_only": false,
+     "default": -1
+    },
+    {
+     "name": "calling_convention",
+     "type": "int",
+     "init": true,
+     "kw_only": false,
+     "default": 0
+    },
+    {
+     "name": "tail_kind",
+     "type": "TailCallKind",
+     "init": true,
+     "kw_only": false,
+     "default": {
+      "enum": "TailCallKind",
+      "member": "NONE"
+     }
+    },
+    {
+     "name": "flags",
+     "type": "int",
+     "init": true,
+     "kw_only": false,
+     "default": 0
+    },
+    {
+     "name": "attributes",
+     "type": "tuple[Attribute, ...]",
+     "init": true,
+     "kw_only": false,
+     "default": []
+    },
+    {
+     "name": "argument_attributes",
+     "type": "tuple[tuple[Attribute, ...], ...]",
+     "init": true,
+     "kw_only": false,
+     "default": []
+    },
+    {
+     "name": "return_attributes",
+     "type": "tuple[Attribute, ...]",
+     "init": true,
+     "kw_only": false,
+     "default": []
+    },
+    {
+     "name": "callee_return_attributes",
+     "type": "tuple[Attribute, ...]",
+     "init": true,
+     "kw_only": false,
+     "default": []
+    },
+    {
+     "name": "callee_argument_attributes",
+     "type": "tuple[tuple[Attribute, ...], ...]",
+     "init": true,
+     "kw_only": false,
+     "default": []
+    },
+    {
+     "name": "bundles",
+     "type": "tuple[OperandBundle, ...]",
+     "init": true,
+     "kw_only": false,
+     "default": []
+    },
+    {
+     "name": "forwards_variadic_arguments",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    },
+    {
+     "name": "runtime_call",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    },
+    {
+     "name": "nonnull",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    },
+    {
+     "name": "range",
+     "type": "tuple[int, ...] | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
+    },
+    {
+     "name": "unpredictable",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    },
+    {
+     "name": "callee_name",
+     "type": "str",
+     "init": true,
+     "kw_only": true,
+     "default": {
+      "missing": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "InlineAsmCallProperties",
+   "bases": [
+    "CallProperties"
+   ],
+   "fields": [
+    {
+     "name": "operand_constraints",
+     "type": "list[OperandConstraintType | None]",
+     "init": false,
+     "kw_only": false,
+     "default": {
+      "factory": []
+     }
+    },
+    {
+     "name": "function_type",
+     "type": "FunctionType",
+     "init": true,
+     "kw_only": true,
+     "default": {
+      "missing": true
+     }
+    },
+    {
+     "name": "num_arguments",
+     "type": "int",
+     "init": true,
+     "kw_only": false,
+     "default": -1
+    },
+    {
+     "name": "calling_convention",
+     "type": "int",
+     "init": true,
+     "kw_only": false,
+     "default": 0
+    },
+    {
+     "name": "tail_kind",
+     "type": "TailCallKind",
+     "init": true,
+     "kw_only": false,
+     "default": {
+      "enum": "TailCallKind",
+      "member": "NONE"
+     }
+    },
+    {
+     "name": "flags",
+     "type": "int",
+     "init": true,
+     "kw_only": false,
+     "default": 0
+    },
+    {
+     "name": "attributes",
+     "type": "tuple[Attribute, ...]",
+     "init": true,
+     "kw_only": false,
+     "default": []
+    },
+    {
+     "name": "argument_attributes",
+     "type": "tuple[tuple[Attribute, ...], ...]",
+     "init": true,
+     "kw_only": false,
+     "default": []
+    },
+    {
+     "name": "return_attributes",
+     "type": "tuple[Attribute, ...]",
+     "init": true,
+     "kw_only": false,
+     "default": []
+    },
+    {
+     "name": "callee_return_attributes",
+     "type": "tuple[Attribute, ...]",
+     "init": true,
+     "kw_only": false,
+     "default": []
+    },
+    {
+     "name": "callee_argument_attributes",
+     "type": "tuple[tuple[Attribute, ...], ...]",
+     "init": true,
+     "kw_only": false,
+     "default": []
+    },
+    {
+     "name": "bundles",
+     "type": "tuple[OperandBundle, ...]",
+     "init": true,
+     "kw_only": false,
+     "default": []
+    },
+    {
+     "name": "forwards_variadic_arguments",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    },
+    {
+     "name": "runtime_call",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    },
+    {
+     "name": "nonnull",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    },
+    {
+     "name": "range",
+     "type": "tuple[int, ...] | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
+    },
+    {
+     "name": "unpredictable",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    },
+    {
+     "name": "asm_string",
+     "type": "bytes",
+     "init": true,
+     "kw_only": true,
+     "default": {
+      "missing": true
+     }
+    },
+    {
+     "name": "constraints",
+     "type": "bytes",
+     "init": true,
+     "kw_only": true,
+     "default": {
+      "missing": true
+     }
+    },
+    {
+     "name": "side_effects",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    },
+    {
+     "name": "align_stack",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    },
+    {
+     "name": "intel_dialect",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    },
+    {
+     "name": "can_unwind",
+     "type": "bool",
+     "init": true,
+     "kw_only": false,
+     "default": false
+    }
+   ]
+  },
+  {
+   "name": "ArbitraryProperties",
+   "bases": [
+    "MIOperationProperties"
+   ],
+   "fields": [
+    {
+     "name": "operand_constraints",
+     "type": "list[OperandConstraintType | None]",
+     "init": false,
+     "kw_only": false,
+     "default": {
+      "factory": []
+     }
+    },
+    {
+     "name": "register_class",
+     "type": "RegisterClass | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
+    }
+   ]
+  }
+ ],
+ "binop_allowed_flags": {
+  "I_Add": 3,
+  "I_Sub": 3,
+  "I_FAdd": 8128,
+  "I_FSub": 8128,
+  "I_Mul": 3,
+  "I_FMul": 8128,
+  "I_UDiv": 4,
+  "I_SDiv": 4,
+  "I_FDiv": 8128,
+  "I_URem": 0,
+  "I_SRem": 0,
+  "I_FRem": 8128,
+  "I_Shl": 3,
+  "I_LShr": 4,
+  "I_AShr": 4,
+  "I_And": 0,
+  "I_Or": 8,
+  "I_Xor": 0
+ },
+ "compare_allowed_flags": {
+  "I_ICmp": 32,
+  "I_FCmp": 8128
+ },
+ "compare_predicates": {
+  "I_ICmp": [
+   "EQ",
+   "NE",
+   "SGE",
+   "SGT",
+   "SLE",
+   "SLT",
+   "UGE",
+   "UGT",
+   "ULE",
+   "ULT"
+  ],
+  "I_FCmp": [
+   "FCMP_FALSE",
+   "FCMP_TRUE",
+   "OEQ",
+   "OGE",
+   "OGT",
+   "OLE",
+   "OLT",
+   "ONE",
+   "ORD",
+   "UEQ",
+   "UGE",
+   "UGT",
+   "ULE",
+   "ULT",
+   "UNE",
+   "UNO"
+  ]
+ },
+ "select_allowed_flags": 8128,
+ "fneg_allowed_flags": 8128,
+ "flag_keywords": {
+  "1": "nsw",
+  "2": "nuw",
+  "4": "exact",
+  "8": "disjoint",
+  "16": "nneg",
+  "32": "samesign",
+  "64": "reassoc",
+  "128": "nnan",
+  "256": "ninf",
+  "512": "nsz",
+  "1024": "arcp",
+  "2048": "contract",
+  "4096": "afn",
+  "8192": "nonnull"
+ },
+ "default_attributes": {
+  "flags": 0,
+  "metadata": [],
+  "attributes": [],
+  "attribute_groups": [],
+  "align": 0,
+  "volatile": false,
+  "ordering": null,
+  "argument_attributes": [],
+  "callee_return_attributes": [],
+  "callee_argument_attributes": [],
+  "return_attributes": [],
+  "bundles": [],
+  "calling_convention": 0,
+  "tail_kind": {
+   "enum": "TailCallKind",
+   "member": "NONE"
+  },
+  "runtime_call": false
+ },
+ "default_global_attributes": {
+  "linkage": {
+   "enum": "Linkage",
+   "member": "EXTERNAL"
+  },
+  "visibility": {
+   "enum": "Visibility",
+   "member": "DEFAULT"
+  },
+  "dll_storage_class": {
+   "enum": "DLLStorageClass",
+   "member": "DEFAULT"
+  },
+  "dso_local": false,
+  "unnamed_addr": {
+   "enum": "UnnamedAddr",
+   "member": "NONE"
+  }
+ },
+ "special_calls": [
+  "I_BuiltinCall",
+  "I_BuiltinCallBr",
+  "I_InlineAsmCall",
+  "I_InlineAsmCallBr"
+ ],
+ "nonterminating_calls": [
+  "I_BuiltinCall",
+  "I_Call",
+  "I_InlineAsmCall"
+ ],
+ "symbols": [
+  {
+   "dialect": "generic",
+   "kind": "predicate",
+   "enum": "Predicate",
+   "unqualified": true,
+   "members": [
+    [
+     "EQ",
+     0
+    ],
+    [
+     "NE",
+     1
+    ],
+    [
+     "SLT",
+     2
+    ],
+    [
+     "SGT",
+     3
+    ],
+    [
+     "SLE",
+     4
+    ],
+    [
+     "SGE",
+     5
+    ],
+    [
+     "ULT",
+     6
+    ],
+    [
+     "UGT",
+     7
+    ],
+    [
+     "ULE",
+     8
+    ],
+    [
+     "UGE",
+     9
+    ],
+    [
+     "OEQ",
+     10
+    ],
+    [
+     "ONE",
+     11
+    ],
+    [
+     "OLT",
+     12
+    ],
+    [
+     "OGT",
+     13
+    ],
+    [
+     "OLE",
+     14
+    ],
+    [
+     "OGE",
+     15
+    ],
+    [
+     "ORD",
+     16
+    ],
+    [
+     "UNO",
+     17
+    ],
+    [
+     "UEQ",
+     18
+    ],
+    [
+     "UNE",
+     19
+    ],
+    [
+     "FCMP_TRUE",
+     20
+    ],
+    [
+     "FCMP_FALSE",
+     21
+    ]
+   ]
+  },
+  {
+   "dialect": "generic",
+   "kind": "ordering",
+   "enum": "AtomicOrdering",
+   "unqualified": false,
+   "members": [
+    [
+     "UNORDERED",
+     "unordered"
+    ],
+    [
+     "MONOTONIC",
+     "monotonic"
+    ],
+    [
+     "ACQUIRE",
+     "acquire"
+    ],
+    [
+     "RELEASE",
+     "release"
+    ],
+    [
+     "ACQUIRE_RELEASE",
+     "acq_rel"
+    ],
+    [
+     "SEQUENTIALLY_CONSISTENT",
+     "seq_cst"
+    ]
+   ]
+  },
+  {
+   "dialect": "generic",
+   "kind": "tail_call",
+   "enum": "TailCallKind",
+   "unqualified": false,
+   "members": [
+    [
+     "NONE",
+     ""
+    ],
+    [
+     "TAIL",
+     "tail"
+    ],
+    [
+     "MUSTTAIL",
+     "musttail"
+    ],
+    [
+     "NOTAIL",
+     "notail"
+    ]
+   ]
+  },
+  {
+   "dialect": "generic",
+   "kind": "landing_pad",
+   "enum": "LandingPadClause",
+   "unqualified": false,
+   "members": [
+    [
+     "CATCH",
+     "catch"
+    ],
+    [
+     "FILTER",
+     "filter"
+    ]
+   ]
+  },
+  {
+   "dialect": "generic",
+   "kind": "linkage",
+   "enum": "Linkage",
+   "unqualified": false,
+   "members": [
+    [
+     "PRIVATE",
+     1
+    ],
+    [
+     "INTERNAL",
+     2
+    ],
+    [
+     "WEAK_ANY",
+     3
+    ],
+    [
+     "WEAK_ODR",
+     4
+    ],
+    [
+     "LINKONCE_ANY",
+     5
+    ],
+    [
+     "LINKONCE_ODR",
+     6
+    ],
+    [
+     "AVAILABLE_EXTERNALLY",
+     7
+    ],
+    [
+     "APPENDING",
+     8
+    ],
+    [
+     "COMMON",
+     9
+    ],
+    [
+     "EXTERNAL_WEAK",
+     10
+    ],
+    [
+     "EXTERNAL",
+     11
+    ]
+   ]
+  },
+  {
+   "dialect": "generic",
+   "kind": "visibility",
+   "enum": "Visibility",
+   "unqualified": false,
+   "members": [
+    [
+     "DEFAULT",
+     0
+    ],
+    [
+     "HIDDEN",
+     1
+    ],
+    [
+     "PROTECTED",
+     2
+    ]
+   ]
+  },
+  {
+   "dialect": "generic",
+   "kind": "dll_storage",
+   "enum": "DLLStorageClass",
+   "unqualified": false,
+   "members": [
+    [
+     "DEFAULT",
+     0
+    ],
+    [
+     "DLLIMPORT",
+     1
+    ],
+    [
+     "DLLEXPORT",
+     2
+    ]
+   ]
+  },
+  {
+   "dialect": "generic",
+   "kind": "unnamed_addr",
+   "enum": "UnnamedAddr",
+   "unqualified": false,
+   "members": [
+    [
+     "NONE",
+     0
+    ],
+    [
+     "GLOBAL",
+     1
+    ],
+    [
+     "LOCAL",
+     2
+    ]
+   ]
+  },
+  {
+   "dialect": "generic",
+   "kind": "tls",
+   "enum": "ThreadLocalMode",
+   "unqualified": false,
+   "members": [
+    [
+     "GENERAL_DYNAMIC",
+     0
+    ],
+    [
+     "LOCAL_DYNAMIC",
+     1
+    ],
+    [
+     "INITIAL_EXEC",
+     2
+    ],
+    [
+     "LOCAL_EXEC",
+     3
+    ]
+   ]
+  },
+  {
+   "dialect": "x86",
+   "kind": "cc",
+   "enum": "CCODE",
+   "unqualified": true,
+   "members": [
+    [
+     "NEGATED",
+     1
+    ],
+    [
+     "OVERFLOW",
+     0
+    ],
+    [
+     "BELOW",
+     2
+    ],
+    [
+     "EQUAL",
+     4
+    ],
+    [
+     "BELOW_EQUAL",
+     6
+    ],
+    [
+     "SIGN",
+     8
+    ],
+    [
+     "PARITY",
+     10
+    ],
+    [
+     "LESS",
+     12
+    ],
+    [
+     "LESS_EQUAL",
+     14
+    ],
+    [
+     "ABOVE_EQUAL",
+     3
+    ],
+    [
+     "NOT_EQUAL",
+     5
+    ],
+    [
+     "ABOVE",
+     7
+    ],
+    [
+     "NOT_SIGN",
+     9
+    ],
+    [
+     "NOT_PARITY",
+     11
+    ],
+    [
+     "GREATER_EQUAL",
+     13
+    ],
+    [
+     "GREATER",
+     15
+    ],
+    [
+     "FLOAT",
+     16
+    ],
+    [
+     "FLOAT_PARITY",
+     32
+    ],
+    [
+     "FLOAT_UNORDERED_BELOW",
+     18
+    ],
+    [
+     "FLOAT_UNORDERED_BELOW_EQUAL",
+     22
+    ],
+    [
+     "FLOAT_UNORDERED_EQUAL",
+     20
+    ],
+    [
+     "FLOAT_UNORDERED",
+     26
+    ],
+    [
+     "FLOAT_ABOVE_EQUAL",
+     19
+    ],
+    [
+     "FLOAT_ABOVE",
+     23
+    ],
+    [
+     "FLOAT_ORDERED_NOT_EQUAL",
+     21
+    ],
+    [
+     "FLOAT_ORDERED",
+     27
+    ],
+    [
+     "FLOAT_BELOW",
+     50
+    ],
+    [
+     "FLOAT_BELOW_EQUAL",
+     54
+    ],
+    [
+     "FLOAT_EQUAL",
+     52
+    ],
+    [
+     "FLOAT_UNORDERED_ABOVE_EQUAL",
+     51
+    ],
+    [
+     "FLOAT_UNORDERED_ABOVE",
+     55
+    ],
+    [
+     "FLOAT_NOT_EQUAL",
+     53
+    ]
+   ]
+  },
+  {
+   "dialect": "x86",
+   "kind": "segment",
+   "enum": "Segment",
+   "unqualified": false,
+   "members": [
+    [
+     "FS",
+     "fs"
+    ],
+    [
+     "GS",
+     "gs"
+    ],
+    [
+     "SS",
+     "ss"
+    ]
+   ]
+  }
+ ],
+ "sources": {
+  "isel/generic_ops.py": "882ff85f5f74c8090cf0ba454bb83099ddee91facda1aa36b11465e67240306d",
+  "isel/generic_symbols.py": "68c9cdae871ba7a280ed35ee3a50f1190d56020d06f0c3b210ee111ceeede38f",
+  "mir/arbitrary.py": "5bbac45328e4fc13c46bef70de0d24d43410a80adedcbf1fdc6e8640304238b7",
+  "mir/state_join.py": "c7fbdfec2e8b61272ff01948a6090c833a23ab024130203e113c261e1d45b49c",
+  "mir/infinite_loops.py": "53c3acd65b28e9f7a26dc4670c4bf217f596020a538ec53a2f0cfe26c5d9f844",
+  "mir/mistack.py": "014b9e037a2e07f5087b2b01b4a4f167a1bee3e4590bef4af7d486b3a0ebb99d"
+ }
+}
