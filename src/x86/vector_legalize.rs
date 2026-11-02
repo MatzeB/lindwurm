@@ -29,6 +29,7 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
         }
     }
     changed |= expand_vector_operations(&mut cx, &policy.features);
+    convert_through_dwords(&mut cx);
     changed |= apply_rewrites(&rewrites_of(vec![rule_narrow_truncated_arithmetic()]), &mut cx, false)?;
     changed |= apply_rewrites(&rewrites_of(vec![rule_truncations_as_shuffles()]), &mut cx, false)?;
     changed |= lower_vector_masks(&mut cx, &target, &HashSet::new());
@@ -457,4 +458,37 @@ fn expand_vector_operations(cx: &mut RewriteContext<'_, ()>, features: &Features
         }
     }
     changed
+}
+
+/// Conversions between byte or word lanes and floating lanes through dword lanes, which
+/// `cvtdq2ps`/`cvtdq2pd` and `cvttps2dq`/`cvttpd2dq` convert, as LLVM's type legalization promotes
+/// them: `sitofp` of the sign extension, `uitofp` as `sitofp` of the zero extension, and
+/// `fptosi`/`fptoui` as `fptosi` to dwords and a truncation.
+fn convert_through_dwords(cx: &mut RewriteContext<'_, ()>) {
+    for block in cx.blocks() {
+        for operation in cx.context.block(block).operations().to_vec() {
+            let Some(name) = GenericOp::from_id(cx.context.opcode(operation)) else { continue };
+            if !matches!(name, GenericOp::Sitofp | GenericOp::Uitofp | GenericOp::Fptosi | GenericOp::Fptoui) {
+                continue;
+            }
+            let input = matchers::data_inputs(cx.context, operation)[0];
+            let (source, ty) = (cx.value_type(input), cx.value_type(cx.result(operation)));
+            let (LlvmType::Vector { .. }, LlvmType::Vector { count, .. }) = (&source, &ty) else { continue };
+            let integer = if matches!(name, GenericOp::Sitofp | GenericOp::Uitofp) { &source } else { &ty };
+            let LlvmType::Vector { element, .. } = integer else { continue };
+            if !matches!(**element, LlvmType::Integer(8 | 16)) {
+                continue;
+            }
+            let dwords = LlvmType::Vector { count: *count, scalable: false, element: Box::new(LlvmType::Integer(32)) };
+            let replacement = if matches!(name, GenericOp::Sitofp | GenericOp::Uitofp) {
+                let extension = if name == GenericOp::Sitofp { GenericOp::Sext } else { GenericOp::Zext };
+                let extension = cx.build(extension).before(operation).fresh().ty(&dwords).operand(input).emit().expect("extension");
+                cx.build(GenericOp::Sitofp).before(operation).fresh().ty(&ty).operand(extension).emit().expect("sitofp")
+            } else {
+                let converted = cx.build(GenericOp::Fptosi).before(operation).fresh().ty(&dwords).operand(input).emit().expect("fptosi");
+                cx.build(GenericOp::Trunc).before(operation).fresh().ty(&ty).operand(converted).emit().expect("trunc")
+            };
+            replace_pure(cx.context, operation, &Arg::Op(replacement));
+        }
+    }
 }
