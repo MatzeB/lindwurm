@@ -25,6 +25,10 @@ impl Selector<'_> {
             GenericOp::Undef | GenericOp::Poison | GenericOp::Arbitrary => {
                 self.select_undef(operation)
             }
+            GenericOp::Global => self.select_global(operation),
+            GenericOp::PtrAdd => self.select_ptr_add(operation),
+            GenericOp::Alloca => self.select_alloca_value(operation),
+            GenericOp::Load => self.select_load_value(operation),
             _ => Err(format!("No x86 value rewrite for g.{}", op.spelling())),
         }
     }
@@ -38,7 +42,31 @@ impl Selector<'_> {
         match op {
             GenericOp::Br => self.select_br(instruction),
             GenericOp::Return => self.select_return(instruction),
+            GenericOp::Alloca => self.select_alloca_state(instruction),
+            GenericOp::Load => self.select_load_state(instruction),
+            GenericOp::Store => self.select_store(instruction),
+            GenericOp::BuiltinCall => self.select_builtin_state(instruction),
             _ => Err(format!("No x86 state rewrite for g.{}", op.spelling())),
         }
+    }
+}
+
+/// Intrinsics LLVM's SelectionDAGBuilder discards: optimizer facts and markers without code.
+pub(super) fn is_discarded_intrinsic(name: &str) -> bool {
+    matches!(
+        name,
+        "llvm.assume" | "llvm.experimental.noalias.scope.decl" | "llvm.sideeffect" | "llvm.var.annotation"
+    ) || name.starts_with("llvm.var.annotation.")
+        || name.starts_with("llvm.invariant.end.")
+}
+
+impl Selector<'_> {
+    /// The state of an intrinsic call: the discarded ones pass the state on.
+    pub(super) fn select_builtin_state(&mut self, call: OperationId) -> Result<Selected> {
+        let name = crate::isel::rewrite::matchers::callee_name(self.cx, call).unwrap_or_default();
+        if is_discarded_intrinsic(&name) {
+            return self.builtin_state(call);
+        }
+        Err(format!("No x86 state rewrite for the intrinsic {name}"))
     }
 }

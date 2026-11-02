@@ -42,10 +42,10 @@ fn body(text: &str) -> Vec<&str> {
 #[test]
 fn arithmetic_has_widened_constraints_and_implicit_results() {
     let mut f = fixture();
-    let add = MachineBuilder::new(&mut f.module.context, ADD32rr, f.block)
+    let add = MachineBuilder::new(ADD32rr, f.block)
         .reg("src1", f.a)
         .reg("src2", f.b)
-        .build()
+        .build(&mut f.module.context)
         .unwrap();
     assert_eq!(add.results().map(|(n, _)| n).collect::<Vec<_>>(), ["dst", "eflags"]);
     let context = &f.module.context;
@@ -63,10 +63,10 @@ fn arithmetic_has_widened_constraints_and_implicit_results() {
 #[test]
 fn loads_take_state_and_address_registers() {
     let mut f = fixture();
-    let load = MachineBuilder::new(&mut f.module.context, MOV64rm, f.block)
+    let load = MachineBuilder::new(MOV64rm, f.block)
         .state(f.state)
         .address("src", Address::base(f.a, 0).index(f.b, 3))
-        .build()
+        .build(&mut f.module.context)
         .unwrap();
     assert!(load.state().is_some());
     let text = f.text();
@@ -76,15 +76,15 @@ fn loads_take_state_and_address_registers() {
 #[test]
 fn stores_immediates_and_offsets() {
     let mut f = fixture();
-    MachineBuilder::new(&mut f.module.context, MOV32mi, f.block)
+    MachineBuilder::new(MOV32mi, f.block)
         .state(f.state)
         .address("dst", Address::base(f.a, 8))
         .imm("src", -3)
-        .build()
+        .build(&mut f.module.context)
         .unwrap();
-    MachineBuilder::new(&mut f.module.context, MOV64ri, f.block)
+    MachineBuilder::new(MOV64ri, f.block)
         .imm("src", 18446744073709551615)
-        .build()
+        .build(&mut f.module.context)
         .unwrap();
     let text = f.text();
     let lines = body(&text);
@@ -95,15 +95,15 @@ fn stores_immediates_and_offsets() {
 #[test]
 fn conditions_symbols_and_frame_slots() {
     let mut f = fixture();
-    let compare = MachineBuilder::new(&mut f.module.context, CMP64rr, f.block)
+    let compare = MachineBuilder::new(CMP64rr, f.block)
         .reg("src1", f.a)
         .reg("src2", f.b)
-        .build()
+        .build(&mut f.module.context)
         .unwrap();
-    MachineBuilder::new(&mut f.module.context, SETCCr, f.block)
+    MachineBuilder::new(SETCCr, f.block)
         .reg("eflags", compare.result("eflags"))
         .cond("cond", CondCode::LESS)
-        .build()
+        .build(&mut f.module.context)
         .unwrap();
     f.module.functions[0].stack_objects.push(StackObject::new("slot", 8, 8));
     let slot = ConstantAddress {
@@ -111,19 +111,19 @@ fn conditions_symbols_and_frame_slots() {
         relocation: Relocation::StackAddress,
         target: AddressTarget::FrameSlot("slot".into()),
     };
-    MachineBuilder::new(&mut f.module.context, LEA64r, f.block)
+    MachineBuilder::new(LEA64r, f.block)
         .address("src", Address::constant(slot))
         .frame_state(f.state)
-        .build()
+        .build(&mut f.module.context)
         .unwrap();
     let symbol = ConstantAddress {
         offset: 4,
         relocation: Relocation::RipRel,
         target: AddressTarget::Symbol("table".into()),
     };
-    MachineBuilder::new(&mut f.module.context, LEA64r, f.block)
+    MachineBuilder::new(LEA64r, f.block)
         .address("src", Address::constant(symbol))
-        .build()
+        .build(&mut f.module.context)
         .unwrap();
     let text = f.text();
     assert!(text.contains("x.SETCCr [$x.less] %"), "{text}");
@@ -134,14 +134,14 @@ fn conditions_symbols_and_frame_slots() {
 #[test]
 fn placement_before_an_anchor() {
     let mut f = fixture();
-    let first = MachineBuilder::new(&mut f.module.context, MOV64rr, f.block)
+    let first = MachineBuilder::new(MOV64rr, f.block)
         .reg("src", f.a)
-        .build()
+        .build(&mut f.module.context)
         .unwrap();
-    MachineBuilder::new(&mut f.module.context, MOV64rr, f.block)
+    MachineBuilder::new(MOV64rr, f.block)
         .reg("src", f.b)
         .before(first.op)
-        .build()
+        .build(&mut f.module.context)
         .unwrap();
     let text = f.text();
     let lines = body(&text);
@@ -152,16 +152,16 @@ fn placement_before_an_anchor() {
 fn misuse_is_reported_and_builds_nothing() {
     let mut f = fixture();
     let before = f.module.context.block(f.block).operations().len();
-    let mut error = |builder: MachineBuilder| builder.build().unwrap_err();
     let context = &mut f.module.context;
+    let mut error = |builder: MachineBuilder| builder.build(&mut *context).unwrap_err();
     let (a, b, state) = (f.a, f.b, f.state);
-    assert!(error(MachineBuilder::new(context, ADD32rr, f.block).reg("src1", a)).contains("missing register operand 'src2'"));
-    assert!(error(MachineBuilder::new(context, ADD32rr, f.block).reg("src1", a).reg("src2", b).reg("src3", a)).contains("no register operand 'src3'"));
-    assert!(error(MachineBuilder::new(context, ADD32rr, f.block).reg("src1", a).reg("src2", b).state(state)).contains("takes no state"));
-    assert!(error(MachineBuilder::new(context, MOV64rm, f.block).address("src", Address::base(a, 0))).contains("missing the state operand"));
-    assert!(error(MachineBuilder::new(context, MOV64ri, f.block)).contains("missing property 'src'"));
-    assert!(error(MachineBuilder::new(context, MOV64ri, f.block).imm("nope", 1)).contains("no property 'nope'"));
-    assert!(error(MachineBuilder::new(context, SETCCr, f.block).cond("cond", CondCode::LESS)).contains("missing register operand 'eflags'"));
-    assert!(error(MachineBuilder::new(context, MOV64ri, f.block).cond("src", CondCode::LESS)).contains("cannot be"));
+    assert!(error(MachineBuilder::new(ADD32rr, f.block).reg("src1", a)).contains("missing register operand 'src2'"));
+    assert!(error(MachineBuilder::new(ADD32rr, f.block).reg("src1", a).reg("src2", b).reg("src3", a)).contains("no register operand 'src3'"));
+    assert!(error(MachineBuilder::new(ADD32rr, f.block).reg("src1", a).reg("src2", b).state(state)).contains("takes no state"));
+    assert!(error(MachineBuilder::new(MOV64rm, f.block).address("src", Address::base(a, 0))).contains("missing the state operand"));
+    assert!(error(MachineBuilder::new(MOV64ri, f.block)).contains("missing property 'src'"));
+    assert!(error(MachineBuilder::new(MOV64ri, f.block).imm("nope", 1)).contains("no property 'nope'"));
+    assert!(error(MachineBuilder::new(SETCCr, f.block).cond("cond", CondCode::LESS)).contains("missing register operand 'eflags'"));
+    assert!(error(MachineBuilder::new(MOV64ri, f.block).cond("src", CondCode::LESS)).contains("cannot be"));
     assert_eq!(f.module.context.block(f.block).operations().len(), before, "nothing was made");
 }

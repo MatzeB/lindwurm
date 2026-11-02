@@ -24,3 +24,8 @@ fn golden(input: &str, expected: &str) {
 fn constants_arguments_undef_and_void_returns() {
     golden("x86_select_scalar_returns.ll", "x86_select_scalar_returns.mi");
 }
+
+#[test]
+fn loads_stores_globals_allocas_and_pointer_sums() {
+    golden("x86_select_memory.ll", "x86_select_memory.mi");
+}

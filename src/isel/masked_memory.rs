@@ -58,10 +58,15 @@ const KINDS: [(&str, MaskedKind); 4] = [
 
 /// The kind of masked memory intrinsic the call calls, if any.
 pub fn masked_kind<X>(cx: &RewriteContext<'_, X>, call: OperationId) -> Option<MaskedKind> {
-    if cx.context.opcode(call) != GenericOp::BuiltinCall.id() {
+    masked_kind_in(cx.context, call)
+}
+
+/// [`masked_kind`] for a context alone.
+pub fn masked_kind_in(context: &crate::mir::Context, call: OperationId) -> Option<MaskedKind> {
+    if context.opcode(call) != GenericOp::BuiltinCall.id() {
         return None;
     }
-    let target = matchers::builtin_record(cx.context, call)?.callee_name.clone();
+    let target = matchers::builtin_record(context, call)?.callee_name.clone();
     KINDS
         .iter()
         .find(|(prefix, _)| target.starts_with(prefix))

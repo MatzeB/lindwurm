@@ -1,0 +1,104 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@g = global i32 0
+@ext = external global i32
+declare void @st(ptr, i32)
+declare void @st8(ptr)
+declare i32 @ld(ptr)
+declare i64 @ld64(ptr)
+declare i8 @ld8(ptr)
+declare void @stg(i32)
+declare void @stext(i32)
+declare void @loc()
+declare ptr @gep(ptr, i64)
+declare double @ldd(ptr)
+declare void @std(ptr, double)
+}
+x = import x86
+func @st {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state = x.MOV32mr [(#2)] %0:state, %2:x.gr64<sub_32bit>, %1:x.gr64
+    x.RET64
+    > ^exit %10, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%11:state, %12:x.rsp, %13:x.rbx, %14:x.rbp, %15:x.r12, %16:x.r13, %17:x.r14, %18:x.r15):
+}
+func @st8 {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state = x.MOV8mi [(#1), 7] %0:state, %1:x.gr64
+    x.RET64
+    > ^exit %9, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%10:state, %11:x.rsp, %12:x.rbx, %13:x.rbp, %14:x.r12, %15:x.r13, %16:x.r14, %17:x.r15):
+}
+func @ld {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state, %10:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %0:state, %1:x.gr64
+    x.RET64
+    > ^exit %9, %10, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+}
+func @ld64 {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state, %10:x.gr64 = x.MOV64rm [(#1)] %0:state, %1:x.gr64
+    x.RET64
+    > ^exit %9, %10, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+}
+func @ld8 {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state, %10:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %0:state, %1:x.gr64
+    x.RET64
+    > ^exit %9, %10, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+}
+g = import generic
+func @stg {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state = x.MOV32mr [(#2)] %0:state, %1:x.gr64<sub_32bit>, %11:x.gr64
+    %10:state, %11:x.gr64 = x.MOV64rm [@g@GOTPCREL] %12:state
+    %12:state = g.arbitrary [state]
+    x.RET64
+    > ^exit %9, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%13:state, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+}
+func @stext {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state = x.MOV32mr [(#2)] %0:state, %1:x.gr64<sub_32bit>, %11:x.gr64
+    %10:state, %11:x.gr64 = x.MOV64rm [@ext@GOTPCREL] %12:state
+    %12:state = g.arbitrary [state]
+    x.RET64
+    > ^exit %9, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%13:state, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+}
+func @loc {
+  ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+    %8:state = g.frame_setup %0:state
+    %9:state = x.MOV32mi [a, 5] %0:state, %8:state
+    x.RET64
+    > ^exit %9, %1, %2, %3, %4, %5, %6, %7
+  ^exit(%10:state, %11:x.rsp, %12:x.rbx, %13:x.rbp, %14:x.r12, %15:x.r13, %16:x.r14, %17:x.r15):
+  frame {
+    a: size=4, align=4
+  }
+}
+func @gep {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:x.gr64 = x.LEA64r [(#0,#1,4)] %1:x.gr64, %2:x.gr64
+    x.RET64
+    > ^exit %0, %10, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+}
+func @ldd {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state, %10:x.vr128 = x.MOVSDrm [(#1)] %0:state, %1:x.gr64
+    x.RET64
+    > ^exit %9, %10, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%11:state, %12:x.xmm0, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+}
+func @std {
+  ^entry(%0:state, %1:x.rdi, %2:x.xmm0, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state = x.MOVSDmr [(#2)] %0:state, %2:x.vr128, %1:x.gr64
+    x.RET64
+    > ^exit %10, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%11:state, %12:x.rsp, %13:x.rbx, %14:x.rbp, %15:x.r12, %16:x.r13, %17:x.r14, %18:x.r15):
+}

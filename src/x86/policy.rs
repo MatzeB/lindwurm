@@ -37,6 +37,9 @@ pub struct X86Policy {
     /// General and local dynamic call through TLS descriptors instead of `__tls_get_addr`: by
     /// default on Fuchsia only.
     pub tls_descriptors: bool,
+    /// Keep pointer sums that must be materialized from being folded into addresses (the
+    /// `--no-isel-am-protect` option turns it off).
+    pub isel_am_protect: bool,
 }
 
 /// The attributes of a function's text (`nounwind "target-cpu"="x86-64"`), as name and value.
@@ -133,6 +136,7 @@ impl X86Policy {
             shared_library: false,
             thread_pointer_segment: true,
             tls_descriptors: false,
+            isel_am_protect: true,
         })
     }
 }

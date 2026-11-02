@@ -89,7 +89,7 @@ fn rebuild(module: &mut Module, op: OperationId, opcode: Opcode) -> Result<Opera
             _ => inputs.push(Item::Imm(field.name.to_string(), v.clone())),
         }
     }
-    let mut builder = MachineBuilder::new(&mut module.context, opcode, block).before(op);
+    let mut builder = MachineBuilder::new(opcode, block).before(op);
     for input in inputs {
         builder = match input {
             Item::State(v) => builder.state(v),
@@ -105,7 +105,7 @@ fn rebuild(module: &mut Module, op: OperationId, opcode: Opcode) -> Result<Opera
             Item::Imm(..) => unreachable!(),
         };
     }
-    builder.build().map(|built| built.op)
+    builder.build(&mut module.context).map(|built| built.op)
 }
 
 /// What differs between two operations, or None.

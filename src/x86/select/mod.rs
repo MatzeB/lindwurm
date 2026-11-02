@@ -19,8 +19,10 @@ use crate::x86::policy::X86Policy;
 use crate::x86::registers::*;
 use std::collections::{HashMap, VecDeque};
 
+mod address;
 mod constants;
 mod control;
+mod memory;
 mod rules;
 
 /// What a rule makes of a source value or instruction.
@@ -53,6 +55,16 @@ pub struct Selector<'a> {
     pub source: &'a MIFunction,
     pub function: MIFunction,
     pub policy: X86Policy,
+    pub layout: crate::llvm_ir::DataLayout,
+    pub data: Option<&'a crate::llvm_ir::Module>,
+    /// Pointer sums guaranteed to materialize (Python's `protected_addresses`).
+    pub protected: std::collections::HashSet<ValueId>,
+    /// The frame slot of each static alloca, by index in `slots`.
+    alloca_slots: HashMap<OperationId, usize>,
+    /// The frame slots selection made. They are named, ordered and entered in the function when
+    /// it is finished, in the order the printer first reaches them.
+    slots: Vec<memory::Slot>,
+    frame_setup: Option<ValueId>,
     pub convention: CallingConvention,
     pub entry: BlockId,
     pub exit: BlockId,
@@ -86,14 +98,15 @@ fn fixed(name: &str) -> Type {
 /// Select the instructions of function `index` of the module.
 pub fn select_x86_instructions(module: &mut Module, index: usize) -> Result<()> {
     let policy = X86Policy::for_function(module, index)?;
-    let Module { context, functions, .. } = module;
+    let layout = crate::isel::rewrite::module_layout(&module.target, module.data.as_ref());
+    let Module { context, functions, data, .. } = module;
     let source = &functions[index];
     let plan = source.abi_plan.as_ref().ok_or("x86 selection requires an ABI plan")?;
     let convention = plan.function.clone().ok_or(
         "x86 selection: this function's calling convention is not planned yet (aggregates, \
          stack arguments, variadics)",
     )?;
-    let mut selector = Selector::begin(context, source, policy, convention);
+    let mut selector = Selector::begin(context, source, policy, convention, layout, data.as_ref());
     selector.select()?;
     let function = selector.finish();
     functions[index] = function;
@@ -108,6 +121,8 @@ impl<'a> Selector<'a> {
         source: &'a MIFunction,
         policy: X86Policy,
         convention: CallingConvention,
+        layout: crate::llvm_ir::DataLayout,
+        data: Option<&'a crate::llvm_ir::Module>,
     ) -> Self {
         let mut function = MIFunction::new(cx, source.name.clone());
         function.attributes = source.attributes.clone();
@@ -154,11 +169,22 @@ impl<'a> Selector<'a> {
         }
         let mut block_map = HashMap::new();
         block_map.insert(source_entry, entry);
+        let protected = if policy.isel_am_protect {
+            address::protected_addresses(cx, source)
+        } else {
+            Default::default()
+        };
         Self {
             cx,
             source,
             function,
             policy,
+            layout,
+            data,
+            protected,
+            alloca_slots: HashMap::new(),
+            slots: Vec::new(),
+            frame_setup: None,
             convention,
             entry,
             exit,
@@ -176,7 +202,8 @@ impl<'a> Selector<'a> {
         }
     }
 
-    fn finish(self) -> MIFunction {
+    fn finish(mut self) -> MIFunction {
+        self.name_frame_slots();
         self.function
     }
 
@@ -457,6 +484,18 @@ impl<'a> Selector<'a> {
             let blocks = self.source.blocks(self.cx);
             blocks[..blocks.len() - 1].to_vec()
         };
+        // Discarded intrinsics are selected first, in program order.
+        for &block in &source_blocks {
+            for operation in self.cx.block(block).operations().to_vec() {
+                if self.cx.opcode(operation) != GenericOp::BuiltinCall.id() {
+                    continue;
+                }
+                let name = crate::isel::rewrite::matchers::callee_name(self.cx, operation).unwrap_or_default();
+                if rules::is_discarded_intrinsic(&name) {
+                    self.select_builtin_state(operation)?;
+                }
+            }
+        }
         let source_exit = self.source.exit(self.cx).expect("an exit block");
         // The blocks that lead only to the exit first, each with its predecessors; then the rest,
         // for cycles the walks from the exit cannot reach.

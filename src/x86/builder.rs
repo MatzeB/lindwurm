@@ -9,9 +9,9 @@
 //! missing or surplus input is an error.
 //!
 //! ```ignore
-//! let add = MachineBuilder::new(context, ADD32rr, block)
+//! let add = MachineBuilder::new(ADD32rr, block)
 //!     .reg("src1", a).reg("src2", b)
-//!     .build()?;
+//!     .build(context)?;
 //! let sum = add.result("dst");
 //! ```
 use super::instructions::{AddressKind, Constraint, Opcode, OperandSpec, PropKind, traits};
@@ -86,6 +86,9 @@ fn fixed_register(register: Register) -> FixedRegister {
 pub enum Input {
     Now(ValueId),
     Later(ValueId),
+    /// An operand the caller fills in after building (`Built::empty`), for a value it can only
+    /// make once the instruction exists.
+    Empty,
 }
 
 impl From<ValueId> for Input {
@@ -153,6 +156,8 @@ pub struct Built {
     results: Vec<(String, ValueId)>,
     /// Operands made without a value, for the caller to set or enqueue.
     pub pending: Vec<Pending>,
+    /// The operands of `Input::Empty`, in the order of the operands.
+    pub empty: Vec<OperandId>,
 }
 
 impl Built {
@@ -176,8 +181,7 @@ impl Built {
     }
 }
 
-pub struct MachineBuilder<'c> {
-    context: &'c mut Context,
+pub struct MachineBuilder {
     opcode: Opcode,
     block: BlockId,
     placement: Placement,
@@ -188,11 +192,10 @@ pub struct MachineBuilder<'c> {
     frame_state: Option<Input>,
 }
 
-impl<'c> MachineBuilder<'c> {
+impl MachineBuilder {
     /// An instruction of `block`, before its terminator unless it is one.
-    pub fn new(context: &'c mut Context, opcode: Opcode, block: BlockId) -> Self {
+    pub fn new(opcode: Opcode, block: BlockId) -> Self {
         Self {
-            context,
             opcode,
             block,
             placement: Placement::BeforeTerminator,
@@ -257,10 +260,10 @@ impl<'c> MachineBuilder<'c> {
     }
 
     /// Make the instruction; `Err` says what is missing or surplus, and nothing is made then.
-    pub fn build(mut self) -> Result<Built, String> {
+    pub fn build(mut self, context: &mut Context) -> Result<Built, String> {
         let name = self.opcode.name();
         self.check().map_err(|message| format!("x.{name}: {message}"))?;
-        Ok(self.make())
+        Ok(self.make(context))
     }
 
     /// Every input is one the description asks for, and every one it asks for is there.
@@ -330,11 +333,12 @@ impl<'c> MachineBuilder<'c> {
         Ok(())
     }
 
-    fn make(self) -> Built {
-        let Self { context, opcode, block, placement, state, registers, values, addresses, frame_state } = self;
+    fn make(self, context: &mut Context) -> Built {
+        let Self { opcode, block, placement, state, registers, values, addresses, frame_state } = self;
         let info = opcode.info();
         let layout = info.properties();
         let mut pending = Vec::new();
+        let mut empty = Vec::new();
         let mut properties = OperationProperties::machine(opcode);
         for (key, value) in values {
             let position = layout.iter().position(|field| field.name == key).expect("checked");
@@ -346,7 +350,7 @@ impl<'c> MachineBuilder<'c> {
         for spec in info.operands() {
             match *spec {
                 OperandSpec::ReadState { .. } => {
-                    add_input(context, op, state.expect("checked"), Type::State, true, &mut pending);
+                    add_input(context, op, state.expect("checked"), Type::State, true, &mut pending, &mut empty);
                 }
                 OperandSpec::ReadRegister { name, constraint, .. } => {
                     let key = if name.is_empty() { implicit_name(constraint) } else { name.into() };
@@ -359,7 +363,7 @@ impl<'c> MachineBuilder<'c> {
                     } else {
                         operand_constraint(constraint)
                     };
-                    add_input(context, op, *value, constraint, false, &mut pending);
+                    add_input(context, op, *value, constraint, false, &mut pending, &mut empty);
                 }
                 _ => {}
             }
@@ -381,7 +385,7 @@ impl<'c> MachineBuilder<'c> {
             for (value, class, is_base) in [(given.base, base_class, true), (given.index, index_class, false)] {
                 let Some(value) = value else { continue };
                 let number = context.operation(op).operands().len() as i32;
-                add_input(context, op, value, Type::Class(ClassConstraint::new(class)), false, &mut pending);
+                add_input(context, op, value, Type::Class(ClassConstraint::new(class)), false, &mut pending, &mut empty);
                 if is_base {
                     props.base = number;
                 } else {
@@ -390,7 +394,7 @@ impl<'c> MachineBuilder<'c> {
             }
             if given.constant.as_ref().is_some_and(|c| c.relocation == Relocation::StackAddress) {
                 // Direct stack accesses need the frame set up.
-                add_input(context, op, frame_state.expect("checked"), Type::State, true, &mut pending);
+                add_input(context, op, frame_state.expect("checked"), Type::State, true, &mut pending, &mut empty);
             }
             let position = layout
                 .iter()
@@ -430,7 +434,7 @@ impl<'c> MachineBuilder<'c> {
             }
             Placement::BeforeTerminator => {}
         }
-        Built { op, results, pending }
+        Built { op, results, pending, empty }
     }
 }
 
@@ -441,8 +445,12 @@ fn add_input(
     constraint: Type,
     state: bool,
     pending: &mut Vec<Pending>,
+    empty: &mut Vec<OperandId>,
 ) {
     match input {
+        Input::Empty => {
+            empty.push(add_mi_operand(context, op, None, Some(constraint)));
+        }
         Input::Now(value) => {
             add_mi_operand(context, op, Some(value), Some(constraint));
         }

@@ -47,7 +47,7 @@ impl Selector<'_> {
         } else {
             (MOV64ri, value.to_i128().expect("fits"))
         };
-        let built = MachineBuilder::new(self.cx, opcode, self.entry).imm("src", immediate).build()?;
+        let built = MachineBuilder::new(opcode, self.entry).imm("src", immediate).build(self.cx)?;
         Ok(built.result("dst"))
     }
 

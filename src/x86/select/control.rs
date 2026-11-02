@@ -16,7 +16,7 @@ impl Selector<'_> {
         }
         let dest = self.cx.edge(edges[0]).dest;
         self.jump_target(source_block, dest)?;
-        MachineBuilder::new(self.cx, JMP_1, block).build()?;
+        MachineBuilder::new(JMP_1, block).build(self.cx)?;
         Ok(Selected::Nothing)
     }
 
@@ -24,7 +24,7 @@ impl Selector<'_> {
         let source_block = self.cx.operation(ret).block.expect("a placed return");
         let block = self.block(source_block);
         self.guard_return(source_block)?;
-        MachineBuilder::new(self.cx, RET64, block).build()?;
+        MachineBuilder::new(RET64, block).build(self.cx)?;
         let edge = self.cx.add_successor(block, self.exit, &[]);
         let state_operand = self.cx.add_operand(OperandOwner::Edge(edge), None);
         let source_edge = self.cx.block(source_block).outgoing()[0];
