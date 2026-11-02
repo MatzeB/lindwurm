@@ -12,3 +12,4 @@ pub mod vector_legalize;
 pub mod vector_masks;
 pub mod vector_policy;
 pub mod vector_ymm;
+pub mod ymm_shuffle;
