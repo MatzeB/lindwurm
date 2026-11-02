@@ -22,7 +22,7 @@ use crate::isel::expand::{
 };
 use crate::isel::constant_expr::{operand_const, parse_constant_expr};
 use crate::isel::generic_rewrite::{GepIndex, decompose_indices};
-use crate::isel::rewrite::builder::{Arg, Const, replace_call, replace_pure};
+use crate::isel::rewrite::builder::{self, Arg, Const, as_value, replace_call, replace_pure};
 use crate::mir::generic::GenericProps;
 use num_bigint::BigInt;
 use crate::mir::DataValue;
@@ -571,6 +571,125 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
     ])
 }
 
+const STACK_ALIGNMENT: u64 = 16;
+
+fn alloca_alignment(cx: &RewriteContext<'_, GenericExtra>, alloca: OperationId) -> u64 {
+    let GenericProps::Alloca(record) = matchers::generic(cx.context, alloca) else {
+        panic!("an alloca");
+    };
+    if record.align != 0 {
+        return record.align as u64;
+    }
+    let crate::mir::Type::Llvm(text) = &record.allocated_type else {
+        panic!("an allocated type");
+    };
+    let llvm = LlvmType::from_mir_text(text).to_llvm().expect("a sized type");
+    cx.layout.abi_alignment(&llvm).expect("an alignment")
+}
+
+/// Rewrite each dynamic alloca, and each aligned beyond 16 bytes, into an `alloca i8` of its size
+/// in bytes, a multiple of 16, keeping an alignment above 16; whether there was one.
+fn lower_dynamic_allocas(cx: &mut RewriteContext<'_, GenericExtra>) -> bool {
+    let entry = cx.function.entry(cx.context);
+    let candidates: Vec<OperationId> = cx
+        .blocks()
+        .into_iter()
+        .flat_map(|b| cx.context.block(b).operations().to_vec())
+        .filter(|&op| cx.context.opcode(op) == GenericOp::Alloca.id())
+        .filter(|&alloca| {
+            let GenericProps::Alloca(record) = matchers::generic(cx.context, alloca) else {
+                return false;
+            };
+            let count = matchers::operand_value(cx.context, cx.context.operation(alloca).operands()[0]);
+            let dynamic = cx.context.operation(alloca).block != entry
+                || matchers::int_constant(cx.context, count).is_none()
+                || record.dynamic_size_lowered;
+            (dynamic || alloca_alignment(cx, alloca) > STACK_ALIGNMENT) && !record.dynamic_size_lowered
+        })
+        .collect();
+    if candidates.is_empty() {
+        return false;
+    }
+    let i64_type = LlvmType::Integer(64);
+    for alloca in candidates {
+        let GenericProps::Alloca(record) = matchers::generic(cx.context, alloca) else {
+            continue;
+        };
+        if record.inalloca || record.swifterror {
+            panic!("inalloca and swifterror allocations are not supported");
+        }
+        let alignment = alloca_alignment(cx, alloca);
+        let crate::mir::Type::Llvm(text) = &record.allocated_type else {
+            panic!("an allocated type");
+        };
+        let element = LlvmType::from_mir_text(text).to_llvm().expect("a sized type");
+        let element_size = cx.layout.alloc_size(&element).expect("a size");
+        let count = matchers::operand_value(cx.context, cx.context.operation(alloca).operands()[0]);
+        let size: Arg = if let Some(constant) = matchers::int_constant(cx.context, count).cloned() {
+            let LlvmType::Integer(bits) = cx.value_type(count) else {
+                panic!("an integer count");
+            };
+            // Unsigned, like any alloca count.
+            let elements = constant & ((BigInt::from(1) << bits) - 1);
+            let total = BigInt::from(element_size) * elements;
+            let total = (total + (STACK_ALIGNMENT - 1)) & !BigInt::from(STACK_ALIGNMENT - 1);
+            if total >= BigInt::from(1) << 31 {
+                panic!("Alloca size exceeds a signed 32-bit immediate");
+            }
+            Arg::Const(Const::Int(i64_type.clone(), total))
+        } else {
+            let LlvmType::Integer(bits) = cx.value_type(count) else {
+                panic!("an integer count");
+            };
+            let mut count = count;
+            let step = |cx: &mut RewriteContext<'_, GenericExtra>, op: GenericOp, operands: Vec<Arg>| {
+                let created = cx
+                    .build(op)
+                    .before(alloca)
+                    .fresh()
+                    .ty(&i64_type)
+                    .operands(operands)
+                    .emit()
+                    .expect("an operation");
+                cx.result(created)
+            };
+            if bits < 64 {
+                count = step(cx, GenericOp::Zext, vec![Arg::Value(count)]);
+            } else if bits > 64 {
+                count = step(cx, GenericOp::Trunc, vec![Arg::Value(count)]);
+            }
+            if element_size != 1 {
+                count = step(
+                    cx,
+                    GenericOp::Mul,
+                    vec![Arg::Value(count), Arg::Const(Const::Int(i64_type.clone(), element_size.into()))],
+                );
+            }
+            let rounded = step(
+                cx,
+                GenericOp::Add,
+                vec![Arg::Value(count), Arg::Const(Const::Int(i64_type.clone(), (STACK_ALIGNMENT - 1).into()))],
+            );
+            let size = step(
+                cx,
+                GenericOp::And,
+                vec![Arg::Value(rounded), Arg::Const(Const::Int(i64_type.clone(), (-(STACK_ALIGNMENT as i64)).into()))],
+            );
+            Arg::Value(size)
+        };
+        let block = cx.block_of(alloca);
+        let size_value = as_value(cx.context, block, &size);
+        builder::set_operand(cx.context, alloca, 0, &Arg::Value(size_value));
+        builder::update_fields(cx.context, alloca, |fields| {
+            fields.set("allocated_type", crate::mir::Type::Llvm(LlvmType::Integer(8).mir_text()));
+            fields.set("align", alignment.max(STACK_ALIGNMENT) as i64);
+            fields.set("dynamic_size_lowered", true);
+        })
+        .expect("an alloca record");
+    }
+    true
+}
+
 /// Expose all expansion-created operations before ABI/type legalization: the lowering and the
 /// generic rewrites in one fixpoint, with x86's limits for the generic ones.
 pub fn lower_x86_mir(module: &mut Module, function: usize) -> Result<bool, String> {
@@ -590,5 +709,6 @@ pub fn lower_x86_mir(module: &mut Module, function: usize) -> Result<bool, Strin
         ..GenericExtra::default()
     };
     let mut cx = RewriteContext::new(context, &functions[function], data, extra).with_layout(layout);
+    lower_dynamic_allocas(&mut cx);
     apply_rewrites(&x86_rewrites(&policy), &mut cx, true)
 }
