@@ -314,11 +314,7 @@ impl<N: Copy + Eq + Hash> Estimate<N> {
     }
 
     /// `calcEstimatedHeuristics()`.
-    fn estimated_probabilities(
-        &mut self,
-        node: N,
-        facts: &dyn BranchFacts<N>,
-    ) -> Option<Vec<u64>> {
+    fn estimated_probabilities(&mut self, node: N, facts: &dyn BranchFacts<N>) -> Option<Vec<u64>> {
         let cycle = self.cycle(node);
         let mut unlikely = Vec::new();
         if let Some(cycle) = cycle {
@@ -331,13 +327,11 @@ impl<N: Copy + Eq + Hash> Estimate<N> {
         for &successor in &self.successors[&node] {
             let mut weight = self.edge_weight(node, successor);
             if self.is_exiting(node, successor) && weight != Some(WEIGHT_ZERO) {
-                weight = Some(
-                    WEIGHT_LOWEST_NON_ZERO.max(weight.unwrap_or(WEIGHT_DEFAULT) / trip_count),
-                );
+                weight =
+                    Some(WEIGHT_LOWEST_NON_ZERO.max(weight.unwrap_or(WEIGHT_DEFAULT) / trip_count));
             }
             if cycle.is_some() && unlikely.contains(&successor) && weight != Some(WEIGHT_ZERO) {
-                weight =
-                    Some(WEIGHT_LOWEST_NON_ZERO.max(weight.unwrap_or(WEIGHT_DEFAULT) / 2));
+                weight = Some(WEIGHT_LOWEST_NON_ZERO.max(weight.unwrap_or(WEIGHT_DEFAULT) / 2));
             }
             found |= weight.is_some();
             weights.push(weight.unwrap_or(WEIGHT_DEFAULT));
@@ -418,7 +412,10 @@ fn post_dominators<N: Copy + Eq + Hash>(
             predecessors.push(None);
         }
         for &target in targets {
-            reverse_successors.entry(Some(target)).or_default().push(Some(node));
+            reverse_successors
+                .entry(Some(target))
+                .or_default()
+                .push(Some(node));
         }
     }
     compute_dominator_tree(
@@ -442,7 +439,10 @@ pub fn compute_successor_probabilities<N: Copy + Eq + Hash>(
     let preds: HashMap<N, Vec<N>> = postorder
         .iter()
         .map(|&n| {
-            let list = predecessors(n).into_iter().filter(|p| reached.contains(p)).collect();
+            let list = predecessors(n)
+                .into_iter()
+                .filter(|p| reached.contains(p))
+                .collect();
             (n, list)
         })
         .collect();

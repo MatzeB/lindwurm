@@ -260,7 +260,11 @@ fn apply(module: &mut Module, plan: Plan) -> Result<bool, GepPreparationError> {
             .ok_or(IrError::BrokenLink)?;
         // A byte GEP already has the representation this pass produces. Burn
         // its temporary name as Python does, but retain its stable handles.
-        if properties == byte_properties()
+        let as_byte = GepProperties {
+            ptr_add: true,
+            ..properties.clone()
+        };
+        if as_byte == byte_properties()
             && instruction
                 .metadata()
                 .iter()
@@ -273,6 +277,8 @@ fn apply(module: &mut Module, plan: Plan) -> Result<bool, GepPreparationError> {
             && (!offset.terms.is_empty() || offset.constant.to_usize() != Some(0))
         {
             fresh(&mut names, &mut serial);
+            // Python replaces it by a `PtrAdd`; here the same instruction is marked as one.
+            module.set_gep_properties(id, byte_properties())?;
             continue;
         }
         let name = module.value_name(result)?.cloned();

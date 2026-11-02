@@ -419,6 +419,25 @@ impl<'a> Parser<'a> {
                 }
                 Ok(DataValue::Constructor(name, fields))
             }
+            Kind::Word(s)
+                if s == "ptr"
+                    && matches!(&self.tokens[self.pos + 1].kind, Kind::Word(w) if w == "addrspace") =>
+            {
+                // A global outside address space 0 says its type: `ptr addrspace(1) @name`.
+                self.bump();
+                self.bump();
+                self.expect('(')?;
+                let space = self.name()?;
+                self.expect(')')?;
+                self.skip_lines();
+                if !self.eat('@') {
+                    return Err(self.error("expected a symbol after the pointer type"));
+                }
+                Ok(DataValue::TypedSymbol(
+                    format!("ptr addrspace({space})"),
+                    self.name()?,
+                ))
+            }
             Kind::Word(s) if s == "llvm" || s == "ptr" || s.starts_with('i') => {
                 Ok(DataValue::Type(self.ty()?))
             }

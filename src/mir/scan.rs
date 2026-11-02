@@ -164,7 +164,7 @@ pub(super) fn simple_name(name: &str) -> bool {
         .is_some_and(|c| c.is_ascii_alphabetic() || b"_.$-".contains(&c))
         && bytes.all(|c| c.is_ascii_alphanumeric() || b"_.$-".contains(&c))
 }
-pub(super) fn quote_string(s: &str) -> String {
+pub fn quote_string(s: &str) -> String {
     let mut out = String::from("\"");
     for c in s.chars() {
         match c {

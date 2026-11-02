@@ -5,22 +5,23 @@
 //! preserve LLVM's observable order for later selection and scheduling. Instruction fields
 //! are copied into the typed properties of the generic operations; no property record keeps
 //! the original LLVM instruction. Port of Python's `isel/llvm2mir.py`.
-use super::Error;
+use super::{Error, calls};
 use super::state::{PlanPolicy, StatePlan, StateRef, compute_state_plan};
-use crate::llvm_ir::{
-    BlockId, FunctionId, InstructionData, InstructionId, Module as LlvmModule, OperandId, Opcode,
-    Type as LlvmType, ValueId as LlvmValueId, ValueKind,
-};
+use crate::ir::{BlockId as MirBlock, OperationId, ValueId as MirValue};
 use crate::llvm_analysis::branch_probability::{llvm_branch_probabilities, select_probabilities};
+use crate::llvm_ir::DataLayout;
+use crate::llvm_ir::{
+    Attribute, BlockId, FunctionId, InstructionData, InstructionId, Module as LlvmModule, Opcode,
+    OperandId, Type as LlvmType, ValueId as LlvmValueId, ValueKind,
+};
 use crate::llvm_print::ValuePrinter;
 use crate::mir::generic::{
-    Field, Flags, GenericProps, IConst, LlvmSource, Plain, Predicate, PropsKind, Symbol,
+    Field, Flags, GenericProps, IConst, LlvmSource, Plain, Predicate, PropsKind, Symbol, TailCallKind,
 };
 use crate::mir::{
     self, BlockProperties, Context, DataValue, GenericOp, MIFunction, OperationProperties, Type,
     add_mi_operand, new_mi_operation,
 };
-use crate::ir::{BlockId as MirBlock, OperationId, ValueId as MirValue};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Which loads, calls and divisions leave the state chain.
@@ -53,11 +54,43 @@ fn unsupported<T>(message: impl Into<String>) -> Result<T, Error> {
 }
 
 /// The generic opcode an LLVM instruction becomes.
-fn instruction_op(data: &crate::llvm_ir::Instruction) -> Option<GenericOp> {
+fn instruction_op(
+    llvm: &LlvmModule,
+    data: &crate::llvm_ir::Instruction,
+) -> Result<Option<GenericOp>, Error> {
     if data.opcode == Opcode::GetElementPtr && data.gep_properties().is_some_and(|p| p.ptr_add) {
-        return Some(GenericOp::PtrAdd);
+        return Ok(Some(GenericOp::PtrAdd));
     }
-    generic_op(data.opcode)
+    if matches!(data.opcode, Opcode::Call | Opcode::CallBr) {
+        let branching = data.opcode == Opcode::CallBr;
+        let callee = data
+            .operands()
+            .first()
+            .and_then(|&o| llvm.operand(o).ok())
+            .and_then(|o| o.value)
+            .map(|v| llvm.value(v))
+            .transpose()?;
+        match callee.map(|v| &v.kind) {
+            Some(ValueKind::Function(function)) => {
+                let name = llvm.name(llvm.function(*function)?.value)?.unwrap_or_default();
+                if name.starts_with("llvm.") {
+                    return Ok(Some(if branching { GenericOp::BuiltinCallBr } else { GenericOp::BuiltinCall }));
+                }
+            }
+            Some(ValueKind::InlineAsm(_)) => {
+                return Ok(Some(if branching { GenericOp::InlineAsmCallBr } else { GenericOp::InlineAsmCall }));
+            }
+            _ => {}
+        }
+        if branching {
+            return unsupported("callbr requires inline assembly or a supported intrinsic");
+        }
+        return Ok(Some(GenericOp::Call));
+    }
+    if data.opcode == Opcode::Invoke {
+        return Ok(Some(GenericOp::Invoke));
+    }
+    Ok(generic_op(data.opcode))
 }
 
 fn generic_op(opcode: Opcode) -> Option<GenericOp> {
@@ -118,6 +151,175 @@ fn generic_op(opcode: Opcode) -> Option<GenericOp> {
 /// Ordered effects and allocas: the instructions that produce a state result.
 fn effectful(opcode: Opcode) -> bool {
     opcode == Opcode::Alloca || super::state::opcode_needs_state(opcode)
+}
+
+/// The literal integer constant an operand reads, if it is one.
+fn constant_integer(llvm: &LlvmModule, operand: OperandId) -> Option<num_bigint::BigInt> {
+    let value = llvm.operand(operand).ok()?.value?;
+    match llvm.value(value).ok()?.constant.as_ref()? {
+        crate::llvm_ir::Constant::Integer(v) => Some(v.to_bigint()),
+        crate::llvm_ir::Constant::Bool(b) => Some(u8::from(*b).into()),
+        _ => None,
+    }
+}
+
+/// A constant-size alloca of the entry block that a frame slot can hold: aligned no more
+/// than the stack, or 16 bytes, which most 64-bit ABIs keep, where the layout does not say.
+/// One aligned beyond it moves the stack pointer, which it has to be ordered against.
+fn fixed_entry_alloca(
+    llvm: &LlvmModule,
+    layout: &DataLayout,
+    instruction: InstructionId,
+    entry: BlockId,
+) -> bool {
+    let Ok(data) = llvm.instruction(instruction) else {
+        return false;
+    };
+    let Some(properties) = data.alloca_properties() else {
+        return false;
+    };
+    if data.opcode != Opcode::Alloca
+        || data.parent != entry
+        || properties.inalloca
+        || properties.swifterror
+        || properties.address_space != 0
+    {
+        return false;
+    }
+    let alignment = match properties.alignment {
+        Some(a) if a != 0 => a,
+        _ => match layout.abi_alignment(&properties.allocated_type) {
+            Ok(a) => a,
+            Err(_) => return false,
+        },
+    };
+    if alignment > layout.stack_alignment().unwrap_or(16) {
+        return false;
+    }
+    match data.operands().first() {
+        // The implicit count is the constant 1.
+        None => true,
+        Some(&count) => {
+            constant_integer(llvm, count).is_some_and(|c| c.sign() != num_bigint::Sign::Minus)
+        }
+    }
+}
+
+/// A division that cannot trap: its divisor is a constant that is not zero (nor -1 with a
+/// dividend that overflows).
+fn safe_division(llvm: &LlvmModule, instruction: InstructionId) -> bool {
+    let Ok(data) = llvm.instruction(instruction) else {
+        return false;
+    };
+    if !matches!(
+        data.opcode,
+        Opcode::UDiv | Opcode::URem | Opcode::SDiv | Opcode::SRem
+    ) {
+        return false;
+    }
+    let Some(result) = data.result else {
+        return false;
+    };
+    let Ok(LlvmType::Integer(width)) = llvm.value(result).map(|v| v.ty.clone()) else {
+        return false;
+    };
+    if width == 0 {
+        return false;
+    }
+    let unsigned = matches!(data.opcode, Opcode::UDiv | Opcode::URem);
+    let modulus = num_bigint::BigInt::from(1) << width;
+    let masked = |v: num_bigint::BigInt| ((v % &modulus) + &modulus) % &modulus;
+    if let Some(divisor) = constant_integer(llvm, data.operands()[1]) {
+        let bits = masked(divisor);
+        if bits == num_bigint::BigInt::from(0) {
+            return false;
+        }
+        if unsigned {
+            return true;
+        }
+        if bits != &modulus - 1 {
+            return true;
+        }
+        return constant_integer(llvm, data.operands()[0])
+            .is_some_and(|d| masked(d) != num_bigint::BigInt::from(1) << (width - 1));
+    }
+    // An OR with a nonzero constant bit mask cannot produce zero, regardless of the other
+    // input. Keep signed division ordered: it could still see -1.
+    if unsigned
+        && let Some(divisor) = llvm.operand(data.operands()[1]).ok().and_then(|o| o.value)
+        && let Ok(ValueKind::Instruction(or)) = llvm.value(divisor).map(|v| v.kind.clone())
+        && let Ok(or_data) = llvm.instruction(or)
+        && or_data.opcode == Opcode::Or
+    {
+        return or_data.operands().iter().any(|&operand| {
+            constant_integer(llvm, operand).is_some_and(|v| v.sign() != num_bigint::Sign::NoSign)
+        });
+    }
+    false
+}
+
+/// A call of `llvm.assume` or a debug intrinsic: no code. Lifetime boundaries are not: they
+/// must order memory operations even though they emit no instructions.
+fn no_code_intrinsic(llvm: &LlvmModule, instruction: InstructionId) -> bool {
+    let Ok(data) = llvm.instruction(instruction) else {
+        return false;
+    };
+    let Some(properties) = data.call_properties() else {
+        return false;
+    };
+    if data.opcode != Opcode::Call
+        || properties.return_type != LlvmType::Void
+        || !properties.operand_bundles.is_empty()
+    {
+        return false;
+    }
+    calls::callee_name(llvm, instruction)
+        .is_some_and(|name| name == "llvm.assume" || name.starts_with("llvm.dbg."))
+}
+
+/// `llvm.threadlocal.address(@var)`: the address of the thread-local variable in this
+/// thread, which is what `@var` itself transfers to. The call is no operation of its own.
+fn threadlocal_address(llvm: &LlvmModule, instruction: InstructionId) -> Result<bool, Error> {
+    let data = llvm.instruction(instruction)?;
+    if data.opcode != Opcode::Call {
+        return Ok(false);
+    }
+    let Some(name) = calls::callee_name(llvm, instruction) else {
+        return Ok(false);
+    };
+    if !name.starts_with("llvm.threadlocal.address.") {
+        return Ok(false);
+    }
+    let operands = data.call_operands().ok_or(crate::llvm_ir::IrError::InvalidCall)?;
+    let thread_local = operands.arguments.len() == 1
+        && data.call_properties().is_some_and(|p| p.operand_bundles.is_empty())
+        && llvm
+            .operand(operands.arguments[0])?
+            .value
+            .and_then(|v| llvm.value(v).ok())
+            .is_some_and(|v| match v.kind {
+                ValueKind::Global(global) => llvm
+                    .global(global)
+                    .is_ok_and(|g| g.properties().thread_local.is_some()),
+                _ => false,
+            });
+    if !thread_local {
+        return unsupported(format!("invalid {name}: needs a thread-local variable"));
+    }
+    Ok(true)
+}
+
+/// An LLVM type as MIR writes it, quoted inside the brackets where only LLVM's syntax spells
+/// it, as for function and target types.
+fn llvm_type(printer: &ValuePrinter<'_>, ty: &LlvmType) -> Result<Type, Error> {
+    let text = printer.type_text(ty)?;
+    Ok(Type::Llvm(
+        if matches!(ty, LlvmType::Function { .. }) || text.starts_with("target(") {
+            mir::quote_string(&text)
+        } else {
+            text
+        },
+    ))
 }
 
 /// Reserve `name`, adding a numeric suffix if it is taken already.
@@ -189,6 +391,7 @@ struct Transfer<'a> {
     /// Literal constants are one definition per use, as in Python's per-occurrence objects.
     constants: HashMap<OperandId, MirValue>,
     operations: HashMap<InstructionId, OperationId>,
+    ops: HashMap<InstructionId, GenericOp>,
     state_out: HashMap<BlockId, MirValue>,
     plan: StatePlan,
     joins: HashMap<usize, MirValue>,
@@ -198,7 +401,7 @@ struct Transfer<'a> {
 
 impl Transfer<'_> {
     fn value_type(&self, ty: &LlvmType) -> Result<Type, Error> {
-        Ok(Type::Llvm(self.printer.type_text(ty)?))
+        llvm_type(self.printer, ty)
     }
 
     fn name_value(&mut self, value: MirValue, source: LlvmValueId) -> Result<(), Error> {
@@ -214,9 +417,12 @@ impl Transfer<'_> {
     fn state(&mut self, reference: StateRef) -> MirValue {
         match reference {
             StateRef::Block(block) => self.context.block(self.blocks[&block]).arguments()[0],
-            StateRef::Instruction(instruction) => {
-                *self.context.operation(self.operations[&instruction]).results().last().unwrap()
-            }
+            StateRef::Instruction(instruction) => *self
+                .context
+                .operation(self.operations[&instruction])
+                .results()
+                .last()
+                .unwrap(),
             StateRef::Join(join) => {
                 if let Some(&known) = self.joins.get(&join.0) {
                     return known;
@@ -289,20 +495,48 @@ impl Transfer<'_> {
         Ok(result)
     }
 
+    /// An integer constant of the transfer's own making, in the entry block.
+    fn synthetic_iconst(&mut self, ty: LlvmType, value: i64) -> Result<MirValue, Error> {
+        let operation = self.context.add_operation(
+            self.entry,
+            GenericOp::Iconst.id(),
+            OperationProperties::new(GenericProps::IConst(IConst {
+                value: value.into(),
+            })),
+        );
+        self.context.move_operation(operation, self.entry, 0);
+        Ok(self.context.add_result(operation, self.value_type(&ty)?))
+    }
+
     /// Define a constant or global in the entry block.
     fn define(&mut self, source: LlvmValueId) -> Result<MirValue, Error> {
         let value = self.llvm.value(source)?;
         let (name, properties) = match (&value.kind, &value.constant) {
             (ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_), _) => {
                 let symbol = self.llvm.name(source)?.unwrap_or_default().to_string();
+                let ty = self.printer.type_text(&value.ty)?;
+                let payload = if ty == "ptr" {
+                    DataValue::Symbol(symbol)
+                } else {
+                    DataValue::TypedSymbol(ty, symbol)
+                };
                 let thread_local = match value.kind {
-                    ValueKind::Global(global) => self.llvm.global(global)?.properties().thread_local.is_some(),
+                    ValueKind::Global(global) => self
+                        .llvm
+                        .global(global)?
+                        .properties()
+                        .thread_local
+                        .is_some(),
                     _ => false,
                 };
                 (
-                    if thread_local { GenericOp::ThreadLocal } else { GenericOp::Global },
+                    if thread_local {
+                        GenericOp::ThreadLocal
+                    } else {
+                        GenericOp::Global
+                    },
                     GenericProps::LlvmSource(LlvmSource {
-                        payload: DataValue::Symbol(symbol),
+                        payload,
                         attributes: Default::default(),
                     }),
                 )
@@ -310,13 +544,13 @@ impl Transfer<'_> {
             (ValueKind::Constant, Some(constant)) => self.constant(source, constant, &value.ty)?,
             _ => return unsupported("LLVM value kind without a MIR definition"),
         };
-        let operation = self.context.add_operation(
-            self.entry,
-            name.id(),
-            OperationProperties::new(properties),
-        );
+        let operation =
+            self.context
+                .add_operation(self.entry, name.id(), OperationProperties::new(properties));
         self.context.move_operation(operation, self.entry, 0);
-        let result = self.context.add_result(operation, self.value_type(&value.ty)?);
+        let result = self
+            .context
+            .add_result(operation, self.value_type(&value.ty)?);
         self.name_value(result, source)?;
         Ok(result)
     }
@@ -346,7 +580,8 @@ impl Transfer<'_> {
             C::Floating(bits) => (
                 GenericOp::Fconst,
                 GenericProps::FConst(mir::generic::FConst {
-                    text: crate::llvm_print::format_value_literal(ty, *bits).or_else(|| Some(format!("0x{bits:x}")))
+                    text: crate::llvm_print::format_value_literal(ty, *bits)
+                        .or_else(|| Some(format!("0x{bits:x}")))
                         .ok_or_else(|| Error::Unsupported("floating constant".into()))?,
                 }),
             ),
@@ -365,6 +600,39 @@ impl Transfer<'_> {
     }
 }
 
+/// Function attributes MIR keeps: those the target policy and the generic passes depend on,
+/// from the attribute groups followed by those directly on the function.
+fn kept_attributes(
+    llvm: &LlvmModule,
+    printer: &ValuePrinter<'_>,
+    function: FunctionId,
+) -> Result<Option<String>, Error> {
+    const KEPT: [&str; 11] = [
+        "frame-pointer",
+        "target-cpu",
+        "tune-cpu",
+        "target-features",
+        "optsize",
+        "minsize",
+        "uwtable",
+        "nounwind",
+        "no-jump-tables",
+        "disable-tail-calls",
+        "no-builtins",
+    ];
+    let mut kept = Vec::new();
+    for attribute in llvm.function_attributes(function)? {
+        let name = match attribute {
+            Attribute::String { name, .. } => String::from_utf8_lossy(name).into_owned(),
+            other => other.kind().map(|k| k.to_string()).unwrap_or_default(),
+        };
+        if KEPT.contains(&name.as_str()) || name.starts_with("no-builtin-") {
+            kept.push(printer.attribute_text(attribute)?);
+        }
+    }
+    Ok((!kept.is_empty()).then(|| kept.join(" ")))
+}
+
 /// Copy a defined LLVM function into unscheduled MIR with planned state.
 pub fn llvm2mir(
     llvm: &LlvmModule,
@@ -378,21 +646,42 @@ pub fn llvm2mir(
         return unsupported("cannot transfer a function declaration");
     }
     let layout_blocks: Vec<BlockId> = function.blocks().to_vec();
+    let layout =
+        DataLayout::for_module_with_default(llvm, crate::llvm_passes::x86_default_data_layout());
+    let entry_block = layout_blocks[0];
     let policy = PlanPolicy {
         parallel_loads: options.parallel_loads,
-        independent: &|_| false,
-        transparent: &|_| false,
-        parallel_read: &|_| false,
+        independent: &|instruction| {
+            (options.safe_div_state && safe_division(llvm, instruction))
+                || (options.pure_call_state && calls::state_free_call(llvm, printer, instruction))
+        },
+        transparent: &|instruction| {
+            (options.fixed_alloca_state
+                && fixed_entry_alloca(llvm, &layout, instruction, entry_block))
+                || (options.no_code_intrinsic_state && no_code_intrinsic(llvm, instruction))
+                || threadlocal_address(llvm, instruction).unwrap_or(false)
+        },
+        parallel_read: &|instruction| {
+            options.parallel_read_calls && calls::parallel_read_call(llvm, printer, instruction)
+        },
         extra_ordered: &|instruction| {
-            llvm.instruction(instruction).is_ok_and(|i| i.opcode == Opcode::Alloca)
+            llvm.instruction(instruction)
+                .is_ok_and(|i| i.opcode == Opcode::Alloca)
         },
     };
     let plan = compute_state_plan(llvm, &layout_blocks, &policy)?;
-    let name = llvm
-        .name(function.value)?
-        .unwrap_or_default()
-        .to_string();
-    let mir_function = MIFunction::new(&mut module.context, name);
+    let name = llvm.name(function.value)?.unwrap_or_default().to_string();
+    let mut mir_function = MIFunction::new(&mut module.context, name);
+    mir_function.attributes = kept_attributes(llvm, printer, function_id)?;
+    for data in function.data() {
+        if data.kind == crate::llvm_ir::FunctionDataKind::Personality {
+            let value = llvm
+                .operand(data.operand)?
+                .value
+                .ok_or(crate::llvm_ir::IrError::BrokenLink)?;
+            mir_function.personality = Some(printer.typed(value)?);
+        }
+    }
     let context = &mut module.context;
     let mut block_names = HashSet::new();
     let mut blocks = HashMap::new();
@@ -406,7 +695,11 @@ pub fn llvm2mir(
         let block = context.add_block(mir_function.body, label, BlockProperties::default());
         blocks.insert(source, block);
     }
-    let exit_label = if block_names.contains("exit") { "abi_exit" } else { "exit" };
+    let exit_label = if block_names.contains("exit") {
+        "abi_exit"
+    } else {
+        "exit"
+    };
     let exit_block = context.add_block(mir_function.body, exit_label, BlockProperties::default());
     let entry = blocks[&layout_blocks[0]];
 
@@ -420,6 +713,7 @@ pub fn llvm2mir(
         values: HashMap::new(),
         constants: HashMap::new(),
         operations: HashMap::new(),
+        ops: HashMap::new(),
         state_out: HashMap::new(),
         plan,
         joins: HashMap::new(),
@@ -457,7 +751,10 @@ pub fn llvm2mir(
         let arbitrary = transfer.context.add_operation(
             entry,
             GenericOp::Arbitrary.id(),
-            OperationProperties::new(GenericProps::from_attributes(PropsKind::Arbitrary, BTreeMap::new()).map_err(Error::Unsupported)?),
+            OperationProperties::new(
+                GenericProps::from_attributes(PropsKind::Arbitrary, BTreeMap::new())
+                    .map_err(Error::Unsupported)?,
+            ),
         );
         transfer.arbitrary_state = Some(transfer.context.add_result(arbitrary, Type::State));
     }
@@ -470,9 +767,16 @@ pub fn llvm2mir(
             if data.opcode == Opcode::Phi {
                 continue;
             }
-            let Some(op) = instruction_op(data) else {
+            if threadlocal_address(llvm, instruction)? {
+                // The call is no operation of its own: it is the variable's address.
+                let callee = transfer.operand_value(data.call_operands().unwrap().arguments[0])?;
+                transfer.values.insert(data.result.unwrap(), callee);
+                continue;
+            }
+            let Some(op) = instruction_op(llvm, data)? else {
                 return unsupported(format!("LLVM-to-MIR transfer of {:?}", data.opcode));
             };
+            transfer.ops.insert(instruction, op);
             let operation = transfer.context.add_operation(
                 block,
                 op.id(),
@@ -485,7 +789,11 @@ pub fn llvm2mir(
                 transfer.values.insert(result, value);
                 transfer.name_value(value, result)?;
             }
-            if effectful(data.opcode) && !transfer.plan.transparent.contains(&instruction) {
+            if effectful(data.opcode)
+                && !transfer.plan.transparent.contains(&instruction)
+                && !(transfer.plan.independent.contains(&instruction)
+                    && safe_division(llvm, instruction))
+            {
                 transfer.context.add_result(operation, Type::State);
             }
         }
@@ -499,8 +807,21 @@ pub fn llvm2mir(
                 continue;
             };
             if data.opcode != Opcode::Ret {
-                for &operand in data.operands() {
-                    let value = llvm.operand(operand)?.value.ok_or(crate::llvm_ir::IrError::BrokenLink)?;
+                let special = matches!(
+                    transfer.ops[&instruction],
+                    GenericOp::BuiltinCall
+                        | GenericOp::InlineAsmCall
+                        | GenericOp::BuiltinCallBr
+                        | GenericOp::InlineAsmCallBr
+                );
+                for (number, &operand) in data.operands().iter().enumerate() {
+                    if special && number == 0 {
+                        continue;
+                    }
+                    let value = llvm
+                        .operand(operand)?
+                        .value
+                        .ok_or(crate::llvm_ir::IrError::BrokenLink)?;
                     if matches!(llvm.value(value)?.kind, ValueKind::Block(_)) {
                         continue;
                     }
@@ -512,13 +833,29 @@ pub fn llvm2mir(
                 llvm.operand(operand)
                     .ok()
                     .and_then(|o| o.value)
-                    .is_some_and(|v| matches!(llvm.value(v).map(|v| &v.kind), Ok(ValueKind::Block(_))))
+                    .is_some_and(|v| {
+                        matches!(llvm.value(v).map(|v| &v.kind), Ok(ValueKind::Block(_)))
+                    })
             });
+            if data.opcode == Opcode::Alloca && data.operands().is_empty() {
+                // The implicit element count.
+                let one = transfer.synthetic_iconst(LlvmType::Integer(32), 1)?;
+                add_mi_operand(transfer.context, operation, Some(one), None);
+            }
             if effectful(data.opcode) && !transfer.plan.transparent.contains(&instruction) {
-                let reference = transfer.plan.inputs[&instruction];
-                let state = transfer.state(reference);
+                let state = if transfer.plan.independent.contains(&instruction) {
+                    transfer
+                        .arbitrary_state
+                        .expect("independent instructions have an arbitrary state")
+                } else {
+                    let reference = transfer.plan.inputs[&instruction];
+                    transfer.state(reference)
+                };
                 add_mi_operand(transfer.context, operation, Some(state), None);
-            } else if data.opcode.is_terminator() && !has_block_operand && data.opcode != Opcode::Ret {
+            } else if data.opcode.is_terminator()
+                && !has_block_operand
+                && data.opcode != Opcode::Ret
+            {
                 let reference = transfer.plan.inputs[&instruction];
                 let state = transfer.state(reference);
                 add_mi_operand(transfer.context, operation, Some(state), None);
@@ -527,7 +864,12 @@ pub fn llvm2mir(
         let terminator = *llvm.block(source)?.instructions().last().unwrap();
         let opcode = llvm.instruction(terminator)?.opcode;
         let out = if effectful(opcode) {
-            *transfer.context.operation(transfer.operations[&terminator]).results().last().unwrap()
+            *transfer
+                .context
+                .operation(transfer.operations[&terminator])
+                .results()
+                .last()
+                .unwrap()
         } else {
             let end = transfer.plan.ends[&source];
             transfer.state(end)
@@ -544,11 +886,16 @@ pub fn llvm2mir(
             if let Some(&operand) = data.operands().first() {
                 edge_values.push(transfer.operand_value(operand)?);
             }
-            transfer.context.add_successor(block, exit_block, &edge_values);
+            transfer
+                .context
+                .add_successor(block, exit_block, &edge_values);
         }
         let mut occurrences: HashMap<BlockId, usize> = HashMap::new();
         for destination in llvm.successors(source)? {
-            let occurrence = *occurrences.entry(destination).and_modify(|n| *n += 1).or_insert(0);
+            let occurrence = *occurrences
+                .entry(destination)
+                .and_modify(|n| *n += 1)
+                .or_insert(0);
             let mut edge_values = vec![transfer.state_out[&source]];
             for &phi in llvm.block(destination)?.instructions() {
                 let phi_data = llvm.instruction(phi)?;
@@ -558,13 +905,19 @@ pub fn llvm2mir(
                 let input = phi_input(llvm, phi, source, occurrence)?;
                 edge_values.push(transfer.operand_value(input)?);
             }
-            transfer.context.add_successor(block, transfer.blocks[&destination], &edge_values);
+            transfer
+                .context
+                .add_successor(block, transfer.blocks[&destination], &edge_values);
         }
     }
     // Properties.
     for (&instruction, &operation) in transfer.operations.clone().iter() {
-        let properties = instruction_properties(llvm, printer, instruction)?;
-        transfer.context.set_properties(operation, properties);
+        let properties = instruction_properties(llvm, printer, instruction, transfer.ops[&instruction])?;
+        transfer
+            .context
+            .properties_mut::<OperationProperties>(operation)
+            .expect("MIR properties")
+            .generic = properties.generic;
     }
     // The successors in the order of the IR's, which the edges keep.
     for (source, probabilities) in llvm_branch_probabilities(llvm, function_id)? {
@@ -589,9 +942,15 @@ fn phi_input(
 ) -> Result<OperandId, Error> {
     let data = llvm.instruction(phi)?;
     let mut matches = Vec::new();
-    for incoming in data.phi_incomings().ok_or(crate::llvm_ir::IrError::BrokenLink)? {
+    for incoming in data
+        .phi_incomings()
+        .ok_or(crate::llvm_ir::IrError::BrokenLink)?
+    {
         let predecessor = llvm.operand(incoming.predecessor)?.value;
-        if predecessor.is_some_and(|p| llvm.value(p).is_ok_and(|v| v.kind == ValueKind::Block(source))) {
+        if predecessor.is_some_and(|p| {
+            llvm.value(p)
+                .is_ok_and(|v| v.kind == ValueKind::Block(source))
+        }) {
             matches.push(incoming.value);
         }
     }
@@ -616,13 +975,118 @@ impl Fields {
     }
 }
 
+fn fast_math_bits(f: &crate::llvm_ir::FastMathFlags) -> u32 {
+    [
+        (f.reassoc, 64),
+        (f.nnan, 128),
+        (f.ninf, 256),
+        (f.nsz, 512),
+        (f.arcp, 1024),
+        (f.contract, 2048),
+        (f.afn, 4096),
+    ]
+    .into_iter()
+    .filter(|(flag, _)| *flag)
+    .fold(0, |bits, (_, bit)| bits | bit)
+}
+
+/// The fields of a call, invoke or callbr, and of the intrinsic or inline assembly it calls.
+fn call_fields(
+    llvm: &LlvmModule,
+    printer: &ValuePrinter<'_>,
+    instruction: InstructionId,
+    op: GenericOp,
+    fields: &mut Fields,
+) -> Result<(), Error> {
+    use calls::{PyAttribute, attributes_data};
+    let data = llvm.instruction(instruction)?;
+    let properties = data
+        .call_properties()
+        .ok_or_else(|| Error::Unsupported("call without properties".into()))?;
+    let function_type = properties.function_type.clone().unwrap_or_else(|| LlvmType::Function {
+        result: Box::new(properties.return_type.clone()),
+        parameters: properties.argument_types.clone(),
+        variadic: false,
+    });
+    fields.set("function_type", llvm_type(printer, &function_type)?);
+    fields.set("num_arguments", properties.argument_types.len() as i64);
+    fields.set_if("calling_convention", properties.calling_convention.number() != 0, || {
+        DataValue::integer(properties.calling_convention.number())
+    });
+    let tail = match properties.tail_kind {
+        crate::llvm_ir::TailCallKind::None => None,
+        crate::llvm_ir::TailCallKind::Tail => Some("tail"),
+        crate::llvm_ir::TailCallKind::MustTail => Some("musttail"),
+        crate::llvm_ir::TailCallKind::NoTail => Some("notail"),
+    };
+    if let Some(name) = tail {
+        fields.set("tail_kind", TailCallKind::from_name(name).expect("known tail call kind"));
+    }
+    let flags = Flags(fast_math_bits(&properties.fast_math));
+    fields.set_if("flags", flags.0 != 0, || flags.to_data());
+    let convert = |attributes: &[&Attribute]| -> Result<Vec<PyAttribute>, Error> {
+        attributes.iter().map(|a| PyAttribute::from_llvm(printer, a)).collect()
+    };
+    let own = convert(&llvm.call_attributes(instruction)?)?;
+    fields.set_if("attributes", !own.is_empty(), || attributes_data(&own));
+    let per_argument: Vec<Vec<PyAttribute>> = properties
+        .argument_attributes
+        .iter()
+        .map(|attributes| convert(&attributes.iter().collect::<Vec<_>>()))
+        .collect::<Result<_, _>>()?;
+    fields.set_if("argument_attributes", per_argument.iter().any(|a| !a.is_empty()), || {
+        DataValue::Tuple(per_argument.iter().map(|a| attributes_data(a)).collect())
+    });
+    let returned = convert(&properties.return_attributes.iter().collect::<Vec<_>>())?;
+    fields.set_if("return_attributes", !returned.is_empty(), || attributes_data(&returned));
+    fields.set_if("forwards_variadic_arguments", properties.forward_varargs, || DataValue::Bool(true));
+    if !properties.operand_bundles.is_empty() {
+        return unsupported("operand bundles");
+    }
+    let callee = data
+        .operands()
+        .first()
+        .and_then(|&o| llvm.operand(o).ok())
+        .and_then(|o| o.value)
+        .map(|v| llvm.value(v))
+        .transpose()?;
+    match (op, callee.map(|v| &v.kind)) {
+        (GenericOp::BuiltinCall | GenericOp::BuiltinCallBr, Some(ValueKind::Function(function))) => {
+            let target = llvm.function(*function)?;
+            fields.set("callee_name", llvm.name(target.value)?.unwrap_or_default().to_string());
+            let returned = convert(&target.return_attributes().iter().collect::<Vec<_>>())?;
+            fields.set_if("callee_return_attributes", !returned.is_empty(), || attributes_data(&returned));
+            let parameters: Vec<Vec<PyAttribute>> = (0..target.arguments().len())
+                .map(|i| {
+                    convert(&target.argument_attributes(i).unwrap_or(&[]).iter().collect::<Vec<_>>())
+                })
+                .collect::<Result<_, _>>()?;
+            fields.set_if("callee_argument_attributes", parameters.iter().any(|a| !a.is_empty()), || {
+                DataValue::Tuple(parameters.iter().map(|a| attributes_data(a)).collect())
+            });
+        }
+        (GenericOp::InlineAsmCall | GenericOp::InlineAsmCallBr, Some(ValueKind::InlineAsm(asm))) => {
+            let asm = llvm.inline_asm(*asm)?;
+            let p = &asm.properties;
+            fields.set("asm_string", p.assembly.clone());
+            fields.set("constraints", p.constraints.clone());
+            fields.set_if("side_effects", p.side_effects, || DataValue::Bool(true));
+            fields.set_if("align_stack", p.align_stack, || DataValue::Bool(true));
+            fields.set_if("intel_dialect", p.dialect == crate::llvm_ir::AsmDialect::Intel, || DataValue::Bool(true));
+            fields.set_if("can_unwind", p.can_unwind, || DataValue::Bool(true));
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 fn instruction_properties(
     llvm: &LlvmModule,
     printer: &ValuePrinter<'_>,
     instruction: InstructionId,
+    op: GenericOp,
 ) -> Result<OperationProperties, Error> {
     let data = llvm.instruction(instruction)?;
-    let op = instruction_op(data).expect("only transferred instructions get properties");
     let flags = flags_of(data.data());
     let mut fields = Fields::default();
     let none = |fields: &mut Fields| fields.set_if("flags", flags.0 != 0, || flags.to_data());
@@ -635,7 +1099,12 @@ fn instruction_properties(
             if let Some(probabilities) = select_probabilities(llvm, instruction) {
                 fields.0.insert(
                     "probabilities".into(),
-                    DataValue::Tuple(probabilities.iter().map(|&p| DataValue::integer(p)).collect()),
+                    DataValue::Tuple(
+                        probabilities
+                            .iter()
+                            .map(|&p| DataValue::integer(p))
+                            .collect(),
+                    ),
                 );
             }
         }
@@ -654,12 +1123,19 @@ fn instruction_properties(
             let properties = data
                 .alloca_properties()
                 .ok_or_else(|| Error::Unsupported("alloca without properties".into()))?;
-            fields.set("allocated_type", Type::Llvm(printer.type_text(&properties.allocated_type)?));
-            fields.set_if("align", properties.alignment.is_some_and(|a| a != 0), || {
-                DataValue::integer(properties.alignment.unwrap_or(0))
-            });
+            fields.set(
+                "allocated_type",
+                llvm_type(printer, &properties.allocated_type)?,
+            );
+            fields.set_if(
+                "align",
+                properties.alignment.is_some_and(|a| a != 0),
+                || DataValue::integer(properties.alignment.unwrap_or(0)),
+            );
             fields.set_if("inalloca", properties.inalloca, || DataValue::Bool(true));
-            fields.set_if("swifterror", properties.swifterror, || DataValue::Bool(true));
+            fields.set_if("swifterror", properties.swifterror, || {
+                DataValue::Bool(true)
+            });
         }
         PropsKind::Gep => {
             let properties = data
@@ -667,7 +1143,7 @@ fn instruction_properties(
                 .ok_or_else(|| Error::Unsupported("gep without properties".into()))?;
             fields.set(
                 "source_element_type",
-                Type::Llvm(printer.type_text(&properties.source_element_type)?),
+                llvm_type(printer, &properties.source_element_type)?,
             );
             fields.set_if("inbounds", properties.inbounds, || DataValue::Bool(true));
             fields.set_if("nusw", properties.nusw, || DataValue::Bool(true));
@@ -685,9 +1161,69 @@ fn instruction_properties(
                 return unsupported("atomic memory access");
             }
         }
+        PropsKind::Call | PropsKind::BuiltinCall | PropsKind::InlineAsmCall => {
+            call_fields(llvm, printer, instruction, op, &mut fields)?;
+        }
         other => return unsupported(format!("properties of {other:?}")),
     }
-    let generic = GenericProps::from_attributes(op.info().props, fields.0)
-        .map_err(Error::Unsupported)?;
+    let generic =
+        GenericProps::from_attributes(op.info().props, fields.0).map_err(Error::Unsupported)?;
     Ok(OperationProperties::new(generic))
+}
+
+/// The globals that LLVM definitions refer to, themselves included: what their MIR will
+/// refer to once they are transferred, for a driver that writes the data before it compiles
+/// them.
+pub fn llvm_references(
+    llvm: &LlvmModule,
+    functions: &[FunctionId],
+) -> Result<Vec<LlvmValueId>, Error> {
+    fn collect(
+        llvm: &LlvmModule,
+        value: LlvmValueId,
+        seen: &mut HashSet<LlvmValueId>,
+        roots: &mut Vec<LlvmValueId>,
+    ) -> Result<(), Error> {
+        let data = llvm.value(value)?;
+        match data.kind {
+            ValueKind::Function(_) | ValueKind::Global(_) | ValueKind::IndirectSymbol(_) => {
+                if seen.insert(value) {
+                    roots.push(value);
+                }
+            }
+            ValueKind::Constant if seen.insert(value) => {
+                if let Some(constant) = &data.constant {
+                    for &operand in constant.operands() {
+                        if let Some(inner) = llvm.operand(operand)?.value {
+                            collect(llvm, inner, seen, roots)?;
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+    let mut roots = Vec::new();
+    let mut seen = HashSet::new();
+    for &function_id in functions {
+        let function = llvm.function(function_id)?;
+        roots.push(function.value);
+        seen.insert(function.value);
+        for data in function.data() {
+            if let Some(value) = llvm.operand(data.operand)?.value {
+                collect(llvm, value, &mut seen, &mut roots)?;
+            }
+        }
+        for &block in function.blocks() {
+            for &instruction in llvm.block(block)?.instructions() {
+                for &operand in llvm.instruction(instruction)?.operands() {
+                    if let Some(value) = llvm.operand(operand)?.value {
+                        collect(llvm, value, &mut seen, &mut roots)?;
+                    }
+                }
+            }
+        }
+    }
+    Ok(roots)
 }

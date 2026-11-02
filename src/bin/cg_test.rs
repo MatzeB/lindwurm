@@ -27,7 +27,9 @@ fn parse_arguments() -> Result<Option<Arguments>, String> {
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let (name, inline) = match arg.split_once('=') {
-            Some((name, value)) if name.starts_with("--") => (name.to_string(), Some(value.to_string())),
+            Some((name, value)) if name.starts_with("--") => {
+                (name.to_string(), Some(value.to_string()))
+            }
             _ => (arg.clone(), None),
         };
         let mut value = |what: &str| {
@@ -53,8 +55,14 @@ fn parse_arguments() -> Result<Option<Arguments>, String> {
             _ => return Err("only one input file is supported".into()),
         }
     }
-    let input = input.ok_or("usage: cg_test [--function NAME] [--stop-after PASS] [-o FILE] input")?;
-    Ok(Some(Arguments { input, output, function, stop_after }))
+    let input =
+        input.ok_or("usage: cg_test [--function NAME] [--stop-after PASS] [-o FILE] input")?;
+    Ok(Some(Arguments {
+        input,
+        output,
+        function,
+        stop_after,
+    }))
 }
 
 fn run(arguments: &Arguments) -> Result<String, Box<dyn std::error::Error>> {
@@ -66,7 +74,16 @@ fn run(arguments: &Arguments) -> Result<String, Box<dyn std::error::Error>> {
         }
         return Ok(mir::print_file(&module));
     }
-    let mut llvm = llvm_parse::parse_module_with_options(&text, llvm_parse::ParseOptions::default())?;
+    let mut llvm =
+        llvm_parse::parse_module_with_options(
+        &text,
+        // Python keeps intrinsic declarations as written.
+        llvm_parse::ParseOptions {
+            llvm_intrinsic_attributes: false,
+            immediate_parameter_markers: false,
+            ..Default::default()
+        },
+    )?;
     let layout = DataLayout::for_module_with_default(&llvm, llvm_passes::x86_default_data_layout());
     let targets: Vec<_> = llvm
         .functions()
@@ -90,14 +107,26 @@ fn run(arguments: &Arguments) -> Result<String, Box<dyn std::error::Error>> {
     if arguments.stop_after.as_deref() == Some(STAGES[0]) {
         return Ok(llparse::llvm_print::print_module(&llvm)?);
     }
-    let triple = llvm
-        .target_triple()
-        .map_or_else(|| DEFAULT_TRIPLE.to_string(), |t| String::from_utf8_lossy(t).into_owned());
+    let triple = llvm.target_triple().map_or_else(
+        || DEFAULT_TRIPLE.to_string(),
+        |t| String::from_utf8_lossy(t).into_owned(),
+    );
     let data_layout = llvm
         .target_data_layout_text()
         .map_or_else(|| DEFAULT_DATA_LAYOUT.to_string(), str::to_string);
-    let mut module = mir::Module::new(mir::MIRTarget { triple, data_layout });
+    let mut module = mir::Module::new(mir::MIRTarget {
+        triple,
+        data_layout,
+    });
     let printer = ValuePrinter::new(&llvm)?;
+    let roots = llvm2mir::llvm_references(&llvm, &targets)?;
+    let data = llparse::llvm_print::print_data(&llvm, &roots)?;
+    if !data.is_empty() {
+        module.data_blocks.push(mir::DataBlock {
+            line: 0,
+            text: data,
+        });
+    }
     for function in targets {
         llvm2mir::llvm2mir(&llvm, &printer, function, &mut module, &Options::default())?;
     }

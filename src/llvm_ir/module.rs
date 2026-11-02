@@ -2187,6 +2187,12 @@ pub struct NamedComdat {
     pub selection_kind: Option<ComdatSelectionKind>,
 }
 
+thread_local! {
+    /// Whether intrinsic declarations must mark their immediate parameters `immarg` and the
+    /// reader adds the marker (`ParseOptions::immediate_parameter_markers`).
+    pub static IMMEDIATE_MARKERS: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModuleItem {
     SourceFilename,
@@ -3201,6 +3207,7 @@ impl Module {
         if self
             .intrinsic_immediate_parameters(function)?
             .is_some_and(|facts| facts.requires_immediate(index))
+            && IMMEDIATE_MARKERS.with(std::cell::Cell::get)
             && !attributes
                 .iter()
                 .any(|a| a.kind() == Some(AttributeKind::ImmArg))

@@ -10,6 +10,7 @@ pub(super) fn format_data(value: &DataValue) -> String {
         DataValue::Number(s) => s.clone(),
         DataValue::String(s) => quote_string(s),
         DataValue::Symbol(s) => format!("@{}", quote_symbol(s)),
+        DataValue::TypedSymbol(ty, s) => format!("{ty} @{}", quote_symbol(s)),
         DataValue::Enum(s) => format!("${s}"),
         DataValue::Type(t) => t.to_string(),
         DataValue::Bytes(bytes) => {
@@ -391,6 +392,14 @@ pub fn print_file(module: &Module) -> String {
 /// Interim stand-in for Python's data closure: keeps only definitions (`declare`, globals,
 /// aliases, comdats, attribute groups) reachable from the MIR functions through other kept lines.
 fn prune_declarations(text: &str, functions: &str) -> String {
+    // An intrinsic call names its callee by `callee_name="..."`, which refers to the symbol.
+    let mut named = functions.to_string();
+    for part in functions.split("callee_name=\"").skip(1) {
+        if let Some(end) = part.find('"') {
+            named.push_str(&format!(" @{} ", &part[..end]));
+        }
+    }
+    let functions = named.as_str();
     let name_char = |c: char| c.is_alphanumeric() || "._$-".contains(c);
     let mentions = |haystack: &str, sigil: char, name: &str| {
         let needle = format!("{sigil}{name}");

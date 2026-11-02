@@ -7,6 +7,7 @@ fn intrinsic_attributes_are_assigned_on_request_and_kept_as_written_otherwise() 
     let text = |assign| {
         let options = llvm_parse::ParseOptions {
             llvm_intrinsic_attributes: assign,
+            ..Default::default()
         };
         let module = llvm_parse::parse_module_with_options(SOURCE, options).unwrap();
         llvm_print::print_module(&module).unwrap()

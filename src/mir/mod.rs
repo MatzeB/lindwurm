@@ -8,6 +8,7 @@ mod verify;
 use crate::ir::{self, BlockId, OperandId, OperandOwner, OperationId, RegionId, Trait, ValueId};
 pub use generic::{GenericOp, GenericProps};
 pub use parse::{ParseError, parse_file};
+pub use scan::quote_string;
 pub use print::{print_file, print_function};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -76,6 +77,8 @@ pub enum DataValue {
     Number(String),
     String(String),
     Symbol(String),
+    /// A symbol with its type spelled, as in `ptr addrspace(1) @name`.
+    TypedSymbol(String, String),
     Enum(String),
     Type(Type),
     /// `bytes("68656c6c6f")`

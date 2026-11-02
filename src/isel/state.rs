@@ -67,7 +67,10 @@ pub fn is_parallel_load(module: &Module, instruction: InstructionId) -> Result<b
         .ok_or(IrError::BrokenLink)?;
     Ok(!memory.volatile
         && memory.atomic.is_none()
-        && matches!(module.value(pointer)?.ty, Type::Pointer { address_space: 0 }))
+        && matches!(
+            module.value(pointer)?.ty,
+            Type::Pointer { address_space: 0 }
+        ))
 }
 
 /// An explicit allowlist prevents a newly introduced effectful opcode from silently
@@ -151,13 +154,18 @@ pub fn compute_state_plan(
                 base = StateRef::Instruction(instruction);
                 pending.clear();
             } else if !is_pure(opcode) {
-                return Err(Error::Unsupported(format!("no state classification for {opcode:?}")));
+                return Err(Error::Unsupported(format!(
+                    "no state classification for {opcode:?}"
+                )));
             }
             if ordered {
                 previous = Some(instruction);
             }
         }
-        assert!(plan.ends.contains_key(&block), "State planning requires a block terminator");
+        assert!(
+            plan.ends.contains_key(&block),
+            "State planning requires a block terminator"
+        );
     }
     Ok(plan)
 }

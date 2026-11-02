@@ -476,12 +476,21 @@ pub fn format_value_literal(ty: &Type, bits: u128) -> Option<String> {
                     digits = format!("{scaled:0width$x}", width = padded / 4);
                     digits.truncate(digits.trim_end_matches('0').len());
                 }
-                let point = if digits.is_empty() { String::new() } else { format!(".{digits}") };
+                let point = if digits.is_empty() {
+                    String::new()
+                } else {
+                    format!(".{digits}")
+                };
                 format!("{sign}0x1{point}p{exponent:+}")
             }
         }
     };
     // The spelling has to read back as the same encoding.
-    let reread = parse_value(&text.replacen('p', ".p", 1).replace("inf.p", "inf"))?;
+    let spelled = if text.contains('.') || !text.contains('p') {
+        text.clone()
+    } else {
+        text.replacen('p', ".p", 1)
+    };
+    let reread = parse_value(&spelled)?;
     (encode_value(fmt, reread)?.0 == bits).then_some(text)
 }

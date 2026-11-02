@@ -12,8 +12,8 @@ use crate::graph::branch_probability::{
     compute_successor_probabilities, probabilities_from_weights, taken_probabilities,
 };
 use crate::llvm_ir::{
-    Attribute, AttributeKind, BlockId, IntegerConstantFold, FunctionId, InstructionId, IrError, Module,
-    Opcode, Type, ValueId, ValueKind,
+    Attribute, AttributeKind, BlockId, FunctionId, InstructionId, IntegerConstantFold, IrError,
+    Module, Opcode, Type, ValueId, ValueKind,
 };
 use num_traits::ToPrimitive;
 
@@ -33,7 +33,10 @@ fn comparison_library_arguments(name: &str) -> Option<usize> {
 
 /// The attributes of a function, inline and from groups; for an intrinsic declared without
 /// any but string attributes, those LLVM gives it by its name.
-pub fn function_attributes(module: &Module, function: FunctionId) -> Result<Vec<Attribute>, IrError> {
+pub fn function_attributes(
+    module: &Module,
+    function: FunctionId,
+) -> Result<Vec<Attribute>, IrError> {
     let attributes: Vec<Attribute> = module
         .function_attributes(function)?
         .into_iter()
@@ -41,7 +44,9 @@ pub fn function_attributes(module: &Module, function: FunctionId) -> Result<Vec<
         .collect();
     let name = module.name(module.function(function)?.value)?;
     if name.is_some_and(|n| n.starts_with("llvm."))
-        && attributes.iter().all(|a| matches!(a, Attribute::String { .. }))
+        && attributes
+            .iter()
+            .all(|a| matches!(a, Attribute::String { .. }))
         && let Some(schema) = module.intrinsic_attributes(function)?
     {
         return Ok(schema.function_attributes());
@@ -92,7 +97,12 @@ struct Facts<'a> {
 
 impl Facts<'_> {
     fn terminator(&self, block: BlockId) -> Option<InstructionId> {
-        self.module.block(block).ok()?.instructions().last().copied()
+        self.module
+            .block(block)
+            .ok()?
+            .instructions()
+            .last()
+            .copied()
     }
 
     fn instruction_of(&self, value: ValueId) -> Option<InstructionId> {
@@ -104,7 +114,10 @@ impl Facts<'_> {
 
     fn operand(&self, instruction: InstructionId, index: usize) -> Option<ValueId> {
         let data = self.module.instruction(instruction).ok()?;
-        self.module.operand(*data.operands().get(index)?).ok()?.value
+        self.module
+            .operand(*data.operands().get(index)?)
+            .ok()?
+            .value
     }
 
     fn integer(&self, value: ValueId) -> Option<i128> {
@@ -169,7 +182,13 @@ impl Facts<'_> {
             return None;
         }
         let likely = taken_probabilities(PH_TAKEN_WEIGHT, PH_NONTAKEN_WEIGHT);
-        match self.module.instruction(compare).ok()?.icmp_predicate()?.as_str() {
+        match self
+            .module
+            .instruction(compare)
+            .ok()?
+            .icmp_predicate()?
+            .as_str()
+        {
             "ne" => Some(likely),
             "eq" => Some(swap(likely)),
             _ => None,
@@ -186,13 +205,22 @@ impl Facts<'_> {
             let mask = self.strip_bitcast(self.operand(and, 1)?);
             if let Some(mask) = self.integer(mask) {
                 let bits = self.integer_bits(left).unwrap_or(64);
-                let value = if bits >= 127 { mask } else { mask & ((1i128 << bits) - 1) };
+                let value = if bits >= 127 {
+                    mask
+                } else {
+                    mask & ((1i128 << bits) - 1)
+                };
                 if value != 0 && value & (value - 1) == 0 {
                     return None; // A single bit says nothing about its value.
                 }
             }
         }
-        let predicate = self.module.instruction(compare).ok()?.icmp_predicate()?.as_str();
+        let predicate = self
+            .module
+            .instruction(compare)
+            .ok()?
+            .icmp_predicate()?
+            .as_str();
         let likely = if self.comparison_library_call(left) {
             match predicate {
                 "eq" => Some(false),
@@ -227,7 +255,13 @@ impl Facts<'_> {
     fn float_heuristic(&self, compare: InstructionId) -> Option<[u64; 2]> {
         let likely = taken_probabilities(FPH_TAKEN_WEIGHT, FPH_NONTAKEN_WEIGHT);
         let ordered = taken_probabilities(FPH_ORD_WEIGHT, FPH_UNO_WEIGHT);
-        match self.module.instruction(compare).ok()?.fcmp_predicate()?.as_str() {
+        match self
+            .module
+            .instruction(compare)
+            .ok()?
+            .fcmp_predicate()?
+            .as_str()
+        {
             "oeq" | "one" | "une" => Some(likely),
             "ueq" => Some(swap(likely)),
             "ord" => Some(ordered),
@@ -241,7 +275,9 @@ impl Facts<'_> {
     fn condition(&self, condition: ValueId) -> Option<Vec<u64>> {
         let compare = self.instruction_of(condition)?;
         match self.opcode(compare)? {
-            Opcode::ICmp => self.pointer_heuristic(compare).or_else(|| self.zero_heuristic(compare)),
+            Opcode::ICmp => self
+                .pointer_heuristic(compare)
+                .or_else(|| self.zero_heuristic(compare)),
             Opcode::FCmp => self.float_heuristic(compare),
             _ => None,
         }
@@ -254,7 +290,13 @@ impl Facts<'_> {
             return None;
         }
         let (left, right) = (left & mask, right & mask);
-        let signed = |value: i128| if value >> (bits - 1) != 0 { value - (1i128 << bits) } else { value };
+        let signed = |value: i128| {
+            if value >> (bits - 1) != 0 {
+                value - (1i128 << bits)
+            } else {
+                value
+            }
+        };
         let result = match operation {
             Opcode::Add => left.wrapping_add(right),
             Opcode::Sub => left.wrapping_sub(right),
@@ -300,7 +342,11 @@ impl Facts<'_> {
         self.unlikely_inner(node, in_loop).unwrap_or_default()
     }
 
-    fn unlikely_inner(&self, node: BlockId, in_loop: &dyn Fn(BlockId) -> bool) -> Option<Vec<BlockId>> {
+    fn unlikely_inner(
+        &self,
+        node: BlockId,
+        in_loop: &dyn Fn(BlockId) -> bool,
+    ) -> Option<Vec<BlockId>> {
         let terminator = self.terminator(node)?;
         let data = self.module.instruction(terminator).ok()?;
         if data.opcode != Opcode::Br || data.operands().len() != 3 {
@@ -318,8 +364,12 @@ impl Facts<'_> {
         let mut chain: Vec<InstructionId> = Vec::new();
         let mut value = left;
         while self.opcode(value) != Some(Opcode::Phi)
-            && self.opcode(value).is_some_and(|o| o.is_integer_binary_operator())
-            && self.operand(value, 1).is_some_and(|v| self.integer(v).is_some())
+            && self
+                .opcode(value)
+                .is_some_and(|o| o.is_integer_binary_operator())
+            && self
+                .operand(value, 1)
+                .is_some_and(|v| self.integer(v).is_some())
         {
             if !in_loop(parent(value)?) {
                 return None;
@@ -332,14 +382,24 @@ impl Facts<'_> {
         }
         let successors = self.module.successors(node).ok()?;
         let (true_block, false_block) = (successors[0], successors[1]);
-        let predicate = self.module.instruction(compare).ok()?.icmp_predicate()?.as_str();
+        let predicate = self
+            .module
+            .instruction(compare)
+            .ok()?
+            .icmp_predicate()?
+            .as_str();
         let mut result: Vec<BlockId> = Vec::new();
         let mut seen = vec![value];
         let mut worklist = vec![value];
         while let Some(phi) = worklist.pop() {
             let phi_data = self.module.instruction(phi).ok()?;
             for incoming in phi_data.phi_incomings()? {
-                let block = match self.module.value(self.module.operand(incoming.predecessor).ok()?.value?).ok()?.kind {
+                let block = match self
+                    .module
+                    .value(self.module.operand(incoming.predecessor).ok()?.value?)
+                    .ok()?
+                    .kind
+                {
                     ValueKind::Block(block) => block,
                     _ => continue,
                 };
@@ -365,8 +425,10 @@ impl Facts<'_> {
                 let mut folded = Some(start);
                 for &operation in chain.iter().rev() {
                     let operand = self.integer(self.operand(operation, 1)?)?;
-                    let width = self.integer_bits(self.module.instruction(operation).ok()?.result?)?;
-                    folded = folded.and_then(|f| self.fold_binary(self.opcode(operation)?, f, operand, width));
+                    let width =
+                        self.integer_bits(self.module.instruction(operation).ok()?.result?)?;
+                    folded = folded
+                        .and_then(|f| self.fold_binary(self.opcode(operation)?, f, operand, width));
                     if folded.is_none() {
                         break;
                     }
@@ -392,7 +454,9 @@ impl BranchFacts<BlockId> for Facts<'_> {
         let instructions = module.block(node).ok()?.instructions();
         let calls_with = |kind: AttributeKind| {
             instructions.iter().any(|&i| {
-                module.instruction(i).is_ok_and(|d| d.opcode == Opcode::Call)
+                module
+                    .instruction(i)
+                    .is_ok_and(|d| d.opcode == Opcode::Call)
                     && call_has_function_attribute(module, i, kind).unwrap_or(false)
             })
         };
@@ -436,7 +500,11 @@ impl BranchFacts<BlockId> for Facts<'_> {
         self.condition(self.operand(terminator, 0)?)
     }
 
-    fn unlikely_successors(&self, node: BlockId, in_loop: &dyn Fn(BlockId) -> bool) -> Vec<BlockId> {
+    fn unlikely_successors(
+        &self,
+        node: BlockId,
+        in_loop: &dyn Fn(BlockId) -> bool,
+    ) -> Vec<BlockId> {
         self.unlikely(node, in_loop)
     }
 }

@@ -1626,7 +1626,9 @@ fn parse_header(text: &str, line: usize, graph: &Module) -> Result<ParsedHeader,
     // LLVM supplies intrinsic parameter contracts even when the declaration
     // omits them. Keep the native graph explicit, so ordinary attribute queries,
     // verification and checked call editing all see the same facts.
-    if declaration && let Some(facts) = name.as_str().and_then(IntrinsicImmediateParameters::lookup)
+    if declaration
+        && crate::llvm_ir::IMMEDIATE_MARKERS.with(std::cell::Cell::get)
+        && let Some(facts) = name.as_str().and_then(IntrinsicImmediateParameters::lookup)
     {
         for (index, (_, _, attributes)) in parameters.iter_mut().enumerate() {
             if facts.requires_immediate(index) {
@@ -3921,14 +3923,20 @@ pub struct ParseOptions {
     /// either way, and so are the `immarg` markers of immediate parameters,
     /// which call checking relies on.)
     pub llvm_intrinsic_attributes: bool,
+    /// Give the immediate parameters of an intrinsic declaration the `immarg` marker call
+    /// checking relies on even when the declaration was written without it. Off, the
+    /// declaration is exactly as written, which Python's MIR data keeps.
+    pub immediate_parameter_markers: bool,
 }
 impl Default for ParseOptions {
     fn default() -> Self {
         Self {
             llvm_intrinsic_attributes: true,
+            immediate_parameter_markers: true,
         }
     }
 }
+
 
 /// [`parse_module`] with explicit reader switches.
 pub fn parse_module_with_options(input: &str, options: ParseOptions) -> Result<Module, ParseError> {
@@ -4331,6 +4339,7 @@ fn parse_module_impl(
     verify: bool,
     options: ParseOptions,
 ) -> Result<Module, ParseError> {
+    crate::llvm_ir::IMMEDIATE_MARKERS.with(|markers| markers.set(options.immediate_parameter_markers));
     let mut graph = Module::new();
     graph.defer_type_names();
     graph.defer_instruction_metadata_contracts(true);

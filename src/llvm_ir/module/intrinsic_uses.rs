@@ -89,6 +89,9 @@ pub(super) fn check_immediate_parameter_attributes(
     name: Option<&ValueName>,
     attributes: &[Vec<Attribute>],
 ) -> Result<(), IrError> {
+    if !crate::llvm_ir::IMMEDIATE_MARKERS.with(std::cell::Cell::get) {
+        return Ok(());
+    }
     let Some(facts) = name
         .and_then(ValueName::as_str)
         .and_then(crate::llvm_ir::IntrinsicImmediateParameters::lookup)
