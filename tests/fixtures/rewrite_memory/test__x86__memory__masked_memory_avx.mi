@@ -1,0 +1,135 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @load_first_v8i32(ptr, i32, ptr) #0
+declare void @store_first_v8i32(ptr, i32, ptr) #0
+declare void @load_positive_v4f64(ptr, ptr, ptr) #0
+declare void @store_inner_v8i32(ptr) #0
+declare void @load_all_v4i32(ptr, ptr) #0
+declare void @load_negative_v8f32(ptr, ptr, ptr) #0
+declare void @store_greater_v4i64(ptr, ptr, ptr) #0
+declare void @load_divided_v4i32(ptr, ptr, ptr) #0
+declare <8 x float> @llvm.masked.load.v8f32.p0(ptr, i32, <8 x i1>, <8 x float>)
+declare void @llvm.masked.store.v4i64.p0(<4 x i64>, ptr, i32, <4 x i1>)
+declare void @llvm.masked.store.v8i32.p0(<8 x i32>, ptr, i32, <8 x i1>)
+declare <4 x double> @llvm.masked.load.v4f64.p0(ptr, i32, <4 x i1>, <4 x double>)
+declare <4 x i32> @llvm.masked.load.v4i32.p0(ptr, i32, <4 x i1>, <4 x i32>)
+attributes #0 = { "target-cpu"="x86-64" "target-features"="+avx,+avx2,+sse2" }
+}
+g = import generic
+func @load_first_v8i32 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+sse2"
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i32>, %out:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -2, i32 -3, i32 -4, i32 -5, i32 -6, i32 -7, i32 -8>"]
+    %2:llvm<i32> = g.iconst [4]
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>"]
+    %4:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %5:llvm<<8 x i32>> = g.poison
+    %6:llvm<i64> = g.iconst [0]
+    %7:llvm<<8 x i32>> = g.poison
+    %i:llvm<<8 x i32>> = g.insert_element %7, %n, %6
+    %s:llvm<<8 x i32>> = g.shuffle_vector %i, %5, %4
+    %m:llvm<<8 x i1>> = g.icmp [pred=$g.ult] %3, %s
+    %v:llvm<<8 x i32>>, %8:state = g.builtin_call [callee_name="llvm.masked.load.v8i32.p0", function_type=llvm<"<8 x i32> (ptr, i32, <8 x i1>, <8 x i32>)">] %p, %2, %m, %1, %0
+    %9:state = g.store [align=4] %v, %out, %8
+    g.return
+    > ^exit %9
+  ^exit(%10:state):
+}
+func @store_first_v8i32 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+sse2"
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i32>, %in:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [4]
+    %2:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>"]
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %4:llvm<<8 x i32>> = g.poison
+    %5:llvm<i64> = g.iconst [0]
+    %6:llvm<<8 x i32>> = g.poison
+    %v:llvm<<8 x i32>>, %7:state = g.load [align=4] %in, %0
+    %i:llvm<<8 x i32>> = g.insert_element %6, %n, %5
+    %s:llvm<<8 x i32>> = g.shuffle_vector %i, %4, %3
+    %m:llvm<<8 x i1>> = g.icmp [pred=$g.ult] %2, %s
+    %8:state = g.builtin_call [callee_name="llvm.masked.store.v8i32.p0", function_type=llvm<"void (<8 x i32>, ptr, i32, <8 x i1>)">] %v, %p, %1, %m, %7
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+func @load_positive_v4f64 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+sse2"
+  ^entry(%0:state, %p:llvm<ptr>, %keys:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x double>> = g.constant [constant="<4 x double> zeroinitializer"]
+    %2:llvm<i32> = g.iconst [8]
+    %3:llvm<<4 x double>> = g.constant [constant="<4 x double> zeroinitializer"]
+    %k:llvm<<4 x double>>, %4:state = g.load [align=8] %keys, %0
+    %m:llvm<<4 x i1>> = g.fcmp [pred=$g.ogt] %k, %3
+    %v:llvm<<4 x double>>, %5:state = g.builtin_call [callee_name="llvm.masked.load.v4f64.p0", function_type=llvm<"<4 x double> (ptr, i32, <4 x i1>, <4 x double>)">] %p, %2, %m, %1, %4
+    %6:state = g.store [align=8] %v, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+func @store_inner_v8i32 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+sse2"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<<8 x i1>> = g.constant [constant="<8 x i1> <i1 false, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 false>"]
+    %2:llvm<i32> = g.iconst [4]
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 poison, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 poison>"]
+    %4:state = g.builtin_call [callee_name="llvm.masked.store.v8i32.p0", function_type=llvm<"void (<8 x i32>, ptr, i32, <8 x i1>)">] %3, %p, %2, %1, %0
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+func @load_all_v4i32 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+sse2"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.poison
+    %2:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
+    %3:llvm<i32> = g.iconst [4]
+    %4:llvm<<4 x i32>>, %5:state = g.load [align=4] %p, %0
+    %6:state = g.store [align=4] %4, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+func @load_negative_v8f32 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+sse2"
+  ^entry(%0:state, %p:llvm<ptr>, %keys:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<8 x float>> = g.poison
+    %2:llvm<i32> = g.iconst [4]
+    %3:llvm<<8 x float>> = g.constant [constant="<8 x float> zeroinitializer"]
+    %k:llvm<<8 x float>>, %4:state = g.load [align=4] %keys, %0
+    %m:llvm<<8 x i1>> = g.fcmp [pred=$g.olt] %k, %3
+    %v:llvm<<8 x float>>, %5:state = g.builtin_call [callee_name="llvm.masked.load.v8f32.p0", function_type=llvm<"<8 x float> (ptr, i32, <8 x i1>, <8 x float>)">] %p, %2, %m, %1, %4
+    %6:state = g.store [align=4] %v, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+func @store_greater_v4i64 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+sse2"
+  ^entry(%0:state, %p:llvm<ptr>, %values:llvm<ptr>, %keys:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [8]
+    %v:llvm<<4 x i64>>, %2:state = g.load [align=8] %values, %0
+    %k:llvm<<4 x i64>>, %3:state = g.load [align=8] %keys, %0
+    %m:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %k, %v
+    %4:state = g.builtin_call [callee_name="llvm.masked.store.v4i64.p0", function_type=llvm<"void (<4 x i64>, ptr, i32, <4 x i1>)">] %v, %p, %1, %m, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+func @load_divided_v4i32 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+sse2"
+  ^entry(%0:state, %p:llvm<ptr>, %divisors:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<i32> = g.iconst [4]
+    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %d:llvm<<4 x i32>>, %4:state = g.load [align=4] %divisors, %0
+    %m:llvm<<4 x i1>> = g.icmp [pred=$g.ne] %d, %3
+    %v:llvm<<4 x i32>>, %5:state = g.builtin_call [callee_name="llvm.masked.load.v4i32.p0", function_type=llvm<"<4 x i32> (ptr, i32, <4 x i1>, <4 x i32>)">] %p, %2, %m, %1, %4
+    %r:llvm<<4 x i32>>, %6:state = g.udiv %v, %d, %5
+    %7:state = g.store [align=4] %r, %out, %6
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}

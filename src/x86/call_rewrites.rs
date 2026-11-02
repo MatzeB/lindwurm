@@ -6,10 +6,12 @@
 //! order, each with its own call snapshot and registry, sharing one context and so one
 //! block-name allocator.
 use crate::isel::lower_memops::{MemOpAccess, MemoryLoweringPolicy, memory_intrinsic_rule, scalar_accesses};
+use crate::isel::masked_memory::{MaskedAccess, MaskedKind, masked_memory_rules};
 use crate::isel::memcmp::{MemCmpPolicy, memcmp_rules};
 use crate::isel::partial_libcalls::partial_libcall_rule;
 use crate::isel::rewrite::{RewriteContext, Rewrites, module_layout, rewrite_calls, rewrites_of};
 use super::features::{
+    FeatureAVX2, FeatureAVX512, TuningFastGather, TuningPreferNoGather, Features,
     FeatureAVX, FeatureSSE1, FeatureSSE2, FeatureSSSE3, TuningAllowLight256Bit, TuningPrefer128Bit,
     TuningSlowUAMem16,
 };
@@ -99,11 +101,75 @@ pub fn memory_lowering_policy(policy: &X86Policy) -> MemoryLoweringPolicy {
     }
 }
 
-/// Expand memory intrinsics (masked accesses follow, when ported), after tail returns.
+/// `vmaskmovps`/`vmaskmovpd` with AVX, `vpmaskmovd`/`vpmaskmovq` with AVX2, for whole XMM or YMM
+/// registers of 32- or 64-bit integer or floating-point lanes, as `X86TTIImpl::isLegalMaskedLoad`
+/// allows them without AVX-512. Vector legalization splits a wider vector of a power of two of
+/// such registers into them, and a 256-bit vector into two halves where its graph keeps to XMM
+/// registers. Shorter vectors, which LLVM widens, still expand.
+fn legal_masked_load_store(features: &Features, access: &MaskedAccess) -> bool {
+    if !features.contains(FeatureAVX) {
+        return false;
+    }
+    let LlvmType::Vector { count, element, .. } = &access.ty else {
+        return false;
+    };
+    let bits = match **element {
+        LlvmType::Float => 32,
+        LlvmType::Double => 64,
+        LlvmType::Integer(bits) if bits == 32 || bits == 64 => u64::from(bits),
+        _ => return false,
+    };
+    let size = bits * count;
+    size >= 128 && size & (size - 1) == 0
+}
+
+/// AVX2's gathers, as LLVM's `isLegalMaskedGather()` keeps them: on a CPU with fast gathers, or
+/// AVX-512 for at least a YMM of data, without explicit gather avoidance, for float, double, i32,
+/// i64 and pointer lanes, a power of two and more than one. Scatters need AVX-512, and selection
+/// has none of its forms; CPUs with AVX-512 take AVX2's.
+fn legal_gather_scatter(features: &Features, access: &MaskedAccess) -> bool {
+    if access.kind != MaskedKind::Gather
+        || !features.contains(FeatureAVX2)
+        || !(features.contains(TuningFastGather) || features.contains(FeatureAVX512))
+        || features.contains(TuningPreferNoGather)
+    {
+        return false;
+    }
+    let LlvmType::Vector { count, scalable, element } = &access.ty else {
+        return false;
+    };
+    if *scalable || *count < 2 || count & (count - 1) != 0 {
+        return false;
+    }
+    let bits = match **element {
+        LlvmType::Pointer { address_space: 0 } => 64,
+        LlvmType::Integer(bits) if bits == 32 || bits == 64 => u64::from(bits),
+        LlvmType::Float => 32,
+        LlvmType::Double => 64,
+        _ => return false,
+    };
+    // These are AVX2 forms even on AVX-512 CPUs. Without fast-gather tuning, short vectors do
+    // not amortize their input packing and mask setup.
+    features.contains(TuningFastGather) || count * bits >= 256
+}
+
+/// The masked accesses x86 selects as they are.
+pub fn masked_memory_legality(policy: &X86Policy) -> impl Fn(&MaskedAccess) -> bool + use<> {
+    let features = policy.features.clone();
+    move |access| match access.kind {
+        MaskedKind::Load | MaskedKind::Store => legal_masked_load_store(&features, access),
+        _ => legal_gather_scatter(&features, access),
+    }
+}
+
+/// Expand memory intrinsics, then masked accesses, after tail returns.
 pub fn x86_rewrite_memory_calls(module: &mut Module, function: usize) -> Result<bool, String> {
     let policy = X86Policy::from_attributes(module.functions[function].attributes.as_deref())?;
     let memory = rewrites_of(vec![memory_intrinsic_rule(memory_lowering_policy(&policy), true)]);
-    rewrite_families(module, function, &[memory])
+    let legal: std::rc::Rc<crate::isel::masked_memory::MaskedMemoryLegality> =
+        std::rc::Rc::new(masked_memory_legality(&policy));
+    let masked = rewrites_of(masked_memory_rules(legal));
+    rewrite_families(module, function, &[memory, masked])
 }
 
 /// Rewrite scalar libcalls, then memcmp, before duplicating tail returns.

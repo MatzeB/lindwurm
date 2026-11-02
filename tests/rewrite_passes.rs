@@ -8,6 +8,15 @@ fn libcalls_are_rewritten_as_python_does() {
 }
 
 #[test]
+fn memory_calls_are_expanded_as_python_does() {
+    check_fixtures(
+        "rewrite_memory",
+        "x86.isel.call_rewrites.x86_rewrite_memory_calls",
+        3,
+    );
+}
+
+#[test]
 fn returns_are_duplicated_into_tail_calls_as_python_does() {
     check_fixtures(
         "rewrite_tail",

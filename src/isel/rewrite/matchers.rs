@@ -371,3 +371,128 @@ pub fn is_null_pointer(context: &Context, value: ValueId) -> bool {
                 if text.strip_suffix(" null").is_some_and(|ty| ty == "ptr" || ty.starts_with("ptr addrspace("))
         )
 }
+
+/// One lane of a constant integer vector, or the one of a scalar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IntLane {
+    /// The value modulo 2^bits.
+    Value(u128),
+    Undef,
+    Poison,
+}
+
+/// The lanes of an integer or fixed integer vector constant (a scalar is one lane); none for
+/// other values, and for undef and poison as a whole.
+pub fn int_lanes(context: &Context, value: ValueId) -> Option<Vec<IntLane>> {
+    let ty = value_type(context, value);
+    let (count, element) = match &ty {
+        LlvmType::Vector { count, scalable: false, element } => (*count as usize, &**element),
+        other => (1, other),
+    };
+    let LlvmType::Integer(bits) = element else {
+        return None;
+    };
+    if *bits > 128 {
+        return None;
+    }
+    let mask = if *bits == 128 { u128::MAX } else { (1u128 << bits) - 1 };
+    if let Some(constant) = int_constant(context, value) {
+        let reduced = num_traits::ToPrimitive::to_u128(
+            &(constant.clone() & num_bigint::BigInt::from(mask)),
+        )?;
+        return Some(vec![IntLane::Value(reduced)]);
+    }
+    let op = defining_op(context, value)?;
+    if context.opcode(op) != GenericOp::Constant.id() {
+        return None;
+    }
+    let GenericProps::LlvmSource(source) = generic(context, op) else {
+        return None;
+    };
+    let DataValue::String(text) = source.attributes.get("constant")? else {
+        return None;
+    };
+    let rest = text.strip_prefix('<')?;
+    let (_, rest) = rest.split_once('>')?;
+    let rest = rest.trim();
+    if rest == "zeroinitializer" {
+        return Some(vec![IntLane::Value(0); count]);
+    }
+    let inner = rest.strip_prefix('<')?.strip_suffix('>')?;
+    let mut lanes = Vec::new();
+    for lane in inner.split(',') {
+        let (lane_type, lane_value) = lane.trim().split_once(' ')?;
+        if lane_type != format!("i{bits}") {
+            return None;
+        }
+        lanes.push(match lane_value.trim() {
+            "poison" => IntLane::Poison,
+            "undef" => IntLane::Undef,
+            "true" => IntLane::Value(1),
+            "false" => IntLane::Value(0),
+            number => {
+                let parsed: num_bigint::BigInt = number.parse().ok()?;
+                let reduced = num_traits::ToPrimitive::to_u128(
+                    &(parsed & num_bigint::BigInt::from(mask)),
+                )?;
+                IntLane::Value(reduced)
+            }
+        });
+    }
+    (lanes.len() == count).then_some(lanes)
+}
+
+/// Whether the value is a constant `zeroinitializer` (of any type).
+pub fn is_zeroinitializer(context: &Context, value: ValueId) -> bool {
+    let Some(op) = defining_op(context, value) else {
+        return false;
+    };
+    let GenericProps::LlvmSource(source) = generic(context, op) else {
+        return false;
+    };
+    context.opcode(op) == GenericOp::Constant.id()
+        && matches!(
+            source.attributes.get("constant"),
+            Some(DataValue::String(text)) if text.ends_with(" zeroinitializer")
+        )
+}
+
+/// The lane `number` of a constant vector as the text of its element type and value
+/// (`("i32", "5")`, `("ptr", "null")`), none for what is not a written-out vector constant.
+pub fn vector_constant_lane(context: &Context, value: ValueId, number: usize) -> Option<(String, String)> {
+    let op = defining_op(context, value)?;
+    let GenericProps::LlvmSource(source) = generic(context, op) else {
+        return None;
+    };
+    let DataValue::String(text) = source.attributes.get("constant")? else {
+        return None;
+    };
+    let inner = text.split_once('>')?.1.trim().strip_prefix('<')?.strip_suffix('>')?;
+    let lane = inner.split(',').nth(number)?;
+    let (ty, value) = lane.trim().split_once(' ')?;
+    Some((ty.to_string(), value.trim().to_string()))
+}
+
+/// The indices of a constant shuffle mask (none for a poison lane), of the shuffle that makes
+/// `value`.
+pub fn vector_mask(context: &Context, value: ValueId) -> Option<Vec<Option<usize>>> {
+    let op = defining_op(context, value)?;
+    let mask = operand_value(context, *context.operation(op).operands().get(2)?);
+    let count = match value_type(context, value) {
+        LlvmType::Vector { count, .. } => count as usize,
+        _ => return None,
+    };
+    if matches(context, mask, &[GenericOp::Poison]) {
+        return Some(vec![None; count]);
+    }
+    let lanes = int_lanes(context, mask)?;
+    Some(
+        lanes
+            .into_iter()
+            .map(|lane| match lane {
+                IntLane::Value(v) => Some(v as usize),
+                _ => None,
+            })
+            .collect(),
+    )
+}

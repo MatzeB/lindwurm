@@ -1,0 +1,191 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare <8 x i32> @llvm.masked.gather.v8i32.v8p0(<8 x ptr>, i32, <8 x i1>, <8 x i32>)
+declare void @gather_zen4(ptr, ptr, ptr) "target-cpu"="znver4" "target-features"=""
+declare void @gather_avoid(ptr, ptr, ptr) "target-cpu"="znver4" "target-features"="+prefer-no-gather"
+declare void @gather_slow(ptr, ptr, ptr) "target-cpu"="znver2" "target-features"=""
+@row_table = external global [256 x i32]
+declare <4 x i32> @llvm.masked.gather.v4i32.v4p0(<4 x ptr>, i32, <4 x i1>, <4 x i32>)
+declare void @gather_rows(i64, ptr) "target-cpu"="znver4" "target-features"="+fast-gather"
+declare void @gather_short(ptr, ptr, ptr) "target-cpu"="znver4"
+}
+g = import generic
+func @gather_zen4 {
+  attributes "target-cpu"="znver4" "target-features"=""
+  ^entry(%0:state, %base:llvm<ptr>, %index_ptr:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.poison
+    %2:llvm<<8 x i1>> = g.constant [constant="<8 x i1> <i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true>"]
+    %3:llvm<i32> = g.iconst [4]
+    %indices:llvm<<8 x i32>>, %4:state = g.load [align=1] %index_ptr, %0
+    %5:llvm<<8 x i32>>, %6:state = g.gather [align=4, scale=4] %base, %indices, %2, %1, %4
+    %7:state = g.store [align=1] %5, %out, %6
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+func @gather_avoid {
+  attributes "target-cpu"="znver4" "target-features"="+prefer-no-gather"
+  ^entry(%0:state, %base:llvm<ptr>, %index_ptr:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.poison
+    %2:llvm<<8 x i1>> = g.constant [constant="<8 x i1> <i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true>"]
+    %3:llvm<i32> = g.iconst [4]
+    %indices:llvm<<8 x i32>>, %4:state = g.load [align=1] %index_ptr, %0
+    %pointers:llvm<<8 x ptr>> = g.gep [source_element_type=llvm<i32>] %base, %indices
+    %5:llvm<i32> = g.iconst [0]
+    %6:llvm<ptr> = g.extract_element %pointers, %5
+    %7:llvm<i32>, %8:state = g.load [align=4] %6, %4
+    %9:llvm<i32> = g.iconst [1]
+    %10:llvm<ptr> = g.extract_element %pointers, %9
+    %11:llvm<i32>, %12:state = g.load [align=4] %10, %4
+    %13:llvm<i32> = g.iconst [2]
+    %14:llvm<ptr> = g.extract_element %pointers, %13
+    %15:llvm<i32>, %16:state = g.load [align=4] %14, %4
+    %17:llvm<i32> = g.iconst [3]
+    %18:llvm<ptr> = g.extract_element %pointers, %17
+    %19:llvm<i32>, %20:state = g.load [align=4] %18, %4
+    %21:llvm<i32> = g.iconst [4]
+    %22:llvm<ptr> = g.extract_element %pointers, %21
+    %23:llvm<i32>, %24:state = g.load [align=4] %22, %4
+    %25:llvm<i32> = g.iconst [5]
+    %26:llvm<ptr> = g.extract_element %pointers, %25
+    %27:llvm<i32>, %28:state = g.load [align=4] %26, %4
+    %29:llvm<i32> = g.iconst [6]
+    %30:llvm<ptr> = g.extract_element %pointers, %29
+    %31:llvm<i32>, %32:state = g.load [align=4] %30, %4
+    %33:llvm<i32> = g.iconst [7]
+    %34:llvm<ptr> = g.extract_element %pointers, %33
+    %35:llvm<i32>, %36:state = g.load [align=4] %34, %4
+    %37:llvm<<8 x i32>> = g.poison
+    %38:llvm<i32> = g.iconst [0]
+    %39:llvm<<8 x i32>> = g.insert_element %37, %7, %38
+    %40:llvm<i32> = g.iconst [1]
+    %41:llvm<<8 x i32>> = g.insert_element %39, %11, %40
+    %42:llvm<i32> = g.iconst [2]
+    %43:llvm<<8 x i32>> = g.insert_element %41, %15, %42
+    %44:llvm<i32> = g.iconst [3]
+    %45:llvm<<8 x i32>> = g.insert_element %43, %19, %44
+    %46:llvm<i32> = g.iconst [4]
+    %47:llvm<<8 x i32>> = g.insert_element %45, %23, %46
+    %48:llvm<i32> = g.iconst [5]
+    %49:llvm<<8 x i32>> = g.insert_element %47, %27, %48
+    %50:llvm<i32> = g.iconst [6]
+    %51:llvm<<8 x i32>> = g.insert_element %49, %31, %50
+    %52:llvm<i32> = g.iconst [7]
+    %53:llvm<<8 x i32>> = g.insert_element %51, %35, %52
+    %54:state = g.store [align=1] %53, %out, %55
+    %55:state = g.state_join %8:state, %12:state, %16:state, %20:state, %24:state, %28:state, %32:state, %36:state
+    g.return
+    > ^exit %54
+  ^exit(%56:state):
+}
+func @gather_slow {
+  attributes "target-cpu"="znver2" "target-features"=""
+  ^entry(%0:state, %base:llvm<ptr>, %index_ptr:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.poison
+    %2:llvm<<8 x i1>> = g.constant [constant="<8 x i1> <i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true>"]
+    %3:llvm<i32> = g.iconst [4]
+    %indices:llvm<<8 x i32>>, %4:state = g.load [align=1] %index_ptr, %0
+    %pointers:llvm<<8 x ptr>> = g.gep [source_element_type=llvm<i32>] %base, %indices
+    %5:llvm<i32> = g.iconst [0]
+    %6:llvm<ptr> = g.extract_element %pointers, %5
+    %7:llvm<i32>, %8:state = g.load [align=4] %6, %4
+    %9:llvm<i32> = g.iconst [1]
+    %10:llvm<ptr> = g.extract_element %pointers, %9
+    %11:llvm<i32>, %12:state = g.load [align=4] %10, %4
+    %13:llvm<i32> = g.iconst [2]
+    %14:llvm<ptr> = g.extract_element %pointers, %13
+    %15:llvm<i32>, %16:state = g.load [align=4] %14, %4
+    %17:llvm<i32> = g.iconst [3]
+    %18:llvm<ptr> = g.extract_element %pointers, %17
+    %19:llvm<i32>, %20:state = g.load [align=4] %18, %4
+    %21:llvm<i32> = g.iconst [4]
+    %22:llvm<ptr> = g.extract_element %pointers, %21
+    %23:llvm<i32>, %24:state = g.load [align=4] %22, %4
+    %25:llvm<i32> = g.iconst [5]
+    %26:llvm<ptr> = g.extract_element %pointers, %25
+    %27:llvm<i32>, %28:state = g.load [align=4] %26, %4
+    %29:llvm<i32> = g.iconst [6]
+    %30:llvm<ptr> = g.extract_element %pointers, %29
+    %31:llvm<i32>, %32:state = g.load [align=4] %30, %4
+    %33:llvm<i32> = g.iconst [7]
+    %34:llvm<ptr> = g.extract_element %pointers, %33
+    %35:llvm<i32>, %36:state = g.load [align=4] %34, %4
+    %37:llvm<<8 x i32>> = g.poison
+    %38:llvm<i32> = g.iconst [0]
+    %39:llvm<<8 x i32>> = g.insert_element %37, %7, %38
+    %40:llvm<i32> = g.iconst [1]
+    %41:llvm<<8 x i32>> = g.insert_element %39, %11, %40
+    %42:llvm<i32> = g.iconst [2]
+    %43:llvm<<8 x i32>> = g.insert_element %41, %15, %42
+    %44:llvm<i32> = g.iconst [3]
+    %45:llvm<<8 x i32>> = g.insert_element %43, %19, %44
+    %46:llvm<i32> = g.iconst [4]
+    %47:llvm<<8 x i32>> = g.insert_element %45, %23, %46
+    %48:llvm<i32> = g.iconst [5]
+    %49:llvm<<8 x i32>> = g.insert_element %47, %27, %48
+    %50:llvm<i32> = g.iconst [6]
+    %51:llvm<<8 x i32>> = g.insert_element %49, %31, %50
+    %52:llvm<i32> = g.iconst [7]
+    %53:llvm<<8 x i32>> = g.insert_element %51, %35, %52
+    %54:state = g.store [align=1] %53, %out, %55
+    %55:state = g.state_join %8:state, %12:state, %16:state, %20:state, %24:state, %28:state, %32:state, %36:state
+    g.return
+    > ^exit %54
+  ^exit(%56:state):
+}
+func @gather_rows {
+  attributes "target-cpu"="znver4" "target-features"="+fast-gather"
+  ^entry(%0:state, %group:llvm<i64>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.poison
+    %2:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
+    %3:llvm<i32> = g.iconst [4]
+    %4:llvm<<4 x ptr>> = g.constant [constant="<4 x ptr> getelementptr ([64 x i8], ptr @row_table, <4 x i64> <i64 0, i64 1, i64 2, i64 3>)"]
+    %5:llvm<ptr> = g.global [@row_table]
+    %6:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 0, i64 1, i64 2, i64 3>"]
+    %7:llvm<i64> = g.iconst [256]
+    %8:llvm<i64> = g.mul %group, %7
+    %9:llvm<ptr> = g.ptr_add %5, %8
+    %10:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 64, i64 64, i64 64, i64 64>"]
+    %11:llvm<<4 x i64>> = g.mul %6, %10
+    %12:llvm<<4 x i32>>, %13:state = g.gather [align=4, scale=1] %9, %11, %2, %1, %0
+    %14:state = g.store [align=1] %12, %out, %13
+    g.return
+    > ^exit %14
+  ^exit(%15:state):
+}
+func @gather_short {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %base:llvm<ptr>, %index_ptr:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.poison
+    %2:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
+    %3:llvm<i32> = g.iconst [4]
+    %indices:llvm<<4 x i32>>, %4:state = g.load [align=1] %index_ptr, %0
+    %pointers:llvm<<4 x ptr>> = g.gep [source_element_type=llvm<i32>] %base, %indices
+    %5:llvm<i32> = g.iconst [0]
+    %6:llvm<ptr> = g.extract_element %pointers, %5
+    %7:llvm<i32>, %8:state = g.load [align=4] %6, %4
+    %9:llvm<i32> = g.iconst [1]
+    %10:llvm<ptr> = g.extract_element %pointers, %9
+    %11:llvm<i32>, %12:state = g.load [align=4] %10, %4
+    %13:llvm<i32> = g.iconst [2]
+    %14:llvm<ptr> = g.extract_element %pointers, %13
+    %15:llvm<i32>, %16:state = g.load [align=4] %14, %4
+    %17:llvm<i32> = g.iconst [3]
+    %18:llvm<ptr> = g.extract_element %pointers, %17
+    %19:llvm<i32>, %20:state = g.load [align=4] %18, %4
+    %21:llvm<<4 x i32>> = g.poison
+    %22:llvm<i32> = g.iconst [0]
+    %23:llvm<<4 x i32>> = g.insert_element %21, %7, %22
+    %24:llvm<i32> = g.iconst [1]
+    %25:llvm<<4 x i32>> = g.insert_element %23, %11, %24
+    %26:llvm<i32> = g.iconst [2]
+    %27:llvm<<4 x i32>> = g.insert_element %25, %15, %26
+    %28:llvm<i32> = g.iconst [3]
+    %29:llvm<<4 x i32>> = g.insert_element %27, %19, %28
+    %30:state = g.store [align=1] %29, %out, %31
+    %31:state = g.state_join %8:state, %12:state, %16:state, %20:state
+    g.return
+    > ^exit %30
+  ^exit(%32:state):
+}
