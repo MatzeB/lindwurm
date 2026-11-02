@@ -22,6 +22,7 @@ pub mod lower_memops;
 pub mod partial_libcalls;
 pub mod rewrite;
 pub mod state;
+pub mod store_merging;
 pub mod switch;
 pub mod tail_returns;
 pub mod unread_loads;
