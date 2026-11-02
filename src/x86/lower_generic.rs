@@ -1514,6 +1514,7 @@ pub fn lower_x86_mir(module: &mut Module, function: usize) -> Result<bool, Strin
     let mut changed = crate::isel::block_arguments::merge_offset_arguments(&mut cx);
     changed |= crate::isel::block_arguments::merge_congruent_arguments(&mut cx);
     changed |= apply_rewrites(&x86_rewrites(&policy), &mut cx, true)?;
+    changed |= crate::isel::address_arguments::factor_address_arguments(&mut cx);
     changed |= crate::isel::store_merging::merge_constant_stores(&mut cx, 8);
     Ok(changed)
 }
