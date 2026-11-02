@@ -175,7 +175,7 @@ pub fn compile_llvm(text: &str, options: &Options) -> Result<String> {
     if first > 0 {
         return fail("starting in the middle of the pipeline takes MIR input");
     }
-    let mut llvm = llvm_parse::parse_module_with_options(
+    let mut llvm = timing::time("(parse LLVM)", || llvm_parse::parse_module_with_options(
         text,
         // Python keeps intrinsic declarations as written.
         llvm_parse::ParseOptions {
@@ -183,7 +183,7 @@ pub fn compile_llvm(text: &str, options: &Options) -> Result<String> {
             python_declarations: true,
             ..Default::default()
         },
-    )
+    ))
     .ctx()?;
     let layout = DataLayout::for_module_with_default(&llvm, llvm_passes::x86_default_data_layout());
     let targets: Vec<_> = llvm
@@ -219,7 +219,7 @@ pub fn compile_llvm(text: &str, options: &Options) -> Result<String> {
                 continue;
             }
             let before = llvm_passes::snapshot_values(&llvm, function).ctx()?;
-            llvm_passes::x86_strength_reduce_with_layout(&mut llvm, function, &layout).ctx()?;
+            timing::time(STAGES[0], || llvm_passes::x86_strength_reduce_with_layout(&mut llvm, function, &layout)).ctx()?;
             llvm_passes::uniquify_new_names(&mut llvm, function, &before).ctx()?;
         }
     }
@@ -252,13 +252,9 @@ pub fn compile_llvm(text: &str, options: &Options) -> Result<String> {
     {
         let printer = ValuePrinter::new(&llvm).ctx()?;
         for function in targets {
-            llvm2mir::llvm2mir(
-                &llvm,
-                &printer,
-                function,
-                &mut module,
-                &TransferOptions::default(),
-            )
+            timing::time(STAGES[1], || {
+                llvm2mir::llvm2mir(&llvm, &printer, function, &mut module, &TransferOptions::default())
+            })
             .map_err(|error| DriverError(error.to_string()))?;
         }
     }
@@ -278,9 +274,57 @@ fn write_functions(
     let (mut printer, mut out) = mir::FilePrinter::new(module, extra);
     for index in 0..module.functions.len() {
         run_stages(module, stages.clone(), index)?;
-        out.push_str(&printer.function(module, index));
+        out.push_str(&timing::time("(print MIR)", || printer.function(module, index)));
     }
     Ok(out)
+}
+
+/// Per-stage timing, printed to standard error at the end of a run when `LLPARSE_TIMING` is set:
+/// the time of each pass (summed over the functions it ran on), and what the driver spends on
+/// verification, parsing and printing around them.
+pub mod timing {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    static TOTALS: Mutex<Vec<(String, Duration, usize)>> = Mutex::new(Vec::new());
+
+    pub fn enabled() -> bool {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ON.get_or_init(|| std::env::var_os("LLPARSE_TIMING").is_some())
+    }
+
+    /// Run `body`, adding its time to `name` if timing is on.
+    pub fn time<T>(name: &str, body: impl FnOnce() -> T) -> T {
+        if !enabled() {
+            return body();
+        }
+        let start = Instant::now();
+        let result = body();
+        let elapsed = start.elapsed();
+        let mut totals = TOTALS.lock().unwrap();
+        match totals.iter_mut().find(|(n, _, _)| n == name) {
+            Some(entry) => {
+                entry.1 += elapsed;
+                entry.2 += 1;
+            }
+            None => totals.push((name.to_string(), elapsed, 1)),
+        }
+        result
+    }
+
+    /// The report, slowest first, and the totals cleared.
+    pub fn report() -> Option<String> {
+        if !enabled() {
+            return None;
+        }
+        let mut totals = std::mem::take(&mut *TOTALS.lock().unwrap());
+        totals.sort_by_key(|entry| std::cmp::Reverse(entry.1));
+        let mut out = String::new();
+        for (name, elapsed, count) in totals {
+            out.push_str(&format!("{:10.3} ms {:6}x  {name}\n", elapsed.as_secs_f64() * 1e3, count));
+        }
+        Some(out)
+    }
 }
 
 /// Whether the MIR is verified after each pass: by default in debug builds (which `cargo test`
@@ -301,11 +345,11 @@ fn run_stages(
     index: usize,
 ) -> Result<()> {
     for stage in stages {
-        run_stage(stage, module, index)?;
+        timing::time(STAGES[stage], || run_stage(stage, module, index))?;
         if !verify_between_passes() {
             continue;
         }
-        if let Some(error) = module.functions[index].verify(&module.context).first() {
+        if let Some(error) = timing::time("(verify)", || module.functions[index].verify(&module.context).into_iter().next()).as_ref() {
             return fail(format!(
                 "verification failed after {}: {}",
                 STAGES[stage], error.message
@@ -492,11 +536,15 @@ pub fn run_mir(text: &str, options: &Options) -> Result<String> {
 
 /// Compile a file of either kind; MIR is recognized by its extension.
 pub fn compile(path: &str, text: &str, options: &Options) -> Result<String> {
-    if path.ends_with(".mi") {
-        run_mir(text, options)
+    let result = if path.ends_with(".mi") {
+        timing::time("(parse MIR and run)", || run_mir(text, options))
     } else {
         compile_llvm(text, options)
+    };
+    if let Some(report) = timing::report() {
+        eprint!("{report}");
     }
+    result
 }
 
 /// How `--check` and `--update` treat the output blocks of a MIR test.

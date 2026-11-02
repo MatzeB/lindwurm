@@ -27,6 +27,27 @@ The verifier avoids the usual costs of such checks: contexts for diagnostics are
 when an error is reported (`ir::LazyStr`), the use-list check is linear in the number of uses,
 and its sets use the integer-id hasher `ir::FastSet`/`ir::FastMap`.
 
+## Per-pass timing
+
+`LLPARSE_TIMING=1 cg_test FILE.ll` prints, to standard error, the time of each pass summed over the
+functions it ran on (`ms`, the number of runs, the pass), slowest first, with the time of
+verification, LLVM parsing and MIR printing as `(verify)`, `(parse LLVM)` and `(print MIR)`.
+
+Release build, all 527 test inputs, in milliseconds (the verifier off):
+
+| What | ms |
+| --- | --- |
+| `x86_strength_reduce` (LLVM level, loops only) | 3510 |
+| printing MIR | 1890 |
+| parsing LLVM | 520 |
+| `legalize_x86_vectors` | 200 |
+| `llvm2mir` | 140 |
+| `lower_x86_mir` | 130 |
+| all other MIR passes together | 190 |
+
+The MIR passes take about 0.7 s of the roughly 6.3 s in total; the strength reduction on the LLVM
+IR is the one pass that stands out. Printing and parsing only serve development.
+
 ## Profiling
 
     cargo build --profile profiling --bin cg_test
