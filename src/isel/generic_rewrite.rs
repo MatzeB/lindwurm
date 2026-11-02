@@ -1216,7 +1216,6 @@ fn narrow_loaded_bits(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         .fields(Fields::new().align(align))
         .emit()
         .expect("a well-formed load");
-    cx.extra.made.insert(narrow);
     let value = cx.result(narrow);
     let extended = emit(cx, operation, GenericOp::Zext, &[value], &LlvmType::Integer(width), 0, None);
     let old_state = cx.context.operation(operation).results()[1];
@@ -1229,4 +1228,72 @@ fn narrow_loaded_bits(cx: Cx<'_, '_>, operation: OperationId) -> bool {
 
 pub fn rule_narrow_loaded_bits() -> RewriteRule<GenericExtra> {
     RewriteRule::new(|cx, op| narrow_loaded_bits(cx, op)).on_operations(&[GenericOp::Load])
+}
+
+/// Load just the bytes a right shift of a load by whole bytes brings down, where its users read no
+/// more of them: `trunc (lshr (load i16 p), 8)` loads the byte at p+1 (LLVM's `reduceLoadWidth()`
+/// of a shift). The load must have no other user and stays at its state position.
+fn narrow_shifted_load(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    if !cx.layout.little_endian() {
+        return false;
+    }
+    let inputs = matchers::data_inputs(cx.context, operation);
+    let (shifted, amount) = (inputs[0], inputs[1]);
+    let Some(count) = matchers::int_constant(cx.context, amount).and_then(|c| u32::try_from(c).ok()) else {
+        return false;
+    };
+    let Some(load) = matchers::defining_op(cx.context, shifted) else { return false };
+    if count % 8 != 0 || cx.context.opcode(load) != GenericOp::Load.id() || cx.context.value(shifted).uses().len() != 1 {
+        return false;
+    }
+    let GenericProps::Load(record) = matchers::generic(cx.context, load) else { return false };
+    if record.volatile || record.ordering.is_some() {
+        return false;
+    }
+    let align = record.align;
+    let LlvmType::Integer(width) = cx.value_type(shifted) else { return false };
+    if count == 0 || count >= width {
+        return false;
+    }
+    // Above the bytes the shift brings down are zeros, which a zero extension of the narrow load
+    // gives as well.
+    let demanded = super::demanded_bits::demanded_low_bits(cx.context, cx.result(operation), super::demanded_bits::DEMAND_DEPTH)
+        .min(width - count);
+    let Some(bits) = [8, 16, 32].into_iter().find(|&n| demanded <= n && count + n <= width) else { return false };
+    if demanded == 0 {
+        return false;
+    }
+    let address = matchers::data_inputs(cx.context, load)[0];
+    let pointer = cx.value_type(address);
+    let LlvmType::Pointer { address_space } = pointer else { return false };
+    let index = LlvmType::Integer(cx.layout.index_size_bits(address_space).unwrap_or(64) as u32);
+    let offset = constant(cx, load, &index, count / 8);
+    let moved = emit(cx, load, GenericOp::PtrAdd, &[address, offset], &pointer, 0, None);
+    let byte_offset = i64::from(count / 8);
+    let align = (if align == 0 { 1 } else { align }).min(byte_offset & -byte_offset);
+    let state = matchers::operand_value(cx.context, cx.context.operation(load).operands()[1]);
+    let narrow_type = LlvmType::Integer(bits);
+    let narrow = cx
+        .build(GenericOp::Load)
+        .before(load)
+        .fresh()
+        .ty(&narrow_type)
+        .operand(moved)
+        .state(state)
+        .fields(Fields::new().align(align))
+        .emit()
+        .expect("a well-formed load");
+    cx.extra.made.insert(narrow);
+    let old_state = cx.context.operation(load).results()[1];
+    let new_state = cx.context.operation(narrow).results()[1];
+    cx.context.replace_uses_with(old_state, Some(new_state));
+    let value = cx.result(narrow);
+    let extended = emit(cx, operation, GenericOp::Zext, &[value], &LlvmType::Integer(width), 0, None);
+    replace(cx, operation, extended);
+    cx.context.invalidate_operation(load);
+    true
+}
+
+pub fn rule_narrow_shifted_load() -> RewriteRule<GenericExtra> {
+    RewriteRule::new(|cx, op| narrow_shifted_load(cx, op)).on_operations(&[GenericOp::Lshr])
 }
