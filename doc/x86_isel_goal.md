@@ -1,0 +1,71 @@
+# Goal: port x86 instruction selection (`x86_select_instructions`)
+
+Python stage: `x86.isel.x86_select_instructions` (`x86/isel/__init__.py`, 7984 lines, plus the
+`_isel_*.py` families, `memops.py`, `divrem.py`, the generic framework in `isel/isel.py`). It
+follows `isel.legalize.legalize_scalar_operations` (the last ported stage) and turns legalized
+generic MIR into x86 machine MIR. Later stages (`x86_combine`, scheduling, register allocation)
+are not part of this goal.
+
+**Goal, one sentence:** port `x86_select_instructions` piece by piece, in the order below, until
+the Rust output of `--stop-after=x86.isel.x86_select_instructions` equals Python's on the
+corpus, committing each finished work item.
+
+## How selection works in Python (what the framework item must reproduce)
+
+It does not rewrite in place. `isel_begin_function` makes a new `MIFunction`; selection is demand
+driven from the terminators: a worklist of `WorklistSSAValue` (an operand waiting for the new
+value of a source value) and `WorklistStateValue` (an operand waiting for the new state of a
+source instruction). `_isel_value` / `_isel_state` select one source value / instruction and return
+the new value, a `Forward` (to another source value) or nothing; `value_map` / `state_map` record
+results; blocks and block arguments are created lazily (`isel_block`, `_add_block_arguments`);
+`low_priority_worklist` orders late work; `_setup_function_arguments` builds the entry from the ABI
+plan. Instructions are made with the builder (`src/x86/builder.rs`).
+
+## Work items (each one commit, in this order; skip nothing silently)
+
+1. **Framework**: `X86ISel` context, value/state maps, the two worklists, lazy blocks and
+   block arguments, edges, entry setup from the ABI plan (scalar register arguments only, as the
+   ported ABI does), the exit/`ret` path; `selected stage` registered in `driver.rs`
+   (`STAGES`, `--stop-after`). Check: functions that return a constant or an argument.
+2. **Constants and moves**: `iconst`, `undef`/`poison`/`arbitrary`, copies, `MOV*ri`, `XOR`-zero,
+   symbolic addresses (`g.global`), `LEA`.
+3. **Scalar integer arithmetic**: add, sub, and, or, xor, neg, not, mul, shifts, rotates,
+   `zext`/`sext`/`trunc`, with immediates and the 8/16/32/64-bit forms; arithmetic immediates
+   (`_match_arithmetic_immediate`).
+4. **Loads, stores, addressing**: address matching (`_match_load_address_operand`, base/index/
+   scale/displacement/segment, stack slots), folded loads (`_match_binary_load`), stores,
+   `memops.py`.
+5. **Compares, flags, branches, selects, switches**: `icmp`, `br`, `SETcc`, `CMOV`, jump tables
+   (`_isel_switch`, `branch_conditions`), carry (`_isel_carry`), min/max, abs.
+6. **Division, remainder, multiply-high, bit tricks**: `divrem.py`, `ctpop`/`ctlz`/`cttz`,
+   `bswap`, funnel shifts, `bitreverse`.
+7. **Calls and returns**: direct, indirect, tail calls, invoke/landing pads, varargs
+   (`_isel_eh`), the callee-saved copies at returns, `isel_add_callee_save_return_operands`.
+8. **Scalar floating point**: moves, arithmetic, conversions, compares, `fp_select`, rounding
+   (`_isel_rounding`), the x86 prep ops (`float_neg`, ...).
+9. **Vectors**: `_isel_vectors`, `vector.py`, `vector_shifts`, shuffles (`ymm_shuffle`), gathers
+   (`_isel_gather`), masked memory, VEX/EVEX choice (`vex.select_vex`).
+10. **The long tail**: atomics, fences, TLS (`_isel_tls`), dynamic stack, inline asm, fp80,
+    intrinsics, byval/sret copies, `remove_unused_block_arguments`, constant pool pruning,
+    frame pointer decision. Each family is its own item.
+
+Do not reorder to chase a feature across items: an input that needs an unported family is skipped
+in the check with its reason noted, not half-implemented.
+
+## Check for every item
+
+- Differential: `scripts/llvm2mir_compare.py WORKDIR --stop-after=x86.isel.x86_select_instructions
+  [--from-stage=...]` (workdir in the scratchpad) compares Rust and Python on the `.ll` and `.mi`
+  corpora; the item's inputs (the files that only use the item's families) must match, and the
+  number of matching files must not drop afterwards. Record counts in `doc/llvm2mir_port_plan.md`
+  (status table) as for the generic passes.
+- `cargo test --no-fail-fast` stays green; new rules get unit tests; builder or table gaps found on
+  the way are fixed in `src/x86/` with a test, not worked around.
+- Commit after each finished item, message `Selection: ...`, ending with the Co-Authored-By line.
+
+## Standing rules
+
+Output must match Python's, including value numbering, operand order and constraints (the text
+is the comparison). Where Python looks wrong, port it and note it in `doc/python_bugs.md`.
+Remaining Python-repo dependency: the generator still imports `adjust()` for the instruction
+table (doc/x86_shared_python_module.md).
