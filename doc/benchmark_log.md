@@ -48,6 +48,1132 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-11-02: combined integration round on EPYC Genoa, base 919dcbac to e9ee1f24
+
+Measured 2026-11-01–02 UTC on **AMD EPYC-Genoa Processor**, family 25,
+model 17, stepping 0, 32 visible logical CPUs (virtualized host, AVX-512).
+Clang identifies native as `znver4`. This is one combined comparison of
+`919dcbac` (the full-round baseline recorded in `0cc173af`) against
+`e9ee1f24`, not attribution to individual changes: EVEX xmm16–31,
+reload folds and invariant phis; LSR critical phi fix `64d7ef78`; AES
+gather dword indices `a7831942`; carry-aware memory ADD folding
+`bb05a17b`; LEA reload-fold flag guard `fd99a212`; computed-goto memory
+jumps `4f39e887`.
+
+Two checkouts through the new revision's `scripts/bench.py`, pristine compiler
+snapshots, LLVM 23.1.0 from the root flake, IR `clang -O3 -march=native`,
+DynamoRIO default profiler, `-e '' --profile-summary --summary-top 0 --exact
+-j 8`, one code position. **No perf or timing runs.** No llc configuration
+or game suites. These counts are instructions in the executable, excluding
+shared libraries; REP counts once. They do not predict cycle performance.
+The LLVM suite checkout was `4eee8855ad0dcf5683cb11822314401ea7ea1617`;
+compilerbench was `243e31d386d74a208ab0c20a417ec68ae4c6a60a`.
+
+The requested default LLVM selection was used without `--code-size all` or
+`--include-unsuitable`: the harness discovered 126 entries. Clang rejected
+`Shootout/methcall` for incompatible pointer types in both configurations,
+leaving the expected 125 compilable inputs; new `Misc/oourafft` then failed
+MIR verification after allocation: `x.VMOVAPSYrr` result YMM16 is not a
+member of `x.vr256`, block `bb4`. Base compiled and profiled that input.
+The LLVM comparison therefore has **124 paired successes**, excluding both
+entries rather than counting a failed new build as a saving. All external
+workloads compiled, passed their native output checks, and produced paired
+profiles, including CPython's full interpreter and all 26 workloads.
+No other build, correctness or profiler failure was reported.
+
+A fresh OpenSSL fetch initially failed its fixed-output hash: fetchgit's
+default included test submodules, whereas the pinned hash covers the tree
+without them. An independent clean Git checkout at the pinned revision
+matched the existing hash without submodules. Compilerbench commit
+`35483df` on its separate `codex11_combined_round` branch explicitly sets
+`fetchSubmodules = false`; the successful OpenSSL retry used that worktree.
+The source revision, expected hash and workloads were unchanged. Neither
+repository's main branch was modified. The initial SSH remote fetch failed
+host-key verification; the local project checkout supplied llparse's
+`laptop-main` at exactly the requested revision instead.
+
+All paired suite totals decrease. The table also exposes gross increases:
+“Longer function rows” counts positive (workload, function) deltas, and
+“Gross increase” sums only those positive deltas, before any savings. The
+all-paired row sums workloads, not unique executables or an average speedup.
+Below it, each suite lists every function whose summed executed count grows
+across paired workloads, followed by every individual workload/function
+increase, including increases hidden by an offsetting decrease elsewhere.
+Functions absent in one configuration contribute zero there; symbol matching
+and aggregation do not prove equivalent function boundaries. No threshold or
+top-N cutoff is applied, including small startup/helper increases.
+
+Reproduction (separate invocation for each external suite):
+
+```sh
+.venv/bin/python scripts/bench.py --state "$STATE" --suite "$LLVM_SUITE" \
+  --march native -c base=llpc:"$BASE" -c new=llpc:"$NEW" \
+  -e '' --profile-summary --summary-top 0 --exact -j 8 --json "$OUT/llvm.json"
+# Repeat the same options with:
+# --external-flake NAME=/path/to/compilerbench/NAME --json "$OUT/NAME.json"
+# NAME: bzip2 openssl xz zlib zstd function spec2006-redist cpython
+```
+
+Independent unit compilation was prepared concurrently using bench.py's own
+snapshot, assembly-key, cache-lock and compile functions; the measured runs
+remained ordinary bench.py invocations. Redundant preparation-only check
+processes were stopped after compilation; no final measurement was stopped.
+The fresh state `~/bench_state_codex11_combined_round` was deleted after
+retaining JSON results, logs, scripts, generated tables and the failing
+oourafft IR in `~/bench_reports_keep/codex11_combined_round/`. The report is
+`~/bench_reports_keep/codex11_combined_round.md`. Lint passed; the full test
+suite passed, 9431 passed and 521 skipped. Per-workload function sums were
+checked against benchmark totals for every successful result.
+
+| Suite | Paired workloads | Base instructions | New instructions | Delta | Delta % | Longer function rows | Gross increase |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| bzip2 | 3 | 70,459,128,992 | 70,348,130,855 | -110,998,137 | -0.1575% | 3 | +222,421 |
+| cpython | 26 | 203,836,948,216 | 201,541,197,278 | -2,295,750,938 | -1.1263% | 440 | +10,462,740 |
+| function | 39 | 1,140,245,546,721 | 1,135,215,475,911 | -5,030,070,810 | -0.4411% | 0 | +0 |
+| llvm | 124 | 1,023,696,733,823 | 1,021,263,853,348 | -2,432,880,475 | -0.2377% | 84 | +71,795,341 |
+| openssl | 22 | 175,978,898,099 | 173,256,569,461 | -2,722,328,638 | -1.5470% | 91 | +12,242,825 |
+| spec2006-redist | 21 | 624,962,028,960 | 624,913,501,504 | -48,527,456 | -0.0078% | 119 | +71,607,344 |
+| xz | 5 | 66,152,274,529 | 65,989,344,451 | -162,930,078 | -0.2463% | 0 | +0 |
+| zlib | 4 | 192,367,416,201 | 190,861,226,343 | -1,506,189,858 | -0.7830% | 0 | +0 |
+| zstd | 4 | 124,899,552,196 | 124,530,951,328 | -368,600,868 | -0.2951% | 13 | +16,235 |
+| **all paired** | 248 | 3,622,598,527,737 | 3,607,920,250,479 | -14,678,277,258 | -0.4052% | 750 | +166,346,906 |
+
+### bzip2
+
+Function totals summed across paired workloads.
+
+| Function | Base | New | Delta |
+|---|---:|---:|---:|
+| `BZ2_compressBlock` | 6,259,654,472 | 6,259,876,893 | +222,421 |
+
+Workload-level increases (including increases offset by another workload):
+
+| Workload | Function | Base | New | Delta |
+|---|---|---:|---:|---:|
+| `bzip2/blocks` | `BZ2_compressBlock` | 3,779,191,070 | 3,779,321,304 | +130,234 |
+| `bzip2/decode` | `BZ2_compressBlock` | 1,239,044,709 | 1,239,090,808 | +46,099 |
+| `bzip2/low-work` | `BZ2_compressBlock` | 1,241,418,693 | 1,241,464,781 | +46,088 |
+
+### cpython
+
+Function totals summed across paired workloads.
+
+| Function | Base | New | Delta |
+|---|---:|---:|---:|
+| `_PyObject_Free` | 2,884,264,771 | 2,887,885,716 | +3,620,945 |
+| `save` | 740,688,541 | 741,977,928 | +1,289,387 |
+| `memo_get` | 159,945,903 | 160,845,993 | +900,090 |
+| `PyMemoTable_Set` | 446,615,653 | 447,004,977 | +389,324 |
+| `range_reverse` | 12,257,280 | 12,418,560 | +161,280 |
+| `do_append` | 9,660,731 | 9,780,740 | +120,009 |
+| `_PyObject_Realloc` | 247,652,233 | 247,771,308 | +119,075 |
+| `_Py_dict_lookup` | 1,749,481,113 | 1,749,520,215 | +39,102 |
+| `unicodekeys_lookup_unicode` | 2,219,766,315 | 2,219,800,927 | +34,612 |
+| `find_name_in_mro` | 130,815,240 | 130,840,045 | +24,805 |
+| `starunpack_helper_impl` | 2,106,309 | 2,122,141 | +15,832 |
+| `_Py_dict_lookup_threadsafe_stackref` | 41,889,784 | 41,901,393 | +11,609 |
+| `_PyType_LookupStackRefAndVersion` | 570,589,007 | 570,599,457 | +10,450 |
+| `_PyObject_Calloc` | 164,616,110 | 164,625,486 | +9,376 |
+| `build_indices_generic` | 12,068,817 | 12,074,189 | +5,372 |
+| `_PyPegen_collect_call_seqs` | 2,649,643 | 2,653,674 | +4,031 |
+| `set_dealloc` | 64,843,804 | 64,846,532 | +2,728 |
+| `_build_concatenated_str` | 825,766 | 827,404 | +1,638 |
+| `PyUnicode_AsWideCharString` | 302,306 | 302,908 | +602 |
+| `set_traverse` | 8,654,324 | 8,654,692 | +368 |
+| `_Py_hashtable_get_entry_ptr` | 2,698,719 | 2,698,989 | +270 |
+| `_PyFrame_ClearExceptCode` | 2,275,263,563 | 2,275,263,805 | +242 |
+| `lookdict_index` | 12,665,839 | 12,666,075 | +236 |
+| `_Py_hashtable_set` | 17,848,200 | 17,848,436 | +236 |
+| `new_arena` | 20,534 | 20,757 | +223 |
+| `fini_static_type` | 746,642 | 746,798 | +156 |
+| `_PyPegen_seq_extract_starred_exprs` | 41,809 | 41,861 | +52 |
+| `_PyPegen_seq_delete_starred_exprs` | 115,727 | 115,779 | +52 |
+| `visit_reachable` | 88,753,755 | 88,753,795 | +40 |
+| `visit_decref` | 93,861,422 | 93,861,462 | +40 |
+| `_PyMem_ArenaAlloc` | 2,652 | 2,665 | +13 |
+| `_get_resized_exprs` | 798,478 | 798,488 | +10 |
+| `_PyMem_ArenaFree` | 1,424 | 1,432 | +8 |
+| `dictresize` | 135,228,548 | 135,228,555 | +7 |
+| `unicode_from_format` | 7,779,810 | 7,779,816 | +6 |
+| `munmap@plt` | 230 | 231 | +1 |
+| `mmap64@plt` | 256 | 257 | +1 |
+
+Workload-level increases (including increases offset by another workload):
+
+| Workload | Function | Base | New | Delta |
+|---|---|---:|---:|---:|
+| `cpython/fannkuch` | `_PyObject_Free` | 217,807,794 | 220,823,845 | +3,016,051 |
+| `cpython/pickle` | `save` | 740,638,834 | 741,928,317 | +1,289,483 |
+| `cpython/pickle` | `memo_get` | 159,935,331 | 160,835,361 | +900,030 |
+| `cpython/go` | `_PyObject_Free` | 45,093,922 | 45,804,973 | +711,051 |
+| `cpython/scimark-sor` | `_PyObject_Free` | 27,012,783 | 27,709,380 | +696,597 |
+| `cpython/regex_effbot` | `_PyObject_Free` | 27,174,420 | 27,831,929 | +657,509 |
+| `cpython/unpack-tuple` | `_PyObject_Free` | 25,772,929 | 26,358,565 | +585,636 |
+| `cpython/generators` | `_PyObject_Free` | 122,983,483 | 123,547,457 | +563,974 |
+| `cpython/pickle` | `PyMemoTable_Set` | 446,584,907 | 446,974,351 | +389,444 |
+| `cpython/unpack-tuple` | `unicodekeys_lookup_unicode` | 30,745,180 | 30,940,841 | +195,661 |
+| `cpython/unpack-tuple` | `_Py_dict_lookup` | 30,388,357 | 30,568,945 | +180,588 |
+| `cpython/unpack-tuple` | `find_name_in_mro` | 5,782,148 | 5,948,691 | +166,543 |
+| `cpython/nqueens` | `range_reverse` | 12,257,280 | 12,418,560 | +161,280 |
+| `cpython/unpickle` | `do_append` | 9,660,322 | 9,780,326 | +120,004 |
+| `cpython/scimark-sor` | `_PyObject_Malloc` | 12,613,172 | 12,675,294 | +62,122 |
+| `cpython/unpack-tuple` | `_PyObject_Realloc` | 1,447,019 | 1,507,408 | +60,389 |
+| `cpython/go` | `_PyObject_Realloc` | 2,626,963 | 2,685,185 | +58,222 |
+| `cpython/unpack-tuple` | `_Py_dict_lookup_threadsafe_stackref` | 1,918,892 | 1,974,798 | +55,906 |
+| `cpython/scimark-sor` | `_PyObject_Realloc` | 2,147,231 | 2,202,569 | +55,338 |
+| `cpython/regex_effbot` | `_PyObject_Realloc` | 1,671,259 | 1,723,474 | +52,215 |
+| `cpython/fannkuch` | `_PyObject_Realloc` | 1,261,422 | 1,313,477 | +52,055 |
+| `cpython/generators` | `_PyObject_Realloc` | 1,298,880 | 1,350,886 | +52,006 |
+| `cpython/generators` | `_Py_dict_lookup` | 20,058,845 | 20,098,295 | +39,450 |
+| `cpython/generators` | `unicodekeys_lookup_unicode` | 20,207,828 | 20,244,971 | +37,143 |
+| `cpython/unpack-tuple` | `_PyType_LookupStackRefAndVersion` | 13,111,270 | 13,147,380 | +36,110 |
+| `cpython/generators` | `find_name_in_mro` | 4,299,197 | 4,331,878 | +32,681 |
+| `cpython/regex_effbot` | `_PyObject_Malloc` | 12,539,080 | 12,560,402 | +21,322 |
+| `cpython/pickle` | `_Py_dict_lookup` | 42,151,282 | 42,168,750 | +17,468 |
+| `cpython/float` | `_Py_dict_lookup` | 20,183,140 | 20,195,246 | +12,106 |
+| `cpython/generators` | `_Py_dict_lookup_threadsafe_stackref` | 1,403,370 | 1,412,809 | +9,439 |
+| `cpython/regex_effbot` | `_Py_dict_lookup` | 23,346,169 | 23,355,124 | +8,955 |
+| `cpython/unpickle` | `_Py_dict_lookup` | 190,983,736 | 190,992,428 | +8,692 |
+| `cpython/chaos` | `find_name_in_mro` | 4,903,032 | 4,911,484 | +8,452 |
+| `cpython/generators` | `_PyType_LookupStackRefAndVersion` | 45,875,103 | 45,881,738 | +6,635 |
+| `cpython/regex_dna` | `_Py_dict_lookup` | 21,280,431 | 21,286,913 | +6,482 |
+| `cpython/chaos` | `_PyObject_Malloc` | 34,088,684 | 34,094,547 | +5,863 |
+| `cpython/scimark-fft` | `_Py_dict_lookup` | 24,337,253 | 24,343,093 | +5,840 |
+| `cpython/fannkuch` | `unicodekeys_lookup_unicode` | 20,191,658 | 20,196,858 | +5,200 |
+| `cpython/hexiom` | `_PyType_LookupStackRefAndVersion` | 5,517,553 | 5,522,542 | +4,989 |
+| `cpython/scimark-montecarlo` | `_Py_dict_lookup` | 23,836,612 | 23,841,342 | +4,730 |
+| `cpython/nqueens` | `_Py_dict_lookup` | 55,381,597 | 55,386,222 | +4,625 |
+| `cpython/hexiom` | `_PyObject_Calloc` | 5,919,777 | 5,924,286 | +4,509 |
+| `cpython/hexiom` | `find_name_in_mro` | 5,187,945 | 5,192,227 | +4,282 |
+| `cpython/unpack-list` | `_Py_dict_lookup` | 30,322,293 | 30,325,489 | +3,196 |
+| `cpython/chaos` | `_PyType_LookupStackRefAndVersion` | 20,654,207 | 20,657,113 | +2,906 |
+| `cpython/fannkuch` | `find_name_in_mro` | 4,299,562 | 4,302,389 | +2,827 |
+| `cpython/unpack-tuple` | `_PyObject_Calloc` | 6,354,210 | 6,356,760 | +2,550 |
+| `cpython/chaos` | `_PyObject_Calloc` | 5,808,618 | 5,811,082 | +2,464 |
+| `cpython/deltablue` | `_PyObject_Malloc` | 12,313,330 | 12,315,793 | +2,463 |
+| `cpython/fannkuch` | `_PyObject_Calloc` | 5,637,929 | 5,640,338 | +2,409 |
+| `cpython/hexiom` | `_PyObject_Malloc` | 11,561,180 | 11,563,565 | +2,385 |
+| `cpython/deltablue` | `_PyObject_Calloc` | 5,831,839 | 5,834,159 | +2,320 |
+| `cpython/json_dumps` | `insert_combined_dict` | 34,695,294 | 34,697,199 | +1,905 |
+| `cpython/generators` | `insert_combined_dict` | 3,923,435 | 3,925,331 | +1,896 |
+| `cpython/regex_dna` | `insert_combined_dict` | 4,128,286 | 4,129,780 | +1,494 |
+| `cpython/spectral_norm` | `_Py_dict_lookup` | 20,156,549 | 20,157,976 | +1,427 |
+| `cpython/nqueens` | `set_traverse` | 309,122 | 310,546 | +1,424 |
+| `cpython/logging` | `set_traverse` | 430,776 | 432,152 | +1,376 |
+| `cpython/chaos` | `_Py_dict_lookup` | 23,349,097 | 23,350,391 | +1,294 |
+| `cpython/nbody` | `_PyObject_Malloc` | 9,795,398 | 9,796,595 | +1,197 |
+| `cpython/json_dumps` | `build_indices_generic` | 1,646,217 | 1,647,413 | +1,196 |
+| `cpython/nbody` | `_PyObject_Free` | 22,863,610 | 22,864,798 | +1,188 |
+| `cpython/float` | `insert_combined_dict` | 3,946,281 | 3,947,358 | +1,077 |
+| `cpython/coroutines` | `_PyObject_Malloc` | 145,413,279 | 145,414,291 | +1,012 |
+| `cpython/generators` | `insert_to_freepool` | 151,456 | 152,453 | +997 |
+| `cpython/logging` | `starunpack_helper_impl` | 142,611 | 143,607 | +996 |
+| `cpython/fannkuch` | `_Py_dict_lookup_threadsafe_stackref` | 1,403,910 | 1,404,886 | +976 |
+| `cpython/pickle` | `build_indices_generic` | 457,556 | 458,525 | +969 |
+| `cpython/unpack-list` | `insert_combined_dict` | 5,636,582 | 5,637,533 | +951 |
+| `cpython/hexiom` | `insert_to_freepool` | 51,518 | 52,405 | +887 |
+| `cpython/scimark-fft` | `insert_combined_dict` | 4,740,645 | 4,741,503 | +858 |
+| `cpython/float` | `build_indices_generic` | 389,034 | 389,863 | +829 |
+| `cpython/pickle` | `insert_combined_dict` | 4,780,748 | 4,781,558 | +810 |
+| `cpython/generators` | `allocate_from_new_pool` | 171,786 | 172,568 | +782 |
+| `cpython/unpickle` | `starunpack_helper_impl` | 95,150 | 95,877 | +727 |
+| `cpython/pickle` | `starunpack_helper_impl` | 95,150 | 95,877 | +727 |
+| `cpython/nqueens` | `insert_combined_dict` | 3,945,923 | 3,946,640 | +717 |
+| `cpython/chaos` | `insert_combined_dict` | 4,493,568 | 4,494,285 | +717 |
+| `cpython/hexiom` | `allocate_from_new_pool` | 53,281 | 53,974 | +693 |
+| `cpython/scimark-montecarlo` | `insert_combined_dict` | 4,604,321 | 4,604,966 | +645 |
+| `cpython/scimark-sor` | `build_indices_generic` | 438,721 | 439,345 | +624 |
+| `cpython/nqueens` | `build_indices_generic` | 389,641 | 390,264 | +623 |
+| `cpython/scimark-sor` | `starunpack_helper_impl` | 78,793 | 79,392 | +599 |
+| `cpython/scimark-montecarlo` | `starunpack_helper_impl` | 78,793 | 79,392 | +599 |
+| `cpython/scimark-fft` | `starunpack_helper_impl` | 78,793 | 79,392 | +599 |
+| `cpython/regex_dna` | `starunpack_helper_impl` | 79,291 | 79,890 | +599 |
+| `cpython/hexiom` | `starunpack_helper_impl` | 78,802 | 79,399 | +597 |
+| `cpython/nbody` | `starunpack_helper_impl` | 77,945 | 78,534 | +589 |
+| `cpython/chaos` | `starunpack_helper_impl` | 78,024 | 78,612 | +588 |
+| `cpython/raytrace` | `starunpack_helper_impl` | 77,805 | 78,391 | +586 |
+| `cpython/go` | `starunpack_helper_impl` | 77,457 | 78,042 | +585 |
+| `cpython/json_dumps` | `starunpack_helper_impl` | 76,875 | 77,455 | +580 |
+| `cpython/pidigits` | `starunpack_helper_impl` | 76,558 | 77,135 | +577 |
+| `cpython/json_loads` | `starunpack_helper_impl` | 76,796 | 77,373 | +577 |
+| `cpython/regex_effbot` | `starunpack_helper_impl` | 76,682 | 77,257 | +575 |
+| `cpython/deltablue` | `starunpack_helper_impl` | 76,296 | 76,871 | +575 |
+| `cpython/spectral_norm` | `starunpack_helper_impl` | 76,123 | 76,697 | +574 |
+| `cpython/richards` | `starunpack_helper_impl` | 76,109 | 76,683 | +574 |
+| `cpython/float` | `starunpack_helper_impl` | 76,137 | 76,711 | +574 |
+| `cpython/unpack-tuple` | `starunpack_helper_impl` | 76,146 | 76,719 | +573 |
+| `cpython/unpack-list` | `starunpack_helper_impl` | 76,146 | 76,719 | +573 |
+| `cpython/nqueens` | `starunpack_helper_impl` | 76,034 | 76,607 | +573 |
+| `cpython/generators` | `starunpack_helper_impl` | 75,931 | 76,503 | +572 |
+| `cpython/fannkuch` | `starunpack_helper_impl` | 75,931 | 76,503 | +572 |
+| `cpython/coroutines` | `starunpack_helper_impl` | 75,931 | 76,503 | +572 |
+| `cpython/regex_effbot` | `build_indices_generic` | 395,306 | 395,868 | +562 |
+| `cpython/generators` | `build_indices_generic` | 389,409 | 389,969 | +560 |
+| `cpython/coroutines` | `insert_combined_dict` | 3,887,323 | 3,887,866 | +543 |
+| `cpython/scimark-fft` | `build_indices_generic` | 405,336 | 405,832 | +496 |
+| `cpython/regex_dna` | `build_indices_generic` | 395,796 | 396,292 | +496 |
+| `cpython/spectral_norm` | `build_indices_generic` | 389,193 | 389,666 | +473 |
+| `cpython/fannkuch` | `_PyTypes_Fini` | 52,779 | 53,223 | +444 |
+| `cpython/nbody` | `build_indices_generic` | 391,973 | 392,379 | +406 |
+| `cpython/hexiom` | `build_indices_generic` | 404,969 | 405,366 | +397 |
+| `cpython/logging` | `_PyPegen_collect_call_seqs` | 204,794 | 205,185 | +391 |
+| `cpython/spectral_norm` | `_PyObject_Free` | 23,357,393 | 23,357,755 | +362 |
+| `cpython/chaos` | `_Py_dict_lookup_threadsafe_stackref` | 1,604,081 | 1,604,432 | +351 |
+| `cpython/unpack-tuple` | `PyUnicode_AsWideCharString` | 11,344 | 11,689 | +345 |
+| `cpython/regex_effbot` | `PyUnicode_AsWideCharString` | 11,369 | 11,714 | +345 |
+| `cpython/chaos` | `_Py_hashtable_get_entry_ptr` | 99,622 | 99,957 | +335 |
+| `cpython/nbody` | `PyUnicode_FromWideChar` | 116,710 | 117,032 | +322 |
+| `cpython/float` | `PyUnicode_FromWideChar` | 116,726 | 117,048 | +322 |
+| `cpython/chaos` | `PyUnicode_FromWideChar` | 116,726 | 117,048 | +322 |
+| `cpython/float` | `_PyObject_Free` | 57,783,744 | 57,784,062 | +318 |
+| `cpython/spectral_norm` | `insert_combined_dict` | 3,937,627 | 3,937,939 | +312 |
+| `cpython/regex_effbot` | `_Py_hashtable_get_entry_ptr` | 97,819 | 98,129 | +310 |
+| `cpython/chaos` | `build_indices_generic` | 397,345 | 397,652 | +307 |
+| `cpython/unpack-tuple` | `_Py_hashtable_get_entry_ptr` | 97,237 | 97,537 | +300 |
+| `cpython/spectral_norm` | `_PyObject_Realloc` | 1,377,952 | 1,378,222 | +270 |
+| `cpython/unpickle` | `build_indices_generic` | 458,957 | 459,208 | +251 |
+| `cpython/spectral_norm` | `_PyObject_Malloc` | 10,093,543 | 10,093,786 | +243 |
+| `cpython/pidigits` | `set_add_entry_takeref` | 1,422,879 | 1,423,097 | +218 |
+| `cpython/logging` | `set_add_entry_takeref` | 2,848,467 | 2,848,685 | +218 |
+| `cpython/generators` | `dict_traverse` | 2,486,958 | 2,487,166 | +208 |
+| `cpython/spectral_norm` | `_Py_hashtable_get_entry_ptr` | 97,302 | 97,507 | +205 |
+| `cpython/regex_effbot` | `insert_combined_dict` | 4,097,923 | 4,098,124 | +201 |
+| `cpython/logging` | `new_arena` | 1,988 | 2,184 | +196 |
+| `cpython/coroutines` | `_PyObject_Calloc` | 5,629,674 | 5,629,861 | +187 |
+| `cpython/logging` | `lookdict_index` | 77,232 | 77,411 | +179 |
+| `cpython/scimark-montecarlo` | `build_indices_generic` | 396,152 | 396,329 | +177 |
+| `cpython/nqueens` | `set_add_entry_takeref` | 103,400,027 | 103,400,204 | +177 |
+| `cpython/unpickle` | `_PyPegen_collect_call_seqs` | 114,319 | 114,486 | +167 |
+| `cpython/pickle` | `_PyPegen_collect_call_seqs` | 114,319 | 114,486 | +167 |
+| `cpython/float` | `_PyType_LookupStackRefAndVersion` | 1,204,384 | 1,204,546 | +162 |
+| `cpython/hexiom` | `dict_traverse` | 2,431,274 | 2,431,434 | +160 |
+| `cpython/chaos` | `_PyPegen_collect_call_seqs` | 98,510 | 98,660 | +150 |
+| `cpython/regex_dna` | `_PyPegen_collect_call_seqs` | 96,862 | 97,010 | +148 |
+| `cpython/hexiom` | `_PyPegen_collect_call_seqs` | 99,070 | 99,218 | +148 |
+| `cpython/unpickle` | `insert_combined_dict` | 247,783,523 | 247,783,670 | +147 |
+| `cpython/raytrace` | `_PyPegen_collect_call_seqs` | 98,486 | 98,632 | +146 |
+| `cpython/unpack-tuple` | `_PyPegen_collect_call_seqs` | 95,511 | 95,655 | +144 |
+| `cpython/unpack-list` | `_PyPegen_collect_call_seqs` | 95,511 | 95,655 | +144 |
+| `cpython/regex_effbot` | `_PyPegen_collect_call_seqs` | 96,682 | 96,826 | +144 |
+| `cpython/nqueens` | `PyUnicode_AsWideCharString` | 11,421 | 11,565 | +144 |
+| `cpython/nbody` | `_PyPegen_collect_call_seqs` | 95,597 | 95,741 | +144 |
+| `cpython/logging` | `PyUnicode_AsWideCharString` | 11,421 | 11,565 | +144 |
+| `cpython/scimark-sor` | `_PyPegen_collect_call_seqs` | 97,197 | 97,340 | +143 |
+| `cpython/scimark-montecarlo` | `_PyPegen_collect_call_seqs` | 97,197 | 97,340 | +143 |
+| `cpython/scimark-fft` | `_PyPegen_collect_call_seqs` | 97,197 | 97,340 | +143 |
+| `cpython/richards` | `_PyPegen_collect_call_seqs` | 96,426 | 96,569 | +143 |
+| `cpython/pidigits` | `_PyPegen_collect_call_seqs` | 95,416 | 95,559 | +143 |
+| `cpython/json_loads` | `_PyPegen_collect_call_seqs` | 95,754 | 95,897 | +143 |
+| `cpython/json_dumps` | `_PyPegen_collect_call_seqs` | 95,304 | 95,447 | +143 |
+| `cpython/go` | `_PyPegen_collect_call_seqs` | 96,712 | 96,855 | +143 |
+| `cpython/spectral_norm` | `_PyPegen_collect_call_seqs` | 95,301 | 95,443 | +142 |
+| `cpython/nqueens` | `_PyPegen_collect_call_seqs` | 95,257 | 95,399 | +142 |
+| `cpython/generators` | `_PyPegen_collect_call_seqs` | 95,213 | 95,355 | +142 |
+| `cpython/float` | `_PyPegen_collect_call_seqs` | 95,125 | 95,267 | +142 |
+| `cpython/fannkuch` | `_PyPegen_collect_call_seqs` | 95,125 | 95,267 | +142 |
+| `cpython/deltablue` | `_PyPegen_collect_call_seqs` | 97,699 | 97,841 | +142 |
+| `cpython/coroutines` | `_PyPegen_collect_call_seqs` | 95,059 | 95,201 | +142 |
+| `cpython/deltablue` | `lookdict_index` | 51,943 | 52,082 | +139 |
+| `cpython/raytrace` | `set_add_entry_takeref` | 1,465,971 | 1,466,107 | +136 |
+| `cpython/regex_dna` | `lookdict_index` | 50,090 | 50,225 | +135 |
+| `cpython/unpickle` | `set_dealloc` | 1,455,459 | 1,455,591 | +132 |
+| `cpython/unpack-tuple` | `set_dealloc` | 1,303,788 | 1,303,920 | +132 |
+| `cpython/spectral_norm` | `set_dealloc` | 1,304,989 | 1,305,121 | +132 |
+| `cpython/scimark-montecarlo` | `set_dealloc` | 1,325,934 | 1,326,066 | +132 |
+| `cpython/richards` | `set_dealloc` | 1,334,565 | 1,334,697 | +132 |
+| `cpython/regex_effbot` | `set_dealloc` | 1,305,623 | 1,305,755 | +132 |
+| `cpython/regex_dna` | `set_dealloc` | 1,306,887 | 1,307,019 | +132 |
+| `cpython/raytrace` | `set_dealloc` | 1,336,888 | 1,337,020 | +132 |
+| `cpython/pidigits` | `set_dealloc` | 1,304,484 | 1,304,616 | +132 |
+| `cpython/pickle` | `set_dealloc` | 1,455,287 | 1,455,419 | +132 |
+| `cpython/nbody` | `set_dealloc` | 1,307,219 | 1,307,351 | +132 |
+| `cpython/json_loads` | `set_dealloc` | 1,305,481 | 1,305,613 | +132 |
+| `cpython/json_dumps` | `set_dealloc` | 1,303,379 | 1,303,511 | +132 |
+| `cpython/hexiom` | `set_dealloc` | 1,336,100 | 1,336,232 | +132 |
+| `cpython/go` | `set_dealloc` | 4,026,009 | 4,026,141 | +132 |
+| `cpython/go` | `insert_combined_dict` | 4,545,100 | 4,545,232 | +132 |
+| `cpython/generators` | `set_dealloc` | 1,304,107 | 1,304,239 | +132 |
+| `cpython/float` | `set_dealloc` | 1,304,719 | 1,304,851 | +132 |
+| `cpython/fannkuch` | `set_dealloc` | 1,302,137 | 1,302,269 | +132 |
+| `cpython/deltablue` | `set_dealloc` | 1,347,349 | 1,347,481 | +132 |
+| `cpython/coroutines` | `set_dealloc` | 1,302,533 | 1,302,665 | +132 |
+| `cpython/chaos` | `set_dealloc` | 1,323,016 | 1,323,148 | +132 |
+| `cpython/spectral_norm` | `lookdict_index` | 50,317 | 50,448 | +131 |
+| `cpython/scimark-sor` | `_PyObject_Calloc` | 5,814,548 | 5,814,679 | +131 |
+| `cpython/logging` | `_build_concatenated_str` | 71,196 | 71,327 | +131 |
+| `cpython/float` | `_PyObject_Calloc` | 5,642,710 | 5,642,841 | +131 |
+| `cpython/scimark-sor` | `_Py_hashtable_set` | 661,640 | 661,769 | +129 |
+| `cpython/scimark-fft` | `lookdict_index` | 96,015 | 96,141 | +126 |
+| `cpython/nbody` | `_Py_hashtable_get_entry_ptr` | 98,303 | 98,428 | +125 |
+| `cpython/float` | `_Py_hashtable_get_entry_ptr` | 97,456 | 97,581 | +125 |
+| `cpython/float` | `_PyObject_Realloc` | 1,320,618 | 1,320,741 | +123 |
+| `cpython/unpack-tuple` | `build_indices_generic` | 390,182 | 390,301 | +119 |
+| `cpython/pickle` | `PyUnicode_AsWideCharString` | 11,428 | 11,547 | +119 |
+| `cpython/hexiom` | `PyUnicode_AsWideCharString` | 11,428 | 11,547 | +119 |
+| `cpython/chaos` | `_PyTypes_Fini` | 53,339 | 53,458 | +119 |
+| `cpython/pidigits` | `build_indices_generic` | 389,387 | 389,502 | +115 |
+| `cpython/nbody` | `_PyObject_Realloc` | 1,330,149 | 1,330,258 | +109 |
+| `cpython/generators` | `_PyTypes_Fini` | 52,936 | 53,045 | +109 |
+| `cpython/regex_effbot` | `lookdict_index` | 58,479 | 58,578 | +99 |
+| `cpython/hexiom` | `_PyFrame_ClearExceptCode` | 12,296,259 | 12,296,355 | +96 |
+| `cpython/chaos` | `new_arena` | 555 | 651 | +96 |
+| `cpython/unpack-tuple` | `set_add_entry_takeref` | 1,422,423 | 1,422,518 | +95 |
+| `cpython/regex_effbot` | `set_add_entry_takeref` | 1,423,199 | 1,423,294 | +95 |
+| `cpython/hexiom` | `_Py_hashtable_get_entry_ptr` | 100,262 | 100,357 | +95 |
+| `cpython/go` | `set_add_entry_takeref` | 6,477,390 | 6,477,485 | +95 |
+| `cpython/generators` | `set_add_entry_takeref` | 1,422,911 | 1,423,006 | +95 |
+| `cpython/hexiom` | `_Py_hashtable_set` | 665,559 | 665,650 | +91 |
+| `cpython/scimark-sor` | `lookdict_index` | 271,008 | 271,098 | +90 |
+| `cpython/coroutines` | `build_indices_generic` | 389,679 | 389,768 | +89 |
+| `cpython/unpack-list` | `lookdict_index` | 50,339 | 50,420 | +81 |
+| `cpython/unpack-tuple` | `_PyFrame_ClearExceptCode` | 4,281,266 | 4,281,346 | +80 |
+| `cpython/unpickle` | `_build_concatenated_str` | 39,231 | 39,306 | +75 |
+| `cpython/pickle` | `_build_concatenated_str` | 39,231 | 39,306 | +75 |
+| `cpython/nbody` | `_PyObject_Calloc` | 5,662,638 | 5,662,713 | +75 |
+| `cpython/go` | `_PyTypes_Fini` | 53,016 | 53,090 | +74 |
+| `cpython/scimark-sor` | `dict_traverse` | 2,995,286 | 2,995,358 | +72 |
+| `cpython/hexiom` | `visit_reachable` | 2,423,509 | 2,423,579 | +70 |
+| `cpython/hexiom` | `visit_decref` | 2,564,874 | 2,564,944 | +70 |
+| `cpython/unpack-tuple` | `_Py_hashtable_set` | 650,067 | 650,133 | +66 |
+| `cpython/regex_effbot` | `_Py_hashtable_set` | 653,651 | 653,716 | +65 |
+| `cpython/unpickle` | `memo_get` | 10,572 | 10,632 | +60 |
+| `cpython/regex_effbot` | `_PyFrame_ClearExceptCode` | 3,074,431 | 3,074,491 | +60 |
+| `cpython/float` | `_PyFrame_ClearExceptCode` | 40,426,923 | 40,426,983 | +60 |
+| `cpython/unpack-tuple` | `_build_concatenated_str` | 29,396 | 29,455 | +59 |
+| `cpython/unpack-list` | `_build_concatenated_str` | 29,396 | 29,455 | +59 |
+| `cpython/spectral_norm` | `_build_concatenated_str` | 29,396 | 29,455 | +59 |
+| `cpython/scimark-sor` | `_build_concatenated_str` | 29,396 | 29,455 | +59 |
+| `cpython/scimark-montecarlo` | `_build_concatenated_str` | 29,396 | 29,455 | +59 |
+| `cpython/scimark-fft` | `_build_concatenated_str` | 29,396 | 29,455 | +59 |
+| `cpython/richards` | `_build_concatenated_str` | 29,396 | 29,455 | +59 |
+| `cpython/regex_effbot` | `_build_concatenated_str` | 29,396 | 29,455 | +59 |
+| `cpython/regex_dna` | `_build_concatenated_str` | 29,396 | 29,455 | +59 |
+| `cpython/raytrace` | `_build_concatenated_str` | 29,396 | 29,455 | +59 |
+| `cpython/pidigits` | `_build_concatenated_str` | 29,396 | 29,455 | +59 |
+| `cpython/nqueens` | `_build_concatenated_str` | 29,396 | 29,455 | +59 |
+| `cpython/nbody` | `_build_concatenated_str` | 29,396 | 29,455 | +59 |
+| `cpython/json_loads` | `_build_concatenated_str` | 29,396 | 29,455 | +59 |
+| `cpython/json_dumps` | `_build_concatenated_str` | 29,396 | 29,455 | +59 |
+| `cpython/hexiom` | `_build_concatenated_str` | 29,396 | 29,455 | +59 |
+| `cpython/go` | `_build_concatenated_str` | 29,396 | 29,455 | +59 |
+| `cpython/generators` | `_build_concatenated_str` | 29,396 | 29,455 | +59 |
+| `cpython/float` | `_build_concatenated_str` | 29,396 | 29,455 | +59 |
+| `cpython/fannkuch` | `_build_concatenated_str` | 29,396 | 29,455 | +59 |
+| `cpython/deltablue` | `_build_concatenated_str` | 29,396 | 29,455 | +59 |
+| `cpython/coroutines` | `_build_concatenated_str` | 29,396 | 29,455 | +59 |
+| `cpython/chaos` | `_build_concatenated_str` | 29,396 | 29,455 | +59 |
+| `cpython/nbody` | `dict_traverse` | 1,986,444 | 1,986,500 | +56 |
+| `cpython/generators` | `_Py_hashtable_set` | 651,752 | 651,808 | +56 |
+| `cpython/generators` | `visit_reachable` | 14,580,719 | 14,580,774 | +55 |
+| `cpython/generators` | `visit_decref` | 10,769,966 | 10,770,021 | +55 |
+| `cpython/unpickle` | `set_add_entry_takeref` | 1,611,665 | 1,611,719 | +54 |
+| `cpython/spectral_norm` | `set_add_entry_takeref` | 1,423,378 | 1,423,432 | +54 |
+| `cpython/scimark-montecarlo` | `set_add_entry_takeref` | 1,450,374 | 1,450,428 | +54 |
+| `cpython/regex_dna` | `set_add_entry_takeref` | 1,427,148 | 1,427,202 | +54 |
+| `cpython/pickle` | `set_add_entry_takeref` | 1,610,886 | 1,610,940 | +54 |
+| `cpython/nbody` | `set_add_entry_takeref` | 1,426,738 | 1,426,792 | +54 |
+| `cpython/nbody` | `_PyFrame_ClearExceptCode` | 852,370 | 852,424 | +54 |
+| `cpython/json_loads` | `set_add_entry_takeref` | 1,430,278 | 1,430,332 | +54 |
+| `cpython/json_dumps` | `set_add_entry_takeref` | 1,422,244 | 1,422,298 | +54 |
+| `cpython/hexiom` | `set_add_entry_takeref` | 1,461,138 | 1,461,192 | +54 |
+| `cpython/float` | `set_add_entry_takeref` | 1,424,191 | 1,424,245 | +54 |
+| `cpython/deltablue` | `set_add_entry_takeref` | 1,475,392 | 1,475,446 | +54 |
+| `cpython/coroutines` | `set_add_entry_takeref` | 1,420,604 | 1,420,658 | +54 |
+| `cpython/chaos` | `set_add_entry_takeref` | 1,447,681 | 1,447,735 | +54 |
+| `cpython/unpack-list` | `set_dealloc` | 1,303,836 | 1,303,884 | +48 |
+| `cpython/unpack-list` | `PyUnicode_AsWideCharString` | 11,774 | 11,822 | +48 |
+| `cpython/scimark-sor` | `PyUnicode_AsWideCharString` | 11,764 | 11,812 | +48 |
+| `cpython/scimark-fft` | `set_dealloc` | 1,326,068 | 1,326,116 | +48 |
+| `cpython/scimark-fft` | `PyUnicode_AsWideCharString` | 11,764 | 11,812 | +48 |
+| `cpython/logging` | `insert_to_freepool` | 134,729 | 134,777 | +48 |
+| `cpython/go` | `_PyFrame_ClearExceptCode` | 157,603,538 | 157,603,586 | +48 |
+| `cpython/scimark-sor` | `visit_reachable` | 2,506,376 | 2,506,421 | +45 |
+| `cpython/scimark-sor` | `visit_decref` | 2,663,843 | 2,663,888 | +45 |
+| `cpython/richards` | `build_indices_generic` | 398,991 | 399,036 | +45 |
+| `cpython/hexiom` | `lookdict_index` | 51,186 | 51,231 | +45 |
+| `cpython/coroutines` | `_Py_hashtable_get_entry_ptr` | 97,463 | 97,508 | +45 |
+| `cpython/spectral_norm` | `_PyFrame_ClearExceptCode` | 60,910,738 | 60,910,782 | +44 |
+| `cpython/scimark-sor` | `_PyFrame_ClearExceptCode` | 645,514,713 | 645,514,757 | +44 |
+| `cpython/float` | `dict_traverse` | 2,487,466 | 2,487,510 | +44 |
+| `cpython/chaos` | `_Py_hashtable_set` | 663,570 | 663,614 | +44 |
+| `cpython/scimark-sor` | `set_dealloc` | 1,326,068 | 1,326,110 | +42 |
+| `cpython/spectral_norm` | `visit_reachable` | 2,042,929 | 2,042,969 | +40 |
+| `cpython/spectral_norm` | `visit_decref` | 2,318,074 | 2,318,114 | +40 |
+| `cpython/generators` | `build_indices_unicode` | 744,737 | 744,776 | +39 |
+| `cpython/go` | `lookdict_index` | 51,012 | 51,048 | +36 |
+| `cpython/hexiom` | `dictkeys_decref` | 2,161,167 | 2,161,200 | +33 |
+| `cpython/nqueens` | `PySet_Clear` | 1,194 | 1,224 | +30 |
+| `cpython/logging` | `PySet_Clear` | 1,464 | 1,494 | +30 |
+| `cpython/logging` | `_PyInterpreterState_FinalizeAllocatedBlocks` | 322 | 351 | +29 |
+| `cpython/hexiom` | `build_indices_unicode` | 926,350 | 926,379 | +29 |
+| `cpython/generators` | `dictkeys_decref` | 1,819,304 | 1,819,332 | +28 |
+| `cpython/unpickle` | `lookdict_index` | 62,422 | 62,449 | +27 |
+| `cpython/nqueens` | `lookdict_index` | 52,465 | 52,491 | +26 |
+| `cpython/go` | `dictresize` | 670,719 | 670,745 | +26 |
+| `cpython/nbody` | `_Py_hashtable_set` | 656,040 | 656,063 | +23 |
+| `cpython/hexiom` | `new_arena` | 628 | 651 | +23 |
+| `cpython/deltablue` | `new_arena` | 628 | 651 | +23 |
+| `cpython/coroutines` | `new_arena` | 555 | 578 | +23 |
+| `cpython/chaos` | `lookdict_index` | 56,311 | 56,333 | +22 |
+| `cpython/regex_effbot` | `_PyObject_Calloc` | 5,661,292 | 5,661,312 | +20 |
+| `cpython/generators` | `dictresize` | 516,894 | 516,914 | +20 |
+| `cpython/float` | `_Py_hashtable_set` | 650,557 | 650,575 | +18 |
+| `cpython/unpack-tuple` | `dict_traverse` | 2,958,508 | 2,958,524 | +16 |
+| `cpython/spectral_norm` | `dict_traverse` | 1,983,944 | 1,983,960 | +16 |
+| `cpython/nbody` | `build_indices_unicode` | 783,491 | 783,507 | +16 |
+| `cpython/generators` | `_PyFrame_ClearExceptCode` | 64,885,107 | 64,885,123 | +16 |
+| `cpython/float` | `build_indices_unicode` | 750,227 | 750,243 | +16 |
+| `cpython/nqueens` | `_Py_hashtable_set` | 649,891 | 649,906 | +15 |
+| `cpython/nbody` | `insert_combined_dict` | 4,086,557 | 4,086,572 | +15 |
+| `cpython/fannkuch` | `visit_reachable` | 2,042,252 | 2,042,267 | +15 |
+| `cpython/fannkuch` | `visit_decref` | 2,316,723 | 2,316,738 | +15 |
+| `cpython/spectral_norm` | `PyUnicode_FromWideChar` | 118,911 | 118,925 | +14 |
+| `cpython/generators` | `PyDict_Next` | 2,547,580 | 2,547,594 | +14 |
+| `cpython/chaos` | `_PyMem_ArenaAlloc` | 65 | 78 | +13 |
+| `cpython/unpack-tuple` | `visit_reachable` | 2,842,883 | 2,842,893 | +10 |
+| `cpython/unpack-tuple` | `visit_decref` | 2,835,263 | 2,835,273 | +10 |
+| `cpython/nbody` | `dictresize` | 560,439 | 560,449 | +10 |
+| `cpython/logging` | `_get_resized_exprs` | 70,706 | 70,716 | +10 |
+| `cpython/hexiom` | `dictresize` | 725,555 | 725,565 | +10 |
+| `cpython/float` | `dictresize` | 523,882 | 523,892 | +10 |
+| `cpython/scimark-sor` | `dictkeys_decref` | 2,674,267 | 2,674,275 | +8 |
+| `cpython/logging` | `optimize_format` | 69,258 | 69,266 | +8 |
+| `cpython/chaos` | `_PyMem_ArenaFree` | 32 | 40 | +8 |
+| `cpython/scimark-sor` | `build_indices_unicode` | 896,407 | 896,414 | +7 |
+| `cpython/nbody` | `PyDict_Next` | 2,562,065 | 2,562,072 | +7 |
+| `cpython/hexiom` | `PyDict_Next` | 2,625,984 | 2,625,991 | +7 |
+| `cpython/float` | `dictkeys_decref` | 1,828,855 | 1,828,862 | +7 |
+| `cpython/float` | `PyDict_Next` | 2,550,286 | 2,550,293 | +7 |
+| `cpython/unpickle` | `fini_static_type` | 28,717 | 28,723 | +6 |
+| `cpython/unpack-tuple` | `fini_static_type` | 28,717 | 28,723 | +6 |
+| `cpython/unpack-list` | `fini_static_type` | 28,717 | 28,723 | +6 |
+| `cpython/spectral_norm` | `fini_static_type` | 28,717 | 28,723 | +6 |
+| `cpython/scimark-sor` | `fini_static_type` | 28,717 | 28,723 | +6 |
+| `cpython/scimark-montecarlo` | `fini_static_type` | 28,717 | 28,723 | +6 |
+| `cpython/scimark-fft` | `fini_static_type` | 28,717 | 28,723 | +6 |
+| `cpython/richards` | `fini_static_type` | 28,717 | 28,723 | +6 |
+| `cpython/regex_effbot` | `fini_static_type` | 28,717 | 28,723 | +6 |
+| `cpython/regex_dna` | `fini_static_type` | 28,717 | 28,723 | +6 |
+| `cpython/raytrace` | `fini_static_type` | 28,717 | 28,723 | +6 |
+| `cpython/pidigits` | `fini_static_type` | 28,717 | 28,723 | +6 |
+| `cpython/pickle` | `fini_static_type` | 28,717 | 28,723 | +6 |
+| `cpython/nqueens` | `fini_static_type` | 28,717 | 28,723 | +6 |
+| `cpython/nbody` | `fini_static_type` | 28,717 | 28,723 | +6 |
+| `cpython/logging` | `fini_static_type` | 28,717 | 28,723 | +6 |
+| `cpython/json_loads` | `fini_static_type` | 28,717 | 28,723 | +6 |
+| `cpython/json_dumps` | `fini_static_type` | 28,717 | 28,723 | +6 |
+| `cpython/hexiom` | `fini_static_type` | 28,717 | 28,723 | +6 |
+| `cpython/go` | `fini_static_type` | 28,717 | 28,723 | +6 |
+| `cpython/generators` | `fini_static_type` | 28,717 | 28,723 | +6 |
+| `cpython/float` | `fini_static_type` | 28,717 | 28,723 | +6 |
+| `cpython/fannkuch` | `fini_static_type` | 28,717 | 28,723 | +6 |
+| `cpython/deltablue` | `fini_static_type` | 28,717 | 28,723 | +6 |
+| `cpython/coroutines` | `fini_static_type` | 28,717 | 28,723 | +6 |
+| `cpython/chaos` | `fini_static_type` | 28,717 | 28,723 | +6 |
+| `cpython/pickle` | `do_append` | 409 | 414 | +5 |
+| `cpython/nbody` | `visit_reachable` | 2,045,599 | 2,045,604 | +5 |
+| `cpython/nbody` | `visit_decref` | 2,322,550 | 2,322,555 | +5 |
+| `cpython/logging` | `_Py_hashtable_set` | 1,223,350 | 1,223,355 | +5 |
+| `cpython/go` | `descr_dealloc` | 102,380 | 102,384 | +4 |
+| `cpython/generators` | `descr_dealloc` | 102,091 | 102,095 | +4 |
+| `cpython/unpickle` | `unicode_from_format` | 69,472 | 69,475 | +3 |
+| `cpython/pickle` | `unicode_from_format` | 69,472 | 69,475 | +3 |
+| `cpython/chaos` | `optimize_format` | 50,379 | 50,382 | +3 |
+| `cpython/unpickle` | `_PyPegen_seq_extract_starred_exprs` | 1,631 | 1,633 | +2 |
+| `cpython/unpickle` | `_PyPegen_seq_delete_starred_exprs` | 4,410 | 4,412 | +2 |
+| `cpython/unpack-tuple` | `_PyPegen_seq_extract_starred_exprs` | 1,496 | 1,498 | +2 |
+| `cpython/unpack-tuple` | `_PyPegen_seq_delete_starred_exprs` | 4,149 | 4,151 | +2 |
+| `cpython/unpack-list` | `_PyPegen_seq_extract_starred_exprs` | 1,496 | 1,498 | +2 |
+| `cpython/unpack-list` | `_PyPegen_seq_delete_starred_exprs` | 4,149 | 4,151 | +2 |
+| `cpython/spectral_norm` | `_PyPegen_seq_extract_starred_exprs` | 1,475 | 1,477 | +2 |
+| `cpython/spectral_norm` | `_PyPegen_seq_delete_starred_exprs` | 4,091 | 4,093 | +2 |
+| `cpython/scimark-sor` | `_PyPegen_seq_extract_starred_exprs` | 1,496 | 1,498 | +2 |
+| `cpython/scimark-sor` | `_PyPegen_seq_delete_starred_exprs` | 4,149 | 4,151 | +2 |
+| `cpython/scimark-montecarlo` | `_PyPegen_seq_extract_starred_exprs` | 1,496 | 1,498 | +2 |
+| `cpython/scimark-montecarlo` | `_PyPegen_seq_delete_starred_exprs` | 4,149 | 4,151 | +2 |
+| `cpython/scimark-fft` | `_PyPegen_seq_extract_starred_exprs` | 1,496 | 1,498 | +2 |
+| `cpython/scimark-fft` | `_PyPegen_seq_delete_starred_exprs` | 4,149 | 4,151 | +2 |
+| `cpython/richards` | `_PyPegen_seq_extract_starred_exprs` | 1,475 | 1,477 | +2 |
+| `cpython/richards` | `_PyPegen_seq_delete_starred_exprs` | 4,091 | 4,093 | +2 |
+| `cpython/regex_effbot` | `_PyPegen_seq_extract_starred_exprs` | 1,496 | 1,498 | +2 |
+| `cpython/regex_effbot` | `_PyPegen_seq_delete_starred_exprs` | 4,149 | 4,151 | +2 |
+| `cpython/regex_dna` | `_PyPegen_seq_extract_starred_exprs` | 1,496 | 1,498 | +2 |
+| `cpython/regex_dna` | `_PyPegen_seq_delete_starred_exprs` | 4,149 | 4,151 | +2 |
+| `cpython/raytrace` | `_PyPegen_seq_extract_starred_exprs` | 1,538 | 1,540 | +2 |
+| `cpython/raytrace` | `_PyPegen_seq_delete_starred_exprs` | 4,265 | 4,267 | +2 |
+| `cpython/pidigits` | `_PyPegen_seq_extract_starred_exprs` | 1,496 | 1,498 | +2 |
+| `cpython/pidigits` | `_PyPegen_seq_delete_starred_exprs` | 4,149 | 4,151 | +2 |
+| `cpython/pickle` | `_PyPegen_seq_extract_starred_exprs` | 1,631 | 1,633 | +2 |
+| `cpython/pickle` | `_PyPegen_seq_delete_starred_exprs` | 4,410 | 4,412 | +2 |
+| `cpython/nqueens` | `_PyPegen_seq_extract_starred_exprs` | 1,475 | 1,477 | +2 |
+| `cpython/nqueens` | `_PyPegen_seq_delete_starred_exprs` | 4,091 | 4,093 | +2 |
+| `cpython/nbody` | `_PyPegen_seq_extract_starred_exprs` | 1,496 | 1,498 | +2 |
+| `cpython/nbody` | `_PyPegen_seq_delete_starred_exprs` | 4,149 | 4,151 | +2 |
+| `cpython/logging` | `_PyPegen_seq_extract_starred_exprs` | 4,232 | 4,234 | +2 |
+| `cpython/logging` | `_PyPegen_seq_delete_starred_exprs` | 11,736 | 11,738 | +2 |
+| `cpython/json_loads` | `_PyPegen_seq_extract_starred_exprs` | 1,475 | 1,477 | +2 |
+| `cpython/json_loads` | `_PyPegen_seq_delete_starred_exprs` | 4,091 | 4,093 | +2 |
+| `cpython/json_dumps` | `_PyPegen_seq_extract_starred_exprs` | 1,496 | 1,498 | +2 |
+| `cpython/json_dumps` | `_PyPegen_seq_delete_starred_exprs` | 4,149 | 4,151 | +2 |
+| `cpython/hexiom` | `_PyPegen_seq_extract_starred_exprs` | 1,550 | 1,552 | +2 |
+| `cpython/hexiom` | `_PyPegen_seq_delete_starred_exprs` | 4,299 | 4,301 | +2 |
+| `cpython/go` | `_PyPegen_seq_extract_starred_exprs` | 1,496 | 1,498 | +2 |
+| `cpython/go` | `_PyPegen_seq_delete_starred_exprs` | 4,149 | 4,151 | +2 |
+| `cpython/generators` | `_PyPegen_seq_extract_starred_exprs` | 1,475 | 1,477 | +2 |
+| `cpython/generators` | `_PyPegen_seq_delete_starred_exprs` | 4,091 | 4,093 | +2 |
+| `cpython/float` | `_PyPegen_seq_extract_starred_exprs` | 1,475 | 1,477 | +2 |
+| `cpython/float` | `_PyPegen_seq_delete_starred_exprs` | 4,091 | 4,093 | +2 |
+| `cpython/fannkuch` | `_PyPegen_seq_extract_starred_exprs` | 1,475 | 1,477 | +2 |
+| `cpython/fannkuch` | `_PyPegen_seq_delete_starred_exprs` | 4,091 | 4,093 | +2 |
+| `cpython/deltablue` | `_PyPegen_seq_extract_starred_exprs` | 1,475 | 1,477 | +2 |
+| `cpython/deltablue` | `_PyPegen_seq_delete_starred_exprs` | 4,091 | 4,093 | +2 |
+| `cpython/coroutines` | `_PyPegen_seq_extract_starred_exprs` | 1,475 | 1,477 | +2 |
+| `cpython/coroutines` | `_PyPegen_seq_delete_starred_exprs` | 4,091 | 4,093 | +2 |
+| `cpython/chaos` | `_PyPegen_seq_extract_starred_exprs` | 1,496 | 1,498 | +2 |
+| `cpython/chaos` | `_PyPegen_seq_delete_starred_exprs` | 4,149 | 4,151 | +2 |
+| `cpython/scimark-montecarlo` | `_PyInterpreterState_FinalizeAllocatedBlocks` | 224 | 225 | +1 |
+| `cpython/scimark-fft` | `_PyInterpreterState_FinalizeAllocatedBlocks` | 224 | 225 | +1 |
+| `cpython/nbody` | `dictkeys_decref` | 1,881,402 | 1,881,403 | +1 |
+| `cpython/json_dumps` | `_PyInterpreterState_FinalizeAllocatedBlocks` | 355 | 356 | +1 |
+| `cpython/hexiom` | `_PyInterpreterState_FinalizeAllocatedBlocks` | 267 | 268 | +1 |
+| `cpython/generators` | `_PyInterpreterState_FinalizeAllocatedBlocks` | 500 | 501 | +1 |
+| `cpython/fannkuch` | `_Py_hashtable_set` | 648,584 | 648,585 | +1 |
+| `cpython/deltablue` | `_PyInterpreterState_FinalizeAllocatedBlocks` | 292 | 293 | +1 |
+| `cpython/chaos` | `munmap@plt` | 6 | 7 | +1 |
+| `cpython/chaos` | `mmap64@plt` | 7 | 8 | +1 |
+| `cpython/chaos` | `dictresize` | 665,445 | 665,446 | +1 |
+
+### function
+
+Function totals summed across paired workloads.
+
+| Function | Base | New | Delta |
+|---|---:|---:|---:|
+| No aggregate function increases | | | |
+
+Workload-level increases (including increases offset by another workload):
+
+| Workload | Function | Base | New | Delta |
+|---|---|---:|---:|---:|
+| — | No increases among paired profiles | | | |
+
+### llvm
+
+Function totals summed across paired workloads.
+
+| Function | Base | New | Delta |
+|---|---:|---:|---:|
+| `init_array` | 50,823,483,624 | 50,871,489,614 | +48,005,990 |
+| `_Z29test_while_loop_unroll_factorILi17EiEvPKT0_iPKc` | 10,010,119 | 10,018,122 | +8,003 |
+| `_Z27test_for_loop_unroll_factorILi17EiEvPKT0_iPKc` | 10,010,119 | 10,018,122 | +8,003 |
+| `_Z29test_while_loop_unroll_factorILi9EiEvPKT0_iPKc` | 10,994,132 | 11,001,134 | +7,002 |
+| `_Z27test_for_loop_unroll_factorILi9EiEvPKT0_iPKc` | 10,994,119 | 11,001,121 | +7,002 |
+| `_Z29test_while_loop_unroll_factorILi29EiEvPKT0_iPKc` | 10,001,139 | 10,007,142 | +6,003 |
+| `_Z29test_while_loop_unroll_factorILi26EiEvPKT0_iPKc` | 10,012,118 | 10,018,121 | +6,003 |
+| `_Z29test_while_loop_unroll_factorILi19EiEvPKT0_iPKc` | 10,008,133 | 10,014,136 | +6,003 |
+| `_Z29test_while_loop_unroll_factorILi13EiEvPKT0_iPKc` | 10,050,118 | 10,056,121 | +6,003 |
+| `_Z27test_for_loop_unroll_factorILi29EiEvPKT0_iPKc` | 10,001,126 | 10,007,129 | +6,003 |
+| `_Z27test_for_loop_unroll_factorILi26EiEvPKT0_iPKc` | 10,012,118 | 10,018,121 | +6,003 |
+| `_Z27test_for_loop_unroll_factorILi19EiEvPKT0_iPKc` | 10,008,120 | 10,014,123 | +6,003 |
+| `_Z27test_for_loop_unroll_factorILi13EiEvPKT0_iPKc` | 10,050,118 | 10,056,121 | +6,003 |
+| `_Z28test_goto_loop_unroll_factorILi16EiEvPKT0_iPKc` | 9,985,114 | 9,990,122 | +5,008 |
+| `_Z26test_do_loop_unroll_factorILi16EiEvPKT0_iPKc` | 9,985,114 | 9,990,122 | +5,008 |
+| `_Z29test_while_loop_unroll_factorILi21EiEvPKT0_iPKc` | 10,020,127 | 10,023,130 | +3,003 |
+| `_Z27test_for_loop_unroll_factorILi21EiEvPKT0_iPKc` | 10,020,140 | 10,023,143 | +3,003 |
+| `_Z28test_goto_loop_unroll_factorILi31EiEvPKT0_iPKc` | 10,013,119 | 10,015,123 | +2,004 |
+| `_Z26test_do_loop_unroll_factorILi31EiEvPKT0_iPKc` | 10,013,119 | 10,015,123 | +2,004 |
+| `_Z28test_goto_loop_unroll_factorILi24EiEvPKT0_iPKc` | 9,953,120 | 9,954,127 | +1,007 |
+| `_Z26test_do_loop_unroll_factorILi24EiEvPKT0_iPKc` | 9,953,120 | 9,954,127 | +1,007 |
+| `_Z29test_while_loop_unroll_factorILi32EiEvPKT0_iPKc` | 9,944,112 | 9,945,118 | +1,006 |
+| `_Z27test_for_loop_unroll_factorILi32EiEvPKT0_iPKc` | 9,944,112 | 9,945,118 | +1,006 |
+| `_Z28test_goto_loop_unroll_factorILi29EiEvPKT0_iPKc` | 10,001,121 | 10,002,126 | +1,005 |
+| `_Z28test_goto_loop_unroll_factorILi26EiEvPKT0_iPKc` | 10,012,113 | 10,013,118 | +1,005 |
+| `_Z28test_goto_loop_unroll_factorILi19EiEvPKT0_iPKc` | 10,009,115 | 10,010,120 | +1,005 |
+| `_Z26test_do_loop_unroll_factorILi29EiEvPKT0_iPKc` | 10,001,121 | 10,002,126 | +1,005 |
+| `_Z26test_do_loop_unroll_factorILi26EiEvPKT0_iPKc` | 10,012,113 | 10,013,118 | +1,005 |
+| `_Z26test_do_loop_unroll_factorILi19EiEvPKT0_iPKc` | 10,009,115 | 10,010,120 | +1,005 |
+| `_Z29test_while_loop_unroll_factorILi16EiEvPKT0_iPKc` | 9,990,114 | 9,991,118 | +1,004 |
+| `_Z28test_goto_loop_unroll_factorILi25EiEvPKT0_iPKc` | 10,015,136 | 10,016,140 | +1,004 |
+| `_Z28test_goto_loop_unroll_factorILi20EiEvPKT0_iPKc` | 10,010,117 | 10,011,121 | +1,004 |
+| `_Z28test_goto_loop_unroll_factorILi15EiEvPKT0_iPKc` | 10,054,130 | 10,055,134 | +1,004 |
+| `_Z28test_goto_loop_unroll_factorILi10EiEvPKT0_iPKc` | 11,015,117 | 11,016,121 | +1,004 |
+| `_Z27test_for_loop_unroll_factorILi16EiEvPKT0_iPKc` | 9,990,114 | 9,991,118 | +1,004 |
+| `_Z26test_do_loop_unroll_factorILi25EiEvPKT0_iPKc` | 10,015,123 | 10,016,127 | +1,004 |
+| `_Z26test_do_loop_unroll_factorILi20EiEvPKT0_iPKc` | 10,010,117 | 10,011,121 | +1,004 |
+| `_Z26test_do_loop_unroll_factorILi15EiEvPKT0_iPKc` | 10,054,117 | 10,055,121 | +1,004 |
+| `_Z26test_do_loop_unroll_factorILi10EiEvPKT0_iPKc` | 11,015,117 | 11,016,121 | +1,004 |
+| `_Z29test_while_loop_unroll_factorILi30EiEvPKT0_iPKc` | 10,005,119 | 10,006,122 | +1,003 |
+| `_Z29test_while_loop_unroll_factorILi28EiEvPKT0_iPKc` | 9,959,121 | 9,960,124 | +1,003 |
+| `_Z29test_while_loop_unroll_factorILi22EiEvPKT0_iPKc` | 10,039,119 | 10,040,122 | +1,003 |
+| `_Z29test_while_loop_unroll_factorILi15EiEvPKT0_iPKc` | 10,059,123 | 10,060,126 | +1,003 |
+| `_Z29test_while_loop_unroll_factorILi14EiEvPKT0_iPKc` | 10,052,122 | 10,053,125 | +1,003 |
+| `_Z27test_for_loop_unroll_factorILi30EiEvPKT0_iPKc` | 10,005,119 | 10,006,122 | +1,003 |
+| `_Z27test_for_loop_unroll_factorILi28EiEvPKT0_iPKc` | 9,959,121 | 9,960,124 | +1,003 |
+| `_Z27test_for_loop_unroll_factorILi22EiEvPKT0_iPKc` | 10,039,119 | 10,040,122 | +1,003 |
+| `_Z27test_for_loop_unroll_factorILi15EiEvPKT0_iPKc` | 10,059,123 | 10,060,126 | +1,003 |
+| `_Z27test_for_loop_unroll_factorILi14EiEvPKT0_iPKc` | 10,052,122 | 10,053,125 | +1,003 |
+| `_Z29test_while_loop_unroll_factorILi25EiEvPKT0_iPKc` | 10,022,130 | 10,023,132 | +1,002 |
+| `_Z29test_while_loop_unroll_factorILi20EiEvPKT0_iPKc` | 10,017,125 | 10,018,127 | +1,002 |
+| `_Z29test_while_loop_unroll_factorILi10EiEvPKT0_iPKc` | 11,022,124 | 11,023,126 | +1,002 |
+| `_Z27test_for_loop_unroll_factorILi25EiEvPKT0_iPKc` | 10,022,130 | 10,023,132 | +1,002 |
+| `_Z27test_for_loop_unroll_factorILi20EiEvPKT0_iPKc` | 10,017,125 | 10,018,127 | +1,002 |
+| `_Z27test_for_loop_unroll_factorILi10EiEvPKT0_iPKc` | 11,022,124 | 11,023,126 | +1,002 |
+| `_Z28test_goto_loop_unroll_factorILi11EiEvPKT0_iPKc` | 11,041,114 | 11,041,119 | +5 |
+| `_Z26test_do_loop_unroll_factorILi11EiEvPKT0_iPKc` | 11,041,114 | 11,041,119 | +5 |
+| `_Z29test_while_loop_unroll_factorILi31EiEvPKT0_iPKc` | 10,013,124 | 10,013,128 | +4 |
+| `_Z28test_goto_loop_unroll_factorILi27EiEvPKT0_iPKc` | 10,012,118 | 10,012,122 | +4 |
+| `_Z28test_goto_loop_unroll_factorILi18EiEvPKT0_iPKc` | 10,009,116 | 10,009,120 | +4 |
+| `_Z28test_goto_loop_unroll_factorILi12EiEvPKT0_iPKc` | 10,029,117 | 10,029,121 | +4 |
+| `_Z27test_for_loop_unroll_factorILi31EiEvPKT0_iPKc` | 10,013,137 | 10,013,141 | +4 |
+| `_Z26test_do_loop_unroll_factorILi27EiEvPKT0_iPKc` | 10,012,131 | 10,012,135 | +4 |
+| `_Z26test_do_loop_unroll_factorILi18EiEvPKT0_iPKc` | 10,009,116 | 10,009,120 | +4 |
+| `_Z26test_do_loop_unroll_factorILi12EiEvPKT0_iPKc` | 10,029,117 | 10,029,121 | +4 |
+| `_Z29test_while_loop_unroll_factorILi23EiEvPKT0_iPKc` | 10,025,126 | 10,025,129 | +3 |
+| `_Z29test_while_loop_unroll_factorILi11EiEvPKT0_iPKc` | 11,041,119 | 11,041,122 | +3 |
+| `_Z27test_for_loop_unroll_factorILi23EiEvPKT0_iPKc` | 10,025,126 | 10,025,129 | +3 |
+| `_Z27test_for_loop_unroll_factorILi11EiEvPKT0_iPKc` | 11,041,132 | 11,041,135 | +3 |
+| `_Z29test_while_loop_unroll_factorILi27EiEvPKT0_iPKc` | 10,019,125 | 10,019,127 | +2 |
+| `_Z29test_while_loop_unroll_factorILi24EiEvPKT0_iPKc` | 9,954,125 | 9,954,127 | +2 |
+| `_Z29test_while_loop_unroll_factorILi18EiEvPKT0_iPKc` | 10,011,123 | 10,011,125 | +2 |
+| `_Z29test_while_loop_unroll_factorILi12EiEvPKT0_iPKc` | 10,032,125 | 10,032,127 | +2 |
+| `_Z27test_for_loop_unroll_factorILi27EiEvPKT0_iPKc` | 10,019,125 | 10,019,127 | +2 |
+| `_Z27test_for_loop_unroll_factorILi24EiEvPKT0_iPKc` | 9,954,125 | 9,954,127 | +2 |
+| `_Z27test_for_loop_unroll_factorILi18EiEvPKT0_iPKc` | 10,011,123 | 10,011,125 | +2 |
+| `_Z27test_for_loop_unroll_factorILi12EiEvPKT0_iPKc` | 10,032,125 | 10,032,127 | +2 |
+
+Workload-level increases (including increases offset by another workload):
+
+| Workload | Function | Base | New | Delta |
+|---|---|---:|---:|---:|
+| `Polybench/linear-algebra/solvers/lu/lu` | `init_array` | 25,411,732,436 | 25,435,740,428 | +24,007,992 |
+| `Polybench/linear-algebra/solvers/ludcmp/ludcmp` | `init_array` | 25,411,751,188 | 25,435,749,186 | +23,997,998 |
+| `Polybench/linear-algebra/solvers/cholesky/cholesky` | `main` | 23,299,555,441 | 23,311,557,438 | +12,001,997 |
+| `Polybench/linear-algebra/blas/syrk/syrk` | `main` | 2,449,976,165 | 2,455,121,868 | +5,145,703 |
+| `Polybench/linear-algebra/blas/syr2k/syr2k` | `main` | 5,596,731,108 | 5,601,459,680 | +4,728,572 |
+| `Linpack/linpack-pc` | `main` | 6,303,100,309 | 6,304,876,521 | +1,776,212 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi17EiEvPKT0_iPKc` | 10,010,119 | 10,018,122 | +8,003 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi17EiEvPKT0_iPKc` | 10,010,119 | 10,018,122 | +8,003 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi9EiEvPKT0_iPKc` | 10,994,132 | 11,001,134 | +7,002 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi9EiEvPKT0_iPKc` | 10,994,119 | 11,001,121 | +7,002 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi29EiEvPKT0_iPKc` | 10,001,139 | 10,007,142 | +6,003 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi26EiEvPKT0_iPKc` | 10,012,118 | 10,018,121 | +6,003 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi19EiEvPKT0_iPKc` | 10,008,133 | 10,014,136 | +6,003 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi13EiEvPKT0_iPKc` | 10,050,118 | 10,056,121 | +6,003 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi29EiEvPKT0_iPKc` | 10,001,126 | 10,007,129 | +6,003 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi26EiEvPKT0_iPKc` | 10,012,118 | 10,018,121 | +6,003 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi19EiEvPKT0_iPKc` | 10,008,120 | 10,014,123 | +6,003 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi13EiEvPKT0_iPKc` | 10,050,118 | 10,056,121 | +6,003 |
+| `Adobe-C++/loop_unroll` | `_Z28test_goto_loop_unroll_factorILi16EiEvPKT0_iPKc` | 9,985,114 | 9,990,122 | +5,008 |
+| `Adobe-C++/loop_unroll` | `_Z26test_do_loop_unroll_factorILi16EiEvPKT0_iPKc` | 9,985,114 | 9,990,122 | +5,008 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi21EiEvPKT0_iPKc` | 10,020,127 | 10,023,130 | +3,003 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi21EiEvPKT0_iPKc` | 10,020,140 | 10,023,143 | +3,003 |
+| `Adobe-C++/stepanov_vector` | `main` | 4,444,878,919 | 4,444,881,504 | +2,585 |
+| `Adobe-C++/loop_unroll` | `_Z28test_goto_loop_unroll_factorILi31EiEvPKT0_iPKc` | 10,013,119 | 10,015,123 | +2,004 |
+| `Adobe-C++/loop_unroll` | `_Z26test_do_loop_unroll_factorILi31EiEvPKT0_iPKc` | 10,013,119 | 10,015,123 | +2,004 |
+| `Adobe-C++/loop_unroll` | `_Z28test_goto_loop_unroll_factorILi24EiEvPKT0_iPKc` | 9,953,120 | 9,954,127 | +1,007 |
+| `Adobe-C++/loop_unroll` | `_Z26test_do_loop_unroll_factorILi24EiEvPKT0_iPKc` | 9,953,120 | 9,954,127 | +1,007 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi32EiEvPKT0_iPKc` | 9,944,112 | 9,945,118 | +1,006 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi32EiEvPKT0_iPKc` | 9,944,112 | 9,945,118 | +1,006 |
+| `Adobe-C++/loop_unroll` | `_Z28test_goto_loop_unroll_factorILi29EiEvPKT0_iPKc` | 10,001,121 | 10,002,126 | +1,005 |
+| `Adobe-C++/loop_unroll` | `_Z28test_goto_loop_unroll_factorILi26EiEvPKT0_iPKc` | 10,012,113 | 10,013,118 | +1,005 |
+| `Adobe-C++/loop_unroll` | `_Z28test_goto_loop_unroll_factorILi19EiEvPKT0_iPKc` | 10,009,115 | 10,010,120 | +1,005 |
+| `Adobe-C++/loop_unroll` | `_Z26test_do_loop_unroll_factorILi29EiEvPKT0_iPKc` | 10,001,121 | 10,002,126 | +1,005 |
+| `Adobe-C++/loop_unroll` | `_Z26test_do_loop_unroll_factorILi26EiEvPKT0_iPKc` | 10,012,113 | 10,013,118 | +1,005 |
+| `Adobe-C++/loop_unroll` | `_Z26test_do_loop_unroll_factorILi19EiEvPKT0_iPKc` | 10,009,115 | 10,010,120 | +1,005 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi16EiEvPKT0_iPKc` | 9,990,114 | 9,991,118 | +1,004 |
+| `Adobe-C++/loop_unroll` | `_Z28test_goto_loop_unroll_factorILi25EiEvPKT0_iPKc` | 10,015,136 | 10,016,140 | +1,004 |
+| `Adobe-C++/loop_unroll` | `_Z28test_goto_loop_unroll_factorILi20EiEvPKT0_iPKc` | 10,010,117 | 10,011,121 | +1,004 |
+| `Adobe-C++/loop_unroll` | `_Z28test_goto_loop_unroll_factorILi15EiEvPKT0_iPKc` | 10,054,130 | 10,055,134 | +1,004 |
+| `Adobe-C++/loop_unroll` | `_Z28test_goto_loop_unroll_factorILi10EiEvPKT0_iPKc` | 11,015,117 | 11,016,121 | +1,004 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi16EiEvPKT0_iPKc` | 9,990,114 | 9,991,118 | +1,004 |
+| `Adobe-C++/loop_unroll` | `_Z26test_do_loop_unroll_factorILi25EiEvPKT0_iPKc` | 10,015,123 | 10,016,127 | +1,004 |
+| `Adobe-C++/loop_unroll` | `_Z26test_do_loop_unroll_factorILi20EiEvPKT0_iPKc` | 10,010,117 | 10,011,121 | +1,004 |
+| `Adobe-C++/loop_unroll` | `_Z26test_do_loop_unroll_factorILi15EiEvPKT0_iPKc` | 10,054,117 | 10,055,121 | +1,004 |
+| `Adobe-C++/loop_unroll` | `_Z26test_do_loop_unroll_factorILi10EiEvPKT0_iPKc` | 11,015,117 | 11,016,121 | +1,004 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi30EiEvPKT0_iPKc` | 10,005,119 | 10,006,122 | +1,003 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi28EiEvPKT0_iPKc` | 9,959,121 | 9,960,124 | +1,003 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi22EiEvPKT0_iPKc` | 10,039,119 | 10,040,122 | +1,003 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi15EiEvPKT0_iPKc` | 10,059,123 | 10,060,126 | +1,003 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi14EiEvPKT0_iPKc` | 10,052,122 | 10,053,125 | +1,003 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi30EiEvPKT0_iPKc` | 10,005,119 | 10,006,122 | +1,003 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi28EiEvPKT0_iPKc` | 9,959,121 | 9,960,124 | +1,003 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi22EiEvPKT0_iPKc` | 10,039,119 | 10,040,122 | +1,003 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi15EiEvPKT0_iPKc` | 10,059,123 | 10,060,126 | +1,003 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi14EiEvPKT0_iPKc` | 10,052,122 | 10,053,125 | +1,003 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi25EiEvPKT0_iPKc` | 10,022,130 | 10,023,132 | +1,002 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi20EiEvPKT0_iPKc` | 10,017,125 | 10,018,127 | +1,002 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi10EiEvPKT0_iPKc` | 11,022,124 | 11,023,126 | +1,002 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi25EiEvPKT0_iPKc` | 10,022,130 | 10,023,132 | +1,002 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi20EiEvPKT0_iPKc` | 10,017,125 | 10,018,127 | +1,002 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi10EiEvPKT0_iPKc` | 11,022,124 | 11,023,126 | +1,002 |
+| `Misc/whetstone` | `main` | 470,490,950 | 470,490,960 | +10 |
+| `Adobe-C++/loop_unroll` | `_Z28test_goto_loop_unroll_factorILi11EiEvPKT0_iPKc` | 11,041,114 | 11,041,119 | +5 |
+| `Adobe-C++/loop_unroll` | `_Z26test_do_loop_unroll_factorILi11EiEvPKT0_iPKc` | 11,041,114 | 11,041,119 | +5 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi31EiEvPKT0_iPKc` | 10,013,124 | 10,013,128 | +4 |
+| `Adobe-C++/loop_unroll` | `_Z28test_goto_loop_unroll_factorILi27EiEvPKT0_iPKc` | 10,012,118 | 10,012,122 | +4 |
+| `Adobe-C++/loop_unroll` | `_Z28test_goto_loop_unroll_factorILi18EiEvPKT0_iPKc` | 10,009,116 | 10,009,120 | +4 |
+| `Adobe-C++/loop_unroll` | `_Z28test_goto_loop_unroll_factorILi12EiEvPKT0_iPKc` | 10,029,117 | 10,029,121 | +4 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi31EiEvPKT0_iPKc` | 10,013,137 | 10,013,141 | +4 |
+| `Adobe-C++/loop_unroll` | `_Z26test_do_loop_unroll_factorILi27EiEvPKT0_iPKc` | 10,012,131 | 10,012,135 | +4 |
+| `Adobe-C++/loop_unroll` | `_Z26test_do_loop_unroll_factorILi18EiEvPKT0_iPKc` | 10,009,116 | 10,009,120 | +4 |
+| `Adobe-C++/loop_unroll` | `_Z26test_do_loop_unroll_factorILi12EiEvPKT0_iPKc` | 10,029,117 | 10,029,121 | +4 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi23EiEvPKT0_iPKc` | 10,025,126 | 10,025,129 | +3 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi11EiEvPKT0_iPKc` | 11,041,119 | 11,041,122 | +3 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi23EiEvPKT0_iPKc` | 10,025,126 | 10,025,129 | +3 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi11EiEvPKT0_iPKc` | 11,041,132 | 11,041,135 | +3 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi27EiEvPKT0_iPKc` | 10,019,125 | 10,019,127 | +2 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi24EiEvPKT0_iPKc` | 9,954,125 | 9,954,127 | +2 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi18EiEvPKT0_iPKc` | 10,011,123 | 10,011,125 | +2 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi12EiEvPKT0_iPKc` | 10,032,125 | 10,032,127 | +2 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi27EiEvPKT0_iPKc` | 10,019,125 | 10,019,127 | +2 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi24EiEvPKT0_iPKc` | 9,954,125 | 9,954,127 | +2 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi18EiEvPKT0_iPKc` | 10,011,123 | 10,011,125 | +2 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi12EiEvPKT0_iPKc` | 10,032,125 | 10,032,127 | +2 |
+
+### openssl
+
+Function totals summed across paired workloads.
+
+| Function | Base | New | Delta |
+|---|---:|---:|---:|
+| `AES_decrypt` | 6,252,229,800 | 6,260,094,240 | +7,864,440 |
+| `ChaCha20_ctr32` | 873,886,563 | 876,103,260 | +2,216,697 |
+| `BN_rshift1` | 155,077,040 | 157,168,154 | +2,091,114 |
+| `inner_evp_generic_fetch` | 3,003,892 | 3,041,484 | +37,592 |
+| `bn_lshift_fixed_top` | 4,687,120 | 4,709,926 | +22,806 |
+
+Workload-level increases (including increases offset by another workload):
+
+| Workload | Function | Base | New | Delta |
+|---|---|---:|---:|---:|
+| `openssl/aes-256-cbc` | `AES_decrypt` | 3,582,252,420 | 3,586,184,640 | +3,932,220 |
+| `openssl/aes-128-cbc` | `AES_decrypt` | 2,669,977,380 | 2,673,909,600 | +3,932,220 |
+| `openssl/chacha20-poly1305` | `ChaCha20_ctr32` | 873,859,914 | 876,076,485 | +2,216,571 |
+| `openssl/ecdh` | `BN_rshift1` | 109,636,488 | 111,115,407 | +1,478,919 |
+| `openssl/ecdsa` | `BN_rshift1` | 42,737,368 | 43,309,506 | +572,138 |
+| `openssl/rsa` | `bn_lshift_fixed_top` | 4,059,342 | 4,076,694 | +17,352 |
+| `openssl/modexp` | `BN_rshift1` | 984,239 | 1,001,074 | +16,835 |
+| `openssl/x25519` | `inner_evp_generic_fetch` | 975,191 | 987,514 | +12,323 |
+| `openssl/ecdh` | `inner_evp_generic_fetch` | 975,106 | 987,428 | +12,322 |
+| `openssl/modexp` | `bn_div_words` | 1,196,767 | 1,206,943 | +10,176 |
+| `openssl/ecdsa` | `inner_evp_generic_fetch` | 459,258 | 465,052 | +5,794 |
+| `openssl/rsa` | `inner_evp_generic_fetch` | 307,720 | 311,594 | +3,874 |
+| `openssl/ecdsa` | `bn_lshift_fixed_top` | 294,468 | 296,974 | +2,506 |
+| `openssl/ecdh` | `bn_lshift_fixed_top` | 168,382 | 170,021 | +1,639 |
+| `openssl/rsa` | `BN_rshift1` | 93,779 | 95,059 | +1,280 |
+| `openssl/x25519` | `BN_rshift1` | 90,287 | 91,506 | +1,219 |
+| `openssl/hmac-sha512` | `BN_rshift1` | 90,287 | 91,506 | +1,219 |
+| `openssl/hmac-sha3-256` | `BN_rshift1` | 90,287 | 91,506 | +1,219 |
+| `openssl/hmac-sha256` | `BN_rshift1` | 90,287 | 91,506 | +1,219 |
+| `openssl/hmac-sha1` | `BN_rshift1` | 90,287 | 91,506 | +1,219 |
+| `openssl/hmac-blake2b-512` | `BN_rshift1` | 90,287 | 91,506 | +1,219 |
+| `openssl/hash-sha512` | `BN_rshift1` | 90,287 | 91,506 | +1,219 |
+| `openssl/hash-sha3-256` | `BN_rshift1` | 90,287 | 91,506 | +1,219 |
+| `openssl/hash-sha256` | `BN_rshift1` | 90,287 | 91,506 | +1,219 |
+| `openssl/hash-sha1` | `BN_rshift1` | 90,287 | 91,506 | +1,219 |
+| `openssl/hash-blake2b-512` | `BN_rshift1` | 90,287 | 91,506 | +1,219 |
+| `openssl/chacha20-poly1305` | `BN_rshift1` | 90,287 | 91,506 | +1,219 |
+| `openssl/aes-256-gcm` | `BN_rshift1` | 90,287 | 91,506 | +1,219 |
+| `openssl/aes-256-ctr` | `BN_rshift1` | 90,287 | 91,506 | +1,219 |
+| `openssl/aes-256-cbc` | `BN_rshift1` | 90,287 | 91,506 | +1,219 |
+| `openssl/aes-128-gcm` | `BN_rshift1` | 90,287 | 91,506 | +1,219 |
+| `openssl/aes-128-ctr` | `BN_rshift1` | 90,287 | 91,506 | +1,219 |
+| `openssl/aes-128-cbc` | `BN_rshift1` | 90,287 | 91,506 | +1,219 |
+| `openssl/modexp` | `bn_lshift_fixed_top` | 133,824 | 134,863 | +1,039 |
+| `openssl/hmac-sha512` | `inner_evp_generic_fetch` | 23,099 | 23,372 | +273 |
+| `openssl/hmac-sha3-256` | `inner_evp_generic_fetch` | 23,099 | 23,372 | +273 |
+| `openssl/hmac-sha256` | `inner_evp_generic_fetch` | 23,099 | 23,372 | +273 |
+| `openssl/hmac-sha1` | `inner_evp_generic_fetch` | 23,099 | 23,372 | +273 |
+| `openssl/hmac-blake2b-512` | `inner_evp_generic_fetch` | 23,099 | 23,372 | +273 |
+| `openssl/chacha20-poly1305` | `inner_evp_generic_fetch` | 14,804 | 14,972 | +168 |
+| `openssl/aes-256-gcm` | `inner_evp_generic_fetch` | 14,804 | 14,972 | +168 |
+| `openssl/aes-128-gcm` | `inner_evp_generic_fetch` | 14,804 | 14,972 | +168 |
+| `openssl/hash-sha512` | `inner_evp_generic_fetch` | 13,619 | 13,772 | +153 |
+| `openssl/hash-sha3-256` | `inner_evp_generic_fetch` | 13,619 | 13,772 | +153 |
+| `openssl/hash-sha256` | `inner_evp_generic_fetch` | 13,619 | 13,772 | +153 |
+| `openssl/hash-sha1` | `inner_evp_generic_fetch` | 13,619 | 13,772 | +153 |
+| `openssl/hash-blake2b-512` | `inner_evp_generic_fetch` | 13,619 | 13,772 | +153 |
+| `openssl/aes-256-ctr` | `inner_evp_generic_fetch` | 13,619 | 13,772 | +153 |
+| `openssl/aes-256-cbc` | `inner_evp_generic_fetch` | 13,619 | 13,772 | +153 |
+| `openssl/aes-128-ctr` | `inner_evp_generic_fetch` | 13,619 | 13,772 | +153 |
+| `openssl/aes-128-cbc` | `inner_evp_generic_fetch` | 13,619 | 13,772 | +153 |
+| `openssl/modexp` | `inner_evp_generic_fetch` | 4,139 | 4,172 | +33 |
+| `openssl/x25519` | `bn_lshift_fixed_top` | 1,728 | 1,743 | +15 |
+| `openssl/hmac-sha512` | `bn_lshift_fixed_top` | 1,728 | 1,743 | +15 |
+| `openssl/hmac-sha3-256` | `bn_lshift_fixed_top` | 1,728 | 1,743 | +15 |
+| `openssl/hmac-sha256` | `bn_lshift_fixed_top` | 1,728 | 1,743 | +15 |
+| `openssl/hmac-sha1` | `bn_lshift_fixed_top` | 1,728 | 1,743 | +15 |
+| `openssl/hmac-blake2b-512` | `bn_lshift_fixed_top` | 1,728 | 1,743 | +15 |
+| `openssl/hash-sha512` | `bn_lshift_fixed_top` | 1,728 | 1,743 | +15 |
+| `openssl/hash-sha3-256` | `bn_lshift_fixed_top` | 1,728 | 1,743 | +15 |
+| `openssl/hash-sha256` | `bn_lshift_fixed_top` | 1,728 | 1,743 | +15 |
+| `openssl/hash-sha1` | `bn_lshift_fixed_top` | 1,728 | 1,743 | +15 |
+| `openssl/hash-blake2b-512` | `bn_lshift_fixed_top` | 1,728 | 1,743 | +15 |
+| `openssl/chacha20-poly1305` | `bn_lshift_fixed_top` | 1,728 | 1,743 | +15 |
+| `openssl/aes-256-gcm` | `bn_lshift_fixed_top` | 1,728 | 1,743 | +15 |
+| `openssl/aes-256-ctr` | `bn_lshift_fixed_top` | 1,728 | 1,743 | +15 |
+| `openssl/aes-256-cbc` | `bn_lshift_fixed_top` | 1,728 | 1,743 | +15 |
+| `openssl/aes-128-gcm` | `bn_lshift_fixed_top` | 1,728 | 1,743 | +15 |
+| `openssl/aes-128-ctr` | `bn_lshift_fixed_top` | 1,728 | 1,743 | +15 |
+| `openssl/aes-128-cbc` | `bn_lshift_fixed_top` | 1,728 | 1,743 | +15 |
+| `openssl/x25519` | `ChaCha20_ctr32` | 1,269 | 1,275 | +6 |
+| `openssl/rsa` | `ChaCha20_ctr32` | 1,269 | 1,275 | +6 |
+| `openssl/modexp` | `ChaCha20_ctr32` | 1,269 | 1,275 | +6 |
+| `openssl/hmac-sha512` | `ChaCha20_ctr32` | 1,269 | 1,275 | +6 |
+| `openssl/hmac-sha3-256` | `ChaCha20_ctr32` | 1,269 | 1,275 | +6 |
+| `openssl/hmac-sha256` | `ChaCha20_ctr32` | 1,269 | 1,275 | +6 |
+| `openssl/hmac-sha1` | `ChaCha20_ctr32` | 1,269 | 1,275 | +6 |
+| `openssl/hmac-blake2b-512` | `ChaCha20_ctr32` | 1,269 | 1,275 | +6 |
+| `openssl/hash-sha512` | `ChaCha20_ctr32` | 1,269 | 1,275 | +6 |
+| `openssl/hash-sha3-256` | `ChaCha20_ctr32` | 1,269 | 1,275 | +6 |
+| `openssl/hash-sha256` | `ChaCha20_ctr32` | 1,269 | 1,275 | +6 |
+| `openssl/hash-sha1` | `ChaCha20_ctr32` | 1,269 | 1,275 | +6 |
+| `openssl/hash-blake2b-512` | `ChaCha20_ctr32` | 1,269 | 1,275 | +6 |
+| `openssl/ecdsa` | `ChaCha20_ctr32` | 1,269 | 1,275 | +6 |
+| `openssl/ecdh` | `ChaCha20_ctr32` | 1,269 | 1,275 | +6 |
+| `openssl/aes-256-gcm` | `ChaCha20_ctr32` | 1,269 | 1,275 | +6 |
+| `openssl/aes-256-ctr` | `ChaCha20_ctr32` | 1,269 | 1,275 | +6 |
+| `openssl/aes-256-cbc` | `ChaCha20_ctr32` | 1,269 | 1,275 | +6 |
+| `openssl/aes-128-gcm` | `ChaCha20_ctr32` | 1,269 | 1,275 | +6 |
+| `openssl/aes-128-ctr` | `ChaCha20_ctr32` | 1,269 | 1,275 | +6 |
+| `openssl/aes-128-cbc` | `ChaCha20_ctr32` | 1,269 | 1,275 | +6 |
+
+### spec2006-redist
+
+Function totals summed across paired workloads.
+
+| Function | Base | New | Delta |
+|---|---:|---:|---:|
+| `quantum_swaptheleads` | 527,030,080 | 576,999,040 | +49,968,960 |
+| `owl_determine_life` | 3,281,436,180 | 3,292,575,573 | +11,139,393 |
+| `constrain_operands` | 242,932,565 | 250,024,017 | +7,091,452 |
+| `find_reloads` | 60,660,190 | 61,915,273 | +1,255,083 |
+| `invalidate_for_call` | 18,673,365 | 19,176,082 | +502,717 |
+| `copyprop_hardreg_forward` | 7,086,889 | 7,321,371 | +234,482 |
+| `regrename_optimize` | 21,443,363 | 21,615,293 | +171,930 |
+| `propagate_string` | 132,383,186 | 132,537,142 | +153,956 |
+| `record_reg_classes` | 82,914,903 | 83,064,014 | +149,111 |
+| `convert_from_ssa` | 8,580,410 | 8,668,137 | +87,727 |
+| `dilate_erode` | 51,630,042 | 51,699,934 | +69,892 |
+| `compute_use_by_pseudos` | 26,196,258 | 26,249,952 | +53,694 |
+| `rtx_equal_for_cselib_p` | 9,690,421 | 9,707,398 | +16,977 |
+| `entry_and_rtx_equal_p` | 1,698,249 | 1,713,263 | +15,014 |
+| `forget_old_reloads_1` | 2,458,472 | 2,472,745 | +14,273 |
+| `htab_find_slot_with_hash` | 35,477,412 | 35,486,527 | +9,115 |
+| `exp_equiv_p` | 41,173,185 | 41,179,732 | +6,547 |
+| `find_reg` | 3,209,860 | 3,214,221 | +4,361 |
+| `cse_insn` | 192,747,141 | 192,751,239 | +4,098 |
+| `mark_reg_store` | 9,776,296 | 9,780,335 | +4,039 |
+| `sbitmap_a_and_b_or_c` | 2,107,265 | 2,110,688 | +3,423 |
+| `reload_as_needed` | 7,806,459 | 7,809,062 | +2,603 |
+| `compute_surroundings` | 52,007,878 | 52,009,176 | +1,298 |
+| `mem_attrs_htab_eq` | 276,689 | 277,455 | +766 |
+| `insn_current_reference_address` | 251,210 | 251,860 | +650 |
+| `assign_parms` | 95,003 | 95,549 | +546 |
+| `splay_tree_splay_helper` | 15,203,182 | 15,203,683 | +501 |
+| `sbitmap_first_set_bit` | 94,142 | 94,564 | +422 |
+| `size_htab_eq` | 546,426 | 546,834 | +408 |
+| `reposition_prologue_and_epilogue_notes` | 76,996 | 77,334 | +338 |
+| `review_move_reasons` | 8,389,399 | 8,389,734 | +335 |
+| `get_addr` | 761,104 | 761,296 | +192 |
+| `autohelperowl_attackpat82` | 11,297 | 11,486 | +189 |
+| `push_owl` | 5,624,793 | 5,624,971 | +178 |
+| `expand_end_case_type` | 92,775 | 92,949 | +174 |
+| `get_attr_prefix_0f` | 505,867 | 505,995 | +128 |
+| `splay_tree_compare_ints` | 2,997,190 | 2,997,288 | +98 |
+| `hash_rtx` | 17,614,704 | 17,614,788 | +84 |
+| `strcmp@plt` | 47,941 | 47,998 | +57 |
+| `count_occurrences` | 1,470 | 1,494 | +24 |
+| `xcalloc` | 2,325,928 | 2,325,950 | +22 |
+| `gcse_main` | 6,048,058 | 6,048,072 | +14 |
+| `ggc_alloc` | 211,069,022 | 211,069,030 | +8 |
+| `ResizePlan7Matrix` | 6,719,272 | 6,719,276 | +4 |
+| `insert` | 44,175,296 | 44,175,299 | +3 |
+| `cse_basic_block` | 21,096,190 | 21,096,192 | +2 |
+| `calloc@plt` | 226,898 | 226,899 | +1 |
+
+Workload-level increases (including increases offset by another workload):
+
+| Workload | Function | Base | New | Delta |
+|---|---|---:|---:|---:|
+| `spec2006-redist/462.libquantum/train.143_25` | `quantum_swaptheleads` | 509,226,690 | 557,394,180 | +48,167,490 |
+| `spec2006-redist/445.gobmk/train.arend` | `owl_determine_life` | 1,567,226,744 | 1,573,650,224 | +6,423,480 |
+| `spec2006-redist/403.gcc/test.cccp` | `constrain_operands` | 151,818,398 | 156,267,092 | +4,448,694 |
+| `spec2006-redist/403.gcc/train.integrate` | `constrain_operands` | 91,114,167 | 93,756,925 | +2,642,758 |
+| `spec2006-redist/462.libquantum/test.33_5` | `quantum_swaptheleads` | 17,803,390 | 19,604,860 | +1,801,470 |
+| `spec2006-redist/445.gobmk/test.dniwog` | `owl_determine_life` | 520,209,708 | 521,995,569 | +1,785,861 |
+| `spec2006-redist/445.gobmk/train.buzco` | `owl_determine_life` | 396,364,500 | 397,863,585 | +1,499,085 |
+| `spec2006-redist/445.gobmk/train.nicklas4` | `owl_determine_life` | 416,496,113 | 417,912,920 | +1,416,807 |
+| `spec2006-redist/403.gcc/test.cccp` | `find_reloads` | 39,830,851 | 40,677,458 | +846,607 |
+| `spec2006-redist/445.gobmk/train.arion` | `owl_determine_life` | 169,571,862 | 170,134,263 | +562,401 |
+| `spec2006-redist/403.gcc/train.integrate` | `find_reloads` | 20,829,339 | 21,237,815 | +408,476 |
+| `spec2006-redist/403.gcc/train.integrate` | `invalidate_for_call` | 10,565,741 | 10,864,265 | +298,524 |
+| `spec2006-redist/403.gcc/test.cccp` | `invalidate_for_call` | 8,107,624 | 8,311,817 | +204,193 |
+| `spec2006-redist/403.gcc/test.cccp` | `copyprop_hardreg_forward` | 4,521,693 | 4,669,168 | +147,475 |
+| `spec2006-redist/403.gcc/test.cccp` | `regrename_optimize` | 13,258,737 | 13,364,689 | +105,952 |
+| `spec2006-redist/403.gcc/train.integrate` | `copyprop_hardreg_forward` | 2,565,196 | 2,652,203 | +87,007 |
+| `spec2006-redist/403.gcc/train.integrate` | `record_reg_classes` | 33,280,305 | 33,362,124 | +81,819 |
+| `spec2006-redist/403.gcc/test.cccp` | `record_reg_classes` | 49,634,598 | 49,701,890 | +67,292 |
+| `spec2006-redist/403.gcc/train.integrate` | `regrename_optimize` | 8,184,626 | 8,250,604 | +65,978 |
+| `spec2006-redist/403.gcc/test.cccp` | `convert_from_ssa` | 5,639,438 | 5,691,485 | +52,047 |
+| `spec2006-redist/445.gobmk/test.connect` | `propagate_string` | 37,537,681 | 37,578,556 | +40,875 |
+| `spec2006-redist/445.gobmk/train.arb` | `owl_determine_life` | 114,489,005 | 114,526,238 | +37,233 |
+| `spec2006-redist/403.gcc/train.integrate` | `convert_from_ssa` | 2,940,972 | 2,976,652 | +35,680 |
+| `spec2006-redist/403.gcc/test.cccp` | `compute_use_by_pseudos` | 15,905,172 | 15,938,262 | +33,090 |
+| `spec2006-redist/445.gobmk/train.atari_atari` | `owl_determine_life` | 20,426,255 | 20,455,646 | +29,391 |
+| `spec2006-redist/445.gobmk/test.capture` | `propagate_string` | 12,490,250 | 12,515,792 | +25,542 |
+| `spec2006-redist/445.gobmk/train.atari_atari` | `propagate_string` | 19,039,879 | 19,064,838 | +24,959 |
+| `spec2006-redist/403.gcc/train.integrate` | `rtx_equal_for_cselib_p` | 2,751,689 | 2,773,738 | +22,049 |
+| `spec2006-redist/445.gobmk/train.arend` | `dilate_erode` | 15,950,619 | 15,972,071 | +21,452 |
+| `spec2006-redist/403.gcc/train.integrate` | `compute_use_by_pseudos` | 10,291,086 | 10,311,690 | +20,604 |
+| `spec2006-redist/445.gobmk/test.connection` | `propagate_string` | 18,163,209 | 18,181,028 | +17,819 |
+| `spec2006-redist/403.gcc/test.cccp` | `htab_find_slot_with_hash` | 21,449,308 | 21,461,046 | +11,738 |
+| `spec2006-redist/445.gobmk/train.nicklas2` | `dilate_erode` | 8,027,210 | 8,038,282 | +11,072 |
+| `spec2006-redist/445.gobmk/train.arb` | `propagate_string` | 10,010,774 | 10,021,525 | +10,751 |
+| `spec2006-redist/445.gobmk/train.blunder` | `propagate_string` | 7,644,117 | 7,654,687 | +10,570 |
+| `spec2006-redist/403.gcc/train.integrate` | `entry_and_rtx_equal_p` | 461,588 | 471,952 | +10,364 |
+| `spec2006-redist/445.gobmk/train.nicklas4` | `propagate_string` | 8,177,757 | 8,187,139 | +9,382 |
+| `spec2006-redist/445.gobmk/train.blunder` | `dilate_erode` | 6,827,932 | 6,837,274 | +9,342 |
+| `spec2006-redist/403.gcc/test.cccp` | `forget_old_reloads_1` | 1,472,339 | 1,481,060 | +8,721 |
+| `spec2006-redist/445.gobmk/train.arb` | `dilate_erode` | 6,378,895 | 6,387,545 | +8,650 |
+| `spec2006-redist/403.gcc/test.cccp` | `htab_find` | 3,199,308 | 3,206,757 | +7,449 |
+| `spec2006-redist/403.gcc/test.cccp` | `exp_equiv_p` | 26,733,067 | 26,739,614 | +6,547 |
+| `spec2006-redist/403.gcc/train.integrate` | `forget_old_reloads_1` | 986,133 | 991,685 | +5,552 |
+| `spec2006-redist/445.gobmk/train.nicklas4` | `dilate_erode` | 4,140,652 | 4,146,188 | +5,536 |
+| `spec2006-redist/445.gobmk/train.buzco` | `dilate_erode` | 4,110,347 | 4,115,883 | +5,536 |
+| `spec2006-redist/445.gobmk/train.arend` | `propagate_string` | 9,086,141 | 9,091,503 | +5,362 |
+| `spec2006-redist/403.gcc/test.cccp` | `entry_and_rtx_equal_p` | 1,236,661 | 1,241,311 | +4,650 |
+| `spec2006-redist/445.gobmk/test.dniwog` | `dilate_erode` | 3,355,910 | 3,360,408 | +4,498 |
+| `spec2006-redist/403.gcc/test.cccp` | `cse_insn` | 113,535,056 | 113,539,154 | +4,098 |
+| `spec2006-redist/403.gcc/test.cccp` | `mark_reg_store` | 3,867,996 | 3,871,914 | +3,918 |
+| `spec2006-redist/445.gobmk/train.arion` | `dilate_erode` | 2,838,477 | 2,842,283 | +3,806 |
+| `spec2006-redist/445.gobmk/test.connect_rot` | `propagate_string` | 1,844,510 | 1,847,925 | +3,415 |
+| `spec2006-redist/403.gcc/train.integrate` | `cselib_lookup` | 9,485,795 | 9,489,184 | +3,389 |
+| `spec2006-redist/403.gcc/test.cccp` | `eq_pointer` | 470,092 | 473,284 | +3,192 |
+| `spec2006-redist/403.gcc/test.cccp` | `find_reg` | 1,873,393 | 1,876,437 | +3,044 |
+| `spec2006-redist/445.gobmk/train.blunder` | `owl_determine_life` | 7,160,477 | 7,163,228 | +2,751 |
+| `spec2006-redist/445.gobmk/train.arion` | `propagate_string` | 3,987,270 | 3,989,650 | +2,380 |
+| `spec2006-redist/403.gcc/test.cccp` | `reload_as_needed` | 4,570,136 | 4,572,276 | +2,140 |
+| `spec2006-redist/403.gcc/test.cccp` | `sbitmap_a_and_b_or_c` | 847,454 | 849,209 | +1,755 |
+| `spec2006-redist/403.gcc/train.integrate` | `sbitmap_a_and_b_or_c` | 1,259,811 | 1,261,479 | +1,668 |
+| `spec2006-redist/403.gcc/test.cccp` | `mem_attrs_htab_eq` | 134,191 | 135,819 | +1,628 |
+| `spec2006-redist/403.gcc/train.integrate` | `find_reg` | 1,336,467 | 1,337,784 | +1,317 |
+| `spec2006-redist/445.gobmk/train.nicklas2` | `propagate_string` | 1,366,142 | 1,367,436 | +1,294 |
+| `spec2006-redist/403.gcc/test.cccp` | `hash_rtx` | 12,367,291 | 12,368,365 | +1,074 |
+| `spec2006-redist/403.gcc/train.integrate` | `sbitmap_first_set_bit` | 17,513 | 18,191 | +678 |
+| `spec2006-redist/403.gcc/train.integrate` | `insn_current_reference_address` | 71,871 | 72,521 | +650 |
+| `spec2006-redist/445.gobmk/train.buzco` | `propagate_string` | 1,140,240 | 1,140,854 | +614 |
+| `spec2006-redist/403.gcc/train.integrate` | `sbitmap_intersection_of_preds` | 1,658,214 | 1,658,818 | +604 |
+| `spec2006-redist/445.gobmk/test.dniwog` | `propagate_string` | 1,324,132 | 1,324,732 | +600 |
+| `spec2006-redist/403.gcc/test.cccp` | `assign_parms` | 87,068 | 87,570 | +502 |
+| `spec2006-redist/403.gcc/test.cccp` | `splay_tree_splay_helper` | 11,698,551 | 11,699,052 | +501 |
+| `spec2006-redist/403.gcc/train.integrate` | `reload_as_needed` | 3,236,323 | 3,236,786 | +463 |
+| `spec2006-redist/403.gcc/test.cccp` | `size_htab_eq` | 342,215 | 342,623 | +408 |
+| `spec2006-redist/445.gobmk/test.connection_rot` | `propagate_string` | 374,704 | 375,097 | +393 |
+| `spec2006-redist/445.gobmk/train.arend` | `compute_surroundings` | 14,995,105 | 14,995,458 | +353 |
+| `spec2006-redist/403.gcc/test.cccp` | `reposition_prologue_and_epilogue_notes` | 70,453 | 70,761 | +308 |
+| `spec2006-redist/403.gcc/test.cccp` | `get_addr` | 615,664 | 615,856 | +192 |
+| `spec2006-redist/445.gobmk/train.atari_atari` | `compute_surroundings` | 8,051,036 | 8,051,205 | +169 |
+| `spec2006-redist/445.gobmk/test.dniwog` | `push_owl` | 1,089,905 | 1,090,045 | +140 |
+| `spec2006-redist/445.gobmk/train.arb` | `compute_surroundings` | 5,585,928 | 5,586,065 | +137 |
+| `spec2006-redist/445.gobmk/train.nicklas4` | `compute_surroundings` | 5,931,578 | 5,931,714 | +136 |
+| `spec2006-redist/445.gobmk/train.arend` | `review_move_reasons` | 2,804,334 | 2,804,466 | +132 |
+| `spec2006-redist/403.gcc/train.integrate` | `get_attr_prefix_0f` | 169,605 | 169,733 | +128 |
+| `spec2006-redist/445.gobmk/test.dniwog` | `compute_surroundings` | 4,409,111 | 4,409,232 | +121 |
+| `spec2006-redist/403.gcc/train.integrate` | `mark_reg_store` | 5,908,300 | 5,908,421 | +121 |
+| `spec2006-redist/445.gobmk/train.nicklas2` | `compute_surroundings` | 2,616,859 | 2,616,970 | +111 |
+| `spec2006-redist/403.gcc/train.integrate` | `expand_end_case_type` | 61,479 | 61,590 | +111 |
+| `spec2006-redist/445.gobmk/train.blunder` | `compute_surroundings` | 3,737,480 | 3,737,580 | +100 |
+| `spec2006-redist/403.gcc/test.cccp` | `splay_tree_compare_ints` | 2,357,040 | 2,357,138 | +98 |
+| `spec2006-redist/445.gobmk/train.buzco` | `compute_surroundings` | 3,466,508 | 3,466,605 | +97 |
+| `spec2006-redist/445.gobmk/train.arion` | `compute_surroundings` | 3,214,273 | 3,214,347 | +74 |
+| `spec2006-redist/445.gobmk/train.arend` | `autohelperowl_attackpat82` | 4,302 | 4,371 | +69 |
+| `spec2006-redist/403.gcc/test.cccp` | `expand_end_case_type` | 31,296 | 31,359 | +63 |
+| `spec2006-redist/403.gcc/test.cccp` | `strcmp@plt` | 11,699 | 11,758 | +59 |
+| `spec2006-redist/445.gobmk/test.dniwog` | `review_move_reasons` | 754,237 | 754,290 | +53 |
+| `spec2006-redist/445.gobmk/test.dniwog` | `autohelperowl_attackpat82` | 2,808 | 2,860 | +52 |
+| `spec2006-redist/445.gobmk/train.arb` | `review_move_reasons` | 947,999 | 948,047 | +48 |
+| `spec2006-redist/403.gcc/train.integrate` | `assign_parms` | 7,935 | 7,979 | +44 |
+| `spec2006-redist/445.gobmk/train.nicklas2` | `review_move_reasons` | 732,641 | 732,683 | +42 |
+| `spec2006-redist/445.gobmk/train.arb` | `push_owl` | 206,325 | 206,360 | +35 |
+| `spec2006-redist/445.gobmk/train.buzco` | `autohelperowl_attackpat82` | 1,782 | 1,815 | +33 |
+| `spec2006-redist/445.gobmk/train.blunder` | `review_move_reasons` | 1,247,188 | 1,247,219 | +31 |
+| `spec2006-redist/403.gcc/train.integrate` | `reposition_prologue_and_epilogue_notes` | 6,543 | 6,573 | +30 |
+| `spec2006-redist/403.gcc/test.cccp` | `count_occurrences` | 1,470 | 1,494 | +24 |
+| `spec2006-redist/403.gcc/train.integrate` | `xcalloc` | 567,380 | 567,402 | +22 |
+| `spec2006-redist/445.gobmk/train.arion` | `autohelperowl_attackpat82` | 1,460 | 1,478 | +18 |
+| `spec2006-redist/445.gobmk/train.nicklas4` | `autohelperowl_attackpat82` | 945 | 962 | +17 |
+| `spec2006-redist/445.gobmk/train.arion` | `review_move_reasons` | 555,340 | 555,355 | +15 |
+| `spec2006-redist/445.gobmk/train.nicklas4` | `review_move_reasons` | 657,477 | 657,491 | +14 |
+| `spec2006-redist/403.gcc/test.cccp` | `gcse_main` | 3,733,030 | 3,733,042 | +12 |
+| `spec2006-redist/403.gcc/train.integrate` | `ggc_alloc` | 82,630,874 | 82,630,882 | +8 |
+| `spec2006-redist/456.hmmer/train.leng100` | `ResizePlan7Matrix` | 4,382,339 | 4,382,342 | +3 |
+| `spec2006-redist/403.gcc/test.cccp` | `insert` | 27,124,100 | 27,124,103 | +3 |
+| `spec2006-redist/445.gobmk/train.arion` | `push_owl` | 361,007 | 361,009 | +2 |
+| `spec2006-redist/403.gcc/train.integrate` | `gcse_main` | 2,315,028 | 2,315,030 | +2 |
+| `spec2006-redist/403.gcc/test.cccp` | `cse_basic_block` | 12,377,268 | 12,377,270 | +2 |
+| `spec2006-redist/456.hmmer/test.bombesin` | `ResizePlan7Matrix` | 2,336,933 | 2,336,934 | +1 |
+| `spec2006-redist/445.gobmk/train.nicklas2` | `push_owl` | 343,716 | 343,717 | +1 |
+| `spec2006-redist/403.gcc/train.integrate` | `calloc@plt` | 25,792 | 25,793 | +1 |
+
+### xz
+
+Function totals summed across paired workloads.
+
+| Function | Base | New | Delta |
+|---|---:|---:|---:|
+| No aggregate function increases | | | |
+
+Workload-level increases (including increases offset by another workload):
+
+| Workload | Function | Base | New | Delta |
+|---|---|---:|---:|---:|
+| — | No increases among paired profiles | | | |
+
+### zlib
+
+Function totals summed across paired workloads.
+
+| Function | Base | New | Delta |
+|---|---:|---:|---:|
+| No aggregate function increases | | | |
+
+Workload-level increases (including increases offset by another workload):
+
+| Workload | Function | Base | New | Delta |
+|---|---|---:|---:|---:|
+| — | No increases among paired profiles | | | |
+
+### zstd
+
+Function totals summed across paired workloads.
+
+| Function | Base | New | Delta |
+|---|---:|---:|---:|
+| `HUF_compress1X_usingCTable_internal` | 1,365,640,775 | 1,365,654,299 | +13,524 |
+| `ZSTD_compressBlock_lazy2_row` | 2,526,032,232 | 2,526,033,836 | +1,604 |
+| `ZSTD_reset_matchState` | 25,504 | 26,284 | +780 |
+| `ZSTD_XXH64_update` | 5,526,195,787 | 5,526,196,077 | +290 |
+
+Workload-level increases (including increases offset by another workload):
+
+| Workload | Function | Base | New | Delta |
+|---|---|---:|---:|---:|
+| `zstd/ref` | `HUF_compress1X_usingCTable_internal` | 747,131,765 | 747,138,873 | +7,108 |
+| `zstd/decompress` | `HUF_compress1X_usingCTable_internal` | 465,589,020 | 465,594,348 | +5,328 |
+| `zstd/train` | `HUF_compress1X_usingCTable_internal` | 140,070,126 | 140,071,251 | +1,125 |
+| `zstd/ref` | `ZSTD_compressBlock_lazy2_row` | 1,616,574,793 | 1,616,575,843 | +1,050 |
+| `zstd/train` | `ZSTD_compressBlock_lazy2_row` | 848,367,506 | 848,368,030 | +524 |
+| `zstd/train` | `ZSTD_reset_matchState` | 7,996 | 8,236 | +240 |
+| `zstd/test` | `ZSTD_reset_matchState` | 8,062 | 8,302 | +240 |
+| `zstd/ref` | `ZSTD_reset_matchState` | 8,016 | 8,256 | +240 |
+| `zstd/ref` | `ZSTD_XXH64_update` | 1,303,871,032 | 1,303,871,160 | +128 |
+| `zstd/train` | `ZSTD_XXH64_update` | 248,926,252 | 248,926,344 | +92 |
+| `zstd/test` | `ZSTD_XXH64_update` | 19,916,474 | 19,916,544 | +70 |
+| `zstd/decompress` | `ZSTD_reset_matchState` | 1,430 | 1,490 | +60 |
+| `zstd/test` | `ZSTD_compressBlock_lazy2_row` | 61,089,933 | 61,089,963 | +30 |
+
+
 ## 2026-11-01: round lead — CPython computed-goto memory jump
 
 Implementation `75cde082`, after `3d326b97`, branch `codex_2_round_leads`.
