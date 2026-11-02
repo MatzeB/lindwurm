@@ -22,7 +22,7 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
     let layout = module_layout(target, data.as_ref());
     let mut cx = RewriteContext::new(context, &functions[function], data, ()).with_layout(layout);
     let target = X86MaskTarget { features: policy.features.clone() };
-    let mut changed = false;
+    let mut changed = crate::isel::wide_integers::lower_wide_integer_bitcasts(&mut cx)?;
     for block in cx.blocks() {
         for operation in cx.context.block(block).operations().to_vec() {
             changed |= packed_memory(&mut cx, operation);

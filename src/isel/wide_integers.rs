@@ -1039,3 +1039,54 @@ fn remove_unread<X>(cx: &mut RewriteContext<'_, X>, existing: &HashSet<Operation
         pending.extend(producers.into_iter().filter(|p| !existing.contains(p)));
     }
 }
+
+/// Bridge i128 and vectors through two i64 lanes before vector legalization. Keeping the
+/// vector-to-vector bitcast lets that legalizer regroup unusual lanes and masks. (Bitcasts of
+/// constant expressions are not handled.)
+pub fn lower_wide_integer_bitcasts<X>(cx: &mut RewriteContext<'_, X>) -> R<bool> {
+    let i128_type = LlvmType::Integer(128);
+    let words = LlvmType::Vector { count: 2, scalable: false, element: Box::new(I64) };
+    let mut changed = false;
+    let mut pending: Vec<OperationId> =
+        cx.blocks().into_iter().flat_map(|b| cx.context.block(b).operations().to_vec()).collect();
+    while let Some(operation) = pending.pop() {
+        if !cx.context.is_live(operation) || cx.context.opcode(operation) != GenericOp::Bitcast.id() {
+            continue;
+        }
+        let source = matchers::data_inputs(cx.context, operation)[0];
+        let source_type = cx.value_type(source);
+        let ty = cx.value_type(cx.result(operation));
+        let to_vector = source_type == i128_type && matches!(ty, LlvmType::Vector { .. });
+        let from_vector = ty == i128_type && matches!(source_type, LlvmType::Vector { .. });
+        if !(to_vector || from_vector) {
+            continue;
+        }
+        if !cx.layout.little_endian() {
+            return Err("Wide integer/vector bitcasts require little endian".into());
+        }
+        let result;
+        if to_vector {
+            let pair = parts(cx, operation, source)?;
+            let mut value = as_value(cx.context, cx.block_of(operation), &Arg::Const(Const::Poison(words.clone())));
+            for (index, part) in pair.into_iter().enumerate() {
+                let position = as_value(cx.context, cx.block_of(operation), &Arg::Const(Const::Int(LlvmType::Integer(64), BigInt::from(index))));
+                value = emit(cx, operation, GenericOp::InsertElement, &[value, part, position], Some(&words), Fields::new())?;
+            }
+            result = if ty != words { emit(cx, operation, GenericOp::Bitcast, &[value], Some(&ty), Fields::new())? } else { value };
+        } else {
+            let mut vector = source;
+            if source_type != words {
+                vector = emit(cx, operation, GenericOp::Bitcast, &[vector], Some(&words), Fields::new())?;
+            }
+            let mut pair = Vec::new();
+            for index in 0..2 {
+                let position = as_value(cx.context, cx.block_of(operation), &Arg::Const(Const::Int(LlvmType::Integer(64), BigInt::from(index))));
+                pair.push(emit(cx, operation, GenericOp::ExtractElement, &[vector, position], Some(&I64), Fields::new())?);
+            }
+            result = join(cx, operation, pair)?;
+        }
+        crate::isel::rewrite::builder::replace_pure(cx.context, operation, &Arg::Value(result));
+        changed = true;
+    }
+    Ok(changed)
+}
