@@ -180,6 +180,15 @@ The opt-in is for coverage/debugging, not comparable benchmark measurements.
 External suites keep their own `.test`/TOML selection contract, and local LLVM
 IR files are unaffected.
 
+A SingleSource entry without `suite_settings` compiles its source with
+SUITE_FLAGS, not with the flags the suite's CMakeLists add, so its `flags`
+carry those the program needs: `-std=gnu17` where the suite sets
+`C_STANDARD 17`, and for `Shootout/methcall.c`
+`-Wno-error=incompatible-pointer-types`, which the suite's Shootout
+directory adds because clang 23 rejects the program's passing of a derived
+struct's pointer for its base's. The flag only demotes the error to a
+warning, which `-w` silences; it does not change the generated code.
+
 The following previously selected programs are excluded by the upstream
 option. Their common reason is upstream's benchmarking-only policy, rather
 than a new inference about each program's runtime:

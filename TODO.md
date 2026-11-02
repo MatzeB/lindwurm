@@ -993,9 +993,6 @@ sqlite3 and the SPEC2006 suite. What keeps it from a full third column:
   [upstream PR #405](https://github.com/llvm/llvm-test-suite/pull/405).
   The separate llpc failure was a logical-select canonicality bug, fixed
   independently; see the consumer-typeset investigation in the benchmark log.
-- **Shootout/methcall** does not compile with clang 23 (incompatible
-  pointer types are an error now), for every configuration; it needs
-  `-Wno-error=incompatible-pointer-types` in `benchmarks.toml`.
 - **Local `.ll` files** have no sources and cannot take gcc.
 - **Other toolchains.** The program is linked with the `--toolchain`'s
   clang; bench-llvm23 links GCC 15.3.0's libstdc++, the version of

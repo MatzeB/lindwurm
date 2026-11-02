@@ -206,7 +206,9 @@ code_size = "small"
 [[benchmark]]
 path = "Shootout/methcall.c"
 code_size = "small"
-flags = ["-std=gnu17"]
+# Passes a NthToggle * for a struct Toggle *, an error by default in clang 23
+# and GCC 15; the suite's Shootout/CMakeLists.txt demotes it to a warning.
+flags = ["-std=gnu17", "-Wno-error=incompatible-pointer-types"]
 layout_sensitive = true
 
 [[benchmark]]
