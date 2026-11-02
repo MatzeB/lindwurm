@@ -220,6 +220,13 @@ pub fn print_file(module: &Module) -> String {
         quote_string(&module.target.triple),
         quote_string(&module.target.data_layout)
     );
+    if !module.data_blocks.is_empty() {
+        out.push_str("data {\n");
+        for block in &module.data_blocks {
+            out.push_str(&block.text);
+        }
+        out.push_str("}\n");
+    }
     if module.functions.iter().any(|f| {
         f.blocks(&module.context)
             .iter()

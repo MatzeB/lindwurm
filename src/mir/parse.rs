@@ -44,10 +44,14 @@ impl<'a> Parser<'a> {
         Self::at(self.token(), message)
     }
     fn at(t: &Token, message: impl Into<String>) -> ParseError {
+        let message = match &t.kind {
+            Kind::Error(scan_error) => scan_error.clone(),
+            _ => message.into(),
+        };
         ParseError {
             line: t.line,
             column: t.column,
-            message: message.into(),
+            message,
         }
     }
     fn bump(&mut self) -> Token {
@@ -102,6 +106,38 @@ impl<'a> Parser<'a> {
                 ..
             } => Ok(s),
             t => Err(Self::at(&t, "expected a quoted string")),
+        }
+    }
+    /// The lines after the `{` just read up to one holding only `}`, unscanned, for a block
+    /// in another language. Scanning continues after that line.
+    fn raw_block(&mut self) -> Result<String> {
+        let open = self.tokens[self.pos - 1].clone();
+        let rest = &self.input[open.start + 1..];
+        let line_end = rest.find('\n');
+        if line_end.is_none_or(|n| !rest[..n].trim().is_empty()) {
+            return Err(Self::at(&open, "expected the end of the line after '{'"));
+        }
+        let body_start = open.start + 1 + line_end.unwrap() + 1;
+        let mut offset = body_start;
+        let mut line = open.line + 1;
+        loop {
+            if offset >= self.input.len() {
+                return Err(Self::at(&open, "missing '}' alone on a line to end the block"));
+            }
+            let end = self.input[offset..]
+                .find('\n')
+                .map_or(self.input.len(), |n| offset + n);
+            if self.input[offset..end].trim() == "}" {
+                let text = self.input[body_start..offset].to_string();
+                // Resume after the closing line, keeping its line number.
+                let resume = end.min(self.input.len());
+                let mut tokens = scan::scan_from(self.input, resume, line, 1);
+                self.tokens.truncate(self.pos);
+                self.tokens.append(&mut tokens);
+                return Ok(text);
+            }
+            offset = end + 1;
+            line += 1;
         }
     }
     fn skip_lines(&mut self) {
@@ -697,6 +733,13 @@ impl<'a> Parser<'a> {
         while self.token().kind != Kind::End {
             if self.word_is("func") {
                 self.function()?;
+            } else if self.word_is("data") && self.tokens[self.pos + 1].kind == Kind::Punct('{') {
+                self.bump();
+                self.bump();
+                let line = self.tokens[self.pos - 1].line + 1;
+                let text = self.raw_block()?;
+                self.module.data_blocks.push(DataBlock { line, text });
+                self.end_line()?;
             } else {
                 let alias = self.name()?;
                 if !scan::simple_name(&alias) {
@@ -747,7 +790,7 @@ fn unsigned(s: &str) -> Option<u64> {
 /// Parse a complete `.mi` file. Syntax and reference resolution happen here;
 /// call Module::verify for structural and semantic diagnostics.
 pub fn parse_file(input: &str) -> Result<Module> {
-    let tokens = scan(input)?;
+    let tokens = scan(input);
     Parser {
         input,
         tokens,

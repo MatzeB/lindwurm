@@ -202,10 +202,19 @@ impl MIFunction {
         self.blocks(context).last().copied()
     }
 }
+/// A `data { ... }` block: the part of the module's data in LLVM syntax that its functions
+/// refer to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DataBlock {
+    /// Line of the block's first text line in the file it was read from.
+    pub line: usize,
+    pub text: String,
+}
 #[derive(Debug)]
 pub struct Module {
     pub target: MIRTarget,
     pub context: Context,
+    pub data_blocks: Vec<DataBlock>,
     pub functions: Vec<MIFunction>,
 }
 impl Module {
@@ -213,6 +222,7 @@ impl Module {
         Self {
             target,
             context: new_context(),
+            data_blocks: Vec::new(),
             functions: Vec::new(),
         }
     }

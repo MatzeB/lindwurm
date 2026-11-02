@@ -1,5 +1,3 @@
-use super::ParseError;
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
     Word(String),
@@ -7,6 +5,10 @@ pub(super) enum Kind {
     Punct(char),
     Newline,
     End,
+    /// A malformed token; the parser reports its message if it ever reads it. Text in
+    /// another language (a `data { }` block) is scanned again by the parser, so
+    /// scanning does not stop at the first error.
+    Error(String),
 }
 #[derive(Clone, Debug)]
 pub(super) struct Token {
@@ -15,21 +17,34 @@ pub(super) struct Token {
     pub column: usize,
     pub start: usize,
 }
-fn fail(line: usize, column: usize, message: impl Into<String>) -> ParseError {
-    ParseError {
-        line,
-        column,
-        message: message.into(),
-    }
-}
 
-pub(super) fn scan(input: &str) -> Result<Vec<Token>, ParseError> {
-    let bytes = input.as_bytes();
-    let mut i = 0;
-    let mut line = 1;
-    let mut column = 1;
+pub(super) fn scan(input: &str) -> Vec<Token> {
+    scan_from(input, 0, 1, 1)
+}
+/// Scan `input` from byte `offset`, which is at `line` and `column`.
+pub(super) fn scan_from(input: &str, offset: usize, line: usize, column: usize) -> Vec<Token> {
+    let mut line = line;
+    let mut column = column;
+    let mut i = offset;
     let mut tokens: Vec<Token> = Vec::new();
-    while i < bytes.len() {
+    let bytes = input.as_bytes();
+    // A malformed token becomes an error token; scanning resumes on the next line.
+    macro_rules! bad {
+        ($label:lifetime, $line:expr, $column:expr, $message:expr) => {{
+            let message: String = $message.into();
+            tokens.push(Token {
+                kind: Kind::Error(message),
+                line: $line,
+                column: $column,
+                start: i.min(bytes.len()),
+            });
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue $label;
+        }};
+    }
+    'tokens: while i < bytes.len() {
         let b = bytes[i];
         if b == b' ' || b == b'\t' || b == b'\r' {
             i += 1;
@@ -58,25 +73,21 @@ pub(super) fn scan(input: &str) -> Result<Vec<Token>, ParseError> {
             let mut decoded = Vec::new();
             while i < bytes.len() && bytes[i] != b'"' {
                 if bytes[i] == b'\n' {
-                    return Err(fail(line, column, "unterminated quoted string"));
+                    bad!('tokens, line, column, "unterminated quoted string");
                 }
                 if bytes[i] == b'\\' {
                     i += 1;
                     column += 1;
                     if symbol {
                         let Some(pair) = bytes.get(i..i + 2) else {
-                            return Err(fail(
-                                line,
-                                column,
-                                "expected two hexadecimal escape digits",
-                            ));
+                            bad!('tokens, line, column, "expected two hexadecimal escape digits");
                         };
-                        let hex = std::str::from_utf8(pair)
+                        let Some(hex) = std::str::from_utf8(pair)
                             .ok()
                             .and_then(|s| u8::from_str_radix(s, 16).ok())
-                            .ok_or_else(|| {
-                                fail(line, column, "symbol escapes use two hexadecimal digits")
-                            })?;
+                        else {
+                            bad!('tokens, line, column, "symbol escapes use two hexadecimal digits");
+                        };
                         decoded.push(hex);
                         i += 2;
                         column += 2;
@@ -87,7 +98,7 @@ pub(super) fn scan(input: &str) -> Result<Vec<Token>, ParseError> {
                             Some(b't') => b'\t',
                             Some(b'"') => b'"',
                             Some(b'\\') => b'\\',
-                            _ => return Err(fail(line, column, "unknown string escape")),
+                            _ => bad!('tokens, line, column, "unknown string escape"),
                         };
                         decoded.push(escaped);
                         i += 1;
@@ -100,28 +111,27 @@ pub(super) fn scan(input: &str) -> Result<Vec<Token>, ParseError> {
                 }
             }
             if i == bytes.len() {
-                return Err(fail(token_line, col, "unterminated quoted string"));
+                bad!('tokens, token_line, col, "unterminated quoted string");
             }
             i += 1;
             column += 1;
-            Kind::Quoted(
-                String::from_utf8(decoded)
-                    .map_err(|_| fail(token_line, col, "quoted name is not UTF-8"))?,
-            )
+            match String::from_utf8(decoded) {
+                Ok(text) => Kind::Quoted(text),
+                Err(_) => bad!('tokens, token_line, col, "quoted name is not UTF-8"),
+            }
         } else if b"{}[]()<>=,:@%^$".contains(&b) {
             i += 1;
             column += 1;
             Kind::Punct(b as char)
         } else {
             if b == b'#' {
-                return Err(fail(
-                    line,
+                bad!('tokens, line,
                     column,
-                    "MIR comments use '//'; target operand indices are not supported yet",
-                ));
+                    "MIR comments use '//'; target operand indices are not supported yet"
+                );
             }
             if b == b'/' {
-                return Err(fail(line, column, "unexpected '/'; comments use '//'"));
+                bad!('tokens, line, column, "unexpected '/'; comments use '//'");
             }
             while i < bytes.len()
                 && !bytes[i].is_ascii_whitespace()
@@ -145,7 +155,7 @@ pub(super) fn scan(input: &str) -> Result<Vec<Token>, ParseError> {
         column,
         start: i,
     });
-    Ok(tokens)
+    tokens
 }
 pub(super) fn simple_name(name: &str) -> bool {
     let mut bytes = name.bytes();
