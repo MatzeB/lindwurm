@@ -180,6 +180,24 @@ pub struct GenericInfo {
     pub state_slots: &'static [(bool, u8)],
 }
 
+/// Instruction flag bits and keywords, in the order the keywords are written.
+pub const FLAG_KEYWORDS: [(u32, &str); 14] = [
+    (64, "reassoc"),
+    (128, "nnan"),
+    (256, "ninf"),
+    (512, "nsz"),
+    (1024, "arcp"),
+    (2048, "contract"),
+    (4096, "afn"),
+    (2, "nuw"),
+    (1, "nsw"),
+    (4, "exact"),
+    (8, "disjoint"),
+    (16, "nneg"),
+    (32, "samesign"),
+    (8192, "nonnull"),
+];
+
 pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
     GenericInfo {
         op: GenericOp::Alloca,

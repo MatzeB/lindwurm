@@ -154,12 +154,10 @@ def generate(python_root: Path) -> dict:
         "compare_predicates": keyed(ops.COMPARE_PREDICATES, predicates),
         "select_allowed_flags": ops.SELECT_ALLOWED_FLAGS,
         "fneg_allowed_flags": ops.FNEG_ALLOWED_FLAGS,
-        "flag_keywords": {
-            str(bits): keyword
-            for bits, keyword in sorted(
-                (int(k), v) for k, v in llvm_instructions.FLAG_KEYWORDS.items()
-            )
-        },
+        # In the order the keywords are written.
+        "flag_keywords": [
+            [int(bits), keyword] for bits, keyword in llvm_instructions.FLAG_KEYWORDS.items()
+        ],
         "default_attributes": {k: encode(v) for k, v in ops.DEFAULT_ATTRIBUTES.items()},
         "default_global_attributes": {
             k: encode(v) for k, v in ops.DEFAULT_GLOBAL_ATTRIBUTES.items()
@@ -283,6 +281,15 @@ def rust_tables(document: dict) -> str:
         "    /// Operands and results with a fixed state role: `(is_result, index)`.",
         "    pub state_slots: &'static [(bool, u8)],",
         "}",
+        "",
+        "/// Instruction flag bits and keywords, in the order the keywords are written.",
+        "pub const FLAG_KEYWORDS: [(u32, &str); "
+        + str(len(document["flag_keywords"]))
+        + "] = [",
+    ]
+    out += [f'    ({bits}, "{keyword}"),' for bits, keyword in document["flag_keywords"]]
+    out += [
+        "];",
         "",
         "pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [",
     ]

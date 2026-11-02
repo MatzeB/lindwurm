@@ -428,6 +428,19 @@ impl<'a> Parser<'a> {
         let mut payload = None;
         let mut map = BTreeMap::new();
         let mut probabilities = None;
+        // `g.arbitrary [state]`: a bare register class, none for the state type.
+        if op == GenericOp::Arbitrary
+            && self.is('[')
+            && matches!(&self.tokens[self.pos + 1].kind, Kind::Word(w) if w == "state")
+            && self.tokens[self.pos + 2].kind == Kind::Punct(']')
+        {
+            for _ in 0..3 {
+                self.bump();
+            }
+            return Ok(OperationProperties::new(generic::Arbitrary {
+                register_class: None,
+            }));
+        }
         if self.eat('[') {
             self.skip_lines();
             while !self.eat(']') {

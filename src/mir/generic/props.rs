@@ -14,22 +14,7 @@ use std::collections::BTreeMap;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Flags(pub u32);
 impl Flags {
-    pub const KEYWORDS: [(u32, &'static str); 14] = [
-        (1, "nsw"),
-        (2, "nuw"),
-        (4, "exact"),
-        (8, "disjoint"),
-        (16, "nneg"),
-        (32, "samesign"),
-        (64, "reassoc"),
-        (128, "nnan"),
-        (256, "ninf"),
-        (512, "nsz"),
-        (1024, "arcp"),
-        (2048, "contract"),
-        (4096, "afn"),
-        (8192, "nonnull"),
-    ];
+    pub const KEYWORDS: [(u32, &'static str); 14] = super::FLAG_KEYWORDS;
     pub fn contains(self, bits: u32) -> bool {
         self.0 & bits == bits
     }

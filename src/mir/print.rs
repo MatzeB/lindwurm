@@ -62,12 +62,23 @@ fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -
             if source.payload != DataValue::Null {
                 attrs.push(format_data(&source.payload));
             }
-            attrs.extend(
-                source
-                    .attributes
-                    .iter()
-                    .map(|(k, v)| format!("{k}={}", format_data(v))),
-            );
+            // Symbol attributes in the order of Python's DEFAULT_GLOBAL_ATTRIBUTES, then `tls`.
+            const SYMBOL_ORDER: [&str; 6] = [
+                "linkage",
+                "visibility",
+                "dll_storage_class",
+                "dso_local",
+                "unnamed_addr",
+                "tls",
+            ];
+            let mut entries: Vec<_> = source.attributes.iter().collect();
+            entries.sort_by_key(|(k, _)| {
+                SYMBOL_ORDER.iter().position(|o| o == &k.as_str()).unwrap_or(SYMBOL_ORDER.len())
+            });
+            attrs.extend(entries.iter().map(|(k, v)| format!("{k}={}", format_data(v))));
+        }
+        GenericProps::Arbitrary(arbitrary) if arbitrary.register_class.is_none() => {
+            return vec!["state".into()];
         }
         generic => {
             let mut fields = generic.to_attributes();
