@@ -165,6 +165,8 @@ pub struct Legalizer<'p> {
     pub narrowed_chunks: HashMap<(ValueId, u64, String, OperationId), ValueId>,
     /// Loads whose chunks extensions load on their own.
     pub narrowed: Vec<OperationId>,
+    /// The parts an insert at a variable index loads back, by insert.
+    pub stack_parts: HashMap<OperationId, Vec<ValueId>>,
 }
 
 impl<'p> Legalizer<'p> {
@@ -181,6 +183,7 @@ impl<'p> Legalizer<'p> {
             chunks: HashMap::new(),
             narrowed_chunks: HashMap::new(),
             narrowed: Vec::new(),
+            stack_parts: HashMap::new(),
         }
     }
 
@@ -1087,7 +1090,8 @@ impl Legalizer<'_> {
         let name = GenericOp::from_id(cx.context.opcode(anchor)).expect("a generic operation");
         let total = lanes_of_vector(&ty);
         let result: ValueId = if self.stacked.contains(&anchor) {
-            panic!("stack slots are not ported");
+            let parts = self.stack_insert(cx, anchor, lanes);
+            parts[number as usize]
         } else if matchers::is_zeroinitializer(cx.context, value) {
             constant(cx, anchor, zero_of(&part_type))
         } else if matchers::matches(cx.context, value, &[GenericOp::Constant]) {
@@ -1626,7 +1630,7 @@ impl Legalizer<'_> {
         let ty = if cx.context.value(result0).ty == Type::State { LlvmType::Void } else { cx.value_type(result0) };
         let result: ValueId;
         if name == GenericOp::ExtractElement && self.stacked.contains(&operation) {
-            panic!("stack slots are not ported");
+            result = self.stack_extract(cx, operation, lanes);
         } else if name == GenericOp::ExtractElement {
             result = self.get_lane(cx, operation, inputs[0], index_of(cx, inputs[1]) as i64);
         } else if matches!(ty, LlvmType::Vector { .. }) && self.split(cx, result0) {
@@ -1639,7 +1643,8 @@ impl Legalizer<'_> {
             }
             return;
         } else if self.stacked.contains(&operation) {
-            panic!("stack slots are not ported");
+            // An insert whose result stays whole.
+            result = self.stack_insert(cx, operation, false)[0];
         } else if !lanes && name == GenericOp::ShuffleVector {
             result = self.shuffle(cx, operation, 0..lanes_of_vector(&ty));
         } else if matches!(ty, LlvmType::Vector { .. }) {
@@ -2173,5 +2178,113 @@ impl Legalizer<'_> {
         let mask = constant(cx, anchor, Const::Text(mask_type, format!("<{}>", mask_text.join(", "))));
         let poison = constant(cx, anchor, Const::Poison(source));
         Some(self.emit_value(cx, anchor, GenericOp::ShuffleVector, ty, &[values[0], poison, mask]))
+    }
+}
+
+impl Legalizer<'_> {
+    /// A new stack slot for a vector of `ty` in the entry block, and its alignment: the vector's,
+    /// at most the stack's.
+    fn stack_slot(&mut self, cx: Cx<'_, '_>, ty: &LlvmType) -> (ValueId, i64) {
+        let llvm = ty.to_llvm().expect("a sized vector");
+        let mut align = cx.layout.abi_alignment(&llvm).expect("an alignment");
+        if let Some(stack) = cx.layout.stack_alignment() {
+            align = align.min(stack);
+        }
+        let entry = cx.function.entry(cx.context).expect("an entry block");
+        let anchor = cx.context.block(entry).operations()[0];
+        let one = integer(cx, anchor, 1, 32);
+        let mut fields = Fields::new().align(align as i64);
+        fields.set("allocated_type", Type::Llvm(ty.mir_text()));
+        let pointer = LlvmType::Pointer { address_space: cx.layout.alloca_address_space() };
+        let slot = self.emit(cx, anchor, GenericOp::Alloca, &pointer, &[one], None, None, fields);
+        (cx.result(slot), align as i64)
+    }
+
+    /// Store the vector `operation` indexes into a new stack slot, part by part in the form
+    /// `lanes` gives, in front of `operation`: the slot, its alignment, the address of the lane at
+    /// the index, clamped to the lanes, and the state after the stores.
+    fn stack_store(&mut self, cx: Cx<'_, '_>, operation: OperationId, lanes: bool) -> (ValueId, i64, ValueId, ValueId) {
+        let inputs = matchers::data_inputs(cx.context, operation);
+        let (vector, mut index) = (inputs[0], *inputs.last().unwrap());
+        let ty = cx.value_type(vector);
+        let (slot, align) = self.stack_slot(cx, &ty);
+        let block = cx.block_of(operation);
+        let mut state = cx.context.block(block).arguments()[0];
+        assert!(cx.context.value(state).ty == Type::State);
+        let llvm = ty.to_llvm().expect("a sized vector");
+        let alloc = cx.layout.alloc_size(&llvm).expect("a size") as i64;
+        let (mut offset, mut start) = (0i64, 0u64);
+        for (n, part_type) in self.part_types(&ty, lanes).iter().enumerate() {
+            let part = if lanes { self.get_lane(cx, operation, vector, n as i64) } else { self.get_piece(cx, vector, n as i64) };
+            // The slot holds a whole padded piece: no need to leave its padding out.
+            let size = t_store_size(cx, part_type).expect("a sized part") as i64;
+            let whole = offset + size <= alloc;
+            let count = if whole { lanes_if_vector(part_type) } else { lanes_of_vector(&ty) - start };
+            state = self.store_part(cx, operation, part, slot, offset, count, state, align);
+            offset += size;
+            start += lanes_if_vector(part_type);
+        }
+        let LlvmType::Integer(index_bits) = cx.value_type(index) else { panic!("an integer index") };
+        let index_type = LlvmType::Integer(index_bits);
+        let count = lanes_of_vector(&ty);
+        let last = integer(cx, operation, i128::from(count - 1), index_bits);
+        if count & (count - 1) == 0 {
+            index = self.emit_value(cx, operation, GenericOp::And, &index_type, &[index, last]);
+        } else {
+            let below = self.emit(cx, operation, GenericOp::Icmp, &LlvmType::Integer(1), &[index, last], None, None, Fields::new().pred(crate::mir::generic::Predicate::Ult));
+            let below = cx.result(below);
+            index = self.emit_value(cx, operation, GenericOp::Select, &index_type, &[below, index, last]);
+        }
+        let bits = cx.layout.index_size_bits(cx.layout.alloca_address_space()).unwrap_or(64) as u32;
+        if index_bits != bits {
+            let name = if index_bits < bits { GenericOp::Zext } else { GenericOp::Trunc };
+            index = self.emit_value(cx, operation, name, &LlvmType::Integer(bits), &[index]);
+        }
+        let size = t_store_size(cx, &element_type_of(&ty)).expect("a sized element") as i128;
+        if size != 1 {
+            let factor = integer(cx, operation, size, bits);
+            index = self.emit_value(cx, operation, GenericOp::Mul, &LlvmType::Integer(bits), &[index, factor]);
+        }
+        let pointer = cx.value_type(slot);
+        let address = self.emit_value(cx, operation, GenericOp::PtrAdd, &pointer, &[slot, index]);
+        (slot, align, address, state)
+    }
+
+    /// An `extractelement` at a variable index: the vector stored to a stack slot, the lane
+    /// loaded from it.
+    fn stack_extract(&mut self, cx: Cx<'_, '_>, operation: OperationId, lanes: bool) -> ValueId {
+        let (_, align, address, state) = self.stack_store(cx, operation, lanes);
+        let ty = cx.value_type(cx.result(operation));
+        let size = t_store_size(cx, &ty).expect("a sized lane") as i64;
+        let load = self.emit(cx, operation, GenericOp::Load, &ty, &[address], Some(state), Some(gcd(align, size)), Fields::new());
+        cx.result(load)
+    }
+
+    /// The parts of an `insertelement` at a variable index: the vector stored to a stack slot, the
+    /// lane stored over it, and the vector loaded back in the form `lanes` gives.
+    fn stack_insert(&mut self, cx: Cx<'_, '_>, operation: OperationId, lanes: bool) -> Vec<ValueId> {
+        if let Some(parts) = self.stack_parts.get(&operation) {
+            return parts.clone();
+        }
+        let (slot, align, address, state) = self.stack_store(cx, operation, lanes);
+        let lane = matchers::data_inputs(cx.context, operation)[1];
+        let lane_size = t_store_size(cx, &cx.value_type(lane)).expect("a sized lane") as i64;
+        let store = self.emit(cx, operation, GenericOp::Store, &LlvmType::Void, &[lane, address], Some(state), Some(gcd(align, lane_size)), Fields::new());
+        let state = crate::mir::state::state_result(cx.context, store);
+        let ty = cx.value_type(cx.result(operation));
+        let llvm = ty.to_llvm().expect("a sized vector");
+        let alloc = cx.layout.alloc_size(&llvm).expect("a size") as i64;
+        let mut parts = Vec::new();
+        let (mut offset, mut start) = (0i64, 0u64);
+        for part_type in self.part_types(&ty, lanes) {
+            let size = t_store_size(cx, &part_type).expect("a sized part") as i64;
+            let whole = offset + size <= alloc;
+            let count = if whole { lanes_if_vector(&part_type) } else { lanes_of_vector(&ty) - start };
+            parts.push(self.load_part(cx, operation, slot, offset, &part_type, count, Some(state), align));
+            offset += size;
+            start += lanes_if_vector(&part_type);
+        }
+        self.stack_parts.insert(operation, parts.clone());
+        parts
     }
 }
