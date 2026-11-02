@@ -20,24 +20,14 @@ from llvm_ir.constants import (
     BlockLabel,
     ConstantAggregateZero,
     ConstantArray,
-    ConstantByte,
-    ConstantDataArray,
-    ConstantExpr,
     ConstantExprOpcode,
-    ConstantFP,
     ConstantInt,
-    ConstantPointerNull,
     ConstantPtrAuth,
     ConstantSplat,
     ConstantStruct,
-    ConstantTargetNone,
-    ConstantTokenNone,
     ConstantVector,
     DSOLocalEquivalent,
-    GetElementPtrConstantExpr,
     NoCFIValue,
-    PoisonValue,
-    UndefValue,
 )
 from llvm_ir.data_layout import DataLayout, LayoutError
 from llvm_ir.dll_storage_class import DLLStorageClass
@@ -929,15 +919,6 @@ def _is_valid_vector_element_type(element_type: Type) -> bool:
 
 def _scalar_type(type: Type) -> Type:
     return type.element_type if isinstance(type, VectorType) else type
-
-
-def _wrap_integer(value: int, bits: int) -> int:
-    """`value` as the constant of that many bits reads: truncated, and signed
-    like everything LLVM prints, except for the `true` of an `i1`."""
-    value &= (1 << bits) - 1
-    if bits > 1 and value >> (bits - 1):
-        value -= 1 << bits
-    return value
 
 
 def _bit_width(type: Type) -> int | None:
@@ -1944,7 +1925,7 @@ class Parser:
             if num_bits != float_type_bits(expected_type):
                 self._error("Float hex literal has incorrect number of bits")
                 return invalid_value
-            return ConstantFP(type=expected_type, bits=bits)
+            return self._module.constants.floating(expected_type, bits)
 
         fmt = FORMATS.get(expected_type)
         if fmt is None:
@@ -1957,14 +1938,14 @@ class Parser:
             except FloatLiteralError as e:
                 self._error(str(e).capitalize())
                 return invalid_value
-            return ConstantFP(type=expected_type, bits=bits)
+            return self._module.constants.floating(expected_type, bits)
         if cls is HexDoubleLiteral:
             # Every type up to double is spelled as the double of that value.
             bits, exact = convert(t.value, DOUBLE, fmt)
             if not exact or fmt.bits > DOUBLE.bits:
                 self._error("Floating-point constant invalid for type")
                 return invalid_value
-            return ConstantFP(type=expected_type, bits=bits)
+            return self._module.constants.floating(expected_type, bits)
 
         assert cls is FloatLiteral
         try:
@@ -1972,27 +1953,27 @@ class Parser:
         except FloatLiteralError as e:
             self._error(str(e).capitalize())
             return invalid_value
-        return ConstantFP(type=expected_type, bits=bits)
+        return self._module.constants.floating(expected_type, bits)
 
     def _parse_zero_initializer(self, expected_type: Type) -> Value:
         self._eat(id_zeroinitializer)
         if isinstance(expected_type, IntegerType):
-            return ConstantInt(type=expected_type, value=0)
+            return self._module.constants.integer(expected_type, 0)
         if isinstance(expected_type, ByteType):
-            return ConstantByte(type=expected_type, value=0)
+            return self._module.constants.byte(expected_type, 0)
         if isinstance(expected_type, PointerType):
-            return ConstantPointerNull(type=expected_type)
+            return self._module.constants.null(expected_type)
         if is_floating_point_type(expected_type):
-            return ConstantFP(type=expected_type, bits=0)
+            return self._module.constants.floating(expected_type, 0)
         if isinstance(expected_type, TargetExtType):
             if not target_type_properties(expected_type) & TARGET_HAS_ZERO_INIT:
                 self._error("Invalid type for null constant")
                 return invalid_value
-            return ConstantTargetNone(type=expected_type)
+            return self._module.constants.target_none(expected_type)
         if isinstance(expected_type, (ArrayType, VectorType, StructType)):
             if not is_first_class_type(expected_type):
                 self._error("Invalid type for null constant")
-            return ConstantAggregateZero(type=expected_type)
+            return self._module.constants.aggregate_zero(expected_type)
         if expected_type is not invalid_type:
             self._error("Invalid type for null constant")
         return invalid_value
@@ -2016,7 +1997,7 @@ class Parser:
         ):
             if element.type != element_type and element.type is not invalid_type:
                 self._error(f"Element {index} of struct initializer doesn't match")
-        return ConstantStruct(expected_type, elements)
+        return self._module.constants.aggregate(ConstantStruct, expected_type, elements)
 
     def _parse_sequence_constant(self, expected_type: Type, is_vector: bool) -> Value:
         """After the `[` or `<`: the elements of an array or vector."""
@@ -2029,7 +2010,7 @@ class Parser:
             if not isinstance(expected_type, ArrayType) or expected_type.num_elements:
                 self._error("Invalid empty array initializer")
                 return invalid_value
-            return ConstantArray(expected_type, ())
+            return self._module.constants.aggregate(ConstantArray, expected_type, ())
 
         element_type = elements[0].type
         for index, element in enumerate(elements):
@@ -2050,8 +2031,10 @@ class Parser:
         if not self._check_constant_type(actual_type, expected_type):
             return invalid_value
         if is_vector:
-            return ConstantVector(expected_type, elements)
-        return ConstantArray(expected_type, elements)
+            return self._module.constants.aggregate(
+                ConstantVector, expected_type, elements
+            )
+        return self._module.constants.aggregate(ConstantArray, expected_type, elements)
 
     def _parse_string_constant(self, expected_type: Type) -> Value:
         self._eat(id_c)
@@ -2067,7 +2050,7 @@ class Parser:
             if expected_type is not invalid_type:
                 self._error("Constant expression type mismatch")
             return invalid_value
-        return ConstantDataArray(expected_type, data)
+        return self._module.constants.data_array(expected_type, data)
 
     def _parse_splat_constant(self, expected_type: Type) -> Value:
         self._eat(id_splat)
@@ -2081,8 +2064,12 @@ class Parser:
         if not self._check_constant_type(element.type, expected_type.element_type):
             return invalid_value
         if expected_type.scalable:
-            return ConstantSplat(expected_type, operands=[element])
-        return ConstantVector(expected_type, [element] * expected_type.num_elements)
+            return self._module.constants.aggregate(
+                ConstantSplat, expected_type, [element]
+            )
+        return self._module.constants.aggregate(
+            ConstantVector, expected_type, [element] * expected_type.num_elements
+        )
 
     def _parse_cast_constant(
         self, opcode: ConstantExprOpcode, expected_type: Type
@@ -2100,7 +2087,7 @@ class Parser:
             return invalid_value
         if not self._check_constant_type(dest_type, expected_type):
             return invalid_value
-        return ConstantExpr(dest_type, operands=[source], opcode=opcode)
+        return self._module.constants.expression(dest_type, opcode, [source])
 
     def _parse_binary_constant(
         self, opcode: ConstantExprOpcode, expected_type: Type
@@ -2130,8 +2117,8 @@ class Parser:
             return invalid_value
         if not self._check_constant_type(lhs.type, expected_type):
             return invalid_value
-        return ConstantExpr(
-            lhs.type, operands=[lhs, rhs], opcode=opcode, nuw=nuw, nsw=nsw
+        return self._module.constants.expression(
+            lhs.type, opcode, [lhs, rhs], nuw=nuw, nsw=nsw
         )
 
     def _maybe_parse_gep_flags(self) -> tuple[bool, bool, bool]:
@@ -2190,12 +2177,11 @@ class Parser:
             return invalid_value
         if not self._check_constant_type(result_type, expected_type):
             return invalid_value
-        return GetElementPtrConstantExpr(
+        return self._module.constants.gep(
             result_type,
-            operands=operands,
-            opcode=ConstantExprOpcode.GETELEMENTPTR,
+            source_element_type,
+            operands,
             nuw=nuw,
-            source_element_type=source_element_type,
             inbounds=inbounds,
             nusw=nusw,
             in_range=in_range,
@@ -2215,7 +2201,7 @@ class Parser:
             return invalid_value
         if not self._check_constant_type(result_type, expected_type):
             return invalid_value
-        return ConstantExpr(result_type, operands=operands, opcode=opcode)
+        return self._module.constants.expression(result_type, opcode, operands)
 
     def _parse_block_address(self, expected_type: Type) -> Value:
         """`blockaddress(@function, %block)`"""
@@ -2311,9 +2297,9 @@ class Parser:
             self._error("Constant ptrauth base pointer must be a pointer")
             return invalid_value
         defaults: list[Value] = [
-            ConstantInt(type=IntegerType(64), value=0),
-            ConstantPointerNull(type=self._typ_pointer),
-            ConstantPointerNull(type=self._typ_pointer),
+            self._module.constants.integer(IntegerType(64), 0),
+            self._module.constants.null(self._typ_pointer),
+            self._module.constants.null(self._typ_pointer),
         ]
         operands.extend(defaults[len(operands) - 2 :])
         expected_operand_types = (
@@ -2361,11 +2347,9 @@ class Parser:
         if cls is IntegerLiteral:
             self._next()
             if isinstance(expected_type, IntegerType):
-                value = _wrap_integer(t.value, expected_type.bits)
-                return ConstantInt(type=expected_type, value=value)
+                return self._module.constants.integer(expected_type, t.value)
             if isinstance(expected_type, ByteType):
-                value = _wrap_integer(t.value, expected_type.bits)
-                return ConstantByte(type=expected_type, value=value)
+                return self._module.constants.byte(expected_type, t.value)
             if expected_type is not invalid_type:
                 self._error("Integer constant must have integer type")
             return invalid_value
@@ -2379,21 +2363,21 @@ class Parser:
                 if expected_type is not invalid_type:
                     self._error("Constant expression type mismatch")
                 return invalid_value
-            return ConstantInt(type=expected_type, value=int(t is id_true))
+            return self._module.constants.integer(expected_type, int(t is id_true))
         if t is id_null:
             self._next()
             if not isinstance(expected_type, PointerType):
                 if expected_type is not invalid_type:
                     self._error("Null must be a pointer type")
                 return invalid_value
-            return ConstantPointerNull(type=expected_type)
+            return self._module.constants.null(expected_type)
         if t is id_none:
             self._next()
             if expected_type is not typ_token:
                 if expected_type is not invalid_type:
                     self._error("Invalid type for none constant")
                 return invalid_value
-            return ConstantTokenNone(type=expected_type)
+            return self._module.constants.token_none(expected_type)
         if t is id_undef or t is id_poison:
             self._next()
             if not is_first_class_type(expected_type) or expected_type in (
@@ -2405,8 +2389,8 @@ class Parser:
                     self._error(f"Invalid type for {t} constant")
                 return invalid_value
             if t is id_poison:
-                return PoisonValue(type=expected_type)
-            return UndefValue(type=expected_type)
+                return self._module.constants.poison(expected_type)
+            return self._module.constants.undef(expected_type)
         if t is id_zeroinitializer:
             return self._parse_zero_initializer(expected_type)
 
@@ -2487,7 +2471,7 @@ class Parser:
         swifterror = self._maybe_eat(id_swifterror) is not None
         allocated_type = self._parse_type()
 
-        array_size: Value = ConstantInt(type=IntegerType(bits=32), value=1)
+        array_size: Value = self._module.constants.integer(IntegerType(32), 1)
         align = 0
         address_space_id = 0
         metadata: list[tuple[str, Metadata]] = []

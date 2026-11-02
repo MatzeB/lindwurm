@@ -10,8 +10,9 @@ Compound literals are pooled only when every operand already belongs to this
 pool. Expressions involving globals, blocks or unresolved references remain
 ordinary constants: resolving references and stripping function definitions
 can change those operands. Pool keys must never depend on mutable operands.
-Canonical literal contents must not be mutated; uses still belong to their
-users, and constructors register each actual operand occurrence normally.
+Canonical literal contents must not be mutated. Each canonical Value has one
+combined use list; constructors register each actual User operand occurrence
+normally. Per-use state belongs to the user, not the shared literal.
 
 Direct constructors remain available for unattached values and temporary MIR
 builder payloads. Their identities have no uniquing guarantee.

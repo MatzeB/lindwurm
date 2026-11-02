@@ -1,8 +1,19 @@
 from __future__ import annotations
 
+from io import StringIO
+from pathlib import Path
+
 from llvm_ir.constant_pool import ConstantPool
-from llvm_ir.constants import ConstantExprOpcode, ConstantStruct, ConstantVector
+from llvm_ir.constants import (
+    BlockAddress,
+    BlockLabel,
+    ConstantExprOpcode,
+    ConstantStruct,
+    ConstantVector,
+)
+from llvm_ir.globals import GlobalVariable
 from llvm_ir.module import Module
+from llvm_ir.transform import strip_definition
 from llvm_ir.types import (
     IntegerType,
     PointerType,
@@ -12,6 +23,8 @@ from llvm_ir.types import (
     typ_float,
 )
 from llvm_ir.values import User, Value
+from llvm_parse.parser import parse
+from test.llvm_parse.check_llvm_uses import check_uses
 
 
 def test_scalar_literals_are_module_local_and_normalized() -> None:
@@ -99,3 +112,57 @@ def test_gep_keys_include_flags_and_source_type() -> None:
     assert first is not pool.gep(pointer, i32, operands, inbounds=True)
     assert first is not pool.gep(pointer, i32, operands, nusw=True)
     assert first is not pool.gep(pointer, i32, operands, in_range=(0, 4))
+
+
+def _initializer(module: Module, name: str) -> Value:
+    value = module.symbols[name]
+    assert isinstance(value, GlobalVariable) and value.initializer is not None
+    return value.initializer
+
+
+def test_parser_uniques_literals_without_changing_reference_rewriting() -> None:
+    path = Path(__file__).parents[1] / "llvm_parse/constant_uniquing.ll"
+    with path.open() as file:
+        module = parse(file)
+    assert module is not None
+    for name in [
+        "integer",
+        "wrapped",
+        "nan",
+        "null",
+        "undef",
+        "poison",
+        "vector",
+        "bytes",
+        "expr",
+    ]:
+        assert _initializer(module, name + "_a") is _initializer(module, name + "_b")
+    for left, right in [
+        ("positive_zero", "negative_zero"),
+        ("nan_a", "nan_other"),
+        ("undef_a", "poison_a"),
+        ("vector_zero", "aggregate_zero"),
+        ("bytes_a", "byte_array"),
+        ("expr_a", "expr_nsw"),
+        ("address_a", "address_b"),
+    ]:
+        assert _initializer(module, left) is not _initializer(module, right)
+    for name in ["address_a", "address_b"]:
+        value = _initializer(module, name)
+        assert isinstance(value, User)
+        assert value.operands[0] is module.symbols["later_data"]
+    check_uses(module.globals)
+    strip_definition(module.functions[0])
+    labels = _initializer(module, "labels")
+    assert isinstance(labels, User)
+    for label in labels.operands:
+        assert isinstance(label, BlockAddress)
+        assert isinstance(label.operands[1], BlockLabel)
+    check_uses(module.globals)
+
+
+def test_module_pools_do_not_share_parsed_values() -> None:
+    source = "@x = global i32 19\n"
+    a, b = parse(StringIO(source)), parse(StringIO(source))
+    assert a is not None and b is not None
+    assert _initializer(a, "x") is not _initializer(b, "x")
