@@ -1,7 +1,7 @@
 # Generating the x86 register and instruction tables
 
 Input: LLVM TableGen's JSON dump of X86.td, as the Python repository filters it
-(`build/registers.json`, `instructions.json`, `instruction_flags.json`). Output: checked-in Rust
+(`build/features.json`, `registers.json`, `instructions.json`, `instruction_flags.json`). Output: checked-in Rust
 under `src/x86/gen/` (no `build.rs`: the dump is 199 MB).
 
 ## Scheme
@@ -11,7 +11,11 @@ under `src/x86/gen/` (no `build.rs`: the dump is 199 MB).
   (`adjust`, `process_operands`, `control_flow_shape`, `evex_pairs`), as
   `generate_x86_features.py` does for features, so the adjustments (NO_STATE, MXCSR, EVEX
   modelling, invoke forms) are Python's while both exist. Later the logic moves here.
-- Registers first: instruction operands name registers (`R_AL`) and classes (`CLS_GR32`).
+- Features come from the same dump (`features.json`, Python's `make_feature_defs.py`: subtarget
+  features, what they imply, each CPU's features and tuning). `generate_x86_features.py`, which
+  reads Python's *generated* `x86/gen/features.py`, is replaced by this generator and removed;
+  `src/x86/features_table.rs` moves to `src/x86/gen/features.rs`.
+- Registers next: instruction operands name registers (`R_AL`) and classes (`CLS_GR32`).
   `src/x86/gen/registers.rs`: `SubRegIndex` enum (10), `pub const AL: Register = Register(n)`,
   a static table (name, asm name, unit set, subregisters by index), classes (name, size, alignment,
   allocatable, unit set, members). Python has 383 registers, 86 classes, and **318 register
@@ -28,8 +32,13 @@ under `src/x86/gen/` (no `build.rs`: the dump is 199 MB).
 - Check: a test compares the tables with a Python dump (names, traits, shapes, asm, operand specs,
   register units, class members) for every instruction and register.
 
-## Order of work
+## Steps
 
-1. Registers (generator, `Register`/`RegisterClass`/unit-set types, test against Python).
-2. Instruction records and operand-spec pool; opcode constants; registration.
-3. Properties kinds (address, immediate, clobbers) and MIR parse/print/verify of machine ops.
+Each step is one commit, generated from the dump by `generate_x86_tables.py` (one subcommand per
+table: `features`, `registers`, `instructions`) and checked against Python's output.
+
+1. Features: generate from `features.json`; the output equals today's `features_table.rs`
+   (diff is the check); remove `generate_x86_features.py`.
+2. Registers: generator, `Register`/`RegisterClass`/unit-set types, comparison test.
+3. Instruction records, operand-spec pool, opcode constants, registration.
+4. Properties kinds (address, immediate, clobbers); MIR parse/print/verify of machine ops.
