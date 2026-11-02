@@ -70,7 +70,9 @@ table: `features`, `registers`, `instructions`) and checked against Python's out
    `x86/operands.py`, doc/mir_syntax.md). The corpus is Python's `test/**/*.mi`: 263 files with
    `x.NAME` instructions and register-class types (`x.MOV64rm` 881 times, `x.RET64` 2505, ...).
    Check: Rust parse + print of each file equals Python's text.
-   - 4a. Properties of a machine instruction, derived from its operand specs (no per-opcode kind in
+   - 4a. **Done** (`x86/operands.rs`: `CondCode` checked against Python's `CCODE`, `ConstantAddress`,
+     `AddressProps`, `PropValue`; each instruction has a properties layout in the table, checked
+     against Python's property types; `OperationProperties.machine`). Properties of a machine instruction, derived from its operand specs (no per-opcode kind in
      the table): address (`ConstantAddress` with offset, relocation, symbol/frame slot/jump table;
      base and index as operand indices, scale, segment; kinds Plain/NoRex/XmmIndex/YmmIndex),
      immediate (`int`, or symbolic `ConstantAddress` for MOV32ri/MOV64ri/MOV64ri32), condition

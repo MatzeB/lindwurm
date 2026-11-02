@@ -1,0 +1,246 @@
+//! The values in the properties of x86 machine instructions (Python's `x86/operands.py`):
+//! condition codes, addresses with their relocations, and the property values an instruction's
+//! layout (`InstructionInfo::properties`) asks for.
+use super::instructions::{AddressKind, PropKind};
+use super::registers::RegisterUnits;
+
+/// An x86 condition code (Python's `CCODE`). Bit 0 negates; the low four bits are the hardware
+/// condition; `FLOAT` and `FLOAT_PARITY` mark conditions on floating-point comparison flags.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct CondCode(pub u8);
+
+impl CondCode {
+    pub const NEGATED: u8 = 0x1;
+    pub const FLOAT: u8 = 0x10;
+    pub const FLOAT_PARITY: u8 = 0x20;
+    pub const OVERFLOW: Self = Self(0x0);
+    pub const BELOW: Self = Self(0x2);
+    pub const EQUAL: Self = Self(0x4);
+    pub const BELOW_EQUAL: Self = Self(0x6);
+    pub const SIGN: Self = Self(0x8);
+    pub const PARITY: Self = Self(0xA);
+    pub const LESS: Self = Self(0xC);
+    pub const LESS_EQUAL: Self = Self(0xE);
+    pub const NOT_OVERFLOW: Self = Self(0x1);
+    pub const ABOVE_EQUAL: Self = Self(0x3);
+    pub const NOT_EQUAL: Self = Self(0x5);
+    pub const ABOVE: Self = Self(0x7);
+    pub const NOT_SIGN: Self = Self(0x9);
+    pub const NOT_PARITY: Self = Self(0xB);
+    pub const GREATER_EQUAL: Self = Self(0xD);
+    pub const GREATER: Self = Self(0xF);
+
+    /// The spelling in the text format (`$x.equal`) and the value, canonical names first;
+    /// `carry` is an accepted alias of `below`.
+    const NAMES: [(&'static str, u8); 34] = [
+        ("overflow", 0x0), ("below", 0x2), ("equal", 0x4), ("below_equal", 0x6), ("sign", 0x8),
+        ("parity", 0xA), ("less", 0xC), ("less_equal", 0xE), ("not_overflow", 0x1),
+        ("above_equal", 0x3), ("not_equal", 0x5), ("above", 0x7), ("not_sign", 0x9),
+        ("not_parity", 0xB), ("greater_equal", 0xD), ("greater", 0xF),
+        ("negated", 0x1), ("float", 0x10), ("float_parity", 0x20),
+        ("float_unordered_below", 0x12), ("float_unordered_below_equal", 0x16),
+        ("float_unordered_equal", 0x14), ("float_unordered", 0x1A), ("float_above_equal", 0x13),
+        ("float_above", 0x17), ("float_ordered_not_equal", 0x15), ("float_ordered", 0x1B),
+        ("float_below", 0x32), ("float_below_equal", 0x36), ("float_equal", 0x34),
+        ("float_unordered_above_equal", 0x33), ("float_unordered_above", 0x37),
+        ("float_not_equal", 0x35), ("carry", 0x2),
+    ];
+
+    /// The canonical name; the first one listed for the value (as Python's Enum prints it).
+    pub fn name(self) -> Option<&'static str> {
+        Self::NAMES.iter().find(|(name, v)| *v == self.0).map(|(n, _)| *n)
+    }
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::NAMES.iter().find(|(n, _)| *n == name).map(|(_, v)| Self(*v))
+    }
+    pub fn is_negated(self) -> bool {
+        self.0 & Self::NEGATED != 0
+    }
+    /// The condition an instruction encodes: for a FLOAT_PARITY one, the part besides the parity
+    /// flag.
+    pub fn hardware(self) -> Self {
+        Self(self.0 & 0xF)
+    }
+    pub fn needs_parity(self) -> bool {
+        self.0 & Self::FLOAT_PARITY != 0
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Relocation {
+    Absolute,
+    RipRel,
+    GotPcRel,
+    StackAddress,
+    Plt,
+    TpOff,
+    DtpOff,
+    GotTpOff,
+    TlsGd,
+    TlsLd,
+    Tlvp,
+    TlsDesc,
+}
+
+impl Relocation {
+    const NAMES: [(&'static str, Relocation); 12] = [
+        ("ABSOLUTE", Self::Absolute), ("RIPREL", Self::RipRel), ("GOTPCREL", Self::GotPcRel),
+        ("STACK_ADDRESS", Self::StackAddress), ("PLT", Self::Plt), ("TPOFF", Self::TpOff),
+        ("DTPOFF", Self::DtpOff), ("GOTTPOFF", Self::GotTpOff), ("TLSGD", Self::TlsGd),
+        ("TLSLD", Self::TlsLd), ("TLVP", Self::Tlvp), ("TLSDESC", Self::TlsDesc),
+    ];
+    pub fn name(self) -> &'static str {
+        Self::NAMES.iter().find(|(_, r)| *r == self).expect("every relocation is listed").0
+    }
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::NAMES.iter().find(|(n, _)| *n == name).map(|(_, r)| *r)
+    }
+}
+
+/// A segment override of an address: `%fs:` and friends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Segment {
+    Fs,
+    Gs,
+    Ss,
+}
+
+impl Segment {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Fs => "fs",
+            Self::Gs => "gs",
+            Self::Ss => "ss",
+        }
+    }
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "fs" => Some(Self::Fs),
+            "gs" => Some(Self::Gs),
+            "ss" => Some(Self::Ss),
+            _ => None,
+        }
+    }
+}
+
+/// What a constant address refers to besides its offset.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum AddressTarget {
+    None,
+    /// A global symbol (`@name`).
+    Symbol(String),
+    /// A frame slot of the function, by index in `MIFunction::stack_objects`.
+    FrameSlot(usize),
+    /// A jump table of the function, by its number.
+    JumpTable(usize),
+}
+
+/// A symbol, relocation and offset (Python's `ConstantAddress`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ConstantAddress {
+    pub offset: i64,
+    pub relocation: Relocation,
+    pub target: AddressTarget,
+}
+
+impl ConstantAddress {
+    pub fn offset(offset: i64) -> Self {
+        Self { offset, relocation: Relocation::Absolute, target: AddressTarget::None }
+    }
+}
+
+/// An addressing mode (Python's `AddressProperties` and subclasses): `base` and `index` are
+/// indices into the instruction's own operand list, or -1; `scale` is a power of two.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct AddressProps {
+    pub kind: AddressKind,
+    pub address: Option<ConstantAddress>,
+    pub base: i32,
+    pub index: i32,
+    pub scale: u8,
+    pub segment: Option<Segment>,
+}
+
+impl AddressProps {
+    pub fn new(kind: AddressKind) -> Self {
+        Self { kind, address: None, base: -1, index: -1, scale: 0, segment: None }
+    }
+}
+
+/// The value of one field of an instruction's properties.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PropValue {
+    Int(i64),
+    /// An immediate that is the address of a symbol.
+    Address(ConstantAddress),
+    Mem(AddressProps),
+    Cond(CondCode),
+    Clobbers(RegisterUnits),
+}
+
+impl PropValue {
+    /// The default of a field of `kind`, as Python's dataclass makes it: zero, an address with
+    /// no registers, the first condition code.
+    pub fn default_for(kind: PropKind) -> Self {
+        match kind {
+            PropKind::Int | PropKind::IntOrAddress => Self::Int(0),
+            PropKind::Address(kind) => Self::Mem(AddressProps::new(kind)),
+            PropKind::ConstantAddress => Self::Address(ConstantAddress::offset(0)),
+            PropKind::CondCode => Self::Cond(CondCode::OVERFLOW),
+            PropKind::Clobbers => Self::Clobbers(RegisterUnits::EMPTY),
+        }
+    }
+    /// Whether the value is one a field of `kind` can hold.
+    pub fn fits(&self, kind: PropKind) -> bool {
+        match (self, kind) {
+            (Self::Int(_), PropKind::Int | PropKind::IntOrAddress) => true,
+            (Self::Address(_), PropKind::IntOrAddress | PropKind::ConstantAddress) => true,
+            (Self::Mem(address), PropKind::Address(kind)) => address.kind == kind,
+            (Self::Cond(_), PropKind::CondCode) => true,
+            (Self::Clobbers(_), PropKind::Clobbers) => true,
+            _ => false,
+        }
+    }
+}
+
+/// The default properties of an instruction: one value per field of its layout.
+pub fn default_properties(layout: &[PropKind]) -> Vec<PropValue> {
+    layout.iter().map(|&kind| PropValue::default_for(kind)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::x86::instructions::*;
+
+    #[test]
+    fn condition_codes_have_python_names() {
+        assert_eq!(CondCode::EQUAL.name(), Some("equal"));
+        assert_eq!(CondCode::from_name("carry"), Some(CondCode::BELOW));
+        assert_eq!(CondCode::BELOW.name(), Some("below"));
+        assert_eq!(CondCode::from_name("float_not_equal"), Some(CondCode(0x35)));
+        assert!(CondCode::NOT_EQUAL.is_negated() && CondCode::GREATER.hardware() == CondCode::GREATER);
+        assert_eq!(CondCode(0x34).hardware(), CondCode::EQUAL);
+        assert!(CondCode(0x34).needs_parity());
+    }
+
+    #[test]
+    fn layouts_give_default_properties() {
+        let layout = MOV32mi.info().properties();
+        assert_eq!(layout.len(), 2);
+        let values = default_properties(layout);
+        assert!(values.iter().zip(layout).all(|(v, k)| v.fits(*k)));
+        assert!(MOV32ri.info().properties() == [PropKind::IntOrAddress]);
+        assert_eq!(CALL64pcrel32.info().properties(), [PropKind::ConstantAddress, PropKind::Clobbers]);
+        assert_eq!(RET64.info().properties(), []);
+    }
+
+    #[test]
+    fn relocations_round_trip_names() {
+        for (name, relocation) in Relocation::NAMES {
+            assert_eq!(Relocation::from_name(name), Some(relocation));
+            assert_eq!(relocation.name(), name);
+        }
+        assert_eq!(Segment::from_name("fs"), Some(Segment::Fs));
+    }
+}

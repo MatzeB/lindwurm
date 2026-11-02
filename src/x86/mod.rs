@@ -8,6 +8,7 @@ pub mod integer_minmax;
 pub mod integer_multiply;
 pub mod lower_generic;
 pub mod gen_tables;
+pub mod operands;
 pub mod policy;
 pub mod registers;
 pub mod vector_actions;

@@ -150,6 +150,9 @@ pub struct OperationProperties {
     pub generic: GenericProps,
     pub operand_constraints: Vec<Option<Type>>,
     pub successor_probabilities: Option<Vec<u32>>,
+    /// The properties fields of an x86 machine instruction, in the order of its layout
+    /// (`InstructionInfo::properties`); empty for every other operation.
+    pub machine: Vec<crate::x86::operands::PropValue>,
 }
 impl OperationProperties {
     pub fn new(generic: impl Into<GenericProps>) -> Self {
@@ -157,7 +160,14 @@ impl OperationProperties {
             generic: generic.into(),
             operand_constraints: Vec::new(),
             successor_probabilities: None,
+            machine: Vec::new(),
         }
+    }
+    /// The properties of a machine instruction: its layout's defaults.
+    pub fn machine(opcode: crate::x86::instructions::Opcode) -> Self {
+        let mut properties = Self::default();
+        properties.machine = crate::x86::operands::default_properties(opcode.info().properties());
+        properties
     }
 }
 impl Default for OperationProperties {

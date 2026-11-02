@@ -56,7 +56,7 @@ pub enum Constraint {
 }
 
 /// The kind of address an address operand takes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum AddressKind {
     Plain,
     /// No register in it may need a REX prefix (instructions with a high-byte register).
@@ -111,6 +111,21 @@ impl OperandSpec {
     }
 }
 
+/// The kind of one field of an instruction's properties (Python's properties dataclass fields).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PropKind {
+    /// An immediate.
+    Int,
+    /// An immediate that may be the address of a symbol (`MOV32ri`, `MOV64ri`, `MOV64ri32`).
+    IntOrAddress,
+    Address(AddressKind),
+    /// A call target.
+    ConstantAddress,
+    CondCode,
+    /// The mask of the registers a call or inline assembly overwrites.
+    Clobbers,
+}
+
 pub struct InstructionInfo {
     pub name: &'static str,
     /// The assembly template, empty if there is none (a pseudo instruction).
@@ -119,6 +134,7 @@ pub struct InstructionInfo {
     pub control_flow: ControlFlow,
     operands_start: u32,
     operands_len: u8,
+    layout: u16,
 }
 
 impl InstructionInfo {
@@ -129,8 +145,13 @@ impl InstructionInfo {
         control_flow: ControlFlow,
         operands_start: u32,
         operands_len: u8,
+        layout: u16,
     ) -> Self {
-        Self { name, asm, traits, control_flow, operands_start, operands_len }
+        Self { name, asm, traits, control_flow, operands_start, operands_len, layout }
+    }
+    /// The fields of the properties, in the order the text format writes them.
+    pub fn properties(&self) -> &'static [PropKind] {
+        PROP_LAYOUTS[usize::from(self.layout)]
     }
     /// The operands and results in Python's order (`operands_results`).
     pub fn operands(&self) -> &'static [OperandSpec] {
