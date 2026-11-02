@@ -509,7 +509,9 @@ struct Transfer<'a> {
     entry: MirBlock,
     blocks: HashMap<BlockId, MirBlock>,
     values: HashMap<LlvmValueId, MirValue>,
-    /// Literal constants are one definition per use, as in Python's per-occurrence objects.
+    /// Integer constants by type and value: LLVM's are unique, and so are their definitions.
+    iconsts: HashMap<(String, String), MirValue>,
+    /// Other constants are one definition per use, as in Python's per-occurrence objects.
     constants: HashMap<OperandId, MirValue>,
     operations: HashMap<InstructionId, OperationId>,
     ops: HashMap<InstructionId, GenericOp>,
@@ -600,7 +602,17 @@ impl Transfer<'_> {
             .operand(operand)?
             .value
             .ok_or(crate::llvm_ir::IrError::BrokenLink)?;
-        if self.llvm.value(source)?.kind == ValueKind::Constant {
+        if let Some(&known) = self.values.get(&source) {
+            return Ok(known);
+        }
+        let value = self.llvm.value(source)?;
+        use crate::llvm_ir::Constant as C;
+        if value.kind == ValueKind::Constant
+            && !matches!(
+                value.constant,
+                Some(C::Integer(_) | C::Bool(_) | C::Floating(_))
+            )
+        {
             if let Some(&known) = self.constants.get(&operand) {
                 return Ok(known);
             }
@@ -608,16 +620,32 @@ impl Transfer<'_> {
             self.constants.insert(operand, result);
             return Ok(result);
         }
-        if let Some(&known) = self.values.get(&source) {
+        let key = match &value.constant {
+            Some(crate::llvm_ir::Constant::Integer(v)) => Some(v.to_bigint().to_string()),
+            Some(crate::llvm_ir::Constant::Bool(b)) => Some(u8::from(*b).to_string()),
+            _ => None,
+        }
+        .map(|v| (self.printer.type_text(&value.ty), v));
+        if let Some((Ok(ty), v)) = &key
+            && let Some(&known) = self.iconsts.get(&(ty.clone(), v.clone()))
+        {
+            self.values.insert(source, known);
             return Ok(known);
         }
         let result = self.define(source)?;
+        if let Some((Ok(ty), v)) = key {
+            self.iconsts.insert((ty, v), result);
+        }
         self.values.insert(source, result);
         Ok(result)
     }
 
     /// An integer constant of the transfer's own making, in the entry block.
     fn synthetic_iconst(&mut self, ty: LlvmType, value: i64) -> Result<MirValue, Error> {
+        let key = (self.printer.type_text(&ty)?, value.to_string());
+        if let Some(&known) = self.iconsts.get(&key) {
+            return Ok(known);
+        }
         let operation = self.context.add_operation(
             self.entry,
             GenericOp::Iconst.id(),
@@ -626,7 +654,9 @@ impl Transfer<'_> {
             })),
         );
         self.context.move_operation(operation, self.entry, 0);
-        Ok(self.context.add_result(operation, self.value_type(&ty)?))
+        let result = self.context.add_result(operation, self.value_type(&ty)?);
+        self.iconsts.insert(key, result);
+        Ok(result)
     }
 
     /// Define a constant or global in the entry block.
@@ -847,6 +877,7 @@ pub fn llvm2mir(
         entry,
         blocks,
         values: HashMap::new(),
+        iconsts: HashMap::new(),
         constants: HashMap::new(),
         operations: HashMap::new(),
         ops: HashMap::new(),

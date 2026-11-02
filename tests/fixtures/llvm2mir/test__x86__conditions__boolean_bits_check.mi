@@ -89,12 +89,8 @@ func @check {
 }
 func @main {
   ^entry(%0:state):
-    %1:llvm<i32> = g.iconst [0]
-    %2:llvm<i32> = g.iconst [255]
-    %3:llvm<i32> = g.iconst [255]
     %failures:llvm<ptr> = g.global [@failures]
-    %4:llvm<i32> = g.iconst [2048]
-    %5:llvm<i32> = g.iconst [1]
+    %1:llvm<i32> = g.iconst [2048]
     %name.logical_and_branch:llvm<ptr> = g.global [@name.logical_and_branch]
     %logical_and_branch:llvm<ptr> = g.global [@logical_and_branch]
     %name.logical_or_branch:llvm<ptr> = g.global [@name.logical_or_branch]
@@ -121,7 +117,6 @@ func @main {
     %or_branch:llvm<ptr> = g.global [@or_branch]
     %name.byte_extension:llvm<ptr> = g.global [@name.byte_extension]
     %byte_extension:llvm<ptr> = g.global [@byte_extension]
-    %6:llvm<i32> = g.iconst [0]
     %name.masked_extension:llvm<ptr> = g.global [@name.masked_extension]
     %masked_extension:llvm<ptr> = g.global [@masked_extension]
     %name.compare_lane:llvm<ptr> = g.global [@name.compare_lane]
@@ -153,155 +148,131 @@ func @main {
     %name.zext_trunc:llvm<ptr> = g.global [@name.zext_trunc]
     %check:llvm<ptr> = g.global [@check]
     %zext_trunc:llvm<ptr> = g.global [@zext_trunc]
-    %7:llvm<i32> = g.iconst [9]
-    %8:llvm<i32> = g.iconst [1]
-    %9:llvm<i32> = g.iconst [1]
-    %10:llvm<i32> = g.iconst [-9]
-    %11:llvm<i32> = g.iconst [0]
-    %12:llvm<i32> = g.iconst [9]
-    %13:llvm<i32> = g.iconst [1]
-    %14:llvm<i32> = g.iconst [9]
-    %15:llvm<i32> = g.iconst [1]
-    %16:llvm<i32> = g.iconst [22]
-    %17:llvm<i32> = g.iconst [0]
-    %18:llvm<i32> = g.iconst [9]
-    %19:llvm<i32> = g.iconst [1]
-    %20:llvm<i32> = g.iconst [9]
-    %21:llvm<i32> = g.iconst [1]
-    %22:llvm<i32> = g.iconst [1]
-    %23:llvm<i32> = g.iconst [8]
-    %24:llvm<i32> = g.iconst [1]
-    %25:llvm<i32> = g.iconst [7]
-    %26:llvm<i32> = g.iconst [1]
-    %27:llvm<i32> = g.iconst [3]
-    %28:llvm<i32> = g.iconst [1]
-    %29:llvm<i32> = g.iconst [1]
-    %30:llvm<i32> = g.iconst [7]
-    %31:llvm<i32> = g.iconst [9]
-    %32:llvm<i32> = g.iconst [3]
-    %33:llvm<i32> = g.iconst [1]
-    %34:llvm<i32> = g.iconst [0]
-    %35:llvm<i32> = g.iconst [1]
-    %36:llvm<i32> = g.iconst [2]
-    %37:llvm<i32> = g.iconst [7]
-    %38:llvm<i32> = g.iconst [10]
+    %2:llvm<i32> = g.iconst [-9]
+    %3:llvm<i32> = g.iconst [22]
+    %4:llvm<i32> = g.iconst [9]
+    %5:llvm<i32> = g.iconst [0]
+    %6:llvm<i32> = g.iconst [1]
+    %7:llvm<i32> = g.iconst [2]
+    %8:llvm<i32> = g.iconst [7]
+    %9:llvm<i32> = g.iconst [10]
     %high.0:llvm<ptr> = g.global [@high]
-    %39:llvm<i64> = g.iconst [4]
-    %40:llvm<i32> = g.iconst [3]
-    %41:llvm<i32> = g.iconst [8]
-    %42:llvm<i32> = g.iconst [255]
+    %10:llvm<i64> = g.iconst [4]
+    %11:llvm<i32> = g.iconst [3]
+    %12:llvm<i32> = g.iconst [8]
+    %13:llvm<i32> = g.iconst [255]
     g.br
-    > ^loop %0, %1
-  ^loop(%43:state, %i:llvm<i32>):
-    %byte:llvm<i32> = g.and %i, %42
-    %pattern:llvm<i32> = g.lshr %i, %41
-    %slot:llvm<i32> = g.and %pattern, %40
+    > ^loop %0, %5
+  ^loop(%14:state, %i:llvm<i32>):
+    %byte:llvm<i32> = g.and %i, %13
+    %pattern:llvm<i32> = g.lshr %i, %12
+    %slot:llvm<i32> = g.and %pattern, %11
     %index:llvm<i64> = g.zext %slot
-    %gep.prep.0:llvm<i64> = g.mul %index, %39
+    %gep.prep.0:llvm<i64> = g.mul %index, %10
     %high.address:llvm<ptr> = g.ptr_add %high.0, %gep.prep.0
-    %high:llvm<i32>, %44:state = g.load %high.address, %43
+    %high:llvm<i32>, %15:state = g.load %high.address, %14
     %x:llvm<i32> = g.or %high, %byte
-    %y.true:llvm<i32> = g.lshr %i, %38
-    %y:llvm<i32> = g.mul %y.true, %37
-    %k:llvm<i32> = g.lshr %y, %36
-    %lo:llvm<i32> = g.and %x, %35
-    %neg:llvm<i32> = g.sub %34, %lo
-    %lo.1:llvm<i32> = g.shl %lo, %33
-    %lo.3:llvm<i32> = g.shl %lo, %32
-    %branch.lo:llvm<i32> = g.sub %31, %lo.1
-    %branch.not.lo:llvm<i32> = g.add %30, %lo.1
-    %x.1:llvm<i32> = g.lshr %x, %29
-    %b1:llvm<i32> = g.and %x.1, %28
-    %x.3:llvm<i32> = g.lshr %x, %27
-    %b3:llvm<i32> = g.and %x.3, %26
-    %x.7:llvm<i32> = g.lshr %x, %25
-    %b7:llvm<i32> = g.and %x.7, %24
-    %x.8:llvm<i32> = g.lshr %x, %23
-    %b8:llvm<i32> = g.and %x.8, %22
-    %b1.1:llvm<i32> = g.shl %b1, %21
-    %branch.b1:llvm<i32> = g.sub %20, %b1.1
-    %b8.1:llvm<i32> = g.shl %b8, %19
-    %branch.b8:llvm<i32> = g.sub %18, %b8.1
-    %lo.set:llvm<i1> = g.icmp [pred=$g.ne] %lo, %17
-    %select.lo:llvm<i32> = g.select %lo.set, %y, %16
+    %y.true:llvm<i32> = g.lshr %i, %9
+    %y:llvm<i32> = g.mul %y.true, %8
+    %k:llvm<i32> = g.lshr %y, %7
+    %lo:llvm<i32> = g.and %x, %6
+    %neg:llvm<i32> = g.sub %5, %lo
+    %lo.1:llvm<i32> = g.shl %lo, %6
+    %lo.3:llvm<i32> = g.shl %lo, %11
+    %branch.lo:llvm<i32> = g.sub %4, %lo.1
+    %branch.not.lo:llvm<i32> = g.add %8, %lo.1
+    %x.1:llvm<i32> = g.lshr %x, %6
+    %b1:llvm<i32> = g.and %x.1, %6
+    %x.3:llvm<i32> = g.lshr %x, %11
+    %b3:llvm<i32> = g.and %x.3, %6
+    %x.7:llvm<i32> = g.lshr %x, %8
+    %b7:llvm<i32> = g.and %x.7, %6
+    %x.8:llvm<i32> = g.lshr %x, %12
+    %b8:llvm<i32> = g.and %x.8, %6
+    %b1.1:llvm<i32> = g.shl %b1, %6
+    %branch.b1:llvm<i32> = g.sub %4, %b1.1
+    %b8.1:llvm<i32> = g.shl %b8, %6
+    %branch.b8:llvm<i32> = g.sub %4, %b8.1
+    %lo.set:llvm<i1> = g.icmp [pred=$g.ne] %lo, %5
+    %select.lo:llvm<i32> = g.select %lo.set, %y, %3
     %or:llvm<i32> = g.or %lo, %k
-    %or.1:llvm<i32> = g.shl %or, %15
-    %branch.or:llvm<i32> = g.sub %14, %or.1
+    %or.1:llvm<i32> = g.shl %or, %6
+    %branch.or:llvm<i32> = g.sub %4, %or.1
     %and:llvm<i32> = g.and %lo, %k
-    %and.1:llvm<i32> = g.shl %and, %13
-    %branch.and:llvm<i32> = g.sub %12, %and.1
-    %and.set:llvm<i1> = g.icmp [pred=$g.ne] %and, %11
-    %select.and:llvm<i32> = g.select [probabilities=(0x50000000, 0x30000000)] %and.set, %y, %10
-    %not.lo:llvm<i32> = g.xor %lo, %9
+    %and.1:llvm<i32> = g.shl %and, %6
+    %branch.and:llvm<i32> = g.sub %4, %and.1
+    %and.set:llvm<i1> = g.icmp [pred=$g.ne] %and, %5
+    %select.and:llvm<i32> = g.select [probabilities=(0x50000000, 0x30000000)] %and.set, %y, %2
+    %not.lo:llvm<i32> = g.xor %lo, %6
     %not.and:llvm<i32> = g.and %not.lo, %k
-    %not.and.1:llvm<i32> = g.shl %not.and, %8
-    %branch.not.and:llvm<i32> = g.sub %7, %not.and.1
-    %r0:llvm<i32>, %45:state = g.call [function_type=llvm<"i32 (i32)">] %zext_trunc, %x, %44
-    %46:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.zext_trunc, %r0, %lo, %x, %y, %45
-    %r1:llvm<i32>, %47:state = g.call [function_type=llvm<"i32 (i32)">] %sext_trunc, %x, %46
-    %48:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.sext_trunc, %r1, %neg, %x, %y, %47
-    %r2:llvm<i32>, %49:state = g.call [function_type=llvm<"i32 (i32)">] %branch_trunc, %x, %48
-    %50:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.branch_trunc, %r2, %branch.lo, %x, %y, %49
-    %r3:llvm<i32>, %51:state = g.call [function_type=llvm<"i32 (i32, i32)">] %select_trunc, %x, %y, %50
-    %52:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.select_trunc, %r3, %select.lo, %x, %y, %51
-    %r4:llvm<i32>, %53:state = g.call [function_type=llvm<"i32 (i32)">] %store_trunc, %x, %52
-    %54:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.store_trunc, %r4, %lo, %x, %y, %53
-    %r5:llvm<i32>, %55:state = g.call [function_type=llvm<"i32 (i32)">] %load_stored, %x, %54
-    %56:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.load_stored, %r5, %branch.not.lo, %x, %y, %55
-    %r6:llvm<i32>, %57:state = g.call [function_type=llvm<"i32 (i32)">] %zeroext_argument, %x, %56
-    %58:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.zeroext_argument, %r6, %lo, %x, %y, %57
-    %r7:llvm<i32>, %59:state = g.call [function_type=llvm<"i32 (i32)">] %argument, %x, %58
-    %60:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.argument, %r7, %lo, %x, %y, %59
-    %r8:llvm<i32>, %61:state = g.call [function_type=llvm<"i32 (i32)">] %call_result, %x, %60
-    %62:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.call_result, %r8, %lo, %x, %y, %61
-    %r9:llvm<i32>, %63:state = g.call [function_type=llvm<"i32 (i32)">] %high_byte, %x, %62
-    %64:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.high_byte, %r9, %branch.b8, %x, %y, %63
-    %r10:llvm<i32>, %65:state = g.call [function_type=llvm<"i32 (i32)">] %high_byte_load, %x, %64
-    %66:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.high_byte_load, %r10, %b8, %x, %y, %65
-    %r11:llvm<i32>, %67:state = g.call [function_type=llvm<"i32 (i32)">] %mask_lane, %x, %66
-    %68:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.mask_lane, %r11, %b3, %x, %y, %67
-    %r12:llvm<i32>, %69:state = g.call [function_type=llvm<"i32 (i32)">] %mask_insert, %x, %68
-    %70:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.mask_insert, %r12, %lo.3, %x, %y, %69
-    %r13:llvm<i32>, %71:state = g.call [function_type=llvm<"i32 (i32)">] %compare_lane, %x, %70
-    %72:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.compare_lane, %r13, %branch.b1, %x, %y, %71
-    %r14:llvm<i32>, %73:state = g.call [function_type=llvm<"i32 (i32)">] %masked_extension, %x, %72
-    %74:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.masked_extension, %r14, %6, %x, %y, %73
-    %r15:llvm<i32>, %75:state = g.call [function_type=llvm<"i32 (i32)">] %byte_extension, %x, %74
-    %76:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.byte_extension, %r15, %lo, %x, %y, %75
-    %r16:llvm<i32>, %77:state = g.call [function_type=llvm<"i32 (i32, i32)">] %or_branch, %x, %y, %76
-    %78:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.or_branch, %r16, %branch.or, %x, %y, %77
-    %r17:llvm<i32>, %79:state = g.call [function_type=llvm<"i32 (i32, i32)">] %and_branch, %x, %y, %78
-    %80:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.and_branch, %r17, %branch.and, %x, %y, %79
-    %r18:llvm<i32>, %81:state = g.call [function_type=llvm<"i32 (i32, i32)">] %logical_or_arm, %x, %y, %80
-    %82:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.logical_or_arm, %r18, %or, %x, %y, %81
-    %r19:llvm<i32>, %83:state = g.call [function_type=llvm<"i32 (i32, i32)">] %logical_and_arm, %x, %y, %82
-    %84:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.logical_and_arm, %r19, %branch.and, %x, %y, %83
-    %r20:llvm<i32>, %85:state = g.call [function_type=llvm<"i32 (i32, i32)">] %not_and_branch, %x, %y, %84
-    %86:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.not_and_branch, %r20, %branch.not.and, %x, %y, %85
-    %r21:llvm<i32>, %87:state = g.call [function_type=llvm<"i32 (i32, i32)">] %and_next_block, %x, %y, %86
-    %88:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.and_next_block, %r21, %branch.and, %x, %y, %87
-    %r22:llvm<i32>, %89:state = g.call [function_type=llvm<"i32 (i32, i32)">] %and_select, %x, %y, %88
-    %90:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.and_select, %r22, %select.and, %x, %y, %89
-    %r23:llvm<i32>, %91:state = g.call [function_type=llvm<"i32 (i32)">] %byte_mask_test, %x, %90
-    %92:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.byte_mask_test, %r23, %b7, %x, %y, %91
-    %r24:llvm<i32>, %93:state = g.call [function_type=llvm<"i32 (i32)">] %sign_of_extension, %x, %92
-    %94:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.sign_of_extension, %r24, %lo, %x, %y, %93
-    %r25:llvm<i32>, %95:state = g.call [function_type=llvm<"i32 (i32)">] %to_double, %x, %94
-    %96:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.to_double, %r25, %lo, %x, %y, %95
-    %r26:llvm<i32>, %97:state = g.call [function_type=llvm<"i32 (i32, i32)">] %logical_or_branch, %x, %y, %96
-    %98:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.logical_or_branch, %r26, %branch.or, %x, %y, %97
-    %r27:llvm<i32>, %99:state = g.call [function_type=llvm<"i32 (i32, i32)">] %logical_and_branch, %x, %y, %98
-    %100:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.logical_and_branch, %r27, %branch.and, %x, %y, %99
-    %i.next:llvm<i32> = g.add %i, %5
-    %more:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %4
+    %not.and.1:llvm<i32> = g.shl %not.and, %6
+    %branch.not.and:llvm<i32> = g.sub %4, %not.and.1
+    %r0:llvm<i32>, %16:state = g.call [function_type=llvm<"i32 (i32)">] %zext_trunc, %x, %15
+    %17:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.zext_trunc, %r0, %lo, %x, %y, %16
+    %r1:llvm<i32>, %18:state = g.call [function_type=llvm<"i32 (i32)">] %sext_trunc, %x, %17
+    %19:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.sext_trunc, %r1, %neg, %x, %y, %18
+    %r2:llvm<i32>, %20:state = g.call [function_type=llvm<"i32 (i32)">] %branch_trunc, %x, %19
+    %21:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.branch_trunc, %r2, %branch.lo, %x, %y, %20
+    %r3:llvm<i32>, %22:state = g.call [function_type=llvm<"i32 (i32, i32)">] %select_trunc, %x, %y, %21
+    %23:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.select_trunc, %r3, %select.lo, %x, %y, %22
+    %r4:llvm<i32>, %24:state = g.call [function_type=llvm<"i32 (i32)">] %store_trunc, %x, %23
+    %25:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.store_trunc, %r4, %lo, %x, %y, %24
+    %r5:llvm<i32>, %26:state = g.call [function_type=llvm<"i32 (i32)">] %load_stored, %x, %25
+    %27:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.load_stored, %r5, %branch.not.lo, %x, %y, %26
+    %r6:llvm<i32>, %28:state = g.call [function_type=llvm<"i32 (i32)">] %zeroext_argument, %x, %27
+    %29:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.zeroext_argument, %r6, %lo, %x, %y, %28
+    %r7:llvm<i32>, %30:state = g.call [function_type=llvm<"i32 (i32)">] %argument, %x, %29
+    %31:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.argument, %r7, %lo, %x, %y, %30
+    %r8:llvm<i32>, %32:state = g.call [function_type=llvm<"i32 (i32)">] %call_result, %x, %31
+    %33:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.call_result, %r8, %lo, %x, %y, %32
+    %r9:llvm<i32>, %34:state = g.call [function_type=llvm<"i32 (i32)">] %high_byte, %x, %33
+    %35:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.high_byte, %r9, %branch.b8, %x, %y, %34
+    %r10:llvm<i32>, %36:state = g.call [function_type=llvm<"i32 (i32)">] %high_byte_load, %x, %35
+    %37:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.high_byte_load, %r10, %b8, %x, %y, %36
+    %r11:llvm<i32>, %38:state = g.call [function_type=llvm<"i32 (i32)">] %mask_lane, %x, %37
+    %39:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.mask_lane, %r11, %b3, %x, %y, %38
+    %r12:llvm<i32>, %40:state = g.call [function_type=llvm<"i32 (i32)">] %mask_insert, %x, %39
+    %41:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.mask_insert, %r12, %lo.3, %x, %y, %40
+    %r13:llvm<i32>, %42:state = g.call [function_type=llvm<"i32 (i32)">] %compare_lane, %x, %41
+    %43:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.compare_lane, %r13, %branch.b1, %x, %y, %42
+    %r14:llvm<i32>, %44:state = g.call [function_type=llvm<"i32 (i32)">] %masked_extension, %x, %43
+    %45:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.masked_extension, %r14, %5, %x, %y, %44
+    %r15:llvm<i32>, %46:state = g.call [function_type=llvm<"i32 (i32)">] %byte_extension, %x, %45
+    %47:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.byte_extension, %r15, %lo, %x, %y, %46
+    %r16:llvm<i32>, %48:state = g.call [function_type=llvm<"i32 (i32, i32)">] %or_branch, %x, %y, %47
+    %49:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.or_branch, %r16, %branch.or, %x, %y, %48
+    %r17:llvm<i32>, %50:state = g.call [function_type=llvm<"i32 (i32, i32)">] %and_branch, %x, %y, %49
+    %51:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.and_branch, %r17, %branch.and, %x, %y, %50
+    %r18:llvm<i32>, %52:state = g.call [function_type=llvm<"i32 (i32, i32)">] %logical_or_arm, %x, %y, %51
+    %53:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.logical_or_arm, %r18, %or, %x, %y, %52
+    %r19:llvm<i32>, %54:state = g.call [function_type=llvm<"i32 (i32, i32)">] %logical_and_arm, %x, %y, %53
+    %55:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.logical_and_arm, %r19, %branch.and, %x, %y, %54
+    %r20:llvm<i32>, %56:state = g.call [function_type=llvm<"i32 (i32, i32)">] %not_and_branch, %x, %y, %55
+    %57:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.not_and_branch, %r20, %branch.not.and, %x, %y, %56
+    %r21:llvm<i32>, %58:state = g.call [function_type=llvm<"i32 (i32, i32)">] %and_next_block, %x, %y, %57
+    %59:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.and_next_block, %r21, %branch.and, %x, %y, %58
+    %r22:llvm<i32>, %60:state = g.call [function_type=llvm<"i32 (i32, i32)">] %and_select, %x, %y, %59
+    %61:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.and_select, %r22, %select.and, %x, %y, %60
+    %r23:llvm<i32>, %62:state = g.call [function_type=llvm<"i32 (i32)">] %byte_mask_test, %x, %61
+    %63:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.byte_mask_test, %r23, %b7, %x, %y, %62
+    %r24:llvm<i32>, %64:state = g.call [function_type=llvm<"i32 (i32)">] %sign_of_extension, %x, %63
+    %65:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.sign_of_extension, %r24, %lo, %x, %y, %64
+    %r25:llvm<i32>, %66:state = g.call [function_type=llvm<"i32 (i32)">] %to_double, %x, %65
+    %67:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.to_double, %r25, %lo, %x, %y, %66
+    %r26:llvm<i32>, %68:state = g.call [function_type=llvm<"i32 (i32, i32)">] %logical_or_branch, %x, %y, %67
+    %69:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.logical_or_branch, %r26, %branch.or, %x, %y, %68
+    %r27:llvm<i32>, %70:state = g.call [function_type=llvm<"i32 (i32, i32)">] %logical_and_branch, %x, %y, %69
+    %71:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32, i32)">] %check, %name.logical_and_branch, %r27, %branch.and, %x, %y, %70
+    %i.next:llvm<i32> = g.add %i, %6
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %1
     g.br [probabilities=(0x7c000000, 0x04000000)] %more
-    > ^loop %100, %i.next
-    > ^done %100
-  ^done(%101:state):
-    %result:llvm<i32>, %102:state = g.load %failures, %101
-    %many:llvm<i1> = g.icmp [pred=$g.ugt] %result, %3
-    %status:llvm<i32> = g.select %many, %2, %result
+    > ^loop %71, %i.next
+    > ^done %71
+  ^done(%72:state):
+    %result:llvm<i32>, %73:state = g.load %failures, %72
+    %many:llvm<i1> = g.icmp [pred=$g.ugt] %result, %13
+    %status:llvm<i32> = g.select %many, %13, %result
     g.return
-    > ^exit %102, %status
-  ^exit(%103:state, %104:llvm<i32>):
+    > ^exit %73, %status
+  ^exit(%74:state, %75:llvm<i32>):
 }

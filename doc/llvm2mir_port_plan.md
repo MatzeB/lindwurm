@@ -50,22 +50,20 @@ in the generic MIR plan; the llvm_print type and constant printers produce them.
 ## Status
 
 The transfer, the driver (`llparse::driver`, binary `cg_test`) and the data block are done for
-the cases of the test corpus: `scripts/llvm2mir_compare.py WORKDIR` reports 476 of 510 `.ll`
-inputs byte-identical to Python's `--stop-after=isel.llvm2mir.llvm2mir` output, 2 equal up to
-value names, 28 different, and 4 that the LLVM reader rejects (they are not valid for it).
-`tests/llvm2mir_golden.rs` keeps 20 of them (chosen to cover every operation and property) as
-regression tests; `tests/driver.rs` covers pass selection and RUN headers.
+the cases of the test corpus: `scripts/llvm2mir_compare.py WORKDIR` reports 512 of 520 `.ll`
+inputs byte-identical to Python's `--stop-after=isel.llvm2mir.llvm2mir` output (at Python
+2500084e, after its constants were unified), 4 that the LLVM reader rejects (they are not valid
+for it), and 4 that Python itself fails on. `tests/llvm2mir_golden.rs` keeps 20 of the
+identical ones (chosen to cover every operation and property) as regression tests;
+`tests/driver.rs` covers pass selection and RUN headers.
 
-What the 28 differences are:
+The 7 differences are all calls of intrinsics that Python's table of intrinsic attributes
+(built from a newer LLVM) knows as state-free and ours (LLVM 21's) does not:
+`llvm.pdep`/`llvm.pext` and `llvm.experimental.cttz.elts` (no `speculatable` here).
 
-- **Shared constants.** Python's LSR makes one `ConstantInt` and uses it in several operands,
-  where the reader (and ours) makes one per use; MIR gets one `g.iconst` per object. The Rust
-  module interns literal constants, so identity is lost. 20 files.
-- **Intrinsic tables.** Python's table of intrinsic attributes (newer LLVM) knows
-  `llvm.pdep`, `llvm.experimental.cttz.elts` and about 40 others that ours does not
-  (`src/llvm_ir/intrinsic_attributes/generated.rs`); calls of those are state-free in Python.
-- Python-only counters in LSR (`loop.termcond`, `later`, `pc.next` names) that the Rust LSR
-  does not reproduce.
+Constants: integer and floating-point literals are one `g.iconst`/`g.fconst` per type and
+value in a function (LLVM's are unique), everything else (`ptr null`, `poison`, vectors,
+expressions) one definition per use.
 
 Python's declarations are kept as written (`ParseOptions::python_declarations`): no `immarg`
 markers or default attributes added, no refresh of the memory intrinsics' attributes. LSR

@@ -66,56 +66,54 @@ func @expected {
     %2:llvm<i64> = g.iconst [65535]
     %3:llvm<i64> = g.iconst [33]
     %4:llvm<i64> = g.iconst [40]
-    %5:llvm<i64> = g.iconst [40]
-    %6:llvm<i64> = g.iconst [-374]
-    %7:llvm<i64> = g.iconst [255]
-    %8:llvm<i64> = g.iconst [8589934591]
-    %9:llvm<i64> = g.iconst [4294967295]
-    %10:llvm<i64> = g.iconst [255]
-    %11:llvm<i32> = g.iconst [4]
-    %12:llvm<i32> = g.iconst [3]
-    %13:llvm<i32> = g.iconst [2]
-    %14:llvm<i32> = g.iconst [1]
-    g.switch [probabilities=(0x1999999a, 0x1999999a, 0x1999999a, 0x1999999a, 0x1999999a)] %kind, %14, %13, %12, %11
+    %5:llvm<i64> = g.iconst [-374]
+    %6:llvm<i64> = g.iconst [8589934591]
+    %7:llvm<i64> = g.iconst [4294967295]
+    %8:llvm<i64> = g.iconst [255]
+    %9:llvm<i32> = g.iconst [4]
+    %10:llvm<i32> = g.iconst [3]
+    %11:llvm<i32> = g.iconst [2]
+    %12:llvm<i32> = g.iconst [1]
+    g.switch [probabilities=(0x1999999a, 0x1999999a, 0x1999999a, 0x1999999a, 0x1999999a)] %kind, %12, %11, %10, %9
     > ^masks %0
     > ^wide_mask %0
     > ^sum_constant %0
     > ^shifts %0
     > ^mask_constant %0
-  ^masks(%15:state):
-    %m0:llvm<i64> = g.and %x, %10
-    %m1:llvm<i64> = g.and %y, %9
+  ^masks(%13:state):
+    %m0:llvm<i64> = g.and %x, %8
+    %m1:llvm<i64> = g.and %y, %7
     %m:llvm<i64> = g.mul %m0, %m1
     g.return
-    > ^exit %15, %m
-  ^wide_mask(%16:state):
-    %w0:llvm<i64> = g.and %x, %8
-    %w1:llvm<i64> = g.and %y, %7
+    > ^exit %13, %m
+  ^wide_mask(%14:state):
+    %w0:llvm<i64> = g.and %x, %6
+    %w1:llvm<i64> = g.and %y, %8
     %w:llvm<i64> = g.mul %w0, %w1
     g.return
-    > ^exit %16, %w
-  ^sum_constant(%17:state):
+    > ^exit %14, %w
+  ^sum_constant(%15:state):
     %s0:llvm<i16> = g.trunc %x
     %s1:llvm<i16> = g.trunc %y
     %s2:llvm<i64> = g.sext %s0
     %s3:llvm<i64> = g.sext %s1
     %s4:llvm<i64> = g.add %s2, %s3
-    %s:llvm<i64> = g.mul %s4, %6
+    %s:llvm<i64> = g.mul %s4, %5
     g.return
-    > ^exit %17, %s
-  ^shifts(%18:state):
-    %h0:llvm<i64> = g.shl %x, %5
+    > ^exit %15, %s
+  ^shifts(%16:state):
+    %h0:llvm<i64> = g.shl %x, %4
     %h1:llvm<i64> = g.ashr %h0, %4
     %h2:llvm<i64> = g.lshr %y, %3
     %h:llvm<i64> = g.mul %h1, %h2
     g.return
-    > ^exit %18, %h
-  ^mask_constant(%19:state):
+    > ^exit %16, %h
+  ^mask_constant(%17:state):
     %c0:llvm<i64> = g.and %x, %2
     %c:llvm<i64> = g.mul %c0, %1
     g.return
-    > ^exit %19, %c
-  ^exit(%20:state, %21:llvm<i64>):
+    > ^exit %17, %c
+  ^exit(%18:state, %19:llvm<i64>):
 }
 func @lanes_ok {
   ^entry(%0:state, %kind:llvm<i32>):
@@ -160,60 +158,55 @@ func @fill {
   ^entry(%0:state, %round:llvm<i64>, %seed:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<ptr> = g.constant [constant="ptr null"]
-    %3:llvm<i64> = g.iconst [4]
-    %4:llvm<i64> = g.iconst [8]
-    %5:llvm<i64> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [1]
     %second:llvm<ptr> = g.global [@second]
     %first:llvm<ptr> = g.global [@first]
-    %6:llvm<i64> = g.iconst [8]
-    %7:llvm<i64> = g.iconst [3]
     %extremes:llvm<ptr> = g.global [@extremes]
-    %8:llvm<i64> = g.iconst [8]
-    %9:llvm<i64> = g.iconst [3]
-    %10:llvm<i64> = g.iconst [4]
+    %4:llvm<i64> = g.iconst [8]
+    %5:llvm<i64> = g.iconst [4]
     %random:llvm<ptr> = g.global [@random]
-    %11:llvm<i64> = g.iconst [3]
-    %lsr.mul:llvm<i64> = g.mul %round, %11
+    %6:llvm<i64> = g.iconst [3]
+    %lsr.mul:llvm<i64> = g.mul %round, %6
     g.br
     > ^loop %0, %2, %1, %seed
-  ^loop(%12:state, %lsr.iv:llvm<ptr>, %i:llvm<i64>, %s:llvm<i64>):
-    %s2:llvm<i64>, %13:state = g.call [function_type=llvm<"i64 (i64)">] %random, %s, %12
-    %s3:llvm<i64>, %14:state = g.call [function_type=llvm<"i64 (i64)">] %random, %s2, %13
-    %special:llvm<i1> = g.icmp [pred=$g.ult] %round, %10
+  ^loop(%7:state, %lsr.iv:llvm<ptr>, %i:llvm<i64>, %s:llvm<i64>):
+    %s2:llvm<i64>, %8:state = g.call [function_type=llvm<"i64 (i64)">] %random, %s, %7
+    %s3:llvm<i64>, %9:state = g.call [function_type=llvm<"i64 (i64)">] %random, %s2, %8
+    %special:llvm<i1> = g.icmp [pred=$g.ult] %round, %5
     g.br [probabilities=(0x40000000, 0x40000000)] %special
-    > ^extreme %14
-    > ^pick %14, %s2, %s3
-  ^extreme(%15:state):
+    > ^extreme %9
+    > ^pick %9, %s2, %s3
+  ^extreme(%10:state):
     %k:llvm<i64> = g.add %i, %round
-    %low:llvm<i64> = g.and %k, %9
-    %gep.prep.0:llvm<i64> = g.mul %low, %8
+    %low:llvm<i64> = g.and %k, %6
+    %gep.prep.0:llvm<i64> = g.mul %low, %4
     %e:llvm<ptr> = g.ptr_add %extremes, %gep.prep.0
-    %ev:llvm<i64>, %16:state = g.load %e, %15
+    %ev:llvm<i64>, %11:state = g.load %e, %10
     %lsr.add:llvm<i64> = g.add %lsr.mul, %i
-    %low2:llvm<i64> = g.and %lsr.add, %7
-    %gep.prep.2:llvm<i64> = g.mul %low2, %6
+    %low2:llvm<i64> = g.and %lsr.add, %6
+    %gep.prep.2:llvm<i64> = g.mul %low2, %4
     %e2:llvm<ptr> = g.ptr_add %extremes, %gep.prep.2
-    %ev2:llvm<i64>, %17:state = g.load %e2, %15
-    %18:state = g.state_join %16:state, %17:state
+    %ev2:llvm<i64>, %12:state = g.load %e2, %10
+    %13:state = g.state_join %11:state, %12:state
     g.br
-    > ^pick %18, %ev, %ev2
-  ^pick(%19:state, %x:llvm<i64>, %y:llvm<i64>):
+    > ^pick %13, %ev, %ev2
+  ^pick(%14:state, %x:llvm<i64>, %y:llvm<i64>):
     %lsr.cast1:llvm<i64> = g.ptrtoint %lsr.iv
     %scevgep2:llvm<ptr> = g.ptr_add %first, %lsr.cast1
-    %20:state = g.store %x, %scevgep2, %19
+    %15:state = g.store %x, %scevgep2, %14
     %lsr.cast:llvm<i64> = g.ptrtoint %lsr.iv
     %scevgep1:llvm<ptr> = g.ptr_add %second, %lsr.cast
-    %21:state = g.store %y, %scevgep1, %20
-    %next:llvm<i64> = g.add %i, %5
+    %16:state = g.store %y, %scevgep1, %15
+    %next:llvm<i64> = g.add %i, %3
     %scevgep:llvm<ptr> = g.ptr_add %lsr.iv, %4
-    %done:llvm<i1> = g.icmp [pred=$g.eq] %next, %3
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %next, %5
     g.br [probabilities=(0x04000000, 0x7c000000)] %done
-    > ^exit %21
-    > ^loop %21, %scevgep, %next, %s3
-  ^exit(%22:state):
+    > ^exit %16
+    > ^loop %16, %scevgep, %next, %s3
+  ^exit(%17:state):
     g.return
-    > ^abi_exit %22, %s3
-  ^abi_exit(%23:state, %24:llvm<i64>):
+    > ^abi_exit %17, %s3
+  ^abi_exit(%18:state, %19:llvm<i64>):
 }
 func @main {
   ^entry(%0:state):

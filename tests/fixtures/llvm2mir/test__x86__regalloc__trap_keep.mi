@@ -14,49 +14,47 @@ func @insert {
     %insert:llvm<ptr> = g.global [@insert]
     %4:llvm<i32> = g.iconst [-1]
     %5:llvm<i64> = g.iconst [4]
-    %6:llvm<i8> = g.iconst [0]
-    %7:llvm<i64> = g.iconst [1]
     %abort:llvm<ptr> = g.global [@abort]
-    %8:llvm<ptr> = g.constant [constant="ptr null"]
-    %9:llvm<i64> = g.iconst [32]
-    %10:llvm<i64> = g.iconst [1]
+    %6:llvm<ptr> = g.constant [constant="ptr null"]
+    %7:llvm<i64> = g.iconst [32]
+    %8:llvm<i64> = g.iconst [1]
     %calloc:llvm<ptr> = g.global [@calloc]
-    %11:llvm<i8> = g.iconst [0]
-    %12:llvm<i8>, %13:state = g.load [align=1] %1, %0
-    %14:llvm<i1> = g.icmp [pred=$g.eq] %12, %11
-    g.br [probabilities=(0x30000000, 0x50000000)] %14
-    > ^bb5 %13, %2
-    > ^bb1 %13
-  ^bb1(%15:state):
-    %16:llvm<ptr>, %17:state = g.call [function_type=llvm<"ptr (i64, i64)">, return_attributes=(Attribute(name="noalias", argument=null, is_string=false)), tail_kind=$g.tail_call.tail] %calloc, %10, %9, %15
-    %18:llvm<i1> = g.icmp [pred=$g.eq] %16, %8
-    g.br [probabilities=(0x00000800, 0x7ffff800)] %18
-    > ^bb2 %17
-    > ^bb3 %17
-  ^bb2(%19:state):
-    %20:state = g.call [function_type=llvm<"void ()">, tail_kind=$g.tail_call.tail] %abort, %19
-    g.unreachable %20
-  ^bb3(%21:state):
-    %22:state = g.store [align=8] %12, %16, %21
-    %23:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %1, %7
-    %24:llvm<i8>, %25:state = g.load [align=1] %23, %22
-    %26:llvm<i1> = g.icmp [pred=$g.eq] %24, %6
-    g.br [probabilities=(0x30000000, 0x50000000)] %26
-    > ^bb4 %25
-    > ^bb6 %25
-  ^bb4(%27:state):
-    %28:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %16, %5
-    %29:state = g.store [align=4] %4, %28, %27
+    %9:llvm<i8> = g.iconst [0]
+    %10:llvm<i8>, %11:state = g.load [align=1] %1, %0
+    %12:llvm<i1> = g.icmp [pred=$g.eq] %10, %9
+    g.br [probabilities=(0x30000000, 0x50000000)] %12
+    > ^bb5 %11, %2
+    > ^bb1 %11
+  ^bb1(%13:state):
+    %14:llvm<ptr>, %15:state = g.call [function_type=llvm<"ptr (i64, i64)">, return_attributes=(Attribute(name="noalias", argument=null, is_string=false)), tail_kind=$g.tail_call.tail] %calloc, %8, %7, %13
+    %16:llvm<i1> = g.icmp [pred=$g.eq] %14, %6
+    g.br [probabilities=(0x00000800, 0x7ffff800)] %16
+    > ^bb2 %15
+    > ^bb3 %15
+  ^bb2(%17:state):
+    %18:state = g.call [function_type=llvm<"void ()">, tail_kind=$g.tail_call.tail] %abort, %17
+    g.unreachable %18
+  ^bb3(%19:state):
+    %20:state = g.store [align=8] %10, %14, %19
+    %21:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %1, %8
+    %22:llvm<i8>, %23:state = g.load [align=1] %21, %20
+    %24:llvm<i1> = g.icmp [pred=$g.eq] %22, %9
+    g.br [probabilities=(0x30000000, 0x50000000)] %24
+    > ^bb4 %23
+    > ^bb6 %23
+  ^bb4(%25:state):
+    %26:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %14, %5
+    %27:state = g.store [align=4] %4, %26, %25
     g.br
-    > ^bb5 %29, %16
-  ^bb5(%30:state, %31:llvm<ptr>):
+    > ^bb5 %27, %14
+  ^bb5(%28:state, %29:llvm<ptr>):
     g.return
-    > ^exit %30, %31
-  ^bb6(%32:state):
-    %33:llvm<ptr>, %34:state = g.call [argument_attributes=((Attribute(name="nonnull", argument=null, is_string=false))), function_type=llvm<"ptr (ptr)">, tail_kind=$g.tail_call.tail] %insert, %23, %32
-    %35:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %16, %3
-    %36:state = g.store [align=8] %33, %35, %34
+    > ^exit %28, %29
+  ^bb6(%30:state):
+    %31:llvm<ptr>, %32:state = g.call [argument_attributes=((Attribute(name="nonnull", argument=null, is_string=false))), function_type=llvm<"ptr (ptr)">, tail_kind=$g.tail_call.tail] %insert, %21, %30
+    %33:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %14, %3
+    %34:state = g.store [align=8] %31, %33, %32
     g.br
-    > ^bb5 %36, %16
-  ^exit(%37:state, %38:llvm<ptr>):
+    > ^bb5 %34, %14
+  ^exit(%35:state, %36:llvm<ptr>):
 }

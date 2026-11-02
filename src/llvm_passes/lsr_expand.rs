@@ -834,6 +834,12 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             MinMaxKind::SMin => IcmpPredicate::Slt,
             MinMaxKind::UMin => IcmpPredicate::Ult,
         };
+        let name = match kind {
+            MinMaxKind::SMax => "smax",
+            MinMaxKind::UMax => "umax",
+            MinMaxKind::SMin => "smin",
+            MinMaxKind::UMin => "umin",
+        };
         let mut total = last;
         for &value in values[..values.len() - 1].iter().rev() {
             let at = self.operands(before, &[total, value])?;
@@ -846,7 +852,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
                 })),
                 &[total, value],
                 at,
-                "lsr.minmax",
+                name,
             )?;
             total = self.emit(
                 Opcode::Select,
@@ -854,7 +860,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
                 InstructionData::Select(FastMathFlags::default()),
                 &[compare, total, value],
                 at,
-                "lsr.minmax",
+                name,
             )?;
         }
         Ok(total)
