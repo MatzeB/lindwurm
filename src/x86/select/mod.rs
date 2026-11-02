@@ -20,9 +20,12 @@ use crate::x86::registers::*;
 use std::collections::{HashMap, VecDeque};
 
 mod address;
+mod arithmetic;
 mod constants;
 mod control;
+mod fold;
 mod memory;
+mod rmw;
 mod rules;
 
 /// What a rule makes of a source value or instruction.
@@ -65,6 +68,9 @@ pub struct Selector<'a> {
     /// it is finished, in the order the printer first reaches them.
     slots: Vec<memory::Slot>,
     frame_setup: Option<ValueId>,
+    previous_effect: HashMap<OperationId, Option<OperationId>>,
+    /// The flags of the instruction on memory that computed a value, for its comparisons.
+    pub memory_flags: HashMap<ValueId, ValueId>,
     pub convention: CallingConvention,
     pub entry: BlockId,
     pub exit: BlockId,
@@ -169,6 +175,7 @@ impl<'a> Selector<'a> {
         }
         let mut block_map = HashMap::new();
         block_map.insert(source_entry, entry);
+        let previous_effect = fold::previous_effects(cx, source);
         let protected = if policy.isel_am_protect {
             address::protected_addresses(cx, source)
         } else {
@@ -185,6 +192,8 @@ impl<'a> Selector<'a> {
             alloca_slots: HashMap::new(),
             slots: Vec::new(),
             frame_setup: None,
+            previous_effect,
+            memory_flags: HashMap::new(),
             convention,
             entry,
             exit,

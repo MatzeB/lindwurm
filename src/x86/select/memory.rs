@@ -405,6 +405,9 @@ impl Selector<'_> {
     /// Select a store; the state it makes. Plain integer, pointer and floating-point stores of a
     /// register or an immediate.
     pub(super) fn select_store(&mut self, store: OperationId) -> Result<Selected> {
+        if let Some(found) = self.match_read_modify_write(store)? {
+            return self.select_read_modify_write(found);
+        }
         let GenericProps::Store(props) = matchers::generic(self.cx, store).clone() else {
             return Err("a store without its record".into());
         };

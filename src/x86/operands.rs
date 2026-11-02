@@ -53,6 +53,37 @@ impl CondCode {
     pub fn from_name(name: &str) -> Option<Self> {
         Self::NAMES.iter().find(|(n, _)| *n == name).map(|(_, v)| Self(*v))
     }
+    /// The condition that holds for swapped operands: `a < b` is `b > a` (not the negation).
+    pub fn swapped(self) -> Option<Self> {
+        let swapped = match self.0 {
+            2 => 7,
+            3 => 6,
+            4 => 4,
+            5 => 5,
+            6 => 3,
+            7 => 2,
+            12 => 15,
+            13 => 14,
+            14 => 13,
+            15 => 12,
+            18 => 55,
+            19 => 54,
+            20 => 20,
+            21 => 21,
+            22 => 51,
+            23 => 50,
+            26 => 26,
+            27 => 27,
+            50 => 23,
+            51 => 22,
+            52 => 52,
+            53 => 53,
+            54 => 19,
+            55 => 18,
+            _ => return None,
+        };
+        Some(Self(swapped))
+    }
     pub fn is_negated(self) -> bool {
         self.0 & Self::NEGATED != 0
     }

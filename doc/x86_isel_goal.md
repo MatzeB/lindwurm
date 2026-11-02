@@ -82,3 +82,4 @@ function; the unsupported messages by count are the work list). Per-function res
 | --- | --- | --- |
 | 1 Framework (`src/x86/select/`) | yes | 18 |
 | 2/4 start: address matcher (`address.rs`), frame slots, allocas, globals/GOT, scalar loads and stores, discarded intrinsics (`memory.rs`) | partly | 156 |
+| 3 start: add, sub, neg, LEA, load folding (`fold.rs`, `arithmetic.rs`), read-modify-write (`rmw.rs`) | partly | 193 |
