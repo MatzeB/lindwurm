@@ -48,6 +48,598 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-11-02: default-selection correctness sweep at c73aeac1
+
+**Purpose and setup.** Correctness coverage of the integrated compiler, not
+an attribution or timing study. Branch `codex11_sweep`, measured compiler
+`c73aeac1`; CPU **AMD EPYC-Genoa Processor**, native `znver4` with AVX-512,
+32 visible logical CPUs. Also build and run with `--march haswell`, whose
+IR attributes contain AVX/AVX2 and no AVX-512 features. LLVM 23.1.0 from
+the root flake; LLVM test-suite `4eee8855ad0dcf5683cb11822314401ea7ea1617`.
+No external compilerbench suites, SPEC, CPython, code-size expansion or
+unsuitable inputs. The unchanged standard/default set discovers 126 entries;
+upstream `Shootout/methcall` prevents 1 from producing IR, as before.
+
+Each target uses a fresh independent store under
+`/root/bench_state_codex11_sweep/{native,haswell}`. Commands, from the
+codex11 checkout (`MARCH` is `native`, then `haswell`):
+
+```sh
+.venv/bin/python scripts/bench.py --suite ../llvm-test-suite \
+  --march MARCH -c llpc -c llc -e '' --profiler dynamorio \
+  --profile-summary --summary-top 0 --exact -j 8 \
+  --state /root/bench_state_codex11_sweep/MARCH \
+  --json /root/bench_reports_keep/codex11_sweep/MARCH.json
+```
+
+bench.py executes and applies its own output/reference checks before
+profiling; no checks are disabled. llc is included in the same invocations.
+There are no output mismatches or compiler disagreements, so no ambiguous
+first-configuration reference fallback needs a separate triage run.
+`-e ''` disables perf/application timing. The target invocations overlap;
+compile durations below are fresh-store harness wall-time diagnostics under
+parallel/concurrent load, not isolated compiler speed measurements.
+
+**Failures and reproductions.** These are the complete failures, with no
+backend fixes made:
+
+- Native llpc `Misc/oourafft`: BUILD, after
+  `x86.regalloc.x86_allocate_registers`, block `bb4`, `x.VMOVAPSYrr`, result
+  YMM16 outside `x.vr256`. This is the known high-register verifier issue
+  owned by claude_2. A direct whole-module reproduction also reports YMM19
+  and repeated YMM16 diagnostics. Native llc and both Haswell configurations
+  compile, check and profile this input successfully. Its retained native IR
+  has the exact digest of the earlier-round failing IR. Reproduce from the
+  checkout, without any state directory:
+
+  ```sh
+  .venv/bin/python cg_test.py \
+    /root/bench_reports_keep/codex11_sweep/failure_ir/native/oourafft.ll
+  ```
+
+- `Shootout/methcall`: SETUP for both compilers and both targets. Pinned
+  clang rejects upstream `NthToggle *` passed to `struct Toggle *` at
+  `methcall.c:89` (2 source diagnostics). This predates the measured changes;
+  no backend assembly is produced. Minimal tested reproduction, with a fresh
+  state path (deleted at completion; replace `native` with `haswell` or
+  `llpc` with `llc` for the other matrix cases):
+
+  ```sh
+  .venv/bin/python scripts/bench.py \
+    --state /root/bench_state_codex11_sweep/repro_methcall \
+    --suite ../llvm-test-suite --march native -c llpc --no-run \
+    Shootout/methcall
+  ```
+
+There are **0 WRONG, 0 RUN, 0 TIMEOUT, 0 DYNAMORIO/CALLGRIND** statuses.
+Every successful result has a complete DynamoRIO profile; each sum of
+function instructions equals its benchmark total. No compile deadline was
+hit (harness limit 1800 seconds); output execution uses the harness's normal
+per-workload limits. The longest current native compile is 195.714 seconds,
+versus 205.512 for the same input in the earlier e9ee1f24 round; no native
+successful compile exceeds both twice its retained duration and an extra
+5 seconds. No compile-time blowup is apparent, subject to the concurrency
+caveat. Lint passes. This doc-only task does not modify compiler or test code.
+
+**Historical count comparison.** Retained
+`/root/bench_reports_keep/codex11_combined_round/llvm.json` supplies native
+`919dcbac` (`base`) and `e9ee1f24` (`new`). The selected workload names and
+all published native IR digests match exactly. Use main-executable counts,
+including executed alignment padding and excluding shared-library work;
+REP counts once. Failure exclusions are explicit below. Haswell has no
+retained historical baseline and is not compared against old native code.
+The instruction deltas describe the combined integrated changes, not causal
+attribution to any individual commit and not cycle-performance predictions.
+
+### Sweep outcomes
+
+| Target/config | Successful | Failures | Successful executable instructions |
+|---|---:|---|---:|
+| native/llpc | 124 | SETUP: 1, BUILD: 1 | 1,021,181,416,505 |
+| native/llc | 125 | SETUP: 1 | 998,164,201,288 |
+| haswell/llpc | 125 | SETUP: 1 | 1,106,209,924,899 |
+| haswell/llc | 125 | SETUP: 1 | 1,121,365,838,677 |
+
+Successful-profile totals above have different coverage where a build fails.
+
+### Native history, identical IR and paired successful profiles
+
+| Base → c73aeac1 | Paired workloads | Base instructions | Current instructions | Delta | Delta % |
+|---|---:|---:|---:|---:|---:|
+| `919dcbac` | 124 | 1,023,696,733,823 | 1,021,181,416,505 | -2,515,317,318 | -0.245709% |
+| `e9ee1f24` | 124 | 1,021,263,853,348 | 1,021,181,416,505 | -82,436,843 | -0.008072% |
+
+Excluded from each paired comparison: `919dcbac`: `Shootout/methcall`, `Misc/oourafft`; `e9ee1f24`: `Shootout/methcall`, `Misc/oourafft`.
+
+IR digest mismatches against the retained native round: 0.
+
+### Native functions longer since e9ee1f24
+
+Every positive workload/function delta is listed, including padding and new symbols (absent baseline symbols count as zero). 322 rows; gross positive delta 1,044,858 instructions. Counts cover every function in each paired executable, not just previously identified hot functions.
+
+| Workload | Function | e9ee1f24 | c73aeac1 | Increase |
+|---|---|---:|---:|---:|
+| `Misc-C++/stepanov_v1p2` | `_Z5test0PdS_` | 691,250,049 | 691,500,045 | +249,996 |
+| `BenchmarkGame/spectral-norm` | `eval_AtA_times_u` | 1,221,160,820 | 1,221,240,680 | +79,860 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Is18custom_variable_orIsEEvPT_iS2_PKc` | 1,287,084 | 1,293,079 | +5,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Is19custom_variable_andIsEEvPT_iS2_PKc` | 1,287,071 | 1,293,066 | +5,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Is19custom_variable_xorIsEEvPT_iS2_PKc` | 1,287,071 | 1,293,066 | +5,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1It18custom_variable_orItEEvPT_iS2_PKc` | 1,287,071 | 1,293,066 | +5,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1It19custom_variable_andItEEvPT_iS2_PKc` | 1,287,071 | 1,293,066 | +5,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1It19custom_variable_xorItEEvPT_iS2_PKc` | 1,287,084 | 1,293,079 | +5,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Is27custom_multiple_variable_orIsEEvPT_iS2_S2_S2_S2_PKc` | 1,287,100 | 1,292,096 | +4,996 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Is28custom_multiple_variable_andIsEEvPT_iS2_S2_S2_S2_PKc` | 1,287,100 | 1,292,096 | +4,996 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Is28custom_multiple_variable_xorIsEEvPT_iS2_S2_S2_S2_PKc` | 1,287,100 | 1,292,096 | +4,996 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Is30custom_mixed_multiple_variableIsEEvPT_iS2_S2_S2_S2_PKc` | 1,287,085 | 1,292,081 | +4,996 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4It27custom_multiple_variable_orItEEvPT_iS2_S2_S2_S2_PKc` | 1,287,100 | 1,292,096 | +4,996 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4It28custom_multiple_variable_andItEEvPT_iS2_S2_S2_S2_PKc` | 1,287,100 | 1,292,096 | +4,996 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4It28custom_multiple_variable_xorItEEvPT_iS2_S2_S2_S2_PKc` | 1,287,100 | 1,292,096 | +4,996 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4It30custom_mixed_multiple_variableItEEvPT_iS2_S2_S2_S2_PKc` | 1,287,084 | 1,292,080 | +4,996 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Is24custom_multiply_variableIsEEvPT_iS2_PKc` | 1,286,073 | 1,291,068 | +4,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1It24custom_multiply_variableItEEvPT_iS2_PKc` | 1,286,073 | 1,291,068 | +4,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Is32custom_divide_multiple_variable2IsEEvPT_iS2_S2_S2_S2_PKc` | 1,287,088 | 1,292,083 | +4,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Is33custom_multiply_multiple_variableIsEEvPT_iS2_S2_S2_S2_PKc` | 1,286,085 | 1,291,080 | +4,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4It32custom_divide_multiple_variable2ItEEvPT_iS2_S2_S2_S2_PKc` | 1,287,090 | 1,292,085 | +4,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4It33custom_multiply_multiple_variableItEEvPT_iS2_S2_S2_S2_PKc` | 1,286,098 | 1,291,093 | +4,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z22test_hoisted_variable1Is19custom_add_variableIsEEvPT_iS2_PKc` | 778,072 | 783,067 | +4,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z22test_hoisted_variable1It19custom_add_variableItEEvPT_iS2_PKc` | 778,072 | 783,067 | +4,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Is19custom_add_variableIsEEvPT_iS2_PKc` | 1,287,071 | 1,291,066 | +3,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Is19custom_sub_variableIsEEvPT_iS2_PKc` | 1,287,071 | 1,291,066 | +3,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1It19custom_add_variableItEEvPT_iS2_PKc` | 1,287,071 | 1,291,066 | +3,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1It19custom_sub_variableItEEvPT_iS2_PKc` | 1,287,071 | 1,291,066 | +3,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ia28custom_add_multiple_variableIaEEvPT_iS2_S2_S2_S2_PKc` | 681,078 | 685,073 | +3,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ia28custom_sub_multiple_variableIaEEvPT_iS2_S2_S2_S2_PKc` | 681,078 | 685,073 | +3,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ia34custom_multiply_multiple_variable2IaEEvPT_iS2_S2_S2_S2_PKc` | 681,083 | 685,078 | +3,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ih28custom_add_multiple_variableIhEEvPT_iS2_S2_S2_S2_PKc` | 681,091 | 685,086 | +3,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ih28custom_sub_multiple_variableIhEEvPT_iS2_S2_S2_S2_PKc` | 681,078 | 685,073 | +3,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ih34custom_multiply_multiple_variable2IhEEvPT_iS2_S2_S2_S2_PKc` | 681,083 | 685,078 | +3,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ii32custom_divide_multiple_variable2IiEEvPT_iS2_S2_S2_S2_PKc` | 2,423,084 | 2,427,079 | +3,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ij32custom_divide_multiple_variable2IjEEvPT_iS2_S2_S2_S2_PKc` | 2,423,097 | 2,427,092 | +3,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Il32custom_divide_multiple_variable2IlEEvPT_iS2_S2_S2_S2_PKc` | 4,796,084 | 4,800,079 | +3,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Ia18custom_variable_orIaEEvPT_iS2_PKc` | 681,070 | 685,064 | +3,994 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Ia19custom_add_variableIaEEvPT_iS2_PKc` | 681,083 | 685,077 | +3,994 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Ia19custom_sub_variableIaEEvPT_iS2_PKc` | 681,070 | 685,064 | +3,994 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Ia19custom_variable_andIaEEvPT_iS2_PKc` | 681,070 | 685,064 | +3,994 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Ia19custom_variable_xorIaEEvPT_iS2_PKc` | 681,070 | 685,064 | +3,994 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Ia24custom_multiply_variableIaEEvPT_iS2_PKc` | 2,451,076 | 2,455,070 | +3,994 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Ih18custom_variable_orIhEEvPT_iS2_PKc` | 681,070 | 685,064 | +3,994 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Ih19custom_add_variableIhEEvPT_iS2_PKc` | 681,070 | 685,064 | +3,994 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Ih19custom_sub_variableIhEEvPT_iS2_PKc` | 681,070 | 685,064 | +3,994 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Ih19custom_variable_andIhEEvPT_iS2_PKc` | 681,083 | 685,077 | +3,994 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Ih19custom_variable_xorIhEEvPT_iS2_PKc` | 681,070 | 685,064 | +3,994 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Ih24custom_multiply_variableIhEEvPT_iS2_PKc` | 2,451,076 | 2,455,070 | +3,994 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ia27custom_multiple_variable_orIaEEvPT_iS2_S2_S2_S2_PKc` | 681,100 | 685,094 | +3,994 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ia28custom_multiple_variable_andIaEEvPT_iS2_S2_S2_S2_PKc` | 681,100 | 685,094 | +3,994 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ia28custom_multiple_variable_xorIaEEvPT_iS2_S2_S2_S2_PKc` | 681,100 | 685,094 | +3,994 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ia32custom_divide_multiple_variable2IaEEvPT_iS2_S2_S2_S2_PKc` | 681,102 | 685,096 | +3,994 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ia33custom_multiply_multiple_variableIaEEvPT_iS2_S2_S2_S2_PKc` | 2,451,088 | 2,455,082 | +3,994 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ih27custom_multiple_variable_orIhEEvPT_iS2_S2_S2_S2_PKc` | 681,100 | 685,094 | +3,994 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ih28custom_multiple_variable_andIhEEvPT_iS2_S2_S2_S2_PKc` | 681,100 | 685,094 | +3,994 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ih28custom_multiple_variable_xorIhEEvPT_iS2_S2_S2_S2_PKc` | 681,100 | 685,094 | +3,994 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ih30custom_mixed_multiple_variableIhEEvPT_iS2_S2_S2_S2_PKc` | 681,085 | 685,079 | +3,994 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ih32custom_divide_multiple_variable2IhEEvPT_iS2_S2_S2_S2_PKc` | 681,089 | 685,083 | +3,994 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ih33custom_multiply_multiple_variableIhEEvPT_iS2_S2_S2_S2_PKc` | 2,451,088 | 2,455,082 | +3,994 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ii28custom_add_multiple_variableIiEEvPT_iS2_S2_S2_S2_PKc` | 2,423,077 | 2,426,074 | +2,997 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ii28custom_sub_multiple_variableIiEEvPT_iS2_S2_S2_S2_PKc` | 2,423,077 | 2,426,074 | +2,997 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ij28custom_add_multiple_variableIjEEvPT_iS2_S2_S2_S2_PKc` | 2,423,077 | 2,426,074 | +2,997 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ij28custom_sub_multiple_variableIjEEvPT_iS2_S2_S2_S2_PKc` | 2,423,077 | 2,426,074 | +2,997 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Il28custom_add_multiple_variableIlEEvPT_iS2_S2_S2_S2_PKc` | 4,796,090 | 4,799,087 | +2,997 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Il28custom_sub_multiple_variableIlEEvPT_iS2_S2_S2_S2_PKc` | 4,796,077 | 4,799,074 | +2,997 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Is28custom_add_multiple_variableIsEEvPT_iS2_S2_S2_S2_PKc` | 1,287,078 | 1,290,075 | +2,997 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Is28custom_sub_multiple_variableIsEEvPT_iS2_S2_S2_S2_PKc` | 1,287,091 | 1,290,088 | +2,997 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4It28custom_add_multiple_variableItEEvPT_iS2_S2_S2_S2_PKc` | 1,287,078 | 1,290,075 | +2,997 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4It28custom_sub_multiple_variableItEEvPT_iS2_S2_S2_S2_PKc` | 1,287,078 | 1,290,075 | +2,997 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Im27custom_multiple_variable_orImEEvPT_iS2_S2_S2_S2_PKc` | 4,805,100 | 4,808,096 | +2,996 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Im28custom_multiple_variable_andImEEvPT_iS2_S2_S2_S2_PKc` | 4,805,100 | 4,808,096 | +2,996 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Im28custom_multiple_variable_xorImEEvPT_iS2_S2_S2_S2_PKc` | 4,805,100 | 4,808,096 | +2,996 |
+| `Adobe-C++/loop_unroll` | `_Z26test_do_loop_unroll_factorILi1EiEvPKT0_iPKc` | 3,419,069 | 3,422,064 | +2,995 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi1EiEvPKT0_iPKc` | 3,419,082 | 3,422,077 | +2,995 |
+| `Adobe-C++/loop_unroll` | `_Z28test_goto_loop_unroll_factorILi1EiEvPKT0_iPKc` | 3,419,069 | 3,422,064 | +2,995 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi1EiEvPKT0_iPKc` | 3,419,069 | 3,422,064 | +2,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Ii18custom_variable_orIiEEvPT_iS2_PKc` | 2,423,071 | 2,426,066 | +2,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Ii19custom_variable_andIiEEvPT_iS2_PKc` | 2,423,071 | 2,426,066 | +2,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Ii19custom_variable_xorIiEEvPT_iS2_PKc` | 2,423,071 | 2,426,066 | +2,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Ii24custom_multiply_variableIiEEvPT_iS2_PKc` | 2,422,073 | 2,425,068 | +2,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Ij18custom_variable_orIjEEvPT_iS2_PKc` | 2,423,071 | 2,426,066 | +2,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Ij19custom_variable_andIjEEvPT_iS2_PKc` | 2,423,071 | 2,426,066 | +2,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Ij19custom_variable_xorIjEEvPT_iS2_PKc` | 2,423,071 | 2,426,066 | +2,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Ij24custom_multiply_variableIjEEvPT_iS2_PKc` | 2,422,073 | 2,425,068 | +2,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Il18custom_variable_orIlEEvPT_iS2_PKc` | 4,796,071 | 4,799,066 | +2,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Il19custom_variable_andIlEEvPT_iS2_PKc` | 4,796,084 | 4,799,079 | +2,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Il19custom_variable_xorIlEEvPT_iS2_PKc` | 4,796,071 | 4,799,066 | +2,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Il24custom_multiply_variableIlEEvPT_iS2_PKc` | 4,795,073 | 4,798,068 | +2,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Im24custom_multiply_variableImEEvPT_iS2_PKc` | 4,802,073 | 4,805,068 | +2,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ii33custom_multiply_multiple_variableIiEEvPT_iS2_S2_S2_S2_PKc` | 2,422,085 | 2,425,080 | +2,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ij33custom_multiply_multiple_variableIjEEvPT_iS2_S2_S2_S2_PKc` | 2,422,085 | 2,425,080 | +2,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Il33custom_multiply_multiple_variableIlEEvPT_iS2_S2_S2_S2_PKc` | 4,795,085 | 4,798,080 | +2,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Im32custom_divide_multiple_variable2ImEEvPT_iS2_S2_S2_S2_PKc` | 4,803,084 | 4,806,079 | +2,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Im33custom_multiply_multiple_variableImEEvPT_iS2_S2_S2_S2_PKc` | 4,802,085 | 4,805,080 | +2,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z22test_hoisted_variable1Ii19custom_add_variableIiEEvPT_iS2_PKc` | 1,419,072 | 1,422,067 | +2,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z22test_hoisted_variable1Ij19custom_add_variableIjEEvPT_iS2_PKc` | 1,419,072 | 1,422,067 | +2,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z22test_hoisted_variable1Il19custom_add_variableIlEEvPT_iS2_PKc` | 2,792,073 | 2,795,068 | +2,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z22test_hoisted_variable1Im19custom_add_variableImEEvPT_iS2_PKc` | 2,799,073 | 2,802,068 | +2,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Is34custom_multiply_multiple_variable2IsEEvPT_iS2_S2_S2_S2_PKc` | 1,287,085 | 1,290,079 | +2,994 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4It34custom_multiply_multiple_variable2ItEEvPT_iS2_S2_S2_S2_PKc` | 1,287,085 | 1,290,079 | +2,994 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z22test_hoisted_variable1Ia19custom_add_variableIaEEvPT_iS2_PKc` | 424,071 | 427,065 | +2,994 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z22test_hoisted_variable1Ih19custom_add_variableIhEEvPT_iS2_PKc` | 424,071 | 427,065 | +2,994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIs18custom_constant_orIsEEvPT_iPKc` | 641,069 | 643,564 | +2,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIs19custom_constant_andIsEEvPT_iPKc` | 641,081 | 643,576 | +2,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIs19custom_constant_xorIsEEvPT_iPKc` | 641,068 | 643,563 | +2,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIs22custom_constant_divideIsEEvPT_iPKc` | 1,634,568 | 1,637,063 | +2,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIs24custom_constant_multiplyIsEEvPT_iPKc` | 640,568 | 643,063 | +2,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIs27custom_multiple_constant_orIsEEvPT_iPKc` | 641,069 | 643,564 | +2,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIs28custom_multiple_constant_andIsEEvPT_iPKc` | 641,068 | 643,563 | +2,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIs28custom_multiple_constant_xorIsEEvPT_iPKc` | 641,068 | 643,563 | +2,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIs30custom_multiple_constant_mixedIsEEvPT_iPKc` | 387,568 | 390,063 | +2,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIs31custom_multiple_constant_divideIsEEvPT_iPKc` | 1,885,568 | 1,888,063 | +2,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIs33custom_multiple_constant_multiplyIsEEvPT_iPKc` | 640,568 | 643,063 | +2,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIt18custom_constant_orItEEvPT_iPKc` | 641,069 | 643,564 | +2,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIt19custom_constant_andItEEvPT_iPKc` | 641,068 | 643,563 | +2,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIt19custom_constant_xorItEEvPT_iPKc` | 641,068 | 643,563 | +2,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIt22custom_constant_divideItEEvPT_iPKc` | 1,133,068 | 1,135,563 | +2,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIt24custom_constant_multiplyItEEvPT_iPKc` | 640,568 | 643,063 | +2,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIt27custom_multiple_constant_orItEEvPT_iPKc` | 641,069 | 643,564 | +2,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIt28custom_multiple_constant_andItEEvPT_iPKc` | 641,068 | 643,563 | +2,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIt28custom_multiple_constant_xorItEEvPT_iPKc` | 641,068 | 643,563 | +2,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIt30custom_multiple_constant_mixedItEEvPT_iPKc` | 387,568 | 390,063 | +2,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIt31custom_multiple_constant_divideItEEvPT_iPKc` | 1,133,068 | 1,135,563 | +2,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIt33custom_multiple_constant_multiplyItEEvPT_iPKc` | 640,568 | 643,063 | +2,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIa30custom_multiple_constant_mixedIaEEvPT_iPKc` | 210,567 | 213,061 | +2,494 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIh22custom_constant_divideIhEEvPT_iPKc` | 1,211,067 | 1,213,561 | +2,494 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIh30custom_multiple_constant_mixedIhEEvPT_iPKc` | 210,567 | 213,061 | +2,494 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIh31custom_multiple_constant_divideIhEEvPT_iPKc` | 1,211,067 | 1,213,561 | +2,494 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi5EiEvPKT0_iPKc` | 16,595,119 | 16,597,119 | +2,000 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi5EiEvPKT0_iPKc` | 16,595,119 | 16,597,119 | +2,000 |
+| `Adobe-C++/loop_unroll` | `_Z26test_do_loop_unroll_factorILi12EiEvPKT0_iPKc` | 10,029,121 | 10,031,119 | +1,998 |
+| `Adobe-C++/loop_unroll` | `_Z26test_do_loop_unroll_factorILi15EiEvPKT0_iPKc` | 10,055,121 | 10,057,119 | +1,998 |
+| `Adobe-C++/loop_unroll` | `_Z28test_goto_loop_unroll_factorILi12EiEvPKT0_iPKc` | 10,029,121 | 10,031,119 | +1,998 |
+| `Adobe-C++/loop_unroll` | `_Z28test_goto_loop_unroll_factorILi15EiEvPKT0_iPKc` | 10,055,134 | 10,057,132 | +1,998 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ii27custom_multiple_variable_orIiEEvPT_iS2_S2_S2_S2_PKc` | 2,426,100 | 2,428,096 | +1,996 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ii28custom_multiple_variable_andIiEEvPT_iS2_S2_S2_S2_PKc` | 2,426,100 | 2,428,096 | +1,996 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ii28custom_multiple_variable_xorIiEEvPT_iS2_S2_S2_S2_PKc` | 2,426,100 | 2,428,096 | +1,996 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ij27custom_multiple_variable_orIjEEvPT_iS2_S2_S2_S2_PKc` | 2,426,100 | 2,428,096 | +1,996 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ij28custom_multiple_variable_andIjEEvPT_iS2_S2_S2_S2_PKc` | 2,426,100 | 2,428,096 | +1,996 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ij28custom_multiple_variable_xorIjEEvPT_iS2_S2_S2_S2_PKc` | 2,426,100 | 2,428,096 | +1,996 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Il27custom_multiple_variable_orIlEEvPT_iS2_S2_S2_S2_PKc` | 4,799,100 | 4,801,096 | +1,996 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Il28custom_multiple_variable_andIlEEvPT_iS2_S2_S2_S2_PKc` | 4,799,100 | 4,801,096 | +1,996 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Il28custom_multiple_variable_xorIlEEvPT_iS2_S2_S2_S2_PKc` | 4,799,100 | 4,801,096 | +1,996 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIm18custom_constant_orImEEvPT_iPKc` | 2,399,569 | 2,401,564 | +1,995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIm19custom_constant_andImEEvPT_iPKc` | 2,399,581 | 2,401,576 | +1,995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIm19custom_constant_xorImEEvPT_iPKc` | 2,399,568 | 2,401,563 | +1,995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIm22custom_constant_divideImEEvPT_iPKc` | 18,400,568 | 18,402,563 | +1,995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIm27custom_multiple_constant_orImEEvPT_iPKc` | 2,399,569 | 2,401,564 | +1,995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIm28custom_multiple_constant_andImEEvPT_iPKc` | 2,399,568 | 2,401,563 | +1,995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIm28custom_multiple_constant_xorImEEvPT_iPKc` | 2,399,568 | 2,401,563 | +1,995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIm31custom_multiple_constant_divideImEEvPT_iPKc` | 18,400,568 | 18,402,563 | +1,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1If19custom_add_variableIfEEvPT_iS2_PKc` | 19,033,060 | 19,035,055 | +1,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1If24custom_multiply_variableIfEEvPT_iS2_PKc` | 19,033,060 | 19,035,055 | +1,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Ii19custom_add_variableIiEEvPT_iS2_PKc` | 2,423,071 | 2,425,066 | +1,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Ii19custom_sub_variableIiEEvPT_iS2_PKc` | 2,423,071 | 2,425,066 | +1,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Ij19custom_add_variableIjEEvPT_iS2_PKc` | 2,423,084 | 2,425,079 | +1,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Ij19custom_sub_variableIjEEvPT_iS2_PKc` | 2,423,071 | 2,425,066 | +1,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Il19custom_add_variableIlEEvPT_iS2_PKc` | 4,796,071 | 4,798,066 | +1,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Il19custom_sub_variableIlEEvPT_iS2_PKc` | 4,796,071 | 4,798,066 | +1,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Im18custom_variable_orImEEvPT_iS2_PKc` | 4,804,084 | 4,806,079 | +1,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Im19custom_variable_andImEEvPT_iS2_PKc` | 4,804,071 | 4,806,066 | +1,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Im19custom_variable_xorImEEvPT_iS2_PKc` | 4,804,071 | 4,806,066 | +1,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Id28custom_add_multiple_variableIdEEvPT_iS2_S2_S2_S2_PKc` | 43,036,063 | 43,038,058 | +1,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Id28custom_sub_multiple_variableIdEEvPT_iS2_S2_S2_S2_PKc` | 51,037,076 | 51,039,071 | +1,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Id31custom_divide_multiple_variableIdEEvPT_iS2_S2_S2_S2_PKc` | 51,037,063 | 51,039,058 | +1,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Id33custom_multiply_multiple_variableIdEEvPT_iS2_S2_S2_S2_PKc` | 43,036,063 | 43,038,058 | +1,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4If30custom_mixed_multiple_variableIfEEvPT_iS2_S2_S2_S2_PKc` | 27,036,065 | 27,038,060 | +1,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4If32custom_divide_multiple_variable2IfEEvPT_iS2_S2_S2_S2_PKc` | 19,033,066 | 19,035,061 | +1,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4If34custom_multiply_multiple_variable2IfEEvPT_iS2_S2_S2_S2_PKc` | 27,035,065 | 27,037,060 | +1,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z22test_hoisted_variable1Id19custom_add_variableIdEEvPT_iS2_PKc` | 11,029,061 | 11,031,056 | +1,995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z22test_hoisted_variable1If19custom_add_variableIfEEvPT_iS2_PKc` | 11,036,061 | 11,038,056 | +1,995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIa18custom_constant_orIaEEvPT_iPKc` | 338,568 | 340,562 | +1,994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIa19custom_constant_andIaEEvPT_iPKc` | 338,567 | 340,561 | +1,994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIa19custom_constant_xorIaEEvPT_iPKc` | 338,580 | 340,574 | +1,994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIa22custom_constant_divideIaEEvPT_iPKc` | 2,212,067 | 2,214,061 | +1,994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIa27custom_multiple_constant_orIaEEvPT_iPKc` | 336,568 | 338,562 | +1,994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIa28custom_multiple_constant_andIaEEvPT_iPKc` | 338,567 | 340,561 | +1,994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIa28custom_multiple_constant_xorIaEEvPT_iPKc` | 338,567 | 340,561 | +1,994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIa31custom_multiple_constant_divideIaEEvPT_iPKc` | 2,463,067 | 2,465,061 | +1,994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIh18custom_constant_orIhEEvPT_iPKc` | 338,581 | 340,575 | +1,994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIh19custom_constant_andIhEEvPT_iPKc` | 338,567 | 340,561 | +1,994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIh19custom_constant_xorIhEEvPT_iPKc` | 338,567 | 340,561 | +1,994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIh27custom_multiple_constant_orIhEEvPT_iPKc` | 336,568 | 338,562 | +1,994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIh28custom_multiple_constant_andIhEEvPT_iPKc` | 338,567 | 340,561 | +1,994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIh28custom_multiple_constant_xorIhEEvPT_iPKc` | 338,567 | 340,561 | +1,994 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ii34custom_multiply_multiple_variable2IiEEvPT_iS2_S2_S2_S2_PKc` | 2,423,085 | 2,425,079 | +1,994 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ij34custom_multiply_multiple_variable2IjEEvPT_iS2_S2_S2_S2_PKc` | 2,423,085 | 2,425,079 | +1,994 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Il34custom_multiply_multiple_variable2IlEEvPT_iS2_S2_S2_S2_PKc` | 4,796,085 | 4,798,079 | +1,994 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Im34custom_multiply_multiple_variable2ImEEvPT_iS2_S2_S2_S2_PKc` | 4,803,085 | 4,805,079 | +1,994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIi18custom_constant_orIiEEvPT_iPKc` | 1,210,069 | 1,211,564 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIi19custom_constant_andIiEEvPT_iPKc` | 1,210,068 | 1,211,563 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIi19custom_constant_xorIiEEvPT_iPKc` | 1,210,068 | 1,211,563 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIi22custom_constant_divideIiEEvPT_iPKc` | 5,212,581 | 5,214,076 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIi24custom_constant_multiplyIiEEvPT_iPKc` | 1,209,568 | 1,211,063 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIi27custom_multiple_constant_orIiEEvPT_iPKc` | 1,210,069 | 1,211,564 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIi28custom_multiple_constant_andIiEEvPT_iPKc` | 1,210,068 | 1,211,563 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIi28custom_multiple_constant_xorIiEEvPT_iPKc` | 1,210,068 | 1,211,563 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIi30custom_multiple_constant_mixedIiEEvPT_iPKc` | 708,568 | 710,063 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIi31custom_multiple_constant_divideIiEEvPT_iPKc` | 5,713,568 | 5,715,063 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIi33custom_multiple_constant_multiplyIiEEvPT_iPKc` | 1,209,568 | 1,211,063 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIj18custom_constant_orIjEEvPT_iPKc` | 1,210,069 | 1,211,564 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIj19custom_constant_andIjEEvPT_iPKc` | 1,210,068 | 1,211,563 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIj19custom_constant_xorIjEEvPT_iPKc` | 1,210,081 | 1,211,576 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIj22custom_constant_divideIjEEvPT_iPKc` | 4,211,568 | 4,213,063 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIj24custom_constant_multiplyIjEEvPT_iPKc` | 1,209,568 | 1,211,063 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIj27custom_multiple_constant_orIjEEvPT_iPKc` | 1,210,069 | 1,211,564 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIj28custom_multiple_constant_andIjEEvPT_iPKc` | 1,210,068 | 1,211,563 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIj28custom_multiple_constant_xorIjEEvPT_iPKc` | 1,210,068 | 1,211,563 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIj30custom_multiple_constant_mixedIjEEvPT_iPKc` | 708,568 | 710,063 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIj31custom_multiple_constant_divideIjEEvPT_iPKc` | 4,211,568 | 4,213,063 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIj33custom_multiple_constant_multiplyIjEEvPT_iPKc` | 1,209,581 | 1,211,076 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIl18custom_constant_orIlEEvPT_iPKc` | 2,396,582 | 2,398,077 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIl19custom_constant_andIlEEvPT_iPKc` | 2,396,568 | 2,398,063 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIl19custom_constant_xorIlEEvPT_iPKc` | 2,396,568 | 2,398,063 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIl24custom_constant_multiplyIlEEvPT_iPKc` | 2,396,068 | 2,397,563 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIl27custom_multiple_constant_orIlEEvPT_iPKc` | 2,396,569 | 2,398,064 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIl28custom_multiple_constant_andIlEEvPT_iPKc` | 2,396,568 | 2,398,063 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIl28custom_multiple_constant_xorIlEEvPT_iPKc` | 2,396,568 | 2,398,063 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIl30custom_multiple_constant_mixedIlEEvPT_iPKc` | 1,395,068 | 1,396,563 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIl33custom_multiple_constant_multiplyIlEEvPT_iPKc` | 2,396,068 | 2,397,563 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIm19custom_constant_addImEEvPT_iPKc` | 2,399,568 | 2,401,063 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIm19custom_constant_subImEEvPT_iPKc` | 2,399,568 | 2,401,063 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIm24custom_constant_multiplyImEEvPT_iPKc` | 2,399,068 | 2,400,563 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIm28custom_multiple_constant_addImEEvPT_iPKc` | 2,399,581 | 2,401,076 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIm28custom_multiple_constant_subImEEvPT_iPKc` | 2,399,568 | 2,401,063 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIm30custom_multiple_constant_mixedImEEvPT_iPKc` | 1,399,068 | 1,400,563 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIm32custom_multiple_constant_divide2ImEEvPT_iPKc` | 2,399,568 | 2,401,063 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIm33custom_multiple_constant_multiplyImEEvPT_iPKc` | 2,399,068 | 2,400,563 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIm34custom_multiple_constant_multiply2ImEEvPT_iPKc` | 2,399,568 | 2,401,063 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIs19custom_constant_addIsEEvPT_iPKc` | 641,068 | 642,563 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIs19custom_constant_subIsEEvPT_iPKc` | 641,068 | 642,563 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIs28custom_multiple_constant_addIsEEvPT_iPKc` | 641,081 | 642,576 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIs28custom_multiple_constant_subIsEEvPT_iPKc` | 641,068 | 642,563 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIs32custom_multiple_constant_divide2IsEEvPT_iPKc` | 641,068 | 642,563 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIs34custom_multiple_constant_multiply2IsEEvPT_iPKc` | 641,068 | 642,563 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIt19custom_constant_addItEEvPT_iPKc` | 641,068 | 642,563 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIt19custom_constant_subItEEvPT_iPKc` | 641,068 | 642,563 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIt28custom_multiple_constant_addItEEvPT_iPKc` | 641,068 | 642,563 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIt28custom_multiple_constant_subItEEvPT_iPKc` | 641,068 | 642,563 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIt32custom_multiple_constant_divide2ItEEvPT_iPKc` | 641,081 | 642,576 | +1,495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIt34custom_multiple_constant_multiply2ItEEvPT_iPKc` | 641,068 | 642,563 | +1,495 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi31EiEvPKT0_iPKc` | 10,013,141 | 10,014,141 | +1,000 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi31EiEvPKT0_iPKc` | 10,013,128 | 10,014,128 | +1,000 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Ia22custom_divide_variableIaEEvPT_iS2_PKc` | 35,021,062 | 35,022,060 | +998 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Ii22custom_divide_variableIiEEvPT_iS2_PKc` | 35,020,073 | 35,021,071 | +998 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Ij22custom_divide_variableIjEEvPT_iS2_PKc` | 35,020,060 | 35,021,058 | +998 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Im28custom_add_multiple_variableImEEvPT_iS2_S2_S2_S2_PKc` | 4,804,077 | 4,805,074 | +997 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Im28custom_sub_multiple_variableImEEvPT_iS2_S2_S2_S2_PKc` | 4,804,090 | 4,805,087 | +997 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantId31custom_multiple_constant_divideIdEEvPT_iPKc` | 21,518,059 | 21,519,054 | +995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIf30custom_multiple_constant_mixedIfEEvPT_iPKc` | 13,518,059 | 13,519,054 | +995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIf31custom_multiple_constant_divideIfEEvPT_iPKc` | 21,520,559 | 21,521,554 | +995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIi19custom_constant_addIiEEvPT_iPKc` | 1,210,068 | 1,211,063 | +995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIi19custom_constant_subIiEEvPT_iPKc` | 1,210,068 | 1,211,063 | +995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIi28custom_multiple_constant_addIiEEvPT_iPKc` | 1,210,068 | 1,211,063 | +995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIi28custom_multiple_constant_subIiEEvPT_iPKc` | 1,210,068 | 1,211,063 | +995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIi32custom_multiple_constant_divide2IiEEvPT_iPKc` | 1,210,068 | 1,211,063 | +995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIi34custom_multiple_constant_multiply2IiEEvPT_iPKc` | 1,210,068 | 1,211,063 | +995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIj19custom_constant_addIjEEvPT_iPKc` | 1,210,068 | 1,211,063 | +995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIj19custom_constant_subIjEEvPT_iPKc` | 1,210,068 | 1,211,063 | +995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIj28custom_multiple_constant_addIjEEvPT_iPKc` | 1,210,068 | 1,211,063 | +995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIj28custom_multiple_constant_subIjEEvPT_iPKc` | 1,210,068 | 1,211,063 | +995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIj32custom_multiple_constant_divide2IjEEvPT_iPKc` | 1,210,068 | 1,211,063 | +995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIj34custom_multiple_constant_multiply2IjEEvPT_iPKc` | 1,210,068 | 1,211,063 | +995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIl19custom_constant_addIlEEvPT_iPKc` | 2,396,568 | 2,397,563 | +995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIl19custom_constant_subIlEEvPT_iPKc` | 2,396,568 | 2,397,563 | +995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIl22custom_constant_divideIlEEvPT_iPKc` | 30,398,568 | 30,399,563 | +995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIl28custom_multiple_constant_addIlEEvPT_iPKc` | 2,396,568 | 2,397,563 | +995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIl28custom_multiple_constant_subIlEEvPT_iPKc` | 2,396,581 | 2,397,576 | +995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIl31custom_multiple_constant_divideIlEEvPT_iPKc` | 38,399,068 | 38,400,063 | +995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIl32custom_multiple_constant_divide2IlEEvPT_iPKc` | 2,396,568 | 2,397,563 | +995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIl34custom_multiple_constant_multiply2IlEEvPT_iPKc` | 2,396,568 | 2,397,563 | +995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Id19custom_sub_variableIdEEvPT_iS2_PKc` | 27,028,060 | 27,029,055 | +995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Id22custom_divide_variableIdEEvPT_iS2_PKc` | 27,028,060 | 27,029,055 | +995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1If19custom_sub_variableIfEEvPT_iS2_PKc` | 27,033,060 | 27,034,055 | +995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1If22custom_divide_variableIfEEvPT_iS2_PKc` | 27,033,060 | 27,034,055 | +995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Im19custom_add_variableImEEvPT_iS2_PKc` | 4,804,071 | 4,805,066 | +995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable1Im19custom_sub_variableImEEvPT_iS2_PKc` | 4,804,071 | 4,805,066 | +995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ii30custom_mixed_multiple_variableIiEEvPT_iS2_S2_S2_S2_PKc` | 3,427,084 | 3,428,079 | +995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Ij30custom_mixed_multiple_variableIjEEvPT_iS2_S2_S2_S2_PKc` | 3,427,084 | 3,428,079 | +995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Il30custom_mixed_multiple_variableIlEEvPT_iS2_S2_S2_S2_PKc` | 6,800,084 | 6,801,079 | +995 |
+| `Adobe-C++/simple_types_loop_invariant` | `_Z14test_variable4Im30custom_mixed_multiple_variableImEEvPT_iS2_S2_S2_S2_PKc` | 6,808,084 | 6,809,079 | +995 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIa19custom_constant_addIaEEvPT_iPKc` | 338,567 | 339,561 | +994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIa19custom_constant_subIaEEvPT_iPKc` | 338,567 | 339,561 | +994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIa24custom_constant_multiplyIaEEvPT_iPKc` | 1,223,073 | 1,224,067 | +994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIa28custom_multiple_constant_addIaEEvPT_iPKc` | 338,567 | 339,561 | +994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIa28custom_multiple_constant_subIaEEvPT_iPKc` | 338,567 | 339,561 | +994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIa32custom_multiple_constant_divide2IaEEvPT_iPKc` | 338,567 | 339,561 | +994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIa33custom_multiple_constant_multiplyIaEEvPT_iPKc` | 1,223,086 | 1,224,080 | +994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIa34custom_multiple_constant_multiply2IaEEvPT_iPKc` | 338,067 | 339,061 | +994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIh19custom_constant_addIhEEvPT_iPKc` | 338,567 | 339,561 | +994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIh19custom_constant_subIhEEvPT_iPKc` | 338,567 | 339,561 | +994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIh24custom_constant_multiplyIhEEvPT_iPKc` | 1,223,073 | 1,224,067 | +994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIh28custom_multiple_constant_addIhEEvPT_iPKc` | 338,567 | 339,561 | +994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIh28custom_multiple_constant_subIhEEvPT_iPKc` | 338,580 | 339,574 | +994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIh32custom_multiple_constant_divide2IhEEvPT_iPKc` | 338,567 | 339,561 | +994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIh33custom_multiple_constant_multiplyIhEEvPT_iPKc` | 1,223,073 | 1,224,067 | +994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIh34custom_multiple_constant_multiply2IhEEvPT_iPKc` | 338,067 | 339,061 | +994 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantId19custom_constant_addIdEEvPT_iPKc` | 9,513,559 | 9,514,054 | +495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantId19custom_constant_subIdEEvPT_iPKc` | 9,513,559 | 9,514,054 | +495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantId22custom_constant_divideIdEEvPT_iPKc` | 13,514,059 | 13,514,554 | +495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantId24custom_constant_multiplyIdEEvPT_iPKc` | 9,513,559 | 9,514,054 | +495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantId30custom_multiple_constant_mixedIdEEvPT_iPKc` | 13,515,059 | 13,515,554 | +495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantId32custom_multiple_constant_divide2IdEEvPT_iPKc` | 9,513,559 | 9,514,054 | +495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantId34custom_multiple_constant_multiply2IdEEvPT_iPKc` | 9,513,559 | 9,514,054 | +495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIf22custom_constant_divideIfEEvPT_iPKc` | 13,516,559 | 13,517,054 | +495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIf28custom_multiple_constant_addIfEEvPT_iPKc` | 21,521,059 | 21,521,554 | +495 |
+| `Adobe-C++/simple_types_constant_folding` | `_Z13test_constantIf28custom_multiple_constant_subIfEEvPT_iPKc` | 21,521,059 | 21,521,554 | +495 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi17EdEvPKT0_iPKc` | 7,315,331 | 7,315,581 | +250 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi19EdEvPKT0_iPKc` | 8,011,083 | 8,011,333 | +250 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi26EdEvPKT0_iPKc` | 7,336,581 | 7,336,831 | +250 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi17EdEvPKT0_iPKc` | 7,315,331 | 7,315,581 | +250 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi19EdEvPKT0_iPKc` | 8,011,083 | 8,011,333 | +250 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi26EdEvPKT0_iPKc` | 7,336,581 | 7,336,831 | +250 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi3EiEvPKT0_iPKc` | 14,167,120 | 14,167,123 | +3 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi3EiEvPKT0_iPKc` | 14,167,120 | 14,167,123 | +3 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi10EiEvPKT0_iPKc` | 11,023,126 | 11,023,127 | +1 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi18EiEvPKT0_iPKc` | 10,011,125 | 10,011,126 | +1 |
+| `Adobe-C++/loop_unroll` | `_Z27test_for_loop_unroll_factorILi6EiEvPKT0_iPKc` | 17,667,122 | 17,667,123 | +1 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi10EiEvPKT0_iPKc` | 11,023,126 | 11,023,127 | +1 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi18EiEvPKT0_iPKc` | 10,011,125 | 10,011,126 | +1 |
+| `Adobe-C++/loop_unroll` | `_Z29test_while_loop_unroll_factorILi6EiEvPKT0_iPKc` | 17,667,122 | 17,667,123 | +1 |
+
+### Native program totals since e9ee1f24
+
+| Workload | e9ee1f24 | c73aeac1 | Delta |
+|---|---:|---:|---:|
+| `Adobe-C++/simple_types_loop_invariant` | 2,069,270,545 | 2,069,713,761 | +443,216 |
+| `Misc-C++/stepanov_v1p2` | 24,730,252,900 | 24,730,502,888 | +249,988 |
+| `Adobe-C++/simple_types_constant_folding` | 1,108,315,395 | 1,108,545,571 | +230,176 |
+| `BenchmarkGame/spectral-norm` | 1,221,168,489 | 1,221,248,349 | +79,860 |
+| `Adobe-C++/functionobjects` | 6,315,058,651 | 6,315,058,651 | +0 |
+| `BenchmarkGame/Large/fasta` | 865,901,184 | 865,901,184 | +0 |
+| `BenchmarkGame/fannkuch` | 8,612,111,563 | 8,612,111,563 | +0 |
+| `BenchmarkGame/n-body` | 2,060,000,477 | 2,060,000,477 | +0 |
+| `BenchmarkGame/nsieve-bits` | 2,522,039,080 | 2,522,039,080 | +0 |
+| `BenchmarkGame/partialsums` | 127,500,167 | 127,500,167 | +0 |
+| `BenchmarkGame/puzzle` | 336,219,775 | 336,219,775 | +0 |
+| `BenchmarkGame/recursive` | 3,715,624,838 | 3,715,624,838 | +0 |
+| `CoyoteBench/almabench` | 4,845,742,867 | 4,845,742,867 | +0 |
+| `CoyoteBench/huffbench` | 69,004,532,020 | 69,004,532,020 | +0 |
+| `CoyoteBench/lpbench` | 2,510,115,781 | 2,510,115,781 | +0 |
+| `Dhrystone/dry` | 1,040,000,103 | 1,040,000,103 | +0 |
+| `Dhrystone/fldry` | 1,240,000,118 | 1,240,000,118 | +0 |
+| `McGill/chomp` | 1,220,497,356 | 1,220,497,356 | +0 |
+| `McGill/misr` | 396,100,251 | 396,100,251 | +0 |
+| `McGill/queens` | 4,339,337,522 | 4,339,337,522 | +0 |
+| `Misc-C++-EH/spirit` | 13,890,987,533 | 13,890,987,533 | +0 |
+| `Misc-C++/Large/ray` | 9,075,095,336 | 9,075,095,336 | +0 |
+| `Misc-C++/Large/sphereflake` | 11,936,710,091 | 11,936,710,091 | +0 |
+| `Misc-C++/bigfib` | 481,452,784 | 481,452,784 | +0 |
+| `Misc-C++/bigfib@th_75000` | 1,070,492,209 | 1,070,492,209 | +0 |
+| `Misc-C++/mandel-text` | 3,266,716,949 | 3,266,716,949 | +0 |
+| `Misc-C++/oopack_v1p8` | 265,147,335 | 265,147,335 | +0 |
+| `Misc-C++/stepanov_container` | 3,189,699,861 | 3,189,699,861 | +0 |
+| `Misc/dt` | 208,440,437 | 208,440,437 | +0 |
+| `Misc/evalloop` | 3,224,301,642 | 3,224,301,642 | +0 |
+| `Misc/fbench` | 1,037,000,330 | 1,037,000,330 | +0 |
+| `Misc/ffbench` | 1,455,870,524 | 1,455,870,524 | +0 |
+| `Misc/flops-1` | 3,526,785,835 | 3,526,785,835 | +0 |
+| `Misc/flops-2` | 839,062,630 | 839,062,630 | +0 |
+| `Misc/flops-3` | 3,526,785,840 | 3,526,785,840 | +0 |
+| `Misc/flops-4` | 1,909,722,358 | 1,909,722,358 | +0 |
+| `Misc/flops-5` | 3,385,416,793 | 3,385,416,793 | +0 |
+| `Misc/flops-6` | 3,229,166,796 | 3,229,166,796 | +0 |
+| `Misc/flops-7` | 2,291,666,776 | 2,291,666,776 | +0 |
+| `Misc/flops-8` | 3,385,416,796 | 3,385,416,796 | +0 |
+| `Misc/himenobmtxpa` | 1,497,116,972 | 1,497,116,972 | +0 |
+| `Misc/mandel` | 925,045,086 | 925,045,086 | +0 |
+| `Misc/mandel-2` | 2,352,762,758 | 2,352,762,758 | +0 |
+| `Misc/matmul_f64_4x4` | 2,600,000,162 | 2,600,000,162 | +0 |
+| `Misc/perlin` | 6,767,981,741 | 6,767,981,741 | +0 |
+| `Misc/pi` | 744,000,105 | 744,000,105 | +0 |
+| `Misc/revertBits` | 376,963,208 | 376,963,208 | +0 |
+| `Misc/richards_benchmark` | 3,890,437,715 | 3,890,437,715 | +0 |
+| `Misc/salsa20` | 45,756,777,777 | 45,756,777,777 | +0 |
+| `Misc/whetstone` | 521,091,059 | 521,091,059 | +0 |
+| `Polybench/datamining/correlation/correlation` | 4,384,439,602 | 4,384,439,602 | +0 |
+| `Polybench/datamining/covariance/covariance` | 1,599,872 | 1,599,872 | +0 |
+| `Polybench/linear-algebra/blas/gemver/gemver` | 51,098,420 | 51,098,420 | +0 |
+| `Polybench/linear-algebra/blas/gesummv/gesummv` | 116,163 | 116,163 | +0 |
+| `Polybench/linear-algebra/blas/symm/symm` | 1,456,161 | 1,456,161 | +0 |
+| `Polybench/linear-algebra/blas/syr2k/syr2k` | 5,601,460,960 | 5,601,460,960 | +0 |
+| `Polybench/linear-algebra/blas/syrk/syrk` | 2,455,123,146 | 2,455,123,146 | +0 |
+| `Polybench/linear-algebra/blas/trmm/trmm` | 2,788,545,581 | 2,788,545,581 | +0 |
+| `Polybench/linear-algebra/kernels/atax/atax` | 30,715,732 | 30,715,732 | +0 |
+| `Polybench/linear-algebra/kernels/bicg/bicg` | 45,795,310 | 45,795,310 | +0 |
+| `Polybench/linear-algebra/kernels/doitgen/doitgen` | 4,353,499,756 | 4,353,499,756 | +0 |
+| `Polybench/linear-algebra/kernels/mvt/mvt` | 72,406,959 | 72,406,959 | +0 |
+| `Polybench/linear-algebra/solvers/cholesky/cholesky` | 23,311,563,519 | 23,311,563,519 | +0 |
+| `Polybench/linear-algebra/solvers/durbin/durbin` | 23,980,536 | 23,980,536 | +0 |
+| `Polybench/linear-algebra/solvers/lu/lu` | 47,152,514,677 | 47,152,514,677 | +0 |
+| `Polybench/linear-algebra/solvers/ludcmp/ludcmp` | 41,758,493,292 | 41,758,493,292 | +0 |
+| `Polybench/linear-algebra/solvers/trisolv/trisolv` | 13,454,506 | 13,454,506 | +0 |
+| `Polybench/medley/deriche/deriche` | 800,437,384 | 800,437,384 | +0 |
+| `Polybench/medley/floyd-warshall/floyd-warshall` | 277,074,907,352 | 277,074,907,352 | +0 |
+| `Polybench/medley/nussinov/nussinov` | 29,317,634,261 | 29,317,634,261 | +0 |
+| `Polybench/stencils/adi/adi` | 19,977,619,195 | 19,977,619,195 | +0 |
+| `Polybench/stencils/fdtd-2d/fdtd-2d` | 5,513,099,368 | 5,513,099,368 | +0 |
+| `Polybench/stencils/heat-3d/heat-3d` | 7,587,799,802 | 7,587,799,802 | +0 |
+| `Polybench/stencils/jacobi-1d/jacobi-1d` | 5,301,488 | 5,301,488 | +0 |
+| `Polybench/stencils/jacobi-2d/jacobi-2d` | 6,220,644,339 | 6,220,644,339 | +0 |
+| `Polybench/stencils/seidel-2d/seidel-2d` | 53,376,075,164 | 53,376,075,164 | +0 |
+| `Shootout-C++/EH/except` | 3,700,135 | 3,700,135 | +0 |
+| `Shootout-C++/ackermann` | 5,725,247,342 | 5,725,247,342 | +0 |
+| `Shootout-C++/ary` | 2,672,070 | 2,672,070 | +0 |
+| `Shootout-C++/ary2` | 80,606,467 | 80,606,467 | +0 |
+| `Shootout-C++/fibo` | 9,693,230,379 | 9,693,230,379 | +0 |
+| `Shootout-C++/hash` | 394,636,388 | 394,636,388 | +0 |
+| `Shootout-C++/hash2` | 5,441,653,211 | 5,441,653,211 | +0 |
+| `Shootout-C++/heapsort` | 3,403,516,939 | 3,403,516,939 | +0 |
+| `Shootout-C++/lists` | 3,060,300,116 | 3,060,300,116 | +0 |
+| `Shootout-C++/matrix` | 2,782,003,174 | 2,782,003,174 | +0 |
+| `Shootout-C++/methcall` | 20,666,666,846 | 20,666,666,846 | +0 |
+| `Shootout-C++/moments` | 208,126,881 | 208,126,881 | +0 |
+| `Shootout-C++/random` | 4,100,000,112 | 4,100,000,112 | +0 |
+| `Shootout-C++/sieve` | 2,547,325,615 | 2,547,325,615 | +0 |
+| `Shootout-C++/strcat` | 60,000,256 | 60,000,256 | +0 |
+| `Shootout/ackermann` | 22,283,995 | 22,283,995 | +0 |
+| `Shootout/ackermann@12` | 5,725,247,309 | 5,725,247,309 | +0 |
+| `Shootout/fib2` | 9,693,230,356 | 9,693,230,356 | +0 |
+| `Shootout/hash` | 2,701,872,793 | 2,701,872,793 | +0 |
+| `Shootout/heapsort` | 3,403,516,939 | 3,403,516,939 | +0 |
+| `Shootout/lists` | 16,776,000,081 | 16,776,000,081 | +0 |
+| `Shootout/matrix` | 8,073,000,535 | 8,073,000,535 | +0 |
+| `Shootout/random` | 2,500,000,100 | 2,500,000,100 | +0 |
+| `Shootout/sieve` | 17,764,150,075 | 17,764,150,075 | +0 |
+| `Shootout/strcat` | 130,000,364 | 130,000,364 | +0 |
+| `SmallPT/smallpt` | 15,935,674,751 | 15,935,674,751 | +0 |
+| `Stanford/Bubblesort` | 65,904,265 | 65,904,265 | +0 |
+| `Stanford/FloatMM` | 288,340,425 | 288,340,425 | +0 |
+| `Stanford/Oscar` | 4,924,820 | 4,924,820 | +0 |
+| `Stanford/Perm` | 108,637,762 | 108,637,762 | +0 |
+| `Stanford/Queens` | 81,736,068 | 81,736,068 | +0 |
+| `Stanford/Quicksort` | 75,116,169 | 75,116,169 | +0 |
+| `Stanford/RealMM` | 681,972 | 681,972 | +0 |
+| `Stanford/Towers` | 78,204,562 | 78,204,562 | +0 |
+| `Stanford/Treesort` | 71,247,669 | 71,247,669 | +0 |
+| `Shootout-C++/ary3` | 633,477,084 | 633,477,082 | -2 |
+| `Shootout-C++/lists1` | 108,000,572 | 108,000,570 | -2 |
+| `Shootout-C++/lists1@3000000` | 324,000,584 | 324,000,582 | -2 |
+| `Shootout/ary3` | 633,477,018 | 633,477,013 | -5 |
+| `Linpack/linpack-pc` | 6,305,534,419 | 6,305,534,405 | -14 |
+| `Adobe-C++/stepanov_vector` | 7,543,877,457 | 7,543,877,374 | -83 |
+| `Adobe-C++/loop_unroll` | 2,433,865,221 | 2,433,794,705 | -70,516 |
+| `Adobe-C++/stepanov_abstraction` | 15,908,630,754 | 15,908,430,733 | -200,021 |
+| `Misc/fp-convert` | 6,119,000,084 | 6,116,500,084 | -2,500,000 |
+| `Stanford/Puzzle` | 362,686,466 | 360,149,466 | -2,537,000 |
+| `Misc/ReedSolomon` | 23,352,294,036 | 23,344,998,565 | -7,295,471 |
+| `Polybench/linear-algebra/solvers/gramschmidt/gramschmidt` | 7,587,585,032 | 7,579,662,629 | -7,922,403 |
+| `CoyoteBench/fftbench` | 1,454,280,615 | 1,391,366,051 | -62,914,564 |
+
+### Compile-duration diagnostics
+
+Fresh-store harness wall seconds; target runs overlap and builds are parallel.
+These are diagnostics for blowups, not isolated compiler speed measurements.
+The historical column is the retained native e9ee1f24 run, not a Haswell baseline.
+
+| Target | Input | Current compile seconds | Historical native compile seconds |
+|---|---|---:|---:|
+| native | `Adobe-C++/loop_unroll` | 195.714 | 205.512 |
+| haswell | `Adobe-C++/loop_unroll` | 109.895 | 205.512 |
+| native | `Adobe-C++/simple_types_constant_folding` | 50.337 | 50.504 |
+| haswell | `Adobe-C++/simple_types_constant_folding` | 45.445 | 50.504 |
+| native | `Adobe-C++/simple_types_loop_invariant` | 44.133 | 43.677 |
+| haswell | `Adobe-C++/simple_types_loop_invariant` | 39.286 | 43.677 |
+| native | `Misc-C++-EH/spirit` | 21.750 | 20.907 |
+| haswell | `Misc-C++-EH/spirit` | 21.149 | 20.907 |
+| native | `Linpack/linpack-pc` | 15.818 | 15.797 |
+| haswell | `Linpack/linpack-pc` | 13.241 | 15.797 |
+
+**Artifacts and cleanup.** Complete native/Haswell JSON and logs, reproducible
+analysis/table scripts, the complete longer-function ledger, failure JSON,
+retained failing IR, tested repro logs, and compressed per-instruction CSVs
+with configuration/workload manifests are in
+`/root/bench_reports_keep/codex11_sweep/`. The narrative report is
+`/root/bench_reports_keep/codex11_sweep.md`. Numerical results are recorded
+only in this benchmark log, not in design documents or the narrative report.
+After retaining the evidence, the entire fresh task state, including its
+focused upstream-error reproduction, is deleted.
+
 ## 2026-11-02: constant divisibility comparisons, focused lead from c4bef629
 
 Base `c4bef629`, candidate on `codex11_leads_divisibility`; CPU **AMD
