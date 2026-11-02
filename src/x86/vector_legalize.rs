@@ -25,7 +25,8 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
     let layout = module_layout(target, data.as_ref());
     let mut cx = RewriteContext::new(context, &functions[function], data, ()).with_layout(layout);
     let target = X86MaskTarget { features: policy.features.clone() };
-    let mut changed = crate::isel::wide_integers::lower_wide_integer_bitcasts(&mut cx)?;
+    let mut changed = apply_rewrites(&rewrites_of(super::zero_tests::zero_test_rules(&policy.features)), &mut cx, false)?;
+    changed |= crate::isel::wide_integers::lower_wide_integer_bitcasts(&mut cx)?;
     let sse41 = policy.features.contains(FeatureSSE41);
     let mut scan_rules = crate::isel::vector_intrinsics::vector_intrinsic_rules();
     scan_rules.push(

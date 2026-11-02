@@ -25,11 +25,11 @@ fn lanes(ty: &LlvmType) -> u64 {
     }
 }
 
-fn eb(cx: Cx<'_, '_>, anchor: OperationId, op: GenericOp, ty: &LlvmType, operands: Vec<Arg>, fields: Fields) -> OperationId {
+pub fn eb(cx: Cx<'_, '_>, anchor: OperationId, op: GenericOp, ty: &LlvmType, operands: Vec<Arg>, fields: Fields) -> OperationId {
     cx.build(op).before(anchor).fresh().ty(ty).operands(operands).fields(fields).emit().expect("an operation")
 }
 
-fn int(bits: u32, value: impl Into<BigInt>) -> Arg {
+pub fn int(bits: u32, value: impl Into<BigInt>) -> Arg {
     Arg::Const(Const::Int(LlvmType::Integer(bits), value.into()))
 }
 
@@ -44,7 +44,7 @@ fn call_result_type(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Llvm
 
 /// A call of intrinsic `name` in front of `anchor`; the callee's address is a definition nothing
 /// reads, at the end of the block.
-fn builtin(cx: Cx<'_, '_>, anchor: OperationId, name: &str, ty: &LlvmType, arguments: Vec<Arg>) -> OperationId {
+pub fn builtin(cx: Cx<'_, '_>, anchor: OperationId, name: &str, ty: &LlvmType, arguments: Vec<Arg>) -> OperationId {
     let mut parameters = Vec::new();
     for argument in &arguments {
         parameters.push(match argument {
