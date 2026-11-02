@@ -48,6 +48,138 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-11-02: constant-shift ZF/SF reuse, focused lead from 8c3b11e0
+
+Base `8c3b11e0`, candidate on `codex11_leads_shift_flags`; CPU **AMD
+EPYC-Genoa Processor**, native `znver4`, LLVM 23.1.0. Chosen lead:
+"Comparisons: what is left", constant-shift flags. It removes a redundant
+instruction through a local, general selection rule, with no allocator,
+high-register or LSR changes. Only this lead was implemented.
+
+**Root cause and fix.** The comparison selector did not offer shifts to
+`_reuse_flags()`, and the opcode-only producer list could not express the
+nonzero-count requirement. The real `ZSTD_decompressSequences` comparison
+(`root_cause_compare.log`, compiled against llc) was:
+
+```asm
+# base llpc
+shrq $56, %rdx
+testq %rdx, %rdx
+je .LBB9_18
+# candidate
+shrq $56, %rdx
+je .LBB9_18
+# llc, same input IR
+shrq $56, %rcx
+movq %r13, 152(%rsp) # preserves flags
+je .LBB9_128
+```
+
+Selection and scheduler reconstruction now share `flag_producer_kind()`.
+Only ZF/SF of full-width immediate shifts with a nonzero hardware-masked
+count qualify. Zero/variable counts, rotates, BMI2 shifts and narrow logical
+values retain their comparisons; conditions requiring CF/OF retain TEST.
+A clobber is repaired by testing the saved result, not by replaying the
+shift. Full-width boolean materialization can place its zeroing XOR before
+the shift. `doc/x86_isel.md` records the contract and its Intel reference.
+
+**Static guard, no workload execution.** Prepared and cached native IR
+from compilerbench's pinned sources, then compiled exactly 180 distinct
+files with base and candidate through `scripts/bench_diff.py compile`:
+all 27 zstd, 12 zlib, 8 bzip2 and 26 function-suite units, plus the 107
+smallest SPEC-redist units by IR size (ties by path). The retained manifest
+fixes the selection. All 180 compiled with both revisions: 175 assembly
+files are byte-for-byte identical, 5 differ; 1173 functions were compared,
+13 change and all 13 have one fewer static instruction. No static function
+gets longer. Total static instructions 262,647 → 262,634; explicit RSP
+accesses remain 47,279 and jumps 9,332. The complete changed-function list:
+
+| Source | Changed function | Static instruction delta |
+|---|---|---:|
+| `zstd_decompress.c` | `ZSTD_frameHeaderSize` | -1 |
+| `zstd_decompress.c` | `ZSTD_getFrameHeader_advanced` | -1 |
+| `zstd_decompress.c` | `ZSTD_decompressMultiFrame` | -1 |
+| `zstd_decompress.c` | `ZSTD_decompressContinue` | -1 |
+| `zstd_decompress_block.c` | `ZSTD_decompressSequencesLong` | -1 |
+| `zstd_decompress_block.c` | `ZSTD_decompressSequencesSplitLitBuffer` | -1 |
+| `zstd_decompress_block.c` | `ZSTD_decompressSequences` | -1 |
+| `fse_decompress.c` | `FSE_decompress_wksp_bmi2` | -1 |
+| `crc32.c` | `crc32_combine_gen64` | -1 |
+| `crc32.c` | `crc32_combine_gen` | -1 |
+| `crc32.c` | `crc32_combine64` | -1 |
+| `crc32.c` | `crc32_combine` | -1 |
+| `decompress.c` | `BZ2_decompress` | -1 |
+
+**Focused DynamoRIO only.** After the assembly guard identified the affected
+programs, ran only `zstd/decompress`, `zlib/inflate` and `bzip2/decode`, base
+versus candidate, on identical IR: `--march native -e '' --profile-summary
+--summary-top 0 --exact -j 8`, one code position. The candidate used a frozen
+`--allow-dirty` compiler snapshot. All native output checks and profiles
+succeeded. No default-125 or other broad workload run, no timings and no perf.
+Counts are the executable's instructions, including executed alignment NOPs,
+not shared libraries. They are not cycle estimates.
+
+| Workload | Base executable instructions | New | Delta | Delta % |
+|---|---:|---:|---:|---:|
+| `zstd/decompress` | 52,133,310,790 | 52,133,244,235 | -66,555 | -0.000128% |
+| `zlib/inflate` | 30,927,154,765 | 30,927,154,765 | +0 | +0.000000% |
+| `bzip2/decode` | 25,191,803,312 | 25,191,803,132 | -180 | -0.000001% |
+
+Changed-function executable counts (zero means not executed):
+
+| Workload | Function | Base | New | Delta |
+|---|---|---:|---:|---:|
+| `zstd/decompress` | `ZSTD_frameHeaderSize` | 0 | 0 | +0 |
+| `zstd/decompress` | `ZSTD_getFrameHeader_advanced` | 59,295 | 58,530 | -765 |
+| `zstd/decompress` | `ZSTD_decompressMultiFrame` | 1,023,710 | 1,023,560 | -150 |
+| `zstd/decompress` | `ZSTD_decompressContinue` | 2,711,470 | 2,711,470 | +0 |
+| `zstd/decompress` | `ZSTD_decompressSequencesLong` | 83,450 | 83,440 | -10 |
+| `zstd/decompress` | `ZSTD_decompressSequencesSplitLitBuffer` | 477,354,610 | 477,355,880 | +1,270 |
+| `zstd/decompress` | `ZSTD_decompressSequences` | 30,563,953,510 | 30,563,912,570 | -40,940 |
+| `zstd/decompress` | `FSE_decompress_wksp_bmi2` | 112,485,980 | 112,460,020 | -25,960 |
+| `zlib/inflate` | `crc32_combine_gen64` | 0 | 0 | +0 |
+| `zlib/inflate` | `crc32_combine_gen` | 0 | 0 | +0 |
+| `zlib/inflate` | `crc32_combine64` | 0 | 0 | +0 |
+| `zlib/inflate` | `crc32_combine` | 0 | 0 | +0 |
+| `bzip2/decode` | `BZ2_decompress` | 12,979,442,400 | 12,979,442,220 | -180 |
+
+Functions with longer executed counts, over all functions of these programs:
+
+| Workload | Function | Base | New | Delta |
+|---|---|---:|---:|---:|
+| `zstd/decompress` | `ZSTD_decompressSequencesSplitLitBuffer` | 477,354,610 | 477,355,880 | +1,270 |
+
+**Longer-function attribution.** `ZSTD_decompressSequencesSplitLitBuffer`
+loses 1,210 non-padding instructions: 477,315,820 → 477,314,610. Executed
+padding grows 38,790 → 41,270 (+2,480), giving the recorded net +1,270.
+No other function grows. Across all three selected workloads, executable
+instructions fall 108,252,268,867 → 108,252,202,132 (−66,735); excluding
+padding, the reduction is 69,215. Opcode totals: TEST −69,065, MOV −150,
+ADD −180, LEA +180; explicit stack accesses, calls and branch counts are
+unchanged. The alignment change is retained in totals rather than hidden.
+Zlib's changed CRC-combine helpers are unexecuted in `inflate`; no dynamic
+CRC-combine improvement is claimed. The zstd and bzip2 savings are mostly
+setup/header checks, not a solution to their large decoder residency gaps.
+
+**Validation and artifacts.** `bash scripts/lint.sh` passed. Final full
+`LLPARSE_PYTEST_JOBS=8 bash scripts/test.sh`: 9444 passed, 524 skipped.
+Fresh LLVM runtime inputs check 153 edge/generated values against independent
+literal results, report named failures with `puts`, and cover materialized
+booleans, selects, branches, sign/zero, zero/variable counts, promoted narrow
+values, calls and edges. Scheduler MIR explicitly checks TEST reconstruction
+in successors. Captured assembly is regenerated from those LLVM inputs.
+The smaller base/candidate/llc reduction also removes 3 TEST instructions
+(18 → 15 static instructions; llc 14); the remaining llc select difference
+is separate.
+
+Artifacts and reproducible commands are in `~/bench_reports_keep/codex11_leads/`:
+retained cached IR and manifests, base/new assembly for every guard input,
+`changed_functions.json`, `static_compare.log`, `root_cause_compare.log`,
+`shift_dynamic.json`, `dynamic_compare.log`, `padding_attribution.json`,
+scripts and validation logs. The report is `~/bench_reports_keep/codex11_leads.md`.
+The fresh task state `~/bench_state_codex11_leads_shift_flags` was deleted
+after preserving these artifacts. No game sources were committed.
+
 ## 2026-11-02: combined integration round on EPYC Genoa, base 919dcbac to e9ee1f24
 
 Measured 2026-11-01–02 UTC on **AMD EPYC-Genoa Processor**, family 25,

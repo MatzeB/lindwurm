@@ -420,11 +420,11 @@ from ..generic_ops import (
     I_TLVAddress,
 )
 from ..instruction_lists import (
-    FLAG_PRODUCERS,
     FMA_FORMS,
     INT_TO_FP_MEMORY_FORMS,
     ROUNDING_IMMEDIATES,
     VEX_INT_MEMORY_CONVERSIONS,
+    flag_producer_kind,
 )
 from ..lifetime import LIFETIME_END, LIFETIME_START, discard_unused_lifetimes
 from ..mutate import make_jump as make_jump
@@ -2737,7 +2737,7 @@ def _reuse_flags(
         for key, mapped in ctx.value_map.items():
             if mapped is replaced:
                 ctx.value_map[key] = value
-    kind = FLAG_PRODUCERS.get(producer.name)
+    kind = flag_producer_kind(producer)
     if kind is None or value is not flag_producer_result(producer):
         return None
     logic, width = kind
@@ -3080,6 +3080,9 @@ def _select_icmp_flags(
                 or g.matches(lhs, generic_ops.I_And)
                 or g.matches(lhs, generic_ops.I_Or)
                 or g.matches(lhs, generic_ops.I_Xor)
+                or g.matches(lhs, generic_ops.I_Shl)
+                or g.matches(lhs, generic_ops.I_LShr)
+                or g.matches(lhs, generic_ops.I_AShr)
             )
         ):
             flags = _reuse_flags(ctx, lhs, bits, ccode)

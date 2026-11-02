@@ -26,9 +26,9 @@ from .gen import instructions as ins
 from .gen.registers import R_EFLAGS
 from .instruction_lists import (
     COMPARISON_OF_SUBTRACTION,
-    FLAG_PRODUCERS,
     UNFOLD_COMPARISON,
     UNFOLD_READ_MODIFY_WRITE,
+    flag_producer_kind,
 )
 from .isel import ZERO_SIGN_CONDITIONS, flag_producer_result
 from .mutate import insert_before
@@ -516,7 +516,7 @@ def _carry_of_sum(operation: Operation, before: Operation) -> Operation | None:
 
 
 def _test_result(operation: Operation, before: Operation) -> Operation | None:
-    kind = FLAG_PRODUCERS.get(operation.name)
+    kind = flag_producer_kind(operation)
     if kind is None:
         return None
     logic, width = kind

@@ -5,9 +5,13 @@ X86InstrInfo.cpp.
 
 from __future__ import annotations
 
+from typing import cast
+
+from ir.ir import Operation
 from mir.mioperation import MIOperationName, ReadRegister
 
 from .gen import instructions as ins
+from .operands import ImmediateSource2Properties
 
 # Instructions that write only the low lanes of their XMM destination and keep
 # the rest, so that they wait for its last value
@@ -200,6 +204,30 @@ FLAG_PRODUCERS: dict[MIOperationName, tuple[bool, int]] = {
     ins.I_DEC32r: (False, 32),
     ins.I_DEC64r: (False, 64),
 }
+
+_SHIFT_FLAG_WIDTHS = {
+    ins.I_SHL32ri: 32,
+    ins.I_SHR32ri: 32,
+    ins.I_SAR32ri: 32,
+    ins.I_SHL64ri: 64,
+    ins.I_SHR64ri: 64,
+    ins.I_SAR64ri: 64,
+}
+
+
+def flag_producer_kind(operation: Operation) -> tuple[bool, int] | None:
+    """Whether result flags match TEST, or just its ZF/SF, and at what width.
+
+    Immediate shifts set ZF/SF only when the hardware-masked count is nonzero.
+    Variable shifts, rotates and BMI2 shifts cannot promise those result flags.
+    Keep this check shared by selection and scheduler flag reconstruction.
+    """
+    width = _SHIFT_FLAG_WIDTHS.get(operation.name)
+    if width is not None:
+        count = cast(ImmediateSource2Properties, operation.properties).src2
+        return (False, width) if count & (width - 1) else None
+    return FLAG_PRODUCERS.get(operation.name)
+
 
 # Subtractions and the comparisons that set the same flags without the
 # difference (x86/cse.py, x86/flags.py).

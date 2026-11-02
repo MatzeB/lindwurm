@@ -693,9 +693,18 @@ Still to do from the list of comparison patterns:
   whether the different code shape affects branch prediction beyond the
   placement effect seen on sieve (see "Code placement makes timings
   unreliable").
-- Flag reuse covers `add`, `sub`, `and`, `or`, `xor`, `neg`, `inc` and `dec`
-  compared against zero (`_reuse_flags()`). Not yet: shifts by a nonzero
-  constant, which set ZF and SF too; `add nsw`, after which greater and less-or-equal than
+- Flag reuse covers `add`, `sub`, `and`, `or`, `xor`, `neg`, `inc`, `dec`
+  and full-width immediate shifts compared against zero (`_reuse_flags()`).
+  Constant shifts now share ZF/SF when their hardware-masked count is nonzero;
+  scheduler reconstruction tests their saved result across clobbers. Variable
+  counts, promoted narrow values, rotates and BMI2 shifts retain their
+  separate comparisons. The focused benchmark entry records the affected
+  decompression and CRC-combine functions. The measured savings are mainly
+  setup/header checks; CRC-combine helpers were cold, and alignment NOPs
+  made one zstd function longer overall despite less useful work. This does
+  not resolve decoder register residency or establish a cycle improvement.
+  Not yet: `add nsw`,
+  after which greater and less-or-equal than
   zero would be sound as well; and a LEA selected before the comparison
   whose operands were still pending, which keeps its `test`.
 - Narrow `test $imm` to `testb` when the mask fits a byte, in memory also at

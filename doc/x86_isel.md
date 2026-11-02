@@ -1916,6 +1916,19 @@ result, so comparing that result against zero needs no `test`
   cleared, so any condition works. After the arithmetic ones only ZF and SF
   agree, so only `==`, `!=`, `< 0` and `>= 0` qualify (`ZERO_SIGN_CONDITIONS`);
   greater than zero keeps its `test` unless `nsw` were taken into account.
+- Immediate `shl`, `lshr` and `ashr` results at their full 32- or 64-bit
+  register width can also reuse ZF/SF. The hardware-masked count must be
+  nonzero: a zero count leaves the previous flags unchanged. Variable counts,
+  BMI2 shifts (which preserve flags), rotates, and promoted narrow results
+  do not establish this contract. CF and OF do not describe comparison with
+  zero, so unsigned ordering and signed greater/less-or-equal retain TEST.
+  This follows the SAL/SAR/SHL/SHR flags contract in the
+  [Intel instruction reference](https://www.intel.com/content/dam/www/public/us/en/documents/manuals/64-ia-32-architectures-software-developer-vol-2b-manual.pdf).
+  `flag_producer_kind()` shares the immediate-count check between selection
+  and scheduler reconstruction; the latter restores TEST of the shift result
+  across clobbers rather than repeating a tied shift. Regression coverage is
+  `test/x86/conditions/shift_flags_asm.mi`, its LLVM runtime checker, and
+  `test/x86/schedule/shift_flags.mi`.
 - An `add`/`sub` not selected yet is selected in its flag-setting form rather
   than as a LEA; one already selected as a LEA of two registers or a register
   and a displacement becomes the `add` it stands for.
