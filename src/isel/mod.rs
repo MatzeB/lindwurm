@@ -29,6 +29,7 @@ pub mod switch;
 pub mod tail_returns;
 pub mod unread_loads;
 pub mod vector_components;
+pub mod vector_intrinsics;
 pub mod vector_legalize;
 pub mod vector_masks;
 pub mod wide_integers;
