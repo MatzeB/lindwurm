@@ -6,7 +6,7 @@ pub mod features;
 pub mod integer_minmax;
 pub mod integer_multiply;
 pub mod lower_generic;
-mod features_table;
+pub mod gen_tables;
 pub mod policy;
 pub mod vector_actions;
 pub mod vector_legalize;

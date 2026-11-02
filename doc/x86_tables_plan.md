@@ -2,7 +2,7 @@
 
 Input: LLVM TableGen's JSON dump of X86.td
 (see above). Output: checked-in Rust
-under `src/x86/gen/` (no `build.rs`: the dump is 199 MB).
+under `src/x86/gen_tables/` (`gen` is reserved in Rust 2024) (no `build.rs`: the dump is 199 MB).
 
 ## Pinned input (Nix)
 
@@ -30,13 +30,13 @@ regenerate, review the diff.
 - Features come from the same dump (`features.json`, Python's `make_feature_defs.py`: subtarget
   features, what they imply, each CPU's features and tuning). `generate_x86_features.py`, which
   reads Python's *generated* `x86/gen/features.py`, is replaced by this generator and removed;
-  `src/x86/features_table.rs` moves to `src/x86/gen/features.rs`.
+  `src/x86/features_table.rs` moves to `src/x86/gen_tables/features.rs`.
 - Registers next: instruction operands name registers (`R_AL`) and classes (`CLS_GR32`).
-  `src/x86/gen/registers.rs`: `SubRegIndex` enum (10), `pub const AL: Register = Register(n)`,
+  `src/x86/gen_tables/registers.rs`: `SubRegIndex` enum (10), `pub const AL: Register = Register(n)`,
   a static table (name, asm name, unit set, subregisters by index), classes (name, size, alignment,
   allocatable, unit set, members). Python has 383 registers, 86 classes, and **318 register
   units**, so units are a fixed bitset (`[u64; 5]`), not an integer.
-- Instructions: `src/x86/gen/instructions.rs`. `pub const ADD32rr: Opcode = Opcode(n)` for the
+- Instructions: `src/x86/gen_tables/instructions.rs`. `pub const ADD32rr: Opcode = Opcode(n)` for the
   18004 supported ones (4032 unsupported get no record, only a reason in a side list). One static
   `InstructionInfo` per opcode: name, asm string, trait bits, control-flow shape, properties kind,
   a range into a shared pool of operand specs. Operand specs (read/write register or class,
@@ -53,8 +53,8 @@ regenerate, review the diff.
 Each step is one commit, generated from the dump by `generate_x86_tables.py` (one subcommand per
 table: `features`, `registers`, `instructions`) and checked against Python's output.
 
-1. Features: generate from `features.json`; the output equals today's `features_table.rs`
-   (diff is the check); remove `generate_x86_features.py`.
+1. Features: **done** (`generate_x86_tables.py features`; output equals the former
+   `features_table.rs`; `generate_x86_features.py` removed).
 2. Registers: generator, `Register`/`RegisterClass`/unit-set types, comparison test.
 3. Instruction records, operand-spec pool, opcode constants, registration.
 4. Properties kinds (address, immediate, clobbers); MIR parse/print/verify of machine ops.
