@@ -404,10 +404,32 @@ fn run_stage(stage: usize, module: &mut mir::Module, function: usize) -> Result<
                 policy.tail_calls,
             );
         }
+        "x86.isel.vector_legalize.legalize_x86_vectors" => {
+            // Only the functions without vectors, for which the pass has nothing to do.
+            if function_has_vectors(module, function) {
+                return fail("x86.isel.vector_legalize.legalize_x86_vectors is not ported yet for vector code");
+            }
+        }
         other if UNPORTED.contains(&other) => return fail(format!("{other} is not ported yet")),
         other => return fail(format!("{other} is not a MIR pass")),
     }
     Ok(())
+}
+
+/// Whether any value of the function has a vector type, directly or inside an aggregate.
+fn function_has_vectors(module: &mir::Module, function: usize) -> bool {
+    let context = &module.context;
+    let is_vector = |text: &str| {
+        text.match_indices('<')
+            .any(|(at, _)| text[at + 1..].starts_with(|c: char| c.is_ascii_digit()) || text[at + 1..].starts_with("vscale"))
+    };
+    module.functions[function].blocks(context).iter().any(|&block| {
+        let data = context.block(block);
+        data.arguments()
+            .iter()
+            .chain(data.operations().iter().flat_map(|&o| context.operation(o).results()))
+            .any(|&v| matches!(&context.value(v).ty.unconstrained(), mir::Type::Llvm(text) if is_vector(text)))
+    })
 }
 
 /// Run MIR text through the passes its options select and print it.
