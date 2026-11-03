@@ -255,6 +255,13 @@ impl Selector<'_> {
             if name.starts_with("llvm.lifetime.start") || name.starts_with("llvm.lifetime.end") {
                 return self.lifetime_marker(call, &name);
             }
+            if name == "llvm.va_start" || name == "llvm.va_copy" || name.starts_with("llvm.va_start.") || name.starts_with("llvm.va_copy.") {
+                return self.select_va_builtin(call, &name);
+            }
+            if name == "llvm.va_end" || name.starts_with("llvm.va_end.") {
+                // X86 va_end needs no cleanup: forward the state.
+                return Ok((self.builtin_state(call)?, None));
+            }
             if super::dynamic_stack::stack_intrinsic(self.cx, call) == Some("stackrestore") {
                 // Selected up front with the dynamic allocas.
                 let state = self.thread_stack_state(call)?.ok_or("a stackrestore without its copy")?;

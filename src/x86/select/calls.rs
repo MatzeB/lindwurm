@@ -421,7 +421,7 @@ impl Selector<'_> {
 fn unused(_: Address) {}
 
 /// The size of the stack arguments: where the first variadic one in memory would go.
-fn stack_end(convention: &crate::x86::abi::CallingConvention) -> i64 {
+pub(super) fn stack_end(convention: &crate::x86::abi::CallingConvention) -> i64 {
     let mut end = 0;
     for location in &convention.argument_locations {
         match location {

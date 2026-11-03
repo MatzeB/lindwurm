@@ -56,6 +56,7 @@ mod memory_arguments;
 mod loops;
 mod tls;
 mod umul;
+mod varargs;
 mod vectorpack;
 mod vectors;
 mod ymmshuffle;
@@ -139,6 +140,9 @@ pub struct Selector<'a> {
     stack_state_chains: HashMap<OperationId, Vec<OperationId>>,
     /// The reads and writes of RSP of each of them, in program order.
     stack_accesses: HashMap<OperationId, Vec<dynamic_stack::StackAccess>>,
+    /// Whether the function is variadic, and what its `va_start` fills the `va_list` with.
+    pub variadic: bool,
+    varargs: Option<varargs::VarArgs>,
     value_map: HashMap<ValueId, ValueId>,
     block_map: HashMap<BlockId, BlockId>,
     state_map: HashMap<OperationId, Selected>,
@@ -177,7 +181,7 @@ pub fn select_x86_instructions(module: &mut Module, index: usize) -> Result<()> 
                 format!("x86 selection: this function's calling convention is not planned yet ({})", plan.unplanned)
             };
             let (result, parameters, variadic, attributes) = plan.signature.clone().ok_or_else(unplanned)?;
-            if variadic || plan.unplanned == "calling convention" {
+            if plan.unplanned == "calling convention" {
                 return Err(unplanned());
             }
             let (byval, sret) = if attributes {
@@ -199,6 +203,7 @@ pub fn select_x86_instructions(module: &mut Module, index: usize) -> Result<()> 
     };
     let mut selector = Selector::begin(context, source, policy, convention, layout, data.as_ref());
     selector.sret_index = sret_index;
+    selector.variadic = plan.signature.as_ref().is_some_and(|s| s.2);
     let function = crate::mir::with_identified_types(data.as_ref(), || -> Result<MIFunction> {
         selector.select()?;
         selector.finish()
@@ -305,6 +310,8 @@ impl<'a> Selector<'a> {
             callee_saves,
             stack_state_chains: HashMap::new(),
             stack_accesses: HashMap::new(),
+            variadic: false,
+            varargs: None,
             value_map: HashMap::new(),
             block_map,
             state_map: HashMap::new(),
@@ -873,7 +880,7 @@ impl<'a> Selector<'a> {
                 }
             }
         }
-        Ok(())
+        self.setup_varargs()
     }
 }
 
