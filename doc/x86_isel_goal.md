@@ -124,3 +124,15 @@ Update (2310 exact, 0 differing): `mul`, integer `select`, calls with register a
 calling convention the Rust ABI planning does not cover (409 + 114: aggregates, stack arguments,
 variadics, sret), intrinsics (`g.builtin_call`, 319), `extract_element` and the other vector rules
 (295), `extract_integer` and wide integers (269), `bitcast` (126).
+
+Update (3823 exact, 0 differing): vectors are started (`vectors.rs`: YMM forms, constants through the
+constant pool, plain loads and stores, packed arithmetic and logic with load folding, blends and
+and-not of masks, compare masks, integer extensions and truncations, constant division,
+`bitcast`/`freeze`), scalar floating point (`floating.rs`: arithmetic, `freeze`, bitcasts, address
+space casts) and the single-instruction intrinsics (`intrinsics.rs`: `ctlz`, `cttz`, `ctpop`,
+`bswap`, `sqrt`, rounding). Open, by count: functions and calls with a calling convention beyond
+registers of scalars (409 + 190 + 65 variadic; `x86/calling_convention.py` in full, stack
+arguments, `byval`, `sret`, aggregate parts through `aggregate_parts`, which also feeds
+`extract_integer` (269)), `extract_element` (320), `shuffle_vector` (280), `insert_element` (94),
+vector zero tests (81), `movmsk` intrinsics, BMI idioms (77 + 61), vector `mul` and `ashr`,
+`fcmp` and the floating-point flags, carry arithmetic, funnel shifts, divisibility tests.
