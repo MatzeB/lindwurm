@@ -151,11 +151,23 @@ def _is_sign_extension(operation: Operation) -> bool:
     return operation.name in _SIGN_EXTENSIONS
 
 
-def x86_place_operations(function: MIFunction, demand_placement: bool = False) -> None:
+# The folds after placement that `--no-place-fold` can turn off one by one
+# (doc/x86_placement.md): a vector pool constant's sole reader in its block,
+# a scalar one's, the readers of a scalar one in loops with XMM clobbers, and
+# a comparison that alone reads a load.
+PLACE_FOLDS = ("vector", "scalar-local", "scalar-loop", "compare")
+
+
+def x86_place_operations(
+    function: MIFunction,
+    demand_placement: bool = False,
+    disabled_folds: frozenset[str] = frozenset(),
+) -> None:
     """Place operations (ir_transform/placement.py), then fold the vector
     constants that ended up next to their only user into it
     (`fold_constant_loads()`, doc/x86_placement.md), and the loads whose
-    only reader is a comparison there (`fold_compared_loads()`)."""
+    only reader is a comparison there (`fold_compared_loads()`).
+    `disabled_folds` names those of `PLACE_FOLDS` not to make."""
     place_operations(
         function,
         UNSPILLABLE_REGISTERS,
@@ -164,8 +176,14 @@ def x86_place_operations(function: MIFunction, demand_placement: bool = False) -
         clone_properties=clone_properties,
         reconsider=_is_sign_extension,
     )
-    fold_constant_loads(function)
-    fold_compared_loads(function)
+    fold_constant_loads(
+        function,
+        vector="vector" not in disabled_folds,
+        scalar_local="scalar-local" not in disabled_folds,
+        scalar_loop="scalar-loop" not in disabled_folds,
+    )
+    if "compare" not in disabled_folds:
+        fold_compared_loads(function)
 
 
 def x86_schedule(
@@ -227,6 +245,8 @@ class X86PipelineOptions:
     """Driver overrides and execution options shared by LLVM and MIR input."""
 
     demand_placement: bool = False
+    # Folds after placement to leave out, of PLACE_FOLDS.
+    disabled_place_folds: frozenset[str] = frozenset()
     regalloc: Literal["current", "two-phase"] = "current"
     carry_loop_invariants: bool = True
     # Default-off allocator alternatives (doc/regalloc_ideas.md).
@@ -400,7 +420,10 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
         ),
         _mir_stage(
             x86_place_operations,
-            arguments=lambda state: (state.options.demand_placement,),
+            arguments=lambda state: (
+                state.options.demand_placement,
+                state.options.disabled_place_folds,
+            ),
         ),
         _mir_stage(
             x86_convert_cmovs,

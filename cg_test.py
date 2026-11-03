@@ -94,6 +94,7 @@ from x86.isel.legalize import prune_constant_pool
 from x86.lsda import ModuleExceptions, exception_table_notes
 from x86.parse import parse_mir
 from x86.passes import (
+    PLACE_FOLDS,
     StageContext,
     X86PipelineOptions,
     configured_policy,
@@ -1138,6 +1139,14 @@ def main(argv: list[str] | None = None) -> None:
         help="enable experimental code splitting with demand placement (default: off)",
     )
     parser.add_argument(
+        "--no-place-fold",
+        dest="disabled_place_folds",
+        action="append",
+        choices=PLACE_FOLDS,
+        default=[],
+        help="leave out one of the load folds after placement; repeatable",
+    )
+    parser.add_argument(
         "--no-flag-reuse",
         action="store_true",
         help="compare against zero with `test` even where the instruction "
@@ -1284,6 +1293,7 @@ def main(argv: list[str] | None = None) -> None:
             start_before=args.start_before,
             start_after=args.start_after,
             demand_placement=args.demand_placement,
+            disabled_place_folds=frozenset(args.disabled_place_folds),
             regalloc=args.regalloc,
             carry_loop_invariants=args.carry_loop_invariants,
             regalloc_experiments=frozenset(args.regalloc_experiment),

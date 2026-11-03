@@ -1083,7 +1083,13 @@ def _scalar_pool_users(result: Value, width: int) -> list[OpOperand] | None:
     return users or None
 
 
-def fold_constant_loads(function: MIFunction) -> bool:
+def fold_constant_loads(
+    function: MIFunction,
+    *,
+    vector: bool = True,
+    scalar_local: bool = True,
+    scalar_loop: bool = True,
+) -> bool:
     """Read a constant from the pool in the instruction that uses it,
     where that is its only use and in its block: `paddd .Lconst(%rip)` in
     place of a `movups` to a register, as llc does. A constant that placement
@@ -1095,13 +1101,18 @@ def fold_constant_loads(function: MIFunction) -> bool:
     clobbers, where keeping a hoisted register value requires restores. All
     readers must have same-width memory forms, with at most one per block.
     This is a profitability policy, not a guarantee about paths through the
-    clobber: rare calls can make the additional memory reads a tradeoff."""
+    clobber: rare calls can make the additional memory reads a tradeoff.
+    `vector`, `scalar_local` and `scalar_loop` allow the three kinds: a
+    vector's sole reader, a scalar's sole reader in its block, the scalar
+    readers in clobbering loops."""
     changed = False
     clobbering: set[Block] | None = None
     for block in function.blocks:
         for load in list(block.operations):
             scalar = load.name in _SCALAR_POOL_LOADS
             if (load.name not in _POOL_LOADS and not scalar) or len(load.operands) != 1:
+                continue
+            if not (scalar_local or scalar_loop if scalar else vector):
                 continue
             state = load.operands[0].value
             if not is_arbitrary(state):
@@ -1127,7 +1138,10 @@ def fold_constant_loads(function: MIFunction) -> bool:
                 uses = _scalar_pool_users(result, spec.size)
                 if uses is None:
                     continue
-                if len(uses) != 1 or uses[0].owner.block is not block:
+                local = len(uses) == 1 and uses[0].owner.block is block
+                if not (scalar_local if local else scalar_loop):
+                    continue
+                if not local:
                     if clobbering is None:
                         clobbering = _clobbering_loop_blocks(function)
                     if any(use.owner.block not in clobbering for use in uses):
