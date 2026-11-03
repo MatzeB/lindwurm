@@ -149,6 +149,20 @@ impl Selector<'_> {
     /// An argument of `ty` loaded from its incoming stack slot at the entry.
     pub fn incoming_stack_value(&mut self, location: i64, ty: &LlvmType) -> Result<ValueId> {
         let slot = self.argument_slot(Some(8 + location), None);
+        if *ty == LlvmType::X86Fp80 {
+            // An extended value fills a 16-byte slot of its own alignment.
+            self.slots[slot].size = 16;
+            self.slots[slot].alignment = 16;
+            let entry = self.entry;
+            let address = Address::constant(self.stack_address(slot, 0));
+            let builder = MachineBuilder::new(X87_LOAD80, entry)
+                .state(Input::Now(self.entry_state))
+                .address("mem", address);
+            let builder = self.with_scratch(builder, false);
+            let built = self.build(builder)?;
+            self.entry_state = built.state().expect("a load's state");
+            return Ok(built.result("dst"));
+        }
         let opcode = match ty {
             LlvmType::Float => MOVSSrm,
             LlvmType::Double => MOVSDrm,

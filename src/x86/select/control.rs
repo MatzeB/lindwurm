@@ -203,6 +203,17 @@ impl Selector<'_> {
         if returned.len() != self.return_values.len() {
             return Err("returned values do not match the calling convention".into());
         }
+        // Values returned on the x87 stack are moved from their XMM registers by a pseudo.
+        let mut bridged_state = None;
+        if self.convention.return_values.iter().any(|n| matches!(n.as_str(), "st0" | "st1")) {
+            let value_type = source_returned_type(self, source_edge);
+            let types = crate::x86::abi::scalar_parts(&value_type).unwrap_or_else(|| vec![value_type]);
+            let source_state = self.block_end_state(source_block);
+            let registers = self.convention.return_values.clone();
+            let (state, converted) = self.bridge_abi(block, source_state, &returned, &types, &registers, true)?;
+            returned = converted;
+            bridged_state = Some(state);
+        }
         let single = returned.len() == 1;
         for value in returned {
             if single && let Some(byte) = self.returned_condition_byte(block, source_block, value)? {
@@ -215,7 +226,10 @@ impl Selector<'_> {
             }
         }
         self.add_callee_save_return_operands(edge);
-        self.set_or_enqueue_block_end(state_operand, source_block)?;
+        match bridged_state {
+            Some(state) => self.cx.set_operand(state_operand, Some(state)),
+            None => self.set_or_enqueue_block_end(state_operand, source_block)?,
+        }
         let _ = add_mi_operand;
         Ok(Selected::Nothing)
     }
@@ -292,7 +306,7 @@ impl Selector<'_> {
             return Ok(None);
         }
         // Memory arguments, by value or in place, need their own frame area.
-        let own_memory = self.convention.argument_locations.iter().any(|l| matches!(l, Location::Block { .. }));
+        let own_memory = self.own_byval;
         let memory_attribute = |names: &[crate::mir::DataValue]| {
             names.iter().any(|a| {
                 let text = format!("{a:?}");
@@ -400,6 +414,7 @@ impl Selector<'_> {
                     | LlvmType::Vector { .. }
                     | LlvmType::Struct { .. }
                     | LlvmType::Array { .. }
+                    | LlvmType::X86Fp80
             ) {
                 return Err("returning this type is not selected yet".into());
             }

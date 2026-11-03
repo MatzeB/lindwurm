@@ -177,13 +177,19 @@ fn return_registers(types: &[LlvmType], vector_bits: u32) -> Result<Option<Vec<S
         return Ok(None);
     }
     let mut values = Vec::new();
-    let (mut gr, mut fp) = (0usize, 0usize);
+    let (mut gr, mut fp, mut x87) = (0usize, 0usize, 0usize);
     for ty in types {
         match ty {
+            LlvmType::X86Fp80 => {
+                values.push(format!("st{x87}"));
+                x87 += 1;
+            }
+            LlvmType::Float | LlvmType::Double if fp >= 2 => {
+                // The third and fourth floating-point members use the x87 stack.
+                values.push(format!("st{x87}"));
+                x87 += 1;
+            }
             LlvmType::Float | LlvmType::Double => {
-                if fp >= 2 {
-                    return Err("floating-point results in the x87 stack are not supported".into());
-                }
                 values.push(format!("xmm{fp}"));
                 fp += 1;
             }
@@ -274,6 +280,11 @@ pub fn decide_calling_conv_full(
                         locations.push(Location::Stack(stack));
                         stack += 8;
                     }
+                }
+                LlvmType::X86Fp80 => {
+                    stack = (stack + 15) & -16;
+                    locations.push(Location::Block { offset: stack, size: 16, align: 16 });
+                    stack += 16;
                 }
                 LlvmType::Integer(128) => {
                     // The pair is wholly in registers or wholly on a 16-byte-aligned stack slot.

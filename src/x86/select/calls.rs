@@ -142,6 +142,37 @@ impl Selector<'_> {
             }
         };
         let result_parts = crate::x86::abi::abi_parts(&result);
+        // Results on the x87 stack drain into XMM registers in the call's pseudo.
+        let returned_types = result_parts.clone().unwrap_or_else(|| vec![(*result).clone()]);
+        let x87_results: Vec<(usize, u32)> = convention
+            .return_values
+            .iter()
+            .enumerate()
+            .filter(|(_, name)| matches!(name.as_str(), "st0" | "st1"))
+            .map(|(index, _)| {
+                let bits = match returned_types.get(index) {
+                    Some(LlvmType::X86Fp80) => 80,
+                    Some(LlvmType::Float) => 32,
+                    _ => 64,
+                };
+                (index, bits)
+            })
+            .collect();
+        if !x87_results.is_empty() {
+            use crate::x86::features::{FeatureSSE1, FeatureSSE2, FeatureX87};
+            let features = &self.policy.features;
+            if !(features.contains(FeatureX87) && features.contains(FeatureSSE1) && features.contains(FeatureSSE2)) {
+                return Err("The x87 result ABI requires x87 and SSE2".into());
+            }
+        }
+        let call_opcode = |native: Opcode| -> Result<Opcode> {
+            if x87_results.is_empty() {
+                return Ok(native);
+            }
+            let layout: Vec<String> = x87_results.iter().map(|(index, bits)| format!("{index}F{bits}")).collect();
+            let name = format!("X87_CALL__{}__{}", native.name(), layout.join("_"));
+            Opcode::by_name(&name).ok_or_else(|| format!("no instruction {name}"))
+        };
         if convention.return_values.len() > 1 && result_parts.is_none() {
             return Err("calls returning several registers are not selected yet".into());
         }
@@ -220,6 +251,22 @@ impl Selector<'_> {
         // Arguments on the stack are stored first, in a chain of states the call then follows.
         for ((argument, location), ty) in arguments.iter().zip(&convention.argument_locations).zip(&argument_types) {
             if let Location::Block { offset, .. } = location
+                && *ty == LlvmType::X86Fp80
+            {
+                if tail {
+                    return Err("An fp80 stack argument cannot be forwarded by a tail call".into());
+                }
+                let (address, _) = self.outgoing_destination(area.map(|(p, _)| p), *offset, 16, 16)?;
+                let builder = MachineBuilder::new(X87_STORE80, block)
+                    .state(self.input_of(state_input))
+                    .reg("src1", self.input_of(*argument))
+                    .address("mem", address);
+                let builder = self.with_scratch(builder, false);
+                let store = self.build(builder)?;
+                state_input = store.state().expect("a store's state");
+                continue;
+            }
+            if let Location::Block { offset, .. } = location
                 && matches!(ty, LlvmType::Vector { .. })
             {
                 if tail {
@@ -264,7 +311,12 @@ impl Selector<'_> {
             let store = self.build(builder)?;
             state_input = store.state().expect("a store's state");
         }
-        let clobbers = self.call_clobbers();
+        let mut clobbers = self.call_clobbers();
+        if convention.return_values.iter().any(|name| matches!(name.as_str(), "st0" | "st1")) {
+            // Only result-bearing calls expose the x87 bank in MIR, including its unused
+            // physical stack registers.
+            clobbers.insert(&crate::x86::registers::CLS_RST.info().units);
+        }
         let mut builder;
         if let Some(name) = global.as_deref() {
             if self.call_uses_got(call, name) {
@@ -276,7 +328,7 @@ impl Selector<'_> {
                 builder = if tail {
                     MachineBuilder::new(TAILJMPm64, block)
                 } else {
-                    MachineBuilder::new(if invoke { CALL64m_INVOKE } else { CALL64m }, block).clobbers(clobbers)
+                    MachineBuilder::new(call_opcode(if invoke { CALL64m_INVOKE } else { CALL64m })?, block).clobbers(clobbers)
                 };
                 builder = builder.state(self.input_of(state_input)).address("dst", Address::constant(address));
             } else {
@@ -285,19 +337,19 @@ impl Selector<'_> {
                 builder = if tail {
                     MachineBuilder::new(TAILJMPd64, block).symbol("dst", address)
                 } else {
-                    MachineBuilder::new(if invoke { CALL64pcrel32_INVOKE } else { CALL64pcrel32 }, block)
+                    MachineBuilder::new(call_opcode(if invoke { CALL64pcrel32_INVOKE } else { CALL64pcrel32 })?, block)
                         .symbol("dst", address)
                         .clobbers(clobbers)
                 };
                 builder = builder.state(self.input_of(state_input));
             }
         } else if let Some((_, address)) = memory_target.as_ref() {
-            builder = MachineBuilder::new(if invoke { CALL64m_INVOKE } else { CALL64m }, block)
+            builder = MachineBuilder::new(call_opcode(if invoke { CALL64m_INVOKE } else { CALL64m })?, block)
                 .clobbers(clobbers)
                 .state(self.input_of(state_input));
             builder = self.with_address(builder, "dst", address, false)?;
         } else {
-            builder = MachineBuilder::new(if invoke { CALL64r_INVOKE } else { CALL64r }, block)
+            builder = MachineBuilder::new(call_opcode(if invoke { CALL64r_INVOKE } else { CALL64r })?, block)
                 .clobbers(clobbers)
                 .state(self.input_of(state_input))
                 .reg("dst", Input::Later(target));
@@ -341,11 +393,18 @@ impl Selector<'_> {
         // Calls need the aligned body stack even without explicit stack arguments.
         // (The frame setup is made after the call's state input, as Python does.)
         builder = builder.extra_operand(Type::State, Input::Empty);
+        if !x87_results.is_empty() {
+            builder = self.with_scratch(builder, true);
+        }
         if result_parts.is_some() {
             for (index, name) in convention.return_values.iter().enumerate() {
                 let register = Register::by_text_name(name).ok_or_else(|| format!("unknown register {name}"))?;
-                builder = builder
-                    .extra_result(&format!("return{index}"), Type::Register(FixedRegister { register, subregister: None }));
+                let constraint = if matches!(name.as_str(), "st0" | "st1") {
+                    Type::Class(crate::mir::ClassConstraint::new(crate::x86::registers::CLS_VR128))
+                } else {
+                    Type::Register(FixedRegister { register, subregister: None })
+                };
+                builder = builder.extra_result(&format!("return{index}"), constraint);
             }
         } else if let Some(name) = convention.return_values.first() {
             let register = Register::by_text_name(name).ok_or_else(|| format!("unknown register {name}"))?;
@@ -357,6 +416,11 @@ impl Selector<'_> {
                     .map(|r| Type::Register(FixedRegister { register: r, subregister: None }))
                     .unwrap_or(Type::Register(FixedRegister { register, subregister: None })),
                 _ => Type::Register(FixedRegister { register, subregister: None }),
+            };
+            let constraint = if matches!(name.as_str(), "st0" | "st1") {
+                Type::Class(crate::mir::ClassConstraint::new(crate::x86::registers::CLS_VR128))
+            } else {
+                constraint
             };
             builder = builder.extra_result("return", constraint);
         }

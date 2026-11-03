@@ -488,4 +488,68 @@ impl Selector<'_> {
         let built = self.build(builder)?;
         Ok(Selected::Value(built.state().expect("a store's state")))
     }
+
+    /// Move values between XMM registers and the x87 stack at an ABI boundary: the values in
+    /// `registers` ST0 and ST1 are converted, the others stay. The state after the pseudo, and
+    /// the values.
+    pub(super) fn bridge_abi(
+        &mut self,
+        block: crate::ir::BlockId,
+        state: ValueId,
+        values: &[ValueId],
+        types: &[LlvmType],
+        registers: &[String],
+        returning: bool,
+    ) -> Result<(ValueId, Vec<ValueId>)> {
+        let positions: Vec<usize> =
+            registers.iter().enumerate().filter(|(_, r)| matches!(r.as_str(), "st0" | "st1")).map(|(i, _)| i).collect();
+        if positions.is_empty() {
+            return Ok((state, values.to_vec()));
+        }
+        {
+            use crate::x86::features::{FeatureSSE1, FeatureSSE2, FeatureX87};
+            let features = &self.policy.features;
+            if !(features.contains(FeatureX87) && features.contains(FeatureSSE1) && features.contains(FeatureSSE2)) {
+                return Err("The x87 result ABI requires x87 and SSE2".into());
+            }
+        }
+        let kinds: Vec<String> = positions
+            .iter()
+            .map(|&i| {
+                match types.get(i) {
+                    Some(LlvmType::X86Fp80) => "80",
+                    Some(LlvmType::Float) => "32",
+                    _ => "64",
+                }
+                .to_string()
+            })
+            .collect();
+        let name = format!("X87_{}_ABI{}", if returning { "TO" } else { "FROM" }, kinds.join("_"));
+        let opcode = Opcode::by_name(&name).ok_or_else(|| format!("no instruction {name}"))?;
+        let mut builder = MachineBuilder::new(opcode, block).state(self.input_of(state));
+        for (number, &position) in positions.iter().enumerate() {
+            builder = builder.reg(&format!("src{}", number + 1), self.input_of(values[position]));
+        }
+        if returning {
+            // Finish every other return computation before filling ST0 and ST1. These read-only
+            // dependencies also establish its ABI registers.
+            for (source, register) in values.iter().zip(registers) {
+                if matches!(register.as_str(), "st0" | "st1") {
+                    continue;
+                }
+                let register = crate::x86::registers::Register::by_text_name(register).ok_or("unknown register")?;
+                builder = builder.extra_operand(
+                    Type::Register(crate::mir::FixedRegister { register, subregister: None }),
+                    self.input_of(*source),
+                );
+            }
+        }
+        let builder = self.with_scratch(builder, true);
+        let built = self.build(builder)?;
+        let mut converted = values.to_vec();
+        for (number, &position) in positions.iter().enumerate() {
+            converted[position] = built.result(&format!("dst{}", number + 1));
+        }
+        Ok((built.state().expect("a bridge's state"), converted))
+    }
 }

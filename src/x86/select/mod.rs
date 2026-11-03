@@ -143,6 +143,8 @@ pub struct Selector<'a> {
     stack_accesses: HashMap<OperationId, Vec<dynamic_stack::StackAccess>>,
     /// Whether the function is variadic, and what its `va_start` fills the `va_list` with.
     pub variadic: bool,
+    /// Whether a parameter of the function is passed by value in memory.
+    pub own_byval: bool,
     /// The frame slot of the scratch memory of the x87 pseudos, made on first use.
     fp80_scratch: Option<usize>,
     varargs: Option<varargs::VarArgs>,
@@ -177,6 +179,7 @@ pub fn select_x86_instructions(module: &mut Module, index: usize) -> Result<()> 
     let source = &functions[index];
     let plan = source.abi_plan.as_ref().ok_or("x86 selection requires an ABI plan")?;
     let mut sret_index = None;
+    let mut own_byval = false;
     let convention = match plan.function.clone() {
         Some(convention) => convention,
         None => {
@@ -194,6 +197,7 @@ pub fn select_x86_instructions(module: &mut Module, index: usize) -> Result<()> 
                 (Vec::new(), None)
             };
             sret_index = sret;
+            own_byval = byval.iter().any(Option::is_some);
             crate::mir::with_identified_types(data.as_ref(), || crate::x86::abi::decide_calling_conv_full(
                 &result,
                 &parameters,
@@ -207,6 +211,7 @@ pub fn select_x86_instructions(module: &mut Module, index: usize) -> Result<()> 
     let mut selector = Selector::begin(context, source, policy, convention, layout, data.as_ref());
     selector.sret_index = sret_index;
     selector.variadic = plan.signature.as_ref().is_some_and(|s| s.2);
+    selector.own_byval = own_byval;
     let function = crate::mir::with_identified_types(data.as_ref(), || -> Result<MIFunction> {
         selector.select()?;
         selector.finish()
@@ -314,6 +319,7 @@ impl<'a> Selector<'a> {
             stack_state_chains: HashMap::new(),
             stack_accesses: HashMap::new(),
             variadic: false,
+            own_byval: false,
             fp80_scratch: None,
             varargs: None,
             value_map: HashMap::new(),
@@ -616,7 +622,7 @@ impl<'a> Selector<'a> {
                 // One argument per member of a wide integer or struct.
                 let mut parts = Vec::new();
                 for member in members {
-                    let class = if matches!(member, crate::mir::LlvmType::Float | crate::mir::LlvmType::Double | crate::mir::LlvmType::Vector { .. }) {
+                    let class = if matches!(member, crate::mir::LlvmType::Float | crate::mir::LlvmType::Double | crate::mir::LlvmType::X86Fp80 | crate::mir::LlvmType::Vector { .. }) {
                         CLS_VR128
                     } else {
                         CLS_GR64
@@ -668,8 +674,14 @@ impl<'a> Selector<'a> {
 
     /// The state at the end of a source block: what its edges hand on.
     pub fn set_or_enqueue_block_end(&mut self, operand: OperandId, source_block: BlockId) -> Result<()> {
+        let state = self.block_end_state(source_block);
+        self.set_or_enqueue_state(operand, state)
+    }
+
+    /// The state at the end of a source block, as a state of the source graph.
+    pub fn block_end_state(&mut self, source_block: BlockId) -> ValueId {
         let outgoing = self.cx.block(source_block).outgoing().to_vec();
-        let state = match outgoing.first() {
+        match outgoing.first() {
             Some(&edge) => {
                 let first = self.cx.edge(edge).operands()[0];
                 self.cx.operand(first).value.expect("a state on the edge")
@@ -678,8 +690,7 @@ impl<'a> Selector<'a> {
                 let terminator = self.cx.block(source_block).terminator().expect("a terminator");
                 self.state_input(terminator)
             }
-        };
-        self.set_or_enqueue_state(operand, state)
+        }
     }
 
     /// Hand the callee-saved registers on to the exit.
@@ -848,6 +859,10 @@ impl<'a> Selector<'a> {
                             let member = members[parts.len()].clone();
                             parts.push(self.incoming_stack_value(offset, &member)?);
                         }
+                        Location::Block { offset, .. } if members[parts.len()] == crate::mir::LlvmType::X86Fp80 => {
+                            let member = members[parts.len()].clone();
+                            parts.push(self.incoming_stack_value(offset, &member)?);
+                        }
                         Location::Block { .. } => return Err("byval aggregates are not selected yet".into()),
                     }
                 }
@@ -873,7 +888,9 @@ impl<'a> Selector<'a> {
                     let value = self.incoming_stack_value(offset, &ty)?;
                     self.map_value(argument, value);
                 }
-                Location::Block { offset, .. } if matches!(ty, crate::mir::LlvmType::Vector { .. }) => {
+                Location::Block { offset, .. }
+                    if matches!(ty, crate::mir::LlvmType::Vector { .. } | crate::mir::LlvmType::X86Fp80) =>
+                {
                     let value = self.incoming_stack_value(offset, &ty)?;
                     self.map_value(argument, value);
                 }
