@@ -1301,6 +1301,79 @@ impl Selector<'_> {
         reduced
     }
 
+    /// A masked load or store that legalization kept, its mask integer lanes of the data's
+    /// width: `vmaskmov*`, which leaves the memory of inactive lanes alone and does not fault on
+    /// it, and loads zeros there. A load under a pass-through other than zero, poison or undef
+    /// blends it in. The state after, and the loaded value.
+    pub(super) fn select_masked_memory(&mut self, call: OperationId, name: &str) -> Result<(Selected, Option<ValueId>)> {
+        let arguments = matchers::call_arguments(self.cx, call);
+        let store = name.starts_with("llvm.masked.store.");
+        let (stored, pointer, mut rest, passthru, ty);
+        if store {
+            stored = Some(arguments[0]);
+            pointer = arguments[1];
+            rest = arguments[2..].to_vec();
+            passthru = None;
+            ty = matchers::value_type(self.cx, arguments[0]);
+        } else {
+            stored = None;
+            pointer = arguments[0];
+            rest = arguments[1..].to_vec();
+            passthru = rest.pop();
+            ty = matchers::value_type(self.cx, matchers::result_value(self.cx, call));
+        }
+        let mask = *rest.last().ok_or("a masked access without a mask")?;
+        let block = self.parent(call);
+        let outer = self.ymm;
+        self.ymm = self.is_ymm_operation(call);
+        let result = (|| -> Result<(Selected, Option<ValueId>)> {
+            let (_, element) = vector_shape(&ty).ok_or("not a vector")?;
+            let wide = element_bits(element)? == 64;
+            let floating = matches!(element, LlvmType::Float | LlvmType::Double);
+            let address = self.match_address(pointer, 64, false, true)?;
+            let stem = if floating || !self.policy.features.contains(FeatureAVX2) {
+                if wide { "VMASKMOVPD" } else { "VMASKMOVPS" }
+            } else if wide {
+                "VPMASKMOVQ"
+            } else {
+                "VPMASKMOVD"
+            };
+            let opcode = self.form(
+                Opcode::by_name(&format!("{stem}{}", if store { "mr" } else { "rm" })).ok_or("a masked move")?,
+            )?;
+            let state = self.state_input(call);
+            let mut builder =
+                MachineBuilder::new(opcode, block).state(Input::Later(state)).reg("src1", self.vector_input(mask));
+            if let Some(stored) = stored {
+                builder = builder.reg("src2", self.vector_input(stored));
+                builder = self.with_address(builder, "dst", &address, false)?;
+            } else {
+                builder = self.with_address(builder, "src2", &address, false)?;
+            }
+            let built = self.build(builder)?;
+            let state = Selected::Value(built.state().expect("a masked move's state"));
+            self.map_state(call, state);
+            if store {
+                return Ok((state, None));
+            }
+            let loaded = built.result("dst");
+            let passthru = passthru.expect("a pass-through");
+            if matchers::is_undef_or_poison(self.cx, passthru) || matchers::is_zeroinitializer(self.cx, passthru) {
+                return Ok((state, Some(loaded)));
+            }
+            let blend = self.form(if element_bits(element)? == 64 { VBLENDVPDrrr } else { VBLENDVPSrrr })?;
+            let selection = self.build(
+                MachineBuilder::new(blend, block)
+                    .reg("src1", self.vector_input(passthru))
+                    .reg("src2", Input::Now(loaded))
+                    .reg("src3", self.vector_input(mask)),
+            )?;
+            Ok((state, Some(selection.result("dst"))))
+        })();
+        self.ymm = outer;
+        result
+    }
+
     /// The constant lane index of an `extract_element` or `insert_element`, none when it is out
     /// of range.
     fn lane_index(&self, operation: OperationId) -> Result<Option<u64>> {

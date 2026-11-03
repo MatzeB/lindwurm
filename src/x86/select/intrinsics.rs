@@ -255,6 +255,9 @@ impl Selector<'_> {
             if name.starts_with("llvm.lifetime.start") || name.starts_with("llvm.lifetime.end") {
                 return self.lifetime_marker(call, &name);
             }
+            if name.starts_with("llvm.masked.store.") {
+                return self.select_masked_memory(call, &name);
+            }
             if super::rules::is_discarded_intrinsic(&name) {
                 return Ok((self.builtin_state(call)?, None));
             }
@@ -266,6 +269,13 @@ impl Selector<'_> {
         let name = matchers::callee_name(self.cx, call).unwrap_or_default();
         if super::rules::is_discarded_intrinsic(&name) {
             return Ok((self.builtin_state(call)?, None));
+        }
+        if name.starts_with("llvm.masked.load.") || name.starts_with("llvm.masked.store.") {
+            let (state, value) = self.select_masked_memory(call, &name)?;
+            if let Some(value) = value {
+                self.map_value(result, value);
+            }
+            return Ok((state, value));
         }
         if let Some(value) = self.vector_intrinsic(call, &name)? {
             self.map_value(result, value);
