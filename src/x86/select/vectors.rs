@@ -2213,10 +2213,13 @@ impl Selector<'_> {
         let (LlvmType::Integer(_), LlvmType::Integer(_)) = (target_element, source_element) else {
             return Err("Unsupported X86 vector integer cast".into());
         };
-        if target_count != source_count {
+        // An extension in the register takes the low lanes of a source with more lanes; the
+        // instructions below extend the low lanes anyway.
+        let in_register = matches!(op, GenericOp::ZextInReg | GenericOp::SextInReg);
+        if if in_register { target_count > source_count } else { target_count != source_count } {
             return Err("Unsupported X86 vector integer cast".into());
         }
-        let signed = op == GenericOp::Sext;
+        let signed = matches!(op, GenericOp::Sext | GenericOp::SextInReg);
         let (mut width, target_width) = (element_bits(source_element)?, element_bits(target_element)?);
         let block = self.parent(operation);
         if op == GenericOp::Trunc
@@ -2268,7 +2271,9 @@ impl Selector<'_> {
             };
             let stem = if signed { "PMOVSX" } else { "PMOVZX" };
             let pair = format!("{}{}", letter(width), letter(target_width));
-            if let Some(folded) = self.extend_load(operation, block, &format!("{stem}{pair}rm"), width, target_width)? {
+            if !in_register
+                && let Some(folded) = self.extend_load(operation, block, &format!("{stem}{pair}rm"), width, target_width)?
+            {
                 return Ok(folded);
             }
             let opcode = Opcode::by_name(&format!("{stem}{pair}rr")).ok_or("a pmovx form")?;
@@ -2563,7 +2568,7 @@ impl Selector<'_> {
                 | GenericOp::Select
                 | GenericOp::Gather,
             ) => Ok(None),
-            Some(GenericOp::Sext | GenericOp::Zext | GenericOp::Trunc) => {
+            Some(GenericOp::Sext | GenericOp::Zext | GenericOp::Trunc | GenericOp::SextInReg | GenericOp::ZextInReg) => {
                 self.vector_integer_cast(operation, op.expect("an operation")).map(Some)
             }
             Some(
