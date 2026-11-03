@@ -43,6 +43,7 @@ impl<T, B> Context<T, B> {
         let blocks = self.region(region).blocks();
         let mut errors = Vec::new();
         let mut attached_values = FastSet::default();
+        let mut attached_list: Vec<ValueId> = Vec::new();
         let mut attached_operands = FastSet::default();
         let mut positions = FastMap::default();
         for (bi, &b) in blocks.iter().enumerate() {
@@ -53,7 +54,9 @@ impl<T, B> Context<T, B> {
             let ctx = format!("block ^{}", block.label);
             for (i, &v) in block.arguments.iter().enumerate() {
                 let value = self.value(v);
-                attached_values.insert(v);
+                if attached_values.insert(v) {
+                    attached_list.push(v);
+                }
                 if value.owner != ValueProducer::Block(b) || value.number != i {
                     error(&mut errors, &ctx, "bad block argument owner or number");
                 }
@@ -83,7 +86,9 @@ impl<T, B> Context<T, B> {
                     );
                 }
                 for (i, &v) in op.results.iter().enumerate() {
-                    attached_values.insert(v);
+                    if attached_values.insert(v) {
+                        attached_list.push(v);
+                    }
                     let value = self.value(v);
                     if value.owner != ValueProducer::Operation(o) || value.number != i {
                         error(&mut errors, &ctx, "bad result owner or number");
@@ -140,11 +145,8 @@ impl<T, B> Context<T, B> {
         // Check both directions, including detached values that may still have users: every use
         // is a distinct operand of its value, and every operand of an attached value is listed.
         let mut listed = FastSet::default();
-        for (i, v) in self.values.iter().enumerate() {
-            let id = ValueId(i);
-            if !attached_values.contains(&id) {
-                continue;
-            }
+        for &id in &attached_list {
+            let (i, v) = (id.0, self.value(id));
             for &u in &v.uses {
                 if !listed.insert(u)
                     || self
