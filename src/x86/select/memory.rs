@@ -336,11 +336,19 @@ impl Selector<'_> {
         };
         let found = self.match_address(pointer, 64, false, true)?;
         let bits = match &source_type {
-            LlvmType::Vector { .. } => return Err("vector loads are not selected yet".into()),
+            LlvmType::Vector { .. } => {
+                if props.ordering.is_some() || props.elementwise {
+                    return Err("Atomic vector loads are not implemented".into());
+                }
+                super::vectors::vector_bits(&source_type)?
+            }
             LlvmType::X86Fp80 => return Err("fp80 loads are not selected yet".into()),
             LlvmType::Float | LlvmType::Double => {
                 if props.ordering.is_some() {
                     return Err("Atomic floating-point loads are not implemented".into());
+                }
+                if self.has_splat_user(result) {
+                    return Err("splat loads are not selected yet".into());
                 }
                 if source_type == LlvmType::Float { 32 } else { 64 }
             }
@@ -355,6 +363,7 @@ impl Selector<'_> {
             return Err("atomic loads of this type are not selected yet".into());
         }
         let opcode = match (&source_type, bits) {
+            (LlvmType::Vector { .. }, _) => Self::vector_load_opcode(bits),
             (LlvmType::Float, _) => MOVSSrm,
             (LlvmType::Double, _) => MOVSDrm,
             (_, 64) => MOV64rm,
@@ -377,6 +386,14 @@ impl Selector<'_> {
         self.map_state(load, Selected::Value(new_state));
         self.map_value(result, value);
         Ok((new_state, value))
+    }
+
+    /// Whether an `insert_element` reads the value (a candidate for the splat-load rule).
+    fn has_splat_user(&self, value: ValueId) -> bool {
+        self.cx.value(value).uses().iter().any(|&u| {
+            matches!(self.cx.operand(u).owner, OperandOwner::Operation(user)
+                if GenericOp::from_id(self.cx.opcode(user)) == Some(GenericOp::InsertElement))
+        })
     }
 
     /// Whether more users of a narrow load sign-extend it than zero-extend it, as LLVM makes the
@@ -423,19 +440,33 @@ impl Selector<'_> {
         let source_type = matchers::value_type(self.cx, stored);
         let found = self.match_address(pointer, 64, false, true)?;
         let floating = matches!(source_type, LlvmType::Float | LlvmType::Double);
-        if matches!(source_type, LlvmType::Vector { .. } | LlvmType::X86Fp80) {
-            return Err("vector and fp80 stores are not selected yet".into());
+        if matches!(source_type, LlvmType::X86Fp80) {
+            return Err("fp80 stores are not selected yet".into());
+        }
+        let vector = matches!(source_type, LlvmType::Vector { .. });
+        if vector {
+            if props.ordering.is_some() {
+                return Err("Atomic floating-point/vector stores are not implemented".into());
+            }
+            let value = self.cx.value(stored);
+            if !props.volatile
+                && value.uses().len() == 1
+                && matchers::matches(self.cx, stored, &[GenericOp::ExtractElement])
+            {
+                return Err("lane stores are not selected yet".into());
+            }
         }
         let bits = match &source_type {
+            LlvmType::Vector { .. } => super::vectors::vector_bits(&source_type)?,
             LlvmType::Float => 32,
             LlvmType::Double => 64,
             LlvmType::Pointer { .. } => 64,
             _ => self.memory_bits_of(stored)?,
         };
-        if !floating && !matches!(bits, 8 | 16 | 32 | 64) {
+        if !floating && !vector && !matches!(bits, 8 | 16 | 32 | 64) {
             return Err("stores of other integer widths are not selected yet".into());
         }
-        let immediate = if floating { None } else { self.arithmetic_immediate(stored) };
+        let immediate = if floating || vector { None } else { self.arithmetic_immediate(stored) };
         let block = self.parent(store);
         let state = self.state_input(store);
         if let Some(mut value) = immediate {
@@ -457,6 +488,7 @@ impl Selector<'_> {
             return Ok(Selected::Value(built.state().expect("a store's state")));
         }
         let opcode = match (&source_type, bits) {
+            (LlvmType::Vector { .. }, _) => Self::vector_store_opcode(bits),
             (LlvmType::Float, _) => MOVSSmr,
             (LlvmType::Double, _) => MOVSDmr,
             (_, 64) => MOV64mr,
