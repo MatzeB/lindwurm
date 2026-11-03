@@ -92,7 +92,13 @@ from x86.frame import x86_layout_frame
 from x86.gen.features import X86Feature
 from x86.isel.abi_phases import plan_x86_abi
 from x86.isel.legalize import prune_constant_pool
-from regalloc.analyses import liveness_notes, pressure_notes
+from regalloc.analyses import (
+    flow_notes,
+    liveness_notes,
+    loops_notes,
+    pressure_notes,
+    state_notes,
+)
 from x86.lsda import ModuleExceptions, exception_table_notes
 from x86.parse import parse_mir
 from x86.passes import (
@@ -705,6 +711,9 @@ ANALYSES: dict[str, Analysis] = {
     "x86.lsda.exception_table": exception_table_notes,
     "regalloc.liveness": liveness_notes,
     "regalloc.pressure": pressure_notes,
+    "regalloc.loops": loops_notes,
+    "regalloc.flow": flow_notes,
+    "regalloc.state": state_notes,
 }
 
 
