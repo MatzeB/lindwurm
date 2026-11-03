@@ -77,14 +77,30 @@ impl Selector<'_> {
         location: &Location,
     ) -> Result<ValueId> {
         let Location::Block { offset, size, .. } = location else { return Err("not a byval block".into()) };
-        if *size > 128 {
-            return Err("byval blocks beyond the inline copy limit are not selected yet".into());
-        }
         let source = self.select_value_now(pointer)?.ok_or("cannot select the byval pointer")?;
         let slot = self.argument_slot(None, Some(*offset));
         self.slots[slot].size = *size as u64;
         self.slots[slot].alignment = if let Location::Block { align, .. } = location { *align as u64 } else { 8 };
         let mut done = 0i64;
+        if *size > 128 {
+            // Beyond the longest run of moves (LLVM's MaxStoresPerMemcpy), `rep movsq` copies the
+            // quadwords, and moves do the tail.
+            done = size & -8;
+            let frame = self.frame_setup();
+            let address = Address::constant(self.stack_address(slot, 0));
+            let target = self.build(MachineBuilder::new(LEA64r, block).address("src", address).frame_state(frame))?.result("dst");
+            let copy = self.build(
+                MachineBuilder::new(REP_MOVSQ_64, block)
+                    .state(self.input_of(state))
+                    .reg("rcx", Input::Empty)
+                    .reg("rdi", Input::Now(target))
+                    .reg("rsi", Input::Now(source)),
+            )?;
+            // The count is made after the instruction, as Python does.
+            let count = self.int_constant(&num_bigint::BigInt::from(done / 8), 64)?;
+            self.cx.set_operand(copy.empty[0], Some(count));
+            state = copy.state().expect("a copy's state");
+        }
         while done < *size {
             let left = size - done;
             let (width, load, store) = if left >= 16 && *size > 32 {
