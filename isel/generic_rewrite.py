@@ -58,7 +58,7 @@ from mir.mistate import StateType
 from . import generic_ops as ops
 from . import matchers as g
 from .address_arguments import factor_address_arguments
-from .byte_combine import combine_byte_accesses, rewrite_bswap
+from .byte_combine import combine_byte_accesses, rewrite_bswap, rewrite_integer_slices
 from .constant_selects import fold_constant_select, split_factor
 from .demanded_bits import demanded_low_bits, signed_low_bits
 from .generic_ops import LLVMSourceProperties, LLVMValueType
@@ -1839,6 +1839,15 @@ def _rewrite_bswap(_ctx: GenericRewriteContext, operation: Operation) -> bool:
 R_BSWAP = RewriteRule(_rewrite_bswap, callee_prefixes=("llvm.bswap.",))
 
 
+def _rewrite_integer_slices(ctx: GenericRewriteContext, operation: Operation) -> bool:
+    return rewrite_integer_slices(operation, ctx.layout)
+
+
+R_INTEGER_SLICES = RewriteRule(
+    _rewrite_integer_slices, operations=(ops.I_InsertElement,)
+)
+
+
 def _rewrite_double_fmul(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """LLVM visitFMUL: X * +2.0 is X + X, without fast-math assumptions."""
     if operation.name is not ops.I_FMul:
@@ -2226,6 +2235,7 @@ GENERIC_RULES: tuple[RewriteRule[GenericRewriteContext], ...] = (
     R_RELATIVE_LOAD,
     R_WIDEN_SIGNED_BYTE_COMPOSE,
     R_BSWAP,
+    R_INTEGER_SLICES,
     R_DUPLICATE_OVER_INVARIANT_PHI,
 )
 

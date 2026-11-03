@@ -16,6 +16,8 @@ declare void @partial64(i64, i64, ptr)
 declare void @duplicate64(i64, i64, ptr)
 declare void @shared64(i64, i64, ptr)
 declare void @encoded(i64, i64, ptr)
+declare void @floating32(float, ptr)
+declare void @floating64(double, ptr)
 }
 g = import generic
 func @bytes64 {
@@ -67,35 +69,7 @@ func @bytes64 {
 // ```output
 // bytes64:
 // 	.cfi_startproc
-// 	movq	%rdi, %rax
-// 	shrq	$8, %rax
-// 	shll	$8, %eax
-// 	movzbl	%dil, %ecx
-// 	orl	%eax, %ecx
-// 	movd	%ecx, %xmm0
-// 	movq	%rdi, %rax
-// 	shrq	$16, %rax
-// 	movzbl	%al, %eax
-// 	movq	%rdi, %rcx
-// 	shrq	$24, %rcx
-// 	shll	$8, %ecx
-// 	orl	%ecx, %eax
-// 	pinsrw	$1, %eax, %xmm0
-// 	movq	%rdi, %rax
-// 	shrq	$32, %rax
-// 	movzbl	%al, %eax
-// 	movq	%rdi, %rcx
-// 	shrq	$40, %rcx
-// 	shll	$8, %ecx
-// 	orl	%ecx, %eax
-// 	pinsrw	$2, %eax, %xmm0
-// 	movq	%rdi, %rax
-// 	shrq	$48, %rax
-// 	movzbl	%al, %eax
-// 	shrq	$56, %rdi
-// 	shll	$8, %edi
-// 	orl	%edi, %eax
-// 	pinsrw	$3, %eax, %xmm0
+// 	movq	%rdi, %xmm0
 // 	movsd	%xmm0, (%rdx)
 // 	retq
 // 	.cfi_endproc
@@ -130,19 +104,7 @@ func @bytes32 {
 // ```output
 // bytes32:
 // 	.cfi_startproc
-// 	movl	%edi, %eax
-// 	shrl	$8, %eax
-// 	shll	$8, %eax
-// 	movzbl	%dil, %ecx
-// 	orl	%eax, %ecx
-// 	movl	%edi, %eax
-// 	shrl	$16, %eax
-// 	movzbl	%al, %eax
-// 	shrl	$24, %edi
-// 	shll	$8, %edi
-// 	orl	%edi, %eax
-// 	movd	%ecx, %xmm0
-// 	pinsrw	$1, %eax, %xmm0
+// 	movd	%edi, %xmm0
 // 	movss	%xmm0, (%rdx)
 // 	retq
 // 	.cfi_endproc
@@ -176,15 +138,7 @@ func @words64 {
 // ```output
 // words64:
 // 	.cfi_startproc
-// 	movd	%edi, %xmm0
-// 	movq	%rdi, %rax
-// 	shrq	$16, %rax
-// 	pinsrw	$1, %eax, %xmm0
-// 	movq	%rdi, %rax
-// 	shrq	$32, %rax
-// 	pinsrw	$2, %eax, %xmm0
-// 	shrq	$48, %rdi
-// 	pinsrw	$3, %edi, %xmm0
+// 	movq	%rdi, %xmm0
 // 	movsd	%xmm0, (%rdx)
 // 	retq
 // 	.cfi_endproc
@@ -210,8 +164,6 @@ func @words32 {
 // words32:
 // 	.cfi_startproc
 // 	movd	%edi, %xmm0
-// 	shrl	$16, %edi
-// 	pinsrw	$1, %edi, %xmm0
 // 	movss	%xmm0, (%rdx)
 // 	retq
 // 	.cfi_endproc
@@ -235,24 +187,10 @@ func @dwords64 {
 // ```output
 // dwords64:
 // 	.cfi_startproc
-// 	movd	%edi, %xmm0
-// 	shrq	$32, %rdi
-// 	movd	%edi, %xmm1
-// 	andps	.Lconst.dwords64.v128.000000000000000000000000ffffffff(%rip), %xmm1
-// 	pslldq	$4, %xmm1
-// 	andps	.Lconst.dwords64.v128.ffffffffffffffff00000000ffffffff(%rip), %xmm0
-// 	orps	%xmm1, %xmm0
+// 	movq	%rdi, %xmm0
 // 	movsd	%xmm0, (%rdx)
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.dwords64.v128.000000000000000000000000ffffffff:
-// 	.quad	4294967295
-// 	.zero	8
-// .section	.rodata
-// .Lconst.dwords64.v128.ffffffffffffffff00000000ffffffff:
-// 	.quad	4294967295
-// 	.quad	18446744073709551615
 // ```
 func @signed_bytes64 {
   ^entry(%0:state, %x:llvm<i64>, %other:llvm<i64>, %out:llvm<ptr>):
@@ -303,35 +241,7 @@ func @signed_bytes64 {
 // ```output
 // signed_bytes64:
 // 	.cfi_startproc
-// 	movq	%rdi, %rax
-// 	sarq	$8, %rax
-// 	shll	$8, %eax
-// 	movzbl	%dil, %ecx
-// 	orl	%eax, %ecx
-// 	movd	%ecx, %xmm0
-// 	movq	%rdi, %rax
-// 	sarq	$16, %rax
-// 	movzbl	%al, %eax
-// 	movq	%rdi, %rcx
-// 	sarq	$24, %rcx
-// 	shll	$8, %ecx
-// 	orl	%ecx, %eax
-// 	pinsrw	$1, %eax, %xmm0
-// 	movq	%rdi, %rax
-// 	sarq	$32, %rax
-// 	movzbl	%al, %eax
-// 	movq	%rdi, %rcx
-// 	sarq	$40, %rcx
-// 	shll	$8, %ecx
-// 	orl	%ecx, %eax
-// 	pinsrw	$2, %eax, %xmm0
-// 	movq	%rdi, %rax
-// 	sarq	$48, %rax
-// 	movzbl	%al, %eax
-// 	sarq	$56, %rdi
-// 	shll	$8, %edi
-// 	orl	%edi, %eax
-// 	pinsrw	$3, %eax, %xmm0
+// 	movq	%rdi, %xmm0
 // 	movsd	%xmm0, (%rdx)
 // 	retq
 // 	.cfi_endproc
@@ -385,35 +295,7 @@ func @scrambled64 {
 // ```output
 // scrambled64:
 // 	.cfi_startproc
-// 	movq	%rdi, %rax
-// 	shrq	$8, %rax
-// 	shll	$8, %eax
-// 	movzbl	%dil, %ecx
-// 	orl	%eax, %ecx
-// 	movd	%ecx, %xmm0
-// 	movq	%rdi, %rax
-// 	shrq	$16, %rax
-// 	movzbl	%al, %eax
-// 	movq	%rdi, %rcx
-// 	shrq	$24, %rcx
-// 	shll	$8, %ecx
-// 	orl	%ecx, %eax
-// 	pinsrw	$1, %eax, %xmm0
-// 	movq	%rdi, %rax
-// 	shrq	$32, %rax
-// 	movzbl	%al, %eax
-// 	movq	%rdi, %rcx
-// 	shrq	$40, %rcx
-// 	shll	$8, %ecx
-// 	orl	%ecx, %eax
-// 	pinsrw	$2, %eax, %xmm0
-// 	movq	%rdi, %rax
-// 	shrq	$48, %rax
-// 	movzbl	%al, %eax
-// 	shrq	$56, %rdi
-// 	shll	$8, %edi
-// 	orl	%edi, %eax
-// 	pinsrw	$3, %eax, %xmm0
+// 	movq	%rdi, %xmm0
 // 	movsd	%xmm0, (%rdx)
 // 	retq
 // 	.cfi_endproc
@@ -887,50 +769,13 @@ func @shared64 {
 // ```output
 // shared64:
 // 	.cfi_startproc
-// 	movq	%rdi, %rax
-// 	shrq	$16, %rax
-// 	movzbl	%al, %eax
-// 	movq	%rdi, %rcx
-// 	shrq	$24, %rcx
-// 	shll	$8, %ecx
-// 	orl	%ecx, %eax
-// 	movzbl	%dil, %ecx
-// 	movd	%ecx, %xmm0
+// 	movzbl	%dil, %eax
+// 	movd	%eax, %xmm0
 // 	movsd	%xmm0, 8(%rdx)
-// 	pinsrw	$1, %eax, %xmm0
-// 	movq	%rdi, %rax
-// 	shrq	$32, %rax
-// 	movzbl	%al, %eax
-// 	movq	%rdi, %rcx
-// 	shrq	$40, %rcx
-// 	shll	$8, %ecx
-// 	orl	%ecx, %eax
-// 	pinsrw	$2, %eax, %xmm0
-// 	movq	%rdi, %rax
-// 	shrq	$48, %rax
-// 	movzbl	%al, %eax
-// 	movq	%rdi, %rcx
-// 	shrq	$56, %rcx
-// 	shll	$8, %ecx
-// 	orl	%ecx, %eax
-// 	pinsrw	$3, %eax, %xmm0
-// 	shrq	$8, %rdi
-// 	movd	%edi, %xmm1
-// 	andps	.Lconst.shared64.v128.ffffffffffffffffffffffffffff00ff(%rip), %xmm0
-// 	andps	.Lconst.shared64.v128.000000000000000000000000000000ff(%rip), %xmm1
-// 	pslldq	$1, %xmm1
-// 	orps	%xmm1, %xmm0
+// 	movq	%rdi, %xmm0
 // 	movsd	%xmm0, (%rdx)
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.shared64.v128.000000000000000000000000000000ff:
-// 	.quad	255
-// 	.zero	8
-// .section	.rodata
-// .Lconst.shared64.v128.ffffffffffffffffffffffffffff00ff:
-// 	.quad	18446744073709486335
-// 	.quad	18446744073709551615
 // ```
 func @encoded {
   ^entry(%0:state, %x:llvm<i64>, %other:llvm<i64>, %out:llvm<ptr>):
@@ -992,36 +837,6 @@ func @encoded {
 // encoded:
 // 	.cfi_startproc
 // 	cvtsi2sd	%edi, %xmm0
-// 	movq	%xmm0, %rax
-// 	movzbl	%al, %ecx
-// 	movq	%rax, %rsi
-// 	shrq	$8, %rsi
-// 	shll	$8, %esi
-// 	orl	%esi, %ecx
-// 	movd	%ecx, %xmm0
-// 	movq	%rax, %rcx
-// 	shrq	$16, %rcx
-// 	movzbl	%cl, %ecx
-// 	movq	%rax, %rsi
-// 	shrq	$24, %rsi
-// 	shll	$8, %esi
-// 	orl	%esi, %ecx
-// 	pinsrw	$1, %ecx, %xmm0
-// 	movq	%rax, %rcx
-// 	shrq	$32, %rcx
-// 	movzbl	%cl, %ecx
-// 	movq	%rax, %rsi
-// 	shrq	$40, %rsi
-// 	shll	$8, %esi
-// 	orl	%esi, %ecx
-// 	pinsrw	$2, %ecx, %xmm0
-// 	movq	%rax, %rcx
-// 	shrq	$48, %rcx
-// 	movzbl	%cl, %ecx
-// 	shrq	$56, %rax
-// 	shll	$8, %eax
-// 	orl	%eax, %ecx
-// 	pinsrw	$3, %ecx, %xmm0
 // 	andps	.Lconst.encoded.v128.00000000000000000f0f0f0f0f0f0f0f(%rip), %xmm0
 // 	orps	.Lconst.encoded.v128.00000000000000003030303030303030(%rip), %xmm0
 // 	movups	.Lconst.encoded.v128.000000000000000000000000000000ff(%rip), %xmm1
@@ -1101,4 +916,92 @@ func @encoded {
 // .Lconst.encoded.v128.00000000000000000f0f0f0f0f0f0f0f:
 // 	.quad	1085102592571150095
 // 	.zero	8
+// ```
+func @floating32 {
+  ^entry(%0:state, %input:llvm<float>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [3]
+    %2:llvm<i64> = g.iconst [2]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [0]
+    %5:llvm<<4 x i8>> = g.poison
+    %6:llvm<i32> = g.iconst [24]
+    %7:llvm<i32> = g.iconst [16]
+    %8:llvm<i32> = g.iconst [8]
+    %x:llvm<i32> = g.bitcast %input
+    %e0:llvm<i8> = g.trunc %x
+    %s1:llvm<i32> = g.lshr %x, %8
+    %e1:llvm<i8> = g.trunc %s1
+    %s2:llvm<i32> = g.lshr %x, %7
+    %e2:llvm<i8> = g.trunc %s2
+    %s3:llvm<i32> = g.lshr %x, %6
+    %e3:llvm<i8> = g.trunc %s3
+    %v0:llvm<<4 x i8>> = g.insert_element %5, %e0, %4
+    %v1:llvm<<4 x i8>> = g.insert_element %v0, %e1, %3
+    %v2:llvm<<4 x i8>> = g.insert_element %v1, %e2, %2
+    %v3:llvm<<4 x i8>> = g.insert_element %v2, %e3, %1
+    %9:state = g.store [align=1] %v3, %out, %0
+    g.return
+    > ^exit %9
+  ^exit(%10:state):
+}
+// ```output
+// floating32:
+// 	.cfi_startproc
+// 	movss	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @floating64 {
+  ^entry(%0:state, %input:llvm<double>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [7]
+    %2:llvm<i64> = g.iconst [6]
+    %3:llvm<i64> = g.iconst [5]
+    %4:llvm<i64> = g.iconst [4]
+    %5:llvm<i64> = g.iconst [3]
+    %6:llvm<i64> = g.iconst [2]
+    %7:llvm<i64> = g.iconst [1]
+    %8:llvm<i64> = g.iconst [0]
+    %9:llvm<<8 x i8>> = g.poison
+    %10:llvm<i64> = g.iconst [56]
+    %11:llvm<i64> = g.iconst [48]
+    %12:llvm<i64> = g.iconst [40]
+    %13:llvm<i64> = g.iconst [32]
+    %14:llvm<i64> = g.iconst [24]
+    %15:llvm<i64> = g.iconst [16]
+    %16:llvm<i64> = g.iconst [8]
+    %x:llvm<i64> = g.bitcast %input
+    %e0:llvm<i8> = g.trunc %x
+    %s1:llvm<i64> = g.lshr %x, %16
+    %e1:llvm<i8> = g.trunc %s1
+    %s2:llvm<i64> = g.lshr %x, %15
+    %e2:llvm<i8> = g.trunc %s2
+    %s3:llvm<i64> = g.lshr %x, %14
+    %e3:llvm<i8> = g.trunc %s3
+    %s4:llvm<i64> = g.lshr %x, %13
+    %e4:llvm<i8> = g.trunc %s4
+    %s5:llvm<i64> = g.lshr %x, %12
+    %e5:llvm<i8> = g.trunc %s5
+    %s6:llvm<i64> = g.lshr %x, %11
+    %e6:llvm<i8> = g.trunc %s6
+    %s7:llvm<i64> = g.lshr %x, %10
+    %e7:llvm<i8> = g.trunc %s7
+    %v0:llvm<<8 x i8>> = g.insert_element %9, %e0, %8
+    %v1:llvm<<8 x i8>> = g.insert_element %v0, %e1, %7
+    %v2:llvm<<8 x i8>> = g.insert_element %v1, %e2, %6
+    %v3:llvm<<8 x i8>> = g.insert_element %v2, %e3, %5
+    %v4:llvm<<8 x i8>> = g.insert_element %v3, %e4, %4
+    %v5:llvm<<8 x i8>> = g.insert_element %v4, %e5, %3
+    %v6:llvm<<8 x i8>> = g.insert_element %v5, %e6, %2
+    %v7:llvm<<8 x i8>> = g.insert_element %v6, %e7, %1
+    %17:state = g.store [align=1] %v7, %out, %0
+    g.return
+    > ^exit %17
+  ^exit(%18:state):
+}
+// ```output
+// floating64:
+// 	.cfi_startproc
+// 	movsd	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
 // ```

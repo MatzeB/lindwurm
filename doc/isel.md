@@ -1837,6 +1837,30 @@ integer slices before operation legalization. LLVM also handles broader byte
 providers, richer address equivalence, and target memory-access profitability
 checks. See [DAGCombiner.cpp](https://github.com/llvm/llvm-project/blob/main/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp).
 
+### Reassembling an integer in vector lanes
+
+The same module supplies `R_INTEGER_SLICES`, an `InsertElement` rule in the
+generic rewrite registry. A complete chain putting the nonoverlapping
+byte, word or dword fields of one integer into their native vector lanes
+is a bitcast of that integer. Logical and arithmetic right shifts agree
+on these fields because each lies wholly within the source word. Lane
+order follows the data layout, including its endianness; insertion order
+need not follow lane order. Every lane must be covered exactly once by the
+matched suffix, with the same scalar source and the exact field offset.
+Holes, duplicate indices, different sources and other permutations do not
+qualify. Fully overwriting the vector makes its initial value irrelevant.
+
+The rewrite leaves intermediate operations with other users intact. It
+also looks through bitcasts of the source, so converting floating-point
+bits into a vector need not move them through an integer register first.
+This is a bit-preserving cast, including signed zero and NaN payloads;
+it performs no floating-point arithmetic or memory access. The scalar word
+is restricted to the native bitcast widths, 32 and 64 bits, with integer
+lanes of 8, 16 or 32 bits. It runs after vector legalization and therefore
+does not introduce a new wide-integer/vector bridge that legalization
+would need to split. No unaligned-access profitability option is required
+for this register-only rewrite.
+
 ## Selection on demand
 
 Selection starts from the end, not the beginning. The roots are the

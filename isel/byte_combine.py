@@ -1,4 +1,4 @@
-"""Combine exact byte-access idioms before scalar legalization.
+"""Combine exact byte accesses and integer fields before scalar legalization.
 
 A target opts in with the largest profitable unaligned access. OR trees of
 zero-extended loads tiling the bytes of a value become a wide load, optionally
@@ -8,6 +8,12 @@ Consecutive exclusive state chains storing slices of one integer become a
 wide store. Only native and reversed byte orders of 2/4/8 bytes are accepted.
 Loads must share an input state, or form an exclusive linear chain. No alias
 analysis or list-order assumption is used to move accesses across effects.
+
+A complete vector assembled from the byte/word/dword slices of one native
+integer is a bitcast. The fields must exactly tile a 32- or 64-bit word in
+the layout's lane order; partial, mixed-source and permuted fields stay
+intact. Shared intermediate vectors keep their users. This local rewrite
+does not access memory and does not need the target's unaligned-access limit.
 
 Function-level layout queries require an owning MIR module.
 """
@@ -23,7 +29,7 @@ from isel.rewrite_utils import emit_before, replace_pure
 from isel.store_merging import base_offset
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.globals import GlobalValue
-from llvm_ir.types import IntegerType, typ_void
+from llvm_ir.types import IntegerType, VectorType, typ_void
 from mir.mifunction import MIFunction
 from mir.mistate import input_state, type_state
 
@@ -242,11 +248,9 @@ def _combine_load(root: Operation, layout: DataLayout, max_bytes: int) -> bool:
     return True
 
 
-def _store_slice(store: Operation) -> tuple[Value, int] | None:
-    if not _simple(store):
-        return None
-    value = store.operands[0].value
-    if g.value_type(value) != IntegerType(8) or not g.matches(value, ops.I_Trunc):
+def _integer_slice(value: Value, bits: int) -> tuple[Value, int] | None:
+    """One complete `bits`-wide field of an integer, and its field number."""
+    if g.value_type(value) != IntegerType(bits) or not g.matches(value, ops.I_Trunc):
         return None
     value = g.input_value(value, 0)
     shift = 0
@@ -254,11 +258,71 @@ def _store_slice(store: Operation) -> tuple[Value, int] | None:
         amount = g.int_constant(g.input_value(value, 1))
         typ = g.value_type(value)
         assert isinstance(typ, IntegerType)
-        if amount is None or amount < 0 or amount % 8 or amount > typ.bits - 8:
+        if amount is None or amount < 0 or amount % bits or amount > typ.bits - bits:
             return None
-        shift = amount // 8
+        shift = amount // bits
         value = g.input_value(value, 0)
     return value, shift
+
+
+def _store_slice(store: Operation) -> tuple[Value, int] | None:
+    return _integer_slice(store.operands[0].value, 8) if _simple(store) else None
+
+
+def rewrite_integer_slices(operation: Operation, layout: DataLayout) -> bool:
+    """Replace complete InsertElement reconstruction of a word with BitCast.
+
+    Keep the scalar width native: this runs after vector type legalization,
+    so introducing new wide-integer/vector bridges here would be too late.
+    Both logical and arithmetic shifts supply identical complete fields.
+    """
+    typ = g.value_type(operation.results[0])
+    if (
+        not isinstance(typ, VectorType)
+        or typ.scalable
+        or not isinstance(typ.element_type, IntegerType)
+        or typ.element_type.bits not in (8, 16, 32)
+        or typ.num_elements < 2
+    ):
+        return False
+    bits = typ.element_type.bits
+    width = bits * typ.num_elements
+    if width not in (32, 64):
+        return False
+    value = operation.results[0]
+    source: Value | None = None
+    seen: set[int] = set()
+    for _ in range(typ.num_elements):
+        if not g.matches(value, ops.I_InsertElement):
+            return False
+        index = g.int_constant(g.input_value(value, 2))
+        if index is None or not 0 <= index < typ.num_elements or index in seen:
+            return False
+        part = _integer_slice(g.input_value(value, 1), bits)
+        field = index if layout.little_endian else typ.num_elements - 1 - index
+        if (
+            part is None
+            or part[1] != field
+            or g.value_type(part[0]) != IntegerType(width)
+            or (source is not None and part[0] is not source)
+        ):
+            return False
+        source = part[0]
+        seen.add(index)
+        value = g.input_value(value, 0)
+    assert source is not None
+    # Every lane is overwritten, regardless of the initial vector. Keep
+    # intermediate users, and bypass bitcasts rather than moving an FP
+    # producer's bits through an integer register and back to a vector.
+    while g.matches(source, ops.I_BitCast):
+        source = g.input_value(source, 0)
+    replacement = (
+        source
+        if g.value_type(source) == typ
+        else emit_before(operation, ops.I_BitCast, typ, (source,)).results[0]
+    )
+    replace_pure(operation, replacement)
+    return True
 
 
 def _merge_stores(stores: list[Operation], layout: DataLayout) -> bool:

@@ -8,6 +8,8 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 @expected = internal global [18 x i8] zeroinitializer
 @label = private constant [25 x i8] c"integer field reassembly\00"
 declare i32 @puts(ptr)
+declare void @floating32(float, ptr)
+declare void @floating64(double, ptr)
 declare void @bytes64(i64, i64, ptr)
 declare void @bytes32(i64, i64, ptr)
 declare void @words64(i64, i64, ptr)
@@ -219,6 +221,17 @@ loop:
   call void @reset()
   call void @encoded(i64 %x, i64 %other, ptr %out)
   call void @reference(i64 %x, i64 %other, i64 8, i32 5)
+  call void @compare()
+  %low32 = trunc i64 %x to i32
+  %f32 = bitcast i32 %low32 to float
+  %f64 = bitcast i64 %x to double
+  call void @reset()
+  call void @floating32(float %f32, ptr %out)
+  call void @reference(i64 %x, i64 %other, i64 4, i32 0)
+  call void @compare()
+  call void @reset()
+  call void @floating64(double %f64, ptr %out)
+  call void @reference(i64 %x, i64 %other, i64 8, i32 0)
   call void @compare()
   %next = add i64 %i, 1
   %more = icmp ult i64 %next, 260

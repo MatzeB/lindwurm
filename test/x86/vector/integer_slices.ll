@@ -356,3 +356,51 @@ entry:
   ret void
 }
 
+
+define void @floating32(float %input, ptr %out) {
+entry:
+  %x = bitcast float %input to i32
+  %e0 = trunc i32 %x to i8
+  %s1 = lshr i32 %x, 8
+  %e1 = trunc i32 %s1 to i8
+  %s2 = lshr i32 %x, 16
+  %e2 = trunc i32 %s2 to i8
+  %s3 = lshr i32 %x, 24
+  %e3 = trunc i32 %s3 to i8
+  %v0 = insertelement <4 x i8> poison, i8 %e0, i64 0
+  %v1 = insertelement <4 x i8> %v0, i8 %e1, i64 1
+  %v2 = insertelement <4 x i8> %v1, i8 %e2, i64 2
+  %v3 = insertelement <4 x i8> %v2, i8 %e3, i64 3
+  store <4 x i8> %v3, ptr %out, align 1
+  ret void
+}
+
+define void @floating64(double %input, ptr %out) {
+entry:
+  %x = bitcast double %input to i64
+  %e0 = trunc i64 %x to i8
+  %s1 = lshr i64 %x, 8
+  %e1 = trunc i64 %s1 to i8
+  %s2 = lshr i64 %x, 16
+  %e2 = trunc i64 %s2 to i8
+  %s3 = lshr i64 %x, 24
+  %e3 = trunc i64 %s3 to i8
+  %s4 = lshr i64 %x, 32
+  %e4 = trunc i64 %s4 to i8
+  %s5 = lshr i64 %x, 40
+  %e5 = trunc i64 %s5 to i8
+  %s6 = lshr i64 %x, 48
+  %e6 = trunc i64 %s6 to i8
+  %s7 = lshr i64 %x, 56
+  %e7 = trunc i64 %s7 to i8
+  %v0 = insertelement <8 x i8> poison, i8 %e0, i64 0
+  %v1 = insertelement <8 x i8> %v0, i8 %e1, i64 1
+  %v2 = insertelement <8 x i8> %v1, i8 %e2, i64 2
+  %v3 = insertelement <8 x i8> %v2, i8 %e3, i64 3
+  %v4 = insertelement <8 x i8> %v3, i8 %e4, i64 4
+  %v5 = insertelement <8 x i8> %v4, i8 %e5, i64 5
+  %v6 = insertelement <8 x i8> %v5, i8 %e6, i64 6
+  %v7 = insertelement <8 x i8> %v6, i8 %e7, i64 7
+  store <8 x i8> %v7, ptr %out, align 1
+  ret void
+}
