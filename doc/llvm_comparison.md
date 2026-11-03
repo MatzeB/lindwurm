@@ -56,6 +56,87 @@ Ellipses omit unrelated work; frame operations abbreviate several instructions.
 Padding and most ABI moves are omitted, so these are explanations of paths and
 dependencies, not instruction-count listings.
 
+## FLOPS instruction-count wins
+
+This comparison uses the same optimized LLVM IR for llpc and LLVM's
+`llc -O3`, with the laptop's native AVX2 target. DynamoRIO counts executed
+instructions; the paired assembly explains the differences. The
+[FLOPS ledger](benchmark_log.md#2026-11-03-flops-instruction-wins-versus-llc)
+records the compiler revisions, exact counts and retained artifacts.
+Every workload passes the suite's reference check. Cycles were not measured
+in this round, so these are instruction-count wins.
+
+| Workload | Observed advantage | Assembly explanation |
+|---|---|---|
+| flops-3 | Fewer loop-control instructions | Rotation replaces a conditional exit followed by an unconditional backedge with a conditional backedge. |
+| flops-5 | Less accumulator spill traffic | The running sum stays in a register across polynomial evaluations; llc stores it between evaluations. |
+| flops-1, -2, -4, -6, -7, -8 | Essentially equal executed instruction counts | Differences are confined to a few setup, exit and padding instructions. |
+
+### flops-3: rotation removes the extra backedge jump
+
+Both backends evaluate the same unrolled floating-point recurrence. llc
+tests for exit before the last portion of the body, then executes that
+portion, updates the counter and jumps back unconditionally. llpc puts
+that portion before the test block in layout, enters the test block
+directly, and branches conditionally to the rotated portion on another
+iteration. The backedge falls through to the test block:
+
+```text
+llc                                  llpc
+head:                                  goto test_body
+  floating-point body                rotated_tail:
+  if done goto exit                    remaining floating-point work
+  remaining floating-point work        remaining -= unroll
+  remaining -= unroll                test_body:
+  goto head                            floating-point body
+exit:                                  if not done goto rotated_tail
+                                     exit:
+```
+
+The saving comes from the missing unconditional jump, not fewer arithmetic
+operations.
+The FMA sign forms and register names also differ, without changing the
+number of floating-point operations. See [block layout](block_layout.md)
+and its loop rotation, with `test/x86/frame_layout/loop_rotation.mi` as a
+structural guard.
+
+### flops-5: keep the running sum out of the spill slot
+
+The loop evaluates numerator and denominator polynomials, divides them and
+adds the result to a running sum. llc keeps more coefficients resident and
+spills the changing sum between the unrolled evaluations. Its sum update
+reads the slot as an arithmetic memory operand and stores the updated sum
+back. llpc keeps the sum in a register and reads invariant coefficients
+and the scale from slots instead:
+
+```text
+llc                                  llpc
+  ... polynomial evaluation ...        ... polynomial evaluation ...
+  updated_sum = quotient + [sum_slot]   sum += quotient
+  [sum_slot] = updated_sum              ... next evaluation ...
+  ... next evaluation ...              sum += next_quotient
+```
+
+The memory addition above abbreviates a register-destination scalar add
+whose source is `[sum_slot]`. llc also clears a conversion merge register
+inside the loop; llpc uses an already available invariant as the merge
+source. llpc has more standalone coefficient/scale reload instructions,
+which offset part of the store and zeroing savings. The detailed ledger
+accounts for both sides rather than treating every memory operand as a
+separate load instruction. Its standalone vector restores are wider than
+llc's scalar restores, so fewer instructions need not mean fewer memory
+bytes transferred.
+
+This is a favorable residency tradeoff, not a universal rule to spill
+coefficients instead of accumulators. The carried-invariant store placement
+in [allocation](regalloc.md) fills invariant slots outside the loop;
+independent-restore folding removes standalone reloads when their actual
+allocated uses permit it. The handwritten
+`invariant_polynomials.ll` / `.mi` and their runtime checker cover those
+mechanisms. Preserve correctness and the broader spill-placement regression
+ledger when changing admission, scheduling or register homes. A cycle
+comparison still needs a separate measurement.
+
 ## Frame and stack placement
 
 **Benchmarks:** recursive, Fibonacci, richards_benchmark and primes;

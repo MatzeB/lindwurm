@@ -45,6 +45,63 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-03: FLOPS instruction wins versus llc
+
+Attribution of the retained `365a9c9e` versus LLVM 23.1.0 llc `-O3`
+round below: same native raptorlake AVX2 IR, DynamoRIO, reference outputs
+passing. No new profiles or timings. Counts are exclusive `main`
+instructions and include executed padding. Percentages divide llpc − llc
+by llc's `main` total. Recompiling flops-3 and flops-5 on `fd6ddd76` with
+`--check-regalloc` gives identical `main` bodies to the measured llpc.
+
+| Workload | llpc | llc | llpc − llc | Difference |
+|---|---:|---:|---:|---:|
+| flops-1 | 3,526,785,764 | 3,526,785,764 | +0 | essentially equal |
+| flops-2 | 828,125,060 | 828,125,060 | +0 | essentially equal |
+| flops-3 | 3,671,875,053 | 3,750,000,055 | -78,125,002 | -2.08% |
+| flops-4 | 1,979,166,731 | 1,979,166,732 | -1 | essentially equal |
+| flops-5 | 3,645,833,392 | 3,750,000,084 | -104,166,692 | -2.78% |
+| flops-6 | 3,489,583,393 | 3,489,583,418 | -25 | essentially equal |
+| flops-7 | 2,291,666,705 | 2,291,666,704 | +1 | essentially equal |
+| flops-8 | 3,645,833,393 | 3,645,833,418 | -25 | essentially equal |
+
+**flops-3: rotation.** The steady-state unrolled loop is 47 instructions
+in llpc versus 48 in llc: both have 44 vector instructions, four register
+moves and one conditional branch. llc additionally jumps unconditionally
+from the last unrolled portion back to its test/body block. llpc rotates
+that portion in front of the block and uses a conditional backedge, with
+one entry jump. The dynamic unconditional-jump delta is -78,124,998;
+setup/exit differences give the full -78,125,002 (-2.08%). FMA sign forms
+change but do not account for the instruction saving.
+
+**flops-5: residency.** Both steady-state bodies execute eight stack-memory
+reads, six register moves and the same polynomial/divide work. llc stores
+the running sum three times per unrolled body and clears a conversion merge
+register once. llpc keeps the sum in XMM1, uses its available invariant XMM4
+as the conversion merge source, and has two more standalone reloads rather
+than folded reads. Thus 3 stores + 1 zeroing instruction saved, minus
+2 extra standalone reloads = 2 instructions saved per body: 70 versus 72.
+Over the full trace this is -104,166,692 (-2.78%). The differing
+`vmovaps`/`vmovapd` spellings are not a separate saving.
+There is a width tradeoff: llpc's five standalone 16-byte reloads plus
+three scalar memory operands read 104 stack bytes per body; llc reads
+64 stack bytes and writes 24. This does not establish less total memory
+traffic for llpc despite eliminating the accumulator stores.
+
+These are verified instruction wins; no cycle advantage was measured in
+this round. In flops-5 the sum also avoids the stack store/forwarded-load
+recurrence, but its runtime impact still requires a quiet cycle measurement.
+The remaining six workloads are instruction ties to within 25 instructions
+across their complete `main` traces.
+
+The qualitative mechanisms and paired control-flow sketches are in
+[the FLOPS section](llvm_comparison.md#flops-instruction-count-wins).
+Evidence is in `~/bench_reports_keep/codex2_flops_comparison/`: paired full
+assembly, shared IR, current-main assembly/check logs, `current-check.json`
+and shared-classifier `loop-classes.json`. The complete measurement reports
+remain in `~/bench_reports_keep/codex2_tsuite_leads2/`. This follow-up changes
+only documentation and does not rerun the broader suite.
+
 ## 2026-11-03: invariant spill placement and independent restore folding
 
 `codex_2_tsuite_leads2`, baseline `12cae39e`, store-placement commit
