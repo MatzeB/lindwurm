@@ -1984,7 +1984,16 @@ impl Selector<'_> {
                 Ok(Some(Selected::Forward(source)))
             }
             Some(GenericOp::Sdiv | GenericOp::Udiv | GenericOp::Srem | GenericOp::Urem) => Ok(None),
-            Some(GenericOp::Load | GenericOp::BuiltinCall | GenericOp::Constant) => Ok(None),
+            Some(
+                GenericOp::Load
+                | GenericOp::BuiltinCall
+                | GenericOp::Call
+                | GenericOp::Constant
+                | GenericOp::Poison
+                | GenericOp::Undef
+                | GenericOp::Arbitrary
+                | GenericOp::Select,
+            ) => Ok(None),
             Some(GenericOp::Sext | GenericOp::Zext | GenericOp::Trunc) => {
                 self.vector_integer_cast(operation, op.expect("an operation")).map(Some)
             }

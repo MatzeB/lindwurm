@@ -12,8 +12,10 @@ use num_traits::{Signed, ToPrimitive};
 impl Selector<'_> {
     /// The logical width of an integer, or the carrier width of a legalized scalar.
     pub fn gpr_bits(&self, value: ValueId) -> Result<u32> {
-        if let LlvmType::Integer(bits) = matchers::value_type(self.cx, value) {
-            return Ok(bits);
+        match matchers::value_type(self.cx, value) {
+            LlvmType::Integer(bits) => return Ok(bits),
+            LlvmType::Pointer { .. } => return Ok(64),
+            _ => {}
         }
         match &self.cx.value(value).ty {
             Type::Scalar { bits, .. } => Ok(*bits),
