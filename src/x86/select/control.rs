@@ -231,7 +231,13 @@ impl Selector<'_> {
             let value = matchers::operand_value(self.cx, operand);
             if !matches!(
                 matchers::value_type(self.cx, value),
-                LlvmType::Integer(_) | LlvmType::Pointer { .. } | LlvmType::Float | LlvmType::Double
+                LlvmType::Integer(_)
+                    | LlvmType::Pointer { .. }
+                    | LlvmType::Float
+                    | LlvmType::Double
+                    | LlvmType::Vector { .. }
+                    | LlvmType::Struct { .. }
+                    | LlvmType::Array { .. }
             ) {
                 return Err("returning this type is not selected yet".into());
             }
