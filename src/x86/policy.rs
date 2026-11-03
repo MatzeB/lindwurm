@@ -51,6 +51,11 @@ pub struct X86Policy {
     /// Before register allocation, copy joins that return, of at most this many instructions
     /// with the terminator, into their predecessors (0: none).
     pub early_tail_duplication: usize,
+    /// The same after allocation (`x86_duplicate_return_blocks` the second time and
+    /// `x86_duplicate_jump_targets`).
+    pub tail_duplication: usize,
+    /// Alignment of loop headers in bytes by the tuning CPU (Python `_ALIGNMENT_BY_CPU`); 1 for size.
+    pub loop_alignment: usize,
     /// The `"frame-pointer"` attribute; `decide_frame_pointer` turns it into what the function
     /// at hand keeps.
     pub frame_pointer_attribute: FramePointerKind,
@@ -77,6 +82,7 @@ pub enum FramePointerKind {
 pub struct PolicyOverrides {
     pub cmov_conversion: Option<bool>,
     pub early_tail_duplication: Option<usize>,
+    pub tail_duplication: Option<usize>,
     /// `--scheduler`: whether the pressure scheduler follows the normal one (the default).
     pub pressure_scheduler: Option<bool>,
     /// `--regalloc-experiment`: default-off allocator alternatives (`legacy-evict`).
@@ -92,6 +98,9 @@ impl PolicyOverrides {
         }
         if !self.regalloc_experiments.is_empty() {
             policy.regalloc_experiments = self.regalloc_experiments.clone();
+        }
+        if let Some(limit) = self.tail_duplication {
+            policy.tail_duplication = limit;
         }
         if let Some(limit) = self.early_tail_duplication {
             policy.early_tail_duplication = limit;
@@ -209,6 +218,8 @@ impl X86Policy {
             rtlib_use_got: false,
             cmov_conversion: true,
             early_tail_duplication: 3,
+            tail_duplication: 2,
+            loop_alignment: 16, // TODO: _ALIGNMENT_BY_CPU and the size rule (layout_blocks agent)
             frame_pointer_attribute: frame_pointer,
             regalloc_experiments: Vec::new(),
         })

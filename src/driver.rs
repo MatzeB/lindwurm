@@ -10,7 +10,7 @@ use crate::llvm_print::ValuePrinter;
 use crate::{llvm_parse, llvm_passes, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
-pub const STAGES: [&str; 30] = [
+pub const STAGES: [&str; 37] = [
     "x86.strength_reduction.x86_strength_reduce",
     "isel.llvm2mir.llvm2mir",
     "x86.isel.call_rewrites.x86_rewrite_libcalls",
@@ -41,11 +41,18 @@ pub const STAGES: [&str; 30] = [
     "scheduler.edge_moves.hoist_edge_moves",
     "x86.frame.x86_layout_frame",
     "x86.prologue_epilogue.x86_prologue_epilogue",
+    "x86.late_combine.x86_late_combine",
+    "x86.passes.x86_duplicate_return_blocks@2",
+    "x86.vzeroupper.x86_insert_vzeroupper",
+    "scheduler.block_layout.layout_blocks",
+    "x86.passes.x86_duplicate_jump_targets",
+    "x86.false_dependencies.x86_break_false_dependencies",
+    "x86.evex.x86_use_evex_forms",
 ];
 /// Stages of the pipeline that are not ported yet: LLVM input stops in front of the first one
 /// unless a stop is named, and MIR input cannot run them.
 /// Stages in the list that the default pipeline does not run yet (they still have to match Python).
-const UNPORTED: [&str; 0] = [];
+const UNPORTED: [&str; 6] = ["x86.late_combine.x86_late_combine", "x86.passes.x86_duplicate_return_blocks@2", "x86.vzeroupper.x86_insert_vzeroupper", "scheduler.block_layout.layout_blocks", "x86.passes.x86_duplicate_jump_targets", "x86.false_dependencies.x86_break_false_dependencies"];
 
 /// The stage at which a run without a stop ends: the first one not ported.
 fn default_end() -> usize {
@@ -192,6 +199,11 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                     return fail(format!("{name}: only the experiment legacy-evict is ported"));
                 }
                 selection.policy.regalloc_experiments.push(name);
+            }
+            "--tail-duplication" => {
+                let text = value(&mut iter)?;
+                let limit = text.parse().map_err(|_| DriverError(format!("{name}: '{text}' is not a number")))?;
+                selection.policy.tail_duplication = Some(limit);
             }
             "--stack-coloring" => selection.policy.stack_coloring = Some(true),
             "--no-stack-coloring" => selection.policy.stack_coloring = Some(false),
@@ -631,6 +643,51 @@ fn run_stage(
             let mir::Module { context, functions, .. } = module;
             crate::x86::prologue_epilogue::x86_prologue_epilogue(context, &mut functions[function], &policy)
                 .map_err(DriverError)?;
+        }
+        "x86.late_combine.x86_late_combine" => {
+            let mut policy = crate::x86::policy::X86Policy::from_attributes(module.functions[function].attributes.as_deref())
+                .map_err(DriverError)?;
+            overrides.apply(&mut policy);
+            let mir::Module { context, functions, .. } = module;
+            crate::x86::late_combine::x86_late_combine(context, &mut functions[function], &policy).map_err(DriverError)?;
+        }
+        "x86.passes.x86_duplicate_return_blocks@2" => {
+            let mut policy = crate::x86::policy::X86Policy::from_attributes(module.functions[function].attributes.as_deref())
+                .map_err(DriverError)?;
+            overrides.apply(&mut policy);
+            let mir::Module { context, functions, .. } = module;
+            crate::x86::tail_duplication::duplicate_return_blocks_allocated(context, &mut functions[function], policy.tail_duplication)
+                .map_err(DriverError)?;
+        }
+        "x86.vzeroupper.x86_insert_vzeroupper" => {
+            let mir::Module { context, functions, .. } = module;
+            crate::x86::vzeroupper::x86_insert_vzeroupper(context, &mut functions[function]).map_err(DriverError)?;
+        }
+        "scheduler.block_layout.layout_blocks" => {
+            let mut policy = crate::x86::policy::X86Policy::from_attributes(module.functions[function].attributes.as_deref())
+                .map_err(DriverError)?;
+            overrides.apply(&mut policy);
+            let mir::Module { context, functions, .. } = module;
+            crate::x86::block_layout::layout_blocks(context, &mut functions[function], &policy).map_err(DriverError)?;
+        }
+        "x86.passes.x86_duplicate_jump_targets" => {
+            let mut policy = crate::x86::policy::X86Policy::from_attributes(module.functions[function].attributes.as_deref())
+                .map_err(DriverError)?;
+            overrides.apply(&mut policy);
+            let mir::Module { context, functions, .. } = module;
+            crate::x86::tail_duplication::duplicate_jump_targets(context, &mut functions[function], policy.tail_duplication)
+                .map_err(DriverError)?;
+        }
+        "x86.false_dependencies.x86_break_false_dependencies" => {
+            let mir::Module { context, functions, .. } = module;
+            crate::x86::false_dependencies::x86_break_false_dependencies(context, &mut functions[function]).map_err(DriverError)?;
+        }
+        "x86.evex.x86_use_evex_forms" => {
+            let mut policy = crate::x86::policy::X86Policy::from_attributes(module.functions[function].attributes.as_deref())
+                .map_err(DriverError)?;
+            overrides.apply(&mut policy);
+            let mir::Module { context, functions, .. } = module;
+            crate::x86::regalloc::evex::x86_use_evex_forms(context, &functions[function], &policy);
         }
         "x86.passes.x86_split_critical_edges" => {
             let mir::Module { context, functions, .. } = module;
