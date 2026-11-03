@@ -280,8 +280,8 @@ impl Selector<'_> {
     /// an address computation or a shift. A narrow multiply runs as a 32-bit one.
     pub(super) fn select_mul(&mut self, operation: OperationId) -> Result<Selected> {
         self.refuse_special_types(operation)?;
-        if self.full_product_candidate(operation)? {
-            return Err("wide multiplication (mul with both halves) is not selected yet".into());
+        if let Some(low) = self.full_product_low(operation)? {
+            return Ok(Selected::Value(low));
         }
         let inputs = matchers::data_inputs(self.cx, operation);
         let (mut lhs, mut rhs) = (inputs[0], inputs[1]);

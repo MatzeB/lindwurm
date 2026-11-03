@@ -45,6 +45,7 @@ mod funnel;
 mod floating;
 mod intrinsics;
 mod loops;
+mod umul;
 mod vectors;
 mod ymmshuffle;
 mod vectorshift;
@@ -103,6 +104,8 @@ pub struct Selector<'a> {
     /// The sum and the flags of each carry chain link selected.
     carry_links: HashMap<OperationId, (ValueId, ValueId)>,
     loops: Option<loops::SourceLoops>,
+    /// The low half of each `umul_high`'s product, from the same instruction.
+    full_products: HashMap<OperationId, ValueId>,
     /// The flags of the instruction on memory that computed a value, for its comparisons.
     pub memory_flags: HashMap<ValueId, ValueId>,
     /// The flags of a comparison several users in its block share.
@@ -253,6 +256,7 @@ impl<'a> Selector<'a> {
             aggregate_parts: HashMap::new(),
             carry_links: HashMap::new(),
             loops: None,
+            full_products: HashMap::new(),
             memory_flags: HashMap::new(),
             shared_flags: HashMap::new(),
             extension_cache: HashMap::new(),
