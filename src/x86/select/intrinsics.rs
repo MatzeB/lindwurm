@@ -1,0 +1,288 @@
+//! Intrinsics that are one or two instructions (Python's `_isel_intrinsics.py`), and the generic
+//! byte swap (`_isel_bswap.py`).
+//!
+//! Bit counting uses LZCNT, TZCNT (BMI) and POPCNT where the policy's features have them, and
+//! the baseline ISA otherwise: `ctlz` is LZCNT, or BSR (which leaves its destination alone for
+//! a zero source, the tied `fallback` operand) and an XOR with width-1; `cttz` is TZCNT, or BSF
+//! with the width as fallback. Where zero is poison, the fallback is an ARBITRARY value.
+use super::fold::Fold;
+use super::{Result, Selected, Selector};
+use crate::ir::{OperationId, ValueId};
+use crate::isel::rewrite::matchers;
+use crate::mir::state::is_arbitrary;
+use crate::mir::{GenericOp, GenericProps, LlvmType};
+use crate::x86::builder::{Input, MachineBuilder};
+use crate::x86::features::*;
+use crate::x86::instructions::*;
+use crate::x86::registers::CLS_GR64;
+
+/// The `roundss`/`roundsd` immediate of each rounding intrinsic, as LLVM's x86 lowering sets it:
+/// bits 1:0 the direction, bit 2 the direction of MXCSR instead, bit 3 no precision exception.
+fn rounding_immediate(base: &str) -> Option<i128> {
+    Some(match base {
+        "roundeven" => 0x8,
+        "floor" => 0x9,
+        "ceil" => 0xA,
+        "trunc" => 0xB,
+        "rint" => 0x4,
+        "nearbyint" => 0xC,
+        _ => return None,
+    })
+}
+
+impl Selector<'_> {
+    fn call_bits(&self, call: OperationId, name: &str) -> Result<u32> {
+        let result = matchers::result_value(self.cx, call);
+        match matchers::value_type(self.cx, result) {
+            LlvmType::Integer(bits @ (8 | 16 | 32 | 64)) => Ok(bits),
+            other => Err(format!("Unsupported type in {name}: {other:?}")),
+        }
+    }
+
+    fn zero_is_poison(&self, call: OperationId, name: &str) -> Result<bool> {
+        let flag = matchers::call_arguments(self.cx, call)[1];
+        let constant = matchers::int_constant(self.cx, flag)
+            .ok_or_else(|| format!("Invalid {name}: the zero flag is not a constant"))?;
+        Ok(*constant != num_bigint::BigInt::from(0))
+    }
+
+    /// An instruction of one register and an immediate that also writes the flags.
+    fn binary_immediate(&mut self, block: crate::ir::BlockId, opcode: Opcode, value: ValueId, immediate: i128) -> Result<ValueId> {
+        let input = self.input_of(value);
+        let built = self.build(MachineBuilder::new(opcode, block).reg("src1", input).imm("src2", immediate))?;
+        Ok(built.result("dst"))
+    }
+
+    fn combine(&mut self, block: crate::ir::BlockId, opcode: Opcode, first: ValueId, second: ValueId) -> Result<ValueId> {
+        let (a, b) = (self.input_of(first), self.input_of(second));
+        let built = self.build(MachineBuilder::new(opcode, block).reg("src1", a).reg("src2", b))?;
+        Ok(built.result("dst"))
+    }
+
+    /// BSR or BSF of `source`, giving `fallback` for zero: an ARBITRARY value when none.
+    fn bit_scan(&mut self, block: crate::ir::BlockId, opcode: Opcode, source: ValueId, fallback: Option<i128>) -> Result<ValueId> {
+        let input = self.input_of(source);
+        // The fallback is made after the instruction that reads it.
+        let built = self.build(MachineBuilder::new(opcode, block).reg("fallback", Input::Empty).reg("src", input))?;
+        let fallback = match fallback {
+            None => self.undef_value(CLS_GR64),
+            Some(value) => self.int_constant(&num_bigint::BigInt::from(value), 32)?,
+        };
+        self.cx.set_operand(built.empty[0], Some(fallback));
+        Ok(built.result("dst"))
+    }
+
+    /// `source`, selected now.
+    fn selected(&mut self, source: ValueId) -> Result<ValueId> {
+        self.select_value_now(source)?.ok_or_else(|| "cannot select a value now".to_string())
+    }
+
+    /// LZCNT, TZCNT or POPCNT.
+    fn count(&mut self, block: crate::ir::BlockId, opcode: Opcode, source: ValueId) -> Result<ValueId> {
+        let input = self.input_of(source);
+        Ok(self.build(MachineBuilder::new(opcode, block).reg("src1", input))?.result("dst"))
+    }
+
+    /// LZCNT, TZCNT or POPCNT of the call's argument `source`, which has the instruction's
+    /// width, reading a load it alone uses from memory. A call in the state chain is left to
+    /// its register form.
+    fn count_value(&mut self, call: OperationId, opcode: Opcode, memory: Opcode, source: ValueId) -> Result<ValueId> {
+        let block = self.parent(call);
+        let state = self.state_input(call);
+        if is_arbitrary(self.cx, state) {
+            let fold = Fold { hoist_consumer: Some(call), ..Fold::default() };
+            if let Some((load, address)) = self.match_load_address_operand(source, &fold)? {
+                let bits = matchers::integer_bits(self.cx, source);
+                let memory_bits = match matchers::generic(self.cx, load) {
+                    GenericProps::Load(l) => l.memory_bits.map_or(bits, |m| m as u32),
+                    _ => bits,
+                };
+                if memory_bits == bits {
+                    let load_state = self.state_input(load);
+                    let builder = MachineBuilder::new(memory, block).state(Input::Later(load_state));
+                    let builder = self.with_address(builder, "src1", &address, false)?;
+                    let built = self.build(builder)?;
+                    self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+                    return Ok(built.result("dst"));
+                }
+            }
+        }
+        let source = self.selected(source)?;
+        self.count(block, opcode, source)
+    }
+
+    fn select_ctlz(&mut self, call: OperationId, name: &str) -> Result<ValueId> {
+        let bits = self.call_bits(call, name)?;
+        let block = self.parent(call);
+        let mut source = matchers::call_arguments(self.cx, call)[0];
+        if bits == 8 {
+            source = self.extended(block, source, 8, 32, false)?;
+        }
+        if self.policy.features.contains(FeatureLZCNT) {
+            if bits != 8 {
+                let (register, memory) = match bits {
+                    16 => (LZCNT16rr, LZCNT16rm),
+                    32 => (LZCNT32rr, LZCNT32rm),
+                    _ => (LZCNT64rr, LZCNT64rm),
+                };
+                return self.count_value(call, register, memory, source);
+            }
+            let count = self.count(block, LZCNT32rr, source)?;
+            return self.binary_immediate(block, SUB32ri, count, 24);
+        }
+        let fallback = if self.zero_is_poison(call, name)? { None } else { Some(2 * i128::from(bits) - 1) };
+        let scan = match bits {
+            64 => BSR64rr,
+            16 => BSR16rr,
+            _ => BSR32rr,
+        };
+        let scan = if bits == 8 { BSR32rr } else { scan };
+        let index = self.bit_scan(block, scan, source, fallback)?;
+        let xor = if bits == 64 { XOR64ri32 } else { XOR32ri };
+        self.binary_immediate(block, xor, index, i128::from(bits) - 1)
+    }
+
+    fn select_cttz(&mut self, call: OperationId, name: &str) -> Result<ValueId> {
+        let bits = self.call_bits(call, name)?;
+        let zero_is_poison = self.zero_is_poison(call, name)?;
+        let tzcnt = self.policy.features.contains(FeatureBMI);
+        let block = self.parent(call);
+        let source = matchers::call_arguments(self.cx, call)[0];
+        if bits >= 32 {
+            if tzcnt {
+                let (register, memory) = if bits == 32 { (TZCNT32rr, TZCNT32rm) } else { (TZCNT64rr, TZCNT64rm) };
+                return self.count_value(call, register, memory, source);
+            }
+            let fallback = if zero_is_poison { None } else { Some(i128::from(bits)) };
+            return self.bit_scan(block, if bits == 32 { BSF32rr } else { BSF64rr }, source, fallback);
+        }
+        // Whatever the register holds above the width lies above the lowest set bit of a value
+        // that is not zero.
+        let mut source = self.selected(source)?;
+        if !zero_is_poison {
+            source = self.binary_immediate(block, OR32ri, source, 1i128 << bits)?;
+        }
+        if tzcnt {
+            return self.count(block, TZCNT32rr, source);
+        }
+        self.bit_scan(block, BSF32rr, source, None)
+    }
+
+    fn select_ctpop(&mut self, call: OperationId, name: &str) -> Result<ValueId> {
+        let bits = self.call_bits(call, name)?;
+        if !self.policy.features.contains(FeaturePOPCNT) {
+            return Err(format!("{name} without POPCNT has not been expanded"));
+        }
+        let source = matchers::call_arguments(self.cx, call)[0];
+        if bits >= 32 {
+            let (register, memory) = if bits == 32 { (POPCNT32rr, POPCNT32rm) } else { (POPCNT64rr, POPCNT64rm) };
+            return self.count_value(call, register, memory, source);
+        }
+        let block = self.parent(call);
+        let source = self.extended(block, source, bits, 32, false)?;
+        self.count(block, POPCNT32rr, source)
+    }
+
+    /// Swap the logical width; high bits of a narrow carrier remain unspecified.
+    pub fn byte_swap(&mut self, anchor: OperationId, source: ValueId, bits: u32) -> Result<ValueId> {
+        let block = self.parent(anchor);
+        if self.policy.features.contains(FeatureMOVBE) {
+            if let Some((load, address)) = self.match_load_address_operand(source, &Fold::default())? {
+                if self.gpr_bits(source)? == bits {
+                    let opcode = match bits {
+                        16 => MOVBE16rm,
+                        32 => MOVBE32rm,
+                        _ => MOVBE64rm,
+                    };
+                    let load_state = self.state_input(load);
+                    let builder = MachineBuilder::new(opcode, block).state(Input::Later(load_state));
+                    let builder = self.with_address(builder, "src1", &address, false)?;
+                    let built = self.build(builder)?;
+                    self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+                    return Ok(built.result("dst"));
+                }
+            }
+        }
+        let input = self.input_of(source);
+        if bits == 16 {
+            let built = self.build(MachineBuilder::new(ROL16ri, block).reg("src1", input).imm("src2", 8))?;
+            return Ok(built.result("dst"));
+        }
+        let opcode = if bits == 64 { BSWAP64r } else { BSWAP32r };
+        Ok(self.build(MachineBuilder::new(opcode, block).reg("src", input))?.result("dst"))
+    }
+
+    /// The generic byte swap.
+    pub(super) fn select_bswap(&mut self, operation: OperationId) -> Result<Selected> {
+        let result = matchers::result_value(self.cx, operation);
+        let source = matchers::data_inputs(self.cx, operation)[0];
+        let bits = self.gpr_bits(result)?;
+        if !matches!(bits, 16 | 32 | 64) {
+            return Err("byte swap of an unsupported width".into());
+        }
+        Ok(Selected::Value(self.byte_swap(operation, source, bits)?))
+    }
+
+    /// The state and value of the intrinsic call `call`, selected once.
+    fn builtin(&mut self, call: OperationId) -> Result<(Selected, Option<ValueId>)> {
+        let result = matchers::result_value(self.cx, call);
+        if let Some(&state) = self.state_map.get(&call) {
+            return Ok((state, self.value_map.get(&result).copied()));
+        }
+        let name = matchers::callee_name(self.cx, call).unwrap_or_default();
+        if super::rules::is_discarded_intrinsic(&name) {
+            return Ok((self.builtin_state(call)?, None));
+        }
+        let parts: Vec<&str> = name.split('.').collect();
+        let base = parts.get(1).copied().unwrap_or("");
+        let block = self.parent(call);
+        let value = match base {
+            "ctlz" => self.select_ctlz(call, &name)?,
+            "cttz" => self.select_cttz(call, &name)?,
+            "ctpop" => self.select_ctpop(call, &name)?,
+            "bswap" => {
+                let bits = self.call_bits(call, &name)?;
+                if bits == 8 {
+                    return Err(format!("Invalid {name}"));
+                }
+                let source = matchers::call_arguments(self.cx, call)[0];
+                self.byte_swap(call, source, bits)?
+            }
+            "sqrt" if matches!(parts.get(2), Some(&"f32" | &"f64")) => {
+                let opcode = if parts[2] == "f32" { SQRTSSr } else { SQRTSDr };
+                let source = matchers::call_arguments(self.cx, call)[0];
+                let input = self.input_of(source);
+                self.build(MachineBuilder::new(opcode, block).reg("src1", input))?.result("dst")
+            }
+            _ if rounding_immediate(base).is_some()
+                && parts.len() == 3
+                && matches!(parts[2], "f32" | "f64")
+                && self.policy.features.contains(FeatureSSE41) =>
+            {
+                let opcode = if parts[2] == "f32" { ROUNDSSri } else { ROUNDSDri };
+                let source = matchers::call_arguments(self.cx, call)[0];
+                let input = self.input_of(source);
+                let immediate = rounding_immediate(base).expect("a rounding immediate");
+                self.build(MachineBuilder::new(opcode, block).reg("src1", input).imm("src2", immediate))?.result("dst")
+            }
+            _ => return Err(format!("intrinsic {name} is not selected yet")),
+        };
+        self.map_value(result, value);
+        let state = self.builtin_state(call)?;
+        Ok((state, Some(value)))
+    }
+
+    pub(super) fn select_builtin_value(&mut self, call: OperationId) -> Result<Selected> {
+        match self.builtin(call)? {
+            (_, Some(value)) => Ok(Selected::Value(value)),
+            (_, None) => Err("an intrinsic without a value".into()),
+        }
+    }
+
+    pub(super) fn select_builtin(&mut self, call: OperationId) -> Result<Selected> {
+        Ok(self.builtin(call)?.0)
+    }
+}
+
+#[allow(dead_code)]
+fn _unused(_: GenericOp) {}

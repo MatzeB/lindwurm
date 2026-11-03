@@ -57,6 +57,8 @@ impl Selector<'_> {
             GenericOp::And => self.select_and(operation),
             GenericOp::Or => self.select_or(operation),
             GenericOp::Xor => self.select_xor(operation),
+            GenericOp::BuiltinCall => self.select_builtin_value(operation),
+            GenericOp::Bswap => self.select_bswap(operation),
             _ => Err(format!("No x86 value rewrite for g.{}", op.spelling())),
         }
     }
@@ -89,6 +91,17 @@ impl Selector<'_> {
     }
 }
 
+/// The name of an intrinsic without its type suffixes (for the reports of unsupported ones).
+fn intrinsic_family(name: &str) -> String {
+    let parts: Vec<&str> = name.split('.').collect();
+    let keep = parts
+        .iter()
+        .take_while(|p| !(p.starts_with('v') && p[1..].chars().next().is_some_and(|c| c.is_ascii_digit())) && !(p.starts_with('i') && p[1..].chars().all(|c| c.is_ascii_digit()) && p.len() > 1) && !matches!(**p, "f32" | "f64" | "f16" | "p0"))
+        .copied()
+        .collect::<Vec<_>>();
+    keep.join(".")
+}
+
 /// Intrinsics LLVM's SelectionDAGBuilder discards: optimizer facts and markers without code.
 pub(super) fn is_discarded_intrinsic(name: &str) -> bool {
     matches!(
@@ -101,10 +114,6 @@ pub(super) fn is_discarded_intrinsic(name: &str) -> bool {
 impl Selector<'_> {
     /// The state of an intrinsic call: the discarded ones pass the state on.
     pub(super) fn select_builtin_state(&mut self, call: OperationId) -> Result<Selected> {
-        let name = crate::isel::rewrite::matchers::callee_name(self.cx, call).unwrap_or_default();
-        if is_discarded_intrinsic(&name) {
-            return self.builtin_state(call);
-        }
-        Err(format!("No x86 state rewrite for the intrinsic {name}"))
+        self.select_builtin(call)
     }
 }

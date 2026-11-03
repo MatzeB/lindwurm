@@ -33,6 +33,7 @@ mod memory;
 mod rmw;
 mod rules;
 mod shifts;
+mod intrinsics;
 mod vectors;
 mod vex;
 

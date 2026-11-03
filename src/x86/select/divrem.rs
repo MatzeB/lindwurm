@@ -451,7 +451,7 @@ impl Selector<'_> {
     }
 
     /// An operand as an input: waiting for its selection unless it is selected already.
-    fn input_of(&self, value: ValueId) -> Input {
+    pub(super) fn input_of(&self, value: ValueId) -> Input {
         if self.is_selected(value) { Input::Now(value) } else { Input::Later(value) }
     }
 
