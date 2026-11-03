@@ -2,7 +2,7 @@
 //! with libfirm's normal scheduler, flag repair, macro-fusion adjacency and the pressure
 //! scheduler (doc/scheduling.md).
 
-mod adjacency;
+pub(crate) mod adjacency;
 mod flags;
 pub mod normal;
 pub(crate) mod pressure;
@@ -16,7 +16,7 @@ use crate::x86::instructions::OperandSpec;
 use crate::x86::placement::can_invert_ccode_uses;
 use crate::x86::policy::X86Policy;
 use crate::x86::registers::{R_EFLAGS, R_RBP, R_RSP};
-use adjacency::MacroFusion;
+pub use adjacency::MacroFusion;
 use normal::{Registers, check_unspillable_register_lifetimes, schedule_function};
 use pressure::x86_pressure_banks;
 use pressure_schedule::{DEFAULT_OPTIONS, schedule_adjacent, schedule_pressure};

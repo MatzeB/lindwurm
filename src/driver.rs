@@ -10,7 +10,7 @@ use crate::llvm_print::ValuePrinter;
 use crate::{llvm_parse, llvm_passes, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
-pub const STAGES: [&str; 26] = [
+pub const STAGES: [&str; 28] = [
     "x86.strength_reduction.x86_strength_reduce",
     "isel.llvm2mir.llvm2mir",
     "x86.isel.call_rewrites.x86_rewrite_libcalls",
@@ -37,11 +37,13 @@ pub const STAGES: [&str; 26] = [
     "x86.passes.x86_schedule",
     "x86.setcc.widen_setcc",
     "x86.regalloc.x86_allocate_registers",
+    "x86.stack_ssa.x86_reconstruct_stack_contents",
+    "scheduler.edge_moves.hoist_edge_moves",
 ];
 /// Stages of the pipeline that are not ported yet: LLVM input stops in front of the first one
 /// unless a stop is named, and MIR input cannot run them.
 /// Stages in the list that the default pipeline does not run yet (they still have to match Python).
-const UNPORTED: [&str; 0] = [];
+const UNPORTED: [&str; 2] = ["x86.stack_ssa.x86_reconstruct_stack_contents", "scheduler.edge_moves.hoist_edge_moves"];
 
 /// The stage at which a run without a stop ends: the first one not ported.
 fn default_end() -> usize {
@@ -586,6 +588,22 @@ fn run_stage(
             let mir::Module { context, functions, .. } = module;
             crate::x86::regalloc::x86_allocate_registers(context, &mut functions[function], &policy, true)
                 .map_err(DriverError)?;
+        }
+        "x86.stack_ssa.x86_reconstruct_stack_contents" => {
+            let mir::Module { context, functions, .. } = module;
+            crate::x86::stack_ssa::x86_reconstruct_stack_contents(context, &mut functions[function]).map_err(DriverError)?;
+        }
+        "scheduler.edge_moves.hoist_edge_moves" => {
+            let policy = crate::x86::policy::X86Policy::from_attributes(module.functions[function].attributes.as_deref())
+                .map_err(DriverError)?;
+            let fusion = crate::x86::schedule::MacroFusion { features: policy.features.clone() };
+            let fused = |cx: &mir::Context, first: crate::ir::OperationId, second: crate::ir::OperationId| {
+                fusion.should_schedule_adjacent(cx, first, second)
+            };
+            let adjacency: Option<&dyn Fn(&mir::Context, crate::ir::OperationId, crate::ir::OperationId) -> bool> =
+                if fusion.enabled() { Some(&fused) } else { None };
+            let mir::Module { context, functions, .. } = module;
+            crate::x86::edge_moves::hoist_edge_moves(context, &mut functions[function], adjacency).map_err(DriverError)?;
         }
         "x86.passes.x86_split_critical_edges" => {
             let mir::Module { context, functions, .. } = module;
