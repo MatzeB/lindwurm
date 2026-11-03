@@ -42,6 +42,7 @@ mod fcmp;
 mod floating;
 mod intrinsics;
 mod vectors;
+mod vectorshift;
 mod vex;
 
 /// What a rule makes of a source value or instruction.

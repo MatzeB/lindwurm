@@ -223,7 +223,7 @@ impl Selector<'_> {
         self.vector_binary(block, XORPSrr, value, ones)
     }
 
-    fn vector_binary_imm(
+    pub(super) fn vector_binary_imm(
         &mut self,
         block: crate::ir::BlockId,
         opcode: Opcode,
@@ -247,7 +247,7 @@ impl Selector<'_> {
     }
 
     /// A vector instruction of one register operand (named `name`) and perhaps an immediate.
-    fn vector_unary(
+    pub(super) fn vector_unary(
         &mut self,
         block: crate::ir::BlockId,
         opcode: Opcode,
@@ -1302,7 +1302,7 @@ impl Selector<'_> {
     /// A shift of byte lanes, which SSE2 lacks, as LLVM does it: a shift of words with the bits
     /// that crossed into a byte masked off; an arithmetic one shifts logically and moves the sign
     /// down with `(x ^ m) - m`, m the shifted sign bit.
-    fn byte_shift(&mut self, block: crate::ir::BlockId, op: GenericOp, source: ValueId, count: u32) -> Result<ValueId> {
+    pub(super) fn byte_shift(&mut self, block: crate::ir::BlockId, op: GenericOp, source: ValueId, count: u32) -> Result<ValueId> {
         if count >= 8 {
             return self.bits128(0);
         }
@@ -1331,7 +1331,7 @@ impl Selector<'_> {
     }
 
     /// The low products of dword lanes.
-    fn multiply_dwords(&mut self, block: crate::ir::BlockId, a: ValueId, b: ValueId) -> Result<ValueId> {
+    pub(super) fn multiply_dwords(&mut self, block: crate::ir::BlockId, a: ValueId, b: ValueId) -> Result<ValueId> {
         if self.policy.features.contains(FeatureSSE41) {
             return self.vector_binary(block, PMULLDrr, a, b);
         }
@@ -1935,6 +1935,12 @@ impl Selector<'_> {
         vector_bits(&result_type)?;
         match op {
             Some(GenericOp::ShuffleVector) => self.vector_shuffle(operation).map(Some),
+            Some(GenericOp::Shl | GenericOp::Lshr | GenericOp::Ashr) => {
+                self.packed_shift(operation, op.expect("an operation")).map(Some)
+            }
+            Some(GenericOp::Mul) if element_bits(vector_shape(&result_type).expect("a vector").1)? != 16 => {
+                self.vector_multiply(operation).map(Some)
+            }
             Some(GenericOp::InsertElement) => self.vector_insert(operation).map(Some),
             Some(GenericOp::Freeze) => {
                 // Undef lanes are materialized as zero, so forwarding is stable.
@@ -1947,7 +1953,7 @@ impl Selector<'_> {
                 self.vector_integer_cast(operation, op.expect("an operation")).map(Some)
             }
             Some(
-                GenericOp::Add | GenericOp::Sub | GenericOp::And | GenericOp::Or | GenericOp::Xor | GenericOp::Fadd
+                GenericOp::Add | GenericOp::Sub | GenericOp::Mul | GenericOp::And | GenericOp::Or | GenericOp::Xor | GenericOp::Fadd
                 | GenericOp::Fsub | GenericOp::Fmul | GenericOp::Fdiv,
             ) => self.vector_arithmetic(operation, op.expect("an operation"), &result_type).map(Some),
             Some(other) => Err(format!("the vector rule for g.{} is not selected yet", other.spelling())),
@@ -1998,6 +2004,7 @@ impl Selector<'_> {
             GenericOp::Or => ORPSrr,
             GenericOp::Xor => XORPSrr,
             GenericOp::Add => [PADDBrr, PADDWrr, PADDDrr, PADDQrr][[8, 16, 32, 64].iter().position(|&w| w == width).ok_or("lane width")?],
+            GenericOp::Mul => PMULLWrr,
             GenericOp::Sub => [PSUBBrr, PSUBWrr, PSUBDrr, PSUBQrr][[8, 16, 32, 64].iter().position(|&w| w == width).ok_or("lane width")?],
             _ => return Err("Unsupported X86 vector arithmetic".into()),
         };
@@ -2152,7 +2159,7 @@ impl Selector<'_> {
 
     /// Whole-register reads folded into arithmetic or a comparison, which specifies the width of
     /// its inputs.
-    fn fold_binary_load(
+    pub(super) fn fold_binary_load(
         &mut self,
         block: crate::ir::BlockId,
         opcode: Opcode,
