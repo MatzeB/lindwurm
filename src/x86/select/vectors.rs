@@ -2628,13 +2628,10 @@ impl Selector<'_> {
                 return Ok(Selected::Value(blended));
             }
         }
-        if op == GenericOp::Sub
-            && width == 64
-            && self.policy.features.contains(FeatureSSE41)
-            && matchers::matches(self.cx, inputs[0], &[GenericOp::Xor])
-            && matchers::matches(self.cx, inputs[1], &[GenericOp::Ashr])
-        {
-            return Err("blended absolute values are not selected yet".into());
+        if op == GenericOp::Sub && width == 64 {
+            if let Some(absolute) = self.blended_abs(operation, &inputs)? {
+                return Ok(Selected::Value(absolute));
+            }
         }
         let block = self.parent(operation);
         if op == GenericOp::And {
@@ -2707,6 +2704,43 @@ impl Selector<'_> {
             }
         }
         None
+    }
+
+    /// `(x ^ s) - s` of qword lanes, `s` the sign `x >> 63` (how legalization expands `llvm.abs`),
+    /// as `0 - x` and `x` blended on the sign bit of `x`, with SSE4.1.
+    fn blended_abs(&mut self, operation: OperationId, inputs: &[ValueId]) -> Result<Option<ValueId>> {
+        if !self.policy.features.contains(FeatureSSE41) {
+            return Ok(None);
+        }
+        let (flipped, sign) = (inputs[0], inputs[1]);
+        if !(matchers::matches(self.cx, flipped, &[GenericOp::Xor]) && matchers::matches(self.cx, sign, &[GenericOp::Ashr])) {
+            return Ok(None);
+        }
+        let sign_inputs = matchers::data_inputs(self.cx, matchers::defining_op(self.cx, sign).expect("an ashr"));
+        let (x, count) = (sign_inputs[0], sign_inputs[1]);
+        let flipped_inputs = matchers::data_inputs(self.cx, matchers::defining_op(self.cx, flipped).expect("an xor"));
+        if self.splat_lane(count) != Some(63) || !flipped_inputs.contains(&sign) || !flipped_inputs.contains(&x) {
+            return Ok(None);
+        }
+        let block = self.parent(operation);
+        let zero = self.bits128(0)?;
+        let negated = self.vector_binary(block, PSUBQrr, zero, x)?;
+        if self.policy.features.contains(FeatureAVX) {
+            let opcode = self.form(VBLENDVPDrrr)?;
+            let (first, third) = (self.vector_input(x), self.vector_input(x));
+            let built = self.build(
+                MachineBuilder::new(opcode, block).reg("src1", first).reg("src2", Input::Now(negated)).reg("src3", third),
+            )?;
+            return Ok(Some(built.result("dst")));
+        }
+        // The allocator cannot give one value both XMM0 and the tied operand, so the mask is a
+        // copy.
+        let mask = self.register_move(block, MOVAPSrr, x)?;
+        let first = self.vector_input(x);
+        let built = self.build(
+            MachineBuilder::new(BLENDVPDrr0, block).reg("xmm0", Input::Now(mask)).reg("src1", first).reg("src2", Input::Now(negated)),
+        )?;
+        Ok(Some(built.result("dst")))
     }
 
     /// `(m & a) | (~m & b)` under a mask m as one blend: `blendvps` and `blendvpd` for dword and

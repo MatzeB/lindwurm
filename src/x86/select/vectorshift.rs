@@ -135,7 +135,7 @@ impl Selector<'_> {
     }
 
     /// The integer every lane of an explicit constant vector holds.
-    fn splat_lane(&self, value: ValueId) -> Option<i128> {
+    pub(super) fn splat_lane(&self, value: ValueId) -> Option<i128> {
         if !matchers::matches(self.cx, value, &[GenericOp::Constant]) || matchers::is_zeroinitializer(self.cx, value) {
             return None;
         }
