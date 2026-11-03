@@ -77,7 +77,8 @@ fn expression_input(expression: &mut Expression, value: ValueId, kind: &str) -> 
     expression.depth <= 8
 }
 
-/// The 80-bit pattern of a hexadecimal floating-point literal (`0x1.8p+1`), in the low 80 bits.
+/// The 80-bit pattern of a floating-point literal as LLVM's hexadecimal syntax writes it
+/// (`0x1.8p+1`, `-nan(0x7b)`, `inf`), in the low 80 bits.
 pub fn x87_bits(text: &str) -> Result<u128> {
     let text = text.trim();
     let (negative, body) = match text.strip_prefix('-') {
@@ -85,6 +86,19 @@ pub fn x87_bits(text: &str) -> Result<u128> {
         None => (false, text),
     };
     let sign = u128::from(negative) << 79;
+    let special = |mantissa: u128| sign | (0x7fffu128 << 64) | mantissa;
+    if body == "inf" {
+        return Ok(special(1 << 63));
+    }
+    if let Some(rest) = body.strip_prefix("nan").or_else(|| body.strip_prefix("snan")) {
+        let signaling = body.starts_with("snan");
+        let payload = match rest.strip_prefix("(0x").and_then(|r| r.strip_suffix(')')) {
+            Some(hex) => u128::from_str_radix(hex, 16).map_err(|_| "a malformed NaN payload")?,
+            None => 0,
+        };
+        let quiet = if signaling { 0 } else { 1u128 << 62 };
+        return Ok(special((1 << 63) | quiet | payload));
+    }
     let hex = body.strip_prefix("0x").ok_or_else(|| format!("an fp80 constant {text} that is not hexadecimal"))?;
     let (mantissa_text, exponent_text) = hex.split_once(['p', 'P']).ok_or("a hexadecimal float without exponent")?;
     let exponent: i64 = exponent_text.trim_start_matches('+').parse().map_err(|_| "a malformed exponent")?;
@@ -96,15 +110,27 @@ pub fn x87_bits(text: &str) -> Result<u128> {
         return Ok(sign);
     }
     let length = 128 - mantissa.leading_zeros();
-    if length > 64 {
-        return Err("an fp80 constant with more than 64 significant bits".into());
-    }
     let unbiased = exponent + i64::from(length) - 1 - 4 * fraction.len() as i64;
+    // The significand with its explicit integer bit, in 64 bits.
+    let significand = if length > 64 {
+        if mantissa.trailing_zeros() < length - 64 {
+            return Err("an fp80 constant with more than 64 significant bits".into());
+        }
+        mantissa >> (length - 64)
+    } else {
+        mantissa << (64 - length)
+    };
     let biased = unbiased + 16383;
-    if !(1..0x7fff).contains(&biased) {
-        return Err("an fp80 constant outside the normal range".into());
+    if (1..0x7fff).contains(&biased) {
+        return Ok(sign | (u128::from(biased as u64) << 64) | significand);
     }
-    Ok(sign | (u128::from(biased as u64) << 64) | (mantissa << (64 - length)))
+    if biased <= 0 && biased > -64 {
+        let shift = (1 - biased) as u32;
+        if significand.trailing_zeros() >= shift {
+            return Ok(sign | (significand >> shift));
+        }
+    }
+    Err("an fp80 constant outside the normal range".into())
 }
 
 impl Selector<'_> {
