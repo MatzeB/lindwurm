@@ -11,6 +11,7 @@ pub mod combine;
 pub mod extension;
 pub mod features;
 pub mod edge_moves;
+pub mod emit;
 pub mod fold;
 pub mod frame;
 pub mod false_dependencies;

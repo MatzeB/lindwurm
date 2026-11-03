@@ -10,7 +10,7 @@ use crate::llvm_print::ValuePrinter;
 use crate::{llvm_parse, llvm_passes, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
-pub const STAGES: [&str; 37] = [
+pub const STAGES: [&str; 38] = [
     "x86.strength_reduction.x86_strength_reduce",
     "isel.llvm2mir.llvm2mir",
     "x86.isel.call_rewrites.x86_rewrite_libcalls",
@@ -48,11 +48,12 @@ pub const STAGES: [&str; 37] = [
     "x86.passes.x86_duplicate_jump_targets",
     "x86.false_dependencies.x86_break_false_dependencies",
     "x86.evex.x86_use_evex_forms",
+    "x86.emit.x86_emit_function",
 ];
 /// Stages of the pipeline that are not ported yet: LLVM input stops in front of the first one
 /// unless a stop is named, and MIR input cannot run them.
 /// Stages in the list that the default pipeline does not run yet (they still have to match Python).
-const UNPORTED: [&str; 0] = [];
+const UNPORTED: [&str; 1] = ["x86.emit.x86_emit_function"];
 
 /// The stage at which a run without a stop ends: the first one not ported.
 fn default_end() -> usize {
@@ -101,6 +102,8 @@ pub struct Selection {
     pub policy: crate::x86::policy::PolicyOverrides,
     /// `--print-analysis`: analyses whose notes are printed with the MIR.
     pub analyses: Vec<String>,
+    /// `--asm=body`: leave out the lines that frame a function's assembly.
+    pub asm_body: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -184,6 +187,13 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                     }
                     selection.analyses.push(analysis.to_string());
                 }
+            }
+            "--asm" => {
+                selection.asm_body = match value(&mut iter)?.as_str() {
+                    "body" => true,
+                    "full" => false,
+                    other => return fail(format!("{name}: expected 'body' or 'full', not '{other}'")),
+                };
             }
             "--scheduler" => {
                 let text = value(&mut iter)?;
@@ -341,6 +351,10 @@ fn write_functions(
     // With LLPARSE_KEEP_GOING a function a stage cannot handle is reported on standard error
     // (`unsupported @name: message`) and left out, so that the others can be compared.
     let keep_going = std::env::var_os("LLPARSE_KEEP_GOING").is_some();
+    // With the emit stage the output is assembly, not MIR (Python's last stage).
+    let emit_stage = STAGES.iter().position(|s| *s == "x86.emit.x86_emit_function");
+    let emitting = emit_stage.is_some_and(|e| stages.clone().any(|s| s == e));
+    let mut writer = crate::x86::emit::AsmWriter::new(module);
     for index in 0..module.functions.len() {
         if let Err(error) = run_stages(module, stages.clone(), index, overrides) {
             if !keep_going {
@@ -353,8 +367,24 @@ fn write_functions(
             let mir::Module { context, functions, .. } = module;
             mir::finalize_frame_names(context, &mut functions[index]);
         }
+        if emitting {
+            let mut policy = crate::x86::policy::X86Policy::from_attributes(module.functions[index].attributes.as_deref())
+                .map_err(DriverError)?;
+            overrides.apply(&mut policy);
+            if let Err(error) = crate::x86::emit::emit_function(module, index, &policy, &mut writer) {
+                if !keep_going {
+                    return Err(DriverError(error));
+                }
+                eprintln!("unsupported @{}: {error}", module.functions[index].name);
+            }
+            continue;
+        }
         let notes = analysis_notes(module, index, &selection.analyses)?;
         out.push_str(&timing::time("(print MIR)", || printer.function_with_notes(module, index, &notes)));
+    }
+    if emitting {
+        crate::x86::emit::finish_module(module, &mut writer).map_err(DriverError)?;
+        return Ok(writer.out);
     }
     Ok(out)
 }
@@ -689,6 +719,8 @@ fn run_stage(
             let mir::Module { context, functions, .. } = module;
             crate::x86::regalloc::evex::x86_use_evex_forms(context, &functions[function], &policy);
         }
+        // The assembly is written by `write_functions` after the passes.
+        "x86.emit.x86_emit_function" => {}
         "x86.passes.x86_split_critical_edges" => {
             let mir::Module { context, functions, .. } = module;
             crate::x86::passes::split_critical_edges(context, &functions[function]);
