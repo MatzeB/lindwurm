@@ -830,6 +830,10 @@ impl<'a> Selector<'a> {
                     let value = self.incoming_stack_value(offset, &ty)?;
                     self.map_value(argument, value);
                 }
+                Location::Block { offset, .. } if matches!(ty, crate::mir::LlvmType::Vector { .. }) => {
+                    let value = self.incoming_stack_value(offset, &ty)?;
+                    self.map_value(argument, value);
+                }
                 Location::Block { offset, size, align } => {
                     // The caller copied the memory there: its address is the value.
                     let value = self.incoming_block_address(offset, size, align)?;

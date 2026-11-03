@@ -296,10 +296,17 @@ pub fn decide_calling_conv_full(
                 }
                 LlvmType::Integer(_) | LlvmType::Pointer { .. } => general(&mut locations, &mut gr, &mut stack),
                 ref vector @ LlvmType::Vector { .. } if sse_vector(vector) || wide_vector(vector, vector_bits)? => {
-                    if fp >= 8 {
-                        return Err("vector arguments on the stack are not supported".into());
-                    }
                     let wide = wide_vector(vector, vector_bits)?;
+                    if fp >= 8 {
+                        if wide {
+                            return Err("vector arguments of 32 bytes on the stack need a 32-byte aligned area".into());
+                        }
+                        // A 16-byte slot of its own alignment.
+                        stack = (stack + 15) & -16;
+                        locations.push(Location::Block { offset: stack, size: 16, align: 16 });
+                        stack += 16;
+                        continue;
+                    }
                     locations.push(Location::Register(format!("{}{fp}", if wide { "ymm" } else { "xmm" })));
                     fp += 1;
                 }

@@ -199,6 +199,27 @@ impl Selector<'_> {
         }
         // Arguments on the stack are stored first, in a chain of states the call then follows.
         for ((argument, location), ty) in arguments.iter().zip(&convention.argument_locations).zip(&argument_types) {
+            if let Location::Block { offset, .. } = location
+                && matches!(ty, LlvmType::Vector { .. })
+            {
+                if tail {
+                    return Err("A vector stack argument cannot be forwarded by a tail call".into());
+                }
+                let slot = self.argument_slot(None, Some(*offset));
+                self.slots[slot].size = 16;
+                self.slots[slot].alignment = 16;
+                let address = Address::constant(self.stack_address(slot, 0));
+                let frame = self.frame_setup();
+                let store = self.build(
+                    MachineBuilder::new(MOVUPSmr, block)
+                        .state(self.input_of(state_input))
+                        .reg("src", self.input_of(*argument))
+                        .address("dst", address)
+                        .frame_state(frame),
+                )?;
+                state_input = store.state().expect("a store's state");
+                continue;
+            }
             if let Location::Block { .. } = location {
                 if tail {
                     return Err("A tail call cannot pass memory byval".into());

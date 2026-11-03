@@ -152,7 +152,13 @@ impl Selector<'_> {
         let opcode = match ty {
             LlvmType::Float => MOVSSrm,
             LlvmType::Double => MOVSDrm,
-            LlvmType::X86Fp80 | LlvmType::Vector { .. } => return Err("stack arguments of this type are not selected yet".into()),
+            LlvmType::Vector { .. } => {
+                // A 16-byte slot of its own alignment.
+                self.slots[slot].size = 16;
+                self.slots[slot].alignment = 16;
+                MOVUPSrm
+            }
+            LlvmType::X86Fp80 => return Err("stack arguments of this type are not selected yet".into()),
             _ => MOV64rm,
         };
         let entry = self.entry;
