@@ -552,7 +552,7 @@ impl Selector<'_> {
     }
 
     /// Whether several users in its block read `comparison`: they share one selection of it.
-    fn shares_flags(&self, comparison: OperationId) -> bool {
+    pub(super) fn shares_flags(&self, comparison: OperationId) -> bool {
         let result = matchers::result_value(self.cx, comparison);
         let uses = self.cx.value(result).uses();
         uses.len() > 1 && self.flags_stay_in_block(comparison) && !uses.iter().any(|&u| self.carry_term_use(u))
@@ -811,7 +811,12 @@ impl Selector<'_> {
             return self.icmp_flags(icmp, false);
         }
         if matchers::matches(self.cx, value, &[GenericOp::Fcmp]) {
-            return Err("floating-point comparisons are not selected yet".into());
+            let fcmp = matchers::defining_op(self.cx, value).expect("a comparison");
+            if self.fcmp_uses_flags(fcmp) {
+                // Branch or move on the flags rather than on a byte made of them; a condition
+                // that also needs the parity flag becomes two instructions.
+                return self.fcmp_condition_flags(fcmp);
+            }
         }
         if matchers::value_type(self.cx, value) != LlvmType::Integer(1) {
             return Err("Expected a scalar i1 condition".into());
@@ -839,7 +844,12 @@ impl Selector<'_> {
     /// A boolean register: `setcc`, zero-extended.
     pub fn setcc(&mut self, block: crate::ir::BlockId, flags: ValueId, condition: CondCode) -> Result<ValueId> {
         if condition.needs_parity() {
-            return Err("conditions that also test the parity flag are not selected yet".into());
+            let (rest, parity, both) = super::fcmp::parity_parts(condition);
+            let first = self.setcc(block, flags, rest)?;
+            let second = self.setcc(block, flags, parity)?;
+            let opcode = if both { AND32rr } else { OR32rr };
+            let built = self.build(MachineBuilder::new(opcode, block).reg("src1", Input::Now(first)).reg("src2", Input::Now(second)))?;
+            return Ok(built.result("dst"));
         }
         let byte = self.setcc_byte(block, flags, condition)?;
         let built = self.build(MachineBuilder::new(MOVZX32rr8, block).reg("src", byte))?;
@@ -909,7 +919,16 @@ impl Selector<'_> {
             return Err("Unsupported select width".into());
         }
         if ccode.needs_parity() {
-            return Err("conditions that also test the parity flag are not selected yet".into());
+            // Move on the other flags, then once more for an unordered pair: to the false value
+            // where the condition wants PF=0, to the true one where PF=1 is enough.
+            let opcode = if bits > 32 { CMOV64rr } else { CMOV32rr };
+            let false_bits = self.select_value_now(false_value)?.ok_or("cannot select the false value")?;
+            let true_bits = self.select_value_now(true_value)?.ok_or("cannot select the true value")?;
+            let (rest, _parity, both) = super::fcmp::parity_parts(ccode);
+            let first = self.cmov(opcode, block, eflags, rest, false_bits, true_bits)?;
+            let unordered = if both { false_bits } else { true_bits };
+            let result = self.cmov(opcode, block, eflags, CondCode(0x1A), first, unordered)?;
+            return Ok(Selected::Value(result));
         }
         let opcode = if bits > 32 { CMOV64rr } else { CMOV32rr };
         let builder = MachineBuilder::new(opcode, block)

@@ -43,6 +43,7 @@ impl Selector<'_> {
             GenericOp::Load => self.select_load_value(operation),
             GenericOp::Call => self.select_call_value(operation),
             GenericOp::Icmp => self.select_icmp(operation),
+            GenericOp::Fcmp => self.select_fcmp(operation),
             GenericOp::Select => self.select_select(operation),
             GenericOp::Zext => self.select_zext(operation),
             GenericOp::Sext => self.select_sext(operation),

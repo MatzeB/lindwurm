@@ -2,7 +2,7 @@
 use super::{Result, Selected, Selector};
 use crate::ir::{OperandOwner, OperationId};
 use crate::isel::rewrite::matchers;
-use crate::mir::{GenericOp, LlvmType, Type, add_mi_operand};
+use crate::mir::{GenericOp, GenericProps, LlvmType, Type, add_mi_operand};
 use crate::x86::builder::MachineBuilder;
 use crate::x86::instructions::{JCC_1, JMP_1, NEG8r, RET64};
 
@@ -191,7 +191,21 @@ impl Selector<'_> {
             return Ok(None);
         }
         if matchers::matches(self.cx, condition, &[GenericOp::Fcmp]) {
-            return Err("returning a floating-point comparison is not selected yet".into());
+            // One `setcc` for the conditions a single test decides, not those that also look at
+            // the parity flag, nor x87 comparisons.
+            let fcmp = matchers::defining_op(self.cx, condition).expect("a comparison");
+            let GenericProps::Compare(props) = matchers::generic(self.cx, fcmp).clone() else { return Ok(None) };
+            let single = super::fcmp::fcmp_condition(props.pred).is_some_and(|c| !c.needs_parity());
+            if !single || !self.fcmp_uses_flags(fcmp) {
+                return Ok(None);
+            }
+            let (ccode, flags) = self.condition(condition, block)?;
+            let byte = self.setcc_byte(block, flags, ccode)?;
+            if !negate {
+                return Ok(Some(byte));
+            }
+            let negation = self.build(MachineBuilder::new(NEG8r, block).reg("src1", byte))?;
+            return Ok(Some(negation.result("dst")));
         }
         if !matchers::matches(self.cx, condition, &[GenericOp::Icmp]) {
             return Ok(None);
