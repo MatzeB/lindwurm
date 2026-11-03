@@ -32,7 +32,7 @@ pub const STAGES: [&str; 18] = [
 ];
 /// Stages of the pipeline that are not ported yet: LLVM input stops in front of the first one
 /// unless a stop is named, and MIR input cannot run them.
-const UNPORTED: [&str; 1] = ["x86.isel.x86_select_instructions"];
+const UNPORTED: [&str; 0] = [];
 
 /// The stage at which a run without a stop ends: the first one not ported.
 fn default_end() -> usize {

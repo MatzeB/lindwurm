@@ -3,19 +3,15 @@
 //! point of parse, verify and print.
 //!
 //! Not yet supported, and skipped by name: the opcodes outside the generated instruction table
-//! (`X87_LOAD80`, `SETCC32r`, ...).
+//! (`SETCC32r`, ...) and what registers carry after allocation.
 use llparse::mir;
 
 const UNSUPPORTED: &[&str] = &[
-    "unknown x86 operation 'TRAP_KEEP'",
-    "unknown x86 operation 'LIFETIME_START'",
-    "unknown x86 operation 'LIFETIME_END'",
-    "unknown x86 operation 'X87_LOAD80'",
     "unknown x86 operation 'SETCC32r'",
     // `TRAP_KEEP [6: stack]`: the folded operands the allocator records are not modeled.
     "expected 'probabilities=(...)' after the properties",
 ];
-const SKIPPED: usize = 5;
+const SKIPPED: usize = 4;
 
 #[test]
 fn canonical_x86_corpus_round_trips() {

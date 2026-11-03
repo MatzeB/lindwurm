@@ -189,3 +189,19 @@ with several result registers and sret forwarding, identified struct types in co
 functions: the 58 pseudo instructions of `x86/fp80.py`, expression fusion, ABI bridges),
 `invoke`/landing pads with the exception table (17, `_isel_eh.py`), inline assembly (25,
 `_isel_inline_asm.py`), variadic function bodies (3).
+
+Update (7269 exact of 7269, 0 differing, 0 unsupported; all 512 readable corpus files equal as
+whole files): the selection port is finished. Since the last update came invoke and landing pads
+with the exception table (`exceptions.rs`, `MIFunction::type_infos`), inline assembly as
+`INLINEASM` (`inline_asm.rs`, `x86/inline_asm.rs`), variadic functions and `va_arg`
+(`varargs.rs`), and the x87 pseudo instructions with their ABI (`fp80.rs`: arithmetic,
+comparisons, conversions, fused `X87_EXPR` expressions, loads and stores, results on the x87
+stack through the native call variants `X87_CALL__...` and the `X87_TO/FROM_ABI` bridges). The
+tables gained the x87 pseudos, expression and call variants (`x87_instructions()` in the
+generator reads Python's `x86/fp80*.py`). `x86.isel.x86_select_instructions` is now part of the
+driver's default pipeline (`UNPORTED` is empty).
+
+Not covered by this port, as in Python's output: nothing after selection (combine, scheduling,
+register allocation), and the three LLVM files the Rust LLVM parser cannot read yet
+(`test/llvm_parse/{debug_records,function_headers,globals}.ll`), plus 12 files Python itself
+fails on.
