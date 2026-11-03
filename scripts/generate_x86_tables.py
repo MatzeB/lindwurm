@@ -648,8 +648,11 @@ def x87_instructions(repo: Path, supported):
     natives = {name: s for name in ("CALL64pcrel32", "CALL64r", "CALL64m", "CALL64pcrel32_INVOKE",
                                     "CALL64r_INVOKE", "CALL64m_INVOKE")
                for s in supported if s[0] == name}
-    layouts = [((index, bits),) for index in (0, 1) for bits in (32, 64, 80)] + [
-        ((0, a), (1, b)) for a in (32, 64, 80) for b in (32, 64, 80)]
+    # The results on the x87 stack are among the first four returned values (two XMM registers,
+    # then ST0 and ST1): one or two of them, at any positions.
+    layouts = [((index, bits),) for index in range(4) for bits in (32, 64, 80)] + [
+        ((first, a), (second, b)) for first in range(4) for second in range(first + 1, 4)
+        for a in (32, 64, 80) for b in (32, 64, 80)]
     for native_name, (_, instance, operands, flow, traits) in natives.items():
         for results in layouts:
             name = f"X87_CALL__{native_name}__" + "_".join(f"{index}F{bits}" for index, bits in results)

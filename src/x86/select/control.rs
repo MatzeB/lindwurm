@@ -176,19 +176,14 @@ impl Selector<'_> {
                 if self.arbitrary.values().any(|&a| a == value) {
                     continue; // Poison members are left alone.
                 }
-                let (_, store) = Self::member_moves(&member)?;
                 let address = crate::x86::builder::Address {
                     constant: Some(crate::x86::operands::ConstantAddress::offset(offset)),
                     base: Some(Input::Now(pointer)),
                     ..Default::default()
                 };
-                let built = self.build(
-                    MachineBuilder::new(store, block)
-                        .state(if chain_started { Input::Now(state) } else { self.input_of(state) })
-                        .reg("src", self.input_of(value))
-                        .address("dst", address),
-                )?;
-                state = built.state().expect("a store's state");
+                let state_input = if chain_started { Input::Now(state) } else { self.input_of(state) };
+                let value_input = self.input_of(value);
+                state = self.member_store(block, state_input, value_input, &member, address, None)?;
                 chain_started = true;
             }
             if chain_started {

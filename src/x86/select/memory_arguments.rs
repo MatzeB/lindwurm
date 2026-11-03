@@ -213,12 +213,60 @@ impl Selector<'_> {
             LlvmType::Float => (MOVSSrm, MOVSSmr),
             LlvmType::Double => (MOVSDrm, MOVSDmr),
             LlvmType::Vector { .. } => (MOVUPSrm, MOVUPSmr),
+            LlvmType::X86Fp80 => (X87_LOAD80, X87_STORE80),
             LlvmType::Integer(8) => (MOVZX32rm8, MOV8mr),
             LlvmType::Integer(16) => (MOVZX32rm16, MOV16mr),
             LlvmType::Integer(32) => (MOV32rm, MOV32mr),
             LlvmType::Integer(64) | LlvmType::Pointer { .. } => (MOV64rm, MOV64mr),
             other => return Err(format!("Unsupported member of a result in memory: {other:?}")),
         })
+    }
+
+    /// A load of a member of a result in memory: the state after it and the value.
+    pub(super) fn member_load(
+        &mut self,
+        block: crate::ir::BlockId,
+        state: Input,
+        member: &crate::mir::LlvmType,
+        address: Address,
+        frame: Option<ValueId>,
+    ) -> Result<(ValueId, ValueId)> {
+        let mut builder = if *member == crate::mir::LlvmType::X86Fp80 {
+            let builder = MachineBuilder::new(X87_LOAD80, block).state(state).address("mem", address);
+            self.with_scratch(builder, false)
+        } else {
+            let (load, _) = Self::member_moves(member)?;
+            MachineBuilder::new(load, block).state(state).address("src", address)
+        };
+        if let Some(frame) = frame {
+            builder = builder.frame_state(frame);
+        }
+        let built = self.build(builder)?;
+        Ok((built.state().expect("a load's state"), built.result("dst")))
+    }
+
+    /// A store of a member of a result in memory: the state after it.
+    pub(super) fn member_store(
+        &mut self,
+        block: crate::ir::BlockId,
+        state: Input,
+        value: Input,
+        member: &crate::mir::LlvmType,
+        address: Address,
+        frame: Option<ValueId>,
+    ) -> Result<ValueId> {
+        let mut builder = if *member == crate::mir::LlvmType::X86Fp80 {
+            let builder = MachineBuilder::new(X87_STORE80, block).state(state).reg("src1", value).address("mem", address);
+            self.with_scratch(builder, false)
+        } else {
+            let (_, store) = Self::member_moves(member)?;
+            MachineBuilder::new(store, block).state(state).reg("src", value).address("dst", address)
+        };
+        if let Some(frame) = frame {
+            builder = builder.frame_state(frame);
+        }
+        let built = self.build(builder)?;
+        Ok(built.state().expect("a store's state"))
     }
 
     /// `lea` of a new frame slot in the entry block.

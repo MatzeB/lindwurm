@@ -446,14 +446,11 @@ impl Selector<'_> {
             let Selected::Value(mut chain) = state else { unreachable!() };
             let mut parts = Vec::new();
             for (offset, member) in self.memory_result_members(&result)? {
-                let (load, _) = Self::member_moves(&member)?;
                 let frame = self.frame_setup();
                 let address = Address::constant(self.stack_address(slot, offset));
-                let loaded = self.build(
-                    MachineBuilder::new(load, block).state(Input::Now(chain)).address("src", address).frame_state(frame),
-                )?;
-                chain = loaded.state().expect("a load's state");
-                parts.push(loaded.result("dst"));
+                let (after, loaded) = self.member_load(block, Input::Now(chain), &member, address, Some(frame))?;
+                chain = after;
+                parts.push(loaded);
             }
             state = Selected::Value(chain);
             loaded_parts = Some(parts);

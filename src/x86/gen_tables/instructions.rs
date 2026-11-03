@@ -6,7 +6,7 @@ use crate::x86::instructions::{
 };
 use crate::x86::registers::*;
 
-pub const INSTRUCTION_COUNT: usize = 18160;
+pub const INSTRUCTION_COUNT: usize = 18466;
 
 pub const AAA: Opcode = Opcode(0);
 pub const AAD8i8: Opcode = Opcode(1);
@@ -17848,326 +17848,632 @@ pub const X87_CALL__CALL64m_INVOKE__0F32: Opcode = Opcode(17836);
 pub const X87_CALL__CALL64m_INVOKE__0F32_1F32: Opcode = Opcode(17837);
 pub const X87_CALL__CALL64m_INVOKE__0F32_1F64: Opcode = Opcode(17838);
 pub const X87_CALL__CALL64m_INVOKE__0F32_1F80: Opcode = Opcode(17839);
-pub const X87_CALL__CALL64m_INVOKE__0F64: Opcode = Opcode(17840);
-pub const X87_CALL__CALL64m_INVOKE__0F64_1F32: Opcode = Opcode(17841);
-pub const X87_CALL__CALL64m_INVOKE__0F64_1F64: Opcode = Opcode(17842);
-pub const X87_CALL__CALL64m_INVOKE__0F64_1F80: Opcode = Opcode(17843);
-pub const X87_CALL__CALL64m_INVOKE__0F80: Opcode = Opcode(17844);
-pub const X87_CALL__CALL64m_INVOKE__0F80_1F32: Opcode = Opcode(17845);
-pub const X87_CALL__CALL64m_INVOKE__0F80_1F64: Opcode = Opcode(17846);
-pub const X87_CALL__CALL64m_INVOKE__0F80_1F80: Opcode = Opcode(17847);
-pub const X87_CALL__CALL64m_INVOKE__1F32: Opcode = Opcode(17848);
-pub const X87_CALL__CALL64m_INVOKE__1F64: Opcode = Opcode(17849);
-pub const X87_CALL__CALL64m_INVOKE__1F80: Opcode = Opcode(17850);
-pub const X87_CALL__CALL64m__0F32: Opcode = Opcode(17851);
-pub const X87_CALL__CALL64m__0F32_1F32: Opcode = Opcode(17852);
-pub const X87_CALL__CALL64m__0F32_1F64: Opcode = Opcode(17853);
-pub const X87_CALL__CALL64m__0F32_1F80: Opcode = Opcode(17854);
-pub const X87_CALL__CALL64m__0F64: Opcode = Opcode(17855);
-pub const X87_CALL__CALL64m__0F64_1F32: Opcode = Opcode(17856);
-pub const X87_CALL__CALL64m__0F64_1F64: Opcode = Opcode(17857);
-pub const X87_CALL__CALL64m__0F64_1F80: Opcode = Opcode(17858);
-pub const X87_CALL__CALL64m__0F80: Opcode = Opcode(17859);
-pub const X87_CALL__CALL64m__0F80_1F32: Opcode = Opcode(17860);
-pub const X87_CALL__CALL64m__0F80_1F64: Opcode = Opcode(17861);
-pub const X87_CALL__CALL64m__0F80_1F80: Opcode = Opcode(17862);
-pub const X87_CALL__CALL64m__1F32: Opcode = Opcode(17863);
-pub const X87_CALL__CALL64m__1F64: Opcode = Opcode(17864);
-pub const X87_CALL__CALL64m__1F80: Opcode = Opcode(17865);
-pub const X87_CALL__CALL64pcrel32_INVOKE__0F32: Opcode = Opcode(17866);
-pub const X87_CALL__CALL64pcrel32_INVOKE__0F32_1F32: Opcode = Opcode(17867);
-pub const X87_CALL__CALL64pcrel32_INVOKE__0F32_1F64: Opcode = Opcode(17868);
-pub const X87_CALL__CALL64pcrel32_INVOKE__0F32_1F80: Opcode = Opcode(17869);
-pub const X87_CALL__CALL64pcrel32_INVOKE__0F64: Opcode = Opcode(17870);
-pub const X87_CALL__CALL64pcrel32_INVOKE__0F64_1F32: Opcode = Opcode(17871);
-pub const X87_CALL__CALL64pcrel32_INVOKE__0F64_1F64: Opcode = Opcode(17872);
-pub const X87_CALL__CALL64pcrel32_INVOKE__0F64_1F80: Opcode = Opcode(17873);
-pub const X87_CALL__CALL64pcrel32_INVOKE__0F80: Opcode = Opcode(17874);
-pub const X87_CALL__CALL64pcrel32_INVOKE__0F80_1F32: Opcode = Opcode(17875);
-pub const X87_CALL__CALL64pcrel32_INVOKE__0F80_1F64: Opcode = Opcode(17876);
-pub const X87_CALL__CALL64pcrel32_INVOKE__0F80_1F80: Opcode = Opcode(17877);
-pub const X87_CALL__CALL64pcrel32_INVOKE__1F32: Opcode = Opcode(17878);
-pub const X87_CALL__CALL64pcrel32_INVOKE__1F64: Opcode = Opcode(17879);
-pub const X87_CALL__CALL64pcrel32_INVOKE__1F80: Opcode = Opcode(17880);
-pub const X87_CALL__CALL64pcrel32__0F32: Opcode = Opcode(17881);
-pub const X87_CALL__CALL64pcrel32__0F32_1F32: Opcode = Opcode(17882);
-pub const X87_CALL__CALL64pcrel32__0F32_1F64: Opcode = Opcode(17883);
-pub const X87_CALL__CALL64pcrel32__0F32_1F80: Opcode = Opcode(17884);
-pub const X87_CALL__CALL64pcrel32__0F64: Opcode = Opcode(17885);
-pub const X87_CALL__CALL64pcrel32__0F64_1F32: Opcode = Opcode(17886);
-pub const X87_CALL__CALL64pcrel32__0F64_1F64: Opcode = Opcode(17887);
-pub const X87_CALL__CALL64pcrel32__0F64_1F80: Opcode = Opcode(17888);
-pub const X87_CALL__CALL64pcrel32__0F80: Opcode = Opcode(17889);
-pub const X87_CALL__CALL64pcrel32__0F80_1F32: Opcode = Opcode(17890);
-pub const X87_CALL__CALL64pcrel32__0F80_1F64: Opcode = Opcode(17891);
-pub const X87_CALL__CALL64pcrel32__0F80_1F80: Opcode = Opcode(17892);
-pub const X87_CALL__CALL64pcrel32__1F32: Opcode = Opcode(17893);
-pub const X87_CALL__CALL64pcrel32__1F64: Opcode = Opcode(17894);
-pub const X87_CALL__CALL64pcrel32__1F80: Opcode = Opcode(17895);
-pub const X87_CALL__CALL64r_INVOKE__0F32: Opcode = Opcode(17896);
-pub const X87_CALL__CALL64r_INVOKE__0F32_1F32: Opcode = Opcode(17897);
-pub const X87_CALL__CALL64r_INVOKE__0F32_1F64: Opcode = Opcode(17898);
-pub const X87_CALL__CALL64r_INVOKE__0F32_1F80: Opcode = Opcode(17899);
-pub const X87_CALL__CALL64r_INVOKE__0F64: Opcode = Opcode(17900);
-pub const X87_CALL__CALL64r_INVOKE__0F64_1F32: Opcode = Opcode(17901);
-pub const X87_CALL__CALL64r_INVOKE__0F64_1F64: Opcode = Opcode(17902);
-pub const X87_CALL__CALL64r_INVOKE__0F64_1F80: Opcode = Opcode(17903);
-pub const X87_CALL__CALL64r_INVOKE__0F80: Opcode = Opcode(17904);
-pub const X87_CALL__CALL64r_INVOKE__0F80_1F32: Opcode = Opcode(17905);
-pub const X87_CALL__CALL64r_INVOKE__0F80_1F64: Opcode = Opcode(17906);
-pub const X87_CALL__CALL64r_INVOKE__0F80_1F80: Opcode = Opcode(17907);
-pub const X87_CALL__CALL64r_INVOKE__1F32: Opcode = Opcode(17908);
-pub const X87_CALL__CALL64r_INVOKE__1F64: Opcode = Opcode(17909);
-pub const X87_CALL__CALL64r_INVOKE__1F80: Opcode = Opcode(17910);
-pub const X87_CALL__CALL64r__0F32: Opcode = Opcode(17911);
-pub const X87_CALL__CALL64r__0F32_1F32: Opcode = Opcode(17912);
-pub const X87_CALL__CALL64r__0F32_1F64: Opcode = Opcode(17913);
-pub const X87_CALL__CALL64r__0F32_1F80: Opcode = Opcode(17914);
-pub const X87_CALL__CALL64r__0F64: Opcode = Opcode(17915);
-pub const X87_CALL__CALL64r__0F64_1F32: Opcode = Opcode(17916);
-pub const X87_CALL__CALL64r__0F64_1F64: Opcode = Opcode(17917);
-pub const X87_CALL__CALL64r__0F64_1F80: Opcode = Opcode(17918);
-pub const X87_CALL__CALL64r__0F80: Opcode = Opcode(17919);
-pub const X87_CALL__CALL64r__0F80_1F32: Opcode = Opcode(17920);
-pub const X87_CALL__CALL64r__0F80_1F64: Opcode = Opcode(17921);
-pub const X87_CALL__CALL64r__0F80_1F80: Opcode = Opcode(17922);
-pub const X87_CALL__CALL64r__1F32: Opcode = Opcode(17923);
-pub const X87_CALL__CALL64r__1F64: Opcode = Opcode(17924);
-pub const X87_CALL__CALL64r__1F80: Opcode = Opcode(17925);
-pub const X87_CMP80_OEQ: Opcode = Opcode(17926);
-pub const X87_CMP80_OGE: Opcode = Opcode(17927);
-pub const X87_CMP80_OGT: Opcode = Opcode(17928);
-pub const X87_CMP80_OLE: Opcode = Opcode(17929);
-pub const X87_CMP80_OLT: Opcode = Opcode(17930);
-pub const X87_CMP80_ONE: Opcode = Opcode(17931);
-pub const X87_CMP80_ORD: Opcode = Opcode(17932);
-pub const X87_CMP80_UEQ: Opcode = Opcode(17933);
-pub const X87_CMP80_UGE: Opcode = Opcode(17934);
-pub const X87_CMP80_UGT: Opcode = Opcode(17935);
-pub const X87_CMP80_ULE: Opcode = Opcode(17936);
-pub const X87_CMP80_ULT: Opcode = Opcode(17937);
-pub const X87_CMP80_UNE: Opcode = Opcode(17938);
-pub const X87_CMP80_UNO: Opcode = Opcode(17939);
-pub const X87_EXPR32: Opcode = Opcode(17940);
-pub const X87_EXPR64: Opcode = Opcode(17941);
-pub const X87_EXPR80: Opcode = Opcode(17942);
-pub const X87_EXT3280: Opcode = Opcode(17943);
-pub const X87_EXT6480: Opcode = Opcode(17944);
-pub const X87_FADD80: Opcode = Opcode(17945);
-pub const X87_FDIV80: Opcode = Opcode(17946);
-pub const X87_FMUL80: Opcode = Opcode(17947);
-pub const X87_FROM_ABI32: Opcode = Opcode(17948);
-pub const X87_FROM_ABI32_32: Opcode = Opcode(17949);
-pub const X87_FROM_ABI32_64: Opcode = Opcode(17950);
-pub const X87_FROM_ABI32_80: Opcode = Opcode(17951);
-pub const X87_FROM_ABI64: Opcode = Opcode(17952);
-pub const X87_FROM_ABI64_32: Opcode = Opcode(17953);
-pub const X87_FROM_ABI64_64: Opcode = Opcode(17954);
-pub const X87_FROM_ABI64_80: Opcode = Opcode(17955);
-pub const X87_FROM_ABI80: Opcode = Opcode(17956);
-pub const X87_FROM_ABI80_32: Opcode = Opcode(17957);
-pub const X87_FROM_ABI80_64: Opcode = Opcode(17958);
-pub const X87_FROM_ABI80_80: Opcode = Opcode(17959);
-pub const X87_FSUB80: Opcode = Opcode(17960);
-pub const X87_LOAD80: Opcode = Opcode(17961);
-pub const X87_SI32TO80: Opcode = Opcode(17962);
-pub const X87_SI64TO80: Opcode = Opcode(17963);
-pub const X87_SQRT80: Opcode = Opcode(17964);
-pub const X87_STORE80: Opcode = Opcode(17965);
-pub const X87_TO_ABI32: Opcode = Opcode(17966);
-pub const X87_TO_ABI32_32: Opcode = Opcode(17967);
-pub const X87_TO_ABI32_64: Opcode = Opcode(17968);
-pub const X87_TO_ABI32_80: Opcode = Opcode(17969);
-pub const X87_TO_ABI64: Opcode = Opcode(17970);
-pub const X87_TO_ABI64_32: Opcode = Opcode(17971);
-pub const X87_TO_ABI64_64: Opcode = Opcode(17972);
-pub const X87_TO_ABI64_80: Opcode = Opcode(17973);
-pub const X87_TO_ABI80: Opcode = Opcode(17974);
-pub const X87_TO_ABI80_32: Opcode = Opcode(17975);
-pub const X87_TO_ABI80_64: Opcode = Opcode(17976);
-pub const X87_TO_ABI80_80: Opcode = Opcode(17977);
-pub const X87_TRUNC8032: Opcode = Opcode(17978);
-pub const X87_TRUNC8064: Opcode = Opcode(17979);
-pub const X87_UI64TO80: Opcode = Opcode(17980);
-pub const XABORT: Opcode = Opcode(17981);
-pub const XABORT_DEF: Opcode = Opcode(17982);
-pub const XACQUIRE_PREFIX: Opcode = Opcode(17983);
-pub const XADD16rm: Opcode = Opcode(17984);
-pub const XADD16rr: Opcode = Opcode(17985);
-pub const XADD32rm: Opcode = Opcode(17986);
-pub const XADD32rr: Opcode = Opcode(17987);
-pub const XADD64rm: Opcode = Opcode(17988);
-pub const XADD64rr: Opcode = Opcode(17989);
-pub const XADD8rm: Opcode = Opcode(17990);
-pub const XADD8rr: Opcode = Opcode(17991);
-pub const XAM_F: Opcode = Opcode(17992);
-pub const XAM_Fp32: Opcode = Opcode(17993);
-pub const XAM_Fp64: Opcode = Opcode(17994);
-pub const XAM_Fp80: Opcode = Opcode(17995);
-pub const XBEGIN: Opcode = Opcode(17996);
-pub const XBEGIN_2: Opcode = Opcode(17997);
-pub const XBEGIN_4: Opcode = Opcode(17998);
-pub const XCHG16ar: Opcode = Opcode(17999);
-pub const XCHG16rm: Opcode = Opcode(18000);
-pub const XCHG16rr: Opcode = Opcode(18001);
-pub const XCHG32ar: Opcode = Opcode(18002);
-pub const XCHG32rm: Opcode = Opcode(18003);
-pub const XCHG32rr: Opcode = Opcode(18004);
-pub const XCHG64ar: Opcode = Opcode(18005);
-pub const XCHG64rm: Opcode = Opcode(18006);
-pub const XCHG64rr: Opcode = Opcode(18007);
-pub const XCHG8rm: Opcode = Opcode(18008);
-pub const XCHG8rr: Opcode = Opcode(18009);
-pub const XCH_F: Opcode = Opcode(18010);
-pub const XCRYPTCBC: Opcode = Opcode(18011);
-pub const XCRYPTCFB: Opcode = Opcode(18012);
-pub const XCRYPTCTR: Opcode = Opcode(18013);
-pub const XCRYPTECB: Opcode = Opcode(18014);
-pub const XCRYPTOFB: Opcode = Opcode(18015);
-pub const XEND: Opcode = Opcode(18016);
-pub const XGETBV: Opcode = Opcode(18017);
-pub const XLAT: Opcode = Opcode(18018);
-pub const XOR16i16: Opcode = Opcode(18019);
-pub const XOR16mi: Opcode = Opcode(18020);
-pub const XOR16mi_EVEX: Opcode = Opcode(18021);
-pub const XOR16mi_ND: Opcode = Opcode(18022);
-pub const XOR16mi_NF: Opcode = Opcode(18023);
-pub const XOR16mi_NF_ND: Opcode = Opcode(18024);
-pub const XOR16mr: Opcode = Opcode(18025);
-pub const XOR16mr_EVEX: Opcode = Opcode(18026);
-pub const XOR16mr_ND: Opcode = Opcode(18027);
-pub const XOR16mr_NF: Opcode = Opcode(18028);
-pub const XOR16mr_NF_ND: Opcode = Opcode(18029);
-pub const XOR16ri: Opcode = Opcode(18030);
-pub const XOR16ri_EVEX: Opcode = Opcode(18031);
-pub const XOR16ri_ND: Opcode = Opcode(18032);
-pub const XOR16ri_NF: Opcode = Opcode(18033);
-pub const XOR16ri_NF_ND: Opcode = Opcode(18034);
-pub const XOR16rm: Opcode = Opcode(18035);
-pub const XOR16rm_EVEX: Opcode = Opcode(18036);
-pub const XOR16rm_ND: Opcode = Opcode(18037);
-pub const XOR16rm_NF: Opcode = Opcode(18038);
-pub const XOR16rm_NF_ND: Opcode = Opcode(18039);
-pub const XOR16rr: Opcode = Opcode(18040);
-pub const XOR16rr_EVEX: Opcode = Opcode(18041);
-pub const XOR16rr_EVEX_REV: Opcode = Opcode(18042);
-pub const XOR16rr_ND: Opcode = Opcode(18043);
-pub const XOR16rr_ND_REV: Opcode = Opcode(18044);
-pub const XOR16rr_NF: Opcode = Opcode(18045);
-pub const XOR16rr_NF_ND: Opcode = Opcode(18046);
-pub const XOR16rr_NF_ND_REV: Opcode = Opcode(18047);
-pub const XOR16rr_NF_REV: Opcode = Opcode(18048);
-pub const XOR16rr_REV: Opcode = Opcode(18049);
-pub const XOR32_FP: Opcode = Opcode(18050);
-pub const XOR32i32: Opcode = Opcode(18051);
-pub const XOR32mi: Opcode = Opcode(18052);
-pub const XOR32mi_EVEX: Opcode = Opcode(18053);
-pub const XOR32mi_ND: Opcode = Opcode(18054);
-pub const XOR32mi_NF: Opcode = Opcode(18055);
-pub const XOR32mi_NF_ND: Opcode = Opcode(18056);
-pub const XOR32mr: Opcode = Opcode(18057);
-pub const XOR32mr_EVEX: Opcode = Opcode(18058);
-pub const XOR32mr_ND: Opcode = Opcode(18059);
-pub const XOR32mr_NF: Opcode = Opcode(18060);
-pub const XOR32mr_NF_ND: Opcode = Opcode(18061);
-pub const XOR32ri: Opcode = Opcode(18062);
-pub const XOR32ri_EVEX: Opcode = Opcode(18063);
-pub const XOR32ri_ND: Opcode = Opcode(18064);
-pub const XOR32ri_NF: Opcode = Opcode(18065);
-pub const XOR32ri_NF_ND: Opcode = Opcode(18066);
-pub const XOR32rm: Opcode = Opcode(18067);
-pub const XOR32rm_EVEX: Opcode = Opcode(18068);
-pub const XOR32rm_ND: Opcode = Opcode(18069);
-pub const XOR32rm_NF: Opcode = Opcode(18070);
-pub const XOR32rm_NF_ND: Opcode = Opcode(18071);
-pub const XOR32rr: Opcode = Opcode(18072);
-pub const XOR32rr_EVEX: Opcode = Opcode(18073);
-pub const XOR32rr_EVEX_REV: Opcode = Opcode(18074);
-pub const XOR32rr_ND: Opcode = Opcode(18075);
-pub const XOR32rr_ND_REV: Opcode = Opcode(18076);
-pub const XOR32rr_NF: Opcode = Opcode(18077);
-pub const XOR32rr_NF_ND: Opcode = Opcode(18078);
-pub const XOR32rr_NF_ND_REV: Opcode = Opcode(18079);
-pub const XOR32rr_NF_REV: Opcode = Opcode(18080);
-pub const XOR32rr_REV: Opcode = Opcode(18081);
-pub const XOR64_FP: Opcode = Opcode(18082);
-pub const XOR64i32: Opcode = Opcode(18083);
-pub const XOR64mi32: Opcode = Opcode(18084);
-pub const XOR64mi32_EVEX: Opcode = Opcode(18085);
-pub const XOR64mi32_ND: Opcode = Opcode(18086);
-pub const XOR64mi32_NF: Opcode = Opcode(18087);
-pub const XOR64mi32_NF_ND: Opcode = Opcode(18088);
-pub const XOR64mr: Opcode = Opcode(18089);
-pub const XOR64mr_EVEX: Opcode = Opcode(18090);
-pub const XOR64mr_ND: Opcode = Opcode(18091);
-pub const XOR64mr_NF: Opcode = Opcode(18092);
-pub const XOR64mr_NF_ND: Opcode = Opcode(18093);
-pub const XOR64ri32: Opcode = Opcode(18094);
-pub const XOR64ri32_EVEX: Opcode = Opcode(18095);
-pub const XOR64ri32_ND: Opcode = Opcode(18096);
-pub const XOR64ri32_NF: Opcode = Opcode(18097);
-pub const XOR64ri32_NF_ND: Opcode = Opcode(18098);
-pub const XOR64rm: Opcode = Opcode(18099);
-pub const XOR64rm_EVEX: Opcode = Opcode(18100);
-pub const XOR64rm_ND: Opcode = Opcode(18101);
-pub const XOR64rm_NF: Opcode = Opcode(18102);
-pub const XOR64rm_NF_ND: Opcode = Opcode(18103);
-pub const XOR64rr: Opcode = Opcode(18104);
-pub const XOR64rr_EVEX: Opcode = Opcode(18105);
-pub const XOR64rr_EVEX_REV: Opcode = Opcode(18106);
-pub const XOR64rr_ND: Opcode = Opcode(18107);
-pub const XOR64rr_ND_REV: Opcode = Opcode(18108);
-pub const XOR64rr_NF: Opcode = Opcode(18109);
-pub const XOR64rr_NF_ND: Opcode = Opcode(18110);
-pub const XOR64rr_NF_ND_REV: Opcode = Opcode(18111);
-pub const XOR64rr_NF_REV: Opcode = Opcode(18112);
-pub const XOR64rr_REV: Opcode = Opcode(18113);
-pub const XOR8i8: Opcode = Opcode(18114);
-pub const XOR8mi: Opcode = Opcode(18115);
-pub const XOR8mi8: Opcode = Opcode(18116);
-pub const XOR8mi_EVEX: Opcode = Opcode(18117);
-pub const XOR8mi_ND: Opcode = Opcode(18118);
-pub const XOR8mi_NF: Opcode = Opcode(18119);
-pub const XOR8mi_NF_ND: Opcode = Opcode(18120);
-pub const XOR8mr: Opcode = Opcode(18121);
-pub const XOR8mr_EVEX: Opcode = Opcode(18122);
-pub const XOR8mr_ND: Opcode = Opcode(18123);
-pub const XOR8mr_NF: Opcode = Opcode(18124);
-pub const XOR8mr_NF_ND: Opcode = Opcode(18125);
-pub const XOR8ri: Opcode = Opcode(18126);
-pub const XOR8ri8: Opcode = Opcode(18127);
-pub const XOR8ri_EVEX: Opcode = Opcode(18128);
-pub const XOR8ri_ND: Opcode = Opcode(18129);
-pub const XOR8ri_NF: Opcode = Opcode(18130);
-pub const XOR8ri_NF_ND: Opcode = Opcode(18131);
-pub const XOR8rm: Opcode = Opcode(18132);
-pub const XOR8rm_EVEX: Opcode = Opcode(18133);
-pub const XOR8rm_ND: Opcode = Opcode(18134);
-pub const XOR8rm_NF: Opcode = Opcode(18135);
-pub const XOR8rm_NF_ND: Opcode = Opcode(18136);
-pub const XOR8rr: Opcode = Opcode(18137);
-pub const XOR8rr_EVEX: Opcode = Opcode(18138);
-pub const XOR8rr_EVEX_REV: Opcode = Opcode(18139);
-pub const XOR8rr_ND: Opcode = Opcode(18140);
-pub const XOR8rr_ND_REV: Opcode = Opcode(18141);
-pub const XOR8rr_NF: Opcode = Opcode(18142);
-pub const XOR8rr_NF_ND: Opcode = Opcode(18143);
-pub const XOR8rr_NF_ND_REV: Opcode = Opcode(18144);
-pub const XOR8rr_NF_REV: Opcode = Opcode(18145);
-pub const XOR8rr_NOREX: Opcode = Opcode(18146);
-pub const XOR8rr_REV: Opcode = Opcode(18147);
-pub const XORPDrm: Opcode = Opcode(18148);
-pub const XORPDrr: Opcode = Opcode(18149);
-pub const XORPSrm: Opcode = Opcode(18150);
-pub const XORPSrr: Opcode = Opcode(18151);
-pub const XRELEASE_PREFIX: Opcode = Opcode(18152);
-pub const XRESLDTRK: Opcode = Opcode(18153);
-pub const XSETBV: Opcode = Opcode(18154);
-pub const XSHA1: Opcode = Opcode(18155);
-pub const XSHA256: Opcode = Opcode(18156);
-pub const XSTORE: Opcode = Opcode(18157);
-pub const XSUSLDTRK: Opcode = Opcode(18158);
-pub const XTEST: Opcode = Opcode(18159);
+pub const X87_CALL__CALL64m_INVOKE__0F32_2F32: Opcode = Opcode(17840);
+pub const X87_CALL__CALL64m_INVOKE__0F32_2F64: Opcode = Opcode(17841);
+pub const X87_CALL__CALL64m_INVOKE__0F32_2F80: Opcode = Opcode(17842);
+pub const X87_CALL__CALL64m_INVOKE__0F32_3F32: Opcode = Opcode(17843);
+pub const X87_CALL__CALL64m_INVOKE__0F32_3F64: Opcode = Opcode(17844);
+pub const X87_CALL__CALL64m_INVOKE__0F32_3F80: Opcode = Opcode(17845);
+pub const X87_CALL__CALL64m_INVOKE__0F64: Opcode = Opcode(17846);
+pub const X87_CALL__CALL64m_INVOKE__0F64_1F32: Opcode = Opcode(17847);
+pub const X87_CALL__CALL64m_INVOKE__0F64_1F64: Opcode = Opcode(17848);
+pub const X87_CALL__CALL64m_INVOKE__0F64_1F80: Opcode = Opcode(17849);
+pub const X87_CALL__CALL64m_INVOKE__0F64_2F32: Opcode = Opcode(17850);
+pub const X87_CALL__CALL64m_INVOKE__0F64_2F64: Opcode = Opcode(17851);
+pub const X87_CALL__CALL64m_INVOKE__0F64_2F80: Opcode = Opcode(17852);
+pub const X87_CALL__CALL64m_INVOKE__0F64_3F32: Opcode = Opcode(17853);
+pub const X87_CALL__CALL64m_INVOKE__0F64_3F64: Opcode = Opcode(17854);
+pub const X87_CALL__CALL64m_INVOKE__0F64_3F80: Opcode = Opcode(17855);
+pub const X87_CALL__CALL64m_INVOKE__0F80: Opcode = Opcode(17856);
+pub const X87_CALL__CALL64m_INVOKE__0F80_1F32: Opcode = Opcode(17857);
+pub const X87_CALL__CALL64m_INVOKE__0F80_1F64: Opcode = Opcode(17858);
+pub const X87_CALL__CALL64m_INVOKE__0F80_1F80: Opcode = Opcode(17859);
+pub const X87_CALL__CALL64m_INVOKE__0F80_2F32: Opcode = Opcode(17860);
+pub const X87_CALL__CALL64m_INVOKE__0F80_2F64: Opcode = Opcode(17861);
+pub const X87_CALL__CALL64m_INVOKE__0F80_2F80: Opcode = Opcode(17862);
+pub const X87_CALL__CALL64m_INVOKE__0F80_3F32: Opcode = Opcode(17863);
+pub const X87_CALL__CALL64m_INVOKE__0F80_3F64: Opcode = Opcode(17864);
+pub const X87_CALL__CALL64m_INVOKE__0F80_3F80: Opcode = Opcode(17865);
+pub const X87_CALL__CALL64m_INVOKE__1F32: Opcode = Opcode(17866);
+pub const X87_CALL__CALL64m_INVOKE__1F32_2F32: Opcode = Opcode(17867);
+pub const X87_CALL__CALL64m_INVOKE__1F32_2F64: Opcode = Opcode(17868);
+pub const X87_CALL__CALL64m_INVOKE__1F32_2F80: Opcode = Opcode(17869);
+pub const X87_CALL__CALL64m_INVOKE__1F32_3F32: Opcode = Opcode(17870);
+pub const X87_CALL__CALL64m_INVOKE__1F32_3F64: Opcode = Opcode(17871);
+pub const X87_CALL__CALL64m_INVOKE__1F32_3F80: Opcode = Opcode(17872);
+pub const X87_CALL__CALL64m_INVOKE__1F64: Opcode = Opcode(17873);
+pub const X87_CALL__CALL64m_INVOKE__1F64_2F32: Opcode = Opcode(17874);
+pub const X87_CALL__CALL64m_INVOKE__1F64_2F64: Opcode = Opcode(17875);
+pub const X87_CALL__CALL64m_INVOKE__1F64_2F80: Opcode = Opcode(17876);
+pub const X87_CALL__CALL64m_INVOKE__1F64_3F32: Opcode = Opcode(17877);
+pub const X87_CALL__CALL64m_INVOKE__1F64_3F64: Opcode = Opcode(17878);
+pub const X87_CALL__CALL64m_INVOKE__1F64_3F80: Opcode = Opcode(17879);
+pub const X87_CALL__CALL64m_INVOKE__1F80: Opcode = Opcode(17880);
+pub const X87_CALL__CALL64m_INVOKE__1F80_2F32: Opcode = Opcode(17881);
+pub const X87_CALL__CALL64m_INVOKE__1F80_2F64: Opcode = Opcode(17882);
+pub const X87_CALL__CALL64m_INVOKE__1F80_2F80: Opcode = Opcode(17883);
+pub const X87_CALL__CALL64m_INVOKE__1F80_3F32: Opcode = Opcode(17884);
+pub const X87_CALL__CALL64m_INVOKE__1F80_3F64: Opcode = Opcode(17885);
+pub const X87_CALL__CALL64m_INVOKE__1F80_3F80: Opcode = Opcode(17886);
+pub const X87_CALL__CALL64m_INVOKE__2F32: Opcode = Opcode(17887);
+pub const X87_CALL__CALL64m_INVOKE__2F32_3F32: Opcode = Opcode(17888);
+pub const X87_CALL__CALL64m_INVOKE__2F32_3F64: Opcode = Opcode(17889);
+pub const X87_CALL__CALL64m_INVOKE__2F32_3F80: Opcode = Opcode(17890);
+pub const X87_CALL__CALL64m_INVOKE__2F64: Opcode = Opcode(17891);
+pub const X87_CALL__CALL64m_INVOKE__2F64_3F32: Opcode = Opcode(17892);
+pub const X87_CALL__CALL64m_INVOKE__2F64_3F64: Opcode = Opcode(17893);
+pub const X87_CALL__CALL64m_INVOKE__2F64_3F80: Opcode = Opcode(17894);
+pub const X87_CALL__CALL64m_INVOKE__2F80: Opcode = Opcode(17895);
+pub const X87_CALL__CALL64m_INVOKE__2F80_3F32: Opcode = Opcode(17896);
+pub const X87_CALL__CALL64m_INVOKE__2F80_3F64: Opcode = Opcode(17897);
+pub const X87_CALL__CALL64m_INVOKE__2F80_3F80: Opcode = Opcode(17898);
+pub const X87_CALL__CALL64m_INVOKE__3F32: Opcode = Opcode(17899);
+pub const X87_CALL__CALL64m_INVOKE__3F64: Opcode = Opcode(17900);
+pub const X87_CALL__CALL64m_INVOKE__3F80: Opcode = Opcode(17901);
+pub const X87_CALL__CALL64m__0F32: Opcode = Opcode(17902);
+pub const X87_CALL__CALL64m__0F32_1F32: Opcode = Opcode(17903);
+pub const X87_CALL__CALL64m__0F32_1F64: Opcode = Opcode(17904);
+pub const X87_CALL__CALL64m__0F32_1F80: Opcode = Opcode(17905);
+pub const X87_CALL__CALL64m__0F32_2F32: Opcode = Opcode(17906);
+pub const X87_CALL__CALL64m__0F32_2F64: Opcode = Opcode(17907);
+pub const X87_CALL__CALL64m__0F32_2F80: Opcode = Opcode(17908);
+pub const X87_CALL__CALL64m__0F32_3F32: Opcode = Opcode(17909);
+pub const X87_CALL__CALL64m__0F32_3F64: Opcode = Opcode(17910);
+pub const X87_CALL__CALL64m__0F32_3F80: Opcode = Opcode(17911);
+pub const X87_CALL__CALL64m__0F64: Opcode = Opcode(17912);
+pub const X87_CALL__CALL64m__0F64_1F32: Opcode = Opcode(17913);
+pub const X87_CALL__CALL64m__0F64_1F64: Opcode = Opcode(17914);
+pub const X87_CALL__CALL64m__0F64_1F80: Opcode = Opcode(17915);
+pub const X87_CALL__CALL64m__0F64_2F32: Opcode = Opcode(17916);
+pub const X87_CALL__CALL64m__0F64_2F64: Opcode = Opcode(17917);
+pub const X87_CALL__CALL64m__0F64_2F80: Opcode = Opcode(17918);
+pub const X87_CALL__CALL64m__0F64_3F32: Opcode = Opcode(17919);
+pub const X87_CALL__CALL64m__0F64_3F64: Opcode = Opcode(17920);
+pub const X87_CALL__CALL64m__0F64_3F80: Opcode = Opcode(17921);
+pub const X87_CALL__CALL64m__0F80: Opcode = Opcode(17922);
+pub const X87_CALL__CALL64m__0F80_1F32: Opcode = Opcode(17923);
+pub const X87_CALL__CALL64m__0F80_1F64: Opcode = Opcode(17924);
+pub const X87_CALL__CALL64m__0F80_1F80: Opcode = Opcode(17925);
+pub const X87_CALL__CALL64m__0F80_2F32: Opcode = Opcode(17926);
+pub const X87_CALL__CALL64m__0F80_2F64: Opcode = Opcode(17927);
+pub const X87_CALL__CALL64m__0F80_2F80: Opcode = Opcode(17928);
+pub const X87_CALL__CALL64m__0F80_3F32: Opcode = Opcode(17929);
+pub const X87_CALL__CALL64m__0F80_3F64: Opcode = Opcode(17930);
+pub const X87_CALL__CALL64m__0F80_3F80: Opcode = Opcode(17931);
+pub const X87_CALL__CALL64m__1F32: Opcode = Opcode(17932);
+pub const X87_CALL__CALL64m__1F32_2F32: Opcode = Opcode(17933);
+pub const X87_CALL__CALL64m__1F32_2F64: Opcode = Opcode(17934);
+pub const X87_CALL__CALL64m__1F32_2F80: Opcode = Opcode(17935);
+pub const X87_CALL__CALL64m__1F32_3F32: Opcode = Opcode(17936);
+pub const X87_CALL__CALL64m__1F32_3F64: Opcode = Opcode(17937);
+pub const X87_CALL__CALL64m__1F32_3F80: Opcode = Opcode(17938);
+pub const X87_CALL__CALL64m__1F64: Opcode = Opcode(17939);
+pub const X87_CALL__CALL64m__1F64_2F32: Opcode = Opcode(17940);
+pub const X87_CALL__CALL64m__1F64_2F64: Opcode = Opcode(17941);
+pub const X87_CALL__CALL64m__1F64_2F80: Opcode = Opcode(17942);
+pub const X87_CALL__CALL64m__1F64_3F32: Opcode = Opcode(17943);
+pub const X87_CALL__CALL64m__1F64_3F64: Opcode = Opcode(17944);
+pub const X87_CALL__CALL64m__1F64_3F80: Opcode = Opcode(17945);
+pub const X87_CALL__CALL64m__1F80: Opcode = Opcode(17946);
+pub const X87_CALL__CALL64m__1F80_2F32: Opcode = Opcode(17947);
+pub const X87_CALL__CALL64m__1F80_2F64: Opcode = Opcode(17948);
+pub const X87_CALL__CALL64m__1F80_2F80: Opcode = Opcode(17949);
+pub const X87_CALL__CALL64m__1F80_3F32: Opcode = Opcode(17950);
+pub const X87_CALL__CALL64m__1F80_3F64: Opcode = Opcode(17951);
+pub const X87_CALL__CALL64m__1F80_3F80: Opcode = Opcode(17952);
+pub const X87_CALL__CALL64m__2F32: Opcode = Opcode(17953);
+pub const X87_CALL__CALL64m__2F32_3F32: Opcode = Opcode(17954);
+pub const X87_CALL__CALL64m__2F32_3F64: Opcode = Opcode(17955);
+pub const X87_CALL__CALL64m__2F32_3F80: Opcode = Opcode(17956);
+pub const X87_CALL__CALL64m__2F64: Opcode = Opcode(17957);
+pub const X87_CALL__CALL64m__2F64_3F32: Opcode = Opcode(17958);
+pub const X87_CALL__CALL64m__2F64_3F64: Opcode = Opcode(17959);
+pub const X87_CALL__CALL64m__2F64_3F80: Opcode = Opcode(17960);
+pub const X87_CALL__CALL64m__2F80: Opcode = Opcode(17961);
+pub const X87_CALL__CALL64m__2F80_3F32: Opcode = Opcode(17962);
+pub const X87_CALL__CALL64m__2F80_3F64: Opcode = Opcode(17963);
+pub const X87_CALL__CALL64m__2F80_3F80: Opcode = Opcode(17964);
+pub const X87_CALL__CALL64m__3F32: Opcode = Opcode(17965);
+pub const X87_CALL__CALL64m__3F64: Opcode = Opcode(17966);
+pub const X87_CALL__CALL64m__3F80: Opcode = Opcode(17967);
+pub const X87_CALL__CALL64pcrel32_INVOKE__0F32: Opcode = Opcode(17968);
+pub const X87_CALL__CALL64pcrel32_INVOKE__0F32_1F32: Opcode = Opcode(17969);
+pub const X87_CALL__CALL64pcrel32_INVOKE__0F32_1F64: Opcode = Opcode(17970);
+pub const X87_CALL__CALL64pcrel32_INVOKE__0F32_1F80: Opcode = Opcode(17971);
+pub const X87_CALL__CALL64pcrel32_INVOKE__0F32_2F32: Opcode = Opcode(17972);
+pub const X87_CALL__CALL64pcrel32_INVOKE__0F32_2F64: Opcode = Opcode(17973);
+pub const X87_CALL__CALL64pcrel32_INVOKE__0F32_2F80: Opcode = Opcode(17974);
+pub const X87_CALL__CALL64pcrel32_INVOKE__0F32_3F32: Opcode = Opcode(17975);
+pub const X87_CALL__CALL64pcrel32_INVOKE__0F32_3F64: Opcode = Opcode(17976);
+pub const X87_CALL__CALL64pcrel32_INVOKE__0F32_3F80: Opcode = Opcode(17977);
+pub const X87_CALL__CALL64pcrel32_INVOKE__0F64: Opcode = Opcode(17978);
+pub const X87_CALL__CALL64pcrel32_INVOKE__0F64_1F32: Opcode = Opcode(17979);
+pub const X87_CALL__CALL64pcrel32_INVOKE__0F64_1F64: Opcode = Opcode(17980);
+pub const X87_CALL__CALL64pcrel32_INVOKE__0F64_1F80: Opcode = Opcode(17981);
+pub const X87_CALL__CALL64pcrel32_INVOKE__0F64_2F32: Opcode = Opcode(17982);
+pub const X87_CALL__CALL64pcrel32_INVOKE__0F64_2F64: Opcode = Opcode(17983);
+pub const X87_CALL__CALL64pcrel32_INVOKE__0F64_2F80: Opcode = Opcode(17984);
+pub const X87_CALL__CALL64pcrel32_INVOKE__0F64_3F32: Opcode = Opcode(17985);
+pub const X87_CALL__CALL64pcrel32_INVOKE__0F64_3F64: Opcode = Opcode(17986);
+pub const X87_CALL__CALL64pcrel32_INVOKE__0F64_3F80: Opcode = Opcode(17987);
+pub const X87_CALL__CALL64pcrel32_INVOKE__0F80: Opcode = Opcode(17988);
+pub const X87_CALL__CALL64pcrel32_INVOKE__0F80_1F32: Opcode = Opcode(17989);
+pub const X87_CALL__CALL64pcrel32_INVOKE__0F80_1F64: Opcode = Opcode(17990);
+pub const X87_CALL__CALL64pcrel32_INVOKE__0F80_1F80: Opcode = Opcode(17991);
+pub const X87_CALL__CALL64pcrel32_INVOKE__0F80_2F32: Opcode = Opcode(17992);
+pub const X87_CALL__CALL64pcrel32_INVOKE__0F80_2F64: Opcode = Opcode(17993);
+pub const X87_CALL__CALL64pcrel32_INVOKE__0F80_2F80: Opcode = Opcode(17994);
+pub const X87_CALL__CALL64pcrel32_INVOKE__0F80_3F32: Opcode = Opcode(17995);
+pub const X87_CALL__CALL64pcrel32_INVOKE__0F80_3F64: Opcode = Opcode(17996);
+pub const X87_CALL__CALL64pcrel32_INVOKE__0F80_3F80: Opcode = Opcode(17997);
+pub const X87_CALL__CALL64pcrel32_INVOKE__1F32: Opcode = Opcode(17998);
+pub const X87_CALL__CALL64pcrel32_INVOKE__1F32_2F32: Opcode = Opcode(17999);
+pub const X87_CALL__CALL64pcrel32_INVOKE__1F32_2F64: Opcode = Opcode(18000);
+pub const X87_CALL__CALL64pcrel32_INVOKE__1F32_2F80: Opcode = Opcode(18001);
+pub const X87_CALL__CALL64pcrel32_INVOKE__1F32_3F32: Opcode = Opcode(18002);
+pub const X87_CALL__CALL64pcrel32_INVOKE__1F32_3F64: Opcode = Opcode(18003);
+pub const X87_CALL__CALL64pcrel32_INVOKE__1F32_3F80: Opcode = Opcode(18004);
+pub const X87_CALL__CALL64pcrel32_INVOKE__1F64: Opcode = Opcode(18005);
+pub const X87_CALL__CALL64pcrel32_INVOKE__1F64_2F32: Opcode = Opcode(18006);
+pub const X87_CALL__CALL64pcrel32_INVOKE__1F64_2F64: Opcode = Opcode(18007);
+pub const X87_CALL__CALL64pcrel32_INVOKE__1F64_2F80: Opcode = Opcode(18008);
+pub const X87_CALL__CALL64pcrel32_INVOKE__1F64_3F32: Opcode = Opcode(18009);
+pub const X87_CALL__CALL64pcrel32_INVOKE__1F64_3F64: Opcode = Opcode(18010);
+pub const X87_CALL__CALL64pcrel32_INVOKE__1F64_3F80: Opcode = Opcode(18011);
+pub const X87_CALL__CALL64pcrel32_INVOKE__1F80: Opcode = Opcode(18012);
+pub const X87_CALL__CALL64pcrel32_INVOKE__1F80_2F32: Opcode = Opcode(18013);
+pub const X87_CALL__CALL64pcrel32_INVOKE__1F80_2F64: Opcode = Opcode(18014);
+pub const X87_CALL__CALL64pcrel32_INVOKE__1F80_2F80: Opcode = Opcode(18015);
+pub const X87_CALL__CALL64pcrel32_INVOKE__1F80_3F32: Opcode = Opcode(18016);
+pub const X87_CALL__CALL64pcrel32_INVOKE__1F80_3F64: Opcode = Opcode(18017);
+pub const X87_CALL__CALL64pcrel32_INVOKE__1F80_3F80: Opcode = Opcode(18018);
+pub const X87_CALL__CALL64pcrel32_INVOKE__2F32: Opcode = Opcode(18019);
+pub const X87_CALL__CALL64pcrel32_INVOKE__2F32_3F32: Opcode = Opcode(18020);
+pub const X87_CALL__CALL64pcrel32_INVOKE__2F32_3F64: Opcode = Opcode(18021);
+pub const X87_CALL__CALL64pcrel32_INVOKE__2F32_3F80: Opcode = Opcode(18022);
+pub const X87_CALL__CALL64pcrel32_INVOKE__2F64: Opcode = Opcode(18023);
+pub const X87_CALL__CALL64pcrel32_INVOKE__2F64_3F32: Opcode = Opcode(18024);
+pub const X87_CALL__CALL64pcrel32_INVOKE__2F64_3F64: Opcode = Opcode(18025);
+pub const X87_CALL__CALL64pcrel32_INVOKE__2F64_3F80: Opcode = Opcode(18026);
+pub const X87_CALL__CALL64pcrel32_INVOKE__2F80: Opcode = Opcode(18027);
+pub const X87_CALL__CALL64pcrel32_INVOKE__2F80_3F32: Opcode = Opcode(18028);
+pub const X87_CALL__CALL64pcrel32_INVOKE__2F80_3F64: Opcode = Opcode(18029);
+pub const X87_CALL__CALL64pcrel32_INVOKE__2F80_3F80: Opcode = Opcode(18030);
+pub const X87_CALL__CALL64pcrel32_INVOKE__3F32: Opcode = Opcode(18031);
+pub const X87_CALL__CALL64pcrel32_INVOKE__3F64: Opcode = Opcode(18032);
+pub const X87_CALL__CALL64pcrel32_INVOKE__3F80: Opcode = Opcode(18033);
+pub const X87_CALL__CALL64pcrel32__0F32: Opcode = Opcode(18034);
+pub const X87_CALL__CALL64pcrel32__0F32_1F32: Opcode = Opcode(18035);
+pub const X87_CALL__CALL64pcrel32__0F32_1F64: Opcode = Opcode(18036);
+pub const X87_CALL__CALL64pcrel32__0F32_1F80: Opcode = Opcode(18037);
+pub const X87_CALL__CALL64pcrel32__0F32_2F32: Opcode = Opcode(18038);
+pub const X87_CALL__CALL64pcrel32__0F32_2F64: Opcode = Opcode(18039);
+pub const X87_CALL__CALL64pcrel32__0F32_2F80: Opcode = Opcode(18040);
+pub const X87_CALL__CALL64pcrel32__0F32_3F32: Opcode = Opcode(18041);
+pub const X87_CALL__CALL64pcrel32__0F32_3F64: Opcode = Opcode(18042);
+pub const X87_CALL__CALL64pcrel32__0F32_3F80: Opcode = Opcode(18043);
+pub const X87_CALL__CALL64pcrel32__0F64: Opcode = Opcode(18044);
+pub const X87_CALL__CALL64pcrel32__0F64_1F32: Opcode = Opcode(18045);
+pub const X87_CALL__CALL64pcrel32__0F64_1F64: Opcode = Opcode(18046);
+pub const X87_CALL__CALL64pcrel32__0F64_1F80: Opcode = Opcode(18047);
+pub const X87_CALL__CALL64pcrel32__0F64_2F32: Opcode = Opcode(18048);
+pub const X87_CALL__CALL64pcrel32__0F64_2F64: Opcode = Opcode(18049);
+pub const X87_CALL__CALL64pcrel32__0F64_2F80: Opcode = Opcode(18050);
+pub const X87_CALL__CALL64pcrel32__0F64_3F32: Opcode = Opcode(18051);
+pub const X87_CALL__CALL64pcrel32__0F64_3F64: Opcode = Opcode(18052);
+pub const X87_CALL__CALL64pcrel32__0F64_3F80: Opcode = Opcode(18053);
+pub const X87_CALL__CALL64pcrel32__0F80: Opcode = Opcode(18054);
+pub const X87_CALL__CALL64pcrel32__0F80_1F32: Opcode = Opcode(18055);
+pub const X87_CALL__CALL64pcrel32__0F80_1F64: Opcode = Opcode(18056);
+pub const X87_CALL__CALL64pcrel32__0F80_1F80: Opcode = Opcode(18057);
+pub const X87_CALL__CALL64pcrel32__0F80_2F32: Opcode = Opcode(18058);
+pub const X87_CALL__CALL64pcrel32__0F80_2F64: Opcode = Opcode(18059);
+pub const X87_CALL__CALL64pcrel32__0F80_2F80: Opcode = Opcode(18060);
+pub const X87_CALL__CALL64pcrel32__0F80_3F32: Opcode = Opcode(18061);
+pub const X87_CALL__CALL64pcrel32__0F80_3F64: Opcode = Opcode(18062);
+pub const X87_CALL__CALL64pcrel32__0F80_3F80: Opcode = Opcode(18063);
+pub const X87_CALL__CALL64pcrel32__1F32: Opcode = Opcode(18064);
+pub const X87_CALL__CALL64pcrel32__1F32_2F32: Opcode = Opcode(18065);
+pub const X87_CALL__CALL64pcrel32__1F32_2F64: Opcode = Opcode(18066);
+pub const X87_CALL__CALL64pcrel32__1F32_2F80: Opcode = Opcode(18067);
+pub const X87_CALL__CALL64pcrel32__1F32_3F32: Opcode = Opcode(18068);
+pub const X87_CALL__CALL64pcrel32__1F32_3F64: Opcode = Opcode(18069);
+pub const X87_CALL__CALL64pcrel32__1F32_3F80: Opcode = Opcode(18070);
+pub const X87_CALL__CALL64pcrel32__1F64: Opcode = Opcode(18071);
+pub const X87_CALL__CALL64pcrel32__1F64_2F32: Opcode = Opcode(18072);
+pub const X87_CALL__CALL64pcrel32__1F64_2F64: Opcode = Opcode(18073);
+pub const X87_CALL__CALL64pcrel32__1F64_2F80: Opcode = Opcode(18074);
+pub const X87_CALL__CALL64pcrel32__1F64_3F32: Opcode = Opcode(18075);
+pub const X87_CALL__CALL64pcrel32__1F64_3F64: Opcode = Opcode(18076);
+pub const X87_CALL__CALL64pcrel32__1F64_3F80: Opcode = Opcode(18077);
+pub const X87_CALL__CALL64pcrel32__1F80: Opcode = Opcode(18078);
+pub const X87_CALL__CALL64pcrel32__1F80_2F32: Opcode = Opcode(18079);
+pub const X87_CALL__CALL64pcrel32__1F80_2F64: Opcode = Opcode(18080);
+pub const X87_CALL__CALL64pcrel32__1F80_2F80: Opcode = Opcode(18081);
+pub const X87_CALL__CALL64pcrel32__1F80_3F32: Opcode = Opcode(18082);
+pub const X87_CALL__CALL64pcrel32__1F80_3F64: Opcode = Opcode(18083);
+pub const X87_CALL__CALL64pcrel32__1F80_3F80: Opcode = Opcode(18084);
+pub const X87_CALL__CALL64pcrel32__2F32: Opcode = Opcode(18085);
+pub const X87_CALL__CALL64pcrel32__2F32_3F32: Opcode = Opcode(18086);
+pub const X87_CALL__CALL64pcrel32__2F32_3F64: Opcode = Opcode(18087);
+pub const X87_CALL__CALL64pcrel32__2F32_3F80: Opcode = Opcode(18088);
+pub const X87_CALL__CALL64pcrel32__2F64: Opcode = Opcode(18089);
+pub const X87_CALL__CALL64pcrel32__2F64_3F32: Opcode = Opcode(18090);
+pub const X87_CALL__CALL64pcrel32__2F64_3F64: Opcode = Opcode(18091);
+pub const X87_CALL__CALL64pcrel32__2F64_3F80: Opcode = Opcode(18092);
+pub const X87_CALL__CALL64pcrel32__2F80: Opcode = Opcode(18093);
+pub const X87_CALL__CALL64pcrel32__2F80_3F32: Opcode = Opcode(18094);
+pub const X87_CALL__CALL64pcrel32__2F80_3F64: Opcode = Opcode(18095);
+pub const X87_CALL__CALL64pcrel32__2F80_3F80: Opcode = Opcode(18096);
+pub const X87_CALL__CALL64pcrel32__3F32: Opcode = Opcode(18097);
+pub const X87_CALL__CALL64pcrel32__3F64: Opcode = Opcode(18098);
+pub const X87_CALL__CALL64pcrel32__3F80: Opcode = Opcode(18099);
+pub const X87_CALL__CALL64r_INVOKE__0F32: Opcode = Opcode(18100);
+pub const X87_CALL__CALL64r_INVOKE__0F32_1F32: Opcode = Opcode(18101);
+pub const X87_CALL__CALL64r_INVOKE__0F32_1F64: Opcode = Opcode(18102);
+pub const X87_CALL__CALL64r_INVOKE__0F32_1F80: Opcode = Opcode(18103);
+pub const X87_CALL__CALL64r_INVOKE__0F32_2F32: Opcode = Opcode(18104);
+pub const X87_CALL__CALL64r_INVOKE__0F32_2F64: Opcode = Opcode(18105);
+pub const X87_CALL__CALL64r_INVOKE__0F32_2F80: Opcode = Opcode(18106);
+pub const X87_CALL__CALL64r_INVOKE__0F32_3F32: Opcode = Opcode(18107);
+pub const X87_CALL__CALL64r_INVOKE__0F32_3F64: Opcode = Opcode(18108);
+pub const X87_CALL__CALL64r_INVOKE__0F32_3F80: Opcode = Opcode(18109);
+pub const X87_CALL__CALL64r_INVOKE__0F64: Opcode = Opcode(18110);
+pub const X87_CALL__CALL64r_INVOKE__0F64_1F32: Opcode = Opcode(18111);
+pub const X87_CALL__CALL64r_INVOKE__0F64_1F64: Opcode = Opcode(18112);
+pub const X87_CALL__CALL64r_INVOKE__0F64_1F80: Opcode = Opcode(18113);
+pub const X87_CALL__CALL64r_INVOKE__0F64_2F32: Opcode = Opcode(18114);
+pub const X87_CALL__CALL64r_INVOKE__0F64_2F64: Opcode = Opcode(18115);
+pub const X87_CALL__CALL64r_INVOKE__0F64_2F80: Opcode = Opcode(18116);
+pub const X87_CALL__CALL64r_INVOKE__0F64_3F32: Opcode = Opcode(18117);
+pub const X87_CALL__CALL64r_INVOKE__0F64_3F64: Opcode = Opcode(18118);
+pub const X87_CALL__CALL64r_INVOKE__0F64_3F80: Opcode = Opcode(18119);
+pub const X87_CALL__CALL64r_INVOKE__0F80: Opcode = Opcode(18120);
+pub const X87_CALL__CALL64r_INVOKE__0F80_1F32: Opcode = Opcode(18121);
+pub const X87_CALL__CALL64r_INVOKE__0F80_1F64: Opcode = Opcode(18122);
+pub const X87_CALL__CALL64r_INVOKE__0F80_1F80: Opcode = Opcode(18123);
+pub const X87_CALL__CALL64r_INVOKE__0F80_2F32: Opcode = Opcode(18124);
+pub const X87_CALL__CALL64r_INVOKE__0F80_2F64: Opcode = Opcode(18125);
+pub const X87_CALL__CALL64r_INVOKE__0F80_2F80: Opcode = Opcode(18126);
+pub const X87_CALL__CALL64r_INVOKE__0F80_3F32: Opcode = Opcode(18127);
+pub const X87_CALL__CALL64r_INVOKE__0F80_3F64: Opcode = Opcode(18128);
+pub const X87_CALL__CALL64r_INVOKE__0F80_3F80: Opcode = Opcode(18129);
+pub const X87_CALL__CALL64r_INVOKE__1F32: Opcode = Opcode(18130);
+pub const X87_CALL__CALL64r_INVOKE__1F32_2F32: Opcode = Opcode(18131);
+pub const X87_CALL__CALL64r_INVOKE__1F32_2F64: Opcode = Opcode(18132);
+pub const X87_CALL__CALL64r_INVOKE__1F32_2F80: Opcode = Opcode(18133);
+pub const X87_CALL__CALL64r_INVOKE__1F32_3F32: Opcode = Opcode(18134);
+pub const X87_CALL__CALL64r_INVOKE__1F32_3F64: Opcode = Opcode(18135);
+pub const X87_CALL__CALL64r_INVOKE__1F32_3F80: Opcode = Opcode(18136);
+pub const X87_CALL__CALL64r_INVOKE__1F64: Opcode = Opcode(18137);
+pub const X87_CALL__CALL64r_INVOKE__1F64_2F32: Opcode = Opcode(18138);
+pub const X87_CALL__CALL64r_INVOKE__1F64_2F64: Opcode = Opcode(18139);
+pub const X87_CALL__CALL64r_INVOKE__1F64_2F80: Opcode = Opcode(18140);
+pub const X87_CALL__CALL64r_INVOKE__1F64_3F32: Opcode = Opcode(18141);
+pub const X87_CALL__CALL64r_INVOKE__1F64_3F64: Opcode = Opcode(18142);
+pub const X87_CALL__CALL64r_INVOKE__1F64_3F80: Opcode = Opcode(18143);
+pub const X87_CALL__CALL64r_INVOKE__1F80: Opcode = Opcode(18144);
+pub const X87_CALL__CALL64r_INVOKE__1F80_2F32: Opcode = Opcode(18145);
+pub const X87_CALL__CALL64r_INVOKE__1F80_2F64: Opcode = Opcode(18146);
+pub const X87_CALL__CALL64r_INVOKE__1F80_2F80: Opcode = Opcode(18147);
+pub const X87_CALL__CALL64r_INVOKE__1F80_3F32: Opcode = Opcode(18148);
+pub const X87_CALL__CALL64r_INVOKE__1F80_3F64: Opcode = Opcode(18149);
+pub const X87_CALL__CALL64r_INVOKE__1F80_3F80: Opcode = Opcode(18150);
+pub const X87_CALL__CALL64r_INVOKE__2F32: Opcode = Opcode(18151);
+pub const X87_CALL__CALL64r_INVOKE__2F32_3F32: Opcode = Opcode(18152);
+pub const X87_CALL__CALL64r_INVOKE__2F32_3F64: Opcode = Opcode(18153);
+pub const X87_CALL__CALL64r_INVOKE__2F32_3F80: Opcode = Opcode(18154);
+pub const X87_CALL__CALL64r_INVOKE__2F64: Opcode = Opcode(18155);
+pub const X87_CALL__CALL64r_INVOKE__2F64_3F32: Opcode = Opcode(18156);
+pub const X87_CALL__CALL64r_INVOKE__2F64_3F64: Opcode = Opcode(18157);
+pub const X87_CALL__CALL64r_INVOKE__2F64_3F80: Opcode = Opcode(18158);
+pub const X87_CALL__CALL64r_INVOKE__2F80: Opcode = Opcode(18159);
+pub const X87_CALL__CALL64r_INVOKE__2F80_3F32: Opcode = Opcode(18160);
+pub const X87_CALL__CALL64r_INVOKE__2F80_3F64: Opcode = Opcode(18161);
+pub const X87_CALL__CALL64r_INVOKE__2F80_3F80: Opcode = Opcode(18162);
+pub const X87_CALL__CALL64r_INVOKE__3F32: Opcode = Opcode(18163);
+pub const X87_CALL__CALL64r_INVOKE__3F64: Opcode = Opcode(18164);
+pub const X87_CALL__CALL64r_INVOKE__3F80: Opcode = Opcode(18165);
+pub const X87_CALL__CALL64r__0F32: Opcode = Opcode(18166);
+pub const X87_CALL__CALL64r__0F32_1F32: Opcode = Opcode(18167);
+pub const X87_CALL__CALL64r__0F32_1F64: Opcode = Opcode(18168);
+pub const X87_CALL__CALL64r__0F32_1F80: Opcode = Opcode(18169);
+pub const X87_CALL__CALL64r__0F32_2F32: Opcode = Opcode(18170);
+pub const X87_CALL__CALL64r__0F32_2F64: Opcode = Opcode(18171);
+pub const X87_CALL__CALL64r__0F32_2F80: Opcode = Opcode(18172);
+pub const X87_CALL__CALL64r__0F32_3F32: Opcode = Opcode(18173);
+pub const X87_CALL__CALL64r__0F32_3F64: Opcode = Opcode(18174);
+pub const X87_CALL__CALL64r__0F32_3F80: Opcode = Opcode(18175);
+pub const X87_CALL__CALL64r__0F64: Opcode = Opcode(18176);
+pub const X87_CALL__CALL64r__0F64_1F32: Opcode = Opcode(18177);
+pub const X87_CALL__CALL64r__0F64_1F64: Opcode = Opcode(18178);
+pub const X87_CALL__CALL64r__0F64_1F80: Opcode = Opcode(18179);
+pub const X87_CALL__CALL64r__0F64_2F32: Opcode = Opcode(18180);
+pub const X87_CALL__CALL64r__0F64_2F64: Opcode = Opcode(18181);
+pub const X87_CALL__CALL64r__0F64_2F80: Opcode = Opcode(18182);
+pub const X87_CALL__CALL64r__0F64_3F32: Opcode = Opcode(18183);
+pub const X87_CALL__CALL64r__0F64_3F64: Opcode = Opcode(18184);
+pub const X87_CALL__CALL64r__0F64_3F80: Opcode = Opcode(18185);
+pub const X87_CALL__CALL64r__0F80: Opcode = Opcode(18186);
+pub const X87_CALL__CALL64r__0F80_1F32: Opcode = Opcode(18187);
+pub const X87_CALL__CALL64r__0F80_1F64: Opcode = Opcode(18188);
+pub const X87_CALL__CALL64r__0F80_1F80: Opcode = Opcode(18189);
+pub const X87_CALL__CALL64r__0F80_2F32: Opcode = Opcode(18190);
+pub const X87_CALL__CALL64r__0F80_2F64: Opcode = Opcode(18191);
+pub const X87_CALL__CALL64r__0F80_2F80: Opcode = Opcode(18192);
+pub const X87_CALL__CALL64r__0F80_3F32: Opcode = Opcode(18193);
+pub const X87_CALL__CALL64r__0F80_3F64: Opcode = Opcode(18194);
+pub const X87_CALL__CALL64r__0F80_3F80: Opcode = Opcode(18195);
+pub const X87_CALL__CALL64r__1F32: Opcode = Opcode(18196);
+pub const X87_CALL__CALL64r__1F32_2F32: Opcode = Opcode(18197);
+pub const X87_CALL__CALL64r__1F32_2F64: Opcode = Opcode(18198);
+pub const X87_CALL__CALL64r__1F32_2F80: Opcode = Opcode(18199);
+pub const X87_CALL__CALL64r__1F32_3F32: Opcode = Opcode(18200);
+pub const X87_CALL__CALL64r__1F32_3F64: Opcode = Opcode(18201);
+pub const X87_CALL__CALL64r__1F32_3F80: Opcode = Opcode(18202);
+pub const X87_CALL__CALL64r__1F64: Opcode = Opcode(18203);
+pub const X87_CALL__CALL64r__1F64_2F32: Opcode = Opcode(18204);
+pub const X87_CALL__CALL64r__1F64_2F64: Opcode = Opcode(18205);
+pub const X87_CALL__CALL64r__1F64_2F80: Opcode = Opcode(18206);
+pub const X87_CALL__CALL64r__1F64_3F32: Opcode = Opcode(18207);
+pub const X87_CALL__CALL64r__1F64_3F64: Opcode = Opcode(18208);
+pub const X87_CALL__CALL64r__1F64_3F80: Opcode = Opcode(18209);
+pub const X87_CALL__CALL64r__1F80: Opcode = Opcode(18210);
+pub const X87_CALL__CALL64r__1F80_2F32: Opcode = Opcode(18211);
+pub const X87_CALL__CALL64r__1F80_2F64: Opcode = Opcode(18212);
+pub const X87_CALL__CALL64r__1F80_2F80: Opcode = Opcode(18213);
+pub const X87_CALL__CALL64r__1F80_3F32: Opcode = Opcode(18214);
+pub const X87_CALL__CALL64r__1F80_3F64: Opcode = Opcode(18215);
+pub const X87_CALL__CALL64r__1F80_3F80: Opcode = Opcode(18216);
+pub const X87_CALL__CALL64r__2F32: Opcode = Opcode(18217);
+pub const X87_CALL__CALL64r__2F32_3F32: Opcode = Opcode(18218);
+pub const X87_CALL__CALL64r__2F32_3F64: Opcode = Opcode(18219);
+pub const X87_CALL__CALL64r__2F32_3F80: Opcode = Opcode(18220);
+pub const X87_CALL__CALL64r__2F64: Opcode = Opcode(18221);
+pub const X87_CALL__CALL64r__2F64_3F32: Opcode = Opcode(18222);
+pub const X87_CALL__CALL64r__2F64_3F64: Opcode = Opcode(18223);
+pub const X87_CALL__CALL64r__2F64_3F80: Opcode = Opcode(18224);
+pub const X87_CALL__CALL64r__2F80: Opcode = Opcode(18225);
+pub const X87_CALL__CALL64r__2F80_3F32: Opcode = Opcode(18226);
+pub const X87_CALL__CALL64r__2F80_3F64: Opcode = Opcode(18227);
+pub const X87_CALL__CALL64r__2F80_3F80: Opcode = Opcode(18228);
+pub const X87_CALL__CALL64r__3F32: Opcode = Opcode(18229);
+pub const X87_CALL__CALL64r__3F64: Opcode = Opcode(18230);
+pub const X87_CALL__CALL64r__3F80: Opcode = Opcode(18231);
+pub const X87_CMP80_OEQ: Opcode = Opcode(18232);
+pub const X87_CMP80_OGE: Opcode = Opcode(18233);
+pub const X87_CMP80_OGT: Opcode = Opcode(18234);
+pub const X87_CMP80_OLE: Opcode = Opcode(18235);
+pub const X87_CMP80_OLT: Opcode = Opcode(18236);
+pub const X87_CMP80_ONE: Opcode = Opcode(18237);
+pub const X87_CMP80_ORD: Opcode = Opcode(18238);
+pub const X87_CMP80_UEQ: Opcode = Opcode(18239);
+pub const X87_CMP80_UGE: Opcode = Opcode(18240);
+pub const X87_CMP80_UGT: Opcode = Opcode(18241);
+pub const X87_CMP80_ULE: Opcode = Opcode(18242);
+pub const X87_CMP80_ULT: Opcode = Opcode(18243);
+pub const X87_CMP80_UNE: Opcode = Opcode(18244);
+pub const X87_CMP80_UNO: Opcode = Opcode(18245);
+pub const X87_EXPR32: Opcode = Opcode(18246);
+pub const X87_EXPR64: Opcode = Opcode(18247);
+pub const X87_EXPR80: Opcode = Opcode(18248);
+pub const X87_EXT3280: Opcode = Opcode(18249);
+pub const X87_EXT6480: Opcode = Opcode(18250);
+pub const X87_FADD80: Opcode = Opcode(18251);
+pub const X87_FDIV80: Opcode = Opcode(18252);
+pub const X87_FMUL80: Opcode = Opcode(18253);
+pub const X87_FROM_ABI32: Opcode = Opcode(18254);
+pub const X87_FROM_ABI32_32: Opcode = Opcode(18255);
+pub const X87_FROM_ABI32_64: Opcode = Opcode(18256);
+pub const X87_FROM_ABI32_80: Opcode = Opcode(18257);
+pub const X87_FROM_ABI64: Opcode = Opcode(18258);
+pub const X87_FROM_ABI64_32: Opcode = Opcode(18259);
+pub const X87_FROM_ABI64_64: Opcode = Opcode(18260);
+pub const X87_FROM_ABI64_80: Opcode = Opcode(18261);
+pub const X87_FROM_ABI80: Opcode = Opcode(18262);
+pub const X87_FROM_ABI80_32: Opcode = Opcode(18263);
+pub const X87_FROM_ABI80_64: Opcode = Opcode(18264);
+pub const X87_FROM_ABI80_80: Opcode = Opcode(18265);
+pub const X87_FSUB80: Opcode = Opcode(18266);
+pub const X87_LOAD80: Opcode = Opcode(18267);
+pub const X87_SI32TO80: Opcode = Opcode(18268);
+pub const X87_SI64TO80: Opcode = Opcode(18269);
+pub const X87_SQRT80: Opcode = Opcode(18270);
+pub const X87_STORE80: Opcode = Opcode(18271);
+pub const X87_TO_ABI32: Opcode = Opcode(18272);
+pub const X87_TO_ABI32_32: Opcode = Opcode(18273);
+pub const X87_TO_ABI32_64: Opcode = Opcode(18274);
+pub const X87_TO_ABI32_80: Opcode = Opcode(18275);
+pub const X87_TO_ABI64: Opcode = Opcode(18276);
+pub const X87_TO_ABI64_32: Opcode = Opcode(18277);
+pub const X87_TO_ABI64_64: Opcode = Opcode(18278);
+pub const X87_TO_ABI64_80: Opcode = Opcode(18279);
+pub const X87_TO_ABI80: Opcode = Opcode(18280);
+pub const X87_TO_ABI80_32: Opcode = Opcode(18281);
+pub const X87_TO_ABI80_64: Opcode = Opcode(18282);
+pub const X87_TO_ABI80_80: Opcode = Opcode(18283);
+pub const X87_TRUNC8032: Opcode = Opcode(18284);
+pub const X87_TRUNC8064: Opcode = Opcode(18285);
+pub const X87_UI64TO80: Opcode = Opcode(18286);
+pub const XABORT: Opcode = Opcode(18287);
+pub const XABORT_DEF: Opcode = Opcode(18288);
+pub const XACQUIRE_PREFIX: Opcode = Opcode(18289);
+pub const XADD16rm: Opcode = Opcode(18290);
+pub const XADD16rr: Opcode = Opcode(18291);
+pub const XADD32rm: Opcode = Opcode(18292);
+pub const XADD32rr: Opcode = Opcode(18293);
+pub const XADD64rm: Opcode = Opcode(18294);
+pub const XADD64rr: Opcode = Opcode(18295);
+pub const XADD8rm: Opcode = Opcode(18296);
+pub const XADD8rr: Opcode = Opcode(18297);
+pub const XAM_F: Opcode = Opcode(18298);
+pub const XAM_Fp32: Opcode = Opcode(18299);
+pub const XAM_Fp64: Opcode = Opcode(18300);
+pub const XAM_Fp80: Opcode = Opcode(18301);
+pub const XBEGIN: Opcode = Opcode(18302);
+pub const XBEGIN_2: Opcode = Opcode(18303);
+pub const XBEGIN_4: Opcode = Opcode(18304);
+pub const XCHG16ar: Opcode = Opcode(18305);
+pub const XCHG16rm: Opcode = Opcode(18306);
+pub const XCHG16rr: Opcode = Opcode(18307);
+pub const XCHG32ar: Opcode = Opcode(18308);
+pub const XCHG32rm: Opcode = Opcode(18309);
+pub const XCHG32rr: Opcode = Opcode(18310);
+pub const XCHG64ar: Opcode = Opcode(18311);
+pub const XCHG64rm: Opcode = Opcode(18312);
+pub const XCHG64rr: Opcode = Opcode(18313);
+pub const XCHG8rm: Opcode = Opcode(18314);
+pub const XCHG8rr: Opcode = Opcode(18315);
+pub const XCH_F: Opcode = Opcode(18316);
+pub const XCRYPTCBC: Opcode = Opcode(18317);
+pub const XCRYPTCFB: Opcode = Opcode(18318);
+pub const XCRYPTCTR: Opcode = Opcode(18319);
+pub const XCRYPTECB: Opcode = Opcode(18320);
+pub const XCRYPTOFB: Opcode = Opcode(18321);
+pub const XEND: Opcode = Opcode(18322);
+pub const XGETBV: Opcode = Opcode(18323);
+pub const XLAT: Opcode = Opcode(18324);
+pub const XOR16i16: Opcode = Opcode(18325);
+pub const XOR16mi: Opcode = Opcode(18326);
+pub const XOR16mi_EVEX: Opcode = Opcode(18327);
+pub const XOR16mi_ND: Opcode = Opcode(18328);
+pub const XOR16mi_NF: Opcode = Opcode(18329);
+pub const XOR16mi_NF_ND: Opcode = Opcode(18330);
+pub const XOR16mr: Opcode = Opcode(18331);
+pub const XOR16mr_EVEX: Opcode = Opcode(18332);
+pub const XOR16mr_ND: Opcode = Opcode(18333);
+pub const XOR16mr_NF: Opcode = Opcode(18334);
+pub const XOR16mr_NF_ND: Opcode = Opcode(18335);
+pub const XOR16ri: Opcode = Opcode(18336);
+pub const XOR16ri_EVEX: Opcode = Opcode(18337);
+pub const XOR16ri_ND: Opcode = Opcode(18338);
+pub const XOR16ri_NF: Opcode = Opcode(18339);
+pub const XOR16ri_NF_ND: Opcode = Opcode(18340);
+pub const XOR16rm: Opcode = Opcode(18341);
+pub const XOR16rm_EVEX: Opcode = Opcode(18342);
+pub const XOR16rm_ND: Opcode = Opcode(18343);
+pub const XOR16rm_NF: Opcode = Opcode(18344);
+pub const XOR16rm_NF_ND: Opcode = Opcode(18345);
+pub const XOR16rr: Opcode = Opcode(18346);
+pub const XOR16rr_EVEX: Opcode = Opcode(18347);
+pub const XOR16rr_EVEX_REV: Opcode = Opcode(18348);
+pub const XOR16rr_ND: Opcode = Opcode(18349);
+pub const XOR16rr_ND_REV: Opcode = Opcode(18350);
+pub const XOR16rr_NF: Opcode = Opcode(18351);
+pub const XOR16rr_NF_ND: Opcode = Opcode(18352);
+pub const XOR16rr_NF_ND_REV: Opcode = Opcode(18353);
+pub const XOR16rr_NF_REV: Opcode = Opcode(18354);
+pub const XOR16rr_REV: Opcode = Opcode(18355);
+pub const XOR32_FP: Opcode = Opcode(18356);
+pub const XOR32i32: Opcode = Opcode(18357);
+pub const XOR32mi: Opcode = Opcode(18358);
+pub const XOR32mi_EVEX: Opcode = Opcode(18359);
+pub const XOR32mi_ND: Opcode = Opcode(18360);
+pub const XOR32mi_NF: Opcode = Opcode(18361);
+pub const XOR32mi_NF_ND: Opcode = Opcode(18362);
+pub const XOR32mr: Opcode = Opcode(18363);
+pub const XOR32mr_EVEX: Opcode = Opcode(18364);
+pub const XOR32mr_ND: Opcode = Opcode(18365);
+pub const XOR32mr_NF: Opcode = Opcode(18366);
+pub const XOR32mr_NF_ND: Opcode = Opcode(18367);
+pub const XOR32ri: Opcode = Opcode(18368);
+pub const XOR32ri_EVEX: Opcode = Opcode(18369);
+pub const XOR32ri_ND: Opcode = Opcode(18370);
+pub const XOR32ri_NF: Opcode = Opcode(18371);
+pub const XOR32ri_NF_ND: Opcode = Opcode(18372);
+pub const XOR32rm: Opcode = Opcode(18373);
+pub const XOR32rm_EVEX: Opcode = Opcode(18374);
+pub const XOR32rm_ND: Opcode = Opcode(18375);
+pub const XOR32rm_NF: Opcode = Opcode(18376);
+pub const XOR32rm_NF_ND: Opcode = Opcode(18377);
+pub const XOR32rr: Opcode = Opcode(18378);
+pub const XOR32rr_EVEX: Opcode = Opcode(18379);
+pub const XOR32rr_EVEX_REV: Opcode = Opcode(18380);
+pub const XOR32rr_ND: Opcode = Opcode(18381);
+pub const XOR32rr_ND_REV: Opcode = Opcode(18382);
+pub const XOR32rr_NF: Opcode = Opcode(18383);
+pub const XOR32rr_NF_ND: Opcode = Opcode(18384);
+pub const XOR32rr_NF_ND_REV: Opcode = Opcode(18385);
+pub const XOR32rr_NF_REV: Opcode = Opcode(18386);
+pub const XOR32rr_REV: Opcode = Opcode(18387);
+pub const XOR64_FP: Opcode = Opcode(18388);
+pub const XOR64i32: Opcode = Opcode(18389);
+pub const XOR64mi32: Opcode = Opcode(18390);
+pub const XOR64mi32_EVEX: Opcode = Opcode(18391);
+pub const XOR64mi32_ND: Opcode = Opcode(18392);
+pub const XOR64mi32_NF: Opcode = Opcode(18393);
+pub const XOR64mi32_NF_ND: Opcode = Opcode(18394);
+pub const XOR64mr: Opcode = Opcode(18395);
+pub const XOR64mr_EVEX: Opcode = Opcode(18396);
+pub const XOR64mr_ND: Opcode = Opcode(18397);
+pub const XOR64mr_NF: Opcode = Opcode(18398);
+pub const XOR64mr_NF_ND: Opcode = Opcode(18399);
+pub const XOR64ri32: Opcode = Opcode(18400);
+pub const XOR64ri32_EVEX: Opcode = Opcode(18401);
+pub const XOR64ri32_ND: Opcode = Opcode(18402);
+pub const XOR64ri32_NF: Opcode = Opcode(18403);
+pub const XOR64ri32_NF_ND: Opcode = Opcode(18404);
+pub const XOR64rm: Opcode = Opcode(18405);
+pub const XOR64rm_EVEX: Opcode = Opcode(18406);
+pub const XOR64rm_ND: Opcode = Opcode(18407);
+pub const XOR64rm_NF: Opcode = Opcode(18408);
+pub const XOR64rm_NF_ND: Opcode = Opcode(18409);
+pub const XOR64rr: Opcode = Opcode(18410);
+pub const XOR64rr_EVEX: Opcode = Opcode(18411);
+pub const XOR64rr_EVEX_REV: Opcode = Opcode(18412);
+pub const XOR64rr_ND: Opcode = Opcode(18413);
+pub const XOR64rr_ND_REV: Opcode = Opcode(18414);
+pub const XOR64rr_NF: Opcode = Opcode(18415);
+pub const XOR64rr_NF_ND: Opcode = Opcode(18416);
+pub const XOR64rr_NF_ND_REV: Opcode = Opcode(18417);
+pub const XOR64rr_NF_REV: Opcode = Opcode(18418);
+pub const XOR64rr_REV: Opcode = Opcode(18419);
+pub const XOR8i8: Opcode = Opcode(18420);
+pub const XOR8mi: Opcode = Opcode(18421);
+pub const XOR8mi8: Opcode = Opcode(18422);
+pub const XOR8mi_EVEX: Opcode = Opcode(18423);
+pub const XOR8mi_ND: Opcode = Opcode(18424);
+pub const XOR8mi_NF: Opcode = Opcode(18425);
+pub const XOR8mi_NF_ND: Opcode = Opcode(18426);
+pub const XOR8mr: Opcode = Opcode(18427);
+pub const XOR8mr_EVEX: Opcode = Opcode(18428);
+pub const XOR8mr_ND: Opcode = Opcode(18429);
+pub const XOR8mr_NF: Opcode = Opcode(18430);
+pub const XOR8mr_NF_ND: Opcode = Opcode(18431);
+pub const XOR8ri: Opcode = Opcode(18432);
+pub const XOR8ri8: Opcode = Opcode(18433);
+pub const XOR8ri_EVEX: Opcode = Opcode(18434);
+pub const XOR8ri_ND: Opcode = Opcode(18435);
+pub const XOR8ri_NF: Opcode = Opcode(18436);
+pub const XOR8ri_NF_ND: Opcode = Opcode(18437);
+pub const XOR8rm: Opcode = Opcode(18438);
+pub const XOR8rm_EVEX: Opcode = Opcode(18439);
+pub const XOR8rm_ND: Opcode = Opcode(18440);
+pub const XOR8rm_NF: Opcode = Opcode(18441);
+pub const XOR8rm_NF_ND: Opcode = Opcode(18442);
+pub const XOR8rr: Opcode = Opcode(18443);
+pub const XOR8rr_EVEX: Opcode = Opcode(18444);
+pub const XOR8rr_EVEX_REV: Opcode = Opcode(18445);
+pub const XOR8rr_ND: Opcode = Opcode(18446);
+pub const XOR8rr_ND_REV: Opcode = Opcode(18447);
+pub const XOR8rr_NF: Opcode = Opcode(18448);
+pub const XOR8rr_NF_ND: Opcode = Opcode(18449);
+pub const XOR8rr_NF_ND_REV: Opcode = Opcode(18450);
+pub const XOR8rr_NF_REV: Opcode = Opcode(18451);
+pub const XOR8rr_NOREX: Opcode = Opcode(18452);
+pub const XOR8rr_REV: Opcode = Opcode(18453);
+pub const XORPDrm: Opcode = Opcode(18454);
+pub const XORPDrr: Opcode = Opcode(18455);
+pub const XORPSrm: Opcode = Opcode(18456);
+pub const XORPSrr: Opcode = Opcode(18457);
+pub const XRELEASE_PREFIX: Opcode = Opcode(18458);
+pub const XRESLDTRK: Opcode = Opcode(18459);
+pub const XSETBV: Opcode = Opcode(18460);
+pub const XSHA1: Opcode = Opcode(18461);
+pub const XSHA256: Opcode = Opcode(18462);
+pub const XSTORE: Opcode = Opcode(18463);
+pub const XSUSLDTRK: Opcode = Opcode(18464);
+pub const XTEST: Opcode = Opcode(18465);
 
 /// The kinds of the properties fields, in Python's order; shared between instructions.
 pub static PROP_LAYOUTS: [&[PropField]; 91] = [
@@ -36106,92 +36412,398 @@ pub static INSTRUCTIONS: [InstructionInfo; INSTRUCTION_COUNT] = [
     InstructionInfo::new("X87_CALL__CALL64m_INVOKE__0F32_1F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
     InstructionInfo::new("X87_CALL__CALL64m_INVOKE__0F32_1F64", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
     InstructionInfo::new("X87_CALL__CALL64m_INVOKE__0F32_1F80", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__0F32_2F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__0F32_2F64", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__0F32_2F80", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__0F32_3F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__0F32_3F64", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__0F32_3F80", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
     InstructionInfo::new("X87_CALL__CALL64m_INVOKE__0F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tmovups\t$a, $fpresult0", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
     InstructionInfo::new("X87_CALL__CALL64m_INVOKE__0F64_1F32", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
     InstructionInfo::new("X87_CALL__CALL64m_INVOKE__0F64_1F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
     InstructionInfo::new("X87_CALL__CALL64m_INVOKE__0F64_1F80", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__0F64_2F32", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__0F64_2F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__0F64_2F80", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__0F64_3F32", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__0F64_3F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__0F64_3F80", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
     InstructionInfo::new("X87_CALL__CALL64m_INVOKE__0F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tmovups\t$a, $fpresult0", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
     InstructionInfo::new("X87_CALL__CALL64m_INVOKE__0F80_1F32", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
     InstructionInfo::new("X87_CALL__CALL64m_INVOKE__0F80_1F64", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
     InstructionInfo::new("X87_CALL__CALL64m_INVOKE__0F80_1F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__0F80_2F32", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__0F80_2F64", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__0F80_2F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__0F80_3F32", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__0F80_3F64", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__0F80_3F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
     InstructionInfo::new("X87_CALL__CALL64m_INVOKE__1F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tmovups\t$a, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__1F32_2F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__1F32_2F64", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__1F32_2F80", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__1F32_3F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__1F32_3F64", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__1F32_3F80", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
     InstructionInfo::new("X87_CALL__CALL64m_INVOKE__1F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tmovups\t$a, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__1F64_2F32", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__1F64_2F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__1F64_2F80", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__1F64_3F32", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__1F64_3F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__1F64_3F80", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
     InstructionInfo::new("X87_CALL__CALL64m_INVOKE__1F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tmovups\t$a, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__1F80_2F32", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__1F80_2F64", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__1F80_2F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__1F80_3F32", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__1F80_3F64", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__1F80_3F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__2F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tmovups\t$a, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__2F32_3F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__2F32_3F64", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__2F32_3F80", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__2F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tmovups\t$a, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__2F64_3F32", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__2F64_3F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__2F64_3F80", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__2F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tmovups\t$a, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__2F80_3F32", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__2F80_3F64", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__2F80_3F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__3F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tmovups\t$a, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__3F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tmovups\t$a, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m_INVOKE__3F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tmovups\t$a, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13395, 7, 86),
     InstructionInfo::new("X87_CALL__CALL64m__0F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tmovups\t$a, $fpresult0", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
     InstructionInfo::new("X87_CALL__CALL64m__0F32_1F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
     InstructionInfo::new("X87_CALL__CALL64m__0F32_1F64", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
     InstructionInfo::new("X87_CALL__CALL64m__0F32_1F80", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__0F32_2F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__0F32_2F64", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__0F32_2F80", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__0F32_3F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__0F32_3F64", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__0F32_3F80", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
     InstructionInfo::new("X87_CALL__CALL64m__0F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tmovups\t$a, $fpresult0", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
     InstructionInfo::new("X87_CALL__CALL64m__0F64_1F32", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
     InstructionInfo::new("X87_CALL__CALL64m__0F64_1F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
     InstructionInfo::new("X87_CALL__CALL64m__0F64_1F80", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__0F64_2F32", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__0F64_2F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__0F64_2F80", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__0F64_3F32", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__0F64_3F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__0F64_3F80", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
     InstructionInfo::new("X87_CALL__CALL64m__0F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tmovups\t$a, $fpresult0", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
     InstructionInfo::new("X87_CALL__CALL64m__0F80_1F32", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
     InstructionInfo::new("X87_CALL__CALL64m__0F80_1F64", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
     InstructionInfo::new("X87_CALL__CALL64m__0F80_1F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__0F80_2F32", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__0F80_2F64", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__0F80_2F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__0F80_3F32", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__0F80_3F64", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__0F80_3F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
     InstructionInfo::new("X87_CALL__CALL64m__1F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tmovups\t$a, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__1F32_2F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__1F32_2F64", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__1F32_2F80", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__1F32_3F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__1F32_3F64", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__1F32_3F80", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
     InstructionInfo::new("X87_CALL__CALL64m__1F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tmovups\t$a, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__1F64_2F32", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__1F64_2F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__1F64_2F80", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__1F64_3F32", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__1F64_3F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__1F64_3F80", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
     InstructionInfo::new("X87_CALL__CALL64m__1F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tmovups\t$a, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__1F80_2F32", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__1F80_2F64", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__1F80_2F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__1F80_3F32", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__1F80_3F64", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__1F80_3F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__2F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tmovups\t$a, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__2F32_3F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__2F32_3F64", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__2F32_3F80", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__2F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tmovups\t$a, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__2F64_3F32", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__2F64_3F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__2F64_3F80", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__2F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tmovups\t$a, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__2F80_3F32", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__2F80_3F64", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__2F80_3F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__3F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tmovups\t$a, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__3F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tmovups\t$a, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
+    InstructionInfo::new("X87_CALL__CALL64m__3F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tmovups\t$a, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13395, 7, 86),
     InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__0F32", "call{q}\t$dst\n\tfstps\t$a\n\tmovups\t$a, $fpresult0", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
     InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__0F32_1F32", "call{q}\t$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
     InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__0F32_1F64", "call{q}\t$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
     InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__0F32_1F80", "call{q}\t$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__0F32_2F32", "call{q}\t$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__0F32_2F64", "call{q}\t$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__0F32_2F80", "call{q}\t$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__0F32_3F32", "call{q}\t$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__0F32_3F64", "call{q}\t$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__0F32_3F80", "call{q}\t$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
     InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__0F64", "call{q}\t$dst\n\tfstpl\t$a\n\tmovups\t$a, $fpresult0", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
     InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__0F64_1F32", "call{q}\t$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
     InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__0F64_1F64", "call{q}\t$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
     InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__0F64_1F80", "call{q}\t$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__0F64_2F32", "call{q}\t$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__0F64_2F64", "call{q}\t$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__0F64_2F80", "call{q}\t$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__0F64_3F32", "call{q}\t$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__0F64_3F64", "call{q}\t$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__0F64_3F80", "call{q}\t$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
     InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__0F80", "call{q}\t$dst\n\tfstpt\t$a\n\tmovups\t$a, $fpresult0", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
     InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__0F80_1F32", "call{q}\t$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
     InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__0F80_1F64", "call{q}\t$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
     InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__0F80_1F80", "call{q}\t$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__0F80_2F32", "call{q}\t$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__0F80_2F64", "call{q}\t$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__0F80_2F80", "call{q}\t$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__0F80_3F32", "call{q}\t$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__0F80_3F64", "call{q}\t$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__0F80_3F80", "call{q}\t$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
     InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__1F32", "call{q}\t$dst\n\tfstps\t$a\n\tmovups\t$a, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__1F32_2F32", "call{q}\t$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__1F32_2F64", "call{q}\t$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__1F32_2F80", "call{q}\t$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__1F32_3F32", "call{q}\t$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__1F32_3F64", "call{q}\t$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__1F32_3F80", "call{q}\t$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
     InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__1F64", "call{q}\t$dst\n\tfstpl\t$a\n\tmovups\t$a, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__1F64_2F32", "call{q}\t$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__1F64_2F64", "call{q}\t$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__1F64_2F80", "call{q}\t$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__1F64_3F32", "call{q}\t$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__1F64_3F64", "call{q}\t$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__1F64_3F80", "call{q}\t$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
     InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__1F80", "call{q}\t$dst\n\tfstpt\t$a\n\tmovups\t$a, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__1F80_2F32", "call{q}\t$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__1F80_2F64", "call{q}\t$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__1F80_2F80", "call{q}\t$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__1F80_3F32", "call{q}\t$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__1F80_3F64", "call{q}\t$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__1F80_3F80", "call{q}\t$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__2F32", "call{q}\t$dst\n\tfstps\t$a\n\tmovups\t$a, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__2F32_3F32", "call{q}\t$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__2F32_3F64", "call{q}\t$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__2F32_3F80", "call{q}\t$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__2F64", "call{q}\t$dst\n\tfstpl\t$a\n\tmovups\t$a, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__2F64_3F32", "call{q}\t$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__2F64_3F64", "call{q}\t$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__2F64_3F80", "call{q}\t$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__2F80", "call{q}\t$dst\n\tfstpt\t$a\n\tmovups\t$a, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__2F80_3F32", "call{q}\t$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__2F80_3F64", "call{q}\t$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__2F80_3F80", "call{q}\t$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__3F32", "call{q}\t$dst\n\tfstps\t$a\n\tmovups\t$a, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__3F64", "call{q}\t$dst\n\tfstpl\t$a\n\tmovups\t$a, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32_INVOKE__3F80", "call{q}\t$dst\n\tfstpt\t$a\n\tmovups\t$a, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13402, 7, 87),
     InstructionInfo::new("X87_CALL__CALL64pcrel32__0F32", "call{q}\t$dst\n\tfstps\t$a\n\tmovups\t$a, $fpresult0", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
     InstructionInfo::new("X87_CALL__CALL64pcrel32__0F32_1F32", "call{q}\t$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
     InstructionInfo::new("X87_CALL__CALL64pcrel32__0F32_1F64", "call{q}\t$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
     InstructionInfo::new("X87_CALL__CALL64pcrel32__0F32_1F80", "call{q}\t$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__0F32_2F32", "call{q}\t$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__0F32_2F64", "call{q}\t$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__0F32_2F80", "call{q}\t$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__0F32_3F32", "call{q}\t$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__0F32_3F64", "call{q}\t$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__0F32_3F80", "call{q}\t$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
     InstructionInfo::new("X87_CALL__CALL64pcrel32__0F64", "call{q}\t$dst\n\tfstpl\t$a\n\tmovups\t$a, $fpresult0", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
     InstructionInfo::new("X87_CALL__CALL64pcrel32__0F64_1F32", "call{q}\t$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
     InstructionInfo::new("X87_CALL__CALL64pcrel32__0F64_1F64", "call{q}\t$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
     InstructionInfo::new("X87_CALL__CALL64pcrel32__0F64_1F80", "call{q}\t$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__0F64_2F32", "call{q}\t$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__0F64_2F64", "call{q}\t$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__0F64_2F80", "call{q}\t$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__0F64_3F32", "call{q}\t$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__0F64_3F64", "call{q}\t$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__0F64_3F80", "call{q}\t$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
     InstructionInfo::new("X87_CALL__CALL64pcrel32__0F80", "call{q}\t$dst\n\tfstpt\t$a\n\tmovups\t$a, $fpresult0", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
     InstructionInfo::new("X87_CALL__CALL64pcrel32__0F80_1F32", "call{q}\t$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
     InstructionInfo::new("X87_CALL__CALL64pcrel32__0F80_1F64", "call{q}\t$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
     InstructionInfo::new("X87_CALL__CALL64pcrel32__0F80_1F80", "call{q}\t$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__0F80_2F32", "call{q}\t$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__0F80_2F64", "call{q}\t$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__0F80_2F80", "call{q}\t$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__0F80_3F32", "call{q}\t$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__0F80_3F64", "call{q}\t$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__0F80_3F80", "call{q}\t$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
     InstructionInfo::new("X87_CALL__CALL64pcrel32__1F32", "call{q}\t$dst\n\tfstps\t$a\n\tmovups\t$a, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__1F32_2F32", "call{q}\t$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__1F32_2F64", "call{q}\t$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__1F32_2F80", "call{q}\t$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__1F32_3F32", "call{q}\t$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__1F32_3F64", "call{q}\t$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__1F32_3F80", "call{q}\t$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
     InstructionInfo::new("X87_CALL__CALL64pcrel32__1F64", "call{q}\t$dst\n\tfstpl\t$a\n\tmovups\t$a, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__1F64_2F32", "call{q}\t$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__1F64_2F64", "call{q}\t$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__1F64_2F80", "call{q}\t$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__1F64_3F32", "call{q}\t$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__1F64_3F64", "call{q}\t$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__1F64_3F80", "call{q}\t$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
     InstructionInfo::new("X87_CALL__CALL64pcrel32__1F80", "call{q}\t$dst\n\tfstpt\t$a\n\tmovups\t$a, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__1F80_2F32", "call{q}\t$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__1F80_2F64", "call{q}\t$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__1F80_2F80", "call{q}\t$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__1F80_3F32", "call{q}\t$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__1F80_3F64", "call{q}\t$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__1F80_3F80", "call{q}\t$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__2F32", "call{q}\t$dst\n\tfstps\t$a\n\tmovups\t$a, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__2F32_3F32", "call{q}\t$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__2F32_3F64", "call{q}\t$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__2F32_3F80", "call{q}\t$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__2F64", "call{q}\t$dst\n\tfstpl\t$a\n\tmovups\t$a, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__2F64_3F32", "call{q}\t$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__2F64_3F64", "call{q}\t$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__2F64_3F80", "call{q}\t$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__2F80", "call{q}\t$dst\n\tfstpt\t$a\n\tmovups\t$a, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__2F80_3F32", "call{q}\t$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__2F80_3F64", "call{q}\t$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__2F80_3F80", "call{q}\t$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__3F32", "call{q}\t$dst\n\tfstps\t$a\n\tmovups\t$a, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__3F64", "call{q}\t$dst\n\tfstpl\t$a\n\tmovups\t$a, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
+    InstructionInfo::new("X87_CALL__CALL64pcrel32__3F80", "call{q}\t$dst\n\tfstpt\t$a\n\tmovups\t$a, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13402, 7, 87),
     InstructionInfo::new("X87_CALL__CALL64r_INVOKE__0F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tmovups\t$a, $fpresult0", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
     InstructionInfo::new("X87_CALL__CALL64r_INVOKE__0F32_1F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
     InstructionInfo::new("X87_CALL__CALL64r_INVOKE__0F32_1F64", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
     InstructionInfo::new("X87_CALL__CALL64r_INVOKE__0F32_1F80", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__0F32_2F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__0F32_2F64", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__0F32_2F80", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__0F32_3F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__0F32_3F64", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__0F32_3F80", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
     InstructionInfo::new("X87_CALL__CALL64r_INVOKE__0F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tmovups\t$a, $fpresult0", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
     InstructionInfo::new("X87_CALL__CALL64r_INVOKE__0F64_1F32", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
     InstructionInfo::new("X87_CALL__CALL64r_INVOKE__0F64_1F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
     InstructionInfo::new("X87_CALL__CALL64r_INVOKE__0F64_1F80", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__0F64_2F32", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__0F64_2F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__0F64_2F80", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__0F64_3F32", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__0F64_3F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__0F64_3F80", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
     InstructionInfo::new("X87_CALL__CALL64r_INVOKE__0F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tmovups\t$a, $fpresult0", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
     InstructionInfo::new("X87_CALL__CALL64r_INVOKE__0F80_1F32", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
     InstructionInfo::new("X87_CALL__CALL64r_INVOKE__0F80_1F64", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
     InstructionInfo::new("X87_CALL__CALL64r_INVOKE__0F80_1F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__0F80_2F32", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__0F80_2F64", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__0F80_2F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__0F80_3F32", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__0F80_3F64", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__0F80_3F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
     InstructionInfo::new("X87_CALL__CALL64r_INVOKE__1F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tmovups\t$a, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__1F32_2F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__1F32_2F64", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__1F32_2F80", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__1F32_3F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__1F32_3F64", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__1F32_3F80", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
     InstructionInfo::new("X87_CALL__CALL64r_INVOKE__1F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tmovups\t$a, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__1F64_2F32", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__1F64_2F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__1F64_2F80", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__1F64_3F32", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__1F64_3F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__1F64_3F80", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
     InstructionInfo::new("X87_CALL__CALL64r_INVOKE__1F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tmovups\t$a, $fpresult1", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__1F80_2F32", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__1F80_2F64", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__1F80_2F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__1F80_3F32", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__1F80_3F64", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__1F80_3F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__2F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tmovups\t$a, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__2F32_3F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__2F32_3F64", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__2F32_3F80", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__2F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tmovups\t$a, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__2F64_3F32", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__2F64_3F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__2F64_3F80", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__2F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tmovups\t$a, $fpresult2", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__2F80_3F32", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__2F80_3F64", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__2F80_3F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__3F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tmovups\t$a, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__3F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tmovups\t$a, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r_INVOKE__3F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tmovups\t$a, $fpresult3", traits::TERMINATOR | traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::Invoke, 13409, 7, 88),
     InstructionInfo::new("X87_CALL__CALL64r__0F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tmovups\t$a, $fpresult0", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
     InstructionInfo::new("X87_CALL__CALL64r__0F32_1F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
     InstructionInfo::new("X87_CALL__CALL64r__0F32_1F64", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
     InstructionInfo::new("X87_CALL__CALL64r__0F32_1F80", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__0F32_2F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__0F32_2F64", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__0F32_2F80", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__0F32_3F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__0F32_3F64", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__0F32_3F80", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
     InstructionInfo::new("X87_CALL__CALL64r__0F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tmovups\t$a, $fpresult0", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
     InstructionInfo::new("X87_CALL__CALL64r__0F64_1F32", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
     InstructionInfo::new("X87_CALL__CALL64r__0F64_1F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
     InstructionInfo::new("X87_CALL__CALL64r__0F64_1F80", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__0F64_2F32", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__0F64_2F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__0F64_2F80", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__0F64_3F32", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__0F64_3F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__0F64_3F80", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
     InstructionInfo::new("X87_CALL__CALL64r__0F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tmovups\t$a, $fpresult0", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
     InstructionInfo::new("X87_CALL__CALL64r__0F80_1F32", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
     InstructionInfo::new("X87_CALL__CALL64r__0F80_1F64", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
     InstructionInfo::new("X87_CALL__CALL64r__0F80_1F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__0F80_2F32", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__0F80_2F64", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__0F80_2F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__0F80_3F32", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__0F80_3F64", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__0F80_3F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult0\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
     InstructionInfo::new("X87_CALL__CALL64r__1F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tmovups\t$a, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__1F32_2F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__1F32_2F64", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__1F32_2F80", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__1F32_3F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__1F32_3F64", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__1F32_3F80", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
     InstructionInfo::new("X87_CALL__CALL64r__1F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tmovups\t$a, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__1F64_2F32", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__1F64_2F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__1F64_2F80", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__1F64_3F32", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__1F64_3F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__1F64_3F80", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
     InstructionInfo::new("X87_CALL__CALL64r__1F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tmovups\t$a, $fpresult1", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__1F80_2F32", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__1F80_2F64", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__1F80_2F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__1F80_3F32", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__1F80_3F64", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__1F80_3F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult1\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__2F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tmovups\t$a, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__2F32_3F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__2F32_3F64", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__2F32_3F80", "call{q}\t{*}$dst\n\tfstps\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__2F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tmovups\t$a, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__2F64_3F32", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__2F64_3F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__2F64_3F80", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__2F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tmovups\t$a, $fpresult2", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__2F80_3F32", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstps\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__2F80_3F64", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpl\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__2F80_3F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tfstpt\t$b\n\tmovups\t$a, $fpresult2\n\tmovups\t$b, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__3F32", "call{q}\t{*}$dst\n\tfstps\t$a\n\tmovups\t$a, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__3F64", "call{q}\t{*}$dst\n\tfstpl\t$a\n\tmovups\t$a, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
+    InstructionInfo::new("X87_CALL__CALL64r__3F80", "call{q}\t{*}$dst\n\tfstpt\t$a\n\tmovups\t$a, $fpresult3", traits::MAY_LOAD | traits::MAY_STORE | traits::CLOBBERS | traits::IS_CALL, ControlFlow::None, 13409, 7, 88),
     InstructionInfo::new("X87_CMP80_OEQ", "movups\t$src1, $a\n\tmovups\t$src2, $b\n\tfldt\t$b\n\tfldt\t$a\n\tfucomip\t%st(1), %st\n\tfstp\t%st(0)\n\tsete\t$a\n\tmovzbl\t$a, $dst\n\tmovl\t$0, $b\n\tsetnp\t$b\n\tandl\t$b, $dst", 0, ControlFlow::None, 13416, 9, 85),
     InstructionInfo::new("X87_CMP80_OGE", "movups\t$src1, $a\n\tmovups\t$src2, $b\n\tfldt\t$b\n\tfldt\t$a\n\tfucomip\t%st(1), %st\n\tfstp\t%st(0)\n\tsetae\t$a\n\tmovzbl\t$a, $dst", 0, ControlFlow::None, 13416, 9, 85),
     InstructionInfo::new("X87_CMP80_OGT", "movups\t$src1, $a\n\tmovups\t$src2, $b\n\tfldt\t$b\n\tfldt\t$a\n\tfucomip\t%st(1), %st\n\tfstp\t%st(0)\n\tseta\t$a\n\tmovzbl\t$a, $dst", 0, ControlFlow::None, 13416, 9, 85),
