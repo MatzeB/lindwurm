@@ -157,7 +157,7 @@ impl Selector<'_> {
     }
 
     /// Whether Python would consider `operation` for `adc`/`sbb` on a comparison's flags.
-    fn carry_candidate(&self, operation: OperationId, subtract: bool) -> Result<bool> {
+    pub(super) fn carry_candidate(&self, operation: OperationId, subtract: bool) -> Result<bool> {
         let bits = self.operation_bits(operation)?;
         if bits != 32 && bits != 64 {
             return Ok(false);

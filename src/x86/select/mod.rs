@@ -24,6 +24,7 @@ mod arithmetic;
 mod compare;
 mod constants;
 mod control;
+mod extension;
 mod fold;
 mod memory;
 mod rmw;
@@ -73,6 +74,8 @@ pub struct Selector<'a> {
     /// The flags of the instruction on memory that computed a value, for its comparisons.
     pub memory_flags: HashMap<ValueId, ValueId>,
     /// The flags of a comparison several users in its block share.
+    extension_cache: HashMap<ValueId, Vec<extension::Extension>>,
+    extension_pending: std::collections::HashSet<ValueId>,
     pub shared_flags: HashMap<OperationId, (crate::x86::operands::CondCode, ValueId)>,
     pub convention: CallingConvention,
     pub entry: BlockId,
@@ -198,6 +201,8 @@ impl<'a> Selector<'a> {
             previous_effect,
             memory_flags: HashMap::new(),
             shared_flags: HashMap::new(),
+            extension_cache: HashMap::new(),
+            extension_pending: Default::default(),
             convention,
             entry,
             exit,
