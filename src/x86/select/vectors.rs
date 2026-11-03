@@ -1118,7 +1118,13 @@ impl Selector<'_> {
             return Ok(Some(self.vector_bit_count(block, first_part, arguments[0], width)?));
         }
         if integer && matches!(first_part, "fshl" | "fshr") {
-            return Err("vector funnel shifts are not selected yet".into());
+            if name != format!("llvm.{first_part}.v{count}i{width}")
+                || arguments.len() != 3
+                || arguments.iter().any(|&a| matchers::value_type(self.cx, a) != *return_type)
+            {
+                return Err(format!("Invalid vector funnel shift {name}"));
+            }
+            return self.vector_funnel_shift(call, first_part, return_type, arguments);
         }
         if integer && first_part == "abs" {
             let opcode = if width == 64 && features.contains(FeatureAVX512) && features.contains(FeatureVLX) {
@@ -1198,8 +1204,19 @@ impl Selector<'_> {
             return Ok(Some(self.vector_unary(block, opcode, "src", arguments[0], None)?));
         }
         if let Some(immediate) = rounding {
+            // `roundps`/`roundpd` reading its whole source from memory, as LLVM folds it. The
+            // scalar forms are not folded: their memory form writes only the low lane.
             if vector_bits(return_type)? >= 128 {
-                return Err("vector rounding is not selected yet".into());
+                let fold = Fold { hoist_consumer: Some(call), ..Fold::default() };
+                if let Some((load, address)) = self.foldable_vector_load_with(arguments[0], &fold)? {
+                    let opcode = self.form(if width == 32 { ROUNDPSmi } else { ROUNDPDmi })?;
+                    let state = self.state_input(load);
+                    let builder = MachineBuilder::new(opcode, block).state(Input::Later(state)).imm("src2", immediate);
+                    let builder = self.with_address(builder, "src1", &address, false)?;
+                    let built = self.build(builder)?;
+                    self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+                    return Ok(Some(built.result("dst")));
+                }
             }
             let opcode = if width == 32 { ROUNDPSri } else { ROUNDPDri };
             return Ok(Some(self.vector_unary(block, opcode, "src1", arguments[0], Some(immediate))?));

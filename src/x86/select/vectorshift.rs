@@ -455,6 +455,68 @@ impl Selector<'_> {
         self.vector_binary(block, PORrr, lo, hi)
     }
 
+    /// A vector `llvm.fshl` or `llvm.fshr` in the form `funnel_shift_form()` chooses: a rotate
+    /// instruction, or two shifts by an immediate and an OR. None takes it apart lane by lane.
+    pub(super) fn vector_funnel_shift(
+        &mut self,
+        call: OperationId,
+        kind: &str,
+        ty: &LlvmType,
+        arguments: &[ValueId],
+    ) -> Result<Option<ValueId>> {
+        let block = self.parent(call);
+        let (first, second, count) = (arguments[0], arguments[1], arguments[2]);
+        let (_, element) = vector_shape(ty).ok_or("not a vector")?;
+        let width = element_bits(element)?;
+        let constant = self.splat_lane(count).map(|c| c.rem_euclid(i128::from(width)));
+        let features = self.policy.features.clone();
+        let rotate_form = if first == second
+            && matches!(width, 32 | 64)
+            && features.contains(FeatureAVX512)
+            && features.contains(FeatureVLX)
+        {
+            let immediate = constant.is_some();
+            Some(match (kind, width, immediate) {
+                ("fshl", 32, true) => VPROLDZ128ri,
+                ("fshl", 64, true) => VPROLQZ128ri,
+                ("fshr", 32, true) => VPRORDZ128ri,
+                ("fshr", 64, true) => VPRORQZ128ri,
+                ("fshl", 32, false) => VPROLVDZ128rr,
+                ("fshl", 64, false) => VPROLVQZ128rr,
+                ("fshr", 32, false) => VPRORVDZ128rr,
+                _ => VPRORVQZ128rr,
+            })
+        } else {
+            None
+        };
+        if let Some(opcode) = rotate_form {
+            if let Some(amount) = constant {
+                return Ok(Some(self.vector_unary(block, opcode, "src1", first, Some(amount))?));
+            }
+            if let Some(Selected::Value(folded)) =
+                self.fold_binary_load(block, opcode, first, count, false, vector_bits(ty)?)?
+            {
+                return Ok(Some(folded));
+            }
+            return Ok(Some(self.vector_binary(block, opcode, first, count)?));
+        }
+        let Some(amount) = constant.filter(|_| matches!(width, 16 | 32 | 64)) else { return Ok(None) };
+        if amount == 0 {
+            // A whole lane of one input: the first's for fshl, the second's for fshr.
+            return self.select_value_now(if kind == "fshl" { first } else { second });
+        }
+        let (left, right) = match width {
+            16 => (PSLLWri, PSRLWri),
+            32 => (PSLLDri, PSRLDri),
+            _ => (PSLLQri, PSRLQri),
+        };
+        let (left_count, right_count) =
+            if kind == "fshl" { (amount, i128::from(width) - amount) } else { (i128::from(width) - amount, amount) };
+        let low = self.vector_unary(block, right, "src1", second, Some(right_count))?;
+        let high = self.vector_unary(block, left, "src1", first, Some(left_count))?;
+        Ok(Some(self.vector_binary(block, PORrr, high, low)?))
+    }
+
     fn splat_bytes(&mut self, byte: u8) -> Result<ValueId> {
         self.bits128(u128::from_le_bytes([byte; 16]))
     }
