@@ -18,7 +18,7 @@ pub fn poison_unreachable_counter_uses(
     header: BlockId,
     layout: &DataLayout,
 ) -> Result<usize, RecurrenceError> {
-    module.verify()?;
+    crate::llvm_passes::verify_between_passes(module)?;
     let function = module.block(header)?.parent;
     let mut analysis = LoopRecurrences::new(module, function, layout)?;
     let uses = collect_counter_uses(&mut analysis, header)?;

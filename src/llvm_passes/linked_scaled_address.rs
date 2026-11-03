@@ -80,7 +80,7 @@ fn run(
     header: Option<BlockId>,
 ) -> Result<bool, IrError> {
     module.function(function)?;
-    module.verify()?;
+    crate::llvm_passes::verify_between_passes(module)?;
     let recurrences = analyze_affine_recurrences(module, function)?;
     let loops = module.loop_info(function)?;
     let mut plans = Vec::new();
@@ -199,7 +199,7 @@ fn run(
     for compare in comparisons {
         module.swap_comparison_operands(compare)?;
     }
-    module.verify()?;
+    crate::llvm_passes::verify_between_passes(module)?;
     Ok(true)
 }
 

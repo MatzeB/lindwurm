@@ -19,22 +19,22 @@ enum Reference {
 /// and function attachments are followed conservatively, including metadata
 /// cycles. The input and completed output undergo module verification.
 pub fn eliminate_dead_code(module: &mut Module, function: FunctionId) -> Result<usize, IrError> {
-    module.verify()?;
+    crate::llvm_passes::verify_between_passes(module)?;
     let removed = eliminate_dead_code_impl(module, function)?;
-    module.verify()?;
+    crate::llvm_passes::verify_between_passes(module)?;
     Ok(removed)
 }
 
 /// Eliminate dead code throughout a module with one verification at each
 /// boundary, suitable for a pass pipeline or corpus driver.
 pub fn eliminate_dead_code_in_module(module: &mut Module) -> Result<usize, IrError> {
-    module.verify()?;
+    crate::llvm_passes::verify_between_passes(module)?;
     let functions: Vec<_> = module.functions().map(|(id, _)| id).collect();
     let mut removed = 0;
     for function in functions {
         removed += eliminate_dead_code_impl(module, function)?;
     }
-    module.verify()?;
+    crate::llvm_passes::verify_between_passes(module)?;
     Ok(removed)
 }
 

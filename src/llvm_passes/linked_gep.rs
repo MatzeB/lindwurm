@@ -62,10 +62,10 @@ pub fn lower_scalar_geps(
     layout: &DataLayout,
 ) -> Result<bool, GepPreparationError> {
     module.function(function)?;
-    module.verify()?;
+    crate::llvm_passes::verify_between_passes(module)?;
     let plan = plan(module, function, layout)?;
     let changed = apply(module, plan)?;
-    module.verify()?;
+    crate::llvm_passes::verify_between_passes(module)?;
     Ok(changed)
 }
 
@@ -75,7 +75,7 @@ pub fn lower_scalar_geps_in_module(
     module: &mut Module,
     layout: &DataLayout,
 ) -> Result<bool, GepPreparationError> {
-    module.verify()?;
+    crate::llvm_passes::verify_between_passes(module)?;
     let plans = module
         .functions()
         .map(|(function, _)| plan(module, function, layout))
@@ -84,7 +84,7 @@ pub fn lower_scalar_geps_in_module(
     for plan in plans {
         changed |= apply(module, plan)?;
     }
-    module.verify()?;
+    crate::llvm_passes::verify_between_passes(module)?;
     Ok(changed)
 }
 

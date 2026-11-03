@@ -250,7 +250,7 @@ pub fn simplify_lsr_maximum_bounds(
     header: BlockId,
     layout: &DataLayout,
 ) -> Result<Vec<MaximumBoundRewrite>, ExitPreparationError> {
-    module.verify()?;
+    crate::llvm_passes::verify_between_passes(module)?;
     let function = module.block(header)?.parent;
     let loops = module.loop_info(function)?;
     let natural = loops
@@ -350,6 +350,6 @@ pub fn simplify_lsr_maximum_bounds(
         }
         rewritten.push(rewrite);
     }
-    module.verify()?;
+    crate::llvm_passes::verify_between_passes(module)?;
     Ok(rewritten)
 }

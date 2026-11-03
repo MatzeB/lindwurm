@@ -20,7 +20,7 @@ pub fn prepare_lsr_phi_edges(
     function: FunctionId,
     slots: &[OperandId],
 ) -> Result<Vec<BlockId>, IrError> {
-    module.verify()?;
+    crate::llvm_passes::verify_between_passes(module)?;
     let pending = phi_edges_to_prepare(module, function, slots)?;
     let mut added = Vec::new();
     for slot in pending {

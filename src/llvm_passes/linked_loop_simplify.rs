@@ -29,7 +29,7 @@ pub fn simplify_loop(
     header: BlockId,
 ) -> Result<Option<Vec<BlockId>>, IrError> {
     let function = module.block(header)?.parent;
-    module.verify()?;
+    crate::llvm_passes::verify_between_passes(module)?;
     let loops = module.loop_info(function)?;
     let Some(natural) = loops.loop_for_header(header)? else {
         return Ok(None);
@@ -169,6 +169,6 @@ pub fn simplify_loop(
         }
         added.push(split);
     }
-    module.verify()?;
+    crate::llvm_passes::verify_between_passes(module)?;
     Ok(Some(added))
 }

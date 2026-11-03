@@ -358,7 +358,7 @@ pub mod timing {
 /// Whether the MIR is verified after each pass: by default in debug builds (which `cargo test`
 /// uses), not in release builds, where it is a large part of the run time. The environment
 /// variable `LLPARSE_VERIFY` (`1`/`0`) overrides the default.
-fn verify_between_passes() -> bool {
+pub(crate) fn verify_between_passes() -> bool {
     static CHOICE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *CHOICE.get_or_init(|| match std::env::var("LLPARSE_VERIFY").as_deref() {
         Ok("1") => true,

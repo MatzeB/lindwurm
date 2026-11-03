@@ -358,7 +358,7 @@ pub fn rewrite_lsr_exit_values(
     header: BlockId,
     layout: &DataLayout,
 ) -> Result<ExitValueReport, ExitValueError> {
-    module.verify()?;
+    crate::llvm_passes::verify_between_passes(module)?;
     let function = module.block(header)?.parent;
     let live = super::dce::live_instructions(module, function)?;
     let mut analysis = LoopRecurrences::new(module, function, layout)?;

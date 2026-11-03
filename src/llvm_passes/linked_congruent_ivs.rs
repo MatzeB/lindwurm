@@ -159,7 +159,7 @@ pub fn replace_congruent_ivs(
     header: BlockId,
     layout: &DataLayout,
 ) -> Result<CongruentIvReport, CongruentIvError> {
-    module.verify()?;
+    crate::llvm_passes::verify_between_passes(module)?;
     let function = module.block(header)?.parent;
     let mut analysis = LoopRecurrences::new(module, function, layout)?;
     analysis
@@ -302,7 +302,7 @@ pub fn replace_congruent_ivs(
     report.merged_phis += merged;
     report.moved_increments += moved;
     report.merged_phis += modular::replace_low_observed_ivs(module, header, layout)?;
-    module.verify()?;
+    crate::llvm_passes::verify_between_passes(module)?;
     Ok(report)
 }
 
@@ -611,7 +611,7 @@ pub(super) fn sink_joined_increments(
                 module.erase_instruction(id)?;
             }
         }
-        module.verify()?;
+        crate::llvm_passes::verify_between_passes(module)?;
         sunk += 1;
     }
     Ok(sunk)

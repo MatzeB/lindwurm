@@ -252,7 +252,7 @@ pub fn run_lsr_pipeline(
     if !report.enclosing_congruent_ivs.is_empty() {
         report.enclosing_removed_instructions = eliminate_dead_code(module, function)?;
     }
-    module.verify()?;
+    crate::llvm_passes::verify_between_passes(module)?;
     Ok(report)
 }
 
@@ -273,7 +273,7 @@ fn run_stages<E: From<GepPreparationError> + From<IrError>>(
     mut finish: impl FnMut(&mut Module, &mut LoopStageReport) -> Result<(), E>,
 ) -> Result<LsrPipelineReport, E> {
     module.function(function)?;
-    module.verify()?;
+    crate::llvm_passes::verify_between_passes(module)?;
     let _original = super::lsr_expand::OriginalBlocks::mark(module, function)?;
     let headers = innermost_headers(module, function)?;
     if headers.is_empty() {
@@ -375,7 +375,7 @@ fn run_stages<E: From<GepPreparationError> + From<IrError>>(
         }
         report.loops.push(entry);
     }
-    module.verify()?;
+    crate::llvm_passes::verify_between_passes(module)?;
     Ok(report)
 }
 

@@ -20,6 +20,17 @@ mod linked_scaled_address;
 mod linked_shadow_iv;
 mod linked_unreachable_uses;
 pub mod lsr_expand;
+/// Whole-module verification between the steps of an LLVM pass pipeline: the same choice as for
+/// MIR (on in debug builds, off in release builds unless `LLPARSE_VERIFY=1`). The module is
+/// verified once when it is loaded.
+pub(crate) fn verify_between_passes(module: &Module) -> Result<(), crate::llvm_ir::IrError> {
+    if crate::driver::verify_between_passes() {
+        module.verify()
+    } else {
+        Ok(())
+    }
+}
+
 use crate::llvm_ir::{Alignment, DataLayout, FunctionId, ManglingMode, Module, PointerLayout};
 pub use dce::{eliminate_dead_code, eliminate_dead_code_in_module};
 pub use linked_congruent_ivs::{CongruentIvError, CongruentIvReport, replace_congruent_ivs};

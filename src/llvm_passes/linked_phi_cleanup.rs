@@ -152,7 +152,7 @@ pub fn remove_trivial_phis(module: &mut Module, phis: &[InstructionId]) -> Resul
             pending.push_back(id);
         }
     }
-    module.verify()?;
+    crate::llvm_passes::verify_between_passes(module)?;
     let mut queued = selected.clone();
     let mut removed = 0;
     loop {
@@ -205,6 +205,6 @@ pub fn remove_trivial_phis(module: &mut Module, phis: &[InstructionId]) -> Resul
             break;
         }
     }
-    module.verify()?;
+    crate::llvm_passes::verify_between_passes(module)?;
     Ok(removed)
 }

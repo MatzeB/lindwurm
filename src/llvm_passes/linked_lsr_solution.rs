@@ -221,7 +221,7 @@ fn select_and_materialize(
     exit: Option<&super::ExitConditionPreparation>,
     context: &PlanningContext,
 ) -> Result<Materialization, LsrSolutionError> {
-    module.verify()?;
+    crate::llvm_passes::verify_between_passes(module)?;
     let function = module.block(header)?.parent;
     let mut analysis = LoopRecurrences::new(module, function, layout)?;
     let mut raw = collect_counter_uses(&mut analysis, header)?;

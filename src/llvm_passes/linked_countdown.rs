@@ -58,7 +58,7 @@ fn run(
     header: Option<BlockId>,
 ) -> Result<bool, IrError> {
     module.function(function)?;
-    module.verify()?;
+    crate::llvm_passes::verify_between_passes(module)?;
     let recurrences = analyze_affine_recurrences_impl(module, function, false)?;
     let mut changed = false;
     for recurrence in recurrences
@@ -68,7 +68,7 @@ fn run(
         changed |= reduce_recurrence(module, function, recurrence)?
             || reduce_direct_comparison(module, function, recurrence)?;
     }
-    module.verify()?;
+    crate::llvm_passes::verify_between_passes(module)?;
     Ok(changed)
 }
 
