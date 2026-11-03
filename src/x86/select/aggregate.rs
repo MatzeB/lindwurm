@@ -11,7 +11,7 @@ use crate::x86::registers::{CLS_GR64, CLS_VR128};
 impl Selector<'_> {
     /// An undefined value for a part of type `member`.
     fn undef_part(&mut self, member: &LlvmType) -> ValueId {
-        let class = if matches!(member, LlvmType::Float | LlvmType::Double) { CLS_VR128 } else { CLS_GR64 };
+        let class = if matches!(member, LlvmType::Float | LlvmType::Double | LlvmType::Vector { .. }) { CLS_VR128 } else { CLS_GR64 };
         self.undef_value(class)
     }
 
@@ -38,7 +38,14 @@ impl Selector<'_> {
         let ty = matchers::value_type(self.cx, source_value);
         let members = scalar_parts(&ty).ok_or_else(|| format!("Not a struct of scalars: {ty:?}"))?;
         let parts;
-        if matchers::is_undef_or_poison(self.cx, source_value) {
+        if let crate::ir::ValueProducer::Block(parent) = self.cx.value(source_value).owner {
+            self.add_block_arguments(parent)?;
+            return self
+                .aggregate_parts
+                .get(&source_value)
+                .cloned()
+                .ok_or_else(|| "a block argument was given no parts".to_string());
+        } else if matchers::is_undef_or_poison(self.cx, source_value) {
             let mut undefined = Vec::new();
             for member in &members {
                 undefined.push(self.undef_part(member));
@@ -51,6 +58,19 @@ impl Selector<'_> {
                 selected.push(self.select_value_now(operand)?.ok_or("cannot select a limb now")?);
             }
             parts = selected;
+        } else if matchers::matches(self.cx, source_value, &[GenericOp::InsertValue]) {
+            let insert = matchers::defining_op(self.cx, source_value).expect("an insert");
+            let inputs = matchers::data_inputs(self.cx, insert);
+            let GenericProps::Indices(indices) = matchers::generic(self.cx, insert).clone() else {
+                return Err("an insert without its indices".into());
+            };
+            if indices.indices.len() != 1 {
+                return Err("insertvalue of a nested struct".into());
+            }
+            let mut replaced = self.aggregate_parts(inputs[0])?;
+            let value = self.select_value_now(inputs[1])?.ok_or("cannot select the member")?;
+            *replaced.get_mut(indices.indices[0] as usize).ok_or("an index out of range")? = value;
+            parts = replaced;
         } else if matchers::matches(self.cx, source_value, &[GenericOp::Call]) {
             let call = matchers::defining_op(self.cx, source_value).expect("a call");
             self.call(call, false)?;

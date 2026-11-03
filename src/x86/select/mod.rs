@@ -531,6 +531,21 @@ impl<'a> Selector<'a> {
         let state = self.cx.add_argument(block, Type::State);
         let arguments: Vec<ValueId> = self.cx.block(source_block).arguments()[1..].to_vec();
         for argument in arguments {
+            let source_type = crate::isel::rewrite::matchers::value_type(self.cx, argument);
+            if let Some(members) = crate::x86::abi::scalar_parts(&source_type) {
+                // One argument per member of a wide integer or struct.
+                let mut parts = Vec::new();
+                for member in members {
+                    let class = if matches!(member, crate::mir::LlvmType::Float | crate::mir::LlvmType::Double | crate::mir::LlvmType::Vector { .. }) {
+                        CLS_VR128
+                    } else {
+                        CLS_GR64
+                    };
+                    parts.push(self.cx.add_argument(block, Type::Class(ClassConstraint::new(class))));
+                }
+                self.aggregate_parts.insert(argument, parts);
+                continue;
+            }
             let class = self.register_class_for(&self.cx.value(argument).ty.clone())?;
             let new = self.cx.add_argument(block, Type::Class(ClassConstraint::new(class)));
             self.map_value(argument, new);
@@ -548,8 +563,19 @@ impl<'a> Selector<'a> {
         let state_operand = self.cx.add_operand(OperandOwner::Edge(edge), None);
         self.set_or_enqueue_block_end(state_operand, source_block)?;
         let arguments: Vec<ValueId> = self.cx.block(source_dest).arguments()[1..].to_vec();
+        // What the edge passes is decided first (the parts of wide values are selected now), then
+        // the operands are added.
+        let mut values = Vec::new();
         for argument in arguments {
             let value = crate::isel::rewrite::matchers::incoming_value(self.cx, argument, source_block);
+            let source_type = crate::isel::rewrite::matchers::value_type(self.cx, argument);
+            if crate::x86::abi::scalar_parts(&source_type).is_some() {
+                values.extend(self.aggregate_parts(value)?);
+            } else {
+                values.push(value);
+            }
+        }
+        for value in values {
             let operand = self.cx.add_operand(OperandOwner::Edge(edge), None);
             if self.is_selected(value) {
                 self.cx.set_operand(operand, Some(value));
