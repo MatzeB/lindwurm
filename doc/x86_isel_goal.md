@@ -150,3 +150,22 @@ function bodies (`va_start`), byte inserts in pairs (29), traps in functions wit
 (28: `TRAP_KEEP` is outside the generated table), `gather` (25), inserts/truncations/reductions of
 256-bit vectors, saturating truncations, dynamic allocas, inline assembly (22), `umul_high` and
 wide multiplication (20), `indirect_br`, `invoke`, TLS operations, atomics.
+
+Update (6953 exact of 7269, 0 differing; 316 unsupported, 3 files the LLVM parser rejects): also
+in: stack arguments (in and out), variadic calls, wide multiplication (`mul`/`mulx`), gathers,
+256-bit shuffles/inserts/truncations/reductions, saturating truncations, byte inserts in pairs,
+bit reversal, `pdep`/`pext`, `with.overflow` intrinsics, odd-width stores, vector funnel shifts and
+rounding, floating-point selects, loop-dependent choices (`loops.rs`, `bextr`, byte logic as flags).
+
+What is left (counts of functions) and why:
+- Opcodes outside the generated table (Python defines them in `x86/trap.py`, `fp80*.py`,
+  `lifetime.py`, `division.py`): `TRAP_KEEP` (28, traps in functions with unwind tables), the x87
+  pseudo instructions (about 70: fp80 values, arguments, results, stores), `LIFETIME_START/END`
+  (15), `DIV64r_FAST32` (2). The generator needs a way to take these from Python (an extras list
+  with their operand specs) before they can be selected or parsed.
+- Dynamic allocas (19, `_isel_dynamic_stack.py`), inline assembly (22, `_isel_inline_asm.py`),
+  thread-local operations (about 25, `_isel_tls.py` and the segment folding of the address
+  matcher), exceptions (`invoke`, `landingpad`, 7), `indirect_br`/`jump_table` (13), atomics
+  (about 8), `byval`/`sret`/results in memory (about 40: `return_pointer` conventions), vectors on
+  the stack, a few single intrinsics (`frameaddress`, `stackrestore`, `masked.store`,
+  `set.rounding`, `get.rounding`, `prefetch`).
