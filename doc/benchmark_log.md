@@ -45,6 +45,96 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-02: the folds after placement, and constants read from memory by allocation
+
+Branch `claude_2_placement_folds` on main `365a9c9e`: does `x86_place_operations`
+undo selection's choices by folding loads (doc/x86_placement.md, "Do the
+folds after placement undo selection?"), and what should pay for the
+register a hoisted constant takes. Static counts compile the 226-file
+raptorlake sample (168 llvm-test-suite units, 13 test inputs, 45
+vector-heavy) with `cg_test.py`; dynamic counts are DynamoRIO, `-e ''`, no
+timing, clang and llc LLVM 23.1.0, this laptop (raptorlake).
+
+**Each fold after placement turned off** (`--no-place-fold=KIND`), against
+the default; instructions and bytes of the changed functions:
+
+| Fold off | Files | Functions longer / shorter | Instructions | Bytes |
+|---|---:|---:|---:|---:|
+| `vector` (sole vector reader in the block) | 34 | 61 / 0 | +156 | +607 |
+| `scalar-local` (sole scalar reader in the block) | 1 | 1 / 0 | +1 | +4 |
+| `scalar-loop` (scalar readers in loops with XMM clobbers) | 4 | 4 / 0 | +29 | +160 |
+| `compare` (`fold_compared_loads()`) | 32 | 57 / 1 | +96 | +275 |
+
+Placement puts every load where it did in each case: the folds only save the
+separate load. The one shorter function with `compare` off is Bullet's
+`sortAndCalcSplittingIndex` (−3). All four stay on.
+
+**Allocation's side.** On main a hoisted pool constant that pressure or a
+call evicted came back as its own load in front of each reader, or on the
+loop's back edge. The variants:
+
+| Variant | Functions shorter / longer | Instructions | Bytes |
+|---|---:|---:|---:|
+| B: fold every single-reader vector constant, never hoist (temporary hack) | 45 / 1 | −207 | −1,073 |
+| D: fold a recreated constant with one reader, after allocation | 44 / 0 | −355 | −1,410 |
+| E: fold the loop constants `carry_loop_invariants()` has no room for | 11 / 0 | −225 | −1,018 |
+| D + E | 46 / 0 | −484 | −2,048 |
+
+- B's one longer function is Bullet's `calcSplittingAxis`, +4.
+- Instruction counts cannot show what B gives up: the load a hoisted
+  constant saves in each round.
+- A first D that folded while allocating made almabench's `planetpv` 13
+  instructions longer. Each arm before a join folded its read, and every edge
+  into the join recreated the constant. The final D runs after allocation
+  and leaves a recreation that also feeds an edge alone: `planetpv` −5.
+- D + E with `--no-place-fold=scalar-loop` is −382: D does not replace that
+  fold (`mdct_sub48`, `ray`'s `main`).
+- D + E under `--check-regalloc` compiles all 226 files to the same assembly.
+- The new default produces the same assembly as the measured D + E on the
+  39 files that changed.
+
+**DynamoRIO**, the 25 programs with a changed function, base against D + E
+from one worktree, with the two folds still as default-off experiments; the
+committed default (`e2addf05`) emits the same assembly. Every run matched
+its reference output. The JSON results and the `bench_diff.py dynamic
+--exact` report are in `~/bench_reports_keep/claude2_placement_folds/`
+(the bench state is deleted).
+
+| Program | base | D + E | Change | Static instructions |
+|---|---:|---:|---:|---:|
+| Misc/perlin | 7,109,644,488 | 6,128,937,375 | −980,707,113 (−13.79%) | 246 → 209 |
+| DOE-ProxyApps-C++/CLAMR | 7,112,534,888 | 7,025,587,048 | −86,947,840 (−1.22%) | 203,117 → 203,063 |
+| CoyoteBench/almabench | 36,366,754,546 | 36,337,534,527 | −29,220,019 (−0.08%) | 1,251 → 1,222 |
+| Bullet | 15,875,107,338 | 15,859,807,375 | −15,299,963 (−0.10%) | 177,486 → 177,170 |
+| JM/lencod | 19,984,267,066 | 19,971,778,541 | −12,488,525 (−0.06%) | 197,274 → 196,889 |
+| DOE-ProxyApps-C++/PENNANT | 2,245,600,518 | 2,238,400,484 | −7,200,034 (−0.32%) | 32,783 → 32,779 |
+| Misc/whetstone | 2,859,021,726 | 2,852,621,725 | −6,400,001 (−0.22%) | 903 → 896 |
+| Misc-C++/Large/ray | 8,948,775,149 | 8,946,306,632 | −2,468,517 (−0.03%) | 1,191 → 1,187 |
+| McCat/01-qbsort | 327,664,345 | 326,396,161 | −1,268,184 (−0.39%) | 519 → 518 |
+| Trimaran/enc-3des | 10,381,271,086 | 10,380,911,086 | −360,000 | 4,249 → 4,229 |
+| MiBench/consumer-lame | 620,330,564 | 620,144,603 | −185,961 | 47,298 → 47,108 |
+| 13 others | | | −96,273 together | |
+| MiBench/consumer-jpeg | 15,280,206 | 15,280,206 | 0 | 47,883 → 47,763 |
+| **Total** | 225,257,986,645 | 224,115,344,215 | **−1,142,642,430 (−0.51%)** | |
+
+The 13 others are smg2000, mafft pairlocalalign, cjpeg, gsm toast, CoMD,
+pifft, sim, ldecod, gs, Oscar, durbin, analyzer and NPB is; each lost
+between 1 and 40,948 instructions.
+
+- **Where it comes from.** Executed bytes −5,537,722,510 (−0.7%) and stack
+  loads −85,943,832, nearly all in perlin's `main`. That loop had more
+  constants than registers: they were spilled and recreated every round, and
+  are now read from the pool (`other_load` +131M, vector instructions −981M).
+- **Changed functions.** 65 functions differ: 62 run fewer instructions, 2
+  more.
+  - lencod's `IntraChromaPrediction` (+74,400, +1.2%). With the constant's
+    recreation folded, an exit edge held only `movq %rcx, %r14`, which
+    `hoist_edge_moves()` then put in front of the loop's branch, where it runs
+    every round. This is the trade-off recorded for gobmk's
+    `simple_ladder_defend` on 2026-10-29.
+  - lencod's `GetCtxModelNumber` (+984): two zeroings from false-dependency
+    breaking.
+
 ## 2026-11-02: vector lanes stored with extractps and pextr (TODO L3)
 
 `claude_2_tsuite_lane_stores` (`09638bcb`) against main `849fdf9e`, llpc
