@@ -5106,7 +5106,9 @@ impl Module {
         Ok(false)
     }
 
-    fn aggregate_element_types(&self, ty: &Type, count: usize) -> Result<Vec<Type>, IrError> {
+    /// The element types of an aggregate (or vector) type with `count` elements: the shape,
+    /// without building a list of types.
+    fn aggregate_shape<'a>(&'a self, ty: &'a Type, count: usize) -> Result<AggregateShape<'a>, IrError> {
         let ty = self
             .resolve_named_type(ty)
             .map_err(|_| IrError::InvalidConstant)?;
@@ -5119,9 +5121,24 @@ impl Module {
                 count: size,
                 scalable: false,
                 element,
-            } if usize::try_from(*size).ok() == Some(count) => Ok(vec![*element.clone(); count]),
-            Type::Struct { fields, .. } if fields.len() == count => Ok(fields.clone()),
+            } if usize::try_from(*size).ok() == Some(count) => Ok(AggregateShape::Uniform(element)),
+            Type::Struct { fields, .. } if fields.len() == count => Ok(AggregateShape::Fields(fields)),
             _ => Err(IrError::InvalidConstant),
+        }
+    }
+
+    fn aggregate_element_types(&self, ty: &Type, count: usize) -> Result<Vec<Type>, IrError> {
+        Ok(match self.aggregate_shape(ty, count)? {
+            AggregateShape::Uniform(element) => vec![element.clone(); count],
+            AggregateShape::Fields(fields) => fields.to_vec(),
+        })
+    }
+
+    /// The type of element `index` of an aggregate with `count` elements.
+    fn aggregate_element_type(&self, ty: &Type, count: usize, index: usize) -> Result<Type, IrError> {
+        match self.aggregate_shape(ty, count)? {
+            AggregateShape::Uniform(element) => Ok(element.clone()),
+            AggregateShape::Fields(fields) => fields.get(index).cloned().ok_or(IrError::InvalidConstant),
         }
     }
 
@@ -7872,8 +7889,8 @@ impl Module {
                         if slots.get(operand.index) != Some(&id) {
                             return Err(IrError::BrokenLink);
                         }
-                        let types = self.aggregate_element_types(&constant.ty, slots.len())?;
-                        if candidate.ty != types[operand.index] {
+                        let element = self.aggregate_element_type(&constant.ty, slots.len(), operand.index)?;
+                        if candidate.ty != element {
                             return Err(IrError::TypeMismatch);
                         }
                         if check_mask_users {
@@ -9056,7 +9073,7 @@ impl Module {
                     module: self.id,
                     slot,
                 };
-                self.aggregate_element_types(&value.ty, elements.len())?;
+                self.aggregate_shape(&value.ty, elements.len())?;
                 for &element in elements {
                     if self.operand(element)?.owner != OperandOwner::Constant(owner) {
                         return Err(IrError::BrokenLink);
@@ -9405,4 +9422,10 @@ impl Module {
         self.verify_assumptions()?;
         Ok(())
     }
+}
+
+/// The element types of an aggregate type: all one type, or one per field.
+enum AggregateShape<'a> {
+    Uniform(&'a Type),
+    Fields(&'a [Type]),
 }

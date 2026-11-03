@@ -45,6 +45,31 @@ pub struct X86Policy {
     pub promote_imm16_compares: bool,
     /// Runtime library calls go through the GOT (the module flag `RtLibUseGOT`).
     pub rtlib_use_got: bool,
+    /// Turn CMOV groups of innermost loops into branches where that shortens the loop's
+    /// critical path (`--no-cmov-conversion` turns it off).
+    pub cmov_conversion: bool,
+    /// Before register allocation, copy joins that return, of at most this many instructions
+    /// with the terminator, into their predecessors (0: none).
+    pub early_tail_duplication: usize,
+}
+
+/// Command-line choices that replace the defaults of a function's policy (Python's
+/// `configured_policy`).
+#[derive(Clone, Debug, Default)]
+pub struct PolicyOverrides {
+    pub cmov_conversion: Option<bool>,
+    pub early_tail_duplication: Option<usize>,
+}
+
+impl PolicyOverrides {
+    pub fn apply(&self, policy: &mut X86Policy) {
+        if let Some(on) = self.cmov_conversion {
+            policy.cmov_conversion = on;
+        }
+        if let Some(limit) = self.early_tail_duplication {
+            policy.early_tail_duplication = limit;
+        }
+    }
 }
 
 /// The attributes of a function's text (`nounwind "target-cpu"="x86-64"`), as name and value.
@@ -144,6 +169,8 @@ impl X86Policy {
             isel_am_protect: true,
             promote_imm16_compares: !minsize,
             rtlib_use_got: false,
+            cmov_conversion: true,
+            early_tail_duplication: 3,
         })
     }
 }

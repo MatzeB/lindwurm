@@ -82,6 +82,8 @@ pub struct Selection {
     pub start_after: Option<String>,
     /// An exact list of passes for MIR input; `Some(vec![])` parses and prints only.
     pub run_pass: Option<Vec<String>>,
+    /// Command-line replacements for the defaults of the x86 policy.
+    pub policy: crate::x86::policy::PolicyOverrides,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -154,6 +156,12 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                     .map(|p| resolve_stage(p).map(str::to_string))
                     .collect::<Result<Vec<_>>>()?;
                 selection.run_pass = Some(passes);
+            }
+            "--no-cmov-conversion" => selection.policy.cmov_conversion = Some(false),
+            "--early-tail-duplication" => {
+                let text = value(&mut iter)?;
+                let limit = text.parse().map_err(|_| DriverError(format!("{name}: '{text}' is not a number")))?;
+                selection.policy.early_tail_duplication = Some(limit);
             }
             _ => rest.push(argument.clone()),
         }
@@ -267,7 +275,7 @@ pub fn compile_llvm(text: &str, options: &Options) -> Result<String> {
     module.data = Some(llvm);
     // The data block of a transfer that stops here holds everything the functions reach.
     let extra = roots;
-    write_functions(&mut module, 2..last, extra)
+    write_functions(&mut module, 2..last, extra, &options.selection.policy)
 }
 
 /// Run the MIR passes `stages` on each function in turn, as the driver does: a function is
@@ -276,13 +284,14 @@ fn write_functions(
     module: &mut mir::Module,
     stages: impl Iterator<Item = usize> + Clone,
     extra: Vec<crate::llvm_ir::ValueId>,
+    overrides: &crate::x86::policy::PolicyOverrides,
 ) -> Result<String> {
     let (mut printer, mut out) = mir::FilePrinter::new(module, extra);
     // With LLPARSE_KEEP_GOING a function a stage cannot handle is reported on standard error
     // (`unsupported @name: message`) and left out, so that the others can be compared.
     let keep_going = std::env::var_os("LLPARSE_KEEP_GOING").is_some();
     for index in 0..module.functions.len() {
-        if let Err(error) = run_stages(module, stages.clone(), index) {
+        if let Err(error) = run_stages(module, stages.clone(), index, overrides) {
             if !keep_going {
                 return Err(error);
             }
@@ -362,9 +371,10 @@ fn run_stages(
     module: &mut mir::Module,
     stages: impl Iterator<Item = usize>,
     index: usize,
+    overrides: &crate::x86::policy::PolicyOverrides,
 ) -> Result<()> {
     for stage in stages {
-        timing::time(STAGES[stage], || run_stage(stage, module, index))?;
+        timing::time(STAGES[stage], || run_stage(stage, module, index, overrides))?;
         if !verify_between_passes() {
             continue;
         }
@@ -379,7 +389,12 @@ fn run_stages(
 }
 
 /// Run the MIR pass `STAGES[stage]` on one function of the module.
-fn run_stage(stage: usize, module: &mut mir::Module, function: usize) -> Result<()> {
+fn run_stage(
+    stage: usize,
+    module: &mut mir::Module,
+    function: usize,
+    overrides: &crate::x86::policy::PolicyOverrides,
+) -> Result<()> {
     match STAGES[stage] {
         "x86.isel.call_rewrites.x86_rewrite_libcalls" => {
             crate::x86::call_rewrites::x86_rewrite_libcalls(module, function)
@@ -491,8 +506,11 @@ fn run_stage(stage: usize, module: &mut mir::Module, function: usize) -> Result<
         }
         "x86.passes.x86_duplicate_return_blocks" => {
             let mir::Module { context, functions, .. } = module;
-            // The early limit of the policy; a frame frequency of 0 copies regardless.
-            crate::x86::passes::duplicate_return_blocks(context, &functions[function], 3);
+            let mut policy = crate::x86::policy::X86Policy::from_attributes(functions[function].attributes.as_deref())
+                .map_err(DriverError)?;
+            overrides.apply(&mut policy);
+            // A frame frequency of 0 copies regardless.
+            crate::x86::passes::duplicate_return_blocks(context, &functions[function], policy.early_tail_duplication);
         }
         "x86.passes.x86_place_operations" => {
             let mir::Module { context, functions, .. } = module;
@@ -502,8 +520,10 @@ fn run_stage(stage: usize, module: &mut mir::Module, function: usize) -> Result<
         }
         "x86.cmov_conversion.x86_convert_cmovs" => {
             let mir::Module { context, functions, .. } = module;
-            // The policy default: conversion is on.
-            crate::x86::cmov_conversion::x86_convert_cmovs(context, &functions[function], true);
+            let mut policy = crate::x86::policy::X86Policy::from_attributes(functions[function].attributes.as_deref())
+                .map_err(DriverError)?;
+            overrides.apply(&mut policy);
+            crate::x86::cmov_conversion::x86_convert_cmovs(context, &functions[function], policy.cmov_conversion);
         }
         "x86.passes.x86_split_critical_edges" => {
             let mir::Module { context, functions, .. } = module;
@@ -577,7 +597,7 @@ pub fn run_mir(text: &str, options: &Options) -> Result<String> {
             .collect(),
         None => Vec::new(),
     };
-    write_functions(&mut module, stages.into_iter(), extra)
+    write_functions(&mut module, stages.into_iter(), extra, &options.selection.policy)
 }
 
 /// Compile a file of either kind; MIR is recognized by its extension.

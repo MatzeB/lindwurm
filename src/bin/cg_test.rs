@@ -56,8 +56,9 @@ fn parse_arguments(
                         .ok_or("--function requires a value")?,
                 );
             }
+            "--no-cmov-conversion" => selection_args.push(arg.clone()),
             "--stop-before" | "--stop-after" | "--start-before" | "--start-after"
-            | "--run-pass" => {
+            | "--run-pass" | "--early-tail-duplication" => {
                 selection_args.push(arg.clone());
                 if inline.is_none() {
                     selection_args.push(iter.next().ok_or(format!("{name} requires a value"))?);
@@ -93,11 +94,20 @@ fn parse_arguments(
         || explicit_selection.start_after.is_some()
         || explicit_selection.stop_before.is_some()
         || explicit_selection.stop_after.is_some();
+    let (header_policy, explicit_policy) = (selection.policy.clone(), explicit_selection.policy.clone());
     options.selection = if any_explicit {
         explicit_selection
     } else {
         selection
     };
+    // Policy choices combine: an explicit one replaces the header's.
+    options.selection.policy = header_policy;
+    if explicit_policy.cmov_conversion.is_some() {
+        options.selection.policy.cmov_conversion = explicit_policy.cmov_conversion;
+    }
+    if explicit_policy.early_tail_duplication.is_some() {
+        options.selection.policy.early_tail_duplication = explicit_policy.early_tail_duplication;
+    }
     if (preamble || postamble) && !(check || update) {
         return Err("--preamble/--postamble require --check or --update".into());
     }
