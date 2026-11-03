@@ -34,6 +34,7 @@ mod rmw;
 mod rules;
 mod shifts;
 mod aggregate;
+mod bmi;
 mod carry;
 mod carryterm;
 mod conversions;

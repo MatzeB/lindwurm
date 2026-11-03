@@ -23,8 +23,8 @@ impl Selector<'_> {
 
     pub(super) fn select_lshr(&mut self, shift: OperationId) -> Result<Selected> {
         self.refuse_special_types(shift)?;
-        if self.policy.features.contains(FeatureBMI2) && self.low_bits_by_shifts_shape(shift)? {
-            return Err("low bits by shifts as bzhi are not selected yet".into());
+        if let Some(selected) = self.low_bits_by_shifts(shift)? {
+            return Ok(selected);
         }
         self.shift(shift, Shift::LogicalRight)
     }

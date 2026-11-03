@@ -39,6 +39,20 @@ impl Selector<'_> {
         }
     }
 
+    pub(super) fn zero_is_poison_public(&self, call: OperationId, name: &str) -> Result<bool> {
+        self.zero_is_poison(call, name)
+    }
+
+    pub(super) fn bit_scan_public(
+        &mut self,
+        block: crate::ir::BlockId,
+        opcode: Opcode,
+        source: ValueId,
+        fallback: Option<i128>,
+    ) -> Result<ValueId> {
+        self.bit_scan(block, opcode, source, fallback)
+    }
+
     fn zero_is_poison(&self, call: OperationId, name: &str) -> Result<bool> {
         let flag = matchers::call_arguments(self.cx, call)[1];
         let constant = matchers::int_constant(self.cx, flag)

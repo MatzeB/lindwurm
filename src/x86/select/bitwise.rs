@@ -26,8 +26,13 @@ impl Selector<'_> {
 
     pub(super) fn select_and(&mut self, operation: OperationId) -> Result<Selected> {
         self.refuse_special_types(operation)?;
-        if self.bmi_features() {
-            return Err("and with BMI idioms (andn, blsr, blsi, bzhi, bextr) is not selected yet".into());
+        if let Some(selected) = self.low_bit_mask_and(operation)? {
+            return Ok(selected);
+        }
+        if self.policy.features.contains(FeatureBMI)
+            && self.policy.features.contains(crate::x86::features::TuningFastBEXTR)
+        {
+            return Err("bextr of shifted masks is not selected yet".into());
         }
         let bits = self.operation_bits(operation)?;
         let inputs = matchers::data_inputs(self.cx, operation);
@@ -39,6 +44,15 @@ impl Selector<'_> {
                 let built = self.build(MachineBuilder::new(MOV32rr, block).reg("src", Input::Later(source)))?;
                 return Ok(Selected::Value(built.result("dst")));
             }
+        }
+        if let Some(selected) = self.clear_lowest_bit(operation)? {
+            return Ok(selected);
+        }
+        if let Some(selected) = self.lowest_bit(operation)? {
+            return Ok(selected);
+        }
+        if let Some(selected) = self.and_not(operation)? {
+            return Ok(selected);
         }
         self.bitwise(operation, Logic::And)
     }
@@ -60,13 +74,13 @@ impl Selector<'_> {
 
     pub(super) fn select_xor(&mut self, operation: OperationId) -> Result<Selected> {
         self.refuse_special_types(operation)?;
-        if self.bmi_features() {
-            return Err("xor with BMI idioms (blsmsk) is not selected yet".into());
+        if let Some(selected) = self.bit_scan_index(operation)? {
+            return Ok(selected);
+        }
+        if let Some(selected) = self.mask_to_lowest_bit(operation)? {
+            return Ok(selected);
         }
         let inputs = matchers::data_inputs(self.cx, operation);
-        if inputs.iter().any(|&v| matchers::matches(self.cx, v, &[GenericOp::BuiltinCall, GenericOp::Call])) {
-            return Err("bit scan indices (31 ^ ctlz) are not selected yet".into());
-        }
         let bits = self.operation_bits(operation)?;
         let (lhs, rhs) = (inputs[0], inputs[1]);
         if (bits == 32 || bits == 64)

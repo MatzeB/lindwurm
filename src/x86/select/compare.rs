@@ -632,11 +632,15 @@ impl Selector<'_> {
                 && self.cx.value(lhs).uses().len() == 1
                 && self.cx.value_block(lhs) == self.cx.value_block(result)
                 && !self.value_map.contains_key(&lhs);
-            if lhs_and
-                && ZERO_SIGN.contains(&ccode)
-                && (self.policy.features.contains(FeatureBMI) || self.policy.features.contains(FeatureBMI2))
-            {
-                return Err("flags of BMI idioms are not selected yet".into());
+            if lhs_and && ZERO_SIGN.contains(&ccode) {
+                let and = matchers::defining_op(self.cx, lhs).expect("an and");
+                if self.bmi_and_idiom(and, bits)
+                    && let Some(flags) = self.reuse_flags(lhs, bits, ccode, false)?
+                {
+                    // ANDN, BLSR or BLSI sets ZF and SF as the TEST of the AND's operands would,
+                    // in one instruction instead of two.
+                    return Ok((ccode, flags));
+                }
             }
             if lhs_and {
                 let and = matchers::defining_op(self.cx, lhs).expect("an and");

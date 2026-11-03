@@ -209,7 +209,7 @@ impl Selector<'_> {
 
     // Bit-extract masks (`(1 << n) - 1`), which BMI2 selects as `bzhi` (not selected yet).
 
-    fn match_low_bit_mask(&self, mask: ValueId, bits: u32) -> Option<ValueId> {
+    pub(super) fn match_low_bit_mask(&self, mask: ValueId, bits: u32) -> Option<ValueId> {
         if self.gpr_bits(mask).ok()? != bits {
             return None;
         }
@@ -361,13 +361,8 @@ impl Selector<'_> {
             return Ok(selected);
         }
         let result = matchers::result_value(self.cx, operation);
-        let bits = self.gpr_bits(result)?;
-        if self.policy.features.contains(FeatureBMI2)
-            && (bits == 32 || bits == 64)
-            && self.match_low_bit_mask(result, bits).is_some()
-            && matchers::matches(self.cx, result, &[GenericOp::Add])
-        {
-            return Err("low-bit masks as bzhi are not selected yet".into());
+        if let Some(selected) = self.low_bit_mask_alone(operation)? {
+            return Ok(selected);
         }
         // A sum whose carry a comparison reads is an `add`, not a LEA, so that the comparison
         // can take its flags.
