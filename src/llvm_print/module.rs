@@ -19,20 +19,28 @@ struct ValuePrintContext<'a> {
     module: &'a Module,
     names: HashMap<ValueId, ValueName>,
     metadata: metadata_slots::MetadataSlots,
-    constants: constant_plan::ConstantPlan,
+    /// Made on first use: printing only symbols never needs it.
+    constants: std::cell::OnceCell<constant_plan::ConstantPlan>,
 }
 
 impl<'a> ValuePrintContext<'a> {
+    fn constants(&self) -> Result<&constant_plan::ConstantPlan, IrError> {
+        if let Some(plan) = self.constants.get() {
+            return Ok(plan);
+        }
+        let plan = constant_plan::ConstantPlan::new(self.module, &self.metadata)?;
+        Ok(self.constants.get_or_init(|| plan))
+    }
+
     /// The naming of a module's values. Without `bodies`, the locals of functions are left
     /// unnamed, for printing declarations alone.
     fn new(module: &'a Module, bodies: bool) -> Result<Self, IrError> {
         let metadata = metadata_slots::MetadataSlots::new(module)?;
-        let constants = constant_plan::ConstantPlan::new(module, &metadata)?;
         let mut context = Self {
             module,
             names: HashMap::new(),
             metadata,
-            constants,
+            constants: std::cell::OnceCell::new(),
         };
         let mut number = 0;
         for item in module.items() {
@@ -177,7 +185,7 @@ fn print_use_list_order(
         UseListTarget::Value(value) => value,
         UseListTarget::Block(block) => module.block(block)?.value,
     };
-    if !context.constants.preserves_uses(module, value)? {
+    if !context.constants()?.preserves_uses(module, value)? {
         return Ok(None);
     }
     let mut out = match target {
@@ -452,7 +460,7 @@ fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, IrEr
         return Ok(out);
     }
     if value.kind == ValueKind::Constant {
-        if let Some(key) = context.constants.keys.get(&id) {
+        if let Some(key) = context.constants()?.keys.get(&id) {
             match key {
                 constant_plan::CanonicalValue::Literal(ty, atom) => return atom.spelling(ty),
                 constant_plan::CanonicalValue::Native(target) if *target != id => {
@@ -987,7 +995,7 @@ fn print_items(
                     .ok_or(IrError::BrokenLink)?;
                 // The constant plan may replace an expression with a symbol or
                 // literal. Choose the target's grammar from that semantic form.
-                let canonical = context.constants.keys.get(&target);
+                let canonical = context.constants()?.keys.get(&target);
                 let printed_target = match canonical {
                     Some(constant_plan::CanonicalValue::Native(value)) => *value,
                     _ => target,
