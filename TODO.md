@@ -508,6 +508,25 @@ register fixes `ab` but contradicts
 the edges' copies weighed against the reloads and the register's
 pressure, not a blanket rule.
 
+Constants read from memory by allocation (doc/regalloc.md, "Reading a
+constant from memory") cover the constant pool only. Two extensions:
+
+- **Stack-passed parameters.** `_incoming_stack_value()` loads them in the
+  entry on the ordered state chain, so an evicted one is stored to a new
+  slot and reloaded, although it sits in its incoming slot already. Loaded
+  on the frame-ready state they would be rematerializable, as LLVM treats
+  loads from immutable fixed stack objects: no store, and the fold above
+  reads them in place. Only sound where nothing writes the incoming area: a
+  tail call with stack arguments stores into it (`outgoing_offset` slots
+  become the caller's incoming area), so such functions must keep the
+  ordered loads; `fold_constant` and the checker's `constant_read` would
+  take the incoming slot as well.
+- **Tied constants.** A constant that ends up as the tied operand of a
+  commutative instruction (`movsd .LC, %xmm1; mulsd %xmm0, %xmm1`) cannot
+  fold after allocation, where the result's register is fixed; folding it
+  while allocating, with the commutation `_fold_reload()` does, ran into
+  the join problem the post-allocation fold avoids.
+
 ## BMI2: what is left
 
 The BMI2 selections are described in doc/x86_isel.md and measured in

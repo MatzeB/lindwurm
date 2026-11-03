@@ -70,6 +70,54 @@ Instruction selection folds an independent load only when its value has one
 use. Duplicating a shared pool load into every reader would hide it from
 placement and repeat invariant memory reads inside loops. Two readers in one
 block therefore share a register too: this avoids duplicate loads, at the
-cost of a live register. Register allocation can still fold reloads if that
-register pressure causes a spill. The late single-use, same-block fold keeps
-the choice open until placement has decided where the load belongs.
+cost of a live register. The late single-use, same-block fold keeps the
+choice open until placement has decided where the load belongs.
+
+### Do the folds after placement undo selection?
+
+No. Selection keeps a load in a register for pressure in one case: when
+several instructions read it. Neither fold after placement reverses that:
+
+- `fold_constant_loads()` folds a vector pool load only into a sole reader in
+  its own block, a scalar one into a sole local reader too, and shared
+  scalar constants only in loops whose calls clobber every XMM register,
+  where the register could not be kept anyway.
+- `fold_compared_loads()` folds a load that a comparison alone reads after
+  placement's CSE merged comparisons in different blocks into one. Selection
+  saw several readers there, not a pressure decision.
+
+Neither folds a load that placement hoisted out of a loop, and none extends
+a load's life or reads memory more often than the code it replaces. Each
+pays for itself: with any one of them turned off (`cg_test.py
+--no-place-fold=vector|scalar-local|scalar-loop|compare`), code only gets
+longer, and placement still puts the load where it did. So all four stay
+on; the switch remains for measuring them.
+
+| Change | Fold | Why |
+|---|---|---|
+| `cf0bff47` | vector constant into its sole reader in the block | llc reads such a constant from memory; a register load cost an instruction |
+| `5181921a` (Mandel follow-up) | shared scalar constants in loops with calls clobbering every XMM register; sole local scalar readers | each round recreated the constants after the call |
+| `e325533d` | load into the comparison that alone reads it | placement's CSE merged comparisons selection had seen separately (bzip2's `mainGtU`) |
+
+The benchmark log has their measurements: "Mandel remaining constants,
+layout and scalar spill accounting" and "flags live into an exit block, and
+the compare's load folded"; the dated entry on the folds after placement
+has those of the switch.
+
+The decision placement defers is a different one: whether to hoist a
+constant out of a loop at all, which costs a register for the whole loop.
+Folding every constant in selection, as LLVM's SelectionDAG does, gives
+shorter code than hoisting by instruction counts, which cannot see the load
+a register read saves in each round, but loses that saving even where the
+loop has registers to spare. LLVM recovers it in MachineLICM, which unfolds
+an invariant load and hoists it when the loop's pressure allows
+(`ExtractHoistableLoad()`), and in its spiller, which folds the load it
+would rematerialize into the reader (`InlineSpiller::reMaterializeFor()`).
+Here the hoist comes first and register allocation takes it back where the
+pressure says so (doc/regalloc.md, "Reading a constant from memory"): a loop
+constant that the loop's room leaves out is read from memory in the loop,
+and a constant recreated for a single reader becomes its memory operand.
+Selection could fold the single-reader vector constants itself if it knew
+where placement leaves them, the least frequent block on the dominator path
+to the reader; that would move the late vector fold into selection without
+changing the code, and is not done.
