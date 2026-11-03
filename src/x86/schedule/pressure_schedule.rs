@@ -79,6 +79,10 @@ impl Bits {
     pub fn count(&self) -> i64 {
         self.0.iter().map(|l| l.count_ones() as i64).sum()
     }
+    /// The size of the intersection, without making it.
+    pub fn count_and(&self, other: &Self) -> i64 {
+        self.0.iter().zip(&other.0).map(|(a, b)| (a & b).count_ones() as i64).sum()
+    }
     pub fn or(&self, other: &Self) -> Self {
         let n = self.0.len().max(other.0.len());
         Self((0..n).map(|i| self.0.get(i).unwrap_or(&0) | other.0.get(i).unwrap_or(&0)).collect()).trim()
@@ -105,6 +109,43 @@ impl Bits {
             }
         }
         result
+    }
+    /// The members, ascending, without making a list.
+    pub fn iter(&self) -> impl Iterator<Item = usize> + '_ {
+        self.0.iter().enumerate().flat_map(|(i, &limb)| {
+            let mut rest = limb;
+            std::iter::from_fn(move || {
+                if rest == 0 {
+                    return None;
+                }
+                let bit = rest.trailing_zeros() as usize;
+                rest &= rest - 1;
+                Some(i * 64 + bit)
+            })
+        })
+    }
+    pub fn or_assign(&mut self, other: &Self) {
+        if self.0.len() < other.0.len() {
+            self.0.resize(other.0.len(), 0);
+        }
+        for (a, b) in self.0.iter_mut().zip(&other.0) {
+            *a |= b;
+        }
+    }
+    /// `self |= first & second`.
+    pub fn or_and_assign(&mut self, first: &Self, second: &Self) {
+        let n = first.0.len().min(second.0.len());
+        if self.0.len() < n {
+            self.0.resize(n, 0);
+        }
+        for i in 0..n {
+            self.0[i] |= first.0[i] & second.0[i];
+        }
+    }
+    pub fn clear(&mut self, index: usize) {
+        if index / 64 < self.0.len() {
+            self.0[index / 64] &= !(1 << (index % 64));
+        }
     }
     fn without(&self, index: usize) -> Self {
         let mut result = self.clone();
@@ -239,12 +280,12 @@ impl BlockProblem {
                 None => {
                     let crossing: Vec<ValueId> = crossing_reads.members().into_iter().map(|i| self.values[i]).collect();
                     let footprint = instruction_pressure(cx, bank, self.operations[index], &crossing)
-                        - crossing_reads.and(mask).count();
+                        - crossing_reads.count_and(mask);
                     self.footprints.borrow_mut().insert(cache_key, footprint);
                     footprint
                 }
             };
-            pressure.push(through.and(mask).count() + footprint);
+            pressure.push(through.count_and(mask) + footprint);
         }
         let weight = i64::from(!cx.has_trait(self.operations[index], &Trait::NoCode));
         // A tied input that outlives its instruction is copied first, unless the allocator can
@@ -290,7 +331,7 @@ impl BlockProblem {
                         .sum::<i64>(),
             copies: state.copies + copies,
             crossed,
-            live_area: state.live_area + weight * self.bank_values.iter().map(|mask| live.and(mask).count()).sum::<i64>(),
+            live_area: state.live_area + weight * self.bank_values.iter().map(|mask| live.count_and(mask)).sum::<i64>(),
             unspillable_area: state.unspillable_area + weight * unspillable_count,
             adjacency_misses: misses,
             pending_first: pending,
@@ -586,7 +627,7 @@ fn build_problem(
         remaining: Bits::full(problem.operations.len()),
         live: live.clone(),
         reverse_order: Vec::new(),
-        peaks: problem.bank_values.iter().map(|mask| live.and(mask).count()).collect(),
+        peaks: problem.bank_values.iter().map(|mask| live.count_and(mask)).collect(),
         excess_area: 0,
         copies: 0,
         crossed: Bits::default(),
@@ -742,26 +783,26 @@ fn hoist_above_calls(
             // What the candidate needs from behind the call moves with it.
             let mut group = Bits::default();
             let mut pending = Bits::single(candidate);
-            while !pending.is_zero() {
-                let bit = pending.members()[0];
-                pending = pending.without(bit);
+            loop {
+                let Some(bit) = pending.iter().next() else { break };
+                pending.clear(bit);
                 if !group.get(bit) {
                     group.set(bit);
-                    pending = pending.or(&predecessors[bit].and(&after));
+                    pending.or_and_assign(&predecessors[bit], &after);
                 }
             }
-            if group.members().iter().any(|&i| predecessors[i].get(call)) {
+            if group.iter().any(|i| predecessors[i].get(call)) {
                 continue;
             }
             // Only a group in which an input from in front of the call dies can shorten what
             // crosses it.
             let (mut reads, mut defined, mut later) = (Bits::default(), Bits::default(), Bits::default());
-            for i in group.members() {
-                reads = reads.or(&problem.uses[i]);
-                defined = defined.or(&problem.definitions[i]);
+            for i in group.iter() {
+                reads.or_assign(&problem.uses[i]);
+                defined.or_assign(&problem.definitions[i]);
             }
-            for i in after.and_not(&group).members() {
-                later = later.or(&problem.uses[i]);
+            for i in after.and_not(&group).iter() {
+                later.or_assign(&problem.uses[i]);
             }
             if reads.and_not(&defined).and_not(&later).and_not(&initial.live).is_zero() {
                 continue;
