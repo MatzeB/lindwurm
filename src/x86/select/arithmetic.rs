@@ -342,7 +342,7 @@ impl Selector<'_> {
 
     /// `add`/`sub`, or a LEA where the address arithmetic covers it and `lea` allows: three
     /// address, no flags, no tie.
-    fn add_sub(&mut self, binop: OperationId, subtract: bool, lea: bool) -> Result<Selected> {
+    pub(super) fn add_sub(&mut self, binop: OperationId, subtract: bool, lea: bool) -> Result<Selected> {
         if let Some(selected) = self.narrow_memory_binop(binop)? {
             return Ok(selected);
         }

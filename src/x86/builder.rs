@@ -190,6 +190,7 @@ pub struct MachineBuilder {
     values: Vec<(String, PropValue)>,
     addresses: Vec<(String, Address)>,
     frame_state: Option<Input>,
+    probabilities: Option<Vec<u32>>,
 }
 
 impl MachineBuilder {
@@ -204,6 +205,7 @@ impl MachineBuilder {
             values: Vec::new(),
             addresses: Vec::new(),
             frame_state: None,
+            probabilities: None,
         }
     }
     /// Insert before `anchor` instead, which has to be in `block`.
@@ -251,6 +253,11 @@ impl MachineBuilder {
     /// The address operand `name`.
     pub fn address(mut self, name: &str, address: Address) -> Self {
         self.addresses.push((name.into(), address));
+        self
+    }
+    /// The probabilities of a terminator's outgoing edges (numerators over 2^31).
+    pub fn probabilities(mut self, probabilities: Vec<u32>) -> Self {
+        self.probabilities = Some(probabilities);
         self
     }
     /// The state after frame setup, which an address of a frame slot reads.
@@ -334,12 +341,13 @@ impl MachineBuilder {
     }
 
     fn make(self, context: &mut Context) -> Built {
-        let Self { opcode, block, placement, state, registers, values, addresses, frame_state } = self;
+        let Self { opcode, block, placement, state, registers, values, addresses, frame_state, probabilities } = self;
         let info = opcode.info();
         let layout = info.properties();
         let mut pending = Vec::new();
         let mut empty = Vec::new();
         let mut properties = OperationProperties::machine(opcode);
+        properties.successor_probabilities = probabilities;
         for (key, value) in values {
             let position = layout.iter().position(|field| field.name == key).expect("checked");
             properties.machine[position] = value;

@@ -21,6 +21,7 @@ use std::collections::{HashMap, VecDeque};
 
 mod address;
 mod arithmetic;
+mod compare;
 mod constants;
 mod control;
 mod fold;
@@ -71,6 +72,8 @@ pub struct Selector<'a> {
     previous_effect: HashMap<OperationId, Option<OperationId>>,
     /// The flags of the instruction on memory that computed a value, for its comparisons.
     pub memory_flags: HashMap<ValueId, ValueId>,
+    /// The flags of a comparison several users in its block share.
+    pub shared_flags: HashMap<OperationId, (crate::x86::operands::CondCode, ValueId)>,
     pub convention: CallingConvention,
     pub entry: BlockId,
     pub exit: BlockId,
@@ -194,6 +197,7 @@ impl<'a> Selector<'a> {
             frame_setup: None,
             previous_effect,
             memory_flags: HashMap::new(),
+            shared_flags: HashMap::new(),
             convention,
             entry,
             exit,
@@ -625,4 +629,9 @@ impl<'a> Selector<'a> {
         }
         Ok(())
     }
+}
+
+/// The machine instruction an operation of the new function is, if it is one.
+pub fn memory_opcode(cx: &Context, operation: OperationId) -> Option<crate::x86::instructions::Opcode> {
+    crate::mir::x86_instructions::instruction_of(cx, cx.opcode(operation))
 }

@@ -11,12 +11,32 @@ impl Selector<'_> {
         let source_block = self.cx.operation(branch).block.expect("a placed branch");
         let block = self.block(source_block);
         let edges = self.cx.block(source_block).outgoing().to_vec();
-        if edges.len() != 1 {
-            return Err("conditional branches are not selected yet".into());
+        if edges.len() == 1 {
+            let dest = self.cx.edge(edges[0]).dest;
+            self.jump_target(source_block, dest)?;
+            MachineBuilder::new(JMP_1, block).build(self.cx)?;
+            return Ok(Selected::Nothing);
         }
-        let dest = self.cx.edge(edges[0]).dest;
-        self.jump_target(source_block, dest)?;
-        MachineBuilder::new(JMP_1, block).build(self.cx)?;
+        let inputs = matchers::data_inputs(self.cx, branch);
+        if edges.len() != 2 || inputs.len() != 1 {
+            return Err("a branch has one successor or a condition and two".into());
+        }
+        let (ccode, eflags) = self.condition(inputs[0], block)?;
+        // The taken edge first and the fallthrough edge second.
+        let (taken, fallthrough) = (self.cx.edge(edges[0]).dest, self.cx.edge(edges[1]).dest);
+        self.jump_target(source_block, taken)?;
+        self.jump_target(source_block, fallthrough)?;
+        // The edges are in the generic branch's order.
+        let probabilities = self
+            .cx
+            .operation(branch)
+            .properties::<crate::mir::OperationProperties>()
+            .and_then(|p| p.successor_probabilities.clone());
+        let mut jcc = MachineBuilder::new(JCC_1, block).cond("cond", ccode).reg("eflags", eflags);
+        if let Some(probabilities) = probabilities {
+            jcc = jcc.probabilities(probabilities);
+        }
+        jcc.build(self.cx)?;
         Ok(Selected::Nothing)
     }
 

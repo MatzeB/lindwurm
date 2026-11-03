@@ -29,6 +29,7 @@ impl Selector<'_> {
             GenericOp::PtrAdd => self.select_ptr_add(operation),
             GenericOp::Alloca => self.select_alloca_value(operation),
             GenericOp::Load => self.select_load_value(operation),
+            GenericOp::Icmp => self.select_icmp(operation),
             GenericOp::Add => self.select_add(operation),
             GenericOp::Sub => self.select_sub(operation),
             _ => Err(format!("No x86 value rewrite for g.{}", op.spelling())),

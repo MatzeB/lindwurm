@@ -229,9 +229,6 @@ impl Selector<'_> {
         if let Some(&known) = self.state_map.get(&found.store) {
             return Ok(known);
         }
-        if found.compared {
-            return Err("read-modify-write whose flags a comparison reads is not selected yet".into());
-        }
         let ReadModifyWrite { store, load, value, name, other, input_state, .. } = found;
         let pointer = matchers::operand_value(self.cx, self.cx.operation(store).operands()[1]);
         let LlvmType::Integer(bits) = matchers::value_type(self.cx, value) else { unreachable!() };
