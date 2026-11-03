@@ -1,13 +1,108 @@
-# TODO
+# Remaining port work
 
-## Send back to the Python repository
+The first phase targets Python's `ir/`, `mir/`, and `graph/` packages.
+The Rust implementation has working foundations but does not yet provide full
+parity with those packages. Implemented features and ownership invariants are
+documented in [README.md](README.md).
 
-- **The register allocator analyses.** `regalloc/analyses.py` and its registration in `cg_test.py`
-  (`regalloc.liveness`, `regalloc.pressure`, `regalloc.loops`, `regalloc.flow`, `regalloc.state`, used
-  as `--print-analysis=NAME`) exist only on the Python branch `regalloc-analyses`, in the worktree
-  `~/dev/llparse_analyses` (made with `git worktree add -b regalloc-analyses ../llparse_analyses main`,
-  plus symlinks to the generated `.venv`, `asm2mir/gen` and `x86/gen` of `~/dev/llparse`). Give them
-  to the Python agent to review and merge into `main`, with `.mi` tests of their own (as `cfi_rows`
-  and `exception_table` have). Until then the comparison needs
-  `scripts/llvm2mir_compare.py --python-repo ~/dev/llparse_analyses`. The Rust side is
-  `src/x86/analyses.rs`, with fixtures in `tests/fixtures/mir_passes/analyses*`.
+## IR and graph utilities
+
+- [ ] Port the dialect-independent printing hooks from `ir/print.py`;
+  printing currently lives in the MIR layer.
+- [ ] Port loop-tree verification from `graph/loops.py`, including structural
+  invariants, reachability coverage, and cyclic strong connectivity.
+
+## Machine IR
+
+- [ ] Complete per-opcode property schemas and semantic verification. The
+  reader recognizes generic opcode names, but checks beyond structural SSA
+  are currently limited to core scalar/control-flow operations, constants,
+  arbitrary values, state joins, and frame setup.
+- [ ] Port target-independent register constraints, operand/result
+  specifications, clobber modeling, and register verification from
+  `mir/mioperation.py`, `registers.py`, and `verify_registers.py`. This should
+  not require porting the x86 backend or register allocator.
+- [ ] Complete state/stack validation and construction helpers, including
+  the helpers in `mir/arbitrary.py`, `mistack.py`, and `state_join.py`.
+  State types, symbolic stack objects, contents types, and frame declarations
+  already have representations.
+- [ ] Port jump-table modeling, declarations, printing, and verification from
+  `mir/jump_table.py` and its parser/printer integration.
+- [ ] Port `mir/output_blocks.py` handling.
+- [ ] Port branch-probability estimation from `mir/branch_probability.py`.
+  Explicit successor probabilities already parse, print, and receive basic
+  validation.
+- [ ] Complete Python-compatible attribute canonicalization, including
+  omission of defaults; the Rust printer currently preserves written defaults.
+- [ ] Extend compatibility tests beyond the counting-loop example. Its Rust
+  output has been accepted and reproduced unchanged by the Python parser,
+  verifier, and printer.
+
+## Future region support
+
+Nested regions are representable in a shared context. These extensions are
+future work, rather than prerequisites for the current flat MIR port:
+
+- [ ] Define and implement region deletion and teardown of nested containers.
+- [ ] Define capture and dominance rules for values from enclosing regions.
+  Verification currently expects definitions within the region being checked.
+- [ ] Add nested-region text syntax when a dialect needs it.
+
+## Scope boundaries
+
+Register allocation, scheduling, and the x86 backend remain excluded from the
+first phase. In particular, the reader rejects x86 imports and register syntax;
+frame parsing does not handle pushed registers.
+
+The MIR reader consumes `.mi`, not `.ll`, and its carrier source types remain
+opaque spellings. The primary LLVM frontend has a module-owned value graph,
+arbitrary-precision integer normalization, and exact floating-point bit
+representations. Its current interfaces and limits are documented in
+[doc/llvm_ir_model.md](doc/llvm_ir_model.md).
+
+The standalone `llvm_ir`/`llvm_parse`/`llvm_print` path reads and round-trips
+`.ll` text but does not feed MIR yet. LLVM work includes:
+
+- [ ] Port the loop transformations in the first `cg_test.py` stage,
+  `x86_strength_reduce`. The native pipeline includes loop preparation, LCSSA,
+  recurrence analysis, countdown and scaled-address transformations, scalar GEP
+  lowering, general formula generation/selection/application, DCE and a Python
+  comparison driver. Detailed costs, remaining preparation and final-pass
+  parity remain incomplete. See [the prioritized plan](doc/textual_removal_plan.md).
+
+- [x] Replace retained instruction text in the primary LLVM model with typed
+  opcodes/properties, linked operands, reciprocal use lists, and graph printing.
+  The earlier syntax model and its compatibility reader/printer are removed.
+- [x] Normalize wide integers exactly and represent floating constants by exact
+  bits, with parsing and printing for LLVM floating formats.
+- [x] Model attributes, metadata, global properties, and debug records as
+  editable data in the primary model.
+- [ ] Complete instruction, constant, function, attribute-placement, and
+  intrinsic-specific semantic checks. Structural types, sizedness, SSA/CFG,
+  and many per-opcode rules are checked, but verification is not complete.
+- [x] Bind named references in the primary graph to module-owned type identity,
+  with opaque-struct refinement, context-aware printing, and renaming that
+  preserves identity. `Type::Named` remains for unresolved reader input.
+- [x] Support byte-valued type/comdat names and distinguish named versus
+  numbered type namespaces throughout reading and printing.
+- [x] Provide named operand roles for every instruction family supported by
+  the primary graph, sharing operand-count classification with construction.
+- [ ] Extend checked graph editing operations beyond the currently supported
+  common instructions and CFG transformations.
+- [x] Migrate the existing strength-reduction pipeline and analyses from
+  `syntax` to the primary graph, replacing historical textual test oracles.
+  Missing transformation algorithms remain separate from representation migration.
+- [ ] Integrate LLVM functions and globals with the Rust MIR transfer path.
+
+## Generated x86 tables as position-independent read-only data
+
+`src/x86/gen_tables/instructions.rs` (18004 `InstructionInfo` records, 13495 shared `OperandSpec`s,
+the property layouts) and `registers.rs` are plain `static` arrays, so they are read-only, never
+lazily initialised. But every name, asm string and operand name is a `&'static str`, a pointer the
+loader must rebase: on `cg_test` they land in `__DATA_CONST,__const` (2.2 MB, read-only only after
+relocation) rather than `__TEXT,__const`. To make them pure read-only data with no startup fixups
+and a smaller image: records hold `u32` offsets into one string blob (name, asm, operand names)
+and indices into the pools; `Opcode::name()` and friends slice the blob. Records shrink from 40+
+bytes to about 16 and `OperandSpec` from 40 to about 16. The `by_name` binary search then compares
+blob slices. Measure startup (`cg_test` on an empty module) and image size before and after; do it
+only if it shows. The generator (`scripts/generate_x86_tables.py`) is the only place to change.
