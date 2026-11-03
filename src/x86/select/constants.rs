@@ -55,6 +55,11 @@ impl Selector<'_> {
     pub(super) fn select_undef(&mut self, operation: OperationId) -> Result<Selected> {
         let result = self.cx.operation(operation).results()[0];
         let ty = self.cx.value(result).ty.clone();
+        let llvm = matchers::value_type(self.cx, result);
+        if matches!(llvm, crate::mir::LlvmType::Vector { .. }) {
+            super::vectors::vector_bits(&llvm)?;
+            return Ok(Selected::Value(self.bits128(0)?));
+        }
         let class = self.register_class_for(&ty)?;
         Ok(Selected::Value(self.undef_value(class)))
     }
