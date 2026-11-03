@@ -113,3 +113,8 @@ state and value rules), functions whose calling convention is not planned yet (4
 stack arguments, variadics), division and remainder (about 900: `_value_divrem`, `_state_divrem`,
 `_divide_by_constant`, `x86/isel/divrem.py`), `extract_element` and the other vector rules, builtin
 calls (intrinsics), and `mul`.
+
+Update (1583 exact, 0 differing): division and remainder, including by constants (`divrem.rs`,
+`isel/magic_division.rs`, `isel/mir_bounds.rs`), are in. Still open among the scalar rules: `mul`
+(87), `select` (169), `bswap`, the BMI idioms (66+), and the fast 32-bit divide of a 64-bit value
+(`I_DIV64r_FAST32`, an opcode outside the generated table).

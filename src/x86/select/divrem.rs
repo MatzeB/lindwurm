@@ -112,7 +112,344 @@ pub fn division_pairs(cx: &crate::mir::Context, function: &crate::mir::MIFunctio
     result
 }
 
+/// What a sequence of instructions for a division by a constant needs besides the builder.
+struct Sequence<'a, 'b> {
+    selector: &'a mut Selector<'b>,
+    block: crate::ir::BlockId,
+    width: u32,
+    wide: bool,
+}
+
+impl Sequence<'_, '_> {
+    fn binary(&mut self, opcode: Opcode, a: ValueId, b: Option<ValueId>, imm: Option<i128>) -> Result<ValueId> {
+        let mut builder = MachineBuilder::new(opcode, self.block).reg("src1", a);
+        if let Some(imm) = imm {
+            builder = builder.imm("src2", imm);
+        }
+        if let Some(b) = b {
+            builder = builder.reg("src2", b);
+        }
+        Ok(self.selector.build(builder)?.result("dst"))
+    }
+
+    fn shift_right(&mut self, value: ValueId, count: u32, arithmetic: bool, at: u32) -> Result<ValueId> {
+        if count == 0 {
+            return Ok(value);
+        }
+        let opcode = match (arithmetic, at == 64) {
+            (true, true) => SAR64ri,
+            (true, false) => SAR32ri,
+            (false, true) => SHR64ri,
+            (false, false) => SHR32ri,
+        };
+        self.binary(opcode, value, None, Some(i128::from(count)))
+    }
+
+    fn add(&mut self, a: ValueId, b: ValueId) -> Result<ValueId> {
+        self.binary(if self.wide { ADD64rr } else { ADD32rr }, a, Some(b), None)
+    }
+
+    fn sub(&mut self, a: ValueId, b: ValueId) -> Result<ValueId> {
+        self.binary(if self.wide { SUB64rr } else { SUB32rr }, a, Some(b), None)
+    }
+
+    fn negate(&mut self, a: ValueId) -> Result<ValueId> {
+        self.binary(if self.wide { NEG64r } else { NEG32r }, a, None, None)
+    }
+
+    /// An instruction `opcode` of `a` and a 64-bit constant register, made before it (the
+    /// constant is an argument of the instruction's creation).
+    fn with_constant(&mut self, opcode: Opcode, a: ValueId, constant: i128) -> Result<ValueId> {
+        let register = self.selector.int_constant(&num_bigint::BigInt::from(constant), 64)?;
+        self.binary(opcode, a, Some(register), None)
+    }
+
+    fn multiply_constant(&mut self, value: ValueId, factor: i128) -> Result<ValueId> {
+        if !self.wide {
+            return self.binary(IMUL32rri, value, None, Some(factor & 0xFFFF_FFFF));
+        }
+        let signed_factor = if factor >= 1i128 << 63 { factor - (1i128 << 64) } else { factor };
+        if (-(1i128 << 31)..(1i128 << 31)).contains(&signed_factor) {
+            return self.binary(IMUL64rri32, value, None, Some(signed_factor));
+        }
+        self.with_constant(IMUL64rr, value, factor)
+    }
+
+    fn and_constant(&mut self, value: ValueId, mask: i128) -> Result<ValueId> {
+        let mask = mask & ((1i128 << self.width) - 1);
+        if !self.wide {
+            return self.binary(AND32ri, value, None, Some(mask));
+        }
+        let signed_mask = if mask >= 1i128 << 63 { mask - (1i128 << 64) } else { mask };
+        if (-(1i128 << 31)..(1i128 << 31)).contains(&signed_mask) {
+            return self.binary(AND64ri32, value, None, Some(signed_mask));
+        }
+        self.with_constant(AND64rr, value, mask)
+    }
+
+    /// The high 64 bits of the 128-bit product.
+    fn high_multiply(&mut self, value: ValueId, magic: i128, signed_multiply: bool) -> Result<ValueId> {
+        if !signed_multiply && self.selector.policy.features.contains(crate::x86::features::FeatureBMI2) {
+            let built = self.selector.build(
+                MachineBuilder::new(MULX64Hrr, self.block).reg("rdx", value).reg("src", Input::Empty),
+            )?;
+            let constant = self.selector.int_constant(&num_bigint::BigInt::from(magic), 64)?;
+            self.selector.cx.set_operand(built.empty[0], Some(constant));
+            return Ok(built.result("dst"));
+        }
+        let opcode = if signed_multiply { IMUL64r } else { MUL64r };
+        let built = self.selector.build(
+            MachineBuilder::new(opcode, self.block).reg("rax", value).reg("src1", Input::Empty),
+        )?;
+        let constant = self.selector.int_constant(&num_bigint::BigInt::from(magic), 64)?;
+        self.selector.cx.set_operand(built.empty[0], Some(constant));
+        Ok(built.result("rdx"))
+    }
+
+    /// A 32-bit register made a 64-bit one, for a 64-bit product.
+    fn extend_to_64(&mut self, value: ValueId, signed: bool) -> Result<ValueId> {
+        let kind = if signed {
+            super::extension::ExtensionKind::Sign
+        } else {
+            super::extension::ExtensionKind::Zero
+        };
+        if self.selector.is_extended(value, 32, kind, 64) {
+            return Ok(value);
+        }
+        let opcode = if signed { MOVSX64rr32 } else { MOV32rr };
+        let built = self.selector.build(MachineBuilder::new(opcode, self.block).reg("src", value))?;
+        Ok(built.result("dst"))
+    }
+
+    fn cmov(&mut self, bits: u32, condition: crate::x86::operands::CondCode, flags: ValueId, otherwise: ValueId, selected: ValueId) -> Result<ValueId> {
+        let opcode = if bits == 32 { CMOV32rr } else { CMOV64rr };
+        let builder = MachineBuilder::new(opcode, self.block)
+            .cond("cond", condition)
+            .reg("eflags", flags)
+            .reg("src1", otherwise)
+            .reg("src2", selected);
+        Ok(self.selector.build(builder)?.result("dst"))
+    }
+}
+
 impl Selector<'_> {
+    /// `x / divisor` or `x % divisor` for a non-zero constant, without a division
+    /// (`isel/magic_division.py`). `largest`, where known, bounds an unsigned `x`; `exact` says
+    /// that `divisor` divides `x` (a quotient only). `x` is extended to its register: 32 bits for
+    /// `bits <= 32`, 64 above.
+    #[allow(clippy::too_many_arguments)]
+    fn divide_by_constant(
+        &mut self,
+        block: crate::ir::BlockId,
+        x: ValueId,
+        bits: u32,
+        divisor: i128,
+        signed: bool,
+        remainder: bool,
+        largest: Option<u128>,
+        demanded: Option<u32>,
+        exact: bool,
+    ) -> Result<ValueId> {
+        use crate::isel::magic_division as magic;
+        use num_bigint::BigInt;
+        use num_traits::ToPrimitive;
+        let width = if bits <= 32 { 32 } else { 64 };
+        let wide = width == 64;
+        let mut s = Sequence { selector: self, block, width, wide };
+        let big = |value: i128| BigInt::from(value);
+        let to_i128 = |value: &BigInt| value.to_i128().expect("a magic number fits");
+
+        // The remainder from a quotient: `x - q * d`, on the divisor as the users read it.
+        macro_rules! finish {
+            ($quotient:expr) => {{
+                let quotient: ValueId = $quotient;
+                if !remainder {
+                    return Ok(quotient);
+                }
+                // Users that read only the low `demanded` bits see the divisor as that many
+                // bits, signed: `x % 255` stored as a byte is `x + q`.
+                let mut factor = divisor;
+                if let Some(demanded) = demanded
+                    && demanded < width
+                {
+                    let low = to_i128(&magic::signed_low_bits(&big(divisor), demanded));
+                    if low.abs() < divisor.abs() {
+                        factor = low;
+                    }
+                }
+                return if factor == -1 {
+                    s.add(x, quotient)
+                } else if factor == 1 {
+                    s.sub(x, quotient)
+                } else {
+                    let product = s.multiply_constant(quotient, factor)?;
+                    s.sub(x, product)
+                };
+            }};
+        }
+
+        if exact && !remainder {
+            // The odd part's inverse undoes its multiplication modulo 2^width; the shift drops
+            // the low zero bits the divisor's factors of two leave.
+            let plan = magic::exact_division(&big(divisor), width);
+            let shifted = s.shift_right(x, plan.shift, signed, width)?;
+            let inverse = to_i128(&plan.inverse);
+            if inverse == 1 {
+                return Ok(shifted);
+            }
+            if inverse == (1i128 << width) - 1 {
+                return s.negate(shifted);
+            }
+            return s.multiply_constant(shifted, inverse);
+        }
+
+        if signed {
+            if divisor == 1 {
+                finish!(x);
+            }
+            if divisor == -1 {
+                let negated = s.negate(x)?;
+                finish!(negated);
+            }
+            let magnitude = divisor.abs();
+            if magnitude.count_ones() == 1 {
+                let k = magnitude.trailing_zeros();
+                // Add 2^k - 1 to a negative dividend so the shift rounds towards zero.
+                let biased = if k == 1 {
+                    let bias = s.shift_right(x, width - 1, false, width)?;
+                    s.add(x, bias)?
+                } else if k >= 32 {
+                    let sign = s.shift_right(x, width - 1, true, width)?;
+                    let bias = s.shift_right(sign, width - k, false, width)?;
+                    s.add(x, bias)?
+                } else {
+                    let lea = if wide { LEA64r } else { LEA64_32r };
+                    let address = crate::x86::builder::Address::base(x, i64::try_from(magnitude - 1).expect("small"));
+                    let plus_bias = s.selector.build(MachineBuilder::new(lea, block).address("src", address))?.result("dst");
+                    let test = if wide { TEST64rr } else { TEST32rr };
+                    let flags = s
+                        .selector
+                        .build(MachineBuilder::new(test, block).reg("src1", x).reg("src2", x))?
+                        .result("eflags");
+                    s.cmov(width, crate::x86::operands::CondCode::SIGN, flags, x, plus_bias)?
+                };
+                if remainder {
+                    let masked = s.and_constant(biased, -magnitude)?;
+                    return s.sub(x, masked);
+                }
+                let quotient = s.shift_right(biased, k, true, width)?;
+                return if divisor < 0 { s.negate(quotient) } else { Ok(quotient) };
+            }
+            if bits <= 16 {
+                // The magic number of the value's own width: the product of a sign-extended
+                // value of at most 16 bits with it fits a 32-bit `imul`.
+                let plan = magic::signed_division(&big(divisor), bits);
+                let magic_value = to_i128(&plan.magic);
+                let fix_up = (divisor > 0 && magic_value < 0) || (divisor < 0 && magic_value > 0);
+                let product = s.binary(IMUL32rri, x, None, Some(magic_value & 0xFFFF_FFFF))?;
+                let (t, sign);
+                if fix_up {
+                    let high = s.shift_right(product, bits, true, 32)?;
+                    let corrected = if divisor > 0 { s.add(high, x)? } else { s.sub(high, x)? };
+                    sign = s.shift_right(corrected, 31, false, 32)?;
+                    t = s.shift_right(corrected, plan.shift, true, 32)?;
+                } else {
+                    sign = s.shift_right(product, 31, false, 32)?;
+                    t = s.shift_right(product, bits + plan.shift, true, 32)?;
+                }
+                let sum = s.add(t, sign)?;
+                finish!(sum);
+            }
+            let plan = magic::signed_division(&big(divisor), width);
+            let magic_value = to_i128(&plan.magic);
+            let fix_up = (divisor > 0 && magic_value < 0) || (divisor < 0 && magic_value > 0);
+            let (t, sign);
+            if wide {
+                let mut high = s.high_multiply(x, magic_value, true)?;
+                if fix_up {
+                    high = if divisor > 0 { s.add(high, x)? } else { s.sub(high, x)? };
+                }
+                sign = s.shift_right(high, 63, false, 64)?;
+                t = s.shift_right(high, plan.shift, true, 64)?;
+            } else {
+                let extended = s.extend_to_64(x, true)?;
+                let product = s.binary(IMUL64rri32, extended, None, Some(magic_value))?;
+                if fix_up {
+                    let high = s.shift_right(product, 32, true, 64)?;
+                    let corrected = if divisor > 0 { s.add(high, x)? } else { s.sub(high, x)? };
+                    sign = s.shift_right(corrected, 31, false, 32)?;
+                    t = s.shift_right(corrected, plan.shift, true, 32)?;
+                } else {
+                    // Bit 63 of the 64-bit product is the sign of its high half.
+                    sign = s.shift_right(product, 63, false, 64)?;
+                    t = s.shift_right(product, 32 + plan.shift, true, 64)?;
+                }
+            }
+            let sum = s.add(t, sign)?;
+            finish!(sum);
+        }
+
+        if divisor == 1 {
+            finish!(x);
+        }
+        if divisor.count_ones() == 1 {
+            let k = divisor.trailing_zeros();
+            if remainder {
+                return s.and_constant(x, divisor - 1);
+            }
+            return s.shift_right(x, k, false, width);
+        }
+        if let Some(largest) = largest
+            && largest < (1u128 << width) - 1
+        {
+            let bounded = magic::bounded_unsigned_division(&big(divisor), &BigInt::from(largest));
+            let bounded_magic = to_i128(&bounded.magic);
+            if bounded_magic < 1i128 << 31 && BigInt::from(largest) * &bounded.magic < (BigInt::from(1) << 64) {
+                let operand = if wide { x } else { s.extend_to_64(x, false)? };
+                let product = s.binary(IMUL64rri32, operand, None, Some(bounded_magic))?;
+                let shifted = s.shift_right(product, bounded.shift, false, 64)?;
+                finish!(shifted);
+            }
+        }
+        let plan = magic::unsigned_division(&big(divisor), width, largest.map(BigInt::from).as_ref());
+        let plan_magic = to_i128(&plan.magic);
+        if wide {
+            let mut operand = s.shift_right(x, plan.pre_shift, false, 64)?;
+            if plan.increment {
+                // x + 1, saturating at the top: the carry of the add taken back by the sbb.
+                let add = s.selector.build(MachineBuilder::new(ADD64ri32, block).imm("src2", 1).reg("src1", x))?;
+                let sbb = s.selector.build(
+                    MachineBuilder::new(SBB64ri32, block)
+                        .imm("src2", 0)
+                        .reg("eflags", add.result("eflags"))
+                        .reg("src1", add.result("dst")),
+                )?;
+                operand = sbb.result("dst");
+            }
+            let high = s.high_multiply(operand, plan_magic, false)?;
+            let shifted = s.shift_right(high, plan.shift, false, 64)?;
+            finish!(shifted);
+        }
+        // A 32-bit shift zero-extends its result as any 32-bit write does.
+        let mut operand = if plan.pre_shift != 0 {
+            s.shift_right(x, plan.pre_shift, false, 32)?
+        } else {
+            s.extend_to_64(x, false)?
+        };
+        if plan.increment {
+            // No overflow: a 32-bit dividend plus one still fits 64 bits.
+            let address = crate::x86::builder::Address::base(operand, 1);
+            operand = s.selector.build(MachineBuilder::new(LEA64r, block).address("src", address))?.result("dst");
+        }
+        let product = if plan_magic < 1i128 << 31 {
+            s.binary(IMUL64rri32, operand, None, Some(plan_magic))?
+        } else {
+            s.with_constant(IMUL64rr, operand, plan_magic)?
+        };
+        let shifted = s.shift_right(product, 32 + plan.shift, false, 64)?;
+        finish!(shifted);
+    }
+
     /// An operand as an input: waiting for its selection unless it is selected already.
     fn input_of(&self, value: ValueId) -> Input {
         if self.is_selected(value) { Input::Now(value) } else { Input::Later(value) }
@@ -209,7 +546,34 @@ impl Selector<'_> {
         if let Some(constant) = self.immediate_simple(rhs)
             && constant & ((1i128 << bits) - 1) != 0
         {
-            return Err("division by a constant is not selected yet".into());
+            let mask = (1i128 << bits) - 1;
+            let mut divisor = constant & mask;
+            if signed && divisor >> (bits - 1) != 0 {
+                divisor -= 1i128 << bits;
+            }
+            let dividend = self.divrem_operand(block, lhs, bits, signed)?;
+            let dividend = if self.is_selected(dividend) {
+                dividend
+            } else {
+                self.select_value_now(dividend)?.ok_or("cannot select the dividend")?
+            };
+            let demanded = crate::isel::demanded_bits::demanded_low_bits(
+                self.cx,
+                result_value,
+                crate::isel::demanded_bits::DEMAND_DEPTH,
+            );
+            let largest = if signed {
+                None
+            } else {
+                Some(crate::isel::mir_bounds::unsigned_upper_bound(self.cx, lhs).min(mask as u128))
+            };
+            let exact = matches!(matchers::generic(self.cx, instruction), GenericProps::BinOp(b)
+                if b.flags.contains(crate::mir::generic::Flags::keyword_bit("exact").expect("exact")));
+            let value = self.divide_by_constant(block, dividend, bits, divisor, signed, remainder, largest, Some(demanded), exact)?;
+            // Nothing traps any more: the division leaves the state as it was.
+            let state = self.builtin_state(instruction)?;
+            self.map_value(result_value, value);
+            return Ok((state, value));
         }
         let mut fast32 = false;
         if bits == 64 && !signed && unsigned_upper_bound(self.cx, rhs) < 1u128 << 32 {
