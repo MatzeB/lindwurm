@@ -57,17 +57,18 @@ impl Selector<'_> {
     }
 
     pub(super) fn select_call_state(&mut self, call: OperationId) -> Result<Selected> {
-        Ok(self.call(call)?.0)
+        Ok(self.call(call, false)?.0)
     }
 
     pub(super) fn select_call_value(&mut self, call: OperationId) -> Result<Selected> {
-        match self.call(call)?.1 {
+        match self.call(call, false)?.1 {
             Some(value) => Ok(Selected::Value(value)),
             None => Err("a call without a value was asked for one".into()),
         }
     }
 
-    fn call(&mut self, call: OperationId) -> Result<(Selected, Option<ValueId>)> {
+    /// A call, or with `tail` the jump a call in tail position becomes.
+    pub(super) fn call(&mut self, call: OperationId, tail: bool) -> Result<(Selected, Option<ValueId>)> {
         if self.cx.opcode(call) != GenericOp::Call.id() {
             return Err("this kind of call is not selected yet".into());
         }
@@ -136,14 +137,20 @@ impl Selector<'_> {
                     relocation: Relocation::GotPcRel,
                     target: AddressTarget::Symbol(name.to_string()),
                 };
-                builder = MachineBuilder::new(CALL64m, block)
-                    .clobbers(clobbers)
-                    .state(Input::Later(state_input))
-                    .address("dst", Address::constant(address));
+                builder = if tail {
+                    MachineBuilder::new(TAILJMPm64, block)
+                } else {
+                    MachineBuilder::new(CALL64m, block).clobbers(clobbers)
+                };
+                builder = builder.state(Input::Later(state_input)).address("dst", Address::constant(address));
             } else {
                 let relocation = if self.symbol_dso_local(name) { Relocation::RipRel } else { Relocation::Plt };
                 let address = ConstantAddress { offset: 0, relocation, target: AddressTarget::Symbol(name.to_string()) };
-                builder = MachineBuilder::new(CALL64pcrel32, block).symbol("dst", address).clobbers(clobbers);
+                builder = if tail {
+                    MachineBuilder::new(TAILJMPd64, block).symbol("dst", address)
+                } else {
+                    MachineBuilder::new(CALL64pcrel32, block).symbol("dst", address).clobbers(clobbers)
+                };
                 builder = builder.state(Input::Later(state_input));
             }
         } else if let Some((_, address)) = memory_target.as_ref() {
@@ -166,8 +173,8 @@ impl Selector<'_> {
             builder = builder.extra_operand(constraint, input);
         }
         // Calls need the aligned body stack even without explicit stack arguments.
-        let frame = self.frame_setup();
-        builder = builder.extra_operand(Type::State, Input::Now(frame));
+        // (The frame setup is made after the call's state input, as Python does.)
+        builder = builder.extra_operand(Type::State, Input::Empty);
         if let Some(name) = convention.return_values.first() {
             let register = Register::by_text_name(name).ok_or_else(|| format!("unknown register {name}"))?;
             let source_result = matchers::result_value(self.cx, call);
@@ -180,6 +187,8 @@ impl Selector<'_> {
             builder = builder.extra_result("return", constraint);
         }
         let built = self.build(builder)?;
+        let frame = self.frame_setup();
+        self.cx.set_operand(built.empty[0], Some(frame));
         let state = Selected::Value(built.state().expect("a call's state"));
         if let Some((load, _)) = memory_target {
             self.map_state(load, state);

@@ -118,3 +118,9 @@ Update (1583 exact, 0 differing): division and remainder, including by constants
 `isel/magic_division.rs`, `isel/mir_bounds.rs`), are in. Still open among the scalar rules: `mul`
 (87), `select` (169), `bswap`, the BMI idioms (66+), and the fast 32-bit divide of a 64-bit value
 (`I_DIV64r_FAST32`, an opcode outside the generated table).
+
+Update (2310 exact, 0 differing): `mul`, integer `select`, calls with register arguments (direct, through a register, through memory, through the GOT; `calls.rs`) and tail jumps (`control.rs`
+`match_tail_call`) are in. Open, by count: vector and fp80 stores (2193), functions and calls whose
+calling convention the Rust ABI planning does not cover (409 + 114: aggregates, stack arguments,
+variadics, sret), intrinsics (`g.builtin_call`, 319), `extract_element` and the other vector rules
+(295), `extract_integer` and wide integers (269), `bitcast` (126).
