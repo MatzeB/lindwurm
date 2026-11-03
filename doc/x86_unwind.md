@@ -9,12 +9,10 @@ each landing pad catches. On ELF both are DWARF call frame information in
 `.eh_frame`, written by the assembler from `.cfi_*` directives, and a
 language-specific data area (LSDA) in `.gcc_except_table`.
 
-The backend emits none of this yet. The unwinder finds no frame description
-for any function we compile and calls `std::terminate`, which is why
-`Shootout-C++/EH/except` fails while llc passes it: its `blowup()` calls
-`__cxa_throw` and is a frame the exception must pass. This document is the
-design, and its plan, for emitting it. ELF comes first; Mach-O as far as it
-is cheap.
+The backend derives the frame rows from final allocated MIR and emits
+exception tables for functions with landing pads. This document describes
+that model, LLVM's corresponding rules, the ELF and Mach-O encodings, and
+the remaining work.
 
 ## What LLVM does
 
@@ -346,6 +344,15 @@ and `.cfi_endproc` after its last instruction for a function with tables,
 and the directives `cfi_rows()` gives at the top of each block and after
 each instruction. The assembler builds the CIE and FDEs; no `.cfi_sections`
 is needed.
+
+A sibling jump leaves after its epilogue has restored the stack and saved
+registers. The rows at a direct or indirect tail jump therefore describe
+the caller's restored state. A throwing tail callee returns to the original
+caller's return address; the removed wrapper needs no LSDA call-site entry
+for its jump. An invoke still has a call-site entry and its exceptional
+edge, so it cannot use this exit shape. `indirect_tail_unwind.ll` checks
+exception propagation and a saved register across an indirect sibling jump
+whose wrapper restores a frame before leaving.
 
 ## The LSDA
 

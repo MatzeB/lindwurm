@@ -286,6 +286,8 @@ vectors of 32 bytes on the stack (a 32-byte aligned outgoing area), and AVX
 without AVX2, whose graphs vector legalization does not give YMM pieces.
 `_isel_va_arg()` retrieves scalar integer/pointer/float/double/fp80 values;
 `_setup_function_arguments()` does not prune saves or guard XMM saves with AL.
+General `musttail` stack forwarding also needs lowering or a clear rejection;
+it must not silently fall back to an ordinary call outside the supported subset.
 Regressions: `test/x86/calls/aggregate_arguments_asm.mi`,
 `memory_arguments_asm.mi`, `tailcall_asm.mi`, and the rejection cases in
 `test/unit/test_x86_calling_convention.py` and `test_isel_varargs.py`.
@@ -1929,9 +1931,35 @@ Do not label its RBP-relative heap accesses as frame spills.
 | Workload / function | Extra instructions | Gap | Lead and scope |
 |---|---:|---:|---|
 | miniFE `generate_matrix_structure<CSRMatrix<double,int,int>>` — implemented | +82,168,760 | +167.1% | The original gap is addressed by keeping supported compare/select mask groups packed before vector legalization. See doc/benchmark_log.md, "keep miniFE bounds mask chains packed". Scalar boolean splats, full-lane mask materialization and blend matching remain narrower follow-ups; reduce those before changing policy. |
-| lambda `var_node::reduce_vars` | +140,073,444 | +150.0% | An explicit indirect tail call becomes PUSH/CALL/POP/RET; llc uses a memory-indirect JMP. `_match_tail_call` rejects non-global callees. Extend the existing register-argument tail eligibility safely, small/medium. |
+| lambda `var_node::reduce_vars` — implemented | +140,073,444 | +150.0% | Indirect sibling jumps now use epilogue-safe target/address registers with the existing register-argument eligibility rules. See doc/benchmark_log.md, "indirect sibling jumps in lambda". |
 | hexxagon `BitBoard64::co` | +40,544,952 | +133.3% | Two adjacent complemented 32-bit loads are shifted/combined; llc loads and complements one 64-bit word. Adjacent-load/bitwise-pack combine, small/medium. No game-derived source is committed. |
 | VersaBench/dbms `penalty` | +34,548,384 | +88.9% | Each 32-byte byval copy uses four scalar load/store pairs; llc uses one YMM load/store pair. Byval copy chunk width and a scalar temporary spill, small/medium. |
+
+### Lambda follow-ups after indirect sibling calls
+
+The per-function audit is in doc/benchmark_log.md, "indirect sibling jumps
+in lambda", with paired assembly and hot-instruction rows in
+`~/bench_reports_keep/codex2_lambda/`. The remaining opportunities are
+separate from indirect sibling eligibility:
+
+- **`lam_node::reduce`: placement and call residency.** The hot path
+  reconstructs its stack environment address before calls that clobber the
+  register and reloads the object root from the stack; llc retains the root
+  in a saved register and computes the frame address later. Reduce eager
+  address/zero materialization and rematerialization before changing policy.
+  Its frame-local environment must remain alive across child calls. Medium.
+- **`lam_node::operator==`: null predicates and roots.** SETE values and
+  repeated pointer tests implement the both-null case where llc uses a
+  pointer OR on the null branch. Separate that boolean/CFG idiom from the
+  objects' saved-register-versus-stack residency. Medium.
+- **Clones and deleting destructors: object roots across calls.** Their
+  required post-call work remains; isolate root spill/reload and join homes
+  before an allocator change. Lower payoff, medium.
+- **Void print wrappers discarding integer results.** `var_node::print`
+  retains CALL/RET around printf where llc jumps. Permit discarded integer
+  ABI returns only with proper exit-edge results and sret checks; unused
+  x87 returns must still be popped. This also affects ordinary direct calls
+  and needs a separate guard/validation scope. Small/medium.
 
 ### Spill-placement guard follow-up
 

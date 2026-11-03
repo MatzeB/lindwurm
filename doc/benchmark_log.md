@@ -45,6 +45,173 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-03: indirect sibling jumps in lambda
+
+`codex_2_lambda`: baseline `1e16d524`, fix `4d93db46`, measured tree
+`434e1049`; handwritten reproducer `0eea9d3d`. The later fixture refinement
+`9d7c52b2` changes no compiler code. Pinned LLVM 23.1.0, common
+`-O3 -march=native` raptorlake AVX2 IR, `llc -O3`, laptop only. Default
+DynamoRIO, one offset, `-e ''`: no timings, cycles or remote runs. Only
+lambda, Bullet and consumer-jpeg ran, not a default set or external suite.
+All nine native reference checks and profiles passed. Compiler identities:
+
+- base: `f3760e5111eb47384cf70937973d91c5400f4db8ee8d202ac77ce5f650010512`;
+- new: `b38805dd454a5516e99cfb205bb8baf649920de59e160eef68f14b298d67951a`;
+
+**Cause and safe extension.** `var_node::reduce_vars` forwards its result
+from an explicit virtual tail call. `_match_tail_call()` rejected every
+non-global callee, and the register tail-jump form was unsupported. That
+made PUSH/CALL/POP/RET around the target lookup where llc jumps directly.
+The new selection admits matching supported calling conventions with
+register-only arguments, preserving the existing result, alloca, byval-like,
+sret and variadic-caller checks. The actual ABI plan also rules out outgoing
+stack arguments. An incoming stack argument holding the target is fine:
+its value is loaded before frame teardown. No caller stack-slot reuse is
+implemented, even when the incoming area would be large enough.
+
+LLVM's `GR64_TC` class supplies caller-saved target registers; RSP/RIP are
+reserved by allocation. Memory tail targets use that same class for base
+and index. Explicit class-transition copies cover fixed RBX values and
+coalesce where possible. This prevents the epilogue from overwriting the
+callee address while restoring saved registers. Variadic targets stay in a
+register because AL occupies a possible target register; a complex memory
+address could otherwise need more scratch registers than remain. No private
+spill-to-tail-memory fold is added. Normal load-fold ordering still applies.
+The existing exit edge supplies callee-save restoration and frame teardown;
+CFI at the jump describes the restored caller state. Invokes keep their
+exceptional edges. Call-rewrite/return-duplication phase order is unchanged.
+This is no register-allocation policy change.
+
+**Executed instructions, executable only.** Alignment no-ops are included
+and agree between base and new for every workload. Shared libraries are
+excluded from these rows; `affected.json` retains the harness's all-module
+`Ir` values too. Percentages in the change column use base.
+
+| Scope | base | new | llc | new − base | Change |
+|---|---:|---:|---:|---:|---:|
+| lambda | 13,718,742,732 | 13,578,667,199 | 15,136,788,442 | -140,075,533 | -1.021% |
+| Bullet | 15,415,616,647 | 15,411,834,878 | 14,772,160,945 | -3,781,769 | -0.025% |
+| consumer-jpeg | 14,817,203 | 14,817,203 | 14,212,532 | +0 | +0.000% |
+| `var_node::reduce_vars` | 233,455,740 | 93,382,296 | 93,382,296 | -140,073,444 | -60.00% |
+
+The target now matches llc exactly, closing its original +150.0% gap:
+
+```asm
+# old                         # new and llc
+pushq %rax                    movq (%rdi), %rax
+movq (%rdi), %rax              jmpq *104(%rax)
+callq *104(%rax)
+popq %rcx
+retq
+```
+
+The target executes 46,691,148 times. Its PUSH, POP and RET disappear and
+its indirect CALL becomes an indirect JMP; the callee still returns through
+the original caller. Six other executed lambda symbols also improve from
+sibling calls. No measured function gets longer in any of the three
+workloads. Consumer-jpeg's changed error/finish callbacks are not exercised
+by its normal input: its identical counts do not provide error-path runtime
+coverage. The handwritten callback/ordering probes cover those shapes.
+7zip's affected guard units compile and pass allocation checking, but its
+host-dependent, elapsed-time-calibrated benchmark mode is unsuitable for
+this count-only run and was not executed.
+
+**Static emitted code, without padding.** This table counts the functions
+we compile, excluding linked startup/library code:
+
+| Scope | base instructions / bytes | new instructions / bytes | llc instructions / bytes |
+|---|---:|---:|---:|
+| lambda | 8,109 / 30,146 | 8,086 / 30,123 | 7,061 / 23,703 |
+| Bullet | 176,990 / 848,924 | 176,773 / 848,670 | 165,738 / 757,607 |
+| consumer-jpeg | 47,763 / 200,678 | 47,724 / 200,641 | 43,116 / 177,439 |
+| `var_node::reduce_vars` | 5 / 9 | 2 / 6 | 2 / 6 |
+
+**Remaining lambda gaps.** The whole executable now uses 10.29% fewer
+instructions than llc. All sixteen positive per-symbol gaps are below;
+percentages use that symbol's llc instructions. The complete per-function,
+class and opcode comparisons are archived, including wins and absent/alias
+symbols. These gaps already existed; this change introduces none.
+
+| Function | new | llc | Extra | Gap |
+|---|---:|---:|---:|---:|
+| `lam_node::reduce` | 82,641,480 | 80,322,869 | +2,318,611 | +2.89% |
+| `lam_node::operator==` | 956,251 | 930,808 | +25,443 | +2.73% |
+| `arg_node::clone` | 261,415 | 239,008 | +22,407 | +9.38% |
+| `app_node::clone` | 315,090 | 294,084 | +21,006 | +7.14% |
+| `arg_node deleting destructor` | 129,115 | 113,925 | +15,190 | +13.33% |
+| `lam_node deleting destructor` | 150,952 | 135,766 | +15,186 | +11.19% |
+| `app_node deleting destructor` | 141,290 | 126,980 | +14,310 | +11.27% |
+| `app_node::print` | 77,730 | 69,469 | +8,261 | +11.89% |
+| `lam_node::clone` | 313,698 | 306,229 | +7,469 | +2.44% |
+| `app_node::reduce` | 92,826,862 | 92,823,065 | +3,797 | +0.00% |
+| `app_node::extract_defs` | 39,272 | 36,832 | +2,440 | +6.62% |
+| `var_node::print` | 8,211 | 6,762 | +1,449 | +21.43% |
+| `main` | 2,100 | 1,901 | +199 | +10.47% |
+| `lam_node::print` | 26,362 | 26,313 | +49 | +0.19% |
+| `token_stream constructor` | 8 | 5 | +3 | +60.00% |
+| `token_stream destructor` | 12 | 10 | +2 | +20.00% |
+
+- `lam_node::reduce` accounts for 94.4% of the remaining positive gaps.
+  Both versions execute 5,407,026 indirect calls. Ours repeatedly reloads
+  the object from `8(%rsp)` and constructs the local frame address with
+  `lea 40(%rsp),%rsi` before calls that clobber it; llc retains the object
+  in R13 and constructs the local address later. Ours has +1,543,181 LEAs
+  and +1,544,185 zeroing instructions, and trades llc's saved-register
+  pushes/pops for more explicit stack traffic. This needs a reduced
+  placement/rematerialization and call-residency case, not another tail-call
+  eligibility exception: its frame-local environment must stay alive.
+- `lam_node::operator==` materializes null booleans with SETE and repeats
+  pointer tests; llc uses a pointer OR on the null branch. It also keeps
+  the two objects across calls in saved registers rather than reloading
+  stack roots. The boolean/CFG idiom and residency are separate follow-ups.
+- Clone methods and deleting destructors have post-call object work and
+  extra stack-root reloads; llc retains roots in RBX/R14/R15. Their required
+  work cannot be bypassed by a sibling jump. Broader allocator changes need
+  their own ledger; none is made here.
+- The small `var_node::print` gap includes a different tail rule: a void
+  wrapper discards printf's integer result. Our eligibility requires result
+  forwarding or a void callee, while llc may discard an integer ABI result.
+  A future extension must distinguish discarded x87 returns (which need
+  popping) and sret return requirements. That would widen ordinary direct
+  call eligibility too, so it is left as a separate validation scope.
+  The other small print/startup/parser gaps are listed but not reduced here.
+
+Largest existing lambda wins remain `var_node::reduce` (-565,434,401,
+-33.33%), `var_node::reduce_number` (-518,315,338, -32.35%) and
+`var_node::bind` (-188,078,043, -4.78%). They are unchanged by this fix;
+this entry does not assign their causes to sibling calls.
+
+**Validation and boundaries.** The exact checker covers virtual/register
+calls, six shuffled register arguments, an incoming stack target, outgoing
+stack arguments left as calls, fixed-RBX targets and addresses across a
+helper, aliasing stores, volatile loads, shared returns, implicit/tail/
+notail/musttail markers and disabled tail optimization. It checks values
+and callee frame depth. A matching variadic callee covers AL/target pressure.
+An exception thrown by the target is caught by the original caller while a
+saved-register sentinel survives. LLVM's verifier accepts all three inputs.
+General musttail stack forwarding remains a pre-existing unsupported area.
+
+The cached guard has 151/160 byte-identical assembly files; its nine changed
+files contain twelve intended sibling-call functions in 7zip, Bullet and
+consumer-jpeg, all listed in `guard-differences.json`. All 160 candidate
+files pass allocation checking. In the fresh workload builds, 55/179 units
+change (lambda 1, Bullet 34, consumer-jpeg 20), containing 133 assembly
+symbols including constructor/destructor aliases. Every changed unit passes
+`--check-regalloc`, with assembly identical to the measured candidate.
+`affected-assembly.json` lists every changed symbol. No other assembly
+change is observed. No new counts regression appears in the measured scope.
+
+Lint and the full suite pass: 9,560 passed, 567 skipped. Ordinary indirect
+call fixtures now say notail; the state/address assertions also cover tail
+jumps. Their existing CALL goldens stay unchanged. The first full run's five
+ordinary-CALL expectation failures are retained alongside the corrected
+full runs. No Doom/Quake input, AVX-512 or remote execution was used.
+
+Evidence: `~/bench_reports_keep/codex2_lambda/`, including shared IR,
+base/new/llc assemblies and raw profiles, instruction rows, all lambda gaps,
+exact runtime probes, compiler identities, guard diffs and commands. The
+fresh temporary state is removed after the verified archive is complete.
+
 ## 2026-11-03: keep miniFE bounds mask chains packed
 
 `codex_2_minife`: baseline `76454f85`, measured fix `4efc7653`,
