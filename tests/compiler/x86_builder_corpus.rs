@@ -102,7 +102,7 @@ fn rebuild(module: &mut Module, op: OperationId, opcode: Opcode) -> Result<Opera
             Item::Imm(name, PropValue::Int(n)) => builder.imm(&name, n),
             Item::Imm(name, PropValue::Address(a)) => builder.symbol(&name, a),
             Item::Imm(name, PropValue::Cond(c)) => builder.cond(&name, c),
-            Item::Imm(..) => unreachable!(),
+            Item::Imm(name, value) => builder.value(&name, value),
         };
     }
     builder.build(&mut module.context).map(|built| built.op)

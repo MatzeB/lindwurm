@@ -3,22 +3,19 @@
 //! point of parse, verify and print.
 //!
 //! Not yet supported, and skipped by name: the opcodes outside the generated instruction table
-//! (`TRAP_KEEP`, `LIFETIME_START/END`, `INLINEASM`, `X87_LOAD80`, `SETCC32r`, ...) and the
-//! function-level exception table (`type_infos`).
+//! (`X87_LOAD80`, `SETCC32r`, ...).
 use llparse::mir;
 
 const UNSUPPORTED: &[&str] = &[
     "unknown x86 operation 'TRAP_KEEP'",
     "unknown x86 operation 'LIFETIME_START'",
     "unknown x86 operation 'LIFETIME_END'",
-    "unknown x86 operation 'INLINEASM'",
     "unknown x86 operation 'X87_LOAD80'",
     "unknown x86 operation 'SETCC32r'",
-    "expected '^'", // `type_infos [...]`
     // `TRAP_KEEP [6: stack]`: the folded operands the allocator records are not modeled.
     "expected 'probabilities=(...)' after the properties",
 ];
-const SKIPPED: usize = 7;
+const SKIPPED: usize = 5;
 
 #[test]
 fn canonical_x86_corpus_round_trips() {
