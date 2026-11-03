@@ -654,6 +654,42 @@ No eviction-distance estimate or new register assignment is needed; the
 hook receives no dying inputs and conservatively protects assigned registers
 so it cannot turn a non-destructive operation into a destructive one.
 
+## Reading a constant from memory
+
+A rematerializable value is recreated, never reloaded, so the fold above
+does not apply to it: an evicted constant came back as its own load in
+front of the reader, `movups .Lconst(%rip), %xmm0` and `paddd %xmm0,
+%xmm1`, where the reader can read the constant pool itself. LLVM's spiller
+tries that first (`InlineSpiller::reMaterializeFor()` folds the load it
+would rematerialize). Two places do it here, both through the target's
+`fold_constant` hook, which builds the memory form reading what the
+definition reads; x86 accepts loads of a whole constant pool entry, and
+memory forms that read exactly the entry's width.
+
+- **After allocation** (`_fold_allocated_constants()`), once dead code is
+  gone, a rematerializable value with one untied reader in its block becomes
+  that reader's memory operand. Deciding this while allocating went wrong
+  where a successor wanted the constant in a register: each arm before a
+  join folded its read, and every edge into the join recreated the constant
+  instead (almabench's `planetpv`). Afterwards a recreation that also feeds
+  an edge or another read has more than one use and stays. The contents of
+  the pool never change, so the reader need not follow the definition at
+  once, unlike a stack restore. This covers the copies the allocator makes
+  in loops with calls, which clobber every XMM register.
+- **Before allocation**, `carry_loop_invariants()` fills a loop's room with
+  the invariants it reads most. A rematerializable one left out was live
+  through the loop anyway and recreated on its back edge in every round; its
+  reads in the loop now take their memory forms instead, so it leaves the
+  loop, as LLVM's MachineLICM leaves a folded constant in a loop whose
+  pressure is too high to hoist it. With `--no-carry-loop-invariants` this
+  does not happen either.
+
+Reads the target cannot fold keep the constant, and where it stays in a
+register for the loop nothing changes: hoisting still saves the read in
+every round where there is room for it. `--check-regalloc` takes the pool
+read for the constant through `ValueFlowHooks.constant_read`
+(doc/regalloc_check.md).
+
 ## Recomputing instead of copying
 
 A rematerializable value is executed again rather than reloaded, and where

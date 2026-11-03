@@ -81,8 +81,7 @@ func @pool_calls {
 // 	.p2align	4
 // .LBB0_1:
 // 	vmovups	16(%rsp), %xmm0
-// 	vmovsd	.Lconst.pool_calls.f64.3ff0000000000000(%rip), %xmm2
-// 	vaddsd	%xmm2, %xmm0, %xmm0
+// 	vaddsd	.Lconst.pool_calls.f64.3ff0000000000000(%rip), %xmm0, %xmm0
 // 	vmovups	%xmm1, (%rsp)
 // 	vmovups	32(%rsp), %xmm2
 // .LBB0_2:
@@ -515,8 +514,7 @@ func @pool_sse {
 // 	.p2align	4
 // .LBB6_1:
 // 	movups	16(%rsp), %xmm0
-// 	movsd	.Lconst.pool_sse.f64.3ff0000000000000(%rip), %xmm2
-// 	addsd	%xmm2, %xmm0
+// 	addsd	.Lconst.pool_sse.f64.3ff0000000000000(%rip), %xmm0
 // 	movups	%xmm1, (%rsp)
 // 	movups	32(%rsp), %xmm3
 // .LBB6_2:

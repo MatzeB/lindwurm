@@ -112,6 +112,7 @@ def carry_loop_invariants(
     stand_in: Callable[[Value, RegisterClass], RegisterClassResult],
     rematerializable: Callable[[Value], bool],
     rematerialize: Callable[[Operation, Value], Value],
+    fold_constant: Callable[[Operation, int, Value], object | None] | None = None,
 ) -> tuple[dict[Value, CarriedValue], bool]:
     """Split chosen invariants at their loop headers. Return the new header
     arguments, and whether the function changed at all.
@@ -132,6 +133,11 @@ def carry_loop_invariants(
     definition at the end of the block that enters the loop instead, and the
     loop reads the clone. The clone can be rebuilt as well, and the original
     stays for the reads outside the loop, where dropping it costs nothing.
+
+    With `fold_constant`, a rematerializable candidate the room leaves out
+    has its reads in the loop take their memory form instead, where the
+    target has one (as `RegAllocContext.fold_constant`): kept in a register
+    it would be rebuilt on every round anyway.
     """
     banks = pressure.banks
     liveness = compute_liveness(set(), function)
@@ -152,6 +158,7 @@ def carry_loop_invariants(
         )
     }
     chosen: list[tuple[Loop[Block], Value]] = []
+    left_out: list[tuple[Loop[Block], Value]] = []
     carried_in: dict[Loop[Block], set[Value]] = {}
 
     pending = [loop_info.root]
@@ -214,9 +221,11 @@ def carry_loop_invariants(
             room = len(bank.registers) - (peak - len(through))
             room -= sum(1 for value in through if value in outer)
             for _, _, value in candidates:
-                if room <= 0:
-                    break
                 if not bank.domain(value.type):
+                    continue
+                if room <= 0:
+                    if fold_constant is not None and rematerializable(value):
+                        left_out.append((loop, value))
                     continue
                 chosen.append((loop, value))
                 carried_in[loop].add(value)
@@ -231,7 +240,30 @@ def carry_loop_invariants(
     carried: dict[Value, CarriedValue] = {}
     for value, loops in by_value.items():
         carried.update(_split(function, value, loops, register_class, stand_in))
-    return carried, bool(chosen)
+    folded = False
+    if fold_constant is not None:
+        for loop, value in left_out:
+            folded |= _fold_reads(value, _members(loop, cache), fold_constant)
+    return carried, bool(chosen) or folded
+
+
+def _fold_reads(
+    value: Value,
+    members: set[Block],
+    fold_constant: Callable[[Operation, int, Value], object | None],
+) -> bool:
+    """Read `value` from memory in each instruction of `members` that reads
+    it and has a memory form for it; whether any did."""
+    folded = False
+    for use in list(value.uses):
+        if (
+            isinstance(use, OpOperand)
+            and use.owner.block in members
+            and use.value is value
+            and fold_constant(use.owner, use.number, value) is not None
+        ):
+            folded = True
+    return folded
 
 
 def _rebuild(

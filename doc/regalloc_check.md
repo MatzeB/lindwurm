@@ -74,7 +74,12 @@ allocated function or a spill slot.
   original values. The target owns the corresponding condition changes.
   The allocator commutes a naturally commutative operation to fold a reload
   of its tied operand, and x86 folds one operand of a LEA into an `add` from
-  memory; both have their mappings.
+  memory; both have their mappings. A memory form reading a constant in
+  place of its register (doc/regalloc.md, "Reading a constant from memory")
+  maps the operand to a `ConstantRead`: it holds every original value that
+  an invariant load of the same constant defined, as
+  `ValueFlowHooks.constant_read` keys them (x86: pool symbol, offset and
+  access width).
 
 At a block entry, a location holds what every incoming edge agrees on. It
 also holds an original argument of that block if every edge carries the

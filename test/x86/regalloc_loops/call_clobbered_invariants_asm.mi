@@ -83,8 +83,7 @@ func @call_loop {
 // 	.p2align	4
 // .LBB0_2:
 // 	vmovups	(%rsp), %ymm0
-// 	vmovups	.Lconst.call_loop.v256.0000000300000003000000030000000300000003000000030000000300000003(%rip), %ymm1
-// 	vpaddd	%ymm1, %ymm0, %ymm0
+// 	vpaddd	.Lconst.call_loop.v256.0000000300000003000000030000000300000003000000030000000300000003(%rip), %ymm0, %ymm0
 // 	vmovups	%ymm0, (%r14)
 // 	testq	%r15, %r15
 // 	je	.LBB0_7

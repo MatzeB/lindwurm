@@ -46,7 +46,9 @@ from .mutate import (
     can_commute,
     classify_transfer,
     commutable_operands,
+    constant_read,
     copy_register_class,
+    fold_constant,
     fold_reload,
     folded_whole_reads,
     is_narrow,
@@ -119,6 +121,7 @@ VALUE_FLOW_HOOKS = ValueFlowHooks(
     recreated_constants,
     value_bits,
     operand_bits,
+    constant_read,
 )
 
 
@@ -356,6 +359,7 @@ def x86_allocate_registers(
         rematerialize=rematerialize,
         can_commute=can_commute,
         fold_reload=_fold_reload,
+        fold_constant=fold_constant,
         make_spill_slot=moves.make_spill_slot,
         spill=spill,
         reload=moves.reload,

@@ -109,9 +109,19 @@ class SlotRead:
     bits: int | None = None
 
 
+@dataclass(slots=True, frozen=True)
+class ConstantRead:
+    """A replacement operation reading an operand from constant memory, such
+    as the constant pool, that an invariant operation loads whole: `key` is
+    the `ValueFlowHooks.constant_read` of that load."""
+
+    key: object
+
+
 # Where a replacement operation reads an operand of the operation it replaced:
-# its own operand at that index, a spill slot, or nowhere (not a register).
-type OperandSource = int | SlotRead | None
+# its own operand at that index, a spill slot, constant memory, or nowhere
+# (not a register).
+type OperandSource = int | SlotRead | ConstantRead | None
 
 
 @dataclass(slots=True)
@@ -144,6 +154,11 @@ class ValueFlowHooks:
     operand_bits: Callable[[Operation, int], int | None] = field(
         default=lambda *_: None
     )
+    # What an invariant operation loads whole from constant memory, as a
+    # hashable key a ConstantRead names; None for anything else. A memory
+    # form may read the constant where a rematerialization of the load
+    # would have been.
+    constant_read: Callable[[Operation], object | None] = field(default=lambda _: None)
 
 
 @dataclass(slots=True, frozen=True)
@@ -186,6 +201,9 @@ class ValueFlowSnapshot:
     # called: removal invalidates them.
     removable: dict[Operation, str] = field(default_factory=dict)
     invariant_values: set[Value] = field(default_factory=set)
+    # The register results of the invariant loads from constant memory, by
+    # their ValueFlowHooks.constant_read key.
+    constant_reads: dict[object, set[Value]] = field(default_factory=dict)
     # The results of original narrow moves, by what they move, how many bits
     # and the operation's name: an inserted move of the same bits with the
     # same name computes the same, and edge moves may merge the two.
@@ -284,6 +302,11 @@ def snapshot_value_flow(
                     _Recipe(operation.name, operation.properties, results)
                 )
                 snapshot.invariant_values.update(results)
+                key = hooks.constant_read(operation)
+                if key is not None:
+                    snapshot.constant_reads.setdefault(key, set()).update(
+                        result for result in results if _is_register_value(result)
+                    )
     return snapshot
 
 
@@ -697,6 +720,8 @@ class _Checker:
         def contents(source: OperandSource) -> Contents:
             if isinstance(source, SlotRead):
                 return state.get(source.slot, _UNKNOWN)
+            if isinstance(source, ConstantRead):
+                return frozenset(self.snapshot.constant_reads.get(source.key, ()))
             if source is None or source >= len(operands):
                 return _UNKNOWN
             return state.get(operands[source].value, _UNKNOWN)
@@ -704,6 +729,8 @@ class _Checker:
         def read_bits(source: OperandSource) -> int | None:
             if isinstance(source, SlotRead):
                 return source.bits
+            if isinstance(source, ConstantRead):
+                return None
             if source is None or source >= len(operands):
                 return None
             return self.hooks.operand_bits(operation, source)
@@ -748,6 +775,12 @@ class _Checker:
             elif read is None:
                 self.errors.append(
                     f"{where} operand {index}: expected {self.name(value)}, not read"
+                )
+            elif isinstance(read, ConstantRead):
+                self.errors.append(
+                    f"{where} operand {index}: expected {self.name(value)}, "
+                    f"read from constant memory holding "
+                    f"{self.describe(contents(read))}"
                 )
             else:
                 self.mismatch(f"{where} operand {index}", value, operands[read].value)

@@ -316,6 +316,12 @@ class RegAllocContext:
         [Operation, int, StackObject, frozenset[int], frozenset[Register]],
         tuple[MIOperation, dict[int, int]] | None,
     ] = field(default=lambda *_: None)
+    # Read operand `index` of an operation from where the definition of a
+    # rematerializable value reads it, such as the constant pool: as
+    # fold_reload, None where the target has no such form.
+    fold_constant: Callable[
+        [Operation, int, Value], tuple[MIOperation, dict[int, int]] | None
+    ] = field(default=lambda *_: None)
     # Registers a non-destructive copy of this value may use; None prohibits
     # preservation. In particular, a fixed incoming register is not its class.
     copy_register_class: Callable[[Value], RegisterClass | None] = field(
@@ -4882,6 +4888,41 @@ def _fold_allocated_reloads(ctx: RegAllocContext, function: MIFunction) -> None:
         ctx.fold_reload(operation, use.number, slot, frozenset(), living_on)
 
 
+def _fold_allocated_constants(ctx: RegAllocContext, function: MIFunction) -> bool:
+    """Fold each rematerializable value that ended up with one untied reader
+    in its block into that reader, where the target can read it from memory
+    as its definition does: from the constant pool, whose contents never
+    change, so the reader need not follow the definition at once. A value
+    that also feeds an edge or another read keeps its register. Runs once
+    dead code is gone, block arguments nothing reads included; returns
+    whether anything folded (doc/regalloc.md, "Reading a constant from
+    memory")."""
+    folded = False
+    for block in function.blocks:
+        for operation in list(block.operations):
+            if len(operation.results) == 0 or operation.block is not block:
+                continue
+            for value in operation.results:
+                uses = value.uses
+                if (
+                    len(uses) == 1
+                    and isinstance(use := uses[0], OpOperand)
+                    and use.owner.block is block
+                    and _is_rematerializable(value)
+                ):
+                    break
+            else:
+                continue
+            reader = use.owner
+            constraint = operand_constraints(reader)[use.number]
+            if (
+                isinstance(constraint, RegisterClassOperand)
+                and constraint.tied_to is None
+            ):
+                folded |= ctx.fold_constant(reader, use.number, value) is not None
+    return folded
+
+
 def _coalesce_spill_slots(ctx: RegAllocContext, function: MIFunction) -> None:
     """Share slots across phi transfers only for noninterfering live ranges.
 
@@ -5392,6 +5433,7 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
             ctx.stand_in_type,
             _is_rematerializable,
             ctx.rematerialize,
+            ctx.fold_constant,
         )
         if changed:
             ctx.liveness = compute_liveness(ctx.unallocatable_modeled, function)
@@ -5457,3 +5499,5 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
     # overwrites at once (patternCompare) -- together with whatever only fed
     # them.
     remove_dead_code(function)
+    if _fold_allocated_constants(ctx, function):
+        remove_dead_code(function)

@@ -1,0 +1,406 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc --asm=body
+// Keep: pool constants read from memory where allocation would recreate
+// them, after a call (after_call, scalar_after_call) and in a loop without
+// room for them (pressure); the arms of join keep theirs in a register for
+// the join. constant_folds.ll is the input.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @tick()
+declare void @after_call(ptr, i64) #0
+declare double @scalar_after_call(ptr, i64) #0
+declare void @pressure(ptr, i64) #0
+declare void @join(ptr, ptr, ptr, i1) #0
+attributes #0 = { "target-cpu"="x86-64" }
+}
+g = import generic
+func @after_call {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [16]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 2, i32 3, i32 4>"]
+    %tick:llvm<ptr> = g.global [@tick]
+    g.br
+    > ^loop %0, %p, %1
+  ^loop(%5:state, %lsr.iv:llvm<ptr>, %i:llvm<i64>):
+    %6:state = g.call [function_type=llvm<"void ()">] %tick, %5
+    %v:llvm<<4 x i32>>, %7:state = g.load %lsr.iv, %6
+    %x:llvm<<4 x i32>> = g.mul %v, %v
+    %w:llvm<<4 x i32>> = g.add %x, %4
+    %8:state = g.store %w, %lsr.iv, %7
+    %i1:llvm<i64> = g.add %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %lsr.iv, %2
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %i1, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %c
+    > ^loop %8, %scevgep, %i1
+    > ^exit %8
+  ^exit(%9:state):
+    g.return
+    > ^abi_exit %9
+  ^abi_exit(%10:state):
+}
+// ```output
+// after_call:
+// 	.cfi_startproc
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r15, -16
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r14, -24
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r13, -32
+// 	movq	%rdi, %r15
+// 	xorl	%r14d, %r14d
+// 	movq	%rsi, %r13
+// 	.p2align	4
+// .LBB0_1:
+// 	callq	tick@PLT
+// 	movups	(%r15), %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	pmuludq	%xmm0, %xmm1
+// 	pshufd	$136, %xmm1, %xmm1
+// 	psrldq	$4, %xmm0
+// 	movaps	%xmm0, %xmm2
+// 	pmuludq	%xmm0, %xmm2
+// 	pshufd	$136, %xmm2, %xmm2
+// 	punpckldq	%xmm2, %xmm1
+// 	paddd	.Lconst.after_call.v128.00000004000000030000000200000001(%rip), %xmm1
+// 	movups	%xmm1, (%r15)
+// 	incq	%r14
+// 	addq	$16, %r15
+// 	cmpq	%r13, %r14
+// 	jb	.LBB0_1
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.after_call.v128.00000004000000030000000200000001:
+// 	.quad	8589934593
+// 	.quad	17179869187
+// ```
+func @scalar_after_call {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<double> = g.fconst [0x0p+0]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<double> = g.fconst [0x1.4p+1]
+    %5:llvm<i64> = g.iconst [3]
+    %tick:llvm<ptr> = g.global [@tick]
+    g.br
+    > ^loop %0, %2, %1
+  ^loop(%6:state, %i:llvm<i64>, %s:llvm<double>):
+    %7:state = g.call [function_type=llvm<"void ()">] %tick, %6
+    %lsr.shl:llvm<i64> = g.shl %i, %5
+    %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+    %v:llvm<double>, %8:state = g.load %scevgep, %7
+    %m:llvm<double> = g.fsub %v, %4
+    %s1:llvm<double> = g.fadd %s, %m
+    %i1:llvm<i64> = g.add %i, %3
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %i1, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %c
+    > ^loop %8, %i1, %s1
+    > ^exit %8
+  ^exit(%9:state):
+    g.return
+    > ^abi_exit %9, %s1
+  ^abi_exit(%10:state, %11:llvm<double>):
+}
+// ```output
+// scalar_after_call:
+// 	.cfi_startproc
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r15, -16
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r14, -24
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r13, -32
+// 	subq	$16, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	xorps	%xmm0, %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	xorl	%r15d, %r15d
+// 	movq	%rdi, %r14
+// 	movq	%rsi, %r13
+// 	jmp	.LBB1_2
+// 	.p2align	4
+// .LBB1_1:
+// 	movups	%xmm1, (%rsp)
+// .LBB1_2:
+// 	callq	tick@PLT
+// 	movsd	(%r14,%r15,8), %xmm0
+// 	subsd	.Lconst.scalar_after_call.f64.4004000000000000(%rip), %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	addsd	(%rsp), %xmm1
+// 	incq	%r15
+// 	cmpq	%r13, %r15
+// 	jb	.LBB1_1
+// 	movaps	%xmm1, %xmm0
+// 	addq	$16, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.scalar_after_call.f64.4004000000000000:
+// 	.quad	4612811918334230528
+// ```
+func @pressure {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [128]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<<4 x float>> = g.constant [constant="<4 x float> <float 5.000000e-01, float 2.500000e-01, float 1.250000e-01, float 6.250000e-02>"]
+    %5:llvm<<4 x float>> = g.constant [constant="<4 x float> <float 1.350000e+01, float 1.450000e+01, float 1.550000e+01, float 1.650000e+01>"]
+    %6:llvm<<4 x float>> = g.constant [constant="<4 x float> <float 9.500000e+00, float 1.050000e+01, float 1.150000e+01, float 1.250000e+01>"]
+    %7:llvm<<4 x float>> = g.constant [constant="<4 x float> <float 5.500000e+00, float 6.500000e+00, float 7.500000e+00, float 8.500000e+00>"]
+    %8:llvm<<4 x float>> = g.constant [constant="<4 x float> <float 1.500000e+00, float 2.500000e+00, float 3.500000e+00, float 4.500000e+00>"]
+    %9:llvm<<4 x float>> = g.constant [constant="<4 x float> <float 1.300000e+01, float 1.400000e+01, float 1.500000e+01, float 1.600000e+01>"]
+    %10:llvm<<4 x float>> = g.constant [constant="<4 x float> <float 9.000000e+00, float 1.000000e+01, float 1.100000e+01, float 1.200000e+01>"]
+    %11:llvm<<4 x float>> = g.constant [constant="<4 x float> <float 5.000000e+00, float 6.000000e+00, float 7.000000e+00, float 8.000000e+00>"]
+    %12:llvm<<4 x float>> = g.constant [constant="<4 x float> <float 1.000000e+00, float 2.000000e+00, float 3.000000e+00, float 4.000000e+00>"]
+    %13:llvm<i64> = g.iconst [112]
+    %14:llvm<i64> = g.iconst [96]
+    %15:llvm<i64> = g.iconst [80]
+    %16:llvm<i64> = g.iconst [64]
+    %17:llvm<i64> = g.iconst [48]
+    %18:llvm<i64> = g.iconst [32]
+    %19:llvm<i64> = g.iconst [16]
+    g.br
+    > ^loop %0, %p, %1
+  ^loop(%20:state, %lsr.iv:llvm<ptr>, %i:llvm<i64>):
+    %v0:llvm<<4 x float>>, %21:state = g.load %lsr.iv, %20
+    %scevgep7:llvm<ptr> = g.ptr_add %lsr.iv, %19
+    %v1:llvm<<4 x float>>, %22:state = g.load %scevgep7, %20
+    %scevgep6:llvm<ptr> = g.ptr_add %lsr.iv, %18
+    %v2:llvm<<4 x float>>, %23:state = g.load %scevgep6, %20
+    %scevgep5:llvm<ptr> = g.ptr_add %lsr.iv, %17
+    %v3:llvm<<4 x float>>, %24:state = g.load %scevgep5, %20
+    %scevgep4:llvm<ptr> = g.ptr_add %lsr.iv, %16
+    %v4:llvm<<4 x float>>, %25:state = g.load %scevgep4, %20
+    %scevgep3:llvm<ptr> = g.ptr_add %lsr.iv, %15
+    %v5:llvm<<4 x float>>, %26:state = g.load %scevgep3, %20
+    %scevgep2:llvm<ptr> = g.ptr_add %lsr.iv, %14
+    %v6:llvm<<4 x float>>, %27:state = g.load %scevgep2, %20
+    %scevgep1:llvm<ptr> = g.ptr_add %lsr.iv, %13
+    %v7:llvm<<4 x float>>, %28:state = g.load %scevgep1, %20
+    %m0:llvm<<4 x float>> = g.fmul %v0, %v1
+    %m1:llvm<<4 x float>> = g.fmul %v2, %v3
+    %m2:llvm<<4 x float>> = g.fmul %v4, %v5
+    %m3:llvm<<4 x float>> = g.fmul %v6, %v7
+    %b0:llvm<<4 x float>> = g.fadd %m0, %12
+    %b1:llvm<<4 x float>> = g.fadd %m1, %11
+    %b2:llvm<<4 x float>> = g.fadd %m2, %10
+    %b3:llvm<<4 x float>> = g.fadd %m3, %9
+    %c0:llvm<<4 x float>> = g.fmul %b0, %8
+    %c1:llvm<<4 x float>> = g.fmul %b1, %7
+    %c2:llvm<<4 x float>> = g.fmul %b2, %6
+    %c3:llvm<<4 x float>> = g.fmul %b3, %5
+    %d0:llvm<<4 x float>> = g.fadd %c0, %c1
+    %d1:llvm<<4 x float>> = g.fadd %c2, %c3
+    %d2:llvm<<4 x float>> = g.fadd %d0, %v0
+    %d3:llvm<<4 x float>> = g.fadd %d1, %v1
+    %d4:llvm<<4 x float>> = g.fadd %d2, %v2
+    %d5:llvm<<4 x float>> = g.fadd %d3, %v3
+    %e0:llvm<<4 x float>> = g.fmul %d4, %4
+    %e1:llvm<<4 x float>> = g.fmul %d5, %v4
+    %e2:llvm<<4 x float>> = g.fadd %e0, %e1
+    %e3:llvm<<4 x float>> = g.fadd %e2, %v5
+    %e4:llvm<<4 x float>> = g.fadd %e3, %v6
+    %e5:llvm<<4 x float>> = g.fadd %e4, %v7
+    %29:state = g.store %e5, %lsr.iv, %30
+    %i1:llvm<i64> = g.add %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %lsr.iv, %2
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %i1, %n
+    %30:state = g.state_join %21:state, %22:state, %23:state, %24:state, %25:state, %26:state, %27:state, %28:state
+    g.br [probabilities=(0x7c000000, 0x04000000)] %c
+    > ^loop %29, %scevgep, %i1
+    > ^exit %29
+  ^exit(%31:state):
+    g.return
+    > ^abi_exit %31
+  ^abi_exit(%32:state):
+}
+// ```output
+// pressure:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	movups	.Lconst.pressure.v128.3d8000003e0000003e8000003f000000(%rip), %xmm0
+// 	movups	.Lconst.pressure.v128.4090000040600000402000003fc00000(%rip), %xmm1
+// 	movups	.Lconst.pressure.v128.4108000040f0000040d0000040b00000(%rip), %xmm2
+// 	movups	.Lconst.pressure.v128.41480000413800004128000041180000(%rip), %xmm3
+// 	movups	.Lconst.pressure.v128.41840000417800004168000041580000(%rip), %xmm4
+// 	movups	.Lconst.pressure.v128.4080000040400000400000003f800000(%rip), %xmm5
+// 	movups	.Lconst.pressure.v128.4100000040e0000040c0000040a00000(%rip), %xmm6
+// 	.p2align	4
+// .LBB2_1:
+// 	movups	64(%rdi), %xmm7
+// 	movups	80(%rdi), %xmm8
+// 	movaps	%xmm7, %xmm9
+// 	mulps	%xmm8, %xmm9
+// 	addps	.Lconst.pressure.v128.41400000413000004120000041100000(%rip), %xmm9
+// 	mulps	%xmm3, %xmm9
+// 	movups	96(%rdi), %xmm10
+// 	movups	112(%rdi), %xmm11
+// 	movaps	%xmm10, %xmm12
+// 	mulps	%xmm11, %xmm12
+// 	addps	.Lconst.pressure.v128.41800000417000004160000041500000(%rip), %xmm12
+// 	mulps	%xmm4, %xmm12
+// 	addps	%xmm12, %xmm9
+// 	movups	16(%rdi), %xmm12
+// 	addps	%xmm12, %xmm9
+// 	movups	48(%rdi), %xmm13
+// 	addps	%xmm13, %xmm9
+// 	mulps	%xmm7, %xmm9
+// 	movups	(%rdi), %xmm7
+// 	movaps	%xmm7, %xmm14
+// 	mulps	%xmm12, %xmm14
+// 	addps	%xmm5, %xmm14
+// 	mulps	%xmm1, %xmm14
+// 	movups	32(%rdi), %xmm12
+// 	movaps	%xmm12, %xmm15
+// 	mulps	%xmm13, %xmm15
+// 	addps	%xmm6, %xmm15
+// 	mulps	%xmm2, %xmm15
+// 	addps	%xmm15, %xmm14
+// 	addps	%xmm7, %xmm14
+// 	addps	%xmm12, %xmm14
+// 	mulps	%xmm0, %xmm14
+// 	addps	%xmm9, %xmm14
+// 	addps	%xmm8, %xmm14
+// 	addps	%xmm10, %xmm14
+// 	addps	%xmm11, %xmm14
+// 	movups	%xmm14, (%rdi)
+// 	incq	%rax
+// 	addq	$128, %rdi
+// 	cmpq	%rsi, %rax
+// 	jb	.LBB2_1
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.pressure.v128.3d8000003e0000003e8000003f000000:
+// 	.quad	4503599628427460608
+// 	.quad	4431542034372755456
+// .section	.rodata
+// .Lconst.pressure.v128.4090000040600000402000003fc00000:
+// 	.quad	4620693218751676416
+// 	.quad	4652218416153755648
+// .section	.rodata
+// .Lconst.pressure.v128.4108000040f0000040d0000040b00000:
+// 	.quad	4670232814668480512
+// 	.quad	4685995413368471552
+// .section	.rodata
+// .Lconst.pressure.v128.41480000413800004128000041180000:
+// 	.quad	4695002612625833984
+// 	.quad	4704009811882672128
+// .section	.rodata
+// .Lconst.pressure.v128.41840000417800004168000041580000:
+// 	.quad	4713017011139510272
+// 	.quad	4720898310489505792
+// .section	.rodata
+// .Lconst.pressure.v128.4080000040400000400000003f800000:
+// 	.quad	4611686019492741120
+// 	.quad	4647714816524288000
+// .section	.rodata
+// .Lconst.pressure.v128.4100000040e0000040c0000040a00000:
+// 	.quad	4665729215040061440
+// 	.quad	4683743613553737728
+// .section	.rodata
+// .Lconst.pressure.v128.41400000413000004120000041100000:
+// 	.quad	4692750812811624448
+// 	.quad	4701758012068462592
+// .section	.rodata
+// .Lconst.pressure.v128.41800000417000004160000041500000:
+// 	.quad	4710765211325300736
+// 	.quad	4719772410582138880
+// ```
+func @join {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>, %which:llvm<i1>):
+    %1:llvm<double> = g.fconst [0x1.8p-1]
+    %tick:llvm<ptr> = g.global [@tick]
+    g.br [probabilities=(0x40000000, 0x40000000)] %which
+    > ^left %0
+    > ^right %0
+  ^left(%2:state):
+    %3:state = g.call [function_type=llvm<"void ()">] %tick, %2
+    %x:llvm<double>, %4:state = g.load %p, %3
+    %l:llvm<double> = g.fsub %x, %1
+    g.br
+    > ^merge %4, %l
+  ^right(%5:state):
+    %6:state = g.call [function_type=llvm<"void ()">] %tick, %5
+    %y:llvm<double>, %7:state = g.load %q, %6
+    %r:llvm<double> = g.fsub %y, %1
+    g.br
+    > ^merge %7, %r
+  ^merge(%8:state, %m:llvm<double>):
+    %t:llvm<double> = g.fsub %m, %1
+    %9:state = g.store %t, %out, %8
+    %10:state = g.call [function_type=llvm<"void ()">] %tick, %9
+    %u:llvm<double>, %11:state = g.load %out, %10
+    %v:llvm<double> = g.fmul %u, %u
+    %12:state = g.store %v, %out, %11
+    g.return
+    > ^exit %12
+  ^exit(%13:state):
+}
+// ```output
+// join:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	testb	$1, %cl
+// 	je	.LBB3_2
+// 	movq	%rdi, 8(%rsp)
+// 	movq	%rdx, (%rsp)
+// 	callq	tick@PLT
+// 	movq	8(%rsp), %rax
+// 	movsd	(%rax), %xmm0
+// 	movsd	.Lconst.join.f64.3fe8000000000000(%rip), %xmm1
+// 	subsd	%xmm1, %xmm0
+// 	jmp	.LBB3_3
+// .LBB3_2:
+// 	movq	%rdx, (%rsp)
+// 	movq	%rsi, 8(%rsp)
+// 	callq	tick@PLT
+// 	movq	8(%rsp), %rax
+// 	movsd	(%rax), %xmm0
+// 	movsd	.Lconst.join.f64.3fe8000000000000(%rip), %xmm1
+// 	subsd	%xmm1, %xmm0
+// .LBB3_3:
+// 	subsd	%xmm1, %xmm0
+// 	movq	(%rsp), %rax
+// 	movsd	%xmm0, (%rax)
+// 	callq	tick@PLT
+// 	movq	(%rsp), %rax
+// 	movsd	(%rax), %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	mulsd	%xmm0, %xmm1
+// 	movsd	%xmm1, (%rax)
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.join.f64.3fe8000000000000:
+// 	.quad	4604930618986332160
+// ```
