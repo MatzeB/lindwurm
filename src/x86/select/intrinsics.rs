@@ -255,6 +255,12 @@ impl Selector<'_> {
             if name.starts_with("llvm.lifetime.start") || name.starts_with("llvm.lifetime.end") {
                 return self.lifetime_marker(call, &name);
             }
+            if super::dynamic_stack::stack_intrinsic(self.cx, call) == Some("stackrestore") {
+                // Selected up front with the dynamic allocas.
+                let state = self.thread_stack_state(call)?.ok_or("a stackrestore without its copy")?;
+                self.map_state(call, state);
+                return Ok((state, None));
+            }
             if name.starts_with("llvm.masked.store.") {
                 return self.select_masked_memory(call, &name);
             }
@@ -273,6 +279,12 @@ impl Selector<'_> {
             return Ok((state, self.value_map.get(&result).copied()));
         }
         let name = matchers::callee_name(self.cx, call).unwrap_or_default();
+        if super::dynamic_stack::stack_intrinsic(self.cx, call) == Some("stacksave") {
+            let state = self.thread_stack_state(call)?.ok_or("a stacksave without its copy")?;
+            self.map_state(call, state);
+            let saved = *self.value_map.get(&result).ok_or("a stacksave without its value")?;
+            return Ok((state, Some(saved)));
+        }
         if super::rules::is_discarded_intrinsic(&name) {
             return Ok((self.builtin_state(call)?, None));
         }

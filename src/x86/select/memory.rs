@@ -279,6 +279,10 @@ impl Selector<'_> {
     }
 
     pub(super) fn select_alloca_state(&mut self, alloca: OperationId) -> Result<Selected> {
+        if let Some(state) = self.thread_stack_state(alloca)? {
+            self.map_state(alloca, state);
+            return Ok(state);
+        }
         if self.is_dynamic_alloca(alloca) {
             return Err("dynamic allocas are not selected yet".into());
         }

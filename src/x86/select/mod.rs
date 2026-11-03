@@ -27,6 +27,7 @@ mod compare;
 mod constants;
 mod control;
 mod divrem;
+mod dynamic_stack;
 mod extension;
 mod fold;
 mod memory;
@@ -131,6 +132,11 @@ pub struct Selector<'a> {
     pub arguments: Vec<ValueId>,
     pub return_values: Vec<ValueId>,
     pub callee_saves: Vec<CalleeSaved>,
+    /// The operations selected for each dynamic alloca, stacksave, stackrestore and call area,
+    /// whose state chain they take (`dynamic_stack`).
+    stack_state_chains: HashMap<OperationId, Vec<OperationId>>,
+    /// The reads and writes of RSP of each of them, in program order.
+    stack_accesses: HashMap<OperationId, Vec<dynamic_stack::StackAccess>>,
     value_map: HashMap<ValueId, ValueId>,
     block_map: HashMap<BlockId, BlockId>,
     state_map: HashMap<OperationId, Selected>,
@@ -295,6 +301,8 @@ impl<'a> Selector<'a> {
             arguments,
             return_values,
             callee_saves,
+            stack_state_chains: HashMap::new(),
+            stack_accesses: HashMap::new(),
             value_map: HashMap::new(),
             block_map,
             state_map: HashMap::new(),
@@ -306,6 +314,7 @@ impl<'a> Selector<'a> {
     }
 
     fn finish(mut self) -> Result<MIFunction> {
+        self.thread_stack_pointer();
         self.discard_unused_lifetimes();
         crate::mir::dead_code::remove_unused_block_arguments(self.cx, &self.function);
         if !self.pool_entries.is_empty() {
@@ -688,6 +697,7 @@ impl<'a> Selector<'a> {
                 }
             }
         }
+        self.select_dynamic_allocas()?;
         let source_exit = self.source.exit(self.cx).expect("an exit block");
         // The blocks that lead only to the exit first, each with its predecessors; then the rest,
         // for cycles the walks from the exit cannot reach.

@@ -138,6 +138,38 @@ impl Selector<'_> {
         if convention.return_values.len() > 1 && result_parts.is_none() {
             return Err("calls returning several registers are not selected yet".into());
         }
+        let constraints = self
+            .cx
+            .operation(call)
+            .properties::<crate::mir::OperationProperties>()
+            .map(|p| p.operand_constraints.clone())
+            .unwrap_or_default();
+        let block = self.parent(call);
+        let mut state_input = self.state_input(call);
+        let global = matchers::global_symbol(self.cx, target).map(str::to_string);
+        let mut memory_target = None;
+        if global.is_none() {
+            memory_target = self.match_load_address_operand(target, &Fold::default())?;
+            if let Some((load, _)) = memory_target.as_ref() {
+                match self.contract_load_state_public(*load, call) {
+                    Some(contracted) => state_input = contracted,
+                    None => memory_target = None,
+                }
+            }
+        }
+        // With a dynamic stack, the arrays start at RSP, where the outgoing argument area would
+        // be: each call allocates its own instead.
+        let mut area: Option<(ValueId, i64)> = None;
+        let stack_end = stack_end(&convention);
+        if stack_end != 0 && self.function.properties.contains(&crate::mir::FunctionProperty::DynamicStack) {
+            if tail {
+                return Err("Stack arguments of a tail call or invoke in a function with a dynamic stack".into());
+            }
+            let size = (stack_end + 15) & -16;
+            let (pointer, state) = self.select_call_area(call, size, state_input)?;
+            state_input = state;
+            area = Some((pointer, size));
+        }
         let mut arguments: Vec<ValueId> = Vec::new();
         let mut argument_types: Vec<LlvmType> = Vec::new();
         // The constraint a part's source operand carries, by operand number; only a single
@@ -178,25 +210,6 @@ impl Selector<'_> {
         if arguments.len() != convention.argument_locations.len() {
             return Err("the arguments do not match the calling convention".into());
         }
-        let constraints = self
-            .cx
-            .operation(call)
-            .properties::<crate::mir::OperationProperties>()
-            .map(|p| p.operand_constraints.clone())
-            .unwrap_or_default();
-        let block = self.parent(call);
-        let mut state_input = self.state_input(call);
-        let global = matchers::global_symbol(self.cx, target).map(str::to_string);
-        let mut memory_target = None;
-        if global.is_none() {
-            memory_target = self.match_load_address_operand(target, &Fold::default())?;
-            if let Some((load, _)) = memory_target.as_ref() {
-                match self.contract_load_state_public(*load, call) {
-                    Some(contracted) => state_input = contracted,
-                    None => memory_target = None,
-                }
-            }
-        }
         // Arguments on the stack are stored first, in a chain of states the call then follows.
         for ((argument, location), ty) in arguments.iter().zip(&convention.argument_locations).zip(&argument_types) {
             if let Location::Block { offset, .. } = location
@@ -205,18 +218,15 @@ impl Selector<'_> {
                 if tail {
                     return Err("A vector stack argument cannot be forwarded by a tail call".into());
                 }
-                let slot = self.argument_slot(None, Some(*offset));
-                self.slots[slot].size = 16;
-                self.slots[slot].alignment = 16;
-                let address = Address::constant(self.stack_address(slot, 0));
-                let frame = self.frame_setup();
-                let store = self.build(
-                    MachineBuilder::new(MOVUPSmr, block)
-                        .state(self.input_of(state_input))
-                        .reg("src", self.input_of(*argument))
-                        .address("dst", address)
-                        .frame_state(frame),
-                )?;
+                let (address, frame) = self.outgoing_destination(area.map(|(p, _)| p), *offset, 16, 16)?;
+                let mut builder = MachineBuilder::new(MOVUPSmr, block)
+                    .state(self.input_of(state_input))
+                    .reg("src", self.input_of(*argument))
+                    .address("dst", address);
+                if let Some(frame) = frame {
+                    builder = builder.frame_state(frame);
+                }
+                let store = self.build(builder)?;
                 state_input = store.state().expect("a store's state");
                 continue;
             }
@@ -224,7 +234,7 @@ impl Selector<'_> {
                 if tail {
                     return Err("A tail call cannot pass memory byval".into());
                 }
-                state_input = self.copy_byval(block, state_input, *argument, location)?;
+                state_input = self.copy_byval(block, state_input, *argument, location, area.map(|(p, _)| p))?;
                 continue;
             }
             let Location::Stack(offset) = location else { continue };
@@ -236,16 +246,15 @@ impl Selector<'_> {
                 }
                 _ => MOV64mr,
             };
-            let slot = self.argument_slot(None, Some(*offset));
-            let address = Address::constant(self.stack_address(slot, 0));
-            let frame = self.frame_setup();
-            let store = self.build(
-                MachineBuilder::new(opcode, block)
-                    .state(self.input_of(state_input))
-                    .reg("src", self.input_of(*argument))
-                    .address("dst", address)
-                    .frame_state(frame),
-            )?;
+            let (address, frame) = self.outgoing_destination(area.map(|(p, _)| p), *offset, 8, 8)?;
+            let mut builder = MachineBuilder::new(opcode, block)
+                .state(self.input_of(state_input))
+                .reg("src", self.input_of(*argument))
+                .address("dst", address);
+            if let Some(frame) = frame {
+                builder = builder.frame_state(frame);
+            }
+            let store = self.build(builder)?;
             state_input = store.state().expect("a store's state");
         }
         let clobbers = self.call_clobbers();
@@ -341,6 +350,10 @@ impl Selector<'_> {
         if let Some((load, _)) = memory_target {
             self.map_state(load, state);
         }
+        if let Some((pointer, size)) = area {
+            let Selected::Value(after) = state else { unreachable!() };
+            state = Selected::Value(self.release_call_area(call, pointer, size, after)?);
+        }
         let mut loaded_parts = None;
         if let Some(slot) = result_slot {
             // The members come back from the frame slot.
@@ -382,3 +395,42 @@ impl Selector<'_> {
 
 #[allow(dead_code)]
 fn unused(_: Address) {}
+
+/// The size of the stack arguments: where the first variadic one in memory would go.
+fn stack_end(convention: &crate::x86::abi::CallingConvention) -> i64 {
+    let mut end = 0;
+    for location in &convention.argument_locations {
+        match location {
+            Location::Block { offset, size, .. } => end = end.max(offset + size),
+            Location::Stack(offset) => end = end.max(offset + 8),
+            Location::Register(_) => {}
+        }
+    }
+    (end + 7) & -8
+}
+
+impl Selector<'_> {
+    /// Where an outgoing stack argument goes: its slot in the frame, or with a call `area` the
+    /// pointer to it plus the offset. A frame slot needs the frame set up.
+    pub(super) fn outgoing_destination(
+        &mut self,
+        area: Option<ValueId>,
+        offset: i64,
+        size: u64,
+        alignment: u64,
+    ) -> Result<(Address, Option<ValueId>)> {
+        if let Some(pointer) = area {
+            let address = Address {
+                constant: Some(ConstantAddress::offset(offset)),
+                base: Some(Input::Now(pointer)),
+                ..Address::default()
+            };
+            return Ok((address, None));
+        }
+        let slot = self.argument_slot(None, Some(offset));
+        self.slots[slot].size = size;
+        self.slots[slot].alignment = alignment;
+        let frame = self.frame_setup();
+        Ok((Address::constant(self.stack_address(slot, 0)), Some(frame)))
+    }
+}

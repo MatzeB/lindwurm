@@ -75,20 +75,32 @@ impl Selector<'_> {
         mut state: ValueId,
         pointer: ValueId,
         location: &Location,
+        area: Option<ValueId>,
     ) -> Result<ValueId> {
-        let Location::Block { offset, size, .. } = location else { return Err("not a byval block".into()) };
+        let Location::Block { offset, size, align } = location else { return Err("not a byval block".into()) };
         let source = self.select_value_now(pointer)?.ok_or("cannot select the byval pointer")?;
-        let slot = self.argument_slot(None, Some(*offset));
-        self.slots[slot].size = *size as u64;
-        self.slots[slot].alignment = if let Location::Block { align, .. } = location { *align as u64 } else { 8 };
+        // The block of the frame, or with a call area the pointer to it plus the offset.
+        let slot = match area {
+            Some(_) => None,
+            None => {
+                let slot = self.argument_slot(None, Some(*offset));
+                self.slots[slot].size = *size as u64;
+                self.slots[slot].alignment = *align as u64;
+                Some(slot)
+            }
+        };
+        let base = if area.is_some() { *offset } else { 0 };
         let mut done = 0i64;
         if *size > 128 {
             // Beyond the longest run of moves (LLVM's MaxStoresPerMemcpy), `rep movsq` copies the
             // quadwords, and moves do the tail.
             done = size & -8;
-            let frame = self.frame_setup();
-            let address = Address::constant(self.stack_address(slot, 0));
-            let target = self.build(MachineBuilder::new(LEA64r, block).address("src", address).frame_state(frame))?.result("dst");
+            let (address, frame) = self.block_destination(area, slot, base)?;
+            let mut lea = MachineBuilder::new(LEA64r, block).address("src", address);
+            if let Some(frame) = frame {
+                lea = lea.frame_state(frame);
+            }
+            let target = self.build(lea)?.result("dst");
             let copy = self.build(
                 MachineBuilder::new(REP_MOVSQ_64, block)
                     .state(self.input_of(state))
@@ -127,19 +139,34 @@ impl Selector<'_> {
                     ),
             )?;
             state = loaded.state().expect("a load's state");
-            let frame = self.frame_setup();
-            let address = Address::constant(self.stack_address(slot, done));
-            let stored = self.build(
-                MachineBuilder::new(store, block)
-                    .state(Input::Now(state))
-                    .reg("src", Input::Now(loaded.result("dst")))
-                    .address("dst", address)
-                    .frame_state(frame),
-            )?;
+            let (address, frame) = self.block_destination(area, slot, base + done)?;
+            let mut builder = MachineBuilder::new(store, block)
+                .state(Input::Now(state))
+                .reg("src", Input::Now(loaded.result("dst")))
+                .address("dst", address);
+            if let Some(frame) = frame {
+                builder = builder.frame_state(frame);
+            }
+            let stored = self.build(builder)?;
             state = stored.state().expect("a store's state");
             done += width;
         }
         Ok(state)
+    }
+
+    /// `offset` into the frame slot of an outgoing block, or into a call area. A frame slot needs
+    /// the frame set up.
+    fn block_destination(&mut self, area: Option<ValueId>, slot: Option<usize>, offset: i64) -> Result<(Address, Option<ValueId>)> {
+        if let Some(pointer) = area {
+            let address = Address {
+                constant: Some(crate::x86::operands::ConstantAddress::offset(offset)),
+                base: Some(Input::Now(pointer)),
+                ..Address::default()
+            };
+            return Ok((address, None));
+        }
+        let frame = self.frame_setup();
+        Ok((Address::constant(self.stack_address(slot.expect("a frame slot"), offset)), Some(frame)))
     }
 
     /// The address of the incoming `byval` block at the entry: the value of the argument.
