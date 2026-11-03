@@ -30,6 +30,7 @@ impl Selector<'_> {
             GenericOp::Alloca => self.select_alloca_value(operation),
             GenericOp::Load => self.select_load_value(operation),
             GenericOp::Icmp => self.select_icmp(operation),
+            GenericOp::Select => self.select_select(operation),
             GenericOp::Zext => self.select_zext(operation),
             GenericOp::Sext => self.select_sext(operation),
             GenericOp::Trunc => self.select_trunc(operation),

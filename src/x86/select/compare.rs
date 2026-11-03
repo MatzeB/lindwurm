@@ -877,6 +877,49 @@ impl Selector<'_> {
         !uses.is_empty()
     }
 
+    /// A select of integers: logic on booleans, else a conditional move (Python's
+    /// `_isel_select`). Floating-point selects have a rule of their own, not selected yet.
+    pub(super) fn select_select(&mut self, operation: OperationId) -> Result<Selected> {
+        self.refuse_special_types(operation)?;
+        let result = matchers::result_value(self.cx, operation);
+        if matches!(matchers::value_type(self.cx, result), LlvmType::Float | LlvmType::Double) {
+            return Err("floating-point selects are not selected yet".into());
+        }
+        let block = self.parent(operation);
+        if let Some((is_and, first, second)) = crate::isel::branch_conditions::logical_parts(self.cx, result) {
+            // `select a, b, false` and `select a, true, b` differ from `and`/`or` only where b
+            // is poison, which machine code does not have.
+            let byte = self.byte_boolean(result, 8);
+            let opcode = match (is_and, byte) {
+                (true, false) => AND32rr,
+                (false, false) => OR32rr,
+                (true, true) => AND8rr,
+                (false, true) => OR8rr,
+            };
+            let built = self.build(
+                MachineBuilder::new(opcode, block).reg("src1", Input::Later(first)).reg("src2", Input::Later(second)),
+            )?;
+            return Ok(Selected::Value(built.result("dst")));
+        }
+        let inputs = matchers::data_inputs(self.cx, operation);
+        let (condition, true_value, false_value) = (inputs[0], inputs[1], inputs[2]);
+        let (ccode, eflags) = self.condition(condition, block)?;
+        let bits = self.gpr_bits(result)?;
+        if bits > 64 {
+            return Err("Unsupported select width".into());
+        }
+        if ccode.needs_parity() {
+            return Err("conditions that also test the parity flag are not selected yet".into());
+        }
+        let opcode = if bits > 32 { CMOV64rr } else { CMOV32rr };
+        let builder = MachineBuilder::new(opcode, block)
+            .cond("cond", ccode)
+            .reg("eflags", eflags)
+            .reg("src1", Input::Later(false_value))
+            .reg("src2", Input::Later(true_value));
+        Ok(Selected::Value(self.build(builder)?.result("dst")))
+    }
+
     pub(super) fn select_icmp(&mut self, icmp: OperationId) -> Result<Selected> {
         self.refuse_special_types(icmp)?;
         let (condition, flags) = self.icmp_flags(icmp, true)?;
