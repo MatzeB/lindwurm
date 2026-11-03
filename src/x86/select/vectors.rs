@@ -11,7 +11,9 @@ use crate::isel::rewrite::matchers;
 use crate::mir::generic::Predicate;
 use crate::mir::{GenericOp, GenericProps, LlvmType, Type};
 use crate::x86::builder::{Address, Input, MachineBuilder};
-use crate::x86::features::{FeatureAVX, FeatureAVX2, FeatureSSE3, FeatureSSE41, FeatureSSSE3};
+use crate::x86::features::{
+    FeatureAVX, FeatureAVX2, FeatureAVX512, FeatureFMA, FeatureSSE3, FeatureSSE41, FeatureSSSE3, FeatureVLX,
+};
 use crate::x86::instructions::*;
 use crate::x86::operands::{AddressTarget, ConstantAddress, Relocation};
 
@@ -755,6 +757,247 @@ impl Selector<'_> {
             return Ok(None);
         }
         Ok(Some((source, pack)))
+    }
+
+    /// The registers of a call's vector arguments are selected by their instruction.
+    /// The value of the intrinsic `name` on vectors, or none when it is not one of this module's.
+    pub(super) fn vector_intrinsic(&mut self, call: OperationId, name: &str) -> Result<Option<ValueId>> {
+        let arguments = matchers::call_arguments(self.cx, call);
+        let block = self.parent(call);
+        let result = matchers::result_value(self.cx, call);
+        let return_type = matchers::value_type(self.cx, result);
+        let ymm_before = self.ymm;
+        self.ymm = self.is_ymm_operation(call);
+        let selected = self.vector_intrinsic_inner(call, name, &arguments, block, &return_type);
+        self.ymm = ymm_before;
+        selected
+    }
+
+    fn vector_intrinsic_inner(
+        &mut self,
+        call: OperationId,
+        name: &str,
+        arguments: &[ValueId],
+        block: crate::ir::BlockId,
+        return_type: &LlvmType,
+    ) -> Result<Option<ValueId>> {
+        let features = self.policy.features.clone();
+        if let Some(lanes) = match name {
+            "llvm.x86.sse2.pmadd.wd" => Some(4u64),
+            "llvm.x86.avx2.pmadd.wd" => Some(8),
+            _ => None,
+        } {
+            let word = LlvmType::Vector { count: lanes * 2, scalable: false, element: Box::new(LlvmType::Integer(16)) };
+            let dword = LlvmType::Vector { count: lanes, scalable: false, element: Box::new(LlvmType::Integer(32)) };
+            if *return_type != dword
+                || arguments.len() != 2
+                || arguments.iter().any(|&a| matchers::value_type(self.cx, a) != word)
+                || (lanes == 8 && !features.contains(FeatureAVX2))
+            {
+                return Err(format!("Invalid or unsupported vector intrinsic: {name}"));
+            }
+            if let Some(Selected::Value(folded)) =
+                self.fold_binary_load(block, PMADDWDrr, arguments[0], arguments[1], true, 128)?
+            {
+                return Ok(Some(folded));
+            }
+            return Ok(Some(self.vector_binary(block, PMADDWDrr, arguments[0], arguments[1])?));
+        }
+        let target = match name {
+            "llvm.x86.ssse3.pshuf.b.128" => Some((PSHUFBrr, 128)),
+            "llvm.x86.avx2.pshuf.b" => Some((PSHUFBrr, 256)),
+            "llvm.x86.sse2.pmulhu.w" => Some((PMULHUWrr, 128)),
+            "llvm.x86.avx2.pmulhu.w" => Some((PMULHUWrr, 256)),
+            "llvm.x86.sse2.pmulh.w" => Some((PMULHWrr, 128)),
+            "llvm.x86.avx2.pmulh.w" => Some((PMULHWrr, 256)),
+            "llvm.x86.sse41.pblendvb" => Some((PBLENDVBrr0, 128)),
+            "llvm.x86.avx2.pblendvb" => Some((PBLENDVBrr0, 256)),
+            _ => None,
+        };
+        if let Some((opcode, bits)) = target {
+            if vector_bits(return_type).ok() != Some(bits)
+                || arguments.iter().any(|&a| matchers::value_type(self.cx, a) != *return_type)
+                || (bits == 256 && !features.contains(FeatureAVX2))
+            {
+                return Err(format!("Invalid or unsupported vector intrinsic: {name}"));
+            }
+            if opcode != PBLENDVBrr0 {
+                return Ok(Some(self.vector_binary(block, opcode, arguments[0], arguments[1])?));
+            }
+            let (a, b, mask) = (arguments[0], arguments[1], arguments[2]);
+            let built = if features.contains(FeatureAVX) {
+                let opcode = self.form(VPBLENDVBrrr)?;
+                let (a, b, mask) = (self.vector_input(a), self.vector_input(b), self.vector_input(mask));
+                self.build(MachineBuilder::new(opcode, block).reg("src1", a).reg("src2", b).reg("src3", mask))?
+            } else {
+                let (mask, a, b) = (self.vector_input(mask), self.vector_input(a), self.vector_input(b));
+                self.build(MachineBuilder::new(PBLENDVBrr0, block).reg("xmm0", mask).reg("src1", a).reg("src2", b))?
+            };
+            return Ok(Some(built.result("dst")));
+        }
+        let movmsk = match name {
+            "llvm.x86.sse2.pmovmskb.128" => Some(PMOVMSKBrr),
+            "llvm.x86.sse.movmsk.ps" => Some(MOVMSKPSrr),
+            "llvm.x86.sse2.movmsk.pd" => Some(MOVMSKPDrr),
+            "llvm.x86.avx2.pmovmskb" => Some(VPMOVMSKBYrr),
+            "llvm.x86.avx.movmsk.ps.256" => Some(VMOVMSKPSYrr),
+            "llvm.x86.avx.movmsk.pd.256" => Some(VMOVMSKPDYrr),
+            _ => None,
+        };
+        if let Some(opcode) = movmsk {
+            // The sign bits of the lanes, in a 32-bit register.
+            return Ok(Some(self.register_move(block, opcode, arguments[0])?));
+        }
+        for base in ["add", "xor", "and", "or"] {
+            if name.starts_with(&format!("llvm.vector.reduce.{base}.")) {
+                return self.integer_reduce(call, name, base, arguments).map(Some);
+            }
+        }
+        let LlvmType::Vector { count, element, .. } = return_type else { return Ok(None) };
+        vector_bits(return_type)?;
+        let width = element_bits(element)?;
+        let integer = matches!(**element, LlvmType::Integer(_));
+        let kind = name.strip_prefix("llvm.").unwrap_or(name);
+        if integer && kind.starts_with("bitreverse.") {
+            return Err("vector bit reversal is not selected yet".into());
+        }
+        let first_part = kind.split('.').next().unwrap_or("");
+        if integer && matches!(first_part, "ctpop" | "ctlz" | "cttz") {
+            return Err("vector bit counts are not selected yet".into());
+        }
+        if integer && matches!(first_part, "fshl" | "fshr") {
+            return Err("vector funnel shifts are not selected yet".into());
+        }
+        if integer && first_part == "abs" {
+            let opcode = if width == 64 && features.contains(FeatureAVX512) && features.contains(FeatureVLX) {
+                Some("VPABSQZ128rr".to_string())
+            } else if matches!(width, 8 | 16 | 32) && features.contains(FeatureSSSE3) {
+                Some(format!("PABS{}rr", match width { 8 => "B", 16 => "W", _ => "D" }))
+            } else {
+                None
+            };
+            let Some(opcode) = opcode else { return Ok(None) };
+            let opcode = Opcode::by_name(&opcode).ok_or("an abs form")?;
+            return Ok(Some(self.vector_unary(block, opcode, "src", arguments[0], None)?));
+        }
+        if integer {
+            let kind = kind.rsplit_once('.').map_or(kind, |(k, _)| k);
+            let saturating = matches!(kind, "sadd.sat" | "uadd.sat" | "ssub.sat" | "usub.sat") && matches!(width, 8 | 16);
+            let opcode_name = if saturating {
+                let arithmetic = if &kind[1..4] == "add" { "ADD" } else { "SUB" };
+                let saturation = if kind.starts_with('s') { "S" } else { "US" };
+                Some(format!("P{arithmetic}{saturation}{}rr", if width == 8 { "B" } else { "W" }))
+            } else if matches!(kind, "smin" | "smax" | "umin" | "umax") && matches!(width, 8 | 16 | 32) {
+                let signed = kind.starts_with('s');
+                let available = (signed, width) == (true, 16) || (!signed && width == 8) || features.contains(FeatureSSE41);
+                available.then(|| {
+                    format!(
+                        "P{}{}{}rr",
+                        if kind.ends_with("min") { "MIN" } else { "MAX" },
+                        if signed { "S" } else { "U" },
+                        match width { 8 => "B", 16 => "W", _ => "D" }
+                    )
+                })
+            } else {
+                None
+            };
+            let Some(opcode_name) = opcode_name else { return Ok(None) };
+            if name != format!("llvm.{kind}.v{count}i{width}") || arguments.len() != 2 {
+                return Err(format!("Invalid vector intrinsic: {name}"));
+            }
+            let opcode = Opcode::by_name(&opcode_name).ok_or("a packed form")?;
+            if saturating {
+                let commutative = &kind[1..4] == "add";
+                if let Some(Selected::Value(folded)) =
+                    self.fold_binary_load(block, opcode, arguments[0], arguments[1], commutative, vector_bits(return_type)?)?
+                {
+                    return Ok(Some(folded));
+                }
+            }
+            return Ok(Some(self.vector_binary(block, opcode, arguments[0], arguments[1])?));
+        }
+        if !matches!(**element, LlvmType::Float | LlvmType::Double) {
+            return Ok(None);
+        }
+        let suffix = format!("v{count}f{width}");
+        let base = kind.strip_suffix(&format!(".{suffix}")).unwrap_or(kind);
+        let rounding = if features.contains(FeatureSSE41) {
+            match base {
+                "roundeven" => Some(0x8),
+                "floor" => Some(0x9),
+                "ceil" => Some(0xA),
+                "trunc" => Some(0xB),
+                "rint" => Some(0x4),
+                "nearbyint" => Some(0xC),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        let fused = base == "fma" && features.contains(FeatureFMA);
+        if name != format!("llvm.{base}.{suffix}") || (!matches!(base, "sqrt" | "fabs" | "fmuladd") && rounding.is_none() && !fused) {
+            return Ok(None);
+        }
+        if base == "fabs" {
+            return Ok(Some(self.sign(block, arguments[0], true)?));
+        }
+        if base == "sqrt" {
+            let opcode = if width == 32 { SQRTPSr } else { SQRTPDr };
+            return Ok(Some(self.vector_unary(block, opcode, "src", arguments[0], None)?));
+        }
+        if let Some(immediate) = rounding {
+            if vector_bits(return_type)? >= 128 {
+                return Err("vector rounding is not selected yet".into());
+            }
+            let opcode = if width == 32 { ROUNDPSri } else { ROUNDPDri };
+            return Ok(Some(self.vector_unary(block, opcode, "src1", arguments[0], Some(immediate))?));
+        }
+        if features.contains(FeatureFMA) {
+            return Err("vector fused multiply-add is not selected yet".into());
+        }
+        // fmuladd permits separate rounding.
+        let product = self.vector_binary(block, if width == 32 { MULPSrr } else { MULPDrr }, arguments[0], arguments[1])?;
+        Ok(Some(self.vector_binary(block, if width == 32 { ADDPSrr } else { ADDPDrr }, product, arguments[2])?))
+    }
+
+    /// `value` with its sign bits flipped, or with them cleared (`absolute`).
+    fn sign(&mut self, block: crate::ir::BlockId, value: ValueId, absolute: bool) -> Result<ValueId> {
+        let ty = matchers::value_type(self.cx, value);
+        let (count, element) = vector_shape(&ty).ok_or("not a vector")?;
+        let width = element_bits(element)?;
+        let lane = if absolute { (1u128 << (width - 1)) - 1 } else { 1u128 << (width - 1) };
+        let bits = (0..count as u32).fold(0u128, |bits, i| bits | lane << ((i * width) % 128));
+        let mask = self.bits128(bits)?;
+        self.vector_binary(block, if absolute { ANDPSrr } else { XORPSrr }, value, mask)
+    }
+
+    /// `llvm.vector.reduce.{add,xor,and,or}` of a 128-bit integer vector: the halves folded onto
+    /// each other, then the lowest lane moved to a general register.
+    fn integer_reduce(&mut self, call: OperationId, name: &str, base: &str, arguments: &[ValueId]) -> Result<ValueId> {
+        let source = *arguments.first().ok_or_else(|| format!("Invalid vector reduction: {name}"))?;
+        let ty = matchers::value_type(self.cx, source);
+        let Some((count, LlvmType::Integer(_))) = vector_shape(&ty) else {
+            return Err(format!("Invalid vector reduction: {name}"));
+        };
+        if vector_bits(&ty)? == 256 {
+            return Err("reductions of 256-bit vectors are not selected yet".into());
+        }
+        let width = element_bits(vector_shape(&ty).expect("a vector").1)?;
+        let opcode = match base {
+            "add" => [PADDBrr, PADDWrr, PADDDrr, PADDQrr][[8, 16, 32, 64].iter().position(|&w| w == width).ok_or("lane width")?],
+            "xor" => XORPSrr,
+            "and" => ANDPSrr,
+            _ => ORPSrr,
+        };
+        let block = self.parent(call);
+        let mut result = source;
+        let mut lanes = count;
+        while lanes > 1 {
+            lanes /= 2;
+            let shifted = self.shift_bytes(block, result, lanes as u32 * width / 8, false)?;
+            result = self.vector_binary(block, opcode, result, shifted)?;
+        }
+        self.register_move(block, if width == 64 { MOVPQIto64rr } else { MOVPDI2DIrr }, result)
     }
 
     /// The constant lane index of an `extract_element` or `insert_element`, none when it is out

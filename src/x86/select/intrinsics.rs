@@ -233,6 +233,11 @@ impl Selector<'_> {
         if super::rules::is_discarded_intrinsic(&name) {
             return Ok((self.builtin_state(call)?, None));
         }
+        if let Some(value) = self.vector_intrinsic(call, &name)? {
+            self.map_value(result, value);
+            let state = self.builtin_state(call)?;
+            return Ok((state, Some(value)));
+        }
         let parts: Vec<&str> = name.split('.').collect();
         let base = parts.get(1).copied().unwrap_or("");
         let block = self.parent(call);
