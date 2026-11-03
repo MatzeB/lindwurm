@@ -33,6 +33,7 @@ mod memory;
 mod rmw;
 mod rules;
 mod shifts;
+mod vectors;
 mod vex;
 
 /// What a rule makes of a source value or instruction.
@@ -78,6 +79,10 @@ pub struct Selector<'a> {
     /// The labels of the new function's blocks, which are made unique (`name`, `name.0`, ...).
     block_names: std::collections::HashSet<String>,
     previous_effect: HashMap<OperationId, Option<OperationId>>,
+    /// Selecting 256-bit vectors (the operation in hand works on YMM registers).
+    pub ymm: bool,
+    /// Lines of the constant pool the selection made.
+    pool_entries: Vec<String>,
     divrem_pairs: HashMap<OperationId, divrem::DivisionPair>,
     /// The flags of the instruction on memory that computed a value, for its comparisons.
     pub memory_flags: HashMap<ValueId, ValueId>,
@@ -209,6 +214,8 @@ impl<'a> Selector<'a> {
             frame_setup: None,
             block_names: ["entry", "exit"].into_iter().map(String::from).collect(),
             previous_effect,
+            ymm: false,
+            pool_entries: Vec::new(),
             divrem_pairs,
             memory_flags: HashMap::new(),
             shared_flags: HashMap::new(),
@@ -233,6 +240,16 @@ impl<'a> Selector<'a> {
 
     fn finish(mut self) -> Result<MIFunction> {
         crate::mir::dead_code::remove_unused_block_arguments(self.cx, &self.function);
+        if !self.pool_entries.is_empty() {
+            let mut pool = self.function.constant_pool.take().unwrap_or_default();
+            for line in std::mem::take(&mut self.pool_entries) {
+                if !pool.is_empty() {
+                    pool.push('\n');
+                }
+                pool.push_str(&line);
+            }
+            self.function.constant_pool = Some(pool);
+        }
         self.prune_constant_pool();
         self.select_vex()?;
         self.name_frame_slots();

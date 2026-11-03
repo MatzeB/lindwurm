@@ -20,7 +20,19 @@ impl Selector<'_> {
         let Some(op) = GenericOp::from_id(opcode) else {
             return Err(format!("No x86 value rewrite for {}", self.cx.op_name(opcode).name));
         };
+        let outer = self.ymm;
+        self.ymm = self.is_ymm_operation(operation);
+        let result = self.select_value_operation(operation, op);
+        self.ymm = outer;
+        result
+    }
+
+    fn select_value_operation(&mut self, operation: OperationId, op: GenericOp) -> Result<Selected> {
+        if let Some(selected) = self.select_vector_value(operation)? {
+            return Ok(selected);
+        }
         match op {
+            GenericOp::Constant => self.select_vector_constant(operation),
             GenericOp::Iconst => self.select_iconst(operation),
             GenericOp::Undef | GenericOp::Poison | GenericOp::Arbitrary => {
                 self.select_undef(operation)
@@ -55,6 +67,14 @@ impl Selector<'_> {
         let Some(op) = GenericOp::from_id(opcode) else {
             return Err(format!("No x86 state rewrite for {}", self.cx.op_name(opcode).name));
         };
+        let outer = self.ymm;
+        self.ymm = self.is_ymm_operation(instruction);
+        let result = self.select_state_operation(instruction, op);
+        self.ymm = outer;
+        result
+    }
+
+    fn select_state_operation(&mut self, instruction: OperationId, op: GenericOp) -> Result<Selected> {
         match op {
             GenericOp::Br => self.select_br(instruction),
             GenericOp::Return => self.select_return(instruction),
