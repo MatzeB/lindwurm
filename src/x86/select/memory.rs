@@ -503,13 +503,23 @@ impl Selector<'_> {
             LlvmType::Pointer { .. } => 64,
             _ => self.memory_bits_of(stored)?,
         };
-        if !floating && !vector && !matches!(bits, 8 | 16 | 32 | 64) {
-            return Err("stores of other integer widths are not selected yet".into());
+        // An integer narrower than its store size is stored zero-extended to it: an i1 is a byte
+        // of 0 or 1.
+        let odd = !floating && !vector && !matches!(bits, 8 | 16 | 32 | 64);
+        let mut bits = bits;
+        if odd {
+            if bits > 16 {
+                return Err(format!("TODO: Store i{bits}"));
+            }
+            bits = if bits < 8 { 8 } else { 16 };
         }
         let immediate = if floating || vector { None } else { self.arithmetic_immediate(stored) };
         let block = self.parent(store);
         let state = self.state_input(store);
         if let Some(mut value) = immediate {
+            if odd {
+                value &= (1i128 << self.gpr_bits(stored)?) - 1;
+            }
             if bits < 32 {
                 // An immediate of the store's own width, not 32 bits of it.
                 value &= (1i128 << bits) - 1;
@@ -536,9 +546,15 @@ impl Selector<'_> {
             (_, 16) => MOV16mr,
             _ => MOV8mr,
         };
+        let extended = if odd {
+            let from = self.gpr_bits(stored)?;
+            Some(self.extended(block, stored, from, 32, false)?)
+        } else {
+            None
+        };
         let builder = MachineBuilder::new(opcode, block)
             .state(Input::Later(state))
-            .reg("src", Input::Later(stored));
+            .reg("src", extended.map_or(Input::Later(stored), Input::Now));
         let builder = self.with_address(builder, "dst", &found, false)?;
         let built = self.build(builder)?;
         Ok(Selected::Value(built.state().expect("a store's state")))
