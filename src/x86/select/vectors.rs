@@ -579,6 +579,33 @@ impl Selector<'_> {
         Ok(Some(self.vector_binary_imm(block, SHUFPSrri, temporary, source, immediate as i128)?))
     }
 
+    /// Shuffle a scalar word and zero lanes directly from MOVD. MOVD can leave garbage in word 1
+    /// of a narrow scalar's dword, but clears words 2 and above, so word 2 is selected whenever
+    /// the original shuffle needs a zero, avoiding the zero extension the insertion would need.
+    fn scalar_word_shuffle(
+        &mut self,
+        block: crate::ir::BlockId,
+        source: ValueId,
+        mask: &[Option<usize>],
+        choices: &[(ValueId, usize)],
+    ) -> Result<Option<ValueId>> {
+        let insertion = matchers::defining_op(self.cx, source).expect("an insertelement");
+        let inputs = matchers::data_inputs(self.cx, insertion);
+        let (seed, scalar, index) = (inputs[0], inputs[1], inputs[2]);
+        if matchers::int_constant(self.cx, index).is_none_or(|i| *i != 0.into())
+            || !self.zero_other_lanes(seed)
+            || matchers::data_uses(self.cx, source).len() != 1
+            || mask.iter().enumerate().any(|(i, lane)| lane.is_some() && i >= 4 && choices[i].1 == 0)
+        {
+            return Ok(None);
+        }
+        let value = self.register_move(block, MOVDI2PDIrr, scalar)?;
+        let immediate: usize = (0..4)
+            .map(|i| (if i < mask.len() && mask[i].is_some() && choices[i].1 == 0 { 0 } else { 2 }) << (2 * i))
+            .sum();
+        Ok(Some(self.vector_unary(block, PSHUFLWri, "src1", value, Some(immediate as i128))?))
+    }
+
     /// Permute one four-word half, retaining every defined lane of the other.
     fn word_shuffle(
         &mut self,
@@ -596,7 +623,9 @@ impl Selector<'_> {
             return Ok(None);
         }
         if matchers::matches(self.cx, source, &[GenericOp::InsertElement]) {
-            return Err("shuffles of an inserted scalar word are not selected yet".into());
+            if let Some(built) = self.scalar_word_shuffle(block, source, mask, choices)? {
+                return Ok(Some(built));
+            }
         }
         for (start, opcode) in [(0usize, PSHUFLWri), (4, PSHUFHWri)] {
             if start > 0 && mask.len() != 8 {
