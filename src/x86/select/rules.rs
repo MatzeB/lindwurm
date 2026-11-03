@@ -35,6 +35,7 @@ impl Selector<'_> {
             GenericOp::Trunc => self.select_trunc(operation),
             GenericOp::Add => self.select_add(operation),
             GenericOp::Sub => self.select_sub(operation),
+            GenericOp::Mul => self.select_mul(operation),
             GenericOp::Sdiv | GenericOp::Udiv | GenericOp::Srem | GenericOp::Urem => self.select_divrem_value(operation),
             GenericOp::Shl => self.select_shl(operation),
             GenericOp::Lshr => self.select_lshr(operation),

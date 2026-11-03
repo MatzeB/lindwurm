@@ -244,6 +244,109 @@ impl Selector<'_> {
 
     // Rules.
 
+    /// The low half of a 64-bit product whose high half a `umul_high` of the same factors in the
+    /// same block computes (selected as one `mul`; not selected yet).
+    fn full_product_candidate(&self, mul: OperationId) -> Result<bool> {
+        let result = matchers::result_value(self.cx, mul);
+        if self.gpr_bits(result)? != 64 {
+            return Ok(false);
+        }
+        let inputs = matchers::data_inputs(self.cx, mul);
+        for &use_ in self.cx.value(inputs[0]).uses() {
+            let OperandOwner::Operation(user) = self.cx.operand(use_).owner else { continue };
+            if GenericOp::from_id(self.cx.opcode(user)) == Some(GenericOp::UmulHigh)
+                && self.cx.operation(user).block == self.cx.operation(mul).block
+            {
+                let theirs = matchers::data_inputs(self.cx, user);
+                let ours: std::collections::HashSet<_> = inputs.iter().copied().collect();
+                let other: std::collections::HashSet<_> = theirs.iter().copied().collect();
+                if ours == other {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    /// `imul`, which has a three-address form for a constant factor; a small factor is cheaper as
+    /// an address computation or a shift. A narrow multiply runs as a 32-bit one.
+    pub(super) fn select_mul(&mut self, operation: OperationId) -> Result<Selected> {
+        self.refuse_special_types(operation)?;
+        if self.full_product_candidate(operation)? {
+            return Err("wide multiplication (mul with both halves) is not selected yet".into());
+        }
+        let inputs = matchers::data_inputs(self.cx, operation);
+        let (mut lhs, mut rhs) = (inputs[0], inputs[1]);
+        if self.immediate_simple(lhs).is_some() {
+            std::mem::swap(&mut lhs, &mut rhs);
+        }
+        let block = self.parent(operation);
+        let bits = self.operation_bits(operation)?;
+        if bits > 64 {
+            return Err("Multiply width not supported".into());
+        }
+        let wide = bits > 32;
+        let result = matchers::result_value(self.cx, operation);
+        // A memory operand reads as many bytes as the instruction is wide.
+        let fold_loads = self.gpr_bits(result)? == bits && (bits == 32 || bits == 64);
+        let mut factor = self.immediate_simple(rhs);
+        if let Some(value) = factor.as_mut() {
+            *value &= (1i128 << bits) - 1;
+            let value = *value;
+            if matches!(value, 2 | 3 | 5 | 9) && fold_loads {
+                // lea (%r,%r,{1,2,4,8}): no flags, no tie, short encoding.
+                if let Some(lea) = self.arithmetic_lea(operation)? {
+                    return Ok(lea);
+                }
+            }
+            if value > 1 && value & (value - 1) == 0 {
+                let opcode = if wide { SHL64ri } else { SHL32ri };
+                let shift = i128::from(value.trailing_zeros());
+                let built = self.build(MachineBuilder::new(opcode, block).imm("src2", shift).reg("src1", Input::Later(lhs)))?;
+                return Ok(Selected::Value(built.result("dst")));
+            }
+        }
+        let imm = if bits >= 32 { self.arithmetic_immediate(rhs) } else { factor };
+        if let Some(imm) = imm {
+            let matched = if fold_loads { self.match_load_address_operand(lhs, &Fold::default())? } else { None };
+            if let Some((load, address)) = matched {
+                let opcode = if wide { IMUL64rmi32 } else { IMUL32rmi };
+                let state = self.state_input(load);
+                let builder = MachineBuilder::new(opcode, block).state(Input::Later(state)).imm("src2", imm);
+                let builder = self.with_address(builder, "src1", &address, false)?;
+                let built = self.build(builder)?;
+                self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+                return Ok(Selected::Value(built.result("dst")));
+            }
+            let opcode = if wide { IMUL64rri32 } else { IMUL32rri };
+            let built = self.build(MachineBuilder::new(opcode, block).imm("src2", imm).reg("src1", Input::Later(lhs)))?;
+            return Ok(Selected::Value(built.result("dst")));
+        }
+        let mut matched = None;
+        if fold_loads {
+            // Either factor may come from memory.
+            matched = self.match_load_address_operand(rhs, &Fold::default())?;
+            if matched.is_none() {
+                matched = self.match_load_address_operand(lhs, &Fold::default())?;
+                if matched.is_some() {
+                    std::mem::swap(&mut lhs, &mut rhs);
+                }
+            }
+        }
+        if let Some((load, address)) = matched {
+            let opcode = if wide { IMUL64rm } else { IMUL32rm };
+            let state = self.state_input(load);
+            let builder = MachineBuilder::new(opcode, block).state(Input::Later(state)).reg("src1", Input::Later(lhs));
+            let builder = self.with_address(builder, "src2", &address, false)?;
+            let built = self.build(builder)?;
+            self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+            return Ok(Selected::Value(built.result("dst")));
+        }
+        let opcode = if wide { IMUL64rr } else { IMUL32rr };
+        let built = self.build(MachineBuilder::new(opcode, block).reg("src1", Input::Later(lhs)).reg("src2", Input::Later(rhs)))?;
+        Ok(Selected::Value(built.result("dst")))
+    }
+
     pub(super) fn select_add(&mut self, operation: OperationId) -> Result<Selected> {
         self.refuse_special_types(operation)?;
         if self.carry_candidate(operation, false)? {
