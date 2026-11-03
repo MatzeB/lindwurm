@@ -8,7 +8,8 @@
 //! zero extension or store is the only reader of a shift right by 8. Remove the ordinary stores to
 //! a local stack object outside its bounds.
 
-use crate::ir::{BlockId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
+use crate::x86::access::{operand_value, owner_of};
+use crate::ir::{BlockId, OperandOwner, OperationId, Trait, ValueId};
 use crate::isel::cse::block_rpo;
 use crate::isel::extension::{Extension, ExtensionKind, KnownExtensions, implies_all};
 use crate::mir::{ClassConstraint, Context, MIFunction, OperationProperties, Type};
@@ -27,23 +28,12 @@ struct CombineContext {
     extensions: KnownExtensions,
 }
 
-fn operand_value(cx: &Context, operation: OperationId, index: usize) -> ValueId {
-    cx.operand(cx.operation(operation).operands()[index]).value.expect("a resolved operand")
-}
-
 fn result(cx: &Context, operation: OperationId, index: usize) -> ValueId {
     cx.operation(operation).results()[index]
 }
 
 fn has_uses(cx: &Context, value: ValueId) -> bool {
     !cx.value(value).uses().is_empty()
-}
-
-fn owner_of(cx: &Context, value: ValueId) -> Option<OperationId> {
-    match cx.value(value).owner {
-        ValueProducer::Operation(operation) => Some(operation),
-        ValueProducer::Block(_) => None,
-    }
 }
 
 /// Whether operand `number` of the instruction shares its register with a result.

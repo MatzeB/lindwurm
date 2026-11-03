@@ -7,6 +7,7 @@
 //! condition, through an empty block on either side, to a new block whose arguments replace the
 //! CMOV results. Everything in the block that depends on a CMOV result moves behind the branch.
 
+use crate::x86::access::{operand_value, owner_of};
 use crate::graph::loops::{LoopId, LoopInfo, Member, compute_loopinfo};
 use crate::ir::{BlockId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::mir::state::join_states;
@@ -133,17 +134,6 @@ fn negated(condition: CondCode) -> CondCode {
     CondCode(condition.0 ^ CondCode::NEGATED)
 }
 
-fn value_of(cx: &Context, operation: OperationId, index: usize) -> ValueId {
-    cx.operand(cx.operation(operation).operands()[index]).value.expect("a resolved operand")
-}
-
-fn owner_of(cx: &Context, value: ValueId) -> Option<OperationId> {
-    match cx.value(value).owner {
-        ValueProducer::Operation(operation) => Some(operation),
-        ValueProducer::Block(_) => None,
-    }
-}
-
 fn is_state(cx: &Context, value: ValueId) -> bool {
     matches!(cx.value(value).ty, Type::State | Type::AntiDependency)
 }
@@ -233,7 +223,7 @@ fn group_supported(cx: &Context, flags: ValueId, cmovs: &[OperationId], p: &Posi
         }
         if opcode == Some(CMOV32rr)
             && reads_upper_bits(cx, cx.operation(cmov).results()[0])
-            && !(zero_extended(cx, value_of(cx, cmov, p.false_value)) && zero_extended(cx, value_of(cx, cmov, p.true_value)))
+            && !(zero_extended(cx, operand_value(cx, cmov, p.false_value)) && zero_extended(cx, operand_value(cx, cmov, p.true_value)))
         {
             // LLVM declines these too (SUBREG_TO_REG users).
             return false;
@@ -271,7 +261,7 @@ fn collect_groups(cx: &Context, blocks: &[BlockId], p: &Positions) -> Vec<Group>
         let mut by_flags: HashMap<ValueId, Vec<OperationId>> = HashMap::new();
         for &operation in cx.block(block).operations() {
             if is_cmov(opcode_of(cx, operation)) {
-                let flags = value_of(cx, operation, p.flags);
+                let flags = operand_value(cx, operation, p.flags);
                 by_flags.entry(flags).or_insert_with(|| {
                     order.push(flags);
                     Vec::new()
@@ -287,7 +277,7 @@ fn collect_groups(cx: &Context, blocks: &[BlockId], p: &Positions) -> Vec<Group>
             let moved = dependent_operations(cx, &group);
             if group.cmovs.iter().any(|&cmov| {
                 [p.false_value, p.true_value].iter().any(|&index| {
-                    owner_of(cx, value_of(cx, cmov, index)).is_some_and(|o| moved.contains(&o))
+                    owner_of(cx, operand_value(cx, cmov, index)).is_some_and(|o| moved.contains(&o))
                 })
             }) {
                 // Direct CMOV chains resolve to the inputs on each side. An intervening
@@ -414,8 +404,8 @@ fn compute_depths(cx: &Context, order: &[BlockId], groups: &[Group], p: &Positio
                 }
                 if cmovs.contains(&operation) {
                     optimized = optimized_cmov_depth(
-                        depths.value(cx, value_of(cx, operation, p.true_value)).1,
-                        depths.value(cx, value_of(cx, operation, p.false_value)).1,
+                        depths.value(cx, operand_value(cx, operation, p.true_value)).1,
+                        depths.value(cx, operand_value(cx, operation, p.false_value)).1,
                     );
                 }
                 let latency = instruction_latency(cx, operation);
@@ -463,10 +453,10 @@ fn worth_converting_group(cx: &Context, group: &Group, depths: &Depths, p: &Posi
         if feeds_load_address(cx, cmov) {
             return false;
         }
-        let condition = depths.value(cx, value_of(cx, cmov, p.flags)).0;
+        let condition = depths.value(cx, operand_value(cx, cmov, p.flags)).0;
         let value = optimized_cmov_depth(
-            depths.value(cx, value_of(cx, cmov, p.true_value)).0,
-            depths.value(cx, value_of(cx, cmov, p.false_value)).0,
+            depths.value(cx, operand_value(cx, cmov, p.true_value)).0,
+            depths.value(cx, operand_value(cx, cmov, p.false_value)).0,
         );
         if value > condition || (condition - value) * 4 < MISPREDICTION_PENALTY {
             return false;
@@ -646,8 +636,8 @@ fn convert(cx: &mut Context, function: &MIFunction, group: &Group, p: &Positions
     let mut fallthrough: Vec<ValueId> = Vec::new();
     let mut sides: HashMap<ValueId, (ValueId, ValueId)> = HashMap::new();
     for &cmov in cmovs {
-        let mut true_value = value_of(cx, cmov, p.true_value);
-        let mut false_value = value_of(cx, cmov, p.false_value);
+        let mut true_value = operand_value(cx, cmov, p.true_value);
+        let mut false_value = operand_value(cx, cmov, p.false_value);
         if condition(cx, cmov) != condition_code {
             std::mem::swap(&mut true_value, &mut false_value);
         }

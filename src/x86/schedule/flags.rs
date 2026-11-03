@@ -2,8 +2,8 @@
 //! EFLAGS after a clobber, and the splitting of a memory comparison or read-modify-write
 //! instruction into a load and a register operation whose flags can be repeated.
 
-use super::normal::{owner_of, value_of};
-use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
+use crate::x86::access::{block_of, owner_of, value_of_operand as value_of};
+use crate::ir::{OperandOwner, OperationId, ValueId};
 use crate::mir::{Context, OperationProperties};
 use crate::x86::builder::{Address, Input, MachineBuilder};
 use crate::x86::combine::frame_state_of;
@@ -12,10 +12,6 @@ use crate::x86::gen_tables::folds::{COMPARISON_OF_SUBTRACTION, UNFOLD_COMPARISON
 use crate::x86::instructions::*;
 use crate::x86::operands::{CondCode, PropValue};
 use crate::x86::select::compare::{ZERO_SIGN, flag_producer_kind};
-
-fn block_of(cx: &Context, operation: OperationId) -> BlockId {
-    cx.operation(operation).block.expect("a placed operation")
-}
 
 /// The index of the operand `name` reads, for the register operands of an instruction.
 fn register_operand(opcode: Opcode, name: &str) -> Option<usize> {

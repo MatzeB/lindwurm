@@ -96,18 +96,6 @@ const MOVMSK_LANES: &[(&str, u32)] = &[
 const EXTRACT_BITS: &[(&str, u32)] =
     &[("PEXTRBrri", 8), ("VPEXTRBrri", 8), ("PEXTRWrri", 16), ("VPEXTRWrri", 16)];
 
-/// The strongest fact both imply.
-fn meet_one(a: Extension, b: Extension) -> Option<Extension> {
-    let width = a.width.min(b.width);
-    let (bits, kind) = if a.kind == b.kind {
-        (a.bits.max(b.bits), a.kind)
-    } else {
-        let (zero, sign) = if a.kind == ExtensionKind::Zero { (a, b) } else { (b, a) };
-        ((zero.bits + 1).max(sign.bits), ExtensionKind::Sign)
-    };
-    (bits < width).then_some(Extension { bits, kind, width })
-}
-
 /// The fact of the constant `value`, as `width` bits.
 fn constant_fact(value: i128, width: u32) -> Extension {
     let masked = value & ((1i128 << width) - 1);

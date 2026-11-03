@@ -5,6 +5,7 @@
 //! `schedule_function` requires placed MIR and leaves every block in an order that respects its
 //! operands, with the terminator last and unscheduled operations first.
 
+use crate::x86::access::{block_of, operand_values, owner_of, value_of_operand};
 use super::flags::{prepare_rematerialization, recompute_flags};
 use crate::graph::dfs::postorder;
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
@@ -59,14 +60,6 @@ fn block_label(cx: &Context, block: BlockId) -> String {
     cx.block(block).label.clone()
 }
 
-pub fn value_of(cx: &Context, operand: OperandId) -> ValueId {
-    cx.operand(operand).value.expect("a resolved operand")
-}
-
-pub fn operand_values(cx: &Context, operation: OperationId) -> Vec<ValueId> {
-    cx.operation(operation).operands().iter().map(|&o| value_of(cx, o)).collect()
-}
-
 pub fn position(cx: &Context, block: BlockId, operation: OperationId) -> usize {
     cx.block(block).operations().iter().position(|&o| o == operation).expect("an operation of the block")
 }
@@ -87,17 +80,6 @@ pub fn use_operation(cx: &Context, use_: OperandId) -> OperationId {
         OperandOwner::Edge(edge) => terminator(cx, cx.edge(edge).source),
         OperandOwner::Operation(operation) => operation,
     }
-}
-
-pub fn owner_of(cx: &Context, value: ValueId) -> Option<OperationId> {
-    match cx.value(value).owner {
-        ValueProducer::Operation(operation) => Some(operation),
-        ValueProducer::Block(_) => None,
-    }
-}
-
-pub fn block_of(cx: &Context, operation: OperationId) -> BlockId {
-    cx.operation(operation).block.expect("an operation in a block")
 }
 
 fn is_terminator(cx: &Context, operation: OperationId) -> bool {
@@ -466,7 +448,7 @@ fn restore_flags(
     tree: Dominates,
     cleanup: &mut Cleanup,
 ) -> Result<(), Failure> {
-    let mut result = value_of(cx, uses[0]);
+    let mut result = value_of_operand(cx, uses[0]);
     let producer = owner_of(cx, result).expect("a produced flag value");
     let boundary = after.map_or("block entry".to_string(), |a| describe(cx, a));
     let fail = |cx: &Context, reason: &str, result: ValueId| -> Failure {
@@ -532,7 +514,7 @@ fn restore_flags(
         if !right_family {
             return Err(fail(cx, "rematerialization hook returned the wrong register family", result));
         }
-        if uses.iter().any(|&u| value_of(cx, u) != result) {
+        if uses.iter().any(|&u| value_of_operand(cx, u) != result) {
             return Err(fail(cx, "rematerialization hook did not redirect existing uses", result));
         }
         if !is_clonable_definition(cx, result, registers) {
@@ -583,7 +565,7 @@ fn repair_unspillable_registers(
         while index >= 0 {
             let operation = cx.block(block).operations()[index as usize];
             if !pending.is_empty() {
-                let value = value_of(cx, pending[0]);
+                let value = value_of_operand(cx, pending[0]);
                 let owner = owner_of(cx, value).expect("a produced flag value");
                 if owner == operation {
                     pending.clear();
@@ -598,22 +580,22 @@ fn repair_unspillable_registers(
                 .iter()
                 .copied()
                 .filter(|&o| {
-                    matches!(&cx.value(value_of(cx, o)).ty, Type::Register(r) if r.register.units().intersects(&units))
+                    matches!(&cx.value(value_of_operand(cx, o)).ty, Type::Register(r) if r.register.units().intersects(&units))
                 })
                 .collect();
             if !inputs.is_empty() {
-                let value = value_of(cx, inputs[0]);
+                let value = value_of_operand(cx, inputs[0]);
                 if owner_of(cx, value).is_none() {
                     return Err(format!("{}: block argument uses an unspillable register", block_label(cx, block)));
                 }
-                if inputs.iter().any(|&o| value_of(cx, o) != value) {
+                if inputs.iter().any(|&o| value_of_operand(cx, o) != value) {
                     return Err(format!(
                         "{}: requires different values of {}",
                         describe(cx, operation),
                         register.name()
                     ));
                 }
-                if !pending.is_empty() && value_of(cx, pending[0]) != value {
+                if !pending.is_empty() && value_of_operand(cx, pending[0]) != value {
                     restore_flags(cx, &pending, block, Some(operation), registers, tree, cleanup)?;
                     pending.clear();
                 }
@@ -622,7 +604,7 @@ fn repair_unspillable_registers(
             index = position(cx, block, operation) as isize - 1;
         }
         if !pending.is_empty() {
-            let value = value_of(cx, pending[0]);
+            let value = value_of_operand(cx, pending[0]);
             match deferred.as_deref_mut() {
                 Some(deferred) if from_only_predecessor(cx, value, block) => deferred.push((block, pending)),
                 _ => restore_flags(cx, &pending, block, None, registers, tree, cleanup)?,
@@ -689,7 +671,7 @@ fn restore_or_keep_across_edges(
     cleanup: &mut Cleanup,
 ) -> Result<(), Failure> {
     for (block, pending) in deferred {
-        let value = value_of(cx, pending[0]);
+        let value = value_of_operand(cx, pending[0]);
         if !survives_edge(cx, value, *block, registers) {
             restore_flags(cx, pending, *block, None, registers, tree, cleanup)?;
         }
@@ -870,7 +852,7 @@ fn add_loop_carried_order(cx: &Context, block: BlockId, before: &mut HashMap<Ope
     for edge in edges {
         let dest = cx.edge(edge).dest;
         for (number, &edge_operand) in cx.edge(edge).operands().iter().enumerate() {
-            let value = value_of(cx, edge_operand);
+            let value = value_of_operand(cx, edge_operand);
             let Some(definition) = owner_of(cx, value) else { continue };
             if cx.operation(definition).block != Some(block) {
                 continue;
@@ -1048,7 +1030,7 @@ fn schedule_dependencies(cx: &mut Context, block: BlockId, registers: &Registers
                 .map(|p| p.operand_constraints.clone())
                 .unwrap_or_default();
             for (number, (&operand, constraint)) in cx.operation(operation).operands().iter().zip(&constraints).enumerate() {
-                let definition = owner_of(cx, value_of(cx, operand));
+                let definition = owner_of(cx, value_of_operand(cx, operand));
                 if matches!(constraint, Some(Type::Register(_)))
                     && let Some(definition) = definition
                     && local.contains(&definition)

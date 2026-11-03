@@ -7,7 +7,8 @@
 //! peak. No instruction, operand, edge or block membership changes.
 
 use super::adjacency::{adjacent, clustered_order, emits_instruction, requested_pairs};
-use super::normal::{Registers, clobbered_register_units, owner_of, value_of};
+use super::normal::{Registers, clobbered_register_units};
+use crate::x86::access::{owner_of, value_of_operand as value_of};
 use super::pressure::{PressureBank, compute_liveness, instruction_pressure, operand_tied_result};
 use crate::ir::{BlockId, OperationId, Trait, ValueId};
 use crate::mir::state::is_arbitrary;

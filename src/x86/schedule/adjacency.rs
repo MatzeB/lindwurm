@@ -3,7 +3,7 @@
 //! CMP/TEST/ALU + Jcc policy. The schedulers own dependency, physical-register and pressure
 //! checks; no IR edges change.
 
-use super::normal::{owner_of, value_of};
+use crate::x86::access::{owner_of, value_of_operand as value_of};
 use crate::ir::{OperationId, Trait};
 use crate::mir::{Context, Type};
 use crate::x86::extension::{memory_property, opcode_of, property};

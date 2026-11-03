@@ -12,7 +12,6 @@ use crate::ir::{OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::isel::rewrite::matchers;
 use crate::mir::{GenericOp, GenericProps, LlvmType};
 use crate::x86::builder::{Input, MachineBuilder};
-use crate::x86::features::FeatureBMI;
 use crate::x86::instructions::*;
 use crate::x86::operands::{CondCode, ConstantAddress, PropValue};
 
@@ -703,76 +702,6 @@ impl Selector<'_> {
         }
         let operands = self.match_flag_operands(lhs, rhs, bits, fold_loads, false)?;
         Ok((ccode, self.emit_flag_operation(block, false, bits, operands)?))
-    }
-
-    /// Whether Python would test divisibility by a constant without the remainder.
-    fn divisibility_candidate(&self, comparison: OperationId, remainder: ValueId, bits: u32) -> bool {
-        if !(bits == 32 || bits == 64)
-            || !matchers::matches(self.cx, remainder, &[GenericOp::Urem, GenericOp::Srem])
-            || self.cx.value(remainder).uses().len() != 1
-            || self.cx.value_block(remainder) != self.cx.operation(comparison).block
-            || self.value_map.contains_key(&remainder)
-        {
-            return false;
-        }
-        let source = matchers::defining_op(self.cx, remainder).expect("a remainder");
-        let inputs = matchers::data_inputs(self.cx, source);
-        let Some(mut constant) = self.immediate_simple(inputs[1]) else { return false };
-        constant &= (1i128 << bits) - 1;
-        if matchers::matches(self.cx, remainder, &[GenericOp::Srem]) && constant >> (bits - 1) != 0 {
-            constant -= 1i128 << bits;
-        }
-        !(constant.abs() < 2 || constant.abs().count_ones() == 1)
-    }
-
-    fn promoted_compare_candidate(&mut self, lhs: ValueId, rhs: ValueId, fold_loads: bool) -> Result<bool> {
-        let Some(immediate) = self.immediate(rhs, 16) else { return Ok(false) };
-        let signed = if immediate >> 15 != 0 { immediate - (1 << 16) } else { immediate };
-        if (-128..128).contains(&signed) {
-            return Ok(false);
-        }
-        if fold_loads && self.match_load_address_operand(lhs, &Fold::default())?.is_some() {
-            return Ok(false);
-        }
-        Ok(true)
-    }
-
-    fn add_carry_candidate(&self, lhs: ValueId, rhs: ValueId, ccode: CondCode) -> bool {
-        let total = if ccode == CondCode::BELOW || ccode == CondCode::ABOVE_EQUAL {
-            lhs
-        } else if ccode == CondCode::ABOVE || ccode == CondCode::BELOW_EQUAL {
-            rhs
-        } else {
-            return false;
-        };
-        let operand = if total == lhs { rhs } else { lhs };
-        if !matchers::matches(self.cx, total, &[GenericOp::Add]) {
-            return false;
-        }
-        let add = matchers::defining_op(self.cx, total).expect("an add");
-        matchers::data_inputs(self.cx, add).into_iter().any(|o| self.same_operand(operand, o))
-    }
-
-    fn subset_test_candidate(&self, icmp: OperationId, lhs: ValueId, rhs: ValueId, bits: u32) -> bool {
-        if !self.policy.features.contains(FeatureBMI) || !(bits == 32 || bits == 64) {
-            return false;
-        }
-        for (masked, subset) in [(lhs, rhs), (rhs, lhs)] {
-            if !matchers::matches(self.cx, masked, &[GenericOp::And])
-                || self.cx.value(masked).uses().len() != 1
-                || self.cx.value_block(masked) != self.cx.operation(icmp).block
-                || self.value_map.contains_key(&masked)
-                || self.gpr_bits(masked).ok() != Some(bits)
-            {
-                continue;
-            }
-            let and = matchers::defining_op(self.cx, masked).expect("an and");
-            let inputs = matchers::data_inputs(self.cx, and);
-            if inputs[1] == subset || inputs[0] == subset {
-                return true;
-            }
-        }
-        false
     }
 
     // Conditions, branches and booleans.

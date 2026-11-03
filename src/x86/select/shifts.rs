@@ -3,7 +3,7 @@ use super::fold::Fold;
 use super::{Result, Selected, Selector};
 use crate::ir::OperationId;
 use crate::isel::rewrite::matchers;
-use crate::mir::{ClassConstraint, FixedRegister, GenericOp, LlvmType, OperationProperties, Type};
+use crate::mir::{ClassConstraint, FixedRegister, LlvmType, OperationProperties, Type};
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::features::FeatureBMI2;
 use crate::x86::instructions::*;
@@ -31,30 +31,6 @@ impl Selector<'_> {
 
     pub(super) fn select_ashr(&mut self, shift: OperationId) -> Result<Selected> {
         self.shift(shift, Shift::ArithmeticRight)
-    }
-
-    /// `(x << (bits - n)) >> (bits - n)`, which BMI2 selects as `bzhi`.
-    fn low_bits_by_shifts_shape(&self, lshr: OperationId) -> Result<bool> {
-        let result = matchers::result_value(self.cx, lshr);
-        let bits = self.gpr_bits(result)?;
-        if bits != 32 && bits != 64 {
-            return Ok(false);
-        }
-        let inputs = matchers::data_inputs(self.cx, lshr);
-        let (shifted, amount) = (inputs[0], inputs[1]);
-        if !matchers::matches(self.cx, shifted, &[GenericOp::Shl]) || self.cx.value(shifted).uses().len() != 1 {
-            return Ok(false);
-        }
-        let inner = matchers::data_inputs(self.cx, matchers::defining_op(self.cx, shifted).expect("a shift"));
-        if inner[1] != amount {
-            return Ok(false);
-        }
-        if !matchers::matches(self.cx, amount, &[GenericOp::Sub]) {
-            return Ok(false);
-        }
-        let sub = matchers::defining_op(self.cx, amount).expect("a subtraction");
-        let parts = matchers::data_inputs(self.cx, sub);
-        Ok(self.immediate_simple(parts[0]) == Some(i128::from(bits)))
     }
 
     /// A shift, done in a 32 or 64-bit register. A right shift fills what it moves in from

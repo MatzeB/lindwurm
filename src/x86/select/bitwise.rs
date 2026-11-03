@@ -7,9 +7,8 @@
 use super::{Result, Selected, Selector};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
-use crate::mir::{GenericOp, GenericProps, LlvmType};
+use crate::mir::{GenericProps, LlvmType};
 use crate::x86::builder::{Input, MachineBuilder};
-use crate::x86::features::{FeatureBMI, FeatureBMI2};
 use crate::x86::instructions::*;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -20,10 +19,6 @@ enum Logic {
 }
 
 impl Selector<'_> {
-    fn bmi_features(&self) -> bool {
-        self.policy.features.contains(FeatureBMI) || self.policy.features.contains(FeatureBMI2)
-    }
-
     pub(super) fn select_and(&mut self, operation: OperationId) -> Result<Selected> {
         self.refuse_special_types(operation)?;
         if let Some(selected) = self.low_bit_mask_and(operation)? {
@@ -92,26 +87,6 @@ impl Selector<'_> {
             return Ok(Selected::Value(built.result("dst")));
         }
         self.bitwise(operation, Logic::Xor)
-    }
-
-    /// Whether `or` has the shape of InstCombine's canonical opposite-shift funnel-shift idioms.
-    fn or_funnel_shift_shape(&self, operation: OperationId) -> Result<bool> {
-        let inputs = matchers::data_inputs(self.cx, operation);
-        let (mut lhs, mut rhs) = (inputs[0], inputs[1]);
-        if matchers::matches(self.cx, lhs, &[GenericOp::Lshr]) && matchers::matches(self.cx, rhs, &[GenericOp::Shl]) {
-            std::mem::swap(&mut lhs, &mut rhs);
-        }
-        if !matchers::matches(self.cx, lhs, &[GenericOp::Shl]) || !matchers::matches(self.cx, rhs, &[GenericOp::Lshr]) {
-            return Ok(false);
-        }
-        if self.cx.value(lhs).uses().len() != 1 || self.cx.value(rhs).uses().len() != 1 {
-            return Ok(false);
-        }
-        let result = matchers::result_value(self.cx, operation);
-        let bits = self.gpr_bits(result)?;
-        // The shape is a pair of opposite shifts of a 32 or 64-bit value; whether the counts
-        // complement each other is for the rule to decide.
-        Ok(bits == 32 || bits == 64)
     }
 
     /// `and`/`or`/`xor` of booleans that are only read as bytes, on bytes.

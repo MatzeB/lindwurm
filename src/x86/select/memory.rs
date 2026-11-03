@@ -455,14 +455,6 @@ impl Selector<'_> {
         Ok((new_state, value))
     }
 
-    /// Whether an `insert_element` reads the value (a candidate for the splat-load rule).
-    fn has_splat_user(&self, value: ValueId) -> bool {
-        self.cx.value(value).uses().iter().any(|&u| {
-            matches!(self.cx.operand(u).owner, OperandOwner::Operation(user)
-                if GenericOp::from_id(self.cx.opcode(user)) == Some(GenericOp::InsertElement))
-        })
-    }
-
     /// Whether more users of a narrow load sign-extend it than zero-extend it, as LLVM makes the
     /// load extending for all its users.
     fn sign_extended_by_users(&self, value: ValueId) -> bool {

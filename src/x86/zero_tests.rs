@@ -59,14 +59,6 @@ fn is_zero(cx: &RewriteContext<'_, ()>, value: ValueId) -> bool {
         && matchers::splat_int(cx.context, value).is_some_and(|n| n == BigInt::from(0))
 }
 
-fn value_vector(cx: &RewriteContext<'_, ()>, value: ValueId) -> Option<LlvmType> {
-    if cx.context.value(value).ty == Type::State {
-        return None;
-    }
-    let ty = cx.value_type(value);
-    matches!(ty, LlvmType::Vector { .. }).then_some(ty)
-}
-
 /// `("or" | "and", vector)` if `extract` takes lane 0 of the or (and) of all lanes of `vector`,
 /// each step a shuffle that moves the upper half of the lanes still counted onto the lower half.
 fn shuffle_tree(cx: &RewriteContext<'_, ()>, extract: OperationId) -> Option<(&'static str, ValueId)> {

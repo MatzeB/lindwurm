@@ -163,21 +163,6 @@ impl Selector<'_> {
         }
     }
 
-    /// Whether Python would consider `operation` for `adc`/`sbb` on a comparison's flags.
-    pub(super) fn carry_candidate(&self, operation: OperationId, subtract: bool) -> Result<bool> {
-        let bits = self.operation_bits(operation)?;
-        if bits != 32 && bits != 64 {
-            return Ok(false);
-        }
-        let inputs = matchers::data_inputs(self.cx, operation);
-        let (lhs, rhs) = (inputs[0], inputs[1]);
-        let mut term = self.schedulable_carry_term(lhs, rhs);
-        if term.is_none() && !subtract {
-            term = self.schedulable_carry_term(rhs, lhs);
-        }
-        Ok(term.is_some())
-    }
-
     /// Whether a comparison reads the carry out of `add`: compares the sum with one of its
     /// operands, unsigned.
     fn carry_compared(&self, add: OperationId) -> bool {
@@ -250,30 +235,6 @@ impl Selector<'_> {
     }
 
     // Rules.
-
-    /// The low half of a 64-bit product whose high half a `umul_high` of the same factors in the
-    /// same block computes (selected as one `mul`; not selected yet).
-    fn full_product_candidate(&self, mul: OperationId) -> Result<bool> {
-        let result = matchers::result_value(self.cx, mul);
-        if self.gpr_bits(result)? != 64 {
-            return Ok(false);
-        }
-        let inputs = matchers::data_inputs(self.cx, mul);
-        for &use_ in self.cx.value(inputs[0]).uses() {
-            let OperandOwner::Operation(user) = self.cx.operand(use_).owner else { continue };
-            if GenericOp::from_id(self.cx.opcode(user)) == Some(GenericOp::UmulHigh)
-                && self.cx.operation(user).block == self.cx.operation(mul).block
-            {
-                let theirs = matchers::data_inputs(self.cx, user);
-                let ours: std::collections::HashSet<_> = inputs.iter().copied().collect();
-                let other: std::collections::HashSet<_> = theirs.iter().copied().collect();
-                if ours == other {
-                    return Ok(true);
-                }
-            }
-        }
-        Ok(false)
-    }
 
     /// `imul`, which has a three-address form for a constant factor; a small factor is cheaper as
     /// an address computation or a shift. A narrow multiply runs as a 32-bit one.

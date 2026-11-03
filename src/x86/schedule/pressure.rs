@@ -1,7 +1,7 @@
 //! Register pressure of scheduled SSA MIR by bank (Python `analysis/register_pressure.py` and
 //! `x86/register_pressure.py`), and block liveness (`regalloc/liveness.py`).
 
-use super::normal::value_of;
+use crate::x86::access::value_of_operand as value_of;
 use crate::ir::{BlockId, OperationId, Trait, ValueId};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction, OperationProperties, Type};
@@ -15,7 +15,6 @@ use std::collections::{HashMap, HashSet};
 /// Disjoint whole registers; aliases map to the same bank position.
 #[derive(Clone, Debug)]
 pub struct PressureBank {
-    pub name: &'static str,
     pub registers: Vec<Register>,
 }
 
@@ -55,8 +54,8 @@ pub fn x86_pressure_banks(context: &Context, function: &MIFunction, policy: &X86
         excluded.push(R_RBP);
     }
     vec![
-        PressureBank { name: "GPR", registers: CLS_GR64.members().filter(|r| !excluded.contains(r)).collect() },
-        PressureBank { name: "XMM", registers: CLS_VR128.members().collect() },
+        PressureBank { registers: CLS_GR64.members().filter(|r| !excluded.contains(r)).collect() },
+        PressureBank { registers: CLS_VR128.members().collect() },
     ]
 }
 
@@ -244,9 +243,6 @@ impl LiveValues {
     }
     pub fn contains(&self, value: ValueId) -> bool {
         self.set.contains(&value)
-    }
-    pub fn iter(&self) -> impl Iterator<Item = ValueId> + '_ {
-        self.order.iter().copied()
     }
 }
 

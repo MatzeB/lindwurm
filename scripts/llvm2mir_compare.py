@@ -175,6 +175,13 @@ def main() -> None:
         results = list(pool.map(compare, files))
     counts = collections.Counter(status for _, status, _ in results)
     print(dict(counts))
+    # Both files carry the whole identity of the run, so that none is mistaken for another's.
+    identity = suffix + from_leaf + tag
+    for message, count in collections.Counter(m for _, s, m in results if s == "error").most_common(15):
+        print(f"{count:4} {message}")
+    (args.workdir / ("results" + identity + ".txt")).write_text(
+        "".join(f"{status} {path} {message}\n" for path, status, message in results)
+    )
     if args.per_function:
         by_status = collections.Counter(status for _, _, status, _ in function_results)
         print("functions:", dict(by_status))
@@ -182,15 +189,10 @@ def main() -> None:
             m for _, _, s, m in function_results if s == "unsupported"
         ).most_common(25):
             print(f"{count:5} {message}")
-        (args.workdir / ("functions" + suffix + ".txt")).write_text(
+        (args.workdir / ("functions" + identity + ".txt")).write_text(
             "".join(f"{s} {p} @{n} {m}\n" for p, n, s, m in sorted(function_results))
         )
         sys.exit(0 if by_status["diff"] + by_status["missing"] == 0 else 1)
-    for message, count in collections.Counter(m for _, s, m in results if s == "error").most_common(15):
-        print(f"{count:4} {message}")
-    (args.workdir / ("results" + suffix + ("-from-" + args.from_stage.rsplit(".", 1)[-1] if args.from_stage else "") + ".txt")).write_text(
-        "".join(f"{status} {path} {message}\n" for path, status, message in results)
-    )
     sys.exit(0 if counts["exact"] + counts["skipped"] == len(results) else 1)
 
 

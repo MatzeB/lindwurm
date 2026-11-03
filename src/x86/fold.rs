@@ -2,6 +2,7 @@
 //! `x86/flags.py:fold_compared_loads`), with the register/memory form pairs of
 //! `gen_tables/folds.rs`.
 
+use crate::x86::access::{operand_value};
 use crate::graph::loops::compute_loopinfo;
 use crate::ir::{BlockId, OperandOwner, OperationId, Trait, ValueId};
 use crate::mir::state::is_arbitrary;
@@ -39,10 +40,6 @@ fn self_test_fold(opcode: Opcode) -> Option<Opcode> {
     })
 }
 
-fn value_of(cx: &Context, operation: OperationId, index: usize) -> ValueId {
-    cx.operand(cx.operation(operation).operands()[index]).value.expect("a resolved operand")
-}
-
 /// The named register operands of an instruction, with their operand indices.
 fn named_registers(opcode: Opcode) -> Vec<(&'static str, usize)> {
     opcode
@@ -75,7 +72,7 @@ fn fold_operand(
     let opcode = opcode_of(cx, operation)?;
     let registers = named_registers(opcode);
     let folded = registers.iter().find(|&&(_, at)| at == index).map(|&(name, _)| name);
-    let value = value_of(cx, operation, index);
+    let value = operand_value(cx, operation, index);
     let repeated = cx
         .operation(operation)
         .operands()
@@ -138,7 +135,7 @@ fn fold_operand(
             OperandSpec::ReadRegister { name, operand, .. } => {
                 let source_name = renames.iter().find(|(from, _)| *from == name).map_or(name, |&(_, to)| to);
                 let &(_, source) = registers.iter().find(|&&(n, _)| n == source_name)?;
-                builder = builder.reg(name, Input::Now(value_of(cx, operation, source)));
+                builder = builder.reg(name, Input::Now(operand_value(cx, operation, source)));
                 moved_low_half.push((source, usize::from(operand)));
                 register_number += 1;
             }
@@ -284,7 +281,7 @@ pub fn fold_constant_loads(cx: &mut Context, function: &MIFunction) -> bool {
             if (!is_pool_load(opcode) && !scalar) || cx.operation(load).operands().len() != 1 {
                 continue;
             }
-            let state = value_of(cx, load, 0);
+            let state = operand_value(cx, load, 0);
             if !is_arbitrary(cx, state) {
                 continue;
             }
@@ -399,7 +396,7 @@ fn fold_compared_load(cx: &mut Context, compare: OperationId) -> bool {
             continue;
         };
         let number = usize::from(operand);
-        let value = value_of(cx, compare, number);
+        let value = operand_value(cx, compare, number);
         let crate::ir::ValueProducer::Operation(load) = cx.value(value).owner else { continue };
         if cx.operation(load).block != cx.operation(compare).block {
             continue;
@@ -438,7 +435,7 @@ fn fold_compared_load(cx: &mut Context, compare: OperationId) -> bool {
         }
         let others: Vec<ValueId> = (0..cx.operation(compare).operands().len())
             .filter(|&i| i != number)
-            .map(|i| value_of(cx, compare, i))
+            .map(|i| operand_value(cx, compare, i))
             .collect();
         if depends_on_operation(cx, &others, load) {
             continue;
@@ -459,8 +456,8 @@ fn replace_with_memory_comparison(
 ) {
     let load_opcode = opcode_of(cx, load).expect("a load");
     let address = memory_property(cx, load, "src").expect("an address").clone();
-    let state = value_of(cx, load, 0);
-    let operand = |n: i32| (n >= 0).then(|| Input::Now(value_of(cx, load, n as usize)));
+    let state = operand_value(cx, load, 0);
+    let operand = |n: i32| (n >= 0).then(|| Input::Now(operand_value(cx, load, n as usize)));
     let frame = {
         let last = cx.operation(load).operands().last().copied();
         address

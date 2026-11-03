@@ -1,0 +1,44 @@
+# The x86 passes after selection
+
+The Rust pipeline continues past `x86_select_instructions` one pass at a time, in the order of
+Python's `x86/passes.py`. Each pass is checked against Python twice: on its own, running it on
+Python's output of the previous pass (`--from-stage`), and as part of the whole pipeline.
+
+```
+python3 scripts/llvm2mir_compare.py WORKDIR --stop-after=STAGE --from-stage=PREVIOUS --per-function
+python3 scripts/llvm2mir_compare.py WORKDIR --stop-after=STAGE --per-function
+```
+
+`--extra-args="--scheduler=current"` passes options to both implementations. Both runs print a
+count per file and per function; `exact` for every function is the bar for a pass to be done.
+
+| Stage | Module | Notes |
+| --- | --- | --- |
+| `x86.combine.x86_combine` | `x86/combine.rs`, `x86/extension.rs`, `isel/extension.rs` | three rounds per block |
+| `x86.passes.x86_split_critical_edges` | `x86/passes.rs` | |
+| `x86.passes.x86_duplicate_return_blocks` | `x86/passes.rs` | limit from `early_tail_duplication`; the frame-frequency threshold is not ported (0 copies regardless) |
+| `x86.passes.x86_place_operations` | `x86/placement.rs`, `x86/fold.rs` | also folds constant and compared loads; `--demand-placement` is not ported |
+| `x86.cmov_conversion.x86_convert_cmovs` | `x86/cmov_conversion.rs` | `--no-cmov-conversion` |
+| `x86.passes.x86_schedule` | `x86/schedule/` | normal scheduler, flag repair, macro-fusion adjacency, pressure scheduler (`--scheduler=current` stops before it) |
+
+Left, in order: `widen_setcc`, `x86_allocate_registers`, `x86_reconstruct_stack_contents`,
+`hoist_edge_moves`, `x86_layout_frame`, `x86_prologue_epilogue`, `x86_late_combine`,
+`x86_duplicate_return_blocks` (after allocation), `x86_insert_vzeroupper`, `layout_blocks`,
+`x86_duplicate_jump_targets`, `x86_break_false_dependencies`, `x86_use_evex_forms`,
+`x86_emit_function`.
+
+## Shared pieces
+
+* `x86/access.rs`: operand, owner and block queries every pass needs.
+* `x86/policy.rs`: `X86Policy` from a function's attributes, `PolicyOverrides` from the command
+  line (`--no-cmov-conversion`, `--early-tail-duplication`, `--scheduler`), and the frame-pointer
+  decision (`decide_frame_pointer`).
+* `scripts/generate_x86_tables.py folds`: the load/compare unfolding tables, the subtraction to
+  comparison table and the operand commutations, from `x86/instruction_lists.py` and
+  `x86/mutate.py`.
+* Machine instructions carry the `NO_CODE` trait of their table entry, as the cost models read it.
+
+## Timing
+
+`LLPARSE_TIMING=1` prints the time per stage. Over the corpus in a release build with
+`LLPARSE_VERIFY=0` the scheduler takes 0.9 s, placement 0.33 s, selection 0.32 s.
