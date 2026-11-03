@@ -47,6 +47,7 @@ mod gather;
 mod intrinsics;
 mod lifetime;
 mod loops;
+mod tls;
 mod umul;
 mod vectorpack;
 mod vectors;

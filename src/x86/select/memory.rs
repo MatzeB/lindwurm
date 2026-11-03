@@ -334,8 +334,11 @@ impl Selector<'_> {
 
     /// The address of a pointer sum as a LEA in the block of `operation`.
     pub(super) fn select_ptr_add(&mut self, operation: OperationId) -> Result<Selected> {
-        if self.carry_candidate(operation, false)? {
-            return Err("carry arithmetic (adc) is not selected yet".into());
+        if let Some(selected) = self.carry_arithmetic(operation, false)? {
+            return Ok(selected);
+        }
+        if let Some(selected) = self.tls_add(operation)? {
+            return Ok(selected);
         }
         let value = matchers::result_value(self.cx, operation);
         let block = self.parent(operation);

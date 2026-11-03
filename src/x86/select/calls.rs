@@ -18,7 +18,7 @@ use crate::x86::registers::*;
 impl Selector<'_> {
     /// What a call of the C convention may change: the caller-saved general registers, the flags
     /// and every vector register.
-    fn call_clobbers(&self) -> RegisterUnits {
+    pub(super) fn call_clobbers(&self) -> RegisterUnits {
         let mut saved = RegisterUnits::EMPTY;
         for name in super::CALLEE_SAVED {
             saved.insert(&Register::by_text_name(name).expect("a callee-saved register").units());

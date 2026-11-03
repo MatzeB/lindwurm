@@ -19,7 +19,15 @@ impl Selector<'_> {
         let opcode = self.cx.opcode(operation);
         let Some(op) = GenericOp::from_id(opcode) else {
             if let Some(x86_op) = crate::mir::x86_ops::X86Op::from_id(opcode) {
-                return self.select_x86_op(operation, x86_op);
+                return match x86_op {
+                    crate::mir::x86_ops::X86Op::ThreadPointer
+                    | crate::mir::x86_ops::X86Op::TlsOffset
+                    | crate::mir::x86_ops::X86Op::TlsAddress
+                    | crate::mir::x86_ops::X86Op::TlsModuleBase
+                    | crate::mir::x86_ops::X86Op::TlsDescriptor
+                    | crate::mir::x86_ops::X86Op::TlvAddress => self.select_tls(operation, x86_op),
+                    _ => self.select_x86_op(operation, x86_op),
+                };
             }
             return Err(format!("No x86 value rewrite for {}", self.cx.op_name(opcode).name));
         };
