@@ -11,7 +11,7 @@ use crate::isel::rewrite::matchers;
 use crate::mir::generic::Predicate;
 use crate::mir::{GenericOp, GenericProps, LlvmType, Type};
 use crate::x86::builder::{Address, Input, MachineBuilder};
-use crate::x86::features::{FeatureAVX, FeatureSSE41};
+use crate::x86::features::{FeatureAVX, FeatureAVX2, FeatureSSE3, FeatureSSE41, FeatureSSSE3};
 use crate::x86::instructions::*;
 use crate::x86::operands::{AddressTarget, ConstantAddress, Relocation};
 
@@ -382,6 +382,379 @@ impl Selector<'_> {
             _ => self.vector_binary(block, greater, a, b)?,
         };
         if negate { self.vector_not(block, mask) } else { Ok(mask) }
+    }
+
+    /// Whether the lanes of the mask that are defined all come from one place.
+    fn uniform_groups(taken: &[Option<bool>], size: usize) -> bool {
+        taken.chunks(size).all(|group| {
+            let mut seen = group.iter().flatten().copied().collect::<Vec<_>>();
+            seen.dedup();
+            seen.len() <= 1
+        })
+    }
+
+    /// A shuffle of 128 bits that keeps every lane in place, as LLVM's `lowerShuffleAsBlend()`,
+    /// at the widest lanes its mask moves together, undefined lanes going either way: `vpblendd`
+    /// of dwords and qwords with AVX2, `blendps`/`blendpd` of floating lanes and `pblendw` of
+    /// others with SSE4.1, and on SSE2 the lanes of `b` under a mask and those of `a` outside it,
+    /// or-ed together. None for bytes with SSSE3 (`pshufb` does as well) and with `single`
+    /// where no one instruction does it.
+    fn inplace_blend(
+        &mut self,
+        block: crate::ir::BlockId,
+        ty: &LlvmType,
+        mask: &[Option<usize>],
+        a: ValueId,
+        b: ValueId,
+        single: bool,
+    ) -> Result<Option<ValueId>> {
+        let (_, element) = vector_shape(ty).ok_or("not a vector")?;
+        let width = element_bits(element)? as usize;
+        let lanes = mask.len();
+        let taken: Vec<Option<bool>> = mask.iter().map(|l| l.map(|l| l >= lanes)).collect();
+        let mut coarse = width;
+        while coarse < 64 && Self::uniform_groups(&taken, 2 * coarse / width) {
+            coarse *= 2;
+        }
+        let per_group = coarse / width;
+        let groups: Vec<bool> = taken.chunks(per_group).map(|c| c.iter().flatten().any(|&t| t)).collect();
+        let floating = matches!(element, LlvmType::Float | LlvmType::Double);
+        let features = &self.policy.features;
+        let (avx2, sse41, ssse3) =
+            (features.contains(FeatureAVX2), features.contains(FeatureSSE41), features.contains(FeatureSSSE3));
+        if coarse >= 32 && avx2 && !floating {
+            let per = coarse / 32;
+            let immediate: i128 =
+                groups.iter().enumerate().filter(|(_, t)| **t).map(|(i, _)| ((1i128 << per) - 1) << (i * per)).sum();
+            return Ok(Some(self.vector_binary_imm(block, VPBLENDDrri, a, b, immediate)?));
+        }
+        if coarse >= 16 && sse41 {
+            let (opcode, immediate) = if floating {
+                (
+                    if width == 32 { BLENDPSrri } else { BLENDPDrri },
+                    taken.iter().enumerate().filter(|(_, t)| **t == Some(true)).map(|(i, _)| 1i128 << i).sum(),
+                )
+            } else {
+                let per = coarse / 16;
+                (
+                    PBLENDWrri,
+                    groups.iter().enumerate().filter(|(_, t)| **t).map(|(i, _)| ((1i128 << per) - 1) << (i * per)).sum(),
+                )
+            };
+            return Ok(Some(self.vector_binary_imm(block, opcode, a, b, immediate)?));
+        }
+        if single || (coarse == 8 && ssse3) {
+            return Ok(None);
+        }
+        let lane_mask = (1u128 << width) - 1;
+        let select: u128 =
+            taken.iter().enumerate().filter(|(_, t)| **t == Some(true)).map(|(i, _)| lane_mask << (i * width)).sum();
+        let select_value = self.bits128(select)?;
+        let kept = self.vector_binary(block, ANDNPSrr, select_value, a)?;
+        let select_value = self.bits128(select)?;
+        let moved = self.vector_binary(block, ANDPSrr, b, select_value)?;
+        Ok(Some(self.vector_binary(block, ORPSrr, kept, moved)?))
+    }
+
+    /// A shuffle of four dwords from two sources where one half of the result takes a lane of
+    /// each and the other half lanes of one, as LLVM's `lowerShuffleWithSHUFPS()`.
+    fn two_shufps(
+        &mut self,
+        block: crate::ir::BlockId,
+        mask: &[Option<usize>],
+        choices: &[(ValueId, usize)],
+    ) -> Result<Option<ValueId>> {
+        let halves: Vec<Vec<(ValueId, usize)>> = [0usize, 2]
+            .iter()
+            .map(|&half| [half, half + 1].iter().filter(|&&i| mask[i].is_some()).map(|&i| choices[i]).collect())
+            .collect();
+        let mixed: Vec<usize> =
+            (0..2).filter(|&h| halves[h].len() == 2 && halves[h][0].0 != halves[h][1].0).collect();
+        if mixed.len() != 1 {
+            return Ok(None);
+        }
+        let mixed_half = mixed[0];
+        let other = &halves[1 - mixed_half];
+        let mut sources: Vec<ValueId> = other.iter().map(|c| c.0).collect();
+        sources.dedup();
+        if sources.len() > 1 {
+            return Ok(None);
+        }
+        let ((first, i), (second, j)) = (halves[mixed_half][0], halves[mixed_half][1]);
+        let temporary = self.vector_binary_imm(block, SHUFPSrri, first, second, (i | i << 2 | j << 4 | j << 6) as i128)?;
+        let source = other.first().map_or(first, |c| c.0);
+        let picks: Vec<usize> = (0..4).map(|k| if mask[k].is_some() { choices[k].1 } else { 0 }).collect();
+        if mixed_half == 1 {
+            let immediate = picks[0] | picks[1] << 2 | 2 << 6;
+            return Ok(Some(self.vector_binary_imm(block, SHUFPSrri, source, temporary, immediate as i128)?));
+        }
+        let immediate = 2 << 2 | picks[2] << 4 | picks[3] << 6;
+        Ok(Some(self.vector_binary_imm(block, SHUFPSrri, temporary, source, immediate as i128)?))
+    }
+
+    /// Permute one four-word half, retaining every defined lane of the other.
+    fn word_shuffle(
+        &mut self,
+        block: crate::ir::BlockId,
+        mask: &[Option<usize>],
+        choices: &[(ValueId, usize)],
+    ) -> Result<Option<ValueId>> {
+        let defined: Vec<(usize, (ValueId, usize))> =
+            mask.iter().enumerate().filter(|(_, l)| l.is_some()).map(|(i, _)| (i, choices[i])).collect();
+        if defined.is_empty() || mask.len() > 8 {
+            return Ok(None);
+        }
+        let source = defined[0].1.0;
+        if defined.iter().any(|(_, (value, _))| *value != source) {
+            return Ok(None);
+        }
+        if matchers::matches(self.cx, source, &[GenericOp::InsertElement]) {
+            return Err("shuffles of an inserted scalar word are not selected yet".into());
+        }
+        for (start, opcode) in [(0usize, PSHUFLWri), (4, PSHUFHWri)] {
+            if start > 0 && mask.len() != 8 {
+                continue;
+            }
+            let fits = defined.iter().all(|&(i, (_, lane))| {
+                if (start..start + 4).contains(&i) { (start..start + 4).contains(&lane) } else { lane == i }
+            });
+            if !fits {
+                continue;
+            }
+            let immediate: usize = (start..start + 4)
+                .map(|i| {
+                    (if i < mask.len() && mask[i].is_some() { choices[i].1 - start } else { i - start }) << (2 * (i - start))
+                })
+                .sum();
+            return Ok(Some(self.vector_unary(block, opcode, "src1", source, Some(immediate as i128))?));
+        }
+        Ok(None)
+    }
+
+    /// Any shuffle with SSSE3: a `pshufb` of each source with a constant that picks its bytes and
+    /// zeroes the others (bit 7), or-ed together.
+    fn byte_shuffle(
+        &mut self,
+        block: crate::ir::BlockId,
+        mask: &[Option<usize>],
+        choices: &[(ValueId, usize)],
+        width: u32,
+        a: ValueId,
+        b: ValueId,
+    ) -> Result<ValueId> {
+        let size = (width / 8) as usize;
+        let mut picks: Vec<(ValueId, Vec<u8>)> = vec![(a, vec![0x80; 16])];
+        if b != a {
+            picks.push((b, vec![0x80; 16]));
+        }
+        for (i, &(source, lane)) in choices.iter().enumerate() {
+            if mask[i].is_none() {
+                continue;
+            }
+            let entry = picks.iter_mut().find(|(s, _)| *s == source).expect("a source");
+            for k in 0..size {
+                entry.1[i * size + k] = (lane * size + k) as u8;
+            }
+        }
+        let mut result: Option<ValueId> = None;
+        for (source, selection) in picks {
+            if selection.iter().all(|&byte| byte == 0x80) {
+                continue;
+            }
+            let bits = selection.iter().enumerate().fold(0u128, |bits, (i, &byte)| bits | u128::from(byte) << (8 * i));
+            let constant = self.bits128(bits)?;
+            let part = self.vector_binary(block, PSHUFBrr, source, constant)?;
+            result = Some(match result {
+                None => part,
+                Some(previous) => self.vector_binary(block, ORPSrr, previous, part)?,
+            });
+        }
+        match result {
+            Some(result) => Ok(result),
+            None => self.bits128(0),
+        }
+    }
+
+    fn vector_shuffle(&mut self, instruction: OperationId) -> Result<Selected> {
+        let inputs = matchers::data_inputs(self.cx, instruction);
+        let (a, b) = (inputs[0], inputs[1]);
+        let ty = matchers::value_type(self.cx, a);
+        let bits = vector_bits(&ty)?;
+        let (count, element) = vector_shape(&ty).ok_or("not a vector")?;
+        let count = count as usize;
+        let width = element_bits(element)?;
+        let result = matchers::result_value(self.cx, instruction);
+        let mask = matchers::vector_mask(self.cx, result).ok_or("a shuffle without a constant mask")?;
+        let block = self.parent(instruction);
+        if self.ymm || bits == 256 {
+            return Err("shuffles of 256-bit vectors are not selected yet".into());
+        }
+        // A splat of a scalar load may be selected with the load.
+        if let Some(insert) = matchers::defining_op(self.cx, a)
+            .filter(|_| matchers::matches(self.cx, a, &[GenericOp::InsertElement]))
+        {
+            let scalar = matchers::data_inputs(self.cx, insert)[1];
+            if matchers::matches(self.cx, scalar, &[GenericOp::Load])
+                && matches!(matchers::value_type(self.cx, scalar), LlvmType::Float | LlvmType::Double)
+            {
+                return Err("splat loads are not selected yet".into());
+            }
+        }
+        let choices: Vec<(ValueId, usize)> = mask
+            .iter()
+            .map(|lane| {
+                let i = lane.unwrap_or(0);
+                (if i < count { a } else { b }, i % count)
+            })
+            .collect();
+        let defined: Vec<(usize, (ValueId, usize))> =
+            choices.iter().enumerate().filter(|(i, _)| mask[*i].is_some()).map(|(i, c)| (i, *c)).collect();
+        let result_bits = width as usize * mask.len();
+        // Contiguous lanes of one source: shift them down. Lanes above the result's width are
+        // unspecified, so nothing needs clearing.
+        if let Some(&(first_index, (first_source, first_lane))) = defined.first()
+            && defined.iter().all(|&(i, (source, lane))| {
+                source == first_source && lane as i64 - i as i64 == first_lane as i64 - first_index as i64
+            })
+        {
+            let first = first_lane as i64 - first_index as i64;
+            // A piece widened to its neighbor's lanes stays in its register: only its defined
+            // lanes need to lie within it.
+            if first >= 0
+                && (first as usize + mask.len() <= count || (first == 0 && defined.last().expect("a lane").0 < count))
+            {
+                let moved = self.shift_bytes(block, first_source, first as u32 * width / 8, false)?;
+                return Ok(self.selected_or_forward(moved));
+            }
+        }
+        if result_bits == 128 && mask.len() == count && mask.iter().enumerate().all(|(i, l)| l.is_none_or(|l| l % mask.len() == i)) {
+            // One blend instruction, where the target has one, before the shuffles that would
+            // take as many or more.
+            if let Some(blended) = self.inplace_blend(block, &ty, &mask, a, b, true)? {
+                return Ok(Selected::Value(blended));
+            }
+        }
+        // Two halves put together: an unpack of their low qwords or dwords.
+        let half = mask.len() / 2;
+        if matches!(result_bits, 64 | 128)
+            && mask.len() == 2 * half
+            && (0..half).all(|i| mask[i].is_none() || choices[i] == (a, i))
+            && (0..half).all(|i| mask[half + i].is_none() || choices[half + i] == (b, i))
+        {
+            if result_bits == 128 {
+                // Two packed truncations of XMM registers, one pack of both.
+                let (left, right) = (self.packed_truncation(a)?, self.packed_truncation(b)?);
+                if let (Some((left_source, left_pack)), Some((right_source, right_pack))) = (left, right)
+                    && left_pack == right_pack
+                    && vector_bits(&matchers::value_type(self.cx, left_source))? == 128
+                    && vector_bits(&matchers::value_type(self.cx, right_source))? == 128
+                {
+                    return Ok(Selected::Value(self.vector_binary(block, left_pack, left_source, right_source)?));
+                }
+            }
+            let unpack = if result_bits == 128 { PUNPCKLQDQrr } else { PUNPCKLDQrr };
+            return Ok(Selected::Value(self.vector_binary(block, unpack, a, b)?));
+        }
+        if width == 64 && choices.len() == 2 {
+            let ((first, i), (second, j)) = (choices[0], choices[1]);
+            if first == second && i == 0 && j == 0 && self.policy.features.contains(FeatureSSE3) {
+                // Unlike SHUFPD, not tied to an input that may live on.
+                return Ok(Selected::Value(self.vector_unary(block, MOVDDUPrr, "src", first, None)?));
+            }
+            return Ok(Selected::Value(self.vector_binary_imm(block, SHUFPDrri, first, second, (i | j << 1) as i128)?));
+        }
+        if width == 32 && choices.len() == 4 {
+            let immediate: usize = choices.iter().enumerate().map(|(i, &(_, lane))| lane << (i * 2)).sum();
+            if choices.iter().all(|c| c.0 == choices[0].0) {
+                return Ok(Selected::Value(self.vector_unary(block, PSHUFDri, "src1", choices[0].0, Some(immediate as i128))?));
+            }
+            if choices[0].0 == choices[1].0 && choices[2].0 == choices[3].0 {
+                return Ok(Selected::Value(self.vector_binary_imm(
+                    block,
+                    SHUFPSrri,
+                    choices[0].0,
+                    choices[2].0,
+                    immediate as i128,
+                )?));
+            }
+            if let Some(shuffled) = self.two_shufps(block, &mask, &choices)? {
+                return Ok(Selected::Value(shuffled));
+            }
+        }
+        if width == 16 {
+            if let Some(shuffled) = self.word_shuffle(block, &mask, &choices)? {
+                return Ok(Selected::Value(shuffled));
+            }
+        }
+        let lanes = mask.len();
+        let in_place = result_bits == 128 && lanes == count && mask.iter().enumerate().all(|(i, l)| l.is_none_or(|l| l % lanes == i));
+        if in_place {
+            if let Some(blended) = self.inplace_blend(block, &ty, &mask, a, b, false)? {
+                return Ok(Selected::Value(blended));
+            }
+        }
+        // Interleaving the low or high halves of two sources: an unpack.
+        if result_bits == 128 && lanes == count && 2 * bits == 256 {
+            for (high, unpacks) in [
+                (false, [PUNPCKLBWrr, PUNPCKLWDrr, PUNPCKLDQrr, PUNPCKLQDQrr]),
+                (true, [PUNPCKHBWrr, PUNPCKHWDrr, PUNPCKHDQrr, PUNPCKHQDQrr]),
+            ] {
+                let base = if high { lanes / 2 } else { 0 };
+                if (0..lanes).all(|i| mask[i].is_none() || choices[i] == (if i % 2 == 0 { a } else { b }, base + i / 2)) {
+                    let index = [8, 16, 32, 64].iter().position(|&w| w == width).ok_or("lane width")?;
+                    return Ok(Selected::Value(self.vector_binary(block, unpacks[index], a, b)?));
+                }
+            }
+        }
+        if self.policy.features.contains(FeatureSSSE3) {
+            return Ok(Selected::Value(self.byte_shuffle(block, &mask, &choices, width, a, b)?));
+        }
+        // Byte shifts and masks cover the remaining fixed permutations on SSE2.
+        let mut result = self.bits128(0)?;
+        let lane_mask = self.bits128((1u128 << width) - 1)?;
+        for (i, &(source, lane)) in choices.iter().enumerate() {
+            if mask[i].is_none() {
+                continue;
+            }
+            let low = self.shift_bytes(block, source, lane as u32 * width / 8, false)?;
+            let low = self.vector_binary(block, ANDPSrr, low, lane_mask)?;
+            let placed = self.shift_bytes(block, low, i as u32 * width / 8, true)?;
+            result = self.vector_binary(block, ORPSrr, result, placed)?;
+        }
+        Ok(Selected::Value(result))
+    }
+
+    /// The source of a truncation to half the lane width that a signed pack does exactly, and
+    /// the pack: lanes whose sign fills more than their top half. Two such truncations put
+    /// together are one pack of both sources.
+    fn packed_truncation(&mut self, value: ValueId) -> Result<Option<(ValueId, Opcode)>> {
+        let Some(instruction) = matchers::defining_op(self.cx, value) else { return Ok(None) };
+        if GenericOp::from_id(self.cx.opcode(instruction)) != Some(GenericOp::Trunc) {
+            return Ok(None);
+        }
+        let source = matchers::data_inputs(self.cx, instruction)[0];
+        let (src, dst) = (matchers::value_type(self.cx, source), matchers::value_type(self.cx, value));
+        let (Some((src_count, LlvmType::Integer(src_width))), Some((dst_count, LlvmType::Integer(dst_width)))) =
+            (vector_shape(&src), vector_shape(&dst))
+        else {
+            return Ok(None);
+        };
+        if src_count != dst_count || *src_width != 2 * *dst_width {
+            return Ok(None);
+        }
+        if *src_width == 32 && matchers::matches(self.cx, source, &[GenericOp::BuiltinCall]) {
+            return Err("packed truncations of clamps are not selected yet".into());
+        }
+        let (pack, needed) = match src_width {
+            64 => (PACKSSDWrr, 48),
+            32 => (PACKSSDWrr, 16),
+            16 => (PACKSSWBrr, 8),
+            _ => return Ok(None),
+        };
+        if crate::isel::known_bits::num_sign_bits(self.cx, Some(self.source), source, 0) <= needed {
+            return Ok(None);
+        }
+        Ok(Some((source, pack)))
     }
 
     /// The constant lane index of an `extract_element` or `insert_element`, none when it is out
@@ -1318,6 +1691,7 @@ impl Selector<'_> {
         }
         vector_bits(&result_type)?;
         match op {
+            Some(GenericOp::ShuffleVector) => self.vector_shuffle(operation).map(Some),
             Some(GenericOp::InsertElement) => self.vector_insert(operation).map(Some),
             Some(GenericOp::Freeze) => {
                 // Undef lanes are materialized as zero, so forwarding is stable.
