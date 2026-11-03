@@ -8,7 +8,8 @@ use super::fold::Fold;
 use super::{Result, Selected, Selector};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
-use crate::mir::{GenericOp, LlvmType, Type};
+use crate::mir::generic::Predicate;
+use crate::mir::{GenericOp, GenericProps, LlvmType, Type};
 use crate::x86::builder::{Address, Input, MachineBuilder};
 use crate::x86::features::{FeatureAVX, FeatureSSE41};
 use crate::x86::instructions::*;
@@ -195,6 +196,318 @@ impl Selector<'_> {
 
     // Constants.
 
+    /// 128 bits, in both halves of a YMM register when selecting 256-bit vectors.
+    pub fn bits128(&mut self, bits: u128) -> Result<ValueId> {
+        if self.ymm { self.constant_bits(bits, bits, 256) } else { self.constant_bits(bits, 0, 128) }
+    }
+
+    /// Lanes of `width` bits of a whole vector register, 128 or 256 bits as `ymm` says.
+    fn lane_constant(&mut self, lanes: &[u128], width: u32) -> Result<ValueId> {
+        let mut words = [0u128; 2];
+        for (lane, value) in lanes.iter().enumerate() {
+            let mask = if width == 128 { u128::MAX } else { (1u128 << width) - 1 };
+            let at = lane as u32 * width;
+            words[(at / 128) as usize] |= (value & mask) << (at % 128);
+        }
+        self.constant_bits(words[0], words[1], if self.ymm { 256 } else { 128 })
+    }
+
+    fn all_ones(&mut self) -> Result<ValueId> {
+        self.bits128(u128::MAX)
+    }
+
+    fn vector_not(&mut self, block: crate::ir::BlockId, value: ValueId) -> Result<ValueId> {
+        let ones = self.all_ones()?;
+        self.vector_binary(block, XORPSrr, value, ones)
+    }
+
+    /// A vector instruction of one register operand (named `name`) and perhaps an immediate.
+    fn vector_unary(
+        &mut self,
+        block: crate::ir::BlockId,
+        opcode: Opcode,
+        name: &str,
+        value: ValueId,
+        immediate: Option<i128>,
+    ) -> Result<ValueId> {
+        let opcode = self.form(opcode)?;
+        let mut builder = MachineBuilder::new(opcode, block).reg(name, self.vector_input(value));
+        if let Some(immediate) = immediate {
+            builder = builder.imm("src2", immediate);
+        }
+        Ok(self.build(builder)?.result("dst"))
+    }
+
+    /// `value` with each lane's sign bit flipped, so that a signed compare orders it as unsigned;
+    /// a constant flips at compile time.
+    fn flip_sign(&mut self, block: crate::ir::BlockId, value: ValueId, width: u32, lanes: u64) -> Result<ValueId> {
+        let sign = 1u128 << (width - 1);
+        if matchers::matches(self.cx, value, &[GenericOp::Constant]) && !matchers::is_zeroinitializer(self.cx, value) {
+            if let Some(found) = matchers::int_lanes(self.cx, value) {
+                if found.iter().all(|l| matches!(l, matchers::IntLane::Value(_))) {
+                    let flipped: Vec<u128> = found
+                        .iter()
+                        .map(|l| match l {
+                            matchers::IntLane::Value(v) => v ^ sign,
+                            _ => 0,
+                        })
+                        .collect();
+                    return self.lane_constant(&flipped, width);
+                }
+            }
+        }
+        let every: u128 = (0..lanes).fold(0, |bits, i| bits | sign << ((i as u32 * width) % 128));
+        if matchers::is_zeroinitializer(self.cx, value) {
+            return self.bits128(every);
+        }
+        let flip = self.bits128(every)?;
+        self.vector_binary(block, XORPSrr, value, flip)
+    }
+
+    fn float_compare(
+        &mut self,
+        block: crate::ir::BlockId,
+        predicate: Predicate,
+        a: ValueId,
+        b: ValueId,
+        width: u32,
+    ) -> Result<ValueId> {
+        let opcode = if width == 32 { CMPPSrri } else { CMPPDrri };
+        match predicate {
+            Predicate::FcmpTrue => return self.all_ones(),
+            Predicate::FcmpFalse => return self.bits128(0),
+            Predicate::Ueq | Predicate::One => {
+                // Equal or unordered; ordered and unequal.
+                let (first, second) = if predicate == Predicate::Ueq {
+                    (Predicate::Oeq, Predicate::Uno)
+                } else {
+                    (Predicate::Ord, Predicate::Une)
+                };
+                let first = self.float_compare(block, first, a, b, width)?;
+                let second = self.float_compare(block, second, a, b, width)?;
+                let combine = if predicate == Predicate::Ueq { ORPSrr } else { ANDPSrr };
+                return self.vector_binary(block, combine, first, second);
+            }
+            _ => {}
+        }
+        let (code, swap) = match predicate {
+            Predicate::Oeq => (0, false),
+            Predicate::Olt => (1, false),
+            Predicate::Ole => (2, false),
+            Predicate::Uno => (3, false),
+            Predicate::Une => (4, false),
+            Predicate::Uge => (5, false),
+            Predicate::Ugt => (6, false),
+            Predicate::Ord => (7, false),
+            Predicate::Ogt => (1, true),
+            Predicate::Oge => (2, true),
+            Predicate::Ult => (6, true),
+            Predicate::Ule => (5, true),
+            other => return Err(format!("Unsupported vector fcmp predicate {other:?}")),
+        };
+        let (a, b) = if swap { (b, a) } else { (a, b) };
+        let opcode = self.form(opcode)?;
+        let (a, b) = (self.vector_input(a), self.vector_input(b));
+        let built = self.build(MachineBuilder::new(opcode, block).reg("src1", a).reg("src2", b).imm("cc", code))?;
+        Ok(built.result("dst"))
+    }
+
+    /// The mask of vector `icmp`/`fcmp` `compare`: each lane all ones where it holds, zeros where
+    /// not, at the width of the operands' lanes.
+    pub fn select_mask(&mut self, compare: OperationId) -> Result<ValueId> {
+        let inputs = matchers::data_inputs(self.cx, compare);
+        let (mut a, mut b) = (inputs[0], inputs[1]);
+        let ty = matchers::value_type(self.cx, a);
+        let bits = vector_bits(&ty)?;
+        let (count, element) = vector_shape(&ty).ok_or("not a vector")?;
+        let width = element_bits(element)?;
+        let block = self.parent(compare);
+        let GenericProps::Compare(props) = matchers::generic(self.cx, compare).clone() else {
+            return Err("a comparison without its predicate".into());
+        };
+        let predicate = props.pred;
+        if GenericOp::from_id(self.cx.opcode(compare)) == Some(GenericOp::Fcmp) {
+            return self.float_compare(block, predicate, a, b, width);
+        }
+        let index = [8, 16, 32, 64].iter().position(|&w| w == width).ok_or("lane width")?;
+        let equal = [PCMPEQBrr, PCMPEQWrr, PCMPEQDrr, PCMPEQQrr][index];
+        let greater = [PCMPGTBrr, PCMPGTWrr, PCMPGTDrr, PCMPGTQrr][index];
+        if matches!(predicate, Predicate::Eq | Predicate::Ne) {
+            let mask = match self.fold_binary_load(block, equal, a, b, true, bits)? {
+                Some(Selected::Value(mask)) => mask,
+                _ => self.vector_binary(block, equal, a, b)?,
+            };
+            return if predicate == Predicate::Eq { Ok(mask) } else { self.vector_not(block, mask) };
+        }
+        if matches!(predicate, Predicate::Ugt | Predicate::Uge | Predicate::Ult | Predicate::Ule) {
+            a = self.flip_sign(block, a, width, count)?;
+            b = self.flip_sign(block, b, width, count)?;
+        }
+        // Greater than, the swapped operands for less than; the others negate.
+        let (swap, negate) = match predicate {
+            Predicate::Sgt | Predicate::Ugt => (false, false),
+            Predicate::Slt | Predicate::Ult => (true, false),
+            Predicate::Sge | Predicate::Uge => (true, true),
+            Predicate::Sle | Predicate::Ule => (false, true),
+            other => return Err(format!("Unsupported vector icmp predicate {other:?}")),
+        };
+        if swap {
+            std::mem::swap(&mut a, &mut b);
+        }
+        let mask = match self.fold_binary_load(block, greater, a, b, false, bits)? {
+            Some(Selected::Value(mask)) => mask,
+            _ => self.vector_binary(block, greater, a, b)?,
+        };
+        if negate { self.vector_not(block, mask) } else { Ok(mask) }
+    }
+
+    /// Extensions and truncations of integer lanes.
+    fn vector_integer_cast(&mut self, operation: OperationId, op: GenericOp) -> Result<Selected> {
+        let source = matchers::operand_value(self.cx, self.cx.operation(operation).operands()[0]);
+        let result = matchers::result_value(self.cx, operation);
+        let (target_type, source_type) = (matchers::value_type(self.cx, result), matchers::value_type(self.cx, source));
+        let (Some((target_count, target_element)), Some((source_count, source_element))) =
+            (vector_shape(&target_type), vector_shape(&source_type))
+        else {
+            return Err("Unsupported X86 vector integer cast".into());
+        };
+        if *source_element == LlvmType::Integer(1) {
+            // A compare's mask, at the width of the compare's operands.
+            let compare = matchers::defining_op(self.cx, source)
+                .filter(|&c| matches!(GenericOp::from_id(self.cx.opcode(c)), Some(GenericOp::Icmp | GenericOp::Fcmp)))
+                .ok_or("a vector mask that no comparison makes")?;
+            let operand = matchers::value_type(self.cx, matchers::data_inputs(self.cx, compare)[0]);
+            let (_, operand_element) = vector_shape(&operand).ok_or("not a vector")?;
+            if element_bits(operand_element)? != element_bits(target_element)? {
+                return Err("A vector mask extends to its compare's lane width".into());
+            }
+            return Ok(Selected::Value(self.select_mask(compare)?));
+        }
+        let (LlvmType::Integer(_), LlvmType::Integer(_)) = (target_element, source_element) else {
+            return Err("Unsupported X86 vector integer cast".into());
+        };
+        if target_count != source_count {
+            return Err("Unsupported X86 vector integer cast".into());
+        }
+        let signed = op == GenericOp::Sext;
+        let (mut width, target_width) = (element_bits(source_element)?, element_bits(target_element)?);
+        let block = self.parent(operation);
+        if op == GenericOp::Trunc {
+            if width == 32 && target_width == 16 && matchers::matches(self.cx, source, &[GenericOp::BuiltinCall]) {
+                return Err("saturating truncations are not selected yet".into());
+            }
+            if vector_bits(&source_type)? == 256 {
+                return Err("truncations of 256-bit vectors are not selected yet".into());
+            }
+        }
+        let mut result = source;
+        if width > target_width {
+            let mut sign_bits = crate::isel::known_bits::num_sign_bits(self.cx, Some(self.source), source, 0);
+            while width > target_width {
+                let (halved, join) = self.halve_lanes(block, result, width, sign_bits)?;
+                result = if width == 64 { halved } else { self.vector_binary(block, join, halved, halved)? };
+                width /= 2;
+                sign_bits = sign_bits.saturating_sub(width);
+            }
+            return Ok(self.selected_or_forward(result));
+        }
+        if width < target_width && self.policy.features.contains(FeatureSSE41) {
+            // pmovsx/pmovzx extend the low lanes to any wider size at once.
+            let letter = |w: u32| match w {
+                8 => "B",
+                16 => "W",
+                32 => "D",
+                _ => "Q",
+            };
+            let stem = if signed { "PMOVSX" } else { "PMOVZX" };
+            let pair = format!("{}{}", letter(width), letter(target_width));
+            if let Some(folded) = self.extend_load(operation, block, &format!("{stem}{pair}rm"), width, target_width)? {
+                return Ok(folded);
+            }
+            let opcode = Opcode::by_name(&format!("{stem}{pair}rr")).ok_or("a pmovx form")?;
+            return Ok(Selected::Value(self.vector_unary(block, opcode, "src", result, None)?));
+        }
+        while width < target_width {
+            let zero = self.bits128(0)?;
+            let mut high = zero;
+            if signed {
+                let compare = match width {
+                    8 => PCMPGTBrr,
+                    16 => PCMPGTWrr,
+                    _ => PCMPGTDrr,
+                };
+                high = self.vector_binary(block, compare, zero, result)?;
+            }
+            let unpack = match width {
+                8 => PUNPCKLBWrr,
+                16 => PUNPCKLWDrr,
+                _ => PUNPCKLDQrr,
+            };
+            result = self.vector_binary(block, unpack, result, high)?;
+            width *= 2;
+        }
+        Ok(self.selected_or_forward(result))
+    }
+
+    fn selected_or_forward(&self, value: ValueId) -> Selected {
+        if self.is_selected(value) { Selected::Value(value) } else { Selected::Forward(value) }
+    }
+
+    /// The first step of truncating `width`-bit lanes to half the width in place, and the
+    /// instruction that takes the new lanes of two registers into one: qwords move their low
+    /// dwords down (`pshufd`), and wider lanes keep their low half as a signed number, which a
+    /// signed saturating pack then keeps intact. Lanes with more than half their bits copies of
+    /// the sign are such a number already.
+    fn halve_lanes(
+        &mut self,
+        block: crate::ir::BlockId,
+        value: ValueId,
+        width: u32,
+        sign_bits: u32,
+    ) -> Result<(ValueId, Opcode)> {
+        if width == 64 {
+            return Ok((self.vector_unary(block, PSHUFDri, "src1", value, Some(0x88))?, PUNPCKLQDQrr));
+        }
+        let (shift, sign, pack) =
+            if width == 32 { (PSLLDri, PSRADri, PACKSSDWrr) } else { (PSLLWri, PSRAWri, PACKSSWBrr) };
+        if sign_bits > width / 2 {
+            return Ok((value, pack));
+        }
+        let value = self.vector_unary(block, shift, "src1", value, Some(i128::from(width / 2)))?;
+        Ok((self.vector_unary(block, sign, "src1", value, Some(i128::from(width / 2)))?, pack))
+    }
+
+    /// `pmovsx`/`pmovzx` reading the lanes it extends from memory, where they are a load only it
+    /// reads. The memory operand is as wide as the lanes of the whole register, without an
+    /// alignment requirement; a load of fewer lanes stays a load of its own.
+    fn extend_load(
+        &mut self,
+        operation: OperationId,
+        block: crate::ir::BlockId,
+        name: &str,
+        width: u32,
+        target_width: u32,
+    ) -> Result<Option<Selected>> {
+        let source = matchers::data_inputs(self.cx, operation)[0];
+        let result_type = matchers::value_type(self.cx, matchers::result_value(self.cx, operation));
+        let source_type = matchers::value_type(self.cx, source);
+        let register_bits = vector_bits(&result_type)?.max(128);
+        let (count, _) = vector_shape(&source_type).ok_or("not a vector")?;
+        if count as u32 * width < register_bits / target_width * width {
+            return Ok(None);
+        }
+        let Some((load, address)) = self.match_load_address_operand(source, &Fold::default())? else {
+            return Ok(None);
+        };
+        let opcode = self.form(Opcode::by_name(name).ok_or("a pmovx form")?)?;
+        let state = self.state_input(load);
+        let builder = MachineBuilder::new(opcode, block).state(Input::Later(state));
+        let builder = self.with_address(builder, "src", &address, false)?;
+        let built = self.build(builder)?;
+        self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+        Ok(Some(Selected::Value(built.result("dst"))))
+    }
+
     /// `size` bits (128 or 256): zero and all ones by their idioms, others from the function's
     /// constant pool.
     pub fn constant_bits(&mut self, bits: u128, bits_high: u128, size: u32) -> Result<ValueId> {
@@ -330,6 +643,9 @@ impl Selector<'_> {
         let result = self.cx.operation(operation).results().iter().copied().find(|&r| self.cx.value(r).ty != Type::State);
         let Some(result) = result else { return Ok(None) };
         let result_type = matchers::value_type(self.cx, result);
+        if op == Some(GenericOp::Constant) {
+            return Ok(None);
+        }
         if op == Some(GenericOp::Bitcast) {
             let source = matchers::operand_value(self.cx, self.cx.operation(operation).operands()[0]);
             if vector_shape(&result_type).is_some() || vector_shape(&matchers::value_type(self.cx, source)).is_some() {
@@ -350,7 +666,10 @@ impl Selector<'_> {
                 Ok(Some(Selected::Forward(source)))
             }
             Some(GenericOp::Sdiv | GenericOp::Udiv | GenericOp::Srem | GenericOp::Urem) => Ok(None),
-            Some(GenericOp::Load | GenericOp::BuiltinCall) => Ok(None),
+            Some(GenericOp::Load | GenericOp::BuiltinCall | GenericOp::Constant) => Ok(None),
+            Some(GenericOp::Sext | GenericOp::Zext | GenericOp::Trunc) => {
+                self.vector_integer_cast(operation, op.expect("an operation")).map(Some)
+            }
             Some(
                 GenericOp::Add | GenericOp::Sub | GenericOp::And | GenericOp::Or | GenericOp::Xor | GenericOp::Fadd
                 | GenericOp::Fsub | GenericOp::Fmul | GenericOp::Fdiv,
@@ -547,19 +866,33 @@ impl Selector<'_> {
         block: crate::ir::BlockId,
         ty: &LlvmType,
     ) -> Result<Option<Selected>> {
-        let Some((_, memory)) = PACKED_MEMORY_FORMS.iter().find(|(from, _)| *from == opcode.name()) else {
-            return Ok(None);
-        };
-        if vector_bits(ty)? < 128 {
-            return Ok(None);
-        }
-        let memory = self.form(Opcode::by_name(memory).ok_or("a memory form")?)?;
         let commutative = matches!(
             op,
             GenericOp::Fadd | GenericOp::Fmul | GenericOp::Add | GenericOp::Mul | GenericOp::And | GenericOp::Or | GenericOp::Xor
         );
         let inputs = matchers::data_inputs(self.cx, operation);
-        let (lhs, matched) = self.match_binary_load_aligned(inputs[0], inputs[1], commutative)?;
+        self.fold_binary_load(block, opcode, inputs[0], inputs[1], commutative, vector_bits(ty)?)
+    }
+
+    /// Whole-register reads folded into arithmetic or a comparison, which specifies the width of
+    /// its inputs.
+    fn fold_binary_load(
+        &mut self,
+        block: crate::ir::BlockId,
+        opcode: Opcode,
+        lhs: ValueId,
+        rhs: ValueId,
+        commutative: bool,
+        memory_bits: u32,
+    ) -> Result<Option<Selected>> {
+        let Some((_, memory)) = PACKED_MEMORY_FORMS.iter().find(|(from, _)| *from == opcode.name()) else {
+            return Ok(None);
+        };
+        if memory_bits < 128 {
+            return Ok(None);
+        }
+        let memory = self.form(Opcode::by_name(memory).ok_or("a memory form")?)?;
+        let (lhs, matched) = self.match_binary_load_aligned(lhs, rhs, commutative)?;
         let Some((load, address)) = matched else { return Ok(None) };
         let state = self.state_input(load);
         let builder = MachineBuilder::new(memory, block).state(Input::Later(state)).reg("src1", Input::Later(lhs));
