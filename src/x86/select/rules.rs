@@ -20,6 +20,9 @@ impl Selector<'_> {
         let Some(op) = GenericOp::from_id(opcode) else {
             return Err(format!("No x86 value rewrite for {}", self.cx.op_name(opcode).name));
         };
+        if matches!(op, GenericOp::AddCarry | GenericOp::SubBorrow) {
+            return self.select_carry_value(value);
+        }
         let outer = self.ymm;
         self.ymm = self.is_ymm_operation(operation);
         let result = self.select_value_operation(operation, op);
