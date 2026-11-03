@@ -117,3 +117,9 @@ only if it shows. The generator (`scripts/generate_x86_tables.py`) is the only p
   8. Python has the same shape (`list.index` + `list.insert`). Options: scan backwards from the
   last insertion point, remember the position of the anchor, or a linked-list / chunked block.
   Worth profiling again once the whole pipeline runs end to end.
+
+## Cleanup
+
+- [ ] `x86/tail_duplication.rs` has a local port of `forwarding_blocks`, `_passed_state` and
+  `forwarded_value` (written before `x86/block_layout.rs` existed). Use the layout module's versions,
+  or the two will drift.
