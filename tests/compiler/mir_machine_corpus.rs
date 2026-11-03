@@ -15,8 +15,10 @@ const UNSUPPORTED: &[&str] = &[
     "unknown x86 operation 'X87_LOAD80'",
     "unknown x86 operation 'SETCC32r'",
     "expected '^'", // `type_infos [...]`
+    // `TRAP_KEEP [6: stack]`: the folded operands the allocator records are not modeled.
+    "expected 'probabilities=(...)' after the properties",
 ];
-const SKIPPED: usize = 12;
+const SKIPPED: usize = 7;
 
 #[test]
 fn canonical_x86_corpus_round_trips() {

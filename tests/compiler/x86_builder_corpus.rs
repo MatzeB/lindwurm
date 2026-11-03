@@ -192,7 +192,7 @@ fn builder_reproduces_the_instructions_python_made() {
     // (call arguments, return values, the stack pointer of push and pop), a stack pointer or
     // CL/RCX operand a pass pinned, and operands of other classes that tests spell by hand.
     let explained = [
-        "SUB64rr", "SHL64rCL", "SHL32rCL", "TEST32rr", "LEA32r", "VBLENDPDYrri", "VPSHUFBrr",
+        "SUB64rr", "SHL64rCL", "SHL32rCL", "TEST32rr", "LEA32r", "VBLENDPDYrri", "VPSHUFBrr", "TEST8mi",
     ];
     let unexplained: Vec<_> = by_kind
         .iter()

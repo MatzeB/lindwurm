@@ -169,3 +169,13 @@ What is left (counts of functions) and why:
   (about 8), `byval`/`sret`/results in memory (about 40: `return_pointer` conventions), vectors on
   the stack, a few single intrinsics (`frameaddress`, `stackrestore`, `masked.store`,
   `set.rounding`, `get.rounding`, `prefetch`).
+
+Update (7026 exact of 7269, 0 differing; 243 unsupported): the generator now also emits the
+opcodes Python defines itself (`extra_instructions()` in `scripts/generate_x86_tables.py`:
+`TRAP_KEEP`, `LIFETIME_START/END`, `DIV64r_FAST32`), so traps in functions with unwind tables,
+lifetime markers (`lifetime.rs`), the fast 32-bit divide, thread-local operations (`tls.rs`),
+atomics (`atomics.rs`), indirect branches, `loop_infinite` and `fence` are in. Open: the x87
+pseudo instructions and fp80 values (58 opcodes in `x86/fp80.py`, expression fusion, ABI
+bridges, about 90 functions), dynamic allocas (20), inline assembly (22), `invoke` and landing
+pads with the exception table (16), `byval`/`sret` and results in memory (about 45), masked
+memory intrinsics, `jump_table`, rounding-mode intrinsics.
