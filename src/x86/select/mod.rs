@@ -31,6 +31,7 @@ mod extension;
 mod fold;
 mod memory;
 mod rmw;
+mod rounding;
 mod rules;
 mod shifts;
 mod aggregate;

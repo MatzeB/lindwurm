@@ -258,6 +258,9 @@ impl Selector<'_> {
             if name.starts_with("llvm.masked.store.") {
                 return self.select_masked_memory(call, &name);
             }
+            if name == "llvm.set.rounding" {
+                return self.select_rounding(call, &name);
+            }
             if name == "llvm.prefetch.p0" || name.starts_with("llvm.prefetch.") {
                 return self.select_prefetch(call, &name);
             }
@@ -284,6 +287,9 @@ impl Selector<'_> {
             self.map_value(result, value);
             let state = self.builtin_state(call)?;
             return Ok((state, Some(value)));
+        }
+        if name == "llvm.get.rounding" {
+            return self.select_rounding(call, &name);
         }
         if matches!(name.as_str(), "llvm.frameaddress" | "llvm.frameaddress.p0") {
             let level = matchers::call_arguments(self.cx, call).first().and_then(|&l| matchers::int_constant(self.cx, l)).cloned();
