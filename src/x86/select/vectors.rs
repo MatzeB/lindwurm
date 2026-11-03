@@ -948,8 +948,10 @@ impl Selector<'_> {
         if src_count != dst_count || *src_width != 2 * *dst_width {
             return Ok(None);
         }
-        if *src_width == 32 && matchers::matches(self.cx, source, &[GenericOp::BuiltinCall]) {
-            return Err("packed truncations of clamps are not selected yet".into());
+        if *src_width == 32
+            && let Some(clamped) = self.signed_pack_source(instruction)
+        {
+            return Ok(Some((clamped, PACKSSDWrr)));
         }
         let (pack, needed) = match src_width {
             64 => (PACKSSDWrr, 48),
@@ -1230,6 +1232,16 @@ impl Selector<'_> {
         self.vector_binary(block, if absolute { ANDPSrr } else { XORPSrr }, value, mask)
     }
 
+    /// `opcode` of the two 128-bit halves of the 256-bit `value`: the upper one by
+    /// `vextracti128`, the lower one read in place.
+    pub(super) fn fold_halves(&mut self, block: crate::ir::BlockId, opcode: Opcode, value: ValueId) -> Result<ValueId> {
+        let high = self.extract_half(block, value, true)?;
+        let input = self.vector_input(value);
+        let combine = self.build(MachineBuilder::new(opcode, block).reg("src1", input).reg("src2", Input::Now(high)))?;
+        self.low_half(combine.op, 0);
+        Ok(combine.result("dst"))
+    }
+
     /// `llvm.vector.reduce.{add,xor,and,or}` of a 128-bit integer vector: the halves folded onto
     /// each other, then the lowest lane moved to a general register.
     fn integer_reduce(&mut self, call: OperationId, name: &str, base: &str, arguments: &[ValueId]) -> Result<ValueId> {
@@ -1238,9 +1250,6 @@ impl Selector<'_> {
         let Some((count, LlvmType::Integer(_))) = vector_shape(&ty) else {
             return Err(format!("Invalid vector reduction: {name}"));
         };
-        if vector_bits(&ty)? == 256 {
-            return Err("reductions of 256-bit vectors are not selected yet".into());
-        }
         let width = element_bits(vector_shape(&ty).expect("a vector").1)?;
         let opcode = match base {
             "add" => [PADDBrr, PADDWrr, PADDDrr, PADDQrr][[8, 16, 32, 64].iter().position(|&w| w == width).ok_or("lane width")?],
@@ -1251,12 +1260,25 @@ impl Selector<'_> {
         let block = self.parent(call);
         let mut result = source;
         let mut lanes = count;
-        while lanes > 1 {
+        let wide = vector_bits(&ty)? == 256;
+        if wide {
+            // The upper half onto the lower one, which a 128-bit instruction reads as the XMM
+            // register inside; the rest works on 128 bits.
+            result = self.fold_halves(block, opcode, source)?;
             lanes /= 2;
-            let shifted = self.shift_bytes(block, result, lanes as u32 * width / 8, false)?;
-            result = self.vector_binary(block, opcode, result, shifted)?;
         }
-        self.register_move(block, if width == 64 { MOVPQIto64rr } else { MOVPDI2DIrr }, result)
+        let outer = self.ymm;
+        self.ymm = false;
+        let reduced = (|| -> Result<ValueId> {
+            while lanes > 1 {
+                lanes /= 2;
+                let shifted = self.shift_bytes(block, result, lanes as u32 * width / 8, false)?;
+                result = self.vector_binary(block, opcode, result, shifted)?;
+            }
+            self.register_move(block, if width == 64 { MOVPQIto64rr } else { MOVPDI2DIrr }, result)
+        })();
+        self.ymm = outer;
+        reduced
     }
 
     /// The constant lane index of an `extract_element` or `insert_element`, none when it is out
@@ -1977,19 +1999,39 @@ impl Selector<'_> {
         let signed = op == GenericOp::Sext;
         let (mut width, target_width) = (element_bits(source_element)?, element_bits(target_element)?);
         let block = self.parent(operation);
-        if op == GenericOp::Trunc {
-            if width == 32 && target_width == 16 && matchers::matches(self.cx, source, &[GenericOp::BuiltinCall]) {
-                return Err("saturating truncations are not selected yet".into());
-            }
-            if vector_bits(&source_type)? == 256 {
-                return Err("truncations of 256-bit vectors are not selected yet".into());
-            }
+        if op == GenericOp::Trunc
+            && let Some(saturated) = self.saturating_truncate(operation)?
+        {
+            return Ok(saturated);
         }
         let mut result = source;
         if width > target_width {
+            // Copies of the sign bit at the top of each lane, which let a signed pack truncate
+            // without shifting first.
             let mut sign_bits = crate::isel::known_bits::num_sign_bits(self.cx, Some(self.source), source, 0);
+            if vector_bits(&source_type)? == 256 {
+                // The first halving in each half of the YMM register, then the two halves joined
+                // into one XMM register; the rest as for 128 bits.
+                let (halved, join) = self.halve_lanes(block, source, width, sign_bits, true)?;
+                result = self.fold_halves(block, join, halved)?;
+                width /= 2;
+                sign_bits = sign_bits.saturating_sub(width);
+                let outer = self.ymm;
+                self.ymm = false;
+                let truncated = (|| -> Result<ValueId> {
+                    while width > target_width {
+                        let (halved, join) = self.halve_lanes(block, result, width, sign_bits, false)?;
+                        result = if width == 64 { halved } else { self.vector_binary(block, join, halved, halved)? };
+                        width /= 2;
+                        sign_bits = sign_bits.saturating_sub(width);
+                    }
+                    Ok(result)
+                })();
+                self.ymm = outer;
+                return Ok(self.selected_or_forward(truncated?));
+            }
             while width > target_width {
-                let (halved, join) = self.halve_lanes(block, result, width, sign_bits)?;
+                let (halved, join) = self.halve_lanes(block, result, width, sign_bits, false)?;
                 result = if width == 64 { halved } else { self.vector_binary(block, join, halved, halved)? };
                 width /= 2;
                 sign_bits = sign_bits.saturating_sub(width);
@@ -2049,8 +2091,12 @@ impl Selector<'_> {
         value: ValueId,
         width: u32,
         sign_bits: u32,
+        joined: bool,
     ) -> Result<(ValueId, Opcode)> {
         if width == 64 {
+            if joined && sign_bits > 48 {
+                return Ok((value, PACKSSDWrr));
+            }
             return Ok((self.vector_unary(block, PSHUFDri, "src1", value, Some(0x88))?, PUNPCKLQDQrr));
         }
         let (shift, sign, pack) =

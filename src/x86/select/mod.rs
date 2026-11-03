@@ -47,6 +47,7 @@ mod gather;
 mod intrinsics;
 mod loops;
 mod umul;
+mod vectorpack;
 mod vectors;
 mod ymmshuffle;
 mod vectorshift;

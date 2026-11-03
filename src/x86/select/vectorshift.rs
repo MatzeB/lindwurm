@@ -15,6 +15,10 @@ const KNOWN_BITS_DEPTH: u32 = 6;
 
 impl Selector<'_> {
     /// The lanes of a constant integer vector as signed numbers, none for another value.
+    pub(super) fn signed_lanes_public(&self, value: ValueId) -> Option<Vec<i128>> {
+        self.signed_lanes(value)
+    }
+
     fn signed_lanes(&self, value: ValueId) -> Option<Vec<i128>> {
         if !matchers::matches(self.cx, value, &[GenericOp::Constant]) {
             return None;
