@@ -34,6 +34,7 @@ mod rmw;
 mod rules;
 mod shifts;
 mod aggregate;
+mod atomics;
 mod bmi;
 mod carry;
 mod carryterm;

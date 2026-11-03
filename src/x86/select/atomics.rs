@@ -1,0 +1,212 @@
+//! Atomic memory operations (Python's `_isel_atomics.py`): `cmpxchg` is LOCK CMPXCHG, `atomicrmw
+//! xchg` is XCHG, `add` and `sub` whose old value is read are LOCK XADD, and those whose old value
+//! is not read are the LOCK forms on memory; a `seq_cst` store is XCHG.
+use super::fold::Fold;
+use super::{Result, Selected, Selector};
+use crate::ir::{OperationId, ValueId};
+use crate::isel::rewrite::matchers;
+use crate::mir::{FixedRegister, GenericProps, LlvmType, OperationProperties, Type};
+use crate::x86::builder::{Input, MachineBuilder};
+use crate::x86::instructions::*;
+use crate::x86::operands::CondCode;
+use crate::x86::registers::{CLS_GR64, Register, SubRegIndex, sub_8bit, sub_16bit, sub_32bit};
+
+fn atomic_bits(ty: &LlvmType, what: &str) -> Result<u32> {
+    match ty {
+        LlvmType::Pointer { .. } => Ok(64),
+        LlvmType::Integer(bits @ (8 | 16 | 32 | 64)) => Ok(*bits),
+        other => Err(format!("Unsupported type in {what}: {other:?}")),
+    }
+}
+
+fn sub_register(bits: u32) -> Option<SubRegIndex> {
+    match bits {
+        8 => Some(sub_8bit),
+        16 => Some(sub_16bit),
+        32 => Some(sub_32bit),
+        _ => None,
+    }
+}
+
+fn opcode(stem: &str, bits: u32, suffix: &str) -> Result<Opcode> {
+    let name = format!("{stem}{bits}{suffix}");
+    Opcode::by_name(&name).ok_or_else(|| format!("no instruction {name}"))
+}
+
+impl Selector<'_> {
+    fn atomic_address(&mut self, builder: MachineBuilder, name: &str, pointer: ValueId) -> Result<MachineBuilder> {
+        let found = self.match_address(pointer, 64, false, true)?;
+        self.with_address(builder, name, &found, false)
+    }
+
+    /// The state after a `cmpxchg`; its old value and success are the parts of its struct result.
+    pub(super) fn select_cmpxchg(&mut self, cmpxchg: OperationId) -> Result<Selected> {
+        if let Some(&state) = self.state_map.get(&cmpxchg) {
+            return Ok(state);
+        }
+        let result = matchers::result_value(self.cx, cmpxchg);
+        let LlvmType::Struct { fields, .. } = matchers::value_type(self.cx, result) else {
+            return Err("a cmpxchg without a struct result".into());
+        };
+        let bits = atomic_bits(&fields[0], "cmpxchg")?;
+        let inputs = matchers::data_inputs(self.cx, cmpxchg);
+        let (pointer, expected, new) = (inputs[0], inputs[1], inputs[2]);
+        let op = opcode("LCMPXCHG", bits, "")?;
+        let block = self.parent(cmpxchg);
+        let state = self.state_input(cmpxchg);
+        let register = match bits {
+            8 => "al",
+            16 => "ax",
+            32 => "eax",
+            _ => "rax",
+        };
+        let builder = MachineBuilder::new(op, block)
+            .state(Input::Later(state))
+            .reg(register, self.input_of(expected))
+            .reg("swap", self.input_of(new));
+        let builder = self.atomic_address(builder, "ptr", pointer)?;
+        let built = self.build(builder)?;
+        let rax = Register::by_text_name("rax").expect("rax");
+        let constraint = Type::Register(FixedRegister { register: rax, subregister: sub_register(bits) });
+        let properties = self.cx.properties_mut::<OperationProperties>(built.op).expect("MIR properties");
+        for slot in properties.operand_constraints.iter_mut() {
+            if matches!(slot, Some(Type::Register(r)) if r.register.name().eq_ignore_ascii_case(register)) {
+                *slot = Some(constraint.clone());
+            }
+        }
+        let old = built.result(register);
+        self.cx.set_value_type(old, constraint);
+        let flags = built.result("eflags");
+        let success = self.setcc(block, flags, CondCode::EQUAL)?;
+        self.aggregate_parts.insert(result, vec![old, success]);
+        let state = Selected::Value(built.state().expect("a cmpxchg's state"));
+        self.map_state(cmpxchg, state);
+        Ok(state)
+    }
+
+    /// `-value`, whose low `bits` are those of the narrower negation.
+    fn atomic_negate(&mut self, block: crate::ir::BlockId, value: ValueId, bits: u32) -> Result<ValueId> {
+        let input = self.input_of(value);
+        let built = self.build(MachineBuilder::new(if bits == 64 { NEG64r } else { NEG32r }, block).reg("src1", input))?;
+        Ok(built.result("dst"))
+    }
+
+    /// The state after an `atomicrmw` and its old value.
+    pub(super) fn select_atomic_rmw(&mut self, rmw: OperationId) -> Result<(Selected, ValueId)> {
+        let old_value = matchers::result_value(self.cx, rmw);
+        if let (Some(&state), Some(&old)) = (self.state_map.get(&rmw), self.value_map.get(&old_value)) {
+            return Ok((state, old));
+        }
+        let GenericProps::AtomicRmw(props) = matchers::generic(self.cx, rmw).clone() else {
+            return Err("an atomicrmw without its record".into());
+        };
+        let kind = props.operation.as_str();
+        let bits = atomic_bits(&matchers::value_type(self.cx, old_value), &format!("atomicrmw {kind}"))?;
+        if !matches!(kind, "xchg" | "add" | "sub" | "and" | "or" | "xor") {
+            return Err(format!("atomicrmw {kind} needs a compare-exchange loop"));
+        }
+        let inputs = matchers::data_inputs(self.cx, rmw);
+        let (pointer, value) = (inputs[0], inputs[1]);
+        let block = self.parent(rmw);
+        let input_state = self.state_input(rmw);
+        let read = !self.cx.value(old_value).uses().is_empty();
+        let (state, old);
+        if matches!(kind, "add" | "sub" | "and" | "or" | "xor") && !read {
+            state = self.locked(rmw, kind, bits, pointer, value, input_state)?;
+            // Nothing reads it; any register does.
+            old = self.undef_value(CLS_GR64);
+        } else {
+            let (op, tied_flags);
+            if kind == "xchg" {
+                op = opcode("XCHG", bits, "rm")?;
+                tied_flags = false;
+            } else if kind == "add" || kind == "sub" {
+                op = opcode("LXADD", bits, "")?;
+                tied_flags = true;
+            } else {
+                return Err(format!("atomicrmw {kind} whose result is read needs a compare-exchange loop"));
+            }
+            let _ = tied_flags;
+            let mut builder = MachineBuilder::new(op, block).state(Input::Later(input_state));
+            // The negation is made after the instruction that reads it.
+            builder = if kind == "sub" { builder.reg("val", Input::Empty) } else { builder.reg("val", self.input_of(value)) };
+            let builder = self.atomic_address(builder, "ptr", pointer)?;
+            let built = self.build(builder)?;
+            if kind == "sub" {
+                let negated = self.atomic_negate(block, value, bits)?;
+                self.cx.set_operand(built.empty[0], Some(negated));
+            }
+            state = Selected::Value(built.state().expect("an atomicrmw's state")).into_value();
+            old = built.result("dst");
+        }
+        let state = Selected::Value(state);
+        self.map_state(rmw, state);
+        self.map_value(old_value, old);
+        Ok((state, old))
+    }
+
+    fn locked(
+        &mut self,
+        rmw: OperationId,
+        kind: &str,
+        bits: u32,
+        pointer: ValueId,
+        value: ValueId,
+        input_state: ValueId,
+    ) -> Result<ValueId> {
+        let stem = format!("LOCK_{}", kind.to_ascii_uppercase());
+        let immediate = if bits >= 32 { self.arithmetic_immediate(value) } else { self.immediate(value, bits) };
+        let block = self.parent(rmw);
+        let builder;
+        if let Some(immediate) = immediate {
+            let op = opcode(&stem, bits, if bits == 64 { "mi32" } else { "mi" })?;
+            builder = MachineBuilder::new(op, block).state(Input::Later(input_state)).imm("src2", immediate);
+        } else {
+            let op = opcode(&stem, bits, "mr")?;
+            builder = MachineBuilder::new(op, block).state(Input::Later(input_state)).reg("src2", self.input_of(value));
+        }
+        let builder = self.atomic_address(builder, "dst", pointer)?;
+        let built = self.build(builder)?;
+        Ok(built.state().expect("a locked operation's state"))
+    }
+
+    /// A `seq_cst` store of an integer or pointer as XCHG, whose implicit lock keeps later loads
+    /// behind it; none for any other store.
+    pub(super) fn select_seq_cst_store(&mut self, store: OperationId) -> Result<Option<Selected>> {
+        let GenericProps::Store(props) = matchers::generic(self.cx, store).clone() else { return Ok(None) };
+        if props.ordering != Some(crate::mir::generic::AtomicOrdering::SequentiallyConsistent) {
+            return Ok(None);
+        }
+        let inputs = matchers::data_inputs(self.cx, store);
+        let (value, pointer) = (inputs[0], inputs[1]);
+        let ty = matchers::value_type(self.cx, value);
+        if !matches!(ty, LlvmType::Integer(_) | LlvmType::Pointer { .. }) {
+            return Ok(None);
+        }
+        let bits = atomic_bits(&ty, "a seq_cst store")?;
+        let op = opcode("XCHG", bits, "rm")?;
+        let block = self.parent(store);
+        let state = self.state_input(store);
+        let builder = MachineBuilder::new(op, block).state(Input::Later(state)).reg("val", self.input_of(value));
+        let builder = self.atomic_address(builder, "ptr", pointer)?;
+        let built = self.build(builder)?;
+        let result = Selected::Value(built.state().expect("a store's state"));
+        self.map_state(store, result);
+        Ok(Some(result))
+    }
+}
+
+trait IntoValue {
+    fn into_value(self) -> ValueId;
+}
+impl IntoValue for Selected {
+    fn into_value(self) -> ValueId {
+        match self {
+            Selected::Value(v) | Selected::Forward(v) => v,
+            Selected::Nothing => unreachable!(),
+        }
+    }
+}
+
+#[allow(dead_code)]
+fn unused(_: Fold) {}

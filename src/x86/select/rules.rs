@@ -78,6 +78,7 @@ impl Selector<'_> {
             GenericOp::BuiltinCall => self.select_builtin_value(operation),
             GenericOp::ExtractInteger | GenericOp::ExtractValue => self.select_extract_integer(operation),
             GenericOp::UmulHigh => self.select_umul_high(operation),
+            GenericOp::AtomicRmw => Ok(Selected::Value(self.select_atomic_rmw(operation)?.1)),
             GenericOp::Gather => Ok(Selected::Value(self.select_gather(operation)?.1)),
             GenericOp::Bswap => self.select_bswap(operation),
             GenericOp::Fadd | GenericOp::Fsub | GenericOp::Fmul | GenericOp::Fdiv => self.select_fp_binary(operation, op),
@@ -120,6 +121,8 @@ impl Selector<'_> {
             GenericOp::Call => self.select_call_state(instruction),
             GenericOp::Gather => Ok(self.select_gather(instruction)?.0),
             GenericOp::Unreachable => self.select_unreachable(instruction),
+            GenericOp::AtomicRmw => Ok(self.select_atomic_rmw(instruction)?.0),
+            GenericOp::AtomicCmpXchg => self.select_cmpxchg(instruction),
             _ => Err(format!("No x86 state rewrite for g.{}", op.spelling())),
         }
     }

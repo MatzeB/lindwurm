@@ -463,6 +463,9 @@ impl Selector<'_> {
     /// Select a store; the state it makes. Plain integer, pointer and floating-point stores of a
     /// register or an immediate.
     pub(super) fn select_store(&mut self, store: OperationId) -> Result<Selected> {
+        if let Some(exchange) = self.select_seq_cst_store(store)? {
+            return Ok(exchange);
+        }
         if let Some(found) = self.match_read_modify_write(store)? {
             return self.select_read_modify_write(found);
         }
