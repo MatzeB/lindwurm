@@ -530,7 +530,8 @@ impl<'a> Selector<'a> {
     pub fn add_block_arguments(&mut self, source_block: BlockId) -> Result<ValueId> {
         let block = self.block(source_block);
         if let Some(&first) = self.cx.block(block).arguments().first() {
-            return Ok(first);
+            // The entry block's state is the one its incoming loads left.
+            return Ok(if block == self.entry { self.entry_state } else { first });
         }
         let state = self.cx.add_argument(block, Type::State);
         let arguments: Vec<ValueId> = self.cx.block(source_block).arguments()[1..].to_vec();
@@ -759,7 +760,10 @@ impl<'a> Selector<'a> {
                         Location::Register(_) => {
                             parts.push(registers.next().expect("an argument value per register"));
                         }
-                        Location::Stack(_) => return Err("stack arguments are not selected yet".into()),
+                        Location::Stack(offset) => {
+                            let member = members[parts.len()].clone();
+                            parts.push(self.incoming_stack_value(offset, &member)?);
+                        }
                     }
                 }
                 let limbs = self.from_abi_parts(&ty, parts)?;
@@ -780,8 +784,9 @@ impl<'a> Selector<'a> {
                     }
                     self.map_value(argument, value);
                 }
-                Location::Stack(_) => {
-                    return Err("stack arguments are not selected yet".into());
+                Location::Stack(offset) => {
+                    let value = self.incoming_stack_value(offset, &ty)?;
+                    self.map_value(argument, value);
                 }
             }
         }

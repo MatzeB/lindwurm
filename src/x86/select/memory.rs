@@ -23,6 +23,10 @@ pub struct Slot {
     pub alignment: u64,
     pub does_not_escape: bool,
     pub lifetime_scoped: bool,
+    /// Where an incoming stack argument lies, from the stack pointer at entry.
+    pub incoming_offset: Option<i64>,
+    /// Where an outgoing stack argument goes, from the stack pointer at the call.
+    pub outgoing_offset: Option<i64>,
 }
 
 /// The name a slot has until the function is finished.
@@ -128,9 +132,47 @@ impl Selector<'_> {
             alignment,
             does_not_escape: false,
             lifetime_scoped: false,
+            incoming_offset: None,
+            outgoing_offset: None,
         });
         self.alloca_slots.insert(alloca, slot);
         Ok(slot)
+    }
+
+    /// A new frame slot for an argument passed on the stack.
+    pub fn argument_slot(&mut self, incoming: Option<i64>, outgoing: Option<i64>) -> usize {
+        self.slots.push(Slot {
+            base_name: "stack".to_string(),
+            size: 8,
+            alignment: 8,
+            does_not_escape: false,
+            lifetime_scoped: false,
+            incoming_offset: incoming,
+            outgoing_offset: outgoing,
+        });
+        self.slots.len() - 1
+    }
+
+    /// An argument of `ty` loaded from its incoming stack slot at the entry.
+    pub fn incoming_stack_value(&mut self, location: i64, ty: &LlvmType) -> Result<ValueId> {
+        let slot = self.argument_slot(Some(8 + location), None);
+        let opcode = match ty {
+            LlvmType::Float => MOVSSrm,
+            LlvmType::Double => MOVSDrm,
+            LlvmType::X86Fp80 | LlvmType::Vector { .. } => return Err("stack arguments of this type are not selected yet".into()),
+            _ => MOV64rm,
+        };
+        let entry = self.entry;
+        let address = Address::constant(self.stack_address(slot, 0));
+        let frame = self.frame_setup();
+        let built = self.build(
+            MachineBuilder::new(opcode, entry)
+                .state(Input::Now(self.entry_state))
+                .address("src", address)
+                .frame_state(frame),
+        )?;
+        self.entry_state = built.state().expect("a load's state");
+        Ok(built.result("dst"))
     }
 
     pub fn stack_address(&self, slot: usize, offset: i64) -> ConstantAddress {
@@ -580,6 +622,8 @@ impl Selector<'_> {
             let mut object = crate::mir::StackObject::new(name, slot.size, slot.alignment);
             object.does_not_escape = slot.does_not_escape;
             object.lifetime_scoped = slot.lifetime_scoped;
+            object.incoming_offset = slot.incoming_offset;
+            object.outgoing_offset = slot.outgoing_offset;
             self.function.stack_objects.push(object);
         }
         for block in blocks {

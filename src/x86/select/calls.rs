@@ -114,26 +114,26 @@ impl Selector<'_> {
                     .map_err(|reason| format!("this call's calling convention is not planned yet [{reason}]"))?
             }
         };
-        if convention.argument_locations.iter().any(|l| !matches!(l, Location::Register(_))) {
-            return Err("stack arguments are not selected yet".into());
-        }
         let result_parts = crate::x86::abi::abi_parts(&result);
         if convention.return_values.len() > 1 && result_parts.is_none() {
             return Err("calls returning several registers are not selected yet".into());
         }
         let mut arguments: Vec<ValueId> = Vec::new();
+        let mut argument_types: Vec<LlvmType> = Vec::new();
         // The constraint a part's source operand carries, by operand number; only a single
         // value has one.
         let mut argument_numbers: Vec<Option<usize>> = Vec::new();
         for (number, &argument) in call_arguments.iter().enumerate() {
             let ty = matchers::value_type(self.cx, argument);
-            if crate::x86::abi::abi_parts(&ty).is_some() {
-                for part in self.passed_values(argument)? {
+            if let Some(members) = crate::x86::abi::abi_parts(&ty) {
+                for (part, member) in self.passed_values(argument)?.into_iter().zip(members) {
                     arguments.push(part);
+                    argument_types.push(member);
                     argument_numbers.push(None);
                 }
             } else {
                 arguments.push(argument);
+                argument_types.push(ty);
                 argument_numbers.push(Some(number));
             }
         }
@@ -158,6 +158,29 @@ impl Selector<'_> {
                     None => memory_target = None,
                 }
             }
+        }
+        // Arguments on the stack are stored first, in a chain of states the call then follows.
+        for ((argument, location), ty) in arguments.iter().zip(&convention.argument_locations).zip(&argument_types) {
+            let Location::Stack(offset) = location else { continue };
+            let opcode = match ty {
+                LlvmType::Float => MOVSSmr,
+                LlvmType::Double => MOVSDmr,
+                LlvmType::X86Fp80 | LlvmType::Vector { .. } => {
+                    return Err("stack arguments of this type are not selected yet".into());
+                }
+                _ => MOV64mr,
+            };
+            let slot = self.argument_slot(None, Some(*offset));
+            let address = Address::constant(self.stack_address(slot, 0));
+            let frame = self.frame_setup();
+            let store = self.build(
+                MachineBuilder::new(opcode, block)
+                    .state(Input::Later(state_input))
+                    .reg("src", self.input_of(*argument))
+                    .address("dst", address)
+                    .frame_state(frame),
+            )?;
+            state_input = store.state().expect("a store's state");
         }
         let clobbers = self.call_clobbers();
         let mut builder;
@@ -194,7 +217,7 @@ impl Selector<'_> {
                 .reg("dst", Input::Later(target));
         }
         for (index, (argument, location)) in arguments.iter().zip(&convention.argument_locations).enumerate() {
-            let Location::Register(name) = location else { unreachable!() };
+            let Location::Register(name) = location else { continue };
             let register = Register::by_text_name(name).ok_or_else(|| format!("unknown register {name}"))?;
             let constraint = match argument_numbers[index].and_then(|n| constraints.get(n + 1)) {
                 Some(Some(Type::Register(fixed))) => Type::Register(*fixed),
