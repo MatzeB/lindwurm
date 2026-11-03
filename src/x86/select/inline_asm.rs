@@ -1,0 +1,263 @@
+//! A call of inline assembly as `INLINEASM` (Python `_isel_inline_asm.py`).
+//!
+//! LLVM numbers the constraints outputs first: each direct output is a result of the call, a
+//! struct of them where there are several; an indirect one, as `=*m`, and every input take the
+//! call's arguments in order. Inputs are registers, fixed or of a class, immediates where the
+//! constraint allows one and the value is a constant, or memory where the argument is its
+//! address. An input tied to an output shares the output's register. An early-clobber output
+//! (`=&r`) is written before the inputs are read. The operation takes the call's state and makes
+//! one, whether or not the assembly has side effects: it stays where the program has it.
+
+use super::{Result, Selected, Selector};
+use crate::ir::{OperationId, ValueId};
+use crate::isel::rewrite::matchers;
+use crate::mir::{ClassConstraint, DataValue, FixedRegister, LlvmType, Type};
+use crate::x86::builder::{Input, MachineBuilder};
+use crate::x86::inline_asm::{Constraint, parse_constraints};
+use crate::x86::instructions::INLINEASM;
+use crate::x86::operands::{AsmOperand, AsmOperandKind, AsmOperands, PropValue};
+use crate::x86::registers::{
+    CLS_GR64, CLS_VR128, Register, RegisterClass, SubRegIndex, sub_8bit, sub_8bit_hi, sub_16bit, sub_32bit,
+};
+
+fn bits_of(ty: &LlvmType) -> Result<u32> {
+    match ty {
+        LlvmType::Integer(bits @ (8 | 16 | 32 | 64)) => Ok(*bits),
+        LlvmType::Pointer { .. } | LlvmType::Double => Ok(64),
+        LlvmType::Float => Ok(32),
+        other => Err(format!("inline asm operand of type {other}")),
+    }
+}
+
+fn is_vector(ty: &LlvmType) -> bool {
+    matches!(ty, LlvmType::Float | LlvmType::Double)
+}
+
+fn width_sub_register(bits: u32) -> Option<SubRegIndex> {
+    match bits {
+        8 => Some(sub_8bit),
+        16 => Some(sub_16bit),
+        32 => Some(sub_32bit),
+        _ => None,
+    }
+}
+
+/// The 64-bit register around a general-purpose register `{eax}` names, and the part of it;
+/// vector registers are as they are.
+fn full_register(register: Register) -> (Register, Option<SubRegIndex>) {
+    for full in CLS_GR64.members() {
+        if full == register {
+            return (full, None);
+        }
+        for index in [sub_32bit, sub_16bit, sub_8bit, sub_8bit_hi] {
+            if full.recursive_sub_register(index) == Some(register) {
+                return (full, Some(index));
+            }
+        }
+    }
+    (register, None)
+}
+
+fn fixed(register: Register, bits: u32) -> FixedRegister {
+    let (full, mut index) = full_register(register);
+    if CLS_GR64.contains(full) && index.is_none() {
+        index = width_sub_register(bits);
+    }
+    FixedRegister { register: full, subregister: index }
+}
+
+fn register_class(constraint: &Constraint, ty: &LlvmType) -> Result<RegisterClass> {
+    if is_vector(ty) && constraint.allows_vector() {
+        return Ok(CLS_VR128);
+    }
+    if !is_vector(ty) && constraint.allows_register() {
+        return Ok(CLS_GR64);
+    }
+    Err(format!("inline asm constraint '{}' for a value of type {ty}", constraint.codes))
+}
+
+fn result_constraint(constraint: &Constraint, ty: &LlvmType) -> Result<Type> {
+    let bits = bits_of(ty)?;
+    if let Some(register) = constraint.register {
+        if constraint.early_clobber {
+            return Err("inline asm early-clobber output in a named register".into());
+        }
+        return Ok(Type::Register(fixed(register, bits)));
+    }
+    let class = register_class(constraint, ty)?;
+    let mut result = ClassConstraint::new(class);
+    result.early_clobber = constraint.early_clobber;
+    if class == CLS_GR64 {
+        result.subregister = width_sub_register(bits);
+    }
+    Ok(Type::Class(result))
+}
+
+fn operand_constraint(constraint: &Constraint, ty: &LlvmType) -> Result<Type> {
+    let bits = bits_of(ty)?;
+    if let Some(register) = constraint.register {
+        return Ok(Type::Register(fixed(register, bits)));
+    }
+    let class = register_class(constraint, ty)?;
+    let mut operand = ClassConstraint::new(class);
+    if class == CLS_GR64 {
+        operand.subregister = width_sub_register(bits);
+    }
+    Ok(Type::Class(operand))
+}
+
+impl Selector<'_> {
+    pub(super) fn select_inline_asm_state(&mut self, call: OperationId) -> Result<Selected> {
+        Ok(self.select_inline_asm(call)?.0)
+    }
+
+    pub(super) fn select_inline_asm_value(&mut self, call: OperationId) -> Result<Selected> {
+        match self.select_inline_asm(call)?.1 {
+            Some(value) => Ok(Selected::Value(value)),
+            None => Err("an inline asm without a value was asked for one".into()),
+        }
+    }
+
+    /// The width of the memory an indirect operand names, from its `elementtype`, which only
+    /// matters to a modifier-less register print.
+    fn element_bits(&self, call: OperationId, position: usize) -> u32 {
+        let Some(view) = matchers::call_view(self.cx, call) else { return 64 };
+        for attribute in view.argument_attributes.get(position).map(Vec::as_slice).unwrap_or(&[]) {
+            let DataValue::Constructor(_, fields) = attribute else { continue };
+            let field = |name: &str| fields.iter().find(|(k, _)| k == name).map(|(_, v)| v);
+            if field("name") == Some(&DataValue::String("elementtype".into()))
+                && let Some(DataValue::Type(Type::Llvm(text))) = field("argument")
+            {
+                return bits_of(&LlvmType::from_mir_text(text)).unwrap_or(64);
+            }
+        }
+        64
+    }
+
+    /// The state after the assembly, and its result where it has one output; several are the
+    /// parts of the call's struct.
+    fn select_inline_asm(&mut self, call: OperationId) -> Result<(Selected, Option<ValueId>)> {
+        if let Some(&state) = self.state_map.get(&call) {
+            let result = matchers::call_view(self.cx, call).and(self.cx.operation(call).results().iter().copied().find(|&r| self.cx.value(r).ty != Type::State));
+            return Ok((state, result.and_then(|r| self.value_map.get(&r).copied())));
+        }
+        let record = matchers::asm_record(self.cx, call).ok_or("an inline asm without its record")?.clone();
+        if record.intel_dialect {
+            return Err("inline asm in Intel syntax".into());
+        }
+        if record.can_unwind {
+            return Err("inline asm that may unwind".into());
+        }
+        let constraints = parse_constraints(&String::from_utf8_lossy(&record.constraints))?;
+        let direct_outputs = constraints.operands.iter().filter(|c| c.output && !c.indirect).count();
+        let arguments = matchers::call_arguments(self.cx, call);
+        let view = matchers::call_view(self.cx, call).ok_or("an inline asm without its record")?;
+        let Type::Llvm(text) = view.function_type else { return Err("an inline asm without its function type".into()) };
+        let LlvmType::Function { result: return_type, .. } = LlvmType::from_mir_text(text) else {
+            return Err("an inline asm without its function type".into());
+        };
+        let return_type = return_type.resolved().into_owned();
+        let output_types: Vec<LlvmType> = match direct_outputs {
+            0 => Vec::new(),
+            1 => vec![return_type],
+            count => match &return_type {
+                LlvmType::Struct { fields, .. } if fields.len() == count => fields.clone(),
+                _ => return Err("inline asm outputs do not match its result type".into()),
+            },
+        };
+        let block = self.parent(call);
+        let state_input = self.state_input(call);
+
+        // The operands and results after the state, as constraints, to build the operation.
+        let mut builder = MachineBuilder::new(INLINEASM, block)
+            .state(Input::Later(state_input))
+            .value("template", PropValue::Template(String::from_utf8_lossy(&record.asm_string).into_owned()))
+            .value("clobbers", PropValue::Clobbers(constraints.clobbers));
+        let mut entries: Vec<AsmOperand> = Vec::new();
+        let mut ties: Vec<(i64, i64)> = Vec::new();
+        let mut result_types: Vec<Type> = Vec::new();
+        let mut operand_count = 0i64;
+        let mut outputs = output_types.iter();
+        let mut inputs = arguments.iter().copied().enumerate();
+        for constraint in &constraints.operands {
+            if constraint.output && !constraint.indirect {
+                let ty = outputs.next().ok_or("fewer output types than outputs")?;
+                let constraint_type = result_constraint(constraint, ty)?;
+                result_types.push(constraint_type.clone());
+                let index = result_types.len() as i64;
+                builder = builder.extra_result(&format!("asm{index}"), constraint_type);
+                entries.push(AsmOperand { kind: AsmOperandKind::Result, index, bits: bits_of(ty)? });
+                continue;
+            }
+            let (position, argument) = inputs.next().ok_or("fewer arguments than inputs")?;
+            let ty = matchers::value_type(self.cx, argument);
+            if constraint.indirect {
+                if !constraint.codes.is_empty() && !constraint.allows_memory() {
+                    return Err(format!("inline asm constraint *{}", constraint.codes));
+                }
+                operand_count += 1;
+                builder = builder.extra_operand(Type::Class(ClassConstraint::new(CLS_GR64)), self.input_of(argument));
+                let bits = self.element_bits(call, position);
+                entries.push(AsmOperand { kind: AsmOperandKind::Memory, index: operand_count, bits });
+                continue;
+            }
+            if let Some(tied) = constraint.tied {
+                let output = *entries.get(tied).ok_or("inline asm input tied to a later operand")?;
+                match output.kind {
+                    // The same memory, which holds the input's value, as LLVM has it.
+                    AsmOperandKind::Memory => entries.push(output),
+                    AsmOperandKind::Result => {
+                        let result_type = result_types[output.index as usize - 1].clone();
+                        operand_count += 1;
+                        let operand_type = match &result_type {
+                            Type::Register(fixed) => Type::Register(*fixed),
+                            Type::Class(class) => {
+                                let mut operand = ClassConstraint::new(class.class);
+                                operand.subregister = class.subregister;
+                                ties.push((operand_count, output.index));
+                                Type::Class(operand)
+                            }
+                            _ => return Err("an output without a register constraint".into()),
+                        };
+                        builder = builder.extra_operand(operand_type, self.input_of(argument));
+                        entries.push(AsmOperand { kind: AsmOperandKind::Operand, index: operand_count, bits: bits_of(&ty)? });
+                    }
+                    _ => return Err("inline asm input tied to an immediate".into()),
+                }
+                continue;
+            }
+            if let Some(value) = matchers::int_constant(self.cx, argument).cloned()
+                && constraint.allows_immediate()
+            {
+                let index = i64::try_from(&value).map_err(|_| "an immediate that does not fit")?;
+                entries.push(AsmOperand { kind: AsmOperandKind::Immediate, index, bits: bits_of(&ty)? });
+                continue;
+            }
+            if constraint.register.is_none() && !(constraint.allows_register() || constraint.allows_vector()) {
+                // A memory operand of a value, which would need a slot to hold it.
+                return Err(format!("inline asm constraint '{}'", constraint.codes));
+            }
+            let constraint_type = operand_constraint(constraint, &ty)?;
+            operand_count += 1;
+            builder = builder.extra_operand(constraint_type, self.input_of(argument));
+            entries.push(AsmOperand { kind: AsmOperandKind::Operand, index: operand_count, bits: bits_of(&ty)? });
+        }
+        builder = builder.value("asm", PropValue::Asm(AsmOperands { entries, ties }));
+        let built = self.build(builder)?;
+
+        let state = Selected::Value(built.state().expect("an inline asm's state"));
+        self.map_state(call, state);
+        let results: Vec<ValueId> = self.cx.operation(built.op).results()[1..].to_vec();
+        if results.len() > 1 {
+            let source = matchers::result_value(self.cx, call);
+            self.aggregate_parts.insert(source, results);
+            return Ok((state, None));
+        }
+        if let Some(&result) = results.first() {
+            let source = matchers::result_value(self.cx, call);
+            self.map_value(source, result);
+            return Ok((state, Some(result)));
+        }
+        Ok((state, None))
+    }
+}

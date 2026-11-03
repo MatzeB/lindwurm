@@ -5,6 +5,7 @@ use crate::x86::instructions::{AddressKind, Opcode, PropKind, traits};
 use crate::x86::operands::{
     AddressProps, AddressTarget, CondCode, ConstantAddress, PropValue, Relocation, Segment,
 };
+use crate::x86::operands::{AsmOperand, AsmOperandKind, AsmOperands};
 use crate::x86::registers::{RegisterUnits, UNIT_LIMBS};
 
 impl Parser<'_> {
@@ -98,7 +99,48 @@ impl Parser<'_> {
                 })?)
             }
             PropKind::Clobbers => PropValue::Clobbers(self.register_units()?),
+            PropKind::Template => PropValue::Template(self.quoted()?),
+            PropKind::Asm => PropValue::Asm(self.asm_operands()?),
         })
+    }
+    /// `("r1:32", "o1:32"), ties=(1: 1)`: the operands of an inline assembly template.
+    fn asm_operands(&mut self) -> Result<AsmOperands> {
+        let mut asm = AsmOperands::default();
+        self.expect('(')?;
+        while !self.eat(')') {
+            let text = self.quoted()?;
+            let malformed = || self.error(format!("malformed inline asm operand '{text}'"));
+            let kind = text.chars().next().and_then(AsmOperandKind::from_letter).ok_or_else(malformed)?;
+            let (index, bits) = text[1..].split_once(':').ok_or_else(malformed)?;
+            asm.entries.push(AsmOperand {
+                kind,
+                index: index.parse().map_err(|_| malformed())?,
+                bits: bits.parse().map_err(|_| malformed())?,
+            });
+            if !self.eat(',') {
+                self.expect(')')?;
+                break;
+            }
+        }
+        let ties_follow = self.is(',')
+            && matches!(&self.tokens.get(self.pos + 1).map(|t| &t.kind), Some(Kind::Word(w)) if w == "ties");
+        if ties_follow {
+            self.expect(',')?;
+            self.eat_word("ties");
+            self.expect('=')?;
+            self.expect('(')?;
+            while !self.eat(')') {
+                let operand = self.i64()?;
+                self.expect(':')?;
+                let result = self.i64()?;
+                asm.ties.push((operand, result));
+                if !self.eat(',') {
+                    self.expect(')')?;
+                    break;
+                }
+            }
+        }
+        Ok(asm)
     }
     fn register_units(&mut self) -> Result<RegisterUnits> {
         let text = self.name()?;

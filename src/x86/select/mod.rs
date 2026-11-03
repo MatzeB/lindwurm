@@ -48,6 +48,7 @@ mod fma;
 mod funnel;
 mod floating;
 mod gather;
+mod inline_asm;
 mod intrinsics;
 mod jump_table;
 mod lifetime;

@@ -126,6 +126,10 @@ pub enum PropKind {
     CondCode,
     /// The mask of the registers a call or inline assembly overwrites.
     Clobbers,
+    /// The template of an inline assembly.
+    Template,
+    /// What the operands of an inline assembly template stand for.
+    Asm,
 }
 
 /// A field of an instruction's properties: its kind and the TableGen name of the operand.

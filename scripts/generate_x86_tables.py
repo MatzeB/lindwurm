@@ -586,7 +586,10 @@ def extra_instructions():
             ("RES_EFLAGS", ("wr", "", 3, ("reg", "EFLAGS"), None))]
     fast_asm = ("movq\t%rax, %rdx\n\tshrq\t$32, %rdx\n\tjnz\t1f\n\txorl\t%edx, %edx\n\tdivl\t$divisor32\n"
                 "\tjmp\t2f\n1:\n\txorl\t%edx, %edx\n\tdivq\t$src1\n2:")
+    asm = [("OP_state", ("rs", 0)), ("RES_state", ("ws", 0))]
+    asm_layout = (("template", "template"), ("asm", "asm"), ("clobbers", "clobbers"))
     return [
+        ("INLINEASM", {"AsmString": "", "_layout": asm_layout}, asm, "NONE", ["CLOBBERS"]),
         ("DIV64r_FAST32", {"AsmString": fast_asm, "_layout": ()}, fast, "NONE", []),
         ("LIFETIME_END", {"AsmString": "", "_layout": life_layout}, life, "NONE", ["NO_CODE"]),
         ("LIFETIME_START", {"AsmString": "", "_layout": life_layout}, life, "NONE", ["NO_CODE"]),
@@ -693,7 +696,8 @@ def instructions(supported, unsupported, evex) -> str:
             return "PropKind::Address(AddressKind::" + {"plain": "Plain", "norex": "NoRex",
                                                         "xmm": "XmmIndex", "ymm": "YmmIndex"}[f[1]] + ")"
         return {"int": "PropKind::Int", "sym": "PropKind::IntOrAddress", "cc": "PropKind::CondCode",
-                "call": "PropKind::ConstantAddress", "clobbers": "PropKind::Clobbers"}[f]
+                "call": "PropKind::ConstantAddress", "clobbers": "PropKind::Clobbers",
+                "template": "PropKind::Template", "asm": "PropKind::Asm"}[f]
 
     out.append("\n/// The kinds of the properties fields, in Python's order; shared between instructions.")
     out.append(f"pub static PROP_LAYOUTS: [&[PropField]; {len(layouts)}] = [")

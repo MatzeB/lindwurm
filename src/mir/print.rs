@@ -129,6 +129,16 @@ fn format_machine_value(value: &crate::x86::operands::PropValue) -> String {
             Some(name) => format!("$x.{name}"),
             None => format!("$x.{:#x}", code.0),
         },
+        PropValue::Template(text) => quote_string(text),
+        PropValue::Asm(asm) => {
+            let entries: Vec<_> = asm.entries.iter().map(|e| format!("\"{}\"", e.text())).collect();
+            let mut text = format!("({})", entries.join(", "));
+            if !asm.ties.is_empty() {
+                let ties: Vec<_> = asm.ties.iter().map(|(operand, result)| format!("{operand}: {result}")).collect();
+                write!(text, ", ties=({})", ties.join(", ")).unwrap();
+            }
+            text
+        }
         PropValue::Clobbers(units) => {
             let mut digits = String::new();
             for limb in units.0.iter().rev() {

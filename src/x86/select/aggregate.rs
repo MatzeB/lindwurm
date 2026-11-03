@@ -87,6 +87,14 @@ impl Selector<'_> {
                 .get(&source_value)
                 .cloned()
                 .ok_or("the intrinsic selected no parts for its result")?;
+        } else if matchers::matches(self.cx, source_value, &[GenericOp::InlineAsmCall]) {
+            let call = matchers::defining_op(self.cx, source_value).expect("an inline asm call");
+            self.select_inline_asm_state(call)?;
+            parts = self
+                .aggregate_parts
+                .get(&source_value)
+                .cloned()
+                .ok_or("the inline asm selected no parts for its result")?;
         } else if matchers::matches(self.cx, source_value, &[GenericOp::AtomicCmpXchg]) {
             let cmpxchg = matchers::defining_op(self.cx, source_value).expect("a cmpxchg");
             self.select_cmpxchg(cmpxchg)?;

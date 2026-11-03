@@ -207,6 +207,67 @@ pub enum PropValue {
     Mem(AddressProps),
     Cond(CondCode),
     Clobbers(RegisterUnits),
+    /// The template of an inline assembly.
+    Template(String),
+    /// What the operands of an inline assembly template stand for.
+    Asm(AsmOperands),
+}
+
+/// What `$N` of an inline assembly template stands for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AsmOperandKind {
+    /// A result of the operation, by its index.
+    Result,
+    /// A register operand, by its index.
+    Operand,
+    /// Memory, whose address a register operand holds.
+    Memory,
+    /// An immediate.
+    Immediate,
+}
+
+impl AsmOperandKind {
+    pub fn letter(self) -> char {
+        match self {
+            Self::Result => 'r',
+            Self::Operand => 'o',
+            Self::Memory => 'm',
+            Self::Immediate => 'i',
+        }
+    }
+    pub fn from_letter(letter: char) -> Option<Self> {
+        Some(match letter {
+            'r' => Self::Result,
+            'o' => Self::Operand,
+            'm' => Self::Memory,
+            'i' => Self::Immediate,
+            _ => return None,
+        })
+    }
+}
+
+/// One entry of [`AsmOperands`]: the index of a result or operand, or the immediate, and the
+/// width of the value, which a register prints in unless a modifier says otherwise.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AsmOperand {
+    pub kind: AsmOperandKind,
+    pub index: i64,
+    pub bits: u32,
+}
+
+impl AsmOperand {
+    /// How MIR writes it: `m1:16`.
+    pub fn text(&self) -> String {
+        format!("{}{}:{}", self.kind.letter(), self.index, self.bits)
+    }
+}
+
+/// The template's operands in order, and the ties of inputs to outputs: an operand index and the
+/// result it shares a register with.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AsmOperands {
+    pub entries: Vec<AsmOperand>,
+    pub ties: Vec<(i64, i64)>,
 }
 
 impl PropValue {
@@ -219,6 +280,8 @@ impl PropValue {
             PropKind::ConstantAddress => Self::Address(ConstantAddress::offset(0)),
             PropKind::CondCode => Self::Cond(CondCode::OVERFLOW),
             PropKind::Clobbers => Self::Clobbers(RegisterUnits::EMPTY),
+            PropKind::Template => Self::Template(String::new()),
+            PropKind::Asm => Self::Asm(AsmOperands::default()),
         }
     }
     /// Whether the value is one a field of `kind` can hold.
@@ -229,6 +292,8 @@ impl PropValue {
             (Self::Mem(address), PropKind::Address(kind)) => address.kind == kind,
             (Self::Cond(_), PropKind::CondCode) => true,
             (Self::Clobbers(_), PropKind::Clobbers) => true,
+            (Self::Template(_), PropKind::Template) => true,
+            (Self::Asm(_), PropKind::Asm) => true,
             _ => false,
         }
     }

@@ -239,6 +239,11 @@ impl MachineBuilder {
         self.values.push((name.into(), PropValue::Int(value)));
         self
     }
+    /// The property `name` with an arbitrary value.
+    pub fn value(mut self, name: &str, value: PropValue) -> Self {
+        self.values.push((name.into(), value));
+        self
+    }
     /// The symbolic immediate or call target `name`.
     pub fn symbol(mut self, name: &str, address: ConstantAddress) -> Self {
         self.values.push((name.into(), PropValue::Address(address)));

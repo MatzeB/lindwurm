@@ -4,6 +4,7 @@ pub mod branch_conditions;
 pub mod builder;
 pub mod call_rewrites;
 pub mod features;
+pub mod inline_asm;
 pub mod instructions;
 pub mod integer_minmax;
 pub mod integer_multiply;
