@@ -258,6 +258,9 @@ impl Selector<'_> {
             if name.starts_with("llvm.masked.store.") {
                 return self.select_masked_memory(call, &name);
             }
+            if name == "llvm.prefetch.p0" || name.starts_with("llvm.prefetch.") {
+                return self.select_prefetch(call, &name);
+            }
             if super::rules::is_discarded_intrinsic(&name) {
                 return Ok((self.builtin_state(call)?, None));
             }
@@ -562,3 +565,47 @@ impl Selector<'_> {
 
 #[allow(dead_code)]
 fn _unused(_: GenericOp) {}
+
+impl Selector<'_> {
+    /// `llvm.prefetch.p0(ptr, rw, locality, data)`: a prefetch instruction for data accesses.
+    fn select_prefetch(&mut self, call: OperationId, name: &str) -> Result<(Selected, Option<ValueId>)> {
+        let arguments = matchers::call_arguments(self.cx, call);
+        let invalid = || format!("Invalid prefetch intrinsic {name}");
+        if name != "llvm.prefetch.p0" || arguments.len() != 4 {
+            return Err(invalid());
+        }
+        let flag = |this: &Self, index: usize| -> Option<i64> {
+            matchers::int_constant(this.cx, arguments[index]).and_then(|v| i64::try_from(v).ok())
+        };
+        let (Some(write), Some(locality), Some(data)) = (flag(self, 1), flag(self, 2), flag(self, 3)) else {
+            return Err(invalid());
+        };
+        if !matches!(write, 0 | 1) || !matches!(locality, 0..=3) || !matches!(data, 0 | 1) {
+            return Err(invalid());
+        }
+        if data == 0 {
+            return Ok((self.builtin_state(call)?, None));
+        }
+        let (opcode, operand) = if write == 1 && self.policy.features.contains(crate::x86::features::FeaturePRFCHW) {
+            (PREFETCHW, "addr")
+        } else {
+            (
+                match locality {
+                    0 => PREFETCHNTA,
+                    1 => PREFETCHT2,
+                    2 => PREFETCHT1,
+                    _ => PREFETCHT0,
+                },
+                "src",
+            )
+        };
+        let block = self.parent(call);
+        let state = self.state_input(call);
+        let found = self.match_address(arguments[0], 64, false, true)?;
+        let builder = self.with_address(MachineBuilder::new(opcode, block).state(Input::Later(state)), operand, &found, false)?;
+        let built = self.build(builder)?;
+        let result = Selected::Value(built.state().expect("a prefetch's state"));
+        self.map_state(call, result);
+        Ok((result, None))
+    }
+}
