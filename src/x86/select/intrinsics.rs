@@ -282,6 +282,20 @@ impl Selector<'_> {
             let state = self.builtin_state(call)?;
             return Ok((state, Some(value)));
         }
+        if matches!(name.as_str(), "llvm.frameaddress" | "llvm.frameaddress.p0") {
+            let level = matchers::call_arguments(self.cx, call).first().and_then(|&l| matchers::int_constant(self.cx, l)).cloned();
+            if level != Some(0.into()) {
+                return Err("llvm.frameaddress is supported for the current frame (level 0) only".into());
+            }
+            self.function.properties.insert(crate::mir::FunctionProperty::FrameAddressTaken);
+            let index = super::CALLEE_SAVED.iter().position(|n| *n == "rbp").expect("rbp is callee-saved");
+            let entry = self.callee_saves[index].entry;
+            let block = self.parent(call);
+            let value = self.register_move(block, MOV64rr, entry)?;
+            self.map_value(result, value);
+            let state = self.builtin_state(call)?;
+            return Ok((state, Some(value)));
+        }
         let parts: Vec<&str> = name.split('.').collect();
         let base = parts.get(1).copied().unwrap_or("");
         let block = self.parent(call);
