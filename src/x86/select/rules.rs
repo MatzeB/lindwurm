@@ -62,6 +62,9 @@ impl Selector<'_> {
             GenericOp::Bswap => self.select_bswap(operation),
             GenericOp::Fadd | GenericOp::Fsub | GenericOp::Fmul | GenericOp::Fdiv => self.select_fp_binary(operation, op),
             GenericOp::Freeze => self.select_freeze(operation),
+            GenericOp::Fconst => self.select_fconst(operation),
+            GenericOp::Ptrtoint => self.select_ptrtoint(operation),
+            GenericOp::Inttoptr => self.select_inttoptr(operation),
             GenericOp::Bitcast => self.select_scalar_bitcast(operation),
             GenericOp::AddrSpaceCast => self.select_addrspacecast(operation),
             GenericOp::Fneg => Err("Scalar FNeg must be lowered before selection".into()),
@@ -92,6 +95,7 @@ impl Selector<'_> {
             GenericOp::Store => self.select_store(instruction),
             GenericOp::BuiltinCall => self.select_builtin_state(instruction),
             GenericOp::Call => self.select_call_state(instruction),
+            GenericOp::Unreachable => self.select_unreachable(instruction),
             _ => Err(format!("No x86 state rewrite for g.{}", op.spelling())),
         }
     }

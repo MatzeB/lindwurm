@@ -385,7 +385,7 @@ impl Selector<'_> {
     }
 
     /// A cast to memory when the source is a load nothing else reads, else a register move.
-    fn extension_move(
+    pub(super) fn extension_move(
         &mut self,
         cast: OperationId,
         register: Opcode,

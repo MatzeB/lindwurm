@@ -84,6 +84,68 @@ impl Selector<'_> {
         }
     }
 
+    /// `g.fconst`: only zero is selected, as the idiom `xorps`; the rest was legalized away.
+    pub(super) fn select_fconst(&mut self, operation: OperationId) -> Result<Selected> {
+        let result = matchers::result_value(self.cx, operation);
+        let ty = matchers::value_type(self.cx, result);
+        let GenericProps::FConst(constant) = matchers::generic(self.cx, operation).clone() else {
+            return Err("an fconst without its value".into());
+        };
+        if ty == LlvmType::X86Fp80 {
+            return Err("x87 floating-point values are not selected yet".into());
+        }
+        let digits = constant.text.trim().trim_start_matches('-');
+        let zero = digits.strip_prefix("0x").is_some_and(|rest| {
+            rest.split(['p', 'P']).next().is_some_and(|m| !m.is_empty() && m.chars().all(|c| c == '0' || c == '.'))
+        });
+        if !matches!(ty, LlvmType::Float | LlvmType::Double) || !zero || constant.text.trim().starts_with('-') {
+            return Err("Nonzero FP constant requires legalization".into());
+        }
+        let entry = self.entry;
+        Ok(Selected::Value(self.build(MachineBuilder::new(V_SET0, entry))?.result("dst")))
+    }
+
+    /// `ptrtoint` keeps the 64-bit value.
+    pub(super) fn select_ptrtoint(&mut self, operation: OperationId) -> Result<Selected> {
+        Ok(Selected::Forward(matchers::data_inputs(self.cx, operation)[0]))
+    }
+
+    /// `inttoptr` zero-extends a narrow integer: forwarding a truncated value could expose stale
+    /// high register bits to an address operand.
+    pub(super) fn select_inttoptr(&mut self, operation: OperationId) -> Result<Selected> {
+        let source = matchers::data_inputs(self.cx, operation)[0];
+        if matches!(matchers::value_type(self.cx, source), LlvmType::Vector { .. }) {
+            // Vector legalization keeps only casts between qword lanes, which are bitcasts.
+            return Ok(Selected::Forward(source));
+        }
+        let bits = self.gpr_bits(source)?;
+        let (register, memory) = match bits {
+            64 => return Ok(Selected::Forward(source)),
+            32 => (MOV32rr, MOV32rm),
+            16 => (MOVZX32rr16, MOVZX32rm16),
+            8 => (MOVZX32rr8, MOVZX32rm8),
+            _ => return Err("Integer-to-pointer conversion width not supported".into()),
+        };
+        self.extension_move(operation, register, memory)
+    }
+
+    /// `unreachable`: a trap, so that reaching it is a fault rather than a run into whatever
+    /// comes next.
+    pub(super) fn select_unreachable(&mut self, operation: OperationId) -> Result<Selected> {
+        let attributes = self.source.attributes.as_deref().unwrap_or("");
+        if !attributes.split_whitespace().any(|a| a == "nounwind")
+            || attributes.contains("uwtable")
+            || self.source.personality.is_some()
+        {
+            return Err("traps in functions with unwind tables are not selected yet".into());
+        }
+        let source_block = self.cx.operation(operation).block.expect("a placed unreachable");
+        let block = self.block(source_block);
+        let state = self.state_input(operation);
+        let built = self.build(MachineBuilder::new(TRAP, block).state(Input::Later(state)))?;
+        Ok(Selected::Value(built.state().expect("a trap's state")))
+    }
+
     pub(super) fn select_freeze(&mut self, operation: OperationId) -> Result<Selected> {
         self.refuse_fp80(operation)?;
         let operand = matchers::data_inputs(self.cx, operation)[0];
