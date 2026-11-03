@@ -22,6 +22,10 @@ impl Parser<'_> {
             }
             return Ok(properties);
         }
+        if layout.iter().all(|f| f.kind == PropKind::TrapSlots) && !self.is('[') {
+            // A trap with nothing folded has no brackets.
+            return Ok(properties);
+        }
         if !self.eat('[') {
             return Err(self.error(format!(
                 "expected '[' before the properties of x.{}; x86 properties are written \
@@ -101,6 +105,20 @@ impl Parser<'_> {
             PropKind::Clobbers => PropValue::Clobbers(self.register_units()?),
             PropKind::Template => PropValue::Template(self.quoted()?),
             PropKind::Asm => PropValue::Asm(self.asm_operands()?),
+            PropKind::TrapSlots => {
+                // `2: stack, 3: stack.0`
+                let mut slots = Vec::new();
+                loop {
+                    let position = self.i128()?;
+                    self.expect(':')?;
+                    let name = self.name()?;
+                    slots.push((usize::try_from(position).map_err(|_| self.error("a position"))?, name));
+                    if !self.eat(',') {
+                        break;
+                    }
+                }
+                PropValue::TrapSlots(slots)
+            }
         })
     }
     /// `("r1:32", "o1:32"), ties=(1: 1)`: the operands of an inline assembly template.

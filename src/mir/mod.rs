@@ -585,6 +585,14 @@ pub fn finalize_frame_names(context: &mut Context, function: &mut MIFunction) {
         for &operation in context.block(block).operations() {
             let Some(properties) = context.operation(operation).properties::<OperationProperties>() else { continue };
             for value in &properties.machine {
+                if let PropValue::TrapSlots(slots) = value {
+                    for (_, name) in slots {
+                        if name.starts_with('\u{1}') && seen.insert(name.clone()) {
+                            order.push(name.clone());
+                        }
+                    }
+                    continue;
+                }
                 let constant = match value {
                     PropValue::Mem(address) => address.address.as_ref(),
                     PropValue::Address(constant) => Some(constant),
@@ -628,6 +636,14 @@ pub fn finalize_frame_names(context: &mut Context, function: &mut MIFunction) {
         for operation in context.block(block).operations().to_vec() {
             let Some(properties) = context.properties_mut::<OperationProperties>(operation) else { continue };
             for value in &mut properties.machine {
+                if let PropValue::TrapSlots(slots) = value {
+                    for (_, name) in slots.iter_mut() {
+                        if let Some(final_name) = names.get(name) {
+                            *name = final_name.clone();
+                        }
+                    }
+                    continue;
+                }
                 let constant = match value {
                     PropValue::Mem(address) => address.address.as_mut(),
                     PropValue::Address(constant) => Some(constant),

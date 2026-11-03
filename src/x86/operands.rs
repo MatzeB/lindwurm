@@ -211,6 +211,8 @@ pub enum PropValue {
     Template(String),
     /// What the operands of an inline assembly template stand for.
     Asm(AsmOperands),
+    /// The operands of a `TRAP_KEEP` folded into slots: the operand's position and the slot's name.
+    TrapSlots(Vec<(usize, String)>),
 }
 
 /// What `$N` of an inline assembly template stands for.
@@ -282,6 +284,7 @@ impl PropValue {
             PropKind::Clobbers => Self::Clobbers(RegisterUnits::EMPTY),
             PropKind::Template => Self::Template(String::new()),
             PropKind::Asm => Self::Asm(AsmOperands::default()),
+            PropKind::TrapSlots => Self::TrapSlots(Vec::new()),
         }
     }
     /// Whether the value is one a field of `kind` can hold.
@@ -294,6 +297,7 @@ impl PropValue {
             (Self::Clobbers(_), PropKind::Clobbers) => true,
             (Self::Template(_), PropKind::Template) => true,
             (Self::Asm(_), PropKind::Asm) => true,
+            (Self::TrapSlots(_), PropKind::TrapSlots) => true,
             _ => false,
         }
     }

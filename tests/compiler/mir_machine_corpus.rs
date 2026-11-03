@@ -2,14 +2,10 @@
 //! `scripts/canonical_mi.py`; the fixtures are `tests/fixtures/x86_mir/canonical`) must be a fixed
 //! point of parse, verify and print.
 //!
-//! Not yet supported, and skipped by name: what registers carry after allocation.
+//! Nothing is skipped any more: every file parses, verifies and prints as it came.
 use llparse::mir;
 
-const UNSUPPORTED: &[&str] = &[
-    // `TRAP_KEEP [6: stack]`: the folded operands the allocator records are not modeled.
-    "expected 'probabilities=(...)' after the properties",
-];
-const SKIPPED: usize = 2;
+const SKIPPED: usize = 0;
 
 #[test]
 fn canonical_x86_corpus_round_trips() {
@@ -28,10 +24,7 @@ fn canonical_x86_corpus_round_trips() {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let text = std::fs::read_to_string(path).unwrap();
         match mir::parse_file(&text) {
-            Err(error) if UNSUPPORTED.iter().any(|known| error.to_string().contains(known)) => {
-                skipped += 1;
-            }
-            Err(error) => failures.push(format!("{name}: parse: {error}")),
+                        Err(error) => failures.push(format!("{name}: parse: {error}")),
             Ok(module) => {
                 if let Some(error) = module.verify().first() {
                     failures.push(format!("{name}: verify: {}", error.message));

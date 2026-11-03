@@ -27,23 +27,32 @@ use crate::x86::extension::opcode_of;
 use crate::x86::instructions::TRAP_KEEP;
 use crate::x86::registers::CLS_GR64;
 
+use crate::x86::operands::PropValue;
 use super::hooks::{Folded, SlotId};
 use super::hooks_support::arbitrary_value;
 
 /// The trap reading `slot` in place of operand `index`, for the allocator's reload folding;
 /// every operand stays where it is. Returns the new trap and, for every operand but `index`, its
-/// (unchanged) position. `slot` is not recorded (see the module documentation).
+/// (unchanged) position; the slot is recorded in the properties.
 pub fn fold_trap(
     cx: &mut Context,
     function: &MIFunction,
     operation: OperationId,
     index: usize,
-    _slot: SlotId,
+    slot: SlotId,
 ) -> Folded {
     assert_eq!(opcode_of(cx, operation), Some(TRAP_KEEP));
     let block = block_of(cx, operation);
     let name = instruction_op(cx, TRAP_KEEP);
-    let replacement = cx.add_operation(block, name, OperationProperties::machine(TRAP_KEEP));
+    let mut properties = OperationProperties::machine(TRAP_KEEP);
+    // The operands folded into slots and the slot each now reads instead.
+    let mut folded = match cx.operation(operation).properties::<OperationProperties>().and_then(|p| p.machine.first()) {
+        Some(PropValue::TrapSlots(slots)) => slots.clone(),
+        _ => Vec::new(),
+    };
+    folded.push((index, function.stack_objects[slot.0].name.clone()));
+    properties.machine[0] = PropValue::TrapSlots(folded);
+    let replacement = cx.add_operation(block, name, properties);
     let constraints = cx
         .operation(operation)
         .properties::<OperationProperties>()

@@ -130,6 +130,9 @@ fn format_machine_value(value: &crate::x86::operands::PropValue) -> String {
             None => format!("$x.{:#x}", code.0),
         },
         PropValue::Template(text) => quote_string(text),
+        PropValue::TrapSlots(slots) => {
+            slots.iter().map(|(position, name)| format!("{position}: {}", quote_name(name))).collect::<Vec<_>>().join(", ")
+        }
         PropValue::Asm(asm) => {
             let entries: Vec<_> = asm.entries.iter().map(|e| format!("\"{}\"", e.text())).collect();
             let mut text = format!("({})", entries.join(", "));
@@ -160,7 +163,13 @@ fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -
     let op = context.operation(o);
     let Some(generic_op) = GenericOp::from_id(op.name) else {
         if super::x86_instructions::instruction_of(context, op.name).is_some() {
-            return p.machine.iter().map(format_machine_value).collect();
+            // A trap with nothing folded prints no entry.
+            return p
+                .machine
+                .iter()
+                .filter(|v| !matches!(v, crate::x86::operands::PropValue::TrapSlots(slots) if slots.is_empty()))
+                .map(format_machine_value)
+                .collect();
         }
         // x86 preparation operations: no attributes, or keyed ones in key order.
         return match &p.generic {

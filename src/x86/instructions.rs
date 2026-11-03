@@ -130,6 +130,8 @@ pub enum PropKind {
     Template,
     /// What the operands of an inline assembly template stand for.
     Asm,
+    /// The operands a `TRAP_KEEP` read from stack slots instead, and the slots.
+    TrapSlots,
 }
 
 /// A field of an instruction's properties: its kind and the TableGen name of the operand.

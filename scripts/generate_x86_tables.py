@@ -597,7 +597,7 @@ def extra_instructions():
         ("DIV64r_FAST32", {"AsmString": fast_asm, "_layout": ()}, fast, "NONE", []),
         ("LIFETIME_END", {"AsmString": "", "_layout": life_layout}, life, "NONE", ["NO_CODE"]),
         ("LIFETIME_START", {"AsmString": "", "_layout": life_layout}, life, "NONE", ["NO_CODE"]),
-        ("TRAP_KEEP", {"AsmString": "ud2", "_layout": ()}, keep, "NORETURN",
+        ("TRAP_KEEP", {"AsmString": "ud2", "_layout": (("trapslots", "folded"),)}, keep, "NORETURN",
          ["TERMINATOR", "HAS_SIDE_EFFECTS", "MAY_LOAD"]),
     ]
 
@@ -777,7 +777,8 @@ def instructions(supported, unsupported, evex) -> str:
                                                         "xmm": "XmmIndex", "ymm": "YmmIndex"}[f[1]] + ")"
         return {"int": "PropKind::Int", "sym": "PropKind::IntOrAddress", "cc": "PropKind::CondCode",
                 "call": "PropKind::ConstantAddress", "clobbers": "PropKind::Clobbers",
-                "template": "PropKind::Template", "asm": "PropKind::Asm"}[f]
+                "template": "PropKind::Template", "asm": "PropKind::Asm",
+                "trapslots": "PropKind::TrapSlots"}[f]
 
     out.append("\n/// The kinds of the properties fields, in Python's order; shared between instructions.")
     out.append(f"pub static PROP_LAYOUTS: [&[PropField]; {len(layouts)}] = [")

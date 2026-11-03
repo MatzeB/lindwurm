@@ -371,7 +371,7 @@ impl MachineBuilder {
             }
         }
         for field in layout {
-            let optional = matches!(field.kind, PropKind::Clobbers | PropKind::Address(_));
+            let optional = matches!(field.kind, PropKind::Clobbers | PropKind::Address(_) | PropKind::TrapSlots);
             if !optional && !given.contains(field.name) {
                 return Err(format!("missing property '{}'", field.name));
             }
