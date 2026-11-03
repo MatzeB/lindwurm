@@ -35,6 +35,7 @@ impl Selector<'_> {
             GenericOp::Trunc => self.select_trunc(operation),
             GenericOp::Add => self.select_add(operation),
             GenericOp::Sub => self.select_sub(operation),
+            GenericOp::Sdiv | GenericOp::Udiv | GenericOp::Srem | GenericOp::Urem => self.select_divrem_value(operation),
             GenericOp::Shl => self.select_shl(operation),
             GenericOp::Lshr => self.select_lshr(operation),
             GenericOp::Ashr => self.select_ashr(operation),
@@ -54,6 +55,7 @@ impl Selector<'_> {
         match op {
             GenericOp::Br => self.select_br(instruction),
             GenericOp::Return => self.select_return(instruction),
+            GenericOp::Sdiv | GenericOp::Udiv | GenericOp::Srem | GenericOp::Urem => self.select_divrem_state(instruction),
             GenericOp::Alloca => self.select_alloca_state(instruction),
             GenericOp::Load => self.select_load_state(instruction),
             GenericOp::Store => self.select_store(instruction),

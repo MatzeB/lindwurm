@@ -89,6 +89,10 @@ impl Selector<'_> {
 
     /// The consumer's input state with a folded load's state replaced by the load's input, or
     /// None if that would close a cycle (Python's `contract_load_state`).
+    pub fn contract_load_state_public(&mut self, load: OperationId, consumer: OperationId) -> Option<ValueId> {
+        self.contract_load_state(load, consumer)
+    }
+
     fn contract_load_state(&mut self, load: OperationId, consumer: OperationId) -> Option<ValueId> {
         let reference = crate::mir::state::optional_input_state(self.cx, consumer)?;
         let outputs: Vec<ValueId> = self

@@ -25,6 +25,7 @@ mod bitwise;
 mod compare;
 mod constants;
 mod control;
+mod divrem;
 mod extension;
 mod fold;
 mod memory;
@@ -73,6 +74,7 @@ pub struct Selector<'a> {
     slots: Vec<memory::Slot>,
     frame_setup: Option<ValueId>,
     previous_effect: HashMap<OperationId, Option<OperationId>>,
+    divrem_pairs: HashMap<OperationId, divrem::DivisionPair>,
     /// The flags of the instruction on memory that computed a value, for its comparisons.
     pub memory_flags: HashMap<ValueId, ValueId>,
     /// The flags of a comparison several users in its block share.
@@ -184,6 +186,7 @@ impl<'a> Selector<'a> {
         let mut block_map = HashMap::new();
         block_map.insert(source_entry, entry);
         let previous_effect = fold::previous_effects(cx, source);
+        let divrem_pairs = divrem::division_pairs(cx, source);
         let protected = if policy.isel_am_protect {
             address::protected_addresses(cx, source)
         } else {
@@ -201,6 +204,7 @@ impl<'a> Selector<'a> {
             slots: Vec::new(),
             frame_setup: None,
             previous_effect,
+            divrem_pairs,
             memory_flags: HashMap::new(),
             shared_flags: HashMap::new(),
             extension_cache: HashMap::new(),

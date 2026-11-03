@@ -100,7 +100,10 @@ def main() -> None:
             match = re.match(r"func @(\S+)", part)
             if match:
                 # The import lines before the next function belong to no function.
-                result[match.group(1)] = re.sub(r"(?m)^[gx] = import \w+\n", "", part).strip("\n")
+                text = re.sub(r"(?m)^[gx] = import \w+\n", "", part)
+                # A data block before the next function belongs to no function.
+                text = re.sub(r"(?ms)^data \{\n.*?^\}\n", "", text)
+                result[match.group(1)] = text.strip("\n")
         return result
 
     function_results: list[tuple[str, str, str, str]] = []

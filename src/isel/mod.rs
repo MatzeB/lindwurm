@@ -15,6 +15,7 @@ pub mod negation;
 pub mod gather;
 pub mod generic_rewrite;
 pub mod known_bits;
+pub mod mir_bounds;
 pub mod legalize;
 pub mod llvm2mir;
 pub mod lower_selects;
