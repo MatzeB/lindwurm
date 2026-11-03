@@ -239,7 +239,24 @@ impl Selector<'_> {
 
     /// The state and value of the intrinsic call `call`, selected once.
     fn builtin(&mut self, call: OperationId) -> Result<(Selected, Option<ValueId>)> {
-        let result = matchers::result_value(self.cx, call);
+        let Some(result) = self
+            .cx
+            .operation(call)
+            .results()
+            .iter()
+            .copied()
+            .find(|&r| self.cx.value(r).ty != crate::mir::Type::State)
+        else {
+            // An intrinsic without a value: only the discarded ones are selected.
+            if let Some(&state) = self.state_map.get(&call) {
+                return Ok((state, None));
+            }
+            let name = matchers::callee_name(self.cx, call).unwrap_or_default();
+            if super::rules::is_discarded_intrinsic(&name) {
+                return Ok((self.builtin_state(call)?, None));
+            }
+            return Err(format!("intrinsic {name} is not selected yet"));
+        };
         if let Some(&state) = self.state_map.get(&call) {
             return Ok((state, self.value_map.get(&result).copied()));
         }

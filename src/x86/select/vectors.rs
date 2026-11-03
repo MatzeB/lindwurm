@@ -707,8 +707,11 @@ impl Selector<'_> {
             let inserted = matchers::result_value(self.cx, insert);
             for &reader in self.cx.value(inserted).uses() {
                 let crate::ir::OperandOwner::Operation(shuffle) = self.cx.operand(reader).owner else { continue };
+                if self.splat_load(shuffle) != Some(load) {
+                    continue;
+                }
                 let shuffled = matchers::result_value(self.cx, shuffle);
-                if self.splat_load(shuffle) != Some(load) || self.cx.value(shuffled).uses().is_empty() {
+                if self.cx.value(shuffled).uses().is_empty() {
                     continue;
                 }
                 let result_type = matchers::value_type(self.cx, shuffled);
@@ -1433,7 +1436,7 @@ impl Selector<'_> {
         if vector_bits(&ty)? == 256 {
             return match index {
                 None => Ok(Selected::Value(self.constant_bits(0, 0, 256)?)),
-                Some(_) => Err("inserts into 256-bit vectors are not selected yet".into()),
+                Some(_) => Ok(Selected::Value(self.insert_ymm(block, instruction, &ty)?)),
             };
         }
         let Some(index) = index else { return Ok(Selected::Value(self.bits128(0)?)) };
@@ -1494,6 +1497,133 @@ impl Selector<'_> {
             result = self.insert_lane(block, result, scalar, ty, index)?;
         }
         Ok(Some(result))
+    }
+
+    /// A chain of inserts into a 256-bit vector, inserts that only the next one reads: each
+    /// 128-bit half with lanes to set is built in an XMM register as for 128 bits, from the half
+    /// of the chain's first vector (`vextracti128`) or from nothing, and put into that vector or
+    /// a zeroed register (`vinserti128`).
+    fn insert_ymm(&mut self, block: crate::ir::BlockId, instruction: OperationId, ty: &LlvmType) -> Result<ValueId> {
+        let (count, element) = vector_shape(ty).ok_or("not a vector")?;
+        let lanes = count / 2;
+        let mut scalars: Vec<(u64, ValueId)> = Vec::new();
+        let mut current = matchers::result_value(self.cx, instruction);
+        let source;
+        loop {
+            let operation = matchers::defining_op(self.cx, current).expect("an insert");
+            let last = *self.cx.operation(operation).operands().last().expect("an index");
+            let index = matchers::int_constant(self.cx, matchers::operand_value(self.cx, last))
+                .and_then(|c| num_traits::ToPrimitive::to_u64(c))
+                .ok_or("a constant lane index")?;
+            let parts = matchers::data_inputs(self.cx, operation);
+            let (next, scalar) = (parts[0], parts[1]);
+            // The last insert of a lane wins.
+            if !scalars.iter().any(|(i, _)| *i == index) {
+                scalars.push((index, scalar));
+            }
+            let chained = matchers::matches(self.cx, next, &[GenericOp::InsertElement]) && {
+                let insert = matchers::defining_op(self.cx, next).expect("an insert");
+                let last = *self.cx.operation(insert).operands().last().expect("an index");
+                matchers::int_constant(self.cx, matchers::operand_value(self.cx, last)).is_some()
+                    && self.cx.value(next).uses().len() == 1
+                    && self.parent(insert) == block
+            };
+            if !chained {
+                source = next;
+                break;
+            }
+            current = next;
+        }
+        let undefined = matchers::is_undef_or_poison(self.cx, source);
+        let mut result: Option<ValueId> = if undefined { Some(self.constant_bits(0, 0, 256)?) } else { None };
+        let half_type = LlvmType::Vector { count: lanes, scalable: false, element: Box::new(element.clone()) };
+        for upper in [false, true] {
+            let indices: Vec<u64> = scalars.iter().map(|(i, _)| *i).filter(|&i| (i >= lanes) == upper).collect();
+            if indices.is_empty() {
+                continue;
+            }
+            if indices == [0] && result.is_none() && self.blends_lane_zero(ty, source) {
+                let scalar = scalars.iter().find(|(i, _)| *i == 0).expect("lane 0").1;
+                result = Some(self.blend_lane_zero(block, source, scalar, ty)?);
+                continue;
+            }
+            let outer = self.ymm;
+            self.ymm = false;
+            let built = (|| -> Result<ValueId> {
+                let mut half = if undefined { source } else { self.extract_half(block, source, upper)? };
+                let mut sorted = indices.clone();
+                sorted.sort_unstable();
+                for i in sorted {
+                    let scalar = scalars.iter().find(|(k, _)| *k == i).expect("a scalar").1;
+                    half = self.insert_lane(block, half, scalar, &half_type, i % lanes)?;
+                }
+                Ok(half)
+            })();
+            self.ymm = outer;
+            let half = built?;
+            let first = match result {
+                None => self.vector_input(source),
+                Some(r) => Input::Now(r),
+            };
+            let second = self.vector_input(half);
+            let put = self.build(
+                MachineBuilder::new(VINSERTI128rri, block).reg("src1", first).reg("src2", second).imm("src3", i128::from(upper)),
+            )?;
+            result = Some(put.result("dst"));
+        }
+        result.ok_or_else(|| "an insert chain without lanes".to_string())
+    }
+
+    /// Whether `blend_lane_zero` inserts lane 0 of `ty` into `source`.
+    fn blends_lane_zero(&self, ty: &LlvmType, source: ValueId) -> bool {
+        let Some((_, element)) = vector_shape(ty) else { return false };
+        matches!(element, LlvmType::Float | LlvmType::Double)
+            || (matches!(element, LlvmType::Integer(_) | LlvmType::Pointer { .. })
+                && element_bits(element).is_ok_and(|w| matches!(w, 32 | 64))
+                && !matchers::matches(self.cx, source, &[GenericOp::Constant]))
+    }
+
+    /// Lane 0 of the scalar's register, read as the YMM register around it, over `source`
+    /// (`vblendpd $1`). An integer goes into an XMM register first (`vmovd`/`vmovq`, from memory
+    /// where it is a load only this reads), and `vpblendd` takes its dwords.
+    fn blend_lane_zero(&mut self, block: crate::ir::BlockId, source: ValueId, scalar: ValueId, ty: &LlvmType) -> Result<ValueId> {
+        let (_, element) = vector_shape(ty).ok_or("not a vector")?;
+        let (opcode, immediate, moved);
+        match element {
+            LlvmType::Double => {
+                opcode = VBLENDPDYrri;
+                immediate = 1;
+                moved = None;
+            }
+            LlvmType::Float => {
+                opcode = VBLENDPSYrri;
+                immediate = 1;
+                moved = None;
+            }
+            _ => {
+                let width = element_bits(element)?;
+                opcode = VPBLENDDYrri;
+                immediate = if width == 32 { 1 } else { 3 };
+                let outer = self.ymm;
+                self.ymm = false;
+                let made = (|| -> Result<ValueId> {
+                    if let Some(loaded) = self.insert_memory_lane(block, source, scalar, ty, 0, true)? {
+                        return Ok(loaded);
+                    }
+                    self.register_move(block, if width == 64 { MOV64toPQIrr } else { MOVDI2PDIrr }, scalar)
+                })();
+                self.ymm = outer;
+                moved = Some(made?);
+            }
+        }
+        let first = self.vector_input(source);
+        let second = match moved {
+            Some(value) => Input::Now(value),
+            None => self.vector_input(scalar),
+        };
+        let blend = self.build(MachineBuilder::new(opcode, block).reg("src1", first).reg("src2", second).imm("src3", immediate))?;
+        self.read_around(blend.op);
+        Ok(blend.result("dst"))
     }
 
     fn insert_lane(
