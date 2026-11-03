@@ -472,9 +472,6 @@ impl Selector<'_> {
         let GenericProps::Store(props) = matchers::generic(self.cx, store).clone() else {
             return Err("a store without its record".into());
         };
-        if props.ordering.is_some() || props.volatile && false {
-            return Err("atomic stores are not selected yet".into());
-        }
         let operands = self.cx.operation(store).operands().to_vec();
         let stored = matchers::operand_value(self.cx, operands[0]);
         let pointer = matchers::operand_value(self.cx, operands[1]);
@@ -490,10 +487,8 @@ impl Selector<'_> {
             return Err("fp80 stores are not selected yet".into());
         }
         let vector = matches!(source_type, LlvmType::Vector { .. });
-        if vector {
-            if props.ordering.is_some() {
-                return Err("Atomic floating-point/vector stores are not implemented".into());
-            }
+        if (floating || vector) && props.ordering.is_some() {
+            return Err("Atomic floating-point/vector stores are not implemented".into());
         }
         let bits = match &source_type {
             LlvmType::Vector { .. } => super::vectors::vector_bits(&source_type)?,
