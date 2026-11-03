@@ -1,1 +1,1017 @@
-//! (to be written)
+//! The module's data as assembler directives (Python `x86/emit_data.py`) and the pool of a
+//! function's constants.
+//!
+//! Public API:
+//! * [`GlobalNames`]: the symbol names of one LLVM module's globals ([`GlobalNames::new`]; unnamed
+//!   globals are called `__unnamed_N` as LLVM does), with `symbol(value)`.
+//! * [`emit_globals`]: Python `x86_emit_globals` for a whole module: variables, aliases and
+//!   ifuncs, directives of the declarations, and the footer when asked.
+//! * [`emit_constant_pool`]: the pool text of a function (LLVM global definitions, one per line)
+//!   as data, after the function (no footer); it adds the pool's symbols to `names`.
+//! * [`prune_constant_pool`]: drop the pool entries no final address refers to.
+use std::collections::{HashMap, HashSet};
+use std::fmt::Write;
+
+use num_bigint::BigInt;
+use num_traits::{Signed, ToPrimitive, Zero};
+
+use super::format::{
+    AssemblyFormat, SymbolNames, block_address_assembly_label, fill_name, fill_priority, fill_size, quoted, symbol_directives,
+};
+use crate::llvm_ir::{
+    ComdatSelectionKind, Constant, DataLayout, FunctionId, GlobalId, Linkage, Module as IrModule, ModuleItem, Opcode, OperandId, Type,
+    ValueId, ValueKind, Visibility,
+};
+use crate::llvm_print::ValuePrinter;
+
+type Result<T> = std::result::Result<T, String>;
+
+fn ir_err<E: std::fmt::Debug>(error: E) -> String {
+    format!("{error:?}")
+}
+
+fn directive_for(size: u64) -> Option<&'static str> {
+    match size {
+        1 => Some(".byte"),
+        2 => Some(".short"),
+        4 => Some(".long"),
+        8 => Some(".quad"),
+        _ => None,
+    }
+}
+
+fn asm_string(data: &[u8]) -> String {
+    let mut out = String::new();
+    for &byte in data {
+        match byte {
+            b'\\' => out.push_str("\\\\"),
+            b'"' => out.push_str("\\\""),
+            b'\n' => out.push_str("\\n"),
+            b'\t' => out.push_str("\\t"),
+            b'\r' => out.push_str("\\r"),
+            0x20..=0x7e => out.push(byte as char),
+            _ => write!(out, "\\{byte:03o}").unwrap(),
+        }
+    }
+    out
+}
+
+fn bit_length_minus_one(alignment: u64) -> u32 {
+    63 - alignment.max(1).leading_zeros()
+}
+
+/// `plus - minus + offset`: what a relocation can express.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Relocatable {
+    plus: Option<String>,
+    minus: Option<String>,
+    offset: BigInt,
+}
+
+impl Relocatable {
+    fn number(offset: BigInt) -> Self {
+        Self { plus: None, minus: None, offset }
+    }
+    fn symbolic(&self) -> bool {
+        self.plus.is_some() || self.minus.is_some()
+    }
+    fn add(mut self, offset: &BigInt) -> Self {
+        self.offset += offset;
+        self
+    }
+    /// `self + other` or, with `sign` -1, `self - other`.
+    fn combine(&self, other: &Relocatable, sign: i32) -> Result<Relocatable> {
+        let (other_plus, other_minus) = if sign > 0 { (&other.plus, &other.minus) } else { (&other.minus, &other.plus) };
+        let mut plus: Vec<&String> = [&self.plus, other_plus].into_iter().flatten().collect();
+        let mut minus: Vec<&String> = [&self.minus, other_minus].into_iter().flatten().collect();
+        for symbol in plus.clone() {
+            if let Some(position) = minus.iter().position(|m| *m == symbol)
+                && let Some(at) = plus.iter().position(|p| *p == symbol)
+            {
+                plus.remove(at);
+                minus.remove(position);
+            }
+        }
+        if plus.len() > 1 || minus.len() > 1 {
+            return Err("more than one address in a relocation".into());
+        }
+        let offset = if sign > 0 { &self.offset + &other.offset } else { &self.offset - &other.offset };
+        Ok(Relocatable { plus: plus.first().map(|s| (*s).clone()), minus: minus.first().map(|s| (*s).clone()), offset })
+    }
+}
+
+impl std::fmt::Display for Relocatable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.plus.as_deref().unwrap_or("0"))?;
+        if let Some(minus) = &self.minus {
+            write!(f, "-{minus}")?;
+        }
+        if self.offset.is_positive() {
+            write!(f, "+{}", self.offset)?;
+        } else if self.offset.is_negative() {
+            write!(f, "{}", self.offset)?;
+        }
+        Ok(())
+    }
+}
+
+/// The symbol names of the globals of one LLVM module.
+#[derive(Debug, Default, Clone)]
+pub struct GlobalNames {
+    /// Name by name, as Python's `symbol_names`.
+    pub symbols: SymbolNames,
+    /// The names of the unnamed globals (`__unnamed_N`).
+    pub unnamed: HashMap<ValueId, String>,
+}
+
+/// The values of the globals (functions, variables, aliases, ifuncs) in module order.
+fn global_values(ir: &IrModule) -> Vec<ValueId> {
+    let mut values = Vec::new();
+    for item in ir.items() {
+        let value = match item {
+            ModuleItem::Function(id) => ir.function(*id).map(|f| f.value),
+            ModuleItem::Global(id) => ir.global(*id).map(|g| g.value),
+            ModuleItem::IndirectSymbol(id) => ir.indirect_symbol(*id).map(|s| s.value),
+            _ => continue,
+        };
+        if let Ok(value) = value {
+            values.push(value);
+        }
+    }
+    values
+}
+
+fn value_linkage(ir: &IrModule, value: ValueId) -> Linkage {
+    match ir.value(value).map(|v| v.kind) {
+        Ok(ValueKind::Global(id)) => ir.global(id).map(|g| g.properties().linkage).unwrap_or_default(),
+        Ok(ValueKind::Function(id)) => ir.function(id).map(|f| f.properties().linkage).unwrap_or_default(),
+        Ok(ValueKind::IndirectSymbol(id)) => ir.indirect_symbol(id).map(|s| s.properties.linkage).unwrap_or_default(),
+        _ => Linkage::External,
+    }
+}
+
+impl GlobalNames {
+    /// Python `name_unnamed_globals` and `x86_symbol_names` over a module's globals.
+    pub fn new(ir: &IrModule, format: &AssemblyFormat) -> Self {
+        let values = global_values(ir);
+        let named: Vec<(ValueId, String)> =
+            values.iter().map(|&v| (v, ir.name(v).ok().flatten().unwrap_or("").to_string())).collect();
+        let strings: Vec<String> = named.iter().map(|(_, n)| n.clone()).collect();
+        let renamed = super::format::name_unnamed_globals(&strings);
+        let mut unnamed = HashMap::new();
+        for ((value, old), new) in named.iter().zip(&renamed) {
+            if old.is_empty() {
+                unnamed.insert(*value, new.clone());
+            }
+        }
+        let symbols = SymbolNames::new(format, values.iter().zip(&renamed).map(|(&v, n)| (n.as_str(), value_linkage(ir, v))));
+        Self { symbols, unnamed }
+    }
+
+    /// The (unmangled) name of a global value.
+    pub fn name(&self, ir: &IrModule, value: ValueId) -> String {
+        match ir.name(value) {
+            Ok(Some(name)) if !name.is_empty() => name.to_string(),
+            _ => self.unnamed.get(&value).cloned().unwrap_or_default(),
+        }
+    }
+
+    /// The assembly symbol of a global value.
+    pub fn symbol(&self, ir: &IrModule, format: &AssemblyFormat, value: ValueId) -> String {
+        let name = self.name(ir, value);
+        match self.symbols.names.get(&name) {
+            Some(symbol) => symbol.clone(),
+            None => format.symbol_name(&name, value_linkage(ir, value)),
+        }
+    }
+}
+
+struct Evaluator<'a> {
+    ir: &'a IrModule,
+    layout: &'a DataLayout,
+    names: &'a GlobalNames,
+    format: &'a AssemblyFormat,
+    printer: Option<ValuePrinter<'a>>,
+}
+
+impl<'a> Evaluator<'a> {
+    fn operand(&self, operand: OperandId) -> Result<ValueId> {
+        self.ir.operand(operand).map_err(ir_err)?.value.ok_or_else(|| "broken operand link".to_string())
+    }
+
+    fn operands(&self, value: ValueId) -> Result<Vec<ValueId>> {
+        let value = self.ir.value(value).map_err(ir_err)?;
+        let Some(constant) = &value.constant else { return Ok(Vec::new()) };
+        constant.operands().iter().map(|&o| self.operand(o)).collect()
+    }
+
+    fn constant(&self, value: ValueId) -> Result<Option<&'a Constant>> {
+        Ok(self.ir.value(value).map_err(ir_err)?.constant.as_ref())
+    }
+
+    fn type_of(&self, value: ValueId) -> Result<Type> {
+        Ok(self.ir.value(value).map_err(ir_err)?.ty.clone())
+    }
+
+    fn is_zeros(&self, value: ValueId) -> Result<bool> {
+        Ok(matches!(self.constant(value)?, Some(Constant::Null | Constant::Undef | Constant::Poison | Constant::ZeroInitializer)))
+    }
+
+    fn resolve(&self, ty: &Type) -> Result<Type> {
+        self.layout.resolve_named(ty).map_err(ir_err)
+    }
+
+    fn evaluate(&mut self, value: ValueId) -> Result<Relocatable> {
+        if self.is_zeros(value)? {
+            return Ok(Relocatable::default());
+        }
+        let v = self.ir.value(value).map_err(ir_err)?;
+        match v.kind {
+            ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_) => {
+                return Ok(Relocatable { plus: Some(self.names.symbol(self.ir, self.format, value)), ..Default::default() });
+            }
+            _ => {}
+        }
+        let constant = v.constant.as_ref().ok_or("an initializer that is not a constant")?;
+        match constant {
+            Constant::Integer(integer) => Ok(Relocatable::number(integer.to_bigint())),
+            Constant::Bool(b) => Ok(Relocatable::number(BigInt::from(*b as u8))),
+            Constant::Floating(bits) => Ok(Relocatable::number(BigInt::from(*bits))),
+            Constant::SymbolModifier { operand, .. } => {
+                let operand = self.operand(*operand)?;
+                self.evaluate(operand)
+            }
+            Constant::GetElementPtr { .. } => {
+                let gep = crate::llvm_ir::decompose_gep_constant(self.ir, value, self.layout).map_err(ir_err)?;
+                if !gep.terms.is_empty() {
+                    return Err("getelementptr with variable indices in data".into());
+                }
+                Ok(self.evaluate(gep.base)?.add(gep.constant.as_bigint()))
+            }
+            Constant::BlockAddress(_) => {
+                if self.printer.is_none() {
+                    self.printer = Some(ValuePrinter::new(self.ir).map_err(ir_err)?);
+                }
+                let symbol = self.printer.as_ref().unwrap().spelling(value).map_err(ir_err)?;
+                let label = block_address_assembly_label(self.format, &symbol).ok_or("a malformed blockaddress")?;
+                Ok(Relocatable { plus: Some(label), ..Default::default() })
+            }
+            Constant::Cast { opcode, operand } => {
+                let operand = self.operand(*operand)?;
+                if *opcode == Opcode::Trunc {
+                    let inner = self.evaluate(operand)?;
+                    if !inner.symbolic() {
+                        let bits = self.layout.store_size(&v.ty).map_err(ir_err)? * 8;
+                        let mask = (BigInt::from(1) << bits) - 1;
+                        return Ok(Relocatable::number(inner.offset & mask));
+                    }
+                    return Ok(inner);
+                }
+                if matches!(opcode, Opcode::BitCast | Opcode::AddrSpaceCast | Opcode::IntToPtr | Opcode::PtrToInt | Opcode::PtrToAddr) {
+                    return self.evaluate(operand);
+                }
+                Err(format!("Cannot emit a {} expression", opcode.as_str()))
+            }
+            Constant::Binary { opcode, operands, .. } => {
+                let (left, right) = (self.operand(operands[0])?, self.operand(operands[1])?);
+                let (left, right) = (self.evaluate(left)?, self.evaluate(right)?);
+                match opcode {
+                    Opcode::Add => left.combine(&right, 1),
+                    Opcode::Sub => left.combine(&right, -1),
+                    Opcode::Xor => {
+                        if left.symbolic() || right.symbolic() {
+                            return Err("xor of an address is not relocatable".into());
+                        }
+                        Ok(Relocatable::number(left.offset ^ right.offset))
+                    }
+                    _ => Err(format!("Cannot emit a {} expression", opcode.as_str())),
+                }
+            }
+            Constant::VectorOperation { opcode: Opcode::ExtractElement, operands } => {
+                let vector = self.operand(operands[0])?;
+                let index = self.operand(operands[1])?;
+                let ty = self.resolve(&self.type_of(vector)?)?;
+                let Some(Constant::Integer(index)) = self.constant(index)? else { return Err("extractelement with a variable index".into()) };
+                let index = index.as_bigint().to_usize().ok_or("bad index")?;
+                let elements = self.elements(vector, &ty)?;
+                elements.get(index).cloned().ok_or_else(|| "extractelement out of range".into())
+            }
+            Constant::VectorOperation { opcode, .. } => Err(format!("Cannot emit a {} expression", opcode.as_str())),
+            other => Err(format!("Cannot emit initializer {other:?}")),
+        }
+    }
+
+    /// The elements of a vector constant.
+    fn elements(&mut self, value: ValueId, ty: &Type) -> Result<Vec<Relocatable>> {
+        let Type::Vector { count, .. } = ty else { return Err("not a vector".into()) };
+        let count = *count as usize;
+        if self.is_zeros(value)? {
+            return Ok(vec![Relocatable::default(); count]);
+        }
+        match self.constant(value)? {
+            Some(Constant::Aggregate(_)) => {
+                let operands = self.operands(value)?;
+                operands.into_iter().map(|e| self.evaluate(e)).collect()
+            }
+            Some(Constant::VectorOperation { opcode: Opcode::InsertElement, .. }) => {
+                let operands = self.operands(value)?;
+                let (vector, element, index) = (operands[0], operands[1], operands[2]);
+                let Some(Constant::Integer(index)) = self.constant(index)? else { return Err("insertelement with a variable index".into()) };
+                let index = index.as_bigint().to_usize().ok_or("bad index")?;
+                let mut elements = self.elements(vector, ty)?;
+                elements[index] = self.evaluate(element)?;
+                Ok(elements)
+            }
+            Some(Constant::VectorOperation { opcode: Opcode::ShuffleVector, .. }) => {
+                let operands = self.operands(value)?;
+                let (first, second, mask) = (operands[0], operands[1], operands[2]);
+                let first_type = self.resolve(&self.type_of(first)?)?;
+                let mut inputs = self.elements(first, &first_type)?;
+                inputs.extend(self.elements(second, &first_type)?);
+                let mask_type = self.resolve(&self.type_of(mask)?)?;
+                let mask_undef = matches!(self.constant(mask)?, Some(Constant::Undef | Constant::Poison));
+                let Type::Vector { count: mask_count, .. } = &mask_type else { return Err("bad shuffle mask".into()) };
+                let picks = if mask_undef { vec![Relocatable::number(BigInt::from(-1)); *mask_count as usize] } else { self.elements_lenient(mask, &mask_type)? };
+                Ok(picks
+                    .into_iter()
+                    .map(|pick| {
+                        if mask_undef || pick.offset.is_negative() {
+                            Relocatable::default()
+                        } else {
+                            inputs.get(pick.offset.to_usize().unwrap_or(usize::MAX)).cloned().unwrap_or_default()
+                        }
+                    })
+                    .collect())
+            }
+            Some(Constant::Cast { opcode, operand }) if matches!(opcode, Opcode::Trunc | Opcode::BitCast | Opcode::AddrSpaceCast | Opcode::IntToPtr | Opcode::PtrToInt | Opcode::PtrToAddr) => {
+                let operand = self.operand(*operand)?;
+                let operand_type = self.resolve(&self.type_of(operand)?)?;
+                if matches!(operand_type, Type::Vector { .. }) {
+                    return self.elements(operand, &operand_type);
+                }
+                Err("Cannot emit vector Cast".into())
+            }
+            Some(Constant::GetElementPtr { .. }) => (0..count).map(|lane| self.gep_lane(value, lane)).collect(),
+            other => Err(format!("Cannot emit vector {other:?}")),
+        }
+    }
+
+    /// The integer in lane `lane` of an index operand, a vector's element or a scalar.
+    fn lane_integer(&mut self, value: ValueId, lane: usize) -> Result<BigInt> {
+        let ty = self.resolve(&self.type_of(value)?)?;
+        let relocatable = if matches!(ty, Type::Vector { .. }) { self.elements(value, &ty)?.swap_remove(lane) } else { self.evaluate(value)? };
+        if relocatable.symbolic() {
+            return Err("an address as a getelementptr index".into());
+        }
+        Ok(relocatable.offset)
+    }
+
+    /// Lane `lane` of a vector `getelementptr`: the scalar one of each lane's base and indices.
+    fn gep_lane(&mut self, value: ValueId, lane: usize) -> Result<Relocatable> {
+        let Some(Constant::GetElementPtr { properties, .. }) = self.constant(value)? else { return Err("not a getelementptr".into()) };
+        let operands = self.operands(value)?;
+        let result_type = self.type_of(value)?;
+        let address_space = match &result_type {
+            Type::Vector { element, .. } => match **element {
+                Type::Pointer { address_space } => address_space,
+                _ => 0,
+            },
+            Type::Pointer { address_space } => *address_space,
+            _ => 0,
+        };
+        let bits = self.layout.index_size_bits(address_space).map_err(ir_err)?;
+        let base_type = self.resolve(&self.type_of(operands[0])?)?;
+        let base = if matches!(base_type, Type::Vector { .. }) { self.elements(operands[0], &base_type)?.swap_remove(lane) } else { self.evaluate(operands[0])? };
+        let mut current = properties.source_element_type.clone();
+        let mut constant = BigInt::zero();
+        for (position, &index) in operands[1..].iter().enumerate() {
+            let literal = self.lane_integer(index, lane)?;
+            let stride = if position == 0 {
+                self.layout.alloc_size(&current).map_err(ir_err)?
+            } else {
+                current = self.resolve(&current)?;
+                match current.clone() {
+                    Type::Struct { fields, .. } => {
+                        let field = literal.to_usize().ok_or("bad struct index")?;
+                        constant += self.layout.struct_layout(&current).map_err(ir_err)?.field_offsets[field];
+                        current = fields.get(field).ok_or("bad struct index")?.clone();
+                        continue;
+                    }
+                    Type::Array { element, .. } | Type::Vector { element, scalable: false, .. } => {
+                        current = *element;
+                        self.layout.alloc_size(&current).map_err(ir_err)?
+                    }
+                    _ => return Err("bad getelementptr type".into()),
+                }
+            };
+            constant += literal * BigInt::from(stride);
+        }
+        let modulus = BigInt::from(1) << bits;
+        let mut wrapped = ((constant % &modulus) + &modulus) % &modulus;
+        if wrapped >= (&modulus >> 1) {
+            wrapped -= &modulus;
+        }
+        Ok(base.add(&wrapped))
+    }
+
+    fn elements_lenient(&mut self, value: ValueId, ty: &Type) -> Result<Vec<Relocatable>> {
+        self.elements(value, ty)
+    }
+}
+
+/// Writes constants as directives, keeping count of the bytes, and runs of zeros as one `.zero`.
+struct DataWriter<'a, 'o> {
+    out: &'o mut String,
+    eval: Evaluator<'a>,
+    written: u64,
+    zeros: u64,
+}
+
+impl<'a, 'o> DataWriter<'a, 'o> {
+    fn new(out: &'o mut String, eval: Evaluator<'a>) -> Self {
+        Self { out, eval, written: 0, zeros: 0 }
+    }
+
+    fn add_zeros(&mut self, count: u64) {
+        self.zeros += count;
+        self.written += count;
+    }
+
+    fn flush(&mut self) {
+        if self.zeros != 0 {
+            writeln!(self.out, "\t.zero\t{}", self.zeros).unwrap();
+            self.zeros = 0;
+        }
+    }
+
+    fn directive(&mut self, text: &str, size: u64) {
+        self.flush();
+        writeln!(self.out, "\t{text}").unwrap();
+        self.written += size;
+    }
+
+    fn finish(&mut self) {
+        self.flush();
+    }
+
+    /// `size` little-endian bytes of `value`, in the widest directives.
+    fn integer(&mut self, value: &BigInt, size: u64) {
+        let mask = (BigInt::from(1) << (8 * size)) - 1;
+        let value = value & &mask;
+        if value.is_zero() {
+            self.add_zeros(size);
+            return;
+        }
+        if let Some(directive) = directive_for(size) {
+            self.directive(&format!("{directive}\t{value}"), size);
+            return;
+        }
+        let mut offset = 0;
+        for chunk in [8u64, 4, 2, 1] {
+            while size - offset >= chunk {
+                let piece = (&value >> (8 * offset)) & ((BigInt::from(1) << (8 * chunk)) - 1);
+                self.integer(&piece, chunk);
+                offset += chunk;
+            }
+        }
+    }
+
+    fn scalar(&mut self, value: &Relocatable, ty: &Type) -> Result<()> {
+        let size = self.eval.layout.store_size(ty).map_err(ir_err)?;
+        if !value.symbolic() {
+            self.integer(&value.offset, size);
+            return Ok(());
+        }
+        match directive_for(size) {
+            Some(directive) if size >= 4 => {
+                self.directive(&format!("{directive}\t{value}"), size);
+                Ok(())
+            }
+            _ => Err(format!("No relocation for an address in {size} bytes")),
+        }
+    }
+
+    /// `constant`, taking exactly the allocation size of `ty`.
+    fn constant(&mut self, constant: ValueId, ty: &Type) -> Result<()> {
+        let ty = self.eval.resolve(ty)?;
+        let layout = self.eval.layout;
+        let size = layout.alloc_size(&ty).map_err(ir_err)?;
+        let start = self.written;
+        let kind = self.eval.constant(constant)?;
+        if self.eval.is_zeros(constant)? {
+            self.add_zeros(size);
+        } else if let Some(Constant::ByteString(data)) = kind {
+            if data.iter().all(|&b| b == 0) {
+                self.add_zeros(data.len() as u64);
+            } else if data.last() == Some(&0) && !data[..data.len() - 1].contains(&0) {
+                self.directive(&format!(".asciz\t\"{}\"", asm_string(&data[..data.len() - 1])), data.len() as u64);
+            } else {
+                self.directive(&format!(".ascii\t\"{}\"", asm_string(data)), data.len() as u64);
+            }
+        } else {
+            match &ty {
+                Type::Array { element, .. } => {
+                    for item in self.eval.operands(constant)? {
+                        self.constant(item, element)?;
+                    }
+                }
+                Type::Struct { fields, .. } => {
+                    let struct_layout = layout.struct_layout(&ty).map_err(ir_err)?;
+                    let items = self.eval.operands(constant)?;
+                    for ((item, offset), field) in items.into_iter().zip(&struct_layout.field_offsets).zip(fields) {
+                        self.add_zeros((start + offset).saturating_sub(self.written));
+                        self.constant(item, field)?;
+                    }
+                }
+                Type::Vector { element, .. } => {
+                    // Elements are packed at their bit width, without the padding the
+                    // allocation size would add: `<9 x i1>` takes two bytes.
+                    let elements = self.eval.elements(constant, &ty)?;
+                    let width = layout.size_in_bits(element).map_err(ir_err)?;
+                    if width == 8 * layout.store_size(element).map_err(ir_err)? {
+                        for item in &elements {
+                            self.scalar(item, element)?;
+                        }
+                    } else {
+                        let mut bits = BigInt::zero();
+                        for (index, item) in elements.iter().enumerate() {
+                            if item.symbolic() {
+                                return Err(format!("No relocation for an address in {width} bits"));
+                            }
+                            let masked = &item.offset & ((BigInt::from(1) << width) - 1);
+                            bits |= masked << (index as u64 * width);
+                        }
+                        let store = layout.store_size(&ty).map_err(ir_err)?;
+                        self.integer(&bits, store);
+                    }
+                }
+                _ => {
+                    let value = self.eval.evaluate(constant)?;
+                    self.scalar(&value, &ty)?;
+                }
+            }
+        }
+        // Padding up to the allocation size: an x86_fp80's six bytes, a struct's tail.
+        self.add_zeros((start + size).saturating_sub(self.written));
+        Ok(())
+    }
+}
+
+fn holds_addresses(ev: &Evaluator, value: ValueId) -> Result<bool> {
+    let v = ev.ir.value(value).map_err(ir_err)?;
+    if matches!(v.kind, ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_)) {
+        return Ok(true);
+    }
+    match &v.constant {
+        Some(Constant::SymbolModifier { kind: crate::llvm_ir::SymbolModifierKind::DsoLocalEquivalent, .. })
+        | Some(Constant::GetElementPtr { .. })
+        | Some(Constant::BlockAddress(_)) => Ok(true),
+        Some(Constant::Aggregate(_)) => {
+            for operand in ev.operands(value)? {
+                if holds_addresses(ev, operand)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        _ => Ok(false),
+    }
+}
+
+fn all_zero(ev: &Evaluator, value: ValueId) -> Result<bool> {
+    if ev.is_zeros(value)? {
+        return Ok(true);
+    }
+    match ev.constant(value)? {
+        Some(Constant::Integer(integer)) => Ok(integer.is_zero()),
+        Some(Constant::Bool(b)) => Ok(!b),
+        Some(Constant::Floating(bits)) => Ok(*bits == 0),
+        Some(Constant::ByteString(data)) => Ok(data.iter().all(|&b| b == 0)),
+        Some(Constant::Aggregate(_)) => {
+            for operand in ev.operands(value)? {
+                if !all_zero(ev, operand)? {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        }
+        _ => Ok(false),
+    }
+}
+
+struct Emitter<'a, 'o> {
+    out: &'o mut String,
+    ir: &'a IrModule,
+    layout: &'a DataLayout,
+    names: &'a GlobalNames,
+    format: &'a AssemblyFormat,
+}
+
+impl<'a, 'o> Emitter<'a, 'o> {
+    fn evaluator(&self) -> Evaluator<'a> {
+        Evaluator { ir: self.ir, layout: self.layout, names: self.names, format: self.format, printer: None }
+    }
+
+    fn comdat_group(&self, comdat: Option<crate::llvm_ir::ComdatId>) -> Option<String> {
+        let named = self.ir.named_comdat(comdat?).ok()?;
+        if named.selection_kind == Some(ComdatSelectionKind::NoDeduplicate) {
+            return None;
+        }
+        Some(String::from_utf8_lossy(named.name.as_bytes()).into_owned())
+    }
+
+    fn alignment(&self, id: GlobalId) -> Result<u64> {
+        let global = self.ir.global(id).map_err(ir_err)?;
+        match global.alignment {
+            Some(alignment) if alignment != 0 => Ok(alignment),
+            _ => self.layout.abi_alignment(&global.value_type).map_err(ir_err),
+        }
+    }
+
+    fn section(&self, id: GlobalId, initializer: ValueId) -> Result<String> {
+        let global = self.ir.global(id).map_err(ir_err)?;
+        let format = self.format;
+        let ev = self.evaluator();
+        let kind = if global.constant {
+            if holds_addresses(&ev, initializer)? { "relro" } else { "constant" }
+        } else if all_zero(&ev, initializer)? && format.bss_section.is_some() {
+            "bss"
+        } else {
+            "data"
+        };
+        let comdat = global.properties().comdat;
+        let group = if format.comdat_groups { self.comdat_group(comdat) } else { None };
+        let (name, flags, ty): (String, &str, &str);
+        if let Some(explicit) = &global.properties().section {
+            let section_name = String::from_utf8_lossy(explicit).into_owned();
+            if !format.comdat_groups {
+                return Ok(format!(".section\t{section_name}"));
+            }
+            name = section_name;
+            (flags, ty) = if kind == "constant" { ("a", "progbits") } else { ("aw", "progbits") };
+        } else if group.is_some() {
+            (name, flags, ty) = match kind {
+                "constant" => (".rodata".into(), "a", "progbits"),
+                "relro" => (".data.rel.ro".into(), "aw", "progbits"),
+                "bss" => (".bss".into(), "aw", "nobits"),
+                _ => (".data".into(), "aw", "progbits"),
+            };
+        } else {
+            return Ok(match kind {
+                "constant" => format.constant_section.to_string(),
+                "relro" => format.relro_section.to_string(),
+                "bss" => format.bss_section.unwrap_or(format.data_section).to_string(),
+                _ => format.data_section.to_string(),
+            });
+        }
+        Ok(match group {
+            None => format!(".section\t{name},\"{flags}\",@{ty}"),
+            Some(group) => format!(".section\t{name},\"{flags}G\",@{ty},{},comdat", quoted(&group)),
+        })
+    }
+
+    fn thread_local_bss(&self, id: GlobalId, initializer: ValueId) -> Result<bool> {
+        let global = self.ir.global(id).map_err(ir_err)?;
+        Ok(!global.constant && global.properties().section.is_none() && all_zero(&self.evaluator(), initializer)?)
+    }
+
+    fn declaration_directives(&self, symbol: &str, linkage: Linkage, visibility: Visibility) -> String {
+        let format = self.format;
+        let mut directives = String::new();
+        match visibility {
+            Visibility::Hidden => directives += &fill_name(format.hidden, symbol),
+            Visibility::Protected => {
+                if let Some(protected) = format.protected {
+                    directives += &fill_name(protected, symbol);
+                }
+            }
+            Visibility::Default => {}
+        }
+        if linkage == Linkage::ExternWeak {
+            directives += &fill_name(format.weak_reference, symbol);
+        }
+        directives
+    }
+
+    fn emit_structors(&mut self, id: GlobalId, name: &str, initializer: ValueId) -> Result<()> {
+        let _ = id;
+        let ev = self.evaluator();
+        if !matches!(ev.constant(initializer)?, Some(Constant::Aggregate(_))) {
+            return Ok(());
+        }
+        let constructors = name == "llvm.global_ctors";
+        let format = self.format;
+        let default = if constructors { Some(format.constructors) } else { format.destructors };
+        let prioritized = if constructors { format.constructors_priority } else { format.destructors_priority };
+        let mut ev = self.evaluator();
+        for entry in ev.operands(initializer)? {
+            let fields = ev.operands(entry)?;
+            let Some(Constant::Integer(priority)) = ev.constant(fields[0])? else { return Err("bad ctor priority".into()) };
+            let priority = priority.as_bigint().to_u64().ok_or("bad priority")?;
+            let section = match prioritized {
+                Some(prioritized) if priority != 65535 => Some(fill_priority(prioritized, priority)),
+                _ => default.map(str::to_string),
+            };
+            let section = section.ok_or_else(|| format!("{name} has no section in this format"))?;
+            writeln!(self.out, "{section}\n.p2align\t3").unwrap();
+            let target = ev.evaluate(fields[1])?;
+            writeln!(self.out, "\t.quad\t{target}").unwrap();
+        }
+        Ok(())
+    }
+
+    fn emit_thread_local(&mut self, id: GlobalId, symbol: &str, initializer: ValueId) -> Result<()> {
+        let format = self.format;
+        let global = self.ir.global(id).map_err(ir_err)?;
+        let value_type = global.value_type.clone();
+        let size = self.layout.alloc_size(&value_type).map_err(ir_err)?;
+        let alignment = self.alignment(id)?;
+        let mut linkage = global.properties().linkage;
+        if linkage == Linkage::Common {
+            linkage = Linkage::Weak;
+        }
+        let directives = symbol_directives(format, symbol, linkage, global.properties().visibility, false);
+        let bss = self.thread_local_bss(id, initializer)?;
+        let section_bytes = global.properties().section.clone();
+        let comdat = self.comdat_group(global.properties().comdat);
+        if !format.thread_local_descriptors {
+            let ty = if bss { "nobits" } else { "progbits" };
+            let name = match &section_bytes {
+                Some(explicit) => String::from_utf8_lossy(explicit).into_owned(),
+                None if bss => ".tbss".into(),
+                None => ".tdata".into(),
+            };
+            match comdat {
+                None => writeln!(self.out, ".section\t{name},\"awT\",@{ty}").unwrap(),
+                Some(group) => writeln!(self.out, ".section\t{name},\"awTG\",@{ty},{},comdat", quoted(&group)).unwrap(),
+            }
+            if alignment > 1 {
+                writeln!(self.out, ".p2align\t{}", bit_length_minus_one(alignment)).unwrap();
+            }
+            self.out.push_str(&directives);
+            self.out.push_str(&fill_name(format.object_type, symbol));
+            writeln!(self.out, "{symbol}:").unwrap();
+            let evaluator = self.evaluator();
+            let mut writer = DataWriter::new(self.out, evaluator);
+            writer.constant(initializer, &value_type)?;
+            writer.finish();
+            debug_assert_eq!(writer.written, size);
+            self.out.push_str(&fill_size(format.object_size, symbol, size));
+            return Ok(());
+        }
+        if section_bytes.is_some() {
+            return Err("Thread-local with a section".into());
+        }
+        let image = match symbol.strip_suffix('"') {
+            Some(stem) => format!("{stem}$tlv$init\""),
+            None => format!("{symbol}$tlv$init"),
+        };
+        if bss {
+            writeln!(self.out, ".tbss\t{image}, {size}, {}", bit_length_minus_one(alignment)).unwrap();
+        } else {
+            self.out.push_str(".section\t__DATA,__thread_data,thread_local_regular\n");
+            if alignment > 1 {
+                writeln!(self.out, ".p2align\t{}", bit_length_minus_one(alignment)).unwrap();
+            }
+            writeln!(self.out, "{image}:").unwrap();
+            let evaluator = self.evaluator();
+            let mut writer = DataWriter::new(self.out, evaluator);
+            writer.constant(initializer, &value_type)?;
+            writer.finish();
+        }
+        self.out.push_str(".section\t__DATA,__thread_vars,thread_local_variables\n.p2align\t3\n");
+        self.out.push_str(&directives);
+        writeln!(self.out, "{symbol}:").unwrap();
+        writeln!(self.out, "\t.quad\t{}_tlv_bootstrap\n\t.quad\t0\n\t.quad\t{image}", format.global_prefix).unwrap();
+        Ok(())
+    }
+
+    fn emit_global(&mut self, id: GlobalId) -> Result<()> {
+        let format = self.format;
+        let global = self.ir.global(id).map_err(ir_err)?;
+        let name = self.names.name(self.ir, global.value);
+        let properties = global.properties();
+        let linkage = properties.linkage;
+        if name == "llvm.used" || name == "llvm.compiler.used" || properties.section.as_deref() == Some(b"llvm.metadata") {
+            return Ok(());
+        }
+        let initializer = match global.initializer {
+            Some(operand) => Some(self.evaluator().operand(operand)?),
+            None => None,
+        };
+        if linkage == Linkage::Appending {
+            if name == "llvm.global_ctors" || name == "llvm.global_dtors" {
+                if let Some(initializer) = initializer {
+                    self.emit_structors(id, &name, initializer)?;
+                }
+                return Ok(());
+            }
+            return Err(format!("Cannot emit appending global {name}"));
+        }
+        let symbol = self.names.symbol(self.ir, format, global.value);
+        let Some(initializer) = initializer else {
+            let text = self.declaration_directives(&symbol, linkage, properties.visibility);
+            self.out.push_str(&text);
+            return Ok(());
+        };
+        if linkage == Linkage::AvailableExternally {
+            return Ok(());
+        }
+        if properties.thread_local.is_some() {
+            return self.emit_thread_local(id, &symbol, initializer);
+        }
+        let value_type = global.value_type.clone();
+        let size = self.layout.alloc_size(&value_type).map_err(ir_err)?;
+        let alignment = self.alignment(id)?;
+        if linkage == Linkage::Common {
+            if !format.global_prefix.is_empty() {
+                writeln!(self.out, ".comm\t{symbol},{size},{}", bit_length_minus_one(alignment)).unwrap();
+            } else {
+                writeln!(self.out, ".comm\t{symbol},{size},{alignment}").unwrap();
+            }
+            return Ok(());
+        }
+        let section = self.section(id, initializer)?;
+        writeln!(self.out, "{section}").unwrap();
+        if alignment > 1 {
+            writeln!(self.out, ".p2align\t{}", bit_length_minus_one(alignment)).unwrap();
+        }
+        let visibility = self.ir.global(id).map_err(ir_err)?.properties().visibility;
+        self.out.push_str(&symbol_directives(format, &symbol, linkage, visibility, false));
+        self.out.push_str(&fill_name(format.object_type, &symbol));
+        writeln!(self.out, "{symbol}:").unwrap();
+        let evaluator = self.evaluator();
+        let mut writer = DataWriter::new(self.out, evaluator);
+        writer.constant(initializer, &value_type)?;
+        writer.finish();
+        if writer.written != size {
+            return Err(format!("{name}: wrote {} bytes of {size}", writer.written));
+        }
+        self.out.push_str(&fill_size(format.object_size, &symbol, size));
+        Ok(())
+    }
+
+    /// The global value under the casts and offsets of an aliasee.
+    fn aliased_object(&self, mut value: ValueId) -> Result<ValueId> {
+        loop {
+            let v = self.ir.value(value).map_err(ir_err)?;
+            match (&v.kind, &v.constant) {
+                (ValueKind::IndirectSymbol(id), _) => {
+                    let target = self.ir.indirect_symbol(*id).map_err(ir_err)?.target;
+                    value = self.evaluator().operand(target)?;
+                }
+                (_, Some(constant)) if !constant.operands().is_empty() => {
+                    value = self.evaluator().operand(constant.operands()[0])?;
+                }
+                _ => return Ok(value),
+            }
+        }
+    }
+
+    fn emit_alias(&mut self, id: crate::llvm_ir::IndirectSymbolId) -> Result<()> {
+        let format = self.format;
+        let alias = self.ir.indirect_symbol(id).map_err(ir_err)?;
+        let name = self.names.name(self.ir, alias.value);
+        let symbol = self.names.symbol(self.ir, format, alias.value);
+        let aliasee = self.evaluator().operand(alias.target)?;
+        let target = self.evaluator().evaluate(aliasee)?;
+        if target.minus.is_some() {
+            return Err(format!("Cannot emit alias {name} of a difference"));
+        }
+        self.out.push_str(&symbol_directives(format, &symbol, alias.properties.linkage, alias.properties.visibility, true));
+        let object = self.aliased_object(aliasee)?;
+        if matches!(self.ir.value(object).map_err(ir_err)?.kind, ValueKind::Function(_)) {
+            self.out.push_str(&fill_name(format.function_type, &symbol));
+        }
+        if !target.offset.is_zero()
+            && let Some(alt_entry) = format.alt_entry
+        {
+            self.out.push_str(&fill_name(alt_entry, &symbol));
+        }
+        writeln!(self.out, "{symbol} = {target}").unwrap();
+        Ok(())
+    }
+
+    fn emit_ifunc(&mut self, id: crate::llvm_ir::IndirectSymbolId) -> Result<()> {
+        let format = self.format;
+        let ifunc = self.ir.indirect_symbol(id).map_err(ir_err)?;
+        let name = self.names.name(self.ir, ifunc.value);
+        if format.function_type.is_empty() {
+            return Err(format!("ifunc {name} needs ELF"));
+        }
+        let symbol = self.names.symbol(self.ir, format, ifunc.value);
+        let resolver = self.evaluator().operand(ifunc.target)?;
+        if !matches!(self.ir.value(resolver).map_err(ir_err)?.kind, ValueKind::Function(_)) {
+            return Err(format!("ifunc {name} needs a function as its resolver"));
+        }
+        let target = self.names.symbol(self.ir, format, resolver);
+        self.out.push_str(&symbol_directives(format, &symbol, ifunc.properties.linkage, ifunc.properties.visibility, false));
+        writeln!(self.out, ".type\t{symbol},@gnu_indirect_function\n{symbol} = {target}").unwrap();
+        Ok(())
+    }
+}
+
+/// Python `x86_emit_globals`: the variables, then aliases and ifuncs, then the directives of
+/// the `declarations` (functions only declared here), and with `footer` the format's footer.
+pub fn emit_globals(
+    out: &mut String,
+    ir: &IrModule,
+    names: &GlobalNames,
+    format: &AssemblyFormat,
+    layout: &DataLayout,
+    declarations: &[FunctionId],
+    footer: bool,
+) -> Result<()> {
+    let mut emitter = Emitter { out, ir, layout, names, format };
+    let items: Vec<ModuleItem> = ir.items().to_vec();
+    for item in &items {
+        if let ModuleItem::Global(id) = item {
+            emitter.emit_global(*id)?;
+        }
+    }
+    // After every definition, as llc does: an alias names one.
+    for item in &items {
+        if let ModuleItem::IndirectSymbol(id) = item {
+            let kind = ir.indirect_symbol(*id).map_err(ir_err)?.kind;
+            match kind {
+                crate::llvm_ir::IndirectSymbolKind::Alias => emitter.emit_alias(*id)?,
+                crate::llvm_ir::IndirectSymbolKind::IFunc => emitter.emit_ifunc(*id)?,
+            }
+        }
+    }
+    for &id in declarations {
+        let function = ir.function(id).map_err(ir_err)?;
+        let name = names.name(ir, function.value);
+        if name.starts_with("llvm.") {
+            continue;
+        }
+        let symbol = names.symbol(ir, format, function.value);
+        let properties = function.properties();
+        let text = emitter.declaration_directives(&symbol, properties.linkage, properties.visibility);
+        emitter.out.push_str(&text);
+    }
+    if footer {
+        emitter.out.push_str(format.module_footer);
+    }
+    Ok(())
+}
+
+/// Name the entries of a function's pool before its code is written: the code refers to them.
+pub fn name_constant_pool(pool: &str, names: &mut SymbolNames, format: &AssemblyFormat) -> Result<()> {
+    let ir = crate::llvm_parse::parse_module(pool).map_err(|e| format!("constant pool: {e:?}"))?;
+    names.names.extend(GlobalNames::new(&ir, format).symbols.names);
+    Ok(())
+}
+
+/// A function's constant pool, written after the function: `pool` is its text (LLVM global
+/// definitions, one per line). The pool's symbols are added to `names`.
+pub fn emit_constant_pool(
+    out: &mut String,
+    pool: &str,
+    names: &mut SymbolNames,
+    format: &AssemblyFormat,
+    layout: &DataLayout,
+) -> Result<()> {
+    let ir = crate::llvm_parse::parse_module(pool).map_err(|e| format!("constant pool: {e:?}"))?;
+    let pool_names = GlobalNames::new(&ir, format);
+    names.names.extend(pool_names.symbols.names.clone());
+    emit_globals(out, &ir, &pool_names, format, layout, &[], false)
+}
+
+/// Drop the pool entries no final address of the function refers to (Python
+/// `prune_constant_pool`).
+pub fn prune_constant_pool(context: &crate::mir::Context, function: &mut crate::mir::MIFunction) {
+    use crate::mir::OperationProperties;
+    use crate::x86::operands::{AddressTarget, PropValue};
+    let Some(pool) = function.constant_pool.clone() else { return };
+    let mut symbols: HashSet<String> = HashSet::new();
+    for &block in function.blocks(context) {
+        for &operation in context.block(block).operations() {
+            let Some(properties) = context.operation(operation).properties::<OperationProperties>() else { continue };
+            for value in &properties.machine {
+                let constant = match value {
+                    PropValue::Mem(address) => address.address.as_ref(),
+                    PropValue::Address(constant) => Some(constant),
+                    _ => None,
+                };
+                if let Some(constant) = constant
+                    && let AddressTarget::Symbol(name) = &constant.target
+                {
+                    symbols.insert(name.clone());
+                }
+            }
+        }
+    }
+    let kept: Vec<&str> = pool
+        .lines()
+        .filter(|line| {
+            let Some(rest) = line.trim_start().strip_prefix('@') else { return true };
+            let name = match rest.strip_prefix('"') {
+                Some(quoted) => quoted.split('"').next().unwrap_or(""),
+                None => rest.split([' ', '=']).next().unwrap_or(""),
+            };
+            symbols.contains(name)
+        })
+        .collect();
+    function.constant_pool = if kept.is_empty() { None } else { Some(kept.join("\n")) };
+}

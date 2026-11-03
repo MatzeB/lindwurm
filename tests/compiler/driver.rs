@@ -61,7 +61,14 @@ fn llvm_stops_before_and_after_the_transfer() {
 
 #[test]
 fn mir_input_is_reprinted_and_selected_by_function() {
-    let mir = driver::compile_llvm(ABS, &Options::default()).unwrap();
+    let to_mir = Options {
+        selection: Selection {
+            stop_after: Some("isel.llvm2mir.llvm2mir".into()),
+            ..Selection::default()
+        },
+        ..Options::default()
+    };
+    let mir = driver::compile_llvm(ABS, &to_mir).unwrap();
     let again = driver::compile("abs.mi", &mir, &Options::default()).unwrap();
     assert_eq!(again, mir);
     let missing = Options {

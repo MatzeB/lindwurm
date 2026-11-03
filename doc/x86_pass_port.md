@@ -33,8 +33,9 @@ count per file and per function; `exact` for every function is the bar for a pas
 | `x86.passes.x86_duplicate_jump_targets` | `x86/tail_duplication.rs` | `--tail-duplication=N` |
 | `x86.false_dependencies.x86_break_false_dependencies` | `x86/false_dependencies.rs` | |
 | `x86.evex.x86_use_evex_forms` | `x86/regalloc/evex.rs` | |
+| `x86.emit.x86_emit_function` | `x86/emit/` (`function`, `fp80`, `format`, `data`, `unwind`, `lsda`, `mod` = writer and module tail) | assembly text; compared whole file with `llvm2mir_compare.py WORKDIR --asm` (512 exact, 13 Python fails, 2 Rust parse errors). `--asm=body` is parsed; MIR input still defaults to full, not Python's `body` |
 
-Left: `x86_emit_function` (`x86/emit.py`, `emit_data.py`, `unwind.py`, `lsda.py`).
+All stages are ported. Known gaps: jump-table numbers are those of selection time (stale if layout reorders two or more table blocks; not hit by the corpus); COFF is rejected as in Python; `X87_CALL__*` result specs are patched in the emitter.
 
 ## Shared pieces
 

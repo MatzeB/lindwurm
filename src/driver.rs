@@ -53,7 +53,7 @@ pub const STAGES: [&str; 38] = [
 /// Stages of the pipeline that are not ported yet: LLVM input stops in front of the first one
 /// unless a stop is named, and MIR input cannot run them.
 /// Stages in the list that the default pipeline does not run yet (they still have to match Python).
-const UNPORTED: [&str; 1] = ["x86.emit.x86_emit_function"];
+const UNPORTED: [&str; 0] = [];
 
 /// The stage at which a run without a stop ends: the first one not ported.
 fn default_end() -> usize {
@@ -355,6 +355,7 @@ fn write_functions(
     let emit_stage = STAGES.iter().position(|s| *s == "x86.emit.x86_emit_function");
     let emitting = emit_stage.is_some_and(|e| stages.clone().any(|s| s == e));
     let mut writer = crate::x86::emit::AsmWriter::new(module);
+    writer.asm_body = selection.asm_body;
     for index in 0..module.functions.len() {
         if let Err(error) = run_stages(module, stages.clone(), index, overrides) {
             if !keep_going {

@@ -94,6 +94,8 @@ fn parse_arguments(
         || explicit_selection.start_after.is_some()
         || explicit_selection.stop_before.is_some()
         || explicit_selection.stop_after.is_some();
+    let explicit_asm = selection_args.iter().any(|a| a == "--asm" || a.starts_with("--asm="));
+    let explicit_asm_body = explicit_selection.asm_body;
     let (header_analyses, explicit_analyses) = (selection.analyses.clone(), explicit_selection.analyses.clone());
     let (header_policy, explicit_policy) = (selection.policy.clone(), explicit_selection.policy.clone());
     options.selection = if any_explicit {
@@ -101,6 +103,9 @@ fn parse_arguments(
     } else {
         selection
     };
+    if explicit_asm {
+        options.selection.asm_body = explicit_asm_body;
+    }
     // Policy choices combine: an explicit one replaces the header's.
     options.selection.policy = header_policy;
     if explicit_policy.cmov_conversion.is_some() {

@@ -255,7 +255,7 @@ fn thread_pointer_segment(triple: &str) -> bool {
     linux && !components.iter().skip(2).any(|c| c.starts_with("musl"))
 }
 
-fn object_format(triple: &str) -> ObjectFormat {
+pub fn object_format(triple: &str) -> ObjectFormat {
     let lower = triple.to_lowercase();
     let components: Vec<&str> = lower.split('-').collect();
     if components.contains(&"apple") || components.iter().any(|c| c.starts_with("darwin") || c.starts_with("macos")) {

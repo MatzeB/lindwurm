@@ -98,3 +98,13 @@ fn loop_and_flow_notes_are_printed_as_python_does() {
 fn state_notes_are_printed_as_python_does() {
     check_with("analyses_state", "", &["regalloc.state"], 3);
 }
+
+#[test]
+fn unwind_and_exception_notes_are_printed_as_python_does() {
+    check_with(
+        "analyses_unwind",
+        "",
+        &["x86.unwind.cfi_rows", "x86.lsda.exception_table"],
+        2,
+    );
+}

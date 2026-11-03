@@ -11,8 +11,15 @@ use crate::mir::{Context, MIFunction};
 use crate::x86::policy::X86Policy;
 use crate::x86::schedule::pressure::{LiveValues, compute_liveness, instruction_pressure, x86_pressure_banks};
 
-pub const NAMES: [&str; 5] =
-    ["regalloc.liveness", "regalloc.pressure", "regalloc.loops", "regalloc.flow", "regalloc.state"];
+pub const NAMES: [&str; 7] = [
+    "regalloc.liveness",
+    "regalloc.pressure",
+    "regalloc.loops",
+    "regalloc.flow",
+    "regalloc.state",
+    "x86.unwind.cfi_rows",
+    "x86.lsda.exception_table",
+];
 
 /// The notes of the analysis `name` about `function`.
 pub fn run(name: &str, context: &Context, function: &MIFunction, policy: &X86Policy) -> Option<Notes> {
@@ -22,6 +29,14 @@ pub fn run(name: &str, context: &Context, function: &MIFunction, policy: &X86Pol
         "regalloc.loops" => loops_notes(context, function),
         "regalloc.flow" => flow_notes(context, function),
         "regalloc.state" => state_notes(context, function),
+        "x86.unwind.cfi_rows" => crate::x86::emit::unwind::cfi_notes(context, function).unwrap_or_else(|error| {
+            let mut notes = Notes::default();
+            if let Some(entry) = function.entry(context) {
+                notes.add(NoteItem::Block(entry), format!("error: {error}"));
+            }
+            notes
+        }),
+        "x86.lsda.exception_table" => crate::x86::emit::lsda::exception_table_notes(context, function),
         _ => return None,
     })
 }

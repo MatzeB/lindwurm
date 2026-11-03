@@ -8,6 +8,7 @@
 
 pub mod data;
 pub mod format;
+pub mod fp80;
 pub mod function;
 pub mod lsda;
 pub mod unwind;
@@ -21,21 +22,114 @@ use crate::x86::policy::X86Policy;
 pub struct AsmWriter {
     pub out: String,
     pub function_number: usize,
+    /// The assembly symbols of the module's globals; a function's constant pool adds its own.
+    pub global_names: data::GlobalNames,
+    /// What the exception tables of the functions so far refer to through indirections.
+    pub exceptions: lsda::ModuleExceptions,
+    /// `--asm=body`: leave out the lines that frame a function's assembly.
+    pub asm_body: bool,
+    /// The module's data parsed from its `data` blocks, for a module without `data`.
+    pub data_ir: Option<crate::llvm_ir::Module>,
 }
 
 impl AsmWriter {
-    pub fn new(_module: &Module) -> Self {
-        Self::default()
+    pub fn new(module: &Module) -> Self {
+        let mut writer = Self::default();
+        if module.data.is_none() && !module.data_blocks.is_empty() {
+            let text: Vec<&str> = module.data_blocks.iter().map(|b| b.text.as_str()).collect();
+            writer.data_ir = crate::llvm_parse::parse_module(&text.join("\n")).ok();
+        }
+        if let Some(ir) = module.data.as_ref().or(writer.data_ir.as_ref()) {
+            let format = crate::x86::policy::object_format(&module.target.triple);
+            if let Ok(format) = format::assembly_format(format) {
+                writer.global_names = data::GlobalNames::new(ir, format);
+            }
+        }
+        writer
     }
 }
 
+/// The lines that frame a function's assembly, which `--asm=body` leaves out: its section, symbol
+/// and alignment directives, not the indented ones that align blocks (Python `_FRAME_LINE`).
+fn is_frame_line(line: &str) -> bool {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let Some(rest) = line.strip_prefix('.') else { return false };
+    for keyword in ["text", "globl", "p2align", "type", "size"] {
+        if let Some(after) = rest.strip_prefix(keyword)
+            && !after.chars().next().is_some_and(word)
+        {
+            return true;
+        }
+    }
+    if let Some(rest) = line.strip_prefix(".Lfunc_end") {
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+        return digits > 0 && matches!(&rest[digits..], ":" | ":\n");
+    }
+    false
+}
+
 /// The assembly of function `index` of `module`, once its passes have run (Python `_emit_function`).
-pub fn emit_function(_module: &mut Module, _index: usize, _policy: &X86Policy, _writer: &mut AsmWriter) -> Result<(), String> {
-    Err("x86_emit_function is not ported yet".into())
+pub fn emit_function(module: &mut Module, index: usize, _policy: &X86Policy, writer: &mut AsmWriter) -> Result<(), String> {
+    // MIR-owned pool entries are named and emitted with their function; those the final code
+    // still reads: passes after selection remove loads that became dead.
+    {
+        let Module { context, functions, .. } = &mut *module;
+        data::prune_constant_pool(context, &mut functions[index]);
+    }
+    let policy = X86Policy::for_function(module, index)?;
+    let format = format::assembly_format(policy.object_format)?;
+    if let Some(pool) = module.functions[index].constant_pool.as_deref() {
+        data::name_constant_pool(pool, &mut writer.global_names.symbols, format)?;
+    }
+    // The pool's symbols are named before the code refers to them, its text follows the code.
+    let mut pool_text = String::new();
+    if let Some(pool) = module.functions[index].constant_pool.as_deref() {
+        let layout = crate::isel::rewrite::module_layout(&module.target, module.data.as_ref());
+        data::emit_constant_pool(&mut pool_text, pool, &mut writer.global_names.symbols, format, &layout)?;
+    }
+    let mut text = function::emit_function_text(
+        module,
+        index,
+        &policy,
+        function::FunctionContext {
+            symbols: &writer.global_names.symbols,
+            exceptions: &mut writer.exceptions,
+            function_number: writer.function_number,
+        },
+    )?;
+    text.push_str(&pool_text);
+    if writer.asm_body {
+        text = text.split_inclusive('\n').filter(|line| !is_frame_line(line)).collect();
+    }
+    writer.out.push_str(&text);
+    writer.function_number += 1;
+    Ok(())
 }
 
 /// What follows the functions: exception data, globals, declarations' directives and the footer
 /// (Python `_emit_module`).
-pub fn finish_module(_module: &Module, _writer: &mut AsmWriter) -> Result<(), String> {
-    Err("the module writer is not ported yet".into())
+pub fn finish_module(module: &Module, writer: &mut AsmWriter) -> Result<(), String> {
+    let format = format::assembly_format(crate::x86::policy::object_format(&module.target.triple))?;
+    if format.eh_stubs {
+        let names = &writer.global_names.symbols;
+        lsda::write_module_exception_data(
+            &mut writer.out,
+            &writer.exceptions,
+            &|name| names.symbol_name(format, name),
+            &|name| format.private_label(name),
+        );
+    }
+    let Some(ir) = module.data.as_ref().or(writer.data_ir.as_ref()) else {
+        writer.out.push_str(format.module_footer);
+        return Ok(());
+    };
+    let layout = crate::isel::rewrite::module_layout(&module.target, Some(ir));
+    // The functions the module only declares: those that no function of it defines.
+    let defined: std::collections::HashSet<&str> = module.functions.iter().map(|f| f.name.as_str()).collect();
+    let declarations: Vec<_> = ir
+        .functions()
+        .filter(|(_, f)| f.declaration && !ir.name(f.value).ok().flatten().is_some_and(|n| defined.contains(n)))
+        .map(|(id, _)| id)
+        .collect();
+    data::emit_globals(&mut writer.out, ir, &writer.global_names, format, &layout, &declarations, true)
 }
