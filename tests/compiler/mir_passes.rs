@@ -88,3 +88,13 @@ fn analysis_notes_are_printed_as_python_does() {
     // `cg_test.py --run-pass= --print-analysis=regalloc.liveness,regalloc.pressure NAME.in.mi`
     check_with("analyses", "", &["regalloc.liveness", "regalloc.pressure"], 3);
 }
+
+#[test]
+fn loop_and_flow_notes_are_printed_as_python_does() {
+    check_with("analyses_flow", "", &["regalloc.loops", "regalloc.flow"], 3);
+}
+
+#[test]
+fn state_notes_are_printed_as_python_does() {
+    check_with("analyses_state", "", &["regalloc.state"], 3);
+}

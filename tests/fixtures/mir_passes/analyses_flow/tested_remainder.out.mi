@@ -1,0 +1,178 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@buffer = global [16 x i64] zeroinitializer, align 8
+declare i64 @f(ptr, i32, i32)
+declare i32 @main()
+declare i64 @guarded(i64, i1)
+}
+x = import x86
+func @f scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    // loops: depth 0 frequency 1.000000
+    // flow: %1: distance=5 weight=20.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    // flow: %2: distance=0 weight=1.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    // flow: %3: distance=1 weight=1.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    // flow: %4: distance=5 weight=0.625000 clobber=0x0 affinity=0x0 before=0x0 hints=[RSP:0.625000:4194344]
+    // flow: %5: distance=5 weight=0.625000 clobber=0x0 affinity=0x0 before=0x0 hints=[RBX:0.625000:4194344]
+    // flow: %6: distance=5 weight=0.625000 clobber=0x0 affinity=0x0 before=0x0 hints=[RBP:0.625000:4194344]
+    // flow: %7: distance=5 weight=0.625000 clobber=0x0 affinity=0x0 before=0x0 hints=[R12:0.625000:4194344]
+    // flow: %8: distance=5 weight=0.625000 clobber=0x0 affinity=0x0 before=0x0 hints=[R13:0.625000:4194344]
+    // flow: %9: distance=5 weight=0.625000 clobber=0x0 affinity=0x0 before=0x0 hints=[R14:0.625000:4194344]
+    // flow: %10: distance=5 weight=0.625000 clobber=0x0 affinity=0x0 before=0x0 hints=[R15:0.625000:4194344]
+    %11:x.gr64 = x.MOVSX64rr32 %2:x.gr64<sub_32bit>
+    // flow: %11: distance=1 weight=1.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[RAX:0.375000:20]
+    %12:x.gr64, %13:x.eflags = x.SUB64rr %3:x.gr64, %11:x.gr64
+    // flow: %12: distance=1 weight=1.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    // flow: %13: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    %14:x.gr64, %15:x.eflags = x.AND64ri32 [7] %12:x.gr64
+    // flow: %14: distance=5 weight=20.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    // flow: %15: distance=1 weight=1.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[EFLAGS:1.000000:5]
+    x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %15:x.eflags
+    > ^entry_exit.0
+    > ^loop.preheader %0
+  ^entry_exit.0:
+    // loops: depth 0 frequency 0.375000
+    x.RET64
+    > ^exit %0, %11, %4, %5, %6, %7, %8, %9, %10
+  ^loop.preheader(%16:state):
+    // loops: depth 0 frequency 0.625000
+    x.JMP_1
+    > ^loop %16, %14, %11
+  ^loop.loopexit(%17:state):
+    // loops: depth 0 frequency 0.625000
+    x.RET64
+    > ^exit %17, %22, %4, %5, %6, %7, %8, %9, %10
+  ^loop(%18:state, %19:x.gr64, %20:x.gr64):
+    // loops: depth 1 header frequency 20.000000
+    // flow: %19: distance=2 weight=20.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    // flow: %20: distance=0 weight=20.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    %21:state = x.MOV64mr [(#2,#3,8)] %18:state, %20:x.gr64, %1:x.gr64, %20:x.gr64
+    %22:x.gr64 = x.LEA64r [1(#0)] %20:x.gr64
+    // flow: %22: distance=4 weight=20.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[RAX:0.625000:4194320]
+    %23:x.gr64, %24:x.eflags = x.ADD64ri32 [-1] %19:x.gr64
+    // flow: %23: distance=5 weight=20.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    // flow: %24: distance=1 weight=20.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[EFLAGS:20.000000:5]
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %24:x.eflags
+    > ^loop.loopexit %21
+    > ^loop_loop
+  ^loop_loop:
+    // loops: depth 1 frequency 19.375000
+    x.JMP_1
+    > ^loop %21, %23, %22
+  ^exit(%25:state, %26:x.rax, %27:x.rsp, %28:x.rbx, %29:x.rbp, %30:x.r12, %31:x.r13, %32:x.r14, %33:x.r15):
+    // loops: depth 0 frequency 1.000000
+    // flow: %26: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    // flow: %27: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    // flow: %28: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    // flow: %29: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    // flow: %30: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    // flow: %31: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    // flow: %32: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    // flow: %33: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+}
+g = import generic
+func @main scheduled {
+  ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+    // loops: depth 0 frequency 1.000000
+    // flow: %1: distance=17 weight=1.000000 clobber=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 affinity=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 before=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 hints=[RSP:1.000000:68]
+    // flow: %2: distance=17 weight=1.000000 clobber=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 affinity=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 before=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 hints=[RBX:1.000000:68]
+    // flow: %3: distance=17 weight=1.000000 clobber=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 affinity=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 before=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 hints=[RBP:1.000000:68]
+    // flow: %4: distance=17 weight=1.000000 clobber=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 affinity=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 before=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 hints=[R12:1.000000:68]
+    // flow: %5: distance=17 weight=1.000000 clobber=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 affinity=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 before=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 hints=[R13:1.000000:68]
+    // flow: %6: distance=17 weight=1.000000 clobber=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 affinity=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 before=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 hints=[R14:1.000000:68]
+    // flow: %7: distance=17 weight=1.000000 clobber=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 affinity=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 before=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 hints=[R15:1.000000:68]
+    %8:state = g.arbitrary [state]
+    %9:state = g.frame_setup %0:state
+    %10:state, %11:x.gr64 = x.MOV64rm [@buffer@GOTPCREL] %8:state
+    // flow: %11: distance=3 weight=1.000000 clobber=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 affinity=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 before=0x18000000000000000000000000000000000000600000000000000000000000a00000000024000000 hints=[RDI:1.000000:13]
+    %12:x.gr64<sub_32bit> = x.MOV32ri [3]
+    // flow: %12: distance=2 weight=1.000000 clobber=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 affinity=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 before=0xc00000000000000000000000000000000000000000000000000000000000030000000003c000000 hints=[RSI:1.000000:9]
+    %13:x.gr64<sub_32bit> = x.MOV32ri [11]
+    // flow: %13: distance=1 weight=1.000000 clobber=0x14000000000000000000000000000000000000600000000000000000000000900000000018000000 affinity=0x14000000000000000000000000000000000000600000000000000000000000900000000018000000 before=0x14000000000000000000000000000000000000600000000000000000000000900000000018000000 hints=[RDX:1.000000:5]
+    %14:state, %15:x.rax = x.CALL64pcrel32 [@f@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %11:x.rdi, %12:x.rsi, %13:x.rdx, %9:state
+    // flow: %15: distance=9 weight=1.000000 clobber=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 affinity=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 before=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 hints=[]
+    %16:x.gr64<sub_32bit> = x.MOV32ri [8]
+    // flow: %16: distance=1 weight=1.000000 clobber=0x14000000000000000000000000000000000000600000000000000000000000900000000018000000 affinity=0x14000000000000000000000000000000000000600000000000000000000000900000000018000000 before=0x14000000000000000000000000000000000000600000000000000000000000900000000018000000 hints=[RDX:1.000000:5]
+    %17:state, %18:x.rax = x.CALL64pcrel32 [@f@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %14:state, %11:x.rdi, %12:x.rsi, %16:x.rdx, %9:state
+    // flow: %18: distance=5 weight=1.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    %19:state, %20:x.eflags = x.CMP64mi32 [56(#1), 7] %17:state, %11:x.gr64
+    // flow: %20: distance=3 weight=1.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[EFLAGS:1.000000:13]
+    %21:x.gr64<sub_32bit> = x.MOV32ri [1]
+    // flow: %21: distance=2 weight=1.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[RAX:1.000000:32]
+    %22:x.gr64<sub_32bit> = x.MOV32ri [0]
+    // flow: %22: distance=1 weight=1.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    %23:x.gr64<sub_32bit> = x.CMOV32rr [$x.equal] %20:x.eflags, %21:x.gr64<sub_32bit>, %22:x.gr64<sub_32bit>
+    // flow: %23: distance=2 weight=1.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    %24:x.eflags = x.CMP64ri32 [8] %18:x.gr64
+    // flow: %24: distance=1 weight=1.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[EFLAGS:1.000000:5]
+    %25:x.gr64<sub_32bit> = x.CMOV32rr [$x.equal] %24:x.eflags, %21:x.gr64<sub_32bit>, %23:x.gr64<sub_32bit>
+    // flow: %25: distance=2 weight=1.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    %26:x.eflags = x.CMP64ri32 [3] %15:x.gr64
+    // flow: %26: distance=1 weight=1.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[EFLAGS:1.000000:5]
+    %27:x.gr64<sub_32bit> = x.CMOV32rr [$x.equal] %26:x.eflags, %21:x.gr64<sub_32bit>, %25:x.gr64<sub_32bit>
+    // flow: %27: distance=2 weight=1.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[RAX:1.000000:8]
+    x.RET64
+    > ^exit %19, %27, %1, %2, %3, %4, %5, %6, %7
+  ^exit(%28:state, %29:x.rax, %30:x.rsp, %31:x.rbx, %32:x.rbp, %33:x.r12, %34:x.r13, %35:x.r14, %36:x.r15):
+    // loops: depth 0 frequency 1.000000
+    // flow: %29: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    // flow: %30: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    // flow: %31: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    // flow: %32: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    // flow: %33: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    // flow: %34: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    // flow: %35: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    // flow: %36: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+}
+func @guarded scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    // loops: depth 0 frequency 1.000000
+    // flow: %1: distance=2 weight=0.500000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    // flow: %2: distance=0 weight=1.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    // flow: %3: distance=4 weight=0.500000 clobber=0x0 affinity=0x0 before=0x0 hints=[RSP:0.500000:16]
+    // flow: %4: distance=4 weight=0.500000 clobber=0x0 affinity=0x0 before=0x0 hints=[RBX:0.500000:16]
+    // flow: %5: distance=4 weight=0.500000 clobber=0x0 affinity=0x0 before=0x0 hints=[RBP:0.500000:16]
+    // flow: %6: distance=4 weight=0.500000 clobber=0x0 affinity=0x0 before=0x0 hints=[R12:0.500000:16]
+    // flow: %7: distance=4 weight=0.500000 clobber=0x0 affinity=0x0 before=0x0 hints=[R13:0.500000:16]
+    // flow: %8: distance=4 weight=0.500000 clobber=0x0 affinity=0x0 before=0x0 hints=[R14:0.500000:16]
+    // flow: %9: distance=4 weight=0.500000 clobber=0x0 affinity=0x0 before=0x0 hints=[R15:0.500000:16]
+    %10:x.eflags = x.TEST8ri [1] %2:x.gr64<sub_8bit>
+    // flow: %10: distance=1 weight=1.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[EFLAGS:1.000000:5]
+    x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %10:x.eflags
+    > ^guard %0
+    > ^bypass %0
+  ^yes(%11:state):
+    // loops: depth 0 frequency 0.187500
+    x.RET64
+    > ^exit %11, %16, %3, %4, %5, %6, %7, %8, %9
+  ^no(%12:state):
+    // loops: depth 0 frequency 0.312500
+    x.RET64
+    > ^exit %12, %16, %3, %4, %5, %6, %7, %8, %9
+  ^bypass(%13:state):
+    // loops: depth 0 frequency 0.500000
+    %14:x.gr64<sub_32bit> = x.MOV32ri [0]
+    // flow: %14: distance=2 weight=0.500000 clobber=0x0 affinity=0x0 before=0x0 hints=[RAX:0.500000:8]
+    x.RET64
+    > ^exit %13, %14, %3, %4, %5, %6, %7, %8, %9
+  ^guard(%15:state):
+    // loops: depth 0 frequency 0.500000
+    %16:x.gr64 = x.LEA64r [(#0,#1)] %1:x.gr64, %1:x.gr64
+    // flow: %16: distance=1 weight=0.500000 clobber=0x0 affinity=0x0 before=0x0 hints=[RAX:0.312500:16]
+    %17:x.eflags = x.TEST64rr %16:x.gr64, %16:x.gr64
+    // flow: %17: distance=1 weight=0.500000 clobber=0x0 affinity=0x0 before=0x0 hints=[EFLAGS:0.500000:5]
+    x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %17:x.eflags
+    > ^yes %15
+    > ^no %15
+  ^exit(%18:state, %19:x.rax, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
+    // loops: depth 0 frequency 1.000000
+    // flow: %19: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    // flow: %20: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    // flow: %21: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    // flow: %22: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    // flow: %23: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    // flow: %24: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    // flow: %25: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+    // flow: %26: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+}

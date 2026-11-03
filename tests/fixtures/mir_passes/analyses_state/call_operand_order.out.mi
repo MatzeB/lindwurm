@@ -1,0 +1,121 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare double @observe_pair(double, double)
+declare double @call_pair(double, double, double, double, ptr)
+declare double @call_pair_avx(double, double, double, double, ptr) #0
+declare double @call_pair_dependent(double, double)
+declare double @call_pair_loads(ptr, ptr)
+declare double @call_pair_shared(double, double)
+attributes #0 = { "target-features"="+avx" }
+}
+g = import generic
+x = import x86
+func @call_pair scheduled registers_assigned {
+  ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.xmm2, %4:x.xmm3, %5:x.rdi, %6:x.rsp, %7:x.rbx, %8:x.rbp, %9:x.r12, %10:x.r13, %11:x.r14, %12:x.r15):
+    // state: args %0:- %1:XMM0 %2:XMM1 %3:XMM2 %4:XMM3 %5:RDI %6:RSP %7:RBX %8:RBP %9:R12 %10:R13 %11:R14 %12:R15
+    // state: in
+    // state: out %33:- %25:XMM0 %6:RSP %7:RBX %8:RBP %9:R12 %10:R13 %11:R14 %12:R15
+    %13:state = g.frame_setup %0:state
+    %14:x.vr128[x.xmm4] = x.MOVAPSrr %1:x.vr128
+    %15:x.vr128[x.xmm4] = x.ADDSDrr %14:x.vr128, %2:x.vr128
+    %16:x.vr128[x.xmm0] = x.MOVAPSrr %3:x.vr128
+    %17:x.vr128[x.xmm0] = x.ADDSDrr %16:x.vr128, %4:x.vr128
+    %18:state = x.MOVUPSmr [stack] %13:state, %17:x.vr128
+    %19:x.vr128[x.xmm0] = x.MOVAPSrr %15:x.vr128
+    %20:state, %21:x.vr128[x.xmm1] = x.MOVUPSrm [stack] %13:state
+    %22:state = x.MOVUPSmr [stack.0] %13:state, %15:x.vr128
+    %23:state = x.MOV64mr [stack.1] %13:state, %5:x.gr64
+    %24:state, %25:x.xmm0 = x.CALL64pcrel32 [@observe_pair@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %19:x.xmm0, %21:x.xmm1, %13:state
+    %26:state, %27:x.vr128[x.xmm1] = x.MOVUPSrm [stack.0] %13:state
+    %28:state, %29:x.gr64[x.rax] = x.MOV64rm [stack.1] %13:state
+    %30:state = x.MOVSDmr [(#2)] %24:state, %27:x.vr128, %29:x.gr64
+    %31:state, %32:x.vr128[x.xmm1] = x.MOVUPSrm [stack] %13:state
+    %33:state = x.MOVSDmr [8(#2)] %30:state, %32:x.vr128, %29:x.gr64
+    x.RET64
+    > ^exit %33, %25, %6, %7, %8, %9, %10, %11, %12
+  ^exit(%34:state, %35:x.xmm0, %36:x.rsp, %37:x.rbx, %38:x.rbp, %39:x.r12, %40:x.r13, %41:x.r14, %42:x.r15):
+    // state: args %34:- %35:XMM0 %36:RSP %37:RBX %38:RBP %39:R12 %40:R13 %41:R14 %42:R15
+    // state: in
+    // state: out
+  frame {
+    stack: size=16, align=16, does_not_escape=true, model=direct
+    stack.0: size=16, align=16, does_not_escape=true, model=direct
+    stack.1: size=8, align=8, does_not_escape=true, model=direct
+  }
+}
+func @call_pair_avx scheduled registers_assigned {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.xmm2, %4:x.xmm3, %5:x.rdi, %6:x.rsp, %7:x.rbx, %8:x.rbp, %9:x.r12, %10:x.r13, %11:x.r14, %12:x.r15):
+    // state: args %0:- %1:XMM0 %2:XMM1 %3:XMM2 %4:XMM3 %5:RDI %6:RSP %7:RBX %8:RBP %9:R12 %10:R13 %11:R14 %12:R15
+    // state: in
+    // state: out %28:- %20:XMM0 %6:RSP %7:RBX %8:RBP %9:R12 %10:R13 %11:R14 %12:R15
+    %13:state = g.frame_setup %0:state
+    %14:x.vr128[x.xmm0] = x.VADDSDrr %1:x.vr128, %2:x.vr128
+    %15:x.vr128[x.xmm1] = x.VADDSDrr %3:x.vr128, %4:x.vr128
+    %16:state = x.VMOVUPSmr [stack] %13:state, %15:x.vr128
+    %17:state = x.MOV64mr [stack.0] %13:state, %5:x.gr64
+    %18:state = x.VMOVUPSmr [stack.1] %13:state, %14:x.vr128
+    %19:state, %20:x.xmm0 = x.CALL64pcrel32 [@observe_pair@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %14:x.xmm0, %15:x.xmm1, %13:state
+    %21:state, %22:x.vr128[x.xmm1] = x.VMOVUPSrm [stack.1] %13:state
+    %23:state, %24:x.gr64[x.rax] = x.MOV64rm [stack.0] %13:state
+    %25:state = x.VMOVSDmr [(#2)] %19:state, %22:x.vr128, %24:x.gr64
+    %26:state, %27:x.vr128[x.xmm1] = x.VMOVUPSrm [stack] %13:state
+    %28:state = x.VMOVSDmr [8(#2)] %25:state, %27:x.vr128, %24:x.gr64
+    x.RET64
+    > ^exit %28, %20, %6, %7, %8, %9, %10, %11, %12
+  ^exit(%29:state, %30:x.xmm0, %31:x.rsp, %32:x.rbx, %33:x.rbp, %34:x.r12, %35:x.r13, %36:x.r14, %37:x.r15):
+    // state: args %29:- %30:XMM0 %31:RSP %32:RBX %33:RBP %34:R12 %35:R13 %36:R14 %37:R15
+    // state: in
+    // state: out
+  frame {
+    stack: size=16, align=16, does_not_escape=true, model=direct
+    stack.0: size=8, align=8, does_not_escape=true, model=direct
+    stack.1: size=16, align=16, does_not_escape=true, model=direct
+  }
+}
+func @call_pair_dependent scheduled registers_assigned {
+  ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    // state: args %0:- %1:XMM0 %2:XMM1 %3:RSP %4:RBX %5:RBP %6:R12 %7:R13 %8:R14 %9:R15
+    // state: in
+    // state: out %13:- %14:XMM0 %3:RSP %4:RBX %5:RBP %6:R12 %7:R13 %8:R14 %9:R15
+    %10:state = g.frame_setup %0:state
+    %11:x.vr128[x.xmm1] = x.ADDSDrr %2:x.vr128, %1:x.vr128
+    %12:x.vr128[x.xmm0] = x.MULSDrr %1:x.vr128, %11:x.vr128
+    %13:state, %14:x.xmm0 = x.TAILJMPd64 [@observe_pair@PLT] %0:state, %12:x.xmm0, %11:x.xmm1, %10:state
+    > ^exit %13, %14, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%15:state, %16:x.xmm0, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+    // state: args %15:- %16:XMM0 %17:RSP %18:RBX %19:RBP %20:R12 %21:R13 %22:R14 %23:R15
+    // state: in
+    // state: out
+}
+func @call_pair_loads scheduled registers_assigned {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    // state: args %0:- %1:RDI %2:RSI %3:RSP %4:RBX %5:RBP %6:R12 %7:R13 %8:R14 %9:R15
+    // state: in
+    // state: out %15:- %16:XMM0 %3:RSP %4:RBX %5:RBP %6:R12 %7:R13 %8:R14 %9:R15
+    %10:state = g.frame_setup %0:state
+    %11:state, %12:x.vr128[x.xmm1] = x.MOVSDrm [(#1)] %0:state, %1:x.gr64
+    %13:state, %14:x.vr128[x.xmm0] = x.MOVSDrm [(#1)] %11:state, %2:x.gr64
+    %15:state, %16:x.xmm0 = x.TAILJMPd64 [@observe_pair@PLT] %13:state, %14:x.xmm0, %12:x.xmm1, %10:state
+    > ^exit %15, %16, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%17:state, %18:x.xmm0, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
+    // state: args %17:- %18:XMM0 %19:RSP %20:RBX %21:RBP %22:R12 %23:R13 %24:R14 %25:R15
+    // state: in
+    // state: out
+}
+func @call_pair_shared scheduled registers_assigned {
+  ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    // state: args %0:- %1:XMM0 %2:XMM1 %3:RSP %4:RBX %5:RBP %6:R12 %7:R13 %8:R14 %9:R15
+    // state: in
+    // state: out %13:- %14:XMM0 %3:RSP %4:RBX %5:RBP %6:R12 %7:R13 %8:R14 %9:R15
+    %10:state = g.frame_setup %0:state
+    %11:x.vr128[x.xmm0] = x.ADDSDrr %1:x.vr128, %2:x.vr128
+    %12:x.vr128[x.xmm1] = x.MOVAPSrr %11:x.vr128
+    %13:state, %14:x.xmm0 = x.TAILJMPd64 [@observe_pair@PLT] %0:state, %11:x.xmm0, %12:x.xmm1, %10:state
+    > ^exit %13, %14, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%15:state, %16:x.xmm0, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+    // state: args %15:- %16:XMM0 %17:RSP %18:RBX %19:RBP %20:R12 %21:R13 %22:R14 %23:R15
+    // state: in
+    // state: out
+}

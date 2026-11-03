@@ -1,0 +1,88 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @loop_cold_pressure(ptr, i64)
+}
+g = import generic
+x = import x86
+func @loop_cold_pressure scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.JMP_1
+    > ^loop %0, %10, %10
+  ^exit.0(%11:state):
+    x.RET64
+    > ^exit %11, %19, %3, %4, %5, %6, %7, %8, %9
+  ^loop(%12:state, %13:x.gr64, %14:x.gr64):
+    %15:state, %16:x.gr64 = x.MOV64rm [(#1,#2,8)] %12:state, %1:x.gr64, %13:x.gr64
+    %17:x.eflags = x.CMP64ri32 [12345] %16:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x00106035, 0x7fef9fcb)] %17:x.eflags
+    > ^check2 %15
+    > ^loop_latch
+  ^loop_latch:
+    x.JMP_1
+    > ^latch %15
+  ^latch(%18:state):
+    %19:x.gr64 = x.LEA64r [(#0,#1)] %14:x.gr64, %16:x.gr64
+    %20:x.gr64 = x.LEA64r [1(#0)] %13:x.gr64
+    %21:x.eflags = x.CMP64rr %2:x.gr64, %20:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %21:x.eflags
+    > ^exit.0 %18
+    > ^latch_loop
+  ^latch_loop:
+    x.JMP_1
+    > ^loop %18, %20, %19
+  ^check2(%22:state):
+    %23:state, %24:x.eflags = x.CMP64mi32 [(#1), 1] %22:state, %1:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x00106035, 0x7fef9fcb)] %24:x.eflags
+    > ^check3 %23
+    > ^check2_latch
+  ^check2_latch:
+    x.JMP_1
+    > ^latch %23
+  ^check3(%25:state):
+    %26:state, %27:x.eflags = x.CMP64mi32 [8(#1), 2] %25:state, %1:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x00106035, 0x7fef9fcb)] %27:x.eflags
+    > ^check4 %26
+    > ^check3_latch
+  ^check3_latch:
+    x.JMP_1
+    > ^latch %26
+  ^check4(%28:state):
+    %29:state, %30:x.eflags = x.CMP64mi32 [16(#1), 3] %28:state, %1:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x00106035, 0x7fef9fcb)] %30:x.eflags
+    > ^cold %29
+    > ^check4_latch
+  ^check4_latch:
+    x.JMP_1
+    > ^latch %29
+  ^cold(%31:state):
+    %32:state, %33:x.gr64 = x.MOV64rm [88(#1)] %31:state, %1:x.gr64
+    %34:state, %35:x.gr64 = x.MOV64rm [(#1)] %31:state, %1:x.gr64
+    %36:state, %37:x.gr64 = x.MOV64rm [8(#1)] %31:state, %1:x.gr64
+    %38:state, %39:x.gr64 = x.MOV64rm [16(#1)] %31:state, %1:x.gr64
+    %40:state, %41:x.gr64 = x.MOV64rm [24(#1)] %31:state, %1:x.gr64
+    %42:state, %43:x.gr64 = x.MOV64rm [32(#1)] %31:state, %1:x.gr64
+    %44:state, %45:x.gr64 = x.MOV64rm [40(#1)] %31:state, %1:x.gr64
+    %46:state, %47:x.gr64 = x.MOV64rm [48(#1)] %31:state, %1:x.gr64
+    %48:state, %49:x.gr64 = x.MOV64rm [56(#1)] %31:state, %1:x.gr64
+    %50:state, %51:x.gr64 = x.MOV64rm [64(#1)] %31:state, %1:x.gr64
+    %52:state, %53:x.gr64 = x.MOV64rm [72(#1)] %31:state, %1:x.gr64
+    %54:state, %55:x.gr64 = x.MOV64rm [80(#1)] %31:state, %1:x.gr64
+    %56:state = g.state_join %34:state, %36:state, %38:state, %40:state, %42:state, %44:state, %46:state, %48:state, %50:state, %52:state, %54:state, %32:state
+    %57:state = x.MOV64mr [800(#2)] %56:state, %33:x.gr64, %1:x.gr64
+    %58:state = x.MOV64mr [808(#2)] %57:state, %55:x.gr64, %1:x.gr64
+    %59:state = x.MOV64mr [816(#2)] %58:state, %53:x.gr64, %1:x.gr64
+    %60:state = x.MOV64mr [824(#2)] %59:state, %51:x.gr64, %1:x.gr64
+    %61:state = x.MOV64mr [832(#2)] %60:state, %49:x.gr64, %1:x.gr64
+    %62:state = x.MOV64mr [840(#2)] %61:state, %47:x.gr64, %1:x.gr64
+    %63:state = x.MOV64mr [848(#2)] %62:state, %45:x.gr64, %1:x.gr64
+    %64:state = x.MOV64mr [856(#2)] %63:state, %43:x.gr64, %1:x.gr64
+    %65:state = x.MOV64mr [864(#2)] %64:state, %41:x.gr64, %1:x.gr64
+    %66:state = x.MOV64mr [872(#2)] %65:state, %39:x.gr64, %1:x.gr64
+    %67:state = x.MOV64mr [880(#2)] %66:state, %37:x.gr64, %1:x.gr64
+    %68:state = x.MOV64mr [888(#2)] %67:state, %35:x.gr64, %1:x.gr64
+    x.JMP_1
+    > ^latch %68
+  ^exit(%69:state, %70:x.rax, %71:x.rsp, %72:x.rbx, %73:x.rbp, %74:x.r12, %75:x.r13, %76:x.r14, %77:x.r15):
+}
