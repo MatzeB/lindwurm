@@ -95,7 +95,7 @@ const SHIFT_FLAG_WIDTHS: &[(&str, u32)] = &[
 const ZERO_SIGN: [CondCode; 4] =
     [CondCode::EQUAL, CondCode::NOT_EQUAL, CondCode::SIGN, CondCode::NOT_SIGN];
 /// The conditions that read SF, whose bit a narrower `test` moves.
-const SIGN_CONDITIONS: [CondCode; 6] = [
+pub(super) const SIGN_CONDITIONS: [CondCode; 6] = [
     CondCode::SIGN,
     CondCode::NOT_SIGN,
     CondCode::LESS,
@@ -607,8 +607,11 @@ impl Selector<'_> {
                     if self.cx.operation(user).block == self.cx.operation(icmp).block));
 
         if compare_zero {
-            if (ccode == CondCode::EQUAL || ccode == CondCode::NOT_EQUAL) && self.divisibility_candidate(icmp, lhs, bits) {
-                return Err("divisibility tests are not selected yet".into());
+            if (ccode == CondCode::EQUAL || ccode == CondCode::NOT_EQUAL)
+                && let Some(flags) = self.divisibility_flags(block, icmp, lhs, bits)?
+            {
+                let condition = if ccode == CondCode::EQUAL { CondCode::BELOW_EQUAL } else { CondCode::ABOVE };
+                return Ok((condition, flags));
             }
             // Against zero, `test` and `cmp` leave the same flags, with OF clear.
             if ccode == CondCode::LESS {
@@ -682,16 +685,21 @@ impl Selector<'_> {
             return Ok((ccode, self.emit_flag_operation(block, true, bits, operands)?));
         }
 
-        if bits == 16 && self.policy.promote_imm16_compares && self.promoted_compare_candidate(lhs, rhs, fold_loads)? {
-            return Err("promoted 16-bit compares are not selected yet".into());
+        if bits == 16
+            && self.policy.promote_imm16_compares
+            && let Some(flags) = self.promoted_compare(block, lhs, rhs, ccode, fold_loads)?
+        {
+            return Ok((ccode, flags));
         }
         if (bits == 32 || bits == 64)
             && let Some(carried) = self.add_carry_flags(lhs, rhs, ccode, bits)?
         {
             return Ok(carried);
         }
-        if (ccode == CondCode::EQUAL || ccode == CondCode::NOT_EQUAL) && self.subset_test_candidate(icmp, lhs, rhs, bits) {
-            return Err("subset tests (andn) are not selected yet".into());
+        if (ccode == CondCode::EQUAL || ccode == CondCode::NOT_EQUAL)
+            && let Some(flags) = self.subset_test(block, icmp, lhs, rhs, bits)?
+        {
+            return Ok((ccode, flags));
         }
         let operands = self.match_flag_operands(lhs, rhs, bits, fold_loads, false)?;
         Ok((ccode, self.emit_flag_operation(block, false, bits, operands)?))

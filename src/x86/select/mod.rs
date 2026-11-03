@@ -38,6 +38,7 @@ mod bmi;
 mod carry;
 mod carryterm;
 mod conversions;
+mod divisibility;
 mod fcmp;
 mod funnel;
 mod floating;
