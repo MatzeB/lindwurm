@@ -913,8 +913,9 @@ impl Selector<'_> {
     pub(super) fn select_select(&mut self, operation: OperationId) -> Result<Selected> {
         self.refuse_special_types(operation)?;
         let result = matchers::result_value(self.cx, operation);
-        if matches!(matchers::value_type(self.cx, result), LlvmType::Float | LlvmType::Double) {
-            return Err("floating-point selects are not selected yet".into());
+        let floating = matches!(matchers::value_type(self.cx, result), LlvmType::Float | LlvmType::Double);
+        if floating && let Some(selected) = self.select_fp_select(operation)? {
+            return Ok(selected);
         }
         let block = self.parent(operation);
         if let Some((is_and, first, second)) = crate::isel::branch_conditions::logical_parts(self.cx, result) {
@@ -935,29 +936,52 @@ impl Selector<'_> {
         let inputs = matchers::data_inputs(self.cx, operation);
         let (condition, true_value, false_value) = (inputs[0], inputs[1], inputs[2]);
         let (ccode, eflags) = self.condition(condition, block)?;
-        let bits = self.gpr_bits(result)?;
+        let bits = if floating {
+            if matchers::value_type(self.cx, result) == LlvmType::Float { 32 } else { 64 }
+        } else {
+            self.gpr_bits(result)?
+        };
         if bits > 64 {
             return Err("Unsupported select width".into());
         }
-        if ccode.needs_parity() {
+        let opcode = if bits > 32 { CMOV64rr } else { CMOV32rr };
+        let (mut false_bits, mut true_bits) = (None, None);
+        if floating {
+            let to_int = if bits == 32 { MOVPDI2DIrr } else { MOVPQIto64rr };
+            false_bits = Some(self.register_move(block, to_int, false_value)?);
+            true_bits = Some(self.register_move(block, to_int, true_value)?);
+        }
+        let selected = if ccode.needs_parity() {
             // Move on the other flags, then once more for an unordered pair: to the false value
             // where the condition wants PF=0, to the true one where PF=1 is enough.
-            let opcode = if bits > 32 { CMOV64rr } else { CMOV32rr };
-            let false_bits = self.select_value_now(false_value)?.ok_or("cannot select the false value")?;
-            let true_bits = self.select_value_now(true_value)?.ok_or("cannot select the true value")?;
+            let (false_now, true_now) = if floating {
+                (false_bits.expect("bits"), true_bits.expect("bits"))
+            } else {
+                (
+                    self.select_value_now(false_value)?.ok_or("cannot select the false value")?,
+                    self.select_value_now(true_value)?.ok_or("cannot select the true value")?,
+                )
+            };
             let (rest, _parity, both) = super::fcmp::parity_parts(ccode);
-            let first = self.cmov(opcode, block, eflags, rest, false_bits, true_bits)?;
-            let unordered = if both { false_bits } else { true_bits };
-            let result = self.cmov(opcode, block, eflags, CondCode(0x1A), first, unordered)?;
-            return Ok(Selected::Value(result));
+            let first = self.cmov(opcode, block, eflags, rest, false_now, true_now)?;
+            let unordered = if both { false_now } else { true_now };
+            self.cmov(opcode, block, eflags, CondCode(0x1A), first, unordered)?
+        } else {
+            let mut builder = MachineBuilder::new(opcode, block).cond("cond", ccode).reg("eflags", eflags);
+            builder = if floating {
+                builder
+                    .reg("src1", Input::Now(false_bits.expect("bits")))
+                    .reg("src2", Input::Now(true_bits.expect("bits")))
+            } else {
+                builder.reg("src1", Input::Later(false_value)).reg("src2", Input::Later(true_value))
+            };
+            self.build(builder)?.result("dst")
+        };
+        if floating {
+            let to_fp = if bits == 32 { MOVDI2PDIrr } else { MOV64toPQIrr };
+            return Ok(Selected::Value(self.register_move(block, to_fp, selected)?));
         }
-        let opcode = if bits > 32 { CMOV64rr } else { CMOV32rr };
-        let builder = MachineBuilder::new(opcode, block)
-            .cond("cond", ccode)
-            .reg("eflags", eflags)
-            .reg("src1", Input::Later(false_value))
-            .reg("src2", Input::Later(true_value));
-        Ok(Selected::Value(self.build(builder)?.result("dst")))
+        Ok(Selected::Value(selected))
     }
 
     pub(super) fn select_icmp(&mut self, icmp: OperationId) -> Result<Selected> {

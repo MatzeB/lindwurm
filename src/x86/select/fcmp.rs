@@ -140,6 +140,153 @@ impl Selector<'_> {
         fcmp_condition(props.pred).is_some() && matchers::value_type(self.cx, operand) != LlvmType::X86Fp80
     }
 
+    /// Whether `value` is an `fconst` of positive zero (all zero bits).
+    fn positive_zero(&self, value: ValueId) -> bool {
+        let Some(constant) = matchers::defining_op(self.cx, value) else { return false };
+        if GenericOp::from_id(self.cx.opcode(constant)) != Some(GenericOp::Fconst) {
+            return false;
+        }
+        let GenericProps::FConst(c) = matchers::generic(self.cx, constant) else { return false };
+        let text = c.text.trim();
+        text.strip_prefix("0x").is_some_and(|rest| {
+            rest.split(['p', 'P']).next().is_some_and(|m| !m.is_empty() && m.chars().all(|c| c == '0' || c == '.'))
+        })
+    }
+
+    /// An XMM select of scalar floating-point values on a same-width comparison: min/max, or a
+    /// compare mask and logic. None for the GPR/CMOV lowering.
+    pub(super) fn select_fp_select(&mut self, select: OperationId) -> Result<Option<Selected>> {
+        use crate::mir::generic::Predicate as P;
+        let result = matchers::result_value(self.cx, select);
+        let result_type = matchers::value_type(self.cx, result);
+        let inputs = matchers::data_inputs(self.cx, select);
+        let (compare, true_value, false_value) = (inputs[0], inputs[1], inputs[2]);
+        if !matchers::matches(self.cx, compare, &[GenericOp::Fcmp])
+            || matchers::value_type(self.cx, matchers::input_value(self.cx, compare, 0)) != result_type
+        {
+            return Ok(None);
+        }
+        let fcmp = matchers::defining_op(self.cx, compare).expect("a comparison");
+        let GenericProps::Compare(props) = matchers::generic(self.cx, fcmp).clone() else { return Ok(None) };
+        let single = result_type == LlvmType::Float;
+        if matches!(props.pred, P::FcmpTrue | P::FcmpFalse) {
+            let chosen = if props.pred == P::FcmpTrue { true_value } else { false_value };
+            return Ok(Some(Selected::Value(self.select_value_now(chosen)?.ok_or("cannot select the arm")?)));
+        }
+        let block = self.parent(select);
+        // Min/max: normalize the comparison to compare the true arm against the false arm.
+        let swapped_pred = match props.pred {
+            P::Olt => Some(P::Ogt),
+            P::Ogt => Some(P::Olt),
+            P::Ule => Some(P::Uge),
+            P::Uge => Some(P::Ule),
+            _ => None,
+        };
+        if let Some(swapped_pred) = swapped_pred {
+            let compared = matchers::data_inputs(self.cx, fcmp);
+            let (lhs, rhs) = (compared[0], compared[1]);
+            let mut pred = props.pred;
+            let mut fits = true;
+            if lhs == false_value && rhs == true_value {
+                pred = swapped_pred;
+            } else if lhs != true_value || rhs != false_value {
+                fits = false;
+            }
+            if fits {
+                // MIN/MAX choose their second operand for unordered or equal inputs. These four
+                // predicates choose the same arm for both cases.
+                let minimum = matches!(pred, P::Olt | P::Ule);
+                let (mut first, mut second) = (true_value, false_value);
+                if matches!(pred, P::Ule | P::Uge) {
+                    std::mem::swap(&mut first, &mut second);
+                }
+                let opcode = match (single, minimum) {
+                    (true, true) => MINSSrr,
+                    (true, false) => MAXSSrr,
+                    (false, true) => MINSDrr,
+                    (false, false) => MAXSDrr,
+                };
+                let a = self.select_value_now(first)?.ok_or("cannot select an arm")?;
+                let b = self.select_value_now(second)?.ok_or("cannot select an arm")?;
+                let built = self.build(MachineBuilder::new(opcode, block).reg("src1", Input::Now(a)).reg("src2", Input::Now(b)))?;
+                return Ok(Some(Selected::Value(built.result("dst"))));
+            }
+        }
+        let avx = self.policy.features.contains(crate::x86::features::FeatureAVX);
+        let (code, swap) = match props.pred {
+            P::Oeq => (0, false),
+            P::Olt => (1, false),
+            P::Ole => (2, false),
+            P::Uno => (3, false),
+            P::Une => (4, false),
+            P::Uge => (5, false),
+            P::Ugt => (6, false),
+            P::Ord => (7, false),
+            P::Ogt => (1, true),
+            P::Oge => (2, true),
+            P::Ule => (5, true),
+            P::Ult => (6, true),
+            P::Ueq => (8, false),
+            P::One => (12, false),
+            _ => return Ok(None),
+        };
+        if code >= 8 && !avx {
+            return Ok(None);
+        }
+        let compared = matchers::data_inputs(self.cx, fcmp);
+        let (lhs, rhs) = if swap { (compared[1], compared[0]) } else { (compared[0], compared[1]) };
+        // Legacy forms here; select_vex removes ties and chooses VEX forms.
+        let opcode = if single { CMPSSrri } else { CMPSDrri };
+        let (a, b) = (
+            self.select_value_now(lhs)?.ok_or("cannot select a compared value")?,
+            self.select_value_now(rhs)?.ok_or("cannot select a compared value")?,
+        );
+        let mask = self.build(MachineBuilder::new(opcode, block).reg("src1", Input::Now(a)).reg("src2", Input::Now(b)).imm("cc", code))?;
+        let mask = mask.result("dst");
+        // Positive zero is all zero bits; negative zero must take the full path.
+        if self.positive_zero(false_value) {
+            let t = self.select_value_now(true_value)?.ok_or("cannot select an arm")?;
+            let built = self.build(MachineBuilder::new(ANDPSrr, block).reg("src1", Input::Now(mask)).reg("src2", Input::Now(t)))?;
+            return Ok(Some(Selected::Value(built.result("dst"))));
+        }
+        if self.positive_zero(true_value) {
+            let f = self.select_value_now(false_value)?.ok_or("cannot select an arm")?;
+            let built = self.build(MachineBuilder::new(ANDNPSrr, block).reg("src1", Input::Now(mask)).reg("src2", Input::Now(f)))?;
+            return Ok(Some(Selected::Value(built.result("dst"))));
+        }
+        let first = self.select_value_now(false_value)?.ok_or("cannot select an arm")?;
+        let second = self.select_value_now(true_value)?.ok_or("cannot select an arm")?;
+        let sse41 = self.policy.features.contains(crate::x86::features::FeatureSSE41);
+        if avx || sse41 {
+            let built = if avx {
+                let opcode = if single { VBLENDVPSrrr } else { VBLENDVPDrrr };
+                self.build(
+                    MachineBuilder::new(opcode, block)
+                        .reg("src1", Input::Now(first))
+                        .reg("src2", Input::Now(second))
+                        .reg("src3", Input::Now(mask)),
+                )?
+            } else {
+                let opcode = if single { BLENDVPSrr0 } else { BLENDVPDrr0 };
+                self.build(
+                    MachineBuilder::new(opcode, block)
+                        .reg("xmm0", Input::Now(mask))
+                        .reg("src1", Input::Now(first))
+                        .reg("src2", Input::Now(second)),
+                )?
+            };
+            return Ok(Some(Selected::Value(built.result("dst"))));
+        }
+        let selected = self.build(MachineBuilder::new(ANDPSrr, block).reg("src1", Input::Now(mask)).reg("src2", Input::Now(second)))?;
+        let otherwise = self.build(MachineBuilder::new(ANDNPSrr, block).reg("src1", Input::Now(mask)).reg("src2", Input::Now(first)))?;
+        let built = self.build(
+            MachineBuilder::new(ORPSrr, block)
+                .reg("src1", Input::Now(selected.result("dst")))
+                .reg("src2", Input::Now(otherwise.result("dst"))),
+        )?;
+        Ok(Some(Selected::Value(built.result("dst"))))
+    }
+
     pub(super) fn select_fcmp(&mut self, fcmp: OperationId) -> Result<Selected> {
         let operand = matchers::data_inputs(self.cx, fcmp)[0];
         if matches!(matchers::value_type(self.cx, operand), LlvmType::X86Fp80) {
