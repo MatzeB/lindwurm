@@ -10,7 +10,7 @@ use crate::llvm_print::ValuePrinter;
 use crate::{llvm_parse, llvm_passes, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
-pub const STAGES: [&str; 22] = [
+pub const STAGES: [&str; 23] = [
     "x86.strength_reduction.x86_strength_reduce",
     "isel.llvm2mir.llvm2mir",
     "x86.isel.call_rewrites.x86_rewrite_libcalls",
@@ -33,6 +33,7 @@ pub const STAGES: [&str; 22] = [
     "x86.passes.x86_split_critical_edges",
     "x86.passes.x86_duplicate_return_blocks",
     "x86.passes.x86_place_operations",
+    "x86.cmov_conversion.x86_convert_cmovs",
 ];
 /// Stages of the pipeline that are not ported yet: LLVM input stops in front of the first one
 /// unless a stop is named, and MIR input cannot run them.
@@ -498,6 +499,11 @@ fn run_stage(stage: usize, module: &mut mir::Module, function: usize) -> Result<
             crate::x86::placement::place_operations(context, &functions[function]);
             crate::x86::fold::fold_constant_loads(context, &functions[function]);
             crate::x86::fold::fold_compared_loads(context, &functions[function]);
+        }
+        "x86.cmov_conversion.x86_convert_cmovs" => {
+            let mir::Module { context, functions, .. } = module;
+            // The policy default: conversion is on.
+            crate::x86::cmov_conversion::x86_convert_cmovs(context, &functions[function], true);
         }
         "x86.passes.x86_split_critical_edges" => {
             let mir::Module { context, functions, .. } = module;
