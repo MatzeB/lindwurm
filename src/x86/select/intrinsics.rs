@@ -267,6 +267,13 @@ impl Selector<'_> {
                 let source = matchers::call_arguments(self.cx, call)[0];
                 self.byte_swap(call, source, bits)?
             }
+            "fshl" | "fshr" if parts.len() >= 3 => {
+                let arguments = matchers::call_arguments(self.cx, call);
+                if arguments.len() != 3 {
+                    return Err(format!("Invalid funnel shift intrinsic {name}"));
+                }
+                self.funnel_shift(call, arguments[0], arguments[1], arguments[2], base == "fshl")?
+            }
             "sqrt" if matches!(parts.get(2), Some(&"f32" | &"f64")) => {
                 let opcode = if parts[2] == "f32" { SQRTSSr } else { SQRTSDr };
                 let source = matchers::call_arguments(self.cx, call)[0];

@@ -59,8 +59,8 @@ impl Selector<'_> {
 
     pub(super) fn select_or(&mut self, operation: OperationId) -> Result<Selected> {
         self.refuse_special_types(operation)?;
-        if self.or_funnel_shift_shape(operation)? {
-            return Err("funnel shifts and rotates are not selected yet".into());
+        if let Some((left, first, second, count)) = self.match_or_funnel_shift(operation) {
+            return Ok(Selected::Value(self.funnel_shift(operation, first, second, count, left)?));
         }
         let disjoint = crate::mir::generic::Flags::keyword_bit("disjoint").expect("disjoint");
         let flagged = matches!(matchers::generic(self.cx, operation), GenericProps::BinOp(b) if b.flags.contains(disjoint));

@@ -39,6 +39,7 @@ mod carry;
 mod carryterm;
 mod conversions;
 mod fcmp;
+mod funnel;
 mod floating;
 mod intrinsics;
 mod vectors;
