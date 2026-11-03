@@ -15,11 +15,8 @@
 //! Symbolic frame addresses become numeric displacements with explicit RSP/RBP bases.
 use std::collections::{HashMap, HashSet};
 
-use crate::graph::block_frequency::compute_block_frequencies;
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
-use crate::graph::loops::compute_loopinfo;
 use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, Trait, ValueId};
-use crate::mir::branch_probability::mir_branch_probabilities;
 use crate::mir::generic::GenericOp;
 use crate::mir::{
     ClassConstraint, Context, FixedRegister, FunctionProperty, MIFunction, OperationProperties, StackModel, Type,
@@ -29,6 +26,7 @@ use crate::x86::access::{block_of, operand_value, value_of_operand};
 use crate::x86::builder::{Address, Built, Input, MachineBuilder};
 use crate::x86::callee_saves::{CalleeSave, SpillSlot, callee_saves, overlaps, remove_spills, remove_unused, saved_value};
 use crate::x86::extension::opcode_of;
+use crate::x86::frame::{PUSH_SIZE, dominated, flags_live_into};
 use crate::x86::instructions::{
     ADD64ri32, ControlFlow, LEA64r, MOV64mr, MOV64rm, OperandSpec, Opcode, POP64r, PUSH64r, PropKind,
     SUB64ri32,
@@ -36,180 +34,28 @@ use crate::x86::instructions::{
 use crate::x86::operands::{AddressProps, ConstantAddress, PropValue};
 use crate::x86::policy::{FramePointerKind, X86Policy};
 use crate::x86::regalloc::ordered::OrderedMap;
-use crate::x86::regalloc::support::{assigned_register, bounded_weight};
-use crate::x86::registers::{CLS_GR64, R_EFLAGS, R_RBP, R_RSP, Register};
+use crate::x86::regalloc::support::assigned_register;
+use crate::x86::registers::{CLS_GR64, R_RBP, R_RSP, Register};
 use crate::x86::schedule::pressure::compute_liveness;
 use crate::x86::stack_ssa::stack_addresses;
 
 type Result<T> = std::result::Result<T, String>;
 
-const PUSH_SIZE: i64 = 8;
 
 // ---------------------------------------------------------------------------------------------
-// Queries of `x86/frame.py`.
+// Queries of `x86/frame.py` (in `x86::frame`), with the errors this pass reports.
 
-/// The slots nothing but spills and reloads of whole general purpose registers access, in
-/// first-use order.
-pub(crate) fn spill_slots(cx: &Context, function: &MIFunction) -> Result<OrderedMap<usize, SpillSlot>> {
-    let mut slots: OrderedMap<usize, SpillSlot> = OrderedMap::new();
-    let mut other: HashSet<usize> = HashSet::new();
-    for reference in stack_addresses(cx, function)? {
-        let address = reference.properties.address.as_ref().expect("a stack address");
-        let slot = &function.stack_objects[reference.slot];
-        let opcode = opcode_of(cx, reference.operation);
-        let is_store = opcode == Some(MOV64mr) && reference.field == "dst";
-        let is_load = opcode == Some(MOV64rm) && reference.field == "src";
-        if !(is_store || is_load)
-            || slot.size_bytes != 8
-            || slot.incoming_offset.is_some()
-            || slot.outgoing_offset.is_some()
-            || address.offset != 0
-            || reference.properties.index >= 0
-        {
-            other.insert(reference.slot);
-            continue;
-        }
-        let spill = slots.get_or_insert_with(reference.slot, SpillSlot::default);
-        if is_store {
-            spill.stores.push(reference.operation);
-        } else {
-            spill.loads.push(reference.operation);
-        }
-    }
-    Ok(slots.iter().filter(|(slot, _)| !other.contains(slot)).map(|(&slot, spill)| (slot, spill.clone())).collect())
+/// The slots nothing but spills and reloads of whole general purpose registers access.
+fn spill_slots(cx: &Context, function: &MIFunction) -> Result<OrderedMap<usize, SpillSlot>> {
+    Ok(crate::x86::frame::spill_slots(cx, function, &stack_addresses(cx, function)?))
 }
 
-/// The blocks that need the frame: those taking the frame-readiness state of FrameSetup, which
-/// stack accesses and calls do, or addressing a stack object. None when something else holds on
-/// to it.
-fn frame_users(cx: &Context, function: &MIFunction, setup: OperationId) -> Result<Option<Vec<BlockId>>> {
-    let mut blocks = Vec::new();
-    for &use_ in cx.value(cx.operation(setup).results()[0]).uses() {
-        match cx.operand(use_).owner {
-            OperandOwner::Operation(owner) => blocks.push(block_of(cx, owner)),
-            OperandOwner::Edge(_) => return Ok(None),
-        }
-    }
-    blocks.extend(stack_addresses(cx, function)?.iter().map(|r| block_of(cx, r.operation)));
-    Ok(Some(blocks))
-}
-
-/// The blocks flags live into, from the block that branched on them. A frame set up at the top of
-/// one, or torn down in front of a jump to one, adjusts the stack pointer with a LEA.
-fn flags_live_into(cx: &Context, function: &MIFunction) -> HashSet<BlockId> {
-    let liveness = compute_liveness(cx, function);
-    function
-        .blocks(cx)
-        .iter()
-        .copied()
-        .filter(|block| {
-            let arguments = cx.block(*block).arguments().iter().copied();
-            arguments.chain(liveness[block].live_in.iter()).any(|value| assigned_register(cx, value) == Some(R_EFLAGS))
-        })
-        .collect()
-}
-
-fn dominated(cx: &Context, function: &MIFunction, dominators: &DominatorTree<BlockId>, block: BlockId) -> Vec<BlockId> {
-    function
-        .blocks(cx)
-        .iter()
-        .copied()
-        .filter(|&other| dominators.is_reachable(other) && dominators.dominates(block, other))
-        .collect()
+fn save_point(cx: &Context, function: &MIFunction, setup: OperationId, pushes: &[CalleeSave]) -> Result<Option<BlockId>> {
+    Ok(crate::x86::frame::save_point(cx, function, setup, pushes))
 }
 
 fn dominator_tree(cx: &Context, entry: BlockId) -> DominatorTree<BlockId> {
     compute_dominator_tree(entry, |b| cx.predecessors(b), |b| cx.successors(b))
-}
-
-/// Where to set the frame up instead of the entry, or None for the entry.
-///
-/// The nearest block dominating every user of the frame, moved out of any loop it is in, if it
-/// runs less often than the entry: a path that needs no frame, such as the base case of a
-/// recursion, then does without. Every edge leaving the blocks it dominates towards another block
-/// has to be a plain jump, which critical edge splitting provides, to take the teardown. The
-/// block also has to be one where the `pushes` fit.
-fn save_point(cx: &Context, function: &MIFunction, setup: OperationId, pushes: &[CalleeSave]) -> Result<Option<BlockId>> {
-    let Some(users) = frame_users(cx, function, setup)? else { return Ok(None) };
-    let entry = function.entry(cx).ok_or("a function without blocks")?;
-    if users.is_empty() {
-        return Ok(None);
-    }
-    let dominators = dominator_tree(cx, entry);
-    if !users.iter().all(|&block| dominators.is_reachable(block)) {
-        return Ok(None);
-    }
-    let mut save = users[0];
-    for &block in &users[1..] {
-        save = dominators.nearest_common_dominator(save, block);
-    }
-    let loops = compute_loopinfo(entry, |b| cx.predecessors(b), |b| cx.successors(b));
-    let mut current = loops.node_to_loop[&save];
-    while loops.loops[current.0].parent.is_some() {
-        let header = loops.header(current);
-        let Some(dominator) = dominators.immediate_dominator(header) else { return Ok(None) };
-        save = dominator;
-        current = loops.node_to_loop[&save];
-    }
-    if save == entry {
-        return Ok(None);
-    }
-    let probabilities = mir_branch_probabilities(cx, function, &loops);
-    let frequencies = compute_block_frequencies(&loops, &probabilities);
-    if bounded_weight(&frequencies, save) >= bounded_weight(&frequencies, entry) {
-        return Ok(None);
-    }
-    let exit = function.exit(cx).ok_or("a function without blocks")?;
-    let region = dominated(cx, function, &dominators, save);
-    for &block in &region {
-        for &edge in cx.block(block).outgoing() {
-            let dest = cx.edge(edge).dest;
-            if dest == exit || dominators.dominates(save, dest) {
-                continue;
-            }
-            let terminator = cx.block(block).terminator().ok_or("a block without a terminator")?;
-            let opcode = opcode_of(cx, terminator).ok_or("a terminator that is no machine instruction")?;
-            let carries_state = cx.edge(edge).operands().iter().any(|&o| cx.value(value_of_operand(cx, o)).ty == Type::State);
-            if cx.block(block).outgoing().len() != 1 || opcode.info().control_flow != ControlFlow::Jump || !carries_state {
-                return Ok(None);
-            }
-        }
-    }
-    if !pushes.is_empty() && !pushes_fit(cx, function, save, &region, pushes) {
-        return Ok(None);
-    }
-    Ok(Some(save))
-}
-
-/// Whether each register still holds its caller's value at the top of `save`, where it is pushed,
-/// and whether popping it where control leaves the blocks `save` dominates overwrites nothing but
-/// that value, which the successor must receive as an edge operand for the pop to replace.
-fn pushes_fit(cx: &Context, function: &MIFunction, save: BlockId, region: &[BlockId], pushes: &[CalleeSave]) -> bool {
-    let liveness = compute_liveness(cx, function);
-    let within: HashSet<BlockId> = region.iter().copied().collect();
-    let exit = function.exit(cx).expect("an exit block");
-    let at_top: Vec<ValueId> =
-        cx.block(save).arguments().iter().copied().chain(liveness[&save].live_in.iter()).collect();
-    for push in pushes {
-        if saved_value(cx, push, at_top.iter().copied()).is_none() {
-            return false;
-        }
-        for &block in region {
-            for &edge in cx.block(block).outgoing() {
-                let dest = cx.edge(edge).dest;
-                if within.contains(&dest) || dest == exit {
-                    continue;
-                }
-                let arriving = &liveness[&dest].live_in;
-                for value in liveness[&block].live_out.iter() {
-                    if overlaps(cx, value, push.register) && (!push.values.contains(&value) || arriving.contains(value)) {
-                        return false;
-                    }
-                }
-            }
-        }
-    }
-    true
 }
 
 // ---------------------------------------------------------------------------------------------

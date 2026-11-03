@@ -297,12 +297,7 @@ impl X86Policy {
             return FramePointerKind::All;
         }
         if matches!(kind, FramePointerKind::NonLeaf | FramePointerKind::NonLeafNoReserve) {
-            let calls = function.blocks(context).iter().any(|&b| {
-                context.block(b).operations().iter().any(|&o| {
-                    crate::x86::extension::opcode_of(context, o)
-                        .is_some_and(|opcode| opcode.info().has_trait(crate::x86::instructions::traits::IS_CALL))
-                })
-            });
+            let calls = crate::x86::frame::has_calls(context, function);
             return if calls {
                 FramePointerKind::All
             } else if kind == FramePointerKind::NonLeaf {
