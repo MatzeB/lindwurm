@@ -169,6 +169,16 @@ legalization unrolls what makes or reads such a mask, which gives scalar
 compares and selects, as LLVM's DAG combiner makes the lane of a compare
 the compare of the operands' lanes.
 
+The lane-only-reader decision must distinguish an operation that requires
+unrolling from a compare whose packed mask is still pending. Before mask
+promotion, a vector compare can appear illegal because its result is still
+`<N x i1>`. If the target can compare its operand lanes in packed form, that
+compare must not force the preceding select's mask group to stay scalar.
+The x86 policy checks packed compare support, including the feature needed
+for qword comparisons, before using the ordinary operation rejection test.
+This keeps compare/select/bounds chains packed while retaining the lane
+fallback for consumers that have no packed form.
+
 A mask that stays `<N x i1>` because only the compare's sign extension
 reads it is legal as one piece, whatever its lane count, and has no
 pieces of its own: the extension takes it chunk by chunk, each chunk the

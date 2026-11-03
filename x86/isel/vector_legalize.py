@@ -1720,7 +1720,9 @@ def _lane_bound_masks(
     costs less lane by lane, as the select for a `cttz.elts` of more than
     32 lanes does. Another reader, such as a bitcast testing whether any
     lane matches, needs the packed compare even when the first-set-lane
-    reader is cold."""
+    reader is cold. A packed-capable compare is not a lane-only reader:
+    its result mask has not been promoted yet, so rejects() alone would
+    mistake the pending mask legalization for forced unrolling."""
     layout = function.data_layout
     excluded: set[Value] = set()
     lane_bound: set[Operation] = set()
@@ -1737,6 +1739,10 @@ def _lane_bound_masks(
                 and len(readers) == len(uses)
                 and all(
                     not any(_is_mask_vector(v) for v in g.data_inputs(reader))
+                    and not (
+                        reader.name in (ops.I_ICmp, ops.I_FCmp)
+                        and compare_width(reader, vectors.features) is not None
+                    )
                     and rejects(vectors, reader, layout)
                     for reader in readers
                 )
