@@ -82,39 +82,59 @@ func @interpret {
 // 	leaq	dispatch(%rip), %rcx
 // 	xorl	%edx, %edx
 // 	cmpl	$1, %edi
-// 	je	.LBB0_10
+// 	je	.LBB0_9
 // 	cmpl	$2, %edi
-// 	je	.LBB0_5
+// 	je	.LBB0_4
 // 	cmpl	$3, %edi
-// 	je	.LBB0_8
+// 	je	.LBB0_10
 // 	xorl	%eax, %eax
 // 	retq
-// 	.p2align	4
 // .LBB0_4:
-// .LBA9_interpret_double:
-// .LBB0_5:
 // 	addq	%rdx, %rdx
+// 	movslq	(%rax), %rsi
+// 	movq	(%rcx,%rsi,8), %rsi
+// 	addq	$4, %rax
+// 	jmpq	*%rsi
+// 	.p2align	4
+// .LBB0_5:
+// .LBA9_interpret_double:
+// 	addq	%rdx, %rdx
+// 	movslq	(%rax), %rsi
+// 	movq	(%rcx,%rsi,8), %rsi
+// 	addq	$4, %rax
+// 	jmpq	*%rsi
+// 	.p2align	4
 // .LBB0_6:
+// .LBA9_interpret_negate:
+// 	negq	%rdx
 // 	movslq	(%rax), %rsi
 // 	movq	(%rcx,%rsi,8), %rsi
 // 	addq	$4, %rax
 // 	jmpq	*%rsi
 // 	.p2align	4
 // .LBB0_7:
-// .LBA9_interpret_negate:
-// .LBB0_8:
-// 	negq	%rdx
-// 	jmp	.LBB0_6
-// 	.p2align	4
-// .LBB0_9:
 // .LBA9_interpret_add:
-// .LBB0_10:
 // 	addq	$3, %rdx
-// 	jmp	.LBB0_6
-// .LBB0_11:
+// 	movslq	(%rax), %rsi
+// 	movq	(%rcx,%rsi,8), %rsi
+// 	addq	$4, %rax
+// 	jmpq	*%rsi
+// .LBB0_8:
 // .LBA9_interpret_halt:
 // 	movq	%rdx, %rax
 // 	retq
+// .LBB0_9:
+// 	addq	$3, %rdx
+// 	movslq	(%rax), %rsi
+// 	movq	(%rcx,%rsi,8), %rsi
+// 	addq	$4, %rax
+// 	jmpq	*%rsi
+// .LBB0_10:
+// 	negq	%rdx
+// 	movslq	(%rax), %rsi
+// 	movq	(%rcx,%rsi,8), %rsi
+// 	addq	$4, %rax
+// 	jmpq	*%rsi
 // .Lfunc_end0:
 // .size	interpret, .Lfunc_end0-interpret
 // 	.cfi_endproc

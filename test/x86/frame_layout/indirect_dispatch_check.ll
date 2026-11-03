@@ -7,6 +7,7 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 @trace = internal global i64 0
 @steps = internal global i64 0
 @failures = internal global i32 0
+@copy_out = global [2 x i64] zeroinitializer
 @program0 = private constant [1 x i64] [i64 0]
 @program1 = private constant [9 x i64] [i64 2, i64 1, i64 5, i64 2, i64 1, i64 7, i64 3, i64 3, i64 0]
 @program2 = private constant [12 x i64] [i64 1, i64 -4, i64 2, i64 1, i64 9, i64 2, i64 3, i64 1, i64 -2, i64 3, i64 4, i64 0]
@@ -19,6 +20,8 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 @name5 = private constant [12 x i8] c"high canary\00"
 
 declare i64 @dispatch_values(ptr, ptr, i64)
+declare i64 @inverse_permutation(i64, i64, i64)
+declare void @overwritten_source(i64, ptr)
 declare i32 @puts(ptr)
 
 define void @observe(i64 %acc) noinline {
@@ -109,6 +112,22 @@ define i32 @main() {
   %steps3 = load i64, ptr @steps
   %steps.ok3 = icmp eq i64 %steps3, 2
   call void @check(i1 %steps.ok3, ptr @name3)
+  %copies0 = call i64 @inverse_permutation(i64 7, i64 11, i64 19)
+  %copies.ok0 = icmp eq i64 %copies0, 37
+  call void @check(i1 %copies.ok0, ptr @name0)
+  %copies1 = call i64 @inverse_permutation(i64 -1, i64 0, i64 1)
+  %copies.ok1 = icmp eq i64 %copies1, 0
+  call void @check(i1 %copies.ok1, ptr @name0)
+  %copies2 = call i64 @inverse_permutation(i64 9223372036854775807, i64 1, i64 0)
+  %copies.ok2 = icmp eq i64 %copies2, -9223372036854775808
+  call void @check(i1 %copies.ok2, ptr @name0)
+  call void @overwritten_source(i64 1234567890123, ptr @copy_out)
+  %changed = load i64, ptr @copy_out
+  %changed.ok = icmp eq i64 %changed, 9
+  call void @check(i1 %changed.ok, ptr @name0)
+  %restored = load i64, ptr getelementptr ([2 x i64], ptr @copy_out, i64 0, i64 1)
+  %restored.ok = icmp eq i64 %restored, 1234567890123
+  call void @check(i1 %restored.ok, ptr @name0)
   %low = load i64, ptr @stack
   %low.ok = icmp eq i64 %low, 12345
   call void @check(i1 %low.ok, ptr @name4)
