@@ -2,7 +2,7 @@
 //! (Python `regalloc/regalloc.py`, `_fold_reload` to `allocate_registers`).
 
 use super::alloc::*;
-use super::edges::{emit_restore, reconcile_from, tracked, block_arguments};
+use super::edges::{emit_restore, reconcile_from, block_arguments};
 use super::entry::{check_demoted_arguments, entry_state};
 use super::flow::{FlowCursor, compute_flow};
 use super::hooks;
@@ -16,18 +16,14 @@ use crate::graph::loops::{LoopId, Member, compute_loopinfo};
 use crate::ir::{BlockId, EdgeId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::mir::branch_probability::mir_branch_probabilities;
 use crate::mir::state::is_arbitrary;
-use crate::mir::{Context, MIFunction, OperationProperties, Type};
-use crate::x86::access::{block_of, operand_values, owner_of, value_of_operand};
-use super::analysis_support::compute_register_pressure;
-use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
+use crate::mir::{Context, MIFunction, Type};
+use crate::x86::access::{block_of, operand_values, owner_of, value_block, value_of_operand};
+use super::support::compute_register_pressure;
+use crate::x86::registers::{Register, RegisterClass};
 use crate::x86::schedule::normal::clobbered_register_units;
 use crate::x86::schedule::pressure::compute_liveness;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-
-fn value_block(cx: &Context, value: ValueId) -> BlockId {
-    cx.value_block(value).expect("a value in a block")
-}
 
 /// Read an operand straight from its stack slot rather than reloading it.
 ///
@@ -1161,7 +1157,3 @@ pub fn allocate_registers(env: &mut Env) -> Result<(), String> {
     Ok(())
 }
 
-#[allow(dead_code)]
-fn unused(_: &OperationProperties, _: bool) {
-    let _ = tracked;
-}

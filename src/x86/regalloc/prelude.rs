@@ -13,7 +13,7 @@ use crate::x86::registers::*;
 
 use super::class_constraints::subclass_of;
 use super::evex::evex_forms;
-use super::prelude_support::{operand_constraints, result_tied_operand, set_operand_constraint};
+use super::support::{operand_constraints, result_tied_operand, set_operand_constraint};
 
 /// The registers the allocator never hands out (Python's `RESERVED`): the stack pointer, the
 /// instruction pointers and R16-R31, which are APX and only exist on very recent cores; the

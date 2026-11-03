@@ -13,24 +13,13 @@ use super::hooks;
 use super::nextuse::LOOP_EXIT_PENALTY;
 use super::operation::edge_weight;
 use crate::graph::loops::{LoopId, Member};
-use crate::ir::{BlockId, ValueId, ValueProducer};
+use crate::ir::{BlockId, ValueId};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, Type};
-use crate::x86::access::{block_of, value_of_operand};
+use crate::x86::access::{block_of, owner_block, value_block, value_of_operand};
 use crate::x86::instructions::ControlFlow;
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
 use std::collections::HashMap;
-
-fn value_block(cx: &Context, value: ValueId) -> BlockId {
-    cx.value_block(value).expect("a value in a block")
-}
-
-fn owner_block(cx: &Context, value: ValueId) -> Option<BlockId> {
-    match cx.value(value).owner {
-        ValueProducer::Block(b) => Some(b),
-        _ => None,
-    }
-}
 
 /// Where every live value is when `block` starts.
 ///

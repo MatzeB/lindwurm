@@ -10,7 +10,7 @@
 //! - `compute_next_uses(cx, function, loop_info: Rc<LoopInfo<BlockId>>) -> NextUseInfo`
 //! (`print_next_uses` is not ported.)
 
-use super::analysis_support::maps_equal;
+use super::support::maps_equal;
 use super::ordered::OrderedMap;
 use crate::graph::loops::LoopInfo;
 use crate::ir::{BlockId, Trait, ValueId};

@@ -4,7 +4,7 @@
 use super::alloc::*;
 use super::hooks::{self, SlotId};
 use super::ordered::OrderedMap;
-use crate::ir::{BlockId, EdgeId, OperandId, OperationId, ValueId, ValueProducer};
+use crate::ir::{BlockId, EdgeId, OperationId, ValueId};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, Type};
 use crate::x86::access::{block_of, owner_of, value_of_operand};
@@ -737,5 +737,3 @@ fn edge_weight_of(cx: &Context, ctx: &RegAllocContext, edge: EdgeId) -> f64 {
     super::operation::edge_weight(cx, ctx, edge)
 }
 
-#[allow(dead_code)]
-fn unused(_: OperandId, _: ValueProducer) {}

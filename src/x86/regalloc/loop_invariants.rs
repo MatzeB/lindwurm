@@ -6,7 +6,7 @@
 //! - `CarriedValue { value, loop_id }` (Python `CarriedValue.value` / `.loop`)
 //! - `carry_loop_invariants(cx, function, &pressure, &loop_info, &frequencies, register_class,
 //!   stand_in, rematerializable, rematerialize) -> (OrderedMap<ValueId, CarriedValue>, bool)`
-//!   with `pressure` from `analysis_support::compute_register_pressure` (all blocks, or at least
+//!   with `pressure` from `support::compute_register_pressure` (all blocks, or at least
 //!   all loop blocks), and the callbacks
 //!   `register_class: &dyn Fn(&Context, ValueId) -> Option<RegisterClass>`,
 //!   `stand_in: &dyn Fn(&Context, ValueId, RegisterClass) -> Type` (type of the header argument),
@@ -14,7 +14,7 @@
 //!   `rematerialize: &mut dyn FnMut(&mut Context, OperationId, ValueId) -> ValueId`.
 //!   The returned map is keyed by the new header argument.
 
-use super::analysis_support::{RegisterPressure, bounded_weight};
+use super::support::{RegisterPressure, bounded_weight};
 use super::ordered::OrderedMap;
 use crate::graph::block_frequency::BlockFrequencyInfo;
 use crate::graph::loops::{LoopId, LoopInfo, Member};

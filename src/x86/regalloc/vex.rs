@@ -7,7 +7,7 @@ use crate::x86::features::FeatureAVX;
 use crate::x86::instructions::*;
 use crate::x86::policy::X86Policy;
 
-use super::prelude_support::retarget_opcode;
+use super::support::retarget_opcode;
 
 /// The VEX forms of copies and stack accesses, also the ones register allocation adds
 /// (Python's `VEX_MOVES`).

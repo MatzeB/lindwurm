@@ -13,7 +13,7 @@ use crate::x86::extension::{opcode_of, property};
 use crate::x86::instructions::ControlFlow;
 use crate::x86::operands::PropValue;
 use crate::x86::regalloc::alloc::assigned_register;
-use crate::x86::regalloc::analysis_support::bounded_weight;
+use crate::x86::regalloc::support::bounded_weight;
 use crate::x86::registers::RegisterUnits;
 use crate::x86::schedule::adjacency::{adjacent, requested_pairs};
 use crate::x86::schedule::normal::clobbered_register_units;

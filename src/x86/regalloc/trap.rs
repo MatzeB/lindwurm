@@ -29,7 +29,7 @@ use crate::x86::registers::CLS_GR64;
 
 use crate::x86::operands::PropValue;
 use super::hooks::{Folded, SlotId};
-use super::hooks_support::arbitrary_value;
+use super::support::arbitrary_value;
 
 /// The trap reading `slot` in place of operand `index`, for the allocator's reload folding;
 /// every operand stays where it is. Returns the new trap and, for every operand but `index`, its

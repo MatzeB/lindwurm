@@ -25,7 +25,7 @@ use crate::x86::access::value_of_operand;
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
 use crate::x86::schedule::normal::clobbered_register_units;
 use crate::x86::schedule::pressure::{BlockLiveness, operand_tied_result};
-use super::analysis_support::bounded_weight;
+use super::support::bounded_weight;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 

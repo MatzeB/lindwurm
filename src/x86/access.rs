@@ -30,3 +30,16 @@ pub fn owner_of(cx: &Context, value: ValueId) -> Option<OperationId> {
 pub fn block_of(cx: &Context, operation: OperationId) -> BlockId {
     cx.operation(operation).block.expect("an operation in a block")
 }
+
+/// The block a value is defined in (an argument's block or its operation's).
+pub fn value_block(cx: &Context, value: ValueId) -> BlockId {
+    cx.value_block(value).expect("a value in a block")
+}
+
+/// The block whose argument `value` is, if it is one.
+pub fn owner_block(cx: &Context, value: ValueId) -> Option<BlockId> {
+    match cx.value(value).owner {
+        ValueProducer::Block(block) => Some(block),
+        ValueProducer::Operation(_) => None,
+    }
+}

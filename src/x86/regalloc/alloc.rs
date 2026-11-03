@@ -22,7 +22,9 @@ use crate::graph::loops::{LoopId, Member};
 use crate::ir::{BlockId, EdgeId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, OperationProperties, Type};
-use crate::x86::access::{block_of, operand_value, operand_values, owner_of, value_of_operand};
+use crate::x86::access::{block_of, operand_values, owner_of, value_block, value_of_operand};
+pub use super::support::assigned_register;
+pub use super::support::operand_constraints as constraints_of;
 use crate::x86::placement::is_frame_ready;
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
 use crate::x86::schedule::normal::clobbered_register_units;
@@ -330,21 +332,8 @@ pub fn get_register(cx: &Context, value: ValueId) -> Register {
     }
 }
 
-/// The register a value has been given, if any.
-pub fn assigned_register(cx: &Context, value: ValueId) -> Option<Register> {
-    match &cx.value(value).ty {
-        Type::Register(fixed) => Some(fixed.register),
-        Type::Class(class) => class.assigned,
-        _ => None,
-    }
-}
-
 pub fn origin(ctx: &RegAllocContext, value: ValueId) -> ValueId {
     ctx.origin.get(&value).copied().unwrap_or(value)
-}
-
-fn value_block(cx: &Context, value: ValueId) -> BlockId {
-    cx.value_block(value).expect("a value in a block")
 }
 
 /// The constraint of operand `number` of `operation`.
@@ -357,13 +346,6 @@ pub fn operand_constraint_of(cx: &Context, operation: OperationId, number: usize
         .flatten()
 }
 
-pub fn constraints_of(cx: &Context, operation: OperationId) -> Vec<Option<Type>> {
-    cx.operation(operation)
-        .properties::<OperationProperties>()
-        .map(|p| p.operand_constraints.clone())
-        .unwrap_or_default()
-}
-
 /// The result tied to operand `number` (Python `constraint.tied_to` of an operand).
 pub fn tied_result_of(cx: &Context, operation: OperationId, number: usize) -> Option<usize> {
     crate::x86::schedule::pressure::operand_tied_result(cx, operation, number)
@@ -371,18 +353,7 @@ pub fn tied_result_of(cx: &Context, operation: OperationId, number: usize) -> Op
 
 /// The operand a result is tied to (Python `result.type.tied_to`).
 pub fn tied_operand_of(cx: &Context, operation: OperationId, result: usize) -> Option<usize> {
-    use crate::x86::instructions::OperandSpec;
-    use crate::x86::operands::PropValue;
-    let opcode = crate::x86::extension::opcode_of(cx, operation)?;
-    if let Some(PropValue::Asm(asm)) = crate::x86::extension::property(cx, operation, "asm") {
-        return asm.ties.iter().find(|(_, r)| *r == result as i64).map(|&(operand, _)| operand as usize);
-    }
-    opcode.info().operands().iter().find_map(|spec| match *spec {
-        OperandSpec::WriteRegister { result: r, tied_to: Some(t), .. } if usize::from(r) == result => {
-            Some(usize::from(t))
-        }
-        _ => None,
-    })
+    super::support::result_tied_operand(cx, operation, result)
 }
 
 pub fn iter_bits(units: &RegisterUnits) -> Vec<usize> {
@@ -456,7 +427,7 @@ fn keep_class(cx: &Context, value_type: &mut crate::mir::ClassConstraint, origin
 
 /// Where an operand of `register_class` reloads `original`: in the value's own class where that
 /// is smaller, so that a later operand asking for the smaller class finds it there.
-pub fn reload_class(cx: &Context, ctx: &RegAllocContext, original: ValueId, register_class: RegisterClass) -> RegisterClass {
+pub fn reload_class(cx: &Context, _ctx: &RegAllocContext, original: ValueId, register_class: RegisterClass) -> RegisterClass {
     match hooks::copy_register_class(cx, original) {
         Some(home) if home != register_class && subclass_of(home, register_class) => home,
         _ => register_class,

@@ -6,11 +6,11 @@ use super::alloc::*;
 use super::hooks;
 use super::ordered::OrderedSet;
 use crate::graph::loops::LoopId;
-use crate::ir::{BlockId, EdgeId, OperandId, OperandOwner, OperationId, Trait, ValueId};
+use crate::ir::{EdgeId, OperandId, OperandOwner, OperationId, Trait, ValueId};
 use crate::mir::state::is_arbitrary;
-use crate::mir::{ClassConstraint, Context, Type};
-use crate::x86::access::{block_of, operand_values, owner_of, value_of_operand};
-use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
+use crate::mir::{Context, Type};
+use crate::x86::access::{block_of, operand_values, value_of_operand};
+use crate::x86::registers::{Register, RegisterUnits};
 use crate::x86::schedule::normal::clobbered_register_units;
 
 /// Move a live value to a surviving register at an actual conflict.
@@ -843,5 +843,3 @@ pub fn allocate_operation(
     }
 }
 
-#[allow(dead_code)]
-fn unused(_: BlockId, _: ClassConstraint, _: RegisterClass) {}

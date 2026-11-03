@@ -20,7 +20,7 @@ use crate::mir::state::is_arbitrary;
 use crate::mir::{ClassConstraint, Context, MIFunction, Type};
 use crate::x86::registers::{RegisterClass, RegisterUnits};
 
-use super::prelude_support::operand_constraints;
+use super::support::operand_constraints;
 
 /// Positions in a block are twice an operation's index, a copy taking the odd position in front
 /// of its reader; ranges of them are half-open.

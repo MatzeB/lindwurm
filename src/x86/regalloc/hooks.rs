@@ -45,7 +45,7 @@ use crate::x86::registers::{
     sub_8bit_hi, sub_16bit, sub_32bit, sub_xmm,
 };
 
-use super::hooks_support::frame_setup;
+use super::support::frame_setup;
 use super::trap::fold_trap;
 
 /// A frame slot the allocator spills into: its index in `MIFunction::stack_objects`

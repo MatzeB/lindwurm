@@ -25,7 +25,7 @@ use crate::x86::instructions::*;
 use crate::x86::policy::X86Policy;
 use crate::x86::registers::*;
 
-use super::prelude_support::{assigned_register, operand_constraints, retarget_opcode, set_operand_constraint};
+use super::support::{assigned_register, operand_constraints, retarget_opcode, set_operand_constraint};
 
 /// The predicates of EVEX forms, by the feature each requires; a form with another predicate is
 /// not used.
