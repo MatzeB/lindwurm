@@ -123,7 +123,9 @@ only if it shows. The generator (`scripts/generate_x86_tables.py`) is the only p
 548 of 550 pass `cg_test --check`; `arith/wide_atomic.mi` and `odd_wide_atomic.mi` have no RUN line
 (they are inputs of the prysk tests `cg.wide_integers.t`, `cg.wide_memory.t`, which Rust has not run:
 Rust's error text has a `cg_test:` prefix where Python prints `ValueError:`).
-LLVM parser gaps: `test/llvm_parse/function_headers.ll` (unknown attribute kinds need a fallback in
-`AttributeKind`) and `debug_records.ll` (`InvalidUseListOrder`: use counting with debug-record uses).
+Intentional differences from Python (real LLVM's `llvm-as` rejects both inputs too, so the two corpus
+parse errors stay): `test/llvm_parse/function_headers.ll` has attributes no LLVM keyword exists for
+(Python accepts any word), and `debug_records.ll` has a `uselistorder` whose index count includes
+debug-record references (LLVM does not count them).
 Design note: the policy overrides of a run live in a thread-local (`policy::set_active_overrides`)
 because several stages build their policy from the module; passing them explicitly would be cleaner.
