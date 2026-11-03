@@ -508,6 +508,11 @@ impl<T, B> Context<T, B> {
         id
     }
     /// Reorder blocks; the list must contain every block exactly once.
+    /// Put the operations of a block in another order (the same operations).
+    pub fn reorder_operations(&mut self, block: BlockId, order: Vec<OperationId>) {
+        assert_eq!(order.len(), self.block_data[block.0].operations.len(), "the same operations");
+        self.block_data[block.0].operations = order;
+    }
     pub fn reorder_blocks(&mut self, region: RegionId, order: Vec<BlockId>) {
         let blocks = &self.region(region).blocks;
         let set: BTreeSet<_> = order.iter().copied().collect();
@@ -795,6 +800,15 @@ impl<T, B> Context<T, B> {
         }
         self.block_data[block.0].operations.insert(index, op);
         self.operations[op.0].as_mut().unwrap().block = Some(block);
+    }
+    /// Make the result `value` of one operation the next result of `op` instead.
+    pub fn transfer_result(&mut self, value: ValueId, op: OperationId) {
+        let ValueProducer::Operation(old) = self.value(value).owner else { panic!("a result") };
+        self.operations[old.0].as_mut().unwrap().results.retain(|&r| r != value);
+        let number = self.operation(op).results.len();
+        self.operations[op.0].as_mut().unwrap().results.push(value);
+        self.values[value.0].owner = ValueProducer::Operation(op);
+        self.values[value.0].number = number;
     }
     pub fn invalidate_operation(&mut self, op: OperationId) {
         assert!(

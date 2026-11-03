@@ -1,0 +1,918 @@
+//! Code placement: decide which block each operation belongs in (Python
+//! `ir_transform/placement.py`, `ir_transform/cse.py`, `x86/cse.py`, `x86/placement.py`).
+//!
+//! Everything that is free to move is hoisted as far as the values it reads allow, common
+//! subexpressions are merged, and then each operation sinks to the least frequent block between
+//! the deepest definition among its operands and the nearest common dominator of its uses. A
+//! constant, an operation without operands, gets a copy for each group of uses below the common
+//! dominator of its uses where no path runs two copies before reaching that dominator again.
+
+use crate::graph::block_frequency::{BlockFrequencyInfo, compute_block_frequencies};
+use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
+use crate::graph::loops::compute_loopinfo;
+use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
+use crate::isel::cse::block_rpo;
+use crate::mir::branch_probability::mir_branch_probabilities;
+use crate::mir::state::is_arbitrary;
+use crate::mir::{Context, GenericOp, MIFunction, OperationProperties, Type, add_mi_operand};
+use crate::x86::extension::{opcode_of, register_extension_of};
+use crate::x86::instructions::*;
+use crate::x86::operands::PropValue;
+use crate::x86::registers::{R_EFLAGS, Register};
+use std::collections::{HashMap, HashSet};
+
+type Registers = [Register];
+
+fn is_unspillable(ty: &Type, registers: &Registers) -> bool {
+    matches!(ty, Type::Register(fixed) if registers.iter().any(|r| r.units().intersects(&fixed.register.units())))
+}
+
+/// Whether the properties of the operation can be copied: the x86 operations whose properties
+/// are plain values (Python's `clone_properties`).
+fn clone_properties(cx: &Context, operation: OperationId) -> Option<OperationProperties> {
+    let opcode = opcode_of(cx, operation)?;
+    let properties = cx.operation(operation).properties::<OperationProperties>()?;
+    if properties.machine.iter().any(|v| matches!(v, PropValue::Asm(_)))
+        || opcode.info().properties().iter().any(|field| field.name == "program")
+    {
+        return None;
+    }
+    let mut copy = properties.clone();
+    copy.operand_constraints = Vec::new();
+    Some(copy)
+}
+
+fn is_frame_ready(cx: &Context, value: ValueId) -> bool {
+    matches!(cx.value(value).owner, ValueProducer::Operation(o) if cx.opcode(o) == GenericOp::FrameSetup.id())
+}
+
+/// Whether `operation` has to stay in the block it is in: whatever takes part in the state chain,
+/// has an effect, reads an unspillable register, or has no position to move.
+fn is_pinned(cx: &Context, operation: OperationId, registers: &Registers) -> bool {
+    if opcode_of(cx, operation).is_none()
+        || cx.has_trait(operation, &Trait::Terminator)
+        || cx.has_trait(operation, &Trait::Unscheduled)
+    {
+        return true;
+    }
+    for &operand in cx.operation(operation).operands() {
+        let Some(value) = cx.operand(operand).value else { return true };
+        let ty = &cx.value(value).ty;
+        if matches!(ty, Type::State | Type::AntiDependency) {
+            if !is_arbitrary(cx, value) && !is_frame_ready(cx, value) {
+                return true;
+            }
+        } else if is_unspillable(ty, registers) {
+            return true;
+        }
+    }
+    cx.operation(operation)
+        .results()
+        .iter()
+        .any(|&r| matches!(cx.value(r).ty, Type::State | Type::AntiDependency) && !cx.value(r).uses().is_empty())
+}
+
+fn use_block(cx: &Context, use_: OperandId) -> BlockId {
+    match cx.operand(use_).owner {
+        OperandOwner::Edge(edge) => cx.edge(edge).source,
+        OperandOwner::Operation(owner) => cx.operation(owner).block.expect("a placed user"),
+    }
+}
+
+/// Move into `block`, in front of its terminator. The order within a block is the scheduler's
+/// business.
+fn move_to(cx: &mut Context, operation: OperationId, block: BlockId) {
+    let operations: Vec<OperationId> =
+        cx.block(block).operations().iter().copied().filter(|&o| o != operation).collect();
+    let mut index = operations.len();
+    while index > 0 && cx.has_trait(operations[index - 1], &Trait::Terminator) {
+        index -= 1;
+    }
+    cx.move_operation(operation, block, index);
+}
+
+fn defining_operations(cx: &Context, operation: OperationId) -> Vec<OperationId> {
+    cx.operation(operation)
+        .operands()
+        .iter()
+        .filter_map(|&o| cx.operand(o).value)
+        .filter_map(|v| match cx.value(v).owner {
+            ValueProducer::Operation(owner) => Some(owner),
+            _ => None,
+        })
+        .collect()
+}
+
+fn using_operations(cx: &Context, operation: OperationId) -> Vec<OperationId> {
+    cx.operation(operation)
+        .results()
+        .iter()
+        .flat_map(|&r| cx.value(r).uses().iter().copied())
+        .filter_map(|u| match cx.operand(u).owner {
+            OperandOwner::Operation(owner) => Some(owner),
+            OperandOwner::Edge(_) => None,
+        })
+        .collect()
+}
+
+/// Move every operation up to the deepest definition among its operands.
+fn hoist(cx: &mut Context, function: &MIFunction, tree: &DominatorTree<BlockId>, registers: &Registers) {
+    let entry = function.entry(cx).expect("an entry block");
+    let mut visited: HashSet<OperationId> = HashSet::new();
+    for &start_block in &tree.preorder {
+        for start in cx.block(start_block).operations().to_vec() {
+            if !visited.insert(start) {
+                continue;
+            }
+            // Definitions first, since where they end up is what counts.
+            let mut stack: Vec<(OperationId, Vec<OperationId>, usize)> = vec![(start, defining_operations(cx, start), 0)];
+            while let Some((operation, definitions, next)) = stack.last_mut() {
+                if let Some(&definition) = definitions.get(*next) {
+                    *next += 1;
+                    if visited.insert(definition) {
+                        let nested = defining_operations(cx, definition);
+                        stack.push((definition, nested, 0));
+                    }
+                    continue;
+                }
+                let operation = *operation;
+                stack.pop();
+                let block = cx.operation(operation).block.expect("a placed operation");
+                if !tree.is_reachable(block) || is_pinned(cx, operation, registers) {
+                    continue;
+                }
+                let mut early = entry;
+                for &operand in cx.operation(operation).operands() {
+                    let value = cx.operand(operand).value.expect("a resolved operand");
+                    let definition_block = cx.value_block(value).expect("a placed definition");
+                    if tree.depth(definition_block) > tree.depth(early) {
+                        early = definition_block;
+                    }
+                }
+                if early != block {
+                    move_to(cx, operation, early);
+                }
+            }
+        }
+    }
+}
+
+/// The blocks the results of `operation` have to be available in: a value passed along an edge
+/// has to be there at the end of the edge's source.
+fn use_blocks(cx: &Context, operation: OperationId, tree: &DominatorTree<BlockId>) -> Vec<BlockId> {
+    let mut blocks = Vec::new();
+    for &result in cx.operation(operation).results() {
+        for &use_ in cx.value(result).uses() {
+            let block = use_block(cx, use_);
+            // Code the entry does not reach holds nothing in place.
+            if tree.is_reachable(block) {
+                blocks.push(block);
+            }
+        }
+    }
+    blocks
+}
+
+fn common_dominator(uses: &[BlockId], tree: &DominatorTree<BlockId>) -> BlockId {
+    let mut late = uses[0];
+    for &block in &uses[1..] {
+        late = tree.nearest_common_dominator(late, block);
+    }
+    late
+}
+
+/// The least frequent block from `early` down to `late`, which it dominates, preferring the
+/// latest on a tie.
+fn sink_below(
+    early: BlockId,
+    late: BlockId,
+    unspillable: bool,
+    tree: &DominatorTree<BlockId>,
+    frequencies: &BlockFrequencyInfo<BlockId>,
+) -> BlockId {
+    assert!(tree.dominates(early, late));
+    let mut best = late;
+    // Unspillable results stay with their pinned users.
+    if !unspillable {
+        let mut block = late;
+        while block != early {
+            block = tree.immediate_dominator(block).expect("a dominator");
+            if frequencies.frequency(block) < frequencies.frequency(best) {
+                best = block;
+            }
+        }
+    }
+    best
+}
+
+/// Blocks the speculation checks of one placement may visit together.
+const SPECULATION_SEARCH_BUDGET: i64 = 1_000_000;
+
+/// Whether a computation at `merged` can run on a path that reaches neither of the `separate`
+/// blocks before `merged` again or the function's end.
+fn speculates(
+    cx: &Context,
+    merged: BlockId,
+    separate: (BlockId, BlockId),
+    tree: &DominatorTree<BlockId>,
+    budget: &mut i64,
+) -> bool {
+    let mut seen: HashSet<BlockId> = [merged, separate.0, separate.1].into_iter().collect();
+    let mut stack = vec![merged];
+    while let Some(block) = stack.pop() {
+        let successors = cx.successors(block);
+        if successors.is_empty() {
+            return true;
+        }
+        for successor in successors {
+            if successor == merged || !tree.dominates(merged, successor) {
+                return true;
+            }
+            if seen.contains(&successor) {
+                continue;
+            }
+            *budget -= 1;
+            if *budget < 0 {
+                return false;
+            }
+            seen.insert(successor);
+            stack.push(successor);
+        }
+    }
+    false
+}
+
+// Common subexpression elimination.
+
+trait CsePolicy {
+    fn key(&self, cx: &Context, operation: OperationId) -> Option<String>;
+    fn merge(&mut self, cx: &mut Context, existing: OperationId, new: OperationId) -> Option<OperationId>;
+    /// Whether the last merge changed its survivor enough to offer it to declined candidates.
+    fn moved(&mut self, _cx: &Context, _survivor: OperationId) -> bool {
+        false
+    }
+}
+
+/// Let every use of a result of `operation` use the result of `replacement`, and remove it.
+fn replace_operation_with(cx: &mut Context, operation: OperationId, replacement: OperationId) {
+    let pairs: Vec<(ValueId, ValueId)> = cx
+        .operation(operation)
+        .results()
+        .iter()
+        .copied()
+        .zip(cx.operation(replacement).results().iter().copied())
+        .collect();
+    for (old, new) in pairs {
+        cx.replace_uses_with(old, Some(new));
+    }
+    cx.invalidate_operation(operation);
+}
+
+/// Operations with the same opcode, operand values and properties are the same.
+fn structural_key(cx: &Context, operation: OperationId) -> Option<String> {
+    if cx.has_trait(operation, &Trait::Terminator) || cx.has_trait(operation, &Trait::Keep) {
+        return None;
+    }
+    let op = cx.operation(operation);
+    let operands: Vec<Option<ValueId>> = op.operands().iter().map(|&o| cx.operand(o).value).collect();
+    Some(format!("{:?}|{:?}|{:?}", op.name, operands, op.properties::<OperationProperties>()))
+}
+
+fn subtraction_of(opcode: Opcode) -> Option<Opcode> {
+    Some(match opcode {
+        SUB32rr | CMP32rr => SUB32rr,
+        SUB32ri | CMP32ri => SUB32ri,
+        SUB64rr | CMP64rr => SUB64rr,
+        SUB64ri32 | CMP64ri32 => SUB64ri32,
+        _ => return None,
+    })
+}
+
+fn is_subtraction(opcode: Opcode) -> bool {
+    matches!(opcode, SUB32rr | SUB32ri | SUB64rr | SUB64ri32)
+}
+
+/// The users of the flags `value`, if every one of them tests a condition it names in a `cond`
+/// property: a branch, a conditional move or a SETcc.
+fn condition_users(cx: &Context, value: ValueId) -> Option<Vec<OperationId>> {
+    let mut users = Vec::new();
+    for &use_ in cx.value(value).uses() {
+        let OperandOwner::Operation(owner) = cx.operand(use_).owner else { return None };
+        if !matches!(crate::x86::extension::property(cx, owner, "cond"), Some(PropValue::Cond(_))) {
+            return None;
+        }
+        users.push(owner);
+    }
+    Some(users)
+}
+
+fn user_condition(cx: &Context, user: OperationId) -> crate::x86::operands::CondCode {
+    match crate::x86::extension::property(cx, user, "cond") {
+        Some(PropValue::Cond(cond)) => *cond,
+        _ => unreachable!("a condition user"),
+    }
+}
+
+/// Whether every user of the flags tests a condition with a counterpart for swapped operands.
+fn can_invert_ccode_uses(cx: &Context, value: ValueId) -> bool {
+    condition_users(cx, value).is_some_and(|users| {
+        users.iter().all(|&user| {
+            let cond = user_condition(cx, user);
+            cond.swapped().is_some_and(|swapped| {
+                opcode_of(cx, user) == Some(JCC_1) || !swapped.needs_parity()
+            })
+        })
+    })
+}
+
+fn invert_ccode_uses(cx: &mut Context, value: ValueId) {
+    for user in condition_users(cx, value).expect("supported uses") {
+        let inverted = user_condition(cx, user).swapped().expect("a counterpart");
+        let opcode = opcode_of(cx, user).expect("an instruction");
+        let position = opcode.info().properties().iter().position(|f| f.name == "cond").expect("a condition");
+        cx.properties_mut::<OperationProperties>(user).expect("properties").machine[position] =
+            PropValue::Cond(inverted);
+    }
+}
+
+struct X86Cse;
+
+impl X86Cse {
+    fn result_classes(cx: &Context, operation: OperationId) -> Vec<Option<(crate::x86::registers::RegisterClass, Option<crate::x86::registers::SubRegIndex>)>> {
+        cx.operation(operation)
+            .results()
+            .iter()
+            .map(|&r| match &cx.value(r).ty {
+                Type::Class(class) => Some((class.class, class.subregister)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn flags(cx: &Context, operation: OperationId) -> ValueId {
+        *cx.operation(operation).results().last().expect("a result")
+    }
+}
+
+impl CsePolicy for X86Cse {
+    fn key(&self, cx: &Context, operation: OperationId) -> Option<String> {
+        let Some(subtraction) = opcode_of(cx, operation).and_then(subtraction_of) else {
+            return structural_key(cx, operation).map(|k| format!("{k}|{:?}", Self::result_classes(cx, operation)));
+        };
+        let values: Vec<Option<ValueId>> =
+            cx.operation(operation).operands().iter().map(|&o| cx.operand(o).value).collect();
+        if matches!(subtraction, SUB32rr | SUB64rr) {
+            let mut set: Vec<usize> = values.iter().flatten().map(|v| v.index()).collect();
+            set.sort_unstable();
+            set.dedup();
+            return Some(format!("sub|{}|{set:?}", subtraction.name()));
+        }
+        let immediate = crate::x86::extension::int_property(cx, operation, "src2");
+        Some(format!("sub|{}|{:?}|{immediate:?}", subtraction.name(), values[0]))
+    }
+
+    fn merge(&mut self, cx: &mut Context, existing: OperationId, new: OperationId) -> Option<OperationId> {
+        let existing_opcode = opcode_of(cx, existing);
+        if existing_opcode.and_then(subtraction_of).is_none() {
+            replace_operation_with(cx, new, existing);
+            return Some(existing);
+        }
+        let existing_is_sub = existing_opcode.is_some_and(is_subtraction);
+        let new_is_sub = opcode_of(cx, new).is_some_and(is_subtraction);
+        let first = cx.operand(cx.operation(existing).operands()[0]).value;
+        let swapped = first != cx.operand(cx.operation(new).operands()[0]).value;
+        if existing_is_sub && new_is_sub {
+            if swapped {
+                return None;
+            }
+            replace_operation_with(cx, new, existing);
+            return Some(existing);
+        }
+        // The survivor is the subtraction if there is one; the other operation only contributes
+        // flags.
+        let (survivor, dropped) = if new_is_sub {
+            if cx.operation(new).block != cx.operation(existing).block {
+                return None;
+            }
+            (new, existing)
+        } else {
+            (existing, new)
+        };
+        let flags = Self::flags(cx, dropped);
+        if swapped {
+            if !can_invert_ccode_uses(cx, flags) {
+                return None;
+            }
+            invert_ccode_uses(cx, flags);
+        }
+        let survivor_flags = Self::flags(cx, survivor);
+        cx.replace_uses_with(flags, Some(survivor_flags));
+        cx.invalidate_operation(dropped);
+        Some(survivor)
+    }
+}
+
+fn cse_function<P: CsePolicy>(cx: &mut Context, policy: &mut P, tree: &DominatorTree<BlockId>, reconsider: bool) {
+    let mut table: HashMap<String, Vec<OperationId>> = HashMap::new();
+    for &block in &tree.preorder {
+        let roots = cx.block(block).operations().to_vec();
+        for operation in block_rpo(cx, &roots) {
+            // A merge may have removed it after the order was taken.
+            if !cx.operation_exists(operation) || cx.operation(operation).block.is_none() {
+                continue;
+            }
+            let Some(key) = policy.key(cx, operation) else { continue };
+            let mut candidates = table.remove(&key).unwrap_or_default();
+            let mut merged = false;
+            for index in 0..candidates.len() {
+                let existing = candidates[index];
+                let existing_block = cx.operation(existing).block.expect("a placed candidate");
+                if existing_block != block && !tree.dominates(existing_block, block) {
+                    continue;
+                }
+                if let Some(survivor) = policy.merge(cx, existing, operation) {
+                    candidates[index] = survivor;
+                    if reconsider && policy.moved(cx, survivor) {
+                        merge_declined(policy, cx, tree, &mut candidates, index);
+                    }
+                    merged = true;
+                    break;
+                }
+            }
+            if !merged {
+                candidates.push(operation);
+            }
+            table.insert(key, candidates);
+        }
+    }
+}
+
+/// Offer the survivor at `index` of a merge to the other candidates of its class, which the
+/// policy declined to merge before.
+fn merge_declined<P: CsePolicy>(
+    policy: &mut P,
+    cx: &mut Context,
+    tree: &DominatorTree<BlockId>,
+    candidates: &mut Vec<OperationId>,
+    mut index: usize,
+) {
+    let mut position = 0;
+    while position < candidates.len() {
+        let survivor = candidates[index];
+        let other = candidates[position];
+        if position == index {
+            position += 1;
+            continue;
+        }
+        let (first, second) = if position < index { (other, survivor) } else { (survivor, other) };
+        let (first_block, second_block) =
+            (cx.operation(first).block.expect("placed"), cx.operation(second).block.expect("placed"));
+        if first_block != second_block && !tree.dominates(first_block, second_block) {
+            position += 1;
+            continue;
+        }
+        let Some(merged) = policy.merge(cx, first, second) else {
+            position += 1;
+            continue;
+        };
+        let (low, high) = (position.min(index), position.max(index));
+        candidates[low] = merged;
+        candidates.remove(high);
+        index = low;
+    }
+}
+
+// Placement with prices.
+
+struct PlacementCse<'a> {
+    policy: X86Cse,
+    tree: &'a DominatorTree<BlockId>,
+    frequencies: &'a BlockFrequencyInfo<BlockId>,
+    registers: &'a Registers,
+    reconsider: Option<fn(&Context, OperationId) -> bool>,
+    blocks: HashMap<OperationId, Option<BlockId>>,
+    lates: HashMap<OperationId, (BlockId, bool)>,
+    search_budget: i64,
+    survivor_moved: bool,
+}
+
+impl PlacementCse<'_> {
+    fn demands(&self, cx: &Context, operation: OperationId) -> (Vec<BlockId>, bool) {
+        let mut blocks = Vec::new();
+        let mut unspillable = false;
+        for &result in cx.operation(operation).results() {
+            for &use_ in cx.value(result).uses() {
+                if !self.tree.is_reachable(use_block(cx, use_)) {
+                    continue;
+                }
+                let block = match cx.operand(use_).owner {
+                    OperandOwner::Edge(edge) => Some(cx.edge(edge).source),
+                    OperandOwner::Operation(owner) => self.blocks[&owner],
+                };
+                if let Some(block) = block {
+                    blocks.push(block);
+                    unspillable |= is_unspillable(&cx.value(result).ty, self.registers);
+                }
+            }
+        }
+        (blocks, unspillable)
+    }
+
+    fn predict(&mut self, cx: &Context, start: OperationId) -> Option<BlockId> {
+        // Iterative traversal also handles long computation chains.
+        let mut stack = vec![(start, false)];
+        while let Some((operation, ready)) = stack.pop() {
+            if self.blocks.contains_key(&operation) {
+                continue;
+            }
+            let block = cx.operation(operation).block.expect("a placed operation");
+            if !self.tree.is_reachable(block) {
+                self.blocks.insert(operation, None);
+            } else if is_pinned(cx, operation, self.registers) {
+                self.blocks.insert(operation, Some(block));
+            } else if !ready {
+                stack.push((operation, true));
+                stack.extend(using_operations(cx, operation).into_iter().map(|u| (u, false)));
+            } else {
+                let (uses, unspillable) = self.demands(cx, operation);
+                if uses.is_empty() {
+                    self.blocks.insert(operation, None);
+                } else {
+                    let late = common_dominator(&uses, self.tree);
+                    self.lates.insert(operation, (late, unspillable));
+                    self.blocks.insert(operation, Some(sink_below(block, late, unspillable, self.tree, self.frequencies)));
+                }
+            }
+        }
+        self.blocks[&start]
+    }
+
+    fn invalidate(&mut self, cx: &Context, mut operations: Vec<OperationId>) {
+        while let Some(operation) = operations.pop() {
+            if self.blocks.remove(&operation).is_none() {
+                continue;
+            }
+            self.lates.remove(&operation);
+            // A cached movable definition has cached its users too, so reaching an uncached
+            // operation ends this branch of invalidation.
+            if cx.operation_exists(operation) {
+                operations.extend(defining_operations(cx, operation));
+            }
+        }
+    }
+}
+
+impl CsePolicy for PlacementCse<'_> {
+    fn key(&self, cx: &Context, operation: OperationId) -> Option<String> {
+        self.policy.key(cx, operation)
+    }
+
+    fn moved(&mut self, cx: &Context, survivor: OperationId) -> bool {
+        self.survivor_moved && self.reconsider.is_some_and(|f| f(cx, survivor))
+    }
+
+    fn merge(&mut self, cx: &mut Context, existing: OperationId, new: OperationId) -> Option<OperationId> {
+        let first = self.predict(cx, existing);
+        let second = self.predict(cx, new);
+        let separate: f64 = [first, second].iter().flatten().map(|&b| self.frequencies.frequency(b)).sum();
+        let merged_block = if is_pinned(cx, existing, self.registers) || is_pinned(cx, new, self.registers) {
+            cx.operation(existing).block
+        } else {
+            let demands: Vec<(BlockId, bool)> =
+                [existing, new].iter().filter_map(|o| self.lates.get(o).copied()).collect();
+            if demands.is_empty() {
+                None
+            } else {
+                let mut late = demands[0].0;
+                for &(block, _) in &demands[1..] {
+                    late = self.tree.nearest_common_dominator(late, block);
+                }
+                let existing_block = cx.operation(existing).block.expect("placed");
+                Some(sink_below(existing_block, late, demands.iter().any(|d| d.1), self.tree, self.frequencies))
+            }
+        };
+        let merged = merged_block.map_or(0.0, |b| self.frequencies.frequency(b));
+        // Equality is profitable for size. A small relative tolerance avoids rejecting it
+        // because branch probabilities were rounded differently.
+        if merged > separate * 1.0 * (1.0 + 1e-9) {
+            return None;
+        }
+        // Without an allowance for extra execution, the merged computation must not run on
+        // paths where neither of the separate ones would.
+        if let (Some(merged_block), Some(first), Some(second)) = (merged_block, first, second)
+            && !self.tree.dominates(first, merged_block)
+            && !self.tree.dominates(second, merged_block)
+        {
+            let mut budget = self.search_budget;
+            let speculative = speculates(cx, merged_block, (first, second), self.tree, &mut budget);
+            self.search_budget = budget;
+            if speculative {
+                return None;
+            }
+        }
+        // Save definitions before the policy removes either operation's inputs.
+        let mut definitions = defining_operations(cx, existing);
+        definitions.extend(defining_operations(cx, new));
+        let survivor = self.policy.merge(cx, existing, new);
+        if survivor.is_some() {
+            let mut all = vec![existing, new];
+            all.extend(definitions);
+            self.invalidate(cx, all);
+            self.survivor_moved = merged_block.is_some() && merged_block != first;
+        }
+        survivor
+    }
+}
+
+// Sinking.
+
+/// Blocks the exclusivity searches of constant splitting may visit together.
+const SPLIT_SEARCH_BUDGET: i64 = 1_000_000;
+
+/// Whether `operation` computes its results from nothing, which the register allocator
+/// rematerializes wherever it would otherwise spill them.
+fn is_constant(cx: &Context, operation: OperationId) -> bool {
+    cx.operation(operation).operands().is_empty()
+        && !cx.has_trait(operation, &Trait::Keep)
+        && !cx.has_trait(operation, &Trait::Clobbers)
+        && cx
+            .operation(operation)
+            .results()
+            .iter()
+            .all(|&r| cx.value(r).uses().is_empty() || matches!(cx.value(r).ty, Type::Class(_)))
+}
+
+/// A copy of `operation` with `properties`, at the end of `block`.
+fn clone_operation(
+    cx: &mut Context,
+    operation: OperationId,
+    block: BlockId,
+    properties: OperationProperties,
+) -> OperationId {
+    let name = cx.operation(operation).name;
+    let constraints = cx.operation(operation).properties::<OperationProperties>().expect("properties").operand_constraints.clone();
+    let operands: Vec<Option<ValueId>> =
+        cx.operation(operation).operands().iter().map(|&o| cx.operand(o).value).collect();
+    let clone = cx.add_operation(block, name, properties);
+    for (value, constraint) in operands.into_iter().zip(constraints) {
+        add_mi_operand(cx, clone, value, constraint);
+    }
+    for result in cx.operation(operation).results().to_vec() {
+        let ty = cx.value(result).ty.clone();
+        cx.add_result(clone, ty);
+    }
+    move_to(cx, clone, block);
+    clone
+}
+
+type Uses = Vec<(OperandId, BlockId)>;
+
+/// Whether no path from one of `sites`, which `top` dominates, reaches one of them again before
+/// `top` or the function's end.
+fn exclusive(cx: &Context, top: BlockId, sites: &[BlockId], tree: &DominatorTree<BlockId>, budget: &mut i64) -> bool {
+    let targets: HashSet<BlockId> = sites.iter().copied().collect();
+    let mut seen: HashSet<BlockId> = HashSet::new();
+    let mut stack: Vec<BlockId> = sites.to_vec();
+    while let Some(block) = stack.pop() {
+        for successor in cx.successors(block) {
+            if successor == top || !tree.dominates(top, successor) {
+                continue;
+            }
+            if targets.contains(&successor) {
+                return false;
+            }
+            if seen.contains(&successor) {
+                continue;
+            }
+            *budget -= 1;
+            if *budget < 0 {
+                return false;
+            }
+            seen.insert(successor);
+            stack.push(successor);
+        }
+    }
+    true
+}
+
+/// The blocks below `top` to copy a constant with `uses` into, one for each child of `top` in the
+/// dominator tree with uses below it. None where a copy at `top` is better.
+fn split_sites(
+    cx: &Context,
+    top: BlockId,
+    uses: &Uses,
+    tree: &DominatorTree<BlockId>,
+    frequencies: &BlockFrequencyInfo<BlockId>,
+    budget: &mut i64,
+) -> Option<Vec<(BlockId, BlockId, Uses)>> {
+    let children = tree.children(top);
+    let starts: Vec<usize> = children.iter().map(|c| tree.nodes[c].pre).collect();
+    let mut order: Vec<BlockId> = Vec::new();
+    let mut groups: HashMap<BlockId, Uses> = HashMap::new();
+    for &(use_, block) in uses {
+        if block == top {
+            return None;
+        }
+        let position = starts.partition_point(|&s| s <= tree.nodes[&block].pre) - 1;
+        let child = children[position];
+        groups.entry(child).or_insert_with(|| {
+            order.push(child);
+            Vec::new()
+        }).push((use_, block));
+    }
+    if groups.len() < 2 {
+        return None;
+    }
+    let mut sites = Vec::new();
+    for child in order {
+        let child_uses = groups.remove(&child).expect("a group");
+        let blocks: Vec<BlockId> = child_uses.iter().map(|&(_, b)| b).collect();
+        let child_late = common_dominator(&blocks, tree);
+        let site = sink_below(child, child_late, false, tree, frequencies);
+        sites.push((site, child_late, child_uses));
+    }
+    let site_blocks: Vec<BlockId> = sites.iter().map(|s| s.0).collect();
+    exclusive(cx, top, &site_blocks, tree, budget).then_some(sites)
+}
+
+/// Copy a constant into the subtrees below `late`, the common dominator of its uses, where that
+/// does not make it run more often; move it into the first of them and return the copies, or
+/// None to leave it alone.
+fn split_constant(
+    cx: &mut Context,
+    operation: OperationId,
+    late: BlockId,
+    tree: &DominatorTree<BlockId>,
+    frequencies: &BlockFrequencyInfo<BlockId>,
+    budget: &mut i64,
+) -> Option<Vec<OperationId>> {
+    let mut uses: Uses = Vec::new();
+    for &result in cx.operation(operation).results() {
+        for &use_ in cx.value(result).uses() {
+            let block = use_block(cx, use_);
+            if !tree.is_reachable(block) {
+                return None;
+            }
+            uses.push((use_, block));
+        }
+    }
+    let mut finals: Vec<(BlockId, Uses)> = Vec::new();
+    let mut work: Vec<(BlockId, Uses)> = vec![(late, uses)];
+    while let Some((top, top_uses)) = work.pop() {
+        match split_sites(cx, top, &top_uses, tree, frequencies, budget) {
+            None => finals.push((top, top_uses)),
+            Some(split) => {
+                for (site, site_late, site_uses) in split {
+                    if site == site_late {
+                        work.push((site, site_uses));
+                    } else {
+                        finals.push((site, site_uses));
+                    }
+                }
+            }
+        }
+    }
+    if finals.len() == 1 {
+        return None;
+    }
+    let mut properties = Vec::new();
+    for _ in &finals[1..] {
+        properties.push(clone_properties(cx, operation)?);
+    }
+    if cx.operation(operation).block != Some(finals[0].0) {
+        move_to(cx, operation, finals[0].0);
+    }
+    let results = cx.operation(operation).results().to_vec();
+    let mut copies = Vec::new();
+    for ((site, site_uses), properties) in finals[1..].iter().zip(properties) {
+        let clone = clone_operation(cx, operation, *site, properties);
+        copies.push(clone);
+        for &(use_, _) in site_uses {
+            let old = cx.operand(use_).value.expect("a value");
+            let number = results.iter().position(|&r| r == old).expect("a result");
+            let new = cx.operation(clone).results()[number];
+            cx.set_operand(use_, Some(new));
+        }
+    }
+    Some(copies)
+}
+
+/// Move every operation down towards its uses, and out of loops. An operation nothing uses is
+/// removed.
+fn sink(
+    cx: &mut Context,
+    tree: &DominatorTree<BlockId>,
+    frequencies: &BlockFrequencyInfo<BlockId>,
+    registers: &Registers,
+) {
+    let mut visited: HashSet<OperationId> = HashSet::new();
+    let mut split_budget = SPLIT_SEARCH_BUDGET;
+    for &start_block in tree.preorder.iter().rev() {
+        let mut operations = cx.block(start_block).operations().to_vec();
+        operations.reverse();
+        for start in operations {
+            if !visited.insert(start) {
+                continue;
+            }
+            // Users first, since where they end up is what counts.
+            let mut stack: Vec<(OperationId, Vec<OperationId>, usize)> = vec![(start, using_operations(cx, start), 0)];
+            while let Some((operation, users, next)) = stack.last_mut() {
+                if let Some(&user) = users.get(*next) {
+                    *next += 1;
+                    if visited.insert(user) {
+                        let nested = using_operations(cx, user);
+                        stack.push((user, nested, 0));
+                    }
+                    continue;
+                }
+                let operation = *operation;
+                stack.pop();
+                if !cx.operation_exists(operation) {
+                    continue;
+                }
+                let Some(block) = cx.operation(operation).block else { continue };
+                if !tree.is_reachable(block) || is_pinned(cx, operation, registers) {
+                    continue;
+                }
+                if cx.operation(operation).results().iter().all(|&r| cx.value(r).uses().is_empty()) {
+                    cx.invalidate_operation(operation);
+                    continue;
+                }
+                let blocks = use_blocks(cx, operation, tree);
+                if blocks.is_empty() {
+                    continue;
+                }
+                let early = block;
+                let late = common_dominator(&blocks, tree);
+                let unspillable = cx.operation(operation).results().iter().any(|&r| {
+                    !cx.value(r).uses().is_empty() && is_unspillable(&cx.value(r).ty, registers)
+                });
+                let best = sink_below(early, late, unspillable, tree, frequencies);
+                if best == late && !unspillable && is_constant(cx, operation) {
+                    if let Some(copies) = split_constant(cx, operation, late, tree, frequencies, &mut split_budget) {
+                        visited.extend(copies);
+                        continue;
+                    }
+                }
+                if best != early {
+                    move_to(cx, operation, best);
+                }
+            }
+        }
+    }
+}
+
+/// Put what is in `block` as it was before back into the order it had.
+fn restore_order(cx: &mut Context, block: BlockId, original: &[OperationId]) {
+    let operations = cx.block(block).operations().to_vec();
+    let arrived: HashSet<OperationId> = {
+        let before: HashSet<OperationId> = original.iter().copied().collect();
+        operations.iter().copied().filter(|o| !before.contains(o)).collect()
+    };
+    let terminators: Vec<OperationId> =
+        operations.iter().copied().filter(|&o| cx.has_trait(o, &Trait::Terminator)).collect();
+    let stayed: Vec<OperationId> = original
+        .iter()
+        .copied()
+        .filter(|&o| {
+            cx.operation_exists(o) && cx.operation(o).block == Some(block) && !cx.has_trait(o, &Trait::Terminator)
+        })
+        .collect();
+    let mut order = stayed;
+    order.extend(operations.iter().copied().filter(|o| arrived.contains(o)));
+    order.extend(terminators);
+    cx.reorder_operations(block, order);
+}
+
+fn is_sign_extension(cx: &Context, operation: OperationId) -> bool {
+    opcode_of(cx, operation).and_then(register_extension_of).is_some_and(|(_, signed, _)| signed)
+}
+
+/// Put every operation that is free to move into the block that suits it.
+pub fn place_operations(cx: &mut Context, function: &MIFunction) {
+    let registers = [R_EFLAGS];
+    let entry = function.entry(cx).expect("an entry block");
+    let original: Vec<(BlockId, Vec<OperationId>)> =
+        function.blocks(cx).iter().map(|&b| (b, cx.block(b).operations().to_vec())).collect();
+    let tree = compute_dominator_tree(entry, |b| cx.predecessors(b), |b| cx.successors(b));
+    hoist(cx, function, &tree, &registers);
+    let loops = compute_loopinfo(entry, |b| cx.predecessors(b), |b| cx.successors(b));
+    let probabilities = mir_branch_probabilities(cx, function, &loops);
+    let frequencies = compute_block_frequencies(&loops, &probabilities);
+    let mut policy = PlacementCse {
+        policy: X86Cse,
+        tree: &tree,
+        frequencies: &frequencies,
+        registers: &registers,
+        reconsider: Some(is_sign_extension),
+        blocks: HashMap::new(),
+        lates: HashMap::new(),
+        search_budget: SPECULATION_SEARCH_BUDGET,
+        survivor_moved: false,
+    };
+    cse_function(cx, &mut policy, &tree, true);
+    sink(cx, &tree, &frequencies, &registers);
+    for (block, operations) in original {
+        restore_order(cx, block, &operations);
+    }
+}

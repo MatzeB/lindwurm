@@ -20,6 +20,8 @@ pub struct LoopInfo<N> {
     pub root: LoopId,
     pub loops: Vec<Loop<N>>,
     pub node_to_loop: HashMap<N, LoopId>,
+    /// The nodes in the order they were put into `node_to_loop` (Python's dict order).
+    pub order: Vec<N>,
 }
 impl<N: Copy> LoopInfo<N> {
     pub fn header(&self, id: LoopId) -> N {
@@ -109,6 +111,7 @@ pub fn compute_loopinfo<N: Copy + Eq + Hash>(
             members: Vec::new(),
         }],
         node_to_loop: HashMap::new(),
+        order: Vec::new(),
     };
     let mut work = vec![(root, nodes)];
     while let Some((parent, remaining)) = work.pop() {
@@ -117,6 +120,7 @@ pub fn compute_loopinfo<N: Copy + Eq + Hash>(
             if component.len() == 1 && !succs[&header].contains(&header) {
                 info.loops[parent.0].members.push(Member::Node(header));
                 info.node_to_loop.insert(header, parent);
+                info.order.push(header);
             } else {
                 let id = LoopId(info.loops.len());
                 info.loops.push(Loop {
@@ -126,6 +130,7 @@ pub fn compute_loopinfo<N: Copy + Eq + Hash>(
                 });
                 info.loops[parent.0].members.push(Member::Loop(id));
                 info.node_to_loop.insert(header, id);
+                info.order.push(header);
                 component.remove(0);
                 work.push((id, component));
             }

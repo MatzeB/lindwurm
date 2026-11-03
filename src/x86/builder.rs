@@ -192,6 +192,8 @@ pub struct MachineBuilder {
     /// The addresses whose operands come after the extra operands.
     late_addresses: Vec<String>,
     frame_state: Option<Input>,
+    /// A stack address without the frame-state operand (a fold of a load that had one).
+    no_frame_state: bool,
     probabilities: Option<Vec<u32>>,
     extra_operands: Vec<(Type, Input)>,
     extra_results: Vec<(String, Type)>,
@@ -210,6 +212,7 @@ impl MachineBuilder {
             addresses: Vec::new(),
             late_addresses: Vec::new(),
             frame_state: None,
+            no_frame_state: false,
             probabilities: None,
             extra_operands: Vec::new(),
             extra_results: Vec::new(),
@@ -290,6 +293,11 @@ impl MachineBuilder {
         self.probabilities = Some(probabilities);
         self
     }
+    /// Leave out the frame-state operand of a stack address.
+    pub fn without_frame_state(mut self) -> Self {
+        self.no_frame_state = true;
+        self
+    }
     /// The state after frame setup, which an address of a frame slot reads.
     pub fn frame_state(mut self, state: impl Into<Input>) -> Self {
         self.frame_state = Some(state.into());
@@ -326,6 +334,7 @@ impl MachineBuilder {
                     };
                     if address.constant.as_ref().is_some_and(|c| c.relocation == Relocation::StackAddress)
                         && self.frame_state.is_none()
+                        && !self.no_frame_state
                     {
                         return Err("an address of a frame slot needs the frame state".into());
                     }
@@ -371,7 +380,7 @@ impl MachineBuilder {
     }
 
     fn make(self, context: &mut Context) -> Built {
-        let Self { opcode, block, placement, state, registers, values, addresses, late_addresses, frame_state, probabilities, extra_operands, extra_results } = self;
+        let Self { opcode, block, placement, state, registers, values, addresses, late_addresses, frame_state, no_frame_state, probabilities, extra_operands, extra_results } = self;
         let info = opcode.info();
         let layout = info.properties();
         let mut pending = Vec::new();
@@ -440,7 +449,7 @@ impl MachineBuilder {
                     props.index = number;
                 }
             }
-            if given.constant.as_ref().is_some_and(|c| c.relocation == Relocation::StackAddress) {
+            if !no_frame_state && given.constant.as_ref().is_some_and(|c| c.relocation == Relocation::StackAddress) {
                 // Direct stack accesses need the frame set up.
                 add_input(context, op, frame_state.expect("checked"), Type::State, true, &mut pending, &mut empty);
             }

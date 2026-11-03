@@ -323,6 +323,8 @@ pub struct StackObject {
     pub model: StackModel,
     /// The callee-saved register the slot is pushed from (`pushed=$x.rbx`).
     pub pushed: Option<crate::x86::registers::Register>,
+    /// The name the slot gets when the function is first printed (`finalize_frame_names`).
+    pub base_name: Option<String>,
 }
 impl StackObject {
     pub fn new(name: impl Into<String>, size_bytes: u64, alignment: u64) -> Self {
@@ -337,6 +339,7 @@ impl StackObject {
             lifetime_scoped: false,
             model: StackModel::Opaque,
             pushed: None,
+            base_name: None,
         }
     }
 }
@@ -358,6 +361,9 @@ pub struct MIFunction {
     pub properties: BTreeSet<FunctionProperty>,
     pub context_data: BTreeMap<String, DataValue>,
     pub stack_objects: Vec<StackObject>,
+    /// Whether the slots have their final names; those selection made get them when the function
+    /// is first printed.
+    pub slots_named: bool,
     pub frame_size: u64,
     /// The ABI plan `plan_x86_abi` made, which `materialize_x86_abi` carries out.
     pub abi_plan: Option<crate::x86::abi::AbiPlan>,
@@ -375,6 +381,7 @@ impl MIFunction {
             properties: BTreeSet::new(),
             context_data: BTreeMap::new(),
             stack_objects: Vec::new(),
+            slots_named: true,
             frame_size: 0,
             abi_plan: None,
         }
@@ -471,4 +478,166 @@ pub fn new_mi_operation(
         context.move_operation(op, block, index);
     }
     op
+}
+
+/// Branch probabilities of MIR blocks, for block frequencies (Python `mir/branch_probability.py`).
+pub mod branch_probability {
+    use super::{Context, MIFunction};
+    use crate::graph::block_frequency::BranchProbabilityInfo;
+    use crate::graph::branch_probability::{
+        LBH_NONTAKEN_WEIGHT, LBH_TAKEN_WEIGHT, WEIGHT_DEFAULT, WEIGHT_LOWEST_NON_ZERO, WEIGHT_NORETURN,
+        WEIGHT_UNWIND,
+    };
+    use crate::graph::loops::{LoopId, LoopInfo};
+    use crate::ir::BlockId;
+    use std::collections::HashMap;
+
+    const TRIP_COUNT: u64 = LBH_TAKEN_WEIGHT / LBH_NONTAKEN_WEIGHT;
+
+    /// Whether the edge into `target` leaves `source`, the innermost loop of its source block.
+    fn leaves(loops: &LoopInfo<BlockId>, source: LoopId, target: BlockId) -> bool {
+        if loops.loops[source.0].depth == 0 {
+            return false;
+        }
+        let mut current = loops.node_to_loop.get(&target).copied();
+        while let Some(id) = current {
+            if loops.loops[id.0].depth < loops.loops[source.0].depth {
+                break;
+            }
+            if id == source {
+                return false;
+            }
+            current = loops.loops[id.0].parent;
+        }
+        true
+    }
+
+    /// The local part of LLVM's `calcEstimatedHeuristics()` for a block without probabilities.
+    fn estimated_weights(context: &Context, loops: &LoopInfo<BlockId>, block: BlockId, exit: BlockId) -> Vec<u64> {
+        let source = loops.node_to_loop[&block];
+        context
+            .block(block)
+            .outgoing()
+            .iter()
+            .map(|&e| {
+                let target = context.edge(e).dest;
+                let mut weight = if context.block(target).properties.landing_pad {
+                    WEIGHT_UNWIND
+                } else if context.block(target).outgoing().is_empty() && target != exit {
+                    WEIGHT_NORETURN
+                } else {
+                    WEIGHT_DEFAULT
+                };
+                if leaves(loops, source, target) {
+                    weight = WEIGHT_LOWEST_NON_ZERO.max(weight / TRIP_COUNT);
+                }
+                weight
+            })
+            .collect()
+    }
+
+    /// The probabilities of the successor slots of every block in `loops`, which must describe
+    /// the function's current CFG.
+    pub fn mir_branch_probabilities(
+        context: &Context,
+        function: &MIFunction,
+        loops: &LoopInfo<BlockId>,
+    ) -> BranchProbabilityInfo<BlockId> {
+        let mut successors = HashMap::new();
+        let mut probabilities = HashMap::new();
+        let exit = function.exit(context).expect("an exit block");
+        for &block in &loops.order {
+            let outs = context.block(block).outgoing();
+            successors.insert(block, outs.iter().map(|&e| context.edge(e).dest).collect::<Vec<_>>());
+            if outs.len() < 2 {
+                probabilities.insert(block, vec![1.0; outs.len()]);
+                continue;
+            }
+            let numerators: Vec<u64> = context
+                .block(block)
+                .operations()
+                .last()
+                .and_then(|&t| context.operation(t).properties::<super::OperationProperties>())
+                .and_then(|p| p.successor_probabilities.clone())
+                .map(|p| p.into_iter().map(u64::from).collect())
+                .unwrap_or_else(|| estimated_weights(context, loops, block, exit));
+            let floored: Vec<u64> = numerators.iter().map(|&n| n.max(1)).collect();
+            let total: u64 = floored.iter().sum();
+            probabilities.insert(block, floored.iter().map(|&n| n as f64 / total as f64).collect());
+        }
+        BranchProbabilityInfo { order: loops.order.clone(), successors, probabilities }
+    }
+}
+
+/// Give the slots selection made their names: in the order the printer first reaches them, `stack`,
+/// `stack.0`, ... for each base name. A slot nothing refers to is dropped. (Python names a slot
+/// the first time an address referring to it prints.)
+pub fn finalize_frame_names(context: &mut Context, function: &mut MIFunction) {
+    use crate::x86::operands::{AddressTarget, PropValue};
+    if function.slots_named {
+        return;
+    }
+    let blocks = function.blocks(context).to_vec();
+    let mut order: Vec<String> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for &block in &blocks {
+        for &operation in context.block(block).operations() {
+            let Some(properties) = context.operation(operation).properties::<OperationProperties>() else { continue };
+            for value in &properties.machine {
+                let constant = match value {
+                    PropValue::Mem(address) => address.address.as_ref(),
+                    PropValue::Address(constant) => Some(constant),
+                    _ => None,
+                };
+                if let Some(constant) = constant
+                    && let AddressTarget::FrameSlot(name) = &constant.target
+                    && name.starts_with('\u{1}')
+                    && seen.insert(name.clone())
+                {
+                    order.push(name.clone());
+                }
+            }
+        }
+    }
+    let mut objects: std::collections::HashMap<String, StackObject> =
+        std::mem::take(&mut function.stack_objects).into_iter().map(|o| (o.name.clone(), o)).collect();
+    let mut names: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut taken: std::collections::HashSet<String> = objects
+        .values()
+        .filter(|o| !o.name.starts_with('\u{1}'))
+        .map(|o| o.name.clone())
+        .collect();
+    for provisional in &order {
+        let Some(mut object) = objects.remove(provisional) else { continue };
+        let base = object.base_name.take().unwrap_or_else(|| "stack".to_string());
+        let mut name = base.clone();
+        let mut counter = 0;
+        while taken.contains(&name) {
+            name = format!("{base}.{counter}");
+            counter += 1;
+        }
+        taken.insert(name.clone());
+        names.insert(provisional.clone(), name.clone());
+        object.name = name;
+        function.stack_objects.push(object);
+    }
+    for block in blocks {
+        for operation in context.block(block).operations().to_vec() {
+            let Some(properties) = context.properties_mut::<OperationProperties>(operation) else { continue };
+            for value in &mut properties.machine {
+                let constant = match value {
+                    PropValue::Mem(address) => address.address.as_mut(),
+                    PropValue::Address(constant) => Some(constant),
+                    _ => None,
+                };
+                if let Some(constant) = constant
+                    && let AddressTarget::FrameSlot(name) = &mut constant.target
+                    && let Some(final_name) = names.get(name)
+                {
+                    *name = final_name.clone();
+                }
+            }
+        }
+    }
+    function.slots_named = true;
 }

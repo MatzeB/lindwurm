@@ -622,71 +622,22 @@ impl Selector<'_> {
         matchers::int_constant(self.cx, value).map(|c| c.to_i128().unwrap_or(0))
     }
 
-    // Naming the frame slots.
+    // The frame slots.
 
-    /// Name the slots in the order the printer first reaches them, enter them in the function,
-    /// and replace the provisional names in the addresses. A slot nothing refers to is dropped.
-    pub(super) fn name_frame_slots(&mut self) {
-        let mut order: Vec<usize> = Vec::new();
-        let mut used = std::collections::BTreeSet::new();
-        let blocks = self.function.blocks(self.cx).to_vec();
-        for block in &blocks {
-            for &operation in self.cx.block(*block).operations() {
-                let Some(properties) = self.cx.operation(operation).properties::<OperationProperties>() else {
-                    continue;
-                };
-                for value in &properties.machine {
-                    let constant = match value {
-                        PropValue::Mem(address) => address.address.as_ref(),
-                        PropValue::Address(constant) => Some(constant),
-                        _ => None,
-                    };
-                    if let Some(ConstantAddress { target: AddressTarget::FrameSlot(name), .. }) = constant
-                        && let Some(index) = name.strip_prefix('\u{1}').and_then(|n| n.parse::<usize>().ok())
-                        && used.insert(index)
-                    {
-                        order.push(index);
-                    }
-                }
-            }
-        }
-        let mut names: std::collections::HashMap<String, String> = std::collections::HashMap::new();
-        let mut taken: std::collections::HashSet<String> = std::collections::HashSet::new();
-        for &index in &order {
-            let slot = &self.slots[index];
-            let mut name = slot.base_name.clone();
-            let mut counter = 0;
-            while taken.contains(&name) {
-                name = format!("{}.{counter}", slot.base_name);
-                counter += 1;
-            }
-            taken.insert(name.clone());
-            names.insert(provisional(index), name.clone());
-            let mut object = crate::mir::StackObject::new(name, slot.size, slot.alignment);
+    /// Enter the slots in the function under their provisional names, which the addresses use:
+    /// the names are made when the function is first printed, in the order the printer first
+    /// reaches the slots (`mir::finalize_frame_names`).
+    pub(super) fn register_frame_slots(&mut self) {
+        for (index, slot) in self.slots.iter().enumerate() {
+            let mut object = crate::mir::StackObject::new(provisional(index), slot.size, slot.alignment);
+            object.base_name = Some(slot.base_name.clone());
             object.does_not_escape = slot.does_not_escape;
             object.lifetime_scoped = slot.lifetime_scoped;
             object.incoming_offset = slot.incoming_offset;
             object.outgoing_offset = slot.outgoing_offset;
             self.function.stack_objects.push(object);
         }
-        for block in blocks {
-            let operations = self.cx.block(block).operations().to_vec();
-            for operation in operations {
-                let Some(properties) = self.cx.properties_mut::<OperationProperties>(operation) else { continue };
-                for value in &mut properties.machine {
-                    let constant = match value {
-                        PropValue::Mem(address) => address.address.as_mut(),
-                        PropValue::Address(constant) => Some(constant),
-                        _ => None,
-                    };
-                    if let Some(ConstantAddress { target: AddressTarget::FrameSlot(name), .. }) = constant
-                        && let Some(final_name) = names.get(name)
-                    {
-                        *name = final_name.clone();
-                    }
-                }
-            }
-        }
+        self.function.slots_named = false;
     }
 }
 

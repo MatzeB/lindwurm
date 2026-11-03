@@ -12,7 +12,7 @@ fn passes_resolve_by_qualified_name_or_unique_leaf() {
         driver::resolve_stage("x86.strength_reduction.x86_strength_reduce").unwrap(),
         "x86.strength_reduction.x86_strength_reduce"
     );
-    let error = driver::resolve_stage("x86_place_operations").unwrap_err();
+    let error = driver::resolve_stage("x86_convert_cmovs").unwrap_err();
     assert!(error.to_string().contains("not ported"), "{error}");
 }
 
