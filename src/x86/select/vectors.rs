@@ -384,6 +384,305 @@ impl Selector<'_> {
         if negate { self.vector_not(block, mask) } else { Ok(mask) }
     }
 
+    /// The constant lane index of an `extract_element` or `insert_element`, none when it is out
+    /// of range.
+    fn lane_index(&self, operation: OperationId) -> Result<Option<u64>> {
+        let operands = self.cx.operation(operation).operands();
+        let index = matchers::operand_value(self.cx, *operands.last().ok_or("no lane index")?);
+        let constant = matchers::int_constant(self.cx, index).ok_or("X86 vector lane indices must be constant")?;
+        let bits = matchers::integer_bits(self.cx, index);
+        let wrapped = num_integer::Integer::mod_floor(constant, &(num_bigint::BigInt::from(1) << bits));
+        let vector = matchers::data_inputs(self.cx, operation)[0];
+        let (count, _) = vector_shape(&matchers::value_type(self.cx, vector)).ok_or("not a vector")?;
+        let number = num_traits::ToPrimitive::to_u64(&wrapped).ok_or("a lane index")?;
+        Ok((number < count).then_some(number))
+    }
+
+    /// A 128-bit half of a 256-bit value.
+    fn extract_half(&mut self, block: crate::ir::BlockId, value: ValueId, upper: bool) -> Result<ValueId> {
+        self.vector_unary(block, VEXTRACTI128rri, "src1", value, Some(i128::from(upper)))
+    }
+
+    /// Whether all constant lanes above lane zero are zero or unspecified.
+    fn zero_other_lanes(&self, source: ValueId) -> bool {
+        if matchers::is_zeroinitializer(self.cx, source) {
+            return true;
+        }
+        if !matchers::matches(self.cx, source, &[GenericOp::Constant]) {
+            return false;
+        }
+        matchers::int_lanes(self.cx, source).is_some_and(|lanes| {
+            lanes[1..].iter().all(|l| !matches!(l, matchers::IntLane::Value(v) if *v != 0))
+        })
+    }
+
+    /// A store of qword lane 1 of a 128-bit half that only the store reads, as `movhps` of that
+    /// half (`vextracti128 $1` first for the upper half of a YMM register): no shift down before
+    /// a `movsd`. None for other stores.
+    pub(super) fn select_lane_store(
+        &mut self,
+        store: OperationId,
+        value: ValueId,
+        pointer: ValueId,
+    ) -> Result<Option<Selected>> {
+        if self.cx.value(value).uses().len() != 1 || !matchers::matches(self.cx, value, &[GenericOp::ExtractElement]) {
+            return Ok(None);
+        }
+        let extract = matchers::defining_op(self.cx, value).ok_or("an extract without its operation")?;
+        let source = matchers::data_inputs(self.cx, extract)[0];
+        let ty = matchers::value_type(self.cx, source);
+        let index = self.lane_index(extract)?;
+        let Some((_, element)) = vector_shape(&ty) else { return Ok(None) };
+        let Ok(width) = element_bits(element) else { return Ok(None) };
+        let bits = vector_bits(&ty).unwrap_or(0);
+        let Some(index) = index.filter(|i| i % 2 == 1) else { return Ok(None) };
+        if width != 64 || !matches!(bits, 128 | 256) {
+            return Ok(None);
+        }
+        let block = self.parent(store);
+        let half = if bits == 256 { self.extract_half(block, source, index >= 2)? } else { source };
+        let address = self.match_address(pointer, 64, false, true)?;
+        let state = self.state_input(store);
+        let input = self.vector_input(half);
+        let builder = MachineBuilder::new(MOVHPSmr, block).state(Input::Later(state)).reg("src", input);
+        let builder = self.with_address(builder, "dst", &address, false)?;
+        let built = self.build(builder)?;
+        Ok(Some(Selected::Value(built.state().expect("a store's state"))))
+    }
+
+    fn vector_extract(&mut self, instruction: OperationId) -> Result<Selected> {
+        let source = matchers::data_inputs(self.cx, instruction)[0];
+        let ty = matchers::value_type(self.cx, source);
+        let (count, _) = vector_shape(&ty).ok_or("not a vector")?;
+        let index = self.lane_index(instruction)?;
+        let block = self.parent(instruction);
+        if vector_bits(&ty)? == 256 {
+            // From the 128-bit half that holds the lane (vextracti128).
+            let lanes = count / 2;
+            let upper = index.is_some_and(|i| i >= lanes);
+            let half = self.extract_half(block, source, upper)?;
+            let outer = self.ymm;
+            self.ymm = false;
+            let result = self.extract_lane(block, half, &ty, count / 2, index.map(|i| i % lanes));
+            self.ymm = outer;
+            return result;
+        }
+        self.extract_lane(block, source, &ty, count, index)
+    }
+
+    fn extract_lane(
+        &mut self,
+        block: crate::ir::BlockId,
+        source: ValueId,
+        ty: &LlvmType,
+        _lanes: u64,
+        index: Option<u64>,
+    ) -> Result<Selected> {
+        let (_, element) = vector_shape(ty).ok_or("not a vector")?;
+        let width = element_bits(element)?;
+        let floating = matches!(element, LlvmType::Float | LlvmType::Double);
+        if let Some(index) = index.filter(|&i| i > 0 && !floating) {
+            // pextrw (SSE2) and pextrb/d/q (SSE4.1) take the lane directly.
+            let sse41 = self.policy.features.contains(FeatureSSE41);
+            let opcode = match (width, sse41) {
+                (16, _) => Some(PEXTRWrri),
+                (8, true) => Some(PEXTRBrri),
+                (32, true) => Some(PEXTRDrri),
+                (64, true) => Some(PEXTRQrri),
+                _ => None,
+            };
+            if let Some(opcode) = opcode {
+                let input = self.vector_input(source);
+                let built = self.build(MachineBuilder::new(opcode, block).reg("src1", input).imm("src2", i128::from(index)))?;
+                return Ok(Selected::Value(built.result("dst")));
+            }
+        }
+        let value = match index {
+            None => self.bits128(0)?,
+            Some(index) => self.shift_bytes(block, source, index as u32 * width / 8, false)?,
+        };
+        if floating {
+            return Ok(self.selected_or_forward(value));
+        }
+        let opcode = if width == 64 { MOVPQIto64rr } else { MOVPDI2DIrr };
+        let input = self.vector_input(value);
+        Ok(Selected::Value(self.build(MachineBuilder::new(opcode, block).reg("src", input))?.result("dst")))
+    }
+
+    /// The whole register shifted by `count` bytes.
+    fn shift_bytes(&mut self, block: crate::ir::BlockId, value: ValueId, count: u32, left: bool) -> Result<ValueId> {
+        if count == 0 {
+            return Ok(value);
+        }
+        self.vector_unary(block, if left { PSLLDQri } else { PSRLDQri }, "src1", value, Some(i128::from(count)))
+    }
+
+    fn register_move(&mut self, block: crate::ir::BlockId, opcode: Opcode, value: ValueId) -> Result<ValueId> {
+        let input = self.vector_input(value);
+        Ok(self.build(MachineBuilder::new(opcode, block).reg("src", input))?.result("dst"))
+    }
+
+    fn vector_insert(&mut self, instruction: OperationId) -> Result<Selected> {
+        let inputs = matchers::data_inputs(self.cx, instruction);
+        let (source, scalar) = (inputs[0], inputs[1]);
+        let result = matchers::result_value(self.cx, instruction);
+        let ty = matchers::value_type(self.cx, result);
+        let index = self.lane_index(instruction)?;
+        let block = self.parent(instruction);
+        let (_, element) = vector_shape(&ty).ok_or("not a vector")?;
+        if vector_bits(&ty)? == 256 {
+            return match index {
+                None => Ok(Selected::Value(self.constant_bits(0, 0, 256)?)),
+                Some(_) => Err("inserts into 256-bit vectors are not selected yet".into()),
+            };
+        }
+        let Some(index) = index else { return Ok(Selected::Value(self.bits128(0)?)) };
+        if *element == LlvmType::Integer(8) && !self.policy.features.contains(FeatureSSE41) {
+            let chained = matchers::defining_op(self.cx, source)
+                .is_some_and(|d| GenericOp::from_id(self.cx.opcode(d)) == Some(GenericOp::InsertElement));
+            if chained {
+                return Err("byte inserts in pairs are not selected yet".into());
+            }
+        }
+        self.insert_lane(block, source, scalar, &ty, index).map(|v| self.selected_or_forward(v))
+    }
+
+    fn insert_lane(
+        &mut self,
+        block: crate::ir::BlockId,
+        source: ValueId,
+        scalar: ValueId,
+        ty: &LlvmType,
+        index: u64,
+    ) -> Result<ValueId> {
+        if let Some(folded) = self.insert_memory_lane(block, source, scalar, ty, index, false)? {
+            return Ok(folded);
+        }
+        let (_, element) = vector_shape(ty).ok_or("not a vector")?;
+        let width = element_bits(element)?;
+        let integer = matches!(element, LlvmType::Integer(_) | LlvmType::Pointer { .. });
+        let sse41 = self.policy.features.contains(FeatureSSE41);
+        let undefined = matchers::is_undef_or_poison(self.cx, source);
+        if index == 0 && integer && (width >= 32 || !(width == 16 || sse41)) && self.zero_other_lanes(source) {
+            // MOVD/MOVQ clear the remaining lanes without retaining a zero vector. A narrow byte
+            // needs clearing first where PINSRB is unavailable.
+            let value = if width < 32 { self.extended(block, scalar, width, 32, false)? } else { scalar };
+            let opcode = if width == 64 { MOV64toPQIrr } else { MOVDI2PDIrr };
+            return self.register_move(block, opcode, value);
+        }
+        if !undefined && integer && (width == 16 || sse41) {
+            // pinsrw (SSE2) and pinsrb/d/q (SSE4.1) put a register in a lane.
+            let opcode = match width {
+                8 => PINSRBrri,
+                16 => PINSRWrri,
+                32 => PINSRDrri,
+                _ => PINSRQrri,
+            };
+            let (a, b) = (self.vector_input(source), self.vector_input(scalar));
+            let built = self.build(
+                MachineBuilder::new(opcode, block).reg("src1", a).reg("src2", b).imm("src3", i128::from(index)),
+            )?;
+            return Ok(built.result("dst"));
+        }
+        if !undefined && *element == LlvmType::Float && sse41 {
+            // insertps: lane 0 of the scalar's register into lane `index`.
+            let (a, b) = (self.vector_input(source), self.vector_input(scalar));
+            let built = self.build(
+                MachineBuilder::new(INSERTPSrri, block).reg("src1", a).reg("src2", b).imm("src3", i128::from(index << 4)),
+            )?;
+            return Ok(built.result("dst"));
+        }
+        let mut value = scalar;
+        if integer {
+            let opcode = if width == 64 { MOV64toPQIrr } else { MOVDI2PDIrr };
+            value = self.register_move(block, opcode, scalar)?;
+        }
+        if undefined {
+            // Every other lane is undefined, so the scalar's register serves as it is, moved up
+            // to its lane: no zeros or mask to blend in.
+            if index == 0 {
+                return Ok(value);
+            }
+            if width == 64 {
+                return self.vector_binary_imm(block, SHUFPDrri, value, value, 0);
+            }
+            return self.shift_bytes(block, value, index as u32 * width / 8, true);
+        }
+        if width == 64 {
+            // Each source contributes one qword; the other scalar bits do not matter.
+            let (first, second) = if index == 0 { (value, source) } else { (source, value) };
+            return self.vector_binary_imm(block, SHUFPDrri, first, second, if index == 0 { 2 } else { 0 });
+        }
+        let mask = (1u128 << width) - 1;
+        let mask_value = self.bits128(mask)?;
+        let low = self.vector_binary(block, ANDPSrr, value, mask_value)?;
+        let inserted = self.shift_bytes(block, low, index as u32 * width / 8, true)?;
+        let keep = self.bits128(u128::MAX ^ (mask << (index as u32 * width)))?;
+        let kept = self.vector_binary(block, ANDPSrr, source, keep)?;
+        self.vector_binary(block, ORPSrr, kept, inserted)
+    }
+
+    /// Read exactly one scalar lane into an XMM vector without a GPR copy; with `undefined`, into
+    /// one whose other lanes nothing reads.
+    fn insert_memory_lane(
+        &mut self,
+        block: crate::ir::BlockId,
+        source: ValueId,
+        scalar: ValueId,
+        ty: &LlvmType,
+        index: u64,
+        undefined: bool,
+    ) -> Result<Option<ValueId>> {
+        let (_, element) = vector_shape(ty).ok_or("not a vector")?;
+        let width = element_bits(element)?;
+        let integer = matches!(element, LlvmType::Integer(_) | LlvmType::Pointer { .. });
+        let undefined = undefined
+            || matchers::is_undef_or_poison(self.cx, source)
+            || (index == 0 && integer && matches!(width, 32 | 64) && self.zero_other_lanes(source));
+        let sse41 = self.policy.features.contains(FeatureSSE41);
+        let mut immediate = None;
+        let opcode = if !undefined && width == 64 {
+            if index > 0 { MOVHPDrm } else { MOVLPDrm }
+        } else if !undefined && integer && (width == 16 || sse41) {
+            immediate = Some(index as i128);
+            match width {
+                8 => PINSRBrmi,
+                16 => PINSRWrmi,
+                32 => PINSRDrmi,
+                _ => PINSRQrmi,
+            }
+        } else if !undefined && *element == LlvmType::Float && sse41 {
+            immediate = Some((index << 4) as i128);
+            INSERTPSrmi
+        } else if undefined && integer && matches!(width, 32 | 64) {
+            if width == 32 { MOVDI2PDIrm } else { MOV64toPQIrm }
+        } else {
+            return Ok(None);
+        };
+        let Some((load, address)) = self.match_load_address_operand(scalar, &Fold::default())? else {
+            return Ok(None);
+        };
+        let state = self.state_input(load);
+        let mut builder = MachineBuilder::new(opcode, block).state(Input::Later(state));
+        if !undefined {
+            builder = builder.reg("src1", self.vector_input(source));
+        }
+        if let Some(immediate) = immediate {
+            builder = builder.imm("src3", immediate);
+        }
+        let builder = self.with_address(builder, if undefined { "src" } else { "src2" }, &address, false)?;
+        let built = self.build(builder)?;
+        self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+        let result = built.result("dst");
+        if !undefined || index == 0 {
+            return Ok(Some(result));
+        }
+        if width == 64 {
+            return Ok(Some(self.vector_binary_imm(block, SHUFPDrri, result, result, 0)?));
+        }
+        Ok(Some(self.shift_bytes(block, result, index as u32 * width / 8, true)?))
+    }
+
     /// A shift of byte lanes, which SSE2 lacks, as LLVM does it: a shift of words with the bits
     /// that crossed into a byte masked off; an arithmetic one shifts logically and moves the sign
     /// down with `(x ^ m) - m`, m the shifted sign bit.
@@ -1012,13 +1311,14 @@ impl Selector<'_> {
             }
         }
         if op == Some(GenericOp::ExtractElement) {
-            return Err("extract_element is not selected yet".into());
+            return self.vector_extract(operation).map(Some);
         }
         if vector_shape(&result_type).is_none() {
             return Ok(None);
         }
         vector_bits(&result_type)?;
         match op {
+            Some(GenericOp::InsertElement) => self.vector_insert(operation).map(Some),
             Some(GenericOp::Freeze) => {
                 // Undef lanes are materialized as zero, so forwarding is stable.
                 let source = matchers::operand_value(self.cx, self.cx.operation(operation).operands()[0]);

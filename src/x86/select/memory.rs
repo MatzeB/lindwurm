@@ -437,6 +437,11 @@ impl Selector<'_> {
         let operands = self.cx.operation(store).operands().to_vec();
         let stored = matchers::operand_value(self.cx, operands[0]);
         let pointer = matchers::operand_value(self.cx, operands[1]);
+        if !props.volatile
+            && let Some(lane) = self.select_lane_store(store, stored, pointer)?
+        {
+            return Ok(lane);
+        }
         let source_type = matchers::value_type(self.cx, stored);
         let found = self.match_address(pointer, 64, false, true)?;
         let floating = matches!(source_type, LlvmType::Float | LlvmType::Double);
@@ -447,13 +452,6 @@ impl Selector<'_> {
         if vector {
             if props.ordering.is_some() {
                 return Err("Atomic floating-point/vector stores are not implemented".into());
-            }
-            let value = self.cx.value(stored);
-            if !props.volatile
-                && value.uses().len() == 1
-                && matchers::matches(self.cx, stored, &[GenericOp::ExtractElement])
-            {
-                return Err("lane stores are not selected yet".into());
             }
         }
         let bits = match &source_type {
