@@ -93,8 +93,7 @@ impl Selector<'_> {
         let convention = match planned {
             Some(convention) => convention,
             None => {
-                if view.tail_kind == crate::mir::generic::TailCallKind::Musttail
-                    || view.argument_attributes.iter().map(|v| v.as_slice()).chain(std::iter::once(view.return_attributes)).any(|names| {
+                if view.argument_attributes.iter().map(|v| v.as_slice()).chain(std::iter::once(view.return_attributes)).any(|names| {
                         names.iter().any(|a| {
                             let text = format!("{a:?}");
                             ["inalloca", "preallocated", "byref", "inreg", "nest", "returned"]

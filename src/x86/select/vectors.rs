@@ -2604,6 +2604,11 @@ impl Selector<'_> {
                 GenericOp::Add | GenericOp::Sub | GenericOp::Mul | GenericOp::And | GenericOp::Or | GenericOp::Xor | GenericOp::Fadd
                 | GenericOp::Fsub | GenericOp::Fmul | GenericOp::Fdiv,
             ) => self.vector_arithmetic(operation, op.expect("an operation"), &result_type).map(Some),
+            Some(GenericOp::Ptrtoint | GenericOp::Inttoptr) => {
+                // Vector legalization keeps only casts between qword lanes, which are bitcasts.
+                let source = matchers::operand_value(self.cx, self.cx.operation(operation).operands()[0]);
+                Ok(Some(Selected::Forward(source)))
+            }
             Some(other) => Err(format!("the vector rule for g.{} is not selected yet", other.spelling())),
             None => Err("a vector operation outside the generic dialect".into()),
         }
