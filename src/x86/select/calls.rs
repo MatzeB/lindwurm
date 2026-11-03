@@ -106,17 +106,18 @@ impl Selector<'_> {
                 }
                 let types: Vec<LlvmType> =
                     call_arguments.iter().map(|&a| matchers::value_type(self.cx, a)).collect();
-                let byval = match matchers::direct_callee(self.cx, call) {
+                let (byval, declared_sret) = match matchers::direct_callee(self.cx, call) {
                     Some(name) => super::memory_arguments::declared_memory_arguments(
                         self.data,
                         &self.layout,
                         name,
                         types.len(),
                     )
-                    .map(|(byval, _)| byval)
                     .unwrap_or_default(),
-                    None => Vec::new(),
+                    None => (Vec::new(), None),
                 };
+                let call_sret = declared_sret.is_some()
+                    || view.argument_attributes.iter().any(|a| format!("{a:?}").contains("sret"));
                 if byval.iter().all(Option::is_none)
                     && view.argument_attributes.iter().any(|a| format!("{a:?}").contains("byval"))
                 {
@@ -127,7 +128,8 @@ impl Selector<'_> {
                     &types,
                     if self.policy.features.contains(crate::x86::features::FeatureAVX) { 256 } else { 128 },
                     &byval,
-                    false,
+                    // What a tail call forwarding our sret pointer returns in RAX.
+                    tail && call_sret,
                 )
                     .map_err(|reason| format!("this call's calling convention is not planned yet [{reason}]"))?
             }
@@ -295,9 +297,11 @@ impl Selector<'_> {
             }
         } else if let Some(name) = convention.return_values.first() {
             let register = Register::by_text_name(name).ok_or_else(|| format!("unknown register {name}"))?;
-            let source_result = matchers::result_value(self.cx, call);
-            let constraint = match &self.cx.value(source_result).ty {
-                Type::Fixed(_, c) => Register::by_text_name(&c.register)
+            // A void call has none: the sret pointer a tail call forwards comes back in RAX.
+            let source_result =
+                self.cx.operation(call).results().iter().copied().find(|&r| self.cx.value(r).ty != Type::State);
+            let constraint = match source_result.map(|r| self.cx.value(r).ty.clone()) {
+                Some(Type::Fixed(_, c)) => Register::by_text_name(&c.register)
                     .map(|r| Type::Register(FixedRegister { register: r, subregister: None }))
                     .unwrap_or(Type::Register(FixedRegister { register, subregister: None })),
                 _ => Type::Register(FixedRegister { register, subregister: None }),
@@ -348,6 +352,8 @@ impl Selector<'_> {
             let returned = built.result("return");
             self.map_value(matchers::result_value(self.cx, call), returned);
             value = Some(returned);
+        } else if !convention.return_values.is_empty() {
+            value = Some(built.result("return"));
         }
         Ok((state, value))
     }

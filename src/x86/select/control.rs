@@ -1,6 +1,7 @@
 //! Branches and returns (Python's `_isel_br` and `_isel_return`).
 use super::{Result, Selected, Selector};
-use crate::ir::{OperandOwner, OperationId};
+use crate::ir::{OperandOwner, OperationId, ValueId};
+use crate::x86::abi::Location;
 use crate::isel::rewrite::matchers;
 use crate::mir::{GenericOp, GenericProps, LlvmType, Type, add_mi_operand};
 use crate::x86::builder::{Input, MachineBuilder};
@@ -125,8 +126,19 @@ impl Selector<'_> {
             // An ABI restoration edge, not a branch to emitted code: its operands make the
             // callee-save restoration visible to allocation and the verifier.
             let edge = self.cx.add_successor(block, self.exit, &[state]);
-            if let Some(value) = value {
-                self.cx.add_operand(OperandOwner::Edge(edge), Some(value));
+            let call_result = self.cx.operation(call).results().iter().copied().find(|&r| self.cx.value(r).ty != Type::State);
+            let returned: Vec<ValueId> = match call_result
+                .map(|r| matchers::value_type(self.cx, r))
+                .and_then(|ty| crate::x86::abi::abi_parts(&ty).map(|members| members.len()))
+            {
+                Some(count) => {
+                    let parts = self.aggregate_parts.get(&call_result.expect("a result")).ok_or("a call without its parts")?;
+                    parts[..count].to_vec()
+                }
+                None => value.into_iter().collect(),
+            };
+            for result in returned {
+                self.cx.add_operand(OperandOwner::Edge(edge), Some(result));
             }
             self.add_callee_save_return_operands(edge);
             return Ok(Selected::Nothing);
@@ -212,6 +224,9 @@ impl Selector<'_> {
     /// the last stateful instruction is a direct call whose result, if any, is returned
     /// unchanged in the same register.
     fn match_tail_call(&mut self, ret: OperationId) -> Result<Option<OperationId>> {
+        if self.convention.return_pointer {
+            return Ok(None);
+        }
         let Some(Some(call)) = self.previous_effect.get(&ret).copied() else { return Ok(None) };
         if self.cx.opcode(call) != GenericOp::Call.id() {
             return Ok(None);
@@ -275,6 +290,33 @@ impl Selector<'_> {
         let target = matchers::operand_value(self.cx, self.cx.operation(call).operands()[0]);
         if matchers::global_symbol(self.cx, target).is_none() {
             return Ok(None);
+        }
+        // Memory arguments, by value or in place, need their own frame area.
+        let own_memory = self.convention.argument_locations.iter().any(|l| matches!(l, Location::Block { .. }));
+        let memory_attribute = |names: &[crate::mir::DataValue]| {
+            names.iter().any(|a| {
+                let text = format!("{a:?}");
+                ["byval", "inalloca", "preallocated"].iter().any(|bad| text.contains(bad))
+            })
+        };
+        let declared_byval = matchers::direct_callee(self.cx, call)
+            .and_then(|name| {
+                super::memory_arguments::declared_memory_arguments(self.data, &self.layout, name, arguments.len()).ok()
+            })
+            .is_some_and(|(byval, _)| byval.iter().any(Option::is_some));
+        if own_memory || declared_byval || view.argument_attributes.iter().any(|a| memory_attribute(a)) {
+            return Ok(None);
+        }
+        // An sret call may be a tail call where it passes our own sret pointer.
+        let call_sret = matchers::direct_callee(self.cx, call)
+            .and_then(|name| super::memory_arguments::declared_memory_arguments(self.data, &self.layout, name, arguments.len()).ok())
+            .and_then(|(_, sret)| sret);
+        if self.sret_index.is_some() || call_sret.is_some() {
+            let entry = self.source.entry(self.cx).expect("an entry block");
+            let own = self.sret_index.map(|index| self.cx.block(entry).arguments()[1 + index]);
+            if own.is_none() || call_sret.is_none() || Some(arguments[call_sret.expect("an sret")]) != own {
+                return Ok(None);
+            }
         }
         // A function with an alloca declines: its storage must outlive the callee.
         let has_alloca = self.source.blocks(self.cx).iter().any(|&b| {
