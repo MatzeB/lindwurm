@@ -84,7 +84,7 @@ function; the unsupported messages by count are the work list). Per-function res
 | 2/4 start: address matcher (`address.rs`), frame slots, allocas, globals/GOT, scalar loads and stores, discarded intrinsics (`memory.rs`) | partly | 156 |
 | 3 start: add, sub, neg, LEA, load folding (`fold.rs`, `arithmetic.rs`), read-modify-write (`rmw.rs`) | partly | 193 |
 | 5 start: icmp flags and conditions, two-way branches, setcc, returned condition bytes (`compare.rs`, `control.rs`) | partly | 420 |
-| 3: zext, sext, trunc and extension facts (`extension.rs`); and, or, xor (`bitwise.rs`) | partly | 586 |
+| 3: zext, sext, trunc and extension facts (`extension.rs`); and, or, xor (`bitwise.rs`); shifts (`shifts.rs`) | partly | 757 |
 
 ### Where the port stands (2026-11-02)
 
@@ -106,3 +106,10 @@ the `_value_icmp`/`_isel_select` rules; needs the loop info `_source_loops`), th
 (`_isel_bitwise`, `_isel_byte_logic`, the BMI patterns), shifts and casts (`_isel_shl`,
 `_isel_zext`, `_isel_sext`, `_isel_trunc`), multiplication and division, vector stores and loads
 (2104 functions wait on them), calls (the largest family after that).
+
+Update (757 exact, 0 differing): the unported paths named in the error messages are the work list;
+at this point the largest are vector and fp80 stores (2121 functions), calls (about 1100 across the
+state and value rules), functions whose calling convention is not planned yet (409: aggregates,
+stack arguments, variadics), division and remainder (about 900: `_value_divrem`, `_state_divrem`,
+`_divide_by_constant`, `x86/isel/divrem.py`), `extract_element` and the other vector rules, builtin
+calls (intrinsics), and `mul`.
