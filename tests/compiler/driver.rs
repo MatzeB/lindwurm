@@ -72,7 +72,7 @@ fn mir_input_is_reprinted_and_selected_by_function() {
     let again = driver::compile("abs.mi", &mir, &Options::default()).unwrap();
     assert_eq!(again, mir);
     let missing = Options {
-        function: Some("other".into()),
+        functions: vec!["other".into()],
         ..Options::default()
     };
     assert!(driver::compile("abs.mi", &mir, &missing).is_err());

@@ -117,3 +117,11 @@ only if it shows. The generator (`scripts/generate_x86_tables.py`) is the only p
   8. Python has the same shape (`list.index` + `list.insert`). Options: scan backwards from the
   last insertion point, remember the position of the anchor, or a linked-list / chunked block.
   Worth profiling again once the whole pipeline runs end to end.
+
+## Assembly tests (`*_asm.mi`) the Rust `cg_test --check` cannot run yet
+
+207 of 216 of Python's `test/x86/**/*_asm.mi` pass. Left: `--object-format=macho` (and the Mach-O
+emit paths it needs checking), `--enable-tlsdesc`, `--no-x86-isel-am-protect`,
+`--no-carry-loop-invariants`, `--regalloc-experiment call-exchange*`, blockaddress in MIR input
+(`indirectbr*`, also a parse error), a `VPABSQZ128rr` operand-name error in `vector_abs_asm.mi`,
+and `inline_asm.mi` (ABI plan missing for MIR input).

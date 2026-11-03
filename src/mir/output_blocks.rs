@@ -377,6 +377,38 @@ pub fn split_output(text: &str) -> Result<Output> {
     Ok(result)
 }
 
+/// The printed output in parts at `marks`, where the driver noted that the output of a function,
+/// or with `None` the module's, starts: for assembly, which does not scan as MIR.
+pub fn split_marked_output(text: &str, marks: &[(Option<String>, usize)]) -> Result<Output> {
+    if !text.is_empty() && !text.ends_with('\n') {
+        return fail("output does not end with a newline");
+    }
+    if text.split('\n').any(|l| l == "```") {
+        return fail("an output line '```' would close its block");
+    }
+    let lines_in = |part: &str| -> Vec<String> {
+        let mut lines: Vec<String> = part.split('\n').map(str::to_string).collect();
+        lines.pop();
+        lines
+    };
+    let mut result = Output::default();
+    if let Some((_, first)) = marks.first() {
+        result.preamble = lines_in(&text[..*first]);
+    }
+    for (index, (name, start)) in marks.iter().enumerate() {
+        let end = marks.get(index + 1).map_or(text.len(), |m| m.1);
+        let lines = lines_in(&text[*start..end]);
+        match name {
+            None => result.postamble.extend(lines),
+            Some(name) => match result.functions.iter_mut().find(|(n, _)| n == name) {
+                Some((_, existing)) => existing.extend(lines),
+                None => result.functions.push((name.clone(), lines)),
+            },
+        }
+    }
+    Ok(result)
+}
+
 /// The fenced comment lines that hold `output`.
 pub fn format_block(kind: &str, output: &[String]) -> Vec<String> {
     let mut lines = vec![format!("// ```{kind}")];

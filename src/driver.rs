@@ -50,18 +50,6 @@ pub const STAGES: [&str; 38] = [
     "x86.evex.x86_use_evex_forms",
     "x86.emit.x86_emit_function",
 ];
-/// Stages of the pipeline that are not ported yet: LLVM input stops in front of the first one
-/// unless a stop is named, and MIR input cannot run them.
-/// Stages in the list that the default pipeline does not run yet (they still have to match Python).
-const UNPORTED: [&str; 0] = [];
-
-/// The stage at which a run without a stop ends: the first one not ported.
-fn default_end() -> usize {
-    STAGES
-        .iter()
-        .position(|s| UNPORTED.contains(s))
-        .unwrap_or(STAGES.len())
-}
 const DEFAULT_TRIPLE: &str = "x86_64-unknown-linux-gnu";
 const DEFAULT_DATA_LAYOUT: &str =
     "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128";
@@ -103,13 +91,13 @@ pub struct Selection {
     /// `--print-analysis`: analyses whose notes are printed with the MIR.
     pub analyses: Vec<String>,
     /// `--asm=body`: leave out the lines that frame a function's assembly.
-    pub asm_body: bool,
+    pub asm_body: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Options {
     /// Only the definition of this function.
-    pub function: Option<String>,
+    pub functions: Vec<String>,
     pub selection: Selection,
 }
 
@@ -188,12 +176,14 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                     selection.analyses.push(analysis.to_string());
                 }
             }
+            // Python's value-flow verifier and its cost report on standard error: no effect on the output.
+            "--check-regalloc" | "--emit" | "--emit-cost" => {}
             "--asm" => {
-                selection.asm_body = match value(&mut iter)?.as_str() {
+                selection.asm_body = Some(match value(&mut iter)?.as_str() {
                     "body" => true,
                     "full" => false,
                     other => return fail(format!("{name}: expected 'body' or 'full', not '{other}'")),
-                };
+                });
             }
             "--scheduler" => {
                 let text = value(&mut iter)?;
@@ -231,6 +221,13 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
 
 /// Compile LLVM IR text through the selected stages and print the result.
 pub fn compile_llvm(text: &str, options: &Options) -> Result<String> {
+    compile_llvm_marked(text, options).map(|(text, _)| text)
+}
+
+/// Where each function's output, and with `None` the module's, starts in assembly.
+pub type OutputMarks = Vec<(Option<String>, usize)>;
+
+fn compile_llvm_marked(text: &str, options: &Options) -> Result<(String, OutputMarks)> {
     let selection = &options.selection;
     if selection.run_pass.is_some() {
         return fail("--run-pass takes MIR input");
@@ -245,7 +242,7 @@ pub fn compile_llvm(text: &str, options: &Options) -> Result<String> {
         .unwrap_or(0);
     let last = index(&selection.stop_before)
         .or_else(|| index(&selection.stop_after).map(|i| i + 1))
-        .unwrap_or_else(default_end);
+        .unwrap_or(STAGES.len());
     if first > 0 {
         return fail("starting in the middle of the pipeline takes MIR input");
     }
@@ -260,21 +257,19 @@ pub fn compile_llvm(text: &str, options: &Options) -> Result<String> {
     ))
     .ctx()?;
     let layout = DataLayout::for_module_with_default(&llvm, llvm_passes::x86_default_data_layout());
-    let targets: Vec<_> = llvm
+    // Functions are numbered in the module, selected or not (the numbers label jump tables).
+    let (targets, numbers): (Vec<_>, Vec<usize>) = llvm
         .functions()
         .filter(|(_, f)| !f.declaration)
-        .filter(|(_, f)| {
-            options
-                .function
-                .as_deref()
-                .is_none_or(|name| llvm.name(f.value).ok().flatten().unwrap_or("") == name)
+        .enumerate()
+        .filter(|(_, (_, f))| {
+            options.functions.is_empty()
+                || options.functions.iter().any(|name| llvm.name(f.value).ok().flatten().unwrap_or("") == name)
         })
-        .map(|(id, _)| id)
-        .collect();
-    if let Some(name) = &options.function
-        && targets.is_empty()
-    {
-        return fail(format!("no definition of @{name}"));
+        .map(|(number, (id, _))| (id, number))
+        .unzip();
+    if !options.functions.is_empty() && targets.is_empty() {
+        return fail(format!("no definition of @{}", options.functions.join(", @")));
     }
     if last >= 1 {
         for &function in &targets {
@@ -298,7 +293,7 @@ pub fn compile_llvm(text: &str, options: &Options) -> Result<String> {
         }
     }
     if last < 2 {
-        return crate::llvm_print::print_module(&llvm).ctx();
+        return crate::llvm_print::print_module(&llvm).ctx().map(|text| (text, Vec::new()));
     }
     let triple = llvm.target_triple().map_or_else(
         || DEFAULT_TRIPLE.to_string(),
@@ -335,7 +330,7 @@ pub fn compile_llvm(text: &str, options: &Options) -> Result<String> {
     module.data = Some(llvm);
     // The data block of a transfer that stops here holds everything the functions reach.
     let extra = roots;
-    write_functions(&mut module, 2..last, extra, &options.selection)
+    write_functions(&mut module, 2..last, extra, &options.selection, false, numbers)
 }
 
 /// Run the MIR passes `stages` on each function in turn, as the driver does: a function is
@@ -345,7 +340,9 @@ fn write_functions(
     stages: impl Iterator<Item = usize> + Clone,
     extra: Vec<crate::llvm_ir::ValueId>,
     selection: &Selection,
-) -> Result<String> {
+    from_mir: bool,
+    numbers: Vec<usize>,
+) -> Result<(String, OutputMarks)> {
     let overrides = &selection.policy;
     let (mut printer, mut out) = mir::FilePrinter::new(module, extra);
     // With LLPARSE_KEEP_GOING a function a stage cannot handle is reported on standard error
@@ -355,7 +352,9 @@ fn write_functions(
     let emit_stage = STAGES.iter().position(|s| *s == "x86.emit.x86_emit_function");
     let emitting = emit_stage.is_some_and(|e| stages.clone().any(|s| s == e));
     let mut writer = crate::x86::emit::AsmWriter::new(module);
-    writer.asm_body = selection.asm_body;
+    // Python writes the bare body for MIR input, the framing lines for LLVM input.
+    writer.asm_body = selection.asm_body.unwrap_or(from_mir);
+    writer.numbers = numbers;
     for index in 0..module.functions.len() {
         if let Err(error) = run_stages(module, stages.clone(), index, overrides) {
             if !keep_going {
@@ -385,9 +384,9 @@ fn write_functions(
     }
     if emitting {
         crate::x86::emit::finish_module(module, &mut writer).map_err(DriverError)?;
-        return Ok(writer.out);
+        return Ok((writer.out, writer.marks));
     }
-    Ok(out)
+    Ok((out, Vec::new()))
 }
 
 /// The notes the requested analyses make about a finished function, each with its short name.
@@ -729,7 +728,6 @@ fn run_stage(
         "x86.isel.vector_legalize.legalize_x86_vectors" => {
             crate::x86::vector_legalize::legalize_x86_vectors(module, function).map_err(DriverError)?;
         }
-        other if UNPORTED.contains(&other) => return fail(format!("{other} is not ported yet")),
         other => return fail(format!("{other} is not a MIR pass")),
     }
     Ok(())
@@ -737,6 +735,10 @@ fn run_stage(
 
 /// Run MIR text through the passes its options select and print it.
 pub fn run_mir(text: &str, options: &Options) -> Result<String> {
+    run_mir_marked(text, options).map(|(text, _)| text)
+}
+
+fn run_mir_marked(text: &str, options: &Options) -> Result<(String, OutputMarks)> {
     let selection = &options.selection;
     let index = |name: &Option<String>| {
         name.as_deref()
@@ -763,10 +765,20 @@ pub fn run_mir(text: &str, options: &Options) -> Result<String> {
     if let Some(error) = module.verify().first() {
         return fail(format!("verification failed: {}", error.message));
     }
-    if let Some(name) = &options.function {
-        module.functions.retain(|f| &f.name == name);
+    let mut numbers: Vec<usize> = (0..module.functions.len()).collect();
+    if !options.functions.is_empty() {
+        let mut position = 0;
+        module.functions.retain(|f| {
+            position += 1;
+            let keep = options.functions.contains(&f.name);
+            if keep {
+                numbers.push(position - 1);
+            }
+            keep
+        });
+        numbers.drain(..position);
         if module.functions.is_empty() {
-            return fail(format!("no definition of @{name}"));
+            return fail(format!("no definition of @{}", options.functions.join(", @")));
         }
     }
     if !module.data_blocks.is_empty() {
@@ -794,15 +806,20 @@ pub fn run_mir(text: &str, options: &Options) -> Result<String> {
             .collect(),
         None => Vec::new(),
     };
-    write_functions(&mut module, stages.into_iter(), extra, &options.selection)
+    write_functions(&mut module, stages.into_iter(), extra, &options.selection, true, numbers)
 }
 
 /// Compile a file of either kind; MIR is recognized by its extension.
 pub fn compile(path: &str, text: &str, options: &Options) -> Result<String> {
+    compile_marked(path, text, options).map(|(text, _)| text)
+}
+
+/// `compile`, and for assembly where the parts of the output start (for `--check`).
+pub fn compile_marked(path: &str, text: &str, options: &Options) -> Result<(String, OutputMarks)> {
     let result = if path.ends_with(".mi") {
-        timing::time("(parse MIR and run)", || run_mir(text, options))
+        timing::time("(parse MIR and run)", || run_mir_marked(text, options))
     } else {
-        compile_llvm(text, options)
+        compile_llvm_marked(text, options)
     };
     if let Some(report) = timing::report() {
         eprint!("{report}");
@@ -834,9 +851,10 @@ pub fn check_output_blocks(
     path: &std::path::Path,
     text: &str,
     actual: &str,
+    marks: &OutputMarks,
     mode: BlockMode,
 ) -> BlockReport {
-    use crate::mir::output_blocks::{check_text, read_test_file, split_output, update_text};
+    use crate::mir::output_blocks::{check_text, read_test_file, split_marked_output, split_output, update_text};
     let shown = path.display().to_string();
     let error_path = {
         let mut name = path.file_name().unwrap_or_default().to_os_string();
@@ -846,7 +864,11 @@ pub fn check_output_blocks(
     let error_shown = error_path.display().to_string();
     let run = || -> std::result::Result<BlockReport, Box<dyn std::error::Error>> {
         let test = read_test_file(text)?;
-        let output = split_output(actual)?;
+        let output = if marks.is_empty() {
+            split_output(actual)?
+        } else {
+            split_marked_output(actual, marks)?
+        };
         let (preamble, postamble) = (mode.preamble, mode.postamble);
         if mode.update {
             let updated = update_text(&test, &output, preamble, postamble)?;

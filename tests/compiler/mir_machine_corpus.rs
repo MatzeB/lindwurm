@@ -19,7 +19,7 @@ fn canonical_x86_corpus_round_trips() {
     files.sort();
     assert!(files.len() > 250, "fixtures missing");
     let mut failures = Vec::new();
-    let mut skipped = 0;
+    let skipped = 0;
     for path in &files {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let text = std::fs::read_to_string(path).unwrap();

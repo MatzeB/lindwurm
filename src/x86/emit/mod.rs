@@ -22,6 +22,10 @@ use crate::x86::policy::X86Policy;
 pub struct AsmWriter {
     pub out: String,
     pub function_number: usize,
+    /// The number of each of the module's functions among all of its definitions.
+    pub numbers: Vec<usize>,
+    /// Where the output of each function, and with `None` the module's, starts in `out`.
+    pub marks: Vec<(Option<String>, usize)>,
     /// The assembly symbols of the module's globals; a function's constant pool adds its own.
     pub global_names: data::GlobalNames,
     /// What the exception tables of the functions so far refer to through indirections.
@@ -70,6 +74,7 @@ fn is_frame_line(line: &str) -> bool {
 
 /// The assembly of function `index` of `module`, once its passes have run (Python `_emit_function`).
 pub fn emit_function(module: &mut Module, index: usize, _policy: &X86Policy, writer: &mut AsmWriter) -> Result<(), String> {
+    writer.function_number = writer.numbers.get(index).copied().unwrap_or(index);
     // MIR-owned pool entries are named and emitted with their function; those the final code
     // still reads: passes after selection remove loads that became dead.
     {
@@ -101,8 +106,8 @@ pub fn emit_function(module: &mut Module, index: usize, _policy: &X86Policy, wri
     if writer.asm_body {
         text = text.split_inclusive('\n').filter(|line| !is_frame_line(line)).collect();
     }
+    writer.marks.push((Some(module.functions[index].name.clone()), writer.out.len()));
     writer.out.push_str(&text);
-    writer.function_number += 1;
     Ok(())
 }
 
@@ -110,6 +115,7 @@ pub fn emit_function(module: &mut Module, index: usize, _policy: &X86Policy, wri
 /// (Python `_emit_module`).
 pub fn finish_module(module: &Module, writer: &mut AsmWriter) -> Result<(), String> {
     let format = format::assembly_format(crate::x86::policy::object_format(&module.target.triple))?;
+    writer.marks.push((None, writer.out.len()));
     if format.eh_stubs {
         let names = &writer.global_names.symbols;
         lsda::write_module_exception_data(

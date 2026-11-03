@@ -20,7 +20,7 @@ fn parse_arguments(
 ) -> Result<Option<Arguments>, String> {
     let mut input = None;
     let mut output = None;
-    let mut function = None;
+    let mut functions: Vec<String> = Vec::new();
     let (mut check, mut update, mut preamble, mut postamble) = (false, false, false, false);
     let mut selection_args = Vec::new();
     let mut iter = args.into_iter();
@@ -50,13 +50,13 @@ fn parse_arguments(
             "--preamble" => preamble = true,
             "--postamble" => postamble = true,
             "--function" => {
-                function = Some(
+                functions.push(
                     inline
                         .or_else(|| iter.next())
                         .ok_or("--function requires a value")?,
                 );
             }
-            "--no-cmov-conversion" | "--stack-coloring" | "--no-stack-coloring" => selection_args.push(arg.clone()),
+            "--check-regalloc" | "--emit-cost" | "--no-cmov-conversion" | "--stack-coloring" | "--no-stack-coloring" => selection_args.push(arg.clone()),
             "--stop-before" | "--stop-after" | "--start-before" | "--start-after"
             | "--run-pass" | "--early-tail-duplication" | "--tail-duplication" | "--scheduler" | "--print-analysis" | "--regalloc-experiment" | "--asm" => {
                 selection_args.push(arg.clone());
@@ -75,15 +75,21 @@ fn parse_arguments(
         "usage: cg_test [--function NAME] [--stop-after PASS] [--run-pass=PASSES] [-o FILE] input",
     )?;
     let mut options = Options {
-        function,
+        functions,
         ..Options::default()
     };
     // The header's options first, so that explicit ones replace them.
     let header = driver::header_options(&text_of(&input)).map_err(|e| e.to_string())?;
     let mut selection = driver::Selection::default();
     let leftover = driver::parse_selection(&header, &mut selection).map_err(|e| e.to_string())?;
+    // Header `--function=NAME` options select functions like explicit ones; explicit ones win.
+    let (header_functions, leftover): (Vec<String>, Vec<String>) =
+        leftover.into_iter().partition(|a| a.starts_with("--function="));
     if !leftover.is_empty() {
         return Err(format!("unsupported RUN options: {}", leftover.join(" ")));
+    }
+    if options.functions.is_empty() {
+        options.functions = header_functions.iter().filter_map(|a| a.strip_prefix("--function=")).map(str::to_string).collect();
     }
     let explicit = driver::Selection::default();
     let mut explicit_selection = explicit;
@@ -172,8 +178,8 @@ fn main() {
             std::process::exit(2);
         }
     };
-    match driver::compile(&arguments.input, &text, &arguments.options) {
-        Ok(actual) if arguments.check || arguments.update => {
+    match driver::compile_marked(&arguments.input, &text, &arguments.options) {
+        Ok((actual, marks)) if arguments.check || arguments.update => {
             let mode = driver::BlockMode {
                 update: arguments.update,
                 preamble: arguments.preamble,
@@ -183,6 +189,7 @@ fn main() {
                 std::path::Path::new(&arguments.input),
                 &text,
                 &actual,
+                &marks,
                 mode,
             );
             print!("{}", report.stdout);
@@ -191,7 +198,7 @@ fn main() {
                 std::process::exit(1);
             }
         }
-        Ok(text) => match &arguments.output {
+        Ok((text, _)) => match &arguments.output {
             Some(path) if path != "-" => std::fs::write(path, text).expect("writable output"),
             _ => print!("{text}"),
         },

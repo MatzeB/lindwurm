@@ -6,7 +6,7 @@ use llparse::ir::{OperationId, ValueId};
 use llparse::mir::{self, ClassConstraint, Module, OperationProperties, Type};
 use llparse::x86::builder::{Address, Input, MachineBuilder};
 use llparse::x86::instructions::*;
-use llparse::x86::operands::{AddressTarget, PropValue, Relocation};
+use llparse::x86::operands::{PropValue, Relocation};
 use llparse::x86::registers::*;
 
 /// The constraint without what allocation or the ABI added.
