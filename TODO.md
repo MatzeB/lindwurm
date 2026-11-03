@@ -1906,7 +1906,7 @@ assigned to those pairs again. No profiles were rerun after rebasing.
 
 | Rank | Workload / function | Extra instructions | Gap | Lead and scope |
 |---:|---|---:|---:|---|
-| 1 | Nussinov `main` — implemented | +2,742,488,940 | +8.7% | The original gap is largely addressed by making an ordinary join's known loop-header home available before its incoming definitions allocate. Existing tied/commutable preferences retain the accumulator through the max chain. See doc/benchmark_log.md, "retain Nussinov's carried maximum through an unallocated join". Remaining stack traffic and address/setup copies are separate follow-ups. |
+| 1 | Nussinov `main` — implemented | +2,742,488,940 | +8.7% | Earlier join/header hints retain the accumulator through the max chain; complete integer-field vector reassembly now becomes a bitcast instead of unpacking and repacking its bits. The remaining gap meets the focused task's stopping threshold, including without alignment padding. See doc/benchmark_log.md, "retain Nussinov's carried maximum through an unallocated join" and "fold Nussinov's serialization back into a vector". |
 | 2 | Lua `luaV_execute` | +2,111,250,443 | +4.2% | Dispatch/handler joins and address formation: a handler returns PC through R12→R15, and decoded operand offsets use separate shifts, addresses and spills. llc keeps different homes and shifted/masked offsets. Mixed causes; reduce the hot handlers before changing policy, medium/high. |
 | 3 | Misc/evalloop `eval` — implemented | +1,585,100,000 | +128.9% | The original gap above is addressed by allocated computed-goto tail duplication and safe inverse-copy elimination. The measured ledger is in doc/benchmark_log.md, "unfactor evalloop computed-goto tails after allocation". Constant-to-call moves and target-load folding remain separate follow-ups; Lua's switch joins are unchanged. |
 | 4 | Misc/salsa20 `salsa20` | +1,143,078,946 | +2.8% | The ARX loop has a four-register backedge permutation; llc keeps stable round-state homes. Both use LEA/RORX, and ours has fewer stack accesses, so this is not simply missing arithmetic selection. Loop copies/ties, medium. |
@@ -3054,9 +3054,13 @@ definitions feeding it, before its first incoming arm has seeded a home.
 Existing tied/commutable preferences keep the accumulator in that register;
 the converted final cmov copies only when the candidate wins. See
 doc/benchmark_log.md, "retain Nussinov's carried maximum through an
-unallocated join". Remaining stack reads and address/setup copies require
-their own reduction. The measured branch bias is workload evidence rather
-than a proof that every maximum reduction has that bias.
+unallocated join". The next largest cost, unpacking floating-point bits
+into scalar fields only to rebuild a vector for serialization, now becomes
+a bitcast of the original bits. See "fold Nussinov's serialization back
+into a vector" in the same log. Residual stack/address copies fall below
+the focused task's stopping threshold and were not pursued. The measured
+branch bias is workload evidence rather than a proof that every maximum
+reduction has that bias.
 
 ### Leads where llpc executes fewer instructions
 

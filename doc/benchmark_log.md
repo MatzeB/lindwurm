@@ -45,6 +45,139 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-03: fold Nussinov's serialization back into a vector
+
+`codex_2_nussinov2`, baseline main `7fe337a9`, handwritten reduction
+`a617df68`, fix and measured compiler `471563cb`. LLVM 23.1.0, shared
+`-O3 -march=native` raptorlake AVX2 IR, `llc -O3`, laptop only. Default
+DynamoRIO, one offset, `-e '' --code-bytes`; no timings, cycles, remote
+execution, default-set scan or external suite. Only Nussinov and the
+Jacobi-1D floating-point serialization control ran; all six native reference
+checks/profiles pass. The old current-main/llc counts reproduce exactly.
+Compiler source hashes:
+
+- base: `ba4345c6f45b77c481176c421cc54fa69501c92998fa0494c0cb265ee4805c9f`;
+- new: `13fe21223213594e00e212d8eb4605b5486a089c464754caa1acab8435fbd2bd`.
+
+**Attribution before the fix.** `bench_diff.py` attributes the entire
++158,583,980 (+0.502%) executable instruction gap to `main`. Its largest
+remaining cost is in Polybench's `print_element` output encoding, after
+the numerical loops. The input IR bitcasts a converted double to i64,
+extracts eight bytes with shifts/truncations, inserts them into a vector,
+then masks, combines and duplicates the lanes for output. llpc selects
+that unpack/repack literally; llc keeps the original bits in an XMM register.
+Both serialization loops execute 6,250,000 times: 30 instructions in llpc
+versus eight in llc, explaining 137,500,000 extra instructions. This is
+output-code quality, not a change to the Nussinov reduction kernel.
+
+The accounting of the complete old gap is:
+
+| Contribution | llpc − llc instructions |
+|---|---:|
+| Output serialization unpack/repack | +137,500,000 |
+| Other nonpadding instructions | +28,112,107 |
+| Alignment no-ops | −7,028,127 |
+| Total | +158,583,980 |
+
+The old per-class differences include +60,168,121 register moves,
++56,253,388 vector instructions, +17,143,780 RSP-relative loads,
++9,993 RSP-relative stores, −20,000 RSP-relative RMWs, +7,801,253 LEAs
+and +809,339 direct jumps. These overlap: register-vector moves belong to
+both moves and vector instructions. Opcode rows isolate the serialization's
+43,750,000 shifts, 43,750,000 byte inserts, 37,500,000 integer moves,
+6,250,000 XMM-to-integer moves and 6,250,000 integer-to-XMM moves. The
+RBP-relative loads are heap accesses through a pointer, not frame spills;
+most move between RBP and `other_load` classification in the llc comparison.
+
+**General rewrite.** `R_INTEGER_SLICES` recognizes a fully covered native
+word assembled by InsertElement from one integer's exact byte/word/dword
+fields. It replaces the reconstruction with BitCast, looking through
+source bitcasts so a floating value stays in its XMM register. Lane order
+obeys the data layout; insertion order need not. Logical and arithmetic
+right shifts are both valid for complete in-range fields. The matcher
+rejects holes, duplicate indices, mixed sources and wrong offsets, and
+retains intermediate operations with other users. Native scalar widths
+are 32/64 bits: this late rule introduces no wide-integer/vector bridge
+that vector legalization would have needed to split. The byte-store
+combiner shares its existing slice matcher without changing memory rules.
+No allocator, admission, eviction cost, layout or branch policy changes.
+
+The emitted Nussinov serialization body retains the conversion, mask,
+combine, shuffle and store; all scalar extraction and insertion operations
+disappear. Both compilers now execute eight instructions per iteration:
+
+```asm
+# llpc: original double bits remain in xmm3
+vcvtsi2sdl (%r14,%rax), %xmm15, %xmm3
+vandps    %xmm0, %xmm3, %xmm3
+vorps     %xmm1, %xmm3, %xmm3
+vpshufb   %xmm2, %xmm3, %xmm3
+vmovups   %xmm3, (%r15,%rax,4)
+addq      $4, %rax
+cmpq      $10000, %rax
+jne       loop
+# llc duplicates bytes before its mask/combine rather than after them;
+# vpunpcklbw replaces llpc's shuffle, with the same instruction count.
+```
+
+**Focused results.** Whole-executable counts below include alignment
+instructions, matching the original lead and `bench_diff.py dynamic`.
+Static bytes exclude alignment padding. Delta divides by base's total.
+
+| Workload | Base | New | llc | New − base |
+|---|---:|---:|---:|---:|
+| Nussinov | 31,772,030,646 | 31,634,530,646 | 31,613,446,666 | −137,500,000 (−0.433%) |
+| Jacobi-1D | 5,495,781 | 5,455,781 | 5,461,272 | −40,000 (−0.728%) |
+
+Only `main` changes in either program. Nussinov `main` is
+31,772,028,062 → 31,634,528,062 versus llc's 31,613,444,082. Moves fall
+50,000,000 and vector instructions 56,250,000; memory, CMOV, branch, call
+and padding counts agree. Static instructions fall 665 → 643 and bytes
+3,040 → 2,935 (llc: 566 / 2,563). Jacobi-1D static instructions fall
+947 → 927 and bytes 5,186 → 5,099 (llc: 863 / 4,926). Neither focused
+program nor any profiled function regresses in instruction counts.
+
+**Stopping point.** Nussinov's residual +21,083,980 is +0.06669% of llc.
+Without padding, compiled `main` executes 31,634,525,561 versus
+31,606,413,454: +28,112,107 (+0.08894%). Both meet the user's below-0.1%
+stop condition. These deterministic counts are not statistical noise;
+no further allocator tuning or padding chase was attempted. Stack reads
+of the saved sequence pointer and outer-loop index, induction/copy choices
+and their address/branch setup remain. Hot examples include the two
+3,113,760-execution sequence-pointer reloads and the several reloads of
+the saved outer index. Full opcode/class and hot-row evidence is retained,
+including offsets/branch counts, without assigning overlapping classes
+independent instruction budgets.
+
+**Earlier side effects.** ALAC encode `dyn_comp`'s +656 moves and typeset
+`AdjustSize`'s +174 instructions are the register-home tradeoffs in the
+previous entry: a copy moves into a more frequently executed predecessor,
+and address residency trades LEAs for fewer stack accesses. They do not
+share the scalar-field reconstruction cause. Their complete cached units
+are byte-identical under this fix and pass allocation checking. No new
+ALAC/typeset profiles or claim to have fixed those tradeoffs; further
+allocator work was left separate once Nussinov met the stopping condition.
+
+**Gates and evidence.** The runtime oracle covers 4,160 cases across
+16 entry points, both native word widths, byte/word/dword lanes, logical
+and arithmetic shifts, insertion order, shared intermediates, unaligned
+output/canaries, holes, duplicate inserts, wrong shifts/sources/order,
+signed extrema and raw float/double bits (including signed zero and NaN
+payloads). A separate MIR fixture checks big-endian lane order. Both LLVM
+inputs pass LLVM verification. Focused fixtures pass; lint and the full
+test suite pass: 9,571 passed, 575 skipped. No existing golden changes;
+only the new reconstruction assembly capture gets the intended fold.
+
+The checked assembly guard contains 162 cached units, including both
+side-effect units: every candidate is byte-identical to current main and
+passes `--check-regalloc`. The cached baseline's compiler identity matches
+main exactly. Both fresh affected units also pass allocation checking and
+reproduce the measured assembly. Evidence is in
+`~/bench_reports_keep/codex2_nussinov2/` and its sibling `.md` report:
+shared IR, current-main/llc and base/new CLI tables, exact hot-row/class
+accounting, all assemblies, native/raw profiles, binaries, compiler hashes,
+commands and gate logs. The fresh state was deleted after archiving.
+
 ## 2026-11-03: retain Nussinov's carried maximum through an unallocated join
 
 `codex_2_nussinov`: baseline `510b1d45`, reproducer `fb5a72da`, fix and
