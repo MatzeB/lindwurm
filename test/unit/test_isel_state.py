@@ -32,6 +32,8 @@ from x86.gen.instructions import (
     I_MOV64mr,
     I_MOV64rm,
     I_MOV64rr,
+    I_TAILJMPm64,
+    I_TAILJMPr64,
 )
 from x86.isel.lowering import lower_to_x86
 from x86.passes import x86_split_critical_edges
@@ -263,21 +265,29 @@ def test_dependent_load_addresses_retain_the_data_edge() -> None:
 
 
 @pytest.mark.parametrize("sibling", [None, "before", "after"])
-def test_indirect_call_folding_retains_siblings(sibling: str | None) -> None:
+@pytest.mark.parametrize("tail", [False, True])
+def test_indirect_call_folding_retains_siblings(
+    sibling: str | None, tail: bool
+) -> None:
     source = f"""
         define i64 @f(ptr %p, ptr %slot) {{
           {"%a = load i64, ptr %p" if sibling == "before" else ""}
           %target = load ptr, ptr %slot
           {"%a = load i64, ptr %p" if sibling == "after" else ""}
-          %r = call i64 %target(ptr %p)
+          %r = {"tail" if tail else "notail"} call i64 %target(ptr %p)
           ret i64 %r
         }}
     """
     operations = _operations(_select(source))
-    calls = [op for op in operations if op.name in (I_CALL64r, I_CALL64m)]
+    calls = [
+        op
+        for op in operations
+        if op.name in (I_CALL64r, I_CALL64m, I_TAILJMPr64, I_TAILJMPm64)
+    ]
     assert len(calls) == 1
     call = calls[0]
-    assert call.name is I_CALL64m
+    expected = I_TAILJMPm64 if tail else I_CALL64m
+    assert call.name is expected
     if sibling:
         join = next(op for op in operations if op.name is STATE_JOIN)
         assert join.results[0] in _states(call)
@@ -286,7 +296,7 @@ def test_indirect_call_folding_retains_siblings(sibling: str | None) -> None:
         assert load.results[0] in _states(join)
         assert call.results[0] not in _states(join)
     else:
-        assert call.name is I_CALL64m
+        assert call.name is expected
         assert not any(op.name is STATE_JOIN for op in operations)
 
 

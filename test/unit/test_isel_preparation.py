@@ -16,7 +16,7 @@ from llvm_ir.values import User, Value
 from llvm_parse.parser import parse
 from llvm_print.print import print_context, print_module
 from mir.verify import MIVerifyContext, check_function
-from x86.gen.instructions import I_CALL64m, I_LEA64r, I_MOV32rm
+from x86.gen.instructions import I_CALL64m, I_LEA64r, I_MOV32rm, I_TAILJMPm64
 from x86.isel.lowering import lower_to_x86
 from x86.policy import x86_policy
 
@@ -266,11 +266,12 @@ def test_invalid_gep_is_rejected_before_mutation(gep: str, message: str) -> None
     _check_uses(module)
 
 
-@pytest.mark.parametrize("consumer", ["load", "call", "return"])
+@pytest.mark.parametrize("consumer", ["load", "call", "tail", "return"])
 def test_shared_address_matcher(consumer: str) -> None:
     suffix = {
         "load": "%v = load i32, ptr %r\nret i32 %v",
-        "call": "%f = load ptr, ptr %r\n%v = call i32 %f()\nret i32 %v",
+        "call": "%f = load ptr, ptr %r\n%v = notail call i32 %f()\nret i32 %v",
+        "tail": "%f = load ptr, ptr %r\n%v = tail call i32 %f()\nret i32 %v",
         "return": "ret ptr %r",
     }[consumer]
     result_type = "ptr" if consumer == "return" else "i32"
@@ -282,7 +283,12 @@ def test_shared_address_matcher(consumer: str) -> None:
     """)
     llvm_function = module.functions[0]
     machine = lower_to_x86(llvm_function, x86_policy(llvm_function))
-    expected = {"load": I_MOV32rm, "call": I_CALL64m, "return": I_LEA64r}[consumer]
+    expected = {
+        "load": I_MOV32rm,
+        "call": I_CALL64m,
+        "tail": I_TAILJMPm64,
+        "return": I_LEA64r,
+    }[consumer]
     operations = machine.entry().operations
     assert sum(op.name is expected for op in operations) == 1
     if consumer != "return":

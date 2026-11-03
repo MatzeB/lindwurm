@@ -1,4 +1,5 @@
 // RUN: --run-pass=x86.isel.x86_select_instructions
+// Explicit notail markers retain ordinary-call coverage.
 // _indirect_argument uses CALL64r with separate target/RDI inputs. Virtual
 // calls fold only the single-use slot load into CALL64m, keep the preceding
 // vtable read in state order, and preserve object/value arguments and slot 8.
@@ -8,7 +9,7 @@ g = import generic
 x = import x86
 func @_indirect_argument {
   ^entry(%0:state, %function:i64<ptr>[x.rdi], %value:i64[x.rsi]):
-    %result:i64[x.rax], %1:state = g.call [function_type=llvm<"i64 (i64)">] %function, %value:x.rdi, %0
+    %result:i64[x.rax], %1:state = g.call [function_type=llvm<"i64 (i64)">, tail_kind=$g.tail_call.notail] %function, %value:x.rdi, %0
     g.return
     > ^exit %1, %result
   ^exit(%2:state, %3:i64[x.rax]):
@@ -27,7 +28,7 @@ func @_virtual_call {
   ^entry(%0:state, %object:i64<ptr>[x.rdi], %value:i64[x.rsi]):
     %vtable:i64<ptr>, %1:state = g.load %object, %0
     %function:i64<ptr>, %2:state = g.load %vtable, %0
-    %result:i64[x.rax], %3:state = g.call [function_type=llvm<"i64 (ptr, i64)">] %function, %object:x.rdi, %value:x.rsi, %4
+    %result:i64[x.rax], %3:state = g.call [function_type=llvm<"i64 (ptr, i64)">, tail_kind=$g.tail_call.notail] %function, %object:x.rdi, %value:x.rsi, %4
     %4:state = g.state_join %1:state, %2:state
     g.return
     > ^exit %3, %result
@@ -52,7 +53,7 @@ func @_virtual_offset_call {
     %3:i64 = g.iconst [8]
     %slot:i64<ptr> = g.ptr_add %vtable, %3
     %function:i64<ptr>, %4:state = g.load %slot, %0
-    %result:i64[x.rax], %5:state = g.call [function_type=llvm<"i64 (ptr, i64)">] %function, %object:x.rdi, %value:x.rsi, %6
+    %result:i64[x.rax], %5:state = g.call [function_type=llvm<"i64 (ptr, i64)">, tail_kind=$g.tail_call.notail] %function, %object:x.rdi, %value:x.rsi, %6
     %6:state = g.state_join %2:state, %4:state
     g.return
     > ^exit %5, %result
