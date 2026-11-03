@@ -600,14 +600,16 @@ pub fn finalize_frame_names(context: &mut Context, function: &mut MIFunction) {
             }
         }
     }
+    // The slots that have their names already (allocas, incoming arguments) keep their places in
+    // front; those made since get theirs in the order the printer first reaches them.
+    let originals = std::mem::take(&mut function.stack_objects);
+    let (named, provisional): (Vec<StackObject>, Vec<StackObject>) =
+        originals.into_iter().partition(|o| !o.name.starts_with('\u{1}'));
+    function.stack_objects.extend(named.iter().cloned());
     let mut objects: std::collections::HashMap<String, StackObject> =
-        std::mem::take(&mut function.stack_objects).into_iter().map(|o| (o.name.clone(), o)).collect();
+        provisional.into_iter().map(|o| (o.name.clone(), o)).collect();
     let mut names: std::collections::HashMap<String, String> = std::collections::HashMap::new();
-    let mut taken: std::collections::HashSet<String> = objects
-        .values()
-        .filter(|o| !o.name.starts_with('\u{1}'))
-        .map(|o| o.name.clone())
-        .collect();
+    let mut taken: std::collections::HashSet<String> = named.iter().map(|o| o.name.clone()).collect();
     for provisional in &order {
         let Some(mut object) = objects.remove(provisional) else { continue };
         let base = object.base_name.take().unwrap_or_else(|| "stack".to_string());
