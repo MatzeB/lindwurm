@@ -191,6 +191,8 @@ pub struct MachineBuilder {
     addresses: Vec<(String, Address)>,
     frame_state: Option<Input>,
     probabilities: Option<Vec<u32>>,
+    extra_operands: Vec<(Type, Input)>,
+    extra_results: Vec<(String, Type)>,
 }
 
 impl MachineBuilder {
@@ -206,6 +208,8 @@ impl MachineBuilder {
             addresses: Vec::new(),
             frame_state: None,
             probabilities: None,
+            extra_operands: Vec::new(),
+            extra_results: Vec::new(),
         }
     }
     /// Insert before `anchor` instead, which has to be in `block`.
@@ -253,6 +257,17 @@ impl MachineBuilder {
     /// The address operand `name`.
     pub fn address(mut self, name: &str, address: Address) -> Self {
         self.addresses.push((name.into(), address));
+        self
+    }
+    /// An operand the description does not have, after the others (a call's argument in its
+    /// register).
+    pub fn extra_operand(mut self, constraint: Type, value: impl Into<Input>) -> Self {
+        self.extra_operands.push((constraint, value.into()));
+        self
+    }
+    /// A result the description does not have, after the others (a call's returned register).
+    pub fn extra_result(mut self, name: &str, ty: Type) -> Self {
+        self.extra_results.push((name.into(), ty));
         self
     }
     /// The probabilities of a terminator's outgoing edges (numerators over 2^31).
@@ -341,7 +356,7 @@ impl MachineBuilder {
     }
 
     fn make(self, context: &mut Context) -> Built {
-        let Self { opcode, block, placement, state, registers, values, addresses, frame_state, probabilities } = self;
+        let Self { opcode, block, placement, state, registers, values, addresses, frame_state, probabilities, extra_operands, extra_results } = self;
         let info = opcode.info();
         let layout = info.properties();
         let mut pending = Vec::new();
@@ -411,6 +426,9 @@ impl MachineBuilder {
             context.properties_mut::<OperationProperties>(op).expect("MIR properties").machine[position] =
                 PropValue::Mem(props);
         }
+        for (constraint, input) in extra_operands {
+            add_input(context, op, input, constraint, false, &mut pending, &mut empty);
+        }
         // Results.
         let mut results: Vec<(String, ValueId)> = Vec::new();
         for spec in info.operands() {
@@ -424,6 +442,9 @@ impl MachineBuilder {
                 }
                 _ => {}
             }
+        }
+        for (name, ty) in extra_results {
+            results.push((name, context.add_result(op, ty)));
         }
         // Placement: before the block's terminator unless it is one.
         match placement {

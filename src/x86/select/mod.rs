@@ -22,6 +22,7 @@ use std::collections::{HashMap, VecDeque};
 mod address;
 mod arithmetic;
 mod bitwise;
+mod calls;
 mod compare;
 mod constants;
 mod control;
@@ -73,6 +74,8 @@ pub struct Selector<'a> {
     /// it is finished, in the order the printer first reaches them.
     slots: Vec<memory::Slot>,
     frame_setup: Option<ValueId>,
+    /// The labels of the new function's blocks, which are made unique (`name`, `name.0`, ...).
+    block_names: std::collections::HashSet<String>,
     previous_effect: HashMap<OperationId, Option<OperationId>>,
     divrem_pairs: HashMap<OperationId, divrem::DivisionPair>,
     /// The flags of the instruction on memory that computed a value, for its comparisons.
@@ -203,6 +206,7 @@ impl<'a> Selector<'a> {
             alloca_slots: HashMap::new(),
             slots: Vec::new(),
             frame_setup: None,
+            block_names: ["entry", "exit"].into_iter().map(String::from).collect(),
             previous_effect,
             divrem_pairs,
             memory_flags: HashMap::new(),
@@ -247,7 +251,13 @@ impl<'a> Selector<'a> {
             return block;
         }
         let source = self.cx.block(source_block);
-        let label = source.label.clone();
+        let mut label = source.label.clone();
+        let mut counter = 0;
+        while self.block_names.contains(&label) {
+            label = format!("{}.{counter}", source.label);
+            counter += 1;
+        }
+        self.block_names.insert(label.clone());
         let properties = BlockProperties {
             no_edge_hoist: source.properties.no_edge_hoist,
             block_address: source.properties.block_address.clone(),

@@ -49,6 +49,14 @@ impl RegisterUnits {
             *a |= b;
         }
     }
+    /// The units of `self` that are not in `other`.
+    pub fn without(&self, other: &Self) -> Self {
+        let mut result = *self;
+        for (a, b) in result.0.iter_mut().zip(&other.0) {
+            *a &= !b;
+        }
+        result
+    }
     pub fn is_empty(&self) -> bool {
         self.0.iter().all(|&limb| limb == 0)
     }

@@ -29,6 +29,7 @@ impl Selector<'_> {
             GenericOp::PtrAdd => self.select_ptr_add(operation),
             GenericOp::Alloca => self.select_alloca_value(operation),
             GenericOp::Load => self.select_load_value(operation),
+            GenericOp::Call => self.select_call_value(operation),
             GenericOp::Icmp => self.select_icmp(operation),
             GenericOp::Select => self.select_select(operation),
             GenericOp::Zext => self.select_zext(operation),
@@ -62,6 +63,7 @@ impl Selector<'_> {
             GenericOp::Load => self.select_load_state(instruction),
             GenericOp::Store => self.select_store(instruction),
             GenericOp::BuiltinCall => self.select_builtin_state(instruction),
+            GenericOp::Call => self.select_call_state(instruction),
             _ => Err(format!("No x86 state rewrite for g.{}", op.spelling())),
         }
     }

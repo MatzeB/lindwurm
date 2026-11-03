@@ -682,6 +682,20 @@ pub fn function_roots(
             else {
                 continue;
             };
+            // A machine instruction names its symbols in its properties.
+            for value in &properties.machine {
+                use crate::x86::operands::{AddressTarget, PropValue};
+                let constant = match value {
+                    PropValue::Mem(address) => address.address.as_ref(),
+                    PropValue::Address(constant) => Some(constant),
+                    _ => None,
+                };
+                if let Some(constant) = constant
+                    && let AddressTarget::Symbol(name) = &constant.target
+                {
+                    add(name, &mut roots);
+                }
+            }
             match &properties.generic {
                 GenericProps::LlvmSource(source) => {
                     if let DataValue::Symbol(name) | DataValue::TypedSymbol(_, name) =

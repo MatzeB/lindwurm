@@ -43,6 +43,8 @@ pub struct X86Policy {
     /// Compare a 16-bit register with a 16-bit immediate as the 32-bit compare of both extended,
     /// which has no length-changing prefix; off with `minsize`.
     pub promote_imm16_compares: bool,
+    /// Runtime library calls go through the GOT (the module flag `RtLibUseGOT`).
+    pub rtlib_use_got: bool,
 }
 
 /// The attributes of a function's text (`nounwind "target-cpu"="x86-64"`), as name and value.
@@ -141,6 +143,7 @@ impl X86Policy {
             tls_descriptors: false,
             isel_am_protect: true,
             promote_imm16_compares: !minsize,
+            rtlib_use_got: false,
         })
     }
 }
@@ -202,6 +205,7 @@ impl X86Policy {
                 })
             };
             policy.shared_library = flag(b"PIC Level") && !flag(b"PIE Level");
+            policy.rtlib_use_got = flag(b"RtLibUseGOT");
         }
         Ok(policy)
     }

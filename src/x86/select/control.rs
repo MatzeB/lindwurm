@@ -2,7 +2,7 @@
 use super::{Result, Selected, Selector};
 use crate::ir::{OperandOwner, OperationId};
 use crate::isel::rewrite::matchers;
-use crate::mir::{GenericOp, LlvmType, add_mi_operand};
+use crate::mir::{GenericOp, LlvmType, Type, add_mi_operand};
 use crate::x86::builder::MachineBuilder;
 use crate::x86::instructions::{JCC_1, JMP_1, NEG8r, RET64};
 
@@ -44,6 +44,9 @@ impl Selector<'_> {
         let source_block = self.cx.operation(ret).block.expect("a placed return");
         let block = self.block(source_block);
         self.guard_return(source_block)?;
+        if self.match_tail_call(ret)? {
+            return Err("tail jumps are not selected yet".into());
+        }
         MachineBuilder::new(RET64, block).build(self.cx)?;
         let edge = self.cx.add_successor(block, self.exit, &[]);
         let state_operand = self.cx.add_operand(OperandOwner::Edge(edge), None);
@@ -70,6 +73,81 @@ impl Selector<'_> {
         self.set_or_enqueue_block_end(state_operand, source_block)?;
         let _ = add_mi_operand;
         Ok(Selected::Nothing)
+    }
+
+    /// Whether the return follows a call that becomes a tail jump (Python's `_match_tail_call`):
+    /// the last stateful instruction is a direct call whose result, if any, is returned
+    /// unchanged in the same register.
+    fn match_tail_call(&mut self, ret: OperationId) -> Result<bool> {
+        let Some(Some(call)) = self.previous_effect.get(&ret).copied() else { return Ok(false) };
+        if self.cx.opcode(call) != GenericOp::Call.id() {
+            return Ok(false);
+        }
+        let Some(view) = matchers::call_view(self.cx, call) else { return Ok(false) };
+        let tail_kind = view.tail_kind;
+        // `notail` forbids a jump, and `"disable-tail-calls"` leaves only `musttail` ones.
+        if tail_kind == crate::mir::generic::TailCallKind::Notail
+            || (!self.policy.tail_calls && tail_kind != crate::mir::generic::TailCallKind::Musttail)
+        {
+            return Ok(false);
+        }
+        let Type::Llvm(text) = view.function_type else { return Ok(false) };
+        let LlvmType::Function { result: call_result_type, .. } = LlvmType::from_mir_text(text) else { return Ok(false) };
+        let arguments = matchers::call_arguments(self.cx, call);
+        let aggregate = |ty: &LlvmType| {
+            matches!(ty, LlvmType::Struct { .. } | LlvmType::Array { .. } | LlvmType::X86Fp80)
+                || matches!(ty, LlvmType::Integer(bits) if *bits > 64)
+        };
+        if arguments.iter().any(|&a| aggregate(&matchers::value_type(self.cx, a))) || arguments.len() > 6 {
+            return Ok(false);
+        }
+        let source_block = self.cx.operation(ret).block.expect("a placed return");
+        let edge = self.cx.block(source_block).outgoing()[0];
+        let returned: Vec<_> = self.cx.edge(edge).operands()[1..]
+            .iter()
+            .map(|&o| matchers::operand_value(self.cx, o))
+            .collect();
+        let call_result = self
+            .cx
+            .operation(call)
+            .results()
+            .iter()
+            .copied()
+            .find(|&r| self.cx.value(r).ty != Type::State);
+        if !returned.is_empty() {
+            let exit = self.source.exit(self.cx).expect("an exit block");
+            let function_return = matchers::value_type(self.cx, self.cx.block(exit).arguments()[1]);
+            if matches!(*call_result_type, LlvmType::Void)
+                || Some(returned[0]) != call_result
+                || self.cx.value(returned[0]).uses().len() != 1
+                || *call_result_type != function_return
+            {
+                return Ok(false);
+            }
+            let result_register = match &self.cx.value(returned[0]).ty {
+                Type::Fixed(_, c) => crate::x86::registers::Register::by_text_name(&c.register),
+                _ => self.convention.return_values.first().and_then(|n| crate::x86::registers::Register::by_text_name(n)),
+            };
+            let return_register = match &self.cx.value(self.return_values[0]).ty {
+                Type::Register(fixed) => Some(fixed.register),
+                _ => None,
+            };
+            if result_register != return_register {
+                // A tail jump cannot move the callee's result after it returns.
+                return Ok(false);
+            }
+        } else if !matches!(*call_result_type, LlvmType::Void) {
+            return Ok(false);
+        }
+        let target = matchers::operand_value(self.cx, self.cx.operation(call).operands()[0]);
+        if matchers::global_symbol(self.cx, target).is_none() {
+            return Ok(false);
+        }
+        // A function with an alloca declines: its storage must outlive the callee.
+        let has_alloca = self.source.blocks(self.cx).iter().any(|&b| {
+            self.cx.block(b).operations().iter().any(|&o| self.cx.opcode(o) == GenericOp::Alloca.id())
+        });
+        Ok(!has_alloca)
     }
 
     /// The `setcc` byte alone for a returned `i1` or `i8` that a comparison computes, zero-extended
