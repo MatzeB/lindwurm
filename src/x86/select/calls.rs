@@ -175,7 +175,7 @@ impl Selector<'_> {
             let frame = self.frame_setup();
             let store = self.build(
                 MachineBuilder::new(opcode, block)
-                    .state(Input::Later(state_input))
+                    .state(self.input_of(state_input))
                     .reg("src", self.input_of(*argument))
                     .address("dst", address)
                     .frame_state(frame),
@@ -196,7 +196,7 @@ impl Selector<'_> {
                 } else {
                     MachineBuilder::new(CALL64m, block).clobbers(clobbers)
                 };
-                builder = builder.state(Input::Later(state_input)).address("dst", Address::constant(address));
+                builder = builder.state(self.input_of(state_input)).address("dst", Address::constant(address));
             } else {
                 let relocation = if self.symbol_dso_local(name) { Relocation::RipRel } else { Relocation::Plt };
                 let address = ConstantAddress { offset: 0, relocation, target: AddressTarget::Symbol(name.to_string()) };
@@ -205,15 +205,15 @@ impl Selector<'_> {
                 } else {
                     MachineBuilder::new(CALL64pcrel32, block).symbol("dst", address).clobbers(clobbers)
                 };
-                builder = builder.state(Input::Later(state_input));
+                builder = builder.state(self.input_of(state_input));
             }
         } else if let Some((_, address)) = memory_target.as_ref() {
-            builder = MachineBuilder::new(CALL64m, block).clobbers(clobbers).state(Input::Later(state_input));
+            builder = MachineBuilder::new(CALL64m, block).clobbers(clobbers).state(self.input_of(state_input));
             builder = self.with_address(builder, "dst", address, false)?;
         } else {
             builder = MachineBuilder::new(CALL64r, block)
                 .clobbers(clobbers)
-                .state(Input::Later(state_input))
+                .state(self.input_of(state_input))
                 .reg("dst", Input::Later(target));
         }
         for (index, (argument, location)) in arguments.iter().zip(&convention.argument_locations).enumerate() {
