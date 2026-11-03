@@ -33,6 +33,7 @@ mod memory;
 mod rmw;
 mod rules;
 mod shifts;
+mod vex;
 
 /// What a rule makes of a source value or instruction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,7 +128,7 @@ pub fn select_x86_instructions(module: &mut Module, index: usize) -> Result<()> 
     )?;
     let mut selector = Selector::begin(context, source, policy, convention, layout, data.as_ref());
     selector.select()?;
-    let function = selector.finish();
+    let function = selector.finish()?;
     functions[index] = function;
     Ok(())
 }
@@ -230,9 +231,49 @@ impl<'a> Selector<'a> {
         }
     }
 
-    fn finish(mut self) -> MIFunction {
+    fn finish(mut self) -> Result<MIFunction> {
+        crate::mir::dead_code::remove_unused_block_arguments(self.cx, &self.function);
+        self.prune_constant_pool();
+        self.select_vex()?;
         self.name_frame_slots();
-        self.function
+        Ok(self.function)
+    }
+
+    /// Drop the constants whose only users were absorbed during selection: those no final
+    /// address refers to.
+    fn prune_constant_pool(&mut self) {
+        let Some(pool) = self.function.constant_pool.clone() else { return };
+        let mut symbols = std::collections::HashSet::new();
+        for block in self.function.blocks(self.cx).to_vec() {
+            for operation in self.cx.block(block).operations().to_vec() {
+                let Some(properties) = self.cx.operation(operation).properties::<OperationProperties>() else { continue };
+                for value in &properties.machine {
+                    use crate::x86::operands::{AddressTarget, PropValue};
+                    let constant = match value {
+                        PropValue::Mem(address) => address.address.as_ref(),
+                        PropValue::Address(constant) => Some(constant),
+                        _ => None,
+                    };
+                    if let Some(constant) = constant
+                        && let AddressTarget::Symbol(name) = &constant.target
+                    {
+                        symbols.insert(name.clone());
+                    }
+                }
+            }
+        }
+        let kept: Vec<&str> = pool
+            .lines()
+            .filter(|line| {
+                let Some(rest) = line.trim_start().strip_prefix('@') else { return true };
+                let name = match rest.strip_prefix('"') {
+                    Some(quoted) => quoted.split('"').next().unwrap_or(""),
+                    None => rest.split([' ', '=']).next().unwrap_or(""),
+                };
+                symbols.contains(name)
+            })
+            .collect();
+        self.function.constant_pool = if kept.is_empty() { None } else { Some(kept.join("\n")) };
     }
 
     // The framework (Python's isel/isel.py).

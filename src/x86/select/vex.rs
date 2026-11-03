@@ -1,0 +1,378 @@
+//! The 128-bit VEX forms of SSE instructions when the function's subtarget has AVX (Python's
+//! `x86/vex.py` `select_vex`): run at the end of selection, so that three-address operations
+//! expose their independent destination to the allocator.
+use super::{Result, Selector};
+use crate::ir::OperationId;
+use crate::mir::{GenericOp, OperationProperties};
+use crate::x86::builder::MachineBuilder;
+use crate::x86::features::FeatureAVX;
+use crate::x86::instructions::*;
+use crate::x86::operands::PropValue;
+use crate::x86::registers::CLS_VR128;
+
+const VEX_SAME_INPUTS: &[(&str, &str)] = &[
+    ("ADDPDrm", "VADDPDrm"),
+    ("ADDPDrr", "VADDPDrr"),
+    ("ADDPSrm", "VADDPSrm"),
+    ("ADDPSrr", "VADDPSrr"),
+    ("ADDSDrm", "VADDSDrm"),
+    ("ADDSDrr", "VADDSDrr"),
+    ("ADDSSrm", "VADDSSrm"),
+    ("ADDSSrr", "VADDSSrr"),
+    ("ANDNPSrr", "VANDNPSrr"),
+    ("ANDPSrm", "VANDPSrm"),
+    ("ANDPSrr", "VANDPSrr"),
+    ("BLENDPDrri", "VBLENDPDrri"),
+    ("BLENDPSrri", "VBLENDPSrri"),
+    ("CMPPDrri", "VCMPPDrri"),
+    ("CMPPSrri", "VCMPPSrri"),
+    ("CMPSDrri", "VCMPSDrri"),
+    ("CMPSSrri", "VCMPSSrri"),
+    ("CVTDQ2PDrr", "VCVTDQ2PDrr"),
+    ("CVTDQ2PSrr", "VCVTDQ2PSrr"),
+    ("CVTPD2PSrr", "VCVTPD2PSrr"),
+    ("CVTPS2PDrr", "VCVTPS2PDrr"),
+    ("CVTTPD2DQrr", "VCVTTPD2DQrr"),
+    ("CVTTPS2DQrr", "VCVTTPS2DQrr"),
+    ("CVTTSD2SI64rr", "VCVTTSD2SI64rr"),
+    ("CVTTSD2SIrr", "VCVTTSD2SIrr"),
+    ("CVTTSS2SI64rr", "VCVTTSS2SI64rr"),
+    ("CVTTSS2SIrr", "VCVTTSS2SIrr"),
+    ("DIVPDrm", "VDIVPDrm"),
+    ("DIVPDrr", "VDIVPDrr"),
+    ("DIVPSrm", "VDIVPSrm"),
+    ("DIVPSrr", "VDIVPSrr"),
+    ("DIVSDrm", "VDIVSDrm"),
+    ("DIVSDrr", "VDIVSDrr"),
+    ("DIVSSrm", "VDIVSSrm"),
+    ("DIVSSrr", "VDIVSSrr"),
+    ("INSERTPSrmi", "VINSERTPSrmi"),
+    ("INSERTPSrri", "VINSERTPSrri"),
+    ("MAXSDrr", "VMAXSDrr"),
+    ("MAXSSrr", "VMAXSSrr"),
+    ("MINSDrr", "VMINSDrr"),
+    ("MINSSrr", "VMINSSrr"),
+    ("MOV64toPQIrm", "VMOV64toPQIrm"),
+    ("MOV64toPQIrr", "VMOV64toPQIrr"),
+    ("MOVAPSrr", "VMOVAPSrr"),
+    ("MOVDDUPrm", "VMOVDDUPrm"),
+    ("MOVDDUPrr", "VMOVDDUPrr"),
+    ("MOVDI2PDIrm", "VMOVDI2PDIrm"),
+    ("MOVDI2PDIrr", "VMOVDI2PDIrr"),
+    ("MOVHPDrm", "VMOVHPDrm"),
+    ("MOVHPSmr", "VMOVHPSmr"),
+    ("MOVLPDrm", "VMOVLPDrm"),
+    ("MOVMSKPDrr", "VMOVMSKPDrr"),
+    ("MOVMSKPSrr", "VMOVMSKPSrr"),
+    ("MOVPDI2DIrr", "VMOVPDI2DIrr"),
+    ("MOVPQIto64rr", "VMOVPQIto64rr"),
+    ("MOVSDmr", "VMOVSDmr"),
+    ("MOVSDrm", "VMOVSDrm"),
+    ("MOVSDrr", "VMOVSDrr"),
+    ("MOVSSmr", "VMOVSSmr"),
+    ("MOVSSrm", "VMOVSSrm"),
+    ("MOVSSrr", "VMOVSSrr"),
+    ("MOVUPSmr", "VMOVUPSmr"),
+    ("MOVUPSrm", "VMOVUPSrm"),
+    ("MULPDrm", "VMULPDrm"),
+    ("MULPDrr", "VMULPDrr"),
+    ("MULPSrm", "VMULPSrm"),
+    ("MULPSrr", "VMULPSrr"),
+    ("MULSDrm", "VMULSDrm"),
+    ("MULSDrr", "VMULSDrr"),
+    ("MULSSrm", "VMULSSrm"),
+    ("MULSSrr", "VMULSSrr"),
+    ("ORPSrm", "VORPSrm"),
+    ("ORPSrr", "VORPSrr"),
+    ("PABSBrr", "VPABSBrr"),
+    ("PABSDrr", "VPABSDrr"),
+    ("PABSWrr", "VPABSWrr"),
+    ("PACKSSDWrr", "VPACKSSDWrr"),
+    ("PACKSSWBrr", "VPACKSSWBrr"),
+    ("PACKUSDWrr", "VPACKUSDWrr"),
+    ("PACKUSWBrr", "VPACKUSWBrr"),
+    ("PADDBrm", "VPADDBrm"),
+    ("PADDBrr", "VPADDBrr"),
+    ("PADDDrm", "VPADDDrm"),
+    ("PADDDrr", "VPADDDrr"),
+    ("PADDQrm", "VPADDQrm"),
+    ("PADDQrr", "VPADDQrr"),
+    ("PADDSBrm", "VPADDSBrm"),
+    ("PADDSBrr", "VPADDSBrr"),
+    ("PADDSWrm", "VPADDSWrm"),
+    ("PADDSWrr", "VPADDSWrr"),
+    ("PADDUSBrm", "VPADDUSBrm"),
+    ("PADDUSBrr", "VPADDUSBrr"),
+    ("PADDUSWrm", "VPADDUSWrm"),
+    ("PADDUSWrr", "VPADDUSWrr"),
+    ("PADDWrm", "VPADDWrm"),
+    ("PADDWrr", "VPADDWrr"),
+    ("PANDNrr", "VPANDNrr"),
+    ("PANDrr", "VPANDrr"),
+    ("PBLENDWrri", "VPBLENDWrri"),
+    ("PCMPEQBrm", "VPCMPEQBrm"),
+    ("PCMPEQBrr", "VPCMPEQBrr"),
+    ("PCMPEQDrm", "VPCMPEQDrm"),
+    ("PCMPEQDrr", "VPCMPEQDrr"),
+    ("PCMPEQQrm", "VPCMPEQQrm"),
+    ("PCMPEQQrr", "VPCMPEQQrr"),
+    ("PCMPEQWrm", "VPCMPEQWrm"),
+    ("PCMPEQWrr", "VPCMPEQWrr"),
+    ("PCMPGTBrm", "VPCMPGTBrm"),
+    ("PCMPGTBrr", "VPCMPGTBrr"),
+    ("PCMPGTDrm", "VPCMPGTDrm"),
+    ("PCMPGTDrr", "VPCMPGTDrr"),
+    ("PCMPGTQrm", "VPCMPGTQrm"),
+    ("PCMPGTQrr", "VPCMPGTQrr"),
+    ("PCMPGTWrm", "VPCMPGTWrm"),
+    ("PCMPGTWrr", "VPCMPGTWrr"),
+    ("PEXTRBrri", "VPEXTRBrri"),
+    ("PEXTRDrri", "VPEXTRDrri"),
+    ("PEXTRQrri", "VPEXTRQrri"),
+    ("PEXTRWrri", "VPEXTRWrri"),
+    ("PINSRBrmi", "VPINSRBrmi"),
+    ("PINSRBrri", "VPINSRBrri"),
+    ("PINSRDrmi", "VPINSRDrmi"),
+    ("PINSRDrri", "VPINSRDrri"),
+    ("PINSRQrmi", "VPINSRQrmi"),
+    ("PINSRQrri", "VPINSRQrri"),
+    ("PINSRWrmi", "VPINSRWrmi"),
+    ("PINSRWrri", "VPINSRWrri"),
+    ("PMADDWDrm", "VPMADDWDrm"),
+    ("PMADDWDrr", "VPMADDWDrr"),
+    ("PMAXSBrr", "VPMAXSBrr"),
+    ("PMAXSDrr", "VPMAXSDrr"),
+    ("PMAXSWrr", "VPMAXSWrr"),
+    ("PMAXUBrr", "VPMAXUBrr"),
+    ("PMAXUDrr", "VPMAXUDrr"),
+    ("PMAXUWrr", "VPMAXUWrr"),
+    ("PMINSBrr", "VPMINSBrr"),
+    ("PMINSDrr", "VPMINSDrr"),
+    ("PMINSWrr", "VPMINSWrr"),
+    ("PMINUBrr", "VPMINUBrr"),
+    ("PMINUDrr", "VPMINUDrr"),
+    ("PMINUWrr", "VPMINUWrr"),
+    ("PMOVMSKBrr", "VPMOVMSKBrr"),
+    ("PMOVSXBDrm", "VPMOVSXBDrm"),
+    ("PMOVSXBDrr", "VPMOVSXBDrr"),
+    ("PMOVSXBQrm", "VPMOVSXBQrm"),
+    ("PMOVSXBQrr", "VPMOVSXBQrr"),
+    ("PMOVSXBWrm", "VPMOVSXBWrm"),
+    ("PMOVSXBWrr", "VPMOVSXBWrr"),
+    ("PMOVSXDQrm", "VPMOVSXDQrm"),
+    ("PMOVSXDQrr", "VPMOVSXDQrr"),
+    ("PMOVSXWDrm", "VPMOVSXWDrm"),
+    ("PMOVSXWDrr", "VPMOVSXWDrr"),
+    ("PMOVSXWQrm", "VPMOVSXWQrm"),
+    ("PMOVSXWQrr", "VPMOVSXWQrr"),
+    ("PMOVZXBDrm", "VPMOVZXBDrm"),
+    ("PMOVZXBDrr", "VPMOVZXBDrr"),
+    ("PMOVZXBQrm", "VPMOVZXBQrm"),
+    ("PMOVZXBQrr", "VPMOVZXBQrr"),
+    ("PMOVZXBWrm", "VPMOVZXBWrm"),
+    ("PMOVZXBWrr", "VPMOVZXBWrr"),
+    ("PMOVZXDQrm", "VPMOVZXDQrm"),
+    ("PMOVZXDQrr", "VPMOVZXDQrr"),
+    ("PMOVZXWDrm", "VPMOVZXWDrm"),
+    ("PMOVZXWDrr", "VPMOVZXWDrr"),
+    ("PMOVZXWQrm", "VPMOVZXWQrm"),
+    ("PMOVZXWQrr", "VPMOVZXWQrr"),
+    ("PMULDQrr", "VPMULDQrr"),
+    ("PMULHUWrr", "VPMULHUWrr"),
+    ("PMULHWrr", "VPMULHWrr"),
+    ("PMULLDrm", "VPMULLDrm"),
+    ("PMULLDrr", "VPMULLDrr"),
+    ("PMULLWrm", "VPMULLWrm"),
+    ("PMULLWrr", "VPMULLWrr"),
+    ("PMULUDQrr", "VPMULUDQrr"),
+    ("PORrr", "VPORrr"),
+    ("PSADBWrr", "VPSADBWrr"),
+    ("PSHUFBrr", "VPSHUFBrr"),
+    ("PSHUFDri", "VPSHUFDri"),
+    ("PSHUFHWri", "VPSHUFHWri"),
+    ("PSHUFLWri", "VPSHUFLWri"),
+    ("PSLLDQri", "VPSLLDQri"),
+    ("PSLLDri", "VPSLLDri"),
+    ("PSLLQri", "VPSLLQri"),
+    ("PSLLWri", "VPSLLWri"),
+    ("PSRADri", "VPSRADri"),
+    ("PSRAWri", "VPSRAWri"),
+    ("PSRLDQri", "VPSRLDQri"),
+    ("PSRLDri", "VPSRLDri"),
+    ("PSRLQri", "VPSRLQri"),
+    ("PSRLWri", "VPSRLWri"),
+    ("PSUBBrm", "VPSUBBrm"),
+    ("PSUBBrr", "VPSUBBrr"),
+    ("PSUBDrm", "VPSUBDrm"),
+    ("PSUBDrr", "VPSUBDrr"),
+    ("PSUBQrm", "VPSUBQrm"),
+    ("PSUBQrr", "VPSUBQrr"),
+    ("PSUBSBrm", "VPSUBSBrm"),
+    ("PSUBSBrr", "VPSUBSBrr"),
+    ("PSUBSWrm", "VPSUBSWrm"),
+    ("PSUBSWrr", "VPSUBSWrr"),
+    ("PSUBUSBrm", "VPSUBUSBrm"),
+    ("PSUBUSBrr", "VPSUBUSBrr"),
+    ("PSUBUSWrm", "VPSUBUSWrm"),
+    ("PSUBUSWrr", "VPSUBUSWrr"),
+    ("PSUBWrm", "VPSUBWrm"),
+    ("PSUBWrr", "VPSUBWrr"),
+    ("PTESTrr", "VPTESTrr"),
+    ("PUNPCKHBWrr", "VPUNPCKHBWrr"),
+    ("PUNPCKHDQrr", "VPUNPCKHDQrr"),
+    ("PUNPCKHQDQrr", "VPUNPCKHQDQrr"),
+    ("PUNPCKHWDrr", "VPUNPCKHWDrr"),
+    ("PUNPCKLBWrr", "VPUNPCKLBWrr"),
+    ("PUNPCKLDQrr", "VPUNPCKLDQrr"),
+    ("PUNPCKLQDQrr", "VPUNPCKLQDQrr"),
+    ("PUNPCKLWDrr", "VPUNPCKLWDrr"),
+    ("PXORrr", "VPXORrr"),
+    ("ROUNDPDmi", "VROUNDPDmi"),
+    ("ROUNDPDri", "VROUNDPDri"),
+    ("ROUNDPSmi", "VROUNDPSmi"),
+    ("ROUNDPSri", "VROUNDPSri"),
+    ("SHUFPDrri", "VSHUFPDrri"),
+    ("SHUFPSrri", "VSHUFPSrri"),
+    ("SQRTPDr", "VSQRTPDr"),
+    ("SQRTPSr", "VSQRTPSr"),
+    ("SUBPDrm", "VSUBPDrm"),
+    ("SUBPDrr", "VSUBPDrr"),
+    ("SUBPSrm", "VSUBPSrm"),
+    ("SUBPSrr", "VSUBPSrr"),
+    ("SUBSDrm", "VSUBSDrm"),
+    ("SUBSDrr", "VSUBSDrr"),
+    ("SUBSSrm", "VSUBSSrm"),
+    ("SUBSSrr", "VSUBSSrr"),
+    ("UCOMISDrm", "VUCOMISDrm"),
+    ("UCOMISDrr", "VUCOMISDrr"),
+    ("UCOMISSrm", "VUCOMISSrm"),
+    ("UCOMISSrr", "VUCOMISSrr"),
+    ("XORPSrm", "VXORPSrm"),
+    ("XORPSrr", "VXORPSrr"),
+];
+const VEX_INT_CONVERSIONS: &[(&str, &str)] = &[
+    ("CVTSI2SDrr", "VCVTSI2SDrr"),
+    ("CVTSI2SSrr", "VCVTSI2SSrr"),
+    ("CVTSI642SDrr", "VCVTSI642SDrr"),
+    ("CVTSI642SSrr", "VCVTSI642SSrr"),
+];
+const VEX_FP_UNARY: &[(&str, &str)] = &[
+    ("CVTSD2SSrr", "VCVTSD2SSrr"),
+    ("CVTSS2SDrr", "VCVTSS2SDrr"),
+    ("ROUNDSDri", "VROUNDSDri"),
+    ("ROUNDSSri", "VROUNDSSri"),
+    ("SQRTSDr", "VSQRTSDr"),
+    ("SQRTSSr", "VSQRTSSr"),
+];
+
+
+fn lookup(table: &[(&str, &str)], name: &str) -> Option<Opcode> {
+    table.iter().find(|(from, _)| *from == name).and_then(|(_, to)| Opcode::by_name(to))
+}
+
+impl Selector<'_> {
+    /// Change the encoding of `operation` to `vex` with identical operand positions and modeled
+    /// widths. Keeps result identities and address operand indices; the VEX result is untied.
+    fn retarget(&mut self, operation: OperationId, vex: Opcode) -> Result<()> {
+        let old = super::memory_opcode(self.cx, operation).ok_or("not a machine instruction")?;
+        let old_layout = old.info().properties();
+        let mut properties = self
+            .cx
+            .operation(operation)
+            .properties::<OperationProperties>()
+            .cloned()
+            .ok_or("no properties")?;
+        let values = std::mem::take(&mut properties.machine);
+        properties.machine = vex
+            .info()
+            .properties()
+            .iter()
+            .map(|field| match old_layout.iter().position(|f| f.name == field.name) {
+                Some(position) => values[position].clone(),
+                None => PropValue::default_for(field.kind),
+            })
+            .collect();
+        let id = crate::mir::x86_instructions::instruction_op(self.cx, vex);
+        self.cx.set_properties(operation, properties);
+        self.cx.set_operation_name(operation, id);
+        Ok(())
+    }
+
+    /// A scalar operation with one input and result in legacy form becomes the VEX form whose
+    /// first input defines upper lanes that scalar LLVM values do not observe.
+    fn vex_unary(&mut self, operation: OperationId, vex: Opcode, upper: crate::ir::ValueId) -> Result<()> {
+        let source = self.cx.operand(self.cx.operation(operation).operands()[0]).value.ok_or("an empty operand")?;
+        let old = super::memory_opcode(self.cx, operation).ok_or("not a machine instruction")?;
+        // The rounding immediate, the legacy form's second operand, is the VEX form's third.
+        let immediate = old
+            .info()
+            .properties()
+            .iter()
+            .position(|f| f.name == "src2")
+            .and_then(|position| match self.cx.operation(operation).properties::<OperationProperties>()?.machine.get(position)? {
+                PropValue::Int(value) => Some(*value),
+                _ => None,
+            });
+        let inputs: Vec<&'static str> = vex
+            .info()
+            .operands()
+            .iter()
+            .filter_map(|spec| match spec {
+                OperandSpec::ReadRegister { name, .. } => Some(*name),
+                _ => None,
+            })
+            .collect();
+        if inputs.len() != 2 {
+            return Err("a VEX unary form reads two registers".into());
+        }
+        let block = self.cx.operation(operation).block.expect("a placed instruction");
+        let mut builder = MachineBuilder::new(vex, block).before(operation).reg(inputs[0], upper).reg(inputs[1], source);
+        if let Some(immediate) = immediate {
+            builder = builder.imm("src3", immediate);
+        }
+        let built = builder.build(self.cx)?;
+        let old_result = self.cx.operation(operation).results()[0];
+        self.cx.replace_uses_with(old_result, Some(built.result("dst")));
+        for value in self.value_map.values_mut() {
+            if *value == old_result {
+                *value = built.result("dst");
+            }
+        }
+        self.cx.invalidate_operation(operation);
+        Ok(())
+    }
+
+    /// Expose AVX's untied destinations before scheduling and allocation.
+    pub(super) fn select_vex(&mut self) -> Result<()> {
+        if !self.policy.features.contains(FeatureAVX) {
+            return Ok(());
+        }
+        let mut upper = None;
+        for block in self.function.blocks(self.cx).to_vec() {
+            for operation in self.cx.block(block).operations().to_vec() {
+                let Some(opcode) = super::memory_opcode(self.cx, operation) else { continue };
+                let name = opcode.name();
+                if let Some(vex) = lookup(VEX_SAME_INPUTS, name) {
+                    self.retarget(operation, vex)?;
+                } else if let Some(vex) = lookup(VEX_INT_CONVERSIONS, name) {
+                    let value = match upper {
+                        Some(value) => value,
+                        None => {
+                            let value = self.undef_value(CLS_VR128);
+                            upper = Some(value);
+                            value
+                        }
+                    };
+                    self.vex_unary(operation, vex, value)?;
+                } else if let Some(vex) = lookup(VEX_FP_UNARY, name) {
+                    let source = self.cx.operand(self.cx.operation(operation).operands()[0]).value.ok_or("an empty operand")?;
+                    self.vex_unary(operation, vex, source)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[allow(dead_code)]
+fn unused(_: GenericOp) {}
