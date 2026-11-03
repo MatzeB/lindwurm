@@ -179,3 +179,13 @@ pseudo instructions and fp80 values (58 opcodes in `x86/fp80.py`, expression fus
 bridges, about 90 functions), dynamic allocas (20), inline assembly (22), `invoke` and landing
 pads with the exception table (16), `byval`/`sret` and results in memory (about 45), masked
 memory intrinsics, `jump_table`, rounding-mode intrinsics.
+
+Update (7158 exact of 7269, 0 differing; 111 unsupported): byval/sret and results in memory
+(`memory_arguments.rs`), masked memory, `frameaddress`, `prefetch`, rounding-mode intrinsics
+(`rounding.rs`), jump tables (`jump_table.rs`), bit tests, blockaddress constants, tail calls
+with several result registers and sret forwarding, identified struct types in conventions
+(`with_identified_types`), vector arguments on the stack and dynamic allocas with
+`stacksave`/`stackrestore` and call areas (`dynamic_stack.rs`) are in. Open: x87/fp80 (about 66
+functions: the 58 pseudo instructions of `x86/fp80.py`, expression fusion, ABI bridges),
+`invoke`/landing pads with the exception table (17, `_isel_eh.py`), inline assembly (25,
+`_isel_inline_asm.py`), variadic function bodies (3).
