@@ -109,7 +109,11 @@ impl Selector<'_> {
                 }
                 let types: Vec<LlvmType> =
                     call_arguments.iter().map(|&a| matchers::value_type(self.cx, a)).collect();
-                crate::x86::abi::decide_calling_conv_full(&result, &types)
+                crate::x86::abi::decide_calling_conv_full(
+                    &result,
+                    &types,
+                    if self.policy.features.contains(crate::x86::features::FeatureAVX) { 256 } else { 128 },
+                )
                     .map_err(|reason| format!("this call's calling convention is not planned yet [{reason}]"))?
             }
         };

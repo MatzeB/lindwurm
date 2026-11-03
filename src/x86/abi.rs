@@ -121,9 +121,45 @@ pub fn abi_parts(ty: &LlvmType) -> Option<Vec<LlvmType>> {
     scalar_parts(ty)
 }
 
+/// The bits of an SSE vector (up to 16 bytes of floats, doubles or integers of whole bytes), one
+/// XMM register: the element width and the size of the vector.
+fn vector_bits_of(ty: &LlvmType) -> Option<u64> {
+    let LlvmType::Vector { count, scalable: false, element } = ty else { return None };
+    let width = match &**element {
+        LlvmType::Float => 32,
+        LlvmType::Double => 64,
+        LlvmType::Integer(bits @ (8 | 16 | 32 | 64)) => u64::from(*bits),
+        _ => return None,
+    };
+    Some(width * count)
+}
+
+fn sse_vector(ty: &LlvmType) -> bool {
+    vector_bits_of(ty).is_some_and(|bits| bits <= 128)
+}
+
+/// A vector of 17 to 32 bytes: one YMM register where the function has AVX.
+fn wide_vector(ty: &LlvmType, vector_bits: u32) -> Result<bool, String> {
+    match vector_bits_of(ty) {
+        Some(bits) if bits > 128 => {
+            if bits > 256 {
+                return Err(format!("Unsupported vector argument or result {ty:?}: wider than a YMM register"));
+            }
+            if vector_bits < 256 {
+                return Err(format!("Unsupported vector argument or result {ty:?} without AVX"));
+            }
+            Ok(true)
+        }
+        _ => Ok(false),
+    }
+}
+
 /// The registers of a result's members, or none when they do not fit (the result then goes to
 /// memory). Floating members past the second need the x87 stack, which is not supported.
-fn return_registers(types: &[LlvmType]) -> Result<Option<Vec<String>>, String> {
+fn return_registers(types: &[LlvmType], vector_bits: u32) -> Result<Option<Vec<String>>, String> {
+    if types.len() == 1 && wide_vector(&types[0], vector_bits)? {
+        return Ok(Some(vec!["ymm0".to_string()]));
+    }
     let mut values = Vec::new();
     let (mut gr, mut fp) = (0usize, 0usize);
     for ty in types {
@@ -131,6 +167,13 @@ fn return_registers(types: &[LlvmType]) -> Result<Option<Vec<String>>, String> {
             LlvmType::Float | LlvmType::Double => {
                 if fp >= 2 {
                     return Err("floating-point results in the x87 stack are not supported".into());
+                }
+                values.push(format!("xmm{fp}"));
+                fp += 1;
+            }
+            ty if sse_vector(ty) => {
+                if fp >= 2 {
+                    return Ok(None);
                 }
                 values.push(format!("xmm{fp}"));
                 fp += 1;
@@ -159,14 +202,18 @@ fn return_registers(types: &[LlvmType]) -> Result<Option<Vec<String>>, String> {
 /// Register and stack locations used to pass arguments and return values, for integers,
 /// pointers, floats and doubles and the structs, arrays and wide integers made of them
 /// (Python's `decide_calling_conv` without vectors, x87 values, `byval` and `sret`).
-pub fn decide_calling_conv_full(result: &LlvmType, parameters: &[LlvmType]) -> Result<CallingConvention, String> {
+pub fn decide_calling_conv_full(
+    result: &LlvmType,
+    parameters: &[LlvmType],
+    vector_bits: u32,
+) -> Result<CallingConvention, String> {
     let return_types: Vec<LlvmType> = match result {
         LlvmType::Struct { .. } | LlvmType::Array { .. } => aggregate_members(result)?,
         LlvmType::Integer(bits) if *bits > 128 => aggregate_members(result)?,
         LlvmType::Void => Vec::new(),
         other => vec![other.clone()],
     };
-    let Some(return_values) = return_registers(&return_types)? else {
+    let Some(return_values) = return_registers(&return_types, vector_bits)? else {
         return Err("results in memory are not supported".into());
     };
     let (mut gr, mut fp, mut stack) = (0usize, 0usize, 0i64);
@@ -212,6 +259,14 @@ pub fn decide_calling_conv_full(result: &LlvmType, parameters: &[LlvmType]) -> R
                     }
                 }
                 LlvmType::Integer(_) | LlvmType::Pointer { .. } => general(&mut locations, &mut gr, &mut stack),
+                ref vector @ LlvmType::Vector { .. } if sse_vector(vector) || wide_vector(vector, vector_bits)? => {
+                    if fp >= 8 {
+                        return Err("vector arguments on the stack are not supported".into());
+                    }
+                    let wide = wide_vector(vector, vector_bits)?;
+                    locations.push(Location::Register(format!("{}{fp}", if wide { "ymm" } else { "xmm" })));
+                    fp += 1;
+                }
                 other => return Err(format!("Unsupported argument type {other:?}")),
             }
         }

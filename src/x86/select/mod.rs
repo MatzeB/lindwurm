@@ -142,7 +142,11 @@ pub fn select_x86_instructions(module: &mut Module, index: usize) -> Result<()> 
             if variadic || attributes || plan.unplanned == "calling convention" {
                 return Err(unplanned());
             }
-            crate::x86::abi::decide_calling_conv_full(&result, &parameters)
+            crate::x86::abi::decide_calling_conv_full(
+                &result,
+                &parameters,
+                if policy.features.contains(crate::x86::features::FeatureAVX) { 256 } else { 128 },
+            )
                 .map_err(|reason| format!("{} [{reason}]", unplanned()))?
         }
     };
