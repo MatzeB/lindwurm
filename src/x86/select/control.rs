@@ -83,6 +83,26 @@ impl Selector<'_> {
         Ok(Selected::Nothing)
     }
 
+    /// A generic `loop_infinite` stays one, with both its edges: the loop goes on along the
+    /// first, the second leads to the trap.
+    pub(super) fn select_loop_infinite(&mut self, branch: OperationId) -> Result<Selected> {
+        let source_block = self.cx.operation(branch).block.expect("a placed branch");
+        let block = self.block(source_block);
+        for edge in self.cx.block(source_block).outgoing().to_vec() {
+            let dest = self.cx.edge(edge).dest;
+            self.jump_target(source_block, dest)?;
+        }
+        let probabilities = self
+            .cx
+            .operation(branch)
+            .properties::<crate::mir::OperationProperties>()
+            .and_then(|p| p.successor_probabilities.clone());
+        let mut properties = crate::mir::OperationProperties::default();
+        properties.successor_probabilities = probabilities;
+        crate::mir::new_mi_operation(self.cx, block, GenericOp::LoopInfinite, properties);
+        Ok(Selected::Nothing)
+    }
+
     fn build_with_probabilities(
         &mut self,
         builder: MachineBuilder,

@@ -342,6 +342,24 @@ impl Selector<'_> {
         Ok((state, Some(value)))
     }
 
+    /// `fence`: `mfence` for a sequentially consistent one; the rest passes the state on.
+    pub(super) fn select_fence(&mut self, fence: OperationId) -> Result<Selected> {
+        let GenericProps::Fence(props) = matchers::generic(self.cx, fence).clone() else {
+            return Err("a fence without its record".into());
+        };
+        let single_thread = props.sync_scope.as_deref() == Some(b"singlethread".as_slice());
+        let seq_cst = props.ordering == crate::mir::generic::AtomicOrdering::SequentiallyConsistent;
+        if !seq_cst || single_thread {
+            return self.builtin_state(fence);
+        }
+        let block = self.parent(fence);
+        let state = self.state_input(fence);
+        let built = self.build(MachineBuilder::new(MFENCE, block).state(Input::Later(state)))?;
+        let result = Selected::Value(built.state().expect("a fence's state"));
+        self.map_state(fence, result);
+        Ok(result)
+    }
+
     /// `bitreverse`: a GFNI byte matrix or SSSE3 nibble lookups, with BSWAP for wider scalars;
     /// without those features swaps of nibbles, pairs and bits with masks, shifts and OR.
     fn select_bitreverse(&mut self, call: OperationId, name: &str) -> Result<ValueId> {
