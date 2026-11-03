@@ -1,0 +1,334 @@
+//! The caller's values of callee-saved registers, for pushing and popping them (Python
+//! `x86/callee_saves.py`).
+//!
+//! The allocator treats what a callee-saved register held on entry like any other value: it stays
+//! in its register until pressure spills it, and a reload brings it back before a return. Where a
+//! spill slot only ever holds that value, the prologue can push the register instead and every
+//! epilogue pop it, which fills and empties the slot and moves the stack pointer at once.
+//!
+//! This module finds such slots ([`callee_saves`]), and once the pushes and pops are in place
+//! removes the spills, reloads and copies they replace ([`remove_spills`], [`remove_unused`]).
+//! Frame layout (`x86/frame.rs`) decides which slots are pushed; prologue/epilogue lowering emits
+//! the instructions. Slots are indices into `MIFunction::stack_objects`.
+use std::collections::{HashMap, HashSet};
+
+use crate::ir::{OperandOwner, OperationId, ValueId, ValueProducer};
+use crate::mir::{Context, MIFunction, Type};
+use crate::x86::access::{operand_value, value_of_operand};
+use crate::x86::extension::opcode_of;
+use crate::x86::instructions::{MOV64mr, MOV64rm, MOV64rr, OperandSpec, Opcode};
+use crate::x86::regalloc::ordered::OrderedMap;
+use crate::x86::regalloc::support::assigned_register;
+use crate::x86::registers::{CLS_GR64, R_R12, R_R13, R_R14, R_R15, R_RBP, R_RBX, Register};
+
+/// LLVM's order, so that the prologues of both compilers read alike.
+pub const PUSH_ORDER: [Register; 6] = [R_RBP, R_R15, R_R14, R_R13, R_R12, R_RBX];
+
+/// The spills filling a slot and the reloads reading it.
+#[derive(Clone, Debug, Default)]
+pub struct SpillSlot {
+    pub stores: Vec<OperationId>,
+    pub loads: Vec<OperationId>,
+}
+
+/// A callee-saved register, the slot the allocator saves its caller's value in, and every value
+/// holding that caller's value.
+#[derive(Clone, Debug)]
+pub struct CalleeSave {
+    pub register: Register,
+    /// Index into `MIFunction::stack_objects`.
+    pub slot: usize,
+    pub values: HashSet<ValueId>,
+    pub contents: Option<ValueId>,
+}
+
+/// The operand number of the register operand `name` of `opcode`.
+pub fn register_operand(opcode: Opcode, name: &str) -> usize {
+    for spec in opcode.info().operands() {
+        if let OperandSpec::ReadRegister { name: n, operand, .. } = spec {
+            if *n == name {
+                return usize::from(*operand);
+            }
+        }
+    }
+    panic!("{} has no register operand {name}", opcode.name())
+}
+
+/// The result number of the register result `name` of `opcode`.
+pub fn register_result(opcode: Opcode, name: &str) -> usize {
+    for spec in opcode.info().operands() {
+        if let OperandSpec::WriteRegister { name: n, result, .. } = spec {
+            if *n == name {
+                return usize::from(*result);
+            }
+        }
+    }
+    panic!("{} has no register result {name}", opcode.name())
+}
+
+/// The operand number of the state `opcode` reads.
+pub fn state_operand(opcode: Opcode) -> usize {
+    for spec in opcode.info().operands() {
+        if let OperandSpec::ReadState { operand } = spec {
+            return usize::from(*operand);
+        }
+    }
+    panic!("{} reads no state", opcode.name())
+}
+
+/// The result number of the state `opcode` writes.
+pub fn state_result(opcode: Opcode) -> usize {
+    for spec in opcode.info().operands() {
+        if let OperandSpec::WriteState { result } = spec {
+            return usize::from(*result);
+        }
+    }
+    panic!("{} writes no state", opcode.name())
+}
+
+/// The value a spill (`MOV64mr`) stores.
+pub fn stored_value(cx: &Context, store: OperationId) -> ValueId {
+    operand_value(cx, store, register_operand(MOV64mr, "src"))
+}
+
+fn reloaded_value(cx: &Context, load: OperationId) -> ValueId {
+    cx.operation(load).results()[register_result(MOV64rm, "dst")]
+}
+
+/// Whether `value` occupies a full 64-bit general purpose register, so that it can hold the
+/// caller's value of one.
+fn whole_register(cx: &Context, value: ValueId) -> bool {
+    if let Type::Class(class) = &cx.value(value).ty {
+        if class.subregister.is_some() {
+            return false;
+        }
+    }
+    assigned_register(cx, value).is_some_and(|register| CLS_GR64.contains(register))
+}
+
+/// Whether the register `value` was assigned shares a unit with `register`.
+pub fn overlaps(cx: &Context, value: ValueId, register: Register) -> bool {
+    assigned_register(cx, value).is_some_and(|assigned| assigned.units().intersects(&register.units()))
+}
+
+/// The values each copy-like value takes its bits from: a copy its source, a block argument what
+/// each incoming edge feeds it, a reload whatever is stored to its slot. None stands for an edge
+/// lacking the operand. In the order Python's dict has them.
+fn value_inputs(
+    cx: &Context,
+    function: &MIFunction,
+    slots: &OrderedMap<usize, SpillSlot>,
+) -> OrderedMap<ValueId, Vec<Option<ValueId>>> {
+    let mut inputs: OrderedMap<ValueId, Vec<Option<ValueId>>> = OrderedMap::new();
+    let entry = function.entry(cx).expect("an entry block");
+    for &block in function.blocks(cx) {
+        if block != entry {
+            for (number, &argument) in cx.block(block).arguments().iter().enumerate() {
+                if whole_register(cx, argument) {
+                    let sources = cx
+                        .block(block)
+                        .incoming()
+                        .iter()
+                        .map(|&edge| cx.edge(edge).operands().get(number).map(|&o| value_of_operand(cx, o)))
+                        .collect();
+                    inputs.insert(argument, sources);
+                }
+            }
+        }
+        for &operation in cx.block(block).operations() {
+            if opcode_of(cx, operation) == Some(MOV64rr) && whole_register(cx, cx.operation(operation).results()[0]) {
+                inputs.insert(cx.operation(operation).results()[0], vec![Some(operand_value(cx, operation, 0))]);
+            }
+        }
+    }
+    for (_, slot) in slots.iter() {
+        let sources: Vec<Option<ValueId>> = slot.stores.iter().map(|&store| Some(stored_value(cx, store))).collect();
+        for &load in &slot.loads {
+            inputs.insert(reloaded_value(cx, load), sources.clone());
+        }
+    }
+    inputs
+}
+
+/// For each callee-saved register, the values holding what it held on entry: the entry argument,
+/// copies of such values, block arguments every edge feeds one, and reloads of slots only such
+/// values are stored to.
+///
+/// Found optimistically -- every candidate qualifies until one of its inputs does not -- so that
+/// a value carried round a loop, through a block argument the back edge feeds itself, qualifies
+/// too.
+pub fn incoming_values(
+    cx: &Context,
+    function: &MIFunction,
+    slots: &OrderedMap<usize, SpillSlot>,
+) -> Vec<(Register, HashSet<ValueId>)> {
+    let inputs = value_inputs(cx, function, slots);
+    let mut users: HashMap<ValueId, Vec<ValueId>> = HashMap::new();
+    for (&value, sources) in inputs.iter() {
+        for source in sources.iter().flatten() {
+            users.entry(*source).or_default().push(value);
+        }
+    }
+    let mut result: Vec<(Register, HashSet<ValueId>)> = Vec::new();
+    let entry = function.entry(cx).expect("an entry block");
+    for &argument in cx.block(entry).arguments() {
+        let Some(register) = assigned_register(cx, argument) else { continue };
+        if !PUSH_ORDER.contains(&register) {
+            continue;
+        }
+        // Every copy-like value starts in, whichever register it is in.
+        let mut members: HashSet<ValueId> = inputs.keys().collect();
+        members.insert(argument);
+        let mut worklist: Vec<ValueId> = inputs
+            .iter()
+            .filter(|(_, sources)| sources.is_empty() || sources.iter().any(|s| s.is_none_or(|s| !members.contains(&s))))
+            .map(|(&value, _)| value)
+            .collect();
+        while let Some(value) = worklist.pop() {
+            if !members.remove(&value) {
+                continue;
+            }
+            if let Some(dependents) = users.get(&value) {
+                worklist.extend(dependents.iter().copied());
+            }
+        }
+        match result.iter_mut().find(|(r, _)| *r == register) {
+            Some(entry) => entry.1 = members,
+            None => result.push((register, members)),
+        }
+    }
+    result
+}
+
+/// The callee-saved registers, in push order, with the one slot the allocator stores nothing but
+/// their caller's value to.
+pub fn callee_saves(cx: &Context, function: &MIFunction, slots: &OrderedMap<usize, SpillSlot>) -> Vec<CalleeSave> {
+    let values = incoming_values(cx, function, slots);
+    let mut result = Vec::new();
+    for register in PUSH_ORDER {
+        let Some((_, members)) = values.iter().find(|(r, _)| *r == register) else { continue };
+        if members.is_empty() {
+            continue;
+        }
+        let owned: Vec<usize> = slots
+            .iter()
+            .filter(|(_, spill)| {
+                !spill.stores.is_empty() && spill.stores.iter().all(|&store| members.contains(&stored_value(cx, store)))
+            })
+            .map(|(&slot, _)| slot)
+            .collect();
+        if owned.len() == 1 {
+            result.push(CalleeSave { register, slot: owned[0], values: members.clone(), contents: None });
+        }
+    }
+    result
+}
+
+/// The value holding the caller's value of `save.register` in that very register, among the
+/// values `live` at some point; None when another value occupies it or none does.
+pub fn saved_value(cx: &Context, save: &CalleeSave, live: impl IntoIterator<Item = ValueId>) -> Option<ValueId> {
+    let occupants: Vec<ValueId> = live.into_iter().filter(|&value| overlaps(cx, value, save.register)).collect();
+    if occupants.is_empty() || occupants.iter().any(|value| !save.values.contains(value)) {
+        return None;
+    }
+    Some(occupants[0])
+}
+
+/// Delete the stores filling a slot the prologue now pushes into.
+pub fn remove_spills(cx: &mut Context, slot: &SpillSlot) {
+    for &store in &slot.stores {
+        let result = cx.operation(store).results()[state_result(MOV64mr)];
+        let state = operand_value(cx, store, state_operand(MOV64mr));
+        cx.replace_uses_with(result, Some(state));
+        cx.invalidate_operation(store);
+    }
+}
+
+/// Delete the reloads, copies and block arguments among `values` that nothing needs once the pops
+/// restore the registers at the returns.
+///
+/// Needed is what an instruction other than such a copy reads, what an edge feeds to a block
+/// argument outside the set or to the exit, and what feeds something needed. Block arguments
+/// carrying the value round a loop keep each other alive otherwise. The arguments of the entry
+/// and the exit are the ABI's and stay.
+pub fn remove_unused(cx: &mut Context, function: &MIFunction, values: &HashSet<ValueId>) {
+    let entry = function.entry(cx).expect("an entry block");
+    let exit = function.exit(cx).expect("an exit block");
+    let removable: HashSet<ValueId> = values
+        .iter()
+        .copied()
+        .filter(|&value| !matches!(cx.value(value).owner, ValueProducer::Block(b) if b == entry || b == exit))
+        .collect();
+    let mut needed: HashSet<ValueId> = HashSet::new();
+    let mut worklist: Vec<ValueId> = Vec::new();
+    let need = |value: ValueId, needed: &mut HashSet<ValueId>, worklist: &mut Vec<ValueId>| {
+        if removable.contains(&value) && needed.insert(value) {
+            worklist.push(value);
+        }
+    };
+    for &value in &removable {
+        if let ValueProducer::Operation(owner) = cx.value(value).owner {
+            if cx.operation(owner).results().iter().any(|&r| r != value && !cx.value(r).uses().is_empty()) {
+                need(value, &mut needed, &mut worklist);
+            }
+        }
+        for &use_ in cx.value(value).uses() {
+            let operand = cx.operand(use_);
+            match operand.owner {
+                OperandOwner::Operation(owner) => {
+                    let is_copy = opcode_of(cx, owner) == Some(MOV64rr) && removable.contains(&cx.operation(owner).results()[0]);
+                    if !is_copy {
+                        need(value, &mut needed, &mut worklist);
+                    }
+                }
+                OperandOwner::Edge(edge) => {
+                    let arguments = cx.block(cx.edge(edge).dest).arguments();
+                    if operand.number >= arguments.len() || !removable.contains(&arguments[operand.number]) {
+                        need(value, &mut needed, &mut worklist);
+                    }
+                }
+            }
+        }
+    }
+    while let Some(value) = worklist.pop() {
+        match cx.value(value).owner {
+            ValueProducer::Block(block) => {
+                for &edge in cx.block(block).incoming() {
+                    let operand = cx.edge(edge).operands()[cx.value(value).number];
+                    need(value_of_operand(cx, operand), &mut needed, &mut worklist);
+                }
+            }
+            ValueProducer::Operation(owner) => {
+                if opcode_of(cx, owner) == Some(MOV64rr) {
+                    need(operand_value(cx, owner, 0), &mut needed, &mut worklist);
+                }
+            }
+        }
+    }
+    let dead: Vec<ValueId> = removable.iter().copied().filter(|v| !needed.contains(v)).collect();
+    for &value in &dead {
+        if matches!(cx.value(value).owner, ValueProducer::Block(_)) {
+            cx.remove_block_argument(value);
+        }
+    }
+    let mut pending: Vec<OperationId> = Vec::new();
+    for &value in &dead {
+        if let ValueProducer::Operation(owner) = cx.value(value).owner {
+            if !pending.contains(&owner) {
+                pending.push(owner);
+            }
+        }
+    }
+    while !pending.is_empty() {
+        let unused: Vec<OperationId> = pending
+            .iter()
+            .copied()
+            .filter(|&op| cx.operation(op).results().iter().all(|&r| cx.value(r).uses().is_empty()))
+            .collect();
+        assert!(!unused.is_empty(), "dead copies still in use");
+        for &op in &unused {
+            cx.invalidate_operation(op);
+        }
+        pending.retain(|op| !unused.contains(op));
+    }
+}

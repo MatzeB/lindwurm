@@ -70,11 +70,11 @@ fn is_marker(opcode: Opcode) -> bool {
 
 /// One symbolic stack address of an instruction (Python's `stack_addresses` triples), with the
 /// index of its slot in `function.stack_objects`.
-struct StackReference {
-    operation: OperationId,
-    field: &'static str,
-    properties: AddressProps,
-    slot: usize,
+pub(crate) struct StackReference {
+    pub(crate) operation: OperationId,
+    pub(crate) field: &'static str,
+    pub(crate) properties: AddressProps,
+    pub(crate) slot: usize,
 }
 
 fn slot_indices(function: &MIFunction) -> HashMap<&str, usize> {
@@ -82,7 +82,7 @@ fn slot_indices(function: &MIFunction) -> HashMap<&str, usize> {
 }
 
 /// Instructions, property names and symbolic stack addresses, in program order.
-fn stack_addresses(cx: &Context, function: &MIFunction) -> Result<Vec<StackReference>, String> {
+pub(crate) fn stack_addresses(cx: &Context, function: &MIFunction) -> Result<Vec<StackReference>, String> {
     let slots = slot_indices(function);
     let mut result = Vec::new();
     for &block in function.blocks(cx) {
