@@ -238,7 +238,7 @@ impl Selector<'_> {
     }
 
     /// The state and value of the intrinsic call `call`, selected once.
-    fn builtin(&mut self, call: OperationId) -> Result<(Selected, Option<ValueId>)> {
+    pub(super) fn builtin(&mut self, call: OperationId) -> Result<(Selected, Option<ValueId>)> {
         let Some(result) = self
             .cx
             .operation(call)
