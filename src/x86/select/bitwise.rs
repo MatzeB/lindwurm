@@ -29,10 +29,8 @@ impl Selector<'_> {
         if let Some(selected) = self.low_bit_mask_and(operation)? {
             return Ok(selected);
         }
-        if self.policy.features.contains(FeatureBMI)
-            && self.policy.features.contains(crate::x86::features::TuningFastBEXTR)
-        {
-            return Err("bextr of shifted masks is not selected yet".into());
+        if let Some(selected) = self.bit_extract(operation)? {
+            return Ok(selected);
         }
         let bits = self.operation_bits(operation)?;
         let inputs = matchers::data_inputs(self.cx, operation);

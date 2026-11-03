@@ -31,6 +31,83 @@ impl Selector<'_> {
         self.operation_bits(operation)
     }
 
+    /// `(x >> shift) & (2^n - 1)` as BMI's `bextr`, where the CPU has a fast one, inside a loop
+    /// nest that calls no function.
+    pub(super) fn bit_extract(&mut self, operation: OperationId) -> Result<Option<Selected>> {
+        use crate::x86::features::TuningFastBEXTR;
+        let features = &self.policy.features;
+        if !features.contains(FeatureBMI) || !features.contains(TuningFastBEXTR) {
+            return Ok(None);
+        }
+        let Some(block) = self.cx.operation(operation).block else { return Ok(None) };
+        let Some(mut loop_id) = self.source_loops().info.node_to_loop.get(&block).copied() else { return Ok(None) };
+        if self.source_loops().info.loops[loop_id.0].depth == 0 {
+            return Ok(None);
+        }
+        // Placement hoists the constant in front of the outermost loop: no call may come between
+        // it and the BEXTRs.
+        loop {
+            let info = &self.source_loops().info;
+            match info.loops[loop_id.0].parent {
+                Some(parent) if info.loops[parent.0].depth > 0 => loop_id = parent,
+                _ => break,
+            }
+        }
+        if self.loop_calls(loop_id) {
+            return Ok(None);
+        }
+        let bits = self.gpr_bits(matchers::result_value(self.cx, operation))?;
+        if bits != 32 && bits != 64 {
+            return Ok(None);
+        }
+        let inputs = matchers::data_inputs(self.cx, operation);
+        for (mask_value, shifted) in [(inputs[1], inputs[0]), (inputs[0], inputs[1])] {
+            let Some(mask) = self.immediate_simple(mask_value) else { continue };
+            if !matchers::matches(self.cx, shifted, &[GenericOp::Lshr, GenericOp::Ashr])
+                || self.gpr_bits(shifted).ok() != Some(bits)
+                || self.cx.value(shifted).uses().len() != 1
+            {
+                continue;
+            }
+            let mask = mask & ((1i128 << bits) - 1);
+            if mask == 0 || mask & (mask + 1) != 0 {
+                continue;
+            }
+            let shift_op = matchers::defining_op(self.cx, shifted).expect("a shift");
+            let parts = matchers::data_inputs(self.cx, shift_op);
+            let (source, count_value) = (parts[0], parts[1]);
+            let shift = self.immediate_simple(count_value);
+            let width = 128 - (mask as u128).leading_zeros() as i128;
+            let Some(shift) = shift else { continue };
+            if !(0 < shift && shift < i128::from(bits)) || shift + width > i128::from(bits) || (shift == 8 && width == 8) {
+                continue;
+            }
+            let block = self.parent(operation);
+            let control = self.int_constant(&num_bigint::BigInt::from(shift | width << 8), bits)?;
+            let matched = if matchers::value_type(self.cx, source) == LlvmType::Integer(bits) {
+                self.match_load_address_operand(source, &Fold::default())?
+            } else {
+                None
+            };
+            let built = if let Some((load, address)) = matched {
+                let opcode = if bits == 64 { BEXTR64rm } else { BEXTR32rm };
+                let state = self.state_input(load);
+                let builder = MachineBuilder::new(opcode, block).state(Input::Later(state)).reg("src2", Input::Now(control));
+                let builder = self.with_address(builder, "src1", &address, false)?;
+                let built = self.build(builder)?;
+                self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+                built
+            } else {
+                let opcode = if bits == 64 { BEXTR64rr } else { BEXTR32rr };
+                self.build(
+                    MachineBuilder::new(opcode, block).reg("src1", self.input_of(source)).reg("src2", Input::Now(control)),
+                )?
+            };
+            return Ok(Some(Selected::Value(built.result("dst"))));
+        }
+        Ok(None)
+    }
+
     /// `x & ~y` as BMI's `andn`: untied, and no `not` of its own. `x` may be a load of the full
     /// width, which folds into the memory form.
     pub(super) fn and_not(&mut self, operation: OperationId) -> Result<Option<Selected>> {
