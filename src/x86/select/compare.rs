@@ -840,7 +840,17 @@ impl Selector<'_> {
         if matchers::matches(self.cx, value, &[GenericOp::And, GenericOp::Or, GenericOp::Xor])
             || crate::isel::branch_conditions::logical_parts(self.cx, value).is_some()
         {
-            return Err("byte logic on booleans is not selected yet".into());
+            // A byte `and`/`or`/`xor` leaves the flags `test` would.
+            if let Some(selected) = self.select_value_now(value)?
+                && let crate::ir::ValueProducer::Operation(producer) = self.cx.value(selected).owner
+                && let Some(opcode) = crate::x86::select::memory_opcode(self.cx, producer)
+                && matches!(opcode, AND8rr | AND8ri | OR8rr | OR8ri | XOR8rr | XOR8ri)
+                && self.cx.operation(producer).results().first() == Some(&selected)
+                && !self.flags_pin_into_loop(value, block)
+            {
+                let flags = *self.cx.operation(producer).results().last().expect("a result");
+                return Ok((CondCode::NOT_EQUAL, flags));
+            }
         }
         let built = self.build(MachineBuilder::new(TEST8rr, block).reg("src1", Input::Later(value)).reg("src2", Input::Later(value)))?;
         Ok((CondCode::NOT_EQUAL, built.result("eflags")))

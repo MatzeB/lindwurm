@@ -44,6 +44,7 @@ mod fma;
 mod funnel;
 mod floating;
 mod intrinsics;
+mod loops;
 mod vectors;
 mod ymmshuffle;
 mod vectorshift;
@@ -101,6 +102,7 @@ pub struct Selector<'a> {
     pub aggregate_parts: HashMap<ValueId, Vec<ValueId>>,
     /// The sum and the flags of each carry chain link selected.
     carry_links: HashMap<OperationId, (ValueId, ValueId)>,
+    loops: Option<loops::SourceLoops>,
     /// The flags of the instruction on memory that computed a value, for its comparisons.
     pub memory_flags: HashMap<ValueId, ValueId>,
     /// The flags of a comparison several users in its block share.
@@ -250,6 +252,7 @@ impl<'a> Selector<'a> {
             divrem_pairs,
             aggregate_parts: HashMap::new(),
             carry_links: HashMap::new(),
+            loops: None,
             memory_flags: HashMap::new(),
             shared_flags: HashMap::new(),
             extension_cache: HashMap::new(),
