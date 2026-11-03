@@ -110,6 +110,7 @@ impl Selector<'_> {
         match op {
             GenericOp::Br => self.select_br(instruction),
             GenericOp::IndirectBr => self.select_indirect_br(instruction),
+            GenericOp::JumpTable => self.select_jump_table(instruction),
             GenericOp::LoopInfinite => self.select_loop_infinite(instruction),
             GenericOp::Fence => self.select_fence(instruction),
             GenericOp::Return => self.select_return(instruction),

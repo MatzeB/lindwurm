@@ -47,6 +47,7 @@ mod funnel;
 mod floating;
 mod gather;
 mod intrinsics;
+mod jump_table;
 mod lifetime;
 mod memory_arguments;
 mod loops;
@@ -320,6 +321,7 @@ impl<'a> Selector<'a> {
         self.prune_constant_pool();
         self.select_vex()?;
         self.name_frame_slots();
+        self.number_jump_tables();
         Ok(self.function)
     }
 
