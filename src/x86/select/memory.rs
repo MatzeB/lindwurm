@@ -111,27 +111,20 @@ impl Selector<'_> {
         if size >= 1 << 31 {
             return Err("Alloca size exceeds the supported signed 32-bit frame size".into());
         }
-        // Lifetime markers make a slot scoped; selecting them is a later item.
-        let has_lifetime = self.cx.value(result).uses().iter().any(|&use_| {
-            matches!(self.cx.operand(use_).owner, OperandOwner::Operation(user)
-                if matchers::callee_name(self.cx, user).is_some_and(|name| name.starts_with("llvm.lifetime.")))
-        });
-        if has_lifetime {
-            return Err("allocas with lifetime markers are not selected yet".into());
-        }
         // A named definition keeps its name; a numbered one gets the default.
         let value = self.cx.value(result);
         let base_name = match (&value.name, value.numbered) {
             (Some(name), false) => name.clone(),
             _ => "stack".to_string(),
         };
+        let scoped = self.has_scoped_lifetime(result, i128::from(size.max(0)));
         let slot = self.slots.len();
         self.slots.push(Slot {
             base_name,
             size: size.max(1),
             alignment,
-            does_not_escape: false,
-            lifetime_scoped: false,
+            does_not_escape: scoped,
+            lifetime_scoped: scoped,
             incoming_offset: None,
             outgoing_offset: None,
         });

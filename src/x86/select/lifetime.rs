@@ -1,0 +1,241 @@
+//! Lifetime markers of static allocas (Python's `isel/alloca_lifetime.py`, the lifetime branch of
+//! `_isel_builtin` and `x86/lifetime.py`'s `discard_unused_lifetimes`).
+use super::{Result, Selected, Selector};
+use crate::ir::{OperandOwner, OperationId, ValueId};
+use crate::isel::rewrite::matchers;
+use crate::mir::{GenericOp, Type};
+use crate::x86::builder::{Address, Input, MachineBuilder};
+use crate::x86::instructions::*;
+use crate::x86::operands::{AddressTarget, PropValue};
+use std::collections::HashMap;
+
+const DEAD: u8 = 1;
+const LIVE: u8 = 2;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Event {
+    Start,
+    End,
+    Access,
+}
+
+impl Selector<'_> {
+    /// Whether argument `index` of the call carries `nocapture` (or `captures(none)`).
+    fn noncapturing(&self, call: OperationId, index: usize) -> bool {
+        let Some(view) = matchers::call_view(self.cx, call) else { return false };
+        if index >= view.num_arguments as usize || !view.bundles.is_empty() {
+            return false;
+        }
+        let text = |s: String| {
+            let s = s.to_ascii_lowercase();
+            s.contains("nocapture") || s.contains("captures(none)") || (s.contains("captures") && s.contains("none"))
+        };
+        if view.argument_attributes.get(index).is_some_and(|a| text(format!("{a:?}"))) {
+            return true;
+        }
+        if let Some(name) = matchers::direct_callee(self.cx, call)
+            && let Some(data) = self.data
+            && let Some(global) = data.named_global(name.as_bytes())
+            && let Ok(value) = data.value(global)
+            && let crate::llvm_ir::ValueKind::Function(id) = value.kind
+            && let Ok(function) = data.function(id)
+            && let Some(attributes) = function.argument_attributes(index)
+        {
+            return text(format!("{attributes:?}"));
+        }
+        false
+    }
+
+    fn lifetime_events(&self, pointer: ValueId, size: i128) -> Option<HashMap<OperationId, Event>> {
+        let mut events = HashMap::new();
+        let mut pending = vec![pointer];
+        let mut visited = std::collections::HashSet::new();
+        while let Some(value) = pending.pop() {
+            if !visited.insert(value) {
+                continue;
+            }
+            for &use_ in self.cx.value(value).uses() {
+                let OperandOwner::Operation(operation) = self.cx.operand(use_).owner else { return None };
+                let number = self.cx.operation(operation).operands().iter().position(|&o| o == use_)?;
+                let op = GenericOp::from_id(self.cx.opcode(operation))?;
+                if matches!(op, GenericOp::PtrAdd | GenericOp::Bitcast) && number == 0 {
+                    let result = matchers::result_value(self.cx, operation);
+                    matchers::pointer_address_space(self.cx, result)?;
+                    pending.push(result);
+                    continue;
+                }
+                crate::mir::state::optional_input_state(self.cx, operation)?;
+                if (op == GenericOp::Load && number == 0) || (op == GenericOp::Store && number == 1) {
+                    events.insert(operation, Event::Access);
+                    continue;
+                }
+                let name = if op == GenericOp::BuiltinCall { matchers::callee_name(self.cx, operation) } else { None };
+                if let Some(name) = name.filter(|n| n.starts_with("llvm.lifetime.start") || n.starts_with("llvm.lifetime.end")) {
+                    let arguments = matchers::call_arguments(self.cx, operation);
+                    let view = matchers::call_view(self.cx, operation)?;
+                    let sized = arguments.len() == 2
+                        && !matchers::int_constant(self.cx, arguments[0])
+                            .is_some_and(|c| num_traits::ToPrimitive::to_i128(c).is_some_and(|c| c == -1 || c == size));
+                    if value != pointer
+                        || !matches!(arguments.len(), 1 | 2)
+                        || *arguments.last()? != pointer
+                        || !view.bundles.is_empty()
+                        || sized
+                    {
+                        return None;
+                    }
+                    events.insert(operation, if name.starts_with("llvm.lifetime.start") { Event::Start } else { Event::End });
+                } else if matches!(op, GenericOp::Call | GenericOp::BuiltinCall | GenericOp::InlineAsmCall)
+                    && self.noncapturing(operation, number - usize::from(op == GenericOp::Call))
+                {
+                    events.insert(operation, Event::Access);
+                } else {
+                    return None;
+                }
+            }
+        }
+        Some(events)
+    }
+
+    fn input_mask(&self, operation: OperationId, states: &HashMap<ValueId, u8>) -> u8 {
+        let mut mask = 0;
+        for &operand in self.cx.operation(operation).operands() {
+            if let Some(value) = self.cx.operand(operand).value
+                && self.cx.value(value).ty == Type::State
+            {
+                mask |= states.get(&value).copied().unwrap_or(0);
+            }
+        }
+        mask
+    }
+
+    /// All pointer uses are noncapturing accesses within whole-object regions.
+    pub(super) fn has_scoped_lifetime(&self, pointer: ValueId, size: i128) -> bool {
+        let Some(events) = self.lifetime_events(pointer, size) else { return false };
+        let kinds: std::collections::HashSet<_> = events.values().map(|e| *e as u8).collect();
+        if kinds.len() != 3 {
+            return false;
+        }
+        let entry = self.source.entry(self.cx).expect("an entry");
+        let exit = self.source.exit(self.cx).expect("an exit");
+        let mut states: HashMap<ValueId, u8> = HashMap::new();
+        states.insert(self.cx.block(entry).arguments()[0], DEAD);
+        let blocks = self.source.blocks(self.cx).to_vec();
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for &block in &blocks {
+                if block != entry {
+                    let arguments = self.cx.block(block).arguments().to_vec();
+                    for (number, &argument) in arguments.iter().enumerate() {
+                        if self.cx.value(argument).ty != Type::State {
+                            continue;
+                        }
+                        let mut mask = 0;
+                        for &edge in self.cx.block(block).incoming() {
+                            let operand = self.cx.edge(edge).operands()[number];
+                            if let Some(value) = self.cx.operand(operand).value {
+                                mask |= states.get(&value).copied().unwrap_or(0);
+                            }
+                        }
+                        if mask != states.get(&argument).copied().unwrap_or(0) {
+                            states.insert(argument, mask);
+                            changed = true;
+                        }
+                    }
+                }
+                for &operation in self.cx.block(block).operations() {
+                    let mut mask = self.input_mask(operation, &states);
+                    if mask != 0 && let Some(event) = events.get(&operation) {
+                        if *event == Event::Start {
+                            mask = LIVE;
+                        } else if *event == Event::End {
+                            mask = DEAD;
+                        }
+                    }
+                    for &result in self.cx.operation(operation).results() {
+                        if self.cx.value(result).ty == Type::State && mask != states.get(&result).copied().unwrap_or(0) {
+                            states.insert(result, mask);
+                            changed = true;
+                        }
+                    }
+                }
+            }
+        }
+        for (&operation, event) in &events {
+            let expected = if *event == Event::Start { DEAD } else { LIVE };
+            if self.input_mask(operation, &states) != expected {
+                return false;
+            }
+        }
+        let exit_state = self.cx.block(exit).arguments()[0];
+        matches!(states.get(&exit_state).copied().unwrap_or(DEAD), 0 | DEAD)
+    }
+
+    /// `llvm.lifetime.start/end` of a static alloca: a marker in the state chain; other pointers
+    /// stay opaque and pass the state on.
+    pub(super) fn lifetime_marker(&mut self, call: OperationId, name: &str) -> Result<(Selected, Option<ValueId>)> {
+        let arguments = matchers::call_arguments(self.cx, call);
+        let pointer = *arguments.last().ok_or("a lifetime marker without a pointer")?;
+        if crate::mir::state::optional_input_state(self.cx, call).is_some() && self.is_static_alloca(Some(pointer)) {
+            let alloca = matchers::defining_op(self.cx, pointer).expect("an alloca");
+            let slot = self.alloca_slot(alloca)?;
+            let size = if arguments.len() == 2 {
+                matchers::int_constant(self.cx, arguments[0]).and_then(num_traits::ToPrimitive::to_i128)
+            } else {
+                Some(-1)
+            };
+            if size == Some(-1) || size == Some(self.slots[slot].size as i128) {
+                let opcode = if name.starts_with("llvm.lifetime.start") { LIFETIME_START } else { LIFETIME_END };
+                let block = self.parent(call);
+                let state = self.state_input(call);
+                let address = Address::constant(self.stack_address(slot, 0));
+                let frame = self.frame_setup();
+                let built = self.build(
+                    MachineBuilder::new(opcode, block).state(Input::Later(state)).address("address", address).frame_state(frame),
+                )?;
+                let result = Selected::Value(built.state().expect("a marker's state"));
+                self.map_state(call, result);
+                return Ok((result, None));
+            }
+        }
+        Ok((self.builtin_state(call)?, None))
+    }
+
+    /// Do not allocate storage for objects referenced only by markers.
+    pub(super) fn discard_unused_lifetimes(&mut self) {
+        let mut used = std::collections::HashSet::new();
+        let mut markers = Vec::new();
+        for block in self.function.blocks(self.cx).to_vec() {
+            for operation in self.cx.block(block).operations().to_vec() {
+                let Some(opcode) = crate::x86::select::memory_opcode(self.cx, operation) else { continue };
+                let marker = opcode == LIFETIME_START || opcode == LIFETIME_END;
+                let Some(properties) = self.cx.operation(operation).properties::<crate::mir::OperationProperties>() else { continue };
+                for value in &properties.machine {
+                    let constant = match value {
+                        PropValue::Mem(address) => address.address.as_ref(),
+                        PropValue::Address(constant) => Some(constant),
+                        _ => None,
+                    };
+                    if let Some(constant) = constant
+                        && let AddressTarget::FrameSlot(name) = &constant.target
+                    {
+                        if marker {
+                            markers.push((operation, name.clone()));
+                        } else {
+                            used.insert(name.clone());
+                        }
+                    }
+                }
+            }
+        }
+        for (operation, name) in markers {
+            if !used.contains(&name) {
+                let result = self.cx.operation(operation).results()[0];
+                let state = self.cx.operand(self.cx.operation(operation).operands()[0]).value;
+                self.cx.replace_uses_with(result, state);
+                self.cx.invalidate_operation(operation);
+            }
+        }
+    }
+}

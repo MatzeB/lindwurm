@@ -45,6 +45,7 @@ mod funnel;
 mod floating;
 mod gather;
 mod intrinsics;
+mod lifetime;
 mod loops;
 mod umul;
 mod vectorpack;
@@ -281,6 +282,7 @@ impl<'a> Selector<'a> {
     }
 
     fn finish(mut self) -> Result<MIFunction> {
+        self.discard_unused_lifetimes();
         crate::mir::dead_code::remove_unused_block_arguments(self.cx, &self.function);
         if !self.pool_entries.is_empty() {
             let mut pool = self.function.constant_pool.take().unwrap_or_default();

@@ -252,6 +252,9 @@ impl Selector<'_> {
                 return Ok((state, None));
             }
             let name = matchers::callee_name(self.cx, call).unwrap_or_default();
+            if name.starts_with("llvm.lifetime.start") || name.starts_with("llvm.lifetime.end") {
+                return self.lifetime_marker(call, &name);
+            }
             if super::rules::is_discarded_intrinsic(&name) {
                 return Ok((self.builtin_state(call)?, None));
             }
