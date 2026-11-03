@@ -83,3 +83,24 @@ function; the unsupported messages by count are the work list). Per-function res
 | 1 Framework (`src/x86/select/`) | yes | 18 |
 | 2/4 start: address matcher (`address.rs`), frame slots, allocas, globals/GOT, scalar loads and stores, discarded intrinsics (`memory.rs`) | partly | 156 |
 | 3 start: add, sub, neg, LEA, load folding (`fold.rs`, `arithmetic.rs`), read-modify-write (`rmw.rs`) | partly | 193 |
+
+### Where the port stands (2026-11-02)
+
+Done in `src/x86/select/` (each file names the Python it ports): `mod.rs` (the framework of
+`isel/isel.py`: worklists, lazy blocks and block arguments, state references, edges),
+`address.rs` (`_isel_address.py`), `memory.rs` (address operands, frame slots named in the printer's
+order, allocas, globals and the GOT, scalar loads and stores), `fold.rs` (load folding,
+`isel/mir_state.py`), `arithmetic.rs` (add, sub, neg, LEA, narrow memory forms), `rmw.rs`
+(read-modify-write), `constants.rs`, `control.rs` (return, unconditional jump), `rules.rs`.
+
+Rules for the unported paths: a rule that Python would send down a path not ported yet
+(carry arithmetic, BMI2 `bzhi`, vectors, fp80, atomics, lifetime markers, a comparison's flags)
+returns an error naming it, so the output is Python's wherever it is produced at all.
+
+Next, in the order of the unsupported counts (`LLPARSE_KEEP_GOING`, see Progress): the
+comparison and flags machinery (`_isel_condition`, `_select_icmp_flags`, `_isel_icmp_flags`,
+`_isel_br` with two edges, `setcc` for returned conditions, selects: Python lines ~2610-3450 and
+the `_value_icmp`/`_isel_select` rules; needs the loop info `_source_loops`), then the bitwise rules
+(`_isel_bitwise`, `_isel_byte_logic`, the BMI patterns), shifts and casts (`_isel_shl`,
+`_isel_zext`, `_isel_sext`, `_isel_trunc`), multiplication and division, vector stores and loads
+(2104 functions wait on them), calls (the largest family after that).

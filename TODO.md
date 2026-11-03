@@ -93,3 +93,16 @@ The standalone `llvm_ir`/`llvm_parse`/`llvm_print` path reads and round-trips
   `syntax` to the primary graph, replacing historical textual test oracles.
   Missing transformation algorithms remain separate from representation migration.
 - [ ] Integrate LLVM functions and globals with the Rust MIR transfer path.
+
+## Generated x86 tables as position-independent read-only data
+
+`src/x86/gen_tables/instructions.rs` (18004 `InstructionInfo` records, 13495 shared `OperandSpec`s,
+the property layouts) and `registers.rs` are plain `static` arrays, so they are read-only, never
+lazily initialised. But every name, asm string and operand name is a `&'static str`, a pointer the
+loader must rebase: on `cg_test` they land in `__DATA_CONST,__const` (2.2 MB, read-only only after
+relocation) rather than `__TEXT,__const`. To make them pure read-only data with no startup fixups
+and a smaller image: records hold `u32` offsets into one string blob (name, asm, operand names)
+and indices into the pools; `Opcode::name()` and friends slice the blob. Records shrink from 40+
+bytes to about 16 and `OperandSpec` from 40 to about 16. The `by_name` binary search then compares
+blob slices. Measure startup (`cg_test` on an empty module) and image size before and after; do it
+only if it shows. The generator (`scripts/generate_x86_tables.py`) is the only place to change.
