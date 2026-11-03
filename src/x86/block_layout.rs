@@ -208,7 +208,7 @@ fn local_use(cx: &Context, operand: crate::ir::OperandId, block: BlockId) -> boo
 /// What an edge that bypasses the jump-only `block` passes for `value`, which the edge out of
 /// `block` passes: the state read by the operations that `forwarding_blocks` let stay in it, not
 /// their results.
-fn forwarded_value(cx: &Context, mut value: ValueId, block: BlockId) -> ValueId {
+pub(crate) fn forwarded_value(cx: &Context, mut value: ValueId, block: BlockId) -> ValueId {
     while let ValueProducer::Operation(operation) = cx.value(value).owner {
         if cx.operation(operation).block != Some(block) {
             break;
@@ -220,7 +220,7 @@ fn forwarded_value(cx: &Context, mut value: ValueId, block: BlockId) -> ValueId 
 
 /// Blocks that hold nothing but a jump, each mapped to where following such jumps ends up. The
 /// entry block stays, as what the function begins with, and so does a ring of such blocks.
-fn forwarding_blocks(cx: &Context, function: &MIFunction) -> HashMap<BlockId, BlockId> {
+pub(crate) fn forwarding_blocks(cx: &Context, function: &MIFunction) -> HashMap<BlockId, BlockId> {
     let entry = function.entry(cx).expect("an entry block");
     let mut jumps: OrderedMap<BlockId, BlockId> = OrderedMap::new();
     for &block in function.blocks(cx) {
