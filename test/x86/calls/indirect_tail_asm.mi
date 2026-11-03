@@ -1,0 +1,460 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @tail_touch()
+declare i64 @indirect_reg(ptr, ptr, i64, i64, i64)
+declare i64 @indirect_implicit(ptr, ptr, i64, i64, i64)
+declare i64 @indirect_virtual(ptr, i64, i64, i64)
+declare i64 @indirect_saved_target(ptr, ptr, i64, i64, i64)
+declare i64 @indirect_saved_address(ptr, ptr, i64, i64, i64)
+declare i64 @indirect_after_call(ptr, ptr, i64, i64, i64)
+declare i64 @indirect_musttail(ptr, i64, i64, i64) #0
+declare i64 @indirect_notail(ptr, ptr, i64, i64, i64)
+declare i64 @indirect_disabled(ptr, ptr, i64, i64, i64) #0
+declare i64 @indirect_stack_arguments(ptr, i64, i64, i64, i64, i64, i64, i64)
+declare i64 @indirect_stack_target(i64, i64, i64, i64, i64, i64, ptr)
+declare i64 @indirect_variadic(ptr, i64, i64, i64, i64, i64, i64)
+declare i64 @indirect_join(i1, ptr, ptr, ptr, i64, i64, i64)
+declare i64 @indirect_store_barrier(ptr, ptr, ptr, i64, i64, i64)
+declare i64 @indirect_volatile(ptr, ptr, i64, i64, i64)
+declare i64 @indirect_alloca(ptr, i64, i64, i64)
+attributes #0 = { "disable-tail-calls"="true" }
+}
+g = import generic
+func @indirect_reg {
+  ^entry(%0:state, %fn:llvm<ptr>, %this:llvm<ptr>, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (ptr, i64, i64, i64)">, tail_kind=$g.tail_call.tail] %fn, %this, %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// indirect_reg:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movq	%rdi, (%rsp)
+// 	movq	%rsi, %rdi
+// 	movq	%rdx, %rsi
+// 	movq	%rcx, %rdx
+// 	movq	%r8, %rcx
+// 	movq	(%rsp), %rax
+// 	callq	*%rax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @indirect_implicit {
+  ^entry(%0:state, %fn:llvm<ptr>, %this:llvm<ptr>, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (ptr, i64, i64, i64)">] %fn, %this, %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// indirect_implicit:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movq	%rdi, (%rsp)
+// 	movq	%rsi, %rdi
+// 	movq	%rdx, %rsi
+// 	movq	%rcx, %rdx
+// 	movq	%r8, %rcx
+// 	movq	(%rsp), %rax
+// 	callq	*%rax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @indirect_virtual {
+  ^entry(%0:state, %this:llvm<ptr>, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %table:llvm<ptr>, %2:state = g.load %this, %0
+    %slot:llvm<ptr> = g.gep [source_element_type=llvm<ptr>] %table, %1
+    %fn:llvm<ptr>, %3:state = g.load %slot, %0
+    %r:llvm<i64>, %4:state = g.call [function_type=llvm<"i64 (ptr, i64, i64, i64)">, tail_kind=$g.tail_call.tail] %fn, %this, %a, %b, %c, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4, %r
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// indirect_virtual:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movq	(%rdi), %rax
+// 	callq	*8(%rax)
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @indirect_saved_target {
+  ^entry(%0:state, %fn:llvm<ptr>, %this:llvm<ptr>, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>):
+    %held:llvm<ptr>, %1:state = g.inline_asm_call [asm_string=bytes(""), constraints=bytes("3d7b7262787d2c30"), function_type=llvm<"ptr (ptr)">, side_effects=true] %fn, %0
+    %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (ptr, i64, i64, i64)">, tail_kind=$g.tail_call.tail] %held, %this, %a, %b, %c, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// indirect_saved_target:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	movq	%rdi, %rbx
+// 	#APP
+// 	#NO_APP
+// 	movq	%rsi, %rdi
+// 	movq	%rdx, %rsi
+// 	movq	%rcx, %rdx
+// 	movq	%r8, %rcx
+// 	callq	*%rbx
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @indirect_saved_address {
+  ^entry(%0:state, %slot:llvm<ptr>, %this:llvm<ptr>, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>):
+    %held:llvm<ptr>, %1:state = g.inline_asm_call [asm_string=bytes(""), constraints=bytes("3d7b7262787d2c30"), function_type=llvm<"ptr (ptr)">, side_effects=true] %slot, %0
+    %fn:llvm<ptr>, %2:state = g.load %held, %1
+    %r:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 (ptr, i64, i64, i64)">, tail_kind=$g.tail_call.tail] %fn, %this, %a, %b, %c, %2
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// indirect_saved_address:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	movq	%rdi, %rbx
+// 	#APP
+// 	#NO_APP
+// 	movq	%rsi, %rdi
+// 	movq	%rdx, %rsi
+// 	movq	%rcx, %rdx
+// 	movq	%r8, %rcx
+// 	callq	*(%rbx)
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @indirect_after_call {
+  ^entry(%0:state, %fn:llvm<ptr>, %this:llvm<ptr>, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>):
+    %tail_touch:llvm<ptr> = g.global [@tail_touch]
+    %1:state = g.call [function_type=llvm<"void ()">] %tail_touch, %0
+    %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (ptr, i64, i64, i64)">, tail_kind=$g.tail_call.tail] %fn, %this, %a, %b, %c, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// indirect_after_call:
+// 	.cfi_startproc
+// 	subq	$40, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	movq	%r8, (%rsp)
+// 	movq	%rcx, 8(%rsp)
+// 	movq	%rdx, 16(%rsp)
+// 	movq	%rsi, 24(%rsp)
+// 	movq	%rdi, 32(%rsp)
+// 	callq	tail_touch@PLT
+// 	movq	24(%rsp), %rdi
+// 	movq	16(%rsp), %rsi
+// 	movq	8(%rsp), %rdx
+// 	movq	(%rsp), %rcx
+// 	movq	32(%rsp), %rax
+// 	callq	*%rax
+// 	addq	$40, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @indirect_musttail {
+  attributes "disable-tail-calls"="true"
+  ^entry(%0:state, %fn:llvm<ptr>, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (ptr, i64, i64, i64)">, tail_kind=$g.tail_call.musttail] %fn, %fn, %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// indirect_musttail:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	callq	*%rdi
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @indirect_notail {
+  ^entry(%0:state, %fn:llvm<ptr>, %this:llvm<ptr>, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (ptr, i64, i64, i64)">, tail_kind=$g.tail_call.notail] %fn, %this, %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// indirect_notail:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movq	%rdi, (%rsp)
+// 	movq	%rsi, %rdi
+// 	movq	%rdx, %rsi
+// 	movq	%rcx, %rdx
+// 	movq	%r8, %rcx
+// 	movq	(%rsp), %rax
+// 	callq	*%rax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @indirect_disabled {
+  attributes "disable-tail-calls"="true"
+  ^entry(%0:state, %fn:llvm<ptr>, %this:llvm<ptr>, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (ptr, i64, i64, i64)">, tail_kind=$g.tail_call.tail] %fn, %this, %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// indirect_disabled:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movq	%rdi, (%rsp)
+// 	movq	%rsi, %rdi
+// 	movq	%rdx, %rsi
+// 	movq	%rcx, %rdx
+// 	movq	%r8, %rcx
+// 	movq	(%rsp), %rax
+// 	callq	*%rax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @indirect_stack_arguments {
+  ^entry(%0:state, %fn:llvm<ptr>, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %f:llvm<i64>, %g:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (i64, i64, i64, i64, i64, i64, i64)">, tail_kind=$g.tail_call.tail] %fn, %g, %f, %e, %d, %c, %b, %a, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// indirect_stack_arguments:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movq	32(%rsp), %rax
+// 	movq	%rdi, %r10
+// 	movq	40(%rsp), %rdi
+// 	movq	%rsi, (%rsp)
+// 	movq	%rax, %rsi
+// 	movq	%rdx, 8(%rsp)
+// 	movq	%r9, %rdx
+// 	movq	%rcx, 16(%rsp)
+// 	movq	%r8, %rcx
+// 	movq	16(%rsp), %r8
+// 	movq	8(%rsp), %r9
+// 	callq	*%r10
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @indirect_stack_target {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %f:llvm<i64>, %fn:llvm<ptr>):
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (i64, i64, i64, i64, i64, i64)">, tail_kind=$g.tail_call.tail] %fn, %f, %e, %d, %c, %b, %a, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// indirect_stack_target:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movq	32(%rsp), %rax
+// 	movq	%rdi, (%rsp)
+// 	movq	%r9, %rdi
+// 	movq	%rsi, 8(%rsp)
+// 	movq	%r8, %rsi
+// 	movq	%rdx, 16(%rsp)
+// 	movq	%rcx, %rdx
+// 	movq	16(%rsp), %rcx
+// 	movq	8(%rsp), %r8
+// 	movq	(%rsp), %r9
+// 	callq	*%rax
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @indirect_variadic {
+  ^entry(%0:state, %slot:llvm<ptr>, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %f:llvm<i64>):
+    %fn:llvm<ptr>, %1:state = g.load %slot, %0
+    %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (i64, ...)">, tail_kind=$g.tail_call.tail] %fn, %a, %b, %c, %d, %e, %f, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// indirect_variadic:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movq	%r9, %r10
+// 	movq	16(%rsp), %r9
+// 	xorl	%eax, %eax
+// 	movq	%rdi, (%rsp)
+// 	movq	%rsi, %rdi
+// 	movq	%rdx, %rsi
+// 	movq	%rcx, %rdx
+// 	movq	%r8, %rcx
+// 	movq	%r10, %r8
+// 	movq	(%rsp), %r10
+// 	callq	*(%r10)
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @indirect_join {
+  ^entry(%0:state, %choose:llvm<i1>, %left:llvm<ptr>, %right:llvm<ptr>, %this:llvm<ptr>, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>):
+    g.br [probabilities=(0x40000000, 0x40000000)] %choose
+    > ^l %0
+    > ^r %0
+  ^l(%1:state):
+    %lr:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (ptr, i64, i64, i64)">, tail_kind=$g.tail_call.tail] %left, %this, %a, %b, %c, %1
+    g.br
+    > ^end %2, %lr
+  ^r(%3:state):
+    %rr:llvm<i64>, %4:state = g.call [function_type=llvm<"i64 (ptr, i64, i64, i64)">, tail_kind=$g.tail_call.tail] %right, %this, %a, %b, %c, %3
+    g.br
+    > ^end %4, %rr
+  ^end(%5:state, %result:llvm<i64>):
+    g.return
+    > ^exit %5, %result
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// indirect_join:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movq	16(%rsp), %rax
+// 	testb	$1, %dil
+// 	jne	.LBB12_2
+// 	movq	%rcx, %rdi
+// 	movq	%r8, %rsi
+// 	movq	%rdx, (%rsp)
+// 	movq	%r9, %rdx
+// 	movq	%rax, %rcx
+// 	movq	(%rsp), %rax
+// 	callq	*%rax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB12_2:
+// 	.cfi_def_cfa_offset 16
+// 	movq	%rcx, %rdi
+// 	movq	%rsi, (%rsp)
+// 	movq	%r8, %rsi
+// 	movq	%r9, %rdx
+// 	movq	%rax, %rcx
+// 	movq	(%rsp), %rax
+// 	callq	*%rax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @indirect_store_barrier {
+  ^entry(%0:state, %slot:llvm<ptr>, %replacement:llvm<ptr>, %this:llvm<ptr>, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>):
+    %fn:llvm<ptr>, %1:state = g.load %slot, %0
+    %2:state = g.store %replacement, %slot, %1
+    %r:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 (ptr, i64, i64, i64)">, tail_kind=$g.tail_call.tail] %fn, %this, %a, %b, %c, %2
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// indirect_store_barrier:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movq	(%rdi), %rax
+// 	movq	%rsi, (%rdi)
+// 	movq	%rdx, %rdi
+// 	movq	%rcx, %rsi
+// 	movq	%r8, %rdx
+// 	movq	%r9, %rcx
+// 	callq	*%rax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @indirect_volatile {
+  ^entry(%0:state, %slot:llvm<ptr>, %this:llvm<ptr>, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>):
+    %fn:llvm<ptr>, %1:state = g.load [volatile=true] %slot, %0
+    %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (ptr, i64, i64, i64)">, tail_kind=$g.tail_call.tail] %fn, %this, %a, %b, %c, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// indirect_volatile:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movq	(%rdi), %rax
+// 	movq	%rsi, %rdi
+// 	movq	%rdx, %rsi
+// 	movq	%rcx, %rdx
+// 	movq	%r8, %rcx
+// 	callq	*%rax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @indirect_alloca {
+  ^entry(%0:state, %fn:llvm<ptr>, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>):
+    %1:llvm<i32> = g.iconst [1]
+    %local:llvm<ptr> = g.alloca [allocated_type=llvm<i64>] %1
+    %2:state = g.store %a, %local, %0
+    %r:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 (ptr, i64, i64, i64)">, tail_kind=$g.tail_call.tail] %fn, %local, %a, %b, %c, %2
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// indirect_alloca:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movq	%rsi, (%rsp)
+// 	movq	%rdi, %rax
+// 	movq	%rsp, %rdi
+// 	callq	*%rax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
