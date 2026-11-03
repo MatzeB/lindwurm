@@ -407,31 +407,134 @@ impl Selector<'_> {
             _ => return Err("Unsupported X86 vector arithmetic".into()),
         };
         let inputs = matchers::data_inputs(self.cx, operation);
-        let features = &self.policy.features;
-        if op == GenericOp::Or
-            && features.contains(FeatureSSE41)
-            && inputs.iter().all(|&v| matchers::matches(self.cx, v, &[GenericOp::And]))
-        {
-            return Err("blends of masks are not selected yet".into());
+        if op == GenericOp::Or {
+            if let Some(blended) = self.blend(operation, &inputs, width)? {
+                return Ok(Selected::Value(blended));
+            }
         }
         if op == GenericOp::Sub
             && width == 64
-            && features.contains(FeatureSSE41)
+            && self.policy.features.contains(FeatureSSE41)
             && matchers::matches(self.cx, inputs[0], &[GenericOp::Xor])
             && matchers::matches(self.cx, inputs[1], &[GenericOp::Ashr])
         {
             return Err("blended absolute values are not selected yet".into());
         }
-        if op == GenericOp::And
-            && inputs.iter().any(|&v| matchers::matches(self.cx, v, &[GenericOp::Xor]))
-        {
-            return Err("and-not of vector masks is not selected yet".into());
-        }
         let block = self.parent(operation);
+        if op == GenericOp::And {
+            // `~m & b`, as blends of masks have it, is one andnps.
+            for (negated, other) in [(inputs[0], inputs[1]), (inputs[1], inputs[0])] {
+                if let Some(inner) = self.complemented(negated) {
+                    return Ok(Selected::Value(self.vector_binary(block, ANDNPSrr, inner, other)?));
+                }
+            }
+        }
         if let Some(folded) = self.fold_vector_load(operation, op, opcode, block, ty)? {
             return Ok(folded);
         }
         Ok(Selected::Value(self.vector_binary(block, opcode, inputs[0], inputs[1])?))
+    }
+
+    /// Whether every lane of `value` is all ones or all zeros: a compare's mask, logic, integer
+    /// casts and shuffles of masks, and constants of such lanes.
+    fn is_mask(&self, value: ValueId, depth: u32) -> bool {
+        if depth > 8 {
+            return false;
+        }
+        if matchers::is_zeroinitializer(self.cx, value) {
+            return true;
+        }
+        if matchers::matches(self.cx, value, &[GenericOp::Constant]) {
+            let ty = matchers::value_type(self.cx, value);
+            let Some((_, LlvmType::Integer(bits))) = vector_shape(&ty) else { return false };
+            let ones = (1u128 << bits) - 1;
+            return matchers::int_lanes(self.cx, value)
+                .is_some_and(|lanes| lanes.iter().all(|l| matches!(l, matchers::IntLane::Value(v) if *v == 0 || *v == ones)));
+        }
+        let Some(owner) = matchers::defining_op(self.cx, value) else { return false };
+        match GenericOp::from_id(self.cx.opcode(owner)) {
+            Some(GenericOp::Sext | GenericOp::Trunc) => {
+                let source = matchers::operand_value(self.cx, self.cx.operation(owner).operands()[0]);
+                let source_type = matchers::value_type(self.cx, source);
+                if matches!(vector_shape(&source_type), Some((_, LlvmType::Integer(1)))) {
+                    return true;
+                }
+                self.is_mask(source, depth + 1)
+            }
+            Some(GenericOp::And | GenericOp::Or | GenericOp::Xor) => {
+                matchers::data_inputs(self.cx, owner).into_iter().all(|v| self.is_mask(v, depth + 1))
+            }
+            Some(GenericOp::ShuffleVector) => matchers::data_inputs(self.cx, owner)
+                .into_iter()
+                .take(2)
+                .all(|v| matchers::is_undef_or_poison(self.cx, v) || self.is_mask(v, depth + 1)),
+            _ => false,
+        }
+    }
+
+    /// `x` where `value` is `x ^ -1` of vector lanes.
+    fn complemented(&self, value: ValueId) -> Option<ValueId> {
+        if !matchers::matches(self.cx, value, &[GenericOp::Xor]) {
+            return None;
+        }
+        let inputs = matchers::data_inputs(self.cx, matchers::defining_op(self.cx, value)?);
+        for (x, ones) in [(inputs[0], inputs[1]), (inputs[1], inputs[0])] {
+            if !matchers::matches(self.cx, ones, &[GenericOp::Constant]) {
+                continue;
+            }
+            let ty = matchers::value_type(self.cx, ones);
+            let Some((_, LlvmType::Integer(bits))) = vector_shape(&ty) else { continue };
+            let all = (1u128 << bits) - 1;
+            let lanes = matchers::int_lanes(self.cx, ones);
+            if lanes.is_some_and(|l| l.iter().all(|l| matches!(l, matchers::IntLane::Value(v) if *v == all))) {
+                return Some(x);
+            }
+        }
+        None
+    }
+
+    /// `(m & a) | (~m & b)` under a mask m as one blend: `blendvps` and `blendvpd` for dword and
+    /// qword lanes, `pblendvb` otherwise, with SSE4.1 (the mask in XMM0) or their VEX forms.
+    fn blend(&mut self, operation: OperationId, inputs: &[ValueId], width: u32) -> Result<Option<ValueId>> {
+        let features = &self.policy.features;
+        if !features.contains(FeatureSSE41) {
+            return Ok(None);
+        }
+        let avx = features.contains(FeatureAVX);
+        let (legacy, vex) = match width {
+            32 => (BLENDVPSrr0, VBLENDVPSrrr),
+            64 => (BLENDVPDrr0, VBLENDVPDrrr),
+            _ => (PBLENDVBrr0, VPBLENDVBrrr),
+        };
+        let (x, y) = (inputs[0], inputs[1]);
+        for (taken, other) in [(x, y), (y, x)] {
+            let (Some(taken_op), Some(other_op)) = (
+                matchers::defining_op(self.cx, taken).filter(|_| matchers::matches(self.cx, taken, &[GenericOp::And])),
+                matchers::defining_op(self.cx, other).filter(|_| matchers::matches(self.cx, other, &[GenericOp::And])),
+            ) else {
+                continue;
+            };
+            let taken_inputs = matchers::data_inputs(self.cx, taken_op);
+            let other_inputs = matchers::data_inputs(self.cx, other_op);
+            for (m, a) in [(taken_inputs[0], taken_inputs[1]), (taken_inputs[1], taken_inputs[0])] {
+                for (not_m, b) in [(other_inputs[0], other_inputs[1]), (other_inputs[1], other_inputs[0])] {
+                    if self.complemented(not_m) != Some(m) || !self.is_mask(m, 0) {
+                        continue;
+                    }
+                    let block = self.parent(operation);
+                    let built = if avx {
+                        let opcode = self.form(vex)?;
+                        let (b, a, m) = (self.vector_input(b), self.vector_input(a), self.vector_input(m));
+                        self.build(MachineBuilder::new(opcode, block).reg("src1", b).reg("src2", a).reg("src3", m))?
+                    } else {
+                        let (m, b, a) = (self.vector_input(m), self.vector_input(b), self.vector_input(a));
+                        self.build(MachineBuilder::new(legacy, block).reg("xmm0", m).reg("src1", b).reg("src2", a))?
+                    };
+                    return Ok(Some(built.result("dst")));
+                }
+            }
+        }
+        Ok(None)
     }
 
     /// `opcode` with its second operand read from memory, if a load folds there. Only whole
