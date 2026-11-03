@@ -661,7 +661,7 @@ pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
                 }
             }
         }
-        let infos: Vec<ValueId> = env.ctx.spill_infos.keys().copied().collect();
+        let infos: Vec<ValueId> = env.ctx.spill_infos.keys().collect();
         // (The dict order of `spill_infos` is that of creation: keep it.)
         let infos = ordered_spill_values(&env.ctx, infos);
         for value in infos {
@@ -733,11 +733,9 @@ pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
 }
 
 fn ordered_spill_values(ctx: &RegAllocContext, values: Vec<ValueId>) -> Vec<ValueId> {
-    // `spill_infos` is a HashMap here; Python's dict iterates in creation order, which is the
-    // order the values got a slot. The order only decides which loop value is forgotten first and
-    // does not change the result; sort by position for determinism.
-    let mut values = values;
-    values.sort_by_key(|v| ctx.value_order.get(v).copied().unwrap_or(usize::MAX));
+    // `spill_infos` is an ordered map: Python's dict iterates in creation order, which is the
+    // order the values got a slot, and that decides which loop value is forgotten first.
+    let _ = ctx;
     values
 }
 
@@ -1091,6 +1089,9 @@ pub fn allocate_registers(env: &mut Env) -> Result<(), String> {
         .as_ref()
         .map(|p| p.blocks.iter().map(|(b, peaks)| (*b, peaks.iter().map(|peak| peak.count).collect())).collect());
     prepare_loop_costs(env.cx, &mut env.ctx, peaks.as_ref());
+    if env.ctx.experiments.iter().any(|e| e == "call-exchange" || e == "call-exchange-bytes") {
+        super::call_exchange::call_reloads(env);
+    }
     let (cx, function) = (&*env.cx, &*env.function);
     coalesce_spill_slots(cx, function, &mut env.ctx);
 

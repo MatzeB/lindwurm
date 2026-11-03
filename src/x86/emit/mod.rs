@@ -41,10 +41,14 @@ impl AsmWriter {
         let mut writer = Self::default();
         if module.data.is_none() && !module.data_blocks.is_empty() {
             let text: Vec<&str> = module.data_blocks.iter().map(|b| b.text.as_str()).collect();
-            writer.data_ir = crate::llvm_parse::parse_module(&text.join("\n")).ok();
+            writer.data_ir = crate::llvm_parse::parse_module_unverified_with_options(
+                &text.join("\n"),
+                crate::llvm_parse::ParseOptions { detached_block_labels: true, ..Default::default() },
+            )
+            .ok();
         }
         if let Some(ir) = module.data.as_ref().or(writer.data_ir.as_ref()) {
-            let format = crate::x86::policy::object_format(&module.target.triple);
+            let format = crate::x86::policy::module_object_format(&module.target.triple);
             if let Ok(format) = format::assembly_format(format) {
                 writer.global_names = data::GlobalNames::new(ir, format);
             }
@@ -114,7 +118,7 @@ pub fn emit_function(module: &mut Module, index: usize, writer: &mut AsmWriter) 
 /// What follows the functions: exception data, globals, declarations' directives and the footer
 /// (Python `_emit_module`).
 pub fn finish_module(module: &Module, writer: &mut AsmWriter) -> Result<(), String> {
-    let format = format::assembly_format(crate::x86::policy::object_format(&module.target.triple))?;
+    let format = format::assembly_format(crate::x86::policy::module_object_format(&module.target.triple))?;
     writer.marks.push((None, writer.out.len()));
     if format.eh_stubs {
         let names = &writer.global_names.symbols;

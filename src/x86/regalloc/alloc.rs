@@ -9,7 +9,7 @@
 //!
 //! The functions are the Python ones without their leading underscore. Python's `ctx` and
 //! `state.ctx` are `ctx`, the IR is `cx`; both are passed to every function that needs them.
-//! The call-exchange and legacy-evict experiments are not ported.
+//! The call-exchange and legacy-evict experiments are ported (`call_exchange.rs`).
 
 use super::class_constraints::subclass_of;
 use super::flow::{FlowCursor, FlowInfo};
@@ -154,7 +154,7 @@ pub struct RegAllocContext {
 
     pub allocated_blocks: HashSet<BlockId>,
     /// One slot per pre-regalloc value, for the whole function.
-    pub spill_infos: HashMap<ValueId, SlotId>,
+    pub spill_infos: OrderedMap<ValueId, SlotId>,
     /// Noninterfering phi-connected values may share a slot. Computed on the original MIR.
     pub spill_leader: HashMap<ValueId, ValueId>,
     /// The values sharing each leader's slot, which has to hold every one.
@@ -199,6 +199,13 @@ pub struct RegAllocContext {
     pub filled_on_entry: ValueSet,
     /// Names from REGALLOC_EXPERIMENTS that are enabled (`legacy-evict` is ported).
     pub experiments: Vec<String>,
+    /// Under call-exchange: the calls and their positions in their blocks.
+    pub call_positions: HashMap<OperationId, usize>,
+    /// Under call-exchange: per value, the calls (block, index, weight) after which it is reloaded.
+    pub call_reloads: OrderedMap<ValueId, Vec<(BlockId, usize, f64)>>,
+    /// Under call-exchange: the blocks reachable from each block.
+    pub reachable: HashMap<BlockId, HashSet<BlockId>>,
+    pub dominators: Option<crate::graph::dominance::DominatorTree<BlockId>>,
 }
 
 impl RegAllocContext {
@@ -222,7 +229,7 @@ impl RegAllocContext {
             loop_uses: HashMap::new(),
             loop_clobbers: HashMap::new(),
             allocated_blocks: HashSet::new(),
-            spill_infos: HashMap::new(),
+            spill_infos: OrderedMap::new(),
             spill_leader: HashMap::new(),
             spill_groups: OrderedMap::new(),
             spill_points: OrderedMap::new(),
@@ -245,6 +252,10 @@ impl RegAllocContext {
             carried: OrderedMap::new(),
             filled_on_entry: ValueSet::new(),
             experiments: Vec::new(),
+            call_positions: HashMap::new(),
+            call_reloads: OrderedMap::new(),
+            reachable: HashMap::new(),
+            dominators: None,
         }
     }
 }

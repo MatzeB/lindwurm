@@ -2184,7 +2184,7 @@ fn resolve_constant_inner(
         if graph.value(function_value).unwrap().ty != ty {
             return Err(error(line, "blockaddress address space mismatch"));
         }
-        let block = graph
+        let found = graph
             .function(function)
             .unwrap()
             .blocks()
@@ -2196,8 +2196,18 @@ fn resolve_constant_inner(
                     .ok()
                     .flatten()
                     == Some(&block_name)
-            })
-            .ok_or_else(|| error(line, "unknown blockaddress block"))?;
+            });
+        let block = match found {
+            Some(block) => block,
+            None if DETACHED_BLOCK_LABELS.with(std::cell::Cell::get)
+                && graph.function(function).unwrap().declaration =>
+            {
+                graph
+                    .add_detached_block_label(function, block_name)
+                    .map_err(|err| error(line, format!("{err:?}")))?
+            }
+            None => return Err(error(line, "unknown blockaddress block")),
+        };
         return graph
             .add_block_address_constant(function, block)
             .map_err(|err| error(line, format!("{err:?}")));
@@ -3928,12 +3938,20 @@ pub struct ParseOptions {
     /// declaration), no refresh of the attributes of the memory intrinsics, and no requirement
     /// that declarations mark immediate parameters.
     pub python_declarations: bool,
+    /// A `blockaddress` in a declared function names a label of its own, as MIR's `data` blocks
+    /// do (Python `detached_block_labels`).
+    pub detached_block_labels: bool,
+}
+
+thread_local! {
+    static DETACHED_BLOCK_LABELS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 impl Default for ParseOptions {
     fn default() -> Self {
         Self {
             llvm_intrinsic_attributes: true,
             python_declarations: false,
+            detached_block_labels: false,
         }
     }
 }
@@ -4348,6 +4366,7 @@ fn parse_module_impl(
     options: ParseOptions,
 ) -> Result<Module, ParseError> {
     crate::llvm_ir::PYTHON_DECLARATIONS.with(|flag| flag.set(options.python_declarations));
+    DETACHED_BLOCK_LABELS.with(|flag| flag.set(options.detached_block_labels));
     let mut graph = Module::new();
     graph.defer_type_names();
     graph.defer_instruction_metadata_contracts(true);

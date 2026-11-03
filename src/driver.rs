@@ -195,8 +195,8 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
             }
             "--regalloc-experiment" => {
                 let name = value(&mut iter)?;
-                if name != "legacy-evict" {
-                    return fail(format!("{name}: only the experiment legacy-evict is ported"));
+                if !["legacy-evict", "call-exchange", "call-exchange-bytes"].contains(&name.as_str()) {
+                    return fail(format!("{name}: unknown regalloc experiment"));
                 }
                 selection.policy.regalloc_experiments.push(name);
             }
@@ -205,8 +205,21 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                 let limit = text.parse().map_err(|_| DriverError(format!("{name}: '{text}' is not a number")))?;
                 selection.policy.tail_duplication = Some(limit);
             }
+            "--no-x86-isel-am-protect" => selection.policy.isel_am_protect = Some(false),
+            "--no-carry-loop-invariants" => selection.policy.carry_loop_invariants = Some(false),
             "--stack-coloring" => selection.policy.stack_coloring = Some(true),
             "--no-stack-coloring" => selection.policy.stack_coloring = Some(false),
+            "--enable-tlsdesc" => selection.policy.tls_descriptors = true,
+            "--object-format" => {
+                use crate::x86::policy::ObjectFormat;
+                selection.policy.object_format = match value(&mut iter)?.as_str() {
+                    "auto" => None,
+                    "elf" => Some(ObjectFormat::Elf),
+                    "macho" => Some(ObjectFormat::MachO),
+                    "coff" => Some(ObjectFormat::Coff),
+                    other => return fail(format!("{name}: unknown format '{other}'")),
+                };
+            }
             "--no-cmov-conversion" => selection.policy.cmov_conversion = Some(false),
             "--early-tail-duplication" => {
                 let text = value(&mut iter)?;
@@ -344,6 +357,7 @@ fn write_functions(
     numbers: Vec<usize>,
 ) -> Result<(String, OutputMarks)> {
     let overrides = &selection.policy;
+    crate::x86::policy::set_active_overrides(overrides);
     let (mut printer, mut out) = mir::FilePrinter::new(module, extra);
     // With LLPARSE_KEEP_GOING a function a stage cannot handle is reported on standard error
     // (`unsupported @name: message`) and left out, so that the others can be compared.
@@ -355,7 +369,21 @@ fn write_functions(
     // Python writes the bare body for MIR input, the framing lines for LLVM input.
     writer.asm_body = selection.asm_body.unwrap_or(from_mir);
     writer.numbers = numbers;
+    // MIR that starts after the ABI planning stage but is still generic gets its plan first.
+    let plan_stage = STAGES.iter().position(|s| *s == "x86.isel.abi_phases.plan_x86_abi");
+    let plan_first = from_mir && stages.clone().next().zip(plan_stage).is_some_and(|(first, plan)| first > plan);
     for index in 0..module.functions.len() {
+        if plan_first && module.functions[index].abi_plan.is_none() {
+            let function = &module.functions[index];
+            let generic = function.blocks(&module.context).iter().any(|&b| {
+                module.context.block(b).operations().iter().any(|&o| {
+                    mir::GenericOp::from_id(module.context.operation(o).name).is_some()
+                })
+            });
+            if generic {
+                crate::x86::abi::plan_x86_abi(module, index).map_err(DriverError)?;
+            }
+        }
         if let Err(error) = run_stages(module, stages.clone(), index, overrides) {
             if !keep_going {
                 return Err(error);
@@ -505,7 +533,7 @@ fn run_stage(
             crate::x86::abi::plan_x86_abi(module, function).map_err(DriverError)?;
         }
         "x86.isel.x86_select_instructions" => {
-            crate::x86::select::select_x86_instructions(module, function).map_err(DriverError)?;
+            crate::x86::select::select_x86_instructions(module, function, overrides).map_err(DriverError)?;
         }
         "x86.isel.abi_phases.materialize_x86_abi" => {
             crate::x86::abi::materialize_x86_abi(module, function).map_err(DriverError)?;
@@ -636,7 +664,7 @@ fn run_stage(
                 .map_err(DriverError)?;
             overrides.apply(&mut policy);
             let mir::Module { context, functions, .. } = module;
-            crate::x86::regalloc::x86_allocate_registers(context, &mut functions[function], &policy, true, &policy.regalloc_experiments)
+            crate::x86::regalloc::x86_allocate_registers(context, &mut functions[function], &policy, overrides.carry_loop_invariants.unwrap_or(true), &policy.regalloc_experiments)
                 .map_err(DriverError)?;
         }
         "x86.stack_ssa.x86_reconstruct_stack_contents" => {
@@ -785,6 +813,7 @@ fn run_mir_marked(text: &str, options: &Options) -> Result<(String, OutputMarks)
             llvm_parse::ParseOptions {
                 llvm_intrinsic_attributes: false,
                 python_declarations: true,
+                detached_block_labels: true,
                 ..Default::default()
             },
         )

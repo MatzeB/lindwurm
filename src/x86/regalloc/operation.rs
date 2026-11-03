@@ -60,7 +60,12 @@ pub fn try_preserve(
             let avoid = avoid_units(env.cx, &env.ctx, state, original);
             match available_from_class(&blocked, register_class, &avoid, env.ctx.cheaper_registers.get(&register_class).copied()) {
                 Some(register) => register,
-                // (call-exchange would look for a register here.)
+                None if env.ctx.call_positions.contains_key(&before) => {
+                    match super::call_exchange::exchange_entry_value(env, state, original, before, register_class, &forbidden) {
+                        Some(register) => register,
+                        None => return false,
+                    }
+                }
                 None => return false,
             }
         }

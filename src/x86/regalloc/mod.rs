@@ -5,6 +5,7 @@
 //! the Python modules and functions are (without a leading underscore).
 
 pub mod alloc;
+pub mod call_exchange;
 pub mod class_constraints;
 pub mod entry;
 pub mod evex;

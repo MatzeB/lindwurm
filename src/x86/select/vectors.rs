@@ -1165,7 +1165,8 @@ impl Selector<'_> {
             };
             let Some(opcode) = opcode else { return Ok(None) };
             let opcode = Opcode::by_name(&opcode).ok_or("an abs form")?;
-            return Ok(Some(self.vector_unary(block, opcode, "src", arguments[0], None)?));
+            let source = if opcode.name() == "VPABSQZ128rr" { "src1" } else { "src" };
+            return Ok(Some(self.vector_unary(block, opcode, source, arguments[0], None)?));
         }
         if integer {
             let kind = kind.rsplit_once('.').map_or(kind, |(k, _)| k);

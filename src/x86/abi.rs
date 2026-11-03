@@ -481,14 +481,65 @@ fn declared<'a>(module: &'a Module, name: &str) -> Option<&'a crate::llvm_ir::Fu
     }
 }
 
+/// The scalar signature the block arguments of a function stand for, for one whose module data
+/// holds no declaration (Python `_synthetic_source`): the types of the entry block's arguments
+/// and of the exit's first, with the extensions their registers promise as attributes.
+fn synthetic_signature(context: &Context, function: &crate::mir::MIFunction) -> (LlvmType, Vec<LlvmType>, bool, u16, Vec<Names>, Names) {
+    let carried = |ty: &Type| match ty.unconstrained() {
+        Type::Llvm(_) | Type::Scalar { .. } => true,
+        _ => false,
+    };
+    let logical = |ty: &Type| match ty.unconstrained() {
+        Type::Llvm(text) => LlvmType::from_mir_text(text),
+        Type::Scalar { source: None, bits } => LlvmType::Integer(*bits),
+        Type::Scalar { source: Some(source), .. } => LlvmType::from_mir_text(source),
+        _ => LlvmType::Other(String::new()),
+    };
+    let mut parameters = Vec::new();
+    let mut names = Vec::new();
+    if let Some(entry) = function.entry(context) {
+        for &argument in context.block(entry).arguments() {
+            let ty = &context.value(argument).ty;
+            if *ty == Type::State {
+                continue;
+            }
+            if !carried(ty) {
+                break;
+            }
+            parameters.push(logical(ty));
+            names.push(match ty {
+                Type::Fixed(_, constraint) => match constraint.extension {
+                    Some(extension) => vec![((if extension.sign { "signext" } else { "zeroext" }).to_string(), false)],
+                    None => Vec::new(),
+                },
+                _ => Vec::new(),
+            });
+        }
+    }
+    let mut result = LlvmType::Void;
+    if let Some(exit) = function.exit(context) {
+        for &argument in context.block(exit).arguments() {
+            let ty = &context.value(argument).ty;
+            if *ty == Type::State {
+                continue;
+            }
+            if carried(ty) {
+                result = logical(ty);
+            }
+            break;
+        }
+    }
+    (result, parameters, false, 0, names, Vec::new())
+}
+
 /// Classify boundaries before value types lose their source ABI identity, from the signature of
 /// the function's declaration.
 pub fn plan_x86_abi(module: &mut Module, index: usize) -> Result<(), String> {
     check_wide_integers_lowered(&module.context, &module.functions[index], "plan_x86_abi");
     let name = module.functions[index].name.clone();
     let darwin = is_darwin(&module.target.triple);
-    let (result_type, parameter_types, variadic, convention_number, argument_names, return_names) = {
-        let source = declared(module, &name).ok_or_else(|| format!("no declaration of @{name}"))?;
+    let (result_type, parameter_types, variadic, convention_number, argument_names, return_names) =
+        if let Some(source) = declared(module, &name) {
         let data = module.data.as_ref().unwrap();
         let parameter_types: Vec<LlvmType> = source
             .arguments()
@@ -509,6 +560,8 @@ pub fn plan_x86_abi(module: &mut Module, index: usize) -> Result<(), String> {
             argument_names,
             llvm_names(source.return_attributes()),
         )
+    } else {
+        synthetic_signature(&module.context, &module.functions[index])
     };
     let convention = (c_like(convention_number)
         && !variadic

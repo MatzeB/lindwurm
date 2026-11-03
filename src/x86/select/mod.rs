@@ -172,8 +172,9 @@ fn fixed(name: &str) -> Type {
 }
 
 /// Select the instructions of function `index` of the module.
-pub fn select_x86_instructions(module: &mut Module, index: usize) -> Result<()> {
-    let policy = X86Policy::for_function(module, index)?;
+pub fn select_x86_instructions(module: &mut Module, index: usize, overrides: &crate::x86::policy::PolicyOverrides) -> Result<()> {
+    let mut policy = X86Policy::for_function(module, index)?;
+    overrides.apply(&mut policy);
     let layout = crate::isel::rewrite::module_layout(&module.target, module.data.as_ref());
     let Module { context, functions, data, .. } = module;
     let source = &functions[index];

@@ -91,10 +91,42 @@ pub struct PolicyOverrides {
     pub regalloc_experiments: Vec<String>,
     /// `--stack-coloring` / `--no-stack-coloring` (default on): share frame slots of disjoint lifetimes.
     pub stack_coloring: Option<bool>,
+    /// `--no-x86-isel-am-protect`: Some(false) turns off address-mode protection in selection.
+    pub isel_am_protect: Option<bool>,
+    /// `--no-carry-loop-invariants`: Some(false) turns off carrying loop invariants in the allocator.
+    pub carry_loop_invariants: Option<bool>,
+    /// `--enable-tlsdesc`: thread-local descriptors instead of `__tls_get_addr`.
+    pub tls_descriptors: bool,
+    /// `--object-format` other than auto.
+    pub object_format: Option<ObjectFormat>,
+}
+
+thread_local! {
+    static ACTIVE_OVERRIDES: std::cell::RefCell<PolicyOverrides> = std::cell::RefCell::new(PolicyOverrides::default());
+}
+
+/// Make `overrides` apply to every policy built from a module (`X86Policy::for_function`) on this
+/// thread: the stages that take the policy from the module rather than the driver.
+pub fn set_active_overrides(overrides: &PolicyOverrides) {
+    ACTIVE_OVERRIDES.with(|active| *active.borrow_mut() = overrides.clone());
+}
+
+/// The object format of a module: the `--object-format` choice or that of its triple.
+pub fn module_object_format(triple: &str) -> ObjectFormat {
+    ACTIVE_OVERRIDES.with(|active| active.borrow().object_format).unwrap_or_else(|| object_format(triple))
 }
 
 impl PolicyOverrides {
     pub fn apply(&self, policy: &mut X86Policy) {
+        if self.tls_descriptors {
+            policy.tls_descriptors = true;
+        }
+        if let Some(format) = self.object_format {
+            policy.object_format = format;
+        }
+        if let Some(on) = self.isel_am_protect {
+            policy.isel_am_protect = on;
+        }
         if let Some(on) = self.cmov_conversion {
             policy.cmov_conversion = on;
         }
@@ -289,6 +321,7 @@ impl X86Policy {
         policy.object_format = object_format(triple);
         policy.thread_pointer_segment = thread_pointer_segment(triple);
         policy.tls_descriptors = is_fuchsia(triple);
+        ACTIVE_OVERRIDES.with(|active| active.borrow().apply(&mut policy));
         if let Some(data) = data {
             let flag = |key: &[u8]| {
                 data.module_flag(key).ok().flatten().is_some_and(|flag| {

@@ -3,8 +3,7 @@
 //! bundle, block arguments inherit incoming registers where available, and loop headers weigh the
 //! registers the loop wants against the pressure budget.
 //!
-//! The call-exchange experiment (`_exchanged_on_entry`) is not ported; without it that function is
-//! always false.
+//! The call-exchange experiment's `_exchanged_on_entry` is in `call_exchange.rs`.
 
 use super::alloc::*;
 use super::edges::{block_arguments, demote_argument, join_model_edge, tracked};
@@ -77,8 +76,9 @@ pub fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor) -> All
             if !state.in_memory.contains(&value) {
                 yield_register(env, &mut state, value);
             }
+        } else if inherited.is_some() && super::call_exchange::exchanged_on_entry(env.cx, &env.ctx, block, &allocated, value) {
+            state.in_memory.insert(value);
         } else if let Some(inherited) = inherited {
-            // (call-exchange would keep the value in memory here.)
             state.register.insert(value, inherited);
         }
     }

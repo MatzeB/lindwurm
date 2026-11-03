@@ -56,9 +56,9 @@ fn parse_arguments(
                         .ok_or("--function requires a value")?,
                 );
             }
-            "--check-regalloc" | "--emit-cost" | "--no-cmov-conversion" | "--stack-coloring" | "--no-stack-coloring" => selection_args.push(arg.clone()),
+            "--check-regalloc" | "--emit-cost" | "--no-cmov-conversion" | "--enable-tlsdesc" | "--stack-coloring" | "--no-stack-coloring" | "--no-x86-isel-am-protect" | "--no-carry-loop-invariants" => selection_args.push(arg.clone()),
             "--stop-before" | "--stop-after" | "--start-before" | "--start-after"
-            | "--run-pass" | "--early-tail-duplication" | "--tail-duplication" | "--scheduler" | "--print-analysis" | "--regalloc-experiment" | "--asm" => {
+            | "--run-pass" | "--early-tail-duplication" | "--tail-duplication" | "--scheduler" | "--print-analysis" | "--regalloc-experiment" | "--asm" | "--object-format" => {
                 selection_args.push(arg.clone());
                 if inline.is_none() {
                     selection_args.push(iter.next().ok_or(format!("{name} requires a value"))?);
@@ -114,6 +114,10 @@ fn parse_arguments(
     }
     // Policy choices combine: an explicit one replaces the header's.
     options.selection.policy = header_policy;
+    options.selection.policy.tls_descriptors |= explicit_policy.tls_descriptors;
+    if explicit_policy.object_format.is_some() {
+        options.selection.policy.object_format = explicit_policy.object_format;
+    }
     if explicit_policy.cmov_conversion.is_some() {
         options.selection.policy.cmov_conversion = explicit_policy.cmov_conversion;
     }
@@ -130,6 +134,12 @@ fn parse_arguments(
     }
     if !explicit_policy.regalloc_experiments.is_empty() {
         options.selection.policy.regalloc_experiments = explicit_policy.regalloc_experiments.clone();
+    }
+    if explicit_policy.isel_am_protect.is_some() {
+        options.selection.policy.isel_am_protect = explicit_policy.isel_am_protect;
+    }
+    if explicit_policy.carry_loop_invariants.is_some() {
+        options.selection.policy.carry_loop_invariants = explicit_policy.carry_loop_invariants;
     }
     if explicit_policy.pressure_scheduler.is_some() {
         options.selection.policy.pressure_scheduler = explicit_policy.pressure_scheduler;

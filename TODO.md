@@ -118,10 +118,15 @@ only if it shows. The generator (`scripts/generate_x86_tables.py`) is the only p
   last insertion point, remember the position of the anchor, or a linked-list / chunked block.
   Worth profiling again once the whole pipeline runs end to end.
 
-## Assembly tests (`*_asm.mi`) the Rust `cg_test --check` cannot run yet
+## MIR tests (`test/x86/**/*.mi`) that Rust `cg_test --check` cannot pass yet
 
-207 of 216 of Python's `test/x86/**/*_asm.mi` pass. Left: `--object-format=macho` (and the Mach-O
-emit paths it needs checking), `--enable-tlsdesc`, `--no-x86-isel-am-protect`,
-`--no-carry-loop-invariants`, `--regalloc-experiment call-exchange*`, blockaddress in MIR input
-(`indirectbr*`, also a parse error), a `VPABSQZ128rr` operand-name error in `vector_abs_asm.mi`,
-and `inline_asm.mi` (ABI plan missing for MIR input).
+All 216 `*_asm.mi` and 527 of 550 `.mi` files pass. Left (23): about 14 output differences for
+functions without a `data` block (the synthesized declaration gets GOTPCREL/PLT addressing where Python
+gives RIPREL: `isel_globals`, `tailcall`, `vector_bitcasts`, ...), `--demand-placement`,
+`--no-flag-reuse`, `regalloc_use_class.mi` (unknown memory location), `stack_direct_accesses.mi`
+(unknown stack slot), `intrinsics.mi` (`llvm.trap` not selected), `odd_wide_atomic.mi`,
+`wide_atomic.mi`, `thread_local_descriptor_lower.mi`.
+LLVM parser gaps: `test/llvm_parse/function_headers.ll` (unknown attribute kinds need a fallback in
+`AttributeKind`) and `debug_records.ll` (`InvalidUseListOrder`: use counting with debug-record uses).
+Design note: the policy overrides of a run live in a thread-local (`policy::set_active_overrides`)
+because several stages build their policy from the module; passing them explicitly would be cleaner.

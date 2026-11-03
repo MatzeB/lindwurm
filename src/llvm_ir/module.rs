@@ -5215,6 +5215,19 @@ impl Module {
         Ok(self.allocate_function_block(function, name))
     }
 
+    /// A block of a declared function that only gives a `blockaddress` its label (MIR's `data`
+    /// blocks, whose functions are defined as MIR): the function stays a declaration.
+    pub fn add_detached_block_label(
+        &mut self,
+        function: FunctionId,
+        name: super::ValueName,
+    ) -> Result<BlockId, IrError> {
+        if !self.function(function)?.declaration {
+            return Err(IrError::InvalidDeclaration);
+        }
+        Ok(self.allocate_function_block(function, Some(name)))
+    }
+
     fn allocate_function_block(
         &mut self,
         function: FunctionId,
