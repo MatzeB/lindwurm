@@ -243,7 +243,7 @@ impl Selector<'_> {
         let LlvmType::Function { result: call_result_type, .. } = LlvmType::from_mir_text(text) else { return Ok(None) };
         let arguments = matchers::call_arguments(self.cx, call);
         let aggregate = |ty: &LlvmType| {
-            matches!(ty, LlvmType::Struct { .. } | LlvmType::Array { .. } | LlvmType::X86Fp80)
+            matches!(&*ty.resolved(), LlvmType::Struct { .. } | LlvmType::Array { .. } | LlvmType::X86Fp80)
                 || matches!(ty, LlvmType::Integer(bits) if *bits > 64)
         };
         if arguments.iter().any(|&a| aggregate(&matchers::value_type(self.cx, a))) || arguments.len() > 6 {
@@ -392,7 +392,7 @@ impl Selector<'_> {
         for &operand in &self.cx.edge(edge).operands()[1..] {
             let value = matchers::operand_value(self.cx, operand);
             if !matches!(
-                matchers::value_type(self.cx, value),
+                &*matchers::value_type(self.cx, value).resolved(),
                 LlvmType::Integer(_)
                     | LlvmType::Pointer { .. }
                     | LlvmType::Float

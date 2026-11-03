@@ -13,7 +13,7 @@ pub mod x86_instructions;
 pub mod x86_ops;
 use crate::ir::{self, BlockId, OperandId, OperandOwner, OperationId, RegionId, Trait, ValueId};
 pub use generic::{GenericOp, GenericProps};
-pub use llvm_type::LlvmType;
+pub use llvm_type::{LlvmType, with_identified_types};
 pub use parse::{ParseError, parse_file};
 pub use print::{FilePrinter, function_roots, print_file, print_function};
 pub use scan::quote_string;

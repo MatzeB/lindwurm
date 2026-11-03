@@ -178,20 +178,22 @@ pub fn select_x86_instructions(module: &mut Module, index: usize) -> Result<()> 
                 (Vec::new(), None)
             };
             sret_index = sret;
-            crate::x86::abi::decide_calling_conv_full(
+            crate::mir::with_identified_types(data.as_ref(), || crate::x86::abi::decide_calling_conv_full(
                 &result,
                 &parameters,
                 if policy.features.contains(crate::x86::features::FeatureAVX) { 256 } else { 128 },
                 &byval,
                 sret.is_some(),
-            )
+            ))
                 .map_err(|reason| format!("{} [{reason}]", unplanned()))?
         }
     };
     let mut selector = Selector::begin(context, source, policy, convention, layout, data.as_ref());
     selector.sret_index = sret_index;
-    selector.select()?;
-    let function = selector.finish()?;
+    let function = crate::mir::with_identified_types(data.as_ref(), || -> Result<MIFunction> {
+        selector.select()?;
+        selector.finish()
+    })?;
     functions[index] = function;
     Ok(())
 }

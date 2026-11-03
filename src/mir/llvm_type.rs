@@ -43,7 +43,76 @@ pub enum LlvmType {
     Other(String),
 }
 
+std::thread_local! {
+    /// The bodies of the module's identified struct types by name, set while a pass that has to
+    /// look through them runs (`with_identified_types`).
+    static IDENTIFIED: std::cell::RefCell<std::collections::HashMap<String, LlvmType>> = Default::default();
+}
+
+/// Run `body` with the identified types of `data` resolvable through [`LlvmType::resolved`].
+pub fn with_identified_types<R>(data: Option<&crate::llvm_ir::Module>, body: impl FnOnce() -> R) -> R {
+    use crate::llvm_ir::TypeName;
+    let mut table = std::collections::HashMap::new();
+    for definition in data.map(|d| d.named_types()).unwrap_or_default() {
+        let Some(crate::llvm_ir::Type::Struct { fields, packed }) = &definition.body else { continue };
+        let Some(fields) = fields.iter().map(LlvmType::from_llvm_identified(data)).collect::<Option<Vec<_>>>() else {
+            continue;
+        };
+        let key = match &definition.name {
+            TypeName::Number(number) => format!("%{number}"),
+            TypeName::Named(bytes) => {
+                let name = String::from_utf8_lossy(bytes);
+                if name.chars().all(|c| c.is_ascii_alphanumeric() || "_.$-".contains(c)) {
+                    format!("%{name}")
+                } else {
+                    format!("%\"{name}\"")
+                }
+            }
+        };
+        table.insert(key, LlvmType::Struct { fields, packed: *packed });
+    }
+    let previous = IDENTIFIED.with(|t| std::mem::replace(&mut *t.borrow_mut(), table));
+    let result = body();
+    IDENTIFIED.with(|t| *t.borrow_mut() = previous);
+    result
+}
+
 impl LlvmType {
+    /// An identified struct type as the struct it names, when [`with_identified_types`] knows it.
+    pub fn resolved(&self) -> std::borrow::Cow<'_, LlvmType> {
+        if let Self::Named(name) = self
+            && let Some(body) = IDENTIFIED.with(|t| t.borrow().get(name).cloned())
+        {
+            return std::borrow::Cow::Owned(body);
+        }
+        std::borrow::Cow::Borrowed(self)
+    }
+
+    /// [`from_llvm`](Self::from_llvm), through the identified types of `data` to their bodies.
+    pub fn from_llvm_identified<'a>(
+        data: Option<&'a crate::llvm_ir::Module>,
+    ) -> impl Fn(&crate::llvm_ir::Type) -> Option<LlvmType> + 'a {
+        move |ty| Self::resolve_llvm(data, ty)
+    }
+
+    fn resolve_llvm(data: Option<&crate::llvm_ir::Module>, ty: &crate::llvm_ir::Type) -> Option<LlvmType> {
+        use crate::llvm_ir::Type as T;
+        match ty {
+            T::Identified(id) => {
+                let body = data?.named_type(*id).ok()?.body.as_ref()?;
+                Self::resolve_llvm(data, body)
+            }
+            T::Struct { fields, packed } => Some(Self::Struct {
+                fields: fields.iter().map(|f| Self::resolve_llvm(data, f)).collect::<Option<_>>()?,
+                packed: *packed,
+            }),
+            T::Array { count, element } => {
+                Some(Self::Array { count: *count, element: Box::new(Self::resolve_llvm(data, element)?) })
+            }
+            other => Self::from_llvm(other),
+        }
+    }
+
     pub fn is_float(&self) -> bool {
         matches!(
             self,

@@ -80,6 +80,7 @@ impl Selector<'_> {
         let LlvmType::Function { result, variadic, .. } = LlvmType::from_mir_text(text) else {
             return Err("a call without its function type".into());
         };
+        let result = Box::new(result.resolved().into_owned());
         let planned = self
             .source
             .abi_plan

@@ -87,6 +87,7 @@ const GR_RETURNS: [&str; 3] = ["rax", "rdx", "rcx"];
 /// one level: a member that is an aggregate itself, or an integer wider than 64 bits, is not
 /// supported.
 pub fn aggregate_members(ty: &LlvmType) -> Result<Vec<LlvmType>, String> {
+    let ty = &*ty.resolved();
     let members: Vec<LlvmType> = match ty {
         LlvmType::Integer(bits) if *bits > 128 => vec![LlvmType::Integer(64); bits.div_ceil(64) as usize],
         LlvmType::Struct { fields, .. } => fields.clone(),
@@ -104,7 +105,7 @@ pub fn aggregate_members(ty: &LlvmType) -> Result<Vec<LlvmType>, String> {
 /// The scalar types of a struct, array or wide integer value selected into several values: the
 /// i64 limbs of `isel/wide_integers` for an integer.
 pub fn scalar_parts(ty: &LlvmType) -> Option<Vec<LlvmType>> {
-    match ty {
+    match &*ty.resolved() {
         LlvmType::Integer(bits) if *bits > 64 => {
             let limbs = (128u32.max(1 << (32 - (bits - 1).leading_zeros())) / 64) as usize;
             Some(vec![LlvmType::Integer(64); limbs])
@@ -163,6 +164,18 @@ fn return_registers(types: &[LlvmType], vector_bits: u32) -> Result<Option<Vec<S
     if types.len() == 1 && wide_vector(&types[0], vector_bits)? {
         return Ok(Some(vec!["ymm0".to_string()]));
     }
+    // More than three integer registers' worth, or more than four floating-point members
+    // (the third and fourth use the x87 stack), and the result goes to memory.
+    let floating = types.iter().filter(|t| matches!(t, LlvmType::Float | LlvmType::Double) || sse_vector(t)).count();
+    let extended = types.iter().filter(|t| matches!(t, LlvmType::X86Fp80)).count();
+    let integer: usize = types
+        .iter()
+        .filter(|t| !matches!(t, LlvmType::X86Fp80 | LlvmType::Float | LlvmType::Double) && !sse_vector(t))
+        .map(|t| if matches!(t, LlvmType::Integer(bits) if *bits > 64 && *bits <= 128) { 2 } else { 1 })
+        .sum();
+    if integer > GR_RETURNS.len() || floating.saturating_sub(2) + extended > 2 {
+        return Ok(None);
+    }
     let mut values = Vec::new();
     let (mut gr, mut fp) = (0usize, 0usize);
     for ty in types {
@@ -212,6 +225,7 @@ pub fn decide_calling_conv_full(
     byval: &[Option<(i64, i64)>],
     returns_sret: bool,
 ) -> Result<CallingConvention, String> {
+    let result = &*result.resolved();
     let return_types: Vec<LlvmType> = match result {
         LlvmType::Struct { .. } | LlvmType::Array { .. } => aggregate_members(result)?,
         LlvmType::Integer(bits) if *bits > 128 => aggregate_members(result)?,
@@ -461,13 +475,16 @@ pub fn plan_x86_abi(module: &mut Module, index: usize) -> Result<(), String> {
         let parameter_types: Vec<LlvmType> = source
             .arguments()
             .iter()
-            .map(|&a| LlvmType::from_llvm(&data.value(a).unwrap().ty).unwrap_or(LlvmType::Other(String::new())))
+            .map(|&a| {
+                LlvmType::from_llvm_identified(Some(data))(&data.value(a).unwrap().ty)
+                    .unwrap_or(LlvmType::Other(String::new()))
+            })
             .collect();
         let argument_names: Vec<Names> = (0..source.arguments().len())
             .map(|i| llvm_names(source.argument_attributes(i).unwrap_or(&[])))
             .collect();
         (
-            LlvmType::from_llvm(&source.return_type).unwrap_or(LlvmType::Other(String::new())),
+            LlvmType::from_llvm_identified(Some(data))(&source.return_type).unwrap_or(LlvmType::Other(String::new())),
             parameter_types,
             source.variadic,
             source.calling_convention.number(),

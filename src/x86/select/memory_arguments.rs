@@ -142,6 +142,7 @@ impl Selector<'_> {
 impl Selector<'_> {
     /// The offset and type of each member of a result returned in memory.
     pub(super) fn memory_result_members(&self, ty: &crate::mir::LlvmType) -> Result<Vec<(i64, crate::mir::LlvmType)>> {
+        let ty = &*ty.resolved();
         let members = crate::x86::abi::aggregate_members(ty)?;
         let offsets: Vec<i64> = if let crate::mir::LlvmType::Struct { .. } = ty {
             let llvm = ty.to_llvm().ok_or("a struct the layout cannot size")?;
