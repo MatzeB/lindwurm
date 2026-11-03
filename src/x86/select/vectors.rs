@@ -899,7 +899,14 @@ impl Selector<'_> {
         }
         let first_part = kind.split('.').next().unwrap_or("");
         if integer && matches!(first_part, "ctpop" | "ctlz" | "cttz") {
-            return Err("vector bit counts are not selected yet".into());
+            if name != format!("llvm.{first_part}.v{count}i{width}")
+                || !matches!(width, 8 | 16 | 32 | 64)
+                || arguments.len() != if first_part == "ctpop" { 1 } else { 2 }
+                || matchers::value_type(self.cx, arguments[0]) != *return_type
+            {
+                return Err(format!("Invalid vector bit count {name}"));
+            }
+            return Ok(Some(self.vector_bit_count(block, first_part, arguments[0], width)?));
         }
         if integer && matches!(first_part, "fshl" | "fshr") {
             return Err("vector funnel shifts are not selected yet".into());

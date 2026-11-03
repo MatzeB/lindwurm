@@ -7,7 +7,7 @@ use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
 use crate::mir::{GenericOp, LlvmType};
 use crate::x86::builder::MachineBuilder;
-use crate::x86::features::{FeatureAVX2, FeatureAVX512, FeatureBWI, FeatureDQI, FeatureSSE3, FeatureSSE41, FeatureVLX};
+use crate::x86::features::{FeatureAVX2, FeatureAVX512, FeatureBWI, FeatureDQI, FeatureSSE3, FeatureSSE41, FeatureSSSE3, FeatureVLX};
 use crate::x86::instructions::*;
 
 /// How deep the known-bits walks look through operands.
@@ -370,6 +370,150 @@ impl Selector<'_> {
             halves.push(self.vector_binary(block, ANDPSrr, product, mask)?);
         }
         self.vector_binary(block, PACKUSWBrr, halves[0], halves[1])
+    }
+
+    fn splat_bytes(&mut self, byte: u8) -> Result<ValueId> {
+        self.bits128(u128::from_le_bytes([byte; 16]))
+    }
+
+    /// The number of set bits of each byte, as LLVM's LowerVectorCTPOP: two PSHUFB lookups of
+    /// the nibbles with SSSE3, else the sums of bit pairs, nibbles and bytes in SSE2.
+    fn byte_counts(&mut self, block: crate::ir::BlockId, source: ValueId) -> Result<ValueId> {
+        if self.policy.features.contains(FeatureSSSE3) {
+            let mask = self.splat_bytes(0x0F)?;
+            let mut table_bytes = [0u8; 16];
+            for (i, byte) in table_bytes.iter_mut().enumerate() {
+                *byte = (i as u32).count_ones() as u8;
+            }
+            let table = self.bits128(u128::from_le_bytes(table_bytes))?;
+            let lo = self.vector_binary(block, PANDrr, source, mask)?;
+            let hi = self.vector_unary(block, PSRLWri, "src1", source, Some(4))?;
+            let hi = self.vector_binary(block, PANDrr, hi, mask)?;
+            let lo = self.vector_binary(block, PSHUFBrr, table, lo)?;
+            let hi = self.vector_binary(block, PSHUFBrr, table, hi)?;
+            return self.vector_binary(block, PADDBrr, lo, hi);
+        }
+        // x - ((x >> 1) & 0x55): the count of each pair of bits.
+        let pairs = self.vector_unary(block, PSRLWri, "src1", source, Some(1))?;
+        let m55 = self.splat_bytes(0x55)?;
+        let pairs = self.vector_binary(block, PANDrr, pairs, m55)?;
+        let value = self.vector_binary(block, PSUBBrr, source, pairs)?;
+        // (x & 0x33) + ((x >> 2) & 0x33): of each nibble.
+        let mask = self.splat_bytes(0x33)?;
+        let low = self.vector_binary(block, PANDrr, value, mask)?;
+        let high = self.vector_unary(block, PSRLWri, "src1", value, Some(2))?;
+        let high = self.vector_binary(block, PANDrr, high, mask)?;
+        let value = self.vector_binary(block, PADDBrr, low, high)?;
+        // (x + (x >> 4)) & 0x0F: of each byte.
+        let high = self.vector_unary(block, PSRLWri, "src1", value, Some(4))?;
+        let value = self.vector_binary(block, PADDBrr, value, high)?;
+        let m0f = self.splat_bytes(0x0F)?;
+        self.vector_binary(block, PANDrr, value, m0f)
+    }
+
+    /// The sums of the bytes of each `width`-bit lane, as LLVM's LowerHorizontalByteSum.
+    fn sum_bytes(&mut self, block: crate::ir::BlockId, counts: ValueId, width: u32) -> Result<ValueId> {
+        if width == 8 {
+            return Ok(counts);
+        }
+        if width == 16 {
+            let shifted = self.vector_unary(block, PSLLWri, "src1", counts, Some(8))?;
+            let sums = self.vector_binary(block, PADDBrr, shifted, counts)?;
+            return self.vector_unary(block, PSRLWri, "src1", sums, Some(8));
+        }
+        let zero = self.bits128(0)?;
+        if width == 64 {
+            return self.vector_binary(block, PSADBWrr, counts, zero);
+        }
+        let high = self.vector_binary(block, PUNPCKHDQrr, counts, zero)?;
+        let high = self.vector_binary(block, PSADBWrr, high, zero)?;
+        let low = self.vector_binary(block, PUNPCKLDQrr, counts, zero)?;
+        let low = self.vector_binary(block, PSADBWrr, low, zero)?;
+        self.vector_binary(block, PACKUSWBrr, low, high)
+    }
+
+    /// The leading zeros of each lane with SSSE3, as LLVM's LowerVectorCTLZInRegLUT.
+    fn leading_zeros_lookup(&mut self, block: crate::ir::BlockId, source: ValueId, width: u32) -> Result<ValueId> {
+        let table = self.bits128(u128::from_le_bytes([4, 3, 2, 2, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]))?;
+        let zero = self.bits128(0)?;
+        let high = self.vector_unary(block, PSRLWri, "src1", source, Some(4))?;
+        let m0f = self.splat_bytes(0x0F)?;
+        let high = self.vector_binary(block, PANDrr, high, m0f)?;
+        let low = self.vector_binary(block, PSHUFBrr, table, source)?;
+        let high_zero = self.vector_binary(block, PCMPEQBrr, high, zero)?;
+        let low = self.vector_binary(block, PANDrr, low, high_zero)?;
+        let high = self.vector_binary(block, PSHUFBrr, table, high)?;
+        let mut result = self.vector_binary(block, PADDBrr, low, high)?;
+        let mut half = 8u32;
+        while half < width {
+            let equal = match half {
+                8 => PCMPEQBrr,
+                16 => PCMPEQWrr,
+                _ => PCMPEQDrr,
+            };
+            let upper_zero = self.vector_binary(block, equal, source, zero)?;
+            let shift = match 2 * half {
+                16 => PSRLWri,
+                32 => PSRLDri,
+                _ => PSRLQri,
+            };
+            let upper_zero = self.vector_unary(block, shift, "src1", upper_zero, Some(i128::from(half)))?;
+            let lower = self.vector_binary(block, PANDrr, upper_zero, result)?;
+            let upper = self.vector_unary(block, shift, "src1", result, Some(i128::from(half)))?;
+            let add = match 2 * half {
+                16 => PADDWrr,
+                32 => PADDDrr,
+                _ => PADDQrr,
+            };
+            result = self.vector_binary(block, add, upper, lower)?;
+            half *= 2;
+        }
+        Ok(result)
+    }
+
+    fn shift_lanes_right(&mut self, block: crate::ir::BlockId, value: ValueId, width: u32, amount: u32) -> Result<ValueId> {
+        if width > 8 {
+            let opcode = match width {
+                16 => PSRLWri,
+                32 => PSRLDri,
+                _ => PSRLQri,
+            };
+            return self.vector_unary(block, opcode, "src1", value, Some(i128::from(amount)));
+        }
+        // No byte shift: shift words and clear what came from the byte above.
+        let shifted = self.vector_unary(block, PSRLWri, "src1", value, Some(i128::from(amount)))?;
+        let mask = self.splat_bytes(0xFFu8 >> amount)?;
+        self.vector_binary(block, PANDrr, shifted, mask)
+    }
+
+    /// `ctpop`, `ctlz` or `cttz` of each `width`-bit lane of `source`.
+    pub(super) fn vector_bit_count(&mut self, block: crate::ir::BlockId, kind: &str, source: ValueId, width: u32) -> Result<ValueId> {
+        let mut source = source;
+        if kind == "ctlz" {
+            if self.policy.features.contains(FeatureSSSE3) {
+                return self.leading_zeros_lookup(block, source, width);
+            }
+            let mut amount = 1;
+            while amount < width {
+                let shifted = self.shift_lanes_right(block, source, width, amount)?;
+                source = self.vector_binary(block, PORrr, source, shifted)?;
+                amount *= 2;
+            }
+            let ones = self.bits128(u128::MAX)?;
+            source = self.vector_binary(block, PXORrr, source, ones)?;
+        } else if kind == "cttz" {
+            let ones = self.bits128(u128::MAX)?;
+            let add = match width {
+                8 => PADDBrr,
+                16 => PADDWrr,
+                32 => PADDDrr,
+                _ => PADDQrr,
+            };
+            let less = self.vector_binary(block, add, source, ones)?;
+            source = self.vector_binary(block, PANDNrr, source, less)?;
+        }
+        let counts = self.byte_counts(block, source)?;
+        self.sum_bytes(block, counts, width)
     }
 
     /// `mul` of byte, dword and qword lanes (words are plain `pmullw`).
