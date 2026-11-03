@@ -400,6 +400,10 @@ impl Selector<'_> {
         Ok(Selected::Value(built.result("dst")))
     }
 
+    pub(super) fn arithmetic_lea_public(&mut self, binop: OperationId) -> Result<Option<Selected>> {
+        self.arithmetic_lea(binop)
+    }
+
     /// The arithmetic as a LEA, if the address arithmetic covers it.
     fn arithmetic_lea(&mut self, binop: OperationId) -> Result<Option<Selected>> {
         let bits = self.operation_bits(binop)?;

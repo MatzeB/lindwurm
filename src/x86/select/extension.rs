@@ -322,8 +322,13 @@ impl Selector<'_> {
             let built = MachineBuilder::new(AND32ri, block).imm("src2", mask).reg("src1", value).build(self.cx)?;
             return Ok(built.result("dst"));
         }
+        // Python makes the constant after the instruction that reads it.
+        let built = MachineBuilder::new(AND64rr, block)
+            .reg("src1", value)
+            .reg("src2", Input::Empty)
+            .build(self.cx)?;
         let constant = self.int_constant(&num_bigint::BigInt::from(mask), 64)?;
-        let built = MachineBuilder::new(AND64rr, block).reg("src1", value).reg("src2", constant).build(self.cx)?;
+        self.cx.set_operand(built.empty[0], Some(constant));
         Ok(built.result("dst"))
     }
 

@@ -30,6 +30,7 @@ mod fold;
 mod memory;
 mod rmw;
 mod rules;
+mod shifts;
 
 /// What a rule makes of a source value or instruction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
