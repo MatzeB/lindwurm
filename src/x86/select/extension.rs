@@ -460,7 +460,21 @@ impl Selector<'_> {
             && self.cx.value_block(source) == self.cx.value_block(result)
             && self.cx.value(source).uses().len() == 1
         {
-            return Err("sign extension of a comparison as setb is not selected yet".into());
+            let comparison = matchers::defining_op(self.cx, source).expect("a comparison");
+            if let Some((flags, carry)) = self.carry_flags(comparison)? {
+                let block = self.parent(cast);
+                let opcode = if to_bits == 64 { SETB_C64r } else { SETB_C32r };
+                let built = self.build(MachineBuilder::new(opcode, block).reg("eflags", Input::Now(flags)))?;
+                let mask = built.result("dst");
+                if carry {
+                    return Ok(Selected::Value(mask));
+                }
+                // Invert the zero/all-ones carry mask when CF has opposite polarity.
+                let invert = if to_bits == 64 { XOR64ri32 } else { XOR32ri };
+                let inverted =
+                    self.build(MachineBuilder::new(invert, block).reg("src1", Input::Now(mask)).imm("src2", -1))?;
+                return Ok(Selected::Value(inverted.result("dst")));
+            }
         }
         let pair = match (from_bits, to_bits) {
             (32, 64) => Some((MOVSX64rr32, MOVSX64rm32)),

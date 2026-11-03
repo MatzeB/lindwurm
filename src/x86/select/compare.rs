@@ -684,8 +684,10 @@ impl Selector<'_> {
         if bits == 16 && self.policy.promote_imm16_compares && self.promoted_compare_candidate(lhs, rhs, fold_loads)? {
             return Err("promoted 16-bit compares are not selected yet".into());
         }
-        if (bits == 32 || bits == 64) && self.add_carry_candidate(lhs, rhs, ccode) {
-            return Err("carry flags of an addition are not selected yet".into());
+        if (bits == 32 || bits == 64)
+            && let Some(carried) = self.add_carry_flags(lhs, rhs, ccode, bits)?
+        {
+            return Ok(carried);
         }
         if (ccode == CondCode::EQUAL || ccode == CondCode::NOT_EQUAL) && self.subset_test_candidate(icmp, lhs, rhs, bits) {
             return Err("subset tests (andn) are not selected yet".into());

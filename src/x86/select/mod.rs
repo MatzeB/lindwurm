@@ -35,6 +35,7 @@ mod rules;
 mod shifts;
 mod aggregate;
 mod carry;
+mod carryterm;
 mod conversions;
 mod fcmp;
 mod floating;

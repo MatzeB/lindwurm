@@ -68,6 +68,14 @@ impl Selector<'_> {
 
     /// `(comparison, sign)` for a `zext` (1) or `sext` (-1) of an integer comparison, or one of
     /// floats or doubles, that nothing else reads.
+    pub(super) fn match_carry_term_public(&self, value: ValueId) -> Option<(OperationId, i32)> {
+        self.match_carry_term(value)
+    }
+
+    pub(super) fn schedulable_carry_term_public(&self, lhs: ValueId, rhs: ValueId) -> Option<(OperationId, i32)> {
+        self.schedulable_carry_term(lhs, rhs)
+    }
+
     fn match_carry_term(&self, value: ValueId) -> Option<(OperationId, i32)> {
         let sign = if matchers::matches(self.cx, value, &[GenericOp::Zext]) {
             1
@@ -349,8 +357,8 @@ impl Selector<'_> {
 
     pub(super) fn select_add(&mut self, operation: OperationId) -> Result<Selected> {
         self.refuse_special_types(operation)?;
-        if self.carry_candidate(operation, false)? {
-            return Err("carry arithmetic (adc) is not selected yet".into());
+        if let Some(selected) = self.carry_arithmetic(operation, false)? {
+            return Ok(selected);
         }
         let result = matchers::result_value(self.cx, operation);
         let bits = self.gpr_bits(result)?;
@@ -369,8 +377,8 @@ impl Selector<'_> {
 
     pub(super) fn select_sub(&mut self, operation: OperationId) -> Result<Selected> {
         self.refuse_special_types(operation)?;
-        if self.carry_candidate(operation, true)? {
-            return Err("carry arithmetic (sbb) is not selected yet".into());
+        if let Some(selected) = self.carry_arithmetic(operation, true)? {
+            return Ok(selected);
         }
         if let Some(negation) = self.select_negation(operation)? {
             return Ok(negation);
