@@ -22,3 +22,77 @@ pub mod prelude;
 pub mod prelude_support;
 pub mod trap;
 pub mod vex;
+
+use crate::mir::{Context, FunctionProperty, MIFunction};
+use crate::x86::policy::X86Policy;
+use crate::x86::registers::{CLS_VR128, CLS_VR128X, R_RBP, R_RSP, Register};
+use crate::x86::schedule::pressure::{PressureBank, compute_liveness};
+use alloc::{Env, Moves, RegAllocContext};
+use std::collections::HashMap;
+
+/// Allocate registers for `function` (Python `x86/regalloc.py:x86_allocate_registers`, with the
+/// "current" allocator).
+pub fn x86_allocate_registers(
+    cx: &mut Context,
+    function: &mut MIFunction,
+    policy: &X86Policy,
+    carry_loop_invariants: bool,
+) -> Result<(), String> {
+    let mut unallocatable_units = prelude::reserved_units();
+
+    evex::widen_evex_classes(cx, function, policy);
+    prelude::narrow_to_use_classes(cx, function);
+    prelude::widen_sign_extended_arguments(cx, function, &|cx, v| hooks::is_narrow(cx, v));
+    let narrow = prelude::narrow_arguments(cx, function, &|cx, f| hooks::narrow_reads(cx, f));
+    let whole = hooks::folded_whole_reads(cx, function);
+    let moves = Moves { narrow, whole, slot_classes: HashMap::new() };
+    let mut unallocatable_modeled: Vec<Register> = vec![R_RSP];
+    if policy.reserve_frame_pointer(cx, function) {
+        unallocatable_units.insert(&R_RBP.units());
+        unallocatable_modeled.push(R_RBP);
+    }
+    // High-byte reads and NOREX addresses (doc/x86_isel.md).
+    {
+        let narrow = &moves.narrow;
+        constrain(cx, function, narrow, &unallocatable_units);
+    }
+    let liveness = compute_liveness(cx, function);
+    // What the allocator hands out, to measure a loop's room in.
+    let gpr: Vec<Register> = crate::x86::registers::CLS_GR64
+        .members()
+        .filter(|r| !r.units().intersects(&unallocatable_units))
+        .collect();
+    let xmm: Vec<Register> = if evex::evex_forms(&policy.features).is_empty() {
+        CLS_VR128.members().collect()
+    } else {
+        CLS_VR128X.members().collect()
+    };
+    let banks = vec![PressureBank { registers: gpr }, PressureBank { registers: xmm }];
+    let cheaper: HashMap<_, _> = prelude::cheaper_registers(policy).into_iter().collect();
+    let ctx = RegAllocContext::new(
+        liveness,
+        unallocatable_units,
+        unallocatable_modeled,
+        moves,
+        cheaper,
+        banks,
+        carry_loop_invariants,
+    );
+    let mut env = Env { cx, function, ctx };
+    finish::allocate_registers(&mut env)?;
+    vex::use_vex_moves(cx, function, policy);
+    evex::admit_extended_registers(cx, function, policy);
+    function.properties.insert(FunctionProperty::RegistersAssigned);
+    Ok(())
+}
+
+fn constrain(cx: &mut Context, function: &MIFunction, narrow: &std::collections::HashSet<crate::ir::ValueId>, units: &crate::x86::registers::RegisterUnits) {
+    class_constraints::constrain_operand_classes(
+        cx,
+        function,
+        &mut |cx, before, value| hooks::make_copy(cx, before, value, narrow.contains(&value)),
+        &|cx, v| hooks::copy_register_class(cx, v),
+        units,
+        4,
+    );
+}

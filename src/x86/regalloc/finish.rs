@@ -605,7 +605,8 @@ pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
             set.extend(operand_values(cx, operation).into_iter().map(|v| origin(ctx, v)));
         }
         for &edge in cx.block(block).outgoing() {
-            set.extend(cx.edge(edge).operands().iter().map(|&o| origin(ctx, value_of_operand(cx, o))));
+            // (An edge operand for an allocator-added parameter has no value yet.)
+            set.extend(cx.edge(edge).operands().iter().filter_map(|&o| cx.operand(o).value).map(|v| origin(ctx, v)));
             if let Some(transfers) = ctx.pending_transfers.get(&edge) {
                 set.extend(transfers.iter().map(|t| origin(ctx, t.source)));
             }

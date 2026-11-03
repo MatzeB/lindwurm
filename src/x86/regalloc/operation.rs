@@ -660,7 +660,9 @@ pub fn move_carried_value(
         let incoming_operands: Vec<OperandId> = env.cx.edge(edge).operands().to_vec();
         let arguments: Vec<ValueId> = env.cx.block(dest).arguments().to_vec();
         for (incoming, argument) in incoming_operands.into_iter().zip(arguments) {
-            if origin(&env.ctx, value_of_operand(env.cx, incoming)) != occupant {
+            // (An operand for an allocator-added parameter has no value yet.)
+            let Some(incoming_value) = env.cx.operand(incoming).value else { continue };
+            if origin(&env.ctx, incoming_value) != occupant {
                 continue;
             }
             let target = env.ctx.entry_states.get(&dest).and_then(|b| b.register.get(&argument)).copied();

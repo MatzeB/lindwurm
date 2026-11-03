@@ -10,7 +10,7 @@ use crate::llvm_print::ValuePrinter;
 use crate::{llvm_parse, llvm_passes, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
-pub const STAGES: [&str; 25] = [
+pub const STAGES: [&str; 26] = [
     "x86.strength_reduction.x86_strength_reduce",
     "isel.llvm2mir.llvm2mir",
     "x86.isel.call_rewrites.x86_rewrite_libcalls",
@@ -36,10 +36,12 @@ pub const STAGES: [&str; 25] = [
     "x86.cmov_conversion.x86_convert_cmovs",
     "x86.passes.x86_schedule",
     "x86.setcc.widen_setcc",
+    "x86.regalloc.x86_allocate_registers",
 ];
 /// Stages of the pipeline that are not ported yet: LLVM input stops in front of the first one
 /// unless a stop is named, and MIR input cannot run them.
-const UNPORTED: [&str; 0] = [];
+/// Stages in the list that the default pipeline does not run yet (they still have to match Python).
+const UNPORTED: [&str; 1] = ["x86.regalloc.x86_allocate_registers"];
 
 /// The stage at which a run without a stop ends: the first one not ported.
 fn default_end() -> usize {
@@ -576,6 +578,14 @@ fn run_stage(
         "x86.setcc.widen_setcc" => {
             let mir::Module { context, functions, .. } = module;
             crate::x86::setcc::widen_setcc(context, &functions[function]);
+        }
+        "x86.regalloc.x86_allocate_registers" => {
+            let mut policy = crate::x86::policy::X86Policy::from_attributes(module.functions[function].attributes.as_deref())
+                .map_err(DriverError)?;
+            overrides.apply(&mut policy);
+            let mir::Module { context, functions, .. } = module;
+            crate::x86::regalloc::x86_allocate_registers(context, &mut functions[function], &policy, true)
+                .map_err(DriverError)?;
         }
         "x86.passes.x86_split_critical_edges" => {
             let mir::Module { context, functions, .. } = module;

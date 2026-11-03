@@ -607,7 +607,10 @@ pub fn reserved_registers(cx: &Context, ctx: &RegAllocContext, edge: EdgeId) -> 
             keep.insert(value);
         }
         for &operand in cx.edge(other).operands() {
-            keep.insert(value_of_operand(cx, operand));
+            // (An operand for an allocator-added parameter has no value yet.)
+            if let Some(value) = cx.operand(operand).value {
+                keep.insert(value);
+            }
         }
     }
     for (value, register) in exit_state.register.iter() {
