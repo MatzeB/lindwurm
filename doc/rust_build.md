@@ -63,3 +63,28 @@ allocation, and about 40 ms of startup and parsing per run.
 Run `cargo test --no-fail-fast`: without it cargo stops at the first failing test binary and the
 later ones do not run. `scripts/llvm2mir_compare.py` compares `cg_test` with the Python
 implementation; see `doc/llvm2mir_port_plan.md`.
+
+## Test layout and build times
+
+`tests/` holds eight merged test crates (`tests/compiler/`, `tests/llvm1/` ... `tests/llvm7/`; one
+module per former test file, generated once by `scripts/merge_tests.py`) and the nine files
+(`tests/llvm_iv_users.rs`, `tests/llvm_lsr_*.rs`) that include `examples/support/*.rs`, which
+address the crate root (`crate::...`) and so stay crates of their own. Tests are still selected one
+by one: `cargo test --test llvm3 llvm_linked_countdown::` runs a former file,
+`cargo test --test compiler x86_select` another group. A new test file goes in the module list of
+the crate it belongs to (`tests/GROUP/main.rs`).
+
+Before the merge a full `cargo test` built and linked 218 test executables: about 4 minutes
+building, 5 more running them (process start-up of 223 binaries dominated: the tests themselves
+take 11 seconds). Now 20 executables, and the whole run takes 3m20s from a changed `Cargo.toml`
+(1m25 from a warm cache after `touch`ing the library: 48 s to rebuild the library and relink
+everything, then the 11 seconds of tests).
+
+Debug info: the `dev` profile (used by `cargo test`) keeps line tables only (`debug =
+"line-tables-only"`), enough for backtraces and `sample`. For a debugger use
+`cargo test --profile debug-full` (or `CARGO_PROFILE_DEV_DEBUG=2 cargo test` for once).
+
+Linker: Apple's `ld64` through the Nix clang wrapper. lld (`-C link-arg=-fuse-ld=lld`, LLD 21 is on
+the PATH here) works but gave no gain once there were 17 executables to link: 49.7 s against
+47-48 s for the incremental rebuild. mold is not available on macOS. Revisit if link time grows;
+the setting is a `[target.'cfg(...)'] rustflags` entry in `.cargo/config.toml`.
