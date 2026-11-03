@@ -20,6 +20,7 @@ pub mod operands;
 pub mod passes;
 pub mod placement;
 pub mod policy;
+pub mod regalloc;
 pub mod registers;
 pub mod schedule;
 pub mod select;
