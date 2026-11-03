@@ -347,8 +347,8 @@ impl Selector<'_> {
                 if props.ordering.is_some() {
                     return Err("Atomic floating-point loads are not implemented".into());
                 }
-                if self.has_splat_user(result) {
-                    return Err("splat loads are not selected yet".into());
+                if let Some(splat) = self.select_splat_load(load, &found)? {
+                    return Ok(splat);
                 }
                 if source_type == LlvmType::Float { 32 } else { 64 }
             }

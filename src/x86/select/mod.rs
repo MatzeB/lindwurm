@@ -45,6 +45,7 @@ mod funnel;
 mod floating;
 mod intrinsics;
 mod vectors;
+mod ymmshuffle;
 mod vectorshift;
 mod vex;
 

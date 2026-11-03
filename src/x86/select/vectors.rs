@@ -178,7 +178,7 @@ impl Selector<'_> {
         if self.ymm { ymm_form(opcode) } else { Ok(opcode) }
     }
 
-    fn vector_input(&self, value: ValueId) -> Input {
+    pub(super) fn vector_input(&self, value: ValueId) -> Input {
         if self.is_selected(value) { Input::Now(value) } else { Input::Later(value) }
     }
 
@@ -577,7 +577,137 @@ impl Selector<'_> {
         }
     }
 
+    /// The scalar load that a shuffle repeats: a load inserted into lane zero and repeated.
+    pub(super) fn splat_load(&self, shuffle: OperationId) -> Option<OperationId> {
+        if GenericOp::from_id(self.cx.opcode(shuffle)) != Some(GenericOp::ShuffleVector) {
+            return None;
+        }
+        let first = matchers::data_inputs(self.cx, shuffle)[0];
+        if !matchers::matches(self.cx, first, &[GenericOp::InsertElement]) {
+            return None;
+        }
+        let insert = matchers::defining_op(self.cx, first)?;
+        let parts = matchers::data_inputs(self.cx, insert);
+        let (vector, scalar, position) = (parts[0], parts[1], parts[2]);
+        let result = matchers::result_value(self.cx, shuffle);
+        let mask = matchers::vector_mask(self.cx, result)?;
+        if !matchers::is_undef_or_poison(self.cx, vector)
+            || !matchers::int_constant(self.cx, position).is_some_and(|c| *c == num_bigint::BigInt::from(0))
+            || !mask.iter().any(|&l| l == Some(0))
+            || mask.iter().any(|&l| !matches!(l, Some(0) | None))
+            || !matchers::matches(self.cx, scalar, &[GenericOp::Load])
+        {
+            return None;
+        }
+        matchers::defining_op(self.cx, scalar)
+    }
+
+    /// Supported floating splats of one ordinary scalar read: selected together at the load.
+    pub(super) fn load_splats(&self, load: OperationId) -> Vec<OperationId> {
+        let result = matchers::result_value(self.cx, load);
+        let ty = matchers::value_type(self.cx, result);
+        let volatile_or_atomic = match matchers::generic(self.cx, load) {
+            crate::mir::GenericProps::Load(l) => l.volatile || l.ordering.is_some(),
+            _ => true,
+        };
+        if !matches!(ty, LlvmType::Float | LlvmType::Double) || volatile_or_atomic {
+            return Vec::new();
+        }
+        let mut splats: Vec<OperationId> = Vec::new();
+        for &use_ in self.cx.value(result).uses() {
+            let crate::ir::OperandOwner::Operation(insert) = self.cx.operand(use_).owner else { continue };
+            if GenericOp::from_id(self.cx.opcode(insert)) != Some(GenericOp::InsertElement) {
+                continue;
+            }
+            let inserted = matchers::result_value(self.cx, insert);
+            for &reader in self.cx.value(inserted).uses() {
+                let crate::ir::OperandOwner::Operation(shuffle) = self.cx.operand(reader).owner else { continue };
+                let shuffled = matchers::result_value(self.cx, shuffle);
+                if self.splat_load(shuffle) != Some(load) || self.cx.value(shuffled).uses().is_empty() {
+                    continue;
+                }
+                let result_type = matchers::value_type(self.cx, shuffled);
+                let Ok(bits) = vector_bits(&result_type) else { continue };
+                let Some((_, lane)) = vector_shape(&result_type) else { continue };
+                let Ok(lane_bits) = element_bits(lane) else { continue };
+                if bits <= lane_bits || !matches!(bits, 64 | 128 | 256) {
+                    continue;
+                }
+                let features = &self.policy.features;
+                let supported = if ty == LlvmType::Double && bits <= 128 {
+                    features.contains(FeatureSSE3)
+                } else {
+                    features.contains(FeatureAVX)
+                };
+                if supported && !splats.contains(&shuffle) {
+                    splats.push(shuffle);
+                }
+            }
+        }
+        let wide_here = splats.iter().any(|&s| {
+            self.cx.operation(s).block == self.cx.operation(load).block
+                && vector_bits(&matchers::value_type(self.cx, matchers::result_value(self.cx, s))).ok() == Some(256)
+        });
+        if !wide_here {
+            splats.retain(|&s| {
+                vector_bits(&matchers::value_type(self.cx, matchers::result_value(self.cx, s))).is_ok_and(|b| b <= 128)
+            });
+        }
+        splats
+    }
+
+    /// Select the widest demanded splat at the scalar load's state position.
+    pub(super) fn select_splat_load(
+        &mut self,
+        load: OperationId,
+        address: &super::address::AddressMatch,
+    ) -> Result<Option<(ValueId, ValueId)>> {
+        let splats = self.load_splats(load);
+        if splats.is_empty() {
+            return Ok(None);
+        }
+        let wide = splats.iter().any(|&s| {
+            vector_bits(&matchers::value_type(self.cx, matchers::result_value(self.cx, s))).ok() == Some(256)
+        });
+        let double = matchers::value_type(self.cx, matchers::result_value(self.cx, load)) == LlvmType::Double;
+        let opcode = match (wide, double) {
+            (true, true) => VBROADCASTSDYrm,
+            (true, false) => VBROADCASTSSYrm,
+            (false, true) => MOVDDUPrm,
+            (false, false) => VBROADCASTSSrm,
+        };
+        let block = self.parent(load);
+        let state_input = self.state_input(load);
+        let builder = MachineBuilder::new(opcode, block).state(Input::Later(state_input));
+        let builder = self.with_address(builder, "src", address, false)?;
+        let built = self.build(builder)?;
+        let (state, value) = (built.state().expect("the load's state"), built.result("dst"));
+        let low = if wide { self.extract_half(block, value, false)? } else { value };
+        self.map_state(load, Selected::Value(state));
+        let loaded = matchers::result_value(self.cx, load);
+        self.map_value(loaded, low);
+        for shuffle in splats {
+            let shuffled = matchers::result_value(self.cx, shuffle);
+            let bits = vector_bits(&matchers::value_type(self.cx, shuffled))?;
+            self.map_value(shuffled, if bits == 256 { value } else { low });
+        }
+        Ok(Some((state, low)))
+    }
+
     fn vector_shuffle(&mut self, instruction: OperationId) -> Result<Selected> {
+        // A splat of a scalar load is selected with the load.
+        if let Some(load) = self.splat_load(instruction)
+            && self.load_splats(load).contains(&instruction)
+        {
+            let loaded = matchers::result_value(self.cx, load);
+            if !self.value_map.contains_key(&loaded) {
+                self.select_load(load)?;
+            }
+            let shuffled = matchers::result_value(self.cx, instruction);
+            if let Some(&selected) = self.value_map.get(&shuffled) {
+                return Ok(Selected::Value(selected));
+            }
+        }
         let inputs = matchers::data_inputs(self.cx, instruction);
         let (a, b) = (inputs[0], inputs[1]);
         let ty = matchers::value_type(self.cx, a);
@@ -589,18 +719,7 @@ impl Selector<'_> {
         let mask = matchers::vector_mask(self.cx, result).ok_or("a shuffle without a constant mask")?;
         let block = self.parent(instruction);
         if self.ymm || bits == 256 {
-            return Err("shuffles of 256-bit vectors are not selected yet".into());
-        }
-        // A splat of a scalar load may be selected with the load.
-        if let Some(insert) = matchers::defining_op(self.cx, a)
-            .filter(|_| matchers::matches(self.cx, a, &[GenericOp::InsertElement]))
-        {
-            let scalar = matchers::data_inputs(self.cx, insert)[1];
-            if matchers::matches(self.cx, scalar, &[GenericOp::Load])
-                && matches!(matchers::value_type(self.cx, scalar), LlvmType::Float | LlvmType::Double)
-            {
-                return Err("splat loads are not selected yet".into());
-            }
+            return self.ymm_shuffle(block, a, b, &mask);
         }
         let choices: Vec<(ValueId, usize)> = mask
             .iter()
@@ -729,7 +848,7 @@ impl Selector<'_> {
     /// The source of a truncation to half the lane width that a signed pack does exactly, and
     /// the pack: lanes whose sign fills more than their top half. Two such truncations put
     /// together are one pack of both sources.
-    fn packed_truncation(&mut self, value: ValueId) -> Result<Option<(ValueId, Opcode)>> {
+    pub(super) fn packed_truncation(&mut self, value: ValueId) -> Result<Option<(ValueId, Opcode)>> {
         let Some(instruction) = matchers::defining_op(self.cx, value) else { return Ok(None) };
         if GenericOp::from_id(self.cx.opcode(instruction)) != Some(GenericOp::Trunc) {
             return Ok(None);
@@ -1070,7 +1189,7 @@ impl Selector<'_> {
     }
 
     /// A 128-bit half of a 256-bit value.
-    fn extract_half(&mut self, block: crate::ir::BlockId, value: ValueId, upper: bool) -> Result<ValueId> {
+    pub(super) fn extract_half(&mut self, block: crate::ir::BlockId, value: ValueId, upper: bool) -> Result<ValueId> {
         self.vector_unary(block, VEXTRACTI128rri, "src1", value, Some(i128::from(upper)))
     }
 
@@ -1181,7 +1300,7 @@ impl Selector<'_> {
     }
 
     /// The whole register shifted by `count` bytes.
-    fn shift_bytes(&mut self, block: crate::ir::BlockId, value: ValueId, count: u32, left: bool) -> Result<ValueId> {
+    pub(super) fn shift_bytes(&mut self, block: crate::ir::BlockId, value: ValueId, count: u32, left: bool) -> Result<ValueId> {
         if count == 0 {
             return Ok(value);
         }
@@ -1778,7 +1897,7 @@ impl Selector<'_> {
         Ok(self.selected_or_forward(result))
     }
 
-    fn selected_or_forward(&self, value: ValueId) -> Selected {
+    pub(super) fn selected_or_forward(&self, value: ValueId) -> Selected {
         if self.is_selected(value) { Selected::Value(value) } else { Selected::Forward(value) }
     }
 
