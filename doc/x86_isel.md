@@ -2216,10 +2216,12 @@ this hook.
   with `sret` arguments, and calls passing `byval` memory, are not tail
   calls; llc also jumps where an incoming `byval` block goes on unchanged
   to the same stack position, which needs stack arguments in tail calls.
-- **Tail calls** (`_match_tail_call()`): a `ret` of a direct call's result
+- **Tail calls** (`_match_tail_call()`): a `ret` of a call's result
   with at most six arguments, no allocas in the function, no byval-like
   attributes and a non-variadic caller becomes `jmp sym`, or a memory jump
-  through the GOT under `-fno-plt`. The LLVM `tail` marker is not needed:
+  through the GOT under `-fno-plt`. An indirect call with matching supported
+  calling conventions and register-only ABI arguments becomes `jmp *reg`
+  or `jmp *mem`. The LLVM `tail` marker is not needed:
   without allocas the callee cannot reach the frame it replaces. A `notail`
   call stays a call, and in a function with `"disable-tail-calls"="true"`
   every call but a `musttail` one does, as in llc's `LowerCall()`
@@ -2232,6 +2234,38 @@ this hook.
   `sqrtf` call of `rewrite_sqrt_libcall()` jump to their callee. A
   join left with one predecessor then returns that edge's values directly,
   so that their computation sinks below the branch.
+
+  Indirect dispatch uses LLVM's `GR64_TC` class for the target and every
+  folded address register. Its allocatable members are caller-saved, so
+  restoring RBX, RBP or the other callee-saved registers cannot overwrite
+  the jump's target or base/index. Explicit copies into that class also
+  handle values fixed to a callee-saved register by inline assembly. The
+  copies can coalesce when their source already occupies a suitable register.
+  A volatile target load, a shared load or an intervening memory barrier
+  stays a separate load. Variadic targets are materialized in a register:
+  AL holds their vector-argument count, leaving too few free target registers
+  for some base-plus-index addresses after the integer arguments are placed.
+  Private spill reloads have no tail-jump memory fold; the target is read
+  before the epilogue deallocates its slot.
+
+  The exit edge carries the same callee-save restoration operands as a
+  direct tail jump. Frame lowering inserts its ADD/POP sequence before
+  either form, and unwind emission describes the restored CFA and registers
+  at the jump. A callee that throws unwinds to the original caller through
+  that caller's return address. An `invoke` retains its exceptional edge
+  and cannot become a sibling jump. The generic call-rewrite phases and
+  their boundary around return duplication are unchanged.
+
+  LLVM's `isEligibleForSiblingCallOpt` additionally handles incoming stack
+  arguments already at matching offsets, compatible preserved-register
+  masks across conventions, and some forwarded byval cases. We retain the
+  conservative register-only subset: an outgoing stack area cannot survive
+  our epilogue, even when the caller has enough incoming space. Byval,
+  inalloca, preallocated and frame-local arguments stay ordinary calls; sret
+  forwarding must pass the function's own sret pointer. General `musttail`
+  stack forwarding and variadic-caller forwarding require separate lowering;
+  the supported register-only `musttail` form still overrides disabled tail
+  optimization.
 - **Small memory intrinsics**: generic MIR expansion handles constant-size,
   nonvolatile `llvm.memcpy`/`memmove`/`memset` in address space zero before
   vector and scalar legalization, and `llvm.memcpy.inline`/`memset.inline`

@@ -25,12 +25,14 @@ define i64 @indirect_virtual(ptr %this, i64 %a, i64 %b, i64 %c) {
 
 define i64 @indirect_saved_target(ptr %fn, ptr %this, i64 %a, i64 %b, i64 %c) {
   %held = call ptr asm sideeffect "", "={rbx},0"(ptr %fn)
+  call void @tail_touch()
   %r = tail call i64 %held(ptr %this, i64 %a, i64 %b, i64 %c)
   ret i64 %r
 }
 
 define i64 @indirect_saved_address(ptr %slot, ptr %this, i64 %a, i64 %b, i64 %c) {
   %held = call ptr asm sideeffect "", "={rbx},0"(ptr %slot)
+  call void @tail_touch()
   %fn = load ptr, ptr %held
   %r = tail call i64 %fn(ptr %this, i64 %a, i64 %b, i64 %c)
   ret i64 %r

@@ -32,7 +32,7 @@ from isel import matchers as g
 from isel.abi_extensions import ExtensionKind as ABIExtensionKind
 from isel.alloca_lifetime import has_scoped_lifetime
 from isel.branch_conditions import logical_parts
-from isel.calling_convention import StackBlock
+from isel.calling_convention import CallingConvention, StackBlock
 from isel.demanded_bits import demanded_low_bits, signed_low_bits
 from isel.extension import ExtensionKind, KnownExtensions
 from isel.generic_ops import (
@@ -368,6 +368,7 @@ from ..gen.instructions import (
     I_SUBSSrr,
     I_TAILJMPd64,
     I_TAILJMPm64,
+    I_TAILJMPr64,
     I_TEST8mi,
     I_TEST8mr,
     I_TEST8ri,
@@ -398,6 +399,7 @@ from ..gen.instructions import (
 )
 from ..gen.registers import (
     CLS_GR64,
+    CLS_GR64_TC,
     CLS_VR128,
     CLS_VR256,
     R_CL,
@@ -497,11 +499,27 @@ def _isel_reg_op(
     return _isel_reg_op_direct(ctx, operation, type, source_value)
 
 
+def _isel_constrained_register(
+    ctx: X86ISel, block: Block, source: Value, register_class: RegisterClass
+) -> Value:
+    """Copy into a class that need not overlap the source's fixed register.
+
+    Tail targets must leave callee-saved registers before the epilogue pops
+    them. A class constraint alone cannot read an inline-asm result fixed in
+    such a register; the explicit copy provides that transition.
+    """
+    move = new_mi_operation(I_MOV64rr, block)
+    _isel_reg_op(ctx, move, I_MOV64rr.OP_src, source)
+    return add_reg_res_direct(move, RegisterClassResult(register_class))
+
+
 def _isel_address_op(
     ctx: X86ISel,
     operation: MIOperation,
     operand_spec: MIOperandSpec,
     address: AddressMatch,
+    *,
+    register_class: RegisterClass = CLS_GR64,
 ) -> None:
     assert isinstance(operand_spec, AddressOperand)
     operation_properties = operation.properties
@@ -533,15 +551,29 @@ def _isel_address_op(
         properties.address = _stack_address(slot, offset)
         llvm_base = None
     if llvm_base is not None:
-        constraint = RegisterClassOperand(CLS_GR64)
+        constraint = RegisterClassOperand(register_class)
         operand = add_mi_operand(operation, constraint)
         properties.base = operand.number
-        isel_set_or_enqueue(ctx, operand, llvm_base)
+        if register_class is CLS_GR64:
+            isel_set_or_enqueue(ctx, operand, llvm_base)
+        else:
+            operand.set(
+                _isel_constrained_register(
+                    ctx, operation.block, llvm_base, register_class
+                )
+            )
     if llvm_index is not None:
-        constraint = RegisterClassOperand(CLS_GR64)
+        constraint = RegisterClassOperand(register_class)
         operand = add_mi_operand(operation, constraint)
         properties.index = operand.number
-        isel_set_or_enqueue(ctx, operand, llvm_index)
+        if register_class is CLS_GR64:
+            isel_set_or_enqueue(ctx, operand, llvm_index)
+        else:
+            operand.set(
+                _isel_constrained_register(
+                    ctx, operation.block, llvm_index, register_class
+                )
+            )
     if slot is not None:
         # As add_address_op(): a direct stack access needs the frame set up.
         add_mi_operand(operation, type_state, frame_setup(ctx.function))
@@ -1995,6 +2027,35 @@ def _unsupported_branch_call(_ctx: X86ISel, call: Operation) -> Never:
     raise _isel_inline_asm.InlineAsmError("asm-goto is not supported")
 
 
+def _call_convention(
+    ctx: X86ISel, llvm_call: Operation, *, tail: bool = False
+) -> CallingConvention:
+    # A variadic function type does not describe the variadic arguments, so the
+    # actual operand types decide which registers they go in.
+    abi_plan = ctx.source.abi_plan
+    assert isinstance(abi_plan, ABIPlan)
+    call_plan = abi_plan.calls.get(llvm_call)
+    call_attributes = [
+        call_argument_attributes(llvm_call, index)
+        for index in range(len(g.call_arguments(llvm_call)))
+    ]
+    return (
+        call_plan.convention
+        if call_plan is not None
+        else decide_calling_conv(
+            g.call_properties(llvm_call).function_type,
+            for_call=True,
+            argument_types=[
+                g.value_type(argument) for argument in g.call_arguments(llvm_call)
+            ],
+            byval=memory_arguments(call_attributes, ctx.data_layout),
+            # What a tail call forwarding our sret pointer returns in RAX.
+            returns_sret=tail and sret_index(call_attributes) is not None,
+            vector_bits=_vector_register_bits(ctx.policy),
+        )
+    )
+
+
 def _isel_call(
     ctx: X86ISel,
     llvm_call: Operation,
@@ -2035,35 +2096,16 @@ def _isel_call(
             raise Exception(f"TODO: invoke of the intrinsic {target_name}")
 
     llvm_function_type = g.call_properties(llvm_call).function_type
-    # A variadic function type does not describe the variadic arguments, so the
-    # actual operand types decide which registers they go in.
-    abi_plan = ctx.source.abi_plan
-    assert isinstance(abi_plan, ABIPlan)
-    call_plan = abi_plan.calls.get(llvm_call)
-    call_attributes = [
-        call_argument_attributes(llvm_call, index)
-        for index in range(len(g.call_arguments(llvm_call)))
-    ]
-    calling_convention = (
-        call_plan.convention
-        if call_plan is not None
-        else decide_calling_conv(
-            llvm_function_type,
-            for_call=True,
-            argument_types=[
-                g.value_type(argument) for argument in g.call_arguments(llvm_call)
-            ],
-            byval=memory_arguments(call_attributes, ctx.data_layout),
-            # What a tail call forwarding our sret pointer returns in RAX.
-            returns_sret=tail and sret_index(call_attributes) is not None,
-            vector_bits=_vector_register_bits(ctx.policy),
-        )
-    )
+    calling_convention = _call_convention(ctx, llvm_call, tail=tail)
     block = isel_parent(ctx, llvm_call)
     state_input = _state_input(ctx, anchor)
     memory_target = (
         _match_load_address_operand(ctx, llvm_target)
         if not isinstance(g.payload(llvm_target), LLVMGlobalValue)
+        # AL carries the vector-register count of a variadic call. With all
+        # six integer arguments, only R11 remains for an indirect target;
+        # materialize a complex address before the tail jump instead.
+        and not (tail and llvm_function_type.variable_arguments)
         else None
     )
     if memory_target is not None:
@@ -2212,16 +2254,18 @@ def _isel_call(
                 clobbers=calling_convention.clobbers,
             )
     elif memory_target is not None:
-        op = I_CALL64m_INVOKE if invoke else I_CALL64m
-        properties = op.properties_type(clobbers=calling_convention.clobbers)
+        op = I_TAILJMPm64 if tail else I_CALL64m_INVOKE if invoke else I_CALL64m
+        properties = (
+            op.properties_type()
+            if tail
+            else op.properties_type(clobbers=calling_convention.clobbers)
+        )
     else:
-        # A virtual call's vtable lookup, like any other indirect target, has
-        # to be materialized in a register before the x86 call instruction.
-        # `tail` is only an optimization hint here: there is no modeled
-        # register-indirect tail-jump opcode, so use an ordinary call and RET.
-        op = I_CALL64r_INVOKE if invoke else I_CALL64r
-        properties = op.properties_type(
-            clobbers=calling_convention.clobbers,
+        op = I_TAILJMPr64 if tail else I_CALL64r_INVOKE if invoke else I_CALL64r
+        properties = (
+            op.properties_type()
+            if tail
+            else op.properties_type(clobbers=calling_convention.clobbers)
         )
     if invoke:
         # Normal destination, then landing pad: the generic invoke's order.
@@ -2260,9 +2304,22 @@ def _isel_call(
         add_address_op(operation, op.OP_dst, got_target, base=None, index=None, scale=0)
     elif memory_target is not None:
         llvm_load, address = memory_target
-        _isel_address_op(ctx, operation, op.OP_dst, address)
+        _isel_address_op(
+            ctx,
+            operation,
+            op.OP_dst,
+            address,
+            register_class=CLS_GR64_TC if tail else CLS_GR64,
+        )
     elif not isinstance(g.payload(llvm_target), LLVMGlobalValue):
-        _isel_reg_op(ctx, operation, op.OP_dst, llvm_target)
+        if tail:
+            add_reg_op(
+                operation,
+                op.OP_dst,
+                _isel_constrained_register(ctx, block, llvm_target, CLS_GR64_TC),
+            )
+        else:
+            _isel_reg_op(ctx, operation, op.OP_dst, llvm_target)
     for (argument, constraint, _), register in zip(
         arguments, calling_convention.argument_locations, strict=True
     ):
@@ -3515,7 +3572,7 @@ def _isel_indirect_br(ctx: X86ISel, llvm_indirect_br: Operation) -> None:
 def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
     """Recognize the return relationship before scheduling can obscure it.
 
-    The last stateful instruction must be a direct call. Dead pure
+    The last stateful instruction must be a call. Dead pure
     instructions may intervene, but a load, store, or trapping operation keeps
     an ordinary call/return. The current ABI supports register arguments only;
     return values must be forwarded unchanged, with matching types and no
@@ -3590,7 +3647,17 @@ def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
         return None
     target = call.operands[0].value
     if not isinstance(g.payload(target), LLVMGlobalValue):
-        return None
+        caller_cc = g.function_declaration(function).calling_convention
+        if (
+            caller_cc not in (0, 8)
+            or g.call_properties(call).calling_convention != caller_cc
+        ):
+            return None
+        convention = _call_convention(ctx, call, tail=True)
+        if convention.return_pointer or convention.stack_end():
+            # Reusing the caller's incoming argument slots needs separate
+            # lowering; the ordinary outgoing area dies in the epilogue.
+            return None
     if any(inst.name is generic_ops.I_Alloca for block in function for inst in block):
         return None
     unsupported_attributes = {"byval", "inalloca", "preallocated"}

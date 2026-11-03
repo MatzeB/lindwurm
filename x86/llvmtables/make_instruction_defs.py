@@ -457,13 +457,24 @@ def adjust(data: dict[str, Instance], flags: dict[str, list[str]]) -> None:
     # Tail calls are real terminal jumps with an explicit state dependency.
     # Selection supplies the ABI register operands and exit edge, as for a
     # return; frame lowering restores the stack before the jump. The indirect
-    # form reads its target from memory, including a RIP-relative GOT entry.
-    for name, asm in (("TAILJMPd64", "jmp\t$dst"), ("TAILJMPm64", "jmpq\t*$dst")):
+    # memory form includes a RIP-relative GOT entry. Register targets must
+    # survive the epilogue's callee-save restoration: LLVM's GR64_TC excludes
+    # those registers. RSP/RIP in that class remain reserved by allocation.
+    for name, asm in (
+        ("TAILJMPd64", "jmp\t$dst"),
+        ("TAILJMPm64", "jmpq\t*$dst"),
+        ("TAILJMPr64", "jmpq\t*$dst"),
+    ):
         tail = data[name]
         tail["AsmString"] = asm
         tail["Uses"] = []
         tail["hasSideEffects"] = 1
     data["TAILJMPm64"]["mayLoad"] = 1
+    data["TAILJMPr64"]["InOperandList"]["args"][0][0] = {
+        "def": "GR64_TC",
+        "kind": "def",
+        "printable": "GR64_TC",
+    }
 
     # The control and status words of x87 and SSE, which llvm.get.rounding
     # and llvm.set.rounding read and write through a stack slot. The

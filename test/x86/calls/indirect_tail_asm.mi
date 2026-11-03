@@ -32,18 +32,12 @@ func @indirect_reg {
 // ```output
 // indirect_reg:
 // 	.cfi_startproc
-// 	pushq	%rax
-// 	.cfi_def_cfa_offset 16
-// 	movq	%rdi, (%rsp)
+// 	movq	%rdi, %rax
 // 	movq	%rsi, %rdi
 // 	movq	%rdx, %rsi
 // 	movq	%rcx, %rdx
 // 	movq	%r8, %rcx
-// 	movq	(%rsp), %rax
-// 	callq	*%rax
-// 	popq	%rcx
-// 	.cfi_def_cfa_offset 8
-// 	retq
+// 	jmpq	*%rax
 // 	.cfi_endproc
 // ```
 func @indirect_implicit {
@@ -56,18 +50,12 @@ func @indirect_implicit {
 // ```output
 // indirect_implicit:
 // 	.cfi_startproc
-// 	pushq	%rax
-// 	.cfi_def_cfa_offset 16
-// 	movq	%rdi, (%rsp)
+// 	movq	%rdi, %rax
 // 	movq	%rsi, %rdi
 // 	movq	%rdx, %rsi
 // 	movq	%rcx, %rdx
 // 	movq	%r8, %rcx
-// 	movq	(%rsp), %rax
-// 	callq	*%rax
-// 	popq	%rcx
-// 	.cfi_def_cfa_offset 8
-// 	retq
+// 	jmpq	*%rax
 // 	.cfi_endproc
 // ```
 func @indirect_virtual {
@@ -85,22 +73,19 @@ func @indirect_virtual {
 // ```output
 // indirect_virtual:
 // 	.cfi_startproc
-// 	pushq	%rax
-// 	.cfi_def_cfa_offset 16
 // 	movq	(%rdi), %rax
-// 	callq	*8(%rax)
-// 	popq	%rcx
-// 	.cfi_def_cfa_offset 8
-// 	retq
+// 	jmpq	*8(%rax)
 // 	.cfi_endproc
 // ```
 func @indirect_saved_target {
   ^entry(%0:state, %fn:llvm<ptr>, %this:llvm<ptr>, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>):
+    %tail_touch:llvm<ptr> = g.global [@tail_touch]
     %held:llvm<ptr>, %1:state = g.inline_asm_call [asm_string=bytes(""), constraints=bytes("3d7b7262787d2c30"), function_type=llvm<"ptr (ptr)">, side_effects=true] %fn, %0
-    %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (ptr, i64, i64, i64)">, tail_kind=$g.tail_call.tail] %held, %this, %a, %b, %c, %1
+    %2:state = g.call [function_type=llvm<"void ()">] %tail_touch, %1
+    %r:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 (ptr, i64, i64, i64)">, tail_kind=$g.tail_call.tail] %held, %this, %a, %b, %c, %2
     g.return
-    > ^exit %2, %r
-  ^exit(%3:state, %4:llvm<i64>):
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i64>):
 }
 // ```output
 // indirect_saved_target:
@@ -108,27 +93,40 @@ func @indirect_saved_target {
 // 	pushq	%rbx
 // 	.cfi_def_cfa_offset 16
 // 	.cfi_offset %rbx, -16
+// 	subq	$32, %rsp
+// 	.cfi_def_cfa_offset 48
 // 	movq	%rdi, %rbx
 // 	#APP
 // 	#NO_APP
-// 	movq	%rsi, %rdi
-// 	movq	%rdx, %rsi
-// 	movq	%rcx, %rdx
-// 	movq	%r8, %rcx
-// 	callq	*%rbx
+// 	movq	%rbx, %rdi
+// 	movq	%rsi, %rbx
+// 	movq	%rdi, (%rsp)
+// 	movq	%r8, 8(%rsp)
+// 	movq	%rcx, 16(%rsp)
+// 	movq	%rdx, 24(%rsp)
+// 	callq	tail_touch@PLT
+// 	movq	%rbx, %rdi
+// 	movq	24(%rsp), %rsi
+// 	movq	16(%rsp), %rdx
+// 	movq	8(%rsp), %rcx
+// 	movq	(%rsp), %rax
+// 	addq	$32, %rsp
+// 	.cfi_def_cfa_offset 16
 // 	popq	%rbx
 // 	.cfi_def_cfa_offset 8
-// 	retq
+// 	jmpq	*%rax
 // 	.cfi_endproc
 // ```
 func @indirect_saved_address {
   ^entry(%0:state, %slot:llvm<ptr>, %this:llvm<ptr>, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>):
+    %tail_touch:llvm<ptr> = g.global [@tail_touch]
     %held:llvm<ptr>, %1:state = g.inline_asm_call [asm_string=bytes(""), constraints=bytes("3d7b7262787d2c30"), function_type=llvm<"ptr (ptr)">, side_effects=true] %slot, %0
-    %fn:llvm<ptr>, %2:state = g.load %held, %1
-    %r:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 (ptr, i64, i64, i64)">, tail_kind=$g.tail_call.tail] %fn, %this, %a, %b, %c, %2
+    %2:state = g.call [function_type=llvm<"void ()">] %tail_touch, %1
+    %fn:llvm<ptr>, %3:state = g.load %held, %2
+    %r:llvm<i64>, %4:state = g.call [function_type=llvm<"i64 (ptr, i64, i64, i64)">, tail_kind=$g.tail_call.tail] %fn, %this, %a, %b, %c, %3
     g.return
-    > ^exit %3, %r
-  ^exit(%4:state, %5:llvm<i64>):
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<i64>):
 }
 // ```output
 // indirect_saved_address:
@@ -136,17 +134,28 @@ func @indirect_saved_address {
 // 	pushq	%rbx
 // 	.cfi_def_cfa_offset 16
 // 	.cfi_offset %rbx, -16
+// 	subq	$32, %rsp
+// 	.cfi_def_cfa_offset 48
 // 	movq	%rdi, %rbx
 // 	#APP
 // 	#NO_APP
-// 	movq	%rsi, %rdi
-// 	movq	%rdx, %rsi
-// 	movq	%rcx, %rdx
-// 	movq	%r8, %rcx
-// 	callq	*(%rbx)
+// 	movq	%rbx, %rdi
+// 	movq	%rsi, %rbx
+// 	movq	%rdi, (%rsp)
+// 	movq	%r8, 8(%rsp)
+// 	movq	%rcx, 16(%rsp)
+// 	movq	%rdx, 24(%rsp)
+// 	callq	tail_touch@PLT
+// 	movq	%rbx, %rdi
+// 	movq	24(%rsp), %rsi
+// 	movq	16(%rsp), %rdx
+// 	movq	8(%rsp), %rcx
+// 	movq	(%rsp), %rax
+// 	addq	$32, %rsp
+// 	.cfi_def_cfa_offset 16
 // 	popq	%rbx
 // 	.cfi_def_cfa_offset 8
-// 	retq
+// 	jmpq	*(%rax)
 // 	.cfi_endproc
 // ```
 func @indirect_after_call {
@@ -163,21 +172,21 @@ func @indirect_after_call {
 // 	.cfi_startproc
 // 	subq	$40, %rsp
 // 	.cfi_def_cfa_offset 48
-// 	movq	%r8, (%rsp)
-// 	movq	%rcx, 8(%rsp)
-// 	movq	%rdx, 16(%rsp)
-// 	movq	%rsi, 24(%rsp)
-// 	movq	%rdi, 32(%rsp)
+// 	movq	%rdi, %rax
+// 	movq	%rax, (%rsp)
+// 	movq	%r8, 8(%rsp)
+// 	movq	%rcx, 16(%rsp)
+// 	movq	%rdx, 24(%rsp)
+// 	movq	%rsi, 32(%rsp)
 // 	callq	tail_touch@PLT
-// 	movq	24(%rsp), %rdi
-// 	movq	16(%rsp), %rsi
-// 	movq	8(%rsp), %rdx
-// 	movq	(%rsp), %rcx
-// 	movq	32(%rsp), %rax
-// 	callq	*%rax
+// 	movq	32(%rsp), %rdi
+// 	movq	24(%rsp), %rsi
+// 	movq	16(%rsp), %rdx
+// 	movq	8(%rsp), %rcx
+// 	movq	(%rsp), %rax
 // 	addq	$40, %rsp
 // 	.cfi_def_cfa_offset 8
-// 	retq
+// 	jmpq	*%rax
 // 	.cfi_endproc
 // ```
 func @indirect_musttail {
@@ -191,12 +200,8 @@ func @indirect_musttail {
 // ```output
 // indirect_musttail:
 // 	.cfi_startproc
-// 	pushq	%rax
-// 	.cfi_def_cfa_offset 16
-// 	callq	*%rdi
-// 	popq	%rcx
-// 	.cfi_def_cfa_offset 8
-// 	retq
+// 	movq	%rdi, %rax
+// 	jmpq	*%rax
 // 	.cfi_endproc
 // ```
 func @indirect_notail {
@@ -287,22 +292,21 @@ func @indirect_stack_target {
 // ```output
 // indirect_stack_target:
 // 	.cfi_startproc
-// 	subq	$24, %rsp
-// 	.cfi_def_cfa_offset 32
-// 	movq	32(%rsp), %rax
-// 	movq	%rdi, (%rsp)
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movq	16(%rsp), %rax
+// 	movq	%rdi, %r10
 // 	movq	%r9, %rdi
-// 	movq	%rsi, 8(%rsp)
+// 	movq	%rsi, %r11
 // 	movq	%r8, %rsi
-// 	movq	%rdx, 16(%rsp)
+// 	movq	%rdx, (%rsp)
 // 	movq	%rcx, %rdx
-// 	movq	16(%rsp), %rcx
-// 	movq	8(%rsp), %r8
-// 	movq	(%rsp), %r9
-// 	callq	*%rax
-// 	addq	$24, %rsp
+// 	movq	(%rsp), %rcx
+// 	movq	%r11, %r8
+// 	movq	%r10, %r9
+// 	popq	%r11
 // 	.cfi_def_cfa_offset 8
-// 	retq
+// 	jmpq	*%rax
 // 	.cfi_endproc
 // ```
 func @indirect_variadic {
@@ -316,22 +320,17 @@ func @indirect_variadic {
 // ```output
 // indirect_variadic:
 // 	.cfi_startproc
-// 	pushq	%rax
-// 	.cfi_def_cfa_offset 16
 // 	movq	%r9, %r10
-// 	movq	16(%rsp), %r9
+// 	movq	8(%rsp), %r9
+// 	movq	(%rdi), %rdi
+// 	movq	%rdi, %r11
 // 	xorl	%eax, %eax
-// 	movq	%rdi, (%rsp)
 // 	movq	%rsi, %rdi
 // 	movq	%rdx, %rsi
 // 	movq	%rcx, %rdx
 // 	movq	%r8, %rcx
 // 	movq	%r10, %r8
-// 	movq	(%rsp), %r10
-// 	callq	*(%r10)
-// 	popq	%rcx
-// 	.cfi_def_cfa_offset 8
-// 	retq
+// 	jmpq	*%r11
 // 	.cfi_endproc
 // ```
 func @indirect_join {
@@ -355,33 +354,22 @@ func @indirect_join {
 // ```output
 // indirect_join:
 // 	.cfi_startproc
-// 	pushq	%rax
-// 	.cfi_def_cfa_offset 16
-// 	movq	16(%rsp), %rax
+// 	movq	8(%rsp), %rax
 // 	testb	$1, %dil
 // 	jne	.LBB12_2
+// 	movq	%rdx, %r11
 // 	movq	%rcx, %rdi
 // 	movq	%r8, %rsi
-// 	movq	%rdx, (%rsp)
 // 	movq	%r9, %rdx
 // 	movq	%rax, %rcx
-// 	movq	(%rsp), %rax
-// 	callq	*%rax
-// 	popq	%rcx
-// 	.cfi_def_cfa_offset 8
-// 	retq
+// 	jmpq	*%r11
 // .LBB12_2:
-// 	.cfi_def_cfa_offset 16
+// 	movq	%rsi, %r11
 // 	movq	%rcx, %rdi
-// 	movq	%rsi, (%rsp)
 // 	movq	%r8, %rsi
 // 	movq	%r9, %rdx
 // 	movq	%rax, %rcx
-// 	movq	(%rsp), %rax
-// 	callq	*%rax
-// 	popq	%rcx
-// 	.cfi_def_cfa_offset 8
-// 	retq
+// 	jmpq	*%r11
 // 	.cfi_endproc
 // ```
 func @indirect_store_barrier {
@@ -396,18 +384,13 @@ func @indirect_store_barrier {
 // ```output
 // indirect_store_barrier:
 // 	.cfi_startproc
-// 	pushq	%rax
-// 	.cfi_def_cfa_offset 16
 // 	movq	(%rdi), %rax
 // 	movq	%rsi, (%rdi)
 // 	movq	%rdx, %rdi
 // 	movq	%rcx, %rsi
 // 	movq	%r8, %rdx
 // 	movq	%r9, %rcx
-// 	callq	*%rax
-// 	popq	%rcx
-// 	.cfi_def_cfa_offset 8
-// 	retq
+// 	jmpq	*%rax
 // 	.cfi_endproc
 // ```
 func @indirect_volatile {
@@ -421,17 +404,13 @@ func @indirect_volatile {
 // ```output
 // indirect_volatile:
 // 	.cfi_startproc
-// 	pushq	%rax
-// 	.cfi_def_cfa_offset 16
-// 	movq	(%rdi), %rax
+// 	movq	(%rdi), %rdi
+// 	movq	%rdi, %rax
 // 	movq	%rsi, %rdi
 // 	movq	%rdx, %rsi
 // 	movq	%rcx, %rdx
 // 	movq	%r8, %rcx
-// 	callq	*%rax
-// 	popq	%rcx
-// 	.cfi_def_cfa_offset 8
-// 	retq
+// 	jmpq	*%rax
 // 	.cfi_endproc
 // ```
 func @indirect_alloca {
