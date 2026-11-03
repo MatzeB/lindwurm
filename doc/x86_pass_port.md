@@ -22,9 +22,11 @@ count per file and per function; `exact` for every function is the bar for a pas
 | `x86.passes.x86_schedule` | `x86/schedule/` | normal scheduler, flag repair, macro-fusion adjacency, pressure scheduler (`--scheduler=current` stops before it) |
 | `x86.setcc.widen_setcc` | `x86/setcc.rs` | the `SETCC32r` opcode is generated from the extras of the table generator |
 | `x86.regalloc.x86_allocate_registers` | `x86/regalloc/` | the default allocator (`--regalloc current`); two-phase and the call-exchange / legacy-evict experiments are not ported; `TRAP_KEEP` has its folded-slots property (`PropKind::TrapSlots`) |
+| `x86.stack_ssa.x86_reconstruct_stack_contents` | `x86/stack_ssa.rs` | contents SSA for private stack slots; `finalize_frame_names` follows the printer's reach order for contents types |
+| `scheduler.edge_moves.hoist_edge_moves` | `x86/edge_moves.rs` | |
 
-Left, in order: `x86_reconstruct_stack_contents`,
-`hoist_edge_moves`, `x86_layout_frame`, `x86_prologue_epilogue`, `x86_late_combine`,
+Left, in order:
+`x86_layout_frame`, `x86_prologue_epilogue`, `x86_late_combine`,
 `x86_duplicate_return_blocks` (after allocation), `x86_insert_vzeroupper`, `layout_blocks`,
 `x86_duplicate_jump_targets`, `x86_break_false_dependencies`, `x86_use_evex_forms`,
 `x86_emit_function`.

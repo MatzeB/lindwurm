@@ -43,7 +43,7 @@ pub const STAGES: [&str; 28] = [
 /// Stages of the pipeline that are not ported yet: LLVM input stops in front of the first one
 /// unless a stop is named, and MIR input cannot run them.
 /// Stages in the list that the default pipeline does not run yet (they still have to match Python).
-const UNPORTED: [&str; 2] = ["x86.stack_ssa.x86_reconstruct_stack_contents", "scheduler.edge_moves.hoist_edge_moves"];
+const UNPORTED: [&str; 0] = [];
 
 /// The stage at which a run without a stop ends: the first one not ported.
 fn default_end() -> usize {

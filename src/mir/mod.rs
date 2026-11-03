@@ -581,15 +581,30 @@ pub fn finalize_frame_names(context: &mut Context, function: &mut MIFunction) {
     let blocks = function.blocks(context).to_vec();
     let mut order: Vec<String> = Vec::new();
     let mut seen = std::collections::HashSet::new();
+    let mut reach = |name: &String| {
+        if name.starts_with('\u{1}') && seen.insert(name.clone()) {
+            order.push(name.clone());
+        }
+    };
+    // The printer's order: a block's argument types, then per operation its result types, its
+    // properties and its operand constraints.
     for &block in &blocks {
+        for &argument in context.block(block).arguments() {
+            if let Type::StackContents(name) = &context.value(argument).ty {
+                reach(name);
+            }
+        }
         for &operation in context.block(block).operations() {
+            for &result in context.operation(operation).results() {
+                if let Type::StackContents(name) = &context.value(result).ty {
+                    reach(name);
+                }
+            }
             let Some(properties) = context.operation(operation).properties::<OperationProperties>() else { continue };
             for value in &properties.machine {
                 if let PropValue::TrapSlots(slots) = value {
                     for (_, name) in slots {
-                        if name.starts_with('\u{1}') && seen.insert(name.clone()) {
-                            order.push(name.clone());
-                        }
+                        reach(name);
                     }
                     continue;
                 }
@@ -600,10 +615,13 @@ pub fn finalize_frame_names(context: &mut Context, function: &mut MIFunction) {
                 };
                 if let Some(constant) = constant
                     && let AddressTarget::FrameSlot(name) = &constant.target
-                    && name.starts_with('\u{1}')
-                    && seen.insert(name.clone())
                 {
-                    order.push(name.clone());
+                    reach(name);
+                }
+            }
+            for constraint in &properties.operand_constraints {
+                if let Some(Type::StackContents(name)) = constraint {
+                    reach(name);
                 }
             }
         }
@@ -633,8 +651,29 @@ pub fn finalize_frame_names(context: &mut Context, function: &mut MIFunction) {
         function.stack_objects.push(object);
     }
     for block in blocks {
+        for argument in context.block(block).arguments().to_vec() {
+            if let Type::StackContents(name) = &context.value(argument).ty
+                && let Some(final_name) = names.get(name)
+            {
+                context.set_value_type(argument, Type::StackContents(final_name.clone()));
+            }
+        }
         for operation in context.block(block).operations().to_vec() {
+            for result in context.operation(operation).results().to_vec() {
+                if let Type::StackContents(name) = &context.value(result).ty
+                    && let Some(final_name) = names.get(name)
+                {
+                    context.set_value_type(result, Type::StackContents(final_name.clone()));
+                }
+            }
             let Some(properties) = context.properties_mut::<OperationProperties>(operation) else { continue };
+            for constraint in &mut properties.operand_constraints {
+                if let Some(Type::StackContents(name)) = constraint
+                    && let Some(final_name) = names.get(name)
+                {
+                    *name = final_name.clone();
+                }
+            }
             for value in &mut properties.machine {
                 if let PropValue::TrapSlots(slots) = value {
                     for (_, name) in slots.iter_mut() {

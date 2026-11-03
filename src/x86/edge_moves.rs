@@ -1,11 +1,396 @@
-//! `hoist_edge_moves` (Python `scheduler/edge_moves.py`).
-use crate::mir::{Context, MIFunction};
+//! `hoist_edge_moves` (Python `scheduler/edge_moves.py`): hoist the moves out of split edge
+//! blocks into the conditional branch's block, after register allocation.
+use std::collections::{HashMap, HashSet, VecDeque};
+
+use crate::graph::block_frequency::compute_block_frequencies;
+use crate::graph::loops::compute_loopinfo;
+use crate::ir::{BlockId, EdgeId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
+use crate::mir::branch_probability::mir_branch_probabilities;
+use crate::mir::state::is_arbitrary;
+use crate::mir::{Context, MIFunction, OperationProperties, Type};
+use crate::x86::access::{owner_of, value_of_operand};
+use crate::x86::extension::{opcode_of, property};
+use crate::x86::instructions::ControlFlow;
+use crate::x86::operands::PropValue;
+use crate::x86::regalloc::alloc::assigned_register;
+use crate::x86::regalloc::analysis_support::bounded_weight;
+use crate::x86::registers::RegisterUnits;
+use crate::x86::schedule::adjacency::{adjacent, requested_pairs};
+use crate::x86::schedule::normal::clobbered_register_units;
+
+type Adjacency<'a> = Option<&'a dyn Fn(&Context, OperationId, OperationId) -> bool>;
+
+/// B has to run at least this share of what P's other successors run together.
+const MIN_SHARE: f64 = 1.0 / 3.0;
+
+fn all_units() -> RegisterUnits {
+    let mut units = RegisterUnits::EMPTY;
+    for limb in units.0.iter_mut() {
+        *limb = u64::MAX;
+    }
+    units
+}
+
+fn and(a: RegisterUnits, b: RegisterUnits) -> RegisterUnits {
+    let mut result = a;
+    for (x, y) in result.0.iter_mut().zip(&b.0) {
+        *x &= y;
+    }
+    result
+}
+
+fn units(cx: &Context, value: ValueId) -> RegisterUnits {
+    assigned_register(cx, value).map_or(RegisterUnits::EMPTY, |r| r.units())
+}
+
+/// The units live before `operation` given those live after it (`mir/registers.py:step_backward`).
+pub fn step_backward(cx: &Context, operation: OperationId, mut live: RegisterUnits) -> RegisterUnits {
+    for &result in cx.operation(operation).results() {
+        if let Some(register) = assigned_register(cx, result) {
+            live = live.without(&register.units());
+        }
+    }
+    if cx.has_trait(operation, &Trait::Clobbers) {
+        if let Some(PropValue::Clobbers(clobbers)) = property(cx, operation, "clobbers") {
+            live = live.without(clobbers);
+        }
+    }
+    for &operand in cx.operation(operation).operands() {
+        if let Some(register) = assigned_register(cx, value_of_operand(cx, operand)) {
+            live.insert(&register.units());
+        }
+    }
+    live
+}
+
+#[derive(Clone, Copy)]
+struct Transfer {
+    generated: RegisterUnits,
+    preserved: RegisterUnits,
+}
+
+fn register_transfer(cx: &Context, block: BlockId) -> Transfer {
+    let mut generated = RegisterUnits::EMPTY;
+    for &edge in cx.block(block).outgoing() {
+        for &operand in cx.edge(edge).operands() {
+            let value = value_of_operand(cx, operand);
+            if !is_arbitrary(cx, value) {
+                generated.insert(&units(cx, value));
+            }
+        }
+    }
+    let mut preserved = all_units();
+    for &operation in cx.block(block).operations().iter().rev() {
+        generated = step_backward(cx, operation, generated);
+        preserved = step_backward(cx, operation, preserved);
+    }
+    for &argument in cx.block(block).arguments() {
+        let u = units(cx, argument);
+        generated = generated.without(&u);
+        preserved = preserved.without(&u);
+    }
+    Transfer { generated, preserved }
+}
+
+fn live_in_units(
+    cx: &Context,
+    blocks: &[BlockId],
+    transfers: &HashMap<BlockId, Transfer>,
+) -> HashMap<BlockId, RegisterUnits> {
+    let mut live_in: HashMap<BlockId, RegisterUnits> = blocks.iter().map(|&b| (b, RegisterUnits::EMPTY)).collect();
+    let mut pending: VecDeque<BlockId> = blocks.iter().rev().copied().collect();
+    let mut queued: HashSet<BlockId> = blocks.iter().copied().collect();
+    while let Some(block) = pending.pop_front() {
+        queued.remove(&block);
+        let mut live = RegisterUnits::EMPTY;
+        for &edge in cx.block(block).outgoing() {
+            live.insert(&live_in[&cx.edge(edge).dest]);
+        }
+        let transfer = transfers[&block];
+        let mut result = and(live, transfer.preserved);
+        result.insert(&transfer.generated);
+        if result == live_in[&block] {
+            continue;
+        }
+        live_in.insert(block, result);
+        for &edge in cx.block(block).incoming() {
+            let predecessor = cx.edge(edge).source;
+            if queued.insert(predecessor) {
+                pending.push_back(predecessor);
+            }
+        }
+    }
+    live_in
+}
+
+/// Whether everything in `block` but its jump reads and writes registers only.
+fn movable(cx: &Context, block: BlockId) -> bool {
+    let operations = cx.block(block).operations();
+    if operations.is_empty() || cx.block(block).properties.no_edge_hoist {
+        return false;
+    }
+    let terminator = *operations.last().unwrap();
+    match opcode_of(cx, terminator) {
+        Some(opcode) if opcode.info().control_flow == ControlFlow::Jump => {}
+        _ => return false,
+    }
+    let moved = &operations[..operations.len() - 1];
+    if moved.is_empty() {
+        return false;
+    }
+    for &operation in moved {
+        if cx.has_trait(operation, &Trait::Unscheduled) || cx.has_trait(operation, &Trait::Clobbers) {
+            return false;
+        }
+        for &operand in cx.operation(operation).operands() {
+            if matches!(cx.value(value_of_operand(cx, operand)).ty, Type::State) {
+                return false;
+            }
+        }
+        for &result in cx.operation(operation).results() {
+            if matches!(cx.value(result).ty, Type::State) || assigned_register(cx, result).is_none() {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// In front of what sets the branch's flags, where the moves allow it; else the branch.
+fn insertion_point(
+    cx: &Context,
+    block: BlockId,
+    branch: OperationId,
+    read: &[ValueId],
+    written: RegisterUnits,
+) -> OperationId {
+    let Some(&first) = cx.operation(branch).operands().first() else { return branch };
+    let Some(producer) = owner_of(cx, value_of_operand(cx, first)) else { return branch };
+    if cx.operation(producer).block != Some(block) {
+        return branch;
+    }
+    let operations = cx.block(block).operations();
+    let start = operations.iter().position(|&o| o == producer).unwrap();
+    let end = operations.iter().position(|&o| o == branch).unwrap();
+    let between = &operations[start + 1..end];
+    if between.iter().any(|&op| !cx.has_trait(op, &Trait::NoCode)) {
+        return branch;
+    }
+    if read.iter().any(|&v| matches!(cx.value(v).owner, ValueProducer::Operation(o) if between.contains(&o))) {
+        return branch;
+    }
+    if read.iter().any(|v| cx.operation(producer).results().contains(v)) {
+        return branch;
+    }
+    for &operand in cx.operation(producer).operands() {
+        if units(cx, value_of_operand(cx, operand)).intersects(&written) {
+            return branch;
+        }
+    }
+    for &result in cx.operation(producer).results() {
+        if units(cx, result).intersects(&written) {
+            return branch;
+        }
+    }
+    producer
+}
+
+/// Hoist one block, returning the blocks whose transfers changed.
+fn hoist(
+    cx: &mut Context,
+    blocks: &[BlockId],
+    frequencies: &crate::graph::block_frequency::BlockFrequencyInfo<BlockId>,
+    live_in: &HashMap<BlockId, RegisterUnits>,
+    adjacency: Adjacency,
+) -> Option<Vec<BlockId>> {
+    for &block in blocks {
+        if cx.block(block).incoming().len() != 1 || !movable(cx, block) {
+            continue;
+        }
+        let edge: EdgeId = cx.block(block).incoming()[0];
+        let predecessor = cx.edge(edge).source;
+        let branch = cx.block(predecessor).terminator().expect("a terminator");
+        match opcode_of(cx, branch) {
+            Some(opcode) if opcode.info().control_flow == ControlFlow::Conditional => {}
+            _ => continue,
+        }
+        let others: Vec<EdgeId> = cx.block(predecessor).outgoing().iter().copied().filter(|&o| o != edge).collect();
+        if others.is_empty() || others.iter().any(|&o| cx.edge(o).dest == block) {
+            continue;
+        }
+        let mut other_weight = 0.0;
+        for &other in &others {
+            other_weight += bounded_weight(frequencies, cx.edge(other).dest);
+        }
+        if bounded_weight(frequencies, block) < MIN_SHARE * other_weight {
+            continue;
+        }
+
+        let mut blocked = RegisterUnits::EMPTY;
+        for &operand in cx.operation(branch).operands() {
+            blocked.insert(&units(cx, value_of_operand(cx, operand)));
+        }
+        for &other in &others {
+            blocked.insert(&live_in[&cx.edge(other).dest]);
+            for &operand in cx.edge(other).operands() {
+                let value = value_of_operand(cx, operand);
+                if !is_arbitrary(cx, value) {
+                    blocked.insert(&units(cx, value));
+                }
+            }
+        }
+        let all = cx.block(block).operations();
+        let operations: Vec<OperationId> = all[..all.len() - 1].to_vec();
+        let mut written = RegisterUnits::EMPTY;
+        for &operation in &operations {
+            for &result in cx.operation(operation).results() {
+                written.insert(&units(cx, result));
+            }
+        }
+        let arguments: Vec<ValueId> = cx.block(block).arguments().to_vec();
+        let edge_values: Vec<ValueId> = cx.edge(edge).operands().iter().map(|&o| value_of_operand(cx, o)).collect();
+        assert_eq!(arguments.len(), edge_values.len());
+        for (&argument, &value) in arguments.iter().zip(&edge_values) {
+            let escapes = cx.value(argument).uses().iter().any(|&u| match cx.operand(u).owner {
+                OperandOwner::Operation(o) => !operations.contains(&o),
+                OperandOwner::Edge(_) => true,
+            });
+            if escapes {
+                blocked.insert(&units(cx, value));
+            }
+        }
+        if written.intersects(&blocked) {
+            continue;
+        }
+
+        let passed: HashMap<ValueId, ValueId> = arguments.iter().copied().zip(edge_values.iter().copied()).collect();
+        let mut read: Vec<ValueId> = Vec::new();
+        for &operation in &operations {
+            for &operand in cx.operation(operation).operands() {
+                let value = value_of_operand(cx, operand);
+                read.push(*passed.get(&value).unwrap_or(&value));
+            }
+        }
+        let before = insertion_point(cx, predecessor, branch, &read, written);
+        if before == branch {
+            if let Some(policy) = adjacency {
+                let list = cx.block(predecessor).operations().to_vec();
+                if requested_pairs(cx, &list, policy)
+                    .into_iter()
+                    .any(|(first, second)| second == branch && adjacent(cx, &list, first, second))
+                {
+                    continue;
+                }
+            }
+        }
+        for &operation in &operations {
+            for operand in cx.operation(operation).operands().to_vec() {
+                let value = value_of_operand(cx, operand);
+                if let Some(&replacement) = passed.get(&value) {
+                    cx.set_operand(operand, Some(replacement));
+                }
+            }
+            let index = cx.block(predecessor).operations().iter().position(|&o| o == before).unwrap();
+            cx.move_operation(operation, predecessor, index);
+        }
+        for &argument in arguments.iter().rev() {
+            if cx.value(argument).uses().is_empty() {
+                cx.remove_block_argument(argument);
+            }
+        }
+        let destinations: Vec<BlockId> = others.iter().map(|&o| cx.edge(o).dest).collect();
+        let merged = merge_duplicates(cx, &operations, &destinations);
+        let mut changed = vec![predecessor, block];
+        changed.extend(merged);
+        return Some(changed);
+    }
+    let _ = blocks;
+    None
+}
+
+/// Drop what repeats a hoisted move at the top of another successor; returns changed blocks.
+fn merge_duplicates(cx: &mut Context, moves: &[OperationId], blocks: &[BlockId]) -> Vec<BlockId> {
+    let mut kept: Vec<OperationId> = Vec::new();
+    let mut later = RegisterUnits::EMPTY;
+    for &mv in moves.iter().rev() {
+        let mut u = RegisterUnits::EMPTY;
+        for &result in cx.operation(mv).results() {
+            u.insert(&units(cx, result));
+        }
+        if !u.intersects(&later) {
+            kept.push(mv);
+        }
+        later.insert(&u);
+        later.insert(&clobbered_register_units(cx, mv));
+    }
+    let moves = kept;
+    let mut changed: Vec<BlockId> = Vec::new();
+    for &block in blocks {
+        if cx.block(block).incoming().len() != 1 {
+            continue;
+        }
+        let mut written = RegisterUnits::EMPTY;
+        let all = cx.block(block).operations();
+        let snapshot: Vec<OperationId> = all[..all.len().saturating_sub(1)].to_vec();
+        for operation in snapshot {
+            let twin = moves.iter().copied().find(|&mv| {
+                cx.operation(mv).name == cx.operation(operation).name
+                    && cx.operation(mv).properties::<OperationProperties>()
+                        == cx.operation(operation).properties::<OperationProperties>()
+                    && cx.operation(mv).results().len() == 1
+                    && cx.operation(operation).results().len() == 1
+                    && operand_list(cx, mv) == operand_list(cx, operation)
+                    && assigned_register(cx, cx.operation(mv).results()[0])
+                        == assigned_register(cx, cx.operation(operation).results()[0])
+            });
+            let u = if cx.operation(operation).results().len() == 1 {
+                units(cx, cx.operation(operation).results()[0])
+            } else {
+                RegisterUnits::EMPTY
+            };
+            if let Some(twin) = twin {
+                if !written.intersects(&u) {
+                    let old = cx.operation(operation).results()[0];
+                    let new = cx.operation(twin).results()[0];
+                    cx.replace_uses_with(old, Some(new));
+                    cx.invalidate_operation(operation);
+                    if !changed.contains(&block) {
+                        changed.push(block);
+                    }
+                    continue;
+                }
+            }
+            for &result in cx.operation(operation).results() {
+                written.insert(&units(cx, result));
+            }
+            written.insert(&clobbered_register_units(cx, operation));
+        }
+    }
+    changed
+}
+
+fn operand_list(cx: &Context, operation: OperationId) -> Vec<ValueId> {
+    cx.operation(operation).operands().iter().map(|&o| value_of_operand(cx, o)).collect()
+}
 
 /// `adjacency`: the macro-fusion policy when the CPU fuses (Python's `should_schedule_adjacent`).
 pub fn hoist_edge_moves(
-    _cx: &mut Context,
-    _function: &MIFunction,
-    _adjacency: Option<&dyn Fn(&Context, crate::ir::OperationId, crate::ir::OperationId) -> bool>,
+    cx: &mut Context,
+    function: &MIFunction,
+    adjacency: Option<&dyn Fn(&Context, OperationId, OperationId) -> bool>,
 ) -> Result<(), String> {
-    Err("hoist_edge_moves is not ported yet".into())
+    let entry = function.entry(cx).ok_or("a function without blocks")?;
+    let loops = compute_loopinfo(entry, |b| cx.predecessors(b), |b| cx.successors(b));
+    let probabilities = mir_branch_probabilities(cx, function, &loops);
+    let frequencies = compute_block_frequencies(&loops, &probabilities);
+    let blocks: Vec<BlockId> = function.blocks(cx).to_vec();
+    let mut transfers: HashMap<BlockId, Transfer> = blocks.iter().map(|&b| (b, register_transfer(cx, b))).collect();
+    loop {
+        let live_in = live_in_units(cx, &blocks, &transfers);
+        let Some(changed) = hoist(cx, &blocks, &frequencies, &live_in, adjacency) else { break };
+        for block in changed {
+            transfers.insert(block, register_transfer(cx, block));
+        }
+    }
+    Ok(())
 }

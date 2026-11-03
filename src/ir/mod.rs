@@ -569,6 +569,13 @@ impl<T, B> Context<T, B> {
         self.operations[op.0].as_mut().unwrap().results.push(id);
         id
     }
+    /// Python's `operation.results.pop()`: drops the last result, which nothing may use.
+    pub fn pop_result(&mut self, op: OperationId) -> ValueId {
+        let id = *self.operation(op).results.last().expect("a result to pop");
+        assert!(self.value(id).uses.is_empty(), "a popped result is still used");
+        self.operations[op.0].as_mut().unwrap().results.pop();
+        id
+    }
     fn operand_list(&self, owner: OperandOwner) -> &[OperandId] {
         match owner {
             OperandOwner::Operation(o) => self.operation(o).operands(),
