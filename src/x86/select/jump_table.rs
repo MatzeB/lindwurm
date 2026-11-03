@@ -49,15 +49,25 @@ impl Selector<'_> {
                 .iter()
                 .map(|&o| matchers::operand_value(self.cx, o))
                 .collect();
-            self.jump_target_with(source, dest, state, &values)?;
+            self.jump_target_with(source, dest, None, state, &values)?;
         }
         Ok(Selected::Nothing)
     }
 
     /// An edge to the selected destination carrying `state` and `values`.
-    fn jump_target_with(&mut self, source_block: BlockId, source_dest: BlockId, state: ValueId, values: &[ValueId]) -> Result<()> {
+    pub(super) fn jump_target_with(
+        &mut self,
+        source_block: BlockId,
+        source_dest: BlockId,
+        from: Option<BlockId>,
+        state: ValueId,
+        values: &[ValueId],
+    ) -> Result<()> {
         self.add_block_arguments(source_dest)?;
-        let source = self.block(source_block);
+        let source = match from {
+            Some(from) => from,
+            None => self.block(source_block),
+        };
         let dest = self.block(source_dest);
         let edge = self.cx.add_successor(source, dest, &[state]);
         for &value in values {

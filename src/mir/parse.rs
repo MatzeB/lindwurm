@@ -1048,6 +1048,25 @@ impl<'a> Parser<'a> {
                 self.bump();
                 s.function.personality = Some(self.rest_of_line());
                 self.end_line()?;
+            } else if s.order.is_empty() && self.word_is("type_infos") {
+                self.bump();
+                let text = self.rest_of_line();
+                let inner = text.trim().strip_prefix('[').and_then(|t| t.strip_suffix(']'));
+                let inner = inner.ok_or_else(|| self.error("type_infos expects a list"))?;
+                let infos = inner
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|item| !item.is_empty())
+                    .map(|item| {
+                        if item == "null" {
+                            None
+                        } else {
+                            Some(item.trim_start_matches('@').trim_matches('"').to_string())
+                        }
+                    })
+                    .collect();
+                s.function.type_infos = Some(infos);
+                self.end_line()?;
             } else if s.order.is_empty() && self.word_is("block_addresses") {
                 self.bump();
                 self.expect('[')?;

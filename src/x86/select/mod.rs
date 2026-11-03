@@ -28,6 +28,7 @@ mod constants;
 mod control;
 mod divrem;
 mod dynamic_stack;
+mod exceptions;
 mod extension;
 mod fold;
 mod memory;
@@ -331,6 +332,7 @@ impl<'a> Selector<'a> {
         self.select_vex()?;
         self.name_frame_slots();
         self.number_jump_tables();
+        self.function.type_infos = self.function_type_infos();
         Ok(self.function)
     }
 
@@ -379,6 +381,25 @@ impl<'a> Selector<'a> {
 
     pub fn map_state(&mut self, instruction: OperationId, state: Selected) {
         self.state_map.insert(instruction, state);
+    }
+
+    /// A block of the new function that no source block stands for, before the exit; its label
+    /// made unique like those of the others.
+    pub fn new_block_before_exit(&mut self, base: String, properties: BlockProperties) -> BlockId {
+        let mut label = base.clone();
+        let mut counter = 0;
+        while self.block_names.contains(&label) {
+            label = format!("{base}.{counter}");
+            counter += 1;
+        }
+        self.block_names.insert(label.clone());
+        let block = self.cx.add_block(self.function.body, label, properties);
+        let blocks = self.function.blocks(self.cx).to_vec();
+        let mut order: Vec<BlockId> = blocks.into_iter().filter(|&b| b != block).collect();
+        let position = order.len() - 1;
+        order.insert(position, block);
+        self.cx.reorder_blocks(self.function.body, order);
+        block
     }
 
     /// The new block for a source block, made before the exit on first use.

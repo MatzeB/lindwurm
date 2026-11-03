@@ -307,6 +307,11 @@ fn operand_name(context: &Context, id: OperandId, names: &HashMap<ValueId, Strin
     }
 }
 /// A diagnostic function fragment; print_file adds mandatory target declarations and imports.
+/// A type info as MIR writes it: `@symbol`, or `null` for a catch-all's.
+pub fn type_info_text(name: Option<&str>) -> String {
+    name.map_or("null".to_string(), |name| format!("@{}", quote_symbol(name)))
+}
+
 pub fn print_function(context: &Context, function: &MIFunction) -> String {
     let names = value_names(context, function);
     let mut out = String::new();
@@ -320,6 +325,10 @@ pub fn print_function(context: &Context, function: &MIFunction) -> String {
     }
     if let Some(personality) = &function.personality {
         writeln!(out, "  personality {personality}").unwrap();
+    }
+    if let Some(type_infos) = &function.type_infos {
+        let infos: Vec<_> = type_infos.iter().map(|info| type_info_text(info.as_deref())).collect();
+        writeln!(out, "  type_infos [{}]", infos.join(", ")).unwrap();
     }
     if !function.block_addresses.is_empty() {
         let labels: Vec<_> = function
@@ -673,7 +682,15 @@ pub fn function_roots(
             add(&name, &mut roots);
         }
     }
+    for info in function.type_infos.iter().flatten().flatten() {
+        add(info, &mut roots);
+    }
     for &block in function.blocks(&module.context) {
+        if let Some(actions) = &module.context.block(block).properties.landing_pad_actions {
+            for name in symbols_in(actions) {
+                add(&name, &mut roots);
+            }
+        }
         for &op in module.context.block(block).operations() {
             let Some(properties) = module
                 .context

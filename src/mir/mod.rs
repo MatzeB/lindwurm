@@ -15,7 +15,7 @@ use crate::ir::{self, BlockId, OperandId, OperandOwner, OperationId, RegionId, T
 pub use generic::{GenericOp, GenericProps};
 pub use llvm_type::{LlvmType, with_identified_types};
 pub use parse::{ParseError, parse_file};
-pub use print::{FilePrinter, function_roots, print_file, print_function};
+pub use print::{FilePrinter, function_roots, print_file, print_function, type_info_text};
 pub use scan::quote_string;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -347,6 +347,9 @@ pub struct MIFunction {
     pub attributes: Option<String>,
     /// The personality constant, in LLVM syntax.
     pub personality: Option<String>,
+    /// The type infos the landing pads name by type ID (the one at index i has ID i + 1): their
+    /// symbols, none for a catch-all's null. Present for a function with landing pads.
+    pub type_infos: Option<Vec<Option<String>>>,
     /// Labels of the blocks that indirect branches land on.
     pub block_addresses: Vec<String>,
     /// The function's constant pool: LLVM global variable definitions, one per line.
@@ -365,6 +368,7 @@ impl MIFunction {
             name: name.into(),
             attributes: None,
             personality: None,
+            type_infos: None,
             block_addresses: Vec::new(),
             constant_pool: None,
             body: context.create_region(None),

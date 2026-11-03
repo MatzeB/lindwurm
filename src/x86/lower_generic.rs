@@ -81,9 +81,9 @@ fn rule_lower_memory_call() -> RewriteRule<GenericExtra> {
 }
 
 /// The text of the constant a `g.constant` holds.
-fn constant_text(cx: &RewriteContext<'_, GenericExtra>, value: crate::ir::ValueId) -> Option<String> {
-    let op = matchers::defining_op(cx.context, value)?;
-    let GenericProps::LlvmSource(source) = matchers::generic(cx.context, op) else {
+fn constant_text(context: &crate::mir::Context, value: crate::ir::ValueId) -> Option<String> {
+    let op = matchers::defining_op(context, value)?;
+    let GenericProps::LlvmSource(source) = matchers::generic(context, op) else {
         return None;
     };
     match source.attributes.get("constant")? {
@@ -207,7 +207,7 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
     use GenericOp::*;
     let value = cx.result(operation);
     let ty = cx.value_type(value);
-    let Some(text) = constant_text(cx, value) else {
+    let Some(text) = constant_text(cx.context, value) else {
         return false;
     };
     if let LlvmType::Vector { count, scalable: false, element } = &ty {
@@ -1242,17 +1242,17 @@ fn lower_thread_local(
 
 /// The type infos a `landingpad` clause names: a catch's one, a filter's array of them (none for
 /// `zeroinitializer` of none); `None` stands for null.
-fn clause_type_infos(cx: &RewriteContext<'_, GenericExtra>, value: crate::ir::ValueId) -> Vec<Option<String>> {
-    if matchers::int_constant(cx.context, value).is_some_and(|c| *c == BigInt::from(0)) {
+pub(crate) fn clause_type_infos(context: &crate::mir::Context, value: crate::ir::ValueId) -> Vec<Option<String>> {
+    if matchers::int_constant(context, value).is_some_and(|c| *c == BigInt::from(0)) {
         return vec![None];
     }
-    if let Some(symbol) = matchers::global_symbol(cx.context, value) {
+    if let Some(symbol) = matchers::global_symbol(context, value) {
         return vec![Some(symbol.to_string())];
     }
-    if matchers::is_null_pointer(cx.context, value) {
+    if matchers::is_null_pointer(context, value) {
         return vec![None];
     }
-    let text = constant_text(cx, value).unwrap_or_default();
+    let text = constant_text(context, value).unwrap_or_default();
     if let Some((type_text, rest)) = text.split_once("] ") {
         // `[N x ptr] zeroinitializer` or `[N x ptr] [ptr @a, ptr null]`.
         let count: usize = type_text.trim_start_matches('[').split(' ').next().and_then(|n| n.parse().ok()).unwrap_or(0);
@@ -1273,14 +1273,19 @@ fn clause_type_infos(cx: &RewriteContext<'_, GenericExtra>, value: crate::ir::Va
 /// from 1, in their first appearance, the landing pads in block order and each one's clauses
 /// from the last, as LLVM's addLandingPadInfo() and MachineFunction::getTypeIDFor() number them.
 fn exception_type_ids(cx: &RewriteContext<'_, GenericExtra>) -> Vec<Option<String>> {
+    exception_type_ids_of(cx.context, &cx.blocks())
+}
+
+/// [`exception_type_ids`] of the function with `blocks`.
+pub(crate) fn exception_type_ids_of(context: &crate::mir::Context, blocks: &[crate::ir::BlockId]) -> Vec<Option<String>> {
     let mut ids: Vec<Option<String>> = Vec::new();
-    for block in cx.blocks() {
-        for &operation in cx.context.block(block).operations() {
-            if cx.context.opcode(operation) != GenericOp::LandingPad.id() {
+    for &block in blocks {
+        for &operation in context.block(block).operations() {
+            if context.opcode(operation) != GenericOp::LandingPad.id() {
                 continue;
             }
-            for value in matchers::data_inputs(cx.context, operation).into_iter().rev() {
-                for info in clause_type_infos(cx, value) {
+            for value in matchers::data_inputs(context, operation).into_iter().rev() {
+                for info in clause_type_infos(context, value) {
                     if !ids.contains(&info) {
                         ids.push(info);
                     }

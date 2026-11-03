@@ -69,7 +69,14 @@ impl Selector<'_> {
 
     /// A call, or with `tail` the jump a call in tail position becomes.
     pub(super) fn call(&mut self, call: OperationId, tail: bool) -> Result<(Selected, Option<ValueId>)> {
-        if self.cx.opcode(call) != GenericOp::Call.id() {
+        self.call_or_invoke(call, tail, false)
+    }
+
+    /// A call, the jump a call in tail position becomes, or with `invoke` the call that ends its
+    /// block with a normal and an unwind edge.
+    pub(super) fn call_or_invoke(&mut self, call: OperationId, tail: bool, invoke: bool) -> Result<(Selected, Option<ValueId>)> {
+        let opcode = if invoke { GenericOp::Invoke } else { GenericOp::Call };
+        if self.cx.opcode(call) != opcode.id() {
             return Err("this kind of call is not selected yet".into());
         }
         let view = matchers::call_view(self.cx, call).ok_or("a call without its record")?;
@@ -162,7 +169,7 @@ impl Selector<'_> {
         let mut area: Option<(ValueId, i64)> = None;
         let stack_end = stack_end(&convention);
         if stack_end != 0 && self.function.properties.contains(&crate::mir::FunctionProperty::DynamicStack) {
-            if tail {
+            if tail || invoke {
                 return Err("Stack arguments of a tail call or invoke in a function with a dynamic stack".into());
             }
             let size = (stack_end + 15) & -16;
@@ -178,8 +185,8 @@ impl Selector<'_> {
         let mut result_slot = None;
         if convention.return_pointer {
             // A frame slot for the result, its address the hidden first argument.
-            if tail {
-                return Err("A tail call returning in memory".into());
+            if tail || invoke {
+                return Err("A tail call or invoke returning in memory".into());
             }
             let llvm = result.to_llvm().ok_or("a result the layout cannot size")?;
             let size = self.layout.alloc_size(&llvm).map_err(|e| e.to_string())?;
@@ -269,7 +276,7 @@ impl Selector<'_> {
                 builder = if tail {
                     MachineBuilder::new(TAILJMPm64, block)
                 } else {
-                    MachineBuilder::new(CALL64m, block).clobbers(clobbers)
+                    MachineBuilder::new(if invoke { CALL64m_INVOKE } else { CALL64m }, block).clobbers(clobbers)
                 };
                 builder = builder.state(self.input_of(state_input)).address("dst", Address::constant(address));
             } else {
@@ -278,18 +285,33 @@ impl Selector<'_> {
                 builder = if tail {
                     MachineBuilder::new(TAILJMPd64, block).symbol("dst", address)
                 } else {
-                    MachineBuilder::new(CALL64pcrel32, block).symbol("dst", address).clobbers(clobbers)
+                    MachineBuilder::new(if invoke { CALL64pcrel32_INVOKE } else { CALL64pcrel32 }, block)
+                        .symbol("dst", address)
+                        .clobbers(clobbers)
                 };
                 builder = builder.state(self.input_of(state_input));
             }
         } else if let Some((_, address)) = memory_target.as_ref() {
-            builder = MachineBuilder::new(CALL64m, block).clobbers(clobbers).state(self.input_of(state_input));
+            builder = MachineBuilder::new(if invoke { CALL64m_INVOKE } else { CALL64m }, block)
+                .clobbers(clobbers)
+                .state(self.input_of(state_input));
             builder = self.with_address(builder, "dst", address, false)?;
         } else {
-            builder = MachineBuilder::new(CALL64r, block)
+            builder = MachineBuilder::new(if invoke { CALL64r_INVOKE } else { CALL64r }, block)
                 .clobbers(clobbers)
                 .state(self.input_of(state_input))
                 .reg("dst", Input::Later(target));
+        }
+        if invoke {
+            // Normal destination, then landing pad: the generic invoke's order.
+            let probabilities = self
+                .cx
+                .operation(call)
+                .properties::<crate::mir::OperationProperties>()
+                .and_then(|p| p.successor_probabilities.clone());
+            if let Some(probabilities) = probabilities {
+                builder = builder.probabilities(probabilities);
+            }
         }
         for (index, (argument, location)) in arguments.iter().zip(&convention.argument_locations).enumerate() {
             let Location::Register(name) = location else { continue };
@@ -384,7 +406,9 @@ impl Selector<'_> {
             self.aggregate_parts.insert(matchers::result_value(self.cx, call), limbs);
         } else if !matches!(*result, LlvmType::Void) {
             let returned = built.result("return");
-            self.map_value(matchers::result_value(self.cx, call), returned);
+            if !invoke {
+                self.map_value(matchers::result_value(self.cx, call), returned);
+            }
             value = Some(returned);
         } else if !convention.return_values.is_empty() {
             value = Some(built.result("return"));
