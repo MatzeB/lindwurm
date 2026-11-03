@@ -10,7 +10,7 @@ use crate::llvm_print::ValuePrinter;
 use crate::{llvm_parse, llvm_passes, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
-pub const STAGES: [&str; 20] = [
+pub const STAGES: [&str; 21] = [
     "x86.strength_reduction.x86_strength_reduce",
     "isel.llvm2mir.llvm2mir",
     "x86.isel.call_rewrites.x86_rewrite_libcalls",
@@ -31,6 +31,7 @@ pub const STAGES: [&str; 20] = [
     "x86.isel.x86_select_instructions",
     "x86.combine.x86_combine",
     "x86.passes.x86_split_critical_edges",
+    "x86.passes.x86_duplicate_return_blocks",
 ];
 /// Stages of the pipeline that are not ported yet: LLVM input stops in front of the first one
 /// unless a stop is named, and MIR input cannot run them.
@@ -481,6 +482,11 @@ fn run_stage(stage: usize, module: &mut mir::Module, function: usize) -> Result<
         "x86.combine.x86_combine" => {
             let mir::Module { context, functions, .. } = module;
             crate::x86::combine::x86_combine(context, &functions[function]);
+        }
+        "x86.passes.x86_duplicate_return_blocks" => {
+            let mir::Module { context, functions, .. } = module;
+            // The early limit of the policy; a frame frequency of 0 copies regardless.
+            crate::x86::passes::duplicate_return_blocks(context, &functions[function], 3);
         }
         "x86.passes.x86_split_critical_edges" => {
             let mir::Module { context, functions, .. } = module;

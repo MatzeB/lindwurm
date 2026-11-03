@@ -62,3 +62,230 @@ pub fn split_critical_edges(context: &mut Context, function: &MIFunction) {
         crate::x86::builder::MachineBuilder::new(JMP_1, block).build(context).expect("a jump");
     }
 }
+
+// Tail duplication of returns (Python `scheduler/tail_duplication.py`, `x86_duplicate_return_blocks`).
+
+use crate::ir::{OperandOwner, OperationId, Trait, ValueId};
+use crate::mir::{OperationProperties, Type, add_mi_operand};
+use crate::x86::extension::opcode_of;
+use crate::x86::instructions::traits;
+use crate::x86::operands::PropValue;
+use std::collections::HashMap;
+
+/// The instructions `block` emits, its terminator included: all but those that emit nothing.
+fn instruction_count(context: &Context, block: BlockId) -> usize {
+    context
+        .block(block)
+        .operations()
+        .iter()
+        .filter(|&&o| {
+            opcode_of(context, o).is_some()
+                && !context.has_trait(o, &Trait::Unscheduled)
+                && !context.has_trait(o, &Trait::NoCode)
+        })
+        .count()
+}
+
+fn shape(context: &Context, block: BlockId) -> Option<ControlFlow> {
+    let terminator = *context.block(block).operations().last()?;
+    Some(opcode_of(context, terminator)?.info().control_flow)
+}
+
+/// Whether the values `block` defines, its arguments included, are used only in it and on its
+/// outgoing edges, so that copies need no SSA repair.
+fn self_contained(context: &Context, block: BlockId) -> bool {
+    let values = context.block(block).arguments().iter().copied().chain(
+        context.block(block).operations().iter().flat_map(|&o| context.operation(o).results().iter().copied()),
+    );
+    for value in values {
+        for &use_ in context.value(value).uses() {
+            match context.operand(use_).owner {
+                OperandOwner::Edge(edge) => {
+                    if context.edge(edge).source != block {
+                        return false;
+                    }
+                }
+                OperandOwner::Operation(owner) => {
+                    if context.operation(owner).block != Some(block) {
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+    true
+}
+
+/// Predecessors ending in a jump that leads to `block`, each with the values it passes for the
+/// arguments of `block`.
+fn jump_predecessors(context: &Context, block: BlockId) -> Vec<(BlockId, Vec<Option<ValueId>>)> {
+    let mut result = Vec::new();
+    let mut pending: Vec<(BlockId, Vec<Option<ValueId>>)> = context
+        .block(block)
+        .incoming()
+        .iter()
+        .map(|&e| {
+            let edge = context.edge(e);
+            (edge.source, edge.operands().iter().map(|&o| context.operand(o).value).collect())
+        })
+        .collect();
+    let mut seen = std::collections::HashSet::new();
+    while let Some((source, values)) = pending.pop() {
+        if !seen.insert(source) || source == block {
+            continue;
+        }
+        if context.block(source).outgoing().len() != 1 || shape(context, source) != Some(ControlFlow::Jump) {
+            continue;
+        }
+        let terminator = *context.block(source).operations().last().expect("a terminator");
+        if !context.operation(terminator).results().is_empty() {
+            continue;
+        }
+        result.push((source, values));
+    }
+    result
+}
+
+/// Whether every operation of the block can be copied: all are instructions with properties of
+/// plain values.
+fn clonable(context: &Context, block: BlockId) -> bool {
+    context.block(block).operations().iter().all(|&o| {
+        opcode_of(context, o).is_some()
+            && context.operation(o).properties::<OperationProperties>().is_some_and(|p| {
+                // The operand lists of inline assembly and the programs of x87 expressions are
+                // objects the copy of properties does not know.
+                !p.machine.iter().any(|v| matches!(v, PropValue::Asm(_)))
+                    && !opcode_of(context, o).is_some_and(|opcode| {
+                        opcode.info().properties().iter().any(|field| field.name == "program")
+                    })
+            })
+    })
+}
+
+/// Replace the jump ending `predecessor` with a copy of `block`.
+fn copy_into(context: &mut Context, block: BlockId, predecessor: BlockId, values: &[Option<ValueId>]) {
+    let jump = *context.block(predecessor).operations().last().expect("a jump");
+    for edge in context.block(predecessor).outgoing().to_vec() {
+        context.remove_edge(edge);
+    }
+    context.invalidate_operation(jump);
+    let mut mapping: HashMap<ValueId, ValueId> = HashMap::new();
+    for (&argument, value) in context.block(block).arguments().iter().zip(values) {
+        if let Some(value) = value {
+            mapping.insert(argument, *value);
+        }
+    }
+    // Before scheduling an operation may read a result defined behind it, so every result exists
+    // before the first operand refers to one. Unscheduled operations stay at the start of the
+    // block.
+    let mut leading = context
+        .block(predecessor)
+        .operations()
+        .iter()
+        .take_while(|&&o| context.has_trait(o, &Trait::Unscheduled))
+        .count();
+    let mut clones: Vec<OperationId> = Vec::new();
+    let originals = context.block(block).operations().to_vec();
+    for &operation in &originals {
+        let mut properties = context.operation(operation).properties::<OperationProperties>().expect("properties").clone();
+        properties.operand_constraints = Vec::new();
+        let name = context.operation(operation).name;
+        let clone = context.add_operation(predecessor, name, properties);
+        for result in context.operation(operation).results().to_vec() {
+            let ty = context.value(result).ty.clone();
+            let new = context.add_result(clone, ty);
+            mapping.insert(result, new);
+        }
+        if context.has_trait(operation, &Trait::Unscheduled) {
+            context.move_operation(clone, predecessor, leading);
+            leading += 1;
+        }
+        clones.push(clone);
+    }
+    for (&operation, &clone) in originals.iter().zip(&clones) {
+        let operands = context.operation(operation).operands().to_vec();
+        let constraints = context
+            .operation(operation)
+            .properties::<OperationProperties>()
+            .expect("properties")
+            .operand_constraints
+            .clone();
+        for (operand, constraint) in operands.into_iter().zip(constraints) {
+            let value = context.operand(operand).value;
+            let mapped = value.map(|v| mapping.get(&v).copied().unwrap_or(v));
+            add_mi_operand(context, clone, mapped, constraint);
+        }
+    }
+    for edge in context.block(block).outgoing().to_vec() {
+        let dest = context.edge(edge).dest;
+        let operands: Vec<ValueId> = context
+            .edge(edge)
+            .operands()
+            .iter()
+            .map(|&o| {
+                let value = context.operand(o).value.expect("an edge value");
+                mapping.get(&value).copied().unwrap_or(value)
+            })
+            .collect();
+        context.add_successor(predecessor, dest, &operands);
+    }
+}
+
+fn remove_block(context: &mut Context, block: BlockId) {
+    for edge in context.block(block).outgoing().to_vec() {
+        context.remove_edge(edge);
+    }
+    let operations = context.block(block).operations().to_vec();
+    for &operation in &operations {
+        for operand in context.operation(operation).operands().to_vec() {
+            context.set_operand(operand, None);
+        }
+    }
+    for operation in operations {
+        context.invalidate_operation(operation);
+    }
+    context.remove_block(block);
+}
+
+/// Copy each small block that leaves the function into the predecessors that jump to it: before
+/// register allocation only joins of values with several such predecessors, whose copies need no
+/// join copies. `limit` bounds the instructions of a copied block, terminator included.
+pub fn duplicate_return_blocks(context: &mut Context, function: &MIFunction, limit: usize) {
+    if limit == 0 {
+        return;
+    }
+    let entry = function.entry(context).expect("an entry block");
+    for block in function.blocks(context).to_vec() {
+        if block == entry
+            || !function.blocks(context).contains(&block)
+            || context.block(block).properties.landing_pad
+            || shape(context, block) != Some(ControlFlow::Exit)
+            || instruction_count(context, block) > limit
+        {
+            continue;
+        }
+        // A call constrains allocation and saving around it at each copy.
+        if context.block(block).operations().iter().any(|&o| {
+            opcode_of(context, o).is_some_and(|opcode| opcode.info().has_trait(traits::IS_CALL))
+        }) {
+            continue;
+        }
+        // Only a join of values: a block with arguments other than its state.
+        if context.block(block).arguments().iter().all(|&a| context.value(a).ty == Type::State) {
+            continue;
+        }
+        let predecessors = jump_predecessors(context, block);
+        if predecessors.len() < 2 {
+            continue;
+        }
+        if !self_contained(context, block) || !clonable(context, block) {
+            continue;
+        }
+        for (predecessor, values) in &predecessors {
+            copy_into(context, block, *predecessor, values);
+        }
+        if context.block(block).incoming().is_empty() {
+            remove_block(context, block);
+        }
+    }
+}
