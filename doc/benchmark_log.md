@@ -45,6 +45,185 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-03: invariant spill placement and independent restore folding
+
+`codex_2_tsuite_leads2`, baseline `12cae39e`, store-placement commit
+`64d9ab56`, and measured candidate `365a9c9e` (both changes). Shared
+LLVM 23.1.0 `-O3 -march=native` IR, raptorlake on this i5-1340P laptop
+(AVX2, no AVX-512), versus `llc -O3`. Compiler source hashes:
+
+- base: `ec02ade4da5910b0651388dd38c870e2d42bedc0f12b69522a735181a3dc5acd`;
+- new: `e7e19d259947331164ed58e703a0c28a6705d4426cb1f8aba884574d00bfba48`.
+
+One fresh-state scan of the 290 suitable SingleSource/MultiSource workloads,
+one offset, default DynamoRIO, `-e ''`, no perf/cycle/wall-time experiment
+and no remote measurements. All configurations use the same native IR. The test-suite commit is
+`4eee8855ad0dcf5683cb11822314401ea7ea1617`.
+
+**Mechanism and guards.** A carried argument can fill its coalesced slot at
+the entering definition, including an enclosing carried value, if that
+position executes less often. Loop admission and victim scoring stay put.
+After allocation/reconciliation/stores, adjacent single-reader restores fold
+through the existing target hook; actual SSA uses show that later reads got
+independent restores. No eviction-distance prediction or reassignment is
+needed. Existing dead-code cleanup removes store-only header arguments and
+their backedge restores. Necessary header reloads and nonadjacent, shared
+or tied restores remain.
+
+Handwritten `invariant_polynomials.ll` / `.mi` and
+`independent_restores.ll` / `.mi` cover both mechanisms; an LLVM runtime
+checker exercises exact dyadic arithmetic, reentry and calls that overwrite
+the original source memory. On the measured revision lint and full tests
+pass: 9,528 passed, 553 skipped. After rebasing onto `101eeb8a`, lint
+and the full suite pass again: 9,534 passed, 556 skipped. The 160-file cached LLVM 23 raptorlake assembly guard has
+139 byte-identical files and 21 changed files / 26 changed functions.
+Every changed file plus flops-5/6/8 passes `--check-regalloc`.
+Static instruction counts fall by 296 over the guard. Changed functions:
+
+- ALAC decode/encode `ag_dec.c`: `dyn_decomp`; encode `dp_dec.c`:
+  `unpc_block`.
+- JM/ldecod `GetStrength`; obsequi `set_position_values`; sgefa
+  `matgen`, `matdump`, `matvec`; treecc `C_GenCaseInline`.
+- SMG2000 `hypre_ExchangeLocalData`, `hypre_SMG2BuildRAPNoSym`,
+  `hypre_SMG2BuildRAPSym`, `hypre_SMG2RAPPeriodicNoSym`,
+  `hypre_SMGResidual`; AMGmk `GenerateSeqLaplacian`.
+- consumer-jpeg `sep_upsample`; consumer-lame `BF_BitstreamFrame`;
+  consumer-typeset `PS_PrintWord`; office-ispell `cap_ok`;
+  security-blowfish `BF_ofb64_encrypt`.
+- Prolangs-C++/life `eden`, `main`; TimberWolfMC `fixpenal`,
+  `woverlapf`; SciMark2-C `LU_factor`; VersaBench/bmm `mm_inner`.
+
+The changes are hoisted stores, folded restores and downstream copy/tail
+cleanup; comparison folds invert their condition users together. Longer
+slot lifetimes grow four frames by 16 bytes: both ALAC `dyn_decomp` copies,
+`hypre_ExchangeLocalData`, and `cap_ok`. This is a real static-space
+tradeoff even where instruction counts are unchanged.
+
+**Focused executed instructions (`main`, executable only).** All three
+programs passed the committed reference check in each configuration.
+
+| Workload | base | new | llc | new − base | Change |
+|---|---:|---:|---:|---:|---:|
+| Misc/flops-5 | 3,802,083,390 | 3,645,833,392 | 3,750,000,084 | -156,249,998 | -4.11% |
+| Misc/flops-6 | 3,645,833,391 | 3,489,583,393 | 3,489,583,418 | -156,249,998 | -4.29% |
+| Misc/flops-8 | 3,802,083,391 | 3,645,833,393 | 3,645,833,418 | -156,249,998 | -4.11% |
+
+Each unrolled body loses one store and two standalone reloads; the slot is
+filled once outside the loop instead. The measured reduction matches that
+instruction accounting. Flops-6 and -8 are within 25 instructions of llc;
+flops-5 is below llc. No timings were taken. A cheap selected-function
+recompile on current main `101eeb8a`, with `--check-regalloc`, produces
+identical `main` assembly bodies for all three. No profiles were rerun on
+that newer compiler.
+
+**TRMM padding tradeoff.** Its raw `main` total rises from 3,082,260,541
+to 3,082,261,542 (+1,001, +0.0000325%). The moved `%r8` store executes
+900,000 times before the change and 1,000 after: 899,000 fewer stores.
+Alignment no-ops rise by 900,001 instructions, masking that reduction in the
+raw total. Nonpadding executed bytes fall by 4,495,000; padding bytes rise
+by 4,500,011. This is a real raw-count/placement tradeoff, not extra spill
+traffic. Pure padding differences are not filed as allocator leads.
+
+**Completed LLVM-only scan.** The round began November 2 and completed
+November 3: 290 workloads, 1,643 shared IR units, 4,929 emitted assemblies
+across base/new/llc, and all 870 configuration/workload results `ok`.
+Every build, native reference check and DynamoRIO profile succeeded. This
+is the suitable `--code-size all` SingleSource/MultiSource selection,
+broader than the default 125; no optional corpus suite was run. The single
+scan supplied both the focused ledger and the lead search. An earlier
+Haswell build-only preparation was abandoned before checking/profiling;
+none of its results enters this native ledger.
+
+On executable-only nonpadding instructions, 69 workloads improve,
+210 are unchanged and 11 regress. Their unweighted sum is -1,144,949,680
+instructions; it is not an aggregate speed score. Neighbouring loop
+functions improve too: fbench `main` -1,000,000 (-1.61%), Himeno `jacobi`
+-7,937, Ooura `cftmdl` -180,601,806 (-1.33%), perlin `main` -42,688,606
+(-0.60%), Whetstone `main` -6,400,000 (-1.36%), and Polybench LU `main`
+-4,000. Ooura's complete executable total falls by 183,751,847.
+
+The complete nonpadding regression ledger is below. Percentages use the
+base executable's nonpadding instructions; raw totals include padding.
+
+| Workload | Raw new − base | Nonpadding new − base | Nonpadding change |
+|---|---:|---:|---:|
+| Adobe-C++/functionobjects | +10,351,501 | +10,351,201 | +0.16829% |
+| MultiSource/Benchmarks/PAQ8p/paq8p | +4,194,382 | +4,194,382 | +0.00477% |
+| MultiSource/Benchmarks/VersaBench/dbms | +1,533,622 | +511,782 | +0.02836% |
+| MultiSource/Applications/sqlite3 | +444,217 | +444,277 | +0.00321% |
+| MultiSource/Benchmarks/MallocBench/espresso | +69,881 | +42,490 | +0.00300% |
+| MultiSource/Benchmarks/mediabench/jpeg/jpeg-6a/cjpeg | +3,347 | +3,422 | +0.02958% |
+| MultiSource/Applications/d/make/dparser | +5,191 | +665 | +0.00103% |
+| MultiSource/Benchmarks/Prolangs-C/bison/mybison | -38 | +498 | +0.03564% |
+| Stanford/Puzzle | +100 | +100 | +0.00003% |
+| MultiSource/Applications/ALAC/decode/alacconvert-decode | +63 | +63 | +0.00009% |
+| MultiSource/Applications/ALAC/encode/alacconvert-encode | +1 | +1 | +0.00000% |
+
+Adobe's function-pointer `quicksort` accounts for +10,351,500 executed
+instructions: moving the entering end-pointer spill ahead of the
+empty/singleton guard prevents the formerly frame-free exit. The slow
+path also changes saved-register handling. In dbms `query`, +511,784
+nonpadding instructions come from hoisting an incoming-pointer store ahead
+of the query-type guard. PAQ8p `Mixer::p` accounts for its program's
++4,194,382; the longer-lived slot changes scalar-tail reconciliation,
+including additional restores, so reducing that pressure interaction is
+still necessary. These functions have identical selected-function assembly
+on current main `101eeb8a`; the pool-constant fix does not remove them.
+
+SQLite's increases are concentrated in `sqlite3VdbeExec` (+349,780),
+`getToken` (+90,662), `balance_nonroot` (+3,837) and `xferOptimization`
+(+2). Espresso's `massive_count` (+153,988) and `unravel_range` (+36,749)
+are partly offset by other functions; cjpeg's `compress_output` (+6,958)
+is likewise partly offset. No further allocation-policy change was mixed
+into the frozen scan. The guard-placement and PAQ follow-ups are recorded
+in TODO rather than hidden by the overall reduction.
+
+**Remaining llpc − llc function gaps.** Ranked absolute counts include
+padding; pure padding gaps are excluded from the lead list. Percentages
+use llc's instructions in that function. Read both loops before treating
+an instruction class as spill traffic: RBP sometimes holds a heap pointer.
+The TODO section "Leads 2026-11-02 llvm-test-suite round" contains the
+assembly diagnosis and estimated scope for each retained lead.
+
+| Workload / function | llpc − llc | Gap |
+|---|---:|---:|
+| Nussinov `main` | +2,742,488,940 | +8.7% |
+| Lua `luaV_execute` | +2,111,250,443 | +4.2% |
+| Misc/evalloop `eval` | +1,585,100,000 | +128.9% |
+| Misc/salsa20 `salsa20` | +1,143,078,946 | +2.8% |
+| SciMark2-C `SOR_execute` | +873,410,524 | +3.8% |
+| Ooura `cftmdl` | +772,507,725 | +6.1% |
+| enc-3des `des3_crypt` | +772,000,000 | +9.7% |
+| netbench-url `find_destination` | +742,050,704 | +10.0% |
+| Misc/8b10b `calc` | +716,520,000 | +4.9% |
+| mafft `G__align11_noalign` | +659,530,609 | +2.8% |
+| SciMark2-C `LU_factor` | +562,230,934 | +5.4% |
+| Ptrdist/anagram `FindAnagram` | +528,775,167 | +15.6% |
+| TSVC LinearDependence-dbl `s116` | +456,852,892 | +25.0% |
+| TSVC LoopRestructuring-dbl `s235` | +212,998,394 | +38.6% |
+| miniFE `generate_matrix_structure<CSRMatrix<double,int,int>>` | +82,168,760 | +167.1% |
+| lambda `var_node::reduce_vars` | +140,073,444 | +150.0% |
+| hexxagon `BitBoard64::co` | +40,544,952 | +133.3% |
+| VersaBench/dbms `penalty` | +34,548,384 | +88.9% |
+| SIBsim4 `link_msps` (not yet isolated) | +809,133,017 | +6.8% |
+
+A cheap static recompile of 27 selected hot/regressing functions on
+`101eeb8a` leaves 26 bodies identical to `365a9c9e`. The exception is
+Almabench `planetpv`: five pool-load/arithmetic pairs fold, reducing its
+static count from 904 to 899. Its old dynamic gap (+485,052,000, +12.5%)
+is partly stale and is not filed as a new pool-folding lead. Flops-5/6/8
+were separately recompiled with checking on that main, with identical
+bodies. No measurements claim to include the later pool change.
+
+Reports and reproducible selected-function evidence are retained in
+`~/bench_reports_keep/codex2_tsuite_leads2/`; the summary is
+`~/bench_reports_keep/codex2_tsuite_leads2.md`. The large temporary state is
+removed after archiving. The retained JSON has plain integer counts; the
+HTML and shared `bench_diff.py` dynamic reports support per-function and
+opcode inspection. No cycle or wall-time conclusions follow from this run.
+
+
+
 ## 2026-11-02: the folds after placement, and constants read from memory by allocation
 
 Branch `claude_2_placement_folds` on main `365a9c9e`: does `x86_place_operations`

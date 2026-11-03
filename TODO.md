@@ -1518,11 +1518,14 @@ admitting values needed only after the loop, but not when admitting all
 loop-used invariants. In flops-5/6/8, those invariants fill the XMM bank;
 a tied FMA then needs a temporary copy, evicts an invariant inside the body
 and reloads it on the backedge. Consider keeping less-used invariants in
-memory from entry and folding their loads instead of repeating the store.
+memory from entry and folding their reads instead of restoring header
+registers on every backedge.
 Coverage: `test/x86/regalloc_loops/regalloc_loop_dormant_exchange.mi` and
 `regalloc_loop_bound_residency.mi` protect related admission/restoration
-choices; the floating-point FMA peak needs a minimized fixture. Account for
-copies introduced by ties as well as SSA liveness. See doc/regalloc.md.
+choices; `invariant_polynomials.ll` / `.mi` isolate the floating-point FMA
+peak. Deferred spills now consider the entering definition and adjacent
+independent restores fold after allocation. Admission still needs to account
+for copies introduced by ties as well as SSA liveness. See doc/regalloc.md.
 
 **25. AVX-512 forms and expanded-mask compile time.**
 `x86/isel/memops.py:_legal_gather_scatter()` selects no scatter forms;
@@ -1876,6 +1879,72 @@ Beyond parsing: nearly everything the parser accepts is more than instruction
 selection compiles; `scripts/backend_inventory.py` ranks what is missing
 there. Calling conventions other than C are recorded but not honoured.
 
+## Leads 2026-11-02 llvm-test-suite round
+
+One AVX2 laptop scan of the 290 suitable LLVM SingleSource/MultiSource
+workloads, `365a9c9e` versus LLVM 23.1.0 llc on shared native `-O3` IR.
+No optional external suite, wall-time experiment, or remote run. Extra
+instructions below are function-local llpc − llc; percentages divide by
+llc's function total. These are instruction leads, not cycle predictions.
+All configurations passed output checks. Full accounting, including
+padding and the small regressions of the spill changes, is in
+`doc/benchmark_log.md`, "invariant spill placement and independent restore
+folding". Evidence: `~/bench_reports_keep/codex2_tsuite_leads2/`, including
+selected IR, both assemblies, shared class/opcode rows and current-main
+checks. No new reduced input has been produced for these follow-ups.
+
+Every function below was recompiled on `101eeb8a` after its pool-constant
+folding change; all retained bodies are identical to the measured compiler.
+Almabench `planetpv` is deliberately outside the ranking: that newer change
+already folds five pool-load/arithmetic pairs, so its old gap cannot be
+assigned to those pairs again. No profiles were rerun after rebasing.
+
+### Largest remaining gaps with assembly evidence
+
+| Rank | Workload / function | Extra instructions | Gap | Lead and scope |
+|---:|---|---:|---:|---|
+| 1 | Nussinov `main` | +2,742,488,940 | +8.7% | Keep the old max accumulator on the common path: ours copies it to the candidate register and jumps; llc retains the accumulator. Both execute the same number of cmovs. Join homes / branch defaults, medium. |
+| 2 | Lua `luaV_execute` | +2,111,250,443 | +4.2% | Dispatch/handler joins and address formation: a handler returns PC through R12→R15, and decoded operand offsets use separate shifts, addresses and spills. llc keeps different homes and shifted/masked offsets. Mixed causes; reduce the hot handlers before changing policy, medium/high. |
+| 3 | Misc/evalloop `eval` | +1,585,100,000 | +128.9% | Shared indirect-dispatch tail permutes three live registers and jumps back; llc duplicates the dispatch tail and keeps the bytecode PC stable. Dispatch-tail duplication/coalescing, medium/high. |
+| 4 | Misc/salsa20 `salsa20` | +1,143,078,946 | +2.8% | The ARX loop has a four-register backedge permutation; llc keeps stable round-state homes. Both use LEA/RORX, and ours has fewer stack accesses, so this is not simply missing arithmetic selection. Loop copies/ties, medium. |
+| 5 | SciMark2-C `SOR_execute` | +873,410,524 | +3.8% | Unrolled loop ends with LEA into a fresh induction register, then copies it at the header; llc updates the induction in place. Remainder/address setup also spills. Backedge coalescing, medium. |
+| 6 | Ooura `cftmdl` | +772,507,725 | +6.1% | Butterfly code retains extra scalar/vector copies and stack traffic around FMA ties; llc uses different 231 forms and fewer copies. Alias-check setup also differs. Separate hot butterfly pressure from cold checks before a policy change, medium/high. |
+| 7 | enc-3des `des3_crypt` | +772,000,000 | +9.7% | Each round rematerializes SB1…SB8 addresses with RIP-relative LEAs; llc retains table bases. llc also narrows permutations and recognizes more 32-bit rotates. Address residency / demanded bits, medium. |
+| 8 | netbench-url `find_destination` | +742,050,704 | +10.0% | Search join copies the updated position before the next lookup; llc gives it the loop home directly. Ours saves stack reads elsewhere but adds register moves. Loop-phi coalescing, medium. |
+| 9 | Misc/8b10b `calc` | +716,520,000 | +4.9% | llc uses BT/SBB for a tested bit and carry-dependent choice; ours shifts, masks and compares before CMOV. Recognize the bit-test/carry idiom, small/medium. |
+| 10 | mafft `G__align11_noalign` | +659,530,609 | +2.8% | Dynamic deltas trade llc LEAs for MOV/SUB/ADD sequences and more join copies. Address arithmetic and loop homes are candidates; the dominant individual sequence is not isolated yet, exploratory. |
+| 11 | SciMark2-C `LU_factor` | +562,230,934 | +5.4% | Matrix-update addressing has extra pointer setup and stack reloads alongside different FMA ties. The vector arithmetic is present in both; isolate the spilling update loop rather than change vector width, exploratory. |
+| 12 | Ptrdist/anagram `FindAnagram` | +528,775,167 | +15.6% | The candidate loop eagerly reads aqMainSign+8 before the first rejection; llc sinks it after that guard. Extra spills/reloads and recursive-call homes also remain. Guarded load placement first, medium. |
+| 13 | TSVC LinearDependence-dbl `s116` | +456,852,892 | +25.0% | llc reuses overlapping stored data as a memory source for later packed multiplies; ours rebuilds shifted lanes with VPERMPD/VBLENDPD and extra scalar loads. Memory/shuffle combine, medium; AVX2 case. |
+| 14 | TSVC LoopRestructuring-dbl `s235` | +212,998,394 | +38.6% | Four unrolled recurrence steps load the value just stored, then use FMA213; llc forwards that accumulator and folds the other source into FMA231. Store-to-load forwarding, medium; the float sibling has the same shape. |
+
+SIBsim4 `link_msps` is also high in the absolute ranking, but its bound
+branches, lane extraction and loop-counter changes are not isolated enough
+to propose a fix. Its counts and assemblies remain in the evidence bundle.
+Do not label its RBP-relative heap accesses as frame spills.
+
+### Large relative gaps with a narrower starting point
+
+| Workload / function | Extra instructions | Gap | Lead and scope |
+|---|---:|---:|---|
+| miniFE `generate_matrix_structure<CSRMatrix<double,int,int>>` | +82,168,760 | +167.1% | Vector bounds/selects are scalarized into repeated CMP/OR/CMOV chains and then packed again; llc uses packed compares/blends. Vector-select legalization, medium/high. |
+| lambda `var_node::reduce_vars` | +140,073,444 | +150.0% | An explicit indirect tail call becomes PUSH/CALL/POP/RET; llc uses a memory-indirect JMP. `_match_tail_call` rejects non-global callees. Extend the existing register-argument tail eligibility safely, small/medium. |
+| hexxagon `BitBoard64::co` | +40,544,952 | +133.3% | Two adjacent complemented 32-bit loads are shifted/combined; llc loads and complements one 64-bit word. Adjacent-load/bitwise-pack combine, small/medium. No game-derived source is committed. |
+| VersaBench/dbms `penalty` | +34,548,384 | +88.9% | Each 32-byte byval copy uses four scalar load/store pairs; llc uses one YMM load/store pair. Byval copy chunk width and a scalar temporary spill, small/medium. |
+
+### Spill-placement guard follow-up
+
+The source-definition candidate fixes the flops invariants but can cross a
+fast-path guard. Adobe functionobjects' function-pointer `quicksort`
+previously kept the empty/singleton path frame-free; an entry spill now
+requires a frame there. VersaBench/dbms `query` also stores an incoming
+value before a query-type guard. Consider an available dominating point
+*after* the guard, not only the SSA definition, and price the newly covered
+paths and frame setup. Preserve the flops reductions and the existing
+allocator ledger before changing the default. PAQ8p `Mixer::p` additionally
+changes pressured-loop reconciliation and needs its own reduction. These
+are measured small regressions, not correctness failures; see the ledger.
+
 ## Leads 2026-10-25 llvm-test-suite round
 
 From the LLVM test-suite round on main `bf0a608a` (doc/benchmark_log.md,
@@ -1952,26 +2021,21 @@ Register allocation (paused since 2026-10-22):
    (doc/benchmark_log.md) keeps it off. What failed and what a region
    version needs: doc/regalloc_ideas.md, "The `call-exchange`
    experiment".
-4. **Spill a loop invariant at its definition, not at the eviction inside
-   the loop** (Misc/flops-5, -6, -8). The scale `piref / (three * N)` and
-   A5 enter the loop in XMM2 and XMM3, the body evicts them, the eviction
-   stores the scale every round, and the back edge reloads both into the
-   registers the header expects. An SSA value's slot stays valid once
-   written: store it where it is defined (outside the loop, as LLVM's
-   InlineSpiller hoists spills), give the header's entry state the value in
-   memory, and drop the back edge's reloads. Same class as lead 1 of
-   "Leads 2026-10-22 SPEC (claude_2)" (values stored every round although
-   their slot is valid).
-5. **Fold a reload whose register would not live to the next read**
-   (flops-6, -8, -5). `_fold_reload()` keeps a reload separate when a
-   later operation in the block reads the same value, so that the reads
-   share the register; in these loops each of the next reads reloads it
-   again anyway, since the FMA chains evict it in between. llc folds three
-   of its memory reads per round, llpc one (`vfmadd213sd 0x20(%rsp)` only
-   in the third copy). Fold when the value's next read in the block lies
-   beyond the point where the register is given up (a Belady distance
-   larger than the free registers allow), or commute `vmulsd` to fold the
-   scale.
+4. **Carried invariant spills: implemented.** Deferred spill placement
+   considers the entering definition when a carried argument shares its
+   slot, including enclosing carried arguments. The flops scale is stored
+   before the loop. Ordinary cleanup drops store-only header arguments and
+   their backedge restores; an invariant read before eviction still needs
+   its header register or a reload at that read.
+   Loop-admission policy remains item 24 above; the handwritten
+   `invariant_polynomials.ll` / `.mi` cover the pressure and exact output.
+5. **Independent reload folding: implemented.** After allocation and edge
+   reconciliation, adjacent single-reader local restores fold through the
+   existing memory-form hook. The actual restored SSA value proves that a
+   later read did not share its register; no eviction-distance prediction
+   is needed. Shared, tied, edge-visible and nonadjacent restores stay put.
+   `independent_restores.ll` / `.mi` isolate two calls' clobbers, with a
+   runtime check that the original loaded value survives source writes.
 6. **At the return block, keep the caller's values in their registers when
    a predecessor brings them there** (McCat/17-bintr
    `memberOfBinaryTreeRecurs`). The null-pointer exit goes straight to the
@@ -2805,13 +2869,12 @@ follow-up below:
   Medium effort: account for destructive ties when scheduling, but preserve
   the option to start the divide early when its latency matters.
 - **Invariant eviction and reload folding: `flops-6` and `flops-8`.**
-  Reconfirms item 24 on the current allocator. llpc stores an unchanged
-  step inside the loop and uses standalone reloads where llc spills
-  constants before entry and folds reads into FMA operands. The aggregate
-  read-access counts are similar; instruction folding and repeated stores
-  explain the distinction. Medium/high effort in loop admission and peak
-  tie pressure. Keep `flops-5` as a counterexample: fewer stack stores can
-  still accompany more executed instructions.
+  The repeated carried-step store and adjacent independent reloads are
+  addressed by items 4 and 5 of the llvm-test-suite round above. Item 24
+  retains the header-residency question and nonadjacent or commuted folds.
+  Remaining work must account for peak tie pressure and scalar upper-lane
+  facts when commuting VEX arithmetic. Keep all three flops cases as guards
+  for changes in admission and reload placement.
 - **Scheduling across libm calls: fbench `trace_line`.** llpc prepares a
   later `asin` argument before an earlier call, carries intermediates
   through stack slots, and uses standalone reloads. llc prepares the later

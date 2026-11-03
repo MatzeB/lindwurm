@@ -1215,10 +1215,19 @@ slot is still empty, deferred spill placement also considers the entering
 value's definition, following enclosing carried arguments when they share
 the same slot. A cheaper definition outside the loop fills the slot for all
 iterations. This does not change the chosen header register or move a
-non-invariant phi's changing value out of its loop. Slot coalescing pairs them first and ignores their
-interference, but checks everything else against both. Where that value is in
-memory at the end of the preheader, the argument starts out in memory too, so
+non-invariant phi's changing value out of its loop. If a header argument
+only fed the removed store, ordinary dead-code cleanup removes that argument
+and its backedge restores; an argument read before eviction stays live.
+Slot coalescing pairs them first and ignores their interference, but
+checks everything else against both. Where that value is in memory at the
+end of the preheader, the argument starts out in memory too, so
 losing its register inside the loop needs a reload later but no store.
+
+Candidate frequency is a block estimate. Moving a store to its source
+definition can cross a guard and require frame setup on a previously
+frame-free exit. A later dominating point where the source is still
+available may preserve that exit; the regression ledger and TODO keep
+this placement tradeoff visible.
 
 If a carried invariant is read only by fixed or tied operands and cannot
 get a register surviving the loop, its header argument stays in memory.
