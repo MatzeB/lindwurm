@@ -257,8 +257,7 @@ func @mix {
 // 	vfmadd213ss	%xmm11, %xmm7, %xmm9
 // 	vfmadd213ss	%xmm12, %xmm7, %xmm10
 // 	vmovups	32(%rsp), %ymm0
-// 	vmovups	(%rsp), %xmm1
-// 	vfmadd231ss	%xmm1, %xmm0, %xmm9
+// 	vfmadd231ss	(%rsp), %xmm0, %xmm9
 // 	vfmadd231ss	16(%rsp), %xmm0, %xmm10
 // 	vaddss	%xmm10, %xmm9, %xmm0
 // 	addq	$72, %rsp

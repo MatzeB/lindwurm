@@ -369,6 +369,9 @@ class RegAllocContext:
     # store that fills its slot has to reach all of them, but need not sit at
     # any: _emit_deferred_spills() picks the placement once they are all known.
     spill_points: dict[Value, list[SpillPoint]] = field(default_factory=dict)
+    # Local restores retained until allocation reveals whether later reads
+    # actually share their register, or eviction gives them separate loads.
+    local_reloads: dict[Value, StackObject] = field(default_factory=dict, repr=False)
     # Reload/copy value -> the pre-regalloc value it stands in for. Scaffolding
     # for this pass only; nothing outside it looks at the relation.
     origin: dict[Value, Value] = field(default_factory=dict)
@@ -1099,6 +1102,7 @@ def _restore_value(
     else:
         stack_object = ctx.spill_infos[original]
         reloaded = ctx.reload(before, stack_object)
+        ctx.local_reloads[reloaded] = stack_object
         action = "Reloaded"
     ctx.origin[reloaded] = original
     _assign_register(state, reloaded, register, " (reload)")
@@ -4830,6 +4834,54 @@ def _snapshot(state: RegAllocState) -> AllocState:
     )
 
 
+def _fold_allocated_reloads(ctx: RegAllocContext, function: MIFunction) -> None:
+    """Fold adjacent single-read restores after actual residency is known.
+
+    The early fold keeps a restore when a later instruction reads the same
+    original value. Allocation may evict that register before the later read,
+    leaving this particular restore with only one user after all. No lookahead
+    estimate is needed now. Restrict folds to adjacent operations, after spill
+    stores and edge transfers have been emitted: nothing can overwrite the
+    shared stack slot between the load and its user.
+
+    Empty dying indices prohibit destructive reties (such as LEA to ADD) that
+    would require choosing registers again. Existing untied memory forms keep
+    their results and assignments. Edge and multiple-user restores stay put.
+    """
+    if not ctx.local_reloads:
+        return
+    # The hook must not introduce a new physical-register write now that
+    # allocation is complete. Conservatively protect every assigned register.
+    living_on = frozenset(
+        register
+        for block in function.blocks
+        for value in (
+            *block.arguments,
+            *(result for operation in block.operations for result in operation.results),
+        )
+        if (register := assigned_register(value)) is not None
+    )
+    for reloaded, slot in ctx.local_reloads.items():
+        uses = reloaded.uses
+        if len(uses) != 1 or not isinstance(use := uses[0], OpOperand):
+            continue
+        operation = use.owner
+        load = reloaded.owner
+        assert isinstance(load, Operation)
+        if operation.block is not load.block:
+            continue
+        operations = operation.block.operations
+        if operations[operations.index(operation) - 1] is not load:
+            continue
+        constraint = operand_constraints(operation)[use.number]
+        if (
+            not isinstance(constraint, RegisterClassOperand)
+            or constraint.tied_to is not None
+        ):
+            continue
+        ctx.fold_reload(operation, use.number, slot, frozenset(), living_on)
+
+
 def _coalesce_spill_slots(ctx: RegAllocContext, function: MIFunction) -> None:
     """Share slots across phi transfers only for noninterfering live ranges.
 
@@ -5396,6 +5448,7 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
                 assert not parameter.uses
                 remove_block_argument(parameter)
     _simplify_boundary_parameters(ctx)
+    _fold_allocated_reloads(ctx, function)
     # Allocation leaves values nobody reads: a preservation chain a later
     # spill made unnecessary, a definition every use of which got its own
     # rematerialization, and block arguments that SSA reconstruction for

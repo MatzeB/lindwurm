@@ -642,7 +642,17 @@ For example, x86 can read a self-test's two identical inputs with one
 memory comparison against zero. A value still live on an outgoing edge keeps
 its reload: folding would merely move the reload into a successor and can
 disturb residency and spill-slot sharing. This does not change boundary
-residency or sink an already allocated reload to its later user.
+residency or sink an already allocated reload to its later user. After
+allocation and edge reconciliation, `_fold_allocated_reloads()` revisits
+local restores whose registers really were evicted before the next read:
+the restored SSA value has just one reader. An adjacent untied reader can
+then use the existing memory-form hook. Restricting this to adjacent pairs,
+after deferred stores are emitted, keeps shared-slot contents unchanged
+between the load and the reader. Restores with multiple readers, an edge
+use, a tied input, or an intervening instruction keep their registers.
+No eviction-distance estimate or new register assignment is needed; the
+hook receives no dying inputs and conservatively protects assigned registers
+so it cannot turn a non-destructive operation into a destructive one.
 
 ## Recomputing instead of copying
 

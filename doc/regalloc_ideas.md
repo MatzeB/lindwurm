@@ -230,9 +230,23 @@ consumers share.
 **Measure.** Static `(%rsp)` loads per function from `bench_diff.py run`, since
 a folded load stays a stack access; the instruction counts of the ledger.
 
+The default allocator also revisits adjacent single-reader local restores
+once allocation and reconciliation are complete. This proves that the
+particular reload was not shared with a later read, without changing the
+victim cost or predicting how long a new register would survive. The cost
+model proposal above remains separate.
+
 ### 4. Store a header argument on the way into the loop
 
 Experiment `carried-entry-store`, removed after the ledgers.
+
+The default deferred-spill placer considers a narrower alternative: a
+carried argument may spill at its entering value's definition when slot
+coalescing proved they share a home and that definition runs less often.
+This uses a known-valid defining register, rather than finding one on every
+entry edge. It does not change victim costs or header register obligations;
+removing the remaining backedge reloads needs a separate residency decision.
+
 
 **Evidence.** When a loop body evicts one of its header arguments that has no
 stack copy, `_emit_deferred_spills()` stores it at its definition, the header,
