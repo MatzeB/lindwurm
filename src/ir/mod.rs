@@ -367,6 +367,10 @@ impl<T, B> Context<T, B> {
     pub fn block(&self, id: BlockId) -> &Block<B> {
         &self.block_data[id.0]
     }
+    /// Whether the operation has not been deleted.
+    pub fn operation_exists(&self, id: OperationId) -> bool {
+        self.operations[id.0].is_some()
+    }
     pub fn operation(&self, id: OperationId) -> &Operation {
         self.operations[id.0].as_ref().expect("deleted operation")
     }

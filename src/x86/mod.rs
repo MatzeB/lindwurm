@@ -3,6 +3,8 @@ pub mod abi;
 pub mod branch_conditions;
 pub mod builder;
 pub mod call_rewrites;
+pub mod combine;
+pub mod extension;
 pub mod features;
 pub mod inline_asm;
 pub mod instructions;

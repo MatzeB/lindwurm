@@ -34,7 +34,7 @@ pub const STAGES: [&str; 20] = [
 ];
 /// Stages of the pipeline that are not ported yet: LLVM input stops in front of the first one
 /// unless a stop is named, and MIR input cannot run them.
-const UNPORTED: [&str; 1] = ["x86.combine.x86_combine"];
+const UNPORTED: [&str; 0] = [];
 
 /// The stage at which a run without a stop ends: the first one not ported.
 fn default_end() -> usize {
@@ -477,6 +477,10 @@ fn run_stage(stage: usize, module: &mut mir::Module, function: usize) -> Result<
                 &functions[function],
                 policy.tail_calls,
             );
+        }
+        "x86.combine.x86_combine" => {
+            let mir::Module { context, functions, .. } = module;
+            crate::x86::combine::x86_combine(context, &functions[function]);
         }
         "x86.passes.x86_split_critical_edges" => {
             let mir::Module { context, functions, .. } = module;

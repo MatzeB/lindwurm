@@ -7,6 +7,7 @@ pub mod calls;
 pub mod constant_bytes;
 pub mod constant_expr;
 pub mod expand;
+pub mod extension;
 pub mod cse;
 pub mod demanded_bits;
 pub mod infinite_loops;
