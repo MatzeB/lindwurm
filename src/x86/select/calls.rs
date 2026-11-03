@@ -80,9 +80,6 @@ impl Selector<'_> {
         let LlvmType::Function { result, variadic, .. } = LlvmType::from_mir_text(text) else {
             return Err("a call without its function type".into());
         };
-        if variadic {
-            return Err("variadic calls are not selected yet".into());
-        }
         let planned = self
             .source
             .abi_plan
@@ -206,6 +203,21 @@ impl Selector<'_> {
             let input = if self.is_selected(*argument) { Input::Now(*argument) } else { Input::Later(*argument) };
             builder = builder.extra_operand(constraint, input);
         }
+        let mut vector_count = None;
+        if variadic {
+            // SysV AL counts the vector registers used by all arguments, including named
+            // parameters. A 32-bit constant like any other, so that it can share a register with
+            // another zero; the call reads only its low byte.
+            let count = convention
+                .argument_locations
+                .iter()
+                .filter(|l| matches!(l, Location::Register(name) if name.starts_with("xmm") || name.starts_with("ymm")))
+                .count();
+            vector_count = Some(count);
+            let rax = Register::by_text_name("rax").expect("rax");
+            let constraint = Type::Register(FixedRegister { register: rax, subregister: Some(crate::x86::registers::sub_8bit) });
+            builder = builder.extra_operand(constraint, Input::Empty);
+        }
         // Calls need the aligned body stack even without explicit stack arguments.
         // (The frame setup is made after the call's state input, as Python does.)
         builder = builder.extra_operand(Type::State, Input::Empty);
@@ -227,8 +239,13 @@ impl Selector<'_> {
             builder = builder.extra_result("return", constraint);
         }
         let built = self.build(builder)?;
+        let mut empties = built.empty.iter();
+        if let Some(count) = vector_count {
+            let constant = self.int_constant(&num_bigint::BigInt::from(count), 8)?;
+            self.cx.set_operand(*empties.next().expect("the vector count operand"), Some(constant));
+        }
         let frame = self.frame_setup();
-        self.cx.set_operand(built.empty[0], Some(frame));
+        self.cx.set_operand(*empties.next().expect("the frame operand"), Some(frame));
         let state = Selected::Value(built.state().expect("a call's state"));
         if let Some((load, _)) = memory_target {
             self.map_state(load, state);
