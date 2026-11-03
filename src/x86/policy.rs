@@ -40,6 +40,9 @@ pub struct X86Policy {
     /// Keep pointer sums that must be materialized from being folded into addresses (the
     /// `--no-isel-am-protect` option turns it off).
     pub isel_am_protect: bool,
+    /// Compare a 16-bit register with a 16-bit immediate as the 32-bit compare of both extended,
+    /// which has no length-changing prefix; off with `minsize`.
+    pub promote_imm16_compares: bool,
 }
 
 /// The attributes of a function's text (`nounwind "target-cpu"="x86-64"`), as name and value.
@@ -137,6 +140,7 @@ impl X86Policy {
             thread_pointer_segment: true,
             tls_descriptors: false,
             isel_am_protect: true,
+            promote_imm16_compares: !minsize,
         })
     }
 }

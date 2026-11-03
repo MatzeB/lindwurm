@@ -4,7 +4,7 @@ use crate::ir::{OperandOwner, OperationId};
 use crate::isel::rewrite::matchers;
 use crate::mir::{GenericOp, LlvmType, add_mi_operand};
 use crate::x86::builder::MachineBuilder;
-use crate::x86::instructions::{JMP_1, RET64};
+use crate::x86::instructions::{JCC_1, JMP_1, RET64};
 
 impl Selector<'_> {
     pub(super) fn select_br(&mut self, branch: OperationId) -> Result<Selected> {
