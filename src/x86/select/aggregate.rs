@@ -79,6 +79,14 @@ impl Selector<'_> {
                 .get(&source_value)
                 .cloned()
                 .ok_or("the call selected no parts for its result")?;
+        } else if matchers::matches(self.cx, source_value, &[GenericOp::AtomicCmpXchg]) {
+            let cmpxchg = matchers::defining_op(self.cx, source_value).expect("a cmpxchg");
+            self.select_cmpxchg(cmpxchg)?;
+            parts = self
+                .aggregate_parts
+                .get(&source_value)
+                .cloned()
+                .ok_or("the cmpxchg selected no parts for its result")?;
         } else {
             return Err("this value of several parts is not selected yet".into());
         }
