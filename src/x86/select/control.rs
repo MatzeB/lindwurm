@@ -3,8 +3,8 @@ use super::{Result, Selected, Selector};
 use crate::ir::{OperandOwner, OperationId};
 use crate::isel::rewrite::matchers;
 use crate::mir::{GenericOp, GenericProps, LlvmType, Type, add_mi_operand};
-use crate::x86::builder::MachineBuilder;
-use crate::x86::instructions::{JCC_1, JMP_1, NEG8r, RET64};
+use crate::x86::builder::{Input, MachineBuilder};
+use crate::x86::instructions::{JCC_1, JMP64m, JMP64r, JMP_1, NEG8r, RET64};
 
 impl Selector<'_> {
     pub(super) fn select_br(&mut self, branch: OperationId) -> Result<Selected> {
@@ -38,6 +38,61 @@ impl Selector<'_> {
         }
         jcc.build(self.cx)?;
         Ok(Selected::Nothing)
+    }
+
+    /// Jump to a `blockaddress`, retaining every possible landing edge. A sole target read can be
+    /// the jump's memory operand if its output state goes directly to the successors.
+    pub(super) fn select_indirect_br(&mut self, branch: OperationId) -> Result<Selected> {
+        let source_block = self.cx.operation(branch).block.expect("a placed branch");
+        let block = self.block(source_block);
+        let edges = self.cx.block(source_block).outgoing().to_vec();
+        for &edge in &edges {
+            let dest = self.cx.edge(edge).dest;
+            self.jump_target(source_block, dest)?;
+        }
+        let probabilities = self
+            .cx
+            .operation(branch)
+            .properties::<crate::mir::OperationProperties>()
+            .and_then(|p| p.successor_probabilities.clone());
+        let target = matchers::data_inputs(self.cx, branch)[0];
+        let mut matched = self.match_load_address_operand(target, &super::fold::Fold::default())?;
+        if let Some((load, _)) = &matched {
+            let edge_states: Vec<_> =
+                edges.iter().filter_map(|&e| self.cx.operand(self.cx.edge(e).operands()[0]).value).collect();
+            let blocked = self.cx.operation(*load).results().iter().any(|&r| {
+                self.cx.value(r).ty == Type::State
+                    && self.cx.value(r).uses().iter().any(|u| !edge_states.iter().any(|s| self.cx.value(*s).uses().contains(u)))
+            });
+            if blocked {
+                matched = None;
+            }
+        }
+        let builder = if let Some((load, address)) = matched {
+            let state = self.state_input(load);
+            let builder = MachineBuilder::new(JMP64m, block).state(Input::Later(state));
+            let builder = self.with_address(builder, "dst", &address, false)?;
+            let built_builder = builder;
+            let built = self.build_with_probabilities(built_builder, probabilities)?;
+            self.map_state(load, Selected::Value(built.state().expect("a jump's state")));
+            return Ok(Selected::Nothing);
+        } else {
+            MachineBuilder::new(JMP64r, block).reg("dst", Input::Later(target))
+        };
+        self.build_with_probabilities(builder, probabilities)?;
+        Ok(Selected::Nothing)
+    }
+
+    fn build_with_probabilities(
+        &mut self,
+        builder: MachineBuilder,
+        probabilities: Option<Vec<u32>>,
+    ) -> Result<crate::x86::builder::Built> {
+        let builder = match probabilities {
+            Some(p) => builder.probabilities(p),
+            None => builder,
+        };
+        self.build(builder)
     }
 
     pub(super) fn select_return(&mut self, ret: OperationId) -> Result<Selected> {

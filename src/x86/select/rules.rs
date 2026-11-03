@@ -100,6 +100,7 @@ impl Selector<'_> {
     fn select_state_operation(&mut self, instruction: OperationId, op: GenericOp) -> Result<Selected> {
         match op {
             GenericOp::Br => self.select_br(instruction),
+            GenericOp::IndirectBr => self.select_indirect_br(instruction),
             GenericOp::Return => self.select_return(instruction),
             GenericOp::Sdiv | GenericOp::Udiv | GenericOp::Srem | GenericOp::Urem => self.select_divrem_state(instruction),
             GenericOp::Alloca => self.select_alloca_state(instruction),
