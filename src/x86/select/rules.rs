@@ -35,6 +35,9 @@ impl Selector<'_> {
             GenericOp::Trunc => self.select_trunc(operation),
             GenericOp::Add => self.select_add(operation),
             GenericOp::Sub => self.select_sub(operation),
+            GenericOp::And => self.select_and(operation),
+            GenericOp::Or => self.select_or(operation),
+            GenericOp::Xor => self.select_xor(operation),
             _ => Err(format!("No x86 value rewrite for g.{}", op.spelling())),
         }
     }

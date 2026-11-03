@@ -21,6 +21,7 @@ use std::collections::{HashMap, VecDeque};
 
 mod address;
 mod arithmetic;
+mod bitwise;
 mod compare;
 mod constants;
 mod control;
