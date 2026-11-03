@@ -4750,6 +4750,26 @@ def _emit_deferred_spills(ctx: RegAllocContext, function: MIFunction) -> None:
         choices: list[tuple[float, int, list[tuple[Operation, Value]]]] = [
             (definition, 3, [(_after_definition(value), value)])
         ]
+        # A carried argument and its entering value have identical bits.
+        # When slot coalescing proved that they can share a home, filling it
+        # at the entering definition also serves every eviction of the
+        # argument. Follow enclosing carried arguments as well: a nested
+        # loop need not store an unchanged value on every outer iteration.
+        entering = value
+        while (carried := ctx.carried.get(entering)) is not None:
+            source = carried.value
+            if ctx.spill_leader.get(source, source) is not ctx.spill_leader.get(
+                value, value
+            ):
+                break
+            choices.append(
+                (
+                    _weight(ctx, value_block(source)),
+                    3,
+                    [(_after_definition(source), source)],
+                )
+            )
+            entering = source
         if available_points and len(points) == 1 and value not in ctx.displaced:
             choices.append(
                 (

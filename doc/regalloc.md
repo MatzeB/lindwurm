@@ -1164,7 +1164,12 @@ counts against the room but is never carried; the allocator sends it to
 memory for the loop as before.
 
 The argument shares the slot of what the entry edge passes it, since they
-hold the same bits. Slot coalescing pairs them first and ignores their
+hold the same bits. If allocation evicts the argument while that
+slot is still empty, deferred spill placement also considers the entering
+value's definition, following enclosing carried arguments when they share
+the same slot. A cheaper definition outside the loop fills the slot for all
+iterations. This does not change the chosen header register or move a
+non-invariant phi's changing value out of its loop. Slot coalescing pairs them first and ignores their
 interference, but checks everything else against both. Where that value is in
 memory at the end of the preheader, the argument starts out in memory too, so
 losing its register inside the loop needs a reload later but no store.
