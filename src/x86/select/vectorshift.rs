@@ -376,6 +376,85 @@ impl Selector<'_> {
         self.vector_binary(block, PACKUSWBrr, halves[0], halves[1])
     }
 
+    /// Reverse bits in each integer lane, with a byte-wise GFNI matrix or two PSHUFB nibble
+    /// lookups. Wider lanes also reverse their byte order. The same routine handles scalar values
+    /// carried in the low XMM bits.
+    pub(super) fn reverse_bits(&mut self, block: crate::ir::BlockId, source: ValueId, width: u32) -> Result<ValueId> {
+        use crate::x86::features::FeatureGFNI;
+        let mut source = source;
+        if width > 8 {
+            if self.policy.features.contains(FeatureSSSE3) {
+                let size = (width / 8) as usize;
+                let mut indices = [0u8; 16];
+                for (i, byte) in indices.iter_mut().enumerate() {
+                    *byte = (i / size * size + size - 1 - i % size) as u8;
+                }
+                let constant = self.bits128(u128::from_le_bytes(indices))?;
+                source = self.vector_binary(block, PSHUFBrr, source, constant)?;
+            } else {
+                // GFNI is independently selectable from SSSE3. Reverse bytes with SSE2 swaps of
+                // adjacent groups inside each lane.
+                for shift in [8u32, 16, 32] {
+                    if shift >= width {
+                        break;
+                    }
+                    let group = (1u128 << shift) - 1;
+                    let mask = (0..128).step_by(2 * shift as usize).fold(0u128, |bits, i| bits | group << i);
+                    let mask_value = self.bits128(mask)?;
+                    let lo = self.vector_binary(block, PANDrr, source, mask_value)?;
+                    let lo = self.vector_unary(block, PSLLQri, "src1", lo, Some(i128::from(shift)))?;
+                    let hi = self.vector_unary(block, PSRLQri, "src1", source, Some(i128::from(shift)))?;
+                    let mask_value = self.bits128(mask)?;
+                    let hi = self.vector_binary(block, PANDrr, hi, mask_value)?;
+                    source = self.vector_binary(block, PORrr, lo, hi)?;
+                }
+            }
+        }
+        if self.policy.features.contains(FeatureGFNI) {
+            let size = if self.ymm { 256 } else { 128 };
+            let unit = u64::from_le_bytes([1, 2, 4, 8, 16, 32, 64, 128]);
+            let low = u128::from(unit) | u128::from(unit) << 64;
+            let name = self.vector_pool_entry_public(low, low, size);
+            let mut opcode = GF2P8AFFINEQBrmi;
+            if self.ymm || self.policy.features.contains(crate::x86::features::FeatureAVX) {
+                opcode = VGF2P8AFFINEQBrmi;
+            }
+            let opcode = self.form(opcode)?;
+            let address = crate::x86::builder::Address::constant(crate::x86::operands::ConstantAddress {
+                offset: 0,
+                relocation: crate::x86::operands::Relocation::RipRel,
+                target: crate::x86::operands::AddressTarget::Symbol(name),
+            });
+            let input = self.vector_input(source);
+            let built = self.build(
+                MachineBuilder::new(opcode, block)
+                    .state(crate::x86::builder::Input::Empty)
+                    .reg("src1", input)
+                    .address("src2", address)
+                    .imm("src3", 0),
+            )?;
+            // The pool never changes, so placement may move the load (the arbitrary state, made
+            // after the instruction that reads it).
+            let arbitrary = self.arbitrary_state();
+            self.cx.set_operand(built.empty[0], Some(arbitrary));
+            return Ok(built.result("dst"));
+        }
+        let mask = self.splat_bytes(0x0F)?;
+        let lo = self.vector_binary(block, PANDrr, source, mask)?;
+        let hi = self.vector_unary(block, PSRLWri, "src1", source, Some(4))?;
+        let hi = self.vector_binary(block, PANDrr, hi, mask)?;
+        let table = [0u8, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15];
+        let low_table = self.bits128(u128::from_le_bytes(table))?;
+        let mut shifted = [0u8; 16];
+        for (i, byte) in shifted.iter_mut().enumerate() {
+            *byte = table[i] << 4;
+        }
+        let high_table = self.bits128(u128::from_le_bytes(shifted))?;
+        let lo = self.vector_binary(block, PSHUFBrr, high_table, lo)?;
+        let hi = self.vector_binary(block, PSHUFBrr, low_table, hi)?;
+        self.vector_binary(block, PORrr, lo, hi)
+    }
+
     fn splat_bytes(&mut self, byte: u8) -> Result<ValueId> {
         self.bits128(u128::from_le_bytes([byte; 16]))
     }

@@ -292,6 +292,7 @@ impl Selector<'_> {
                 self.funnel_shift(call, arguments[0], arguments[1], arguments[2], base == "fshl")?
             }
             "fmuladd" | "fma" if matches!(parts.get(2), Some(&"f32" | &"f64")) => self.scalar_fmuladd(call, &name)?,
+            "bitreverse" => self.select_bitreverse(call, &name)?,
             "sqrt" if matches!(parts.get(2), Some(&"f32" | &"f64")) => {
                 let opcode = if parts[2] == "f32" { SQRTSSr } else { SQRTSDr };
                 let source = matchers::call_arguments(self.cx, call)[0];
@@ -314,6 +315,58 @@ impl Selector<'_> {
         self.map_value(result, value);
         let state = self.builtin_state(call)?;
         Ok((state, Some(value)))
+    }
+
+    /// `bitreverse`: a GFNI byte matrix or SSSE3 nibble lookups, with BSWAP for wider scalars;
+    /// without those features swaps of nibbles, pairs and bits with masks, shifts and OR.
+    fn select_bitreverse(&mut self, call: OperationId, name: &str) -> Result<ValueId> {
+        use crate::x86::features::{FeatureGFNI, FeatureSSSE3};
+        let bits = self.call_bits(call, name)?;
+        let block = self.parent(call);
+        let source_value = matchers::call_arguments(self.cx, call)[0];
+        if self.policy.features.contains(FeatureGFNI) || self.policy.features.contains(FeatureSSSE3) {
+            // Move only the logical scalar bits; the rest of the XMM carrier does not contribute
+            // to any observed byte.
+            let source = if bits > 8 { self.byte_swap(call, source_value, bits)? } else { source_value };
+            let value = self.register_move(block, if bits == 64 { MOV64toPQIrr } else { MOVDI2PDIrr }, source)?;
+            let value = self.reverse_bits(block, value, 8)?;
+            return self.register_move(block, if bits == 64 { MOVPQIto64rr } else { MOVPDI2DIrr }, value);
+        }
+        let mut value = if bits == 8 {
+            self.select_value_now(source_value)?.ok_or("cannot select the source")?
+        } else {
+            self.select_builtin_bswap(call, name)?
+        };
+        let wide = bits == 64;
+        // Swap nibbles, then pairs of bits, then bits: ((v & m) << s) | ((v >> s) & m). The
+        // masks keep what the register holds above a narrow value out of it.
+        for (shift, pattern) in [(4i128, 0x0Fu8), (2, 0x33), (1, 0x55)] {
+            let mask = u64::from_le_bytes([pattern; 8]) & if bits >= 64 { u64::MAX } else { (1u64 << bits) - 1 };
+            let mask_value = if wide { Some(self.int_constant(&num_bigint::BigInt::from(mask), 64)?) } else { None };
+            let mut low = if let Some(mask_value) = mask_value {
+                self.combine(block, AND64rr, value, mask_value)?
+            } else {
+                self.binary_immediate(block, AND32ri, value, i128::from(mask))?
+            };
+            low = self.binary_immediate(block, if wide { SHL64ri } else { SHL32ri }, low, shift)?;
+            let mut high = self.binary_immediate(block, if wide { SHR64ri } else { SHR32ri }, value, shift)?;
+            high = if let Some(mask_value) = mask_value {
+                self.combine(block, AND64rr, high, mask_value)?
+            } else {
+                self.binary_immediate(block, AND32ri, high, i128::from(mask))?
+            };
+            value = self.combine(block, if wide { OR64rr } else { OR32rr }, low, high)?;
+        }
+        Ok(value)
+    }
+
+    fn select_builtin_bswap(&mut self, call: OperationId, name: &str) -> Result<ValueId> {
+        let bits = self.call_bits(call, name)?;
+        if bits == 8 {
+            return Err(format!("Invalid {name}"));
+        }
+        let source = matchers::call_arguments(self.cx, call)[0];
+        self.byte_swap(call, source, bits)
     }
 
     pub(super) fn select_builtin_value(&mut self, call: OperationId) -> Result<Selected> {

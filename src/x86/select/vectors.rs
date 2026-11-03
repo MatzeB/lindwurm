@@ -1104,7 +1104,7 @@ impl Selector<'_> {
         let integer = matches!(**element, LlvmType::Integer(_));
         let kind = name.strip_prefix("llvm.").unwrap_or(name);
         if integer && kind.starts_with("bitreverse.") {
-            return Err("vector bit reversal is not selected yet".into());
+            return Ok(Some(self.reverse_bits(block, arguments[0], width)?));
         }
         let first_part = kind.split('.').next().unwrap_or("");
         if integer && matches!(first_part, "ctpop" | "ctlz" | "cttz") {
@@ -2295,6 +2295,10 @@ impl Selector<'_> {
     }
 
     /// Intern `size` bits in the constant pool, aligned to their size; the symbol.
+    pub(super) fn vector_pool_entry_public(&mut self, low: u128, high: u128, size: u32) -> String {
+        self.vector_pool_entry(low, high, size)
+    }
+
     fn vector_pool_entry(&mut self, low: u128, high: u128, size: u32) -> String {
         let hex = if size == 256 { format!("{high:032x}{low:032x}") } else { format!("{low:032x}") };
         let base = format!("const.{}.v{size}.{hex}", self.source.name);
