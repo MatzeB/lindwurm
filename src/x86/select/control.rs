@@ -4,7 +4,7 @@ use crate::ir::{OperandOwner, OperationId};
 use crate::isel::rewrite::matchers;
 use crate::mir::{GenericOp, LlvmType, add_mi_operand};
 use crate::x86::builder::MachineBuilder;
-use crate::x86::instructions::{JCC_1, JMP_1, RET64};
+use crate::x86::instructions::{JCC_1, JMP_1, NEG8r, RET64};
 
 impl Selector<'_> {
     pub(super) fn select_br(&mut self, branch: OperationId) -> Result<Selected> {
@@ -55,8 +55,11 @@ impl Selector<'_> {
         if returned.len() != self.return_values.len() {
             return Err("returned values do not match the calling convention".into());
         }
+        let single = returned.len() == 1;
         for value in returned {
-            if self.is_selected(value) {
+            if single && let Some(byte) = self.returned_condition_byte(block, source_block, value)? {
+                self.cx.add_operand(OperandOwner::Edge(edge), Some(byte));
+            } else if self.is_selected(value) {
                 self.cx.add_operand(OperandOwner::Edge(edge), Some(value));
             } else {
                 let operand = self.cx.add_operand(OperandOwner::Edge(edge), None);
@@ -67,6 +70,52 @@ impl Selector<'_> {
         self.set_or_enqueue_block_end(state_operand, source_block)?;
         let _ = add_mi_operand;
         Ok(Selected::Nothing)
+    }
+
+    /// The `setcc` byte alone for a returned `i1` or `i8` that a comparison computes, zero-extended
+    /// or, negated, sign-extended: what the caller reads of such a result is AL. None for anything
+    /// else, which keeps its register value.
+    fn returned_condition_byte(
+        &mut self,
+        block: crate::ir::BlockId,
+        source_block: crate::ir::BlockId,
+        source_value: crate::ir::ValueId,
+    ) -> Result<Option<crate::ir::ValueId>> {
+        let exit = self.source.exit(self.cx).expect("an exit block");
+        let returned = self.cx.block(exit).arguments()[1];
+        if !matches!(matchers::value_type(self.cx, returned), LlvmType::Integer(1 | 8)) {
+            return Ok(None);
+        }
+        let mut condition = source_value;
+        let mut negate = false;
+        if matchers::matches(self.cx, source_value, &[GenericOp::Zext, GenericOp::Sext]) {
+            let LlvmType::Integer(bits) = matchers::value_type(self.cx, source_value) else { return Ok(None) };
+            if bits > 8 {
+                return Ok(None);
+            }
+            condition = matchers::input_value(self.cx, source_value, 0);
+            negate = matchers::matches(self.cx, source_value, &[GenericOp::Sext]);
+        }
+        if matchers::value_type(self.cx, condition) != LlvmType::Integer(1) {
+            return Ok(None);
+        }
+        if matchers::matches(self.cx, condition, &[GenericOp::Fcmp]) {
+            return Err("returning a floating-point comparison is not selected yet".into());
+        }
+        if !matchers::matches(self.cx, condition, &[GenericOp::Icmp]) {
+            return Ok(None);
+        }
+        // Read in the comparison's own block, its flags may fold a load, as the `setcc` of its
+        // value does.
+        let icmp = matchers::defining_op(self.cx, condition).expect("a comparison");
+        let local = self.cx.operation(icmp).block == Some(source_block);
+        let (ccode, flags) = self.icmp_flags(icmp, local)?;
+        let byte = self.setcc_byte(block, flags, ccode)?;
+        if !negate {
+            return Ok(Some(byte));
+        }
+        let negation = self.build(MachineBuilder::new(NEG8r, block).reg("src1", byte))?;
+        Ok(Some(negation.result("dst")))
     }
 
     /// The returns this slice does not select yet, by name: a tail call, a returned condition
@@ -80,14 +129,6 @@ impl Selector<'_> {
                 LlvmType::Integer(_) | LlvmType::Pointer { .. } | LlvmType::Float | LlvmType::Double
             ) {
                 return Err("returning this type is not selected yet".into());
-            }
-            if matchers::matches(
-                self.cx,
-                value,
-                &[GenericOp::Zext, GenericOp::Sext, GenericOp::Icmp, GenericOp::Fcmp],
-            ) {
-                // A returned `i1`/`i8` comes from the comparison's `setcc` byte.
-                return Err("returning a comparison result is not selected yet".into());
             }
         }
         Ok(())
