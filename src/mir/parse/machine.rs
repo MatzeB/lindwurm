@@ -187,7 +187,15 @@ impl Parser<'_> {
             return Ok(ConstantAddress::offset(self.i64()?));
         }
         let global = self.eat('@');
-        let name = self.name()?;
+        let mut name = self.name()?;
+        // The scanner takes `a+4` as one word; identifiers do not hold signs, so it is `a +4`.
+        let mut attached_offset = None;
+        if let Some(sign) = name.char_indices().skip(1).find(|&(_, c)| c == '+' || c == '-').map(|(i, _)| i)
+            && let Ok(offset) = name[sign..].parse::<i64>()
+        {
+            attached_offset = Some(offset);
+            name.truncate(sign);
+        }
         let mut target = AddressTarget::Symbol(name.clone());
         if !global && name == "jt" && self.eat('(') {
             target = AddressTarget::JumpTable(self.u64()? as usize);
@@ -210,7 +218,13 @@ impl Parser<'_> {
                 relocation = found;
             }
         }
-        let offset = if self.is_number() { self.i64()? } else { 0 };
+        let offset = if let Some(offset) = attached_offset {
+            offset
+        } else if self.is_number() {
+            self.i64()?
+        } else {
+            0
+        };
         Ok(ConstantAddress { offset, relocation, target })
     }
     fn operand_index(&mut self) -> Result<Option<i32>> {

@@ -40,6 +40,9 @@ pub struct X86Policy {
     /// Keep pointer sums that must be materialized from being folded into addresses (the
     /// `--no-isel-am-protect` option turns it off).
     pub isel_am_protect: bool,
+    /// A comparison against zero may use the flags of the instruction that computed its operand
+    /// (`--no-flag-reuse` turns it off).
+    pub reuse_flags: bool,
     /// Compare a 16-bit register with a 16-bit immediate as the 32-bit compare of both extended,
     /// which has no length-changing prefix; off with `minsize`.
     pub promote_imm16_compares: bool,
@@ -93,6 +96,10 @@ pub struct PolicyOverrides {
     pub stack_coloring: Option<bool>,
     /// `--no-x86-isel-am-protect`: Some(false) turns off address-mode protection in selection.
     pub isel_am_protect: Option<bool>,
+    /// `--no-flag-reuse`: Some(false) compares against zero with `test` always.
+    pub reuse_flags: Option<bool>,
+    /// `--demand-placement`: copies of computations on the alternative paths that demand them.
+    pub demand_placement: bool,
     /// `--no-carry-loop-invariants`: Some(false) turns off carrying loop invariants in the allocator.
     pub carry_loop_invariants: Option<bool>,
     /// `--enable-tlsdesc`: thread-local descriptors instead of `__tls_get_addr`.
@@ -126,6 +133,9 @@ impl PolicyOverrides {
         }
         if let Some(on) = self.isel_am_protect {
             policy.isel_am_protect = on;
+        }
+        if let Some(on) = self.reuse_flags {
+            policy.reuse_flags = on;
         }
         if let Some(on) = self.cmov_conversion {
             policy.cmov_conversion = on;
@@ -240,8 +250,10 @@ impl X86Policy {
         let (function_alignment, loop_alignment) = alignment_by_cpu(&tune_cpu).unwrap_or((16, 16));
         let (function_alignment, loop_alignment) =
             if optsize { (1, 1) } else { (function_alignment, loop_alignment) };
+        let features = subtarget_features(&target_cpu, &tune_cpu, &feature_string)?;
+        let features_fast_imm16 = features.contains(super::gen_tables::features::TuningFastImm16);
         Ok(Self {
-            features: subtarget_features(&target_cpu, &tune_cpu, &feature_string)?,
+            features,
             expand_memcmp: !minsize,
             tail_calls,
             optimize_for_size: optsize,
@@ -253,7 +265,8 @@ impl X86Policy {
             thread_pointer_segment: true,
             tls_descriptors: false,
             isel_am_protect: true,
-            promote_imm16_compares: !minsize,
+            reuse_flags: true,
+            promote_imm16_compares: !minsize && !features_fast_imm16,
             rtlib_use_got: false,
             cmov_conversion: true,
             early_tail_duplication: 3,

@@ -171,7 +171,8 @@ impl Selector<'_> {
             if user == store && number == Some(0) {
                 continue;
             }
-            if GenericOp::from_id(self.cx.opcode(user)) != Some(GenericOp::Icmp)
+            if !self.policy.reuse_flags
+                || GenericOp::from_id(self.cx.opcode(user)) != Some(GenericOp::Icmp)
                 || self.cx.operation(user).block != self.cx.operation(store).block
             {
                 return Ok(None);

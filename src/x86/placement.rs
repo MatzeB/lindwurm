@@ -9,7 +9,9 @@
 
 use crate::graph::block_frequency::{BlockFrequencyInfo, compute_block_frequencies};
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
+use crate::graph::demand_placement::{DemandPlacementIndex, PlacementBudget};
 use crate::graph::loops::compute_loopinfo;
+use crate::ir::ssa_construction::SSAConstruct;
 use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::isel::cse::block_rpo;
 use crate::mir::branch_probability::mir_branch_probabilities;
@@ -797,6 +799,100 @@ fn split_constant(
     Some(copies)
 }
 
+/// Validate and cost a complete plan before mutating any IR: copies of `operation` on the
+/// alternative paths that demand it, when they run less often than at `baseline`.
+#[allow(clippy::too_many_arguments)]
+fn place_demands(
+    cx: &mut Context,
+    operation: OperationId,
+    demands: &[BlockId],
+    baseline: BlockId,
+    tree: &DominatorTree<BlockId>,
+    frequencies: &BlockFrequencyInfo<BlockId>,
+    index: &DemandPlacementIndex<BlockId>,
+    budget: &mut PlacementBudget,
+) -> Option<Vec<OperationId>> {
+    let block = cx.operation(operation).block.expect("a block");
+    if budget.remaining == 0
+        || demands.contains(&baseline)
+        || index.in_cycle(block)
+        || cx.has_trait(operation, &Trait::Keep)
+        || cx.has_trait(operation, &Trait::Clobbers)
+        || cx.operation(operation).results().iter().any(|&r| {
+            !cx.value(r).uses().is_empty() && !matches!(cx.value(r).ty, Type::Class(_))
+        })
+    {
+        return None;
+    }
+    let plan = index.plan(demands.iter().copied(), budget)?;
+    if plan.sites.iter().any(|&site| !tree.dominates(block, site)) {
+        return None;
+    }
+    let old_cost = frequencies.frequency(baseline);
+    let new_cost: f64 = plan.sites.iter().map(|&s| frequencies.frequency(s)).sum();
+    // Strict benefit avoids duplicating work that already runs on every path, and a tolerance
+    // makes that decision insensitive to floating-point noise.
+    if new_cost >= old_cost * (1.0 - 1e-9) || new_cost.is_nan() {
+        return None;
+    }
+    let sites: HashSet<BlockId> = plan.sites.iter().copied().collect();
+    let region: HashSet<BlockId> = plan.covered.iter().copied().chain(sites.iter().copied()).collect();
+    // The index covers reachable edges only. Reject a region whose SSA reads could escape
+    // through an unreachable predecessor with no definition.
+    for &covered in &plan.covered {
+        if !sites.contains(&covered)
+            && cx.block(covered).incoming().iter().any(|&e| !region.contains(&cx.edge(e).source))
+        {
+            return None;
+        }
+    }
+    let results: Vec<ValueId> = cx.operation(operation).results().to_vec();
+    let uses: Vec<(ValueId, Vec<OperandId>)> = results
+        .iter()
+        .filter(|&&r| !cx.value(r).uses().is_empty())
+        .map(|&r| (r, cx.value(r).uses().to_vec()))
+        .collect();
+    if uses.iter().any(|(_, us)| us.iter().any(|&u| !region.contains(&use_block(cx, u)))) {
+        return None;
+    }
+    let work = region.iter().map(|&b| 1 + cx.block(b).incoming().len()).sum::<usize>() * uses.len()
+        + uses.iter().map(|(_, us)| us.len()).sum::<usize>()
+        + plan.sites.len() * (1 + cx.operation(operation).operands().len() + results.len());
+    if work > budget.remaining.min(budget.per_query) {
+        budget.remaining -= work.min(budget.remaining);
+        return None;
+    }
+    budget.remaining -= work;
+    let mut properties = Vec::new();
+    for _ in &plan.sites {
+        properties.push(clone_properties(cx, operation)?);
+    }
+    let mut construct = SSAConstruct::new();
+    let mut copies = Vec::new();
+    for (&site, properties) in plan.sites.iter().zip(properties) {
+        let clone = clone_operation(cx, operation, site, properties);
+        copies.push(clone);
+        for (variable, (result, _)) in uses.iter().enumerate() {
+            let number = results.iter().position(|r| r == result).expect("a result");
+            construct.write(site, variable, cx.operation(clone).results()[number]);
+        }
+    }
+    for &b in &region {
+        construct.seal_predecessors(cx, b);
+    }
+    for (variable, (result, result_uses)) in uses.iter().enumerate() {
+        let Type::Class(constraint) = cx.value(*result).ty.clone() else { unreachable!("a class result") };
+        let ty = Type::Class(crate::mir::ClassConstraint::new(constraint.class));
+        for &use_ in result_uses {
+            let at = use_block(cx, use_);
+            let value = construct.read(cx, at, variable, ty.clone());
+            cx.set_operand(use_, Some(value));
+        }
+    }
+    cx.invalidate_operation(operation);
+    Some(copies)
+}
+
 /// Move every operation down towards its uses, and out of loops. An operation nothing uses is
 /// removed.
 fn sink(
@@ -804,6 +900,8 @@ fn sink(
     tree: &DominatorTree<BlockId>,
     frequencies: &BlockFrequencyInfo<BlockId>,
     registers: &Registers,
+    demand_index: Option<&DemandPlacementIndex<BlockId>>,
+    budget: &mut PlacementBudget,
 ) {
     let mut visited: HashSet<OperationId> = HashSet::new();
     let mut split_budget = SPLIT_SEARCH_BUDGET;
@@ -854,6 +952,12 @@ fn sink(
                         continue;
                     }
                 }
+                if let Some(index) = demand_index
+                    && let Some(copies) = place_demands(cx, operation, &blocks, best, tree, frequencies, index, budget)
+                {
+                    visited.extend(copies);
+                    continue;
+                }
                 if best != early {
                     move_to(cx, operation, best);
                 }
@@ -889,7 +993,7 @@ fn is_sign_extension(cx: &Context, operation: OperationId) -> bool {
 }
 
 /// Put every operation that is free to move into the block that suits it.
-pub fn place_operations(cx: &mut Context, function: &MIFunction) {
+pub fn place_operations(cx: &mut Context, function: &MIFunction, demand_placement: bool) {
     let registers = [R_EFLAGS];
     let entry = function.entry(cx).expect("an entry block");
     let original: Vec<(BlockId, Vec<OperationId>)> =
@@ -911,7 +1015,8 @@ pub fn place_operations(cx: &mut Context, function: &MIFunction) {
         survivor_moved: false,
     };
     cse_function(cx, &mut policy, &tree, true);
-    sink(cx, &tree, &frequencies, &registers);
+    let index = demand_placement.then(|| DemandPlacementIndex::build(&loops, |b| cx.successors(b), None));
+    sink(cx, &tree, &frequencies, &registers, index.as_ref(), &mut PlacementBudget::default());
     for (block, operations) in original {
         restore_order(cx, block, &operations);
     }

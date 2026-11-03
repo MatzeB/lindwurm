@@ -1,0 +1,426 @@
+//! Combine exact byte-access idioms before scalar legalization (Python's `isel/byte_combine.py`).
+//!
+//! A target opts in with the largest profitable unaligned access. OR trees of zero-extended loads
+//! tiling the bytes of a value become a wide load, optionally BSwap and ZExt. A leaf may already
+//! be 2 or 4 bytes wide. Consecutive exclusive state chains storing slices of one integer become
+//! a wide store. Only native and reversed byte orders of 2/4/8 bytes are accepted. Loads must
+//! share an input state, or form an exclusive linear chain.
+use super::rewrite::{RewriteContext, matchers};
+use super::store_merging::base_offset;
+use crate::ir::{OperandOwner, OperationId, ValueId, ValueProducer};
+use crate::mir::generic::{Fields, GenericProps};
+use crate::mir::state::input_state;
+use crate::mir::{GenericOp, LlvmType};
+use num_bigint::BigInt;
+use num_traits::ToPrimitive;
+use std::collections::{HashMap, HashSet};
+
+type Cx<'a, 'b, X> = &'a mut RewriteContext<'b, X>;
+
+fn simple<X>(cx: &RewriteContext<'_, X>, access: OperationId) -> bool {
+    match matchers::generic(cx.context, access) {
+        GenericProps::Load(record) => !record.volatile && record.ordering.is_none(),
+        GenericProps::Store(record) => !record.volatile && record.ordering.is_none(),
+        _ => false,
+    }
+}
+
+fn align_of<X>(cx: &RewriteContext<'_, X>, access: OperationId) -> i64 {
+    let align = match matchers::generic(cx.context, access) {
+        GenericProps::Load(record) => record.align,
+        GenericProps::Store(record) => record.align,
+        _ => 0,
+    };
+    if align == 0 { 1 } else { align as i64 }
+}
+
+fn same_base<X>(cx: &RewriteContext<'_, X>, a: ValueId, b: ValueId) -> bool {
+    a == b
+        || matches!(
+            (matchers::global_symbol(cx.context, a), matchers::global_symbol(cx.context, b)),
+            (Some(x), Some(y)) if x == y
+        )
+}
+
+fn depends_on<X>(cx: &RewriteContext<'_, X>, mut values: Vec<ValueId>, operations: &HashSet<OperationId>) -> bool {
+    let mut seen = HashSet::new();
+    while let Some(value) = values.pop() {
+        if !seen.insert(value) {
+            continue;
+        }
+        if let ValueProducer::Operation(owner) = cx.context.value(value).owner {
+            if operations.contains(&owner) {
+                return true;
+            }
+            values.extend(cx.context.operation(owner).operands().iter().filter_map(|&o| cx.context.operand(o).value));
+        }
+    }
+    false
+}
+
+/// Offsets in least-to-most-significant byte order; whether they need a swap.
+fn byte_order<X>(cx: &RewriteContext<'_, X>, offsets: &[i128]) -> Option<bool> {
+    let start = *offsets.iter().min()?;
+    let expected: Vec<i128> = (start..start + offsets.len() as i128).collect();
+    let little = cx.layout.little_endian();
+    if offsets == expected.as_slice() {
+        return Some(!little);
+    }
+    if offsets.iter().eq(expected.iter().rev()) {
+        return Some(little);
+    }
+    None
+}
+
+fn load_width<X>(cx: &RewriteContext<'_, X>, load: OperationId) -> u32 {
+    match cx.value_type(cx.result(load)) {
+        LlvmType::Integer(bits) => bits / 8,
+        _ => unreachable!("a load of an integer"),
+    }
+}
+
+fn uses_of<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> usize {
+    cx.context.value(value).uses().len()
+}
+
+fn operand_n<X>(cx: &RewriteContext<'_, X>, op: OperationId, n: usize) -> ValueId {
+    matchers::operand_value(cx.context, cx.context.operation(op).operands()[n])
+}
+
+/// The loads in significance order and the pure nodes in deletion order; the loads exactly tile
+/// the low 2, 4 or 8 bytes of the result.
+fn load_tree<X>(cx: &RewriteContext<'_, X>, root: OperationId) -> Option<(Vec<OperationId>, Vec<OperationId>)> {
+    let root_result = cx.result(root);
+    let LlvmType::Integer(width @ (16 | 32 | 64)) = cx.value_type(root_result) else { return None };
+    let block = cx.block_of(root);
+    let mut pending = vec![root_result];
+    let mut nodes = Vec::new();
+    let mut leaves: HashMap<u32, OperationId> = HashMap::new();
+    while let Some(mut value) = pending.pop() {
+        let mut op = matchers::defining_op(cx.context, value)?;
+        if cx.block_of(op) != block {
+            return None;
+        }
+        if value != root_result && uses_of(cx, value) != 1 {
+            return None;
+        }
+        if cx.context.opcode(op) == GenericOp::Or.id() {
+            nodes.push(op);
+            pending.extend(matchers::data_inputs(cx.context, op));
+            if nodes.len() > 24 {
+                return None;
+            }
+            continue;
+        }
+        let mut shift = 0u32;
+        if cx.context.opcode(op) == GenericOp::Shl.id() {
+            let amount = matchers::int_constant(cx.context, operand_n(cx, op, 1)).and_then(BigInt::to_i64)?;
+            if amount < 0 || amount >= i64::from(width) || amount % 8 != 0 {
+                return None;
+            }
+            shift = (amount / 8) as u32;
+            nodes.push(op);
+            value = operand_n(cx, op, 0);
+            op = matchers::defining_op(cx.context, value)?;
+            if uses_of(cx, value) != 1 {
+                return None;
+            }
+        }
+        if cx.context.opcode(op) != GenericOp::Zext.id() || cx.block_of(op) != block {
+            return None;
+        }
+        nodes.push(op);
+        let part = operand_n(cx, op, 0);
+        let LlvmType::Integer(part_bits @ (8 | 16 | 32)) = cx.value_type(part) else { return None };
+        if !matchers::matches(cx.context, part, &[GenericOp::Load])
+            || uses_of(cx, part) != 1
+            || shift * 8 + part_bits > width
+            || leaves.contains_key(&shift)
+        {
+            return None;
+        }
+        let load = matchers::defining_op(cx.context, part)?;
+        if cx.block_of(load) != block || !simple(cx, load) {
+            return None;
+        }
+        leaves.insert(shift, load);
+    }
+    let mut count = 0;
+    let mut loads = Vec::new();
+    let mut shifts: Vec<u32> = leaves.keys().copied().collect();
+    shifts.sort_unstable();
+    for shift in shifts {
+        if shift != count {
+            return None;
+        }
+        loads.push(leaves[&shift]);
+        count += load_width(cx, leaves[&shift]);
+    }
+    matches!(count, 2 | 4 | 8).then_some((loads, nodes))
+}
+
+fn load_state<X>(cx: &RewriteContext<'_, X>, loads: &[OperationId]) -> Option<ValueId> {
+    let mut states: Vec<ValueId> = Vec::new();
+    for &load in loads {
+        let state = input_state(cx.context, load);
+        if !states.contains(&state) {
+            states.push(state);
+        }
+    }
+    if states.len() == 1 {
+        return Some(states[0]);
+    }
+    // With parallel reads disabled, accept only a closed, linear read chain.
+    let outputs: Vec<ValueId> = loads.iter().map(|&l| *cx.context.operation(l).results().last().expect("a state")).collect();
+    let external: Vec<ValueId> = states.iter().copied().filter(|s| !outputs.contains(s)).collect();
+    if external.len() != 1 {
+        return None;
+    }
+    for state in states.iter().filter(|s| outputs.contains(s)) {
+        let uses = cx.context.value(*state).uses();
+        if uses.len() != 1 {
+            return None;
+        }
+        match cx.context.operand(uses[0]).owner {
+            OperandOwner::Operation(owner) if loads.contains(&owner) => {}
+            _ => return None,
+        }
+    }
+    Some(external[0])
+}
+
+/// A new operation in front of `anchor`; unlike the rewrite rules' `emit` its result takes no name.
+fn make<X>(cx: Cx<'_, '_, X>, anchor: OperationId, op: GenericOp, operands: &[ValueId], ty: &LlvmType) -> ValueId {
+    let operation = cx
+        .build(op)
+        .before(anchor)
+        .fresh()
+        .ty(ty)
+        .operands(operands.iter().copied())
+        .emit()
+        .expect("a well-formed operation");
+    cx.result(operation)
+}
+
+fn offset_of(offset: &BigInt) -> Option<i128> {
+    offset.to_i128()
+}
+
+fn combine_load<X>(cx: Cx<'_, '_, X>, root: OperationId, max_bytes: u32) -> bool {
+    let Some((loads, nodes)) = load_tree(cx, root) else { return false };
+    let count: u32 = loads.iter().map(|&l| load_width(cx, l)).sum();
+    if count > max_bytes {
+        return false;
+    }
+    let addresses: Vec<(ValueId, BigInt)> = loads
+        .iter()
+        .map(|&l| {
+            let pointer = matchers::data_inputs(cx.context, l)[0];
+            base_offset(cx, pointer)
+        })
+        .collect();
+    if !addresses.iter().all(|(base, _)| same_base(cx, addresses[0].0, *base)) {
+        return false;
+    }
+    let little = cx.layout.little_endian();
+    let mut offsets = Vec::new();
+    let mut starts = Vec::new();
+    for (&load, (_, offset)) in loads.iter().zip(&addresses) {
+        let Some(offset) = offset_of(offset) else { return false };
+        starts.push(offset);
+        let width = i128::from(load_width(cx, load));
+        if little {
+            offsets.extend((0..width).map(|byte| offset + byte));
+        } else {
+            offsets.extend((0..width).rev().map(|byte| offset + byte));
+        }
+    }
+    let Some(swapped) = byte_order(cx, &offsets) else { return false };
+    let Some(state) = load_state(cx, &loads) else { return false };
+    let lowest = *offsets.iter().min().expect("offsets");
+    let Some(index) = starts.iter().position(|&s| s == lowest) else { return false };
+    let first = loads[index];
+    let pointer = matchers::data_inputs(cx.context, first)[0];
+    let load_set: HashSet<OperationId> = loads.iter().copied().collect();
+    if depends_on(cx, vec![pointer, state], &load_set) {
+        return false;
+    }
+    let ty = LlvmType::Integer(8 * count);
+    let align = align_of(cx, first);
+    let wide = cx
+        .build(GenericOp::Load)
+        .before(root)
+        .fresh()
+        .ty(&ty)
+        .operand(pointer)
+        .state(state)
+        .fields(Fields::new().align(align))
+        .emit()
+        .expect("a well-formed load");
+    let output = cx.context.operation(wide).results()[1];
+    let mut value = cx.result(wide);
+    if swapped {
+        value = make(cx, root, GenericOp::Bswap, &[value], &ty);
+    }
+    let result_type = cx.value_type(cx.result(root));
+    if result_type != ty {
+        value = make(cx, root, GenericOp::Zext, &[value], &result_type);
+    }
+    let old = cx.result(root);
+    cx.context.replace_uses_with(old, Some(value));
+    for node in nodes {
+        cx.context.invalidate_operation(node);
+    }
+    // Disconnect all internal edges before erasing the serial case's loads.
+    for &old in &loads {
+        let state = *cx.context.operation(old).results().last().expect("a state");
+        cx.context.replace_uses_with(state, Some(output));
+    }
+    for &old in &loads {
+        for operand in cx.context.operation(old).operands().to_vec() {
+            cx.context.set_operand(operand, None);
+        }
+    }
+    for &old in &loads {
+        cx.context.invalidate_operation(old);
+    }
+    true
+}
+
+fn store_slice<X>(cx: &RewriteContext<'_, X>, store: OperationId) -> Option<(ValueId, u32)> {
+    if !simple(cx, store) {
+        return None;
+    }
+    let mut value = matchers::data_inputs(cx.context, store)[0];
+    if cx.value_type(value) != LlvmType::Integer(8) || !matchers::matches(cx.context, value, &[GenericOp::Trunc]) {
+        return None;
+    }
+    value = matchers::input_value(cx.context, value, 0);
+    let mut shift = 0;
+    if matchers::matches(cx.context, value, &[GenericOp::Lshr, GenericOp::Ashr]) {
+        let amount = matchers::int_constant(cx.context, matchers::input_value(cx.context, value, 1)).and_then(BigInt::to_i64)?;
+        let LlvmType::Integer(bits) = cx.value_type(value) else { return None };
+        if amount < 0 || amount % 8 != 0 || amount > i64::from(bits) - 8 {
+            return None;
+        }
+        shift = (amount / 8) as u32;
+        value = matchers::input_value(cx.context, value, 0);
+    }
+    Some((value, shift))
+}
+
+fn merge_stores<X>(cx: Cx<'_, '_, X>, stores: &[OperationId]) -> bool {
+    let count = stores.len() as u32;
+    let mut parts = Vec::new();
+    for &store in stores {
+        let Some(part) = store_slice(cx, store) else { return false };
+        parts.push(part);
+    }
+    let mut source = parts[0].0;
+    if parts.iter().any(|&(value, _)| value != source) {
+        return false;
+    }
+    let mut shifts: Vec<u32> = parts.iter().map(|&(_, s)| s).collect();
+    shifts.sort_unstable();
+    if shifts != (0..count).collect::<Vec<_>>() {
+        return false;
+    }
+    let addresses: Vec<(ValueId, BigInt)> = stores
+        .iter()
+        .map(|&s| {
+            let pointer = matchers::data_inputs(cx.context, s)[1];
+            base_offset(cx, pointer)
+        })
+        .collect();
+    if !addresses.iter().all(|(base, _)| same_base(cx, addresses[0].0, *base)) {
+        return false;
+    }
+    let mut ordered: Vec<(u32, i128)> = Vec::new();
+    for ((_, offset), &(_, shift)) in addresses.iter().zip(&parts) {
+        let Some(offset) = offset_of(offset) else { return false };
+        ordered.push((shift, offset));
+    }
+    ordered.sort_by_key(|&(shift, _)| shift);
+    let offsets: Vec<i128> = ordered.iter().map(|&(_, o)| o).collect();
+    let Some(swapped) = byte_order(cx, &offsets) else { return false };
+    let mut first = 0;
+    for (index, (_, offset)) in addresses.iter().enumerate() {
+        if offset < &addresses[first].1 {
+            first = index;
+        }
+    }
+    let first = stores[first];
+    let pointer = matchers::data_inputs(cx.context, first)[1];
+    let state = input_state(cx.context, *stores.last().expect("stores"));
+    let store_set: HashSet<OperationId> = stores.iter().copied().collect();
+    if depends_on(cx, vec![pointer, source, state], &store_set) {
+        return false;
+    }
+    let anchor = stores[0];
+    let ty = LlvmType::Integer(8 * count);
+    if cx.value_type(source) != ty {
+        source = make(cx, anchor, GenericOp::Trunc, &[source], &ty);
+    }
+    if swapped {
+        source = make(cx, anchor, GenericOp::Bswap, &[source], &ty);
+    }
+    let align = align_of(cx, first);
+    let merged = cx
+        .build(GenericOp::Store)
+        .before(anchor)
+        .fresh()
+        .ty(&LlvmType::Void)
+        .operand(source)
+        .operand(pointer)
+        .state(state)
+        .fields(Fields::new().align(align))
+        .emit()
+        .expect("a store");
+    let output = cx.context.operation(merged).results()[0];
+    let old = cx.context.operation(anchor).results()[0];
+    cx.context.replace_uses_with(old, Some(output));
+    for &store in stores {
+        cx.context.invalidate_operation(store);
+    }
+    true
+}
+
+/// Combine exact byte groups; the target limit also authorizes unaligned accesses.
+pub fn combine_byte_accesses<X>(cx: Cx<'_, '_, X>, max_bytes: u32) -> bool {
+    if max_bytes < 2 {
+        return false;
+    }
+    let mut changed = false;
+    for block in cx.blocks() {
+        // Visit outer roots first so a 64-bit composition is not split in half.
+        for op in cx.context.block(block).operations().to_vec().into_iter().rev() {
+            if !cx.context.is_live(op) {
+                continue;
+            }
+            if cx.context.opcode(op) == GenericOp::Or.id() {
+                changed |= combine_load(cx, op, max_bytes);
+            } else if cx.context.opcode(op) == GenericOp::Store.id() {
+                let mut stores = vec![op];
+                let mut state = input_state(cx.context, op);
+                while stores.len() < max_bytes.min(8) as usize {
+                    let ValueProducer::Operation(store) = cx.context.value(state).owner else { break };
+                    if cx.context.opcode(store) != GenericOp::Store.id() || uses_of(cx, state) != 1 {
+                        break;
+                    }
+                    if cx.block_of(store) != block {
+                        break;
+                    }
+                    stores.push(store);
+                    state = input_state(cx.context, store);
+                }
+                for count in [8, 4, 2] {
+                    if count <= stores.len() && merge_stores(cx, &stores[..count]) {
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    changed
+}

@@ -30,6 +30,7 @@ pub mod state;
 pub mod permuted_reductions;
 pub mod shuffle_chains;
 pub mod store_merging;
+pub mod byte_combine;
 pub mod switch;
 pub mod tail_returns;
 pub mod unread_loads;

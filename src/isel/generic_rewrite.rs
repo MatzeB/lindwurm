@@ -1308,7 +1308,6 @@ fn narrow_shifted_load(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         .fields(Fields::new().align(align))
         .emit()
         .expect("a well-formed load");
-    cx.extra.made.insert(narrow);
     let old_state = cx.context.operation(load).results()[1];
     let new_state = cx.context.operation(narrow).results()[1];
     cx.context.replace_uses_with(old_state, Some(new_state));

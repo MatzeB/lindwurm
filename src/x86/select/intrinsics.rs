@@ -226,6 +226,43 @@ impl Selector<'_> {
         Ok(self.build(MachineBuilder::new(opcode, block).reg("src", input))?.result("dst"))
     }
 
+    /// A store of a byte swap used only by it is a MOVBE store where the target has MOVBE.
+    pub(super) fn select_bswap_store(&mut self, store: OperationId) -> Result<Option<Selected>> {
+        use crate::mir::generic::GenericProps;
+        if !self.policy.features.contains(FeatureMOVBE) {
+            return Ok(None);
+        }
+        let GenericProps::Store(props) = matchers::generic(self.cx, store).clone() else { return Ok(None) };
+        if props.volatile || props.ordering.is_some() {
+            return Ok(None);
+        }
+        let operands = self.cx.operation(store).operands().to_vec();
+        let value = matchers::operand_value(self.cx, operands[0]);
+        let pointer = matchers::operand_value(self.cx, operands[1]);
+        if !matchers::matches(self.cx, value, &[GenericOp::Bswap]) || self.cx.value(value).uses().len() != 1 {
+            return Ok(None);
+        }
+        let bits = self.gpr_bits(value)?;
+        let memory_bits = props.memory_bits.filter(|&b| b != 0).unwrap_or(bits as i64);
+        if !matches!(bits, 16 | 32 | 64) || memory_bits != bits as i64 {
+            return Ok(None);
+        }
+        let opcode = match bits {
+            16 => MOVBE16mr,
+            32 => MOVBE32mr,
+            _ => MOVBE64mr,
+        };
+        let block = self.parent(store);
+        let state = self.state_input(store);
+        let swapped = matchers::input_value(self.cx, value, 0);
+        let input = self.input_of(swapped);
+        let found = self.match_address(pointer, 64, false, false)?;
+        let builder = MachineBuilder::new(opcode, block).state(Input::Later(state)).reg("src1", input);
+        let builder = self.with_address(builder, "dst", &found, false)?;
+        let built = self.build(builder)?;
+        Ok(Some(Selected::Value(built.state().expect("a store's state"))))
+    }
+
     /// The generic byte swap.
     pub(super) fn select_bswap(&mut self, operation: OperationId) -> Result<Selected> {
         let result = matchers::result_value(self.cx, operation);
@@ -270,6 +307,19 @@ impl Selector<'_> {
             }
             if name.starts_with("llvm.masked.store.") {
                 return self.select_masked_memory(call, &name);
+            }
+            if name == "llvm.trap" {
+                let block = self.cx.operation(call).block.expect("a placed call");
+                let terminator = self.cx.block(block).terminator();
+                let consumed = terminator.is_some_and(|t| {
+                    GenericOp::from_id(self.cx.opcode(t)) == Some(GenericOp::Unreachable)
+                        && crate::mir::state::optional_input_state(self.cx, t)
+                            == self.cx.operation(call).results().last().copied()
+                });
+                if !consumed {
+                    return Err("llvm.trap requires unreachable consuming its state".into());
+                }
+                return Ok((self.builtin_state(call)?, None));
             }
             if name == "llvm.set.rounding" {
                 return self.select_rounding(call, &name);
@@ -391,6 +441,7 @@ impl Selector<'_> {
                 let immediate = rounding_immediate(base).expect("a rounding immediate");
                 self.build(MachineBuilder::new(opcode, block).reg("src1", input).imm("src2", immediate))?.result("dst")
             }
+            _ if name.starts_with("llvm.invariant.start.") => self.undef_value(CLS_GR64),
             _ => return Err(format!("intrinsic {name} is not selected yet")),
         };
         self.map_value(result, value);

@@ -366,7 +366,7 @@ pub fn print_function_with_notes(context: &Context, function: &MIFunction, notes
     if let Some(pool) = &function.constant_pool {
         out.push_str("  constant_pool {\n");
         for line in pool.lines() {
-            writeln!(out, "    {}", line.trim_start()).unwrap();
+            writeln!(out, "    {}", canonical_pool_line(line.trim_start())).unwrap();
         }
         out.push_str("  }\n");
     }
@@ -843,4 +843,21 @@ impl FilePrinter {
         out.push_str(&print_function_with_notes(&module.context, function, notes));
         out
     }
+}
+
+/// A constant pool line with its scalar floating literal in LLVM's canonical spelling, as the
+/// reader prints a parsed constant.
+fn canonical_pool_line(line: &str) -> String {
+    use crate::llvm_text::floating::{format_floating_bits, parse_value_literal};
+    for (keyword, ty) in [(" constant float ", crate::llvm_ir::Type::Float), (" constant double ", crate::llvm_ir::Type::Double)] {
+        if let Some(at) = line.find(keyword) {
+            let start = at + keyword.len();
+            let end = line[start..].find([',', ' ']).map_or(line.len(), |n| start + n);
+            let canonical = parse_value_literal(&ty, &line[start..end]).and_then(|bits| format_floating_bits(&ty, bits));
+            if let Some(canonical) = canonical {
+                return format!("{}{}{}", &line[..start], canonical, &line[end..]);
+            }
+        }
+    }
+    line.to_string()
 }

@@ -1104,9 +1104,19 @@ fn rule_split_struct_select() -> RewriteRule<GenericExtra> {
 /// the module's block if the variable is in this module (`dso_local`); an executable can have the
 /// offset of its own variables as a constant and that of the others from the GOT. A model the IR
 /// asks for wins where it is more specific. The models are ranked as LLVM numbers them.
-fn tls_model(cx: &RewriteContext<'_, GenericExtra>, variable: &str, shared_library: bool) -> u8 {
+fn tls_model(cx: &RewriteContext<'_, GenericExtra>, thread_local: crate::ir::ValueId, variable: &str, shared_library: bool) -> u8 {
     use crate::llvm_ir::ThreadLocalMode;
-    let (mut local, mut declared) = (false, 1u8);
+    let mut declared = 1u8;
+    // A variable the module's data does not define has the attributes of the operation itself.
+    let mut local = matchers::global_declares_dso_local(cx.context, thread_local);
+    if let Some(DataValue::Enum(name)) = matchers::source(cx.context, thread_local).and_then(|s| s.attributes.get("tls")) {
+        declared = match name.rsplit('.').next() {
+            Some("local_dynamic") => 2,
+            Some("initial_exec") => 3,
+            Some("local_exec") => 4,
+            _ => 1,
+        };
+    }
     if let Some(data) = cx.data.as_ref()
         && let Some(value) = data.named_global(variable.as_bytes())
         && let Ok(crate::llvm_ir::ValueKind::Global(id)) = data.value(value).map(|v| v.kind.clone())
@@ -1195,7 +1205,7 @@ fn lower_thread_local(
             x86(cx, X86Op::TlvAddress, &ty, vec![("symbol", symbol())], vec![])
         }
         crate::x86::policy::ObjectFormat::Elf => {
-            let model = tls_model(cx, &variable, policy.shared_library);
+            let model = tls_model(cx, value, &variable, policy.shared_library);
             if model == 1 {
                 if policy.tls_descriptors {
                     // The descriptor call returns the offset from the thread pointer.
@@ -1533,6 +1543,7 @@ pub fn lower_x86_mir(module: &mut Module, function: usize) -> Result<bool, Strin
     changed |= apply_rewrites(&x86_rewrites(&policy), &mut cx, true)?;
     changed |= crate::isel::address_arguments::factor_address_arguments(&mut cx);
     changed |= crate::isel::block_arguments::scale_vector_inductions(&mut cx);
+    changed |= crate::isel::byte_combine::combine_byte_accesses(&mut cx, 8);
     changed |= crate::isel::store_merging::merge_constant_stores(&mut cx, 8);
     Ok(changed)
 }

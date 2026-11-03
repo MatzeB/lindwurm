@@ -56,6 +56,25 @@ pub fn global_symbol(context: &Context, value: ValueId) -> Option<&str> {
     }
 }
 
+/// Whether the symbol attributes a `Global` carries itself (as when the module's data does not
+/// define the symbol) make it `dso_local`: stated, or implied by local linkage or a visibility
+/// other than default (not for `extern_weak`).
+pub fn global_declares_dso_local(context: &Context, value: ValueId) -> bool {
+    let Some(source) = source(context, value) else { return false };
+    if matches!(source.attributes.get("dso_local"), Some(DataValue::Bool(true))) {
+        return true;
+    }
+    let name = |key: &str| match source.attributes.get(key) {
+        Some(DataValue::Enum(text)) | Some(DataValue::String(text)) => {
+            Some(text.rsplit('.').next().unwrap_or(text).to_string())
+        }
+        _ => None,
+    };
+    let linkage = name("linkage");
+    matches!(linkage.as_deref(), Some("internal" | "private"))
+        || (name("visibility").is_some_and(|v| v != "default") && linkage.as_deref() != Some("extern_weak"))
+}
+
 /// The symbol of the variable whose address a `ThreadLocal` definition is.
 pub fn thread_local_variable(context: &Context, value: ValueId) -> Option<&str> {
     if !matches(context, value, &[GenericOp::ThreadLocal]) {

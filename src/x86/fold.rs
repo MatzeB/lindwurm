@@ -178,6 +178,17 @@ fn fold_operand(
     }
     for (old, new) in old_results.into_iter().zip(new_results) {
         cx.replace_uses_with(old, Some(new));
+        // The result is the same value in the memory form, so it keeps its name.
+        let (name, numbered) = (cx.value(old).name.clone(), cx.value(old).numbered);
+        if let Some(name) = name
+            && cx.value(new).name.is_none()
+        {
+            if numbered {
+                cx.set_numbered_value_name(new, name);
+            } else {
+                cx.set_value_name(new, name);
+            }
+        }
     }
     cx.invalidate_operation(operation);
     Some(built.op)

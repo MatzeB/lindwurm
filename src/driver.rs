@@ -206,6 +206,9 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                 selection.policy.tail_duplication = Some(limit);
             }
             "--no-x86-isel-am-protect" => selection.policy.isel_am_protect = Some(false),
+            "--demand-placement" => selection.policy.demand_placement = true,
+            "--no-demand-placement" => selection.policy.demand_placement = false,
+            "--no-flag-reuse" => selection.policy.reuse_flags = Some(false),
             "--no-carry-loop-invariants" => selection.policy.carry_loop_invariants = Some(false),
             "--stack-coloring" => selection.policy.stack_coloring = Some(true),
             "--no-stack-coloring" => selection.policy.stack_coloring = Some(false),
@@ -637,7 +640,7 @@ fn run_stage(
         }
         "x86.passes.x86_place_operations" => {
             let mir::Module { context, functions, .. } = module;
-            crate::x86::placement::place_operations(context, &functions[function]);
+            crate::x86::placement::place_operations(context, &functions[function], overrides.demand_placement);
             crate::x86::fold::fold_constant_loads(context, &functions[function]);
             crate::x86::fold::fold_compared_loads(context, &functions[function]);
         }

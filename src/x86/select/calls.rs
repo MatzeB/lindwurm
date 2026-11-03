@@ -31,17 +31,17 @@ impl Selector<'_> {
 
     /// Whether the symbol is defined here, or otherwise local to the module (Python's
     /// `LLVMGlobalValue.dso_local`).
-    fn symbol_dso_local(&self, name: &str) -> bool {
+    fn symbol_dso_local(&self, target: ValueId, name: &str) -> bool {
         super::address::defined_in_pool(self.source.constant_pool.as_deref(), name)
-            || self
-                .data
-                .and_then(|data| data.named_global(name.as_bytes()).and_then(|g| data.global_value_is_dso_local(g).ok()))
-                .unwrap_or(false)
+            || match self.data.and_then(|data| data.named_global(name.as_bytes()).map(|g| (data, g))) {
+                Some((data, global)) => data.global_value_is_dso_local(global).unwrap_or(false),
+                None => matchers::global_declares_dso_local(self.cx, target),
+            }
     }
 
     /// Whether an ELF call to a preemptible function marked `nonlazybind` goes through the GOT.
-    fn call_uses_got(&self, call: OperationId, name: &str) -> bool {
-        if self.symbol_dso_local(name) || self.policy.object_format != ObjectFormat::Elf {
+    fn call_uses_got(&self, call: OperationId, target: ValueId, name: &str) -> bool {
+        if self.symbol_dso_local(target, name) || self.policy.object_format != ObjectFormat::Elf {
             return false;
         }
         if self.policy.rtlib_use_got && matchers::call_record(self.cx, call).is_some_and(|c| c.runtime_call) {
@@ -319,7 +319,7 @@ impl Selector<'_> {
         }
         let mut builder;
         if let Some(name) = global.as_deref() {
-            if self.call_uses_got(call, name) {
+            if self.call_uses_got(call, target, name) {
                 let address = ConstantAddress {
                     offset: 0,
                     relocation: Relocation::GotPcRel,
@@ -332,7 +332,7 @@ impl Selector<'_> {
                 };
                 builder = builder.state(self.input_of(state_input)).address("dst", Address::constant(address));
             } else {
-                let relocation = if self.symbol_dso_local(name) { Relocation::RipRel } else { Relocation::Plt };
+                let relocation = if self.symbol_dso_local(target, name) { Relocation::RipRel } else { Relocation::Plt };
                 let address = ConstantAddress { offset: 0, relocation, target: AddressTarget::Symbol(name.to_string()) };
                 builder = if tail {
                     MachineBuilder::new(TAILJMPd64, block).symbol("dst", address)

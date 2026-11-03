@@ -323,10 +323,10 @@ impl Selector<'_> {
         let result = matchers::result_value(self.cx, operation);
         let name = matchers::global_symbol(self.cx, result).ok_or("a global without its symbol")?.to_string();
         let dso_local = super::address::defined_in_pool(self.source.constant_pool.as_deref(), &name)
-            || self
-            .data
-            .and_then(|data| data.named_global(name.as_bytes()).and_then(|g| data.global_value_is_dso_local(g).ok()))
-            .unwrap_or(false);
+            || match self.data.and_then(|data| data.named_global(name.as_bytes()).map(|g| (data, g))) {
+                Some((data, global)) => data.global_value_is_dso_local(global).unwrap_or(false),
+                None => matchers::global_declares_dso_local(self.cx, result),
+            };
         let entry = self.entry;
         if !dso_local {
             // The load takes the arbitrary state: the entry never changes after the dynamic
@@ -484,6 +484,9 @@ impl Selector<'_> {
     /// Select a store; the state it makes. Plain integer, pointer and floating-point stores of a
     /// register or an immediate.
     pub(super) fn select_store(&mut self, store: OperationId) -> Result<Selected> {
+        if let Some(swapped) = self.select_bswap_store(store)? {
+            return Ok(swapped);
+        }
         if let Some(exchange) = self.select_seq_cst_store(store)? {
             return Ok(exchange);
         }

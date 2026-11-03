@@ -633,7 +633,8 @@ impl Selector<'_> {
                 && !self.value_map.contains_key(&lhs);
             if lhs_and && ZERO_SIGN.contains(&ccode) {
                 let and = matchers::defining_op(self.cx, lhs).expect("an and");
-                if self.bmi_and_idiom(and, bits)
+                if self.policy.reuse_flags
+                    && self.bmi_and_idiom(and, bits)
                     && let Some(flags) = self.reuse_flags(lhs, bits, ccode, false)?
                 {
                     // ANDN, BLSR or BLSI sets ZF and SF as the TEST of the AND's operands would,
@@ -666,7 +667,8 @@ impl Selector<'_> {
                 let operands = self.match_flag_operands(first, second, bits, fold_loads, true)?;
                 return Ok((ccode, self.emit_flag_operation(block, true, bits, operands)?));
             }
-            if (bits == 32 || bits == 64)
+            if self.policy.reuse_flags
+                && (bits == 32 || bits == 64)
                 && matchers::matches(
                     self.cx,
                     lhs,
@@ -690,7 +692,8 @@ impl Selector<'_> {
         {
             return Ok((ccode, flags));
         }
-        if (bits == 32 || bits == 64)
+        if self.policy.reuse_flags
+            && (bits == 32 || bits == 64)
             && let Some(carried) = self.add_carry_flags(lhs, rhs, ccode, bits)?
         {
             return Ok(carried);

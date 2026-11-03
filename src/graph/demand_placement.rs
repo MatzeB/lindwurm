@@ -48,6 +48,11 @@ fn push_unique<N: Eq + Copy>(items: &mut Vec<N>, n: N) {
     }
 }
 impl<N: Copy + Eq + Hash> DemandPlacementIndex<N> {
+    /// Whether `n` lies in a loop (or is not covered by the index).
+    pub fn in_cycle(&self, n: N) -> bool {
+        self.component.get(&n).is_none_or(|c| self.cyclic.contains(c))
+    }
+
     /// With a scope, covers one iteration: back edges to its header and exits are omitted.
     /// The scope must have no other entry.
     pub fn build(

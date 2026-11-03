@@ -504,9 +504,11 @@ impl AddressEnv<'_> {
         if defined_in_pool(self.pool, name) {
             return Some(name.to_string());
         }
-        let data = self.data?;
-        let global = data.named_global(name.as_bytes())?;
-        data.global_value_is_dso_local(global).ok()?.then(|| name.to_string())
+        let local = match self.data.and_then(|data| data.named_global(name.as_bytes()).map(|g| (data, g))) {
+            Some((data, global)) => data.global_value_is_dso_local(global).ok()?,
+            None => matchers::global_declares_dso_local(self.cx, base),
+        };
+        local.then(|| name.to_string())
     }
 
     fn encode_terms(

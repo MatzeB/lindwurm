@@ -669,16 +669,22 @@ fn parse_attribute(
                 };
                 for (index, field) in split_top_level(arg, ',').iter().enumerate() {
                     if let Some((location, access)) = field.split_once(':') {
-                        effects.locations.push((
-                            location
+                        let access = access
+                            .trim()
+                            .parse()
+                            .map_err(|_| error(line, "unknown memory access"))?;
+                        // `target_mem` stands for every target-specific location.
+                        let locations = if location.trim() == "target_mem" {
+                            vec![MemoryLocation::Target0, MemoryLocation::Target1]
+                        } else {
+                            vec![location
                                 .trim()
                                 .parse::<MemoryLocation>()
-                                .map_err(|_| error(line, "unknown memory location"))?,
-                            access
-                                .trim()
-                                .parse()
-                                .map_err(|_| error(line, "unknown memory access"))?,
-                        ));
+                                .map_err(|_| error(line, "unknown memory location"))?]
+                        };
+                        for location in locations {
+                            effects.locations.push((location, access));
+                        }
                     } else if index == 0 {
                         effects.default = field
                             .trim()

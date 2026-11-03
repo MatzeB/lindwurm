@@ -56,7 +56,7 @@ fn parse_arguments(
                         .ok_or("--function requires a value")?,
                 );
             }
-            "--check-regalloc" | "--emit-cost" | "--no-cmov-conversion" | "--enable-tlsdesc" | "--stack-coloring" | "--no-stack-coloring" | "--no-x86-isel-am-protect" | "--no-carry-loop-invariants" => selection_args.push(arg.clone()),
+            "--check-regalloc" | "--emit-cost" | "--no-cmov-conversion" | "--enable-tlsdesc" | "--stack-coloring" | "--no-stack-coloring" | "--no-x86-isel-am-protect" | "--no-carry-loop-invariants" | "--no-flag-reuse" | "--demand-placement" | "--no-demand-placement" => selection_args.push(arg.clone()),
             "--stop-before" | "--stop-after" | "--start-before" | "--start-after"
             | "--run-pass" | "--early-tail-duplication" | "--tail-duplication" | "--scheduler" | "--print-analysis" | "--regalloc-experiment" | "--asm" | "--object-format" => {
                 selection_args.push(arg.clone());
@@ -137,6 +137,12 @@ fn parse_arguments(
     }
     if explicit_policy.isel_am_protect.is_some() {
         options.selection.policy.isel_am_protect = explicit_policy.isel_am_protect;
+    }
+    if explicit_policy.demand_placement {
+        options.selection.policy.demand_placement = true;
+    }
+    if explicit_policy.reuse_flags.is_some() {
+        options.selection.policy.reuse_flags = explicit_policy.reuse_flags;
     }
     if explicit_policy.carry_loop_invariants.is_some() {
         options.selection.policy.carry_loop_invariants = explicit_policy.carry_loop_invariants;
