@@ -1,0 +1,177 @@
+use llparse::{llvm_ir::*, llvm_parse, llvm_print};
+fn stable(module: &Module) -> String {
+    module.verify().unwrap();
+    let text = llvm_print::print_module(module).unwrap();
+    assert_eq!(
+        llvm_print::print_module(&llvm_parse::parse_module(&text).unwrap()).unwrap(),
+        text
+    );
+    text
+}
+#[test]
+fn modern_attribute_kinds_construct_natively_and_roundtrip_as_bounded_flags() {
+    let mut module = Module::new();
+    for (index, kind) in [
+        AttributeKind::HybridPatchable,
+        AttributeKind::NoDivergenceSource,
+        AttributeKind::SanitizeType,
+        AttributeKind::SanitizeNumericalStability,
+        AttributeKind::SanitizeRealtime,
+        AttributeKind::SanitizeRealtimeBlocking,
+        AttributeKind::CoroElideSafe,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(kind.as_str().parse(), Ok(kind));
+        assert_eq!(kind.form(), AttributeForm::Flag);
+        assert!(!kind.is_integer_encoded());
+        let f = module
+            .add_function_signature(format!("f{index}"), Type::Void, false, true)
+            .unwrap();
+        module
+            .set_function_attributes(f, vec![Attribute::Flag(kind)])
+            .unwrap();
+        let before = format!("{module:?}");
+        assert_eq!(
+            module.set_return_attributes(f, vec![Attribute::Flag(kind)]),
+            Err(IrError::InvalidAttribute)
+        );
+        assert_eq!(format!("{module:?}"), before);
+    }
+    stable(&module);
+    stable(&llvm_parse::parse_module(include_str!("../fixtures/modern_attributes.ll")).unwrap());
+}
+#[test]
+fn noext_is_not_an_integer_only_extension_promise_and_dead_on_return_requires_a_pointer() {
+    for ty in ["i8", "float", "ptr", "{i32}", "void"] {
+        stable(&llvm_parse::parse_module(&format!("declare noext {ty} @f()\n")).unwrap());
+        if ty != "void" {
+            stable(&llvm_parse::parse_module(&format!("declare void @f({ty} noext)\n")).unwrap());
+        }
+    }
+    stable(&llvm_parse::parse_module("declare noext zeroext i8 @f(i8 noext signext)\n").unwrap());
+    let mut module = llvm_parse::parse_module("declare i32 @f(ptr, i32)\n").unwrap();
+    let f = module.functions().next().unwrap().0;
+    module
+        .set_argument_attributes(f, 0, vec![Attribute::Flag(AttributeKind::DeadOnReturn)])
+        .unwrap();
+    module
+        .set_return_attributes(
+            f,
+            vec![Attribute::Integer {
+                kind: AttributeKind::StackAlignment,
+                value: 8,
+            }],
+        )
+        .unwrap();
+    let before = format!("{module:?}");
+    assert_eq!(
+        module.set_argument_attributes(f, 1, vec![Attribute::Flag(AttributeKind::DeadOnReturn)]),
+        Err(IrError::InvalidAttribute)
+    );
+    assert_eq!(
+        module.set_return_attributes(f, vec![Attribute::Flag(AttributeKind::DeadOnReturn)]),
+        Err(IrError::InvalidAttribute)
+    );
+    assert_eq!(
+        module.set_function_attributes(f, vec![Attribute::Flag(AttributeKind::NoExt)]),
+        Err(IrError::InvalidAttribute)
+    );
+    assert_eq!(format!("{module:?}"), before);
+    stable(&module);
+    assert!(llvm_parse::parse_module("declare void @f(<2 x ptr> dead_on_return)\n").is_err());
+}
+#[test]
+fn realtime_contract_conflicts_check_inline_groups_calls_and_rejected_group_completion() {
+    let mut module=llvm_parse::parse_module("declare void @callee()\ndefine void @f() sanitize_realtime #0 { call void @callee() sanitize_realtime\n ret void }\nattributes #0 = { nounwind }\n").unwrap();
+    let f = module
+        .functions()
+        .find(|(_, f)| !f.blocks().is_empty())
+        .unwrap()
+        .0;
+    let call = module
+        .block(module.function(f).unwrap().blocks()[0])
+        .unwrap()
+        .instructions()[0];
+    let group = module.function(f).unwrap().attribute_groups()[0];
+    let mut properties = module
+        .instruction(call)
+        .unwrap()
+        .call_properties()
+        .unwrap()
+        .clone();
+    properties
+        .attributes
+        .push(Attribute::Flag(AttributeKind::SanitizeRealtimeBlocking));
+    let before = format!("{module:?}");
+    assert_eq!(
+        module.set_call_properties(call, properties),
+        Err(IrError::InvalidAttribute)
+    );
+    assert_eq!(
+        module.set_function_attributes(
+            f,
+            vec![
+                Attribute::Flag(AttributeKind::SanitizeRealtime),
+                Attribute::Flag(AttributeKind::SanitizeRealtimeBlocking)
+            ]
+        ),
+        Err(IrError::InvalidAttribute)
+    );
+    // Updating a shared/installed group checks the inline attributes at its users.
+    let number = module.attribute_group(group).unwrap().number;
+    assert_eq!(
+        module.define_attribute_group(
+            number,
+            vec![Attribute::Flag(AttributeKind::SanitizeRealtimeBlocking)]
+        ),
+        Err(IrError::InvalidAttribute)
+    );
+    assert_eq!(format!("{module:?}"), before);
+    let pending = module.attribute_group_reference(42);
+    module.add_function_attribute_group(f, pending).unwrap();
+    let before = format!("{module:?}");
+    assert_eq!(
+        module.define_attribute_group(
+            42,
+            vec![Attribute::Flag(AttributeKind::SanitizeRealtimeBlocking)]
+        ),
+        Err(IrError::InvalidAttribute)
+    );
+    assert_eq!(format!("{module:?}"), before);
+    module
+        .define_attribute_group(42, vec![Attribute::Flag(AttributeKind::NoSync)])
+        .unwrap();
+    stable(&module);
+}
+#[test]
+fn integer_payload_classification_is_distinct_from_structured_attribute_syntax() {
+    for kind in [
+        AttributeKind::Alignment,
+        AttributeKind::AllocKind,
+        AttributeKind::AllocSize,
+        AttributeKind::Memory,
+        AttributeKind::NoFPClass,
+        AttributeKind::Dereferenceable,
+        AttributeKind::DereferenceableOrNull,
+        AttributeKind::StackAlignment,
+        AttributeKind::UWTable,
+        AttributeKind::VScaleRange,
+        AttributeKind::Captures,
+    ] {
+        assert!(kind.is_integer_encoded(), "{kind:?}");
+    }
+    for kind in [
+        AttributeKind::Range,
+        AttributeKind::Initializes,
+        AttributeKind::ByVal,
+        AttributeKind::NoExt,
+        AttributeKind::DeadOnReturn,
+    ] {
+        assert!(!kind.is_integer_encoded(), "{kind:?}");
+    }
+    assert_eq!(AttributeKind::Memory.form(), AttributeForm::Memory);
+    assert_eq!(AttributeKind::Captures.form(), AttributeForm::Captures);
+    assert_eq!(AttributeKind::Range.form(), AttributeForm::Range);
+}

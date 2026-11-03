@@ -14,6 +14,13 @@ num-traits = "0.2"
 # slower than optimized, so optimize lightly.
 [profile.dev]
 opt-level = 1
+# Line tables are enough for backtraces and `sample`; `--profile debug-full` has everything.
+debug = "line-tables-only"
+
+# `cargo test --profile debug-full` (or `CARGO_PROFILE_DEV_DEBUG=2 cargo test` once) for a debugger.
+[profile.debug-full]
+inherits = "dev"
+debug = 2
 
 # `cargo build --profile profiling` is the release build with symbols, for `sample` or `perf`.
 [profile.profiling]

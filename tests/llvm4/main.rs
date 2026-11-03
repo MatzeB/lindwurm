@@ -1,0 +1,22 @@
+//! Merged test crate `llvm4`: one module per former test file (scripts/merge_tests.py).
+mod llvm_lsr_expansion;
+mod llvm_lsr_increment_placement;
+mod llvm_lsr_invariant_fixups;
+mod llvm_lsr_phi_edges;
+mod llvm_lsr_selection;
+mod llvm_lsr_tested_invariants;
+mod llvm_lsr_unreachable_uses;
+mod llvm_lsr_unwind_edges;
+mod llvm_maximum_bounds;
+mod llvm_memory_intrinsic_upgrade;
+mod llvm_memory_queries;
+mod llvm_metadata_classes;
+mod llvm_metadata_cloning;
+mod llvm_metadata_edits;
+mod llvm_metadata_payload_edits;
+mod llvm_metadata_uses;
+mod llvm_modern_attributes;
+mod llvm_module_asm_options;
+mod llvm_module_data_layout;
+mod llvm_module_flags;
+mod llvm_musttail;
