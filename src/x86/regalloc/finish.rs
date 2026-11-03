@@ -1,0 +1,1166 @@
+//! Allocating a block, the state kept at its edges, deferred spills and the allocator's driver
+//! (Python `regalloc/regalloc.py`, `_fold_reload` to `allocate_registers`).
+
+use super::alloc::*;
+use super::edges::{emit_restore, reconcile_from, tracked, block_arguments};
+use super::entry::{check_demoted_arguments, entry_state};
+use super::flow::{FlowCursor, compute_flow};
+use super::hooks;
+use super::loop_invariants::carry_loop_invariants;
+use super::operation::{allocate_operation, edge_weight};
+use super::ordered::{OrderedMap, OrderedSet};
+use crate::graph::block_frequency::compute_block_frequencies;
+use crate::graph::dfs::postorder;
+use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
+use crate::graph::loops::{LoopId, Member, compute_loopinfo};
+use crate::ir::{BlockId, EdgeId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
+use crate::mir::branch_probability::mir_branch_probabilities;
+use crate::mir::state::is_arbitrary;
+use crate::mir::{Context, MIFunction, OperationProperties, Type};
+use crate::x86::access::{block_of, operand_values, owner_of, value_of_operand};
+use super::analysis_support::compute_register_pressure;
+use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
+use crate::x86::schedule::normal::clobbered_register_units;
+use crate::x86::schedule::pressure::compute_liveness;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+fn value_block(cx: &Context, value: ValueId) -> BlockId {
+    cx.value_block(value).expect("a value in a block")
+}
+
+/// Read an operand straight from its stack slot rather than reloading it.
+///
+/// An operand whose value is in memory only, and which nothing else in the block reads, would
+/// take a register -- and maybe turn another value out of it -- for this read alone. If the target
+/// has a memory form for it, the operation takes that instead, as libfirm's memory-operand walker
+/// does after spilling. Reads in later blocks are not considered: a value back in a register there
+/// is reloaded there. Targets may fold repeated inputs together (such as TEST x,x); their fold hook
+/// must reject a partial fold that still needs the same reload. Repeated inputs must die here:
+/// otherwise folding merely moves their reload to a successor and can disturb boundary residency
+/// and spilling.
+///
+/// A tied operand has no memory form, as the result overwrites it. Where the operation commutes it
+/// with an untied operand whose value dies here, the two swap: the result overwrites that value
+/// instead, which costs nothing, and the slot is read in the untied position.
+pub fn fold_reload(
+    env: &mut Env,
+    state: &mut RegAllocState,
+    last_uses: &mut OrderedSet<OperandId>,
+    operation: OperationId,
+) -> OperationId {
+    if env.cx.has_trait(operation, &Trait::Unscheduled) || env.cx.opcode(operation) == crate::mir::GenericOp::Arbitrary.id() {
+        return operation;
+    }
+    let block = block_of(env.cx, operation);
+    let operations = env.cx.block(block).operations();
+    let position = operations.iter().position(|&o| o == operation).expect("the operation");
+    let later: Vec<OperationId> = operations[position + 1..].to_vec();
+    let constraints = constraints_of(env.cx, operation);
+    for (index, constraint) in constraints.iter().enumerate() {
+        if !matches!(constraint, Some(Type::Class(_))) || tied_result_of(env.cx, operation, index).is_some() {
+            continue;
+        }
+        if let Some(folded) = fold_operand_reload(env, state, last_uses, operation, index, &later) {
+            return folded;
+        }
+    }
+    for commutation in hooks::can_commute(env.cx, operation) {
+        // Swapping back must restore the operation: only plain swaps.
+        if commutation.kind != hooks::CommuteKind::Natural {
+            continue;
+        }
+        for (tied, untied) in [(commutation.index0, commutation.index1), (commutation.index1, commutation.index0)] {
+            let operands = env.cx.operation(operation).operands().to_vec();
+            if !matches!(constraints[tied], Some(Type::Class(_)))
+                || tied_result_of(env.cx, operation, tied).is_none()
+                || !matches!(constraints[untied], Some(Type::Class(_)))
+                || tied_result_of(env.cx, operation, untied).is_some()
+                || !last_uses.contains(&operands[untied])
+            {
+                continue;
+            }
+            commute_reload(env.cx, &commutation, operation, last_uses);
+            if let Some(folded) = fold_operand_reload(env, state, last_uses, operation, untied, &later) {
+                return folded;
+            }
+            commute_reload(env.cx, &commutation, operation, last_uses);
+        }
+    }
+    operation
+}
+
+/// Swap the operands of `commutation`; whether an operand is a value's last use goes with the
+/// value.
+fn commute_reload(cx: &mut Context, commutation: &hooks::CommutationInfo, operation: OperationId, last_uses: &mut OrderedSet<OperandId>) {
+    let operands = cx.operation(operation).operands().to_vec();
+    let (first, second) = (operands[commutation.index0], operands[commutation.index1]);
+    let first_dies = last_uses.contains(&first);
+    let second_dies = last_uses.contains(&second);
+    commutation.commute(cx, operation);
+    if first_dies != second_dies {
+        if first_dies {
+            last_uses.remove(&first);
+            last_uses.insert(second);
+        } else {
+            last_uses.remove(&second);
+            last_uses.insert(first);
+        }
+    }
+}
+
+/// `operation` with operand `index` read from its slot, where its value is in memory only and
+/// nothing later in the block reads it, and the target folds it; None otherwise.
+fn fold_operand_reload(
+    env: &mut Env,
+    state: &mut RegAllocState,
+    last_uses: &mut OrderedSet<OperandId>,
+    operation: OperationId,
+    index: usize,
+    later: &[OperationId],
+) -> Option<OperationId> {
+    let operands = env.cx.operation(operation).operands().to_vec();
+    let value = value_of_operand(env.cx, operands[index]);
+    if is_arbitrary(env.cx, value) {
+        return None;
+    }
+    let original = origin(&env.ctx, value);
+    if state.register.contains_key(&original)
+        || !state.in_memory.contains(&original)
+        || !env.ctx.spill_infos.contains_key(&original)
+        || is_rematerializable(env.cx, original)
+    {
+        return None;
+    }
+    let same_value: Vec<OperandId> =
+        operands.iter().copied().filter(|&o| origin(&env.ctx, value_of_operand(env.cx, o)) == original).collect();
+    if same_value.iter().any(|&o| value_of_operand(env.cx, o) != value)
+        || (same_value.len() > 1 && !same_value.iter().any(|o| last_uses.contains(o)))
+    {
+        return None;
+    }
+    if later.iter().any(|&later_operation| {
+        env.cx
+            .operation(later_operation)
+            .operands()
+            .iter()
+            .any(|&other| origin(&env.ctx, value_of_operand(env.cx, other)) == original)
+    }) {
+        return None;
+    }
+    let dying: Vec<(usize, OperandId)> =
+        operands.iter().copied().enumerate().filter(|(_, o)| last_uses.contains(o)).collect();
+    let dying_indices: HashSet<usize> = dying.iter().map(|(i, _)| *i).collect();
+    let living = registers_living_on(env, state, operation, last_uses);
+    let slot = env.ctx.spill_infos[&original];
+    let (replacement, moved) = hooks::fold_reload_or_trap(env.cx, env.function, operation, index, slot, &dying_indices, &living)?;
+    // Reading the slot may have set up the frame in front of everything.
+    state.instructions_inserted = true;
+    // The operands that were last uses are the replacement's now.
+    let new_operands = env.cx.operation(replacement).operands().to_vec();
+    for (old, operand) in dying {
+        last_uses.remove(&operand);
+        if let Some(&new) = moved.get(&old) {
+            last_uses.insert(new_operands[new]);
+        }
+    }
+    Some(replacement)
+}
+
+/// The registers whose values live on past `operation`: everything in a register now but what
+/// `operation` reads last. A value live into the block from a predecessor counts as well as one
+/// defined in it, and a value read in a later block as well as one read later in this one.
+fn registers_living_on(env: &Env, state: &RegAllocState, operation: OperationId, last_uses: &OrderedSet<OperandId>) -> HashSet<Register> {
+    let dying: HashSet<ValueId> = env
+        .cx
+        .operation(operation)
+        .operands()
+        .iter()
+        .filter(|o| last_uses.contains(o))
+        .map(|&o| origin(&env.ctx, value_of_operand(env.cx, o)))
+        .collect();
+    state.register.iter().filter(|(v, _)| !dying.contains(v)).map(|(_, r)| *r).collect()
+}
+
+pub fn allocate_block(env: &mut Env, state: &mut RegAllocState, block: BlockId) {
+    let live_out: Vec<ValueId> = env.ctx.liveness[&block].live_out.iter().collect();
+    let mut last_uses = compute_last_uses(env.cx, block, &live_out);
+    inherit_tied_preferences(env.cx, &env.ctx, state, &last_uses);
+
+    // An argument nothing reads, such as an unused parameter or a landing pad's selector, would
+    // hold its register to the end of the block and be spilled across calls on the way.
+    let arguments = env.cx.block(block).arguments().to_vec();
+    for argument in arguments {
+        if let Some(&register) = state.register.get(&argument)
+            && env.cx.value(argument).uses().is_empty()
+            && !env.ctx.liveness[&block].live_out.contains(argument)
+        {
+            free_register(&env.ctx, state, argument, register);
+        }
+    }
+
+    let mut index = 0;
+    let mut count = env.cx.block(block).operations().len();
+    while index < count {
+        let mut operation = env.cx.block(block).operations()[index];
+        state.next_uses.move_to(operation);
+        // One operand at a time: a trap may read several from their slots.
+        loop {
+            let folded = fold_reload(env, state, &mut last_uses, operation);
+            if folded == operation {
+                break;
+            }
+            operation = folded;
+        }
+        allocate_operation(env, state, &mut last_uses, operation);
+        if state.instructions_inserted {
+            let operations = env.cx.block(block).operations();
+            index = operations.iter().position(|&o| o == operation).expect("the operation");
+            count = operations.len();
+            state.instructions_inserted = false;
+        }
+        index += 1;
+    }
+
+    env.ctx.allocated_blocks.insert(block);
+}
+
+/// Start a block's allocation from the state its edges agreed on.
+pub fn seed_state(env: &mut Env, block: BlockId, entry: &mut AllocState, next_uses: FlowCursor) -> RegAllocState {
+    let mut state = RegAllocState {
+        block,
+        assigned_units: env.ctx.unallocatable_units,
+        next_uses,
+        regunit2value: HashMap::new(),
+        register: OrderedMap::new(),
+        current: OrderedMap::new(),
+        in_memory: entry.in_memory.clone(),
+        instructions_inserted: false,
+        tied_preferences: OrderedMap::new(),
+        preservation_points: OrderedMap::new(),
+    };
+    let registers: Vec<(ValueId, Register)> = entry.register.iter().map(|(v, r)| (*v, *r)).collect();
+    for (value, register) in registers {
+        let mut current = value;
+        if value_block(env.cx, value) != block {
+            let register_class = match &env.cx.value(value).ty {
+                Type::Class(class) => Some(class.class),
+                _ => hooks::copy_register_class(env.cx, value),
+            };
+            let constraint = match register_class {
+                Some(class) => stand_in_type(env.cx, &env.ctx.moves, value, class),
+                None => env.cx.value(value).ty.clone(),
+            };
+            current = env.cx.add_argument(block, constraint);
+            for edge in env.cx.block(block).incoming().to_vec() {
+                env.cx.add_operand(OperandOwner::Edge(edge), None);
+            }
+            env.ctx.origin.insert(current, value);
+            env.ctx.boundary_parameters.get_or_insert_with(block, OrderedMap::new).insert(value, current);
+        }
+        entry.current.insert(value, current);
+        assign_register(env, &mut state, current, register);
+    }
+    state
+}
+
+/// The operation to insert in front of to land just after `value` is defined.
+///
+/// A block argument is defined by the block itself, so its store goes at the top; anything else is
+/// defined by an operation and goes right behind it. Behind a terminator, which defines results
+/// only for its first edge, such as the call of an invoke, is the top of that edge's block: split
+/// critical edges make it the only way in.
+fn after_definition(cx: &Context, value: ValueId) -> OperationId {
+    match cx.value(value).owner {
+        ValueProducer::Block(block) => top_of(cx, block),
+        ValueProducer::Operation(operation) => {
+            let block = block_of(cx, operation);
+            let operations = cx.block(block).operations();
+            let index = operations.iter().position(|&o| o == operation).expect("the operation") + 1;
+            if index < operations.len() {
+                return operations[index];
+            }
+            let successor = cx.edge(cx.block(block).outgoing()[0]).dest;
+            assert_eq!(cx.block(successor).incoming().len(), 1, "a value defined by a terminator has a unique successor");
+            top_of(cx, successor)
+        }
+    }
+}
+
+/// The least frequent block top that serves every point in `needs`.
+///
+/// Such a block dominates all of them, lies below the definition, and has `value` in its register
+/// on entry, which the recorded entry state proves for every path into it: a store at its top reads
+/// the right bits. Walk the dominator tree from the points' nearest common dominator up to the
+/// definition's block, preferring the deepest block among equally frequent ones.
+fn dominating_top(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    dominators: &DominatorTree<BlockId>,
+    value: ValueId,
+    needs: &[SpillPoint],
+) -> Option<(OperationId, f64, ValueId)> {
+    let definition = value_block(cx, value);
+    let mut block = needs[0].block;
+    for need in &needs[1..] {
+        block = dominators.nearest_common_dominator(block, need.block);
+    }
+    let mut best: Option<(OperationId, f64, ValueId)> = None;
+    while block != definition {
+        if let Some(state) = ctx.entry_states.get(&block)
+            && state.register.contains_key(&value)
+            && !state.in_memory.contains(&value)
+            && best.is_none_or(|b| weight(ctx, block) < b.1)
+        {
+            best = Some((top_of(cx, block), weight(ctx, block), state.representative(value)));
+        }
+        let Some(parent) = dominators.immediate_dominator(block) else { break };
+        block = parent;
+    }
+    best
+}
+
+/// The needs whose block no other need's block strictly dominates: a store at the dominating one
+/// has filled the slot on every path to the others.
+fn first_needs(dominators: &DominatorTree<BlockId>, needs: &[SpillPoint]) -> Vec<SpillPoint> {
+    needs
+        .iter()
+        .filter(|need| !needs.iter().any(|other| dominators.strictly_dominates(other.block, need.block)))
+        .cloned()
+        .collect()
+}
+
+/// Fill the slot of every value that was evicted, now that all points known.
+///
+/// The definition and recorded eviction points each retain a valid SSA representative and its
+/// physical location. Arbitrary intervening positions need a separate proof of register
+/// availability, even though the SSA definition dominates them. Whatever point it takes, the store
+/// has to come before every eviction point and before every edge that displaced the value at a
+/// boundary while it was still in its register: those are all the places its slot is first needed.
+/// The least frequent of these serves:
+///
+/// - The one eviction point, when that is all there is.
+/// - A store at each eviction point and recorded edge, when there are several.
+/// - For a value only boundaries displaced, the edges into those boundaries that still had it in
+///   its register, which `reconcile_edge` recorded.
+/// - A store at each eviction point and recorded edge together, when a value has both, leaving out
+///   those another of them dominates (`first_needs`).
+/// - The top of a block below the definition that dominates all of them, where the value is still
+///   in its register (`dominating_top`).
+/// - The definition, which dominates every point.
+///
+/// On ties the later point wins, which leaves the earlier paths alone.
+pub fn emit_deferred_spills(env: &mut Env) {
+    let entry = env.function.entry(env.cx).expect("an entry block");
+    let dominators = compute_dominator_tree(entry, |b| env.cx.predecessors(b), |b| env.cx.successors(b));
+    // Sorted, because `displaced` is a set of values.
+    let mut displaced_only: Vec<ValueId> = env
+        .ctx
+        .displaced
+        .iter()
+        .filter(|v| !env.ctx.spill_points.contains_key(v) && !env.ctx.filled_on_entry.contains(v))
+        .collect();
+    displaced_only.sort_by_key(|v| env.ctx.value_order[v]);
+    let values: Vec<ValueId> = env.ctx.spill_points.keys().chain(displaced_only).collect();
+    for value in values {
+        let (cx, ctx) = (&*env.cx, &env.ctx);
+        let points: Vec<SpillPoint> = ctx.spill_points.get(&value).cloned().unwrap_or_default();
+        let available_points = points.iter().all(|point| {
+            !ctx.origin.contains_key(&point.value)
+                || !matches!(cx.value(point.value).owner, ValueProducer::Block(_))
+                || match cx.value(point.value).owner {
+                    ValueProducer::Block(b) => ctx.entry_states[&b].register.contains_key(&value),
+                    _ => true,
+                }
+        });
+        let edges: Vec<SpillPoint> =
+            if ctx.displaced.contains(&value) { ctx.displaced_edges.get(&value).cloned().unwrap_or_default() } else { Vec::new() };
+        let definition = weight(ctx, value_block(cx, value));
+        // Candidates as (weight, preference, insertion points); later positions prefer lower
+        // numbers.
+        let mut choices: Vec<(f64, i32, Vec<(OperationId, ValueId)>)> =
+            vec![(definition, 3, vec![(after_definition(cx, value), value)])];
+        if available_points && points.len() == 1 && !ctx.displaced.contains(&value) {
+            choices.push((weight(ctx, points[0].block), 0, vec![(points[0].insertion_point(cx), points[0].value)]));
+        }
+        if points.is_empty() && !edges.is_empty() {
+            choices.push((
+                edges.iter().map(|e| weight(ctx, e.block)).sum(),
+                1,
+                edges.iter().map(|e| (e.insertion_point(cx), e.value)).collect(),
+            ));
+        } else if available_points && !points.is_empty() && !edges.is_empty() {
+            // Below the definition only when strictly less frequent: the factor keeps sums of
+            // rounded weights from beating it on a tie.
+            let all: Vec<SpillPoint> = points.iter().chain(edges.iter()).cloned().collect();
+            let first = first_needs(&dominators, &all);
+            choices.push((
+                first.iter().map(|n| weight(ctx, n.block)).sum::<f64>() * (1.0 + 1e-9),
+                4,
+                first.iter().map(|n| (n.insertion_point(cx), n.value)).collect(),
+            ));
+        } else if available_points && points.len() > 1 && edges.is_empty() {
+            // A store where each need arises: the cases of a dispatch that evict a value only some
+            // of them need otherwise pay for a store in the dispatch, every round.
+            choices.push((
+                points.iter().map(|p| weight(ctx, p.block)).sum(),
+                1,
+                points.iter().map(|p| (p.insertion_point(cx), p.value)).collect(),
+            ));
+        }
+        // Complete: a slot is first expected full after an eviction, or at a boundary that
+        // displaced the value, where an edge either records that it still had the register or
+        // brings it in memory already.
+        let needs: Vec<SpillPoint> = points.iter().chain(edges.iter()).cloned().collect();
+        if !needs.is_empty()
+            && let Some(top) = dominating_top(cx, ctx, &dominators, value, &needs)
+        {
+            choices.push((top.1, 2, vec![(top.0, top.2)]));
+        }
+        // The first of the minimal (weight, preference).
+        let mut best = 0;
+        for (index, choice) in choices.iter().enumerate().skip(1) {
+            let key = (choice.0, choice.1);
+            let current = (choices[best].0, choices[best].1);
+            if key.0 < current.0 || (key.0 == current.0 && key.1 < current.1) {
+                best = index;
+            }
+        }
+        let positions = choices.swap_remove(best).2;
+        let slot = env.ctx.spill_infos[&value];
+        for (at, representative) in positions {
+            hooks::spill(env.cx, env.function, at, representative, slot);
+        }
+    }
+}
+
+/// Retain both logical identities and their current SSA definitions.
+pub fn snapshot(state: &RegAllocState) -> AllocState {
+    AllocState {
+        register: state.register.clone(),
+        in_memory: state.in_memory.clone(),
+        current: state.current.clone(),
+    }
+}
+
+/// Share slots across phi transfers only for noninterfering live ranges.
+///
+/// Include definitions as well as reads: even a result unused locally can overwrite a slot when its
+/// deferred store is placed at the definition. Check every member when merging groups, not only the
+/// endpoints of an edge. This does not coalesce registers or change which values are spilled.
+pub fn coalesce_spill_slots(cx: &Context, function: &MIFunction, ctx: &mut RegAllocContext) {
+    // A carried argument goes first into the slot of the value it stands in for: it is the same
+    // bits, and the slot is filled before the loop.
+    let mut pairs: Vec<(ValueId, ValueId)> = ctx.carried.iter().map(|(argument, carried)| (carried.value, *argument)).collect();
+    for &block in function.blocks(cx) {
+        for &edge in cx.block(block).outgoing() {
+            for (&operand, &argument) in cx.edge(edge).operands().iter().zip(cx.block(cx.edge(edge).dest).arguments()) {
+                let source = value_of_operand(cx, operand);
+                if let (Type::Class(a), Type::Class(b)) = (&cx.value(source).ty, &cx.value(argument).ty)
+                    && source != argument
+                    && !ctx.carried.contains_key(&argument)
+                    && a.class == b.class
+                    && !is_rematerializable(cx, source)
+                {
+                    pairs.push((source, argument));
+                }
+            }
+        }
+    }
+    let mut candidates: OrderedSet<ValueId> = OrderedSet::new();
+    for &(a, b) in &pairs {
+        candidates.insert(a);
+        candidates.insert(b);
+    }
+    let mut conflicts: HashMap<ValueId, HashSet<ValueId>> = candidates.iter().map(|v| (v, HashSet::new())).collect();
+    fn interfere(conflicts: &mut HashMap<ValueId, HashSet<ValueId>>, live: &HashSet<ValueId>) {
+        for &value in live {
+            let entry = conflicts.get_mut(&value).expect("a candidate");
+            for &other in live {
+                if other != value {
+                    entry.insert(other);
+                }
+            }
+        }
+    }
+    for &block in function.blocks(cx) {
+        let mut live: HashSet<ValueId> =
+            ctx.liveness[&block].live_out.iter().filter(|v| candidates.contains(v)).collect();
+        interfere(&mut conflicts, &live);
+        for &operation in cx.block(block).operations().iter().rev() {
+            let definitions: HashSet<ValueId> =
+                cx.operation(operation).results().iter().copied().filter(|v| candidates.contains(v)).collect();
+            let mut both = live.clone();
+            both.extend(definitions.iter().copied());
+            interfere(&mut conflicts, &both);
+            for d in &definitions {
+                live.remove(d);
+            }
+            live.extend(operand_values(cx, operation).into_iter().filter(|v| candidates.contains(v)));
+            interfere(&mut conflicts, &live);
+        }
+        let mut both = live.clone();
+        both.extend(cx.block(block).arguments().iter().copied().filter(|v| candidates.contains(v)));
+        interfere(&mut conflicts, &both);
+    }
+    for (argument, carried) in ctx.carried.iter() {
+        conflicts.get_mut(argument).unwrap().remove(&carried.value);
+        conflicts.get_mut(&carried.value).unwrap().remove(argument);
+    }
+
+    let mut groups: OrderedMap<ValueId, Vec<ValueId>> = candidates.iter().map(|v| (v, vec![v])).collect();
+    let mut leaders: HashMap<ValueId, ValueId> = candidates.iter().map(|v| (v, v)).collect();
+    for (first, second) in pairs {
+        let (left, right) = (leaders[&first], leaders[&second]);
+        if left == right {
+            continue;
+        }
+        let blocked = groups.get(&left).unwrap().iter().any(|v| groups.get(&right).unwrap().iter().any(|w| conflicts[v].contains(w)));
+        if blocked {
+            continue;
+        }
+        let moved = groups.remove(&right).unwrap();
+        for &value in &moved {
+            leaders.insert(value, left);
+        }
+        groups.get_mut(&left).unwrap().extend(moved);
+    }
+    ctx.spill_leader = leaders;
+    ctx.spill_groups = groups.iter().filter(|(_, members)| members.len() > 1).map(|(l, m)| (*l, m.clone())).collect();
+}
+
+/// Number every value by where it appears, for use as a tiebreak.
+pub fn value_order(cx: &Context, function: &MIFunction) -> HashMap<ValueId, usize> {
+    let mut order: HashMap<ValueId, usize> = HashMap::new();
+    for &block in function.blocks(cx) {
+        for &argument in cx.block(block).arguments() {
+            let n = order.len();
+            order.insert(argument, n);
+        }
+        for &operation in cx.block(block).operations() {
+            for &result in cx.operation(operation).results() {
+                let n = order.len();
+                order.insert(result, n);
+            }
+        }
+    }
+    order
+}
+
+/// Remove trivial allocator arguments after all incoming edges are wired.
+pub fn simplify_boundary_parameters(env: &mut Env) {
+    let mut pending: Vec<ValueId> = Vec::new();
+    for (block, values) in env.ctx.boundary_parameters.iter() {
+        for (value, parameter) in values.iter() {
+            if env.ctx.entry_states[block].register.contains_key(value) {
+                pending.push(*parameter);
+            }
+        }
+    }
+    let mut parameters: HashSet<ValueId> = pending.iter().copied().collect();
+    while let Some(parameter) = pending.pop() {
+        if !parameters.contains(&parameter) {
+            continue;
+        }
+        let ValueProducer::Block(block) = env.cx.value(parameter).owner else { panic!("a block parameter") };
+        let number = env.cx.value(parameter).number;
+        let mut incoming: Vec<ValueId> = Vec::new();
+        for &edge in env.cx.block(block).incoming() {
+            let value = value_of_operand(env.cx, env.cx.edge(edge).operands()[number]);
+            if value != parameter && !incoming.contains(&value) {
+                incoming.push(value);
+            }
+        }
+        if incoming.len() != 1 {
+            continue;
+        }
+        let replacement = incoming[0];
+        for &use_ in env.cx.value(parameter).uses().to_vec().iter() {
+            if let OperandOwner::Edge(edge) = env.cx.operand(use_).owner {
+                let other = env.cx.block(env.cx.edge(edge).dest).arguments()[env.cx.operand(use_).number];
+                if parameters.contains(&other) {
+                    pending.push(other);
+                }
+            }
+        }
+        env.cx.replace_uses_with(parameter, Some(replacement));
+        env.cx.remove_block_argument(parameter);
+        parameters.remove(&parameter);
+    }
+}
+
+/// Drop register obligations for spilled values not read inside a loop.
+///
+/// Run before edge transfers are emitted, when all local spills are known. Allocation may have
+/// reserved their registers, but no instruction in the loop depends on their contents. The deferred
+/// store must dominate every loop path, and reconciliation restores them on the way to an outside
+/// use.
+pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
+    let flow = env.ctx.flow.clone().expect("lookahead");
+    let mut reads: HashMap<BlockId, HashSet<ValueId>> = HashMap::new();
+    for &block in env.ctx.entry_states.keys().collect::<Vec<_>>() {
+        let (cx, ctx) = (&*env.cx, &env.ctx);
+        let mut set: HashSet<ValueId> = HashSet::new();
+        for &operation in cx.block(block).operations() {
+            set.extend(operand_values(cx, operation).into_iter().map(|v| origin(ctx, v)));
+        }
+        for &edge in cx.block(block).outgoing() {
+            set.extend(cx.edge(edge).operands().iter().map(|&o| origin(ctx, value_of_operand(cx, o))));
+            if let Some(transfers) = ctx.pending_transfers.get(&edge) {
+                set.extend(transfers.iter().map(|t| origin(ctx, t.source)));
+            }
+        }
+        reads.insert(block, set);
+    }
+    let mut propagated: Vec<(BlockId, ValueId)> = Vec::new();
+
+    fn forget(env: &mut Env, propagated: &mut Vec<(BlockId, ValueId)>, block: BlockId, value: ValueId) -> bool {
+        let mut changed = false;
+        for entry in [true, false] {
+            let boundary = if entry {
+                env.ctx.entry_states.get_mut(&block).unwrap()
+            } else {
+                env.ctx.exit_states.get_mut(&block).unwrap()
+            };
+            if boundary.register.contains_key(&value) {
+                boundary.register.remove(&value);
+                boundary.in_memory.insert(value);
+                changed = true;
+            }
+        }
+        if changed {
+            for &edge in env.cx.block(block).outgoing() {
+                propagated.push((env.cx.edge(edge).dest, value));
+            }
+        }
+        changed
+    }
+
+    let mut pending = vec![flow.loops.root];
+    let demoted: HashSet<ValueId> = env.ctx.demoted_arguments.iter().copied().collect();
+    while let Some(loop_id) = pending.pop() {
+        pending.extend(flow.loops.loops[loop_id.0].members.iter().filter_map(|m| match m {
+            Member::Loop(l) => Some(*l),
+            _ => None,
+        }));
+        if flow.loops.loops[loop_id.0].depth == 0 {
+            continue;
+        }
+        let members: Vec<BlockId> = {
+            // The members in a fixed order: the blocks of the function that belong.
+            let set = &env.ctx.loop_members[&loop_id];
+            env.function.blocks(env.cx).iter().copied().filter(|b| set.contains(b)).collect()
+        };
+        let member_set: HashSet<BlockId> = members.iter().copied().collect();
+        let mut used: HashSet<ValueId> = HashSet::new();
+        for block in &members {
+            used.extend(reads[block].iter().copied());
+        }
+        let mut entry_weight = 0.0;
+        for &member in &members {
+            for &edge in env.cx.block(member).incoming() {
+                if !member_set.contains(&env.cx.edge(edge).source) {
+                    entry_weight += edge_weight(env.cx, &env.ctx, edge);
+                }
+            }
+        }
+        let infos: Vec<ValueId> = env.ctx.spill_infos.keys().copied().collect();
+        // (The dict order of `spill_infos` is that of creation: keep it.)
+        let infos = ordered_spill_values(&env.ctx, infos);
+        for value in infos {
+            if used.contains(&value) || demoted.contains(&value) || member_set.contains(&value_block(env.cx, value)) {
+                continue;
+            }
+            if !members.iter().any(|b| env.ctx.exit_states[b].in_memory.contains(&value)) {
+                continue;
+            }
+            let points: Vec<SpillPoint> = env
+                .ctx
+                .spill_points
+                .get(&value)
+                .map(|p| p.iter().filter(|p| member_set.contains(&p.block)).cloned().collect())
+                .unwrap_or_default();
+            if !points.is_empty() && points.iter().map(|p| weight(&env.ctx, p.block)).sum::<f64>() < entry_weight {
+                // Evicted only on paths rarer than the loop's entry: the store there and the
+                // restore on the way back to the header cost less than a store on every entry and
+                // a reload after the loop.
+                continue;
+            }
+            if env.ctx.carried.contains_key(&value)
+                && members.iter().all(|b| {
+                    env.ctx.entry_states[b].register.contains_key(&value) && env.ctx.exit_states[b].register.contains_key(&value)
+                })
+            {
+                // Carried through an enclosing loop, which has room for it, and nothing in this
+                // one took its register: there is nothing to restore on the back edges, only a
+                // reload to add after the loop.
+                continue;
+            }
+            let mut changed = false;
+            for &block in &members {
+                changed |= forget(env, &mut propagated, block, value);
+            }
+            if changed {
+                env.ctx.displaced.insert(value);
+            }
+        }
+    }
+
+    // Continue through unused exit blocks so restores belong near the first real use, not on the
+    // loop's conditional exit branch. Keep paths that bypass the loop in registers if any
+    // predecessor still supplies one. The block that reads the value gets its reload at its top
+    // when it has one predecessor whose branch has another successor that does not want the value
+    // in a register: the edge from that predecessor has no block of its own, so the reload would
+    // otherwise sit in front of the branch, where every round of a loop exited there executes it.
+    // Siblings that all want it share the one reload in front of the branch as before.
+    while let Some((block, value)) = propagated.pop() {
+        if value_block(env.cx, value) == block {
+            continue;
+        }
+        let all_memory = env.cx.block(block).incoming().iter().all(|&edge| {
+            let exit = &env.ctx.exit_states[&env.cx.edge(edge).source];
+            exit.in_memory.contains(&value) && !exit.register.contains_key(&value)
+        });
+        if !all_memory {
+            continue;
+        }
+        if reads[&block].contains(&value) {
+            let incoming = env.cx.block(block).incoming().to_vec();
+            if incoming.len() == 1 && sibling_edge_lacks(env.cx, &env.ctx, incoming[0], value) {
+                restore_at_entry(env, block, value);
+            }
+            continue;
+        }
+        forget(env, &mut propagated, block, value);
+    }
+}
+
+fn ordered_spill_values(ctx: &RegAllocContext, values: Vec<ValueId>) -> Vec<ValueId> {
+    // `spill_infos` is a HashMap here; Python's dict iterates in creation order, which is the
+    // order the values got a slot. The order only decides which loop value is forgotten first and
+    // does not change the result; sort by position for determinism.
+    let mut values = values;
+    values.sort_by_key(|v| ctx.value_order.get(v).copied().unwrap_or(usize::MAX));
+    values
+}
+
+/// Whether another edge out of `edge.source` leads to a block that does not expect `value` in a
+/// register.
+fn sibling_edge_lacks(cx: &Context, ctx: &RegAllocContext, edge: EdgeId, value: ValueId) -> bool {
+    cx.block(cx.edge(edge).source).outgoing().iter().any(|&other| {
+        other != edge
+            && ctx.entry_states.get(&cx.edge(other).dest).is_some_and(|state| !state.register.contains_key(&value))
+    })
+}
+
+/// Reload `value` at the top of `block` rather than on its one incoming edge, which holds it only
+/// in memory.
+///
+/// The block's reads were allocated against the parameter that carries the value in from the edge;
+/// they read the reload instead, which takes the parameter's register, and the parameter goes with
+/// the edge's register obligation. Later blocks that inherited the parameter as the value's
+/// representative read the reload too.
+fn restore_at_entry(env: &mut Env, block: BlockId, value: ValueId) {
+    let register = env.ctx.entry_states[&block].register.get(&value).copied();
+    let parameter = env.ctx.boundary_parameters.get(&block).and_then(|m| m.get(&value)).copied();
+    let (Some(register), Some(parameter)) = (register, parameter) else { return };
+    let top = top_of(env.cx, block);
+    let reloaded = emit_restore(env, top, value, register);
+    env.ctx.origin.insert(reloaded, value);
+    env.cx.replace_uses_with(parameter, Some(reloaded));
+    let entry = env.ctx.entry_states.get_mut(&block).unwrap();
+    entry.register.remove(&value);
+    entry.in_memory.insert(value);
+    entry.current.remove(&value);
+    for boundary in env.ctx.entry_states.values_mut().chain(env.ctx.exit_states.values_mut()) {
+        if boundary.current.get(&value) == Some(&parameter) {
+            boundary.current.insert(value, reloaded);
+        }
+    }
+}
+
+/// `postorder` reversed from the entry.
+pub fn cfg_rpo(cx: &Context, entry: BlockId) -> Vec<BlockId> {
+    let mut result = postorder([entry], |b| cx.successors(b));
+    result.reverse();
+    result
+}
+
+/// Small if regions whose only exit is their join.
+///
+/// Include nested conditionals, split edges and whole loops inside an arm, such as patternCompare's
+/// loop over a multibyte character's continuation bytes. The region is what the head dominates on
+/// the way to the join: every edge goes to the join or to a block the head strictly dominates, and
+/// an edge back in RPO is a loop's own back edge to a header inside the region. A side exit, an
+/// edge back to the head or a block without successors rejects the join, as does a join that is a
+/// loop header itself; its back edges are not allocated when its arguments are. The walk is
+/// bounded to 32 blocks.
+pub fn hammock_joins(cx: &Context, entry: BlockId) -> HashSet<BlockId> {
+    let order = cfg_rpo(cx, entry);
+    let positions: HashMap<BlockId, usize> = order.iter().enumerate().map(|(i, &b)| (b, i)).collect();
+    let dominators = compute_dominator_tree(entry, |b| cx.predecessors(b), |b| cx.successors(b));
+    let mut joins: HashSet<BlockId> = HashSet::new();
+    for &join in &order {
+        let ins = cx.block(join).incoming().len();
+        if !(2..=8).contains(&ins) {
+            continue;
+        }
+        let Some(head) = dominators.immediate_dominator(join) else { continue };
+        if cx.block(head).outgoing().len() != 2 {
+            continue;
+        }
+        if cx.block(join).incoming().iter().any(|&e| dominators.dominates(join, cx.edge(e).source)) {
+            continue;
+        }
+        let mut pending = vec![head];
+        let mut seen: HashSet<BlockId> = HashSet::new();
+        let mut valid = true;
+        while !pending.is_empty() && valid {
+            let block = pending.pop().unwrap();
+            if block == join || seen.contains(&block) {
+                continue;
+            }
+            seen.insert(block);
+            if seen.len() > 32 || cx.block(block).outgoing().is_empty() {
+                valid = false;
+                break;
+            }
+            for &edge in cx.block(block).outgoing() {
+                let dest = cx.edge(edge).dest;
+                if dest == join {
+                    if positions[&block] < positions[&join] {
+                        continue;
+                    }
+                    valid = false;
+                    break;
+                }
+                if dest == head
+                    || !dominators.dominates(head, dest)
+                    || (positions[&dest] <= positions[&block] && !dominators.dominates(dest, block))
+                {
+                    valid = false;
+                    break;
+                }
+                pending.push(dest);
+            }
+        }
+        if valid {
+            joins.insert(join);
+        }
+    }
+    joins
+}
+
+/// The first allocated incoming edge establishes a shared soft home.
+///
+/// Later definitions consult this home before selecting their result registers, including non-tied
+/// instructions whose inputs die at the definition. Entry allocation remains authoritative if
+/// pressure prevents coalescing an edge.
+pub fn record_join_preferences(env: &mut Env, block: BlockId, joins: &HashSet<BlockId>) {
+    let boundary = env.ctx.exit_states[&block].clone();
+    for outgoing in env.cx.block(block).outgoing().to_vec() {
+        let mut edge = outgoing;
+        // A split bypass edge need not be allocated before the other arm. Its jump changes no
+        // registers; consult the head's exit directly.
+        let bypass = env.cx.edge(edge).dest;
+        let is_jump = |cx: &Context, b: BlockId| {
+            cx.block(b).terminator().is_some_and(|t| {
+                crate::x86::extension::opcode_of(cx, t)
+                    .is_some_and(|o| o.info().control_flow == crate::x86::instructions::ControlFlow::Jump)
+            })
+        };
+        if !joins.contains(&bypass)
+            && env.cx.block(bypass).incoming().len() == 1
+            && env.cx.block(bypass).outgoing().len() == 1
+            && env.cx.block(bypass).operations().len() == 1
+            && env.cx.operation(env.cx.block(bypass).terminator().unwrap()).results().is_empty()
+            && is_jump(env.cx, bypass)
+        {
+            edge = env.cx.block(bypass).outgoing()[0];
+        }
+        let dest = env.cx.edge(edge).dest;
+        if !joins.contains(&dest) {
+            continue;
+        }
+        let operands = env.cx.edge(edge).operands().to_vec();
+        let arguments = env.cx.block(dest).arguments().to_vec();
+        for (operand, argument) in operands.into_iter().zip(arguments) {
+            let mut value = value_of_operand(env.cx, operand);
+            if edge != outgoing && env.cx.value(value).owner == ValueProducer::Block(bypass) {
+                let number = env.cx.value(value).number;
+                value = value_of_operand(env.cx, env.cx.edge(outgoing).operands()[number]);
+            }
+            // A fixed-register argument, such as a return value at the exit, is at home in its
+            // own register, wherever the arm happened to hold the value.
+            let register = match &env.cx.value(argument).ty {
+                Type::Register(fixed) => Some(fixed.register),
+                _ => boundary.register.get(&origin(&env.ctx, value)).copied(),
+            };
+            if let Some(register) = register
+                && !env.ctx.join_preferences.contains_key(&argument)
+            {
+                env.ctx.join_preferences.insert(argument, register);
+            }
+        }
+    }
+}
+
+fn untied_read_classes(cx: &Context, reads: &[OperandId]) -> Option<Vec<RegisterClass>> {
+    let mut classes = Vec::new();
+    for &use_ in reads {
+        let OperandOwner::Operation(owner) = cx.operand(use_).owner else { return None };
+        let number = cx.operand(use_).number;
+        let Some(Type::Class(required)) = operand_constraint_of(cx, owner, number) else { return None };
+        if tied_result_of(cx, owner, number).is_some() {
+            return None;
+        }
+        classes.push(required.class);
+    }
+    Some(classes)
+}
+
+/// Share a spare register between disjoint header and backedge lifetimes.
+///
+/// A header-local argument dies before its incoming next-round value is defined. An otherwise
+/// unused register can hold both, avoiding the hot backedge copy at the cost of a copy on entry.
+/// Other assignments stay put.
+pub fn coalesce_header_registers(env: &mut Env, state: &mut RegAllocState, block: BlockId) {
+    let flow = env.ctx.flow.clone().expect("lookahead");
+    let loop_id: LoopId = flow.loops.node_to_loop[&block];
+    if flow.loops.loops[loop_id.0].depth == 0 || flow.loops.header(loop_id) != block {
+        return;
+    }
+    let incoming = env.cx.block(block).incoming().to_vec();
+    let (backedges, forward): (Vec<EdgeId>, Vec<EdgeId>) =
+        incoming.iter().partition(|&&e| env.ctx.loop_members[&loop_id].contains(&env.cx.edge(e).source));
+    let back_weight: f64 = backedges.iter().map(|&e| edge_weight(env.cx, &env.ctx, e)).sum();
+    let forward_weight: f64 = forward.iter().map(|&e| edge_weight(env.cx, &env.ctx, e)).sum();
+    if back_weight <= forward_weight {
+        return;
+    }
+    let operations = env.cx.block(block).operations().to_vec();
+    let positions: HashMap<OperationId, usize> = operations.iter().enumerate().map(|(i, &o)| (o, i)).collect();
+    let entry_register = env.ctx.entry_states[&block].register.clone();
+    let mut occupied = env.ctx.entry_states[&block].assigned_units().union(&env.ctx.unallocatable_units);
+    for &operation in &operations {
+        occupied.insert(&clobbered_register_units(env.cx, operation));
+        for required in constraints_of(env.cx, operation) {
+            if let Some(Type::Register(fixed)) = required {
+                occupied.insert(&fixed.register.units());
+            }
+        }
+        let mut values: Vec<ValueId> = env.cx.operation(operation).results().to_vec();
+        values.extend(operand_values(env.cx, operation));
+        for value in values {
+            if let Some(location) = assigned_register(env.cx, value) {
+                occupied.insert(&location.units());
+            }
+        }
+    }
+    let mut moved_sources: HashSet<ValueId> = HashSet::new();
+    for argument in block_arguments(env.cx, &env.ctx, block) {
+        let Type::Class(constraint) = env.cx.value(argument).ty.clone() else { continue };
+        if !entry_register.contains_key(&argument)
+            || env.ctx.spill_infos.contains_key(&argument)
+            || state.register.contains_key(&argument)
+        {
+            continue;
+        }
+        let uses: Vec<OperandId> = env.cx.value(argument).uses().to_vec();
+        let reads: Vec<OperandId> = uses
+            .iter()
+            .copied()
+            .filter(|&u| matches!(env.cx.operand(u).owner, OperandOwner::Operation(o) if block_of(env.cx, o) == block))
+            .collect();
+        if reads.is_empty() || reads.len() != uses.len() {
+            continue;
+        }
+        let Some(classes) = untied_read_classes(env.cx, &reads) else { continue };
+        let number = env.cx.value(argument).number;
+        let mut sources: Vec<ValueId> = Vec::new();
+        for &edge in &backedges {
+            let value = value_of_operand(env.cx, env.cx.edge(edge).operands()[number]);
+            if !sources.contains(&value) {
+                sources.push(value);
+            }
+        }
+        if sources.len() != 1 {
+            continue;
+        }
+        let source = sources[0];
+        let Type::Class(source_type) = env.cx.value(source).ty.clone() else { continue };
+        let Some(source_owner) = owner_of(env.cx, source) else { continue };
+        let max_read = reads
+            .iter()
+            .map(|&u| match env.cx.operand(u).owner {
+                OperandOwner::Operation(o) => positions[&o],
+                _ => 0,
+            })
+            .max()
+            .unwrap();
+        let source_result = env.cx.value(source).number;
+        if moved_sources.contains(&source)
+            || block_of(env.cx, source_owner) != block
+            || positions[&source_owner] <= max_read
+            || tied_operand_of(env.cx, source_owner, source_result).is_some()
+            || env.ctx.spill_infos.contains_key(&source)
+            || state.current.get(&source) != Some(&source)
+            || state.register[&source] == entry_register[&argument]
+        {
+            continue;
+        }
+        let source_reads: Vec<OperandId> = env
+            .cx
+            .value(source)
+            .uses()
+            .iter()
+            .copied()
+            .filter(|&u| matches!(env.cx.operand(u).owner, OperandOwner::Operation(o) if block_of(env.cx, o) == block))
+            .collect();
+        let Some(source_classes) = untied_read_classes(env.cx, &source_reads) else { continue };
+        for register in constraint.class.members() {
+            if !available(&occupied, register)
+                || !source_type.class.contains(register)
+                || classes.iter().chain(source_classes.iter()).any(|c| !c.contains(register))
+            {
+                continue;
+            }
+            let old = state.register[&source];
+            free_register(&env.ctx, state, source, old);
+            let mut argument_type = constraint.clone();
+            argument_type.assigned = Some(register);
+            env.cx.set_value_type(argument, Type::Class(argument_type));
+            env.ctx.entry_states.get_mut(&block).unwrap().register.insert(argument, register);
+            let mut new_source_type = source_type.clone();
+            new_source_type.assigned = Some(register);
+            env.cx.set_value_type(source, Type::Class(new_source_type));
+            assign_register(env, state, source, register);
+            occupied.insert(&register.units());
+            moved_sources.insert(source);
+            break;
+        }
+    }
+}
+
+/// Allocate registers for the scheduled function (Python `allocate_registers`).
+pub fn allocate_registers(env: &mut Env) -> Result<(), String> {
+    let entry = env.function.entry(env.cx).ok_or("a function without blocks")?;
+    let loop_info = Rc::new(compute_loopinfo(entry, |b| env.cx.predecessors(b), |b| env.cx.successors(b)));
+    let probabilities = mir_branch_probabilities(env.cx, env.function, &loop_info);
+    let frequencies = Rc::new(compute_block_frequencies(&loop_info, &probabilities));
+    env.ctx.probabilities = probabilities.probabilities.clone();
+    env.ctx.frequencies = Some(frequencies.clone());
+    // Only loops ask for the pressure, of their own blocks; it stays valid until carrying
+    // invariants changes the function.
+    let in_loops: HashSet<BlockId> =
+        loop_info.node_to_loop.iter().filter(|(_, l)| loop_info.loops[l.0].depth > 0).map(|(b, _)| *b).collect();
+    let mut pressure = None;
+    if !env.ctx.pressure_banks.is_empty() && !in_loops.is_empty() {
+        pressure = Some(compute_register_pressure(env.cx, env.function, &env.ctx.pressure_banks, Some(&in_loops)));
+    }
+    if let Some(initial) = &pressure
+        && env.ctx.carry_loop_invariants
+    {
+        let moves = &env.ctx.moves;
+        let (carried, changed) = carry_loop_invariants(
+            env.cx,
+            env.function,
+            initial,
+            &loop_info,
+            &frequencies,
+            &|cx, v| hooks::copy_register_class(cx, v),
+            &|cx, v, class| stand_in_type(cx, &moves, v, class),
+            &|cx, v| is_rematerializable(cx, v),
+            &mut |cx, before, v| hooks::rematerialize(cx, before, v),
+        );
+        env.ctx.carried = carried;
+        if changed {
+            env.ctx.liveness = compute_liveness(env.cx, env.function);
+            pressure = Some(compute_register_pressure(env.cx, env.function, &env.ctx.pressure_banks, Some(&in_loops)));
+        }
+    }
+    let flow = compute_flow(
+        env.cx,
+        env.function,
+        &env.ctx.liveness,
+        loop_info.clone(),
+        Some(frequencies.clone()),
+        Some(&|cx, v| hooks::copy_register_class(cx, v)),
+    );
+    let flow = Rc::new(flow);
+    env.ctx.flow = Some(flow.clone());
+    env.ctx.value_order = value_order(env.cx, env.function);
+    let peaks: Option<HashMap<BlockId, Vec<i64>>> = pressure
+        .as_ref()
+        .map(|p| p.blocks.iter().map(|(b, peaks)| (*b, peaks.iter().map(|peak| peak.count).collect())).collect());
+    prepare_loop_costs(env.cx, &mut env.ctx, peaks.as_ref());
+    let (cx, function) = (&*env.cx, &*env.function);
+    coalesce_spill_slots(cx, function, &mut env.ctx);
+
+    let mut edges: Vec<EdgeId> = Vec::new();
+    let joins = hammock_joins(env.cx, entry);
+    for block in cfg_rpo(env.cx, entry) {
+        let next_uses = flow.cursor(block);
+
+        let state_entry = entry_state(env, block, &next_uses);
+        env.ctx.entry_states.insert(block, state_entry);
+        // Record each edge once, when both endpoint assignments are known. Emit transfers after
+        // unused loop register obligations are removed.
+        for &edge in env.cx.block(block).incoming() {
+            if env.ctx.allocated_blocks.contains(&env.cx.edge(edge).source) {
+                edges.push(edge);
+            }
+        }
+
+        let mut entry_copy = env.ctx.entry_states[&block].clone();
+        let mut state = seed_state(env, block, &mut entry_copy, next_uses);
+        // `seed_state` records the representatives in the entry state.
+        env.ctx.entry_states.insert(block, entry_copy);
+        allocate_block(env, &mut state, block);
+        coalesce_header_registers(env, &mut state, block);
+
+        let exit_state = snapshot(&state);
+        env.ctx.exit_states.insert(block, exit_state);
+        record_join_preferences(env, block, &joins);
+        for &edge in env.cx.block(block).outgoing() {
+            if env.ctx.allocated_blocks.contains(&env.cx.edge(edge).dest) {
+                edges.push(edge);
+            }
+        }
+    }
+
+    keep_unused_loop_values_in_memory(env);
+    for edge in edges {
+        reconcile_from(env, edge);
+    }
+
+    // Last, so that every eviction point is on record before the stores that have to reach them
+    // are placed.
+    emit_deferred_spills(env);
+    check_demoted_arguments(env.cx, &env.ctx);
+    let parameters: Vec<(BlockId, ValueId, ValueId)> = env
+        .ctx
+        .boundary_parameters
+        .iter()
+        .flat_map(|(b, m)| m.iter().map(move |(v, p)| (*b, *v, *p)))
+        .collect();
+    for (block, value, parameter) in parameters {
+        if !env.ctx.entry_states[&block].register.contains_key(&value) {
+            assert!(env.cx.value(parameter).uses().is_empty());
+            env.cx.remove_block_argument(parameter);
+        }
+    }
+    simplify_boundary_parameters(env);
+    // Allocation leaves values nobody reads: a preservation chain a later spill made unnecessary, a
+    // definition every use of which got its own rematerialization, and block arguments that SSA
+    // reconstruction for restored values created and the block then evicted before reading -- a
+    // loop header's back edge recreating a constant for an argument it overwrites at once
+    // (patternCompare) -- together with whatever only fed them.
+    crate::mir::dead_code::remove_dead_code(env.cx, env.function);
+    Ok(())
+}
+
+#[allow(dead_code)]
+fn unused(_: &OperationProperties, _: bool) {
+    let _ = tracked;
+}

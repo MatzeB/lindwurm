@@ -60,6 +60,20 @@ impl RegisterUnits {
     pub fn is_empty(&self) -> bool {
         self.0.iter().all(|&limb| limb == 0)
     }
+    /// The units in the set, ascending (Python's `_iter_bits`).
+    pub fn iter_units(&self) -> impl Iterator<Item = usize> + '_ {
+        self.0.iter().enumerate().flat_map(|(i, &limb)| {
+            let mut rest = limb;
+            std::iter::from_fn(move || {
+                if rest == 0 {
+                    return None;
+                }
+                let bit = rest.trailing_zeros() as usize;
+                rest &= rest - 1;
+                Some(i * 64 + bit)
+            })
+        })
+    }
     pub fn count(&self) -> u32 {
         self.0.iter().map(|limb| limb.count_ones()).sum()
     }

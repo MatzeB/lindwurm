@@ -1,1 +1,69 @@
-//! (to be written)
+//! `TRAP_KEEP`: `ud2` keeping the caller's values recoverable (Python `x86/trap.py`).
+//!
+//! In a function with unwind tables, selection makes `unreachable` this trap rather than `TRAP`
+//! (doc/x86_unwind.md). Its block has no edge to the exit, yet an exception thrown by a noreturn
+//! call before it unwinds through the function and has to find the caller's values of the
+//! callee-saved registers there, and a debugger or profiler stopping anywhere on the way reads
+//! them from the rows too. The trap reads them, so they stay alive up to it, as a prologue's
+//! saves keep them for LLVM; it needs none of them back in its register, since `ud2` never runs.
+//!
+//! Its operands are one GR64 operand per callee-saved register, in `PUSH_ORDER`'s order: a value
+//! in some register satisfies one as it is. A value the allocator has spilled is not reloaded
+//! for it: the allocator folds the operand, as it folds a reload into a memory form
+//! ([`fold_trap`]). The folded trap reads the slot in that operand's place, which then reads
+//! ARBITRARY.
+//!
+//! Python's `TrapProperties` also record the operands folded and the slots they read, for
+//! `--check-regalloc` and `x86/stack_ssa.py`. The instruction's property layout (the generated
+//! table's) has no such fields; a caller that needs them keeps the pairs itself.
+use std::collections::HashMap;
+
+use crate::ir::OperationId;
+use crate::isel::rewrite::builder::insert_before;
+use crate::mir::x86_instructions::instruction_op;
+use crate::mir::{Context, MIFunction, OperationProperties, add_mi_operand};
+use crate::x86::access::{block_of, operand_value};
+use crate::x86::extension::opcode_of;
+use crate::x86::instructions::TRAP_KEEP;
+use crate::x86::registers::CLS_GR64;
+
+use super::hooks::{Folded, SlotId};
+use super::hooks_support::arbitrary_value;
+
+/// The trap reading `slot` in place of operand `index`, for the allocator's reload folding;
+/// every operand stays where it is. Returns the new trap and, for every operand but `index`, its
+/// (unchanged) position. `slot` is not recorded (see the module documentation).
+pub fn fold_trap(
+    cx: &mut Context,
+    function: &MIFunction,
+    operation: OperationId,
+    index: usize,
+    _slot: SlotId,
+) -> Folded {
+    assert_eq!(opcode_of(cx, operation), Some(TRAP_KEEP));
+    let block = block_of(cx, operation);
+    let name = instruction_op(cx, TRAP_KEEP);
+    let replacement = cx.add_operation(block, name, OperationProperties::machine(TRAP_KEEP));
+    let constraints = cx
+        .operation(operation)
+        .properties::<OperationProperties>()
+        .expect("MIR properties")
+        .operand_constraints
+        .clone();
+    for position in 0..cx.operation(operation).operands().len() {
+        let constraint = constraints[position].clone().expect("a constrained operand");
+        let value = if position == index {
+            arbitrary_value(cx, function, CLS_GR64)
+        } else {
+            operand_value(cx, operation, position)
+        };
+        add_mi_operand(cx, replacement, Some(value), Some(constraint));
+    }
+    for result in cx.operation(operation).results().to_vec() {
+        cx.transfer_result(result, replacement);
+    }
+    insert_before(cx, operation, replacement);
+    cx.invalidate_operation(operation);
+    let operands = cx.operation(replacement).operands().len();
+    (replacement, (0..operands).filter(|&position| position != index).map(|p| (p, p)).collect::<HashMap<_, _>>())
+}

@@ -1,1 +1,568 @@
-//! (to be written)
+//! Immutable lookahead for allocation of a scheduled function (Python `regalloc/flow.py`).
+//!
+//! Build after critical-edge splitting and before allocation mutates operands.
+//!
+//! Public API:
+//! - `compute_flow(cx, function, &liveness, loops: Rc<LoopInfo<BlockId>>,
+//!   frequencies: Option<Rc<BlockFrequencyInfo<BlockId>>>,
+//!   copy_register_class: Option<&dyn Fn(&Context, ValueId) -> Option<RegisterClass>>) -> FlowInfo`
+//!   (`liveness`: `&HashMap<BlockId, BlockLiveness>` from `compute_liveness`).
+//! - `FlowInfo { blocks, entries, loops (pub, Rc<LoopInfo>), frequencies }`, `FlowInfo::weight(block)`,
+//!   `FlowInfo::cursor(self: &Rc<FlowInfo>, block) -> FlowCursor` (the cursor owns an `Rc<FlowInfo>`).
+//! - `FlowCursor::move_to(operation)` (Python `move`), `FlowCursor::lookahead(value) -> Summary`.
+//! - `Summary { next_use, transfer, use_weight, may_clobber, affinity_clobbers, local_before_use,
+//!   hints }` (distances in quarter positions), `Summary::distance()`, `Summary::desired_register()`,
+//!   `Hint { register, distance, weight }`, `EMPTY` via `Summary::empty()`.
+
+use super::nextuse::{LOOP_EXIT_PENALTY, NO_NEXT_USE};
+use crate::graph::block_frequency::BlockFrequencyInfo;
+use crate::graph::dfs::postorder;
+use crate::graph::loops::LoopInfo;
+use crate::ir::{BlockId, OperationId, Trait, ValueId};
+use crate::mir::state::is_arbitrary;
+use crate::mir::{Context, MIFunction, OperationProperties, Type};
+use crate::x86::access::value_of_operand;
+use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
+use crate::x86::schedule::normal::clobbered_register_units;
+use crate::x86::schedule::pressure::{BlockLiveness, operand_tied_result};
+use super::analysis_support::bounded_weight;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::rc::Rc;
+
+/// Four positions per instruction: fixed-input conflicts, reads, writes, defs.
+const NEVER: i64 = 4 * NO_NEXT_USE;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hint {
+    pub register: Register,
+    pub distance: i64,
+    pub weight: f64,
+}
+
+fn hints(groups: &[&[Hint]]) -> Vec<Hint> {
+    let mut choices: Vec<Hint> = Vec::new();
+    for group in groups {
+        for &hint in group.iter() {
+            match choices.iter_mut().find(|h| h.register == hint.register) {
+                None => choices.push(hint),
+                Some(old) => {
+                    // (-hint.weight, hint.distance) < (-old.weight, old.distance)
+                    let (a, b) = (-hint.weight, -old.weight);
+                    if a < b || (a == b && hint.distance < old.distance) {
+                        *old = hint;
+                    }
+                }
+            }
+        }
+    }
+    choices.sort_by(|a, b| a.register.name().cmp(b.register.name()));
+    choices
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Summary {
+    /// Distances are in quarter-instruction positions internally.
+    pub next_use: i64,
+    pub transfer: i64,
+    pub use_weight: f64,
+    pub may_clobber: RegisterUnits,
+    /// Soft coalescing preference across phi edges, not this lifetime's hazards.
+    pub affinity_clobbers: RegisterUnits,
+    pub local_before_use: RegisterUnits,
+    pub hints: Vec<Hint>,
+}
+
+impl Summary {
+    /// Python's `EMPTY`.
+    pub fn empty() -> Self {
+        Summary {
+            next_use: NEVER,
+            transfer: NEVER,
+            use_weight: 0.0,
+            may_clobber: RegisterUnits::EMPTY,
+            affinity_clobbers: RegisterUnits::EMPTY,
+            local_before_use: RegisterUnits::EMPTY,
+            hints: Vec::new(),
+        }
+    }
+    pub fn distance(&self) -> i64 {
+        self.next_use.div_euclid(4)
+    }
+    /// The hint with the greatest weight, then the smallest distance, then the smallest name.
+    pub fn desired_register(&self) -> Option<Register> {
+        let mut best: Option<&Hint> = None;
+        for h in &self.hints {
+            let better = match best {
+                None => true,
+                Some(b) => {
+                    let (x, y) = (-h.weight, -b.weight);
+                    x < y
+                        || (x == y && (h.distance < b.distance
+                            || (h.distance == b.distance && h.register.name() < b.register.name())))
+                }
+            };
+            if better {
+                best = Some(h);
+            }
+        }
+        best.map(|h| h.register)
+    }
+}
+
+fn shift(summary: &Summary, distance: i64) -> Summary {
+    if distance == 0 {
+        return summary.clone();
+    }
+    Summary {
+        next_use: (summary.next_use + distance).min(NEVER),
+        transfer: (summary.transfer + distance).min(NEVER),
+        use_weight: summary.use_weight,
+        may_clobber: summary.may_clobber,
+        affinity_clobbers: summary.affinity_clobbers,
+        local_before_use: summary.local_before_use,
+        hints: summary
+            .hints
+            .iter()
+            .map(|h| Hint { register: h.register, distance: (h.distance + distance).min(NEVER), weight: h.weight })
+            .collect(),
+    }
+}
+
+fn merge(first: &Summary, second: &Summary) -> Summary {
+    // min((first, second), key=(next_use, -use_weight)): only its next_use is used.
+    let second_nearer = second.next_use < first.next_use
+        || (second.next_use == first.next_use && -second.use_weight < -first.use_weight);
+    let nearest = if second_nearer { second } else { first };
+    Summary {
+        next_use: nearest.next_use,
+        transfer: first.transfer.min(second.transfer),
+        use_weight: if second.use_weight > first.use_weight { second.use_weight } else { first.use_weight },
+        may_clobber: first.may_clobber.union(&second.may_clobber),
+        affinity_clobbers: first.affinity_clobbers.union(&second.affinity_clobbers),
+        local_before_use: RegisterUnits::EMPTY,
+        hints: hints(&[&first.hints, &second.hints]),
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Define,
+    Use,
+    Clobber,
+}
+
+#[derive(Clone, Debug)]
+struct Event {
+    value: ValueId,
+    position: i64,
+    kind: Kind,
+    units: RegisterUnits,
+    fixed: Option<Register>,
+    tied: Option<ValueId>,
+}
+
+fn units_of(
+    cx: &Context,
+    value: ValueId,
+    copy_register_class: Option<&dyn Fn(&Context, ValueId) -> Option<RegisterClass>>,
+) -> RegisterUnits {
+    match &cx.value(value).ty {
+        Type::Class(c) => c.class.info().units,
+        Type::Register(fixed) => {
+            if let Some(f) = copy_register_class {
+                if let Some(class) = f(cx, value) {
+                    return class.info().units;
+                }
+            }
+            fixed.register.units()
+        }
+        _ => RegisterUnits::EMPTY,
+    }
+}
+
+type Suffix = (Vec<i64>, Vec<Summary>);
+
+pub struct BlockFlow {
+    pub block: BlockId,
+    pub positions: HashMap<OperationId, i64>,
+    events: Vec<Event>,
+    pub end: i64,
+    /// Edges and constraints are captured before argument demotion renumbers them.
+    /// Per edge: its destination and (source value, destination argument, the register a fixed
+    /// destination argument demands).
+    pub outgoing: Vec<(BlockId, Vec<(ValueId, ValueId, Option<Register>)>)>,
+    pub live_in: Vec<ValueId>,
+    pub arguments: Vec<ValueId>,
+    suffixes: HashMap<ValueId, Suffix>,
+    at_exit: HashMap<ValueId, Summary>,
+}
+
+fn block_events(
+    cx: &Context,
+    block: BlockId,
+    liveness: &HashMap<BlockId, BlockLiveness>,
+    possible_units: &HashMap<ValueId, RegisterUnits>,
+) -> BlockFlow {
+    let nonzero = |v: ValueId| possible_units.get(&v).copied().filter(|u| !u.is_empty());
+    let mut events: Vec<Event> = Vec::new();
+    // Live values grouped by possible units, in insertion order of the groups.
+    let mut live: Vec<(RegisterUnits, Vec<ValueId>)> = Vec::new();
+
+    fn add(live: &mut Vec<(RegisterUnits, Vec<ValueId>)>, units: RegisterUnits, value: ValueId) {
+        match live.iter_mut().find(|(u, _)| *u == units) {
+            Some((_, values)) => {
+                if !values.contains(&value) {
+                    values.push(value);
+                }
+            }
+            None => live.push((units, vec![value])),
+        }
+    }
+    fn clobber(
+        events: &mut Vec<Event>,
+        live: &[(RegisterUnits, Vec<ValueId>)],
+        position: i64,
+        units: RegisterUnits,
+        reader: Option<ValueId>,
+    ) {
+        for (mask, values) in live {
+            if units.intersects(mask) {
+                for &value in values {
+                    if Some(value) != reader {
+                        // Keep the entire write mask: a fixed value may be copied into another
+                        // register to survive this clobber.
+                        events.push(Event { value, position, kind: Kind::Clobber, units, fixed: None, tied: None });
+                    }
+                }
+            }
+        }
+    }
+
+    for value in liveness[&block].live_out.iter() {
+        if let Some(units) = nonzero(value) {
+            add(&mut live, units, value);
+        }
+    }
+    let operations = cx.block(block).operations();
+    let mut positions: HashMap<OperationId, i64> = HashMap::new();
+    let mut end = 0i64;
+    for &operation in operations {
+        positions.insert(operation, end);
+        if !cx.has_trait(operation, &Trait::NoCode) {
+            end += 4;
+        }
+    }
+    for &operation in operations.iter().rev() {
+        let position = positions[&operation];
+        for &result in cx.operation(operation).results() {
+            if let Some(units) = nonzero(result) {
+                if let Some((_, values)) = live.iter_mut().find(|(u, _)| *u == units) {
+                    values.retain(|&v| v != result);
+                }
+                events.push(Event {
+                    value: result,
+                    position: position + 3,
+                    kind: Kind::Define,
+                    units: RegisterUnits::EMPTY,
+                    fixed: None,
+                    tied: None,
+                });
+            }
+        }
+        clobber(&mut events, &live, position + 2, clobbered_register_units(cx, operation), None);
+        let mut fixed_reads: Vec<(ValueId, Register)> = Vec::new();
+        let operands = cx.operation(operation).operands();
+        let constraints = cx
+            .operation(operation)
+            .properties::<OperationProperties>()
+            .map(|p| p.operand_constraints.clone())
+            .unwrap_or_default();
+        assert_eq!(operands.len(), constraints.len());
+        for (number, (&operand, constraint)) in operands.iter().zip(&constraints).enumerate() {
+            let value = value_of_operand(cx, operand);
+            let Some(units) = nonzero(value) else { continue };
+            if is_arbitrary(cx, value) {
+                // A read of an ARBITRARY value is not a use: it is never live.
+                continue;
+            }
+            add(&mut live, units, value);
+            let mut fixed = None;
+            let mut tied = None;
+            match constraint {
+                Some(Type::Register(f)) => {
+                    fixed = Some(f.register);
+                    fixed_reads.push((value, f.register));
+                }
+                Some(Type::Class(_)) => {
+                    if let Some(index) = operand_tied_result(cx, operation, number) {
+                        tied = Some(cx.operation(operation).results()[index]);
+                    }
+                }
+                _ => {}
+            }
+            events.push(Event {
+                value,
+                position: position + 1,
+                kind: Kind::Use,
+                units: RegisterUnits::EMPTY,
+                fixed,
+                tied,
+            });
+        }
+        for (reader, register) in fixed_reads {
+            clobber(&mut events, &live, position, register.units(), Some(reader));
+        }
+    }
+    // Stable order at equal positions (descending, ties in insertion order).
+    events.sort_by(|a, b| b.position.cmp(&a.position));
+    let outgoing = cx
+        .block(block)
+        .outgoing()
+        .iter()
+        .map(|&edge| {
+            let dest = cx.edge(edge).dest;
+            let pairs = cx
+                .edge(edge)
+                .operands()
+                .iter()
+                .zip(cx.block(dest).arguments())
+                .filter_map(|(&operand, &argument)| {
+                    let source = value_of_operand(cx, operand);
+                    let fixed = match &cx.value(argument).ty {
+                        Type::Register(f) => Some(f.register),
+                        _ => None,
+                    };
+                    (nonzero(argument).is_some() && !is_arbitrary(cx, source)).then_some((source, argument, fixed))
+                })
+                .collect();
+            (dest, pairs)
+        })
+        .collect();
+    BlockFlow {
+        block,
+        positions,
+        events,
+        end,
+        outgoing,
+        live_in: liveness[&block].live_in.iter().filter(|&v| nonzero(v).is_some()).collect(),
+        arguments: cx.block(block).arguments().iter().copied().filter(|&a| nonzero(a).is_some()).collect(),
+        suffixes: HashMap::new(),
+        at_exit: HashMap::new(),
+    }
+}
+
+pub struct FlowInfo {
+    pub blocks: HashMap<BlockId, BlockFlow>,
+    pub entries: HashMap<BlockId, HashMap<ValueId, Summary>>,
+    pub loops: Rc<LoopInfo<BlockId>>,
+    pub frequencies: Option<Rc<BlockFrequencyInfo<BlockId>>>,
+}
+
+impl FlowInfo {
+    pub fn weight(&self, block: BlockId) -> f64 {
+        match &self.frequencies {
+            None => 1.0,
+            Some(f) => bounded_weight(f, block),
+        }
+    }
+
+    fn penalty(&self, source: BlockId, target: BlockId) -> i64 {
+        let root = self.loops.root;
+        let lp = self.loops.node_to_loop.get(&source).copied().unwrap_or(root);
+        let mut other = self.loops.node_to_loop.get(&target).copied().unwrap_or(root);
+        while self.loops.loops[other.0].depth > self.loops.loops[lp.0].depth {
+            other = self.loops.loops[other.0].parent.expect("a parent");
+        }
+        if other == lp { 0 } else { 4 * LOOP_EXIT_PENALTY }
+    }
+
+    fn exit(&self, block: &BlockFlow) -> HashMap<ValueId, Summary> {
+        let mut result: HashMap<ValueId, Summary> = HashMap::new();
+        let empty = Summary::empty();
+        let weight = self.weight(block.block);
+        for (target, transfers) in &block.outgoing {
+            let penalty = self.penalty(block.block, *target);
+            let incoming = &self.entries[target];
+            let mut pairs: Vec<(ValueId, ValueId, bool, Option<Register>)> =
+                self.blocks[target].live_in.iter().map(|&v| (v, v, false, None)).collect();
+            pairs.extend(transfers.iter().map(|&(s, d, f)| (s, d, true, f)));
+            for (source, destination, is_transfer, fixed) in pairs {
+                let mut summary = shift(incoming.get(&destination).unwrap_or(&empty), penalty);
+                summary.local_before_use = RegisterUnits::EMPTY;
+                if is_transfer {
+                    // Reconciliation may change the register at a phi. A clobber of the
+                    // destination's later lifetime therefore does not constrain the source's
+                    // current register.
+                    summary.transfer = 0;
+                    summary.may_clobber = RegisterUnits::EMPTY;
+                    if let Some(register) = fixed {
+                        summary.next_use = 0;
+                        summary.use_weight = weight;
+                        summary.hints = hints(&[&summary.hints, &[Hint { register, distance: 0, weight }]]);
+                    }
+                }
+                let merged = merge(result.get(&source).unwrap_or(&empty), &summary);
+                result.insert(source, merged);
+            }
+        }
+        result
+    }
+
+    fn summarize(&mut self, block_id: BlockId) -> HashMap<ValueId, Summary> {
+        let (entry, suffixes, at_exit) = {
+            let block = &self.blocks[&block_id];
+            let empty = Summary::empty();
+            let weight = self.weight(block.block);
+            let at_exit = self.exit(block);
+            let mut current: HashMap<ValueId, (Summary, i64)> =
+                at_exit.iter().map(|(&v, s)| (v, (s.clone(), block.end))).collect();
+            let mut definitions: HashMap<ValueId, Summary> = HashMap::new();
+            let mut suffixes: HashMap<ValueId, Suffix> = HashMap::new();
+            for event in &block.events {
+                let (value, position) = (event.value, event.position);
+                let summary = {
+                    let (later, anchor) = match current.get(&value) {
+                        Some((s, a)) => (s, *a),
+                        None => (&empty, block.end),
+                    };
+                    let mut summary = shift(later, anchor - position);
+                    match event.kind {
+                        Kind::Clobber => {
+                            summary.may_clobber = summary.may_clobber.union(&event.units);
+                            summary.affinity_clobbers = summary.affinity_clobbers.union(&event.units);
+                            summary.local_before_use = summary.local_before_use.union(&event.units);
+                            summary.hints.retain(|h| !h.register.units().intersects(&event.units));
+                        }
+                        Kind::Use => {
+                            let mut new_hints = summary.hints.clone();
+                            if let Some(fixed) = event.fixed {
+                                new_hints = hints(&[&new_hints, &[Hint { register: fixed, distance: 0, weight }]]);
+                            }
+                            if let Some(tied) = event.tied {
+                                // Its DEFINE was visited earlier in this reverse walk.
+                                let inherited = shift(&definitions[&tied], 2);
+                                new_hints = hints(&[&new_hints, &inherited.hints]);
+                            }
+                            summary.next_use = 0;
+                            summary.use_weight = weight;
+                            summary.local_before_use = RegisterUnits::EMPTY;
+                            summary.hints = new_hints;
+                        }
+                        Kind::Define => {
+                            definitions.insert(value, summary.clone());
+                        }
+                    }
+                    summary
+                };
+                let (positions, summaries) = suffixes.entry(value).or_default();
+                // Merge repeated operands at one phase into one cursor answer.
+                if positions.last() == Some(&position) {
+                    *summaries.last_mut().expect("a summary") = summary.clone();
+                } else {
+                    positions.push(position);
+                    summaries.push(summary.clone());
+                }
+                current.insert(value, (summary, position));
+            }
+            for (positions, summaries) in suffixes.values_mut() {
+                positions.reverse();
+                summaries.reverse();
+            }
+            let mut entry = HashMap::new();
+            for &value in block.live_in.iter().chain(&block.arguments) {
+                let (summary, anchor) = match current.get(&value) {
+                    Some((s, a)) => (s, *a),
+                    None => (&empty, block.end),
+                };
+                entry.insert(value, shift(summary, anchor));
+            }
+            (entry, suffixes, at_exit)
+        };
+        let block = self.blocks.get_mut(&block_id).expect("a block");
+        block.suffixes = suffixes;
+        block.at_exit = at_exit;
+        entry
+    }
+
+    /// A cursor at the start of `block`. It shares the analysis.
+    pub fn cursor(self: &Rc<Self>, block: BlockId) -> FlowCursor {
+        FlowCursor { flow: Rc::clone(self), block, position: 0 }
+    }
+}
+
+pub struct FlowCursor {
+    flow: Rc<FlowInfo>,
+    block: BlockId,
+    pub position: i64,
+}
+
+impl FlowCursor {
+    /// Python's `move`: advance to `operation` (ignored if not in the block).
+    pub fn move_to(&mut self, operation: OperationId) {
+        if let Some(&position) = self.flow.blocks[&self.block].positions.get(&operation) {
+            assert!(position >= self.position);
+            self.position = position;
+        }
+    }
+
+    pub fn lookahead(&self, value: ValueId) -> Summary {
+        let block = &self.flow.blocks[&self.block];
+        if let Some((positions, summaries)) = block.suffixes.get(&value) {
+            let index = positions.partition_point(|&p| p < self.position);
+            if index < positions.len() {
+                return shift(&summaries[index], positions[index] - self.position);
+            }
+        }
+        match block.at_exit.get(&value) {
+            Some(s) => shift(s, block.end - self.position),
+            None => shift(&Summary::empty(), block.end - self.position),
+        }
+    }
+}
+
+/// Lookahead for every block. `copy_register_class` says where a preservation copy of a
+/// fixed-register value may live, so that clobber summaries cover every legal representative.
+pub fn compute_flow(
+    cx: &Context,
+    function: &MIFunction,
+    liveness: &HashMap<BlockId, BlockLiveness>,
+    loops: Rc<LoopInfo<BlockId>>,
+    frequencies: Option<Rc<BlockFrequencyInfo<BlockId>>>,
+    copy_register_class: Option<&dyn Fn(&Context, ValueId) -> Option<RegisterClass>>,
+) -> FlowInfo {
+    let blocks = function.blocks(cx);
+    let mut possible_units: HashMap<ValueId, RegisterUnits> = HashMap::new();
+    for &block in blocks {
+        for &argument in cx.block(block).arguments() {
+            possible_units.insert(argument, units_of(cx, argument, copy_register_class));
+        }
+        for &operation in cx.block(block).operations() {
+            for &result in cx.operation(operation).results() {
+                possible_units.insert(result, units_of(cx, result, copy_register_class));
+            }
+        }
+    }
+    let mut flow = FlowInfo {
+        blocks: blocks.iter().map(|&b| (b, block_events(cx, b, liveness, &possible_units))).collect(),
+        entries: blocks.iter().map(|&b| (b, HashMap::new())).collect(),
+        loops,
+        frequencies,
+    };
+    // A backward analysis: visit successors before predecessors on the first sweep.
+    let mut worklist: VecDeque<BlockId> = postorder(blocks.iter().copied(), |b| cx.successors(b)).into();
+    let mut pending: HashSet<BlockId> = blocks.iter().copied().collect();
+    while let Some(block) = worklist.pop_front() {
+        pending.remove(&block);
+        let entry = flow.summarize(block);
+        if entry == flow.entries[&block] {
+            continue;
+        }
+        flow.entries.insert(block, entry);
+        for predecessor in cx.predecessors(block) {
+            if pending.insert(predecessor) {
+                worklist.push_back(predecessor);
+            }
+        }
+    }
+    flow
+}

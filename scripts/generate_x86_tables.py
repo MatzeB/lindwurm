@@ -868,6 +868,21 @@ def folds(repo: Path) -> str:
         out.append(f'    ("{name}", {str(mirrored).lower()}, &[{text}]),')
     out.append("];")
     out.append("")
+    from x86.instruction_lists import FMA_COMMUTED  # noqa: PLC0415
+
+    out.append("/// (FMA form, the form it becomes when the allocator commutes its addend and a factor: the")
+    out.append("/// last swap of its COMMUTATIONS row)")
+    out.append("pub const FMA_COMMUTED: &[(&str, &str)] = &[")
+    for op, target in sorted(FMA_COMMUTED.items(), key=lambda item: item[0].name):
+        out.append(f'    ("{op.name}", "{target.name}"),')
+    out.append("];")
+    out.append("")
+    out.append("/// The conditional moves, whose commutation negates the condition.")
+    out.append("pub const CONDITIONAL_MOVES: &[&str] = &[")
+    for op in sorted(CONDITIONAL_MOVES, key=lambda op: op.name):
+        out.append(f'    "{op.name}",')
+    out.append("];")
+    out.append("")
     out.append("/// (subtraction, the comparison that sets the same flags)")
     out.append("pub const COMPARISON_OF_SUBTRACTION: &[(&str, &str)] = &[")
     for sub, compare in COMPARISON_OF_SUBTRACTION.items():

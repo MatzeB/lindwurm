@@ -1,0 +1,845 @@
+//! Placing the operands and results of one operation (Python `regalloc/regalloc.py`,
+//! `_try_preserve` to `_allocate_operation`): fixed and tied operands first, then the remaining
+//! operands, then the results.
+
+use super::alloc::*;
+use super::hooks;
+use super::ordered::OrderedSet;
+use crate::graph::loops::LoopId;
+use crate::ir::{BlockId, EdgeId, OperandId, OperandOwner, OperationId, Trait, ValueId};
+use crate::mir::state::is_arbitrary;
+use crate::mir::{ClassConstraint, Context, Type};
+use crate::x86::access::{block_of, operand_values, owner_of, value_of_operand};
+use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
+use crate::x86::schedule::normal::clobbered_register_units;
+
+/// Move a live value to a surviving register at an actual conflict.
+///
+/// Only free registers are candidates. The new representative can cross blocks. Operand locations
+/// remain intact for this instruction; future uses remap through `current`. Include dead inputs
+/// and unused outputs in the exclusion mask: they can have been freed in the allocation state
+/// already.
+pub fn try_preserve(
+    env: &mut Env,
+    state: &mut RegAllocState,
+    original: ValueId,
+    before: OperationId,
+    preferred: Option<Register>,
+) -> bool {
+    if is_rematerializable(env.cx, original) {
+        return false;
+    }
+    let current = state.current[&original];
+    let Some(register_class) = hooks::copy_register_class(env.cx, current) else { return false };
+    if weight(&env.ctx, state.block) >= spill_restore_cost(env.cx, &env.ctx, state, original) {
+        return false;
+    }
+    let mut forbidden = env.ctx.unallocatable_units;
+    forbidden.insert(&clobbered_register_units(env.cx, before));
+    for constraint in constraints_of(env.cx, before) {
+        if let Some(Type::Register(fixed)) = constraint {
+            forbidden.insert(&fixed.register.units());
+        }
+    }
+    let mut values = operand_values(env.cx, before);
+    values.extend(env.cx.operation(before).results().iter().copied());
+    for value in values {
+        if let Some(register) = assigned_register(env.cx, value) {
+            forbidden.insert(&register.units());
+        }
+    }
+    let blocked = forbidden.union(&state.assigned_units);
+    let register = match preferred {
+        Some(register) => {
+            if !register_class.contains(register) || !available(&blocked, register) {
+                return false;
+            }
+            register
+        }
+        None => {
+            let avoid = avoid_units(env.cx, &env.ctx, state, original);
+            match available_from_class(&blocked, register_class, &avoid, env.ctx.cheaper_registers.get(&register_class).copied()) {
+                Some(register) => register,
+                // (call-exchange would look for a register here.)
+                None => return false,
+            }
+        }
+    };
+    // Later stores must not read the original register after it has been reused. Remember the
+    // point before inserting the copy, without yet requiring a slot.
+    if !state.in_memory.contains(&original) {
+        let block = block_of(env.cx, before);
+        let operations = env.cx.block(block).operations();
+        let index = operations.iter().position(|&o| o == before).expect("the operation");
+        if !state.preservation_points.contains_key(&original) {
+            let after = if index > 0 { Some(operations[index - 1]) } else { None };
+            state.preservation_points.insert(original, SpillPoint { block, after, value: current });
+        }
+    }
+    let saved = copy_value(env, state, current, before);
+    env.ctx.origin.insert(saved, original);
+    let old_register = state.register[&original];
+    free_register(&env.ctx, state, current, old_register);
+    assign_register(env, state, saved, register);
+    true
+}
+
+/// Empty `register`, whatever is in it, because something needs exactly it.
+pub fn displace_register(
+    env: &mut Env,
+    state: &mut RegAllocState,
+    register: Register,
+    before: OperationId,
+    pinned: &ValueSet,
+) {
+    for unit in iter_bits(&register.units()) {
+        let Some(&value) = state.regunit2value.get(&unit) else { continue };
+        assert!(
+            !pinned.contains(&value),
+            "${} is needed by this operation and holds a value, which it also reads",
+            register.name()
+        );
+        if !try_preserve(env, state, value, before, None) {
+            spill_value(env, state, value, before);
+        }
+    }
+}
+
+pub fn maybe_free_unused_value(env: &mut Env, state: &mut RegAllocState, value: ValueId) {
+    if !env.cx.value(value).uses().is_empty() {
+        return;
+    }
+    if env.ctx.liveness[&state.block].live_out.contains(value) {
+        // No uses left in the IR, but the value still has to reach a successor: the operand that
+        // fed a block argument is removed when the argument is demoted to memory, and the store
+        // happens at the edge.
+        return;
+    }
+    let register = match &env.cx.value(value).ty {
+        Type::Register(fixed) => {
+            if env.ctx.unallocatable_modeled.contains(&fixed.register) {
+                return;
+            }
+            fixed.register
+        }
+        Type::Class(class) => class.assigned.expect("an assigned register"),
+        _ => return,
+    };
+    free_register(&env.ctx, state, value, register);
+}
+
+/// Get everything that outlives a call out of the registers it trashes.
+///
+/// `avoid_units` keeps such values in callee-saved registers to begin with, and that is much the
+/// better answer, but it cannot always win: there may be no callee-saved register left, and a value
+/// the calling convention pinned -- an incoming argument in RSI, say -- was never free to move.
+/// Storing it before the call and restoring it at its next use always works.
+pub fn spill_across_call(env: &mut Env, state: &mut RegAllocState, operation: OperationId) {
+    let clobbered_units = clobbered_register_units(env.cx, operation);
+    // What the operation defines is not at risk from it, and everything else still holding a
+    // register here is live past it -- a dead value's register was freed at its last use.
+    let defined: Vec<ValueId> =
+        env.cx.operation(operation).results().iter().map(|&r| origin(&env.ctx, r)).collect();
+    let at_risk: Vec<ValueId> = state
+        .register
+        .iter()
+        .filter(|(value, register)| !defined.contains(value) && clobbered(&clobbered_units, **register))
+        .map(|(value, _)| *value)
+        .collect();
+    for value in at_risk {
+        // The store goes in front of the call, so an operand of the call itself still reads the
+        // register it was put in.
+        if !try_preserve(env, state, value, operation, None) {
+            spill_value(env, state, value, operation);
+        }
+    }
+}
+
+/// Point `operand` at the value that holds it in a register right now.
+///
+/// Mutates the operand if the current holder differs from the original value. The register is
+/// None for a state value, which has none, and for a value that currently exists only in its
+/// stack slot or defining recipe.
+pub fn remap_operand(env: &mut Env, state: &RegAllocState, operand: OperandId) -> (ValueId, Option<Register>) {
+    let operand_value = value_of_operand(env.cx, operand);
+    match &env.cx.value(operand_value).ty {
+        Type::State => return (operand_value, None),
+        Type::Register(fixed) if env.ctx.unallocatable_modeled.contains(&fixed.register) => {
+            // Never allocated, so never moved: the stack pointer a dynamic alloca subtracts from
+            // is where its definition put it.
+            return (operand_value, Some(fixed.register));
+        }
+        _ => {}
+    }
+    let Some(current) = current_value(&env.ctx, state, operand_value) else { return (operand_value, None) };
+    if current != operand_value {
+        env.cx.set_operand(operand, Some(current));
+    }
+    (current, Some(get_register(env.cx, current)))
+}
+
+/// Pass 1: Pin fixed registers and tied operands.
+#[allow(clippy::too_many_arguments)]
+pub fn pin_fixed_and_tied(
+    env: &mut Env,
+    state: &mut RegAllocState,
+    operation: OperationId,
+    operands: &[OperandId],
+    results: &[ValueId],
+    constraints: &[Option<Type>],
+    num_constraints: usize,
+    pinned: &mut ValueSet,
+    last_uses: &mut OrderedSet<OperandId>,
+) {
+    let mut fixed_units = RegisterUnits::EMPTY;
+    for index in 0..num_constraints {
+        let operand = operands[index];
+        let constraint = &constraints[index];
+        if matches!(constraint, Some(Type::State)) {
+            continue;
+        }
+        let mut operand_value = value_of_operand(env.cx, operand);
+        if is_arbitrary(env.cx, operand_value) {
+            // Left to pass 2, which places a tied result.
+            continue;
+        }
+        let (mut current_value, mut current_register) = remap_operand(env, state, operand);
+
+        if let Some(Type::Register(expected)) = constraint {
+            let expected_register = expected.register;
+            if current_register == Some(expected_register) {
+                fixed_units.insert(&expected_register.units());
+                continue;
+            }
+            if !available(&state.assigned_units, expected_register) {
+                if env.ctx.unallocatable_modeled.contains(&expected_register) {
+                    continue;
+                }
+                // Fixed inputs form a parallel assignment, including DIV's implicit RAX/RDX
+                // inputs, not just call arguments. Preserve a source occupying another input's
+                // destination; its operand will remap or reload it when its own turn comes.
+                let occupants = register_occupants(state, expected_register);
+                let mut both: Vec<ValueId> = occupants.iter().filter(|v| pinned.contains(v)).collect();
+                if !both.is_empty() {
+                    assert!(!fixed_units.intersects(&expected_register.units()));
+                    both.sort_by_key(|v| env.ctx.value_order[v]);
+                    for occupant in both {
+                        if !try_preserve(env, state, occupant, operation, None) {
+                            spill_value(env, state, occupant, operation);
+                        }
+                    }
+                }
+                let mut others: ValueSet = pinned.iter().collect();
+                others.remove(&operand_value);
+                displace_register(env, state, expected_register, operation, &others);
+                assert!(available(&state.assigned_units, expected_register));
+            }
+            let Some(current_register_now) = current_register else {
+                let original = origin(&env.ctx, operand_value);
+                let reloaded = restore_value(env, state, original, operation, expected_register);
+                env.cx.set_operand(operand, Some(reloaded));
+                fixed_units.insert(&expected_register.units());
+                continue;
+            };
+            let copy = copy_value(env, state, current_value, operation);
+            if last_uses.contains(&operand) {
+                let remaining: Vec<OperandId> = operands
+                    .iter()
+                    .copied()
+                    .filter(|&other| other != operand && value_of_operand(env.cx, other) == current_value)
+                    .collect();
+                if let Some(&last) = remaining.last() {
+                    // Duplicated arguments can leave the original in an earlier fixed operand. It
+                    // dies at the instruction, not at this copy; transfer its last-use marker
+                    // there.
+                    last_uses.insert(last);
+                } else {
+                    free_register(&env.ctx, state, current_value, current_register_now);
+                }
+            }
+            env.cx.set_operand(operand, Some(copy));
+            assign_register(env, state, copy, expected_register);
+            // A value of its own, so a later operand's reload must not turn it out (DIV's
+            // divisor, reloaded next to its RDX input).
+            pinned.insert(copy);
+            last_uses.insert(operand);
+            fixed_units.insert(&expected_register.units());
+            continue;
+        }
+
+        if let Some(Type::Class(_)) = constraint {
+            let Some(tied_to) = tied_result_of(env.cx, operation, index) else { continue };
+            let mut last_use = last_uses.contains(&operand);
+
+            // Decide early on register for tied result.
+            let tied_result = results[tied_to];
+            let Type::Class(tied_constraint) = env.cx.value(tied_result).ty.clone() else {
+                panic!("a tied result in a register class")
+            };
+            // The tied result inherits this operand's register, so a result living across a call
+            // constrains where the operand may sit too.
+            let tied_avoid_units = avoid_units(env.cx, &env.ctx, state, tied_result);
+            let local_avoid_units = loop_local_clobbers(&env.ctx, state, tied_avoid_units);
+            let (mut desired, desired_weight) = desire(env.cx, &env.ctx, state, tied_result);
+            if let Some(register) = desired
+                && clobbered(&local_avoid_units, register)
+            {
+                desired = None;
+            }
+            // Commute when the other operand's register suits the tied result better: it holds
+            // the desired register, or it dies here and can simply be overwritten where this
+            // operand would need a copy. Also when this operand lives on and the other is a
+            // constant in no register: rebuilt in the result's register, it needs no copy.
+            let mut commuted = false;
+            let mut rebuilt = false;
+            for commutation in hooks::can_commute(env.cx, operation) {
+                let other = if commutation.index0 == index {
+                    Some(commutation.index1)
+                } else if commutation.index1 == index {
+                    Some(commutation.index0)
+                } else {
+                    None
+                };
+                let Some(other) = other else { continue };
+                let other_operand = operands[other];
+                let other_value = value_of_operand(env.cx, other_operand);
+                let other_current = current_value_of(&env.ctx, state, other_value);
+                let other_register = other_current.map(|v| get_register(env.cx, v));
+                // Both operands the same value: there is nothing to swap.
+                let same = origin(&env.ctx, other_value) == origin(&env.ctx, operand_value);
+                if (!same && last_uses.contains(&other_operand))
+                    && (other_register == desired
+                        || (!(last_use
+                            && tie_coalesces(
+                                &env.ctx,
+                                state,
+                                &tied_constraint,
+                                &local_avoid_units,
+                                current_register,
+                                desired,
+                                desired_weight,
+                            ))
+                            && tie_coalesces(
+                                &env.ctx,
+                                state,
+                                &tied_constraint,
+                                &local_avoid_units,
+                                other_register,
+                                desired,
+                                desired_weight,
+                            )))
+                {
+                    commutation.commute(env.cx, operation);
+                    if !last_use {
+                        last_uses.remove(&other_operand);
+                        last_uses.insert(operand);
+                    }
+                    commuted = true;
+                    break;
+                }
+                if !same
+                    && !last_use
+                    && current_register.is_some()
+                    && other_register.is_none()
+                    && !is_arbitrary(env.cx, other_value)
+                    && is_rematerializable(env.cx, origin(&env.ctx, other_value))
+                {
+                    commutation.commute(env.cx, operation);
+                    // Last uses mark operands: the constant's moves with it, and the value now
+                    // read in place keeps its register while the result's is chosen.
+                    if last_uses.contains(&other_operand) {
+                        last_uses.remove(&other_operand);
+                        last_uses.insert(operand);
+                    }
+                    pinned.insert(current_value);
+                    rebuilt = true;
+                    break;
+                }
+            }
+            if commuted {
+                // No need to update `value`, `current_register`, etc. as we immediately continue.
+                continue;
+            }
+            // Other operands reading the same value. An early-clobber result overwrites its
+            // register before they are read, so they need the value elsewhere: the tied operand
+            // takes a copy.
+            let shared: Vec<OperandId> = operands[..num_constraints]
+                .iter()
+                .copied()
+                .filter(|&other| {
+                    other != operand
+                        && matches!(constraints[env.cx.operand(other).number], Some(Type::Class(_) | Type::Register(_)))
+                        && origin(&env.ctx, value_of_operand(env.cx, other)) == origin(&env.ctx, operand_value)
+                })
+                .collect();
+            if tied_constraint.early_clobber && !shared.is_empty() && last_use {
+                last_uses.remove(&operand);
+                last_uses.insert(*shared.last().unwrap());
+                last_use = false;
+            }
+            if rebuilt {
+                operand_value = value_of_operand(env.cx, operand);
+                (current_value, current_register) = remap_operand(env, state, operand);
+                assert!(current_register.is_none());
+            }
+
+            if last_use
+                && tie_coalesces(
+                    &env.ctx,
+                    state,
+                    &tied_constraint,
+                    &local_avoid_units,
+                    current_register,
+                    desired,
+                    desired_weight,
+                )
+            {
+                // The result takes the operand's register over as-is.
+                continue;
+            }
+
+            // Grab new or desired_register register and copy into.
+            let mut copy_to_register = None;
+            if let Some(register) = desired
+                && available(&state.assigned_units, register)
+            {
+                copy_to_register = Some(register);
+            }
+            let copy_to_register = match copy_to_register {
+                Some(register) => register,
+                None => {
+                    let distance = next_use_distance(&state.next_uses, tied_result);
+                    take_register(env, state, tied_constraint.class, operation, pinned, tied_avoid_units, distance, None)
+                }
+            };
+
+            let Some(current_register) = current_register else {
+                // Only in memory: the reload lands in the register the tied result wants
+                // straight away, so no copy is needed on top.
+                let original = origin(&env.ctx, operand_value);
+                let reloaded = restore_value(env, state, original, operation, copy_to_register);
+                env.cx.set_operand(operand, Some(reloaded));
+                last_uses.insert(operand);
+                continue;
+            };
+
+            let copy = copy_value(env, state, current_value, operation);
+            if last_use && !shared.is_empty() {
+                // The value dies at the instruction, which still reads it through another
+                // operand, not at this copy.
+                last_uses.remove(&operand);
+                last_uses.insert(*shared.last().unwrap());
+            } else if last_use {
+                free_register(&env.ctx, state, current_value, current_register);
+            }
+            env.cx.set_operand(operand, Some(copy));
+            assign_register(env, state, copy, copy_to_register);
+            last_uses.insert(operand);
+            continue;
+        }
+    }
+}
+
+fn current_value_of(ctx: &RegAllocContext, state: &RegAllocState, value: ValueId) -> Option<ValueId> {
+    current_value(ctx, state, value)
+}
+
+/// Place the result tied to an operand that reads an ARBITRARY value.
+///
+/// The operand has no register; it reads whatever the result's register holds, so the result is
+/// placed as if the operation made it from nothing.
+pub fn place_arbitrary_tie(
+    env: &mut Env,
+    state: &mut RegAllocState,
+    operation: OperationId,
+    result: ValueId,
+    pinned: &mut ValueSet,
+) {
+    let Type::Class(constraint) = env.cx.value(result).ty.clone() else { panic!("a class result") };
+    let avoid = avoid_units(env.cx, &env.ctx, state, result);
+    let mut register = desired_register(env.cx, &env.ctx, state, result);
+    if register.is_none_or(|r| clobbered(&avoid, r) || !available(&state.assigned_units, r)) {
+        let distance = next_use_distance(&state.next_uses, result);
+        register = Some(take_register(env, state, constraint.class, operation, pinned, avoid, distance, None));
+    }
+    assign_register(env, state, result, register.unwrap());
+    pinned.insert(result);
+}
+
+/// Pass 2: Resolve remaining operands, free last uses.
+///
+/// The operation reads all its operands at once, so a register given up by a last use is not free
+/// until every operand is in place: a reload made for a later operand goes in front of the
+/// operation and would overwrite it. The frees are collected and done after the loop, once nothing
+/// else is placed. A tied operand is the exception, its register passes straight to the result --
+/// which is then pinned, so that a later reload cannot turn it out either.
+///
+/// Returns the dying operands with the registers they gave up, in operand order, for the results
+/// to prefer. With `keep_dying` the caller frees them, after placing early-clobber results, which
+/// must not take them.
+#[allow(clippy::too_many_arguments)]
+pub fn resolve_operands(
+    env: &mut Env,
+    state: &mut RegAllocState,
+    operation: OperationId,
+    operands: &[OperandId],
+    results: &[ValueId],
+    constraints: &[Option<Type>],
+    num_constraints: usize,
+    pinned: &mut ValueSet,
+    last_uses: &mut OrderedSet<OperandId>,
+    keep_dying: bool,
+) -> Vec<(ValueId, Register)> {
+    let mut dying: Vec<(ValueId, Register)> = Vec::new();
+    for index in 0..num_constraints {
+        let operand = operands[index];
+        let constraint = &constraints[index];
+        let operand_value = value_of_operand(env.cx, operand);
+        if is_arbitrary(env.cx, operand_value) {
+            if let Some(Type::Class(_)) = constraint
+                && let Some(tied_to) = tied_result_of(env.cx, operation, index)
+            {
+                place_arbitrary_tie(env, state, operation, results[tied_to], pinned);
+            }
+            continue;
+        }
+        let (mut current_value, mut current_register) = remap_operand(env, state, operand);
+
+        if let Some(Type::Register(expected)) = constraint {
+            // Should already be resolved by the first pass.
+            assert_eq!(current_register, Some(expected.register));
+            if last_uses.contains(&operand) {
+                if env.ctx.unallocatable_modeled.contains(&current_register.unwrap()) {
+                    continue;
+                }
+                dying.push((current_value, current_register.unwrap()));
+            }
+            continue;
+        }
+
+        if let Some(Type::Class(class)) = constraint {
+            let register_class = class.class;
+            match current_register {
+                None => {
+                    let original = origin(&env.ctx, operand_value);
+                    let wanted = reload_class(env.cx, &env.ctx, original, register_class);
+                    let reload_register = take_register(env, state, wanted, operation, pinned, RegisterUnits::EMPTY, 0, None);
+                    let reloaded = restore_value(env, state, original, operation, reload_register);
+                    env.cx.set_operand(operand, Some(reloaded));
+                    current_value = reloaded;
+                    current_register = Some(reload_register);
+                }
+                Some(register) if !register_class.contains(register) => {
+                    let (value, register) = copy_into_class(
+                        env,
+                        state,
+                        operation,
+                        operands,
+                        operand,
+                        current_value,
+                        register,
+                        register_class,
+                        pinned,
+                        last_uses,
+                    );
+                    current_value = value;
+                    current_register = Some(register);
+                }
+                _ => {}
+            }
+            let register = current_register.unwrap();
+
+            let Some(tied_to) = tied_result_of(env.cx, operation, index) else {
+                if last_uses.contains(&operand) && !env.ctx.unallocatable_modeled.contains(&register) {
+                    dying.push((current_value, register));
+                }
+                continue;
+            };
+            if last_uses.contains(&operand) {
+                free_register(&env.ctx, state, current_value, register);
+            }
+            // Immediate allocate register to tied result.
+            let tied_result = results[tied_to];
+            assert!(matches!(env.cx.value(tied_result).ty, Type::Class(_)));
+            // TODO (Python): deal with subregisters?
+            assign_register(env, state, tied_result, register);
+            pinned.insert(tied_result);
+            continue;
+        }
+    }
+
+    if !keep_dying {
+        for &(value, register) in &dying {
+            free_register(&env.ctx, state, value, register);
+        }
+    }
+    dying
+}
+
+/// Whether `result` flows back into `dying`, an argument of the header of the loop being
+/// allocated, through the loop's block arguments.
+///
+/// Then `result` is the argument's next round, and taking its register saves the copy on the back
+/// edge, as `loop_local_clobbers` lets a desired register do: a clobber after the loop costs one
+/// preservation at the exit instead.
+pub fn carried_back(cx: &Context, ctx: &RegAllocContext, state: &RegAllocState, result: ValueId, dying: ValueId) -> bool {
+    let Some(flow) = &ctx.flow else { return false };
+    let loop_id = flow.loops.node_to_loop[&state.block];
+    let argument = origin(ctx, dying);
+    let loop_data = &flow.loops.loops[loop_id.0];
+    if loop_data.depth == 0 || cx.value(argument).owner != crate::ir::ValueProducer::Block(flow.loops.header(loop_id)) {
+        return false;
+    }
+    let members = &ctx.loop_members[&loop_id];
+    let mut pending = vec![result];
+    let mut seen: ValueSet = [result].into_iter().collect();
+    while let Some(value) = pending.pop() {
+        for &use_ in cx.value(value).uses() {
+            let OperandOwner::Edge(edge) = cx.operand(use_).owner else { continue };
+            let dest = cx.edge(edge).dest;
+            if !members.contains(&dest) {
+                continue;
+            }
+            let target = cx.block(dest).arguments()[cx.operand(use_).number];
+            if target == argument {
+                return true;
+            }
+            if !seen.contains(&target) && seen.len() < 32 {
+                seen.insert(target);
+                pending.push(target);
+            }
+        }
+    }
+    false
+}
+
+/// How often `edge` runs, by block frequency and branch probability.
+pub fn edge_weight(cx: &Context, ctx: &RegAllocContext, edge: EdgeId) -> f64 {
+    let source = cx.edge(edge).source;
+    let mut w = weight(ctx, source);
+    if ctx.frequencies.is_some() {
+        let slot = cx.block(source).outgoing().iter().position(|&e| e == edge).expect("an edge of its source");
+        w *= ctx.probabilities.get(&source).and_then(|p| p.get(slot)).copied().unwrap_or(0.0);
+    }
+    w
+}
+
+/// Move an old carried value to its home before defining its successor.
+pub fn move_carried_value(
+    env: &mut Env,
+    state: &mut RegAllocState,
+    operation: OperationId,
+    result: ValueId,
+    register: Register,
+) -> bool {
+    let Some(flow) = env.ctx.flow.clone() else { return false };
+    if flow.loops.loops[flow.loops.node_to_loop[&state.block].0].depth == 0 {
+        return false;
+    }
+    let Some(occupant) = register_occupant(state, register) else { return false };
+    let uses: Vec<OperandId> = env.cx.value(result).uses().to_vec();
+    for use_ in uses {
+        let OperandOwner::Edge(edge) = env.cx.operand(use_).owner else { continue };
+        let dest = env.cx.edge(edge).dest;
+        let loop_id: LoopId = flow.loops.node_to_loop[&dest];
+        if flow.loops.loops[loop_id.0].depth == 0
+            || flow.loops.header(loop_id) != dest
+            || !env.ctx.loop_members[&loop_id].contains(&env.cx.edge(edge).source)
+        {
+            continue;
+        }
+        let number = env.cx.operand(use_).number;
+        let argument_here = env.cx.block(dest).arguments()[number];
+        let Some(boundary) = env.ctx.entry_states.get(&dest) else { continue };
+        if boundary.register.get(&argument_here) != Some(&register) {
+            continue;
+        }
+        if edge_weight(env.cx, &env.ctx, edge) < 0.5 * weight(&env.ctx, state.block) {
+            continue;
+        }
+        let incoming_operands: Vec<OperandId> = env.cx.edge(edge).operands().to_vec();
+        let arguments: Vec<ValueId> = env.cx.block(dest).arguments().to_vec();
+        for (incoming, argument) in incoming_operands.into_iter().zip(arguments) {
+            if origin(&env.ctx, value_of_operand(env.cx, incoming)) != occupant {
+                continue;
+            }
+            let target = env.ctx.entry_states.get(&dest).and_then(|b| b.register.get(&argument)).copied();
+            if let Some(target) = target
+                && !clobbered(&state.next_uses.lookahead(occupant).may_clobber, target)
+                && try_preserve(env, state, occupant, operation, Some(target))
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Pass 3: Assign registers to results.
+///
+/// A class result takes its wish if that register is free, then a register an operand of this
+/// operation just died in, then whatever is free. Reusing a dying input's register is what a
+/// two-address instruction would have forced; doing it by preference keeps a loop-carried value in
+/// one register across `x = x + 1` written as a three-address LEA, so the back edge needs no move,
+/// and leaves such an LEA in the shape a peephole can turn back into an add.
+pub fn assign_results(
+    env: &mut Env,
+    state: &mut RegAllocState,
+    operation: OperationId,
+    results: &[ValueId],
+    pinned: &mut ValueSet,
+    vacated: &[(ValueId, Register)],
+) {
+    for &result in results {
+        match env.cx.value(result).ty.clone() {
+            Type::Register(fixed) => {
+                let register = fixed.register;
+                if !available(&state.assigned_units, register) {
+                    if env.ctx.unallocatable_modeled.contains(&register) {
+                        continue;
+                    }
+                    // The operation is about to overwrite the register anyway, so whoever is in
+                    // it has to go somewhere. Reading it as an operand is fine: the store goes in
+                    // front of the operation.
+                    displace_register(env, state, register, operation, &ValueSet::new());
+                }
+                assign_register(env, state, result, register);
+            }
+            Type::Class(result_type) => {
+                let result_index = env.cx.value(result).number;
+                if tied_operand_of(env.cx, operation, result_index).is_some() {
+                    // Should already be assigned.
+                    let register = result_type.assigned.expect("a tied result was assigned");
+                    for unit in iter_bits(&register.units()) {
+                        assert_eq!(state.regunit2value.get(&unit), Some(&result));
+                    }
+                    continue;
+                }
+
+                // A value that stays live across a call has to survive in a callee-saved
+                // register, so ignore a desired register the callee would trash.
+                let mut avoid = avoid_units(env.cx, &env.ctx, state, result);
+                let desired = desired_register(env.cx, &env.ctx, state, result);
+                let can_use_desired = desired.is_some_and(|d| !clobbered(&loop_local_clobbers(&env.ctx, state, avoid), d));
+                if can_use_desired && !available(&state.assigned_units, desired.unwrap()) {
+                    let desired = desired.unwrap();
+                    move_carried_value(env, state, operation, result, desired);
+                    let occupants = register_occupants(state, desired);
+                    if !occupants.is_empty()
+                        && occupants.iter().all(|v| !pinned.contains(&v))
+                        && occupants.iter().all(|v| state.in_memory.contains(&v) || doomed(state, v))
+                    {
+                        displace_register(env, state, desired, operation, pinned);
+                    }
+                }
+                avoid = fallback_clobbers(&env.ctx, state, result, result_type.class, avoid);
+                let mut reuse: Option<Register> = None;
+                for &(vacated_value, vacated_register) in vacated {
+                    if result_type.class.contains(vacated_register)
+                        && available(&state.assigned_units, vacated_register)
+                        && !clobbered(
+                            &if carried_back(env.cx, &env.ctx, state, result, vacated_value) {
+                                loop_local_clobbers(&env.ctx, state, avoid)
+                            } else {
+                                avoid
+                            },
+                            vacated_register,
+                        )
+                    {
+                        reuse = Some(vacated_register);
+                        break;
+                    }
+                }
+                let register = if can_use_desired && available(&state.assigned_units, desired.unwrap()) {
+                    desired.unwrap()
+                } else if let Some(reuse) = reuse {
+                    reuse
+                } else if let Some(register) = free_beside_arguments(env.cx, &env.ctx, state, result, result_type.class, &avoid) {
+                    register
+                } else {
+                    let distance = next_use_distance(&state.next_uses, result);
+                    let loop_id = env.ctx.loop_rematerialization.get(&result).and_then(|m| m.keys().next());
+                    take_register(env, state, result_type.class, operation, pinned, avoid, distance, loop_id)
+                };
+                assign_register(env, state, result, register);
+                pinned.insert(result);
+            }
+            _ => {}
+        }
+    }
+}
+
+pub fn allocate_operation(
+    env: &mut Env,
+    state: &mut RegAllocState,
+    last_uses: &mut OrderedSet<OperandId>,
+    operation: OperationId,
+) {
+    let operands: Vec<OperandId> = env.cx.operation(operation).operands().to_vec();
+    let mut results: Vec<ValueId> = env.cx.operation(operation).results().to_vec();
+    let constraints = constraints_of(env.cx, operation);
+    let num_constraints = constraints.len();
+    assert!(num_constraints <= operands.len());
+
+    if env.cx.opcode(operation) == crate::mir::GenericOp::Arbitrary.id() {
+        // Never live, so it gets no register.
+        return;
+    }
+
+    // Values this operation reads or defines, whose registers must survive until it has run:
+    // making room for one operand must not evict another.
+    let mut pinned: ValueSet = ValueSet::new();
+    for &operand in &operands[..num_constraints] {
+        let operand_value = value_of_operand(env.cx, operand);
+        if matches!(env.cx.value(operand_value).ty, Type::State) {
+            continue;
+        }
+        pinned.insert(origin(&env.ctx, operand_value));
+    }
+
+    pin_fixed_and_tied(env, state, operation, &operands, &results, &constraints, num_constraints, &mut pinned, last_uses);
+    let early: Vec<ValueId> = results
+        .iter()
+        .copied()
+        .filter(|&r| match &env.cx.value(r).ty {
+            Type::Class(class) => {
+                class.early_clobber && tied_operand_of(env.cx, operation, env.cx.value(r).number).is_none()
+            }
+            _ => false,
+        })
+        .collect();
+    let vacated = resolve_operands(
+        env,
+        state,
+        operation,
+        &operands,
+        &results,
+        &constraints,
+        num_constraints,
+        &mut pinned,
+        last_uses,
+        !early.is_empty(),
+    );
+    if !early.is_empty() {
+        // Written before the operands are read: placed while every operand still holds its
+        // register, and none reused.
+        assign_results(env, state, operation, &early, &mut pinned, &[]);
+        for &(value, register) in &vacated {
+            free_register(&env.ctx, state, value, register);
+        }
+        results.retain(|r| !early.contains(r));
+    }
+    assign_results(env, state, operation, &results, &mut pinned, &vacated);
+
+    // Free unused registers.
+    for &result in &results {
+        maybe_free_unused_value(env, state, result);
+    }
+
+    if env.cx.has_trait(operation, &Trait::Clobbers) {
+        spill_across_call(env, state, operation);
+    }
+}
+
+#[allow(dead_code)]
+fn unused(_: BlockId, _: ClassConstraint, _: RegisterClass) {}

@@ -1,0 +1,1244 @@
+//! Where every live value is when a block starts (Python `regalloc/regalloc.py`,
+//! `_entry_state` and its helpers): live-ins inherit the most frequent complete incoming location
+//! bundle, block arguments inherit incoming registers where available, and loop headers weigh the
+//! registers the loop wants against the pressure budget.
+//!
+//! The call-exchange experiment (`_exchanged_on_entry`) is not ported; without it that function is
+//! always false.
+
+use super::alloc::*;
+use super::edges::{block_arguments, demote_argument, join_model_edge, tracked};
+use super::flow::{FlowCursor, Hint};
+use super::hooks;
+use super::nextuse::LOOP_EXIT_PENALTY;
+use super::operation::edge_weight;
+use crate::graph::loops::{LoopId, Member};
+use crate::ir::{BlockId, ValueId, ValueProducer};
+use crate::mir::state::is_arbitrary;
+use crate::mir::{Context, Type};
+use crate::x86::access::{block_of, value_of_operand};
+use crate::x86::instructions::ControlFlow;
+use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
+use std::collections::HashMap;
+
+fn value_block(cx: &Context, value: ValueId) -> BlockId {
+    cx.value_block(value).expect("a value in a block")
+}
+
+fn owner_block(cx: &Context, value: ValueId) -> Option<BlockId> {
+    match cx.value(value).owner {
+        ValueProducer::Block(b) => Some(b),
+        _ => None,
+    }
+}
+
+/// Where every live value is when `block` starts.
+///
+/// Live-ins inherit the most frequent complete incoming location bundle. Block arguments inherit
+/// incoming registers where available, without evicting live-ins or filling values that arrive
+/// only in memory. Other edges reconcile both register and memory requirements using their own
+/// actual representatives. Joins and loop-header PHIs avoid registers for rare uses likely to
+/// require another spill or reload. Fixed-register arguments still enforce ABI constraints.
+///
+/// With an unallocated predecessor, rank arguments and live-through values together by next use.
+/// The pressure budget limits only values needed after the loop. Body preferences take priority
+/// over entry-edge locations. Single-predecessor blocks keep inherited locations until pressure or
+/// an instruction constraint requires a change.
+pub fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor) -> AllocState {
+    let mut state = AllocState::default();
+    let predecessors = env.cx.predecessors(block);
+    if predecessors.is_empty() {
+        for argument in block_arguments(env.cx, &env.ctx, block) {
+            let Type::Register(fixed) = &env.cx.value(argument).ty else { panic!("a fixed-register entry argument") };
+            state.register.insert(argument, fixed.register);
+        }
+        return state;
+    }
+
+    let allocated: Vec<BlockId> =
+        predecessors.iter().copied().filter(|p| env.ctx.allocated_blocks.contains(p)).collect();
+    assert!(!allocated.is_empty(), "{} is allocated before any of its predecessors", env.cx.block(block).label);
+    let live_ins: Vec<ValueId> =
+        env.ctx.liveness[&block].live_in.iter().filter(|&v| tracked(env.cx, &env.ctx, v)).collect();
+    let model_edge = join_model_edge(env.cx, &env.ctx, block, &live_ins);
+    let model = env.ctx.exit_states[&env.cx.edge(model_edge).source].clone();
+    let loop_entry = allocated.len() < predecessors.len();
+    let incoming_count = env.cx.block(block).incoming().len();
+    for &value in &live_ins {
+        assert!(
+            model.register.contains_key(&value) || model.in_memory.contains(&value) || is_rematerializable(env.cx, value),
+            "a value is live into {} but has no register, stack slot, or rematerialization recipe",
+            env.cx.block(block).label
+        );
+        if model.in_memory.contains(&value) {
+            state.in_memory.insert(value);
+        }
+
+        if loop_entry {
+            continue;
+        }
+
+        // Reserved before any argument is placed, so an argument only ever takes a register that
+        // is free -- or takes one deliberately, below.
+        let inherited = model.register.get(&value).copied();
+        if let Some(inherited) = inherited
+            && incoming_count > 1
+            && lost_before_use(env.cx, &env.ctx, block, value, inherited, &next_uses.lookahead(value))
+        {
+            if !state.in_memory.contains(&value) {
+                yield_register(env, &mut state, value);
+            }
+        } else if let Some(inherited) = inherited {
+            // (call-exchange would keep the value in memory here.)
+            state.register.insert(value, inherited);
+        }
+    }
+
+    // Nearest next use first, so what ends up in memory is what we need last.
+    let arguments = block_arguments(env.cx, &env.ctx, block);
+    let mut assigned_units = state.assigned_units().union(&env.ctx.unallocatable_units);
+    let entries: Vec<ValueId> =
+        if loop_entry { arguments.iter().chain(live_ins.iter()).copied().collect() } else { arguments.clone() };
+    let mut budgets =
+        if loop_entry { loop_entry_budgets(env.cx, &env.ctx, block, &entries) } else { LoopEntryBudget::default() };
+    let mut pending_locations: OrderedMapOfUnits =
+        if loop_entry { loop_entry_locations(env.cx, &env.ctx, block, &entries, next_uses) } else { OrderedMapOfUnits::new() };
+    let mut claims: OrderedMapOfUnits = OrderedMapOfUnits::new();
+    let mut wanted: OrderedMapOfUnits = OrderedMapOfUnits::new();
+    let mut homes: super::ordered::OrderedMap<ValueId, Option<Register>> = super::ordered::OrderedMap::new();
+    let mut resident: Vec<ValueId> = Vec::new();
+    let mut others: Vec<ValueId> = Vec::new();
+    if loop_entry {
+        // Values that arrive in a register are placed before the arguments and anything restored
+        // from memory: restoring a loop value into the register of an outer one costs a store and
+        // a restore of the outer value around the loop as well as the restore itself, and pays
+        // only with enough rounds. Arguments and memory values take what is left. A resident
+        // value keeps its register where it can: moving it for a preference of another value
+        // costs the move on every entry.
+        resident = entries
+            .iter()
+            .copied()
+            .filter(|&value| {
+                owner_block(env.cx, value) != Some(block)
+                    && allocated.iter().any(|p| env.ctx.exit_states[p].register.contains_key(&value))
+            })
+            .collect();
+        others = entries.iter().copied().filter(|v| !resident.contains(v)).collect();
+        claims = loop_entry_claims(env.cx, &env.ctx, block, &entries, next_uses, &allocated, false);
+        wanted = loop_entry_claims(env.cx, &env.ctx, block, &entries, next_uses, &allocated, true);
+        for &value in &resident {
+            homes.insert(value, incoming_home(env.cx, &env.ctx, block, value, &allocated));
+        }
+    }
+    let mut order = EntryOrder::new(loop_entry, entries.clone(), resident.clone(), others);
+    if !loop_entry {
+        let mut sorted = entries.clone();
+        sorted.sort_by_key(|&v| (next_use_distance(next_uses, v), env.ctx.value_order[&v]));
+        order = EntryOrder::new(false, sorted, Vec::new(), Vec::new());
+    }
+
+    while let Some(argument) = order.next(env, &state, next_uses, block) {
+        pending_locations.remove(&argument);
+        let mut reserved_units = RegisterUnits::EMPTY;
+        for units in pending_locations.values() {
+            reserved_units.insert(units);
+        }
+        let is_argument = owner_block(env.cx, argument) == Some(block);
+        if loop_entry && is_argument {
+            for (other, units) in wanted.iter() {
+                if *other != argument {
+                    reserved_units.insert(units);
+                }
+            }
+        }
+        if loop_entry && !is_argument {
+            let mut claimed_units = RegisterUnits::EMPTY;
+            for (other, units) in claims.iter() {
+                if *other != argument {
+                    claimed_units.insert(units);
+                }
+            }
+            // A resident value that cannot keep its own register does not take another resident
+            // value's: that would only move the cost.
+            let mut reserved_homes = RegisterUnits::EMPTY;
+            for (other, home) in homes.iter() {
+                if *other != argument
+                    && let Some(home) = home
+                {
+                    reserved_homes.insert(&home.units());
+                }
+            }
+            place_loop_live_in(
+                env,
+                block,
+                &mut state,
+                argument,
+                &allocated,
+                next_uses,
+                &mut budgets,
+                reserved_units,
+                claimed_units,
+                reserved_homes,
+            );
+            assigned_units = state.assigned_units().union(&env.ctx.unallocatable_units);
+            continue;
+        }
+        let carried = env.ctx.carried.get(&argument).cloned();
+        if let Some(carried) = &carried {
+            let leader = |v: ValueId| env.ctx.spill_leader.get(&v).copied();
+            if model.in_memory.contains(&carried.value)
+                && leader(argument).unwrap_or(argument) == leader(carried.value).unwrap_or(carried.value)
+            {
+                // The slot it shares already holds its bits: losing the register inside the loop
+                // needs no store.
+                stack_object(env, argument);
+                state.in_memory.insert(argument);
+                env.ctx.filled_on_entry.insert(argument);
+            }
+        }
+        let argument_type = env.cx.value(argument).ty.clone();
+        if let Type::Register(fixed) = &argument_type {
+            // Entry and exit arguments are pinned by the calling convention.
+            let register = fixed.register;
+            assert!(available(&assigned_units, register));
+            state.register.insert(argument, register);
+            assigned_units.insert(&register.units());
+            continue;
+        }
+        let Type::Class(argument_class) = argument_type else { panic!("an argument in a register class") };
+        let banks: Vec<usize> = (0..env.ctx.pressure_banks.len())
+            .filter(|&b| env.ctx.pressure_banks[b].domain(Some(&env.cx.value(argument).ty)) != 0)
+            .collect();
+        if loop_entry && !budgets.fits(&banks, next_uses, argument) {
+            // A dormant resident's register leaves the loop's pressure as it is: trade it where
+            // turning that value out costs less.
+            let exchanged = exchange_dormant_live_in(
+                env,
+                block,
+                &mut state,
+                next_uses,
+                argument,
+                argument_class.class,
+                &assigned_units,
+                &allocated,
+            );
+            match exchanged {
+                None => {
+                    demote_argument(env, block, argument);
+                    state.in_memory.insert(argument);
+                    continue;
+                }
+                Some(register) => {
+                    state.register.insert(argument, register);
+                    assigned_units = state.assigned_units().union(&env.ctx.unallocatable_units);
+                    continue;
+                }
+            }
+        }
+        let mut register = argument_register(env, block, argument, &argument_class, &assigned_units, &allocated, &reserved_units);
+        let mut avoid = RegisterUnits::EMPTY;
+        if loop_entry {
+            let carried_units = carried_preferences(env.cx, &env.ctx, block, argument, &allocated).0;
+            let affinity = next_uses.lookahead(argument).affinity_clobbers;
+            avoid = loop_entry_clobbers(&env.ctx, block, &affinity.union(&carried_units));
+        }
+        if loop_entry && register.is_none_or(|r| clobbered(&avoid, r)) {
+            let displaced = displaced_live_in(
+                env,
+                block,
+                &state,
+                next_uses,
+                argument_class.class,
+                &assigned_units,
+                &avoid,
+                next_use_distance(next_uses, argument),
+                &incoming_units(env.cx, &env.ctx, block, argument, &allocated),
+            );
+            if let Some((value, freed)) = displaced {
+                state.register.remove(&value);
+                yield_register(env, &mut state, value);
+                assigned_units = assigned_units.without(&freed.units());
+                register = argument_register(env, block, argument, &argument_class, &assigned_units, &allocated, &reserved_units);
+            }
+        }
+        // An invariant read only by fixed/tied operands gains nothing from a header register that
+        // the loop clobbers: it forces restoration on the fast backedges even when only the slow
+        // call needs its bits.
+        let demote = match register {
+            None => true,
+            Some(register) => {
+                (loop_entry
+                    && carried.is_some()
+                    && clobbered(&avoid, register)
+                    && !super::alloc::reads_in_place(env.cx, &env.ctx, argument, carried.as_ref().unwrap().loop_id))
+                    || (incoming_count > 1
+                        && carried.is_none()
+                        && lost_before_use(env.cx, &env.ctx, block, argument, register, &next_uses.lookahead(argument)))
+            }
+        };
+        if demote {
+            demote_argument(env, block, argument);
+            // Every predecessor stores into the slot on its way here, so the argument arrives in
+            // memory.
+            state.in_memory.insert(argument);
+            continue;
+        }
+        let register = register.unwrap();
+        state.register.insert(argument, register);
+        assigned_units.insert(&register.units());
+        if loop_entry {
+            budgets.consume(&banks);
+        }
+    }
+    state
+}
+
+type OrderedMapOfUnits = super::ordered::OrderedMap<ValueId, RegisterUnits>;
+
+/// The order arguments and live-ins are placed in: by next use, and at a loop entry re-evaluated
+/// as each equally urgent value is placed (`_loop_entry_order`).
+struct EntryOrder {
+    loop_entry: bool,
+    plain: std::vec::IntoIter<ValueId>,
+    /// The groups of equal distance still to place, resident values first.
+    groups: std::collections::VecDeque<Vec<ValueId>>,
+    pending: Vec<ValueId>,
+    resident: Vec<ValueId>,
+    others: Vec<ValueId>,
+    started: bool,
+}
+
+impl EntryOrder {
+    fn new(loop_entry: bool, plain: Vec<ValueId>, resident: Vec<ValueId>, others: Vec<ValueId>) -> Self {
+        Self {
+            loop_entry,
+            plain: if loop_entry { Vec::new().into_iter() } else { plain.into_iter() },
+            groups: Default::default(),
+            pending: Vec::new(),
+            resident,
+            others,
+            started: false,
+        }
+    }
+
+    /// Sort by next-use distance (stable) and split into runs of equal distance.
+    fn groups_of(mut values: Vec<ValueId>, next_uses: &FlowCursor) -> Vec<Vec<ValueId>> {
+        values.sort_by_key(|&v| next_use_distance(next_uses, v));
+        let mut groups: Vec<Vec<ValueId>> = Vec::new();
+        for value in values {
+            let distance = next_use_distance(next_uses, value);
+            match groups.last_mut() {
+                Some(group) if next_use_distance(next_uses, group[0]) == distance => group.push(value),
+                _ => groups.push(vec![value]),
+            }
+        }
+        groups
+    }
+
+    fn next(&mut self, env: &mut Env, state: &AllocState, next_uses: &FlowCursor, block: BlockId) -> Option<ValueId> {
+        if !self.loop_entry {
+            return self.plain.next();
+        }
+        if !self.started {
+            // Resident values are ordered before the others; each list is sorted when its turn
+            // comes, but the distances do not change while placing.
+            self.started = true;
+            self.groups.extend(Self::groups_of(std::mem::take(&mut self.resident), next_uses));
+            self.groups.extend(Self::groups_of(std::mem::take(&mut self.others), next_uses));
+        }
+        loop {
+            if self.pending.is_empty() {
+                self.pending = self.groups.pop_front()?;
+            }
+            let assigned = state.assigned_units().union(&env.ctx.unallocatable_units);
+            // `min` keeps the first of equal priorities.
+            let mut best = 0;
+            let mut best_key = loop_entry_priority(env.cx, &env.ctx, block, next_uses, &assigned, self.pending[0]);
+            for index in 1..self.pending.len() {
+                let key = loop_entry_priority(env.cx, &env.ctx, block, next_uses, &assigned, self.pending[index]);
+                if key < best_key {
+                    best = index;
+                    best_key = key;
+                }
+            }
+            return Some(self.pending.remove(best));
+        }
+    }
+}
+
+/// Whether a block in a loop had better take `value` in memory than in `register`: its next use
+/// runs less than a quarter as often as the block, and on the way the register is either clobbered
+/// on some path or only stored, into the slot of an argument already demoted to memory.
+///
+/// In the register, the value would be stored where the clobber evicts it, inside the loop, and its
+/// slot refilled or its register restored on the back edges, every round, for a use that rarely
+/// comes; a join where the paths through a loop meet would reload it only to store it again. In
+/// memory, it is stored only where it changes and reloaded only where it is used. A value the
+/// loop's own path reads soon stays: its use is hot.
+pub fn lost_before_use(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+    value: ValueId,
+    register: Register,
+    ahead: &super::flow::Summary,
+) -> bool {
+    let flow = ctx.flow.as_ref().expect("lookahead");
+    let Some(&loop_id) = flow.loops.node_to_loop.get(&block) else { return false };
+    if flow.loops.loops[loop_id.0].depth == 0
+        || !matches!(cx.value(value).ty, Type::Class(_))
+        || 4.0 * ahead.use_weight >= weight(ctx, block)
+    {
+        return false;
+    }
+    clobbered(&ahead.may_clobber, register) || arrives_in_memory(cx, ctx, block, value)
+}
+
+/// Whether most of what flows into argument `value` of `block`, weighed by how often each
+/// allocated predecessor runs, comes from memory: a join that the paths through a loop reach
+/// mostly with the value of a demoted loop argument, unchanged.
+pub fn arrives_in_memory(cx: &Context, ctx: &RegAllocContext, block: BlockId, value: ValueId) -> bool {
+    if owner_block(cx, value) != Some(block) {
+        return false;
+    }
+    let (mut in_memory, mut in_register) = (0.0, 0.0);
+    for &edge in cx.block(block).incoming() {
+        let Some(exit_state) = ctx.exit_states.get(&cx.edge(edge).source) else { continue };
+        let incoming = value_of_operand(cx, cx.edge(edge).operands()[cx.value(value).number]);
+        let w = weight(ctx, cx.edge(edge).source);
+        if exit_state.register.contains_key(&incoming) {
+            in_register += w;
+        } else if exit_state.in_memory.contains(&incoming) {
+            in_memory += w;
+        }
+    }
+    in_memory > in_register
+}
+
+/// Prefer survival across hazards in the loop, not after its exits.
+pub fn loop_entry_clobbers(ctx: &RegAllocContext, block: BlockId, clobbers: &RegisterUnits) -> RegisterUnits {
+    let flow = ctx.flow.as_ref().expect("lookahead");
+    let loop_id = flow.loops.node_to_loop[&block];
+    intersection(clobbers, &ctx.loop_clobbers[&loop_id])
+}
+
+fn loop_entry_priority(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+    next_uses: &FlowCursor,
+    assigned: &RegisterUnits,
+    value: ValueId,
+) -> (i64, bool, usize) {
+    let _ = cx;
+    let ahead = next_uses.lookahead(value);
+    let avoid = loop_entry_clobbers(ctx, block, &ahead.may_clobber);
+    let preferred = ahead.hints.iter().any(|hint| available(assigned, hint.register) && !clobbered(&avoid, hint.register));
+    // Among equally urgent values, satisfy available use preferences before letting an unpreferred
+    // choice consume one of those registers.
+    (next_use_distance(next_uses, value), !preferred, ctx.value_order[&value])
+}
+
+/// Soft reservations for incoming locations of pending loop-used values.
+fn loop_entry_locations(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+    entries: &[ValueId],
+    next_uses: &FlowCursor,
+) -> OrderedMapOfUnits {
+    let mut locations = OrderedMapOfUnits::new();
+    for &value in entries {
+        // Dormant values may use spare registers, but should not redirect the loop's working
+        // values just to preserve an incoming callee-save value.
+        if next_use_distance(next_uses, value) >= LOOP_EXIT_PENALTY {
+            continue;
+        }
+        let mut units = RegisterUnits::EMPTY;
+        for &edge in cx.block(block).incoming() {
+            let Some(state) = ctx.exit_states.get(&cx.edge(edge).source) else { continue };
+            let incoming = if owner_block(cx, value) == Some(block) {
+                value_of_operand(cx, cx.edge(edge).operands()[cx.value(value).number])
+            } else {
+                value
+            };
+            if let Some(register) = state.register.get(&incoming) {
+                units.insert(&register.units());
+            }
+        }
+        locations.insert(value, units);
+    }
+    locations
+}
+
+#[derive(Default)]
+pub struct LoopEntryBudget {
+    remaining: Vec<i64>,
+}
+
+impl LoopEntryBudget {
+    fn fits(&self, banks: &[usize], next_uses: &FlowCursor, value: ValueId) -> bool {
+        next_use_distance(next_uses, value) < LOOP_EXIT_PENALTY || banks.iter().all(|&b| self.remaining[b] > 0)
+    }
+
+    fn consume(&mut self, banks: &[usize]) {
+        for &b in banks {
+            self.remaining[b] -= 1;
+        }
+    }
+}
+
+/// Reserve loop demand before admitting values only needed after the loop.
+fn loop_entry_budgets(cx: &Context, ctx: &RegAllocContext, block: BlockId, entries: &[ValueId]) -> LoopEntryBudget {
+    let flow = ctx.flow.as_ref().expect("lookahead");
+    let loop_id = flow.loops.node_to_loop[&block];
+    let peak = ctx.loop_pressure.get(&loop_id);
+    let mut budgets = LoopEntryBudget::default();
+    for (index, bank) in ctx.pressure_banks.iter().enumerate() {
+        let incoming = entries
+            .iter()
+            .filter(|&&value| {
+                bank.domain(Some(&cx.value(value).ty)) != 0
+                    && (owner_block(cx, value) == Some(block)
+                        || !ctx.loop_members[&loop_id].contains(&value_block(cx, value)))
+            })
+            .count() as i64;
+        let internal = (peak.map_or(0, |p| p[index]) - incoming).max(0);
+        budgets.remaining.push((bank.registers.len() as i64 - internal).max(0));
+    }
+    budgets
+}
+
+/// The registers each loop-used value wants on most rounds: those of its fixed-register uses, and
+/// for an argument those its back edges carry the next value in. A resident live-in leaves such a
+/// register to that value: a copy there would recur every round, where its own costs once at
+/// entry.
+///
+/// A register the loop clobbers serves a value's use in it on the first round only, so it is no
+/// claim against a resident value: that value is placed there again on every round whatever
+/// register it enters in. It still counts with `clobbered_too`, for an argument choosing among
+/// registers it has no preference of its own for: one that is wanted afresh every round is best
+/// left free, or the value wanting it copies there every round.
+fn loop_entry_claims(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+    entries: &[ValueId],
+    next_uses: &FlowCursor,
+    allocated: &[BlockId],
+    clobbered_too: bool,
+) -> OrderedMapOfUnits {
+    let flow = ctx.flow.as_ref().expect("lookahead");
+    let mut claims = OrderedMapOfUnits::new();
+    let threshold = 0.5 * weight(ctx, block);
+    let clobbers = if clobbered_too { RegisterUnits::EMPTY } else { ctx.loop_clobbers[&flow.loops.node_to_loop[&block]] };
+    for &value in entries {
+        if next_use_distance(next_uses, value) >= LOOP_EXIT_PENALTY {
+            continue;
+        }
+        let mut hints: Vec<Hint> = next_uses.lookahead(value).hints.clone();
+        if clobbered_too {
+            // Only what the next value's definition wants: a use of the entering value itself in a
+            // clobbered register is served from wherever the value survives the clobber, every
+            // round alike.
+            hints.clear();
+        }
+        if owner_block(cx, value) == Some(block) {
+            hints.extend(carried_preferences(cx, ctx, block, value, allocated).1);
+        }
+        let mut units = RegisterUnits::EMPTY;
+        for hint in &hints {
+            if hint.weight >= threshold && !clobbered(&clobbers, hint.register) {
+                units.insert(&hint.register.units());
+            }
+        }
+        if !units.is_empty() {
+            claims.insert(value, units);
+        }
+    }
+    claims
+}
+
+/// The registers `value` arrives in on the allocated edges into `block`; for an argument, those of
+/// the values the edges pass it.
+fn incoming_units(cx: &Context, ctx: &RegAllocContext, block: BlockId, value: ValueId, allocated: &[BlockId]) -> RegisterUnits {
+    let mut units = RegisterUnits::EMPTY;
+    for &edge in cx.block(block).incoming() {
+        if !allocated.contains(&cx.edge(edge).source) {
+            continue;
+        }
+        let incoming = if owner_block(cx, value) == Some(block) {
+            value_of_operand(cx, cx.edge(edge).operands()[cx.value(value).number])
+        } else {
+            value
+        };
+        if let Some(register) = ctx.exit_states[&cx.edge(edge).source].register.get(&incoming) {
+            units.insert(&register.units());
+        }
+    }
+    units
+}
+
+/// The register `value` arrives in on the most frequent allocated edge.
+fn incoming_home(cx: &Context, ctx: &RegAllocContext, block: BlockId, value: ValueId, allocated: &[BlockId]) -> Option<Register> {
+    let mut weights: super::ordered::OrderedMap<Register, f64> = super::ordered::OrderedMap::new();
+    for &edge in cx.block(block).incoming() {
+        if !allocated.contains(&cx.edge(edge).source) {
+            continue;
+        }
+        if let Some(&register) = ctx.exit_states[&cx.edge(edge).source].register.get(&value) {
+            let w = weights.get(&register).copied().unwrap_or(0.0) + edge_weight(cx, ctx, edge);
+            weights.insert(register, w);
+        }
+    }
+    let mut home: Option<(Register, f64)> = None;
+    for (&register, &w) in weights.iter() {
+        if home.is_none_or(|(_, best)| w > best) {
+            home = Some((register, w));
+        }
+    }
+    home.map(|(r, _)| r)
+}
+
+/// Place one live-through value in the shared loop-entry priority order.
+///
+/// A value keeps the register it arrives in when that one is free, survives the loop's clobbers and
+/// no other loop value claims it; otherwise it chooses like an argument among the unclaimed
+/// registers, leaving those other resident values arrive in (`reserved_homes`) alone: with none
+/// left, a resident value goes to memory rather than displacing another.
+#[allow(clippy::too_many_arguments)]
+fn place_loop_live_in(
+    env: &mut Env,
+    block: BlockId,
+    state: &mut AllocState,
+    value: ValueId,
+    allocated: &[BlockId],
+    next_uses: &FlowCursor,
+    budgets: &mut LoopEntryBudget,
+    reserved_units: RegisterUnits,
+    claimed_units: RegisterUnits,
+    reserved_homes: RegisterUnits,
+) {
+    // Spare registers can carry an existing value through a loop, but filling them for a value only
+    // needed afterwards creates entry/backedge work.
+    if next_use_distance(next_uses, value) >= LOOP_EXIT_PENALTY
+        && !allocated.iter().any(|p| env.ctx.exit_states[p].register.contains_key(&value))
+    {
+        return;
+    }
+    let flow = env.ctx.flow.clone().expect("lookahead");
+    let loop_id = flow.loops.node_to_loop[&block];
+    let assigned = state.assigned_units().union(&env.ctx.unallocatable_units);
+    if is_rematerializable(env.cx, value)
+        && env.ctx.loop_uses[&loop_id].contains(&value)
+        && !env.ctx.loop_members[&loop_id].contains(&value_block(env.cx, value))
+        && !env.ctx.loop_rematerialization.get(&value).is_some_and(|m| m.contains_key(&loop_id))
+    {
+        // Fixed, tied, and phi uses need a copy anyway. Recreating a cheap constant there costs no
+        // more, without reserving a loop register.
+        return;
+    }
+    // A dormant value that arrives in a register keeps one if any is free, no matter the loop's
+    // peak demand: that peak may be on a cold path, and turning the value out here stores it on
+    // every entry and restores it on every exit. Where pressure does arise, instruction-level
+    // eviction prefers dormant values and places their store where it is cheapest.
+    let banks: Vec<usize> = (0..env.ctx.pressure_banks.len())
+        .filter(|&b| env.ctx.pressure_banks[b].domain(Some(&env.cx.value(value).ty)) != 0)
+        .collect();
+    let register_class = match &env.cx.value(value).ty {
+        Type::Class(class) => Some(class.class),
+        _ => hooks::copy_register_class(env.cx, value),
+    };
+    let candidates: Vec<Register> = match register_class {
+        None => {
+            let Type::Register(fixed) = &env.cx.value(value).ty else { panic!("a fixed-register value") };
+            if available(&assigned, fixed.register) { vec![fixed.register] } else { Vec::new() }
+        }
+        Some(class) => class.members().filter(|&r| available(&assigned, r)).collect(),
+    };
+    let ahead = next_uses.lookahead(value);
+    let mut votes: super::ordered::OrderedMap<Register, f64> = super::ordered::OrderedMap::new();
+    for hint in &ahead.hints {
+        votes.insert(hint.register, hint.weight);
+    }
+    let mut incoming: super::ordered::OrderedMap<Register, f64> = super::ordered::OrderedMap::new();
+    for &edge in env.cx.block(block).incoming() {
+        if !allocated.contains(&env.cx.edge(edge).source) {
+            continue;
+        }
+        if let Some(&register) = env.ctx.exit_states[&env.cx.edge(edge).source].register.get(&value) {
+            let w = incoming.get(&register).copied().unwrap_or(0.0) + edge_weight(env.cx, &env.ctx, edge);
+            incoming.insert(register, w);
+        }
+    }
+    let avoid = loop_entry_clobbers(&env.ctx, block, &ahead.may_clobber);
+    let mut home: Option<Register> = None;
+    for (&register, &w) in incoming.iter() {
+        if home.is_none_or(|h| w > incoming.get(&h).copied().unwrap()) {
+            home = Some(register);
+        }
+    }
+    let mut register: Option<Register>;
+    if let Some(home) = home
+        && candidates.contains(&home)
+        && !clobbered(&avoid, home)
+        && !clobbered(&claimed_units, home)
+    {
+        register = Some(home);
+    } else {
+        let blocked = claimed_units.union(&reserved_homes);
+        let mut unclaimed: Vec<Register> = candidates.iter().copied().filter(|&r| !clobbered(&blocked, r)).collect();
+        if unclaimed.is_empty() && reserved_homes.is_empty() {
+            unclaimed = candidates.clone();
+        }
+        register = if unclaimed.is_empty() {
+            None
+        } else {
+            loop_entry_register(&unclaimed, &avoid, &votes, &incoming, &reserved_units)
+        };
+    }
+    // A simple inner loop can restore a hot invariant once at entry by turning out a value needed
+    // only after it. Keep complex control flow's conservative residency policy, where local next
+    // use cannot price all paths and an admitted value may immediately lose its new register.
+    if register.is_none()
+        && let Some(class) = register_class
+        && next_use_distance(next_uses, value) < LOOP_EXIT_PENALTY
+        && flow.loops.loops[loop_id.0].members.iter().all(|member| match member {
+            Member::Node(m) => {
+                *m == block
+                    || (env.cx.block(*m).operations().len() == 1 && {
+                        let terminator = env.cx.block(*m).terminator().expect("a terminator");
+                        crate::x86::extension::opcode_of(env.cx, terminator)
+                            .is_some_and(|o| o.info().control_flow == ControlFlow::Jump)
+                    })
+            }
+            Member::Loop(_) => false,
+        })
+    {
+        let wide = avoid.union(&reserved_units).union(&claimed_units);
+        let displaced = displaced_live_in(
+            env,
+            block,
+            state,
+            next_uses,
+            class,
+            &assigned,
+            &wide,
+            next_use_distance(next_uses, value),
+            &RegisterUnits::EMPTY,
+        );
+        if let Some((victim, freed)) = displaced
+            && next_use_distance(next_uses, victim) >= LOOP_EXIT_PENALTY
+        {
+            state.register.remove(&victim);
+            yield_register(env, state, victim);
+            register = Some(freed);
+        }
+    }
+    let Some(register) = register else {
+        if !state.in_memory.contains(&value) {
+            yield_register(env, state, value);
+        }
+        return;
+    };
+    state.register.insert(value, register);
+    budgets.consume(&banks);
+}
+
+/// Prefer survival, body uses, and entry locations before avoiding shuffles.
+fn loop_entry_register(
+    candidates: &[Register],
+    avoid_units: &RegisterUnits,
+    uses: &super::ordered::OrderedMap<Register, f64>,
+    incoming: &super::ordered::OrderedMap<Register, f64>,
+    reserved_units: &RegisterUnits,
+) -> Option<Register> {
+    if candidates.is_empty() {
+        return None;
+    }
+    let surviving: Vec<Register> = candidates.iter().copied().filter(|&r| !clobbered(avoid_units, r)).collect();
+    let mut candidates: Vec<Register> = if surviving.is_empty() { candidates.to_vec() } else { surviving };
+    let preferred: Vec<Register> =
+        candidates.iter().copied().filter(|r| uses.get(r).copied().unwrap_or(0.0) > 0.0).collect();
+    if !preferred.is_empty() {
+        let best_weight = preferred.iter().map(|r| uses[r]).fold(f64::MIN, f64::max);
+        candidates = preferred.into_iter().filter(|r| uses[r] == best_weight).collect();
+    } else {
+        // Without a preference of its own, the value leaves the registers other loop values want
+        // every round, even the one it arrives in: that copy runs once at the entry, theirs would
+        // run every round.
+        let unwanted: Vec<Register> = candidates.iter().copied().filter(|&r| !clobbered(reserved_units, r)).collect();
+        if !unwanted.is_empty() {
+            candidates = unwanted;
+        }
+    }
+    // `max` keeps the first of equal keys.
+    let key = |r: Register| (incoming.get(&r).copied().unwrap_or(0.0), !clobbered(reserved_units, r));
+    let mut best = candidates[0];
+    for &register in &candidates[1..] {
+        let (a, b) = (key(register), key(best));
+        if a.0 > b.0 || (a.0 == b.0 && a.1 && !b.1) {
+            best = register;
+        }
+    }
+    Some(best)
+}
+
+/// A live-in worth turning out for something needed `distance` from here.
+///
+/// Belady at the boundary: the value used furthest away yields, and only when it is used further
+/// away than the one asking for its register. Among values not needed before the loop is left, one
+/// in a register the asker arrives in (`preferred_units`) yields first: that saves the asker a copy
+/// at the entry, and any such victim costs the same store and reload. Registers are walked in class
+/// order so which value is picked does not depend on the iteration order of a set of values.
+#[allow(clippy::too_many_arguments)]
+fn displaced_live_in(
+    env: &Env,
+    block: BlockId,
+    state: &AllocState,
+    next_uses: &FlowCursor,
+    register_class: RegisterClass,
+    assigned_units: &RegisterUnits,
+    avoid_units: &RegisterUnits,
+    distance: i64,
+    preferred_units: &RegisterUnits,
+) -> Option<(ValueId, Register)> {
+    let occupants: HashMap<Register, ValueId> = state.register.iter().map(|(v, r)| (*r, *v)).collect();
+    let mut victim: Option<(ValueId, Register)> = None;
+    let mut best: Option<(bool, i64, usize)> = None;
+    for register in register_class.members() {
+        if clobbered(avoid_units, register) {
+            continue;
+        }
+        let Some(&value) = occupants.get(&register) else { continue };
+        if value_block(env.cx, value) == block {
+            continue;
+        }
+        if !available(&assigned_units.without(&register.units()), register) {
+            // An aliasing register still holds something else.
+            continue;
+        }
+        let value_distance = next_use_distance(next_uses, value);
+        let key = (
+            value_distance >= LOOP_EXIT_PENALTY && clobbered(preferred_units, register),
+            value_distance,
+            env.ctx.value_order[&value],
+        );
+        if value_distance <= distance {
+            continue;
+        }
+        if best.is_none_or(|b| key > b) {
+            best = Some(key);
+            victim = Some((value, register));
+        }
+    }
+    victim
+}
+
+/// How often `value`, passed to `argument` on an edge of `weight`, has to be stored into the
+/// argument's slot were the argument kept in memory.
+///
+/// Passing the argument itself stores nothing, nor does a value arriving in the slot it shares. A
+/// join of the loop not allocated yet stores only on those of its own edges that bring something
+/// new: a loop updating a value on a rare path passes it through unchanged on the others.
+fn memory_writes(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+    argument: ValueId,
+    value: ValueId,
+    weight_of_edge: f64,
+    depth: usize,
+) -> f64 {
+    if value == argument {
+        return 0.0;
+    }
+    if let Some(carried) = ctx.carried.get(&argument)
+        && value == carried.value
+    {
+        return 0.0;
+    }
+    if let Some(owner) = owner_block(cx, value)
+        && owner != block
+        && !ctx.allocated_blocks.contains(&owner)
+        && depth > 0
+    {
+        let mut writes = 0.0;
+        for &edge in cx.block(owner).incoming() {
+            let incoming = value_of_operand(cx, cx.edge(edge).operands()[cx.value(value).number]);
+            writes += memory_writes(cx, ctx, block, argument, incoming, edge_weight(cx, ctx, edge), depth - 1);
+        }
+        return weight_of_edge.min(writes);
+    }
+    weight_of_edge
+}
+
+/// Stores into a loop header argument's slot and reloads at its next uses, in the weighted units of
+/// `spill_restore_cost`, were it kept in memory.
+fn argument_memory_cost(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+    argument: ValueId,
+    next_uses: &FlowCursor,
+    allocated: &[BlockId],
+) -> f64 {
+    let mut writes = 0.0;
+    for &edge in cx.block(block).incoming() {
+        let operand_value = value_of_operand(cx, cx.edge(edge).operands()[cx.value(argument).number]);
+        if is_arbitrary(cx, operand_value) {
+            continue;
+        }
+        if allocated.contains(&cx.edge(edge).source) {
+            let exit_state = &ctx.exit_states[&cx.edge(edge).source];
+            let leader = |v: ValueId| ctx.spill_leader.get(&v).copied().unwrap_or(v);
+            if exit_state.in_memory.contains(&operand_value)
+                && !exit_state.register.contains_key(&operand_value)
+                && leader(operand_value) == leader(argument)
+            {
+                continue;
+            }
+        }
+        writes += memory_writes(cx, ctx, block, argument, operand_value, edge_weight(cx, ctx, edge), 4);
+    }
+    2.0 * (writes + next_uses.lookahead(argument).use_weight)
+}
+
+/// What turning a dormant live-in out of its register at a loop entry costs: its store, unless it
+/// has a stack copy, and its restores after the loop, or recreation for a constant -- the measure
+/// of `spill_restore_cost`. For a callee-saved entry value that is one store at the entry and one
+/// restore at the return: a push and a pop.
+fn dormant_eviction_cost(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+    state: &AllocState,
+    next_uses: &FlowCursor,
+    value: ValueId,
+) -> f64 {
+    let ahead = next_uses.lookahead(value);
+    if is_rematerializable(cx, value) {
+        return ahead.use_weight;
+    }
+    let store = if state.in_memory.contains(&value) {
+        0.0
+    } else {
+        weight(ctx, value_block(cx, value)).min(weight(ctx, block))
+    };
+    2.0 * (store + ahead.use_weight)
+}
+
+/// Give a loop header argument the register of a dormant live-in where that costs less than keeping
+/// the argument in memory.
+///
+/// The loop entry budget leaves no room for another value only needed after the loop, but a live-in
+/// not read before the loop is left holds such a register already: exchanging the two does not add
+/// to the loop's pressure. The cheapest such live-in yields when the argument in memory would cost
+/// more -- a store on every round that brings it a new value against one store and one restore
+/// outside the loop for the caller's callee-saved values. Returns the register taken, or None.
+#[allow(clippy::too_many_arguments)]
+fn exchange_dormant_live_in(
+    env: &mut Env,
+    block: BlockId,
+    state: &mut AllocState,
+    next_uses: &FlowCursor,
+    argument: ValueId,
+    register_class: RegisterClass,
+    assigned_units: &RegisterUnits,
+    allocated: &[BlockId],
+) -> Option<Register> {
+    let cost = argument_memory_cost(env.cx, &env.ctx, block, argument, next_uses, allocated);
+    // Living through all of the loop, the argument would lose any register the loop overwrites.
+    let flow = env.ctx.flow.clone().expect("lookahead");
+    let avoid_units = env.ctx.loop_clobbers[&flow.loops.node_to_loop[&block]];
+    let occupants: HashMap<Register, ValueId> = state.register.iter().map(|(v, r)| (*r, *v)).collect();
+    let mut best: Option<(f64, usize)> = None;
+    let mut victim: Option<(ValueId, Register)> = None;
+    for register in register_class.members() {
+        if clobbered(&avoid_units, register) {
+            continue;
+        }
+        let Some(&value) = occupants.get(&register) else { continue };
+        if owner_block(env.cx, value) == Some(block)
+            || value_block(env.cx, value) == block
+            || next_use_distance(next_uses, value) < LOOP_EXIT_PENALTY
+        {
+            continue;
+        }
+        if !available(&assigned_units.without(&register.units()), register) {
+            // An aliasing register still holds something else.
+            continue;
+        }
+        let key = (dormant_eviction_cost(env.cx, &env.ctx, block, state, next_uses, value), env.ctx.value_order[&value]);
+        if key.0 < cost && best.is_none_or(|b| key.0 < b.0 || (key.0 == b.0 && key.1 < b.1)) {
+            best = Some(key);
+            victim = Some((value, register));
+        }
+    }
+    let (value, register) = victim?;
+    state.register.remove(&value);
+    yield_register(env, state, value);
+    Some(register)
+}
+
+/// Turn `value` out of its register, filling its slot from the definition.
+///
+/// Nothing is emitted here. Leaving it to the edges would put a store on each one that still holds
+/// the value in a register, and an edge into a loop header runs every iteration -- whereas the
+/// definition dominates all of them and runs once. Recording it as a spill point is what gets it
+/// there, and `displaced` is what tells `reconcile_edge` the slot is already taken care of.
+///
+/// A rematerializable value needs no slot, so it arrives as neither.
+pub fn yield_register(env: &mut Env, state: &mut AllocState, value: ValueId) {
+    if is_rematerializable(env.cx, value) {
+        return;
+    }
+    state.in_memory.insert(value);
+    env.ctx.displaced.insert(value);
+    stack_object(env, value);
+}
+
+/// What the values that edges not allocated yet will carry into `argument` have to survive, and
+/// where they are wanted.
+///
+/// Those are the back edges of a loop, typically, and the value one carries is best in the
+/// argument's register: then the edge needs no copy. So a call it lives across counts for the
+/// argument, even when the argument itself dies before the call, as when the loop's first
+/// instruction updates the counter it carries.
+///
+/// The register the carried value is defined in counts too, as often as the edge runs
+/// (`defined_registers`): a loop that carries a call's result wants the argument in the call's
+/// result register, where the entry edge would vote for whatever its own value is in.
+pub fn carried_preferences(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+    argument: ValueId,
+    allocated: &[BlockId],
+) -> (RegisterUnits, Vec<Hint>) {
+    let flow = ctx.flow.as_ref().expect("lookahead");
+    let mut units = RegisterUnits::EMPTY;
+    let mut hints: Vec<Hint> = Vec::new();
+    for &edge in cx.block(block).incoming() {
+        if allocated.contains(&cx.edge(edge).source) {
+            continue;
+        }
+        let value = value_of_operand(cx, cx.edge(edge).operands()[cx.value(argument).number]);
+        let w = edge_weight(cx, ctx, edge);
+        for (register, share) in defined_registers(cx, value, &ctx.allocated_blocks) {
+            hints.push(Hint { register, distance: 0, weight: w * share });
+        }
+        let Some(definition) = crate::x86::access::owner_of(cx, value) else { continue };
+        let definition_block = block_of(cx, definition);
+        if !flow.blocks.contains_key(&definition_block) {
+            continue;
+        }
+        let mut cursor = flow.cursor(definition_block);
+        cursor.move_to(definition);
+        let carried = cursor.lookahead(value);
+        units.insert(&carried.may_clobber);
+        // A register the carried value cannot keep until the back edge is no preference for the
+        // argument: the copy happens either way.
+        hints.extend(carried.hints.iter().filter(|hint| !clobbered(&carried.may_clobber, hint.register)).cloned());
+    }
+    (units, hints)
+}
+
+/// The fixed registers `value` is defined in, each with the share of `value` it defines: one for a
+/// call's result; for a block argument, the fixed results its edges pass it, by how often each edge
+/// runs among them. Already allocated definitions are entry preferences, not evidence about the
+/// unknown backedge. Static branch probabilities are not at hand here, so the remaining edges count
+/// alike.
+fn defined_registers(cx: &Context, value: ValueId, allocated: &std::collections::HashSet<BlockId>) -> Vec<(Register, f64)> {
+    if let Some(home) = cx.value_block(value)
+        && allocated.contains(&home)
+    {
+        return Vec::new();
+    }
+    if let Type::Register(fixed) = &cx.value(value).ty {
+        return vec![(fixed.register, 1.0)];
+    }
+    // An argument demoted to memory is gone from its block already; its reads become reloads once
+    // their block is allocated.
+    let Some(owner) = owner_block(cx, value) else { return Vec::new() };
+    let arguments = cx.block(owner).arguments();
+    let number = cx.value(value).number;
+    if number >= arguments.len() || arguments[number] != value {
+        return Vec::new();
+    }
+    let edges: Vec<_> = cx.block(owner).incoming().iter().copied().filter(|&e| !allocated.contains(&cx.edge(e).source)).collect();
+    let mut found = Vec::new();
+    for &edge in &edges {
+        let incoming = value_of_operand(cx, cx.edge(edge).operands()[number]);
+        if let Type::Register(fixed) = &cx.value(incoming).ty {
+            found.push((fixed.register, 1.0 / edges.len() as f64));
+        }
+    }
+    found
+}
+
+/// Whether another argument arrives in this register on any incoming edge.
+///
+/// Moving several join arguments independently to their header homes can turn their existing
+/// incoming placement into a register permutation. Leave competing incoming homes alone rather than
+/// claiming one for a backedge hint.
+fn join_register_conflicts(cx: &Context, ctx: &RegAllocContext, argument: ValueId, register: Register) -> bool {
+    let block = owner_block(cx, argument).expect("a block argument");
+    for &edge in cx.block(block).incoming() {
+        let Some(boundary) = ctx.exit_states.get(&cx.edge(edge).source) else { continue };
+        for (&incoming, &other) in cx.edge(edge).operands().iter().zip(cx.block(block).arguments()) {
+            if other == argument {
+                continue;
+            }
+            if let Some(home) = boundary.register.get(&value_of_operand(cx, incoming))
+                && clobbered(&home.units(), register)
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// The known registers a join's value feeds on loop backedges.
+///
+/// This complements `carried_preferences`: the header has already chosen a location, and the join
+/// should keep the same variable there. An edge may read the argument in a later split block,
+/// without another SSA definition between the join and the header.
+fn allocated_header_preferences(cx: &Context, ctx: &RegAllocContext, argument: ValueId) -> Vec<Hint> {
+    let flow = ctx.flow.as_ref().expect("lookahead");
+    let mut hints = Vec::new();
+    for &use_ in cx.value(argument).uses() {
+        let crate::ir::OperandOwner::Edge(edge) = cx.operand(use_).owner else { continue };
+        let dest = cx.edge(edge).dest;
+        let Some(boundary) = ctx.entry_states.get(&dest) else { continue };
+        let loop_id: LoopId = flow.loops.node_to_loop[&dest];
+        if flow.loops.loops[loop_id.0].depth == 0
+            || flow.loops.header(loop_id) != dest
+            || !ctx.loop_members[&loop_id].contains(&cx.edge(edge).source)
+        {
+            continue;
+        }
+        let target = cx.block(dest).arguments()[cx.operand(use_).number];
+        if let Some(&register) = boundary.register.get(&target)
+            && !join_register_conflicts(cx, ctx, argument, register)
+        {
+            hints.push(Hint { register, distance: 0, weight: edge_weight(cx, ctx, edge) });
+        }
+    }
+    hints
+}
+
+/// The register a block argument gets, or None to put it in memory.
+///
+/// Ordinary joins choose among existing incoming locations, weighted by edge frequency and known
+/// loop-header destinations. With an unknown backedge, body preferences decide first; already
+/// allocated predecessors only break otherwise unpreferred choices.
+fn argument_register(
+    env: &Env,
+    block: BlockId,
+    argument: ValueId,
+    argument_type: &crate::mir::ClassConstraint,
+    assigned_units: &RegisterUnits,
+    allocated: &[BlockId],
+    reserved_units: &RegisterUnits,
+) -> Option<Register> {
+    let (cx, ctx) = (&*env.cx, &env.ctx);
+    let flow = ctx.flow.as_ref().expect("lookahead");
+    let mut incoming: super::ordered::OrderedMap<Register, f64> = super::ordered::OrderedMap::new();
+    for &edge in cx.block(block).incoming() {
+        let predecessor = cx.edge(edge).source;
+        if !allocated.contains(&predecessor) {
+            continue;
+        }
+        let operand_value = value_of_operand(cx, cx.edge(edge).operands()[cx.value(argument).number]);
+        let Some(&register) = ctx.exit_states[&predecessor].register.get(&operand_value) else { continue };
+        let w = incoming.get(&register).copied().unwrap_or(0.0) + edge_weight(cx, ctx, edge);
+        incoming.insert(register, w);
+    }
+    if cx.block(block).incoming().iter().any(|&e| !ctx.allocated_blocks.contains(&cx.edge(e).source)) {
+        let ahead = flow.cursor(block).lookahead(argument);
+        let (carried_units, carried_hints) = carried_preferences(cx, ctx, block, argument, allocated);
+        let avoid_units = ahead.affinity_clobbers.union(&carried_units);
+        let mut votes: super::ordered::OrderedMap<Register, f64> = super::ordered::OrderedMap::new();
+        for hint in carried_hints.iter().chain(ahead.hints.iter()) {
+            let w = votes.get(&hint.register).copied().unwrap_or(0.0) + hint.weight;
+            votes.insert(hint.register, w);
+        }
+        let candidates: Vec<Register> =
+            argument_type.class.members().filter(|&r| available(assigned_units, r)).collect();
+        return loop_entry_register(&candidates, &loop_entry_clobbers(ctx, block, &avoid_units), &votes, &incoming, reserved_units);
+    }
+    // Ordinary boundaries reconcile existing residency; they do not reload a value merely because a
+    // future use would prefer it in a register.
+    if incoming.is_empty() {
+        if rematerialized_on_every_edge(cx, ctx, block, argument) {
+            // Each edge recreates its constant in a register as cheaply as it would for a store
+            // into the slot, which then needs a reload.
+            return available_from_class(assigned_units, argument_type.class, &RegisterUnits::EMPTY, None);
+        }
+        return None;
+    }
+    let candidates: Vec<Register> = argument_type
+        .class
+        .members()
+        .filter(|r| incoming.contains_key(r) && available(assigned_units, *r))
+        .collect();
+    if !candidates.is_empty() {
+        let hints = allocated_header_preferences(cx, ctx, argument);
+        if !hints.is_empty() {
+            // Retain ordinary join admission: only an existing incoming register may win, and
+            // inherited live-ins have priority. A header location lost before the backedge saves
+            // no copy.
+            let ahead = flow.cursor(block).lookahead(argument);
+            for hint in &hints {
+                if !clobbered(&ahead.may_clobber, hint.register) {
+                    let w = incoming.get(&hint.register).copied().unwrap_or(0.0) + hint.weight;
+                    incoming.insert(hint.register, w);
+                }
+            }
+        }
+        // On a tie the arms' shared home wins.
+        let home = ctx.join_preferences.get(&argument).copied();
+        let key = |r: Register| (incoming[&r], Some(r) == home);
+        let mut best = candidates[0];
+        for &register in &candidates[1..] {
+            let (a, b) = (key(register), key(best));
+            if a.0 > b.0 || (a.0 == b.0 && a.1 && !b.1) {
+                best = register;
+            }
+        }
+        return Some(best);
+    }
+    // Two distinct destination identities may share one incoming value, or different predecessors
+    // may use the same register for different values. Preserve residency with a copy if a
+    // compatible register remains free.
+    available_from_class(assigned_units, argument_type.class, &RegisterUnits::EMPTY, None)
+}
+
+/// Whether every defined value flowing into `argument` is rematerializable, such as the constants
+/// of a phi that placement hoisted out of the loop.
+fn rematerialized_on_every_edge(cx: &Context, ctx: &RegAllocContext, block: BlockId, argument: ValueId) -> bool {
+    let mut found = false;
+    for &edge in cx.block(block).incoming() {
+        let value = value_of_operand(cx, cx.edge(edge).operands()[cx.value(argument).number]);
+        if is_arbitrary(cx, value) {
+            continue;
+        }
+        if !is_rematerializable(cx, origin(ctx, value)) {
+            return false;
+        }
+        found = true;
+    }
+    found
+}
+
+/// Nothing may still read a block argument that went to memory.
+///
+/// Every use of one turns into a reload while its block is allocated, which happens after the
+/// argument itself is gone -- so this is the check that the IR is whole again at the end.
+pub fn check_demoted_arguments(cx: &Context, ctx: &RegAllocContext) {
+    for &argument in &ctx.demoted_arguments {
+        assert!(cx.value(argument).uses().is_empty(), "demoted block argument is still used");
+    }
+}

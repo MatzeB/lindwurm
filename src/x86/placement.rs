@@ -42,7 +42,7 @@ fn clone_properties(cx: &Context, operation: OperationId) -> Option<OperationPro
     Some(copy)
 }
 
-fn is_frame_ready(cx: &Context, value: ValueId) -> bool {
+pub(crate) fn is_frame_ready(cx: &Context, value: ValueId) -> bool {
     matches!(cx.value(value).owner, ValueProducer::Operation(o) if cx.opcode(o) == GenericOp::FrameSetup.id())
 }
 
