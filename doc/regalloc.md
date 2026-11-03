@@ -226,6 +226,19 @@ memory-only argument, or bypass the rare-use admission check. Live-through
 values still take one predecessor's complete placement rather than separate
 per-value votes, preserving the join-admission rules.
 
+Before an ordinary join has an entry assignment or a seeded home, its known
+loop-header destination also guides the definitions feeding it. This lets a
+dying tied/commutable chain keep the carried register before the branch is
+allocated. Waiting until the join chooses a location can leave that register
+holding the other candidate, requiring an edge copy when the old value wins.
+The early vote is capped by both the incoming edge's frequency and the
+downstream backedge's frequency, and is ignored if the join value cannot
+survive in that register. A loop header does not lend its own carried home
+to its preheader definition. Existing availability, last-use, commutation
+and join-admission rules still decide which preferences can be satisfied;
+an old value that remains live cannot be overwritten to satisfy the vote.
+This does not infer a data-dependent bias for maximum or minimum updates.
+
 At a block with an unallocated predecessor, body preferences take priority
 and incoming registers are only a fallback (below, "Choosing loop-entry values"). Results can also
 prefer an already allocated phi's register. Edges not allocated yet, the back

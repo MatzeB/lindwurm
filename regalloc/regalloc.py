@@ -666,6 +666,26 @@ def _desire(state: RegAllocState, result: Value) -> tuple[Register | None, float
                 votes[target_register] = votes.get(target_register, 0.0) + _weight(
                     state.ctx, edge.source
                 )
+            elif (
+                boundary is None
+                and target_register is None
+                and len(edge.dest.ins) > 1
+                and isinstance(target.type, RegisterClassResult)
+                and state.ctx.flow is not None
+            ):
+                # A join's home is not seeded until its first arm is allocated.
+                # Its known loop-header destination can guide the definitions
+                # before that, including a dying tied/commutable chain in the
+                # head. Otherwise the join learns the header home too late to
+                # keep that chain in the carried register.
+                target_ahead = state.ctx.flow.cursor(edge.dest).lookahead(target)
+                for hint in _allocated_header_preferences(state.ctx, target):
+                    if hint.register in constraint.register_class and not _clobbered(
+                        target_ahead.may_clobber, hint.register
+                    ):
+                        votes[hint.register] = votes.get(hint.register, 0.0) + min(
+                            _edge_weight(state.ctx, edge), hint.weight
+                        )
         register = min(
             votes,
             key=lambda register: (
@@ -4239,6 +4259,13 @@ def _allocated_header_preferences(
     SSA definition between the join and the header.
     """
     assert ctx.flow is not None
+    block = argument.owner
+    assert isinstance(block, Block)
+    loop = ctx.flow.loops.node2loop[block]
+    if loop.depth and loop.members[0] is block:
+        # A header's own carried value must not become a preference for its
+        # preheader definition. This query describes an ordinary join only.
+        return ()
     hints: list[Hint] = []
     for use in argument.uses:
         if not isinstance(use, BlockEdgeOperand):
