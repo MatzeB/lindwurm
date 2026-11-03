@@ -54,7 +54,9 @@ pub struct X86Policy {
     /// The same after allocation (`x86_duplicate_return_blocks` the second time and
     /// `x86_duplicate_jump_targets`).
     pub tail_duplication: usize,
-    /// Alignment of loop headers in bytes by the tuning CPU (Python `_ALIGNMENT_BY_CPU`); 1 for size.
+    /// Alignment of the function and of loop headers in bytes by the tuning CPU (Python
+    /// `_ALIGNMENT_BY_CPU`); 1 for size.
+    pub function_alignment: usize,
     pub loop_alignment: usize,
     /// The `"frame-pointer"` attribute; `decide_frame_pointer` turns it into what the function
     /// at hand keeps.
@@ -201,6 +203,11 @@ impl X86Policy {
                 target_cpu.clone()
             }
         });
+        // Python's `_ALIGNMENT_BY_CPU` (empty: LLVM's x86 backend has no alignment tuning) and
+        // `_DEFAULT_ALIGNMENT`; nothing is aligned when optimizing for size.
+        let (function_alignment, loop_alignment) = alignment_by_cpu(&tune_cpu).unwrap_or((16, 16));
+        let (function_alignment, loop_alignment) =
+            if optsize { (1, 1) } else { (function_alignment, loop_alignment) };
         Ok(Self {
             features: subtarget_features(&target_cpu, &tune_cpu, &feature_string)?,
             expand_memcmp: !minsize,
@@ -219,11 +226,17 @@ impl X86Policy {
             cmov_conversion: true,
             early_tail_duplication: 3,
             tail_duplication: 2,
-            loop_alignment: 16, // TODO: _ALIGNMENT_BY_CPU and the size rule (layout_blocks agent)
+            function_alignment,
+            loop_alignment,
             frame_pointer_attribute: frame_pointer,
             regalloc_experiments: Vec::new(),
         })
     }
+}
+
+/// (function, loop) alignment in bytes the tuning CPU prefers; none have an entry yet.
+fn alignment_by_cpu(_tune_cpu: &str) -> Option<(usize, usize)> {
+    None
 }
 
 fn is_fuchsia(triple: &str) -> bool {

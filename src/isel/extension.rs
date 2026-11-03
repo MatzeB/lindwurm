@@ -92,6 +92,12 @@ impl KnownExtensions {
         Self { rule, infer_block_arguments: true, cache: HashMap::new(), pending: HashSet::new() }
     }
 
+    /// Whether bits `bits` to `width - 1` of `value`'s register are known to be zero or copies
+    /// of bit `bits - 1`, as `kind` asks.
+    pub fn is_extended(&mut self, context: &Context, value: ValueId, bits: u32, kind: ExtensionKind, width: u32) -> bool {
+        self.facts(context, value).iter().any(|fact| fact.implies(bits, kind, width))
+    }
+
     pub fn facts(&mut self, context: &Context, value: ValueId) -> Vec<Extension> {
         if let Some(cached) = self.cache.get(&value) {
             return cached.clone();

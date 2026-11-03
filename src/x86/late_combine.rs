@@ -1,7 +1,791 @@
-//! `x86_late_combine` (Python `x86/late_combine.py`, with `regalloc/post_regalloc_liveness.py`).
-use crate::mir::{Context, MIFunction};
+//! `x86_late_combine` (Python `x86/late_combine.py`, with `regalloc/post_regalloc_liveness.py`):
+//! combine allocated x86 instructions with bounded local zero-move hoisting.
+//!
+//! Run after register allocation and prologue/epilogue lowering. Coalesced 32/64-bit LEAs become
+//! ADD/SUB, or INC/DEC when policy permits, a scaled index alone becomes SHL, and a plain 64-bit
+//! base with no displacement becomes MOV. `movl $0` becomes MOV32r0. Zero moves can move before
+//! a local flags definition. Identity copies are removed, an addition of a negation becomes a
+//! subtraction, shared LEAs fold into memory users, repeated vector zeroes are reused, widened
+//! SETCCs get a pre-zeroed register, and an adjustment of RSP by one slot becomes a push or pop.
+use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
+use crate::mir::{ClassConstraint, Context, MIFunction, OperationProperties, Type, add_mi_operand};
+use crate::isel::extension::{ExtensionKind, KnownExtensions};
+use crate::x86::access::{block_of, operand_value, owner_of, value_of_operand};
+use crate::x86::builder::{Built, MachineBuilder};
+use crate::x86::extension::{int_property, memory_property, opcode_of, property, x86_extension_rule};
+use crate::x86::flags_late::reuse_surviving_comparisons;
+use crate::x86::instructions::*;
+use crate::x86::instructions::AddressKind;
+use crate::x86::operands::{AddressTarget, CondCode, PropValue, Relocation};
 use crate::x86::policy::X86Policy;
+use crate::x86::post_regalloc_liveness::RegisterLivenessQuery;
+use crate::x86::regalloc::alloc::assigned_register;
+use crate::x86::regalloc::hooks::operand_bits;
+use crate::x86::regalloc::support::{arbitrary_value, operand_constraints};
+use crate::x86::registers::*;
+use crate::x86::schedule::normal::clobbered_register_units;
+use crate::x86::setcc::fixup_setcc;
 
-pub fn x86_late_combine(_cx: &mut Context, _function: &mut MIFunction, _policy: &X86Policy) -> Result<(), String> {
-    Err("x86_late_combine is not ported yet".into())
+const SLOT_SIZE: i64 = 8;
+
+/// The registers a pop may write: those of LLVM's findDeadCallerSavedReg() (GR64_TC) in its
+/// order, then R10, which a static chain may need but liveness shows when it does.
+const POP_REGISTERS: [Register; 9] = [R_RAX, R_RCX, R_RDX, R_RSI, R_RDI, R_R8, R_R9, R_R11, R_R10];
+
+struct Replacement {
+    opcode: Opcode,
+    sources: Vec<ValueId>,
+    immediate: Option<i128>,
+}
+
+fn units_of(cx: &Context, value: ValueId) -> RegisterUnits {
+    assigned_register(cx, value).map_or(RegisterUnits::EMPTY, |r| r.units())
+}
+
+fn assign(cx: &mut Context, value: ValueId, register: Option<Register>) {
+    let Type::Class(class) = cx.value(value).ty.clone() else { panic!("a result in a register class") };
+    cx.set_value_type(value, Type::Class(ClassConstraint { assigned: register, ..class }));
+}
+
+/// The units written by `operation`: its clobbers and the registers of its results.
+fn written_units(cx: &Context, operation: OperationId) -> RegisterUnits {
+    let mut written = clobbered_register_units(cx, operation);
+    for &result in cx.operation(operation).results() {
+        written.insert(&units_of(cx, result));
+    }
+    written
+}
+
+fn built(result: Result<Built, String>) -> Built {
+    result.expect("a late combine instruction")
+}
+
+fn position(cx: &Context, operation: OperationId) -> usize {
+    let block = block_of(cx, operation);
+    cx.block(block).operations().iter().position(|&o| o == operation).expect("an operation in its block")
+}
+
+fn incdec(wide: bool, amount: i128) -> Opcode {
+    match (wide, amount == 1) {
+        (true, true) => INC64r,
+        (false, true) => INC32r,
+        (true, false) => DEC64r,
+        (false, false) => DEC32r,
+    }
+}
+
+fn only_state_or_base(cx: &Context, operation: OperationId, base: usize) -> bool {
+    operand_constraints(cx, operation)
+        .iter()
+        .enumerate()
+        .all(|(index, constraint)| index == base || matches!(constraint, Some(Type::State)))
+}
+
+fn match_lea(
+    cx: &Context,
+    operation: OperationId,
+    use_inc_dec: bool,
+    flags: &mut RegisterLivenessQuery,
+) -> Option<Replacement> {
+    if cx.operation(operation).results().len() != 1 {
+        return None;
+    }
+    let address = memory_property(cx, operation, "src").expect("an address").clone();
+    let constant = address.address.as_ref();
+    if let Some(constant) = constant
+        && (constant.relocation != Relocation::Absolute || constant.target != AddressTarget::None)
+    {
+        return None;
+    }
+    let amount = constant.map_or(0, |c| c.offset);
+    let mut indexes: Vec<i32> = Vec::new();
+    if address.base >= 0 {
+        indexes.push(address.base);
+    }
+    if address.index >= 0 {
+        if address.scale == 0 {
+            indexes.push(address.index);
+        } else if address.scale == 1 && address.base == -1 {
+            indexes.push(address.index);
+            indexes.push(address.index);
+        } else if address.base == -1 && amount == 0 {
+            return match_scale(cx, operation, address.index, address.scale, flags);
+        } else {
+            return None;
+        }
+    }
+    let operand_count = cx.operation(operation).operands().len() as i32;
+    let distinct: std::collections::BTreeSet<i32> = indexes.iter().copied().collect();
+    if indexes.is_empty() || distinct != (0..operand_count).collect() {
+        return None;
+    }
+    let mut sources: Vec<ValueId> = indexes.iter().map(|&i| operand_value(cx, operation, i as usize)).collect();
+    let register = assigned_register(cx, cx.operation(operation).results()[0])?;
+    if assigned_register(cx, sources[0]) != Some(register) {
+        if sources.len() != 2 || assigned_register(cx, sources[1]) != Some(register) {
+            return None;
+        }
+        sources.reverse();
+    }
+    let wide = opcode_of(cx, operation) == Some(LEA64r);
+    if sources.len() == 2 {
+        if amount != 0 || !flags.live_after(cx, operation).is_empty() {
+            return None;
+        }
+        return Some(Replacement { opcode: if wide { ADD64rr } else { ADD32rr }, sources, immediate: None });
+    }
+    if amount == 0 || !(-(1i64 << 31)..(1i64 << 31)).contains(&amount) {
+        return None;
+    }
+    if !flags.live_after(cx, operation).is_empty() {
+        return None;
+    }
+    if (amount == -1 || amount == 1) && use_inc_dec {
+        return Some(Replacement { opcode: incdec(wide, amount as i128), sources, immediate: None });
+    }
+    if -(1i64 << 31) < amount && amount < 0 {
+        return Some(Replacement {
+            opcode: if wide { SUB64ri32 } else { SUB32ri },
+            sources,
+            immediate: Some(-amount as i128),
+        });
+    }
+    Some(Replacement { opcode: if wide { ADD64ri32 } else { ADD32ri }, sources, immediate: Some(amount as i128) })
+}
+
+/// `lea (,%r,4)` into its own index register is `shl $2, %r`.
+fn match_scale(
+    cx: &Context,
+    operation: OperationId,
+    index: i32,
+    shift: u8,
+    flags: &mut RegisterLivenessQuery,
+) -> Option<Replacement> {
+    if cx.operation(operation).operands().len() != 1 || index != 0 {
+        return None;
+    }
+    let source = operand_value(cx, operation, 0);
+    let register = assigned_register(cx, cx.operation(operation).results()[0])?;
+    if assigned_register(cx, source) != Some(register) {
+        return None;
+    }
+    if !flags.live_after(cx, operation).is_empty() {
+        return None;
+    }
+    let wide = opcode_of(cx, operation) == Some(LEA64r);
+    Some(Replacement { opcode: if wide { SHL64ri } else { SHL32ri }, sources: vec![source], immediate: Some(shift as i128) })
+}
+
+fn match_incdec(cx: &Context, operation: OperationId) -> Option<Replacement> {
+    let opcode = opcode_of(cx, operation)?;
+    if ![ADD32ri, ADD64ri32, SUB32ri, SUB64ri32].contains(&opcode) {
+        return None;
+    }
+    if cx.operation(operation).operands().len() != 1 || cx.operation(operation).results().len() != 2 {
+        return None;
+    }
+    // INC/DEC preserve carry. ZF/SF/OF/PF agree with +/-1 arithmetic. AF can also differ for ADD
+    // -1 / SUB -1, but no condition below reads it; unknown consumers (e.g. LAHF) and edge uses
+    // veto the rewrite.
+    for &use_ in cx.value(cx.operation(operation).results()[1]).uses() {
+        let OperandOwner::Operation(owner) = cx.operand(use_).owner else { return None };
+        let Some(PropValue::Cond(condition)) = property(cx, owner, "cond") else { return None };
+        if [CondCode::BELOW, CondCode::ABOVE_EQUAL, CondCode::BELOW_EQUAL, CondCode::ABOVE].contains(condition) {
+            return None;
+        }
+    }
+    // Selection represents 32-bit negative immediates by their unsigned bits.
+    let src2 = int_property(cx, operation, "src2")?;
+    let mut amount = (src2 + (1 << 31)).rem_euclid(1 << 32) - (1 << 31);
+    if opcode == SUB32ri || opcode == SUB64ri32 {
+        amount = -amount;
+    }
+    if amount != -1 && amount != 1 {
+        return None;
+    }
+    let source = operand_value(cx, operation, 0);
+    let register = assigned_register(cx, cx.operation(operation).results()[0])?;
+    if assigned_register(cx, source) != Some(register) {
+        return None;
+    }
+    let wide = opcode == ADD64ri32 || opcode == SUB64ri32;
+    Some(Replacement { opcode: incdec(wide, amount), sources: vec![source], immediate: None })
+}
+
+fn replace(cx: &mut Context, operation: OperationId, replacement: Replacement) -> OperationId {
+    let block = block_of(cx, operation);
+    let mut builder = MachineBuilder::new(replacement.opcode, block).before(operation);
+    if let Some(&source) = replacement.sources.first() {
+        builder = builder.reg("src1", source);
+    }
+    if let Some(&source) = replacement.sources.get(1) {
+        builder = builder.reg("src2", source);
+    }
+    if let Some(immediate) = replacement.immediate {
+        builder = builder.imm("src2", immediate);
+    }
+    let new = built(builder.build(cx));
+    let result = new.result("dst");
+    let register = assigned_register(cx, cx.operation(operation).results()[0]);
+    assign(cx, result, register);
+    let old_results = cx.operation(operation).results().to_vec();
+    cx.replace_uses_with(old_results[0], Some(result));
+    if old_results.len() == 2 {
+        cx.replace_uses_with(old_results[1], Some(new.result("eflags")));
+    }
+    cx.invalidate_operation(operation);
+    new.op
+}
+
+/// The NEG in `block` that defines `value` for one reader, and whose flags nobody reads.
+fn negation(cx: &Context, value: ValueId, opcode: Opcode, block: BlockId) -> Option<OperationId> {
+    let negation = owner_of(cx, value)?;
+    if opcode_of(cx, negation) != Some(opcode)
+        || cx.operation(negation).block != Some(block)
+        || cx.value(value).uses().len() != 1
+        || !cx.value(cx.operation(negation).results()[1]).uses().is_empty()
+    {
+        return None;
+    }
+    Some(negation)
+}
+
+/// Whether nothing between `start` and `end` in their block writes the register of `source`.
+fn keeps_register(cx: &Context, source: ValueId, start: OperationId, end: OperationId) -> bool {
+    let Some(register) = assigned_register(cx, source) else { return false };
+    let block = block_of(cx, start);
+    let operations = cx.block(block).operations();
+    let from = operations.iter().position(|&o| o == start).unwrap();
+    let to = operations.iter().position(|&o| o == end).unwrap();
+    for &between in &operations[from + 1..to] {
+        if written_units(cx, between).intersects(&register.units()) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Replace `operation`, an addition, with `minuend - source` in its register.
+fn subtraction(cx: &mut Context, operation: OperationId, subtract: Opcode, minuend: ValueId, source: ValueId) {
+    let block = block_of(cx, operation);
+    let new = built(
+        MachineBuilder::new(subtract, block).before(operation).reg("src1", minuend).reg("src2", source).build(cx),
+    );
+    let result = new.result("dst");
+    let register = assigned_register(cx, cx.operation(operation).results()[0]);
+    assign(cx, result, register);
+    let old = cx.operation(operation).results()[0];
+    cx.replace_uses_with(old, Some(result));
+    cx.invalidate_operation(operation);
+}
+
+/// An addition of a negation that nothing else reads, where neither reads flags, is a
+/// subtraction.
+fn fold_negation(cx: &mut Context, operation: OperationId, extensions: &mut KnownExtensions) -> bool {
+    let (negation_opcode, subtract) = match opcode_of(cx, operation) {
+        Some(ADD64rr) => (NEG64r, SUB64rr),
+        Some(ADD32rr) => (NEG32r, SUB32rr),
+        _ => return false,
+    };
+    if !cx.value(cx.operation(operation).results()[1]).uses().is_empty() {
+        return false;
+    }
+    let block = block_of(cx, operation);
+    if let Some(neg) = negation(cx, operand_value(cx, operation, 1), negation_opcode, block) {
+        let source = operand_value(cx, neg, 0);
+        debug_assert_eq!(assigned_register(cx, source), assigned_register(cx, cx.operation(neg).results()[0]));
+        let minuend = operand_value(cx, operation, 0);
+        subtraction(cx, operation, subtract, minuend, source);
+        cx.invalidate_operation(neg);
+        return true;
+    }
+    let Some(neg) = negation(cx, operand_value(cx, operation, 0), negation_opcode, block) else { return false };
+    if opcode_of(cx, operation) != Some(ADD64rr) {
+        return false;
+    }
+    let Some(copy) = owner_of(cx, operand_value(cx, neg, 0)) else { return false };
+    let copy_opcode = opcode_of(cx, copy);
+    if (copy_opcode != Some(MOV64rr) && copy_opcode != Some(MOV32rr))
+        || cx.operation(copy).block != Some(block)
+        || cx.value(cx.operation(copy).results()[0]).uses().len() != 1
+    {
+        return false;
+    }
+    let source = operand_value(cx, copy, 0);
+    if copy_opcode == Some(MOV32rr) && !extensions.is_extended(cx, source, 32, ExtensionKind::Zero, 64) {
+        return false;
+    }
+    let register = assigned_register(cx, cx.operation(operation).results()[0]);
+    if assigned_register(cx, source) == register || !keeps_register(cx, source, copy, operation) {
+        return false;
+    }
+    let base = operand_value(cx, operation, 1);
+    let move_ = built(MachineBuilder::new(MOV64rr, block).before(operation).reg("src", base).build(cx));
+    let minuend = move_.result("dst");
+    assign(cx, minuend, register);
+    subtraction(cx, operation, subtract, minuend, source);
+    cx.invalidate_operation(neg);
+    cx.invalidate_operation(copy);
+    true
+}
+
+/// `movl $0, %r`, which MOV32r0 (`xorl %r, %r`) does in fewer bytes.
+fn match_zero(cx: &mut Context, operation: OperationId, flags: &mut RegisterLivenessQuery) -> Option<Replacement> {
+    if opcode_of(cx, operation) != Some(MOV32ri) || int_property(cx, operation, "src") != Some(0) {
+        return None;
+    }
+    let mut live = flags.live_after(cx, operation);
+    if !live.is_empty() {
+        let register = assigned_register(cx, cx.operation(operation).results()[0]).expect("an assigned register");
+        let block = block_of(cx, operation);
+        let end = position(cx, operation);
+        // Moving the constant extends its physical-register lifetime. No crossed instruction may
+        // read, write, or clobber that register. Stop at the nearest point with dead incoming
+        // flags, within a bounded local window; flags live into the block cannot be erased.
+        let mut moved = false;
+        for index in (end.saturating_sub(32)..end).rev() {
+            let previous = cx.block(block).operations()[index];
+            let mut touched = clobbered_register_units(cx, previous);
+            for &value in cx.operation(previous).results() {
+                touched.insert(&units_of(cx, value));
+            }
+            for &operand in cx.operation(previous).operands() {
+                touched.insert(&units_of(cx, value_of_operand(cx, operand)));
+            }
+            if touched.intersects(&register.units()) {
+                return None;
+            }
+            live = crate::x86::edge_moves::step_backward(cx, previous, live);
+            live = and(live, R_EFLAGS.units());
+            if live.is_empty() {
+                cx.move_operation(operation, block, index);
+                flags.reset_cursor();
+                moved = true;
+                break;
+            }
+        }
+        if !moved {
+            return None;
+        }
+    }
+    Some(Replacement { opcode: MOV32r0, sources: Vec::new(), immediate: None })
+}
+
+fn and(a: RegisterUnits, b: RegisterUnits) -> RegisterUnits {
+    let mut result = a;
+    for (x, y) in result.0.iter_mut().zip(&b.0) {
+        *x &= y;
+    }
+    result
+}
+
+/// By how much `operation` moves the frame's stack pointer if it is by one slot: `subq $8, %rsp`
+/// or `addq $8, %rsp`, or the `leaq -8(%rsp), %rsp` or `leaq 8(%rsp), %rsp` of a frame set up
+/// where flags are live; 0 for anything else.
+fn slot_adjustment(cx: &Context, operation: OperationId) -> i64 {
+    let results = cx.operation(operation).results();
+    let size = match opcode_of(cx, operation) {
+        Some(opcode @ (ADD64ri32 | SUB64ri32)) => {
+            if results.len() != 3 {
+                return 0;
+            }
+            if int_property(cx, operation, "src2") != Some(SLOT_SIZE as i128) || !cx.value(results[1]).uses().is_empty() {
+                return 0;
+            }
+            if opcode == ADD64ri32 { SLOT_SIZE } else { -SLOT_SIZE }
+        }
+        Some(LEA64r) => {
+            let address = memory_property(cx, operation, "src").expect("an address");
+            let Some(constant) = &address.address else { return 0 };
+            if results.len() != 2
+                || cx.operation(operation).operands().len() != 2
+                || address.base != 0
+                || address.index != -1
+                || address.segment.is_some()
+                || constant.relocation != Relocation::Absolute
+                || constant.target != AddressTarget::None
+                || constant.offset.abs() != SLOT_SIZE
+            {
+                return 0;
+            }
+            constant.offset
+        }
+        _ => return 0,
+    };
+    if assigned_register(cx, results[0]) == Some(R_RSP) && assigned_register(cx, operand_value(cx, operation, 0)) == Some(R_RSP) {
+        return size;
+    }
+    0
+}
+
+fn replace_adjustment(cx: &mut Context, adjustment: OperationId, stack_pointer: ValueId, state: ValueId) {
+    let results = cx.operation(adjustment).results().to_vec();
+    cx.replace_uses_with(results[0], Some(stack_pointer));
+    cx.replace_uses_with(*results.last().unwrap(), Some(state));
+    cx.invalidate_operation(adjustment);
+}
+
+/// Allocate the slot with a push of bits nobody reads; emission names the first register of the
+/// class, `pushq %rax`, as LLVM does.
+fn push_slot(cx: &mut Context, function: &MIFunction, sub: OperationId) {
+    let block = block_of(cx, sub);
+    let state = operand_value(cx, sub, 1);
+    let sp = operand_value(cx, sub, 0);
+    let arbitrary = arbitrary_value(cx, function, CLS_GR64);
+    let push = built(MachineBuilder::new(PUSH64r, block).before(sub).state(state).reg("rsp", sp).reg("reg", arbitrary).build(cx));
+    let (new_sp, new_state) = (push.result("rsp"), push.state().expect("a state result"));
+    replace_adjustment(cx, sub, new_sp, new_state);
+}
+
+/// Release the slot with a pop into a register dead after `add`.
+fn pop_slot(cx: &mut Context, add: OperationId, liveness: &mut RegisterLivenessQuery) {
+    let live = liveness.live_after(cx, add);
+    let Some(register) = POP_REGISTERS.iter().copied().find(|r| !r.units().intersects(&live)) else { return };
+    let block = block_of(cx, add);
+    let state = operand_value(cx, add, 1);
+    let sp = operand_value(cx, add, 0);
+    let pop = built(MachineBuilder::new(POP64r, block).before(add).state(state).reg("rsp", sp).build(cx));
+    let value = pop.result("reg");
+    assign(cx, value, Some(register));
+    let (new_sp, new_state) = (pop.result("rsp"), pop.state().expect("a state result"));
+    replace_adjustment(cx, add, new_sp, new_state);
+}
+
+/// Put an already local, dying MOVABS in RAX instead of copying x there.
+fn place_multiply_constant(cx: &mut Context, operation: OperationId) {
+    if !matches!(opcode_of(cx, operation), Some(IMUL64r | MUL64r)) || cx.operation(operation).operands().len() != 2 {
+        return;
+    }
+    let copied = operand_value(cx, operation, 0);
+    let constant = operand_value(cx, operation, 1);
+    let (Some(move_), Some(immediate)) = (owner_of(cx, copied), owner_of(cx, constant)) else { return };
+    let block = block_of(cx, operation);
+    if opcode_of(cx, move_) != Some(MOV64rr)
+        || cx.operation(move_).operands().len() != 1
+        || cx.operation(move_).results().len() != 1
+        || cx.value(copied).uses().len() != 1
+        || opcode_of(cx, immediate) != Some(MOV64ri)
+        || !cx.operation(immediate).operands().is_empty()
+        || cx.operation(immediate).results().len() != 1
+        || cx.value(constant).uses().len() != 1
+        || cx.operation(move_).block != Some(block)
+        || cx.operation(immediate).block != Some(block)
+    {
+        return;
+    }
+    let variable = operand_value(cx, move_, 0);
+    let register = assigned_register(cx, variable).expect("an assigned register");
+    if register.units().intersects(&R_RAX.units()) {
+        return; // Materializing the constant would overwrite the variable.
+    }
+    let end = position(cx, operation);
+    let start = end.saturating_sub(8);
+    let window: Vec<OperationId> = cx.block(block).operations()[start..end].to_vec();
+    let (Some(move_at), Some(immediate_at)) = (window.iter().position(|&o| o == move_), window.iter().position(|&o| o == immediate)) else {
+        return;
+    };
+    if immediate_at < move_at {
+        return; // An earlier MOVABS could overwrite a still-live old RAX.
+    }
+    // Removing the copy and retargeting MOVABS may expose x's old register. Ignore those two
+    // writes, but reject every other overlapping definition.
+    for &between in &window[move_at + 1..] {
+        if between == immediate {
+            continue;
+        }
+        if written_units(cx, between).intersects(&register.units()) {
+            return;
+        }
+    }
+    assign(cx, constant, Some(R_RAX));
+    let operands = cx.operation(operation).operands().to_vec();
+    cx.set_operand(operands[0], Some(constant));
+    cx.set_operand(operands[1], Some(variable));
+    cx.invalidate_operation(move_);
+}
+
+fn is_vector_zero(opcode: Opcode) -> bool {
+    [V_SET0, AVX_SET0, AVX512_128_SET0, AVX512_256_SET0].contains(&opcode)
+}
+
+/// A dominating zero whose assigned register is still zero here.
+///
+/// Block arguments are writes on edges, including copies implicit in the edge transfer. Stop
+/// there rather than inferring their incoming values. A unique-predecessor walk cannot cross a
+/// join or a loop's entry.
+fn previous_vector_zero(cx: &Context, operation: OperationId, entry: BlockId) -> Option<ValueId> {
+    let register = assigned_register(cx, cx.operation(operation).results()[0]).expect("an assigned register");
+    let opcode = opcode_of(cx, operation);
+    let mut block = block_of(cx, operation);
+    let mut end = position(cx, operation);
+    let mut seen: Vec<BlockId> = Vec::new();
+    let mut budget: usize = 64;
+    while !seen.contains(&block) && budget > 0 {
+        seen.push(block);
+        let operations = cx.block(block).operations();
+        for &previous in operations[end.saturating_sub(budget)..end].iter().rev() {
+            if opcode_of(cx, previous) == opcode
+                && assigned_register(cx, cx.operation(previous).results()[0]) == Some(register)
+            {
+                return Some(cx.operation(previous).results()[0]);
+            }
+            if written_units(cx, previous).intersects(&register.units()) {
+                return None;
+            }
+            budget -= 1;
+            if budget == 0 {
+                return None;
+            }
+        }
+        for &argument in cx.block(block).arguments() {
+            if units_of(cx, argument).intersects(&register.units()) {
+                return None;
+            }
+        }
+        if block == entry || cx.block(block).incoming().len() != 1 {
+            return None;
+        }
+        block = cx.edge(cx.block(block).incoming()[0]).source;
+        end = cx.block(block).operations().len();
+    }
+    None
+}
+
+/// Fold a shared sum into memory readers, or doubling into two LEAs.
+///
+/// Source registers must retain their bits through the last reader. This proves that extending
+/// the assigned source lifetimes cannot cross a write. Limit both users and the scan, and leave
+/// other address forms unchanged.
+fn fold_shared_lea(cx: &mut Context, operation: OperationId) -> bool {
+    if opcode_of(cx, operation) != Some(LEA64r) {
+        return false;
+    }
+    let result = cx.operation(operation).results()[0];
+    if !(2..=8).contains(&cx.value(result).uses().len()) {
+        return false;
+    }
+    let address = memory_property(cx, operation, "src").expect("an address").clone();
+    if address.base < 0 || address.index < 0 || address.segment.is_some() {
+        return false;
+    }
+    if let Some(constant) = &address.address
+        && (constant.offset != 0 || constant.target != AddressTarget::None || constant.relocation != Relocation::Absolute)
+    {
+        return false;
+    }
+    let base = operand_value(cx, operation, address.base as usize);
+    let index = operand_value(cx, operation, address.index as usize);
+    let units = units_of(cx, base).union(&units_of(cx, index));
+    assert!(assigned_register(cx, base).is_some() && assigned_register(cx, index).is_some());
+    let block = block_of(cx, operation);
+    let mut users: Vec<(OperationId, usize, crate::x86::operands::AddressProps)> = Vec::new();
+    let uses = cx.value(result).uses().to_vec();
+    for &use_ in &uses {
+        let OperandOwner::Operation(user) = cx.operand(use_).owner else { return false };
+        if cx.operation(user).block != Some(block) {
+            return false;
+        }
+        if users.iter().any(|(u, _, _)| *u == user) {
+            return false;
+        }
+        // Two displacement LEAs can each read x+x directly. Their SIB bytes cost less than
+        // keeping the shared doubling instruction. Do not generalize this to arbitrary fanout,
+        // narrowing or frame anchors, where bytes or dependencies could increase.
+        let user_opcode = opcode_of(cx, user);
+        if matches!(user_opcode, Some(LEA32r | LEA64_32r | LEA64r)) {
+            let distinct = if address.base == address.index { 1 } else { 2 };
+            if user_opcode != Some(LEA64r)
+                || cx.operation(user).results().len() != 1
+                || cx.operation(user).operands().len() != 1
+                || cx.operation(operation).results().len() != 1
+                || cx.operation(operation).operands().len() != distinct
+                || cx.value(result).uses().len() != 2
+                || base != index
+                || address.scale != 0
+                || uses.iter().any(|&other| match cx.operand(other).owner {
+                    OperandOwner::Operation(o) => opcode_of(cx, o) != Some(LEA64r),
+                    OperandOwner::Edge(_) => true,
+                })
+            {
+                return false;
+            }
+        }
+        let number = cx.operand(use_).number as i32;
+        let layout = user_opcode.expect("an x86 instruction").info().properties();
+        let machine = &cx.operation(user).properties::<OperationProperties>().expect("MIR properties").machine;
+        let mut found = None;
+        for (field, _) in layout.iter().enumerate() {
+            if let Some(PropValue::Mem(memory)) = machine.get(field)
+                && memory.kind == AddressKind::Plain
+                && memory.base == number
+                && memory.index < 0
+            {
+                found = Some((field, memory.clone()));
+                break;
+            }
+        }
+        let Some((field, memory)) = found else { return false };
+        users.push((user, field, memory));
+    }
+    let mut remaining: Vec<OperationId> = users.iter().map(|(u, _, _)| *u).collect();
+    let start = position(cx, operation) + 1;
+    let operations = cx.block(block).operations();
+    let mut done = false;
+    for &following in &operations[start..operations.len().min(start + 64)] {
+        remaining.retain(|&o| o != following);
+        if remaining.is_empty() {
+            done = true;
+            break;
+        }
+        if written_units(cx, following).intersects(&units) {
+            return false;
+        }
+    }
+    if !done {
+        return false;
+    }
+    for (user, field, mut memory) in users {
+        let operand = cx.operation(user).operands()[memory.base as usize];
+        cx.set_operand(operand, Some(base));
+        let added = add_mi_operand(cx, user, Some(index), Some(Type::Class(ClassConstraint::new(CLS_GR64))));
+        memory.index = cx.operand(added).number as i32;
+        memory.scale = address.scale;
+        cx.properties_mut::<OperationProperties>(user).expect("MIR properties").machine[field] = PropValue::Mem(memory);
+    }
+    cx.invalidate_operation(operation);
+    true
+}
+
+/// Whether `operation` copies a register onto itself and changes none of its bits that are
+/// read: a `movl` clears the upper half, which matters unless it is zero already or every reader
+/// reads 32 bits or fewer. A reader through a block argument counts as whole.
+fn identity_copy(cx: &Context, operation: OperationId, extensions: &mut KnownExtensions) -> bool {
+    let opcode = opcode_of(cx, operation);
+    if opcode != Some(MOV64rr) && opcode != Some(MOV32rr) {
+        return false;
+    }
+    if cx.operation(operation).operands().len() != 1 {
+        return false; // Keep explicit frame/state dependencies on a copy.
+    }
+    let source = operand_value(cx, operation, 0);
+    if assigned_register(cx, cx.operation(operation).results()[0]) != assigned_register(cx, source) {
+        return false;
+    }
+    if opcode == Some(MOV64rr) {
+        return true;
+    }
+    cx.value(cx.operation(operation).results()[0]).uses().iter().all(|&use_| {
+        let operand = cx.operand(use_);
+        matches!(operand.owner, OperandOwner::Operation(owner) if operand_bits(cx, owner, operand.number).is_some())
+    }) || extensions.is_extended(cx, source, 32, ExtensionKind::Zero, 64)
+}
+
+/// A plain 64-bit base with zero displacement is a flag-preserving copy.
+fn copy_lea(cx: &mut Context, operation: OperationId) -> OperationId {
+    if opcode_of(cx, operation) != Some(LEA64r) || cx.operation(operation).results().len() != 1 {
+        return operation;
+    }
+    let address = memory_property(cx, operation, "src").expect("an address").clone();
+    if address.base < 0 || address.index != -1 || address.segment.is_some() {
+        return operation;
+    }
+    if !only_state_or_base(cx, operation, address.base as usize) {
+        return operation;
+    }
+    if let Some(constant) = &address.address
+        && (constant.offset != 0 || constant.target != AddressTarget::None || constant.relocation != Relocation::Absolute)
+    {
+        return operation;
+    }
+    let block = block_of(cx, operation);
+    let base = operand_value(cx, operation, address.base as usize);
+    let mut builder = MachineBuilder::new(MOV64rr, block).before(operation).reg("src", base);
+    for index in 0..cx.operation(operation).operands().len() {
+        if index != address.base as usize {
+            builder = builder.extra_operand(Type::State, operand_value(cx, operation, index));
+        }
+    }
+    let replacement = built(builder.build(cx));
+    let result = replacement.result("dst");
+    let register = assigned_register(cx, cx.operation(operation).results()[0]);
+    assign(cx, result, register);
+    let old = cx.operation(operation).results()[0];
+    cx.replace_uses_with(old, Some(result));
+    cx.invalidate_operation(operation);
+    replacement.op
+}
+
+/// Simplify allocated arithmetic, preserving dependencies and assignments.
+pub fn x86_late_combine(cx: &mut Context, function: &mut MIFunction, policy: &X86Policy) -> Result<(), String> {
+    let use_inc_dec = policy.optimize_for_size || !policy.features.contains(crate::x86::gen_tables::features::TuningSlowIncDec);
+    fixup_setcc(cx, function);
+    reuse_surviving_comparisons(cx, function);
+    let blocks = function.blocks(cx).to_vec();
+    for &block in &blocks {
+        for operation in cx.block(block).operations().to_vec() {
+            place_multiply_constant(cx, operation);
+        }
+    }
+    // Rewrites preserve EFLAGS liveness at boundaries and the query cursor: new definitions only
+    // appear where flags are dead, and existing flag consumers keep their inputs. The cursor sees
+    // replacements as it advances.
+    let mut flags_liveness = RegisterLivenessQuery::new([R_EFLAGS]);
+    // A pop only defines a register more: cached facts stay true, if conservative, and the
+    // cursor steps across it.
+    let mut pop_liveness: Option<RegisterLivenessQuery> = None;
+    // Removing an identity copy leaves its readers a value with the same facts, so they stay
+    // true.
+    let mut extensions = KnownExtensions::new(x86_extension_rule);
+    let entry = function.entry(cx).expect("an entry block");
+    for &block in &blocks {
+        let snapshot = cx.block(block).operations().to_vec();
+        for &original in snapshot.iter().rev() {
+            if !cx.operation_exists(original) || cx.operation(original).block != Some(block) {
+                continue; // A negation fold_negation() removed.
+            }
+            let mut operation = copy_lea(cx, original);
+            if opcode_of(cx, operation).is_some_and(is_vector_zero) {
+                if let Some(previous) = previous_vector_zero(cx, operation, entry) {
+                    let result = cx.operation(operation).results()[0];
+                    cx.replace_uses_with(result, Some(previous));
+                    cx.invalidate_operation(operation);
+                    continue;
+                }
+            }
+            let adjustment = slot_adjustment(cx, operation);
+            if adjustment != 0 {
+                if adjustment < 0 {
+                    push_slot(cx, function, operation);
+                    continue;
+                }
+                let liveness = pop_liveness.get_or_insert_with(|| RegisterLivenessQuery::new(POP_REGISTERS));
+                pop_slot(cx, operation, liveness);
+                continue;
+            }
+            if identity_copy(cx, operation, &mut extensions) {
+                let result = cx.operation(operation).results()[0];
+                let source = operand_value(cx, operation, 0);
+                cx.replace_uses_with(result, Some(source));
+                cx.invalidate_operation(operation);
+                continue;
+            }
+            let mut matched = None;
+            match opcode_of(cx, operation) {
+                Some(LEA64_32r | LEA64r) => {
+                    if fold_shared_lea(cx, operation) {
+                        continue;
+                    }
+                    matched = match_lea(cx, operation, use_inc_dec, &mut flags_liveness);
+                }
+                Some(MOV32ri) => matched = match_zero(cx, operation, &mut flags_liveness),
+                _ if use_inc_dec => matched = match_incdec(cx, operation),
+                _ => {}
+            }
+            if let Some(matched) = matched {
+                operation = replace(cx, operation, matched);
+            }
+            fold_negation(cx, operation, &mut extensions);
+        }
+    }
+    Ok(())
 }

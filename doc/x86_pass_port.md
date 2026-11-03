@@ -27,11 +27,15 @@ count per file and per function; `exact` for every function is the bar for a pas
 | `x86.frame.x86_layout_frame` | `x86/frame.rs`, `x86/callee_saves.rs`, `x86/stack_coloring.rs` | `--stack-coloring` / `--no-stack-coloring` (default on); includes the liveness query and stack lifetimes |
 | `x86.prologue_epilogue.x86_prologue_epilogue` | `x86/prologue_epilogue.rs` | frame setup and teardown, shrink-wrapping, symbolic frame addresses become offsets |
 
-Left, in order:
-`x86_late_combine`,
-`x86_duplicate_return_blocks` (after allocation), `x86_insert_vzeroupper`, `layout_blocks`,
-`x86_duplicate_jump_targets`, `x86_break_false_dependencies`, `x86_use_evex_forms`,
-`x86_emit_function`.
+| `x86.late_combine.x86_late_combine` | `x86/late_combine.rs`, `x86/post_regalloc_liveness.rs`, `x86/flags_late.rs`, `x86/setcc.rs` (`fixup_setcc`) | calls `fixup_setcc` and `reuse_surviving_comparisons` first, as Python does |
+| `x86.passes.x86_duplicate_return_blocks@2` | `x86/tail_duplication.rs`, `x86/passes.rs` | after allocation; Python's `--stop-after` does not accept the `@2` name, so it is checked with `--from-stage` and through the stage after it |
+| `x86.vzeroupper.x86_insert_vzeroupper` | `x86/vzeroupper.rs` | |
+| `scheduler.block_layout.layout_blocks` | `x86/block_layout.rs` | `loop_alignment` / `function_alignment` from the policy |
+| `x86.passes.x86_duplicate_jump_targets` | `x86/tail_duplication.rs` | `--tail-duplication=N` |
+| `x86.false_dependencies.x86_break_false_dependencies` | `x86/false_dependencies.rs` | |
+| `x86.evex.x86_use_evex_forms` | `x86/regalloc/evex.rs` | |
+
+Left: `x86_emit_function` (`x86/emit.py`, `emit_data.py`, `unwind.py`, `lsda.py`).
 
 ## Shared pieces
 

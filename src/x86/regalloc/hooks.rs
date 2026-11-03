@@ -596,7 +596,7 @@ fn subregister_bits(index: SubRegIndex) -> Option<u32> {
 /// How many low bits of its register operand `index` of `operation` reads; None for all of
 /// them. The base and index of a 32-bit `lea` are whole registers, but the low 32 bits of the
 /// sum are all it keeps, and they depend on the low 32 bits of each alone.
-fn operand_bits(cx: &Context, operation: OperationId, index: usize) -> Option<u32> {
+pub fn operand_bits(cx: &Context, operation: OperationId, index: usize) -> Option<u32> {
     if opcode_of(cx, operation) == Some(LEA64_32r) {
         return Some(32);
     }

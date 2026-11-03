@@ -65,7 +65,7 @@ pub fn split_critical_edges(context: &mut Context, function: &MIFunction) {
 
 // Tail duplication of returns (Python `scheduler/tail_duplication.py`, `x86_duplicate_return_blocks`).
 
-use crate::ir::{OperandOwner, OperationId, Trait, ValueId};
+use crate::ir::{OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::mir::{OperationProperties, Type, add_mi_operand};
 use crate::x86::extension::opcode_of;
 use crate::x86::instructions::traits;
@@ -73,27 +73,27 @@ use crate::x86::operands::PropValue;
 use std::collections::HashMap;
 
 /// The instructions `block` emits, its terminator included: all but those that emit nothing.
-fn instruction_count(context: &Context, block: BlockId) -> usize {
+pub(crate) fn instruction_count(context: &Context, block: BlockId) -> usize {
     context
         .block(block)
         .operations()
         .iter()
         .filter(|&&o| {
-            opcode_of(context, o).is_some()
+            context.operation(o).properties::<OperationProperties>().is_some()
                 && !context.has_trait(o, &Trait::Unscheduled)
                 && !context.has_trait(o, &Trait::NoCode)
         })
         .count()
 }
 
-fn shape(context: &Context, block: BlockId) -> Option<ControlFlow> {
+pub(crate) fn shape(context: &Context, block: BlockId) -> Option<ControlFlow> {
     let terminator = *context.block(block).operations().last()?;
     Some(opcode_of(context, terminator)?.info().control_flow)
 }
 
 /// Whether the values `block` defines, its arguments included, are used only in it and on its
 /// outgoing edges, so that copies need no SSA repair.
-fn self_contained(context: &Context, block: BlockId) -> bool {
+pub(crate) fn self_contained(context: &Context, block: BlockId) -> bool {
     let values = context.block(block).arguments().iter().copied().chain(
         context.block(block).operations().iter().flat_map(|&o| context.operation(o).results().iter().copied()),
     );
@@ -116,9 +116,13 @@ fn self_contained(context: &Context, block: BlockId) -> bool {
     true
 }
 
-/// Predecessors ending in a jump that leads to `block`, each with the values it passes for the
-/// arguments of `block`.
-fn jump_predecessors(context: &Context, block: BlockId) -> Vec<(BlockId, Vec<Option<ValueId>>)> {
+/// Predecessors ending in a jump that leads to `block`, directly or through the forwarded
+/// jump-only blocks of `forward`, each with the values it passes for the arguments of `block`.
+fn jump_predecessors(
+    context: &Context,
+    block: BlockId,
+    forward: &HashMap<BlockId, BlockId>,
+) -> Vec<(BlockId, Vec<Option<ValueId>>)> {
     let mut result = Vec::new();
     let mut pending: Vec<(BlockId, Vec<Option<ValueId>>)> = context
         .block(block)
@@ -132,6 +136,26 @@ fn jump_predecessors(context: &Context, block: BlockId) -> Vec<(BlockId, Vec<Opt
     let mut seen = std::collections::HashSet::new();
     while let Some((source, values)) = pending.pop() {
         if !seen.insert(source) || source == block {
+            continue;
+        }
+        if forward.get(&source) == Some(&block) {
+            // A jump-only block: its predecessors pass its arguments.
+            let values: Vec<Option<ValueId>> = values
+                .iter()
+                .map(|v| v.map(|v| crate::x86::tail_duplication::forwarded_value(context, v, source)))
+                .collect();
+            for &e in context.block(source).incoming() {
+                let edge = context.edge(e);
+                let passed: Vec<Option<ValueId>> = edge.operands().iter().map(|&o| context.operand(o).value).collect();
+                let composed = values
+                    .iter()
+                    .map(|v| match v {
+                        Some(v) if context.value(*v).owner == ValueProducer::Block(source) => passed[context.value(*v).number],
+                        other => *other,
+                    })
+                    .collect();
+                pending.push((edge.source, composed));
+            }
             continue;
         }
         if context.block(source).outgoing().len() != 1 || shape(context, source) != Some(ControlFlow::Jump) {
@@ -148,10 +172,9 @@ fn jump_predecessors(context: &Context, block: BlockId) -> Vec<(BlockId, Vec<Opt
 
 /// Whether every operation of the block can be copied: all are instructions with properties of
 /// plain values.
-fn clonable(context: &Context, block: BlockId) -> bool {
+pub(crate) fn clonable(context: &Context, block: BlockId) -> bool {
     context.block(block).operations().iter().all(|&o| {
-        opcode_of(context, o).is_some()
-            && context.operation(o).properties::<OperationProperties>().is_some_and(|p| {
+        context.operation(o).properties::<OperationProperties>().is_some_and(|p| {
                 // The operand lists of inline assembly and the programs of x87 expressions are
                 // objects the copy of properties does not know.
                 !p.machine.iter().any(|v| matches!(v, PropValue::Asm(_)))
@@ -163,7 +186,7 @@ fn clonable(context: &Context, block: BlockId) -> bool {
 }
 
 /// Replace the jump ending `predecessor` with a copy of `block`.
-fn copy_into(context: &mut Context, block: BlockId, predecessor: BlockId, values: &[Option<ValueId>]) {
+pub(crate) fn copy_into(context: &mut Context, block: BlockId, predecessor: BlockId, values: &[Option<ValueId>]) {
     let jump = *context.block(predecessor).operations().last().expect("a jump");
     for edge in context.block(predecessor).outgoing().to_vec() {
         context.remove_edge(edge);
@@ -231,7 +254,7 @@ fn copy_into(context: &mut Context, block: BlockId, predecessor: BlockId, values
     }
 }
 
-fn remove_block(context: &mut Context, block: BlockId) {
+pub(crate) fn remove_block(context: &mut Context, block: BlockId) {
     for edge in context.block(block).outgoing().to_vec() {
         context.remove_edge(edge);
     }
@@ -247,10 +270,27 @@ fn remove_block(context: &mut Context, block: BlockId) {
     context.remove_block(block);
 }
 
+/// What `duplicate_return_blocks` copies (the keyword arguments of Python's pass).
+pub struct DuplicateOptions {
+    /// Copy only a block with at least that many predecessors that end in a jump to it.
+    pub min_predecessors: usize,
+    /// Copy only a block with arguments other than its state.
+    pub with_arguments: bool,
+    /// Whether a block with a call may be copied.
+    pub calls: bool,
+    /// The jump-only blocks of block layout, which a jump may lead through.
+    pub forward: HashMap<BlockId, BlockId>,
+}
+
 /// Copy each small block that leaves the function into the predecessors that jump to it: before
 /// register allocation only joins of values with several such predecessors, whose copies need no
 /// join copies. `limit` bounds the instructions of a copied block, terminator included.
 pub fn duplicate_return_blocks(context: &mut Context, function: &MIFunction, limit: usize) {
+    let options = DuplicateOptions { min_predecessors: 2, with_arguments: true, calls: false, forward: HashMap::new() };
+    duplicate_return_blocks_with(context, function, limit, &options);
+}
+
+pub fn duplicate_return_blocks_with(context: &mut Context, function: &MIFunction, limit: usize, options: &DuplicateOptions) {
     if limit == 0 {
         return;
     }
@@ -265,17 +305,19 @@ pub fn duplicate_return_blocks(context: &mut Context, function: &MIFunction, lim
             continue;
         }
         // A call constrains allocation and saving around it at each copy.
-        if context.block(block).operations().iter().any(|&o| {
-            opcode_of(context, o).is_some_and(|opcode| opcode.info().has_trait(traits::IS_CALL))
-        }) {
+        if !options.calls
+            && context.block(block).operations().iter().any(|&o| {
+                opcode_of(context, o).is_some_and(|opcode| opcode.info().has_trait(traits::IS_CALL))
+            })
+        {
             continue;
         }
         // Only a join of values: a block with arguments other than its state.
-        if context.block(block).arguments().iter().all(|&a| context.value(a).ty == Type::State) {
+        if options.with_arguments && context.block(block).arguments().iter().all(|&a| context.value(a).ty == Type::State) {
             continue;
         }
-        let predecessors = jump_predecessors(context, block);
-        if predecessors.len() < 2 {
+        let predecessors = jump_predecessors(context, block, &options.forward);
+        if predecessors.len() < options.min_predecessors {
             continue;
         }
         if !self_contained(context, block) || !clonable(context, block) {
