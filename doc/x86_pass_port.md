@@ -43,3 +43,21 @@ Left, in order: `x86_allocate_registers`, `x86_reconstruct_stack_contents`,
 
 `LLPARSE_TIMING=1` prints the time per stage. Over the corpus in a release build with
 `LLPARSE_VERIFY=0` the scheduler takes 0.9 s, placement 0.33 s, selection 0.32 s.
+
+## Analysis output (`--print-analysis`)
+
+Python's `cg_test.py --print-analysis=NAME[,NAME]` prints what analyses say about the MIR as
+`    // name: line` comments under a block's label or after an operation (`mir/notes.py`), so a
+`.mi` test checks them like the rest of the output. Rust has the same mechanism
+(`mir/notes.rs`, `x86/analyses.rs`). The register allocator's analyses are named
+`regalloc.liveness` (live-in/out per block, in the order liveness found them) and
+`regalloc.pressure` (GPR/XMM demand at each instruction). They exist in Python on the branch
+`regalloc-analyses` (worktree `~/dev/llparse_analyses`, `regalloc/analyses.py`), not yet on main.
+More follow with the allocator's own analyses (flow, loops, state).
+
+```
+python3 scripts/llvm2mir_compare.py WORKDIR --python-repo ~/dev/llparse_analyses --stop-after= \
+    --from-stage=x86.setcc.widen_setcc --extra-args="--print-analysis=regalloc.liveness,regalloc.pressure" --per-function
+```
+
+Small fixtures: `tests/fixtures/mir_passes/analyses/` (`mir_passes.rs`).

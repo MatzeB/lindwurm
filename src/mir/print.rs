@@ -282,7 +282,7 @@ fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -
     }
     attrs
 }
-fn value_names(context: &Context, function: &MIFunction) -> HashMap<ValueId, String> {
+pub fn value_names(context: &Context, function: &MIFunction) -> HashMap<ValueId, String> {
     let mut names = HashMap::new();
     let mut number = 0;
     for &b in function.blocks(context) {
@@ -323,6 +323,12 @@ pub fn type_info_text(name: Option<&str>) -> String {
 }
 
 pub fn print_function(context: &Context, function: &MIFunction) -> String {
+    print_function_with_notes(context, function, &[])
+}
+
+/// The function with the notes of analyses as comment lines.
+pub fn print_function_with_notes(context: &Context, function: &MIFunction, notes: &super::notes::NoteSet) -> String {
+    use super::notes::{NoteItem, write_notes};
     let names = value_names(context, function);
     let mut out = String::new();
     write!(out, "func @{}", quote_symbol(&function.name)).unwrap();
@@ -392,6 +398,7 @@ pub fn print_function(context: &Context, function: &MIFunction) -> String {
             write!(out, " block_address={}", quote_string(label)).unwrap();
         }
         out.push_str(":\n");
+        write_notes(&mut out, notes, NoteItem::Block(b));
         for &o in block.operations() {
             let op = context.operation(o);
             out.push_str("    ");
@@ -437,6 +444,7 @@ pub fn print_function(context: &Context, function: &MIFunction) -> String {
                 }
             }
             out.push('\n');
+            write_notes(&mut out, notes, NoteItem::Operation(o));
         }
         for &e in block.outgoing() {
             let edge = context.edge(e);
@@ -794,6 +802,11 @@ impl FilePrinter {
     /// The text for one function of the module: its data block if it needs one, the import of
     /// the dialect, and the function.
     pub fn function(&mut self, module: &Module, index: usize) -> String {
+        self.function_with_notes(module, index, &[])
+    }
+
+    /// The same, with the notes of analyses as comment lines.
+    pub fn function_with_notes(&mut self, module: &Module, index: usize, notes: &super::notes::NoteSet) -> String {
         let function = &module.functions[index];
         let mut out = String::new();
         if let Some(data) = &module.data {
@@ -818,7 +831,7 @@ impl FilePrinter {
             out.push_str("x = import x86\n");
             self.x86_imported = true;
         }
-        out.push_str(&print_function(&module.context, function));
+        out.push_str(&print_function_with_notes(&module.context, function, notes));
         out
     }
 }

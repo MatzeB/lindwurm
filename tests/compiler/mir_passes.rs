@@ -4,13 +4,18 @@
 use llparse::driver::{self, Options, Selection};
 
 fn check(directory: &str, pass: &str, at_least: usize) {
-    let passes: Vec<String> = pass.split(',').map(str::to_string).collect();
+    check_with(directory, pass, &[], at_least);
+}
+
+fn check_with(directory: &str, pass: &str, analyses: &[&str], at_least: usize) {
+    let passes: Vec<String> = pass.split(',').filter(|p| !p.is_empty()).map(str::to_string).collect();
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/mir_passes")
         .join(directory);
     let options = Options {
         selection: Selection {
             run_pass: Some(passes.clone()),
+            analyses: analyses.iter().map(|a| a.to_string()).collect(),
             ..Selection::default()
         },
         ..Options::default()
@@ -76,4 +81,10 @@ fn abi_and_scalar_types_are_legalized_as_python_does() {
         "x86.isel.abi_phases.plan_x86_abi,isel.legalize.legalize_scalar_types,x86.isel.abi_phases.materialize_x86_abi,isel.legalize.legalize_scalar_operations",
         4,
     );
+}
+
+#[test]
+fn analysis_notes_are_printed_as_python_does() {
+    // `cg_test.py --run-pass= --print-analysis=regalloc.liveness,regalloc.pressure NAME.in.mi`
+    check_with("analyses", "", &["regalloc.liveness", "regalloc.pressure"], 3);
 }

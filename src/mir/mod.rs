@@ -2,6 +2,7 @@
 pub mod dead_code;
 pub mod generic;
 pub mod llvm_type;
+pub mod notes;
 pub mod output_blocks;
 mod parse;
 mod print;
@@ -15,7 +16,7 @@ use crate::ir::{self, BlockId, OperandId, OperandOwner, OperationId, RegionId, T
 pub use generic::{GenericOp, GenericProps};
 pub use llvm_type::{LlvmType, with_identified_types};
 pub use parse::{ParseError, parse_file};
-pub use print::{FilePrinter, function_roots, print_file, print_function, type_info_text};
+pub use print::{FilePrinter, function_roots, print_file, print_function, print_function_with_notes, type_info_text, value_names};
 pub use scan::quote_string;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;

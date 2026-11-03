@@ -1,6 +1,7 @@
 //! The x86-64 backend's passes.
 pub mod abi;
 pub mod access;
+pub mod analyses;
 pub mod branch_conditions;
 pub mod builder;
 pub mod call_rewrites;

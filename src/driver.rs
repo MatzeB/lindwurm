@@ -86,6 +86,8 @@ pub struct Selection {
     pub run_pass: Option<Vec<String>>,
     /// Command-line replacements for the defaults of the x86 policy.
     pub policy: crate::x86::policy::PolicyOverrides,
+    /// `--print-analysis`: analyses whose notes are printed with the MIR.
+    pub analyses: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -158,6 +160,17 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                     .map(|p| resolve_stage(p).map(str::to_string))
                     .collect::<Result<Vec<_>>>()?;
                 selection.run_pass = Some(passes);
+            }
+            "--print-analysis" => {
+                for analysis in value(&mut iter)?.split(',').filter(|a| !a.is_empty()) {
+                    if !crate::x86::analyses::NAMES.contains(&analysis) {
+                        return fail(format!(
+                            "unknown analysis '{analysis}' (known: {})",
+                            crate::x86::analyses::NAMES.join(", ")
+                        ));
+                    }
+                    selection.analyses.push(analysis.to_string());
+                }
             }
             "--scheduler" => {
                 let text = value(&mut iter)?;
@@ -285,7 +298,7 @@ pub fn compile_llvm(text: &str, options: &Options) -> Result<String> {
     module.data = Some(llvm);
     // The data block of a transfer that stops here holds everything the functions reach.
     let extra = roots;
-    write_functions(&mut module, 2..last, extra, &options.selection.policy)
+    write_functions(&mut module, 2..last, extra, &options.selection)
 }
 
 /// Run the MIR passes `stages` on each function in turn, as the driver does: a function is
@@ -294,8 +307,9 @@ fn write_functions(
     module: &mut mir::Module,
     stages: impl Iterator<Item = usize> + Clone,
     extra: Vec<crate::llvm_ir::ValueId>,
-    overrides: &crate::x86::policy::PolicyOverrides,
+    selection: &Selection,
 ) -> Result<String> {
+    let overrides = &selection.policy;
     let (mut printer, mut out) = mir::FilePrinter::new(module, extra);
     // With LLPARSE_KEEP_GOING a function a stage cannot handle is reported on standard error
     // (`unsupported @name: message`) and left out, so that the others can be compared.
@@ -312,9 +326,26 @@ fn write_functions(
             let mir::Module { context, functions, .. } = module;
             mir::finalize_frame_names(context, &mut functions[index]);
         }
-        out.push_str(&timing::time("(print MIR)", || printer.function(module, index)));
+        let notes = analysis_notes(module, index, &selection.analyses)?;
+        out.push_str(&timing::time("(print MIR)", || printer.function_with_notes(module, index, &notes)));
     }
     Ok(out)
+}
+
+/// The notes the requested analyses make about a finished function, each with its short name.
+fn analysis_notes(module: &mir::Module, index: usize, analyses: &[String]) -> Result<Vec<(String, mir::notes::Notes)>> {
+    let function = &module.functions[index];
+    let mut result = Vec::new();
+    if analyses.is_empty() {
+        return Ok(result);
+    }
+    let policy = crate::x86::policy::X86Policy::from_attributes(function.attributes.as_deref()).map_err(DriverError)?;
+    for name in analyses {
+        let notes = crate::x86::analyses::run(name, &module.context, function, &policy)
+            .ok_or_else(|| DriverError(format!("unknown analysis '{name}'")))?;
+        result.push((name.rsplit('.').next().unwrap_or(name).to_string(), notes));
+    }
+    Ok(result)
 }
 
 /// Per-stage timing, printed to standard error at the end of a run when `LLPARSE_TIMING` is set:
@@ -618,7 +649,7 @@ pub fn run_mir(text: &str, options: &Options) -> Result<String> {
             .collect(),
         None => Vec::new(),
     };
-    write_functions(&mut module, stages.into_iter(), extra, &options.selection.policy)
+    write_functions(&mut module, stages.into_iter(), extra, &options.selection)
 }
 
 /// Compile a file of either kind; MIR is recognized by its extension.

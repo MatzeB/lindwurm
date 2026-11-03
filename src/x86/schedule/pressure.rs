@@ -244,6 +244,14 @@ impl LiveValues {
     pub fn contains(&self, value: ValueId) -> bool {
         self.set.contains(&value)
     }
+    pub fn remove(&mut self, value: ValueId) {
+        if self.set.remove(&value) {
+            self.order.retain(|&v| v != value);
+        }
+    }
+    pub fn iter(&self) -> impl Iterator<Item = ValueId> + '_ {
+        self.order.iter().copied()
+    }
 }
 
 #[derive(Default)]

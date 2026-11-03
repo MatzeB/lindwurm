@@ -5,7 +5,7 @@
 mod adjacency;
 mod flags;
 pub mod normal;
-mod pressure;
+pub(crate) mod pressure;
 mod pressure_schedule;
 
 use crate::ir::OperationId;

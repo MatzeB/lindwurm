@@ -1,0 +1,163 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @loop_cold_pressure(ptr, i64)
+}
+g = import generic
+x = import x86
+func @loop_cold_pressure scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    // liveness: in
+    // liveness: out %1 %2 %3 %4 %5 %6 %7 %8 %9 %0 %10
+    %10:x.gr64<sub_32bit> = x.MOV32ri [0]
+    // pressure: GPR=9 XMM=0
+    x.JMP_1
+    // pressure: GPR=9 XMM=0
+    > ^loop %0, %10, %10
+  ^exit.0(%11:state):
+    // liveness: in %19 %3 %4 %5 %6 %7 %8 %9
+    // liveness: out %11 %19 %3 %4 %5 %6 %7 %8 %9
+    x.RET64
+    // pressure: GPR=7 XMM=0
+    > ^exit %11, %19, %3, %4, %5, %6, %7, %8, %9
+  ^loop(%12:state, %13:x.gr64, %14:x.gr64):
+    // liveness: in %1 %2 %3 %4 %5 %6 %7 %8 %9
+    // liveness: out %1 %2 %13 %14 %16 %15 %3 %4 %5 %6 %7 %8 %9
+    %15:state, %16:x.gr64 = x.MOV64rm [(#1,#2,8)] %12:state, %1:x.gr64, %13:x.gr64
+    // pressure: GPR=11 XMM=0
+    %17:x.eflags = x.CMP64ri32 [12345] %16:x.gr64
+    // pressure: GPR=11 XMM=0
+    x.JCC_1 [$x.equal, probabilities=(0x00106035, 0x7fef9fcb)] %17:x.eflags
+    // pressure: GPR=11 XMM=0
+    > ^check2 %15
+    > ^loop_latch
+  ^loop_latch:
+    // liveness: in %1 %2 %13 %14 %16 %15 %3 %4 %5 %6 %7 %8 %9
+    // liveness: out %1 %2 %13 %14 %16 %15 %3 %4 %5 %6 %7 %8 %9
+    x.JMP_1
+    // pressure: GPR=11 XMM=0
+    > ^latch %15
+  ^latch(%18:state):
+    // liveness: in %1 %2 %13 %14 %16 %3 %4 %5 %6 %7 %8 %9
+    // liveness: out %1 %18 %20 %19 %2 %3 %4 %5 %6 %7 %8 %9
+    %19:x.gr64 = x.LEA64r [(#0,#1)] %14:x.gr64, %16:x.gr64
+    // pressure: GPR=11 XMM=0
+    %20:x.gr64 = x.LEA64r [1(#0)] %13:x.gr64
+    // pressure: GPR=10 XMM=0
+    %21:x.eflags = x.CMP64rr %2:x.gr64, %20:x.gr64
+    // pressure: GPR=10 XMM=0
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %21:x.eflags
+    // pressure: GPR=10 XMM=0
+    > ^exit.0 %18
+    > ^latch_loop
+  ^latch_loop:
+    // liveness: in %1 %18 %20 %19 %2 %3 %4 %5 %6 %7 %8 %9
+    // liveness: out %1 %18 %20 %19 %2 %3 %4 %5 %6 %7 %8 %9
+    x.JMP_1
+    // pressure: GPR=10 XMM=0
+    > ^loop %18, %20, %19
+  ^check2(%22:state):
+    // liveness: in %1 %2 %13 %14 %16 %3 %4 %5 %6 %7 %8 %9
+    // liveness: out %1 %23 %2 %13 %14 %16 %3 %4 %5 %6 %7 %8 %9
+    %23:state, %24:x.eflags = x.CMP64mi32 [(#1), 1] %22:state, %1:x.gr64
+    // pressure: GPR=11 XMM=0
+    x.JCC_1 [$x.equal, probabilities=(0x00106035, 0x7fef9fcb)] %24:x.eflags
+    // pressure: GPR=11 XMM=0
+    > ^check3 %23
+    > ^check2_latch
+  ^check2_latch:
+    // liveness: in %1 %23 %2 %13 %14 %16 %3 %4 %5 %6 %7 %8 %9
+    // liveness: out %1 %23 %2 %13 %14 %16 %3 %4 %5 %6 %7 %8 %9
+    x.JMP_1
+    // pressure: GPR=11 XMM=0
+    > ^latch %23
+  ^check3(%25:state):
+    // liveness: in %1 %2 %13 %14 %16 %3 %4 %5 %6 %7 %8 %9
+    // liveness: out %1 %26 %2 %13 %14 %16 %3 %4 %5 %6 %7 %8 %9
+    %26:state, %27:x.eflags = x.CMP64mi32 [8(#1), 2] %25:state, %1:x.gr64
+    // pressure: GPR=11 XMM=0
+    x.JCC_1 [$x.equal, probabilities=(0x00106035, 0x7fef9fcb)] %27:x.eflags
+    // pressure: GPR=11 XMM=0
+    > ^check4 %26
+    > ^check3_latch
+  ^check3_latch:
+    // liveness: in %1 %26 %2 %13 %14 %16 %3 %4 %5 %6 %7 %8 %9
+    // liveness: out %1 %26 %2 %13 %14 %16 %3 %4 %5 %6 %7 %8 %9
+    x.JMP_1
+    // pressure: GPR=11 XMM=0
+    > ^latch %26
+  ^check4(%28:state):
+    // liveness: in %1 %2 %13 %14 %16 %3 %4 %5 %6 %7 %8 %9
+    // liveness: out %1 %29 %2 %13 %14 %16 %3 %4 %5 %6 %7 %8 %9
+    %29:state, %30:x.eflags = x.CMP64mi32 [16(#1), 3] %28:state, %1:x.gr64
+    // pressure: GPR=11 XMM=0
+    x.JCC_1 [$x.equal, probabilities=(0x00106035, 0x7fef9fcb)] %30:x.eflags
+    // pressure: GPR=11 XMM=0
+    > ^cold %29
+    > ^check4_latch
+  ^check4_latch:
+    // liveness: in %1 %29 %2 %13 %14 %16 %3 %4 %5 %6 %7 %8 %9
+    // liveness: out %1 %29 %2 %13 %14 %16 %3 %4 %5 %6 %7 %8 %9
+    x.JMP_1
+    // pressure: GPR=11 XMM=0
+    > ^latch %29
+  ^cold(%31:state):
+    // liveness: in %1 %2 %13 %14 %16 %3 %4 %5 %6 %7 %8 %9
+    // liveness: out %68 %1 %2 %13 %14 %16 %3 %4 %5 %6 %7 %8 %9
+    %32:state, %33:x.gr64 = x.MOV64rm [88(#1)] %31:state, %1:x.gr64
+    // pressure: GPR=12 XMM=0
+    %34:state, %35:x.gr64 = x.MOV64rm [(#1)] %31:state, %1:x.gr64
+    // pressure: GPR=13 XMM=0
+    %36:state, %37:x.gr64 = x.MOV64rm [8(#1)] %31:state, %1:x.gr64
+    // pressure: GPR=14 XMM=0
+    %38:state, %39:x.gr64 = x.MOV64rm [16(#1)] %31:state, %1:x.gr64
+    // pressure: GPR=15 XMM=0
+    %40:state, %41:x.gr64 = x.MOV64rm [24(#1)] %31:state, %1:x.gr64
+    // pressure: GPR=16 XMM=0
+    %42:state, %43:x.gr64 = x.MOV64rm [32(#1)] %31:state, %1:x.gr64
+    // pressure: GPR=17 XMM=0
+    %44:state, %45:x.gr64 = x.MOV64rm [40(#1)] %31:state, %1:x.gr64
+    // pressure: GPR=18 XMM=0
+    %46:state, %47:x.gr64 = x.MOV64rm [48(#1)] %31:state, %1:x.gr64
+    // pressure: GPR=19 XMM=0
+    %48:state, %49:x.gr64 = x.MOV64rm [56(#1)] %31:state, %1:x.gr64
+    // pressure: GPR=20 XMM=0
+    %50:state, %51:x.gr64 = x.MOV64rm [64(#1)] %31:state, %1:x.gr64
+    // pressure: GPR=21 XMM=0
+    %52:state, %53:x.gr64 = x.MOV64rm [72(#1)] %31:state, %1:x.gr64
+    // pressure: GPR=22 XMM=0
+    %54:state, %55:x.gr64 = x.MOV64rm [80(#1)] %31:state, %1:x.gr64
+    // pressure: GPR=23 XMM=0
+    %56:state = g.state_join %34:state, %36:state, %38:state, %40:state, %42:state, %44:state, %46:state, %48:state, %50:state, %52:state, %54:state, %32:state
+    // pressure: GPR=23 XMM=0
+    %57:state = x.MOV64mr [800(#2)] %56:state, %33:x.gr64, %1:x.gr64
+    // pressure: GPR=23 XMM=0
+    %58:state = x.MOV64mr [808(#2)] %57:state, %55:x.gr64, %1:x.gr64
+    // pressure: GPR=22 XMM=0
+    %59:state = x.MOV64mr [816(#2)] %58:state, %53:x.gr64, %1:x.gr64
+    // pressure: GPR=21 XMM=0
+    %60:state = x.MOV64mr [824(#2)] %59:state, %51:x.gr64, %1:x.gr64
+    // pressure: GPR=20 XMM=0
+    %61:state = x.MOV64mr [832(#2)] %60:state, %49:x.gr64, %1:x.gr64
+    // pressure: GPR=19 XMM=0
+    %62:state = x.MOV64mr [840(#2)] %61:state, %47:x.gr64, %1:x.gr64
+    // pressure: GPR=18 XMM=0
+    %63:state = x.MOV64mr [848(#2)] %62:state, %45:x.gr64, %1:x.gr64
+    // pressure: GPR=17 XMM=0
+    %64:state = x.MOV64mr [856(#2)] %63:state, %43:x.gr64, %1:x.gr64
+    // pressure: GPR=16 XMM=0
+    %65:state = x.MOV64mr [864(#2)] %64:state, %41:x.gr64, %1:x.gr64
+    // pressure: GPR=15 XMM=0
+    %66:state = x.MOV64mr [872(#2)] %65:state, %39:x.gr64, %1:x.gr64
+    // pressure: GPR=14 XMM=0
+    %67:state = x.MOV64mr [880(#2)] %66:state, %37:x.gr64, %1:x.gr64
+    // pressure: GPR=13 XMM=0
+    %68:state = x.MOV64mr [888(#2)] %67:state, %35:x.gr64, %1:x.gr64
+    // pressure: GPR=12 XMM=0
+    x.JMP_1
+    // pressure: GPR=11 XMM=0
+    > ^latch %68
+  ^exit(%69:state, %70:x.rax, %71:x.rsp, %72:x.rbx, %73:x.rbp, %74:x.r12, %75:x.r13, %76:x.r14, %77:x.r15):
+    // liveness: in
+    // liveness: out
+}

@@ -58,7 +58,7 @@ fn parse_arguments(
             }
             "--no-cmov-conversion" => selection_args.push(arg.clone()),
             "--stop-before" | "--stop-after" | "--start-before" | "--start-after"
-            | "--run-pass" | "--early-tail-duplication" | "--scheduler" => {
+            | "--run-pass" | "--early-tail-duplication" | "--scheduler" | "--print-analysis" => {
                 selection_args.push(arg.clone());
                 if inline.is_none() {
                     selection_args.push(iter.next().ok_or(format!("{name} requires a value"))?);
@@ -94,6 +94,7 @@ fn parse_arguments(
         || explicit_selection.start_after.is_some()
         || explicit_selection.stop_before.is_some()
         || explicit_selection.stop_after.is_some();
+    let (header_analyses, explicit_analyses) = (selection.analyses.clone(), explicit_selection.analyses.clone());
     let (header_policy, explicit_policy) = (selection.policy.clone(), explicit_selection.policy.clone());
     options.selection = if any_explicit {
         explicit_selection
@@ -105,6 +106,11 @@ fn parse_arguments(
     if explicit_policy.cmov_conversion.is_some() {
         options.selection.policy.cmov_conversion = explicit_policy.cmov_conversion;
     }
+    options.selection.analyses = {
+        let mut analyses = header_analyses;
+        analyses.extend(explicit_analyses);
+        analyses
+    };
     if explicit_policy.pressure_scheduler.is_some() {
         options.selection.policy.pressure_scheduler = explicit_policy.pressure_scheduler;
     }
