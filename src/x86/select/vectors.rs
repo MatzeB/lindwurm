@@ -1416,13 +1416,62 @@ impl Selector<'_> {
         }
         let Some(index) = index else { return Ok(Selected::Value(self.bits128(0)?)) };
         if *element == LlvmType::Integer(8) && !self.policy.features.contains(FeatureSSE41) {
-            let chained = matchers::defining_op(self.cx, source)
-                .is_some_and(|d| GenericOp::from_id(self.cx.opcode(d)) == Some(GenericOp::InsertElement));
-            if chained {
-                return Err("byte inserts in pairs are not selected yet".into());
+            if let Some(paired) = self.insert_byte_pairs(block, instruction, &ty)? {
+                return Ok(self.selected_or_forward(paired));
             }
         }
         self.insert_lane(block, source, scalar, &ty, index).map(|v| self.selected_or_forward(v))
+    }
+
+    /// Build adjacent byte lanes as words for SSE2's PINSRW. Only absorb inserts whose sole
+    /// reader is the next insert in this block. Preserve untouched bytes, and take the last
+    /// write to each lane.
+    fn insert_byte_pairs(&mut self, block: crate::ir::BlockId, instruction: OperationId, ty: &LlvmType) -> Result<Option<ValueId>> {
+        let mut scalars: std::collections::BTreeMap<u64, ValueId> = std::collections::BTreeMap::new();
+        let mut operation = instruction;
+        let mut source = matchers::result_value(self.cx, instruction);
+        loop {
+            let Some(index) = self.lane_index(operation)? else { break };
+            let parts = matchers::data_inputs(self.cx, operation);
+            source = parts[0];
+            scalars.entry(index).or_insert(parts[1]);
+            let chained = matchers::matches(self.cx, source, &[GenericOp::InsertElement]) && {
+                let insert = matchers::defining_op(self.cx, source).expect("an insert");
+                let last = *self.cx.operation(insert).operands().last().expect("an index");
+                matchers::int_constant(self.cx, matchers::operand_value(self.cx, last)).is_some()
+                    && self.cx.value(source).uses().len() == 1
+                    && self.parent(insert) == block
+            };
+            if !chained {
+                break;
+            }
+            operation = matchers::defining_op(self.cx, source).expect("an insert");
+        }
+        let pairs: Vec<u64> = scalars.keys().copied().filter(|i| i % 2 == 0 && scalars.contains_key(&(i + 1))).collect();
+        if pairs.is_empty() {
+            return Ok(None);
+        }
+        let (count, _) = vector_shape(ty).ok_or("not a vector")?;
+        let word_type = LlvmType::Vector { count: count / 2, scalable: false, element: Box::new(LlvmType::Integer(16)) };
+        let mut result = source;
+        for index in pairs {
+            // The low byte must be clean: narrow arithmetic may leave arbitrary upper bits. The
+            // high byte need not be extended, since PINSRW reads only the low word after the
+            // shift.
+            let low_scalar = scalars.remove(&index).expect("a low byte");
+            let low = self.extended(block, low_scalar, 8, 32, false)?;
+            let high = scalars.remove(&(index + 1)).expect("a high byte");
+            let high_input = self.vector_input(high);
+            let shifted = self.build(MachineBuilder::new(SHL32ri, block).reg("src1", high_input).imm("src2", 8))?;
+            let merged = self.build(
+                MachineBuilder::new(OR32rr, block).reg("src1", Input::Now(low)).reg("src2", Input::Now(shifted.result("dst"))),
+            )?;
+            result = self.insert_lane(block, result, merged.result("dst"), &word_type, index / 2)?;
+        }
+        for (index, scalar) in scalars {
+            result = self.insert_lane(block, result, scalar, ty, index)?;
+        }
+        Ok(Some(result))
     }
 
     fn insert_lane(
