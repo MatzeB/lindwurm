@@ -246,6 +246,91 @@ impl Selector<'_> {
         self.bits128(bits)
     }
 
+    /// Conversions between floating-point and integer lanes, and between float and double.
+    fn vector_fp_conversion(&mut self, instruction: OperationId, op: GenericOp) -> Result<Selected> {
+        let source = matchers::data_inputs(self.cx, instruction)[0];
+        let result = matchers::result_value(self.cx, instruction);
+        let (ty, source_type) = (matchers::value_type(self.cx, result), matchers::value_type(self.cx, source));
+        let (Some((count, dst)), Some((source_count, src))) = (vector_shape(&ty), vector_shape(&source_type)) else {
+            return Err("X86 vector conversion requires matching lane counts".into());
+        };
+        if count != source_count {
+            return Err("X86 vector conversion requires matching lane counts".into());
+        }
+        vector_bits(&source_type)?;
+        let block = self.parent(instruction);
+        let (src, dst) = (src.clone(), dst.clone());
+        let double = |t: &LlvmType| *t == LlvmType::Double;
+        if op == GenericOp::Fpext && src == LlvmType::Float && double(&dst) {
+            let opcode = self.form(CVTPS2PDrr)?;
+            return Ok(Selected::Value(self.register_move(block, opcode, source)?));
+        }
+        if op == GenericOp::Fptrunc && double(&src) && dst == LlvmType::Float {
+            let opcode = self.form(CVTPD2PSrr)?;
+            return Ok(Selected::Value(self.register_move(block, opcode, source)?));
+        }
+        if matches!(op, GenericOp::Sitofp | GenericOp::Uitofp) {
+            if src != LlvmType::Integer(32) || !matches!(dst, LlvmType::Float | LlvmType::Double) {
+                return Err("X86 vector integer-to-float conversion requires i32 lanes".into());
+            }
+            let convert = self.form(if dst == LlvmType::Float { CVTDQ2PSrr } else { CVTDQ2PDrr })?;
+            let nneg = crate::mir::generic::Flags::keyword_bit("nneg").expect("nneg");
+            let flagged = matches!(matchers::generic(self.cx, instruction), crate::mir::GenericProps::Cast(c) if c.flags.contains(nneg));
+            if op == GenericOp::Sitofp || flagged {
+                return Ok(Selected::Value(self.register_move(block, convert, source)?));
+            }
+            let (high, low, scale_bits);
+            if double(&dst) {
+                // Signed conversion is exact. Add 2^32 for lanes whose sign bit is set.
+                high = self.vector_unary(block, PSRLDri, "src1", source, Some(31))?;
+                low = source;
+                scale_bits = 0x41F0_0000_0000_0000u128;
+            } else {
+                // Both halves convert exactly, as does high*2^16. Only the final addition rounds.
+                high = self.vector_unary(block, PSRLDri, "src1", source, Some(16))?;
+                let mask = self.bits128(0xFFFF * (0..4).fold(0u128, |bits, i| bits | 1u128 << (i * 32)))?;
+                low = self.vector_binary(block, ANDPSrr, source, mask)?;
+                scale_bits = 0x4780_0000u128;
+            }
+            let high = self.register_move(block, convert, high)?;
+            let low = self.register_move(block, convert, low)?;
+            let width = element_bits(&dst)?;
+            let scale_total = (0..count as u32).fold(0u128, |bits, i| bits | scale_bits << ((i * width) % 128));
+            let scale = self.bits128(scale_total)?;
+            let high = self.vector_binary(block, if dst == LlvmType::Float { MULPSrr } else { MULPDrr }, high, scale)?;
+            return Ok(Selected::Value(self.vector_binary(
+                block,
+                if dst == LlvmType::Float { ADDPSrr } else { ADDPDrr },
+                low,
+                high,
+            )?));
+        }
+        if matches!(op, GenericOp::Fptosi | GenericOp::Fptoui) {
+            if dst != LlvmType::Integer(32) || !matches!(src, LlvmType::Float | LlvmType::Double) {
+                return Err("X86 vector float-to-integer conversion requires i32 lanes".into());
+            }
+            if op == GenericOp::Fptosi {
+                let opcode = self.form(if src == LlvmType::Float { CVTTPS2DQrr } else { CVTTPD2DQrr })?;
+                return Ok(Selected::Value(self.register_move(block, opcode, source)?));
+            }
+            // A valid u32 result fits signed i64. SSE2 only has scalar conversion to i64, so
+            // extract lanes and repack their low dwords.
+            let convert = if src == LlvmType::Float { CVTTSS2SI64rr } else { CVTTSD2SI64rr };
+            let mut result = self.bits128(0)?;
+            for i in 0..count as u32 {
+                let lane = self.shift_bytes(block, source, i * element_bits(&src)? / 8, false)?;
+                let integer = self.register_move(block, convert, lane)?;
+                let lane = self.register_move(block, MOV64toPQIrr, integer)?;
+                let mask = self.bits128(0xFFFF_FFFF)?;
+                let lane = self.vector_binary(block, ANDPSrr, lane, mask)?;
+                let placed = self.shift_bytes(block, lane, i * 4, true)?;
+                result = self.vector_binary(block, ORPSrr, result, placed)?;
+            }
+            return Ok(Selected::Value(result));
+        }
+        Err("Unsupported X86 vector floating-point conversion".into())
+    }
+
     /// A vector instruction of one register operand (named `name`) and perhaps an immediate.
     pub(super) fn vector_unary(
         &mut self,
@@ -1190,7 +1275,10 @@ impl Selector<'_> {
 
     /// A 128-bit half of a 256-bit value.
     pub(super) fn extract_half(&mut self, block: crate::ir::BlockId, value: ValueId, upper: bool) -> Result<ValueId> {
-        self.vector_unary(block, VEXTRACTI128rri, "src1", value, Some(i128::from(upper)))
+        let input = self.vector_input(value);
+        let built =
+            self.build(MachineBuilder::new(VEXTRACTI128rri, block).reg("src1", input).imm("src2", i128::from(upper)))?;
+        Ok(built.result("dst"))
     }
 
     /// Whether all constant lanes above lane zero are zero or unspecified.
@@ -1774,7 +1862,7 @@ impl Selector<'_> {
                 return self.bits128(0);
             }
             if d == 1 {
-                return Err("division by one is not selected yet".into());
+                return self.select_value_now(source)?.ok_or_else(|| "cannot select the dividend".to_string());
             }
             let opcode = match width {
                 8 => PSUBBrr,
@@ -2109,6 +2197,14 @@ impl Selector<'_> {
         vector_bits(&result_type)?;
         match op {
             Some(GenericOp::ShuffleVector) => self.vector_shuffle(operation).map(Some),
+            Some(GenericOp::Fneg) => {
+                let source = matchers::operand_value(self.cx, self.cx.operation(operation).operands()[0]);
+                let block = self.parent(operation);
+                Ok(Some(Selected::Value(self.sign(block, source, false)?)))
+            }
+            Some(
+                GenericOp::Sitofp | GenericOp::Uitofp | GenericOp::Fptosi | GenericOp::Fptoui | GenericOp::Fpext | GenericOp::Fptrunc,
+            ) => self.vector_fp_conversion(operation, op.expect("an operation")).map(Some),
             Some(GenericOp::Shl | GenericOp::Lshr | GenericOp::Ashr) => {
                 self.packed_shift(operation, op.expect("an operation")).map(Some)
             }
