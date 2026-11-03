@@ -45,6 +45,103 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-03: keep miniFE bounds mask chains packed
+
+`codex_2_minife`: baseline `76454f85`, measured fix `4efc7653`,
+handwritten reproducer `b3ad26e3`. Pinned LLVM 23.1.0, shared
+`-O3 -march=native` raptorlake AVX2 IR, `llc -O3`, laptop only.
+Default DynamoRIO, one offset, `-e ''`: no timings, cycles or remote runs.
+Only MultiSource/Benchmarks/DOE-ProxyApps-C++/miniFE ran. All three native
+reference checks and profiles passed; no default-set or external-suite run.
+All seven candidate IR units also pass `--check-regalloc`.
+
+Compiler source hashes, including generated tables:
+
+- base: `7b1db06a5e17ce0b6b153fd79047d9615eff96e7bbe7d48b710bbd9c27ab33d6`;
+- new: `f3760e5111eb47384cf70937973d91c5400f4db8ee8d202ac77ce5f650010512`;
+
+Shared IR identity: `3facf56ad4b80bf1b0ba4f3459eb96cdbdb6e0d2e1193848737f8c07d67765c3`.
+
+**Cause.** A vector select's only data readers are vector comparisons.
+`_lane_bound_masks()` queried their operation action before promoting their
+`<N x i1>` results. That action is UNROLL until mask lowering builds the
+packed sign extension. Treating this temporary rejection as a forced scalar
+consumer excludes the input select's mask group from promotion too. The
+result is repeated scalar CMP/OR/CMOV chains, vector inserts and spills.
+Instrumentation found all seventeen mask groups in the target function
+supported by existing mask lowering; exclusion was the cause.
+
+The fix checks packed compare support, with the target's feature gates,
+before allowing a compare reader to force that lane-only decision. Existing
+mask grouping, compare selection and logical select lowering do the rest.
+It does not change register-allocation policy or add instructions. Qword
+ordering without SSE4.2 still unrolls, with identical fallback assembly.
+
+**Executed instructions.** Shared profiler/objdump rows, executable only,
+including executed alignment no-ops so the function row uses the same
+accounting as the original TODO lead. The next table separates those no-ops.
+`bench.py`'s raw `Ir` additionally includes shared libraries; its complete
+values remain in the JSON rather than being mixed into these function sums.
+Percentages in the change columns use base.
+
+| Scope | base | new | llc | new − base | Change |
+|---|---:|---:|---:|---:|---:|
+| miniFE program | 14,930,286,797 | 14,855,258,212 | 14,657,014,904 | -75,028,585 | -0.50% |
+| `generate_matrix_structure<CSRMatrix<double,int,int>>` | 131,340,898 | 56,312,313 | 49,172,138 | -75,028,585 | -57.13% |
+
+| Scope / accounting | base | new | llc |
+|---|---:|---:|---:|
+| Program alignment no-ops | 139,694,882 | 139,699,107 | 151,505,873 |
+| Target alignment no-ops | 4,226 | 8,451 | 4,358 |
+| Program without alignment no-ops | 14,790,591,915 | 14,715,559,105 | 14,505,509,031 |
+| Target without alignment no-ops | 131,336,672 | 56,303,862 | 49,167,780 |
+
+The target's gap to llc falls from +167.10% to +14.52%; it still executes
+more instructions than llc. Only that function's instruction count changes.
+Its dynamic class deltas include -27,564,162 RSP-relative loads,
+-4,778,993 RSP-relative stores, -19,773,000 CMOVs and -10,207,860 LEAs,
+with +9,987,970 vector instructions. Direct/indirect calls and jumps agree
+between base and new. The instruction reduction is not a skipped-work claim:
+the complete miniFE reference output and the independent lane checker pass.
+
+A representative new inner-loop sequence uses `vpcmpgtd`, a packed AND,
+XOR with all ones, packed ADD/OR, and the two packed bounds comparisons.
+The old code computes the corresponding lanes with scalar OR/CMP/CMOV,
+stores intermediates, then uses VMOVD/VPINSRD to repack them. llc's matching
+loop uses VPCMPGTD, VPAND and VBLENDVPS, with VPBROADCASTB/VPSLLD for scalar
+boolean gates. The new code still materializes canonical full-lane masks
+through scalar shift/sign extension and VPSHUFD and uses logical blends.
+Those mask representations, remaining joins and stack traffic are separate
+follow-ups; this change does not claim to close the entire remaining gap.
+
+**Static code, excluding padding.** Only the target function changes:
+
+| Scope | base instructions / bytes | new instructions / bytes | llc instructions / bytes |
+|---|---:|---:|---:|
+| All emitted miniFE functions | 24,234 / 113,023 | 23,871 / 111,107 | 19,828 / 85,003 |
+| `generate_matrix_structure` | 1,102 / 5,332 | 739 / 3,416 | 644 / 2,959 |
+
+**Correctness and guard.** The handwritten compare/select/bounds test has
+an exact scalar oracle over 8,192 cases per variant: both gate values,
+mixed boundary lanes and limits, integer extremes, NaNs, infinities,
+unaligned inputs and output canaries. It covers integer lane widths
+8/16/32/64 and float/double, SSE2/SSE4.2/AVX2, and the unsupported SSE2
+qword-ordering fallback. Both pre-fix and post-fix executables pass, with
+allocation checking enabled. No AVX-512 execution was attempted.
+
+The 160-file cached benchmark assembly guard has no byte differences or
+compile failures; every candidate file passes allocation checking. Of the
+seven freshly built miniFE units, only `3_main.ll` changes, and only
+`generate_matrix_structure` has different assembly. No regression was
+observed in this focused scope; other workloads were not profiled. Lint and
+the full suite pass: 9,546 passed, 563 skipped. Only the intended new MIR
+capture changes; existing goldens are unchanged.
+
+Evidence: `~/bench_reports_keep/codex2_minife/`, with the shared IR,
+base/new/llc assemblies, raw profiles and instruction rows, exact runtime
+inputs, mask-group trace, guard results and commands. The fresh temporary
+state is removed after archiving. No Doom or Quake input was used.
+
 ## 2026-11-03: unfactor evalloop computed-goto tails after allocation
 
 `codex_2_evalloop`: baseline `5ebb5dbd`, measured candidate `60a6dcd0`,

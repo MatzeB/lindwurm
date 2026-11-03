@@ -1928,7 +1928,7 @@ Do not label its RBP-relative heap accesses as frame spills.
 
 | Workload / function | Extra instructions | Gap | Lead and scope |
 |---|---:|---:|---|
-| miniFE `generate_matrix_structure<CSRMatrix<double,int,int>>` | +82,168,760 | +167.1% | Vector bounds/selects are scalarized into repeated CMP/OR/CMOV chains and then packed again; llc uses packed compares/blends. Vector-select legalization, medium/high. |
+| miniFE `generate_matrix_structure<CSRMatrix<double,int,int>>` — implemented | +82,168,760 | +167.1% | The original gap is addressed by keeping supported compare/select mask groups packed before vector legalization. See doc/benchmark_log.md, "keep miniFE bounds mask chains packed". Scalar boolean splats, full-lane mask materialization and blend matching remain narrower follow-ups; reduce those before changing policy. |
 | lambda `var_node::reduce_vars` | +140,073,444 | +150.0% | An explicit indirect tail call becomes PUSH/CALL/POP/RET; llc uses a memory-indirect JMP. `_match_tail_call` rejects non-global callees. Extend the existing register-argument tail eligibility safely, small/medium. |
 | hexxagon `BitBoard64::co` | +40,544,952 | +133.3% | Two adjacent complemented 32-bit loads are shifted/combined; llc loads and complements one 64-bit word. Adjacent-load/bitwise-pack combine, small/medium. No game-derived source is committed. |
 | VersaBench/dbms `penalty` | +34,548,384 | +88.9% | Each 32-byte byval copy uses four scalar load/store pairs; llc uses one YMM load/store pair. Byval copy chunk width and a scalar temporary spill, small/medium. |
