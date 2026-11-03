@@ -10,7 +10,7 @@ use crate::llvm_print::ValuePrinter;
 use crate::{llvm_parse, llvm_passes, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
-pub const STAGES: [&str; 28] = [
+pub const STAGES: [&str; 30] = [
     "x86.strength_reduction.x86_strength_reduce",
     "isel.llvm2mir.llvm2mir",
     "x86.isel.call_rewrites.x86_rewrite_libcalls",
@@ -39,11 +39,13 @@ pub const STAGES: [&str; 28] = [
     "x86.regalloc.x86_allocate_registers",
     "x86.stack_ssa.x86_reconstruct_stack_contents",
     "scheduler.edge_moves.hoist_edge_moves",
+    "x86.frame.x86_layout_frame",
+    "x86.prologue_epilogue.x86_prologue_epilogue",
 ];
 /// Stages of the pipeline that are not ported yet: LLVM input stops in front of the first one
 /// unless a stop is named, and MIR input cannot run them.
 /// Stages in the list that the default pipeline does not run yet (they still have to match Python).
-const UNPORTED: [&str; 0] = [];
+const UNPORTED: [&str; 2] = ["x86.frame.x86_layout_frame", "x86.prologue_epilogue.x86_prologue_epilogue"];
 
 /// The stage at which a run without a stop ends: the first one not ported.
 fn default_end() -> usize {
@@ -191,6 +193,8 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                 }
                 selection.policy.regalloc_experiments.push(name);
             }
+            "--stack-coloring" => selection.policy.stack_coloring = Some(true),
+            "--no-stack-coloring" => selection.policy.stack_coloring = Some(false),
             "--no-cmov-conversion" => selection.policy.cmov_conversion = Some(false),
             "--early-tail-duplication" => {
                 let text = value(&mut iter)?;
@@ -611,6 +615,22 @@ fn run_stage(
                 if fusion.enabled() { Some(&fused) } else { None };
             let mir::Module { context, functions, .. } = module;
             crate::x86::edge_moves::hoist_edge_moves(context, &mut functions[function], adjacency).map_err(DriverError)?;
+        }
+        "x86.frame.x86_layout_frame" => {
+            let mut policy = crate::x86::policy::X86Policy::from_attributes(module.functions[function].attributes.as_deref())
+                .map_err(DriverError)?;
+            overrides.apply(&mut policy);
+            let mir::Module { context, functions, .. } = module;
+            crate::x86::frame::x86_layout_frame(context, &mut functions[function], &policy, overrides.stack_coloring.unwrap_or(true))
+                .map_err(DriverError)?;
+        }
+        "x86.prologue_epilogue.x86_prologue_epilogue" => {
+            let mut policy = crate::x86::policy::X86Policy::from_attributes(module.functions[function].attributes.as_deref())
+                .map_err(DriverError)?;
+            overrides.apply(&mut policy);
+            let mir::Module { context, functions, .. } = module;
+            crate::x86::prologue_epilogue::x86_prologue_epilogue(context, &mut functions[function], &policy)
+                .map_err(DriverError)?;
         }
         "x86.passes.x86_split_critical_edges" => {
             let mir::Module { context, functions, .. } = module;

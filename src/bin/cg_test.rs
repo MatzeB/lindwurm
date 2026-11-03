@@ -56,7 +56,7 @@ fn parse_arguments(
                         .ok_or("--function requires a value")?,
                 );
             }
-            "--no-cmov-conversion" => selection_args.push(arg.clone()),
+            "--no-cmov-conversion" | "--stack-coloring" | "--no-stack-coloring" => selection_args.push(arg.clone()),
             "--stop-before" | "--stop-after" | "--start-before" | "--start-after"
             | "--run-pass" | "--early-tail-duplication" | "--scheduler" | "--print-analysis" | "--regalloc-experiment" => {
                 selection_args.push(arg.clone());
@@ -111,6 +111,9 @@ fn parse_arguments(
         analyses.extend(explicit_analyses);
         analyses
     };
+    if explicit_policy.stack_coloring.is_some() {
+        options.selection.policy.stack_coloring = explicit_policy.stack_coloring;
+    }
     if !explicit_policy.regalloc_experiments.is_empty() {
         options.selection.policy.regalloc_experiments = explicit_policy.regalloc_experiments.clone();
     }

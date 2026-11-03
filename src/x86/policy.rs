@@ -81,6 +81,8 @@ pub struct PolicyOverrides {
     pub pressure_scheduler: Option<bool>,
     /// `--regalloc-experiment`: default-off allocator alternatives (`legacy-evict`).
     pub regalloc_experiments: Vec<String>,
+    /// `--stack-coloring` / `--no-stack-coloring` (default on): share frame slots of disjoint lifetimes.
+    pub stack_coloring: Option<bool>,
 }
 
 impl PolicyOverrides {
