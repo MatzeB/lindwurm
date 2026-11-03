@@ -1,0 +1,94 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @bounds_v4i32(ptr, ptr, i32, i1, ptr) #0
+attributes #0 = { "target-cpu"="x86-64-v3" }
+}
+g = import generic
+func @bounds_v4i32 {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %coords:llvm<ptr>, %values:llvm<ptr>, %limit:llvm<i32>, %enabled:llvm<i1>, %out:llvm<ptr>):
+    %1:llvm<<4 x i1>> = g.constant [constant="<4 x i1> zeroinitializer"]
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %3:llvm<<4 x i32>> = g.poison
+    %4:llvm<<4 x i32>> = g.poison
+    %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %6:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %7:llvm<<4 x i1>> = g.constant [constant="<4 x i1> zeroinitializer"]
+    %8:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %9:llvm<<4 x i1>> = g.poison
+    %10:llvm<i64> = g.iconst [0]
+    %11:llvm<<4 x i1>> = g.poison
+    %12:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %coordinates:llvm<<4 x i32>>, %13:state = g.load [align=1] %coords, %0
+    %candidates:llvm<<4 x i32>>, %14:state = g.load [align=1] %values, %0
+    %nonnegative:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %coordinates, %12
+    %inserted:llvm<<4 x i1>> = g.insert_element %11, %enabled, %10
+    %gate:llvm<<4 x i1>> = g.shuffle_vector %inserted, %9, %8
+    %allowed:llvm<<4 x i1>> = g.select %nonnegative, %gate, %7
+    %stable:llvm<<4 x i1>> = g.freeze %allowed
+    %selected:llvm<<4 x i32>> = g.select %stable, %candidates, %6
+    %low:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %selected, %5
+    %ins:llvm<<4 x i32>> = g.insert_element %4, %limit, %10
+    %upper:llvm<<4 x i32>> = g.shuffle_vector %ins, %3, %2
+    %high:llvm<<4 x i1>> = g.icmp [pred=$g.slt] %selected, %upper
+    %inside:llvm<<4 x i1>> = g.select %low, %high, %1
+    %result:llvm<<4 x i32>> = g.zext %inside
+    %15:state = g.store [align=1] %result, %out, %16
+    %16:state = g.state_join %13:state, %14:state
+    g.return
+    > ^exit %15
+  ^exit(%17:state):
+}
+// ```output
+// bounds_v4i32:
+// 	.cfi_startproc
+// 	vmovd	%edx, %xmm0
+// 	xorl	%eax, %eax
+// 	cmpl	$0, (%rdi)
+// 	setns	%al
+// 	andl	%ecx, %eax
+// 	testb	$1, %al
+// 	movq	$-1, %rax
+// 	movl	(%rsi), %edx
+// 	cmovel	%eax, %edx
+// 	xorl	%r9d, %r9d
+// 	cmpl	$0, 4(%rdi)
+// 	setns	%r9b
+// 	andl	%ecx, %r9d
+// 	testb	$1, %r9b
+// 	vmovd	%edx, %xmm1
+// 	movl	4(%rsi), %edx
+// 	cmovel	%eax, %edx
+// 	vpinsrd	$1, %edx, %xmm1, %xmm1
+// 	xorl	%edx, %edx
+// 	cmpl	$0, 8(%rdi)
+// 	setns	%dl
+// 	andl	%ecx, %edx
+// 	testb	$1, %dl
+// 	movl	8(%rsi), %edx
+// 	cmovel	%eax, %edx
+// 	vpinsrd	$2, %edx, %xmm1, %xmm1
+// 	xorl	%edx, %edx
+// 	cmpl	$0, 12(%rdi)
+// 	setns	%dl
+// 	andl	%ecx, %edx
+// 	testb	$1, %dl
+// 	movl	12(%rsi), %esi
+// 	cmovnel	%esi, %eax
+// 	vpinsrd	$3, %eax, %xmm1, %xmm1
+// 	vpshufd	$0, %xmm0, %xmm0
+// 	vpcmpgtd	%xmm1, %xmm0, %xmm0
+// 	vpcmpeqd	%xmm2, %xmm2, %xmm2
+// 	vpcmpgtd	%xmm2, %xmm1, %xmm1
+// 	vandps	%xmm0, %xmm1, %xmm1
+// 	vandps	.Lconst.bounds_v4i32.v128.00000001000000010000000100000001(%rip), %xmm1, %xmm1
+// 	vmovups	%xmm1, (%r8)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.bounds_v4i32.v128.00000001000000010000000100000001:
+// 	.quad	4294967297
+// 	.quad	4294967297
+// ```
