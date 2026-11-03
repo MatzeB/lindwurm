@@ -150,6 +150,44 @@ impl Selector<'_> {
             let pointer = *self.value_map.get(&argument).ok_or("the sret pointer was not selected")?;
             returned.push(pointer);
         }
+        if let Some(pointer) = self.return_pointer {
+            // Store the members where the caller's pointer says, then return it.
+            let value_type = source_returned_type(self, source_edge);
+            let members = self.memory_result_members(&value_type)?;
+            let mut state = if let Some(&first) = self.cx.block(source_block).outgoing().first() {
+                self.cx.operand(self.cx.edge(first).operands()[0]).value.expect("a state")
+            } else {
+                self.state_input(ret)
+            };
+            let mut chain_started = false;
+            for ((offset, member), value) in members.into_iter().zip(returned.iter().copied()) {
+                if self.arbitrary.values().any(|&a| a == value) {
+                    continue; // Poison members are left alone.
+                }
+                let (_, store) = Self::member_moves(&member)?;
+                let address = crate::x86::builder::Address {
+                    constant: Some(crate::x86::operands::ConstantAddress::offset(offset)),
+                    base: Some(Input::Now(pointer)),
+                    ..Default::default()
+                };
+                let built = self.build(
+                    MachineBuilder::new(store, block)
+                        .state(if chain_started { Input::Now(state) } else { self.input_of(state) })
+                        .reg("src", self.input_of(value))
+                        .address("dst", address),
+                )?;
+                state = built.state().expect("a store's state");
+                chain_started = true;
+            }
+            if chain_started {
+                self.cx.set_operand(state_operand, Some(state));
+            } else {
+                self.set_or_enqueue_block_end(state_operand, source_block)?;
+            }
+            self.cx.add_operand(OperandOwner::Edge(edge), Some(pointer));
+            self.add_callee_save_return_operands(edge);
+            return Ok(Selected::Nothing);
+        }
         if returned.len() != self.return_values.len() {
             return Err("returned values do not match the calling convention".into());
         }
@@ -326,4 +364,10 @@ impl Selector<'_> {
         }
         Ok(())
     }
+}
+
+/// The LLVM type of the one value a function returns in memory (its declared result).
+fn source_returned_type(selector: &Selector<'_>, edge: crate::ir::EdgeId) -> LlvmType {
+    let value = matchers::operand_value(selector.cx, selector.cx.edge(edge).operands()[1]);
+    matchers::value_type(selector.cx, value)
 }

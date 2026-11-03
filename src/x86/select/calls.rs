@@ -141,6 +141,24 @@ impl Selector<'_> {
         // The constraint a part's source operand carries, by operand number; only a single
         // value has one.
         let mut argument_numbers: Vec<Option<usize>> = Vec::new();
+        let mut result_slot = None;
+        if convention.return_pointer {
+            // A frame slot for the result, its address the hidden first argument.
+            if tail {
+                return Err("A tail call returning in memory".into());
+            }
+            let llvm = result.to_llvm().ok_or("a result the layout cannot size")?;
+            let size = self.layout.alloc_size(&llvm).map_err(|e| e.to_string())?;
+            let align = self.layout.abi_alignment(&llvm).map_err(|e| e.to_string())?;
+            let slot = self.argument_slot(None, None);
+            self.slots[slot].size = size;
+            self.slots[slot].alignment = align;
+            let pointer = self.stack_pointer(slot)?;
+            arguments.push(pointer);
+            argument_types.push(LlvmType::Pointer { address_space: 0 });
+            argument_numbers.push(None);
+            result_slot = Some(slot);
+        }
         for (number, &argument) in call_arguments.iter().enumerate() {
             let ty = matchers::value_type(self.cx, argument);
             if let Some(members) = crate::x86::abi::abi_parts(&ty) {
@@ -294,13 +312,34 @@ impl Selector<'_> {
         }
         let frame = self.frame_setup();
         self.cx.set_operand(*empties.next().expect("the frame operand"), Some(frame));
-        let state = Selected::Value(built.state().expect("a call's state"));
+        let mut state = Selected::Value(built.state().expect("a call's state"));
         if let Some((load, _)) = memory_target {
             self.map_state(load, state);
         }
+        let mut loaded_parts = None;
+        if let Some(slot) = result_slot {
+            // The members come back from the frame slot.
+            let Selected::Value(mut chain) = state else { unreachable!() };
+            let mut parts = Vec::new();
+            for (offset, member) in self.memory_result_members(&result)? {
+                let (load, _) = Self::member_moves(&member)?;
+                let frame = self.frame_setup();
+                let address = Address::constant(self.stack_address(slot, offset));
+                let loaded = self.build(
+                    MachineBuilder::new(load, block).state(Input::Now(chain)).address("src", address).frame_state(frame),
+                )?;
+                chain = loaded.state().expect("a load's state");
+                parts.push(loaded.result("dst"));
+            }
+            state = Selected::Value(chain);
+            loaded_parts = Some(parts);
+        }
         self.map_state(call, state);
         let mut value = None;
-        if result_parts.is_some() {
+        if let Some(parts) = loaded_parts {
+            let limbs = self.from_abi_parts(&result, parts)?;
+            self.aggregate_parts.insert(matchers::result_value(self.cx, call), limbs);
+        } else if result_parts.is_some() {
             let returned: Vec<ValueId> =
                 (0..convention.return_values.len()).map(|i| built.result(&format!("return{i}"))).collect();
             let limbs = self.from_abi_parts(&result, returned)?;

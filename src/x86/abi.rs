@@ -218,14 +218,21 @@ pub fn decide_calling_conv_full(
         LlvmType::Void => Vec::new(),
         other => vec![other.clone()],
     };
-    let Some(mut return_values) = return_registers(&return_types, vector_bits)? else {
-        return Err("results in memory are not supported".into());
+    let (mut return_values, return_pointer) = match return_registers(&return_types, vector_bits)? {
+        Some(values) => (values, false),
+        // Too many members for the registers: LLVM demotes the result to an sret argument in
+        // front of the others, which the callee returns in RAX.
+        None => (vec!["rax".to_string()], true),
     };
     if returns_sret && matches!(result, LlvmType::Void) {
         return_values.push("rax".to_string());
     }
     let (mut gr, mut fp, mut stack) = (0usize, 0usize, 0i64);
     let mut locations = Vec::new();
+    if return_pointer {
+        locations.push(Location::Register(GR_PARAMETERS[0].to_string()));
+        gr = 1;
+    }
     let mut general = |locations: &mut Vec<Location>, gr: &mut usize, stack: &mut i64| {
         if *gr < GR_PARAMETERS.len() {
             locations.push(Location::Register(GR_PARAMETERS[*gr].to_string()));
@@ -286,7 +293,7 @@ pub fn decide_calling_conv_full(
             }
         }
     }
-    Ok(CallingConvention { argument_locations: locations, return_values, return_pointer: false })
+    Ok(CallingConvention { argument_locations: locations, return_values, return_pointer })
 }
 
 #[derive(Clone, Debug)]

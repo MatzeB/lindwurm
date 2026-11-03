@@ -139,5 +139,52 @@ impl Selector<'_> {
     }
 }
 
+impl Selector<'_> {
+    /// The offset and type of each member of a result returned in memory.
+    pub(super) fn memory_result_members(&self, ty: &crate::mir::LlvmType) -> Result<Vec<(i64, crate::mir::LlvmType)>> {
+        let members = crate::x86::abi::aggregate_members(ty)?;
+        let offsets: Vec<i64> = if let crate::mir::LlvmType::Struct { .. } = ty {
+            let llvm = ty.to_llvm().ok_or("a struct the layout cannot size")?;
+            self.layout
+                .struct_layout(&llvm)
+                .map_err(|e| e.to_string())?
+                .field_offsets
+                .iter()
+                .map(|&o| o as i64)
+                .collect()
+        } else {
+            let size = match members.first() {
+                Some(m) => self.layout.alloc_size(&m.to_llvm().ok_or("a member the layout cannot size")?).map_err(|e| e.to_string())? as i64,
+                None => 0,
+            };
+            (0..members.len() as i64).map(|i| i * size).collect()
+        };
+        Ok(offsets.into_iter().zip(members).collect())
+    }
+
+    /// The load and the store of a member of a result in memory.
+    pub(super) fn member_moves(ty: &crate::mir::LlvmType) -> Result<(Opcode, Opcode)> {
+        use crate::mir::LlvmType;
+        Ok(match ty {
+            LlvmType::Float => (MOVSSrm, MOVSSmr),
+            LlvmType::Double => (MOVSDrm, MOVSDmr),
+            LlvmType::Vector { .. } => (MOVUPSrm, MOVUPSmr),
+            LlvmType::Integer(8) => (MOVZX32rm8, MOV8mr),
+            LlvmType::Integer(16) => (MOVZX32rm16, MOV16mr),
+            LlvmType::Integer(32) => (MOV32rm, MOV32mr),
+            LlvmType::Integer(64) | LlvmType::Pointer { .. } => (MOV64rm, MOV64mr),
+            other => return Err(format!("Unsupported member of a result in memory: {other:?}")),
+        })
+    }
+
+    /// `lea` of a new frame slot in the entry block.
+    pub(super) fn stack_pointer(&mut self, slot: usize) -> Result<ValueId> {
+        let entry = self.entry;
+        let frame = self.frame_setup();
+        let address = Address::constant(self.stack_address(slot, 0));
+        Ok(self.build(MachineBuilder::new(LEA64r, entry).address("src", address).frame_state(frame))?.result("dst"))
+    }
+}
+
 #[allow(dead_code)]
 fn unused(_: Selected) {}

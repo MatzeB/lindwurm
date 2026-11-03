@@ -112,6 +112,8 @@ pub struct Selector<'a> {
     loops: Option<loops::SourceLoops>,
     /// The parameter that carries the `sret` pointer, which SysV returns in RAX.
     pub sret_index: Option<usize>,
+    /// The pointer a result in memory is stored through (the hidden first argument).
+    pub return_pointer: Option<ValueId>,
     /// The low half of each `umul_high`'s product, from the same instruction.
     full_products: HashMap<OperationId, ValueId>,
     /// The flags of the instruction on memory that computed a value, for its comparisons.
@@ -276,6 +278,7 @@ impl<'a> Selector<'a> {
             carry_links: HashMap::new(),
             loops: None,
             sret_index: None,
+            return_pointer: None,
             full_products: HashMap::new(),
             memory_flags: HashMap::new(),
             shared_flags: HashMap::new(),
@@ -779,6 +782,10 @@ impl<'a> Selector<'a> {
         let arguments: Vec<ValueId> = self.cx.block(source_entry).arguments()[1..].to_vec();
         let mut registers = self.arguments.clone().into_iter();
         let mut locations = self.convention.argument_locations.clone().into_iter();
+        if self.convention.return_pointer {
+            let Some(Location::Register(_)) = locations.next() else { return Err("a result pointer in a register".into()) };
+            self.return_pointer = registers.next();
+        }
         for argument in arguments {
             let ty = crate::isel::rewrite::matchers::value_type(self.cx, argument);
             if let Some(members) = crate::x86::abi::abi_parts(&ty) {
