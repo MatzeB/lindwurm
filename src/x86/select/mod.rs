@@ -631,6 +631,10 @@ impl<'a> Selector<'a> {
                 LlvmType::Integer(bits) if bits <= 64 => Ok(CLS_GR64),
                 LlvmType::Pointer { .. } => Ok(CLS_GR64),
                 LlvmType::Float | LlvmType::Double => Ok(CLS_VR128),
+                LlvmType::Vector { .. } => {
+                    let bits = super::select::vectors::vector_bits(&LlvmType::from_mir_text(text))?;
+                    Ok(if bits == 256 { CLS_VR256 } else { CLS_VR128 })
+                }
                 other => Err(format!("no register class for {other:?} yet")),
             },
             other => Err(format!("no register class for the type {other}")),

@@ -272,6 +272,13 @@ impl Selector<'_> {
         let parts: Vec<&str> = name.split('.').collect();
         let base = parts.get(1).copied().unwrap_or("");
         let block = self.parent(call);
+        if parts.get(2..4) == Some(&["with", "overflow"]) && matches!(base, "sadd" | "uadd" | "ssub" | "usub" | "smul" | "umul") {
+            if !self.aggregate_parts.contains_key(&result) {
+                let produced = self.with_overflow(call, &name, base)?;
+                self.aggregate_parts.insert(result, vec![produced.0, produced.1]);
+            }
+            return Ok((self.builtin_state(call)?, None));
+        }
         let value = match base {
             "ctlz" => self.select_ctlz(call, &name)?,
             "cttz" => self.select_cttz(call, &name)?,
@@ -425,6 +432,66 @@ impl Selector<'_> {
         let source = self.selected(source)?;
         self.cx.set_operand(built.empty[0], Some(source));
         Ok(built.result("dst"))
+    }
+
+    /// `{s,u}{add,sub,mul}.with.overflow`: the arithmetic instruction with SETO, or SETB for an
+    /// unsigned sum or difference. The `{iN, i1}` result goes to `aggregate_parts`.
+    fn with_overflow(&mut self, call: OperationId, name: &str, kind: &str) -> Result<(ValueId, ValueId)> {
+        use crate::x86::operands::CondCode;
+        let result = matchers::result_value(self.cx, call);
+        let LlvmType::Struct { fields, .. } = matchers::value_type(self.cx, result) else {
+            return Err(format!("Invalid {name}"));
+        };
+        let (Some(LlvmType::Integer(bits)), 2) = (fields.first(), fields.len()) else {
+            return Err(format!("Invalid {name}"));
+        };
+        let bits = *bits;
+        let (opcode, condition) = match (kind, bits) {
+            ("sadd", 8) => (ADD8rr, CondCode::OVERFLOW),
+            ("sadd", 16) => (ADD16rr, CondCode::OVERFLOW),
+            ("sadd", 32) => (ADD32rr, CondCode::OVERFLOW),
+            ("sadd", 64) => (ADD64rr, CondCode::OVERFLOW),
+            ("uadd", 8) => (ADD8rr, CondCode::BELOW),
+            ("uadd", 16) => (ADD16rr, CondCode::BELOW),
+            ("uadd", 32) => (ADD32rr, CondCode::BELOW),
+            ("uadd", 64) => (ADD64rr, CondCode::BELOW),
+            ("ssub", 8) => (SUB8rr, CondCode::OVERFLOW),
+            ("ssub", 16) => (SUB16rr, CondCode::OVERFLOW),
+            ("ssub", 32) => (SUB32rr, CondCode::OVERFLOW),
+            ("ssub", 64) => (SUB64rr, CondCode::OVERFLOW),
+            ("usub", 8) => (SUB8rr, CondCode::BELOW),
+            ("usub", 16) => (SUB16rr, CondCode::BELOW),
+            ("usub", 32) => (SUB32rr, CondCode::BELOW),
+            ("usub", 64) => (SUB64rr, CondCode::BELOW),
+            ("smul", 16) => (IMUL16rr, CondCode::OVERFLOW),
+            ("smul", 32) => (IMUL32rr, CondCode::OVERFLOW),
+            ("smul", 64) => (IMUL64rr, CondCode::OVERFLOW),
+            ("umul", 32) => (MUL32r, CondCode::OVERFLOW),
+            ("umul", 64) => (MUL64r, CondCode::OVERFLOW),
+            _ => return Err(format!("Unsupported width in {name}")),
+        };
+        let block = self.parent(call);
+        let arguments = matchers::call_arguments(self.cx, call);
+        let (first, second) = (arguments[0], arguments[1]);
+        let (value, flags);
+        if opcode == MUL64r || opcode == MUL32r {
+            let accumulator = if opcode == MUL64r { "rax" } else { "eax" };
+            let high = if opcode == MUL64r { "rdx" } else { "edx" };
+            let built = self.build(
+                MachineBuilder::new(opcode, block).reg(accumulator, self.input_of(first)).reg("src1", self.input_of(second)),
+            )?;
+            let _ = high;
+            value = built.result(accumulator);
+            flags = built.result("eflags");
+        } else {
+            let built = self.build(
+                MachineBuilder::new(opcode, block).reg("src1", self.input_of(first)).reg("src2", self.input_of(second)),
+            )?;
+            value = built.result("dst");
+            flags = built.result("eflags");
+        }
+        let flag = self.setcc(block, flags, condition)?;
+        Ok((value, flag))
     }
 
     fn select_builtin_bswap(&mut self, call: OperationId, name: &str) -> Result<ValueId> {
