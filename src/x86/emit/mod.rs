@@ -73,7 +73,7 @@ fn is_frame_line(line: &str) -> bool {
 }
 
 /// The assembly of function `index` of `module`, once its passes have run (Python `_emit_function`).
-pub fn emit_function(module: &mut Module, index: usize, _policy: &X86Policy, writer: &mut AsmWriter) -> Result<(), String> {
+pub fn emit_function(module: &mut Module, index: usize, writer: &mut AsmWriter) -> Result<(), String> {
     writer.function_number = writer.numbers.get(index).copied().unwrap_or(index);
     // MIR-owned pool entries are named and emitted with their function; those the final code
     // still reads: passes after selection remove loads that became dead.

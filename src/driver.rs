@@ -368,10 +368,7 @@ fn write_functions(
             mir::finalize_frame_names(context, &mut functions[index]);
         }
         if emitting {
-            let mut policy = crate::x86::policy::X86Policy::from_attributes(module.functions[index].attributes.as_deref())
-                .map_err(DriverError)?;
-            overrides.apply(&mut policy);
-            if let Err(error) = crate::x86::emit::emit_function(module, index, &policy, &mut writer) {
+            if let Err(error) = crate::x86::emit::emit_function(module, index, &mut writer) {
                 if !keep_going {
                     return Err(DriverError(error));
                 }
