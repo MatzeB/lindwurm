@@ -40,6 +40,7 @@ mod carryterm;
 mod conversions;
 mod divisibility;
 mod fcmp;
+mod fma;
 mod funnel;
 mod floating;
 mod intrinsics;

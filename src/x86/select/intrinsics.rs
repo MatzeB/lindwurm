@@ -274,6 +274,7 @@ impl Selector<'_> {
                 }
                 self.funnel_shift(call, arguments[0], arguments[1], arguments[2], base == "fshl")?
             }
+            "fmuladd" | "fma" if matches!(parts.get(2), Some(&"f32" | &"f64")) => self.scalar_fmuladd(call, &name)?,
             "sqrt" if matches!(parts.get(2), Some(&"f32" | &"f64")) => {
                 let opcode = if parts[2] == "f32" { SQRTSSr } else { SQRTSDr };
                 let source = matchers::call_arguments(self.cx, call)[0];

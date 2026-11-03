@@ -996,7 +996,19 @@ impl Selector<'_> {
             return Ok(Some(self.vector_unary(block, opcode, "src1", arguments[0], Some(immediate))?));
         }
         if features.contains(FeatureFMA) {
-            return Err("vector fused multiply-add is not selected yet".into());
+            let (a, b, c, negative_product, negative_addend) = self.fmuladd_operands(call);
+            let precision = if width == 32 { "PS" } else { "PD" };
+            let (register, addend, factor) = super::fma::fma_forms(precision, negative_product, negative_addend)?;
+            if vector_bits(return_type)? >= 128 {
+                let (addend, factor) = (self.form(addend)?, self.form(factor)?);
+                if let Some(folded) = self.fmuladd_load(block, (addend, factor), (a, b, c), call, true)? {
+                    return Ok(Some(folded));
+                }
+            }
+            let register = self.form(register)?;
+            let (a, b, c) = (self.vector_input(a), self.vector_input(b), self.vector_input(c));
+            let built = self.build(MachineBuilder::new(register, block).reg("src1", a).reg("src2", b).reg("src3", c))?;
+            return Ok(Some(built.result("dst")));
         }
         // fmuladd permits separate rounding.
         let product = self.vector_binary(block, if width == 32 { MULPSrr } else { MULPDrr }, arguments[0], arguments[1])?;
@@ -2241,6 +2253,21 @@ impl Selector<'_> {
     /// 16-byte aligned memory operand, the VEX forms (AVX functions) do not.
     fn foldable_vector_load(&mut self, value: ValueId) -> Result<Option<(OperationId, super::address::AddressMatch)>> {
         let Some((load, address)) = self.match_load_address_operand(value, &Fold::default())? else { return Ok(None) };
+        if !self.policy.features.contains(FeatureAVX) {
+            let aligned = matches!(matchers::generic(self.cx, load), crate::mir::GenericProps::Load(l) if l.align >= 16);
+            if !aligned {
+                return Ok(None);
+            }
+        }
+        Ok(Some((load, address)))
+    }
+
+    pub(super) fn foldable_vector_load_with(
+        &mut self,
+        value: ValueId,
+        fold: &Fold,
+    ) -> Result<Option<(OperationId, super::address::AddressMatch)>> {
+        let Some((load, address)) = self.match_load_address_operand(value, fold)? else { return Ok(None) };
         if !self.policy.features.contains(FeatureAVX) {
             let aligned = matches!(matchers::generic(self.cx, load), crate::mir::GenericProps::Load(l) if l.align >= 16);
             if !aligned {

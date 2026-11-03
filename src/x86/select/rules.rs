@@ -18,6 +18,9 @@ impl Selector<'_> {
         };
         let opcode = self.cx.opcode(operation);
         let Some(op) = GenericOp::from_id(opcode) else {
+            if let Some(x86_op) = crate::mir::x86_ops::X86Op::from_id(opcode) {
+                return self.select_x86_op(operation, x86_op);
+            }
             return Err(format!("No x86 value rewrite for {}", self.cx.op_name(opcode).name));
         };
         if matches!(op, GenericOp::AddCarry | GenericOp::SubBorrow) {
