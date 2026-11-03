@@ -383,6 +383,12 @@ impl Selector<'_> {
             return Err("a load without its record".into());
         };
         let found = self.match_address(pointer, 64, false, true)?;
+        if source_type == LlvmType::X86Fp80 {
+            if props.ordering.is_some() {
+                return Err("Atomic fp80 loads are not implemented".into());
+            }
+            return self.select_fp80_load(load, &found);
+        }
         let bits = match &source_type {
             LlvmType::Vector { .. } => {
                 if props.ordering.is_some() || props.elementwise {
@@ -494,7 +500,10 @@ impl Selector<'_> {
         let found = self.match_address(pointer, 64, false, true)?;
         let floating = matches!(source_type, LlvmType::Float | LlvmType::Double);
         if matches!(source_type, LlvmType::X86Fp80) {
-            return Err("fp80 stores are not selected yet".into());
+            if props.ordering.is_some() {
+                return Err("Atomic fp80 stores are not implemented".into());
+            }
+            return self.select_fp80_store(store, stored, &found);
         }
         let vector = matches!(source_type, LlvmType::Vector { .. });
         if (floating || vector) && props.ordering.is_some() {

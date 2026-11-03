@@ -1,0 +1,491 @@
+//! Extended-precision (x87) values (Python `_isel_fp80.py`, `x86/fp80.py`, `fp80_expression.py`).
+//!
+//! SSA values keep their 80 significant bits in XMM registers. Arithmetic, comparisons and
+//! conversions are pseudo instructions that expand to balanced x87 sequences over private scratch
+//! memory in the frame; whole expressions fuse into one `X87_EXPR` pseudo.
+
+use super::{Result, Selected, Selector};
+use crate::ir::{OperationId, ValueId};
+use crate::isel::rewrite::matchers;
+use crate::mir::generic::Predicate;
+use crate::mir::{GenericOp, GenericProps, LlvmType, Type};
+use crate::x86::builder::{Address, Input, MachineBuilder};
+use crate::x86::features::FeatureSSE3;
+use crate::x86::instructions::*;
+
+/// The comparison pseudo of a predicate, if there is one.
+fn compare_opcode(predicate: Predicate) -> Option<Opcode> {
+    let name = match predicate {
+        Predicate::Oeq => "OEQ",
+        Predicate::Une => "UNE",
+        Predicate::Ueq => "UEQ",
+        Predicate::One => "ONE",
+        Predicate::Ogt => "OGT",
+        Predicate::Olt => "OLT",
+        Predicate::Oge => "OGE",
+        Predicate::Ole => "OLE",
+        Predicate::Ult => "ULT",
+        Predicate::Ugt => "UGT",
+        Predicate::Ule => "ULE",
+        Predicate::Uge => "UGE",
+        Predicate::Ord => "ORD",
+        Predicate::Uno => "UNO",
+        _ => return None,
+    };
+    Opcode::by_name(&format!("X87_CMP80_{name}"))
+}
+
+fn binary_opcode(op: GenericOp) -> Option<Opcode> {
+    Some(match op {
+        GenericOp::Fadd => X87_FADD80,
+        GenericOp::Fsub => X87_FSUB80,
+        GenericOp::Fmul => X87_FMUL80,
+        GenericOp::Fdiv => X87_FDIV80,
+        _ => return None,
+    })
+}
+
+/// A fused expression under construction: its register inputs, the postfix program, and the
+/// bounds that keep it balanced and small.
+struct Expression {
+    anchor: OperationId,
+    inputs: Vec<(ValueId, String)>,
+    program: Vec<String>,
+    operations: u32,
+    depth: u32,
+    budget: i32,
+}
+
+fn expression_input(expression: &mut Expression, value: ValueId, kind: &str) -> bool {
+    let mut index = 1;
+    let mut known = false;
+    for (source, source_kind) in &expression.inputs {
+        if *source == value && source_kind == kind {
+            known = true;
+            break;
+        }
+        index += 1;
+    }
+    if !known {
+        if expression.inputs.len() == 8 {
+            return false;
+        }
+        expression.inputs.push((value, kind.to_string()));
+    }
+    expression.program.push(format!("{kind}:{index}"));
+    expression.depth += 1;
+    expression.depth <= 8
+}
+
+/// The 80-bit pattern of a hexadecimal floating-point literal (`0x1.8p+1`), in the low 80 bits.
+pub fn x87_bits(text: &str) -> Result<u128> {
+    let text = text.trim();
+    let (negative, body) = match text.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, text),
+    };
+    let sign = u128::from(negative) << 79;
+    let hex = body.strip_prefix("0x").ok_or_else(|| format!("an fp80 constant {text} that is not hexadecimal"))?;
+    let (mantissa_text, exponent_text) = hex.split_once(['p', 'P']).ok_or("a hexadecimal float without exponent")?;
+    let exponent: i64 = exponent_text.trim_start_matches('+').parse().map_err(|_| "a malformed exponent")?;
+    let (whole, fraction) = mantissa_text.split_once('.').unwrap_or((mantissa_text, ""));
+    let digits = format!("{whole}{fraction}");
+    let mantissa = u128::from_str_radix(if digits.is_empty() { "0" } else { &digits }, 16)
+        .map_err(|_| "a malformed mantissa")?;
+    if mantissa == 0 {
+        return Ok(sign);
+    }
+    let length = 128 - mantissa.leading_zeros();
+    if length > 64 {
+        return Err("an fp80 constant with more than 64 significant bits".into());
+    }
+    let unbiased = exponent + i64::from(length) - 1 - 4 * fraction.len() as i64;
+    let biased = unbiased + 16383;
+    if !(1..0x7fff).contains(&biased) {
+        return Err("an fp80 constant outside the normal range".into());
+    }
+    Ok(sign | (u128::from(biased as u64) << 64) | (mantissa << (64 - length)))
+}
+
+impl Selector<'_> {
+    /// The frame slot of the private scratch memory of the pseudo instructions.
+    fn fp80_scratch_slot(&mut self) -> usize {
+        if let Some(slot) = self.fp80_scratch {
+            return slot;
+        }
+        let slot = self.argument_slot(None, None);
+        self.slots[slot].base_name = "fp80.scratch".to_string();
+        self.slots[slot].size = 48;
+        self.slots[slot].alignment = 16;
+        self.slots[slot].does_not_escape = true;
+        self.fp80_scratch = Some(slot);
+        slot
+    }
+
+    /// Add the scratch addresses `a`, `b`, `cw` and `trunc_cw` of a pseudo to `builder`; `late`
+    /// puts their operands after the extra operands.
+    pub(super) fn with_scratch(&mut self, mut builder: MachineBuilder, late: bool) -> MachineBuilder {
+        let slot = self.fp80_scratch_slot();
+        let frame = self.frame_setup();
+        for (name, offset) in [("a", 0), ("b", 16), ("cw", 32), ("trunc_cw", 34)] {
+            let address = Address::constant(self.stack_address(slot, offset));
+            builder = if late { builder.late_address(name, address) } else { builder.address(name, address) };
+        }
+        builder.frame_state(frame)
+    }
+
+    /// A pseudo of one or two XMM (or integer) sources.
+    fn fp80_pseudo(&mut self, anchor: OperationId, opcode: Opcode, operands: &[ValueId]) -> Result<ValueId> {
+        let block = self.parent(anchor);
+        let frame = self.frame_setup();
+        let mut builder = MachineBuilder::new(opcode, block).state(Input::Now(frame)).reg("src1", self.input_of(operands[0]));
+        if let Some(&second) = operands.get(1) {
+            builder = builder.reg("src2", self.input_of(second));
+        }
+        let builder = self.with_scratch(builder, false);
+        Ok(self.build(builder)?.result("dst"))
+    }
+
+    fn append_expression(&self, expression: &mut Expression, value: ValueId) -> bool {
+        let anchor = expression.anchor;
+        let owner = match self.cx.value(value).owner {
+            crate::ir::ValueProducer::Operation(owner) => Some(owner),
+            _ => None,
+        };
+        let covered = owner.is_some_and(|owner| {
+            self.cx.operation(owner).block == self.cx.operation(anchor).block
+                && expression.budget > 0
+                && (owner == anchor
+                    || ((matchers::data_uses(self.cx, value).len() == 1
+                        || self.cx.opcode(owner) == GenericOp::Fpext.id())
+                        && !self.value_map.contains_key(&value)
+                        && self.previous_effect.get(&owner).copied().flatten()
+                            == self.previous_effect.get(&anchor).copied().flatten()))
+        });
+        if let (true, Some(owner)) = (covered, owner) {
+            expression.budget -= 1;
+            let op = GenericOp::from_id(self.cx.opcode(owner));
+            if let Some(op) = op.filter(|&op| binary_opcode(op).is_some()) {
+                let inputs = matchers::data_inputs(self.cx, owner);
+                if !self.append_expression(expression, inputs[1]) || !self.append_expression(expression, inputs[0]) {
+                    return false;
+                }
+                expression.program.push(
+                    match op {
+                        GenericOp::Fadd => "add",
+                        GenericOp::Fsub => "sub",
+                        GenericOp::Fmul => "mul",
+                        _ => "div",
+                    }
+                    .to_string(),
+                );
+                expression.depth -= 1;
+                expression.operations += 1;
+                return true;
+            }
+            if matches!(op, Some(GenericOp::Fneg | GenericOp::Freeze)) {
+                let source = matchers::operand_value(self.cx, self.cx.operation(owner).operands()[0]);
+                if !self.append_expression(expression, source) {
+                    return false;
+                }
+                if op == Some(GenericOp::Fneg) {
+                    expression.program.push("neg".to_string());
+                    expression.operations += 1;
+                }
+                return true;
+            }
+            let source = self.cx.operation(owner).operands().first().map(|&o| matchers::operand_value(self.cx, o));
+            if let Some(source) = source {
+                let source_type = matchers::value_type(self.cx, source);
+                if op == Some(GenericOp::Fpext) && matches!(source_type, LlvmType::Float | LlvmType::Double) {
+                    let kind = if source_type == LlvmType::Float { "f32" } else { "f64" };
+                    expression.operations += 1;
+                    return expression_input(expression, source, kind);
+                }
+                if op == Some(GenericOp::Sitofp) && matches!(source_type, LlvmType::Integer(32 | 64)) {
+                    expression.operations += 1;
+                    let LlvmType::Integer(bits) = source_type else { unreachable!() };
+                    return expression_input(expression, source, &format!("s{bits}"));
+                }
+            }
+        }
+        expression_input(expression, value, "f80")
+    }
+
+    /// A fused expression of several operations in one pseudo, if the operation heads one.
+    fn select_fp80_expression(&mut self, operation: OperationId) -> Result<Option<ValueId>> {
+        let Some(op) = GenericOp::from_id(self.cx.opcode(operation)) else { return Ok(None) };
+        let result = matchers::result_value(self.cx, operation);
+        let result_type = matchers::value_type(self.cx, result);
+        let first_type = || {
+            self.cx
+                .operation(operation)
+                .operands()
+                .first()
+                .map(|&o| matchers::value_type(self.cx, matchers::operand_value(self.cx, o)))
+        };
+        if result_type == LlvmType::X86Fp80 {
+            if binary_opcode(op).is_none() && op != GenericOp::Fneg {
+                return Ok(None);
+            }
+        } else if !matches!(op, GenericOp::Fptrunc | GenericOp::Fptosi | GenericOp::Fcmp)
+            || first_type() != Some(LlvmType::X86Fp80)
+        {
+            return Ok(None);
+        }
+        let mut expression = Expression {
+            anchor: operation,
+            inputs: Vec::new(),
+            program: Vec::new(),
+            operations: 0,
+            depth: 0,
+            budget: 24,
+        };
+        let mut kind = "80";
+        if result_type == LlvmType::X86Fp80 && (binary_opcode(op).is_some() || op == GenericOp::Fneg) {
+            if !self.append_expression(&mut expression, result) {
+                return Ok(None);
+            }
+            expression.program.push("out80".to_string());
+        } else if matches!(op, GenericOp::Fptrunc | GenericOp::Fptosi) && first_type() == Some(LlvmType::X86Fp80) {
+            let source = matchers::data_inputs(self.cx, operation)[0];
+            if !self.append_expression(&mut expression, source) {
+                return Ok(None);
+            }
+            expression.operations += 1;
+            match (op, &result_type) {
+                (GenericOp::Fptrunc, LlvmType::Float | LlvmType::Double) => expression
+                    .program
+                    .push(if result_type == LlvmType::Float { "outf32" } else { "outf64" }.to_string()),
+                (GenericOp::Fptosi, LlvmType::Integer(bits)) => {
+                    kind = if *bits <= 32 { "32" } else { "64" };
+                    let truncate = if self.policy.features.contains(FeatureSSE3) { "t" } else { "" };
+                    expression.program.push(format!("outi{kind}{truncate}"));
+                }
+                _ => return Ok(None),
+            }
+        } else if op == GenericOp::Fcmp
+            && first_type() == Some(LlvmType::X86Fp80)
+            && let GenericProps::Compare(props) = matchers::generic(self.cx, operation).clone()
+            && compare_opcode(props.pred).is_some()
+        {
+            let inputs = matchers::data_inputs(self.cx, operation);
+            let (mut lhs, mut rhs) = (inputs[0], inputs[1]);
+            if super::fcmp::swapped(props.pred) {
+                std::mem::swap(&mut lhs, &mut rhs);
+            }
+            if !self.append_expression(&mut expression, rhs) || !self.append_expression(&mut expression, lhs) {
+                return Ok(None);
+            }
+            expression.operations += 1;
+            expression.program.push(format!("cmp.{}", format!("{:?}", props.pred).to_uppercase()));
+            kind = "32";
+        } else {
+            return Ok(None);
+        }
+        if expression.operations < 2 {
+            return Ok(None);
+        }
+        let opcode = match kind {
+            "80" => X87_EXPR80,
+            "32" => X87_EXPR32,
+            _ => X87_EXPR64,
+        };
+        let block = self.parent(operation);
+        let frame = self.frame_setup();
+        let mut builder = MachineBuilder::new(opcode, block)
+            .state(Input::Now(frame))
+            .value("program", crate::x86::operands::PropValue::Template(expression.program.join(" ")));
+        for (value, source_kind) in &expression.inputs {
+            let class = match source_kind.as_str() {
+                "s32" => crate::x86::registers::CLS_GR32,
+                "s64" => crate::x86::registers::CLS_GR64,
+                _ => crate::x86::registers::CLS_VR128,
+            };
+            builder = builder.extra_operand(
+                crate::x86::builder::operand_constraint(crate::x86::instructions::Constraint::Class(class)),
+                self.input_of(*value),
+            );
+        }
+        let builder = self.with_scratch(builder, true);
+        Ok(Some(self.build(builder)?.result("dst")))
+    }
+
+    /// The values of the operations on extended precision that need no ABI: arithmetic through
+    /// the pseudos, comparisons and conversions; none for an operation not on extended precision.
+    pub(super) fn select_fp80_value(&mut self, operation: OperationId, op: GenericOp) -> Result<Option<Selected>> {
+        if let Some(expression) = self.select_fp80_expression(operation)? {
+            return Ok(Some(Selected::Value(expression)));
+        }
+        let result = matchers::result_value(self.cx, operation);
+        let result_type = matchers::value_type(self.cx, result);
+        let inputs = matchers::data_inputs(self.cx, operation);
+        let first_type = inputs.first().map(|&i| matchers::value_type(self.cx, i));
+        if op == GenericOp::Fcmp && first_type == Some(LlvmType::X86Fp80) {
+            let GenericProps::Compare(props) = matchers::generic(self.cx, operation).clone() else {
+                return Err("a comparison without its record".into());
+            };
+            if matches!(props.pred, Predicate::FcmpFalse | Predicate::FcmpTrue) {
+                let value = self.int_constant(&num_bigint::BigInt::from(u32::from(props.pred == Predicate::FcmpTrue)), 32)?;
+                return Ok(Some(Selected::Value(value)));
+            }
+            let (mut lhs, mut rhs) = (inputs[0], inputs[1]);
+            if super::fcmp::swapped(props.pred) {
+                std::mem::swap(&mut lhs, &mut rhs);
+            }
+            let opcode = compare_opcode(props.pred).ok_or("a comparison the x87 pseudos do not have")?;
+            return Ok(Some(Selected::Value(self.fp80_pseudo(operation, opcode, &[lhs, rhs])?)));
+        }
+        if result_type == LlvmType::X86Fp80 {
+            if matchers::is_undef_or_poison(self.cx, result) {
+                return Ok(Some(Selected::Value(self.bits128(0)?)));
+            }
+            if op == GenericOp::Freeze {
+                return Ok(Some(Selected::Forward(inputs[0])));
+            }
+            if let Some(opcode) = binary_opcode(op) {
+                return Ok(Some(Selected::Value(self.fp80_pseudo(operation, opcode, &inputs)?)));
+            }
+            if op == GenericOp::Fpext && matches!(first_type, Some(LlvmType::Float | LlvmType::Double)) {
+                let opcode = if first_type == Some(LlvmType::Float) { X87_EXT3280 } else { X87_EXT6480 };
+                return Ok(Some(Selected::Value(self.fp80_pseudo(operation, opcode, &inputs)?)));
+            }
+            if matches!(op, GenericOp::Sitofp | GenericOp::Uitofp)
+                && let Some(LlvmType::Integer(bits)) = first_type
+                && (1..=64).contains(&bits)
+            {
+                let unsigned = op == GenericOp::Uitofp;
+                let mut operand = inputs[0];
+                let carrier = if bits < 32 { 32 } else { 64 };
+                let block = self.parent(operation);
+                if bits != 32 && bits < carrier {
+                    operand = self.extended(block, operand, bits, carrier, !unsigned)?;
+                } else if unsigned && bits == 32 {
+                    operand = self.register_move(block, MOV32rr, operand)?;
+                }
+                let opcode = if unsigned && bits == 64 {
+                    X87_UI64TO80
+                } else if bits > 32 || (unsigned && bits == 32) {
+                    X87_SI64TO80
+                } else {
+                    X87_SI32TO80
+                };
+                return Ok(Some(Selected::Value(self.fp80_pseudo(operation, opcode, &[operand])?)));
+            }
+            if op == GenericOp::Fneg {
+                let block = self.parent(operation);
+                let sign = self.bits128(1 << 79)?;
+                return Ok(Some(Selected::Value(self.vector_binary(block, XORPSrr, inputs[0], sign)?)));
+            }
+            if op == GenericOp::Select {
+                let block = self.parent(operation);
+                let (code, flags) = self.condition(inputs[0], block)?;
+                let bit = self.setcc(block, flags, code)?;
+                let negation = self.build(MachineBuilder::new(NEG32r, block).reg("src1", Input::Now(bit)))?;
+                let mask = negation.result("dst");
+                let mask = self.register_move(block, MOVDI2PDIrr, mask)?;
+                let mask = self.vector_unary(block, PSHUFDri, "src1", mask, Some(0))?;
+                let yes = self.vector_binary(block, ANDPSrr, mask, inputs[1])?;
+                let no = self.vector_binary(block, ANDNPSrr, mask, inputs[2])?;
+                return Ok(Some(Selected::Value(self.vector_binary(block, ORPSrr, yes, no)?)));
+            }
+            return Err(format!("Unsupported internal fp80 operation: g.{}", op.spelling()));
+        }
+        if matches!(op, GenericOp::Fptrunc | GenericOp::Fptosi | GenericOp::Fptoui) && first_type == Some(LlvmType::X86Fp80) {
+            if op == GenericOp::Fptrunc && matches!(result_type, LlvmType::Float | LlvmType::Double) {
+                let opcode = if result_type == LlvmType::Float { X87_TRUNC8032 } else { X87_TRUNC8064 };
+                return Ok(Some(Selected::Value(self.fp80_pseudo(operation, opcode, &inputs)?)));
+            }
+            if let LlvmType::Integer(bits) = result_type
+                && (1..=64).contains(&bits)
+            {
+                let truncate = self.policy.features.contains(FeatureSSE3);
+                let unsigned = op == GenericOp::Fptoui;
+                let opcode = if unsigned && bits == 64 {
+                    if truncate { X87_80TOUI64_TRUNCATE } else { X87_80TOUI64 }
+                } else {
+                    let wide = bits > 32 || (unsigned && bits == 32);
+                    match (wide, truncate) {
+                        (true, true) => X87_80TOSI64_TRUNCATE,
+                        (true, false) => X87_80TOSI64,
+                        (false, true) => X87_80TOSI32_TRUNCATE,
+                        (false, false) => X87_80TOSI32,
+                    }
+                };
+                return Ok(Some(Selected::Value(self.fp80_pseudo(operation, opcode, &inputs)?)));
+            }
+            return Err("Unsupported fp80 conversion".into());
+        }
+        Ok(None)
+    }
+
+    /// Pure extended-precision intrinsics that do not need the external ABI.
+    pub(super) fn fp80_intrinsic(&mut self, call: OperationId, name: &str) -> Result<Option<ValueId>> {
+        if !matches!(name, "llvm.fabs.f80" | "llvm.copysign.f80" | "llvm.sqrt.f80") {
+            return Ok(None);
+        }
+        let arguments = matchers::call_arguments(self.cx, call);
+        let count = if name == "llvm.copysign.f80" { 2 } else { 1 };
+        let view = matchers::call_view(self.cx, call).ok_or("a call without its record")?;
+        let Type::Llvm(text) = view.function_type else { return Err("a call without its function type".into()) };
+        let LlvmType::Function { result, variadic, .. } = LlvmType::from_mir_text(text) else {
+            return Err("a call without its function type".into());
+        };
+        if *result != LlvmType::X86Fp80
+            || arguments.len() != count
+            || arguments.iter().any(|&a| matchers::value_type(self.cx, a) != LlvmType::X86Fp80)
+            || variadic
+        {
+            return Err(format!("Invalid extended-precision intrinsic {name}"));
+        }
+        if name == "llvm.sqrt.f80" {
+            return Ok(Some(self.fp80_pseudo(call, X87_SQRT80, &arguments)?));
+        }
+        let block = self.parent(call);
+        let mask = self.bits128(u128::MAX ^ (1 << 79))?;
+        let magnitude = self.vector_binary(block, ANDPSrr, arguments[0], mask)?;
+        if name == "llvm.fabs.f80" {
+            return Ok(Some(magnitude));
+        }
+        let sign_bit = self.bits128(1 << 79)?;
+        let sign = self.vector_binary(block, ANDPSrr, arguments[1], sign_bit)?;
+        Ok(Some(self.vector_binary(block, ORPSrr, magnitude, sign)?))
+    }
+
+    /// A load of extended precision.
+    pub(super) fn select_fp80_load(
+        &mut self,
+        load: OperationId,
+        found: &super::address::AddressMatch,
+    ) -> Result<(ValueId, ValueId)> {
+        let block = self.parent(load);
+        let state = self.state_input(load);
+        let builder = MachineBuilder::new(X87_LOAD80, block).state(Input::Later(state));
+        let builder = self.with_address(builder, "mem", found, false)?;
+        let builder = self.with_scratch(builder, false);
+        let built = self.build(builder)?;
+        let (new_state, value) = (built.state().expect("a load's state"), built.result("dst"));
+        let result = self.cx.operation(load).results().iter().copied().find(|&r| self.cx.value(r).ty != Type::State).expect("a loaded value");
+        self.map_state(load, Selected::Value(new_state));
+        self.map_value(result, value);
+        Ok((new_state, value))
+    }
+
+    /// A store of extended precision.
+    pub(super) fn select_fp80_store(
+        &mut self,
+        store: OperationId,
+        stored: ValueId,
+        found: &super::address::AddressMatch,
+    ) -> Result<Selected> {
+        let block = self.parent(store);
+        let state = self.state_input(store);
+        let builder = MachineBuilder::new(X87_STORE80, block)
+            .state(Input::Later(state))
+            .reg("src1", self.input_of(stored));
+        let builder = self.with_address(builder, "mem", found, false)?;
+        let builder = self.with_scratch(builder, false);
+        let built = self.build(builder)?;
+        Ok(Selected::Value(built.state().expect("a store's state")))
+    }
+}

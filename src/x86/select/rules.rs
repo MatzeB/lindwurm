@@ -42,6 +42,26 @@ impl Selector<'_> {
     }
 
     fn select_value_operation(&mut self, operation: OperationId, op: GenericOp) -> Result<Selected> {
+        if matches!(
+            op,
+            GenericOp::Fadd
+                | GenericOp::Fsub
+                | GenericOp::Fmul
+                | GenericOp::Fdiv
+                | GenericOp::Fneg
+                | GenericOp::Fcmp
+                | GenericOp::Fpext
+                | GenericOp::Fptrunc
+                | GenericOp::Sitofp
+                | GenericOp::Uitofp
+                | GenericOp::Fptosi
+                | GenericOp::Fptoui
+                | GenericOp::Freeze
+                | GenericOp::Select
+        ) && let Some(selected) = self.select_fp80_value(operation, op)?
+        {
+            return Ok(selected);
+        }
         if let Some(selected) = self.select_vector_value(operation)? {
             return Ok(selected);
         }

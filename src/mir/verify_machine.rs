@@ -334,6 +334,18 @@ impl MachineCheck<'_> {
                 _ => {}
             }
         }
+        // The register inputs an x87 expression program names (`f64:1`, `s32:2`).
+        for (field, value) in info.properties().iter().zip(&properties.machine) {
+            if let (true, PropValue::Template(program)) = (field.name == "program", value) {
+                for word in program.split_whitespace() {
+                    if let Some((_, number)) = word.split_once(':')
+                        && let Ok(number) = number.parse::<usize>()
+                    {
+                        described.insert(number);
+                    }
+                }
+            }
+        }
         // The register operands an inline assembly template refers to.
         for value in &properties.machine {
             if let PropValue::Asm(asm) = value {

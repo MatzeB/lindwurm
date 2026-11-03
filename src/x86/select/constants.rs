@@ -62,6 +62,9 @@ impl Selector<'_> {
             super::vectors::vector_bits(&llvm)?;
             return Ok(Selected::Value(self.bits128(0)?));
         }
+        if llvm == crate::mir::LlvmType::X86Fp80 {
+            return Ok(Selected::Value(self.bits128(0)?));
+        }
         let class = self.register_class_for(&ty)?;
         Ok(Selected::Value(self.undef_value(class)))
     }

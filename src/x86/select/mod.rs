@@ -47,6 +47,7 @@ mod fcmp;
 mod fma;
 mod funnel;
 mod floating;
+mod fp80;
 mod gather;
 mod inline_asm;
 mod intrinsics;
@@ -142,6 +143,8 @@ pub struct Selector<'a> {
     stack_accesses: HashMap<OperationId, Vec<dynamic_stack::StackAccess>>,
     /// Whether the function is variadic, and what its `va_start` fills the `va_list` with.
     pub variadic: bool,
+    /// The frame slot of the scratch memory of the x87 pseudos, made on first use.
+    fp80_scratch: Option<usize>,
     varargs: Option<varargs::VarArgs>,
     value_map: HashMap<ValueId, ValueId>,
     block_map: HashMap<BlockId, BlockId>,
@@ -311,6 +314,7 @@ impl<'a> Selector<'a> {
             stack_state_chains: HashMap::new(),
             stack_accesses: HashMap::new(),
             variadic: false,
+            fp80_scratch: None,
             varargs: None,
             value_map: HashMap::new(),
             block_map,
@@ -695,7 +699,7 @@ impl<'a> Selector<'a> {
             Type::Llvm(text) => match LlvmType::from_mir_text(text) {
                 LlvmType::Integer(bits) if bits <= 64 => Ok(CLS_GR64),
                 LlvmType::Pointer { .. } => Ok(CLS_GR64),
-                LlvmType::Float | LlvmType::Double => Ok(CLS_VR128),
+                LlvmType::Float | LlvmType::Double | LlvmType::X86Fp80 => Ok(CLS_VR128),
                 LlvmType::Vector { .. } => {
                     let bits = super::select::vectors::vector_bits(&LlvmType::from_mir_text(text))?;
                     Ok(if bits == 256 { CLS_VR256 } else { CLS_VR128 })

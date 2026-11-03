@@ -29,7 +29,7 @@ pub fn fcmp_condition(predicate: Predicate) -> Option<CondCode> {
     }))
 }
 
-fn swapped(predicate: Predicate) -> bool {
+pub(super) fn swapped(predicate: Predicate) -> bool {
     matches!(predicate, Predicate::Olt | Predicate::Ole | Predicate::Ugt | Predicate::Uge)
 }
 

@@ -92,7 +92,8 @@ impl Selector<'_> {
             return Err("an fconst without its value".into());
         };
         if ty == LlvmType::X86Fp80 {
-            return Err("x87 floating-point values are not selected yet".into());
+            let bits = super::fp80::x87_bits(&constant.text)?;
+            return Ok(Selected::Value(self.bits128(bits)?));
         }
         let digits = constant.text.trim().trim_start_matches('-');
         let zero = digits.strip_prefix("0x").is_some_and(|rest| {

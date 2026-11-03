@@ -302,6 +302,10 @@ impl Selector<'_> {
             }
             return Ok((state, value));
         }
+        if let Some(value) = self.fp80_intrinsic(call, &name)? {
+            self.map_value(result, value);
+            return Ok((self.builtin_state(call)?, Some(value)));
+        }
         if let Some(value) = self.vector_intrinsic(call, &name)? {
             self.map_value(result, value);
             let state = self.builtin_state(call)?;

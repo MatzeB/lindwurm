@@ -189,6 +189,8 @@ pub struct MachineBuilder {
     registers: Vec<(String, Input, bool)>,
     values: Vec<(String, PropValue)>,
     addresses: Vec<(String, Address)>,
+    /// The addresses whose operands come after the extra operands.
+    late_addresses: Vec<String>,
     frame_state: Option<Input>,
     probabilities: Option<Vec<u32>>,
     extra_operands: Vec<(Type, Input)>,
@@ -206,6 +208,7 @@ impl MachineBuilder {
             registers: Vec::new(),
             values: Vec::new(),
             addresses: Vec::new(),
+            late_addresses: Vec::new(),
             frame_state: None,
             probabilities: None,
             extra_operands: Vec::new(),
@@ -262,6 +265,13 @@ impl MachineBuilder {
     /// The address operand `name`.
     pub fn address(mut self, name: &str, address: Address) -> Self {
         self.addresses.push((name.into(), address));
+        self
+    }
+    /// An address whose operands follow the extra operands (the scratch memory of the x87
+    /// pseudo instructions).
+    pub fn late_address(mut self, name: &str, address: Address) -> Self {
+        self.addresses.push((name.into(), address));
+        self.late_addresses.push(name.into());
         self
     }
     /// An operand the description does not have, after the others (a call's argument in its
@@ -361,7 +371,7 @@ impl MachineBuilder {
     }
 
     fn make(self, context: &mut Context) -> Built {
-        let Self { opcode, block, placement, state, registers, values, addresses, frame_state, probabilities, extra_operands, extra_results } = self;
+        let Self { opcode, block, placement, state, registers, values, addresses, late_addresses, frame_state, probabilities, extra_operands, extra_results } = self;
         let info = opcode.info();
         let layout = info.properties();
         let mut pending = Vec::new();
@@ -396,9 +406,19 @@ impl MachineBuilder {
                 _ => {}
             }
         }
-        // ... then the base and index of each address.
+        // ... then the base and index of each address, those after the extra operands last.
+        let mut extra_operands = Some(extra_operands);
+        for late_phase in [false, true] {
+        if late_phase {
+            for (constraint, input) in extra_operands.take().expect("once") {
+                add_input(context, op, input, constraint, false, &mut pending, &mut empty);
+            }
+        }
         for spec in info.operands() {
             let OperandSpec::Address { name, kind, .. } = *spec else { continue };
+            if late_addresses.iter().any(|n| n == name) != late_phase {
+                continue;
+            }
             let (_, given) = addresses.iter().find(|(n, _)| n == name).expect("checked");
             let mut props = AddressProps::new(kind);
             props.address = given.constant.clone();
@@ -431,8 +451,6 @@ impl MachineBuilder {
             context.properties_mut::<OperationProperties>(op).expect("MIR properties").machine[position] =
                 PropValue::Mem(props);
         }
-        for (constraint, input) in extra_operands {
-            add_input(context, op, input, constraint, false, &mut pending, &mut empty);
         }
         // Results.
         let mut results: Vec<(String, ValueId)> = Vec::new();
