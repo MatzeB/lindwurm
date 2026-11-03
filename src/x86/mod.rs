@@ -11,6 +11,7 @@ pub mod integer_multiply;
 pub mod lower_generic;
 pub mod gen_tables;
 pub mod operands;
+pub mod passes;
 pub mod policy;
 pub mod registers;
 pub mod select;

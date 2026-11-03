@@ -10,7 +10,7 @@ use crate::llvm_print::ValuePrinter;
 use crate::{llvm_parse, llvm_passes, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
-pub const STAGES: [&str; 18] = [
+pub const STAGES: [&str; 20] = [
     "x86.strength_reduction.x86_strength_reduce",
     "isel.llvm2mir.llvm2mir",
     "x86.isel.call_rewrites.x86_rewrite_libcalls",
@@ -29,10 +29,12 @@ pub const STAGES: [&str; 18] = [
     "x86.isel.abi_phases.materialize_x86_abi",
     "isel.legalize.legalize_scalar_operations",
     "x86.isel.x86_select_instructions",
+    "x86.combine.x86_combine",
+    "x86.passes.x86_split_critical_edges",
 ];
 /// Stages of the pipeline that are not ported yet: LLVM input stops in front of the first one
 /// unless a stop is named, and MIR input cannot run them.
-const UNPORTED: [&str; 0] = [];
+const UNPORTED: [&str; 1] = ["x86.combine.x86_combine"];
 
 /// The stage at which a run without a stop ends: the first one not ported.
 fn default_end() -> usize {
@@ -475,6 +477,10 @@ fn run_stage(stage: usize, module: &mut mir::Module, function: usize) -> Result<
                 &functions[function],
                 policy.tail_calls,
             );
+        }
+        "x86.passes.x86_split_critical_edges" => {
+            let mir::Module { context, functions, .. } = module;
+            crate::x86::passes::split_critical_edges(context, &functions[function]);
         }
         "x86.isel.vector_legalize.legalize_x86_vectors" => {
             crate::x86::vector_legalize::legalize_x86_vectors(module, function).map_err(DriverError)?;
