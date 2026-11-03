@@ -219,7 +219,7 @@ fn combine_high_byte_extension(cx: &mut Context, operation: OperationId) -> bool
 }
 
 /// The frame-setup state a stack address of `operation` reads: its last operand.
-fn frame_state_of(cx: &Context, operation: OperationId, constant: &Option<ConstantAddress>) -> Option<ValueId> {
+pub(crate) fn frame_state_of(cx: &Context, operation: OperationId, constant: &Option<ConstantAddress>) -> Option<ValueId> {
     constant.as_ref().filter(|c| c.relocation == Relocation::StackAddress)?;
     let last = *cx.operation(operation).operands().last()?;
     cx.operand(last).value

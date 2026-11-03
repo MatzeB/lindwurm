@@ -58,7 +58,7 @@ fn parse_arguments(
             }
             "--no-cmov-conversion" => selection_args.push(arg.clone()),
             "--stop-before" | "--stop-after" | "--start-before" | "--start-after"
-            | "--run-pass" | "--early-tail-duplication" => {
+            | "--run-pass" | "--early-tail-duplication" | "--scheduler" => {
                 selection_args.push(arg.clone());
                 if inline.is_none() {
                     selection_args.push(iter.next().ok_or(format!("{name} requires a value"))?);
@@ -104,6 +104,9 @@ fn parse_arguments(
     options.selection.policy = header_policy;
     if explicit_policy.cmov_conversion.is_some() {
         options.selection.policy.cmov_conversion = explicit_policy.cmov_conversion;
+    }
+    if explicit_policy.pressure_scheduler.is_some() {
+        options.selection.policy.pressure_scheduler = explicit_policy.pressure_scheduler;
     }
     if explicit_policy.early_tail_duplication.is_some() {
         options.selection.policy.early_tail_duplication = explicit_policy.early_tail_duplication;

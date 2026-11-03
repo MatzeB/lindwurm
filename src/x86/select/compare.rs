@@ -92,7 +92,7 @@ const SHIFT_FLAG_WIDTHS: &[(&str, u32)] = &[
     ("SAR64ri", 64),
 ];
 
-const ZERO_SIGN: [CondCode; 4] =
+pub(crate) const ZERO_SIGN: [CondCode; 4] =
     [CondCode::EQUAL, CondCode::NOT_EQUAL, CondCode::SIGN, CondCode::NOT_SIGN];
 /// The conditions that read SF, whose bit a narrower `test` moves.
 pub(super) const SIGN_CONDITIONS: [CondCode; 6] = [

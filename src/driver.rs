@@ -10,7 +10,7 @@ use crate::llvm_print::ValuePrinter;
 use crate::{llvm_parse, llvm_passes, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
-pub const STAGES: [&str; 23] = [
+pub const STAGES: [&str; 24] = [
     "x86.strength_reduction.x86_strength_reduce",
     "isel.llvm2mir.llvm2mir",
     "x86.isel.call_rewrites.x86_rewrite_libcalls",
@@ -34,6 +34,7 @@ pub const STAGES: [&str; 23] = [
     "x86.passes.x86_duplicate_return_blocks",
     "x86.passes.x86_place_operations",
     "x86.cmov_conversion.x86_convert_cmovs",
+    "x86.passes.x86_schedule",
 ];
 /// Stages of the pipeline that are not ported yet: LLVM input stops in front of the first one
 /// unless a stop is named, and MIR input cannot run them.
@@ -156,6 +157,14 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                     .map(|p| resolve_stage(p).map(str::to_string))
                     .collect::<Result<Vec<_>>>()?;
                 selection.run_pass = Some(passes);
+            }
+            "--scheduler" => {
+                let text = value(&mut iter)?;
+                selection.policy.pressure_scheduler = Some(match text.as_str() {
+                    "pressure" => true,
+                    "current" => false,
+                    _ => return fail(format!("{name}: expected 'current' or 'pressure'")),
+                });
             }
             "--no-cmov-conversion" => selection.policy.cmov_conversion = Some(false),
             "--early-tail-duplication" => {
@@ -524,6 +533,13 @@ fn run_stage(
                 .map_err(DriverError)?;
             overrides.apply(&mut policy);
             crate::x86::cmov_conversion::x86_convert_cmovs(context, &functions[function], policy.cmov_conversion);
+        }
+        "x86.passes.x86_schedule" => {
+            let mut policy = crate::x86::policy::X86Policy::from_attributes(module.functions[function].attributes.as_deref())
+                .map_err(DriverError)?;
+            overrides.apply(&mut policy);
+            let mir::Module { context, functions, .. } = module;
+            crate::x86::schedule::x86_schedule(context, &mut functions[function], &policy, overrides.pressure_scheduler.unwrap_or(true)).map_err(DriverError)?;
         }
         "x86.passes.x86_split_critical_edges" => {
             let mir::Module { context, functions, .. } = module;

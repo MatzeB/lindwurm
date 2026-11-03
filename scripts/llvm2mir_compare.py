@@ -10,6 +10,7 @@ Run `cargo build --bin cg_test` first.
 """
 
 import argparse
+import shlex
 import collections
 import os
 import re
@@ -57,6 +58,11 @@ def main() -> None:
         help="compare function by function; Rust reports functions a stage cannot handle "
         "(LLPARSE_KEEP_GOING) and the rest are compared",
     )
+    parser.add_argument(
+        "--extra-args",
+        default="",
+        help="options for both Python's and Rust's cg_test, such as `--scheduler=current`",
+    )
     parser.add_argument("files", nargs="*", help="`.ll` paths relative to the Python repo")
     args = parser.parse_args()
     repo = args.python_repo
@@ -68,8 +74,10 @@ def main() -> None:
         return "" if stage == "isel.llvm2mir.llvm2mir" else "-" + stage.rsplit(".", 1)[-1]
 
     from_leaf = "-from-" + args.from_stage.rsplit(".", 1)[-1] if args.from_stage else ""
-    oracle = args.workdir / ("oracle" + suffix + from_leaf)
-    rust = args.workdir / ("rust" + suffix + ("-from-" + args.from_stage.rsplit(".", 1)[-1] if args.from_stage else ""))
+    extra = shlex.split(args.extra_args)
+    tag = "+" + re.sub(r"\W+", "", args.extra_args) if extra else ""
+    oracle = args.workdir / ("oracle" + suffix + from_leaf + tag)
+    rust = args.workdir / ("rust" + suffix + ("-from-" + args.from_stage.rsplit(".", 1)[-1] if args.from_stage else "") + tag)
     source_dir = args.workdir / ("oracle" + suffix_of(args.from_stage)) if args.from_stage else None
     oracle.mkdir(parents=True, exist_ok=True)
     rust.mkdir(parents=True, exist_ok=True)
@@ -87,9 +95,9 @@ def main() -> None:
             if not given.exists() or not given.read_text():
                 target.write_text("")
                 return
-            command = [repo / ".venv/bin/python", "cg_test.py", f"--run-pass={args.stop_after}", str(given)]
+            command = [repo / ".venv/bin/python", "cg_test.py", f"--run-pass={args.stop_after}", *extra, str(given)]
         else:
-            command = [repo / ".venv/bin/python", "cg_test.py", f"--stop-after={args.stop_after}", path]
+            command = [repo / ".venv/bin/python", "cg_test.py", f"--stop-after={args.stop_after}", *extra, path]
         result = subprocess.run(command, cwd=repo, capture_output=True, text=True, timeout=300)
         target.write_text(result.stdout if result.returncode == 0 else "")
 
@@ -112,9 +120,9 @@ def main() -> None:
         want = (oracle / key(path)).read_text()
         if not want:
             return path, "skipped", "Python fails"
-        command = [BIN, f"--stop-after={args.stop_after}", path]
+        command = [BIN, f"--stop-after={args.stop_after}", *extra, path]
         if source_dir is not None:
-            command = [BIN, f"--run-pass={args.stop_after}", str(source_dir / key(path))]
+            command = [BIN, f"--run-pass={args.stop_after}", *extra, str(source_dir / key(path))]
         env = dict(os.environ, LLPARSE_KEEP_GOING="1")
         result = subprocess.run(command, cwd=repo, capture_output=True, text=True, timeout=300, env=env)
         (rust / key(path)).write_text(result.stdout)
@@ -149,9 +157,9 @@ def main() -> None:
         if source_dir is not None:
             if not (source_dir / key(path)).read_text():
                 return path, "skipped", "Python fails"
-            command = [BIN, f"--run-pass={args.stop_after}", str(source_dir / key(path))]
+            command = [BIN, f"--run-pass={args.stop_after}", *extra, str(source_dir / key(path))]
         else:
-            command = [BIN, f"--stop-after={args.stop_after}", path]
+            command = [BIN, f"--stop-after={args.stop_after}", *extra, path]
         result = subprocess.run(command, cwd=repo, capture_output=True, text=True, timeout=300)
         (rust / key(path)).write_text(result.stdout)
         if result.returncode != 0:

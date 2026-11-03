@@ -6,7 +6,7 @@ use crate::ir::{Context, OpId, OperationName, Trait};
 use crate::x86::instructions::{Opcode, traits};
 
 /// The trait of a machine instruction for a trait bit of its table entry.
-const TRAITS: [(u16, fn() -> Trait); 9] = [
+const TRAITS: [(u16, fn() -> Trait); 10] = [
     (traits::TERMINATOR, || Trait::Terminator),
     (traits::HAS_SIDE_EFFECTS, || Trait::Custom("HAS_SIDEEFFECTS".into())),
     (traits::MAY_LOAD, || Trait::Custom("MAY_LOAD".into())),
@@ -16,6 +16,7 @@ const TRAITS: [(u16, fn() -> Trait); 9] = [
     (traits::REMATERIALIZABLE, || Trait::Rematerializable),
     (traits::AS_CHEAP_AS_MOVE, || Trait::AsCheapAsMove),
     (traits::LOCK_PREFIX, || Trait::Custom("LOCK_PREFIX".into())),
+    (traits::NO_CODE, || Trait::NoCode),
 ];
 
 /// The opcode of a machine instruction in `context`, registered on first use. Registering all

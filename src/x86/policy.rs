@@ -51,6 +51,22 @@ pub struct X86Policy {
     /// Before register allocation, copy joins that return, of at most this many instructions
     /// with the terminator, into their predecessors (0: none).
     pub early_tail_duplication: usize,
+    /// The `"frame-pointer"` attribute; `decide_frame_pointer` turns it into what the function
+    /// at hand keeps.
+    pub frame_pointer_attribute: FramePointerKind,
+}
+
+/// The `"frame-pointer"` attribute, as LLVM's TargetOptions reads it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FramePointerKind {
+    None,
+    /// No frame record, but RBP stays the caller's.
+    Reserved,
+    /// A frame record in functions that call out; RBP reserved everywhere.
+    NonLeaf,
+    /// A frame record in functions that call out; RBP reserved only there.
+    NonLeafNoReserve,
+    All,
 }
 
 /// Command-line choices that replace the defaults of a function's policy (Python's
@@ -59,6 +75,8 @@ pub struct X86Policy {
 pub struct PolicyOverrides {
     pub cmov_conversion: Option<bool>,
     pub early_tail_duplication: Option<usize>,
+    /// `--scheduler`: whether the pressure scheduler follows the normal one (the default).
+    pub pressure_scheduler: Option<bool>,
 }
 
 impl PolicyOverrides {
@@ -131,6 +149,7 @@ impl X86Policy {
         let mut tail_calls = true;
         let mut optsize = false;
         let mut jump_tables = true;
+        let mut frame_pointer = FramePointerKind::None;
         for (name, value) in attribute_list(attributes.unwrap_or("")) {
             match (name.as_str(), value) {
                 ("target-cpu", Some(value)) => target_cpu = value,
@@ -141,6 +160,16 @@ impl X86Policy {
                     optsize = true;
                 }
                 ("optsize", None) => optsize = true,
+                ("frame-pointer", Some(value)) => {
+                    frame_pointer = match value.as_str() {
+                        "none" => FramePointerKind::None,
+                        "reserved" => FramePointerKind::Reserved,
+                        "non-leaf" => FramePointerKind::NonLeaf,
+                        "non-leaf-no-reserve" => FramePointerKind::NonLeafNoReserve,
+                        "all" => FramePointerKind::All,
+                        other => return Err(format!("unsupported \"frame-pointer\"=\"{other}\"")),
+                    }
+                }
                 ("no-jump-tables", Some(value)) => jump_tables = value == "false",
                 ("disable-tail-calls", Some(value)) => tail_calls = value != "true",
                 _ => {}
@@ -171,6 +200,7 @@ impl X86Policy {
             rtlib_use_got: false,
             cmov_conversion: true,
             early_tail_duplication: 3,
+            frame_pointer_attribute: frame_pointer,
         })
     }
 }
@@ -235,5 +265,52 @@ impl X86Policy {
             policy.rtlib_use_got = flag(b"RtLibUseGOT");
         }
         Ok(policy)
+    }
+}
+
+impl X86Policy {
+    /// What the function keeps of the frame pointer (Python `decide_frame_pointer`): a dynamic
+    /// stack keeps a frame record, since the stack pointer moves in the body and only RBP stays
+    /// put, and so does a function that reads its frame address, which is RBP. NON_LEAF keeps
+    /// one in a function that calls out and reserves RBP everywhere; NON_LEAF_NO_RESERVE
+    /// reserves it only where it keeps the record. Tail calls do not count as calls.
+    pub fn decide_frame_pointer(
+        &self,
+        context: &crate::mir::Context,
+        function: &crate::mir::MIFunction,
+    ) -> FramePointerKind {
+        use crate::mir::FunctionProperty;
+        let kind = self.frame_pointer_attribute;
+        if function.properties.contains(&FunctionProperty::DynamicStack)
+            || function.properties.contains(&FunctionProperty::FrameAddressTaken)
+        {
+            return FramePointerKind::All;
+        }
+        if matches!(kind, FramePointerKind::NonLeaf | FramePointerKind::NonLeafNoReserve) {
+            let calls = function.blocks(context).iter().any(|&b| {
+                context.block(b).operations().iter().any(|&o| {
+                    crate::x86::extension::opcode_of(context, o)
+                        .is_some_and(|opcode| opcode.info().has_trait(crate::x86::instructions::traits::IS_CALL))
+                })
+            });
+            return if calls {
+                FramePointerKind::All
+            } else if kind == FramePointerKind::NonLeaf {
+                FramePointerKind::Reserved
+            } else {
+                FramePointerKind::None
+            };
+        }
+        kind
+    }
+
+    /// Whether RBP must keep the caller's value or the frame record and so stays out of
+    /// allocation.
+    pub fn reserve_frame_pointer(
+        &self,
+        context: &crate::mir::Context,
+        function: &crate::mir::MIFunction,
+    ) -> bool {
+        self.decide_frame_pointer(context, function) != FramePointerKind::None
     }
 }

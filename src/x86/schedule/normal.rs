@@ -1,0 +1,1144 @@
+//! Instruction scheduling within blocks (Python `scheduler/schedule.py`): libfirm's normal
+//! scheduler with an extra rule for loop-carried block arguments, then repair of the lifetimes of
+//! unspillable registers such as EFLAGS, by moving, recomputing or copying their producers.
+//!
+//! `schedule_function` requires placed MIR and leaves every block in an order that respects its
+//! operands, with the terminator last and unscheduled operations first.
+
+use super::flags::{prepare_rematerialization, recompute_flags};
+use crate::graph::dfs::postorder;
+use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
+use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
+use crate::mir::{Context, MIFunction, OperationProperties, Type, add_mi_operand};
+use crate::x86::extension::{opcode_of, property};
+use crate::x86::instructions::traits;
+use crate::x86::operands::PropValue;
+use crate::x86::registers::{Register, RegisterUnits};
+use std::collections::{HashMap, HashSet};
+
+pub type Failure = String;
+
+/// A set of registers, as the scheduler's `registers` arguments.
+#[derive(Clone, Debug, Default)]
+pub struct Registers {
+    pub list: Vec<Register>,
+    pub units: RegisterUnits,
+}
+
+impl Registers {
+    pub fn new(list: &[Register]) -> Self {
+        let mut units = RegisterUnits::EMPTY;
+        for register in list {
+            units.insert(&register.units());
+        }
+        Self { list: list.to_vec(), units }
+    }
+    pub fn is_empty(&self) -> bool {
+        self.list.is_empty()
+    }
+    pub fn union(&self, other: &Self) -> Self {
+        let mut list = self.list.clone();
+        for &register in &other.list {
+            if !list.contains(&register) {
+                list.push(register);
+            }
+        }
+        Self::new(&list)
+    }
+    /// The registers that share a unit with `units`.
+    fn overlapping(&self, units: &RegisterUnits) -> Vec<Register> {
+        self.list.iter().copied().filter(|r| r.units().intersects(units)).collect()
+    }
+}
+
+pub fn describe(cx: &Context, operation: OperationId) -> String {
+    format!("{}", cx.op_name(cx.operation(operation).name).name)
+}
+
+fn block_label(cx: &Context, block: BlockId) -> String {
+    cx.block(block).label.clone()
+}
+
+pub fn value_of(cx: &Context, operand: OperandId) -> ValueId {
+    cx.operand(operand).value.expect("a resolved operand")
+}
+
+pub fn operand_values(cx: &Context, operation: OperationId) -> Vec<ValueId> {
+    cx.operation(operation).operands().iter().map(|&o| value_of(cx, o)).collect()
+}
+
+pub fn position(cx: &Context, block: BlockId, operation: OperationId) -> usize {
+    cx.block(block).operations().iter().position(|&o| o == operation).expect("an operation of the block")
+}
+
+/// The terminator of `block`, which need not be in last place yet.
+pub fn terminator(cx: &Context, block: BlockId) -> OperationId {
+    cx.block(block)
+        .operations()
+        .iter()
+        .rev()
+        .copied()
+        .find(|&o| cx.has_trait(o, &Trait::Terminator))
+        .unwrap_or_else(|| panic!("{}: block with edges has no terminator", block_label(cx, block)))
+}
+
+pub fn use_operation(cx: &Context, use_: OperandId) -> OperationId {
+    match cx.operand(use_).owner {
+        OperandOwner::Edge(edge) => terminator(cx, cx.edge(edge).source),
+        OperandOwner::Operation(operation) => operation,
+    }
+}
+
+pub fn owner_of(cx: &Context, value: ValueId) -> Option<OperationId> {
+    match cx.value(value).owner {
+        ValueProducer::Operation(operation) => Some(operation),
+        ValueProducer::Block(_) => None,
+    }
+}
+
+pub fn block_of(cx: &Context, operation: OperationId) -> BlockId {
+    cx.operation(operation).block.expect("an operation in a block")
+}
+
+fn is_terminator(cx: &Context, operation: OperationId) -> bool {
+    cx.has_trait(operation, &Trait::Terminator)
+}
+
+pub fn is_state(cx: &Context, value: ValueId) -> bool {
+    matches!(cx.value(value).ty, Type::State | Type::AntiDependency)
+}
+
+/// The register units an operation overwrites: its fixed-register results and its clobbers.
+pub fn clobbered_register_units(cx: &Context, operation: OperationId) -> RegisterUnits {
+    let mut result = RegisterUnits::EMPTY;
+    for &value in cx.operation(operation).results() {
+        if let Type::Register(fixed) = &cx.value(value).ty {
+            result.insert(&fixed.register.units());
+        }
+    }
+    if let Some(PropValue::Clobbers(units)) = property(cx, operation, "clobbers") {
+        result.insert(units);
+    }
+    result
+}
+
+fn defined_unspillable_registers(cx: &Context, operation: OperationId, registers: &Registers) -> Vec<Register> {
+    let mut units = RegisterUnits::EMPTY;
+    for &value in cx.operation(operation).results() {
+        if let Type::Register(fixed) = &cx.value(value).ty {
+            units.insert(&fixed.register.units());
+        }
+    }
+    registers.overlapping(&units)
+}
+
+fn clobbered_unspillable_registers(cx: &Context, operation: OperationId, registers: &Registers) -> Vec<Register> {
+    registers.overlapping(&clobbered_register_units(cx, operation))
+}
+
+pub fn is_unspillable_type(ty: &Type, registers: &Registers) -> bool {
+    matches!(ty, Type::Register(fixed) if fixed.register.units().intersects(&registers.units))
+}
+
+pub fn is_unspillable_result(cx: &Context, value: ValueId, registers: &Registers) -> bool {
+    is_unspillable_type(&cx.value(value).ty, registers)
+}
+
+fn intersects(a: &[Register], b: &[Register]) -> bool {
+    a.iter().any(|r| b.contains(r))
+}
+
+/// Positions of the selected same-block result uses.
+fn use_positions(
+    cx: &Context,
+    block: BlockId,
+    operation: OperationId,
+    positions: &HashMap<OperationId, usize>,
+    registers: &Registers,
+    unspillable: Option<bool>,
+) -> Vec<usize> {
+    let mut result = Vec::new();
+    for &value in cx.operation(operation).results() {
+        let is_unspillable = is_unspillable_result(cx, value, registers);
+        if unspillable.is_some_and(|wanted| wanted != is_unspillable) {
+            continue;
+        }
+        for &use_ in cx.value(value).uses() {
+            let user = use_operation(cx, use_);
+            if cx.operation(user).block == Some(block) {
+                result.push(positions[&user]);
+            }
+        }
+    }
+    result
+}
+
+fn position_map(operations: &[OperationId]) -> HashMap<OperationId, usize> {
+    operations.iter().enumerate().map(|(i, &o)| (o, i)).collect()
+}
+
+/// Move an operation rightward, preserving all non-target result uses.
+fn move_before(cx: &Context, operations: &mut Vec<OperationId>, index: usize, before_index: usize) -> bool {
+    let operation = operations[index];
+    if is_terminator(cx, operation) {
+        return false;
+    }
+    operations.remove(index);
+    let at = (before_index - 1).min(operations.len());
+    operations.insert(at, operation);
+    true
+}
+
+/// Move an operation rightward when no dependency or terminator blocks it.
+fn move_after(
+    cx: &Context,
+    block: BlockId,
+    operations: &mut Vec<OperationId>,
+    index: usize,
+    after_index: usize,
+    positions: &HashMap<OperationId, usize>,
+    registers: &Registers,
+) -> bool {
+    let operation = operations[index];
+    if is_terminator(cx, operation) || is_terminator(cx, operations[after_index]) {
+        return false;
+    }
+    let users = use_positions(cx, block, operation, positions, registers, None);
+    if users.iter().any(|&p| p <= after_index) {
+        return false;
+    }
+    operations.remove(index);
+    // `after_index` shifts left by one when removing an earlier operation, so inserting at the
+    // old index places the operation immediately after it.
+    let at = after_index.min(operations.len());
+    operations.insert(at, operation);
+    true
+}
+
+/// Move an operation leftward when all of its inputs remain available.
+fn move_earlier(
+    cx: &Context,
+    operations: &mut Vec<OperationId>,
+    index: usize,
+    before_index: usize,
+    positions: &HashMap<OperationId, usize>,
+) -> bool {
+    let operation = operations[index];
+    if is_terminator(cx, operation) {
+        return false;
+    }
+    for value in operand_values(cx, operation) {
+        let Some(definition) = owner_of(cx, value) else { continue };
+        if cx.operation(definition).block == cx.operation(operation).block && positions[&definition] >= before_index {
+            return false;
+        }
+    }
+    operations.remove(index);
+    operations.insert(before_index, operation);
+    true
+}
+
+/// Move clobbers out of unspillable-register live ranges. Physical definitions such as EFLAGS
+/// also impose an anti-dependency: a later write must not happen until every use of the previous
+/// value is complete.
+pub fn fix_unspillable_register_ranges(cx: &mut Context, block: BlockId, registers: &Registers) {
+    if registers.is_empty() {
+        return;
+    }
+    let mut operations = cx.block(block).operations().to_vec();
+    let mut seen_orders: HashSet<Vec<OperationId>> = HashSet::new();
+    loop {
+        if !seen_orders.insert(operations.clone()) {
+            break;
+        }
+        let mut moved = false;
+        let positions = position_map(&operations);
+        for index in 0..operations.len() {
+            let operation = operations[index];
+            let fixed = defined_unspillable_registers(cx, operation, registers);
+            if fixed.is_empty() {
+                continue;
+            }
+            let users = use_positions(cx, block, operation, &positions, registers, Some(true));
+            if users.is_empty() {
+                continue;
+            }
+            let first_use = *users.iter().min().expect("a use");
+            let last_use = *users.iter().max().expect("a use");
+            let Some(clobber_index) = (index + 1..last_use)
+                .find(|&between| intersects(&clobbered_unspillable_registers(cx, operations[between], registers), &fixed))
+            else {
+                continue;
+            };
+            // Prefer placing the defining operation immediately before its first use. This also
+            // works when that use is the terminator.
+            if clobber_index < first_use {
+                let others = use_positions(cx, block, operation, &positions, registers, Some(false));
+                if !others.iter().any(|&p| p < first_use) {
+                    moved = move_before(cx, &mut operations, index, first_use);
+                    if moved {
+                        break;
+                    }
+                }
+            }
+            // If another result needs the definition to stay where it is, postpone the clobber
+            // until the whole flag lifetime is over.
+            moved = move_after(cx, block, &mut operations, clobber_index, last_use, &positions, registers);
+            if moved {
+                break;
+            }
+            // Two live flag values can also be serialized by consuming the older one before the
+            // newer definition, provided that use does not itself depend on anything in between.
+            let mut sorted = users.clone();
+            sorted.sort_unstable();
+            if let Some(use_index) = sorted.into_iter().find(|&p| p > clobber_index) {
+                moved = move_earlier(cx, &mut operations, use_index, clobber_index, &positions);
+                if moved {
+                    break;
+                }
+            }
+        }
+        if !moved {
+            break;
+        }
+    }
+    if operations != cx.block(block).operations() {
+        cx.reorder_operations(block, operations);
+    }
+}
+
+pub fn check_unspillable_register_ranges(cx: &Context, block: BlockId, registers: &Registers) -> Result<(), Failure> {
+    let operations = cx.block(block).operations();
+    let positions = position_map(operations);
+    for (index, &operation) in operations.iter().enumerate() {
+        let fixed = defined_unspillable_registers(cx, operation, registers);
+        if fixed.is_empty() {
+            continue;
+        }
+        for use_index in use_positions(cx, block, operation, &positions, registers, Some(true)) {
+            for between in index + 1..use_index {
+                let clobbered = clobbered_unspillable_registers(cx, operations[between], registers);
+                if intersects(&clobbered, &fixed) {
+                    return Err(format!(
+                        "{}: {} clobbers a register between {} and {}",
+                        block_label(cx, block),
+                        describe(cx, operations[between]),
+                        describe(cx, operation),
+                        describe(cx, operations[use_index]),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whether the computation behind `result` can be repeated for flags: no flag inputs, no state,
+/// only scalar properties.
+pub fn is_clonable_definition(cx: &Context, result: ValueId, registers: &Registers) -> bool {
+    let Some(operation) = owner_of(cx, result) else { return false };
+    if is_terminator(cx, operation)
+        || cx.has_trait(operation, &Trait::Keep)
+        || cx.has_trait(operation, &Trait::Clobbers)
+    {
+        return false;
+    }
+    let Some(properties) = cx.operation(operation).properties::<OperationProperties>() else { return false };
+    if opcode_of(cx, operation).is_none() {
+        return false;
+    }
+    if properties
+        .machine
+        .iter()
+        .any(|v| matches!(v, PropValue::Mem(_) | PropValue::Address(_) | PropValue::Asm(_)))
+    {
+        return false;
+    }
+    for value in operand_values(cx, operation) {
+        if cx.value(value).ty == Type::State || is_unspillable_result(cx, value, registers) {
+            return false;
+        }
+    }
+    cx.operation(operation).results().iter().all(|&output| {
+        cx.value(output).ty != Type::State && (output == result || !is_unspillable_result(cx, output, registers))
+    })
+}
+
+/// A copy of `operation`, reading the same values, placed before `before`.
+fn clone_before(cx: &mut Context, operation: OperationId, before: OperationId) -> OperationId {
+    let block = block_of(cx, before);
+    let name = cx.operation(operation).name;
+    let mut properties = cx.operation(operation).properties::<OperationProperties>().expect("properties").clone();
+    let constraints = std::mem::take(&mut properties.operand_constraints);
+    let values = operand_values(cx, operation);
+    let clone = cx.add_operation(block, name, properties);
+    for (value, constraint) in values.into_iter().zip(constraints) {
+        add_mi_operand(cx, clone, Some(value), constraint);
+    }
+    for result in cx.operation(operation).results().to_vec() {
+        let ty = cx.value(result).ty.clone();
+        cx.add_result(clone, ty);
+    }
+    let index = position(cx, block, before);
+    cx.move_operation(clone, block, index);
+    clone
+}
+
+type Dominates<'a> = &'a DominatorTree<BlockId>;
+
+fn dominance(cx: &Context, function: &MIFunction) -> DominatorTree<BlockId> {
+    compute_dominator_tree(
+        function.entry(cx).expect("an entry block"),
+        |b| cx.predecessors(b),
+        |b| cx.successors(b),
+    )
+}
+
+fn dominates(tree: Dominates, definition: BlockId, destination: BlockId) -> bool {
+    definition == destination
+        || (tree.is_reachable(definition) && tree.is_reachable(destination) && tree.dominates(definition, destination))
+}
+
+fn inputs_available(cx: &Context, operation: OperationId, block: BlockId, index: usize, tree: Dominates) -> bool {
+    for value in operand_values(cx, operation) {
+        if let Some(definition) = owner_of(cx, value)
+            && cx.operation(definition).block == Some(block)
+        {
+            if position(cx, block, definition) >= index {
+                return false;
+            }
+            continue;
+        }
+        let Some(home) = cx.value_block(value) else { return false };
+        if !dominates(tree, home, block) {
+            return false;
+        }
+    }
+    true
+}
+
+/// The values the repair replaced, in the order they were first replaced: the old producer or
+/// its copy, with the result that stands for it.
+#[derive(Default)]
+pub struct Cleanup(Vec<(OperationId, ValueId)>);
+
+impl Cleanup {
+    fn set(&mut self, operation: OperationId, value: ValueId) {
+        match self.0.iter_mut().find(|(o, _)| *o == operation) {
+            Some(entry) => entry.1 = value,
+            None => self.0.push((operation, value)),
+        }
+    }
+}
+
+/// Move the producer of `result`, if its position allows, to after the clobber `after`.
+fn try_move(cx: &mut Context, block: BlockId, after: Option<OperationId>, result: ValueId, registers: &Registers) -> bool {
+    let Some(operation) = owner_of(cx, result) else { return false };
+    let Some(after) = after else { return false };
+    if cx.operation(operation).block != Some(block) {
+        return false;
+    }
+    // Moving a carry-consuming producer across a flag write is unsafe.
+    if is_terminator(cx, operation)
+        || operand_values(cx, operation).into_iter().any(|v| is_unspillable_result(cx, v, registers))
+    {
+        return false;
+    }
+    let mut operations = cx.block(block).operations().to_vec();
+    let positions = position_map(&operations);
+    let (index, after_index) = (positions[&operation], positions[&after]);
+    if index >= after_index {
+        return false;
+    }
+    if move_after(cx, block, &mut operations, index, after_index, &positions, registers) {
+        cx.reorder_operations(block, operations);
+        return true;
+    }
+    false
+}
+
+fn restore_flags(
+    cx: &mut Context,
+    uses: &[OperandId],
+    block: BlockId,
+    after: Option<OperationId>,
+    registers: &Registers,
+    tree: Dominates,
+    cleanup: &mut Cleanup,
+) -> Result<(), Failure> {
+    let mut result = value_of(cx, uses[0]);
+    let producer = owner_of(cx, result).expect("a produced flag value");
+    let boundary = after.map_or("block entry".to_string(), |a| describe(cx, a));
+    let fail = |cx: &Context, reason: &str, result: ValueId| -> Failure {
+        format!(
+            "{}: cannot restore {} for {} after {}: {}",
+            block_label(cx, block),
+            describe(cx, owner_of(cx, result).unwrap_or(producer)),
+            describe(cx, use_operation(cx, uses[0])),
+            boundary,
+            reason
+        )
+    };
+    if after.is_some_and(|a| is_terminator(cx, a)) {
+        return Err(fail(cx, "clobber at terminator", result));
+    }
+    if try_move(cx, block, after, result, registers) {
+        return Ok(());
+    }
+    {
+        let index = after.map_or(0, |a| position(cx, block, a) + 1);
+        let original = owner_of(cx, result).expect("a producer");
+        let unspillable: Vec<ValueId> = cx
+            .operation(original)
+            .results()
+            .iter()
+            .copied()
+            .filter(|&o| is_unspillable_result(cx, o, registers))
+            .collect();
+        // Repairing multiple physical flag families together needs a different contract. For
+        // now a replacement may only define the requested one.
+        if unspillable.len() == 1 {
+            let anchor = cx.block(block).operations()[index];
+            if let Some(cheaper) = recompute_flags(cx, original, anchor) {
+                let required = cx.value(result).ty.clone();
+                let Type::Register(required) = required else { panic!("a fixed-register flag value") };
+                let replacement = cx.operation(cheaper).results()[0];
+                let ok = matches!(&cx.value(replacement).ty, Type::Register(r)
+                    if r.register.units().intersects(&required.register.units()))
+                    && is_clonable_definition(cx, replacement, registers)
+                    && inputs_available(cx, cheaper, block, index, tree);
+                if ok {
+                    for &use_ in uses {
+                        cx.set_operand(use_, Some(replacement));
+                    }
+                    cleanup.set(original, result);
+                    cleanup.set(cheaper, replacement);
+                    return Ok(());
+                }
+                // A result-based TEST may be unavailable where repeating the original operands
+                // would work. Discard the proposal and try the normal preparation/cloning path.
+                cx.invalidate_operation(cheaper);
+            }
+        }
+    }
+    if !is_clonable_definition(cx, result, registers) {
+        let Type::Register(required) = cx.value(result).ty.clone() else { panic!("a fixed-register flag value") };
+        let Some(replacement) = prepare_rematerialization(cx, result) else {
+            return Err(fail(cx, "clobber requires an unsupported rematerialization", result));
+        };
+        result = replacement;
+        let right_family = matches!(&cx.value(result).ty, Type::Register(r)
+            if r.register.units().intersects(&required.register.units()));
+        if !right_family {
+            return Err(fail(cx, "rematerialization hook returned the wrong register family", result));
+        }
+        if uses.iter().any(|&u| value_of(cx, u) != result) {
+            return Err(fail(cx, "rematerialization hook did not redirect existing uses", result));
+        }
+        if !is_clonable_definition(cx, result, registers) {
+            return Err(fail(cx, "rematerialization hook returned a nonrepeatable producer", result));
+        }
+        if try_move(cx, block, after, result, registers) {
+            return Ok(());
+        }
+    }
+    let index = after.map_or(0, |a| position(cx, block, a) + 1);
+    let producer = owner_of(cx, result).expect("a producer");
+    if !inputs_available(cx, producer, block, index, tree) {
+        return Err(fail(cx, "producer operands do not dominate the restoration point", result));
+    }
+    let anchor = cx.block(block).operations()[index];
+    let clone = clone_before(cx, producer, anchor);
+    let clone_result = cx.operation(clone).results()[cx.value(result).number];
+    cleanup.set(producer, result);
+    cleanup.set(clone, clone_result);
+    for &use_ in uses {
+        cx.set_operand(use_, Some(clone_result));
+    }
+    Ok(())
+}
+
+pub type Deferred = Vec<(BlockId, Vec<OperandId>)>;
+
+/// Repair a suffix once, restoring flags at each conflicting boundary. Insertions happen behind
+/// the reverse cursor and have no flag inputs. A target normalization may replace an earlier
+/// producer, so recover the predecessor from the current operation's identity after every
+/// mutation.
+///
+/// Uses that reach the block's start with a producer in the block's only predecessor go to
+/// `deferred`, where given, instead of being restored: `restore_or_keep_across_edges` decides
+/// about them once every block's own lifetimes are repaired.
+fn repair_unspillable_registers(
+    cx: &mut Context,
+    block: BlockId,
+    registers: &Registers,
+    tree: Dominates,
+    cleanup: &mut Cleanup,
+    mut deferred: Option<&mut Deferred>,
+) -> Result<(), Failure> {
+    for &register in &registers.list {
+        let units = register.units();
+        let mut pending: Vec<OperandId> = Vec::new();
+        let mut index = cx.block(block).operations().len() as isize - 1;
+        while index >= 0 {
+            let operation = cx.block(block).operations()[index as usize];
+            if !pending.is_empty() {
+                let value = value_of(cx, pending[0]);
+                let owner = owner_of(cx, value).expect("a produced flag value");
+                if owner == operation {
+                    pending.clear();
+                } else if clobbered_register_units(cx, operation).intersects(&units) {
+                    restore_flags(cx, &pending, block, Some(operation), registers, tree, cleanup)?;
+                    pending.clear();
+                }
+            }
+            let inputs: Vec<OperandId> = cx
+                .operation(operation)
+                .operands()
+                .iter()
+                .copied()
+                .filter(|&o| {
+                    matches!(&cx.value(value_of(cx, o)).ty, Type::Register(r) if r.register.units().intersects(&units))
+                })
+                .collect();
+            if !inputs.is_empty() {
+                let value = value_of(cx, inputs[0]);
+                if owner_of(cx, value).is_none() {
+                    return Err(format!("{}: block argument uses an unspillable register", block_label(cx, block)));
+                }
+                if inputs.iter().any(|&o| value_of(cx, o) != value) {
+                    return Err(format!(
+                        "{}: requires different values of {}",
+                        describe(cx, operation),
+                        register.name()
+                    ));
+                }
+                if !pending.is_empty() && value_of(cx, pending[0]) != value {
+                    restore_flags(cx, &pending, block, Some(operation), registers, tree, cleanup)?;
+                    pending.clear();
+                }
+                pending.extend(inputs);
+            }
+            index = position(cx, block, operation) as isize - 1;
+        }
+        if !pending.is_empty() {
+            let value = value_of(cx, pending[0]);
+            match deferred.as_deref_mut() {
+                Some(deferred) if from_only_predecessor(cx, value, block) => deferred.push((block, pending)),
+                _ => restore_flags(cx, &pending, block, None, registers, tree, cleanup)?,
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whether `value` is defined in the source of `block`'s only edge, which is another block.
+fn from_only_predecessor(cx: &Context, value: ValueId, block: BlockId) -> bool {
+    let Some(owner) = owner_of(cx, value) else { return false };
+    if cx.block(block).incoming().len() != 1 {
+        return false;
+    }
+    let source = cx.edge(cx.block(block).incoming()[0]).source;
+    source != block && cx.operation(owner).block == Some(source)
+}
+
+/// Whether the unspillable `value` may stay live into `block`: defined in the source of the
+/// block's only edge, with nothing after it there and nothing in `block` before its last use
+/// there that writes or clobbers the register.
+fn survives_edge(cx: &Context, value: ValueId, block: BlockId, registers: &Registers) -> bool {
+    if !from_only_predecessor(cx, value, block) {
+        return false;
+    }
+    let producer = owner_of(cx, value).expect("a producer");
+    let Type::Register(fixed) = &cx.value(value).ty else { return false };
+    let units = fixed.register.units();
+    let source = block_of(cx, producer);
+    let source_ops = cx.block(source).operations();
+    let after = &source_ops[position(cx, source, producer) + 1..];
+    let operations = cx.block(block).operations();
+    let uses: Vec<usize> = operations
+        .iter()
+        .enumerate()
+        .filter(|(_, o)| operand_values(cx, **o).contains(&value))
+        .map(|(i, _)| i)
+        .collect();
+    if uses.is_empty() || cx.value(value).uses().iter().any(|&u| !matches!(cx.operand(u).owner, OperandOwner::Operation(_))) {
+        return false;
+    }
+    let before = &operations[..*uses.iter().max().expect("a use")];
+    !after.iter().chain(before).any(|&o| writes_units(cx, o, &units, registers))
+}
+
+fn writes_units(cx: &Context, operation: OperationId, units: &RegisterUnits, registers: &Registers) -> bool {
+    if clobbered_register_units(cx, operation).intersects(units) {
+        return true;
+    }
+    cx.operation(operation).results().iter().any(|&r| {
+        is_unspillable_result(cx, r, registers)
+            && matches!(&cx.value(r).ty, Type::Register(f) if f.register.units().intersects(units))
+    })
+}
+
+/// Keep each deferred group reading flags from the predecessor where they survive the edge, and
+/// restore them at the block's start where not.
+fn restore_or_keep_across_edges(
+    cx: &mut Context,
+    deferred: &Deferred,
+    registers: &Registers,
+    tree: Dominates,
+    cleanup: &mut Cleanup,
+) -> Result<(), Failure> {
+    for (block, pending) in deferred {
+        let value = value_of(cx, pending[0]);
+        if !survives_edge(cx, value, *block, registers) {
+            restore_flags(cx, pending, *block, None, registers, tree, cleanup)?;
+        }
+    }
+    Ok(())
+}
+
+fn cleanup_rematerializations(cx: &mut Context, cleanup: &mut Cleanup, registers: &Registers) {
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for (_, result) in cleanup.0.clone() {
+            let operation = owner_of(cx, result).expect("a producer");
+            if !cleanup.0.iter().any(|(o, _)| *o == operation) {
+                continue;
+            }
+            if cx.operation(operation).results().iter().all(|&r| cx.value(r).uses().is_empty())
+                && is_clonable_definition(cx, result, registers)
+            {
+                cleanup.0.retain(|(o, _)| *o != operation);
+                cx.invalidate_operation(operation);
+                changed = true;
+            }
+        }
+    }
+}
+
+/// Reject cross-block unspillable-register lifetimes, but for those that survive a single edge
+/// where `across_edges` allows them.
+fn check_cross_block_unspillable_register_use(
+    cx: &Context,
+    block: BlockId,
+    registers: &Registers,
+    across_edges: bool,
+) -> Result<(), Failure> {
+    for (number, &argument) in cx.block(block).arguments().iter().enumerate() {
+        if is_unspillable_result(cx, argument, registers) {
+            return Err(format!(
+                "{}: block argument {number} uses an unspillable register",
+                block_label(cx, block)
+            ));
+        }
+    }
+    for &operation in cx.block(block).operations() {
+        for &result in cx.operation(operation).results() {
+            if !is_unspillable_result(cx, result, registers) {
+                continue;
+            }
+            for &use_ in cx.value(result).uses() {
+                let user = use_operation(cx, use_);
+                let use_block = block_of(cx, user);
+                if use_block != block && !(across_edges && survives_edge(cx, result, use_block, registers)) {
+                    return Err(format!(
+                        "{}: {} defines an unspillable register, but it is used by {} in {}",
+                        block_label(cx, block),
+                        describe(cx, operation),
+                        describe(cx, user),
+                        block_label(cx, use_block),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Fail unless no write of an unspillable register falls into a live range of one of its values,
+/// and no value lives into another block but as `across_edges` allows.
+pub fn check_unspillable_register_lifetimes(
+    cx: &Context,
+    function: &MIFunction,
+    registers: &Registers,
+    across_edges: bool,
+) -> Result<(), Failure> {
+    for &block in function.blocks(cx) {
+        check_cross_block_unspillable_register_use(cx, block, registers, across_edges)?;
+        check_unspillable_register_ranges(cx, block, registers)?;
+    }
+    Ok(())
+}
+
+/// Whether `value` occupies an allocatable register while it lives.
+fn holds_register(cx: &Context, value: ValueId, registers: &Registers) -> bool {
+    !is_state(cx, value) && !is_unspillable_result(cx, value, registers)
+}
+
+/// What `operation` reads. The terminator also reads what its block passes along its edges.
+fn operand_values_with_edges(cx: &Context, operation: OperationId) -> Vec<ValueId> {
+    let mut values = operand_values(cx, operation);
+    if is_terminator(cx, operation) {
+        for &edge in cx.block(block_of(cx, operation)).outgoing() {
+            for &operand in cx.edge(edge).operands() {
+                if let Some(value) = cx.operand(operand).value {
+                    values.push(value);
+                }
+            }
+        }
+    }
+    values
+}
+
+/// The operations of the same block whose results `operation` reads.
+fn local_definitions(cx: &Context, operation: OperationId) -> Vec<OperationId> {
+    let mut result: Vec<OperationId> = Vec::new();
+    for value in operand_values_with_edges(cx, operation) {
+        if let Some(owner) = owner_of(cx, value)
+            && cx.operation(owner).block == cx.operation(operation).block
+            && owner != operation
+            && !result.contains(&owner)
+        {
+            result.push(owner);
+        }
+    }
+    result
+}
+
+/// The registers `operation` needs to be computed with its local operands, by Sethi-Ullman:
+/// evaluating the operands in descending order of their needs, the i-th one is computed while i
+/// earlier results wait. Operands from other blocks are already there and count one each.
+fn register_need(
+    cx: &Context,
+    operation: OperationId,
+    definitions: &[OperationId],
+    need: &HashMap<OperationId, i32>,
+    registers: &Registers,
+) -> i32 {
+    let mut costs: Vec<i32> = Vec::new();
+    let mut seen: Vec<ValueId> = Vec::new();
+    for value in operand_values(cx, operation) {
+        if !holds_register(cx, value, registers) || seen.contains(&value) {
+            continue;
+        }
+        seen.push(value);
+        match owner_of(cx, value) {
+            Some(owner) if definitions.contains(&owner) => costs.push(need[&owner]),
+            _ => costs.push(1),
+        }
+    }
+    costs.sort_unstable_by(|a, b| b.cmp(a));
+    let result = costs.iter().enumerate().map(|(i, &c)| c + i as i32).max().unwrap_or(0);
+    let results = cx.operation(operation).results().iter().filter(|&&r| holds_register(cx, r, registers)).count() as i32;
+    result.max(results.min(1))
+}
+
+/// Whether `operation` has to come after `definition` already.
+fn depends_on(operation: OperationId, definition: OperationId, before: &HashMap<OperationId, Vec<OperationId>>) -> bool {
+    let mut seen: HashSet<OperationId> = HashSet::new();
+    let mut stack = vec![operation];
+    while let Some(current) = stack.pop() {
+        if current == definition {
+            return true;
+        }
+        if !seen.insert(current) {
+            continue;
+        }
+        stack.extend(before[&current].iter().copied());
+    }
+    false
+}
+
+/// Read the old value of a block argument before computing its next one.
+///
+/// A block passes the new value of argument `a` along an edge back to the block of `a`, typically
+/// the next value of a loop counter. If the new value is computed while operations of this block
+/// still read `a`, both are live at once, need two registers, and the edge needs a copy. So the
+/// readers go first, unless one of them depends on the new value (LLVM's CopyConstrain).
+///
+/// Critical edge splitting leaves the operands of a split edge on the edge out of its new block,
+/// so the edges of a successor that only this block reaches count as well.
+fn add_loop_carried_order(cx: &Context, block: BlockId, before: &mut HashMap<OperationId, Vec<OperationId>>) {
+    let mut edges = cx.block(block).outgoing().to_vec();
+    for &edge in cx.block(block).outgoing() {
+        let dest = cx.edge(edge).dest;
+        if cx.block(dest).incoming().len() == 1 && dest != block {
+            edges.extend(cx.block(dest).outgoing().iter().copied());
+        }
+    }
+    for edge in edges {
+        let dest = cx.edge(edge).dest;
+        for (number, &edge_operand) in cx.edge(edge).operands().iter().enumerate() {
+            let value = value_of(cx, edge_operand);
+            let Some(definition) = owner_of(cx, value) else { continue };
+            if cx.operation(definition).block != Some(block) {
+                continue;
+            }
+            let argument = cx.block(dest).arguments()[number];
+            for &use_ in cx.value(argument).uses() {
+                let OperandOwner::Operation(reader) = cx.operand(use_).owner else { continue };
+                if cx.operation(reader).block != Some(block)
+                    || reader == definition
+                    || is_terminator(cx, reader)
+                    || before[&definition].contains(&reader)
+                    || depends_on(reader, definition, before)
+                {
+                    continue;
+                }
+                before.get_mut(&definition).expect("an operation").insert(0, reader);
+            }
+        }
+    }
+
+    // A loop update can reach its header through intermediate joins instead of a direct
+    // backedge. Follow only edge transfers, not computations: they preserve the affinity between
+    // the update and the original argument.
+    for &definition in cx.block(block).operations() {
+        let arguments: HashSet<ValueId> = operand_values(cx, definition)
+            .into_iter()
+            .filter(|&v| matches!(cx.value(v).owner, ValueProducer::Block(b) if b == block))
+            .collect();
+        if arguments.is_empty() {
+            continue;
+        }
+        let mut work: Vec<ValueId> = cx.operation(definition).results().to_vec();
+        let mut seen: HashSet<ValueId> = work.iter().copied().collect();
+        while !work.is_empty() && seen.len() <= 64 {
+            let value = work.pop().expect("work");
+            for &use_ in cx.value(value).uses() {
+                let OperandOwner::Edge(edge) = cx.operand(use_).owner else { continue };
+                let argument = cx.block(cx.edge(edge).dest).arguments()[cx.operand(use_).number];
+                if arguments.contains(&argument) {
+                    for &read in cx.value(argument).uses() {
+                        let OperandOwner::Operation(reader) = cx.operand(read).owner else { continue };
+                        if cx.operation(reader).block != Some(block)
+                            || reader == definition
+                            || is_terminator(cx, reader)
+                            || before[&definition].contains(&reader)
+                            || depends_on(reader, definition, before)
+                        {
+                            continue;
+                        }
+                        before.get_mut(&definition).expect("an operation").insert(0, reader);
+                    }
+                }
+                if !seen.contains(&argument) {
+                    work.push(argument);
+                    seen.insert(argument);
+                }
+            }
+        }
+    }
+}
+
+/// The operation of `block` whose unspillable result `operation` reads.
+fn flag_input(cx: &Context, operation: OperationId, block: BlockId, registers: &Registers) -> Option<OperationId> {
+    for value in operand_values(cx, operation) {
+        if let Some(owner) = owner_of(cx, value)
+            && cx.operation(owner).block == Some(block)
+            && is_unspillable_result(cx, value, registers)
+        {
+            return Some(owner);
+        }
+    }
+    None
+}
+
+/// Keep a chain of flags together where a link reads them and defines them again, as x86's `adc`
+/// does: such a link cannot be repeated, so nothing that clobbers the flags may come between the
+/// links. The walk puts a flag producer right before its reader when it reaches the producer
+/// through that reader, but a reader of another result of a link, such as a limb of a sum that a
+/// later chain adds to, reaches it first and starts the chain early. Such a reader waits for the
+/// whole chain instead, and first, so that the walk reaches the chain from its end.
+fn add_flag_chain_order(
+    cx: &Context,
+    block: BlockId,
+    before: &mut HashMap<OperationId, Vec<OperationId>>,
+    registers: &Registers,
+) {
+    let mut readers: HashMap<OperationId, Vec<OperationId>> = HashMap::new();
+    let mut carrying: Vec<OperationId> = Vec::new();
+    for &operation in cx.block(block).operations() {
+        let Some(producer) = flag_input(cx, operation, block, registers) else { continue };
+        readers.entry(producer).or_default().push(operation);
+        if cx.operation(operation).results().iter().any(|&r| is_unspillable_result(cx, r, registers)) {
+            carrying.push(operation);
+        }
+    }
+    let mut chained: HashSet<OperationId> = HashSet::new();
+    for link in carrying {
+        if chained.contains(&link) {
+            continue;
+        }
+        let mut head = link;
+        while let Some(producer) = flag_input(cx, head, block, registers) {
+            head = producer;
+        }
+        let mut members: Vec<OperationId> = Vec::new();
+        let mut work = vec![head];
+        while let Some(member) = work.pop() {
+            if chained.insert(member) {
+                members.push(member);
+                if let Some(rs) = readers.get(&member) {
+                    work.extend(rs.iter().copied());
+                }
+            }
+        }
+        let ends: Vec<OperationId> = members.iter().copied().filter(|m| !readers.contains_key(m)).collect();
+        for &member in &members {
+            for &result in cx.operation(member).results() {
+                // Readers of the flags are the chain; those of every other result, such as the
+                // state of a link that reads memory, wait for its end.
+                if is_unspillable_result(cx, result, registers) {
+                    continue;
+                }
+                for &use_ in cx.value(result).uses() {
+                    let OperandOwner::Operation(reader) = cx.operand(use_).owner else { continue };
+                    if cx.operation(reader).block != Some(block) || members.contains(&reader) || is_terminator(cx, reader) {
+                        continue;
+                    }
+                    for &end in &ends {
+                        if !before[&reader].contains(&end) && !depends_on(end, reader, before) {
+                            before.get_mut(&reader).expect("an operation").insert(0, end);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn feeds_unspillable(cx: &Context, definition: OperationId, user: OperationId, registers: &Registers) -> bool {
+    operand_values(cx, user).into_iter().any(|value| {
+        owner_of(cx, value) == Some(definition) && !holds_register(cx, value, registers) && !is_state(cx, value)
+    })
+}
+
+/// Order the operations of `block` the way libfirm's "normal" scheduler (beschednormal.c) does.
+fn schedule_dependencies(cx: &mut Context, block: BlockId, registers: &Registers) {
+    let operations = cx.block(block).operations().to_vec();
+    if operations.is_empty() {
+        return;
+    }
+    if cx.block(block).outgoing().iter().any(|&e| !cx.edge(e).operands().is_empty()) {
+        terminator(cx, block); // which reads the edge operands; fails without one
+    }
+    let index = position_map(&operations);
+    let definitions: HashMap<OperationId, Vec<OperationId>> =
+        operations.iter().map(|&o| (o, local_definitions(cx, o))).collect();
+
+    let mut need: HashMap<OperationId, i32> = HashMap::new();
+    for operation in postorder(operations.iter().copied(), |o| definitions[&o].clone()) {
+        let value = register_need(cx, operation, &definitions[&operation], &need, registers);
+        need.insert(operation, value);
+    }
+
+    let mut before: HashMap<OperationId, Vec<OperationId>> = HashMap::new();
+    for &operation in &operations {
+        let local = &definitions[&operation];
+        let mut tie_order: HashMap<OperationId, usize> = local.iter().map(|&d| (d, index[&d])).collect();
+        let is_call = opcode_of(cx, operation).is_some_and(|opcode| opcode.info().has_trait(traits::IS_CALL));
+        if is_call {
+            let count = cx.operation(operation).operands().len();
+            tie_order = local.iter().map(|&d| (d, count + index[&d])).collect();
+            let constraints = cx
+                .operation(operation)
+                .properties::<OperationProperties>()
+                .map(|p| p.operand_constraints.clone())
+                .unwrap_or_default();
+            for (number, (&operand, constraint)) in cx.operation(operation).operands().iter().zip(&constraints).enumerate() {
+                let definition = owner_of(cx, value_of(cx, operand));
+                if matches!(constraint, Some(Type::Register(_)))
+                    && let Some(definition) = definition
+                    && local.contains(&definition)
+                {
+                    let entry = tie_order.get_mut(&definition).expect("a local definition");
+                    *entry = (*entry).min(number);
+                }
+            }
+        }
+        // The most demanding operand first, and a flag producer right in front of its reader, so
+        // that nothing clobbers the flags in between.
+        let mut sorted = local.clone();
+        sorted.sort_by_key(|&definition| {
+            (feeds_unspillable(cx, definition, operation, registers), -need[&definition], tie_order[&definition])
+        });
+        before.insert(operation, sorted);
+    }
+    add_loop_carried_order(cx, block, &mut before);
+    if !registers.is_empty() {
+        add_flag_chain_order(cx, block, &mut before, registers);
+    }
+
+    let used: HashSet<OperationId> = before.values().flatten().copied().collect();
+    let mut roots: Vec<OperationId> = operations.iter().copied().filter(|o| !used.contains(o)).collect();
+    // The terminator last; results that leave the block after what has none.
+    roots.sort_by_key(|&o| {
+        (
+            is_terminator(cx, o),
+            cx.operation(o).results().iter().any(|&r| holds_register(cx, r, registers)),
+            index[&o],
+        )
+    });
+    let mut schedule = postorder(roots.iter().chain(&operations).copied(), |o| before[&o].clone());
+    // Store unscheduled operations at the front of the instruction list. Stable sorting
+    // preserves their dependencies.
+    schedule.sort_by_key(|&o| !cx.has_trait(o, &Trait::Unscheduled));
+    fix_terminator(cx, &mut schedule);
+    cx.reorder_operations(block, schedule);
+}
+
+fn fix_terminator(cx: &Context, operations: &mut Vec<OperationId>) {
+    assert!(!operations.is_empty());
+    if is_terminator(cx, *operations.last().expect("an operation")) {
+        return;
+    }
+    // Live-through values may have no local dependency on the terminator. Move it last without
+    // disturbing the topological order of other operations.
+    if let Some(index) = operations.iter().position(|&o| is_terminator(cx, o)) {
+        let terminator = operations.remove(index);
+        operations.push(terminator);
+    }
+}
+
+/// Schedule every block of `function`. `across_edges` lets an unspillable value stay live into
+/// the block whose only predecessor defines it, where nothing writes the register between the
+/// definition and the last read; elsewhere the repair restores it at the block's start.
+/// `single_registers` are registers the allocator does not assign, such as the stack pointer,
+/// whose values may pass between blocks but must not be live at the same time.
+pub fn schedule_function(
+    cx: &mut Context,
+    function: &MIFunction,
+    unspillable: &Registers,
+    single: &Registers,
+    across_edges: bool,
+) -> Result<(), Failure> {
+    for block in function.blocks(cx).to_vec() {
+        schedule_dependencies(cx, block, unspillable);
+        fix_unspillable_register_ranges(cx, block, unspillable);
+        fix_unspillable_register_ranges(cx, block, single);
+        check_unspillable_register_ranges(cx, block, single)?;
+    }
+    if !unspillable.is_empty() && !function.blocks(cx).is_empty() {
+        let tree = dominance(cx, function);
+        let mut cleanup = Cleanup::default();
+        let mut deferred: Deferred = Vec::new();
+        for block in function.blocks(cx).to_vec() {
+            repair_unspillable_registers(
+                cx,
+                block,
+                unspillable,
+                &tree,
+                &mut cleanup,
+                if across_edges { Some(&mut deferred) } else { None },
+            )?;
+        }
+        if !deferred.is_empty() {
+            restore_or_keep_across_edges(cx, &deferred, unspillable, &tree, &mut cleanup)?;
+        }
+        cleanup_rematerializations(cx, &mut cleanup, unspillable);
+        check_unspillable_register_lifetimes(cx, function, unspillable, across_edges)?;
+    }
+    Ok(())
+}

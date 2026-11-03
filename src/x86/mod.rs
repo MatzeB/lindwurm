@@ -19,6 +19,7 @@ pub mod passes;
 pub mod placement;
 pub mod policy;
 pub mod registers;
+pub mod schedule;
 pub mod select;
 pub mod vector_actions;
 pub mod vector_legalize;

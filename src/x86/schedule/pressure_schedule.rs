@@ -1,0 +1,937 @@
+//! Local ordering by measured register demand and live-value area (Python
+//! `scheduler/pressure.py`), and the adjacency pass of the normal scheduler.
+//!
+//! Input is scheduled, unallocated SSA MIR with repaired unspillable lifetimes. A fresh
+//! dependency DAG per block, schedules explored from the bottom, and the input order retained
+//! unless a complete legal candidate improves the objective without increasing either bank's
+//! peak. No instruction, operand, edge or block membership changes.
+
+use super::adjacency::{adjacent, clustered_order, emits_instruction, requested_pairs};
+use super::normal::{Registers, clobbered_register_units, owner_of, value_of};
+use super::pressure::{PressureBank, compute_liveness, instruction_pressure, operand_tied_result};
+use crate::ir::{BlockId, OperationId, Trait, ValueId};
+use crate::mir::state::is_arbitrary;
+use crate::mir::{Context, MIFunction, OperationProperties, Type};
+use crate::x86::extension::property;
+use crate::x86::operands::PropValue;
+use crate::x86::registers::RegisterUnits;
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+pub type Policy<'a> = &'a dyn Fn(&Context, OperationId, OperationId) -> bool;
+/// The operand swaps the allocator may make: (index0, index1) for an operation.
+pub type CanCommute<'a> = &'a dyn Fn(&Context, OperationId) -> Vec<(usize, usize)>;
+
+pub struct Options {
+    pub beam_width: usize,
+    pub beam_max_operations: usize,
+    pub max_operations: usize,
+    pub ready_limit: usize,
+    pub max_evaluations: usize,
+    /// Orders tried per block by moving work in front of a call.
+    pub max_call_hoists: usize,
+}
+
+pub const DEFAULT_OPTIONS: Options = Options {
+    beam_width: 4,
+    beam_max_operations: 48,
+    max_operations: 512,
+    ready_limit: 32,
+    max_evaluations: 20_000,
+    max_call_hoists: 64,
+};
+
+/// A set of small integers (Python's int bit masks).
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Default)]
+pub struct Bits(Vec<u64>);
+
+impl Bits {
+    fn trim(mut self) -> Self {
+        while self.0.last() == Some(&0) {
+            self.0.pop();
+        }
+        self
+    }
+    pub fn single(index: usize) -> Self {
+        let mut bits = vec![0; index / 64 + 1];
+        bits[index / 64] = 1 << (index % 64);
+        Self(bits)
+    }
+    pub fn full(count: usize) -> Self {
+        let mut bits = vec![u64::MAX; count / 64];
+        if count % 64 != 0 {
+            bits.push((1u64 << (count % 64)) - 1);
+        }
+        Self(bits).trim()
+    }
+    pub fn set(&mut self, index: usize) {
+        if self.0.len() <= index / 64 {
+            self.0.resize(index / 64 + 1, 0);
+        }
+        self.0[index / 64] |= 1 << (index % 64);
+    }
+    pub fn get(&self, index: usize) -> bool {
+        self.0.get(index / 64).is_some_and(|limb| limb >> (index % 64) & 1 == 1)
+    }
+    pub fn is_zero(&self) -> bool {
+        self.0.is_empty()
+    }
+    pub fn count(&self) -> i64 {
+        self.0.iter().map(|l| l.count_ones() as i64).sum()
+    }
+    pub fn or(&self, other: &Self) -> Self {
+        let n = self.0.len().max(other.0.len());
+        Self((0..n).map(|i| self.0.get(i).unwrap_or(&0) | other.0.get(i).unwrap_or(&0)).collect()).trim()
+    }
+    pub fn and(&self, other: &Self) -> Self {
+        let n = self.0.len().min(other.0.len());
+        Self((0..n).map(|i| self.0[i] & other.0[i]).collect()).trim()
+    }
+    pub fn and_not(&self, other: &Self) -> Self {
+        Self(self.0.iter().enumerate().map(|(i, l)| l & !other.0.get(i).unwrap_or(&0)).collect()).trim()
+    }
+    pub fn intersects(&self, other: &Self) -> bool {
+        self.0.iter().zip(&other.0).any(|(a, b)| a & b != 0)
+    }
+    /// The members, ascending.
+    pub fn members(&self) -> Vec<usize> {
+        let mut result = Vec::new();
+        for (i, &limb) in self.0.iter().enumerate() {
+            let mut rest = limb;
+            while rest != 0 {
+                let bit = rest.trailing_zeros() as usize;
+                result.push(i * 64 + bit);
+                rest &= rest - 1;
+            }
+        }
+        result
+    }
+    fn without(&self, index: usize) -> Self {
+        let mut result = self.clone();
+        if index / 64 < result.0.len() {
+            result.0[index / 64] &= !(1 << (index % 64));
+        }
+        result.trim()
+    }
+}
+
+#[derive(Clone, Debug)]
+struct State {
+    remaining: Bits,
+    live: Bits,
+    reverse_order: Vec<usize>,
+    peaks: Vec<i64>,
+    excess_area: i64,
+    copies: i64,
+    /// Values live across some clobbering operation.
+    crossed: Bits,
+    live_area: i64,
+    unspillable_area: i64,
+    adjacency_misses: i64,
+    pending_first: i64,
+    /// Per carried value: the values that may take its old value's register before it is
+    /// defined, while the old value's last read is still to come above; empty once decided.
+    carried_watch: Vec<Bits>,
+    carried_copies: i64,
+}
+
+/// A value of the block that an edge passes back as the next value of an argument the block
+/// reads, the old value.
+struct Carried {
+    definition: usize,
+    old: Bits,
+    /// The bank's values, which compete for the old value's register.
+    bank: Bits,
+}
+
+type Key = [i64; 8];
+
+struct BlockProblem {
+    operations: Vec<OperationId>,
+    banks: Vec<PressureBank>,
+    values: Vec<ValueId>,
+    bank_values: Vec<Bits>,
+    unspillable_values: Vec<(usize, RegisterUnits)>,
+    uses: Vec<Bits>,
+    definitions: Vec<Bits>,
+    successors: Vec<Bits>,
+    clobbers: Vec<RegisterUnits>,
+    /// Per operation: each tied input's bit and the bits of the inputs it can be commuted with.
+    ties: Vec<Vec<(Bits, Bits)>>,
+    /// Per operation: the banks, as bits of their indices, whose registers it clobbers.
+    clobbered_banks: Vec<u32>,
+    adjacency_predecessors: HashMap<usize, usize>,
+    carried: Vec<Carried>,
+    footprints: RefCell<HashMap<(usize, Bits, usize), i64>>,
+}
+
+impl BlockProblem {
+    fn excess(&self, state: &State) -> i64 {
+        state
+            .peaks
+            .iter()
+            .zip(&self.banks)
+            .map(|(&peak, bank)| (peak - bank.registers.len() as i64).max(0))
+            .sum()
+    }
+
+    /// Rank partial schedules: peaks below capacity still predict the excess the rest of the
+    /// block may add.
+    fn key(&self, state: &State) -> Key {
+        [
+            self.excess(state),
+            state.carried_copies,
+            state.adjacency_misses,
+            state.excess_area,
+            state.peaks.iter().sum(),
+            state.live_area,
+            state.unspillable_area,
+            state.copies + state.crossed.count(),
+        ]
+    }
+
+    /// The part of the final key that predicts instructions: spills, copies on loop edges,
+    /// separated pairs, other copies and values saved around calls.
+    fn cost_key(&self, state: &State) -> [i64; 5] {
+        [
+            self.excess(state),
+            state.carried_copies,
+            state.adjacency_misses,
+            state.excess_area,
+            state.copies + state.crossed.count(),
+        ]
+    }
+
+    /// Rank complete schedules: a copy is an instruction, a lower peak within capacity is not.
+    fn final_key(&self, state: &State) -> [i64; 8] {
+        let cost = self.cost_key(state);
+        [cost[0], cost[1], cost[2], cost[3], cost[4], state.peaks.iter().sum(), state.live_area, state.unspillable_area]
+    }
+
+    fn step(&self, cx: &Context, state: &State, index: usize) -> Option<State> {
+        let through = state.live.and_not(&self.definitions[index]);
+        // Nothing can clobber an unspillable value required by the suffix. Reading a second,
+        // different value of that same physical register also conflicts.
+        for (bit, units) in &self.unspillable_values {
+            if through.get(*bit) && units.intersects(&self.clobbers[index]) {
+                return None;
+            }
+        }
+        let live = through.or(&self.uses[index]);
+        let mut unspillable_units = RegisterUnits::EMPTY;
+        let mut unspillable_count = 0;
+        for (bit, units) in &self.unspillable_values {
+            if live.get(*bit) {
+                if unspillable_units.intersects(units) {
+                    return None;
+                }
+                unspillable_units.insert(units);
+                unspillable_count += 1;
+            }
+        }
+        let crossing_reads = through.and(&self.uses[index]);
+        let mut pressure: Vec<i64> = Vec::new();
+        for (bank_index, (bank, mask)) in self.banks.iter().zip(&self.bank_values).enumerate() {
+            let cache_key = (index, crossing_reads.clone(), bank_index);
+            let cached = self.footprints.borrow().get(&cache_key).copied();
+            let footprint = match cached {
+                Some(footprint) => footprint,
+                None => {
+                    let crossing: Vec<ValueId> = crossing_reads.members().into_iter().map(|i| self.values[i]).collect();
+                    let footprint = instruction_pressure(cx, bank, self.operations[index], &crossing)
+                        - crossing_reads.and(mask).count();
+                    self.footprints.borrow_mut().insert(cache_key, footprint);
+                    footprint
+                }
+            };
+            pressure.push(through.and(mask).count() + footprint);
+        }
+        let weight = i64::from(!cx.has_trait(self.operations[index], &Trait::NoCode));
+        // A tied input that outlives its instruction is copied first, unless the allocator can
+        // commute in an input that dies here instead.
+        let mut copies = 0;
+        for (tied, partners) in &self.ties[index] {
+            if tied.intersects(&through) && partners.and_not(&through).is_zero() {
+                copies += 1;
+            }
+        }
+        // Every value of a bank a call clobbers that lives past it takes a callee-saved
+        // register, saved and restored, or a spill. Either is paid once, however many calls the
+        // value lives across.
+        let mut crossed = state.crossed.clone();
+        for bank_index in 0..self.banks.len() {
+            if self.clobbered_banks[index] >> bank_index & 1 == 1 {
+                crossed = crossed.or(&through.and(&self.bank_values[bank_index]));
+            }
+        }
+        let (watch, carried_copies) = self.carry(state, index, &through);
+        let (mut misses, mut pending) = (state.adjacency_misses, state.pending_first);
+        if weight != 0 {
+            if pending >= 0 && pending != index as i64 {
+                misses += 1;
+            }
+            pending = self.adjacency_predecessors.get(&index).map_or(-1, |&p| p as i64);
+        }
+        Some(State {
+            remaining: state.remaining.without(index),
+            live: live.clone(),
+            reverse_order: {
+                let mut order = state.reverse_order.clone();
+                order.push(index);
+                order
+            },
+            peaks: state.peaks.iter().zip(&pressure).map(|(&a, &b)| a.max(b)).collect(),
+            excess_area: state.excess_area
+                + weight
+                    * pressure
+                        .iter()
+                        .zip(&self.banks)
+                        .map(|(&count, bank)| (count - bank.registers.len() as i64).max(0))
+                        .sum::<i64>(),
+            copies: state.copies + copies,
+            crossed,
+            live_area: state.live_area + weight * self.bank_values.iter().map(|mask| live.and(mask).count()).sum::<i64>(),
+            unspillable_area: state.unspillable_area + weight * unspillable_count,
+            adjacency_misses: misses,
+            pending_first: pending,
+            carried_watch: watch,
+            carried_copies,
+        })
+    }
+
+    /// Follow each carried value upwards from its definition to the last read of its old value.
+    /// The edge needs a copy if the old value is still live where the new one is defined, or if
+    /// something defined in between lives across that definition: it can take the old value's
+    /// register, which the new value then cannot have.
+    fn carry(&self, state: &State, index: usize, through: &Bits) -> (Vec<Bits>, i64) {
+        if self.carried.is_empty() {
+            return (state.carried_watch.clone(), state.carried_copies);
+        }
+        let mut copies = state.carried_copies;
+        let mut watch = state.carried_watch.clone();
+        let (defined, used) = (&self.definitions[index], &self.uses[index]);
+        for (k, carried) in self.carried.iter().enumerate() {
+            let mut competitors = watch[k].clone();
+            if !competitors.is_zero() {
+                if defined.intersects(&competitors) {
+                    copies += 1;
+                    competitors = Bits::default();
+                } else if used.intersects(&carried.old) {
+                    competitors = Bits::default();
+                }
+            }
+            if index == carried.definition {
+                if through.intersects(&carried.old) {
+                    copies += 1;
+                } else if !used.intersects(&carried.old) {
+                    competitors = through.and_not(used).and(&carried.bank);
+                }
+            }
+            watch[k] = competitors;
+        }
+        (watch, copies)
+    }
+}
+
+struct Builder<'a> {
+    cx: &'a Context,
+    banks: &'a [PressureBank],
+    values: Vec<ValueId>,
+    value_bits: HashMap<ValueId, Option<usize>>,
+    bank_values: Vec<Bits>,
+    unspillable_values: Vec<(usize, RegisterUnits)>,
+    unspillable_units: RegisterUnits,
+}
+
+impl Builder<'_> {
+    fn value_bit(&mut self, value: ValueId) -> Option<usize> {
+        if let Some(&bit) = self.value_bits.get(&value) {
+            return bit;
+        }
+        let ty = &self.cx.value(value).ty;
+        let memberships: Vec<bool> = self.banks.iter().map(|b| b.domain(Some(ty)) != 0).collect();
+        let units = match ty {
+            Type::Register(fixed) => fixed.register.units().and(&self.unspillable_units),
+            _ => RegisterUnits::EMPTY,
+        };
+        if is_arbitrary(self.cx, value) || !(memberships.iter().any(|&m| m) || !units.is_empty()) {
+            self.value_bits.insert(value, None);
+            return None;
+        }
+        let bit = self.values.len();
+        self.value_bits.insert(value, Some(bit));
+        self.values.push(value);
+        for (i, member) in memberships.into_iter().enumerate() {
+            if member {
+                self.bank_values[i].set(bit);
+            }
+        }
+        if !units.is_empty() {
+            self.unspillable_values.push((bit, units));
+        }
+        Some(bit)
+    }
+
+    fn bits(&mut self, value: ValueId) -> Bits {
+        self.value_bit(value).map_or_else(Bits::default, Bits::single)
+    }
+}
+
+trait UnitsAnd {
+    fn and(&self, other: &RegisterUnits) -> RegisterUnits;
+}
+
+impl UnitsAnd for RegisterUnits {
+    fn and(&self, other: &RegisterUnits) -> RegisterUnits {
+        let mut result = *self;
+        for (a, b) in result.0.iter_mut().zip(&other.0) {
+            *a &= b;
+        }
+        result
+    }
+}
+
+fn ties_of(
+    cx: &Context,
+    builder: &mut Builder,
+    operation: OperationId,
+    can_commute: Option<CanCommute>,
+) -> Vec<(Bits, Bits)> {
+    let operands = cx.operation(operation).operands().to_vec();
+    let commutations = can_commute.map(|f| f(cx, operation)).unwrap_or_default();
+    let constraints = cx
+        .operation(operation)
+        .properties::<OperationProperties>()
+        .map(|p| p.operand_constraints.clone())
+        .unwrap_or_default();
+    let mut ties = Vec::new();
+    for (index, constraint) in constraints.iter().enumerate() {
+        if !matches!(constraint, Some(Type::Class(_))) || operand_tied_result(cx, operation, index).is_none() {
+            continue;
+        }
+        let tied = builder.bits(value_of(cx, operands[index]));
+        if tied.is_zero() {
+            continue;
+        }
+        let mut partners = Bits::default();
+        for &(first, second) in &commutations {
+            if first == index {
+                partners = partners.or(&builder.bits(value_of(cx, operands[second])));
+            } else if second == index {
+                partners = partners.or(&builder.bits(value_of(cx, operands[first])));
+            }
+        }
+        ties.push((tied.clone(), partners.and_not(&tied)));
+    }
+    ties
+}
+
+/// The values of the block that edges pass as the next value of an argument the block reads and
+/// does not pass on. As for the loop-carried order of the normal scheduler, the edges of a
+/// successor only this block reaches count too, and so do the edges into the block from
+/// elsewhere, for a loop header that computes a next value the rest of the loop carries to its
+/// back edge.
+fn carried_values(
+    cx: &Context,
+    block: BlockId,
+    positions: &HashMap<OperationId, usize>,
+    builder: &Builder,
+    live_out: &Bits,
+) -> Vec<Carried> {
+    let mut edges = cx.block(block).outgoing().to_vec();
+    for &edge in cx.block(block).outgoing() {
+        let dest = cx.edge(edge).dest;
+        if cx.block(dest).incoming().len() == 1 && dest != block {
+            edges.extend(cx.block(dest).outgoing().iter().copied());
+        }
+    }
+    for &edge in cx.block(block).incoming() {
+        if !edges.contains(&edge) {
+            edges.push(edge);
+        }
+    }
+    let bit_of = |v: ValueId| builder.value_bits.get(&v).copied().flatten();
+    let mut carried = Vec::new();
+    for edge in edges {
+        let dest = cx.edge(edge).dest;
+        for (number, &edge_operand) in cx.edge(edge).operands().iter().enumerate() {
+            let value = value_of(cx, edge_operand);
+            let Some(definition) = owner_of(cx, value) else { continue };
+            let Some(&position) = positions.get(&definition) else { continue };
+            let (Some(new), Some(old)) = (bit_of(value), bit_of(cx.block(dest).arguments()[number])) else { continue };
+            if live_out.get(old) {
+                continue;
+            }
+            let mut bank = Bits::default();
+            for mask in &builder.bank_values {
+                if mask.get(new) {
+                    bank = bank.or(mask);
+                }
+            }
+            carried.push(Carried { definition: position, old: Bits::single(old), bank });
+        }
+    }
+    carried
+}
+
+fn is_unspillable_value(cx: &Context, value: ValueId, units: &RegisterUnits) -> bool {
+    matches!(&cx.value(value).ty, Type::Register(f) if f.register.units().intersects(units))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_problem(
+    cx: &Context,
+    block: BlockId,
+    live_out: &[ValueId],
+    banks: &[PressureBank],
+    unspillable: &Registers,
+    policy: Option<Policy>,
+    can_commute: Option<CanCommute>,
+) -> (BlockProblem, State) {
+    let operations: Vec<OperationId> =
+        cx.block(block).operations().iter().copied().filter(|&o| !cx.has_trait(o, &Trait::Unscheduled)).collect();
+    let positions: HashMap<OperationId, usize> = operations.iter().enumerate().map(|(i, &o)| (o, i)).collect();
+    let mut builder = Builder {
+        cx,
+        banks,
+        values: Vec::new(),
+        value_bits: HashMap::new(),
+        bank_values: vec![Bits::default(); banks.len()],
+        unspillable_values: Vec::new(),
+        unspillable_units: unspillable.units,
+    };
+    let mut successors = vec![Bits::default(); operations.len()];
+    let mut uses = Vec::new();
+    let mut definitions = Vec::new();
+    let mut clobbers = Vec::new();
+    let mut ties = Vec::new();
+    let mut clobbered_banks = Vec::new();
+    for (i, &operation) in operations.iter().enumerate() {
+        let inputs: Vec<ValueId> =
+            cx.operation(operation).operands().iter().map(|&o| value_of(cx, o)).collect();
+        let mut dependencies = inputs.clone();
+        if cx.has_trait(operation, &Trait::Terminator) {
+            for &edge in cx.block(block).outgoing() {
+                for &operand in cx.edge(edge).operands() {
+                    dependencies.push(value_of(cx, operand));
+                }
+            }
+            // The terminator is last even when it has no data dependency on an operation whose
+            // result is live in another block.
+            for j in 0..operations.len() {
+                if j != i {
+                    successors[j].set(i);
+                }
+            }
+        }
+        for value in dependencies {
+            if let Some(owner) = owner_of(cx, value)
+                && let Some(&predecessor) = positions.get(&owner)
+                && predecessor != i
+            {
+                successors[predecessor].set(i);
+            }
+        }
+        let mut read_bits = Bits::default();
+        for &value in &inputs {
+            read_bits = read_bits.or(&builder.bits(value));
+        }
+        uses.push(read_bits);
+        let mut result_bits = Bits::default();
+        for &value in cx.operation(operation).results() {
+            result_bits = result_bits.or(&builder.bits(value));
+        }
+        definitions.push(result_bits);
+        clobbers.push(clobbered_register_units(cx, operation).and(&unspillable.units));
+        ties.push(ties_of(cx, &mut builder, operation, can_commute));
+        let mut banks_clobbered = 0u32;
+        if cx.has_trait(operation, &Trait::Clobbers) {
+            if let Some(PropValue::Clobbers(units)) = property(cx, operation, "clobbers") {
+                for (bank_index, bank) in banks.iter().enumerate() {
+                    if bank.mask(units) != 0 {
+                        banks_clobbered |= 1 << bank_index;
+                    }
+                }
+            }
+        }
+        clobbered_banks.push(banks_clobbered);
+    }
+    let mut live = Bits::default();
+    for &value in live_out {
+        // A value that only passes through costs the allocator nothing here when it gives up its
+        // register: its next read is beyond the block, so it is the first to go. Only
+        // unspillable ones stay in the model.
+        if builder.value_bits.contains_key(&value) || is_unspillable_value(cx, value, &unspillable.units) {
+            live = live.or(&builder.bits(value));
+        }
+    }
+    let carried = carried_values(cx, block, &positions, &builder, &live);
+    let mut problem = BlockProblem {
+        operations,
+        banks: banks.to_vec(),
+        values: builder.values,
+        bank_values: builder.bank_values,
+        unspillable_values: builder.unspillable_values,
+        uses,
+        definitions,
+        successors,
+        clobbers,
+        ties,
+        clobbered_banks,
+        adjacency_predecessors: HashMap::new(),
+        carried,
+        footprints: RefCell::new(HashMap::new()),
+    };
+    let initial = State {
+        remaining: Bits::full(problem.operations.len()),
+        live: live.clone(),
+        reverse_order: Vec::new(),
+        peaks: problem.bank_values.iter().map(|mask| live.and(mask).count()).collect(),
+        excess_area: 0,
+        copies: 0,
+        crossed: Bits::default(),
+        live_area: 0,
+        unspillable_area: 0,
+        adjacency_misses: 0,
+        pending_first: -1,
+        carried_watch: vec![Bits::default(); problem.carried.len()],
+        carried_copies: 0,
+    };
+    if let Some(policy) = policy {
+        let pairs = requested_pairs(cx, &problem.operations, policy);
+        problem.adjacency_predecessors = pairs.iter().map(|&(first, second)| (positions[&second], positions[&first])).collect();
+        let baseline = evaluate_order(cx, &problem, &initial, &problem.operations);
+        let fits = baseline
+            .as_ref()
+            .is_some_and(|b| b.peaks.iter().zip(banks).all(|(&peak, bank)| peak <= bank.registers.len() as i64));
+        for (first, second) in pairs {
+            if !fits || !adjacent(cx, &problem.operations, first, second) {
+                continue;
+            }
+            let (a, b) = (positions[&first], positions[&second]);
+            // Preserve accepted clusters within capacity. Overfull blocks keep a soft
+            // preference, allowing the search to split a pair to reduce spill demand. All hard
+            // edges follow the valid incumbent.
+            for (index, &operation) in problem.operations.clone().iter().enumerate() {
+                if !emits_instruction(cx, operation) {
+                    continue;
+                }
+                if index < a {
+                    problem.successors[index].set(a);
+                } else if index > b {
+                    problem.successors[b].set(index);
+                }
+            }
+        }
+    }
+    (problem, initial)
+}
+
+fn evaluate_order(cx: &Context, problem: &BlockProblem, initial: &State, operations: &[OperationId]) -> Option<State> {
+    let positions: HashMap<OperationId, usize> = problem.operations.iter().enumerate().map(|(i, &o)| (o, i)).collect();
+    let mut state = initial.clone();
+    for &operation in operations.iter().rev() {
+        if cx.has_trait(operation, &Trait::Unscheduled) {
+            continue;
+        }
+        state = problem.step(cx, &state, positions[&operation])?;
+    }
+    Some(state)
+}
+
+/// Cluster requested pairs after flag repair, within a pressure budget. Prefer adjacency over
+/// smaller live areas/peaks while a bank still fits. If it already exceeds capacity, do not
+/// increase its peak, and never add a copy on a loop edge. SSA dependencies and physical
+/// unspillable lifetimes always take precedence.
+pub fn schedule_adjacent(
+    cx: &mut Context,
+    function: &MIFunction,
+    banks: &[PressureBank],
+    unspillable: &Registers,
+    policy: Policy,
+) -> Result<(), String> {
+    let liveness = compute_liveness(cx, function);
+    for &block in function.blocks(cx).to_vec().iter() {
+        let operations = cx.block(block).operations().to_vec();
+        let pairs = requested_pairs(cx, &operations, policy);
+        if pairs.is_empty() {
+            continue;
+        }
+        let (problem, initial) =
+            build_problem(cx, block, &liveness[&block].live_out.order, banks, unspillable, None, None);
+        let Some(mut baseline) = evaluate_order(cx, &problem, &initial, &operations) else {
+            return Err("adjacency scheduling requires repaired unspillable lifetimes".into());
+        };
+        let limits: Vec<i64> =
+            baseline.peaks.iter().zip(banks).map(|(&peak, bank)| peak.max(bank.registers.len() as i64)).collect();
+        let mut operations = operations;
+        for (first, second) in pairs {
+            if adjacent(cx, &operations, first, second) {
+                continue;
+            }
+            let Some(candidate) = clustered_order(cx, &operations, first, second) else { continue };
+            let Some(score) = evaluate_order(cx, &problem, &initial, &candidate) else { continue };
+            if score.carried_copies > baseline.carried_copies
+                || score.peaks.iter().zip(&limits).any(|(&peak, &limit)| peak > limit)
+            {
+                continue;
+            }
+            operations = candidate;
+            baseline = score;
+        }
+        if operations != cx.block(block).operations() {
+            cx.reorder_operations(block, operations);
+        }
+    }
+    Ok(())
+}
+
+fn evaluate_indices(cx: &Context, problem: &BlockProblem, initial: &State, order: &[usize]) -> Option<State> {
+    let mut state = initial.clone();
+    for &index in order.iter().rev() {
+        state = problem.step(cx, &state, index)?;
+    }
+    Some(state)
+}
+
+#[derive(Default)]
+pub struct Statistics {
+    pub blocks_considered: usize,
+    pub blocks_changed: usize,
+    pub candidate_evaluations: usize,
+    pub budget_exhaustions: usize,
+    pub oversized_blocks: usize,
+}
+
+/// Move work that follows a call, with what it needs from behind the call, in front of it,
+/// where that improves the cost key. The search builds schedules from the bottom: it places such
+/// work below the call while the call is still unscheduled and only sees what living across the
+/// call costs once it reaches the call.
+fn hoist_above_calls(
+    cx: &Context,
+    problem: &BlockProblem,
+    initial: &State,
+    state: State,
+    options: &Options,
+    statistics: &mut Statistics,
+) -> State {
+    let natural: Vec<usize> = state.reverse_order.iter().rev().copied().collect();
+    let calls: Vec<usize> = natural.iter().copied().filter(|&i| problem.clobbered_banks[i] != 0).collect();
+    if calls.is_empty() {
+        return state;
+    }
+    let mut predecessors = vec![Bits::default(); problem.operations.len()];
+    for (index, successors) in problem.successors.iter().enumerate() {
+        for successor in successors.members() {
+            predecessors[successor].set(index);
+        }
+    }
+    let mut order = natural;
+    let mut best = state;
+    let mut tries = 0;
+    for call in calls {
+        let mut position = order.iter().position(|&i| i == call).expect("a call");
+        let mut after = Bits::default();
+        for &index in &order[position + 1..] {
+            after.set(index);
+        }
+        for candidate in order[position + 1..].to_vec() {
+            if !after.get(candidate) {
+                continue;
+            }
+            // What the candidate needs from behind the call moves with it.
+            let mut group = Bits::default();
+            let mut pending = Bits::single(candidate);
+            while !pending.is_zero() {
+                let bit = pending.members()[0];
+                pending = pending.without(bit);
+                if !group.get(bit) {
+                    group.set(bit);
+                    pending = pending.or(&predecessors[bit].and(&after));
+                }
+            }
+            if group.members().iter().any(|&i| predecessors[i].get(call)) {
+                continue;
+            }
+            // Only a group in which an input from in front of the call dies can shorten what
+            // crosses it.
+            let (mut reads, mut defined, mut later) = (Bits::default(), Bits::default(), Bits::default());
+            for i in group.members() {
+                reads = reads.or(&problem.uses[i]);
+                defined = defined.or(&problem.definitions[i]);
+            }
+            for i in after.and_not(&group).members() {
+                later = later.or(&problem.uses[i]);
+            }
+            if reads.and_not(&defined).and_not(&later).and_not(&initial.live).is_zero() {
+                continue;
+            }
+            if tries == options.max_call_hoists {
+                statistics.budget_exhaustions += 1;
+                statistics.candidate_evaluations += tries;
+                return best;
+            }
+            tries += 1;
+            let behind = order[position + 1..].to_vec();
+            let mut trial: Vec<usize> = order[..position].to_vec();
+            trial.extend(behind.iter().copied().filter(|&i| group.get(i)));
+            trial.push(call);
+            trial.extend(behind.iter().copied().filter(|&i| !group.get(i)));
+            let score = evaluate_indices(cx, problem, initial, &trial);
+            // Lower peaks alone do not pay for moving work: what lives across a call is stored
+            // and reloaded whatever the peak.
+            if let Some(score) = score
+                && problem.cost_key(&score) < problem.cost_key(&best)
+            {
+                // The rest of the loop walks the old order behind the call; what moved is no
+                // longer behind it.
+                order = trial;
+                best = score;
+                position = order.iter().position(|&i| i == call).expect("a call");
+                after = after.and_not(&group);
+            }
+        }
+    }
+    statistics.candidate_evaluations += tries;
+    best
+}
+
+/// Only compare equivalent suffix sets; future live sets then agree.
+fn dominates(first: &State, second: &State) -> bool {
+    first.remaining == second.remaining
+        && first.live == second.live
+        && first.peaks.iter().zip(&second.peaks).all(|(a, b)| a <= b)
+        && first.excess_area <= second.excess_area
+        && first.copies <= second.copies
+        && first.crossed.and_not(&second.crossed).is_zero()
+        && first.live_area <= second.live_area
+        && first.unspillable_area <= second.unspillable_area
+        && first.adjacency_misses <= second.adjacency_misses
+        && first.pending_first == second.pending_first
+        && first.carried_copies <= second.carried_copies
+        && first.carried_watch == second.carried_watch
+}
+
+fn search(
+    cx: &Context,
+    problem: &BlockProblem,
+    initial: &State,
+    baseline: &State,
+    options: &Options,
+    statistics: &mut Statistics,
+    width: usize,
+) -> State {
+    let mut beam = vec![initial.clone()];
+    let mut evaluations = 0;
+    for _ in 0..problem.operations.len() {
+        let mut candidates: Vec<State> = Vec::new();
+        for state in &beam {
+            // Prefer the original suffix on exact ties; the choice is stable across processes
+            // and independent of object hashes.
+            let ready: Vec<usize> = state
+                .remaining
+                .members()
+                .into_iter()
+                .rev()
+                .filter(|&i| !problem.successors[i].intersects(&state.remaining))
+                .collect();
+            let mut legal = 0;
+            for index in ready {
+                if evaluations >= options.max_evaluations {
+                    statistics.budget_exhaustions += 1;
+                    statistics.candidate_evaluations += evaluations;
+                    return baseline.clone();
+                }
+                evaluations += 1;
+                let Some(candidate) = problem.step(cx, state, index) else { continue };
+                // Keep a componentwise peak guarantee relative to the input.
+                if candidate.peaks.iter().zip(&baseline.peaks).any(|(a, b)| a > b) {
+                    continue;
+                }
+                candidates.push(candidate);
+                legal += 1;
+                if legal >= options.ready_limit {
+                    break;
+                }
+            }
+        }
+        if candidates.is_empty() {
+            statistics.candidate_evaluations += evaluations;
+            return baseline.clone();
+        }
+        candidates.sort_by_key(|c| problem.key(c));
+        beam = Vec::new();
+        for candidate in candidates {
+            if beam.iter().any(|other| dominates(other, &candidate)) {
+                continue;
+            }
+            beam.push(candidate);
+            if beam.len() == width {
+                break;
+            }
+        }
+    }
+    statistics.candidate_evaluations += evaluations;
+    let best = beam.into_iter().min_by_key(|c| problem.key(c)).expect("a candidate");
+    if problem.final_key(&best) < problem.final_key(baseline) { best } else { baseline.clone() }
+}
+
+/// Improve block orders after flag normalization, with bounded search. Input order is always a
+/// candidate. Large blocks use a width-one search; oversized blocks and incomplete searches
+/// retain the input. An additional greedy run makes the beam experiment at least as good as that
+/// run's score. `can_commute` gives the operand swaps the allocator may make, so that a tied
+/// input it can swap for one that dies costs no copy.
+pub fn schedule_pressure(
+    cx: &mut Context,
+    function: &MIFunction,
+    banks: &[PressureBank],
+    unspillable: &Registers,
+    options: &Options,
+    policy: Option<Policy>,
+    can_commute: Option<CanCommute>,
+) -> Result<Statistics, String> {
+    let mut statistics = Statistics::default();
+    if let Some(policy) = policy {
+        schedule_adjacent(cx, function, banks, unspillable, policy)?;
+    }
+    let liveness = compute_liveness(cx, function);
+    for &block in function.blocks(cx).to_vec().iter() {
+        let size = cx.block(block).operations().iter().filter(|&&o| !cx.has_trait(o, &Trait::Unscheduled)).count();
+        if size < 2 {
+            continue;
+        }
+        if size > options.max_operations {
+            statistics.oversized_blocks += 1;
+            continue;
+        }
+        statistics.blocks_considered += 1;
+        let (problem, initial) =
+            build_problem(cx, block, &liveness[&block].live_out.order, banks, unspillable, policy, can_commute);
+        let mut baseline = initial.clone();
+        for index in (0..size).rev() {
+            baseline = problem
+                .step(cx, &baseline, index)
+                .ok_or("pressure scheduling requires repaired unspillable lifetimes")?;
+        }
+        let mut best = search(cx, &problem, &initial, &baseline, options, &mut statistics, 1);
+        if size <= options.beam_max_operations && options.beam_width > 1 {
+            let alternative = search(cx, &problem, &initial, &baseline, options, &mut statistics, options.beam_width);
+            if problem.final_key(&alternative) < problem.final_key(&best) {
+                best = alternative;
+            }
+        }
+        best = hoist_above_calls(cx, &problem, &initial, best, options, &mut statistics);
+        if best.reverse_order == baseline.reverse_order {
+            continue;
+        }
+        let mut order: Vec<OperationId> =
+            cx.block(block).operations().iter().copied().filter(|&o| cx.has_trait(o, &Trait::Unscheduled)).collect();
+        order.extend(best.reverse_order.iter().rev().map(|&i| problem.operations[i]));
+        cx.reorder_operations(block, order);
+        statistics.blocks_changed += 1;
+    }
+    if let Some(policy) = policy {
+        schedule_adjacent(cx, function, banks, unspillable, policy)?;
+    }
+    Ok(statistics)
+}

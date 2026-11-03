@@ -23,7 +23,7 @@ mod address;
 mod arithmetic;
 mod bitwise;
 mod calls;
-mod compare;
+pub(crate) mod compare;
 mod constants;
 mod control;
 mod divrem;

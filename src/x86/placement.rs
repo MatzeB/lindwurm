@@ -314,7 +314,7 @@ fn user_condition(cx: &Context, user: OperationId) -> crate::x86::operands::Cond
 }
 
 /// Whether every user of the flags tests a condition with a counterpart for swapped operands.
-fn can_invert_ccode_uses(cx: &Context, value: ValueId) -> bool {
+pub(crate) fn can_invert_ccode_uses(cx: &Context, value: ValueId) -> bool {
     condition_users(cx, value).is_some_and(|users| {
         users.iter().all(|&user| {
             let cond = user_condition(cx, user);
