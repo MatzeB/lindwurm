@@ -45,6 +45,132 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-03: retain Nussinov's carried maximum through an unallocated join
+
+`codex_2_nussinov`: baseline `510b1d45`, reproducer `fb5a72da`, fix and
+measured tree `049eb936`. LLVM 23.1.0, shared `-O3 -march=native`
+raptorlake AVX2 IR, `llc -O3`, laptop only. Default DynamoRIO, one offset,
+`-e '' --code-bytes`: no timings, cycles, broad/default-set profiles, external
+suites or remote runs. All 15 native reference checks and profiles passed.
+Compiler source hashes:
+
+- base: `b38805dd454a5516e99cfb205bb8baf649920de59e160eef68f14b298d67951a`;
+- new: `ba4345c6f45b77c481176c421cc54fa69501c92998fa0494c0cb265ee4805c9f`.
+
+**Cause.** The final maximum in an unrolled chain becomes a diamond in
+`x86_convert_cmovs`. Its join carries the value back to an already allocated
+loop header. `_argument_register()` could find that header's register when
+allocating the join, but `_desire()` could not use it until an incoming arm
+had seeded the join home. That happens after the chain's definitions have
+allocated. Earlier CMOVs therefore alternate the candidate and accumulator
+registers. The last candidate occupies the header register, requiring a
+copy of the previous maximum on its dominant surviving path. Tracing the
+reproducer shows a known RCX header destination while those definitions'
+result preferences are still empty. The CFG, conversion decision and
+static branch probabilities already agree on this diamond's shape.
+
+**Change.** Consult the existing known-header hints while voting for an
+unallocated ordinary join with no chosen home. Cap the vote by both the
+incoming and backedge frequencies; reject lifetime clobbers and existing
+join conflicts. Exclude a header's own carried argument from preheader
+feedback. The current dying tied/commutable-operand propagation then
+retains the accumulator, using the existing CMOV source swap and condition
+negation. No new commutation, spill-cost, saved-register admission, layout,
+or data-dependent branch-probability rule is introduced. The preference
+is soft and existing availability/interference/admission rules still apply.
+
+**Executed instructions, executable only, including alignment no-ops.**
+This is the `bench_diff.py dynamic --exact` accounting used by the original
+TODO lead; raw profiler Ir also includes shared libraries. Delta divides
+by base's program total. Static bytes below exclude alignment padding.
+
+| Workload | Base | New | llc | New − base |
+|---|---:|---:|---:|---:|
+| Nussinov | 34,355,935,606 | 31,772,030,646 | 31,613,446,666 | −2,583,904,960 (−7.521%) |
+| ALAC decode | 71,661,623 | 71,063,410 | 73,275,875 | −598,213 (−0.835%) |
+| ALAC encode | 188,219,082 | 187,654,276 | 178,654,030 | −564,806 (−0.300%) |
+| Burg | 100,965 | 100,901 | 99,883 | −64 (−0.063%) |
+| consumer-typeset | 432,012,026 | 431,852,098 | 427,557,152 | −159,928 (−0.037%) |
+
+Nussinov `main` goes from 34,355,933,022 to 31,772,028,062 instructions,
+versus llc's 31,613,444,082: the original +2,742,488,940 (+8.7%) gap becomes
++158,583,980 (+0.502%). MOV and unconditional JMP each fall by
+1,291,952,480 executions. CMOV executions stay at 3,922,647,500; stack
+accesses, loads/stores, LEAs and encoded static bytes are unchanged. Across
+the two unrolled loop bodies the final comparison executes 1,298,180,000
+times, and retaining the previous maximum takes the direct conditional
+edge 1,291,952,480 times. The measured bias explains the gain but is not a
+proof about other maximum reductions. The relevant emitted sequence is:
+
+```asm
+# base: old maximum in EBP, candidate in R14D, join wants R14D
+cmpl %r14d, %ebp
+jle join
+movl %ebp, %r14d
+jmp join
+# new: old maximum remains in R14D, candidate in EBP
+cmpl %ebp, %r14d
+jg join
+movl %ebp, %r14d
+jmp join
+```
+
+Nussinov's base/new static code is 3,040 bytes; llc is 2,563. Base/new
+padding executions agree at 2,501; llc has 7,030,628. Without padding the
+new/llc program counts are 31,772,025,561 / 31,606,413,454 (+0.524%). The
+remaining gap includes stack reads and setup/address copies, not another
+copy on this surviving-maximum path. ALAC decode/encode static bytes each
+fall 58,007 → 57,987, Burg 45,923 → 45,916, typeset 506,249 → 505,964.
+
+**Regressions and coverage limits.** Every selected workload improves in
+instruction count, but two executed functions get worse:
+
+- ALAC encode `dyn_comp`: 87,993,365 → 87,994,021, +656 (+0.00075%). A
+  register-home change relocates one R12/R14 copy from a zero-run arm into
+  its predecessor: 616,567 old executions versus 617,223 new. Its memory
+  traffic and all other instruction classes are unchanged. `pc_block`
+  removes 565,462 moves, so the encoder improves overall.
+- typeset `AdjustSize`: 90,043 → 90,217, +174 (+0.193%). Different address
+  homes trade +635 LEAs and +41 moves against −232 stack loads, −232 stack
+  stores and −50 jumps. The prologue still saves the same three registers
+  and reserves the same 160-byte frame; no additional save/restore executes.
+  Typeset's total push/pop counts also agree. `TrieInsert` improves by
+  137,430 instructions despite executing 403,539 more encoded bytes; total
+  typeset executed bytes rise 353,404 (+0.021%). Counts do not predict cycles.
+
+Only these focused programs were profiled. Burg is explicitly opted in
+with `--include-unsuitable` as a fixed grammar-input correctness/count
+control; its upstream exclusion is unchanged. TimberWolfMC and unix-tbl
+also change in the static guard, but their suite defaults have no substantive
+input exercising these routines; they received static/allocation checks,
+not claimed workload validation. No full allocator corpus or timing ledger
+was run under this task's focused-only instruction.
+
+**Reduction and gates.** Handwritten `max_join.ll` and an allocator-boundary
+`max_join_asm.mi` isolate the four-step chain. The scalar runtime oracle
+checks 5,200 cases: empty/repeated groups, ties, signed extrema, wrapping
+sums, aliased/overlapping arrays and an old accumulator still live after the
+update. The still-live variant's assembly remains identical. LLVM's
+verifier accepts both LLVM inputs. Focused tests pass (47); lint and the
+full test suite pass (9,564 passed, 571 skipped), with existing goldens
+unchanged and only the new primary capture updated for the intended fix.
+
+The separate cached guard compiles 160 files with zero failures: 151
+byte-identical, nine changed, ten affected function bodies. Every candidate
+passes `--check-regalloc`. Static instruction counts never rise and explicit
+stack-access counts do not change. Changed symbols: ALAC `dyn_decomp` in
+both copies and `unpc_block`; Burg `yyparse`; typeset `DbInsert` and
+`DbRetrieve`; TimberWolfMC `whoOverlaps`, `pass2`, `woverlapf`; unix-tbl
+`permute`. In the fresh five-program build, 71/98 units are byte-identical;
+27 units change 30 bodies, including unexecuted paths. All 27 changed units
+also pass `--check-regalloc` with assembly identical to the profiled build.
+
+Evidence: `~/bench_reports_keep/codex2_nussinov/` and its sibling `.md`
+report: commands/compiler/IR identities, paired assemblies, branch rows,
+per-function class deltas (including both increases), native profiles and
+binaries, all changed-unit lists, clean guard outputs and full gate logs.
+The fresh benchmark state was deleted after archiving.
+
 ## 2026-11-03: indirect sibling jumps in lambda
 
 `codex_2_lambda`: baseline `1e16d524`, fix `4d93db46`, measured tree

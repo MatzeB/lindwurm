@@ -1906,7 +1906,7 @@ assigned to those pairs again. No profiles were rerun after rebasing.
 
 | Rank | Workload / function | Extra instructions | Gap | Lead and scope |
 |---:|---|---:|---:|---|
-| 1 | Nussinov `main` | +2,742,488,940 | +8.7% | Keep the old max accumulator on the common path: ours copies it to the candidate register and jumps; llc retains the accumulator. Both execute the same number of cmovs. Join homes / branch defaults, medium. |
+| 1 | Nussinov `main` — implemented | +2,742,488,940 | +8.7% | The original gap is largely addressed by making an ordinary join's known loop-header home available before its incoming definitions allocate. Existing tied/commutable preferences retain the accumulator through the max chain. See doc/benchmark_log.md, "retain Nussinov's carried maximum through an unallocated join". Remaining stack traffic and address/setup copies are separate follow-ups. |
 | 2 | Lua `luaV_execute` | +2,111,250,443 | +4.2% | Dispatch/handler joins and address formation: a handler returns PC through R12→R15, and decoded operand offsets use separate shifts, addresses and spills. llc keeps different homes and shifted/masked offsets. Mixed causes; reduce the hot handlers before changing policy, medium/high. |
 | 3 | Misc/evalloop `eval` — implemented | +1,585,100,000 | +128.9% | The original gap above is addressed by allocated computed-goto tail duplication and safe inverse-copy elimination. The measured ledger is in doc/benchmark_log.md, "unfactor evalloop computed-goto tails after allocation". Constant-to-call moves and target-load folding remain separate follow-ups; Lua's switch joins are unchanged. |
 | 4 | Misc/salsa20 `salsa20` | +1,143,078,946 | +2.8% | The ARX loop has a four-register backedge permutation; llc keeps stable round-state homes. Both use LEA/RORX, and ours has fewer stack accesses, so this is not simply missing arithmetic selection. Loop copies/ties, medium. |
@@ -3048,16 +3048,15 @@ miniAMR as follow-ups after the larger, more isolated cases above.
 
 ### Integer workload in the Polybench selection
 
-**Nussinov `main`: choose the join register for the accumulated maximum.**
-Both compilers branch for the final maximum in the unrolled loop. llpc
-chooses the new candidate's register for the join, then copies the previous
-maximum on the dominant path; llc retains the accumulated maximum and
-copies only when the candidate wins. The extra move and jump account for
-most of the instruction gap. Investigate loop-carried result coalescing and
-edge preferences together, medium effort; it confirms the Nussinov lead in
-item 13. This is not missing cmov
-conversion, and the measured branch bias is workload evidence rather than
-a proof that every maximum reduction has that bias.
+**Nussinov `main`: accumulated-maximum join preference — implemented.**
+An ordinary join now exposes its known loop-header destination to the
+definitions feeding it, before its first incoming arm has seeded a home.
+Existing tied/commutable preferences keep the accumulator in that register;
+the converted final cmov copies only when the candidate wins. See
+doc/benchmark_log.md, "retain Nussinov's carried maximum through an
+unallocated join". Remaining stack reads and address/setup copies require
+their own reduction. The measured branch bias is workload evidence rather
+than a proof that every maximum reduction has that bias.
 
 ### Leads where llpc executes fewer instructions
 
