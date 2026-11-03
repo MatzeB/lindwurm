@@ -759,6 +759,42 @@ impl Selector<'_> {
         Ok(Some((source, pack)))
     }
 
+    /// The flags of `ptest` whose ZF says whether `value`, an or-reduction of an integer vector in
+    /// one XMM or YMM register, is zero. The vector's `and`, which nothing else reads, is tested
+    /// without computing it. None for any other value, or without SSE4.1.
+    pub(super) fn zero_test_flags(&mut self, block: crate::ir::BlockId, value: ValueId) -> Result<Option<ValueId>> {
+        if !self.policy.features.contains(FeatureSSE41) || !matchers::matches(self.cx, value, &[GenericOp::BuiltinCall]) {
+            return Ok(None);
+        }
+        let call = matchers::defining_op(self.cx, value).expect("a call");
+        if !matchers::callee_name(self.cx, call).is_some_and(|n| n.starts_with("llvm.vector.reduce.or.")) {
+            return Ok(None);
+        }
+        let vector = matchers::call_arguments(self.cx, call)[0];
+        let ty = matchers::value_type(self.cx, vector);
+        let Some((count, element)) = vector_shape(&ty) else { return Ok(None) };
+        let Ok(width) = element_bits(element) else { return Ok(None) };
+        let bits = u64::from(width) * count;
+        if !matches!(bits, 128 | 256) {
+            return Ok(None);
+        }
+        let (mut first, mut second) = (vector, vector);
+        if matchers::matches(self.cx, vector, &[GenericOp::And])
+            && self.cx.value(vector).uses().len() == 1
+            && self.cx.value_block(vector) == self.cx.value_block(value)
+            && !self.value_map.contains_key(&vector)
+        {
+            let and = matchers::defining_op(self.cx, vector).expect("an and");
+            let inputs = matchers::data_inputs(self.cx, and);
+            first = inputs[0];
+            second = inputs[1];
+        }
+        let opcode = if bits == 256 { ymm_form(PTESTrr)? } else { PTESTrr };
+        let (a, b) = (self.vector_input(first), self.vector_input(second));
+        let built = self.build(MachineBuilder::new(opcode, block).reg("src1", a).reg("src2", b))?;
+        Ok(Some(built.result("eflags")))
+    }
+
     /// The registers of a call's vector arguments are selected by their instruction.
     /// The value of the intrinsic `name` on vectors, or none when it is not one of this module's.
     pub(super) fn vector_intrinsic(&mut self, call: OperationId, name: &str) -> Result<Option<ValueId>> {

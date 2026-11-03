@@ -617,12 +617,9 @@ impl Selector<'_> {
                 ccode = CondCode::NOT_SIGN;
             }
             if (ccode == CondCode::EQUAL || ccode == CondCode::NOT_EQUAL)
-                && self.policy.features.contains(FeatureSSE41)
-                && matchers::matches(self.cx, lhs, &[GenericOp::BuiltinCall])
-                && matchers::callee_name(self.cx, matchers::defining_op(self.cx, lhs).expect("a call"))
-                    .is_some_and(|n| n.starts_with("llvm.vector.reduce.or."))
+                && let Some(flags) = self.zero_test_flags(block, lhs)?
             {
-                return Err("vector zero tests are not selected yet".into());
+                return Ok((ccode, flags));
             }
             // A value computed in memory only has no register to test.
             if let Some(flags) = self.read_modify_write_flags(lhs)? {
