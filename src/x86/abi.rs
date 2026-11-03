@@ -20,6 +20,9 @@ const GR_PARAMETERS: [&str; 6] = ["rdi", "rsi", "rdx", "rcx", "r8", "r9"];
 pub enum Location {
     Register(String),
     Stack(i64),
+    /// A `byval` block: `size` bytes at `offset` from the stack pointer before the call, aligned
+    /// to `align`; the caller copies the memory there.
+    Block { offset: i64, size: i64, align: i64 },
 }
 
 #[derive(Clone, Debug)]
@@ -206,6 +209,8 @@ pub fn decide_calling_conv_full(
     result: &LlvmType,
     parameters: &[LlvmType],
     vector_bits: u32,
+    byval: &[Option<(i64, i64)>],
+    returns_sret: bool,
 ) -> Result<CallingConvention, String> {
     let return_types: Vec<LlvmType> = match result {
         LlvmType::Struct { .. } | LlvmType::Array { .. } => aggregate_members(result)?,
@@ -213,9 +218,12 @@ pub fn decide_calling_conv_full(
         LlvmType::Void => Vec::new(),
         other => vec![other.clone()],
     };
-    let Some(return_values) = return_registers(&return_types, vector_bits)? else {
+    let Some(mut return_values) = return_registers(&return_types, vector_bits)? else {
         return Err("results in memory are not supported".into());
     };
+    if returns_sret && matches!(result, LlvmType::Void) {
+        return_values.push("rax".to_string());
+    }
     let (mut gr, mut fp, mut stack) = (0usize, 0usize, 0i64);
     let mut locations = Vec::new();
     let mut general = |locations: &mut Vec<Location>, gr: &mut usize, stack: &mut i64| {
@@ -227,7 +235,14 @@ pub fn decide_calling_conv_full(
         }
         *gr += 1;
     };
-    for parameter in parameters {
+    for (index, parameter) in parameters.iter().enumerate() {
+        if let Some(Some((size, align))) = byval.get(index) {
+            stack = (stack + align - 1) / align * align;
+            locations.push(Location::Block { offset: stack, size: *size, align: *align });
+            // The next argument's 8-byte slot comes after it.
+            stack = (stack + size + 7) & -8;
+            continue;
+        }
         for member in aggregate_members(parameter)? {
             match member {
                 LlvmType::Float | LlvmType::Double => {

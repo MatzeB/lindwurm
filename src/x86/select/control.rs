@@ -143,6 +143,13 @@ impl Selector<'_> {
         for value in source_values {
             returned.extend(self.passed_values(value)?);
         }
+        if let Some(index) = self.sret_index {
+            // The callee returns the sret pointer in RAX.
+            let entry = self.source.entry(self.cx).expect("an entry block");
+            let argument = self.cx.block(entry).arguments()[1 + index];
+            let pointer = *self.value_map.get(&argument).ok_or("the sret pointer was not selected")?;
+            returned.push(pointer);
+        }
         if returned.len() != self.return_values.len() {
             return Err("returned values do not match the calling convention".into());
         }
@@ -248,7 +255,7 @@ impl Selector<'_> {
         source_value: crate::ir::ValueId,
     ) -> Result<Option<crate::ir::ValueId>> {
         let exit = self.source.exit(self.cx).expect("an exit block");
-        let returned = self.cx.block(exit).arguments()[1];
+        let Some(&returned) = self.cx.block(exit).arguments().get(1) else { return Ok(None) };
         if !matches!(matchers::value_type(self.cx, returned), LlvmType::Integer(1 | 8)) {
             return Ok(None);
         }

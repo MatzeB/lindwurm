@@ -96,7 +96,7 @@ impl Selector<'_> {
                     || view.argument_attributes.iter().map(|v| v.as_slice()).chain(std::iter::once(view.return_attributes)).any(|names| {
                         names.iter().any(|a| {
                             let text = format!("{a:?}");
-                            ["byval", "sret", "inalloca", "preallocated", "byref", "inreg", "nest", "returned"]
+                            ["inalloca", "preallocated", "byref", "inreg", "nest", "returned"]
                                 .iter()
                                 .any(|bad| text.contains(bad))
                         })
@@ -106,10 +106,28 @@ impl Selector<'_> {
                 }
                 let types: Vec<LlvmType> =
                     call_arguments.iter().map(|&a| matchers::value_type(self.cx, a)).collect();
+                let byval = match matchers::direct_callee(self.cx, call) {
+                    Some(name) => super::memory_arguments::declared_memory_arguments(
+                        self.data,
+                        &self.layout,
+                        name,
+                        types.len(),
+                    )
+                    .map(|(byval, _)| byval)
+                    .unwrap_or_default(),
+                    None => Vec::new(),
+                };
+                if byval.iter().all(Option::is_none)
+                    && view.argument_attributes.iter().any(|a| format!("{a:?}").contains("byval"))
+                {
+                    return Err("this call's calling convention is not planned yet (byval of an undeclared callee)".into());
+                }
                 crate::x86::abi::decide_calling_conv_full(
                     &result,
                     &types,
                     if self.policy.features.contains(crate::x86::features::FeatureAVX) { 256 } else { 128 },
+                    &byval,
+                    false,
                 )
                     .map_err(|reason| format!("this call's calling convention is not planned yet [{reason}]"))?
             }
@@ -161,6 +179,13 @@ impl Selector<'_> {
         }
         // Arguments on the stack are stored first, in a chain of states the call then follows.
         for ((argument, location), ty) in arguments.iter().zip(&convention.argument_locations).zip(&argument_types) {
+            if let Location::Block { .. } = location {
+                if tail {
+                    return Err("A tail call cannot pass memory byval".into());
+                }
+                state_input = self.copy_byval(block, state_input, *argument, location)?;
+                continue;
+            }
             let Location::Stack(offset) = location else { continue };
             let opcode = match ty {
                 LlvmType::Float => MOVSSmr,

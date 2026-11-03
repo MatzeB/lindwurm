@@ -47,6 +47,7 @@ mod floating;
 mod gather;
 mod intrinsics;
 mod lifetime;
+mod memory_arguments;
 mod loops;
 mod tls;
 mod umul;
@@ -109,6 +110,8 @@ pub struct Selector<'a> {
     /// The sum and the flags of each carry chain link selected.
     carry_links: HashMap<OperationId, (ValueId, ValueId)>,
     loops: Option<loops::SourceLoops>,
+    /// The parameter that carries the `sret` pointer, which SysV returns in RAX.
+    pub sret_index: Option<usize>,
     /// The low half of each `umul_high`'s product, from the same instruction.
     full_products: HashMap<OperationId, ValueId>,
     /// The flags of the instruction on memory that computed a value, for its comparisons.
@@ -154,6 +157,7 @@ pub fn select_x86_instructions(module: &mut Module, index: usize) -> Result<()> 
     let Module { context, functions, data, .. } = module;
     let source = &functions[index];
     let plan = source.abi_plan.as_ref().ok_or("x86 selection requires an ABI plan")?;
+    let mut sret_index = None;
     let convention = match plan.function.clone() {
         Some(convention) => convention,
         None => {
@@ -161,18 +165,28 @@ pub fn select_x86_instructions(module: &mut Module, index: usize) -> Result<()> 
                 format!("x86 selection: this function's calling convention is not planned yet ({})", plan.unplanned)
             };
             let (result, parameters, variadic, attributes) = plan.signature.clone().ok_or_else(unplanned)?;
-            if variadic || attributes || plan.unplanned == "calling convention" {
+            if variadic || plan.unplanned == "calling convention" {
                 return Err(unplanned());
             }
+            let (byval, sret) = if attributes {
+                memory_arguments::declared_memory_arguments(data.as_ref(), &layout, &source.name, parameters.len())
+                    .map_err(|reason| format!("{} [{reason}]", unplanned()))?
+            } else {
+                (Vec::new(), None)
+            };
+            sret_index = sret;
             crate::x86::abi::decide_calling_conv_full(
                 &result,
                 &parameters,
                 if policy.features.contains(crate::x86::features::FeatureAVX) { 256 } else { 128 },
+                &byval,
+                sret.is_some(),
             )
                 .map_err(|reason| format!("{} [{reason}]", unplanned()))?
         }
     };
     let mut selector = Selector::begin(context, source, policy, convention, layout, data.as_ref());
+    selector.sret_index = sret_index;
     selector.select()?;
     let function = selector.finish()?;
     functions[index] = function;
@@ -261,6 +275,7 @@ impl<'a> Selector<'a> {
             aggregate_parts: HashMap::new(),
             carry_links: HashMap::new(),
             loops: None,
+            sret_index: None,
             full_products: HashMap::new(),
             memory_flags: HashMap::new(),
             shared_flags: HashMap::new(),
@@ -778,6 +793,7 @@ impl<'a> Selector<'a> {
                             let member = members[parts.len()].clone();
                             parts.push(self.incoming_stack_value(offset, &member)?);
                         }
+                        Location::Block { .. } => return Err("byval aggregates are not selected yet".into()),
                     }
                 }
                 let limbs = self.from_abi_parts(&ty, parts)?;
@@ -800,6 +816,11 @@ impl<'a> Selector<'a> {
                 }
                 Location::Stack(offset) => {
                     let value = self.incoming_stack_value(offset, &ty)?;
+                    self.map_value(argument, value);
+                }
+                Location::Block { offset, size, align } => {
+                    // The caller copied the memory there: its address is the value.
+                    let value = self.incoming_block_address(offset, size, align)?;
                     self.map_value(argument, value);
                 }
             }

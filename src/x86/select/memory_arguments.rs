@@ -1,0 +1,143 @@
+//! Arguments passed in memory: `byval` blocks and the `sret` pointer (Python's
+//! `memory_arguments`, `sret_index`, `_copy_byval`).
+use super::{Result, Selected, Selector};
+use crate::ir::ValueId;
+use crate::llvm_ir::{Attribute, AttributeKind};
+use crate::x86::abi::Location;
+use crate::x86::builder::{Address, Input, MachineBuilder};
+use crate::x86::instructions::*;
+
+const UNSUPPORTED: [&str; 9] =
+    ["byref", "inreg", "nest", "swifterror", "swiftself", "swiftasync", "inalloca", "preallocated", "returned"];
+
+/// What each parameter of the declared function `name` passes in memory (the size and alignment
+/// of a `byval` block) and the parameter that carries the `sret` pointer.
+pub fn declared_memory_arguments(
+    data: Option<&crate::llvm_ir::Module>,
+    layout: &crate::llvm_ir::DataLayout,
+    name: &str,
+    count: usize,
+) -> Result<(Vec<Option<(i64, i64)>>, Option<usize>)> {
+    let data = data.ok_or("no module data")?;
+    let global = data.named_global(name.as_bytes()).ok_or("no declaration")?;
+    let crate::llvm_ir::ValueKind::Function(id) = data.value(global).map_err(|e| e.to_string())?.kind else {
+        return Err("not a function".into());
+    };
+    let function = data.function(id).map_err(|e| e.to_string())?;
+    let mut byval = Vec::new();
+    let mut sret = None;
+    for index in 0..count {
+        let attributes = function.argument_attributes(index).unwrap_or(&[]);
+        byval.push(memory_argument(attributes, layout)?);
+        if attributes.iter().any(|a| a.kind().is_some_and(|k| k.as_str() == "sret")) {
+            sret = Some(index);
+        }
+    }
+    if function.return_attributes().iter().any(|a| a.kind().is_some_and(|k| UNSUPPORTED.contains(&k.as_str()))) {
+        return Err("attributes of the result".into());
+    }
+    Ok((byval, sret))
+}
+
+/// The memory a `byval` argument with these attributes passes: the type's allocation size, at
+/// least 8 bytes aligned, or more as its `align` attribute, else the type's ABI alignment, asks.
+pub fn memory_argument(attributes: &[Attribute], layout: &crate::llvm_ir::DataLayout) -> Result<Option<(i64, i64)>> {
+    for attribute in attributes {
+        if let Some(kind) = attribute.kind()
+            && UNSUPPORTED.contains(&kind.as_str())
+        {
+            return Err(format!("the attribute {}", kind.as_str()));
+        }
+    }
+    let Some(Attribute::Type { ty, .. }) = attributes.iter().find(|a| matches!(a, Attribute::Type { kind, .. } if *kind == AttributeKind::ByVal))
+    else {
+        return Ok(None);
+    };
+    let align = attributes.iter().find_map(|a| match a {
+        Attribute::Integer { kind: AttributeKind::Alignment, value } => Some(*value),
+        _ => None,
+    });
+    let align = match align {
+        Some(a) => a,
+        None => layout.abi_alignment(ty).map_err(|e| e.to_string())?,
+    };
+    let size = layout.alloc_size(ty).map_err(|e| e.to_string())?;
+    Ok(Some((size.max(1) as i64, align.max(8) as i64)))
+}
+
+impl Selector<'_> {
+    /// Copy the memory a `byval` argument points to into its block of the outgoing arguments, in
+    /// the call's state chain, as LLVM's CreateCopyOfByValArgument does. Blocks of up to 32 bytes
+    /// move in quadwords, longer ones in XMM registers first.
+    pub(super) fn copy_byval(
+        &mut self,
+        block: crate::ir::BlockId,
+        mut state: ValueId,
+        pointer: ValueId,
+        location: &Location,
+    ) -> Result<ValueId> {
+        let Location::Block { offset, size, .. } = location else { return Err("not a byval block".into()) };
+        if *size > 128 {
+            return Err("byval blocks beyond the inline copy limit are not selected yet".into());
+        }
+        let source = self.select_value_now(pointer)?.ok_or("cannot select the byval pointer")?;
+        let slot = self.argument_slot(None, Some(*offset));
+        self.slots[slot].size = *size as u64;
+        self.slots[slot].alignment = if let Location::Block { align, .. } = location { *align as u64 } else { 8 };
+        let mut done = 0i64;
+        while done < *size {
+            let left = size - done;
+            let (width, load, store) = if left >= 16 && *size > 32 {
+                (16, MOVUPSrm, MOVUPSmr)
+            } else if left >= 8 {
+                (8, MOV64rm, MOV64mr)
+            } else if left >= 4 {
+                (4, MOV32rm, MOV32mr)
+            } else if left >= 2 {
+                (2, MOVZX32rm16, MOV16mr)
+            } else {
+                (1, MOVZX32rm8, MOV8mr)
+            };
+            let loaded = self.build(
+                MachineBuilder::new(load, block)
+                    .state(self.input_of(state))
+                    .address(
+                        "src",
+                        Address {
+                            constant: Some(crate::x86::operands::ConstantAddress::offset(done)),
+                            base: Some(Input::Now(source)),
+                            ..Address::default()
+                        },
+                    ),
+            )?;
+            state = loaded.state().expect("a load's state");
+            let frame = self.frame_setup();
+            let address = Address::constant(self.stack_address(slot, done));
+            let stored = self.build(
+                MachineBuilder::new(store, block)
+                    .state(Input::Now(state))
+                    .reg("src", Input::Now(loaded.result("dst")))
+                    .address("dst", address)
+                    .frame_state(frame),
+            )?;
+            state = stored.state().expect("a store's state");
+            done += width;
+        }
+        Ok(state)
+    }
+
+    /// The address of the incoming `byval` block at the entry: the value of the argument.
+    pub(super) fn incoming_block_address(&mut self, offset: i64, size: i64, align: i64) -> Result<ValueId> {
+        let slot = self.argument_slot(Some(8 + offset), None);
+        self.slots[slot].size = size as u64;
+        self.slots[slot].alignment = align as u64;
+        let entry = self.entry;
+        let frame = self.frame_setup();
+        let address = Address::constant(self.stack_address(slot, 0));
+        let built = self.build(MachineBuilder::new(LEA64r, entry).address("src", address).frame_state(frame))?;
+        Ok(built.result("dst"))
+    }
+}
+
+#[allow(dead_code)]
+fn unused(_: Selected) {}
