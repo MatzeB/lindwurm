@@ -184,6 +184,13 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                     _ => return fail(format!("{name}: expected 'current' or 'pressure'")),
                 });
             }
+            "--regalloc-experiment" => {
+                let name = value(&mut iter)?;
+                if name != "legacy-evict" {
+                    return fail(format!("{name}: only the experiment legacy-evict is ported"));
+                }
+                selection.policy.regalloc_experiments.push(name);
+            }
             "--no-cmov-conversion" => selection.policy.cmov_conversion = Some(false),
             "--early-tail-duplication" => {
                 let text = value(&mut iter)?;
@@ -586,7 +593,7 @@ fn run_stage(
                 .map_err(DriverError)?;
             overrides.apply(&mut policy);
             let mir::Module { context, functions, .. } = module;
-            crate::x86::regalloc::x86_allocate_registers(context, &mut functions[function], &policy, true)
+            crate::x86::regalloc::x86_allocate_registers(context, &mut functions[function], &policy, true, &policy.regalloc_experiments)
                 .map_err(DriverError)?;
         }
         "x86.stack_ssa.x86_reconstruct_stack_contents" => {

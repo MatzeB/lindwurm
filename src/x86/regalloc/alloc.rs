@@ -195,6 +195,8 @@ pub struct RegAllocContext {
     /// Arguments defined in memory by incoming transfers, or carried arguments whose shared slot
     /// was filled before the loop.
     pub filled_on_entry: ValueSet,
+    /// Names from REGALLOC_EXPERIMENTS that are enabled (`legacy-evict` is ported).
+    pub experiments: Vec<String>,
 }
 
 impl RegAllocContext {
@@ -240,6 +242,7 @@ impl RegAllocContext {
             loop_pressure: HashMap::new(),
             carried: OrderedMap::new(),
             filled_on_entry: ValueSet::new(),
+            experiments: Vec::new(),
         }
     }
 }
@@ -1228,7 +1231,15 @@ pub fn evict_register(
             }
             _ => false,
         };
-        let cost = if doomed_now { 0.0 } else { two_part_cost(cx, ctx, state, occupant, distance) };
+        // Under legacy-evict, victims rank by their whole store and restore cost, with the
+        // distance to their next use only breaking ties.
+        let cost = if doomed_now {
+            0.0
+        } else if ctx.experiments.iter().any(|e| e == "legacy-evict") {
+            spill_restore_cost(cx, ctx, state, occupant)
+        } else {
+            two_part_cost(cx, ctx, state, occupant, distance)
+        };
         let key = (doomed_now, dormant, -cost, distance);
         let better = match victim_key {
             None => true,

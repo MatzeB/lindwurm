@@ -54,6 +54,8 @@ pub struct X86Policy {
     /// The `"frame-pointer"` attribute; `decide_frame_pointer` turns it into what the function
     /// at hand keeps.
     pub frame_pointer_attribute: FramePointerKind,
+    /// The allocator experiments enabled.
+    pub regalloc_experiments: Vec<String>,
 }
 
 /// The `"frame-pointer"` attribute, as LLVM's TargetOptions reads it.
@@ -77,12 +79,17 @@ pub struct PolicyOverrides {
     pub early_tail_duplication: Option<usize>,
     /// `--scheduler`: whether the pressure scheduler follows the normal one (the default).
     pub pressure_scheduler: Option<bool>,
+    /// `--regalloc-experiment`: default-off allocator alternatives (`legacy-evict`).
+    pub regalloc_experiments: Vec<String>,
 }
 
 impl PolicyOverrides {
     pub fn apply(&self, policy: &mut X86Policy) {
         if let Some(on) = self.cmov_conversion {
             policy.cmov_conversion = on;
+        }
+        if !self.regalloc_experiments.is_empty() {
+            policy.regalloc_experiments = self.regalloc_experiments.clone();
         }
         if let Some(limit) = self.early_tail_duplication {
             policy.early_tail_duplication = limit;
@@ -201,6 +208,7 @@ impl X86Policy {
             cmov_conversion: true,
             early_tail_duplication: 3,
             frame_pointer_attribute: frame_pointer,
+            regalloc_experiments: Vec::new(),
         })
     }
 }

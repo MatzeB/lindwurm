@@ -37,6 +37,7 @@ pub fn x86_allocate_registers(
     function: &mut MIFunction,
     policy: &X86Policy,
     carry_loop_invariants: bool,
+    experiments: &[String],
 ) -> Result<(), String> {
     let mut unallocatable_units = prelude::reserved_units();
 
@@ -78,6 +79,8 @@ pub fn x86_allocate_registers(
         banks,
         carry_loop_invariants,
     );
+    let mut ctx = ctx;
+    ctx.experiments = experiments.to_vec();
     let mut env = Env { cx, function, ctx };
     finish::allocate_registers(&mut env)?;
     vex::use_vex_moves(cx, function, policy);
