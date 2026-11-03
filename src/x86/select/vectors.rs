@@ -221,6 +221,29 @@ impl Selector<'_> {
         self.vector_binary(block, XORPSrr, value, ones)
     }
 
+    fn vector_binary_imm(
+        &mut self,
+        block: crate::ir::BlockId,
+        opcode: Opcode,
+        a: ValueId,
+        b: ValueId,
+        immediate: i128,
+    ) -> Result<ValueId> {
+        let opcode = self.form(opcode)?;
+        let (first, second) = (self.vector_input(a), self.vector_input(b));
+        let built = self.build(
+            MachineBuilder::new(opcode, block).reg("src1", first).reg("src2", second).imm("src3", immediate),
+        )?;
+        Ok(built.result("dst"))
+    }
+
+    /// `value` in every `lane`-bit lane of a 128-bit register.
+    fn splat(&mut self, value: i128, lane: u32) -> Result<ValueId> {
+        let mask = if lane == 128 { u128::MAX } else { (1u128 << lane) - 1 };
+        let bits = (0..128 / lane).fold(0u128, |bits, i| bits | ((value as u128 & mask) << (lane * i)));
+        self.bits128(bits)
+    }
+
     /// A vector instruction of one register operand (named `name`) and perhaps an immediate.
     fn vector_unary(
         &mut self,
@@ -359,6 +382,342 @@ impl Selector<'_> {
             _ => self.vector_binary(block, greater, a, b)?,
         };
         if negate { self.vector_not(block, mask) } else { Ok(mask) }
+    }
+
+    /// A shift of byte lanes, which SSE2 lacks, as LLVM does it: a shift of words with the bits
+    /// that crossed into a byte masked off; an arithmetic one shifts logically and moves the sign
+    /// down with `(x ^ m) - m`, m the shifted sign bit.
+    fn byte_shift(&mut self, block: crate::ir::BlockId, op: GenericOp, source: ValueId, count: u32) -> Result<ValueId> {
+        if count >= 8 {
+            return self.bits128(0);
+        }
+        if count == 0 {
+            return if self.is_selected(source) {
+                Ok(source)
+            } else {
+                self.vector_unary(block, PSRLWri, "src1", source, Some(0))
+            };
+        }
+        let splat = |this: &mut Self, byte: u32| this.splat(i128::from(byte), 8);
+        if op == GenericOp::Shl {
+            let shifted = self.vector_unary(block, PSLLWri, "src1", source, Some(i128::from(count)))?;
+            let mask = splat(self, (0xFF << count) & 0xFF)?;
+            return self.vector_binary(block, ANDPSrr, shifted, mask);
+        }
+        let shifted = self.vector_unary(block, PSRLWri, "src1", source, Some(i128::from(count)))?;
+        let mask = splat(self, 0xFF >> count)?;
+        let logical = self.vector_binary(block, ANDPSrr, shifted, mask)?;
+        if op == GenericOp::Lshr {
+            return Ok(logical);
+        }
+        let sign = splat(self, 0x80 >> count)?;
+        let flipped = self.vector_binary(block, XORPSrr, logical, sign)?;
+        self.vector_binary(block, PSUBBrr, flipped, sign)
+    }
+
+    /// The low products of dword lanes.
+    fn multiply_dwords(&mut self, block: crate::ir::BlockId, a: ValueId, b: ValueId) -> Result<ValueId> {
+        if self.policy.features.contains(FeatureSSE41) {
+            return self.vector_binary(block, PMULLDrr, a, b);
+        }
+        let even = self.vector_binary(block, PMULUDQrr, a, b)?;
+        let a_odd = self.vector_unary(block, PSRLDQri, "src1", a, Some(4))?;
+        let b_odd = self.vector_unary(block, PSRLDQri, "src1", b, Some(4))?;
+        let odd = self.vector_binary(block, PMULUDQrr, a_odd, b_odd)?;
+        // Keep the low half of each product, then interleave even and odd lanes.
+        let even = self.vector_unary(block, PSHUFDri, "src1", even, Some(0x88))?;
+        let odd = self.vector_unary(block, PSHUFDri, "src1", odd, Some(0x88))?;
+        self.vector_binary(block, PUNPCKLDQrr, even, odd)
+    }
+
+    /// The (add, subtract, logical and arithmetic right shift, left shift) of `lane`-bit lanes.
+    fn lane_ops(lane: u32) -> (Opcode, Opcode, Opcode, Opcode, Opcode) {
+        if lane == 16 {
+            (PADDWrr, PSUBWrr, PSRLWri, PSRAWri, PSLLWri)
+        } else {
+            (PADDDrr, PSUBDrr, PSRLDri, PSRADri, PSLLDri)
+        }
+    }
+
+    fn shift_lanes(&mut self, block: crate::ir::BlockId, op: Opcode, value: ValueId, count: u32) -> Result<ValueId> {
+        if count == 0 { Ok(value) } else { self.vector_unary(block, op, "src1", value, Some(i128::from(count))) }
+    }
+
+    /// The high halves of `x * magic` in dword lanes: `pmuludq` (`pmuldq`) of the even lanes and
+    /// of the odd ones moved down, the high dwords of the products put back together. Without
+    /// SSE4.1 a signed high half is the unsigned one corrected for negative factors.
+    fn multiply_high_dwords(&mut self, block: crate::ir::BlockId, x: ValueId, magic: i128, signed: bool) -> Result<ValueId> {
+        let sse41 = self.policy.features.contains(FeatureSSE41);
+        let factor = self.splat(magic, 32)?;
+        let opcode = if signed && sse41 { PMULDQrr } else { PMULUDQrr };
+        let even = self.vector_binary(block, opcode, x, factor)?;
+        let shuffled = self.vector_unary(block, PSHUFDri, "src1", x, Some(0xF5))?;
+        let odd = self.vector_binary(block, opcode, shuffled, factor)?;
+        let high;
+        if sse41 {
+            let even = self.vector_unary(block, PSRLQri, "src1", even, Some(32))?;
+            high = self.vector_binary_imm(block, PBLENDWrri, even, odd, 0xCC)?;
+        } else {
+            let even = self.vector_unary(block, PSHUFDri, "src1", even, Some(0xDD))?;
+            let odd = self.vector_unary(block, PSHUFDri, "src1", odd, Some(0xDD))?;
+            high = self.vector_binary(block, PUNPCKLDQrr, even, odd)?;
+        }
+        if signed && !sse41 {
+            let negative = self.vector_unary(block, PSRADri, "src1", x, Some(31))?;
+            let correction = self.vector_binary(block, ANDPSrr, negative, factor)?;
+            let mut high = self.vector_binary(block, PSUBDrr, high, correction)?;
+            if magic < 0 {
+                high = self.vector_binary(block, PSUBDrr, high, x)?;
+            }
+            return Ok(high);
+        }
+        Ok(high)
+    }
+
+    /// The high `width` bits of `x * magic` in each lane. Bytes are widened to words, whose low
+    /// product holds the whole one.
+    fn multiply_high(&mut self, block: crate::ir::BlockId, x: ValueId, magic: i128, width: u32, signed: bool) -> Result<ValueId> {
+        if width == 32 {
+            return self.multiply_high_dwords(block, x, magic, signed);
+        }
+        let factor = self.splat(magic, 16)?;
+        if width == 16 {
+            return self.vector_binary(block, if signed { PMULHWrr } else { PMULHUWrr }, x, factor);
+        }
+        let product = self.vector_binary(block, PMULLWrr, x, factor)?;
+        self.vector_unary(block, if signed { PSRAWri } else { PSRLWri }, "src1", product, Some(8))
+    }
+
+    /// `x * factor` in `lane`-bit lanes, `factor > 1`. Dwords multiply by `2^a +- 2^b` with two
+    /// shifts and an add or subtract, as LLVM does; words by `pmullw`.
+    fn multiply_low(&mut self, block: crate::ir::BlockId, x: ValueId, factor: i128, lane: u32) -> Result<ValueId> {
+        let (add, sub, _, _, shl) = Self::lane_ops(lane);
+        if lane == 32 {
+            let low = factor & -factor;
+            let b = low.trailing_zeros();
+            for (high, plus) in [(factor - low, true), (factor + low, false)] {
+                if high > 0 && high & (high - 1) == 0 {
+                    let a = high.trailing_zeros();
+                    let high = self.shift_lanes(block, shl, x, a)?;
+                    let low = if b > 0 { self.shift_lanes(block, shl, x, b)? } else { x };
+                    return self.vector_binary(block, if plus { add } else { sub }, high, low);
+                }
+            }
+        }
+        let value = self.splat(factor, lane)?;
+        if lane == 16 {
+            return self.vector_binary(block, PMULLWrr, x, value);
+        }
+        self.multiply_dwords(block, x, value)
+    }
+
+    /// `x / d` or `x % d` of `width`-bit lanes held in `lane`-bit register lanes, extended to them
+    /// as `signed` says, with LLVM's sequences (`BuildUDIV`/`BuildSDIV`) and the constants of
+    /// `isel/magic_division`. `d` is the divisor as a signed or unsigned number.
+    #[allow(clippy::too_many_arguments)]
+    fn divide_lanes(
+        &mut self,
+        block: crate::ir::BlockId,
+        x: ValueId,
+        d: i128,
+        width: u32,
+        lane: u32,
+        signed: bool,
+        remainder: bool,
+    ) -> Result<ValueId> {
+        use crate::isel::magic_division as magic;
+        use num_bigint::BigInt;
+        use num_traits::ToPrimitive;
+        let (add, sub, srl, sra, _) = Self::lane_ops(lane);
+        let magnitude = d.abs();
+        if magnitude & (magnitude - 1) == 0 {
+            let k = magnitude.trailing_zeros();
+            if !signed {
+                if remainder {
+                    let mask = self.splat(d - 1, lane)?;
+                    return self.vector_binary(block, ANDPSrr, x, mask);
+                }
+                return self.shift_lanes(block, srl, x, k);
+            }
+            // Round towards zero: add 2^k - 1 to a negative dividend first.
+            let sign = self.shift_lanes(block, sra, x, lane - 1)?;
+            let bias = self.shift_lanes(block, srl, sign, lane - k)?;
+            let biased = self.vector_binary(block, add, x, bias)?;
+            if remainder {
+                let mask = self.splat(-magnitude, lane)?;
+                let rounded = self.vector_binary(block, ANDPSrr, biased, mask)?;
+                return self.vector_binary(block, sub, x, rounded);
+            }
+            let q = self.shift_lanes(block, sra, biased, k)?;
+            return if d < 0 {
+                let zero = self.bits128(0)?;
+                self.vector_binary(block, sub, zero, q)
+            } else {
+                Ok(q)
+            };
+        }
+        let mut q;
+        if signed {
+            let plan = magic::signed_division(&BigInt::from(d), width);
+            let m = plan.magic.to_i128().ok_or("a magic number")?;
+            q = self.multiply_high(block, x, m, width, true)?;
+            if d > 0 && m < 0 {
+                q = self.vector_binary(block, add, q, x)?;
+            } else if d < 0 && m > 0 {
+                q = self.vector_binary(block, sub, q, x)?;
+            }
+            q = self.shift_lanes(block, sra, q, plan.shift)?;
+            let sign = self.shift_lanes(block, srl, q, lane - 1)?;
+            q = self.vector_binary(block, add, q, sign)?;
+        } else {
+            let plan = magic::unsigned_division(&BigInt::from(d), width, None);
+            let m = plan.magic.to_i128().ok_or("a magic number")?;
+            let mut dividend = self.shift_lanes(block, srl, x, plan.pre_shift)?;
+            if plan.increment {
+                // x + 1, saturating at the largest dividend (which the magic number divides as
+                // well); bytes have room in their words.
+                let ones = self.splat(1, lane)?;
+                if width == 8 {
+                    dividend = self.vector_binary(block, add, dividend, ones)?;
+                } else if width == 16 {
+                    dividend = self.vector_binary(block, PADDUSWrr, dividend, ones)?;
+                } else {
+                    let all = self.bits128(u128::MAX)?;
+                    let largest = self.vector_binary(block, PCMPEQDrr, dividend, all)?;
+                    let stepped = self.vector_binary(block, sub, dividend, all)?;
+                    dividend = self.vector_binary(block, add, stepped, largest)?;
+                }
+            }
+            if width == 8 {
+                let factor = self.splat(m, 16)?;
+                let product = self.vector_binary(block, PMULLWrr, dividend, factor)?;
+                q = self.shift_lanes(block, srl, product, 8 + plan.shift)?;
+            } else {
+                q = self.multiply_high(block, dividend, m, width, false)?;
+                q = self.shift_lanes(block, srl, q, plan.shift)?;
+            }
+        }
+        if !remainder {
+            return Ok(q);
+        }
+        // x - q * d; a negative divisor adds q * |d|.
+        let product = self.multiply_low(block, q, magnitude, lane)?;
+        self.vector_binary(block, if d < 0 { add } else { sub }, x, product)
+    }
+
+    /// Byte lanes divided by `+-2^k` in place, by byte shifts: no multiply that needs words.
+    fn divide_bytes_by_power_of_two(
+        &mut self,
+        block: crate::ir::BlockId,
+        x: ValueId,
+        d: i128,
+        signed: bool,
+        remainder: bool,
+    ) -> Result<ValueId> {
+        let magnitude = d.abs();
+        let k = magnitude.trailing_zeros();
+        if !signed {
+            if remainder {
+                let mask = self.splat(d - 1, 8)?;
+                return self.vector_binary(block, ANDPSrr, x, mask);
+            }
+            return self.byte_shift(block, GenericOp::Lshr, x, k);
+        }
+        // Round towards zero: add 2^k - 1 to a negative dividend first.
+        let zero = self.bits128(0)?;
+        let sign = self.vector_binary(block, PCMPGTBrr, zero, x)?;
+        let bias = self.byte_shift(block, GenericOp::Lshr, sign, 8 - k)?;
+        let biased = self.vector_binary(block, PADDBrr, x, bias)?;
+        if remainder {
+            let mask = self.splat(-magnitude, 8)?;
+            let rounded = self.vector_binary(block, ANDPSrr, biased, mask)?;
+            return self.vector_binary(block, PSUBBrr, x, rounded);
+        }
+        let q = self.byte_shift(block, GenericOp::Ashr, biased, k)?;
+        if d < 0 {
+            let zero = self.bits128(0)?;
+            self.vector_binary(block, PSUBBrr, zero, q)
+        } else {
+            Ok(q)
+        }
+    }
+
+    /// Division and remainder of byte, word and dword lanes by one nonzero constant in every
+    /// lane (the legalizer scalarizes others): multiply-high sequences as LLVM's, bytes widened
+    /// to words for them and packed back. The caller forwards the state chain.
+    pub(super) fn select_constant_divrem(&mut self, instruction: OperationId) -> Result<ValueId> {
+        let result = matchers::result_value(self.cx, instruction);
+        let ty = matchers::value_type(self.cx, result);
+        let (_, element) = vector_shape(&ty).ok_or("not a vector")?;
+        let width = element_bits(element)?;
+        let inputs = matchers::data_inputs(self.cx, instruction);
+        let (source, divisors) = (inputs[0], inputs[1]);
+        let op = GenericOp::from_id(self.cx.opcode(instruction));
+        let signed = matches!(op, Some(GenericOp::Sdiv | GenericOp::Srem));
+        let remainder = matches!(op, Some(GenericOp::Srem | GenericOp::Urem));
+        let lanes = if matchers::matches(self.cx, divisors, &[GenericOp::Constant]) {
+            matchers::int_lanes(self.cx, divisors)
+        } else {
+            None
+        };
+        let mut values: Vec<u128> = Vec::new();
+        for lane in lanes.iter().flatten() {
+            let matchers::IntLane::Value(v) = lane else {
+                values.clear();
+                values.push(0);
+                break;
+            };
+            if !values.contains(v) {
+                values.push(*v);
+            }
+        }
+        if !matches!(width, 8 | 16 | 32) || values.len() != 1 || values[0] == 0 {
+            return Err("X86 vector division requires one nonzero constant divisor of i8/i16/i32 lanes".into());
+        }
+        let mut d = values[0] as i128;
+        if signed && d >= 1 << (width - 1) {
+            d -= 1 << width;
+        }
+        let block = self.parent(instruction);
+        if d == 1 || d == -1 {
+            // In the lanes themselves: -x wraps for the smallest dividend, as llc's does.
+            if remainder {
+                return self.bits128(0);
+            }
+            if d == 1 {
+                return Err("division by one is not selected yet".into());
+            }
+            let opcode = match width {
+                8 => PSUBBrr,
+                16 => PSUBWrr,
+                _ => PSUBDrr,
+            };
+            let zero = self.bits128(0)?;
+            return self.vector_binary(block, opcode, zero, source);
+        }
+        if width == 8 && d.abs() & (d.abs() - 1) == 0 {
+            return self.divide_bytes_by_power_of_two(block, source, d, signed, remainder);
+        }
+        if width > 8 {
+            return self.divide_lanes(block, source, d, width, width, signed, remainder);
+        }
+        let mut halves = Vec::new();
+        let mut unpacks = vec![PUNPCKLBWrr];
+        if vector_bits(&ty)? >= 128 {
+            unpacks.push(PUNPCKHBWrr);
+        }
+        for unpack in unpacks {
+            let words = if signed {
+                let words = self.vector_binary(block, unpack, source, source)?;
+                self.vector_unary(block, PSRAWri, "src1", words, Some(8))?
+            } else {
+                let zero = self.bits128(0)?;
+                self.vector_binary(block, unpack, source, zero)?
+            };
+            halves.push(self.divide_lanes(block, words, d, 8, 16, signed, remainder)?);
+        }
+        let pack = if signed { PACKSSWBrr } else { PACKUSWBrr };
+        self.vector_binary(block, pack, halves[0], *halves.last().expect("a half"))
     }
 
     /// Extensions and truncations of integer lanes.

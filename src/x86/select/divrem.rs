@@ -528,7 +528,10 @@ impl Selector<'_> {
         }
         let ty = matchers::value_type(self.cx, result_value);
         if matches!(ty, LlvmType::Vector { .. }) {
-            return Err("vector division is not selected yet".into());
+            let value = self.select_constant_divrem(instruction)?;
+            let state = self.builtin_state(instruction)?;
+            self.map_value(result_value, value);
+            return Ok((state, value));
         }
         let LlvmType::Integer(width) = ty else {
             return Err("Integer division/remainder supports scalar widths 1 to 64".into());
