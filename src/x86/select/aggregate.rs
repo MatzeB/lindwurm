@@ -99,6 +99,14 @@ impl Selector<'_> {
                 .get(&source_value)
                 .cloned()
                 .ok_or("the inline asm selected no parts for its result")?;
+        } else if matchers::matches(self.cx, source_value, &[GenericOp::Invoke]) {
+            let invoke = matchers::defining_op(self.cx, source_value).expect("an invoke");
+            self.select_invoke(invoke)?;
+            parts = self
+                .aggregate_parts
+                .get(&source_value)
+                .cloned()
+                .ok_or("the invoke selected no parts for its result")?;
         } else if matchers::matches(self.cx, source_value, &[GenericOp::AtomicCmpXchg]) {
             let cmpxchg = matchers::defining_op(self.cx, source_value).expect("a cmpxchg");
             self.select_cmpxchg(cmpxchg)?;
