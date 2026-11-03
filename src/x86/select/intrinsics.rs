@@ -292,6 +292,21 @@ impl Selector<'_> {
                 self.funnel_shift(call, arguments[0], arguments[1], arguments[2], base == "fshl")?
             }
             "fmuladd" | "fma" if matches!(parts.get(2), Some(&"f32" | &"f64")) => self.scalar_fmuladd(call, &name)?,
+            "pdep" | "pext" => self.select_deposit_extract(call, &name, base)?,
+            _ if matches!(name.as_str(), "llvm.x86.bmi.bzhi.32" | "llvm.x86.bmi.bzhi.64") => {
+                let bits = self.call_bits(call, &name)?;
+                let arguments = matchers::call_arguments(self.cx, call);
+                let source = self.selected(arguments[0])?;
+                let index = self.selected(arguments[1])?;
+                self.combine(block, if bits == 64 { BZHI64rr } else { BZHI32rr }, source, index)?
+            }
+            _ if matches!(name.as_str(), "llvm.x86.bmi.bextr.32" | "llvm.x86.bmi.bextr.64") => {
+                let bits = self.call_bits(call, &name)?;
+                let arguments = matchers::call_arguments(self.cx, call);
+                let source = self.selected(arguments[0])?;
+                let control = self.selected(arguments[1])?;
+                self.combine(block, if bits == 64 { BEXTR64rr } else { BEXTR32rr }, source, control)?
+            }
             "bitreverse" => self.select_bitreverse(call, &name)?,
             "sqrt" if matches!(parts.get(2), Some(&"f32" | &"f64")) => {
                 let opcode = if parts[2] == "f32" { SQRTSSr } else { SQRTSDr };
@@ -358,6 +373,58 @@ impl Selector<'_> {
             value = self.combine(block, if wide { OR64rr } else { OR32rr }, low, high)?;
         }
         Ok(value)
+    }
+
+    /// `llvm.pdep.iN(src, mask)` or `llvm.pext.iN(src, mask)`.
+    fn select_deposit_extract(&mut self, call: OperationId, name: &str, base: &str) -> Result<ValueId> {
+        use crate::x86::features::FeatureBMI2;
+        let bits = self.call_bits(call, name)?;
+        if name != format!("llvm.{base}.i{bits}") || !self.policy.features.contains(FeatureBMI2) {
+            return Err(format!("Invalid {base} intrinsic {name}"));
+        }
+        let block = self.parent(call);
+        let arguments = matchers::call_arguments(self.cx, call);
+        let (source, mask) = (arguments[0], arguments[1]);
+        let (register, memory) = match (base, bits.max(32)) {
+            ("pdep", 32) => (PDEP32rr, PDEP32rm),
+            ("pdep", _) => (PDEP64rr, PDEP64rm),
+            ("pext", 32) => (PEXT32rr, PEXT32rm),
+            _ => (PEXT64rr, PEXT64rm),
+        };
+        let state = self.state_input(call);
+        let mut matched = None;
+        if (bits == 32 || bits == 64) && is_arbitrary(self.cx, state) {
+            let fold = Fold { hoist_consumer: Some(call), ..Fold::default() };
+            matched = self.match_load_address_operand(mask, &fold)?;
+        }
+        if let Some((load, address)) = matched {
+            let memory_bits = match matchers::generic(self.cx, load) {
+                GenericProps::Load(l) => l.memory_bits.map_or(bits, |m| m as u32),
+                _ => bits,
+            };
+            if memory_bits == bits {
+                let load_state = self.state_input(load);
+                let builder = MachineBuilder::new(memory, block)
+                    .state(Input::Later(load_state))
+                    .reg("src1", self.input_of(source));
+                let builder = self.with_address(builder, "src2", &address, false)?;
+                let built = self.build(builder)?;
+                self.map_state(load, Selected::Value(built.state().expect("the memory form's state")));
+                return Ok(built.result("dst"));
+            }
+        }
+        let selected_mask = if base == "pext" && bits < 32 {
+            self.extended(block, mask, bits, 32, false)?
+        } else {
+            self.selected(mask)?
+        };
+        // The source is selected after the instruction that reads it is made.
+        let built = self.build(
+            MachineBuilder::new(register, block).reg("src1", Input::Empty).reg("src2", Input::Now(selected_mask)),
+        )?;
+        let source = self.selected(source)?;
+        self.cx.set_operand(built.empty[0], Some(source));
+        Ok(built.result("dst"))
     }
 
     fn select_builtin_bswap(&mut self, call: OperationId, name: &str) -> Result<ValueId> {
