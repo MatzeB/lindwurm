@@ -2,16 +2,14 @@
 //! `scripts/canonical_mi.py`; the fixtures are `tests/fixtures/x86_mir/canonical`) must be a fixed
 //! point of parse, verify and print.
 //!
-//! Not yet supported, and skipped by name: the opcodes outside the generated instruction table
-//! (`SETCC32r`, ...) and what registers carry after allocation.
+//! Not yet supported, and skipped by name: what registers carry after allocation.
 use llparse::mir;
 
 const UNSUPPORTED: &[&str] = &[
-    "unknown x86 operation 'SETCC32r'",
     // `TRAP_KEEP [6: stack]`: the folded operands the allocator records are not modeled.
     "expected 'probabilities=(...)' after the properties",
 ];
-const SKIPPED: usize = 4;
+const SKIPPED: usize = 2;
 
 #[test]
 fn canonical_x86_corpus_round_trips() {

@@ -588,7 +588,11 @@ def extra_instructions():
                 "\tjmp\t2f\n1:\n\txorl\t%edx, %edx\n\tdivq\t$src1\n2:")
     asm = [("OP_state", ("rs", 0)), ("RES_state", ("ws", 0))]
     asm_layout = (("template", "template"), ("asm", "asm"), ("clobbers", "clobbers"))
+    # x86/setcc.py: SETcc writing a full register whose other bits come from a zero it is tied to.
+    widen = [("OP_zero", ("rr", "zero", 0, ("cls", "GR32"))), ("OP_EFLAGS", ("rr", "", 1, ("reg", "EFLAGS"))),
+             ("OP_cond", ("cc", "cond")), ("RES_dst", ("wr", "dst", 0, ("cls", "GR32"), 0))]
     return [
+        ("SETCC32r", {"AsmString": "set${cond}\t$dst", "_layout": (("cc", "cond"),)}, widen, "NONE", []),
         ("INLINEASM", {"AsmString": "", "_layout": asm_layout}, asm, "NONE", ["CLOBBERS"]),
         ("DIV64r_FAST32", {"AsmString": fast_asm, "_layout": ()}, fast, "NONE", []),
         ("LIFETIME_END", {"AsmString": "", "_layout": life_layout}, life, "NONE", ["NO_CODE"]),

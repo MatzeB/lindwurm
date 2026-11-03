@@ -22,6 +22,7 @@ pub mod policy;
 pub mod registers;
 pub mod schedule;
 pub mod select;
+pub mod setcc;
 pub mod vector_actions;
 pub mod vector_legalize;
 pub mod vector_masks;

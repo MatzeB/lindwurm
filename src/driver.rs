@@ -10,7 +10,7 @@ use crate::llvm_print::ValuePrinter;
 use crate::{llvm_parse, llvm_passes, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
-pub const STAGES: [&str; 24] = [
+pub const STAGES: [&str; 25] = [
     "x86.strength_reduction.x86_strength_reduce",
     "isel.llvm2mir.llvm2mir",
     "x86.isel.call_rewrites.x86_rewrite_libcalls",
@@ -35,6 +35,7 @@ pub const STAGES: [&str; 24] = [
     "x86.passes.x86_place_operations",
     "x86.cmov_conversion.x86_convert_cmovs",
     "x86.passes.x86_schedule",
+    "x86.setcc.widen_setcc",
 ];
 /// Stages of the pipeline that are not ported yet: LLVM input stops in front of the first one
 /// unless a stop is named, and MIR input cannot run them.
@@ -540,6 +541,10 @@ fn run_stage(
             overrides.apply(&mut policy);
             let mir::Module { context, functions, .. } = module;
             crate::x86::schedule::x86_schedule(context, &mut functions[function], &policy, overrides.pressure_scheduler.unwrap_or(true)).map_err(DriverError)?;
+        }
+        "x86.setcc.widen_setcc" => {
+            let mir::Module { context, functions, .. } = module;
+            crate::x86::setcc::widen_setcc(context, &functions[function]);
         }
         "x86.passes.x86_split_critical_edges" => {
             let mir::Module { context, functions, .. } = module;

@@ -20,8 +20,9 @@ count per file and per function; `exact` for every function is the bar for a pas
 | `x86.passes.x86_place_operations` | `x86/placement.rs`, `x86/fold.rs` | also folds constant and compared loads; `--demand-placement` is not ported |
 | `x86.cmov_conversion.x86_convert_cmovs` | `x86/cmov_conversion.rs` | `--no-cmov-conversion` |
 | `x86.passes.x86_schedule` | `x86/schedule/` | normal scheduler, flag repair, macro-fusion adjacency, pressure scheduler (`--scheduler=current` stops before it) |
+| `x86.setcc.widen_setcc` | `x86/setcc.rs` | the `SETCC32r` opcode is generated from the extras of the table generator |
 
-Left, in order: `widen_setcc`, `x86_allocate_registers`, `x86_reconstruct_stack_contents`,
+Left, in order: `x86_allocate_registers`, `x86_reconstruct_stack_contents`,
 `hoist_edge_moves`, `x86_layout_frame`, `x86_prologue_epilogue`, `x86_late_combine`,
 `x86_duplicate_return_blocks` (after allocation), `x86_insert_vzeroupper`, `layout_blocks`,
 `x86_duplicate_jump_targets`, `x86_break_false_dependencies`, `x86_use_evex_forms`,
