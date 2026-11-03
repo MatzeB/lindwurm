@@ -133,15 +133,22 @@ impl Selector<'_> {
     /// comes next.
     pub(super) fn select_unreachable(&mut self, operation: OperationId) -> Result<Selected> {
         let attributes = self.source.attributes.as_deref().unwrap_or("");
-        if !attributes.split_whitespace().any(|a| a == "nounwind")
-            || attributes.contains("uwtable")
-            || self.source.personality.is_some()
-        {
-            return Err("traps in functions with unwind tables are not selected yet".into());
-        }
+        let unwind_table = attributes.contains("uwtable")
+            || !attributes.split_whitespace().any(|a| a == "nounwind")
+            || self.source.personality.is_some();
         let source_block = self.cx.operation(operation).block.expect("a placed unreachable");
         let block = self.block(source_block);
         let state = self.state_input(operation);
+        if unwind_table {
+            // The trap keeps the caller's values of the callee-saved registers alive up to it.
+            let mut builder = MachineBuilder::new(TRAP_KEEP, block).state(Input::Later(state));
+            for name in ["rbp", "r15", "r14", "r13", "r12", "rbx"] {
+                let index = super::CALLEE_SAVED.iter().position(|n| *n == name).expect("a callee-saved register");
+                builder = builder.reg(name, Input::Now(self.callee_saves[index].entry));
+            }
+            let built = self.build(builder)?;
+            return Ok(Selected::Value(built.state().expect("a trap's state")));
+        }
         let built = self.build(MachineBuilder::new(TRAP, block).state(Input::Later(state)))?;
         Ok(Selected::Value(built.state().expect("a trap's state")))
     }

@@ -46,6 +46,8 @@ pub mod traits {
     pub const REMATERIALIZABLE: u16 = 1 << 6;
     pub const AS_CHEAP_AS_MOVE: u16 = 1 << 7;
     pub const LOCK_PREFIX: u16 = 1 << 8;
+    /// Produces no code (a marker).
+    pub const NO_CODE: u16 = 1 << 9;
 }
 
 /// What an operand or result is constrained to.

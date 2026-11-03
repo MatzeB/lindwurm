@@ -524,6 +524,7 @@ TRAITS = [
     ("isReMaterializable", "REMATERIALIZABLE"), ("isAsCheapAsAMove", "AS_CHEAP_AS_MOVE"),
     ("hasLockPrefix", "LOCK_PREFIX"),
 ]
+EXTRA_TRAITS = ("NO_CODE",)
 FLOW = {"NONE": "None", "JUMP": "Jump", "INDIRECT": "Indirect", "CONDITIONAL": "Conditional",
         "CONDITIONAL_FIXED": "ConditionalFixed", "EXIT": "Exit", "NORETURN": "NoReturn",
         "ALWAYS": "Always", "INVOKE": "Invoke"}
@@ -564,6 +565,34 @@ def instruction_model(data, py):
         if vex in names and evex_name in names:
             evex.append((vex, evex_name, [p["def"] for p in data[evex_name].get("Predicates", [])]))
     return supported, unsupported, evex
+
+
+def extra_instructions():
+    """Instructions the Python repository defines itself (x86/trap.py, frame.py, division.py): not
+    in LLVM's tables. (name, instance, operands, flow, traits) like the supported ones; the instance
+    only has the assembly string and the properties layout."""
+    gr64 = ("cls", "GR64")
+    reg = lambda name, index, c: (f"OP_{name}", ("rr", name, index, c))  # noqa: E731
+    keep = [("OP_state", ("rs", 0))]
+    for i, r in enumerate(("rbp", "r15", "r14", "r13", "r12", "rbx"), 1):
+        keep.append(reg(r, i, gr64))
+    keep.append(("RES_state", ("ws", 0)))
+    life = [("OP_state", ("rs", 0)), ("OP_address", ("address", "address", 0, "plain")), ("RES_state", ("ws", 0))]
+    life_layout = ((("address", "plain"), "address"),)
+    fast = [("OP_state", ("rs", 0)), ("OP_RAX", ("rr", "", 1, ("reg", "RAX"))),
+            ("OP_RDX", ("rr", "", 2, ("reg", "RDX"))), ("OP_src1", ("rr", "src1", 3, gr64)),
+            ("RES_state", ("ws", 0)), ("RES_RAX", ("wr", "", 1, ("reg", "RAX"), None)),
+            ("RES_RDX", ("wr", "", 2, ("reg", "RDX"), None)),
+            ("RES_EFLAGS", ("wr", "", 3, ("reg", "EFLAGS"), None))]
+    fast_asm = ("movq\t%rax, %rdx\n\tshrq\t$32, %rdx\n\tjnz\t1f\n\txorl\t%edx, %edx\n\tdivl\t$divisor32\n"
+                "\tjmp\t2f\n1:\n\txorl\t%edx, %edx\n\tdivq\t$src1\n2:")
+    return [
+        ("DIV64r_FAST32", {"AsmString": fast_asm, "_layout": ()}, fast, "NONE", []),
+        ("LIFETIME_END", {"AsmString": "", "_layout": life_layout}, life, "NONE", ["NO_CODE"]),
+        ("LIFETIME_START", {"AsmString": "", "_layout": life_layout}, life, "NONE", ["NO_CODE"]),
+        ("TRAP_KEEP", {"AsmString": "ud2", "_layout": ()}, keep, "NORETURN",
+         ["TERMINATOR", "HAS_SIDE_EFFECTS", "MAY_LOAD"]),
+    ]
 
 
 def check_instructions_against_python(data, py, supported, unsupported) -> None:
@@ -644,8 +673,9 @@ def instructions(supported, unsupported, evex) -> str:
     ]
     rows = []
     layouts: dict[tuple, int] = {}
+    layout_of = lambda inst: inst["_layout"] if "_layout" in inst else instruction_properties(inst)  # noqa: E731
     for i, (name, instance, operands, flow, traits) in enumerate(supported):
-        layouts.setdefault(instruction_properties(instance), len(layouts))
+        layouts.setdefault(layout_of(instance), len(layouts))
     for i, (name, instance, operands, flow, traits) in enumerate(supported):
         key = tuple(spec for _, spec in operands)
         start = starts.get(key)
@@ -656,7 +686,7 @@ def instructions(supported, unsupported, evex) -> str:
         asm = instance["AsmString"]
         mask = " | ".join(f"traits::{t}" for t in traits) or "0"
         rows.append(f"    InstructionInfo::new({rust_str(name)}, {rust_str(asm)}, {mask}, "
-                    f"ControlFlow::{FLOW[flow]}, {start}, {len(key)}, {layouts[instruction_properties(instance)]}),")
+                    f"ControlFlow::{FLOW[flow]}, {start}, {len(key)}, {layouts[layout_of(instance)]}),")
         out.append(f"pub const {name}: Opcode = Opcode({i});")
     def rust_prop(f):
         if isinstance(f, tuple):
@@ -716,6 +746,7 @@ def main() -> None:
             py = load_python_adjustments(args.check_python, args.dump, filtered)
             supported, unsupported, evex = instruction_model(filtered, py)
             check_instructions_against_python(filtered, py, supported, unsupported)
+            supported = sorted(supported + extra_instructions(), key=lambda s: s[0])
             write("instructions.rs", instructions(supported, unsupported, evex))
     sys.stderr.write("done\n")
 
