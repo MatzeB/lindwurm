@@ -57,6 +57,7 @@ impl Selector<'_> {
             GenericOp::Load => self.select_load_value(operation),
             GenericOp::Call => self.select_call_value(operation),
             GenericOp::Icmp => self.select_icmp(operation),
+            GenericOp::BitTest => self.select_bit_test(operation),
             GenericOp::Fcmp => self.select_fcmp(operation),
             GenericOp::Fpext | GenericOp::Fptrunc | GenericOp::Sitofp | GenericOp::Uitofp | GenericOp::Fptosi | GenericOp::Fptoui => {
                 self.select_fp_conversion(operation, op)

@@ -804,6 +804,29 @@ impl Selector<'_> {
         }
     }
 
+    /// The flags of `bt`: the carry flag holds the tested bit.
+    pub(super) fn bit_test_flags(&mut self, test: OperationId, block: crate::ir::BlockId) -> Result<ValueId> {
+        let inputs = matchers::data_inputs(self.cx, test);
+        if inputs.len() != 2 {
+            return Err("a bit test of two operands".into());
+        }
+        let bits = self.gpr_bits(inputs[0])?;
+        let opcode = match bits {
+            32 => BT32rr,
+            64 => BT64rr,
+            _ => return Err("a bit test of 32 or 64 bits".into()),
+        };
+        let (first, second) = (self.input_of(inputs[0]), self.input_of(inputs[1]));
+        let built = self.build(MachineBuilder::new(opcode, block).reg("src1", first).reg("src2", second))?;
+        Ok(built.result("eflags"))
+    }
+
+    pub(super) fn select_bit_test(&mut self, test: OperationId) -> Result<Selected> {
+        let block = self.parent(test);
+        let flags = self.bit_test_flags(test, block)?;
+        Ok(Selected::Value(self.setcc(block, flags, CondCode::BELOW)?))
+    }
+
     /// The condition and flags that decide an i1 `value` (Python's `_isel_condition`).
     pub fn condition(&mut self, value: ValueId, block: crate::ir::BlockId) -> Result<(CondCode, ValueId)> {
         let mut value = value;
@@ -815,7 +838,8 @@ impl Selector<'_> {
             }
         }
         if matchers::matches(self.cx, value, &[GenericOp::BitTest]) {
-            return Err("bit-test conditions are not selected yet".into());
+            let test = matchers::defining_op(self.cx, value).expect("a bit test");
+            return Ok((CondCode::BELOW, self.bit_test_flags(test, block)?));
         }
         if matchers::matches(self.cx, value, &[GenericOp::Icmp]) {
             let icmp = matchers::defining_op(self.cx, value).expect("a comparison");
