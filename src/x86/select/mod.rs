@@ -33,6 +33,7 @@ mod memory;
 mod rmw;
 mod rules;
 mod shifts;
+mod aggregate;
 mod floating;
 mod intrinsics;
 mod vectors;
@@ -86,6 +87,8 @@ pub struct Selector<'a> {
     /// Lines of the constant pool the selection made.
     pool_entries: Vec<String>,
     divrem_pairs: HashMap<OperationId, divrem::DivisionPair>,
+    /// The selected members of each wide integer or struct value.
+    pub aggregate_parts: HashMap<ValueId, Vec<ValueId>>,
     /// The flags of the instruction on memory that computed a value, for its comparisons.
     pub memory_flags: HashMap<ValueId, ValueId>,
     /// The flags of a comparison several users in its block share.
@@ -129,10 +132,20 @@ pub fn select_x86_instructions(module: &mut Module, index: usize) -> Result<()> 
     let Module { context, functions, data, .. } = module;
     let source = &functions[index];
     let plan = source.abi_plan.as_ref().ok_or("x86 selection requires an ABI plan")?;
-    let convention = plan.function.clone().ok_or(
-        "x86 selection: this function's calling convention is not planned yet (aggregates, \
-         stack arguments, variadics)",
-    )?;
+    let convention = match plan.function.clone() {
+        Some(convention) => convention,
+        None => {
+            let unplanned = || {
+                format!("x86 selection: this function's calling convention is not planned yet ({})", plan.unplanned)
+            };
+            let (result, parameters, variadic, attributes) = plan.signature.clone().ok_or_else(unplanned)?;
+            if variadic || attributes || plan.unplanned == "calling convention" {
+                return Err(unplanned());
+            }
+            crate::x86::abi::decide_calling_conv_full(&result, &parameters)
+                .map_err(|reason| format!("{} [{reason}]", unplanned()))?
+        }
+    };
     let mut selector = Selector::begin(context, source, policy, convention, layout, data.as_ref());
     selector.select()?;
     let function = selector.finish()?;
@@ -219,6 +232,7 @@ impl<'a> Selector<'a> {
             ymm: false,
             pool_entries: Vec::new(),
             divrem_pairs,
+            aggregate_parts: HashMap::new(),
             memory_flags: HashMap::new(),
             shared_flags: HashMap::new(),
             extension_cache: HashMap::new(),
@@ -688,12 +702,29 @@ impl<'a> Selector<'a> {
         let source_entry = self.source.entry(self.cx).expect("an entry block");
         let arguments: Vec<ValueId> = self.cx.block(source_entry).arguments()[1..].to_vec();
         let mut registers = self.arguments.clone().into_iter();
-        for (argument, location) in arguments.iter().zip(&self.convention.argument_locations.clone()) {
-            match location {
+        let mut locations = self.convention.argument_locations.clone().into_iter();
+        for argument in arguments {
+            let ty = crate::isel::rewrite::matchers::value_type(self.cx, argument);
+            if let Some(members) = crate::x86::abi::abi_parts(&ty) {
+                // A wide integer, struct or array: a value per member, as it arrives.
+                let mut parts = Vec::new();
+                for _ in &members {
+                    match locations.next().ok_or("fewer locations than parts")? {
+                        Location::Register(_) => {
+                            parts.push(registers.next().expect("an argument value per register"));
+                        }
+                        Location::Stack(_) => return Err("stack arguments are not selected yet".into()),
+                    }
+                }
+                let limbs = self.from_abi_parts(&ty, parts)?;
+                self.aggregate_parts.insert(argument, limbs);
+                continue;
+            }
+            match locations.next().ok_or("fewer locations than arguments")? {
                 Location::Register(_) => {
                     let value = registers.next().expect("an argument value per register");
                     // The value keeps the constraint its source argument had.
-                    if let Type::Fixed(_, constraint) = self.cx.value(*argument).ty.clone()
+                    if let Type::Fixed(_, constraint) = self.cx.value(argument).ty.clone()
                         && let Some(register) = Register::by_text_name(&constraint.register)
                     {
                         self.cx.set_value_type(
@@ -701,7 +732,7 @@ impl<'a> Selector<'a> {
                             Type::Register(FixedRegister { register, subregister: None }),
                         );
                     }
-                    self.map_value(*argument, value);
+                    self.map_value(argument, value);
                 }
                 Location::Stack(_) => {
                     return Err("stack arguments are not selected yet".into());

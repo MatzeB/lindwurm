@@ -26,6 +26,8 @@ pub enum Location {
 pub struct CallingConvention {
     pub argument_locations: Vec<Location>,
     pub return_values: Vec<String>,
+    /// The result goes to memory: the caller passes a pointer to it as the first argument.
+    pub return_pointer: bool,
 }
 
 /// Whether the type is one the first slice of the ABI plans: an integer of at most 64 bits, a
@@ -72,7 +74,149 @@ pub fn decide_calling_conv(result: &LlvmType, parameters: &[LlvmType]) -> Callin
         ty if is_floating(ty) => vec!["xmm0".to_string()],
         _ => vec!["rax".to_string()],
     };
-    CallingConvention { argument_locations: locations, return_values }
+    CallingConvention { argument_locations: locations, return_values, return_pointer: false }
+}
+
+const GR_RETURNS: [&str; 3] = ["rax", "rdx", "rcx"];
+
+/// The scalars a struct or array argument or result passes as, one after the other; anything
+/// else is itself. An integer wider than 128 bits passes as the i64 parts of its store size. Only
+/// one level: a member that is an aggregate itself, or an integer wider than 64 bits, is not
+/// supported.
+pub fn aggregate_members(ty: &LlvmType) -> Result<Vec<LlvmType>, String> {
+    let members: Vec<LlvmType> = match ty {
+        LlvmType::Integer(bits) if *bits > 128 => vec![LlvmType::Integer(64); bits.div_ceil(64) as usize],
+        LlvmType::Struct { fields, .. } => fields.clone(),
+        LlvmType::Array { count, element } => vec![(**element).clone(); *count as usize],
+        other => return Ok(vec![other.clone()]),
+    };
+    if members.iter().any(|m| matches!(m, LlvmType::Struct { .. } | LlvmType::Array { .. } | LlvmType::Named(_))
+        || matches!(m, LlvmType::Integer(bits) if *bits > 64))
+    {
+        return Err(format!("Unsupported aggregate argument or result: {ty:?}"));
+    }
+    Ok(members)
+}
+
+/// The scalar types of a struct, array or wide integer value selected into several values: the
+/// i64 limbs of `isel/wide_integers` for an integer.
+pub fn scalar_parts(ty: &LlvmType) -> Option<Vec<LlvmType>> {
+    match ty {
+        LlvmType::Integer(bits) if *bits > 64 => {
+            let limbs = (128u32.max(1 << (32 - (bits - 1).leading_zeros())) / 64) as usize;
+            Some(vec![LlvmType::Integer(64); limbs])
+        }
+        LlvmType::Array { count, element } => Some(vec![(**element).clone(); *count as usize]),
+        LlvmType::Struct { fields, .. } => Some(fields.clone()),
+        _ => None,
+    }
+}
+
+/// The parts a value passes as at a call or return: those of [`scalar_parts`], but for an
+/// integer wider than 128 bits the i64 parts of its store size.
+pub fn abi_parts(ty: &LlvmType) -> Option<Vec<LlvmType>> {
+    if matches!(ty, LlvmType::Integer(bits) if *bits > 128) {
+        return aggregate_members(ty).ok();
+    }
+    scalar_parts(ty)
+}
+
+/// The registers of a result's members, or none when they do not fit (the result then goes to
+/// memory). Floating members past the second need the x87 stack, which is not supported.
+fn return_registers(types: &[LlvmType]) -> Result<Option<Vec<String>>, String> {
+    let mut values = Vec::new();
+    let (mut gr, mut fp) = (0usize, 0usize);
+    for ty in types {
+        match ty {
+            LlvmType::Float | LlvmType::Double => {
+                if fp >= 2 {
+                    return Err("floating-point results in the x87 stack are not supported".into());
+                }
+                values.push(format!("xmm{fp}"));
+                fp += 1;
+            }
+            LlvmType::Integer(bits) if *bits > 64 && *bits <= 128 => {
+                if gr + 2 > GR_RETURNS.len() {
+                    return Ok(None);
+                }
+                values.push(GR_RETURNS[gr].to_string());
+                values.push(GR_RETURNS[gr + 1].to_string());
+                gr += 2;
+            }
+            LlvmType::Integer(_) | LlvmType::Pointer { .. } => {
+                if gr >= GR_RETURNS.len() {
+                    return Ok(None);
+                }
+                values.push(GR_RETURNS[gr].to_string());
+                gr += 1;
+            }
+            other => return Err(format!("Unsupported result type {other:?}")),
+        }
+    }
+    Ok(Some(values))
+}
+
+/// Register and stack locations used to pass arguments and return values, for integers,
+/// pointers, floats and doubles and the structs, arrays and wide integers made of them
+/// (Python's `decide_calling_conv` without vectors, x87 values, `byval` and `sret`).
+pub fn decide_calling_conv_full(result: &LlvmType, parameters: &[LlvmType]) -> Result<CallingConvention, String> {
+    let return_types: Vec<LlvmType> = match result {
+        LlvmType::Struct { .. } | LlvmType::Array { .. } => aggregate_members(result)?,
+        LlvmType::Integer(bits) if *bits > 128 => aggregate_members(result)?,
+        LlvmType::Void => Vec::new(),
+        other => vec![other.clone()],
+    };
+    let Some(return_values) = return_registers(&return_types)? else {
+        return Err("results in memory are not supported".into());
+    };
+    let (mut gr, mut fp, mut stack) = (0usize, 0usize, 0i64);
+    let mut locations = Vec::new();
+    let mut general = |locations: &mut Vec<Location>, gr: &mut usize, stack: &mut i64| {
+        if *gr < GR_PARAMETERS.len() {
+            locations.push(Location::Register(GR_PARAMETERS[*gr].to_string()));
+        } else {
+            locations.push(Location::Stack(*stack));
+            *stack += 8;
+        }
+        *gr += 1;
+    };
+    for parameter in parameters {
+        for member in aggregate_members(parameter)? {
+            match member {
+                LlvmType::Float | LlvmType::Double => {
+                    if fp < 8 {
+                        locations.push(Location::Register(format!("xmm{fp}")));
+                        fp += 1;
+                    } else {
+                        locations.push(Location::Stack(stack));
+                        stack += 8;
+                    }
+                }
+                LlvmType::Integer(128) => {
+                    // The pair is wholly in registers or wholly on a 16-byte-aligned stack slot.
+                    if gr + 2 <= GR_PARAMETERS.len() {
+                        locations.push(Location::Register(GR_PARAMETERS[gr].to_string()));
+                        locations.push(Location::Register(GR_PARAMETERS[gr + 1].to_string()));
+                        gr += 2;
+                    } else {
+                        stack = (stack + 15) & -16;
+                        locations.push(Location::Stack(stack));
+                        locations.push(Location::Stack(stack + 8));
+                        stack += 16;
+                    }
+                }
+                LlvmType::Integer(bits) if bits > 64 && bits < 128 => {
+                    // Nonstandard widths legalize as independent i64 pieces.
+                    for _ in 0..2 {
+                        general(&mut locations, &mut gr, &mut stack);
+                    }
+                }
+                LlvmType::Integer(_) | LlvmType::Pointer { .. } => general(&mut locations, &mut gr, &mut stack),
+                other => return Err(format!("Unsupported argument type {other:?}")),
+            }
+        }
+    }
+    Ok(CallingConvention { argument_locations: locations, return_values, return_pointer: false })
 }
 
 #[derive(Clone, Debug)]
@@ -86,6 +230,11 @@ pub struct CallPlan {
 #[derive(Clone, Debug, Default)]
 pub struct AbiPlan {
     pub function: Option<CallingConvention>,
+    /// Why the function has no planned convention.
+    pub unplanned: String,
+    /// The declared result and parameter types, whether it is variadic, and whether an
+    /// attribute that changes placement (`byval`, `sret`, ...) is on a parameter or the result.
+    pub signature: Option<(LlvmType, Vec<LlvmType>, bool, bool)>,
     pub entry_extensions: Vec<Option<AbiExtension>>,
     pub return_extension: Option<AbiExtension>,
     pub calls: Vec<(OperationId, CallPlan)>,
@@ -256,7 +405,27 @@ pub fn plan_x86_abi(module: &mut Module, index: usize) -> Result<(), String> {
         && parameter_types.iter().all(scalar_type)
         && scalar_type(&result_type))
     .then(|| decide_calling_conv(&result_type, &parameter_types));
+    let reason = if !c_like(convention_number) {
+        "calling convention".to_string()
+    } else if variadic {
+        "variadic".to_string()
+    } else if !argument_names.iter().all(supported_attributes) || !supported_attributes(&return_names) {
+        "attributes".to_string()
+    } else if let Some(bad) = parameter_types.iter().chain(std::iter::once(&result_type)).find(|t| !scalar_type(t)) {
+        format!("type {}", match bad {
+            LlvmType::Integer(bits) => format!("i{bits}"),
+            LlvmType::Vector { .. } => "vector".to_string(),
+            LlvmType::X86Fp80 => "fp80".to_string(),
+            other => format!("{other:?}").chars().take(12).collect(),
+        })
+    } else {
+        String::new()
+    };
+    let placement_attributes =
+        !argument_names.iter().all(supported_attributes) || !supported_attributes(&return_names);
     let mut plan = AbiPlan {
+        signature: Some((result_type.clone(), parameter_types.clone(), variadic, placement_attributes)),
+        unplanned: reason,
         function: convention,
         entry_extensions: parameter_types
             .iter()

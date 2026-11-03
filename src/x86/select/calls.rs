@@ -83,32 +83,62 @@ impl Selector<'_> {
         if variadic {
             return Err("variadic calls are not selected yet".into());
         }
-        let scalar_result = matches!(
-            *result,
-            LlvmType::Void | LlvmType::Integer(_) | LlvmType::Pointer { .. } | LlvmType::Float | LlvmType::Double
-        );
-        if !scalar_result {
-            return Err("calls returning this type are not selected yet".into());
-        }
-        let plan = self
+        let planned = self
             .source
             .abi_plan
             .as_ref()
             .and_then(|plan| plan.calls.iter().find(|(op, _)| *op == call))
-            .map(|(_, plan)| plan.clone())
-            .ok_or("this call's calling convention is not planned yet")?;
-        let convention = plan.convention;
+            .map(|(_, plan)| plan.convention.clone());
+        let operands = self.cx.operation(call).operands().to_vec();
+        let target = matchers::operand_value(self.cx, operands[0]);
+        let call_arguments = matchers::call_arguments(self.cx, call);
+        let convention = match planned {
+            Some(convention) => convention,
+            None => {
+                if view.tail_kind == crate::mir::generic::TailCallKind::Musttail
+                    || view.argument_attributes.iter().map(|v| v.as_slice()).chain(std::iter::once(view.return_attributes)).any(|names| {
+                        names.iter().any(|a| {
+                            let text = format!("{a:?}");
+                            ["byval", "sret", "inalloca", "preallocated", "byref", "inreg", "nest", "returned"]
+                                .iter()
+                                .any(|bad| text.contains(bad))
+                        })
+                    })
+                {
+                    return Err("this call's calling convention is not planned yet (attributes)".into());
+                }
+                let types: Vec<LlvmType> =
+                    call_arguments.iter().map(|&a| matchers::value_type(self.cx, a)).collect();
+                crate::x86::abi::decide_calling_conv_full(&result, &types)
+                    .map_err(|reason| format!("this call's calling convention is not planned yet [{reason}]"))?
+            }
+        };
         if convention.argument_locations.iter().any(|l| !matches!(l, Location::Register(_))) {
             return Err("stack arguments are not selected yet".into());
         }
-        if convention.return_values.len() > 1 {
+        let result_parts = crate::x86::abi::abi_parts(&result);
+        if convention.return_values.len() > 1 && result_parts.is_none() {
             return Err("calls returning several registers are not selected yet".into());
         }
-        let operands = self.cx.operation(call).operands().to_vec();
-        let target = matchers::operand_value(self.cx, operands[0]);
-        let arguments: Vec<ValueId> = (0..convention.argument_locations.len())
-            .map(|i| matchers::operand_value(self.cx, operands[i + 1]))
-            .collect();
+        let mut arguments: Vec<ValueId> = Vec::new();
+        // The constraint a part's source operand carries, by operand number; only a single
+        // value has one.
+        let mut argument_numbers: Vec<Option<usize>> = Vec::new();
+        for (number, &argument) in call_arguments.iter().enumerate() {
+            let ty = matchers::value_type(self.cx, argument);
+            if crate::x86::abi::abi_parts(&ty).is_some() {
+                for part in self.passed_values(argument)? {
+                    arguments.push(part);
+                    argument_numbers.push(None);
+                }
+            } else {
+                arguments.push(argument);
+                argument_numbers.push(Some(number));
+            }
+        }
+        if arguments.len() != convention.argument_locations.len() {
+            return Err("the arguments do not match the calling convention".into());
+        }
         let constraints = self
             .cx
             .operation(call)
@@ -165,7 +195,7 @@ impl Selector<'_> {
         for (index, (argument, location)) in arguments.iter().zip(&convention.argument_locations).enumerate() {
             let Location::Register(name) = location else { unreachable!() };
             let register = Register::by_text_name(name).ok_or_else(|| format!("unknown register {name}"))?;
-            let constraint = match constraints.get(index + 1) {
+            let constraint = match argument_numbers[index].and_then(|n| constraints.get(n + 1)) {
                 Some(Some(Type::Register(fixed))) => Type::Register(*fixed),
                 _ => Type::Register(FixedRegister { register, subregister: None }),
             };
@@ -175,7 +205,13 @@ impl Selector<'_> {
         // Calls need the aligned body stack even without explicit stack arguments.
         // (The frame setup is made after the call's state input, as Python does.)
         builder = builder.extra_operand(Type::State, Input::Empty);
-        if let Some(name) = convention.return_values.first() {
+        if result_parts.is_some() {
+            for (index, name) in convention.return_values.iter().enumerate() {
+                let register = Register::by_text_name(name).ok_or_else(|| format!("unknown register {name}"))?;
+                builder = builder
+                    .extra_result(&format!("return{index}"), Type::Register(FixedRegister { register, subregister: None }));
+            }
+        } else if let Some(name) = convention.return_values.first() {
             let register = Register::by_text_name(name).ok_or_else(|| format!("unknown register {name}"))?;
             let source_result = matchers::result_value(self.cx, call);
             let constraint = match &self.cx.value(source_result).ty {
@@ -195,7 +231,12 @@ impl Selector<'_> {
         }
         self.map_state(call, state);
         let mut value = None;
-        if !matches!(*result, LlvmType::Void) {
+        if result_parts.is_some() {
+            let returned: Vec<ValueId> =
+                (0..convention.return_values.len()).map(|i| built.result(&format!("return{i}"))).collect();
+            let limbs = self.from_abi_parts(&result, returned)?;
+            self.aggregate_parts.insert(matchers::result_value(self.cx, call), limbs);
+        } else if !matches!(*result, LlvmType::Void) {
             let returned = built.result("return");
             self.map_value(matchers::result_value(self.cx, call), returned);
             value = Some(returned);

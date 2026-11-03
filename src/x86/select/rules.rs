@@ -58,6 +58,7 @@ impl Selector<'_> {
             GenericOp::Or => self.select_or(operation),
             GenericOp::Xor => self.select_xor(operation),
             GenericOp::BuiltinCall => self.select_builtin_value(operation),
+            GenericOp::ExtractInteger => self.select_extract_integer(operation),
             GenericOp::Bswap => self.select_bswap(operation),
             GenericOp::Fadd | GenericOp::Fsub | GenericOp::Fmul | GenericOp::Fdiv => self.select_fp_binary(operation, op),
             GenericOp::Freeze => self.select_freeze(operation),

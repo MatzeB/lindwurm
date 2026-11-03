@@ -60,10 +60,14 @@ impl Selector<'_> {
         let edge = self.cx.add_successor(block, self.exit, &[]);
         let state_operand = self.cx.add_operand(OperandOwner::Edge(edge), None);
         let source_edge = self.cx.block(source_block).outgoing()[0];
-        let returned: Vec<_> = self.cx.edge(source_edge).operands()[1..]
+        let source_values: Vec<_> = self.cx.edge(source_edge).operands()[1..]
             .iter()
             .map(|&o| matchers::operand_value(self.cx, o))
             .collect();
+        let mut returned = Vec::new();
+        for value in source_values {
+            returned.extend(self.passed_values(value)?);
+        }
         if returned.len() != self.return_values.len() {
             return Err("returned values do not match the calling convention".into());
         }

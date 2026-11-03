@@ -1,0 +1,95 @@
+//! Wide integers and structs selected into one value per member (Python's `aggregate_parts` of
+//! `x86/isel/_isel_eh.py`): arguments, call results, returns, explicit generic joins and
+//! extracts of the i64 limbs.
+use super::{Result, Selected, Selector};
+use crate::ir::{OperationId, ValueId};
+use crate::isel::rewrite::matchers;
+use crate::mir::{GenericOp, GenericProps, LlvmType};
+use crate::x86::abi::{abi_parts, scalar_parts};
+use crate::x86::registers::{CLS_GR64, CLS_VR128};
+
+impl Selector<'_> {
+    /// An undefined value for a part of type `member`.
+    fn undef_part(&mut self, member: &LlvmType) -> ValueId {
+        let class = if matches!(member, LlvmType::Float | LlvmType::Double) { CLS_VR128 } else { CLS_GR64 };
+        self.undef_value(class)
+    }
+
+    /// The limbs of a value that arrived as its `abi_parts()`: the limbs its promoted width adds
+    /// beyond its store size are undefined, as the bits above any width are.
+    pub fn from_abi_parts(&mut self, ty: &LlvmType, parts: Vec<ValueId>) -> Result<Vec<ValueId>> {
+        let members = scalar_parts(ty).ok_or("not a value of parts")?;
+        if parts.len() > members.len() {
+            return Err("more parts than members".into());
+        }
+        let mut result = parts;
+        for member in &members[result.len()..] {
+            let undefined = self.undef_part(member);
+            result.push(undefined);
+        }
+        Ok(result)
+    }
+
+    /// The selected scalar members of a struct, or the limbs of an integer wider than 64 bits.
+    pub fn aggregate_parts(&mut self, source_value: ValueId) -> Result<Vec<ValueId>> {
+        if let Some(known) = self.aggregate_parts.get(&source_value) {
+            return Ok(known.clone());
+        }
+        let ty = matchers::value_type(self.cx, source_value);
+        let members = scalar_parts(&ty).ok_or_else(|| format!("Not a struct of scalars: {ty:?}"))?;
+        let parts;
+        if matchers::is_undef_or_poison(self.cx, source_value) {
+            let mut undefined = Vec::new();
+            for member in &members {
+                undefined.push(self.undef_part(member));
+            }
+            parts = undefined;
+        } else if matchers::matches(self.cx, source_value, &[GenericOp::JoinIntegers]) {
+            let join = matchers::defining_op(self.cx, source_value).expect("a join");
+            let mut selected = Vec::new();
+            for operand in matchers::data_inputs(self.cx, join) {
+                selected.push(self.select_value_now(operand)?.ok_or("cannot select a limb now")?);
+            }
+            parts = selected;
+        } else if matchers::matches(self.cx, source_value, &[GenericOp::Call]) {
+            let call = matchers::defining_op(self.cx, source_value).expect("a call");
+            self.call(call, false)?;
+            parts = self
+                .aggregate_parts
+                .get(&source_value)
+                .cloned()
+                .ok_or("the call selected no parts for its result")?;
+        } else {
+            return Err("this value of several parts is not selected yet".into());
+        }
+        self.aggregate_parts.insert(source_value, parts.clone());
+        Ok(parts)
+    }
+
+    /// `extract_integer`: one limb of a wide integer.
+    pub(super) fn select_extract_integer(&mut self, operation: OperationId) -> Result<Selected> {
+        let aggregate = matchers::data_inputs(self.cx, operation)[0];
+        let GenericProps::Indices(indices) = matchers::generic(self.cx, operation).clone() else {
+            return Err("an extract without its indices".into());
+        };
+        if indices.indices.len() != 1 {
+            return Err("extractvalue of a nested struct".into());
+        }
+        let parts = self.aggregate_parts(aggregate)?;
+        let part = parts.get(indices.indices[0] as usize).copied().ok_or("an index out of range")?;
+        Ok(Selected::Value(part))
+    }
+
+    /// The parts a value passes as at a call or return, selected, or the value itself.
+    pub fn passed_values(&mut self, value: ValueId) -> Result<Vec<ValueId>> {
+        let ty = matchers::value_type(self.cx, value);
+        match abi_parts(&ty) {
+            Some(members) => {
+                let mut parts = self.aggregate_parts(value)?;
+                parts.truncate(members.len());
+                Ok(parts)
+            }
+            None => Ok(vec![value]),
+        }
+    }
+}
