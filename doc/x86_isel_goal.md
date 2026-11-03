@@ -136,3 +136,17 @@ arguments, `byval`, `sret`, aggregate parts through `aggregate_parts`, which als
 `extract_integer` (269)), `extract_element` (320), `shuffle_vector` (280), `insert_element` (94),
 vector zero tests (81), `movmsk` intrinsics, BMI idioms (77 + 61), vector `mul` and `ashr`,
 `fcmp` and the floating-point flags, carry arithmetic, funnel shifts, divisibility tests.
+
+Update (6663 exact of 7224, 0 differing): since the last update the following are in:
+vector shuffles (128 and 256 bit), insert/extract, compare masks, extensions, truncations, packed
+shifts and multiplies, constant division, bit counts, reductions, conversions, fneg, splat loads,
+zero tests, fused multiply-add; scalar floating-point (arithmetic, compares with parity
+conditions, conversions); the BMI and BMI2 idioms and bit scan indices; funnel shifts and
+rotates; carry chains and adc/sbb on comparison flags; divisibility, subset and promoted compares;
+the full register calling convention (wide integers, structs, vectors, variadic calls) with
+`aggregate_parts` for arguments, results, returns and phis; loop information of the source
+(`loops.rs`). Open (561): x87 values and fp80 (about 70), stack arguments (39) and variadic
+function bodies (`va_start`), byte inserts in pairs (29), traps in functions with unwind tables
+(28: `TRAP_KEEP` is outside the generated table), `gather` (25), inserts/truncations/reductions of
+256-bit vectors, saturating truncations, dynamic allocas, inline assembly (22), `umul_high` and
+wide multiplication (20), `indirect_br`, `invoke`, TLS operations, atomics.
