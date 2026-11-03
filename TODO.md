@@ -106,3 +106,14 @@ and indices into the pools; `Opcode::name()` and friends slice the blob. Records
 bytes to about 16 and `OperandSpec` from 40 to about 16. The `by_name` binary search then compares
 blob slices. Measure startup (`cg_test` on an empty module) and image size before and after; do it
 only if it shows. The generator (`scripts/generate_x86_tables.py`) is the only place to change.
+
+## Performance
+
+- [ ] **Operation insertion in large blocks.** `Context::insert_before` / `move_operation` find a
+  position by a linear search and shift the block's operation `Vec`, so a block of thousands of
+  operations makes each rematerialization, reload or copy the allocator inserts cost O(block).
+  `test/x86/arith/andn_tests_check.ll` (9,940 lines) spends 388 ms of the allocator's 1.4 s over
+  the corpus there (`restore_value` -> `rematerialize`; 17 of 33 samples), and `fold_reload` another
+  8. Python has the same shape (`list.index` + `list.insert`). Options: scan backwards from the
+  last insertion point, remember the position of the anchor, or a linked-list / chunked block.
+  Worth profiling again once the whole pipeline runs end to end.
