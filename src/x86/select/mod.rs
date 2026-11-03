@@ -43,6 +43,7 @@ mod fcmp;
 mod fma;
 mod funnel;
 mod floating;
+mod gather;
 mod intrinsics;
 mod loops;
 mod umul;

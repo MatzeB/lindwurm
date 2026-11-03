@@ -1,0 +1,277 @@
+//! `g.gather` as an AVX2 gather (Python's `_isel_gather.py`).
+//!
+//! The form follows from the lanes' and the index's width; the `Y` form where the data or the
+//! index takes a YMM register. A form gathers a fixed number of lanes, and a gather of fewer has
+//! the mask clear in the others, which the instruction then neither loads nor faults on.
+use super::{Result, Selected, Selector};
+use crate::ir::{OperationId, ValueId};
+use crate::isel::rewrite::matchers;
+use crate::mir::{GenericOp, GenericProps, LlvmType};
+use crate::x86::builder::{Address, Input, MachineBuilder};
+use crate::x86::features::FeatureAVX2;
+use crate::x86::instructions::*;
+use crate::x86::operands::{AddressTarget, ConstantAddress, Relocation};
+use num_traits::ToPrimitive;
+
+fn gather_lanes(lane_bits: u32, index_bits: u32, ymm: bool) -> u32 {
+    (if ymm { 256 } else { 128 }) / lane_bits.max(index_bits)
+}
+
+fn data_bits(lane_bits: u32, index_bits: u32, ymm: bool) -> u32 {
+    if ymm { gather_lanes(lane_bits, index_bits, ymm) * lane_bits } else { 128 }
+}
+
+impl Selector<'_> {
+    /// Which lanes a constant mask loads: true `i1` lanes, integer lanes with the sign bit set;
+    /// none for a variable mask.
+    fn mask_lanes(&self, mask: ValueId, lanes: usize) -> Option<Vec<bool>> {
+        if matchers::is_zeroinitializer(self.cx, mask) {
+            return Some(vec![false; lanes]);
+        }
+        if !matchers::matches(self.cx, mask, &[GenericOp::Constant]) {
+            return None;
+        }
+        let LlvmType::Vector { element, .. } = matchers::value_type(self.cx, mask) else { return None };
+        let LlvmType::Integer(bits) = *element else { return None };
+        let found = matchers::int_lanes(self.cx, mask)?;
+        Some(
+            found
+                .iter()
+                .map(|l| match l {
+                    matchers::IntLane::Value(v) => {
+                        if bits == 1 { *v != 0 } else { *v >> (bits - 1) & 1 == 1 }
+                    }
+                    _ => false,
+                })
+                .collect(),
+        )
+    }
+
+    /// `(x, c)` where every lane of `value` is that of `x` plus c, so that c can move into the
+    /// displacement: always for qword lanes, for dword lanes only where the add does not wrap.
+    fn splat_addend(&self, value: ValueId, lane_bits: u32) -> Option<(ValueId, i128)> {
+        if !matchers::matches(self.cx, value, &[GenericOp::Add]) {
+            return None;
+        }
+        let add = matchers::defining_op(self.cx, value)?;
+        if lane_bits == 32 {
+            let nsw = crate::mir::generic::Flags::keyword_bit("nsw")?;
+            let flagged = matches!(matchers::generic(self.cx, add), GenericProps::BinOp(b) if b.flags.contains(nsw));
+            if !flagged {
+                return None;
+            }
+        }
+        let parts = matchers::data_inputs(self.cx, add);
+        for (x, c) in [(parts[0], parts[1]), (parts[1], parts[0])] {
+            if !matchers::matches(self.cx, c, &[GenericOp::Constant]) || matchers::is_zeroinitializer(self.cx, c) {
+                continue;
+            }
+            let width = match matchers::value_type(self.cx, c) {
+                LlvmType::Vector { element, .. } => match *element {
+                    LlvmType::Integer(bits) => bits,
+                    _ => continue,
+                },
+                _ => continue,
+            };
+            let Some(lanes) = matchers::int_lanes(self.cx, c) else { continue };
+            let mut distinct = lanes.clone();
+            distinct.dedup();
+            if let [matchers::IntLane::Value(v)] = distinct.as_slice() {
+                let signed = if *v >> (width - 1) & 1 == 1 { *v as i128 - (1i128 << width) } else { *v as i128 };
+                return Some((x, signed));
+            }
+        }
+        None
+    }
+
+    /// The base register and displacement of the gather's scalar base: none for a null base.
+    fn gather_base(&mut self, base: ValueId) -> Result<Option<super::address::AddressMatch>> {
+        use super::address::AddressMatch;
+        let mut base = base;
+        let mut offset = 0i64;
+        while matchers::matches(self.cx, base, &[GenericOp::PtrAdd]) {
+            let add = matchers::defining_op(self.cx, base).expect("a ptr_add");
+            let parts = matchers::data_inputs(self.cx, add);
+            let Some(constant) = matchers::int_constant(self.cx, parts[1]).and_then(|c| c.to_i64()) else { break };
+            base = parts[0];
+            offset += constant;
+        }
+        let null = matchers::int_constant(self.cx, base).is_some_and(|c| *c == num_bigint::BigInt::from(0))
+            || (matchers::matches(self.cx, base, &[GenericOp::Constant]) && matchers::is_zeroinitializer(self.cx, base))
+            || matchers::source(self.cx, base).is_some_and(|s| {
+                matches!(s.attributes.get("constant"), Some(crate::mir::DataValue::String(t)) if t.ends_with(" null"))
+            });
+        if null {
+            if offset == 0 {
+                return Ok(None);
+            }
+            return Ok(Some(AddressMatch { address: Some(ConstantAddress::offset(offset)), base: None, index: None, scale: 0, segment: None }));
+        }
+        let found = self.match_address(base, 64, false, true)?;
+        let plain = found.address.as_ref().is_none_or(|a| a.target == AddressTarget::None && a.relocation == Relocation::Absolute);
+        if found.index.is_none() && found.segment.is_none() && found.base.is_some() && plain {
+            offset += found.address.as_ref().map_or(0, |a| a.offset);
+            return Ok(Some(AddressMatch {
+                address: Some(ConstantAddress::offset(offset)),
+                base: found.base,
+                index: None,
+                scale: 0,
+                segment: None,
+            }));
+        }
+        Ok(Some(AddressMatch { address: Some(ConstantAddress::offset(offset)), base: Some(base), index: None, scale: 0, segment: None }))
+    }
+
+    fn gather_copy(&mut self, block: crate::ir::BlockId, value: ValueId, bits: u32) -> Result<ValueId> {
+        let opcode = if bits == 256 { VMOVAPSYrr } else { MOVAPSrr };
+        self.register_move(block, opcode, value)
+    }
+
+    /// The state and value of `gather`.
+    pub(super) fn select_gather(&mut self, gather: OperationId) -> Result<(Selected, ValueId)> {
+        let result = matchers::result_value(self.cx, gather);
+        if let (Some(&state), Some(&value)) = (self.state_map.get(&gather), self.value_map.get(&result)) {
+            return Ok((state, value));
+        }
+        if !self.policy.features.contains(FeatureAVX2) {
+            return Err("Gathers need AVX2".into());
+        }
+        let inputs = matchers::data_inputs(self.cx, gather);
+        let (base, mut index, mask, passthru) = (inputs[0], inputs[1], inputs[2], inputs[3]);
+        let ty = matchers::value_type(self.cx, result);
+        let index_type = matchers::value_type(self.cx, index);
+        let (LlvmType::Vector { count: lanes, element, .. }, LlvmType::Vector { element: index_element, .. }) =
+            (&ty, &index_type)
+        else {
+            return Err("a gather of non-vectors".into());
+        };
+        let lanes = *lanes as usize;
+        let (lane_bits, floating) = match &**element {
+            LlvmType::Float => (32, true),
+            LlvmType::Double => (64, true),
+            LlvmType::Integer(bits) => (*bits, false),
+            LlvmType::Pointer { .. } => (64, false),
+            other => return Err(format!("Unsupported gather element {other:?}")),
+        };
+        let LlvmType::Integer(index_bits) = **index_element else { return Err("a gather with non-integer indices".into()) };
+        let ymm = lanes as u32 > gather_lanes(lane_bits, index_bits, false);
+        let precision = if lane_bits == 64 { "PD" } else { "PS" };
+        let name = if floating {
+            format!("VGATHER{}{}{}rm", if index_bits == 32 { "D" } else { "Q" }, precision, if ymm { "Y" } else { "" })
+        } else {
+            format!(
+                "VPGATHER{}{}{}rm",
+                if index_bits == 32 { "D" } else { "Q" },
+                if lane_bits == 64 { "Q" } else { "D" },
+                if ymm { "Y" } else { "" }
+            )
+        };
+        let opcode = Opcode::by_name(&name).ok_or_else(|| format!("no gather form {name}"))?;
+        let width = gather_lanes(lane_bits, index_bits, ymm);
+        let bits = data_bits(lane_bits, index_bits, ymm);
+        let active = self.mask_lanes(mask, lanes);
+        let GenericProps::Gather(props) = matchers::generic(self.cx, gather).clone() else {
+            return Err("a gather without its record".into());
+        };
+        let scale = props.scale;
+        if !matches!(scale, 1 | 2 | 4 | 8) {
+            return Err("a gather scale".into());
+        }
+        let mut displacement = 0i64;
+        while let Some((peeled, constant)) = self.splat_addend(index, index_bits) {
+            let moved = displacement as i128 + constant * i128::from(scale);
+            if !(-(1i128 << 31)..1i128 << 31).contains(&moved) {
+                break;
+            }
+            index = peeled;
+            displacement = moved as i64;
+        }
+        let block = self.parent(gather);
+        let state_input = self.state_input(gather);
+        // The destination and the mask are made after the instruction that reads them.
+        let mut builder = MachineBuilder::new(opcode, block)
+            .state(Input::Later(state_input))
+            .reg("src1", Input::Empty)
+            .reg("mask", Input::Empty);
+        let base_match = self.gather_base(base)?;
+        let mut base_match = base_match;
+        if let Some(found) = base_match.clone() {
+            let offset = found.address.as_ref().map_or(0, |a| a.offset);
+            if (-(1i64 << 31)..1i64 << 31).contains(&(displacement + offset)) {
+                displacement += offset;
+            } else {
+                base_match = Some(super::address::AddressMatch { address: None, base: Some(base), index: None, scale: 0, segment: None });
+            }
+        }
+        let base_register = base_match.and_then(|m| m.base);
+        // The base and the index are set or enqueued last, as Python does.
+        let mut address = Address {
+            constant: (displacement != 0).then(|| ConstantAddress::offset(displacement)),
+            base: base_register.map(|_| Input::Empty),
+            index: Some(Input::Empty),
+            scale: scale.trailing_zeros() as u8,
+            segment: None,
+        };
+        address.scale = (scale as u32).trailing_zeros() as u8;
+        builder = builder.address("src2", address);
+        let built = self.build(builder)?;
+        // The destination starts as the pass-through value; where no lane keeps it, a zeroing
+        // idiom, so that it does not wait for the register's last writer.
+        let all_active = active.as_ref().is_some_and(|a| a.iter().all(|&x| x));
+        if all_active || matchers::is_undef_or_poison(self.cx, passthru) {
+            let zero = self.constant_bits(0, 0, bits)?;
+            self.cx.set_operand(built.empty[0], Some(zero));
+        } else if passthru == index {
+            let copy = self.gather_copy(block, passthru, bits)?;
+            self.cx.set_operand(built.empty[0], Some(copy));
+        } else {
+            self.set_or_enqueue(built.empty[0], passthru);
+        }
+        let mask_value: Option<ValueId> = if let Some(active) = &active {
+            // The lanes of the register beyond those the form gathers are ignored: set, they let
+            // a mask of all ones be the `pcmpeqd` idiom.
+            let mut mask_bits = 0u128;
+            let mut high_bits = 0u128;
+            for lane in 0..bits / lane_bits {
+                if lane >= width || ((lane as usize) < lanes && active[lane as usize]) {
+                    let lane_mask = if lane_bits == 64 { u64::MAX as u128 } else { (1u128 << lane_bits) - 1 };
+                    let at = lane * lane_bits;
+                    if at < 128 {
+                        mask_bits |= lane_mask << at;
+                    } else {
+                        high_bits |= lane_mask << (at - 128);
+                    }
+                }
+            }
+            Some(self.constant_bits(mask_bits, high_bits, bits)?)
+        } else if (lanes as u32) < width {
+            // Two dword lanes of the four a dword-index form gathers: `vmovq` clears the lanes
+            // the mask does not have.
+            let input = self.vector_input(mask);
+            let clear = self.build(MachineBuilder::new(VMOVZPQILo2PQIrr, block).reg("src", input))?;
+            Some(clear.result("dst"))
+        } else if mask == index || mask == passthru {
+            Some(self.gather_copy(block, mask, bits)?)
+        } else {
+            // The instruction clears the mask; register allocation copies it first where it
+            // lives on.
+            self.set_or_enqueue(built.empty[1], mask);
+            None
+        };
+        if let Some(mask_value) = mask_value {
+            self.cx.set_operand(built.empty[1], Some(mask_value));
+        }
+        // The base, then the index.
+        let mut next = 2;
+        if let Some(register) = base_register {
+            self.set_or_enqueue(built.empty[next], register);
+            next += 1;
+        }
+        self.set_or_enqueue(built.empty[next], index);
+        let state = Selected::Value(built.state().expect("a gather's state"));
+        self.map_state(gather, state);
+        let value = built.result("dst");
+        self.map_value(result, value);
+        Ok((state, value))
+    }
+}

@@ -2275,7 +2275,8 @@ impl Selector<'_> {
                 | GenericOp::Poison
                 | GenericOp::Undef
                 | GenericOp::Arbitrary
-                | GenericOp::Select,
+                | GenericOp::Select
+                | GenericOp::Gather,
             ) => Ok(None),
             Some(GenericOp::Sext | GenericOp::Zext | GenericOp::Trunc) => {
                 self.vector_integer_cast(operation, op.expect("an operation")).map(Some)
