@@ -186,7 +186,7 @@ pub fn select_x86_instructions(module: &mut Module, index: usize) -> Result<()> 
             let unplanned = || {
                 format!("x86 selection: this function's calling convention is not planned yet ({})", plan.unplanned)
             };
-            let (result, parameters, variadic, attributes) = plan.signature.clone().ok_or_else(unplanned)?;
+            let (result, parameters, _variadic, attributes) = plan.signature.clone().ok_or_else(unplanned)?;
             if plan.unplanned == "calling convention" {
                 return Err(unplanned());
             }

@@ -275,7 +275,7 @@ impl Selector<'_> {
         let saved = self.memory_load(&mut access, MOV64rm, pointer, 16)?;
         let block = self.parent(instruction);
 
-        let mut address = |this: &mut Self, base: ValueId, offset: i64, index: Option<ValueId>| -> Result<ValueId> {
+        let address = |this: &mut Self, base: ValueId, offset: i64, index: Option<ValueId>| -> Result<ValueId> {
             let address = Address {
                 constant: Some(ConstantAddress::offset(offset)),
                 base: Some(Input::Now(base)),
@@ -291,7 +291,7 @@ impl Selector<'_> {
             MachineBuilder::new(CMP32ri, block).imm("src2", if floating { 176 } else { 48 }).reg("src1", Input::Now(gp)),
         )?;
         let flags = compare.result("eflags");
-        let mut choose = |this: &mut Self, opcode: Opcode, otherwise: ValueId, in_registers: ValueId| -> Result<ValueId> {
+        let choose = |this: &mut Self, opcode: Opcode, otherwise: ValueId, in_registers: ValueId| -> Result<ValueId> {
             let built = this.build(
                 MachineBuilder::new(opcode, block)
                     .cond("cond", CondCode::BELOW)

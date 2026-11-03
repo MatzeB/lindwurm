@@ -5,7 +5,7 @@ use super::rewrite::{RewriteContext, matchers};
 use super::vector_masks::{element_type_of, lanes_of_vector};
 use crate::ir::{OperationId, ValueId, ValueProducer};
 use crate::mir::{GenericOp, LlvmType, Type};
-use super::rewrite::builder::{Arg, Const};
+use super::rewrite::builder::Const;
 use crate::mir::generic::{Fields, GenericProps};
 use num_bigint::BigInt;
 use std::collections::{HashMap, HashSet};

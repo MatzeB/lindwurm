@@ -11,8 +11,7 @@ use crate::mir::{
 };
 use crate::x86::builder::{Address, Built, Input, MachineBuilder};
 use crate::x86::instructions::*;
-use crate::x86::operands::{AddressTarget, ConstantAddress, PropValue, Relocation};
-use crate::x86::registers::*;
+use crate::x86::operands::{AddressTarget, ConstantAddress, Relocation};
 use num_traits::{ToPrimitive, Zero};
 
 /// A frame slot selection made: named, ordered and entered in the function when it is finished.

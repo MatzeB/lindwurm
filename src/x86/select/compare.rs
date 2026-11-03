@@ -10,9 +10,9 @@ use super::fold::Fold;
 use super::{Result, Selected, Selector};
 use crate::ir::{OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::isel::rewrite::matchers;
-use crate::mir::{GenericOp, GenericProps, LlvmType, Type};
+use crate::mir::{GenericOp, GenericProps, LlvmType};
 use crate::x86::builder::{Input, MachineBuilder};
-use crate::x86::features::{FeatureBMI, FeatureBMI2, FeatureSSE41};
+use crate::x86::features::FeatureBMI;
 use crate::x86::instructions::*;
 use crate::x86::operands::{CondCode, ConstantAddress, PropValue};
 

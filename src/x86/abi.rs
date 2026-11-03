@@ -253,7 +253,7 @@ pub fn decide_calling_conv_full(
         locations.push(Location::Register(GR_PARAMETERS[0].to_string()));
         gr = 1;
     }
-    let mut general = |locations: &mut Vec<Location>, gr: &mut usize, stack: &mut i64| {
+    let general = |locations: &mut Vec<Location>, gr: &mut usize, stack: &mut i64| {
         if *gr < GR_PARAMETERS.len() {
             locations.push(Location::Register(GR_PARAMETERS[*gr].to_string()));
         } else {

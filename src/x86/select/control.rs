@@ -1,7 +1,6 @@
 //! Branches and returns (Python's `_isel_br` and `_isel_return`).
 use super::{Result, Selected, Selector};
 use crate::ir::{OperandOwner, OperationId, ValueId};
-use crate::x86::abi::Location;
 use crate::isel::rewrite::matchers;
 use crate::mir::{GenericOp, GenericProps, LlvmType, Type, add_mi_operand};
 use crate::x86::builder::{Input, MachineBuilder};

@@ -10,7 +10,6 @@ use crate::ir::{OperandOwner, OperationId, ValueId};
 use crate::isel::rewrite::matchers;
 use crate::mir::{GenericOp, GenericProps, LlvmType};
 use crate::x86::builder::{Input, MachineBuilder};
-use crate::x86::features::FeatureBMI2;
 use crate::x86::instructions::*;
 use num_traits::ToPrimitive;
 
@@ -360,7 +359,7 @@ impl Selector<'_> {
         if let Some(selected) = self.carry_arithmetic(operation, false)? {
             return Ok(selected);
         }
-        let result = matchers::result_value(self.cx, operation);
+        let _result = matchers::result_value(self.cx, operation);
         if let Some(selected) = self.low_bit_mask_alone(operation)? {
             return Ok(selected);
         }
