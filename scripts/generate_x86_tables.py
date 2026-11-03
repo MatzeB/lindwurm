@@ -598,6 +598,79 @@ def extra_instructions():
     ]
 
 
+def x87_instructions(repo: Path, supported):
+    """The x87 pseudo instructions of `x86/fp80.py` and `fp80_expression.py` and, for each native call
+    and result layout, `fp80_call.opcode()`'s variants, read from the Python repository's definitions."""
+    sys.path.insert(0, str(repo))
+    from x86 import fp80, fp80_call, fp80_expression  # noqa: PLC0415
+
+    name_of = {"MAY_LOAD": "MAY_LOAD", "MAY_STORE": "MAY_STORE"}
+    scratch = tuple(((("address", "plain")), n) for n in ("a", "b", "cw", "trunc_cw"))
+
+    def constraint(c):
+        return ("reg", c.name) if type(c).__name__ == "Register" else ("cls", c.name)
+
+    def convert(spec):
+        kind = type(spec).__name__
+        if kind == "ReadState":
+            return ("OP_state", ("rs", spec.operand_index))
+        if kind == "WriteState":
+            return ("RES_state", ("ws", spec.result_index))
+        if kind == "ReadRegister":
+            return (f"OP_{spec.name}", ("rr", spec.name or "", spec.operand_index, constraint(spec.constraint)))
+        if kind == "WriteRegister":
+            return (f"RES_{spec.name}", ("wr", spec.name or "", spec.result_index, constraint(spec.constraint), None))
+        if kind == "AddressOperand":
+            return (f"OP_{spec.name}", ("address", spec.name, spec.size, "plain"))
+        return None  # The expression program is a property, not an operand.
+
+    def layout_of(properties_type):
+        from dataclasses import fields  # noqa: PLC0415
+
+        result = []
+        for field in fields(properties_type):
+            if "AddressProperties" in str(field.type):
+                result.append((("address", "plain"), field.name))
+            elif field.name == "program":
+                result.append(("template", "program"))
+            elif field.name != "operand_constraints":
+                raise ValueError(field)
+        return tuple(result)
+
+    rows = []
+    opcodes = [*fp80.OPCODES, *fp80_expression.OPCODES.values()]
+    for op in opcodes:
+        operands = [c for c in (convert(spec) for spec in op.operands_results) if c is not None]
+        traits = [name_of[t.name.upper()] for t in op.traits if t.name.upper() in name_of]
+        rows.append((op.name, {"AsmString": op.asmstring or "", "_layout": layout_of(op.properties_type)},
+                     operands, FLOW_OF[op.control_flow.name], traits))
+    # A native call that returns values on the x87 stack drains them into XMM registers.
+    natives = {name: s for name in ("CALL64pcrel32", "CALL64r", "CALL64m", "CALL64pcrel32_INVOKE",
+                                    "CALL64r_INVOKE", "CALL64m_INVOKE")
+               for s in supported if s[0] == name}
+    layouts = [((index, bits),) for index in (0, 1) for bits in (32, 64, 80)] + [
+        ((0, a), (1, b)) for a in (32, 64, 80) for b in (32, 64, 80)]
+    for native_name, (_, instance, operands, flow, traits) in natives.items():
+        for results in layouts:
+            name = f"X87_CALL__{native_name}__" + "_".join(f"{index}F{bits}" for index, bits in results)
+            assembly = [instance["AsmString"]]
+            for (index, bits), slot in zip(results, ("a", "b")):
+                assembly.append(f"fstp{ {32: 's', 64: 'l', 80: 't'}[bits] }\t${slot}")
+            for (index, _), slot in zip(results, ("a", "b")):
+                assembly.append(f"movups\t${slot}, $fpresult{index}")
+            extra = [(f"OP_{n}", ("address", n, 128 if n in ("a", "b") else 16, "plain"))
+                     for n in ("a", "b", "cw", "trunc_cw")]
+            layout = (*instance.get("_layout", instruction_properties(instance)), *scratch)
+            rows.append((name, {"AsmString": "\n\t".join(assembly), "_layout": layout},
+                         [*operands, *extra], flow, list(traits)))
+    return rows
+
+
+FLOW_OF = {"NONE": "NONE", "JUMP": "JUMP", "INDIRECT": "INDIRECT", "CONDITIONAL": "CONDITIONAL",
+           "CONDITIONAL_FIXED": "CONDITIONAL_FIXED", "EXIT": "EXIT", "NORETURN": "NORETURN",
+           "ALWAYS": "ALWAYS", "INVOKE": "INVOKE"}
+
+
 def check_instructions_against_python(data, py, supported, unsupported) -> None:
     """Our operands for each instruction render exactly as Python's process_operands makes them."""
     ctor = {"imm": "ImmediateOperand", "address": "AddressOperand", "br": "BranchTargetOperand",
@@ -750,7 +823,8 @@ def main() -> None:
             py = load_python_adjustments(args.check_python, args.dump, filtered)
             supported, unsupported, evex = instruction_model(filtered, py)
             check_instructions_against_python(filtered, py, supported, unsupported)
-            supported = sorted(supported + extra_instructions(), key=lambda s: s[0])
+            supported = sorted(supported + extra_instructions() + x87_instructions(args.check_python, supported),
+                               key=lambda s: s[0])
             write("instructions.rs", instructions(supported, unsupported, evex))
     sys.stderr.write("done\n")
 
