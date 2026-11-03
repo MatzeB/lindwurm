@@ -221,13 +221,47 @@ impl Selector<'_> {
         let pointer = matchers::data_inputs(self.cx, instruction)[0];
         self.va_pointer(pointer)?;
         let result_type = matchers::value_type(self.cx, result_value);
+        if result_type == LlvmType::X86Fp80 {
+            // An extended value takes a 16-byte aligned slot of the overflow area.
+            let mut access = self.access(instruction);
+            let overflow = self.memory_load(&mut access, MOV64rm, pointer, 8)?;
+            let block = self.parent(instruction);
+            let mut aligned = overflow;
+            for (opcode, immediate) in [(ADD64ri32, 15), (AND64ri32, -16)] {
+                let built = self.build(
+                    MachineBuilder::new(opcode, block).imm("src2", immediate).reg("src1", Input::Now(aligned)),
+                )?;
+                aligned = built.result("dst");
+            }
+            let address = Address {
+                constant: Some(ConstantAddress::offset(0)),
+                base: Some(Input::Now(aligned)),
+                ..Address::default()
+            };
+            let builder = self.access_begin(&access, X87_LOAD80).address("mem", address);
+            let builder = self.with_scratch(builder, false);
+            let load = self.build(builder)?;
+            access.state = load.state();
+            let result = load.result("dst");
+            let advance_address = Address {
+                constant: Some(ConstantAddress::offset(16)),
+                base: Some(Input::Now(aligned)),
+                ..Address::default()
+            };
+            let next_overflow =
+                self.build(MachineBuilder::new(LEA64r, block).address("src", advance_address))?.result("dst");
+            self.memory_store(&mut access, MOV64mr, pointer, 8, next_overflow)?;
+            self.map_value(result_value, result);
+            let state = Selected::Value(access.state.expect("the accesses made a state"));
+            self.map_state(instruction, state);
+            return Ok((state, result));
+        }
         let floating = matches!(result_type, LlvmType::Float | LlvmType::Double);
         let bits = match &result_type {
             LlvmType::Float => 32,
             LlvmType::Double => 64,
             LlvmType::Integer(bits) if (1..=64).contains(bits) => *bits,
             LlvmType::Pointer { .. } => 64,
-            LlvmType::X86Fp80 => return Err("x87 floating-point values are not selected yet".into()),
             _ => {
                 return Err(
                     "va_arg currently supports only integers up to 64 bits, pointers, float and double".into(),
