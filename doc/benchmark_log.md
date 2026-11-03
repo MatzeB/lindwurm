@@ -45,6 +45,116 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-03: unfactor evalloop computed-goto tails after allocation
+
+`codex_2_evalloop`: baseline `5ebb5dbd`, measured candidate `60a6dcd0`,
+handwritten reproducer `ebf5eda7`. Pinned LLVM 23.1.0, shared
+`-O3 -march=native` raptorlake AVX2 IR on the laptop, versus `llc -O3`.
+Default DynamoRIO, one offset, `-e ''`: no wall-time, cycle or remote
+measurement. Only Misc/evalloop, Lua and Ptrdist/bc ran; no default set or
+optional corpus suite. Every native reference check and all nine profiles
+passed. Compiler source hashes:
+
+- base: `c6f641dabd361bbe9203275a03a952b7e8ab6cbd73cfff1a41747a8991e6a5d1`;
+- new: `7b1db06a5e17ce0b6b153fd79047d9615eff96e7bbe7d48b710bbd9c27ab33d6`;
+
+**Cause and change.** evalloop's initial switch and computed-goto loop feed
+a shared handler join and a call-bearing dispatch. Allocation gives the
+joins different homes for the PC, opcode and table base; the edge into one
+permutes registers and the edge out moves them back. The original shared
+tail keeps those edges separated, and ordinary tail duplication only covers
+small returns or unconditional jumps.
+
+LLVM's computed-goto allowance is independent of its ordinary tail budget;
+it also rejects calls before allocation. Our frontend/MIR additionally
+requires a single indirect source per landing label before allocation, so
+copying this call-bearing tail early would need a different edge model.
+The fix unfactors computed-goto tails after frame lowering, with a separate
+bounded target allowance, preserving assigned physical homes and landing
+labels. Lazy SSA construction repairs live-outs and distinguishes reads
+before a copied definition from the next iteration's values. Assigned edge
+register agreement, clobbers, dominance and lifetime verification remain in
+force. Late combining can then remove whole-register copy round trips when
+the original register was not overwritten; this does not change allocation
+policy. Compiler-owned switch tables stay excluded.
+
+**Executed instructions, executable only.** The program rows include the
+executable's startup helpers but exclude shared libraries; the `eval` row
+is exclusive function work. Percentages in the change column use base.
+
+| Scope | base | new | llc | new − base | Change |
+|---|---:|---:|---:|---:|---:|
+| Misc/evalloop | 3,224,302,461 | 1,646,502,461 | 1,639,303,244 | -1,577,800,000 | -48.93% |
+| MultiSource/Applications/lua | 96,628,792,492 | 96,628,792,492 | 100,537,267,960 | +0 | +0.00% |
+| MultiSource/Benchmarks/Ptrdist/bc | 1,163,653,472 | 1,163,653,472 | 1,189,791,272 | +0 | +0.00% |
+| evalloop `eval` | 2,814,500,000 | 1,236,700,000 | 1,229,400,000 | -1,577,800,000 | -56.06% |
+
+All of the reduction is in `eval`: -1,188,200,000 register moves and
+-389,600,000 direct jumps. Direct/indirect calls, indirect dispatches,
+conditional branches, loads and stores agree between base and new.
+`execute`'s global-sum updates agree too. This is elimination of joins and
+their transfers, not skipped helper work or an alignment-padding saving.
+
+A typical old handler sets EDI, parks R15 in RAX and R13 in R15, then jumps
+to a common block. That block copies EDI to R14, restores R13 from R15 and
+R15 from RAX, jumps to the call block, and copies R14 back to RDI. The new
+handler sets EDI and calls `execute` directly, fetches the next opcode and
+target, advances R13 and dispatches. Corresponding loops and shared
+instruction-class/opcode deltas are retained with the reports.
+
+**Static cost, excluding padding.** Tail copies increase static code size:
+
+| Scope | base instructions / bytes | new instructions / bytes | llc instructions / bytes |
+|---|---:|---:|---:|
+| `eval` | 269 / 937 | 332 / 1,209 | 378 / 1,591 |
+| All emitted evalloop functions | 389 / 1,590 | 452 / 1,862 | 518 / 2,333 |
+
+The change adds 63 instructions and 272 nonpadding bytes to `eval`, while
+remaining smaller than llc. Instruction counts alone do not establish its
+cycle or instruction-cache impact. The remaining `eval` gap to llc is
+7,300,000 instructions (+0.59%): chiefly the constant opcode's move from
+R14 to the call register on the direct dispatch backedge, plus additional
+saved-register setup/teardown. Table-address residency and load/jump folding
+also differ: llpc retains the table base but uses a separate target load;
+llc rematerializes the base and uses a memory-indirect jump. Their large
+instruction differences largely offset here. Those are separate follow-ups.
+
+**Guards and limits.** All 160 cached LLVM benchmark files are byte-identical
+between base and candidate, with `--check-regalloc` on every candidate.
+Lua's 30 units and bc's nine are also byte-identical and have exactly the
+same dynamic counts. Their switch-based dispatch is deliberately outside
+the computed-goto rule; Lua's `luaV_execute` gap remains a separate join-home
+lead. All 40 affected IR units compile with `--check-regalloc`.
+
+The handwritten LLVM interpreter has PC, accumulator and data-stack joins,
+a direct dispatch backedge and an observable call. Its exact runtime
+checker verifies signed/wrapping arithmetic, stack positions, canaries and
+the complete observed accumulator trace. Handwritten allocated MIR covers
+inverse transfers, an intervening overwrite, and a tail above the size
+budget. The inverse transfers and overwrite case are linked into the
+runtime checker too. The existing computed-goto `interpret` assembly
+capture changes as intended; all other functions in that capture stay put.
+
+The cached CPython 3.14.10 `_PyEval_EvalFrameDefault` IR was also compiled
+on base and candidate with `--check-regalloc`; both succeed. Its static
+instruction count grows from 19,421 to 21,141, with indirect dispatch
+sites increasing from one to 247. This is a static-only guard on the
+retained interpreter unit, not a CPython workload measurement or a complete
+CPython rebuild. No claim about CPython's executed count or cycles follows
+from it. The input and paired assemblies are retained with the evidence.
+
+Final lint passes. Full `scripts/test.sh`: 9,539 passed, 559 skipped.
+Only the intended computed-goto `interpret` assembly golden changes outside
+the new cases. The expanded hand-MIR runtime link and overflow/overwrite
+checks pass too.
+
+The ranked TODO dispatch lead is marked implemented, with the remaining
+constant-to-call and target-load opportunities kept separate. Reports,
+paired assembly, profiles and guard evidence are retained under
+`~/bench_reports_keep/codex2_evalloop/`; the summary is
+`~/bench_reports_keep/codex2_evalloop.md`. The fresh temporary state is
+removed after archiving. No Doom or Quake inputs were used.
+
 ## 2026-11-03: FLOPS instruction wins versus llc
 
 Attribution of the retained `365a9c9e` versus LLVM 23.1.0 llc `-O3`

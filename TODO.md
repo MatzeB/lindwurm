@@ -421,9 +421,10 @@ enabled by default; the planner retains a comparison fallback. See
 evalloop builds and passes. Left:
 
 - Fold the load of the target into `jmp *table(,%index,8)`, as llc does.
-- Copy the dispatch into each handler, as llc's tail duplication does for
-  indirect branches: one indirect jump per handler predicts better than the
-  one evalloop's handlers all jump back to.
+- Allocated computed-goto tails are copied into handlers, with SSA repair
+  and local inverse-copy elimination (doc/tail_duplication.md). Remaining:
+  materialize a constant opcode directly in its call register on the
+  dispatch backedge rather than copying it from a preserved register.
 - A block that several `indirectbr` enter is rejected in `llvm2mir`; clang
   merges computed gotos into one, but other optimizers may duplicate it.
 
@@ -1905,7 +1906,7 @@ assigned to those pairs again. No profiles were rerun after rebasing.
 |---:|---|---:|---:|---|
 | 1 | Nussinov `main` | +2,742,488,940 | +8.7% | Keep the old max accumulator on the common path: ours copies it to the candidate register and jumps; llc retains the accumulator. Both execute the same number of cmovs. Join homes / branch defaults, medium. |
 | 2 | Lua `luaV_execute` | +2,111,250,443 | +4.2% | Dispatch/handler joins and address formation: a handler returns PC through R12→R15, and decoded operand offsets use separate shifts, addresses and spills. llc keeps different homes and shifted/masked offsets. Mixed causes; reduce the hot handlers before changing policy, medium/high. |
-| 3 | Misc/evalloop `eval` | +1,585,100,000 | +128.9% | Shared indirect-dispatch tail permutes three live registers and jumps back; llc duplicates the dispatch tail and keeps the bytecode PC stable. Dispatch-tail duplication/coalescing, medium/high. |
+| 3 | Misc/evalloop `eval` — implemented | +1,585,100,000 | +128.9% | The original gap above is addressed by allocated computed-goto tail duplication and safe inverse-copy elimination. The measured ledger is in doc/benchmark_log.md, "unfactor evalloop computed-goto tails after allocation". Constant-to-call moves and target-load folding remain separate follow-ups; Lua's switch joins are unchanged. |
 | 4 | Misc/salsa20 `salsa20` | +1,143,078,946 | +2.8% | The ARX loop has a four-register backedge permutation; llc keeps stable round-state homes. Both use LEA/RORX, and ours has fewer stack accesses, so this is not simply missing arithmetic selection. Loop copies/ties, medium. |
 | 5 | SciMark2-C `SOR_execute` | +873,410,524 | +3.8% | Unrolled loop ends with LEA into a fresh induction register, then copies it at the header; llc updates the induction in place. Remainder/address setup also spills. Backedge coalescing, medium. |
 | 6 | Ooura `cftmdl` | +772,507,725 | +6.1% | Butterfly code retains extra scalar/vector copies and stack traffic around FMA ties; llc uses different 231 forms and fewer copies. Alias-check setup also differs. Separate hot butterfly pressure from cold checks before a policy change, medium/high. |
