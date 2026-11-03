@@ -586,9 +586,6 @@ impl Selector<'_> {
                 fast32 = true;
             }
         }
-        if fast32 {
-            return Err("the fast 32-bit divide of a 64-bit value is not selected yet".into());
-        }
         // The native divide reads 32 or 64 bits. Narrow divisors still need their explicit
         // extension; folding those loads would over-read their storage.
         let mut matched = if bits == width && (bits == 32 || bits == 64) {
@@ -620,7 +617,7 @@ impl Selector<'_> {
         } else {
             // MOV32 zeroes the whole register, including RDX's upper half for DIV64.
             high_value = self.int_constant(&num_bigint::BigInt::from(0), 32)?;
-            opcode = if narrow { DIV32r } else { DIV64r };
+            opcode = if narrow { DIV32r } else if fast32 { DIV64r_FAST32 } else { DIV64r };
         }
         let opcode = if matched.is_some() {
             match (signed, bits) {
