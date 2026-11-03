@@ -27,3 +27,15 @@ The same branch has a one-line pointer in the Python repo's `TODO.md`.
   rather than in the emitter's output path: the emitter should always write the full assembly, and
   `--asm=body` should be a view applied by the caller. The Rust port currently mirrors Python
   (filter inside `emit_function` via `AsmWriter::asm_body`) and can move once Python does.
+
+## Test inputs real LLVM rejects
+
+`llvm-as` (LLVM 23.1.0) rejects two corpus files that Python accepts; Rust follows LLVM and fails to
+parse them. Decide whether Python should stay lenient (then Rust needs the same fallbacks) or follow LLVM.
+
+- [ ] `test/llvm_parse/function_headers.ll` line 51: `ptr brand_new_attribute %p`, `ptr newer(1, 2) %q`.
+  Python's parser takes any unknown attribute word as a generic attribute ("attributes this parser has
+  no keyword for"); LLVM: `expected ')' at end of argument list`.
+- [ ] `test/llvm_parse/debug_records.ll` line 16: `uselistorder i32 %x, { 2, 0, 1 }` where `%x` has two
+  real uses plus uses in `#dbg_value(!DIArgList(...))` records. Python seems to count the debug-record
+  references (three indexes accepted); LLVM: `wrong number of indexes, expected 2`.
