@@ -2,7 +2,8 @@
 
 `scheduler/tail_duplication.py` copies a small block that leaves the function
 into the predecessors that jump to it, and after layout a small block that
-jumps on in place of the jumps to it. Its interface is documented at the top
+jumps on in place of the jumps to it. It also unfactors computed-goto
+dispatch tails after register allocation. Its interface is documented at the top
 of the module; this document covers why, where it runs, and the limits.
 
 ## What it saves
@@ -40,7 +41,7 @@ needs no SSA repair: it has no successors that could use its values, and
 its outgoing edge goes to the exit, which takes one more incoming edge per
 copy. The copies of its operations read what each predecessor passed on its
 edge for the block's arguments; the copied terminator gets edges of its own.
-Each copied exit has one successor with implicit probability one. The pass
+Each copied exit has one successor with implicit probability one. The return pass
 leaves conditional predecessors intact, including their ordered probability
 slots, both before allocation and after the epilogue. It never copies a
 multi-successor terminator.
@@ -86,6 +87,73 @@ register allocation and in block placement:
    to the return through such blocks takes a copy too, composing the edge
    values along the way.
 
+## Computed-goto dispatch tails
+
+Interpreter handlers often join in a block that calls a helper, fetches the
+next opcode and jumps indirectly through a label table. Every handler pays
+for the join's register transfers and a jump back to it. Distinct joins can
+choose different homes for the program counter, table base and opcode;
+reconciling them can permute registers and then move the same values back.
+This is the shape in evalloop's `eval`, and is related to the dispatch-home
+problem in Lua's `luaV_execute` described in [allocation](regalloc.md).
+
+The [LLVM TailDuplicator](https://github.com/llvm/llvm-project/blob/release/23.x/llvm/lib/CodeGen/TailDuplicator.cpp)
+gives indirect branches a separate size allowance before allocation and a
+larger allowance than ordinary tails for computed gotos after allocation.
+It still rejects calls before allocation. Its post-allocation duplication
+can undo the common-tail factoring of interpreter dispatches without
+reopening call preservation decisions.
+
+Ours runs `x86_duplicate_indirect_branches` after frame lowering and before
+late combining. It copies a computed-goto tail into its unconditional
+predecessors, including calls whose register preservation and frame
+requirements are already fixed. The independent target budget is
+`X86Policy.indirect_tail_duplication`; ordinary return and jump limits do
+not restrict it. A copied predecessor becomes another candidate, so a
+chain of shared joins can be unfactored while the complete copied tail
+still fits that budget. Each copy consumes a direct predecessor jump,
+which bounds this process.
+
+Dispatches that own compiler-generated switch tables are excluded: their
+tables name outgoing slots owned by that block. Entry and landing-pad
+tails, addressed tails, and operations the target cannot clone are also
+excluded. A predecessor may itself carry a landing label; copying a tail
+after that label preserves what computed gotos enter.
+
+Before allocation, each computed-goto label has at most one indirect
+source. Critical-edge splitting can then put the label on the unique edge
+block that performs that path's transfers. After allocation, copies may
+share a landing label: each keeps the assigned physical homes of its
+incoming values. No new edge transfers or critical-edge splitting run.
+The verifier continues checking unique labels, edge register agreement,
+dominance, clobbers and physical-register lifetimes.
+
+The dispatch's arguments and instruction results can be read by handlers
+beyond its outgoing edges. Copies therefore need SSA repair. The lazy
+builder in `ir/ssa_construction.py` publishes each copy's definitions at
+the end of its predecessor and resolves downstream uses through new block
+arguments. Reads before those appended definitions use the incoming
+iteration's version, not the version the next dispatch defines. State
+values and assigned register types participate in the same repair; new
+argument types are copied before later passes can mutate them. Outgoing
+probabilities and landing labels are retained.
+
+Duplication exposes edge transfers followed by their inverse in one
+block. Late combining removes a whole-register copy back to its original
+register only when that register has not been written or clobbered in
+between; an unused intermediate copy can then disappear too. Calls and
+partial-register writes block that proof. Register homes and allocation
+policy are unchanged. Duplication increases static code size, so the
+instruction-count benefit and affected-workload guards belong in
+`doc/benchmark_log.md`, not a general claim that larger tails run faster.
+
+The handwritten `indirect_dispatch.ll` interpreter and its LLVM runtime
+checker cover accumulator values, PC advancement, data-stack operations,
+observation-call order and direct dispatch backedges. Its allocated MIR
+capture covers live-out repair and shared landing labels; an oversized
+tail remains shared. `round_trip_copies.mi` covers the inverse permutation
+and keeps copies when the original register is overwritten.
+
 ## After layout
 
 Blocks that jump on are copied too, but only once layout has fixed the
@@ -125,6 +193,8 @@ counting the return. Before register allocation it does not duplicate
 returns or calls at all (`TailDuplicator::shouldTailDuplicate()`): a return
 may become a long epilogue once the prologue/epilogue pass has run, and a
 call constrains allocation at every copy.
+The separate computed-goto allowance described above is an exception to
+the ordinary tail-size limit.
 
 Ours:
 
@@ -174,13 +244,9 @@ or removes them as before.
 
 ## Not done
 
-- **Other small blocks.** LLVM also duplicates blocks that end in an
-  indirect branch (interpreter dispatch, up to 20 instructions before
-  allocation). Before layout ours copies only blocks that leave the
-  function, which need no SSA updating, and after layout blocks of two
-  instructions that jump on, whose values nothing beyond their edge reads;
-  copying a block whose values are used further on would need new block
-  arguments in the blocks it dominates.
+- **Other successor shapes.** Conditional tails and general switch-table
+  dispatches are not copied. The computed-goto SSA repair does not by
+  itself provide table remapping or a profitability policy for them.
 - **Frequency-based decisions in layout.** LLVM's `MachineBlockPlacement`
   duplicates a block into a hot predecessor when that gives a fall-through
   the frequencies favour, and leaves cold predecessors jumping. Ours copies

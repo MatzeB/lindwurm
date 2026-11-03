@@ -50,6 +50,14 @@ copy. A target whose predecessors all took copies goes. Targets that are
 entered by an indirect branch, landing pads, the entry, blocks that jump to
 themselves and blocks whose values are used beyond their outgoing edge stay.
 
+`duplicate_indirect_branches(function, clone_properties, limit)` runs after
+allocation. It copies computed-goto tails into unconditional predecessors,
+including calls whose register and frame requirements are already fixed.
+The separate size budget counts emitted instructions. Jump tables and
+addressed tail blocks stay in place. Shared landing labels retain assigned
+register homes; lazy SSA construction repairs definitions used beyond the
+copies, including reads before the copied definitions on loop backedges.
+
 Why, where it runs, and the limits: doc/tail_duplication.md.
 """
 
@@ -74,8 +82,17 @@ from ir.ir import (
     successor_blocks,
 )
 from ir.mutate import invalidate_operation, remove_edge
+from ir.ssa_construction import (
+    SSAConstruct,
+    ssa_read,
+    ssa_seal_predecessors,
+    ssa_values,
+    ssa_write,
+)
+from mir.block_address import is_block_address_branch
 from mir.branch_probability import mir_branch_probabilities
 from mir.infinite_loops import emitted_blocks
+from mir.jump_table import block_jump_table
 from mir.mifunction import (
     BLOCKS_LAYOUTED,
     REGISTERS_ASSIGNED,
@@ -188,7 +205,7 @@ def _copy_into(
     predecessor: Block,
     values: Sequence[Value],
     clone_properties: CloneProperties,
-) -> None:
+) -> dict[Value, Value]:
     """Replace the jump ending `predecessor` with a copy of `block`."""
     jump = predecessor.terminator()
     for edge in list(predecessor.outs):
@@ -234,6 +251,100 @@ def _copy_into(
             edge.dest,
             [mapping.get(operand.value, operand.value) for operand in edge.operands],
         )
+    return mapping
+
+
+def _repair_tail_uses(
+    function: MIFunction,
+    block: Block,
+    copies: list[tuple[Block, dict[Value, Value]]],
+) -> None:
+    """Repair definitions used beyond a copied tail, including loop reads.
+
+    A predecessor's old reads precede its newly appended definitions. Read
+    those entry versions while construction is unsealed, then publish every
+    final write before sealing. This distinguishes an iteration's input from
+    the next iteration's value even when both belong to the same block.
+    """
+    values = [
+        *block.arguments,
+        *(result for operation in block.operations for result in operation.results),
+    ]
+    indices = {value: index for index, value in enumerate(values)}
+    construct = SSAConstruct()
+    argument_counts = {current: len(current.arguments) for current in function}
+    for index, value in enumerate(values):
+        for use in list(value.uses):
+            if isinstance(use, BlockEdgeOperand):
+                user = use.owner.source
+            else:
+                assert isinstance(use, OpOperand)
+                user = use.owner.block
+            if user is not block:
+                use.set(ssa_read(ssa_values(construct, user), index, value.type))
+    writes: list[tuple[Block, int, Value]] = []
+    for predecessor, mapping in copies:
+        for index, value in enumerate(values):
+            replacement = mapping[value]
+            if replacement in indices:
+                replacement = ssa_read(
+                    ssa_values(construct, predecessor),
+                    indices[replacement],
+                    replacement.type,
+                )
+            writes.append((predecessor, index, replacement))
+    for predecessor, index, value in writes:
+        ssa_write(ssa_values(construct, predecessor), index, value)
+    if block.ins:
+        for index, value in enumerate(values):
+            ssa_write(ssa_values(construct, block), index, value)
+    else:
+        # The dead original must not contribute undefined incoming versions.
+        for edge in list(block.outs):
+            remove_edge(edge)
+    for current in function:
+        ssa_seal_predecessors(ssa_values(construct, current))
+    for current, count in argument_counts.items():
+        for argument in current.arguments[count:]:
+            argument.type = copy(argument.type)
+
+
+def duplicate_indirect_branches(
+    function: MIFunction, clone_properties: CloneProperties, limit: int = 10
+) -> None:
+    """Unfactor computed-goto tails after allocation, repairing their SSA.
+
+    Copies retain assigned registers and the shared landing labels. Calls
+    may be copied now that their preservation and frame work are fixed.
+    Jump tables remain owned by their original dispatch blocks.
+    """
+    assert function.has_property(REGISTERS_ASSIGNED)
+    if limit <= 0:
+        return
+    pending = [block for block in function if is_block_address_branch(block)]
+    while pending:
+        block = pending.pop()
+        if (
+            block.parent is None
+            or block is function.entry()
+            or is_landing_pad(block)
+            or block_address(block) is not None
+            or block_jump_table(block) is not None
+            or instruction_count(block) > limit
+            or not _clonable(block, clone_properties)
+        ):
+            continue
+        predecessors = _jump_predecessors(block, {})
+        if not predecessors:
+            continue
+        copies = [
+            (predecessor, _copy_into(block, predecessor, values, clone_properties))
+            for predecessor, values in predecessors
+        ]
+        _repair_tail_uses(function, block, copies)
+        pending.extend(predecessor for predecessor, _ in copies)
+        if not block.ins and block_address(block) is None:
+            _remove_block(function, block)
 
 
 def _remove_block(function: MIFunction, block: Block) -> None:

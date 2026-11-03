@@ -103,7 +103,7 @@ The active `cg_test.py` path starts with `parse` → `x86_strength_reduce` (LLVM
 `x86_convert_cmovs` →
 `schedule_function` → `widen_setcc` →
 `x86_allocate_registers` → `x86_reconstruct_stack_contents` →
-`hoist_edge_moves` → [`x86_layout_frame` → `x86_prologue_epilogue`] → [`x86_late_combine` →
+`hoist_edge_moves` → [`x86_layout_frame` → `x86_prologue_epilogue`] → [`x86_duplicate_indirect_branches` → `x86_late_combine` →
 `x86_duplicate_return_blocks` → `x86_insert_vzeroupper` → `layout_blocks` → `x86_duplicate_jump_targets` →
 `x86_break_false_dependencies` → `x86_use_evex_forms`] → `x86_emit_function`
 

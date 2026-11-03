@@ -42,7 +42,11 @@ from scheduler.schedule import (
     check_unspillable_register_lifetimes,
     schedule_function,
 )
-from scheduler.tail_duplication import duplicate_jump_targets, duplicate_return_blocks
+from scheduler.tail_duplication import (
+    duplicate_indirect_branches,
+    duplicate_jump_targets,
+    duplicate_return_blocks,
+)
 from x86.cmov_conversion import x86_convert_cmovs
 from x86.combine import x86_combine
 from x86.cse import X86CSE
@@ -138,6 +142,11 @@ def x86_duplicate_jump_targets(function: MIFunction, limit: int) -> None:
     """After layout, copy each small block that jumps on in place of a jump
     to it that layout left taken."""
     duplicate_jump_targets(function, clone_properties, limit)
+
+
+def x86_duplicate_indirect_branches(function: MIFunction, limit: int = 10) -> None:
+    """Copy computed-goto tails once their register and frame work is fixed."""
+    duplicate_indirect_branches(function, clone_properties, limit)
 
 
 # Register sign extensions: what placement's CSE offers again to the copies it
@@ -458,6 +467,10 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
             _mir_stage(x86_prologue_epilogue, arguments=lambda state: (state.policy,)),
         ),
         *merged(
+            _mir_stage(
+                x86_duplicate_indirect_branches,
+                arguments=lambda state: (state.policy.indirect_tail_duplication,),
+            ),
             _mir_stage(x86_late_combine, arguments=lambda state: (state.policy,)),
             _mir_stage(
                 x86_duplicate_return_blocks,

@@ -1,0 +1,58 @@
+// RUN: --run-pass=x86.late_combine.x86_late_combine
+// Undo two edge-copy pairs and an independent temporary copy after merging
+// their blocks. A write to the original register prevents the replacement.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+x = import x86
+
+func @inverse_permutation scheduled registers_assigned {
+  ^entry(%s:state, %pc:x.rdi, %table:x.rsi, %opcode:x.rdx, %rsp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %park:x.gr64[x.rax] = x.MOV64rr %table:x.gr64
+    %borrow:x.gr64[x.rsi] = x.MOV64rr %pc:x.gr64
+    %arg:x.gr64[x.rcx] = x.MOV64rr %opcode:x.gr64
+    %restore.pc:x.gr64[x.rdi] = x.MOV64rr %borrow:x.gr64
+    %restore.table:x.gr64[x.rsi] = x.MOV64rr %park:x.gr64
+    %restore.arg:x.gr64[x.rdx] = x.MOV64rr %arg:x.gr64
+    %a:x.gr64[x.rax] = x.MOV64rr %restore.pc:x.gr64
+    %b:x.gr64[x.rax], %f:x.eflags = x.ADD64rr %a:x.gr64, %restore.table:x.gr64
+    %c:x.gr64[x.rax], %g:x.eflags = x.ADD64rr %b:x.gr64, %restore.arg:x.gr64
+    x.RET64
+    > ^exit %s, %c, %rsp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%out:state, %result:x.rax, %out.rsp:x.rsp, %out.rbx:x.rbx, %out.rbp:x.rbp, %out.r12:x.r12, %out.r13:x.r13, %out.r14:x.r14, %out.r15:x.r15):
+}
+// ```output
+// func @inverse_permutation scheduled registers_assigned {
+//   ^entry(%s:state, %pc:x.rdi, %table:x.rsi, %opcode:x.rdx, %rsp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+//     %a:x.gr64[x.rax] = x.MOV64rr %pc:x.gr64
+//     %b:x.gr64[x.rax], %f:x.eflags = x.ADD64rr %a:x.gr64, %table:x.gr64
+//     %c:x.gr64[x.rax], %g:x.eflags = x.ADD64rr %b:x.gr64, %opcode:x.gr64
+//     x.RET64
+//     > ^exit %s, %c, %rsp, %rbx, %rbp, %r12, %r13, %r14, %r15
+//   ^exit(%out:state, %result:x.rax, %out.rsp:x.rsp, %out.rbx:x.rbx, %out.rbp:x.rbp, %out.r12:x.r12, %out.r13:x.r13, %out.r14:x.r14, %out.r15:x.r15):
+// }
+// ```
+
+func @overwritten_source scheduled registers_assigned {
+  ^entry(%s:state, %value:x.rdi, %out:x.rsi, %rsp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %saved:x.gr64[x.rax] = x.MOV64rr %value:x.gr64
+    %changed:x.gr64[x.rdi] = x.MOV64ri [9]
+    %s1:state = x.MOV64mr [(#2)] %s:state, %changed:x.gr64, %out:x.gr64
+    %restored:x.gr64[x.rdi] = x.MOV64rr %saved:x.gr64
+    %s2:state = x.MOV64mr [8(#2)] %s1:state, %restored:x.gr64, %out:x.gr64
+    x.RET64
+    > ^exit %s2, %rsp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%done:state, %out.rsp:x.rsp, %out.rbx:x.rbx, %out.rbp:x.rbp, %out.r12:x.r12, %out.r13:x.r13, %out.r14:x.r14, %out.r15:x.r15):
+}
+// ```output
+// func @overwritten_source scheduled registers_assigned {
+//   ^entry(%s:state, %value:x.rdi, %out:x.rsi, %rsp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+//     %saved:x.gr64[x.rax] = x.MOV64rr %value:x.gr64
+//     %changed:x.gr64[x.rdi] = x.MOV64ri [9]
+//     %s1:state = x.MOV64mr [(#2)] %s:state, %changed:x.gr64, %out:x.gr64
+//     %restored:x.gr64[x.rdi] = x.MOV64rr %saved:x.gr64
+//     %s2:state = x.MOV64mr [8(#2)] %s1:state, %restored:x.gr64, %out:x.gr64
+//     x.RET64
+//     > ^exit %s2, %rsp, %rbx, %rbp, %r12, %r13, %r14, %r15
+//   ^exit(%done:state, %out.rsp:x.rsp, %out.rbx:x.rbx, %out.rbp:x.rbp, %out.r12:x.r12, %out.r13:x.r13, %out.r14:x.r14, %out.r15:x.r15):
+// }
+// ```

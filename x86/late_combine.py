@@ -717,6 +717,35 @@ def _identity_copy(operation: Operation, extensions: KnownExtensions) -> bool:
     ) or extensions.is_extended(source, 32, ExtensionKind.ZERO, 64)
 
 
+def _fold_round_trip_copy(operation: Operation) -> None:
+    """Drop a whole-register copy back to an unchanged original register.
+
+    Tail duplication can expose an edge permutation immediately followed by
+    its inverse. The intermediate copy may disappear too when no other use
+    needs it. Partial-register writes and calls are checked by their complete
+    written-register units in _keeps_register().
+    """
+    if operation.name is not I_MOV64rr or len(operation.operands) != 1:
+        return
+    previous = operation.operands[0].value.owner
+    if (
+        not isinstance(previous, Operation)
+        or previous.name is not I_MOV64rr
+        or len(previous.operands) != 1
+        or previous.block is not operation.block
+    ):
+        return
+    original = previous.operands[0].value
+    if assigned_register(operation.results[0]) is not assigned_register(original):
+        return
+    if not _keeps_register(original, previous, operation):
+        return
+    replace_uses_with(operation.results[0], original)
+    invalidate_operation(operation)
+    if not previous.results[0].uses:
+        invalidate_operation(previous)
+
+
 def _copy_lea(operation: Operation) -> Operation:
     """A plain 64-bit base with zero displacement is a flag-preserving copy.
 
@@ -771,6 +800,10 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
         raise ValueError("Late combining requires scheduled, allocated MIR")
     fixup_setcc(function)
     reuse_surviving_comparisons(function)
+    for block in function.blocks:
+        for operation in block.operations.copy():
+            if operation.block is block:
+                _fold_round_trip_copy(operation)
     for block in function.blocks:
         for operation in block.operations.copy():
             _place_multiply_constant(operation)

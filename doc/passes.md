@@ -178,7 +178,8 @@ The merged passes are `x86_rewrite_libcalls`,
 generic lowering (`lower_x86_mir` to `split_x86_conditions`), the ABI and
 scalar legalization (`plan_x86_abi` to `legalize_scalar_operations`),
 `x86_layout_frame` with `x86_prologue_epilogue`, and what runs after the
-frame is lowered (`x86_late_combine` to `x86_break_false_dependencies`).
+frame is lowered (`x86_duplicate_indirect_branches` to
+`x86_break_false_dependencies`).
 Vector legalization, switch lowering and every pass from instruction
 selection to `hoist_edge_moves` stay verified on their own: they are large,
 and each is the boundary where a failure is easiest to place. Generic

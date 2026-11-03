@@ -97,6 +97,9 @@ class X86Policy:
     # count includes the epilogue. 0 copies nothing.
     early_tail_duplication: int = 3
     tail_duplication: int = 2
+    # Unfactor computed-goto dispatches after allocation, when calls and
+    # shared landing-register assignments are fixed. Count the terminator.
+    indirect_tail_duplication: int = 10
     # Before allocation, in a function with calls, where each copy gets an
     # epilogue: copy a join only when every predecessor jumping to it runs at
     # least this often per call of the function. 0 copies regardless, which

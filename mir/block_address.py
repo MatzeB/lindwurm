@@ -7,6 +7,9 @@ the text LLVM writes behind `%` (doc/x86_isel.md):
 - The block an `indirectbr` edge enters carries it as
   `MIBlockProperties.block_address`. Splitting that edge moves it to the
   new block, so that whatever the edge has to transfer happens there.
+  Before allocation, at most one indirect source may enter each label.
+  Allocated dispatch-tail copies can share it: they retain the landing's
+  physical register homes and need no further edge-move insertion.
 - `MIFunction.block_addresses` lists every label of the function that a
   `blockaddress` anywhere in the module names; the emitter defines those
   no block carries any more at the end of the function, as llc does.

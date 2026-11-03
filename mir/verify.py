@@ -742,8 +742,11 @@ def _check_block(
 
 
 def _check_block_addresses(ctx: MIVerifyContext, function: MIFunction) -> None:
-    """A `blockaddress` label lands in one block, which one indirect branch
-    at most enters (mir/block_address.py)."""
+    """Labels are unique, with a single indirect source before allocation.
+
+    Allocated tail copies may share landing labels: their edges retain the
+    same assigned argument registers, checked with all other edge operands.
+    """
     labels: set[str] = set()
     for block in function.blocks:
         label = block_address(block)
@@ -755,7 +758,10 @@ def _check_block_addresses(ctx: MIVerifyContext, function: MIFunction) -> None:
             labels.add(label)
             if label not in function.block_addresses:
                 ctx.error(f"blockaddress label {label} is not in block_addresses")
-            if sum(is_block_address_branch(edge.source) for edge in block.ins) > 1:
+            if (
+                not ctx.registers_assigned
+                and sum(is_block_address_branch(edge.source) for edge in block.ins) > 1
+            ):
                 ctx.error(f"Several indirect branches land on label {label}")
 
 
