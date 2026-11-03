@@ -312,7 +312,7 @@ func @indirect_stack_target {
 func @indirect_variadic {
   ^entry(%0:state, %slot:llvm<ptr>, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %f:llvm<i64>):
     %fn:llvm<ptr>, %1:state = g.load %slot, %0
-    %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (i64, ...)">, tail_kind=$g.tail_call.tail] %fn, %a, %b, %c, %d, %e, %f, %1
+    %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (i64, i64, i64, i64, i64, i64, ...)">, tail_kind=$g.tail_call.tail] %fn, %a, %b, %c, %d, %e, %f, %1
     g.return
     > ^exit %2, %r
   ^exit(%3:state, %4:llvm<i64>):

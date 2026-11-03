@@ -9,7 +9,7 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 @table = global [2 x ptr] [ptr @body4, ptr @body4]
 @object = global ptr @table
 @slot = global ptr @body4
-@slot6 = global ptr @body6
+@slot6 = global ptr @body_varargs
 declare i32 @puts(ptr)
 
 declare i64 @indirect_reg(ptr %fn, ptr %this, i64 %a, i64 %b, i64 %c)
@@ -70,6 +70,21 @@ define i64 @body_other(ptr %this, i64 %a, i64 %b, i64 %c) noinline {
 }
 
 define i64 @body6(i64 %a0, i64 %a1, i64 %a2, i64 %a3, i64 %a4, i64 %a5) noinline {
+entry:
+  %m1 = mul i64 %a1, 3
+  %s1 = add i64 %a0, %m1
+  %m2 = mul i64 %a2, 5
+  %s2 = add i64 %s1, %m2
+  %m3 = mul i64 %a3, 7
+  %s3 = add i64 %s2, %m3
+  %m4 = mul i64 %a4, 9
+  %s4 = add i64 %s3, %m4
+  %m5 = mul i64 %a5, 11
+  %s5 = add i64 %s4, %m5
+  ret i64 %s5
+}
+
+define i64 @body_varargs(i64 %a0, i64 %a1, i64 %a2, i64 %a3, i64 %a4, i64 %a5, ...) noinline {
 entry:
   %m1 = mul i64 %a1, 3
   %s1 = add i64 %a0, %m1

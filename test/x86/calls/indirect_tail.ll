@@ -71,7 +71,7 @@ define i64 @indirect_stack_target(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e, i64 %f
 
 define i64 @indirect_variadic(ptr %slot, i64 %a, i64 %b, i64 %c, i64 %d, i64 %e, i64 %f) {
   %fn = load ptr, ptr %slot
-  %r = tail call i64 (i64, ...) %fn(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e, i64 %f)
+  %r = tail call i64 (i64, i64, i64, i64, i64, i64, ...) %fn(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e, i64 %f)
   ret i64 %r
 }
 
