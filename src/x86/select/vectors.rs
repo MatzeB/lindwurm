@@ -2425,6 +2425,21 @@ impl Selector<'_> {
     pub(super) fn select_vector_constant(&mut self, operation: OperationId) -> Result<Selected> {
         let result = matchers::result_value(self.cx, operation);
         let ty = matchers::value_type(self.cx, result);
+        if matches!(ty, LlvmType::Pointer { .. })
+            && let Some(source) = matchers::source(self.cx, result)
+            && let Some(crate::mir::DataValue::String(text)) = source.attributes.get("constant")
+            && let Some(symbol) = text.trim().strip_prefix("ptr ").filter(|t| t.starts_with("blockaddress("))
+        {
+            // The address of a block: a RIP-relative `lea` of its label.
+            let address = ConstantAddress {
+                offset: 0,
+                relocation: Relocation::RipRel,
+                target: AddressTarget::Symbol(symbol.to_string()),
+            };
+            let entry = self.entry;
+            let built = self.build(MachineBuilder::new(LEA64r, entry).address("src", Address::constant(address)))?;
+            return Ok(Selected::Value(built.result("dst")));
+        }
         let bits = vector_bits(&ty)?;
         let size = if bits == 256 { 256 } else { 128 };
         let source = matchers::source(self.cx, result).ok_or("a constant without its text")?;
