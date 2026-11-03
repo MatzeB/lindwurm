@@ -334,7 +334,7 @@ impl Selector<'_> {
 
     /// Whether the source selects to a value whose register is extended already, so that
     /// extending it is free. A load the extension could read from memory is left to do so.
-    fn already_extended(
+    pub(super) fn already_extended(
         &mut self,
         source_value: ValueId,
         from_bits: u32,

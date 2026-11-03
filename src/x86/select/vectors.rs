@@ -1133,7 +1133,7 @@ impl Selector<'_> {
         self.vector_unary(block, if left { PSLLDQri } else { PSRLDQri }, "src1", value, Some(i128::from(count)))
     }
 
-    fn register_move(&mut self, block: crate::ir::BlockId, opcode: Opcode, value: ValueId) -> Result<ValueId> {
+    pub(super) fn register_move(&mut self, block: crate::ir::BlockId, opcode: Opcode, value: ValueId) -> Result<ValueId> {
         let input = self.vector_input(value);
         Ok(self.build(MachineBuilder::new(opcode, block).reg("src", input))?.result("dst"))
     }

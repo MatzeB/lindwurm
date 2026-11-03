@@ -44,6 +44,9 @@ impl Selector<'_> {
             GenericOp::Call => self.select_call_value(operation),
             GenericOp::Icmp => self.select_icmp(operation),
             GenericOp::Fcmp => self.select_fcmp(operation),
+            GenericOp::Fpext | GenericOp::Fptrunc | GenericOp::Sitofp | GenericOp::Uitofp | GenericOp::Fptosi | GenericOp::Fptoui => {
+                self.select_fp_conversion(operation, op)
+            }
             GenericOp::Select => self.select_select(operation),
             GenericOp::Zext => self.select_zext(operation),
             GenericOp::Sext => self.select_sext(operation),

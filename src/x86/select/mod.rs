@@ -34,6 +34,7 @@ mod rmw;
 mod rules;
 mod shifts;
 mod aggregate;
+mod conversions;
 mod fcmp;
 mod floating;
 mod intrinsics;
