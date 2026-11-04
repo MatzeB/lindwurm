@@ -28,6 +28,14 @@ target datalayout = "e-m:e-i64:64-n8:16:32:64-S128"
 @l_call_touch = private constant [15 x i8] c"rmw_call touch\00"
 @l_sub_same = private constant [9 x i8] c"sub_same\00"
 @l_sub_same7 = private constant [11 x i8] c"sub_same 7\00"
+@l_call_other = private constant [15 x i8] c"rmw_call_other\00"
+@l_call_other99 = private constant [18 x i8] c"rmw_call_other 99\00"
+@l_call_errno = private constant [15 x i8] c"rmw_call_errno\00"
+@l_call_selected = private constant [18 x i8] c"rmw_call_selected\00"
+@l_call_selected_r = private constant [20 x i8] c"rmw_call_selected r\00"
+@l_call_same = private constant [14 x i8] c"rmw_call_same\00"
+@l_call_same99 = private constant [17 x i8] c"rmw_call_same 99\00"
+@result = internal global double 0.0
 
 declare i32 @puts(ptr)
 declare void @rmw_offset(ptr, i32)
@@ -41,6 +49,20 @@ declare void @rmw_arguments(ptr, ptr, i32)
 declare void @rmw_global_argument(ptr, i32)
 declare void @rmw_call(ptr, i32)
 declare void @sub_same(ptr, i32)
+declare void @rmw_call_other(ptr, i32)
+declare void @rmw_call_errno(ptr, i64, double)
+declare void @rmw_call_selected(ptr, i64, double, ptr)
+declare void @rmw_call_same(ptr, i32)
+
+define void @fill_word(ptr %p) {
+  store i32 99, ptr %p, align 4
+  ret void
+}
+
+define double @scale(double %d) {
+  %r = fmul double %d, 2.0
+  ret double %r
+}
 
 ; Called by rmw_local and rmw_call: writes 99 to the word it is given.
 define void @touch(ptr %p) {
@@ -147,6 +169,31 @@ define i32 @main() {
   call void @sub_same(ptr @buffer, i32 50)
   call void @expect(ptr %b4, i32 40, ptr @l_sub_same)
   call void @expect(ptr @buffer, i32 7, ptr @l_sub_same7)
+
+  call void @fill()
+  call void @rmw_call_other(ptr @buffer, i32 5)
+  call void @expect(ptr @buffer, i32 15, ptr @l_call_other)
+  call void @expect(ptr @other, i32 99, ptr @l_call_other99)
+
+  store i64 1, ptr @wide, align 8
+  call void @rmw_call_errno(ptr @wide, i64 6, double 1.5)
+  %ev = load i64, ptr @wide, align 8
+  %eok = icmp eq i64 %ev, 7
+  call void @check(i1 %eok, ptr @l_call_errno)
+
+  store i64 1, ptr @wide, align 8
+  call void @rmw_call_selected(ptr @wide, i64 6, double 1.5, ptr @result)
+  %sv = load i64, ptr @wide, align 8
+  %sok = icmp eq i64 %sv, 7
+  call void @check(i1 %sok, ptr @l_call_selected)
+  %rv = load double, ptr @result, align 8
+  %rok = fcmp oeq double %rv, 3.0
+  call void @check(i1 %rok, ptr @l_call_selected_r)
+
+  call void @fill()
+  call void @rmw_call_same(ptr @buffer, i32 5)
+  call void @expect(ptr @buffer, i32 15, ptr @l_call_same)
+  call void @expect(ptr %b2, i32 99, ptr @l_call_same99)
 
   %failures = load i32, ptr @failures
   ret i32 %failures

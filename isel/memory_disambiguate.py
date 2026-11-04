@@ -28,14 +28,24 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from ir.ir import Block, Operation, Value
+from ir.ir import Block, Operation, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import MemoryAccessProperties
 from isel.unread_loads import unordered_load
+from llvm_ir.attributes import Attribute
 from llvm_ir.data_layout import DataLayout, LayoutError
 from llvm_ir.function import Function
 from llvm_ir.globals import GlobalAlias, GlobalValue
+from llvm_ir.intrinsics import function_attributes, intrinsic_attributes
+from llvm_ir.memory_effects import (
+    LOCATIONS,
+    UNKNOWN_EFFECTS,
+    MemoryEffects,
+    ModRef,
+    argument_mod_ref,
+    memory_effects,
+)
 from llvm_ir.types import (
     IntegerType,
     PointerType,
@@ -64,6 +74,10 @@ class DisambiguationPolicy:
     same_base: bool = True
     # Different underlying objects, by LLVM's BasicAA rules.
     distinct_objects: bool = True
+    # Calls whose memory attributes keep them off the bytes (call_may_modify()).
+    calls: bool = True
+    # The size of the C `int` errno is: no wider access can be errno.
+    errno_bytes: int = 4
     # Values memory_address() may open for one pointer.
     address_work: int = 64
     # State references one walk over the state graph may visit, duplicate
@@ -80,9 +94,10 @@ DEFAULT_DISAMBIGUATION = DisambiguationPolicy()
 # Named sets of proofs, for drivers that compare what each contributes.
 DISAMBIGUATION_CHOICES = {
     "all": DEFAULT_DISAMBIGUATION,
-    "same-base": DisambiguationPolicy(distinct_objects=False),
-    "objects": DisambiguationPolicy(same_base=False),
-    "none": DisambiguationPolicy(same_base=False, distinct_objects=False),
+    "no-calls": DisambiguationPolicy(calls=False),
+    "same-base": DisambiguationPolicy(distinct_objects=False, calls=False),
+    "objects": DisambiguationPolicy(same_base=False, calls=False),
+    "none": DisambiguationPolicy(same_base=False, distinct_objects=False, calls=False),
 }
 
 
@@ -290,6 +305,155 @@ def accesses_disjoint(
     return a is not None and b is not None and distinct_objects(a.base, b.base)
 
 
+_CALLS = (ops.I_Call, ops.I_BuiltinCall)
+
+
+def _callee_attributes(call: Operation) -> tuple[Attribute, ...] | None:
+    """The callee's function attributes, or None for an unknown callee."""
+    if call.name is ops.I_BuiltinCall:
+        name = call.props(ops.BuiltinCallProperties).callee_name
+        return intrinsic_attributes(name)
+    target = g.payload(call.operands[0].value)
+    return function_attributes(target) if isinstance(target, Function) else None
+
+
+def call_effects(call: Operation) -> MemoryEffects:
+    """What the call may do to memory: its call site's attributes with its
+    callee's. Operand bundles may add effects, so a call with any is
+    unknown."""
+    props = g.call_properties(call)
+    if props.bundles:
+        return UNKNOWN_EFFECTS
+    effects = memory_effects(props.attributes)
+    callee = _callee_attributes(call)
+    if callee is not None:
+        effects = effects.intersect(memory_effects(callee))
+    return effects
+
+
+def _argument_mod_ref(call: Operation, index: int) -> ModRef:
+    props = g.call_properties(call)
+    kind = ModRef.MODREF
+    for attributes in (props.argument_attributes, props.callee_argument_attributes):
+        if index < len(attributes):
+            kind &= argument_mod_ref(attributes[index])
+    if call.name is ops.I_Call:
+        target = g.payload(call.operands[0].value)
+        if isinstance(target, Function) and index < len(target.arguments):
+            kind &= argument_mod_ref(target.arguments[index].attributes)
+    return kind
+
+
+_ESCAPE_WORK = 64
+
+
+def never_escapes(base: Value) -> bool:
+    """Whether the pointer is only ever an address of loads and stores, so
+    no other code can reach its object through it."""
+    pending = [base]
+    seen: set[Value] = set()
+    remaining = _ESCAPE_WORK
+    while pending:
+        value = pending.pop()
+        if value in seen:
+            continue
+        seen.add(value)
+        for use in value.uses:
+            remaining -= 1
+            if remaining < 0:
+                return False
+            if not isinstance(use, OpOperand):
+                return False
+            owner = use.owner
+            if owner.name is ops.I_Load and use.number == 0:
+                continue
+            if owner.name is ops.I_Store and use.number == 1:
+                continue
+            if owner.name is ops.I_PtrAdd and use.number == 0:
+                pending.append(owner.results[0])
+                continue
+            return False
+    return True
+
+
+def _may_be_errno(base: Value, size: int, policy: DisambiguationPolicy) -> bool:
+    """Whether the bytes may be errno, by LLVM's BasicAAResult::aliasErrno():
+    errno is an `int`, so a wider access is not errno, and neither is an
+    object the function itself owns."""
+    return size <= policy.errno_bytes and not _local_object(base)
+
+
+def call_may_modify(
+    call: Operation,
+    pointer: Value,
+    size: int,
+    layout: DataLayout,
+    policy: DisambiguationPolicy,
+) -> bool:
+    """Whether the call may write some of the `size` bytes at `pointer`, as
+    LLVM's AAResults::getModRefInfo() asks of a call's memory effects.
+
+    `inaccessiblemem` and the target locations are no memory the program
+    names. `argmem` is reached only through pointer arguments the callee
+    may write through, none of which may point into the bytes' object.
+    `errnomem` is no access wider than an `int` and no object the function
+    owns. And
+    `other` cannot reach an object whose address never escapes."""
+    if not policy.calls:
+        return True
+    effects = call_effects(call)
+    if not effects.writes():
+        return False
+    address = memory_address(pointer, layout, policy)
+    if address is None:
+        return True
+    base = address.base
+    for location, kind in zip(LOCATIONS, effects.kinds, strict=True):
+        if not kind & ModRef.MOD or location in (
+            "inaccessiblemem",
+            "target_mem0",
+            "target_mem1",
+        ):
+            continue
+        if location == "argmem":
+            if _argument_reaches(call, base, layout, policy):
+                return True
+        elif location == "errnomem":
+            if _may_be_errno(base, size, policy):
+                return True
+        elif not (_local_object(base) and never_escapes(base)):
+            return True
+    return False
+
+
+def _local_object(base: Value) -> bool:
+    found = underlying_object(base)
+    return found is not None and found[0] == _LOCAL
+
+
+def _argument_reaches(
+    call: Operation, base: Value, layout: DataLayout, policy: DisambiguationPolicy
+) -> bool:
+    """Whether a pointer argument the callee may write through may point
+    into the object of `base`."""
+    for index, argument in enumerate(g.call_arguments(call)):
+        typ = g.value_type(argument)
+        if isinstance(typ, VectorType) and isinstance(typ.element_type, PointerType):
+            return True
+        if not isinstance(typ, PointerType):
+            continue
+        if not _argument_mod_ref(call, index) & ModRef.MOD:
+            continue
+        address = memory_address(argument, layout, policy)
+        if (
+            address is None
+            or not policy.distinct_objects
+            or not distinct_objects(address.base, base)
+        ):
+            return True
+    return False
+
+
 def load_unchanged_at(
     load: Operation, after: Value, layout: DataLayout, policy: DisambiguationPolicy
 ) -> bool:
@@ -349,6 +513,14 @@ def _reaching_stores(
         if unordered_load(owner):
             previous = optional_input_state(owner)
             if previous is None:
+                return None
+            pending.append(previous)
+            continue
+        if owner.name in _CALLS:
+            previous = optional_input_state(owner)
+            if previous is None or call_may_modify(
+                owner, pointer, size, layout, policy
+            ):
                 return None
             pending.append(previous)
             continue

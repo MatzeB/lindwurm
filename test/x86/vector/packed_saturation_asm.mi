@@ -709,13 +709,13 @@ func @sadd_sat_64i8_1 {
 // ```output
 // sadd_sat_64i8_1:
 // 	.cfi_startproc
-// 	vmovups	32(%rdi), %ymm0
-// 	vmovups	32(%rsi), %ymm1
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	(%rsi), %ymm1
 // 	vpaddsb	%ymm1, %ymm0, %ymm0
-// 	vmovups	(%rdi), %ymm1
-// 	vpaddsb	(%rsi), %ymm1, %ymm1
-// 	vmovups	%ymm1, (%rdx)
-// 	vmovups	%ymm0, 32(%rdx)
+// 	vmovups	32(%rdi), %ymm1
+// 	vpaddsb	32(%rsi), %ymm1, %ymm1
+// 	vmovups	%ymm0, (%rdx)
+// 	vmovups	%ymm1, 32(%rdx)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
@@ -735,13 +735,13 @@ func @ssub_sat_64i8_1 {
 // ```output
 // ssub_sat_64i8_1:
 // 	.cfi_startproc
-// 	vmovups	32(%rdi), %ymm0
-// 	vmovups	32(%rsi), %ymm1
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	(%rsi), %ymm1
 // 	vpsubsb	%ymm1, %ymm0, %ymm0
-// 	vmovups	(%rdi), %ymm1
-// 	vpsubsb	(%rsi), %ymm1, %ymm1
-// 	vmovups	%ymm1, (%rdx)
-// 	vmovups	%ymm0, 32(%rdx)
+// 	vmovups	32(%rdi), %ymm1
+// 	vpsubsb	32(%rsi), %ymm1, %ymm1
+// 	vmovups	%ymm0, (%rdx)
+// 	vmovups	%ymm1, 32(%rdx)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
@@ -761,13 +761,13 @@ func @uadd_sat_64i8_1 {
 // ```output
 // uadd_sat_64i8_1:
 // 	.cfi_startproc
-// 	vmovups	32(%rdi), %ymm0
-// 	vmovups	32(%rsi), %ymm1
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	(%rsi), %ymm1
 // 	vpaddusb	%ymm1, %ymm0, %ymm0
-// 	vmovups	(%rdi), %ymm1
-// 	vpaddusb	(%rsi), %ymm1, %ymm1
-// 	vmovups	%ymm1, (%rdx)
-// 	vmovups	%ymm0, 32(%rdx)
+// 	vmovups	32(%rdi), %ymm1
+// 	vpaddusb	32(%rsi), %ymm1, %ymm1
+// 	vmovups	%ymm0, (%rdx)
+// 	vmovups	%ymm1, 32(%rdx)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
@@ -787,13 +787,13 @@ func @usub_sat_64i8_1 {
 // ```output
 // usub_sat_64i8_1:
 // 	.cfi_startproc
-// 	vmovups	32(%rdi), %ymm0
-// 	vmovups	32(%rsi), %ymm1
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	(%rsi), %ymm1
 // 	vpsubusb	%ymm1, %ymm0, %ymm0
-// 	vmovups	(%rdi), %ymm1
-// 	vpsubusb	(%rsi), %ymm1, %ymm1
-// 	vmovups	%ymm1, (%rdx)
-// 	vmovups	%ymm0, 32(%rdx)
+// 	vmovups	32(%rdi), %ymm1
+// 	vpsubusb	32(%rsi), %ymm1, %ymm1
+// 	vmovups	%ymm0, (%rdx)
+// 	vmovups	%ymm1, 32(%rdx)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc

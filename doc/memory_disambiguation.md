@@ -68,7 +68,8 @@ Unknown always answers "may alias". There are no object sizes, no
 
 A `DisambiguationPolicy` says which proofs the queries may use and how far
 their searches go:
-- **Proofs:** `same_base` and `distinct_objects`.
+- **Proofs:** `same_base`, `distinct_objects` and `calls`, with the size
+  of the C `int` for errno.
 - **Work limits:**
   - values one address may open;
   - state references one walk may visit;
@@ -87,22 +88,75 @@ proof would separate two accesses. A search that runs out of work answers
 the same. `cg_test.py --disambiguation` selects a named set
 (`DISAMBIGUATION_CHOICES`):
 - `all`, the default;
+- `no-calls`, everything but calls;
 - `same-base`, which is what main had before distinct objects;
 - `objects`;
 - `none`, where only a load's own input state is "unchanged".
 
-This lets each proof be measured on its own. Later proofs, such as
-calls, TBAA and scopes, become further fields and choices.
+This lets each proof be measured on its own. Later proofs, such as TBAA
+and scopes, become further fields and choices.
+
+## Calls
+
+A call is a barrier to the walk unless its memory attributes keep it off
+the load's bytes (`call_may_modify()`).
+
+- **LLVM's annotations.** The function attribute `memory(...)` gives a
+  mod/ref kind per location:
+  - `argmem`: memory reached through pointer arguments;
+  - `inaccessiblemem`: memory no pointer of the program reaches;
+  - `errnomem`: errno;
+  - `target_mem0` and `target_mem1`: target-defined;
+  - `other`: everything else.
+
+  The older `readnone`, `readonly`, `writeonly`, `argmemonly`,
+  `inaccessiblememonly` and `inaccessiblemem_or_argmemonly` mean the same
+  restrictions. A pointer parameter's `readnone`, `readonly` and
+  `writeonly` restrict what the callee does through that argument.
+  `llvm_ir/memory_effects.py` reads all of these.
+- **Effective effects.** A call's effects are those of its call-site
+  attributes intersected with its callee's: the declaration for a direct
+  call, LLVM's table for an intrinsic. Generic MIR keeps a call's
+  attributes in `CallProperties`. Operand bundles may add effects, so a
+  call with any is unknown.
+- **The rules,** following LLVM's `AAResults::getModRefInfo()` for a call
+  and a location. A write to:
+  - `inaccessiblemem` or a target location touches nothing the program
+    names;
+  - `argmem` reaches the bytes only through a pointer argument the callee
+    may write through. That argument must point into another object by
+    the object rules above; the callee's extent is unknown, so the same
+    base at another offset does not count.
+  - `errnomem` touches only what may be errno, and errno is an `int`.
+    So an access wider than an `int` is not errno, and neither is an
+    object the function owns (BasicAA's `aliasErrno()`).
+    `DisambiguationPolicy.errno_bytes` gives the size of `int`.
+  - `other` reaches anything except a local object whose address never
+    escapes: one used only as the address of loads and stores, directly
+    or through pointer arithmetic. That is a cheap form of BasicAA's
+    capture check. A `noalias` argument counts as local, since what it
+    points to is reached only through it.
+
+  Reads never matter, since the walk asks only about writes.
+- **What it gives.** Forwarding stored values, rereading windows and the
+  x86 folds all cross such calls:
+  - a read-modify-write over `memcpy` into another object;
+  - a math function that may set errno, around a 64-bit counter;
+  - an unknown call, around a local whose address is never taken.
+
+  `DisambiguationPolicy.calls` switches this proof, and `--disambiguation
+  no-calls` keeps everything else.
 
 ## Unchanged contents along the state graph
 
-`load_unchanged_at(load, state, layout)` proves that an ordinary load would
-read the same bytes at a later `state`. It walks the state graph backwards
-from `state`:
+`load_unchanged_at(load, state, layout, policy)` proves that an ordinary
+load would read the same bytes at a later `state`. It walks the state graph
+backwards from `state`:
 - through join inputs and ordinary reads;
-- across ordinary stores that the alias query shows disjoint from the load.
+- across ordinary stores that the alias query shows disjoint from the load;
+- across calls that `call_may_modify()` keeps off its bytes.
 
-Every required path must reach the load's own input state. Calls,
+Every required path must reach the load's own input state. Other calls,
 volatile and atomic accesses, unknown writes, other blocks and the work
 budget stop the walk. The budget counts every state reference, duplicate
 join edges included, and an oversized join is rejected before the walk
@@ -119,17 +173,26 @@ of load folding are in `isel/mir_state.py`.
 
 ## Moving a load later
 
-`sink_load_state(load, target, layout, selected)` in `isel/mir_state.py`
-makes an ordinary load read at a later state of its block. It needs four
-things:
+`sink_load_state(load, target, layout, policy, selected)` in
+`isel/mir_state.py` makes an ordinary load read at a later state of its
+block. It needs four things:
 - **Same bytes:** `load_unchanged_at()` shows the bytes are the same at
   `target`.
 - **Order kept:** every effect ordered after the load comes before
   `target`, so the load stays after them all.
 - **No cycle:** `target` does not depend on the load's value.
-- **Rewirable:** nothing that would need rewiring is selected already. A
-  selected store that the alias query keeps off the load's bytes may keep
-  its state, since it needs no order with the read.
+- **Rewirable:** nothing that would need rewiring is selected already:
+  - **After `target`:** a selected store that the alias query keeps off
+    the load's bytes may keep its state, since it needs no order with the
+    read.
+  - **Before `target`:** no effect between the load and `target` may be
+    selected. Its instruction already waits on the old state. A folded
+    load also carries data inputs the generic graph does not show.
+
+  Selection runs from the uses back, so a store of a call's result
+  selects the call before an earlier store's read-modify-write asks to
+  move its load past that call (`rmw_call_selected` in
+  `test/x86/memory/disjoint_folds.ll`).
 
 The effects that used the load's output state take its input state, so
 they no longer wait for the read. The effects that used `target` take it
@@ -159,30 +222,7 @@ correct even when the fold that asked for it does not happen afterwards.
 
 These steps are ordered so that each is useful and measurable on its own.
 
-1. **Calls in the walk.**
-   - **LLVM's annotations.** The function attribute `memory(...)` gives a
-     mod/ref kind per location: `argmem`, `inaccessiblemem`, `errnomem`,
-     `target_mem0`/`target_mem1` and `other`. The older `readnone`,
-     `readonly`, `argmemonly` and `inaccessiblememonly` map onto it.
-     Pointer parameters refine `argmem` with `readonly`, `writeonly`,
-     `readnone`, `captures(...)`, `noalias`, `dereferenceable` and
-     `initializes`.
-   - **Effective effects.** A call's effects are the intersection of its
-     call-site attributes and its callee's. Unknown operand bundles widen
-     them.
-   - **What MIR has.** Generic MIR calls carry the raw attributes in
-     `CallProperties`. The per-location model exists only in the
-     intrinsic table generator, `x86/llvmtables/make_intrinsic_defs.py`.
-   - **What to add.** A `MemoryEffects` value parsed from the attributes,
-     and `call_may_modify(call, access)`. It answers no when the call:
-     - writes nothing, or only `inaccessiblemem`/`target_mem*`;
-     - writes `argmem` only through arguments into other objects;
-     - writes `errnomem` while the access is to an alloca or an ordinary
-       global;
-     - writes `other` while the access is to an alloca whose address never
-       escapes.
-   - The walk can then cross such calls, and so can every client.
-2. **LLVM's alias metadata.**
+1. **LLVM's alias metadata.**
    - **TBAA.** `!tbaa` is a struct-path access tag: base type, access type
      and offset in a type DAG. Clang emits it everywhere. Two tags are
      disjoint when neither tag's access type is reachable from the other
@@ -221,9 +261,9 @@ These steps are ordered so that each is useful and measurable on its own.
    - **Selection consumes the facts.** They are not carried into x86
      instruction properties; state edges keep what scheduling needs
      afterwards.
-3. **Moving other folds.** The stateful folds of calls and divisions
+2. **Moving other folds.** The stateful folds of calls and divisions
    could move their loads the same way.
-4. **Disjoint stores in parallel.** Following state_dag.md's later
+3. **Disjoint stores in parallel.** Following state_dag.md's later
    extension and libfirm's `parallelize_mem`:
    - Stores, and loads after stores, that the query separates go on
      parallel state branches. They join before the next effect they may

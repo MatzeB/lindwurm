@@ -55,6 +55,16 @@ def _function(name: str, *, rewrite: bool = True) -> MIFunction:
         ("obj_arguments", False),
         ("obj_global_argument", False),
         ("obj_fresh_argument", True),
+        ("call_other_object", True),
+        ("call_same_object", False),
+        ("call_reads_argument", True),
+        ("call_errno_wide", True),
+        ("call_errno_int", False),
+        ("call_hidden", True),
+        ("call_escaped_alloca", False),
+        ("call_unknown", False),
+        ("call_unknown_restrict", True),
+        ("call_private_alloca", True),
     ],
 )
 def test_intervening_writes(name: str, expected: bool) -> None:

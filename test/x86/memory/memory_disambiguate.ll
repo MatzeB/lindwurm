@@ -152,3 +152,96 @@ define void @obj_fresh_argument(ptr %q, i32 %x) {
   store i32 %sum, ptr %slot, align 4
   ret void
 }
+
+; Calls whose memory attributes keep them off the loaded bytes.
+declare void @args_only(ptr) memory(argmem: readwrite)
+declare void @reads_arg(ptr readonly) memory(argmem: readwrite)
+declare double @math(double) memory(errnomem: write)
+declare void @hidden() memory(inaccessiblemem: readwrite)
+declare void @anything()
+
+define void @call_other_object(ptr noalias %p, i32 %x) {
+  %old = load i32, ptr %p, align 4
+  %sum = add i32 %old, %x
+  call void @args_only(ptr @second)
+  store i32 %sum, ptr %p, align 4
+  ret void
+}
+
+define void @call_same_object(ptr %p, i32 %x) {
+  %q = getelementptr i8, ptr %p, i64 8
+  %old = load i32, ptr %p, align 4
+  %sum = add i32 %old, %x
+  call void @args_only(ptr %q)
+  store i32 %sum, ptr %p, align 4
+  ret void
+}
+
+define void @call_reads_argument(ptr %p, i32 %x) {
+  %old = load i32, ptr %p, align 4
+  %sum = add i32 %old, %x
+  call void @reads_arg(ptr %p)
+  store i32 %sum, ptr %p, align 4
+  ret void
+}
+
+define void @call_errno_wide(ptr %p, i64 %x, double %d) {
+  %old = load i64, ptr %p, align 8
+  %sum = add i64 %old, %x
+  %r = call double @math(double %d)
+  store i64 %sum, ptr %p, align 8
+  ret void
+}
+
+define void @call_errno_int(ptr %p, i32 %x, double %d) {
+  %old = load i32, ptr %p, align 4
+  %sum = add i32 %old, %x
+  %r = call double @math(double %d)
+  store i32 %sum, ptr %p, align 4
+  ret void
+}
+
+define void @call_hidden(ptr %p, i32 %x) {
+  %old = load i32, ptr %p, align 4
+  %sum = add i32 %old, %x
+  call void @hidden()
+  store i32 %sum, ptr %p, align 4
+  ret void
+}
+
+define void @call_private_alloca(i32 %x) {
+  %local = alloca i32, align 4
+  %old = load i32, ptr %local, align 4
+  %sum = add i32 %old, %x
+  call void @anything()
+  store i32 %sum, ptr %local, align 4
+  ret void
+}
+
+define void @call_escaped_alloca(i32 %x) {
+  %local = alloca i32, align 4
+  call void @observe(ptr %local)
+  %old = load i32, ptr %local, align 4
+  %sum = add i32 %old, %x
+  call void @anything()
+  store i32 %sum, ptr %local, align 4
+  ret void
+}
+
+define void @call_unknown(ptr %p, i32 %x) {
+  %old = load i32, ptr %p, align 4
+  %sum = add i32 %old, %x
+  call void @anything()
+  store i32 %sum, ptr %p, align 4
+  ret void
+}
+
+; What a `noalias` argument points to is reached only through it, and its
+; address never escapes here.
+define void @call_unknown_restrict(ptr noalias %p, i32 %x) {
+  %old = load i32, ptr %p, align 4
+  %sum = add i32 %old, %x
+  call void @anything()
+  store i32 %sum, ptr %p, align 4
+  ret void
+}
