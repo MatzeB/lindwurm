@@ -735,6 +735,14 @@ along with parallel loads.
 
 ## Generic MIR to target MIR
 
+Before selection, `sink_guarded_loads()` moves ordinary reads needed only on
+one side of a guard into that successor. It requires a unique incoming edge,
+dominance of every data use, and unchanged bytes through the source's remaining
+effects. The shared memory-disambiguation query supplies that last proof; the
+pass rewires the destination's read/ordered-effect frontier explicitly. It
+never speculates a read onto an additional path or moves it into a nested loop.
+See [guarded reads](placement.md#guarded-reads) for the execution and state rules.
+
 `x86_select_instructions(MIFunction, policy)` consumes the generic MIR after
 legalization and ABI materialization. It returns a separate, unscheduled MIR
 function containing selected instructions and register constraints. It no

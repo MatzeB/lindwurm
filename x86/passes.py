@@ -17,6 +17,7 @@ from typing import Literal, cast
 from ir.ir import Operation
 from ir_transform.placement import place_operations
 from isel.cse import cse_constants
+from isel.guarded_loads import sink_guarded_loads
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
 from isel.memory_disambiguate import DisambiguationPolicy
@@ -422,6 +423,10 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
             _mir_stage(
                 legalize_scalar_operations,
                 arguments=lambda _state: (X86_SCALAR_LEGALIZATION,),
+            ),
+            _mir_stage(
+                sink_guarded_loads,
+                arguments=lambda state: (state.policy.disambiguation,),
             ),
         ),
         Stage(x86_select_instructions, StageContext.mir, execute=_select),

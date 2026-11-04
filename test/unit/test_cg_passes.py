@@ -308,6 +308,7 @@ def test_transfer_reuses_pass_hooks_across_functions() -> None:
         legalize_scalar_types,
         materialize_x86_abi,
         legalize_scalar_operations,
+        x86_passes.sink_guarded_loads,
         x86_passes.x86_select_instructions,
     ]
     first = [event for event in events if event[2] == "f"]

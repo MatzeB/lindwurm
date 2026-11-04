@@ -159,6 +159,40 @@ Finally the operations that stayed in their block get their original order
 back (`_restore_order()`): the scheduler keeps the order it finds where it has
 a choice, and placement should show only where it changed a block.
 
+### Guarded reads
+
+Ordinary memory reads carry real state and stay pinned during global code
+placement. LLVM input can nevertheless contain a read before a rejecting
+branch whose value is needed only after the guard. `sink_guarded_loads()`
+handles this before instruction selection, while loads and their state
+dependencies still have generic forms.
+
+The source must end in a conditional branch. The selected successor must have
+exactly one incoming edge and dominate every data use of the load; an edge use
+counts in its predecessor. A successor that dominates the source is excluded.
+Consequently it cannot run more often than the source: the read moves down a
+guard without introducing execution on another path. A preheader may accept
+the read, but a nested loop header with a back edge cannot. Repeated sinking
+through guards descends the dominator tree. Loads already below a guard are
+never hoisted out, including reads protected by null or bounds checks.
+
+The read must be neither volatile nor atomic. `load_unchanged_at()` from
+`isel/memory_disambiguate.py` proves that the source's remaining effects cannot
+change its bytes. Unknown writes, synchronization, or exhausted proof budgets
+keep the read in place. The old state output is bypassed and the moved load
+reads the successor's entry state. A bounded walk through that entry state's
+parallel ordinary reads and joins finds the first ordered effects and outgoing
+edges. Each waits for the moved read as well as its original dependencies.
+This keeps a destination write after the read even when that write does not
+use its value, preserves parallel reads, and handles independent state paths
+without relying on operation-list order.
+
+This rule reduces executions of the read, but its address can remain live
+longer instead of the loaded value. Register pressure and downstream layout
+still need inspection when evaluating changes. Extending it to successors
+with other incoming edges would require a separate execution and state-merge
+proof.
+
 ### What is pinned
 
 `_is_pinned()` keeps an operation where it is if

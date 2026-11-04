@@ -6,6 +6,7 @@ selection itself accepts only MIR; this driver owns the LLVM frontend.
 
 from __future__ import annotations
 
+from isel.guarded_loads import sink_guarded_loads
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
 from isel.tail_returns import duplicate_returns_for_tail_calls
@@ -64,4 +65,5 @@ def lower_to_x86(
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION)
     materialize_x86_abi(function)
     legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
+    sink_guarded_loads(function, policy.disambiguation)
     return x86_select_instructions(function, policy)

@@ -301,7 +301,9 @@ def test_hoisted_fmuladd_rejects_atomic_load(bits: int) -> None:
         )
 
 
-def test_hoisted_fmuladd_stays_in_load_block() -> None:
+def test_hoisted_fmuladd_stays_when_both_branches_read() -> None:
+    # Neither successor dominates both uses, so guarded-load sinking cannot
+    # put this read beside the FMA; selection still cannot fold across blocks.
     mir = _compile(
         """
         declare double @llvm.fmuladd.f64(double, double, double)
@@ -313,7 +315,7 @@ def test_hoisted_fmuladd_stays_in_load_block() -> None:
             %r = call double @llvm.fmuladd.f64(double %a, double %b, double %old)
             ret double %r
         no:
-            ret double 0.0
+            ret double %old
         }
     """,
         "x86.isel.x86_select_instructions",

@@ -77,7 +77,7 @@ their searches go:
   - values one address may open;
   - state references one walk may visit;
   - incoming edges compared for two block-argument pointers;
-  - values each dependency walk of a load's move may visit.
+  - values or uses each dependency/frontier walk of a load's move may visit.
 
 Every query and `sink_load_state()` take it as an argument, with no
 default, so a caller has to say which one applies. A target chooses it
@@ -85,6 +85,10 @@ per function: x86 keeps it in `X86Policy.disambiguation`.
 - `lower_x86_mir()` hands it to `rewrite_generic_mir()`, whose context
   passes it to `R_STORED_LOAD` and `R_LOAD_WINDOW`.
 - Instruction selection reads it from its policy for the two folds.
+- `sink_guarded_loads()` uses the same read-preservation query at a guard's
+  outgoing state, before moving a read into its unique-entry successor.
+  Dominance, execution count and destination state wiring are separate
+  obligations of that pass ([placement.md](placement.md#guarded-reads)).
 
 Turning a proof off makes the queries answer "may alias" where only that
 proof would separate two accesses. A search that runs out of work answers

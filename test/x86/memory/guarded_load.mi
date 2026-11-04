@@ -1,0 +1,569 @@
+// RUN: --run-pass=isel.guarded_loads.sink_guarded_loads
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @touch(ptr)
+declare i64 @guarded_payload(ptr, ptr, i64)
+declare i64 @guarded_phi(ptr, i1)
+declare i64 @target_store(ptr, i1)
+declare i64 @source_alias(ptr, i1)
+declare i64 @source_disjoint(ptr, i1)
+declare i64 @source_call(ptr, i1)
+declare i64 @both_paths(ptr, i1)
+declare i64 @volatile_payload(ptr, i1)
+declare i64 @atomic_payload(ptr, i1)
+declare i64 @already_guarded(ptr, i1)
+declare i32 @guarded32(ptr, i1, i32)
+declare i64 @target_branch(ptr, i1, i1)
+declare i64 @nested_loop(ptr, i1, i64)
+declare i64 @multiple_entries(ptr, i1, i1)
+}
+g = import generic
+x = import x86
+func @guarded_payload {
+  ^entry(%0:state, %gatep:i64<ptr>[x.rdi], %payload:i64<ptr>[x.rsi], %mask:i64[x.rdx]):
+    %1:i64 = g.iconst [0]
+    %gate:i64, %2:state = g.load [align=8] %gatep, %0
+    %value:i64, %3:state = g.load [align=8] %payload, %0
+    %reject:i32<i1> = g.icmp [pred=$g.eq] %gate, %1
+    %4:state = g.state_join %2:state, %3:state
+    g.br [probabilities=(0x30000000, 0x50000000)] %reject
+    > ^no %4
+    > ^yes %4
+  ^yes(%5:state):
+    %result:i64 = g.and %value, %mask
+    g.return
+    > ^exit %5, %result
+  ^no(%6:state):
+    g.return
+    > ^exit %6, %1
+  ^exit(%7:state, %8:i64[x.rax]):
+}
+// ```output
+// func @guarded_payload {
+//   ^entry(%0:state, %gatep:i64<ptr>[x.rdi], %payload:i64<ptr>[x.rsi], %mask:i64[x.rdx]):
+//     %1:i64 = g.iconst [0]
+//     %gate:i64, %2:state = g.load [align=8] %gatep, %0
+//     %reject:i32<i1> = g.icmp [pred=$g.eq] %gate, %1
+//     %3:state = g.state_join %2:state, %0:state
+//     g.br [probabilities=(0x30000000, 0x50000000)] %reject
+//     > ^no %3
+//     > ^yes %3
+//   ^yes(%4:state):
+//     %value:i64, %5:state = g.load [align=8] %payload, %4
+//     %result:i64 = g.and %value, %mask
+//     %6:state = g.state_join %4:state, %5:state
+//     g.return
+//     > ^exit %6, %result
+//   ^no(%7:state):
+//     g.return
+//     > ^exit %7, %1
+//   ^exit(%8:state, %9:i64[x.rax]):
+// }
+// ```
+func @guarded_phi {
+  ^entry(%0:state, %payload:i64<ptr>[x.rdi], %take:i32<i1>[x.rsi]):
+    %1:i64 = g.iconst [0]
+    %value:i64, %2:state = g.load [align=8] %payload, %0
+    g.br [probabilities=(0x40000000, 0x40000000)] %take
+    > ^yes %2
+    > ^no %2
+  ^yes(%3:state):
+    g.br
+    > ^join %3, %value
+  ^no(%4:state):
+    g.br
+    > ^join %4, %1
+  ^join(%5:state, %result:i64):
+    g.return
+    > ^exit %5, %result
+  ^exit(%6:state, %7:i64[x.rax]):
+}
+// ```output
+// func @guarded_phi {
+//   ^entry(%0:state, %payload:i64<ptr>[x.rdi], %take:i32<i1>[x.rsi]):
+//     %1:i64 = g.iconst [0]
+//     g.br [probabilities=(0x40000000, 0x40000000)] %take
+//     > ^yes %0
+//     > ^no %0
+//   ^yes(%2:state):
+//     %value:i64, %3:state = g.load [align=8] %payload, %2
+//     %4:state = g.state_join %2:state, %3:state
+//     g.br
+//     > ^join %4, %value
+//   ^no(%5:state):
+//     g.br
+//     > ^join %5, %1
+//   ^join(%6:state, %result:i64):
+//     g.return
+//     > ^exit %6, %result
+//   ^exit(%7:state, %8:i64[x.rax]):
+// }
+// ```
+func @target_store {
+  ^entry(%0:state, %payload:i64<ptr>[x.rdi], %take:i32<i1>[x.rsi]):
+    %1:i64 = g.iconst [0]
+    %2:i64 = g.iconst [99]
+    %value:i64, %3:state = g.load [align=8] %payload, %0
+    g.br [probabilities=(0x40000000, 0x40000000)] %take
+    > ^yes %3
+    > ^no %3
+  ^yes(%4:state):
+    %5:state = g.store [align=8] %2, %payload, %4
+    g.return
+    > ^exit %5, %value
+  ^no(%6:state):
+    g.return
+    > ^exit %6, %1
+  ^exit(%7:state, %8:i64[x.rax]):
+}
+// ```output
+// func @target_store {
+//   ^entry(%0:state, %payload:i64<ptr>[x.rdi], %take:i32<i1>[x.rsi]):
+//     %1:i64 = g.iconst [0]
+//     %2:i64 = g.iconst [99]
+//     g.br [probabilities=(0x40000000, 0x40000000)] %take
+//     > ^yes %0
+//     > ^no %0
+//   ^yes(%3:state):
+//     %value:i64, %4:state = g.load [align=8] %payload, %3
+//     %5:state = g.store [align=8] %2, %payload, %6
+//     %6:state = g.state_join %3:state, %4:state
+//     g.return
+//     > ^exit %5, %value
+//   ^no(%7:state):
+//     g.return
+//     > ^exit %7, %1
+//   ^exit(%8:state, %9:i64[x.rax]):
+// }
+// ```
+func @source_alias {
+  ^entry(%0:state, %payload:i64<ptr>[x.rdi], %take:i32<i1>[x.rsi]):
+    %1:i64 = g.iconst [0]
+    %2:i64 = g.iconst [99]
+    %value:i64, %3:state = g.load [align=8] %payload, %0
+    %4:state = g.store [align=8] %2, %payload, %3
+    g.br [probabilities=(0x40000000, 0x40000000)] %take
+    > ^yes %4
+    > ^no %4
+  ^yes(%5:state):
+    g.return
+    > ^exit %5, %value
+  ^no(%6:state):
+    g.return
+    > ^exit %6, %1
+  ^exit(%7:state, %8:i64[x.rax]):
+}
+// ```output
+// func @source_alias {
+//   ^entry(%0:state, %payload:i64<ptr>[x.rdi], %take:i32<i1>[x.rsi]):
+//     %1:i64 = g.iconst [0]
+//     %2:i64 = g.iconst [99]
+//     %value:i64, %3:state = g.load [align=8] %payload, %0
+//     %4:state = g.store [align=8] %2, %payload, %3
+//     g.br [probabilities=(0x40000000, 0x40000000)] %take
+//     > ^yes %4
+//     > ^no %4
+//   ^yes(%5:state):
+//     g.return
+//     > ^exit %5, %value
+//   ^no(%6:state):
+//     g.return
+//     > ^exit %6, %1
+//   ^exit(%7:state, %8:i64[x.rax]):
+// }
+// ```
+func @source_disjoint {
+  ^entry(%0:state, %pair:i64<ptr>[x.rdi], %take:i32<i1>[x.rsi]):
+    %1:i64 = g.iconst [0]
+    %2:i64 = g.iconst [99]
+    %3:i64 = g.iconst [1]
+    %value:i64, %4:state = g.load [align=8] %pair, %0
+    %5:i64 = g.iconst [8]
+    %next:i64<ptr> = g.ptr_add %pair, %5
+    %6:state = g.store [align=8] %2, %next, %4
+    g.br [probabilities=(0x40000000, 0x40000000)] %take
+    > ^yes %6
+    > ^no %6
+  ^yes(%7:state):
+    g.return
+    > ^exit %7, %value
+  ^no(%8:state):
+    g.return
+    > ^exit %8, %1
+  ^exit(%9:state, %10:i64[x.rax]):
+}
+// ```output
+// func @source_disjoint {
+//   ^entry(%0:state, %pair:i64<ptr>[x.rdi], %take:i32<i1>[x.rsi]):
+//     %1:i64 = g.iconst [0]
+//     %2:i64 = g.iconst [99]
+//     %3:i64 = g.iconst [1]
+//     %4:i64 = g.iconst [8]
+//     %next:i64<ptr> = g.ptr_add %pair, %4
+//     %5:state = g.store [align=8] %2, %next, %0
+//     g.br [probabilities=(0x40000000, 0x40000000)] %take
+//     > ^yes %5
+//     > ^no %5
+//   ^yes(%6:state):
+//     %value:i64, %7:state = g.load [align=8] %pair, %6
+//     %8:state = g.state_join %6:state, %7:state
+//     g.return
+//     > ^exit %8, %value
+//   ^no(%9:state):
+//     g.return
+//     > ^exit %9, %1
+//   ^exit(%10:state, %11:i64[x.rax]):
+// }
+// ```
+func @source_call {
+  ^entry(%0:state, %payload:i64<ptr>[x.rdi], %take:i32<i1>[x.rsi]):
+    %1:i64 = g.iconst [0]
+    %touch:i64<ptr> = g.global [@touch]
+    %value:i64, %2:state = g.load [align=8] %payload, %0
+    %3:state = g.call [function_type=llvm<"void (ptr)">] %touch, %payload:x.rdi, %2
+    g.br [probabilities=(0x40000000, 0x40000000)] %take
+    > ^yes %3
+    > ^no %3
+  ^yes(%4:state):
+    g.return
+    > ^exit %4, %value
+  ^no(%5:state):
+    g.return
+    > ^exit %5, %1
+  ^exit(%6:state, %7:i64[x.rax]):
+}
+// ```output
+// func @source_call {
+//   ^entry(%0:state, %payload:i64<ptr>[x.rdi], %take:i32<i1>[x.rsi]):
+//     %1:i64 = g.iconst [0]
+//     %touch:i64<ptr> = g.global [@touch]
+//     %value:i64, %2:state = g.load [align=8] %payload, %0
+//     %3:state = g.call [function_type=llvm<"void (ptr)">] %touch, %payload:x.rdi, %2
+//     g.br [probabilities=(0x40000000, 0x40000000)] %take
+//     > ^yes %3
+//     > ^no %3
+//   ^yes(%4:state):
+//     g.return
+//     > ^exit %4, %value
+//   ^no(%5:state):
+//     g.return
+//     > ^exit %5, %1
+//   ^exit(%6:state, %7:i64[x.rax]):
+// }
+// ```
+func @both_paths {
+  ^entry(%0:state, %payload:i64<ptr>[x.rdi], %take:i32<i1>[x.rsi]):
+    %1:i64 = g.iconst [3]
+    %2:i64 = g.iconst [2]
+    %value:i64, %3:state = g.load [align=8] %payload, %0
+    g.br [probabilities=(0x40000000, 0x40000000)] %take
+    > ^yes %3
+    > ^no %3
+  ^yes(%4:state):
+    %a:i64 = g.add %value, %2
+    g.return
+    > ^exit %4, %a
+  ^no(%5:state):
+    %b:i64 = g.add %value, %1
+    g.return
+    > ^exit %5, %b
+  ^exit(%6:state, %7:i64[x.rax]):
+}
+// ```output
+// func @both_paths {
+//   ^entry(%0:state, %payload:i64<ptr>[x.rdi], %take:i32<i1>[x.rsi]):
+//     %1:i64 = g.iconst [3]
+//     %2:i64 = g.iconst [2]
+//     %value:i64, %3:state = g.load [align=8] %payload, %0
+//     g.br [probabilities=(0x40000000, 0x40000000)] %take
+//     > ^yes %3
+//     > ^no %3
+//   ^yes(%4:state):
+//     %a:i64 = g.add %value, %2
+//     g.return
+//     > ^exit %4, %a
+//   ^no(%5:state):
+//     %b:i64 = g.add %value, %1
+//     g.return
+//     > ^exit %5, %b
+//   ^exit(%6:state, %7:i64[x.rax]):
+// }
+// ```
+func @volatile_payload {
+  ^entry(%0:state, %payload:i64<ptr>[x.rdi], %take:i32<i1>[x.rsi]):
+    %1:i64 = g.iconst [0]
+    %value:i64, %2:state = g.load [align=8, volatile=true] %payload, %0
+    g.br [probabilities=(0x40000000, 0x40000000)] %take
+    > ^yes %2
+    > ^no %2
+  ^yes(%3:state):
+    g.return
+    > ^exit %3, %value
+  ^no(%4:state):
+    g.return
+    > ^exit %4, %1
+  ^exit(%5:state, %6:i64[x.rax]):
+}
+// ```output
+// func @volatile_payload {
+//   ^entry(%0:state, %payload:i64<ptr>[x.rdi], %take:i32<i1>[x.rsi]):
+//     %1:i64 = g.iconst [0]
+//     %value:i64, %2:state = g.load [align=8, volatile=true] %payload, %0
+//     g.br [probabilities=(0x40000000, 0x40000000)] %take
+//     > ^yes %2
+//     > ^no %2
+//   ^yes(%3:state):
+//     g.return
+//     > ^exit %3, %value
+//   ^no(%4:state):
+//     g.return
+//     > ^exit %4, %1
+//   ^exit(%5:state, %6:i64[x.rax]):
+// }
+// ```
+func @atomic_payload {
+  ^entry(%0:state, %payload:i64<ptr>[x.rdi], %take:i32<i1>[x.rsi]):
+    %1:i64 = g.iconst [0]
+    %value:i64, %2:state = g.load [align=8, ordering=$g.ordering.monotonic] %payload, %0
+    g.br [probabilities=(0x40000000, 0x40000000)] %take
+    > ^yes %2
+    > ^no %2
+  ^yes(%3:state):
+    g.return
+    > ^exit %3, %value
+  ^no(%4:state):
+    g.return
+    > ^exit %4, %1
+  ^exit(%5:state, %6:i64[x.rax]):
+}
+// ```output
+// func @atomic_payload {
+//   ^entry(%0:state, %payload:i64<ptr>[x.rdi], %take:i32<i1>[x.rsi]):
+//     %1:i64 = g.iconst [0]
+//     %value:i64, %2:state = g.load [align=8, ordering=$g.ordering.monotonic] %payload, %0
+//     g.br [probabilities=(0x40000000, 0x40000000)] %take
+//     > ^yes %2
+//     > ^no %2
+//   ^yes(%3:state):
+//     g.return
+//     > ^exit %3, %value
+//   ^no(%4:state):
+//     g.return
+//     > ^exit %4, %1
+//   ^exit(%5:state, %6:i64[x.rax]):
+// }
+// ```
+func @already_guarded {
+  ^entry(%0:state, %payload:i64<ptr>[x.rdi], %take:i32<i1>[x.rsi]):
+    %1:i64 = g.iconst [0]
+    g.br [probabilities=(0x40000000, 0x40000000)] %take
+    > ^yes %0
+    > ^no %0
+  ^yes(%2:state):
+    %value:i64, %3:state = g.load [align=8] %payload, %2
+    g.return
+    > ^exit %3, %value
+  ^no(%4:state):
+    g.return
+    > ^exit %4, %1
+  ^exit(%5:state, %6:i64[x.rax]):
+}
+// ```output
+// func @already_guarded {
+//   ^entry(%0:state, %payload:i64<ptr>[x.rdi], %take:i32<i1>[x.rsi]):
+//     %1:i64 = g.iconst [0]
+//     g.br [probabilities=(0x40000000, 0x40000000)] %take
+//     > ^yes %0
+//     > ^no %0
+//   ^yes(%2:state):
+//     %value:i64, %3:state = g.load [align=8] %payload, %2
+//     g.return
+//     > ^exit %3, %value
+//   ^no(%4:state):
+//     g.return
+//     > ^exit %4, %1
+//   ^exit(%5:state, %6:i64[x.rax]):
+// }
+// ```
+func @guarded32 {
+  ^entry(%0:state, %payload:i64<ptr>[x.rdi], %take:i32<i1>[x.rsi], %mask:i32[x.rdx]):
+    %1:i32 = g.iconst [0]
+    %value:i32, %2:state = g.load [align=4] %payload, %0
+    g.br [probabilities=(0x40000000, 0x40000000)] %take
+    > ^yes %2
+    > ^no %2
+  ^yes(%3:state):
+    %result:i32 = g.and %value, %mask
+    g.return
+    > ^exit %3, %result
+  ^no(%4:state):
+    g.return
+    > ^exit %4, %1
+  ^exit(%5:state, %6:i32[x.rax]):
+}
+// ```output
+// func @guarded32 {
+//   ^entry(%0:state, %payload:i64<ptr>[x.rdi], %take:i32<i1>[x.rsi], %mask:i32[x.rdx]):
+//     %1:i32 = g.iconst [0]
+//     g.br [probabilities=(0x40000000, 0x40000000)] %take
+//     > ^yes %0
+//     > ^no %0
+//   ^yes(%2:state):
+//     %value:i32, %3:state = g.load [align=4] %payload, %2
+//     %result:i32 = g.and %value, %mask
+//     %4:state = g.state_join %2:state, %3:state
+//     g.return
+//     > ^exit %4, %result
+//   ^no(%5:state):
+//     g.return
+//     > ^exit %5, %1
+//   ^exit(%6:state, %7:i32[x.rax]):
+// }
+// ```
+func @target_branch {
+  ^entry(%0:state, %payload:i64<ptr>[x.rdi], %take:i32<i1>[x.rsi], %choose:i32<i1>[x.rdx]):
+    %1:i64 = g.iconst [0]
+    %2:i64 = g.iconst [1]
+    %value:i64, %3:state = g.load [align=8] %payload, %0
+    g.br [probabilities=(0x40000000, 0x40000000)] %take
+    > ^yes %3
+    > ^no %3
+  ^yes(%4:state):
+    g.br [probabilities=(0x40000000, 0x40000000)] %choose
+    > ^one %4
+    > ^two %4
+  ^one(%5:state):
+    g.return
+    > ^exit %5, %value
+  ^two(%6:state):
+    %next:i64 = g.add %value, %2
+    g.return
+    > ^exit %6, %next
+  ^no(%7:state):
+    g.return
+    > ^exit %7, %1
+  ^exit(%8:state, %9:i64[x.rax]):
+}
+// ```output
+// func @target_branch {
+//   ^entry(%0:state, %payload:i64<ptr>[x.rdi], %take:i32<i1>[x.rsi], %choose:i32<i1>[x.rdx]):
+//     %1:i64 = g.iconst [0]
+//     %2:i64 = g.iconst [1]
+//     g.br [probabilities=(0x40000000, 0x40000000)] %take
+//     > ^yes %0
+//     > ^no %0
+//   ^yes(%3:state):
+//     %value:i64, %4:state = g.load [align=8] %payload, %3
+//     %5:state = g.state_join %3:state, %4:state
+//     g.br [probabilities=(0x40000000, 0x40000000)] %choose
+//     > ^one %5
+//     > ^two %5
+//   ^one(%6:state):
+//     g.return
+//     > ^exit %6, %value
+//   ^two(%7:state):
+//     %next:i64 = g.add %value, %2
+//     g.return
+//     > ^exit %7, %next
+//   ^no(%8:state):
+//     g.return
+//     > ^exit %8, %1
+//   ^exit(%9:state, %10:i64[x.rax]):
+// }
+// ```
+func @nested_loop {
+  ^entry(%0:state, %payload:i64<ptr>[x.rdi], %take:i32<i1>[x.rsi], %n:i64[x.rdx]):
+    %1:i64 = g.iconst [0]
+    %2:i64 = g.iconst [1]
+    %value:i64, %3:state = g.load [align=8] %payload, %0
+    g.br [probabilities=(0x40000000, 0x40000000)] %take
+    > ^preheader %3
+    > ^no %3
+  ^preheader(%4:state):
+    g.br
+    > ^loop %4, %1, %1
+  ^loop(%5:state, %i:i64, %sum:i64):
+    %added:i64 = g.add %sum, %value
+    %next:i64 = g.add %i, %2
+    %more:i32<i1> = g.icmp [pred=$g.ult] %next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %5, %next, %added
+    > ^exit %5
+  ^exit(%6:state):
+    g.return
+    > ^abi_exit %6, %added
+  ^no(%7:state):
+    g.return
+    > ^abi_exit %7, %1
+  ^abi_exit(%8:state, %9:i64[x.rax]):
+}
+// ```output
+// func @nested_loop {
+//   ^entry(%0:state, %payload:i64<ptr>[x.rdi], %take:i32<i1>[x.rsi], %n:i64[x.rdx]):
+//     %1:i64 = g.iconst [0]
+//     %2:i64 = g.iconst [1]
+//     g.br [probabilities=(0x40000000, 0x40000000)] %take
+//     > ^preheader %0
+//     > ^no %0
+//   ^preheader(%3:state):
+//     %value:i64, %4:state = g.load [align=8] %payload, %3
+//     %5:state = g.state_join %3:state, %4:state
+//     g.br
+//     > ^loop %5, %1, %1
+//   ^loop(%6:state, %i:i64, %sum:i64):
+//     %added:i64 = g.add %sum, %value
+//     %next:i64 = g.add %i, %2
+//     %more:i32<i1> = g.icmp [pred=$g.ult] %next, %n
+//     g.br [probabilities=(0x7c000000, 0x04000000)] %more
+//     > ^loop %6, %next, %added
+//     > ^exit %6
+//   ^exit(%7:state):
+//     g.return
+//     > ^abi_exit %7, %added
+//   ^no(%8:state):
+//     g.return
+//     > ^abi_exit %8, %1
+//   ^abi_exit(%9:state, %10:i64[x.rax]):
+// }
+// ```
+func @multiple_entries {
+  ^entry(%0:state, %payload:i64<ptr>[x.rdi], %direct:i32<i1>[x.rsi], %indirect:i32<i1>[x.rdx]):
+    %1:i64 = g.iconst [0]
+    %value:i64, %2:state = g.load [align=8] %payload, %0
+    g.br [probabilities=(0x40000000, 0x40000000)] %direct
+    > ^join %2
+    > ^other %2
+  ^other(%3:state):
+    g.br [probabilities=(0x40000000, 0x40000000)] %indirect
+    > ^join %3
+    > ^no %3
+  ^join(%4:state):
+    g.return
+    > ^exit %4, %value
+  ^no(%5:state):
+    g.return
+    > ^exit %5, %1
+  ^exit(%6:state, %7:i64[x.rax]):
+}
+// ```output
+// func @multiple_entries {
+//   ^entry(%0:state, %payload:i64<ptr>[x.rdi], %direct:i32<i1>[x.rsi], %indirect:i32<i1>[x.rdx]):
+//     %1:i64 = g.iconst [0]
+//     %value:i64, %2:state = g.load [align=8] %payload, %0
+//     g.br [probabilities=(0x40000000, 0x40000000)] %direct
+//     > ^join %2
+//     > ^other %2
+//   ^other(%3:state):
+//     g.br [probabilities=(0x40000000, 0x40000000)] %indirect
+//     > ^join %3
+//     > ^no %3
+//   ^join(%4:state):
+//     g.return
+//     > ^exit %4, %value
+//   ^no(%5:state):
+//     g.return
+//     > ^exit %5, %1
+//   ^exit(%6:state, %7:i64[x.rax]):
+// }
+// ```

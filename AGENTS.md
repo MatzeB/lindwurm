@@ -99,7 +99,7 @@ The active `cg_test.py` path starts with `parse` → `x86_strength_reduce` (LLVM
 `x86_rewrite_memory_calls`] → `legalize_x86_vectors` →
 [`remove_unread_loads` → `cse_constants`] → `lower_x86_switches` → [`lower_x86_mir` →
 `lower_wide_integers` → `lower_x86_selects` → `split_x86_conditions`] →
-[`plan_x86_abi` → `legalize_scalar_types` → `materialize_x86_abi` → `legalize_scalar_operations`], then:
+[`plan_x86_abi` → `legalize_scalar_types` → `materialize_x86_abi` → `legalize_scalar_operations` → `sink_guarded_loads`], then:
 
 `x86_select_instructions` (generic MIR to x86 MIR) → `x86_combine` →
 `split_critical_edges` → `x86_duplicate_return_blocks` → `place_operations` →

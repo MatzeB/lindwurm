@@ -1,0 +1,117 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @guarded_payload(ptr, ptr, i64)
+declare i64 @target_store(ptr, i1)
+declare i64 @nested_loop(ptr, i1, i64)
+}
+g = import generic
+func @guarded_payload {
+  ^entry(%0:state, %gatep:llvm<ptr>, %payload:llvm<ptr>, %mask:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %gate:llvm<i64>, %2:state = g.load [align=8] %gatep, %0
+    %value:llvm<i64>, %3:state = g.load [align=8] %payload, %0
+    %reject:llvm<i1> = g.icmp [pred=$g.eq] %gate, %1
+    %4:state = g.state_join %2:state, %3:state
+    g.br [probabilities=(0x30000000, 0x50000000)] %reject
+    > ^no %4
+    > ^yes %4
+  ^yes(%5:state):
+    %result:llvm<i64> = g.and %value, %mask
+    g.return
+    > ^exit %5, %result
+  ^no(%6:state):
+    g.return
+    > ^exit %6, %1
+  ^exit(%7:state, %8:llvm<i64>):
+}
+// ```output
+// guarded_payload:
+// 	.cfi_startproc
+// 	cmpq	$0, (%rdi)
+// 	je	.LBB0_2
+// 	movq	%rdx, %rax
+// 	andq	(%rsi), %rax
+// 	retq
+// .LBB0_2:
+// 	xorl	%eax, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @target_store {
+  ^entry(%0:state, %payload:llvm<ptr>, %take:llvm<i1>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [99]
+    %value:llvm<i64>, %3:state = g.load [align=8] %payload, %0
+    g.br [probabilities=(0x40000000, 0x40000000)] %take
+    > ^yes %3
+    > ^no %3
+  ^yes(%4:state):
+    %5:state = g.store [align=8] %2, %payload, %4
+    g.return
+    > ^exit %5, %value
+  ^no(%6:state):
+    g.return
+    > ^exit %6, %1
+  ^exit(%7:state, %8:llvm<i64>):
+}
+// ```output
+// target_store:
+// 	.cfi_startproc
+// 	testb	$1, %sil
+// 	jne	.LBB1_2
+// 	xorl	%eax, %eax
+// 	retq
+// .LBB1_2:
+// 	movq	(%rdi), %rax
+// 	movq	$99, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @nested_loop {
+  ^entry(%0:state, %payload:llvm<ptr>, %take:llvm<i1>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %value:llvm<i64>, %3:state = g.load [align=8] %payload, %0
+    g.br [probabilities=(0x40000000, 0x40000000)] %take
+    > ^preheader %3
+    > ^no %3
+  ^preheader(%4:state):
+    g.br
+    > ^loop %4, %1, %1
+  ^loop(%5:state, %i:llvm<i64>, %sum:llvm<i64>):
+    %added:llvm<i64> = g.add %sum, %value
+    %next:llvm<i64> = g.add %i, %2
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %5, %next, %added
+    > ^exit %5
+  ^exit(%6:state):
+    g.return
+    > ^abi_exit %6, %added
+  ^no(%7:state):
+    g.return
+    > ^abi_exit %7, %1
+  ^abi_exit(%8:state, %9:llvm<i64>):
+}
+// ```output
+// nested_loop:
+// 	.cfi_startproc
+// 	testb	$1, %sil
+// 	jne	.LBB2_2
+// 	xorl	%eax, %eax
+// 	retq
+// .LBB2_2:
+// 	movq	(%rdi), %rdi
+// 	xorl	%eax, %eax
+// 	xorl	%ecx, %ecx
+// 	.p2align	4
+// .LBB2_3:
+// 	addq	%rdi, %rax
+// 	incq	%rcx
+// 	cmpq	%rdx, %rcx
+// 	jb	.LBB2_3
+// 	retq
+// 	.cfi_endproc
+// ```

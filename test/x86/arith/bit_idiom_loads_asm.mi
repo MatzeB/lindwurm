@@ -313,13 +313,12 @@ func @blsr_other_block {
 // ```output
 // blsr_other_block:
 // 	.cfi_startproc
-// 	movl	(%rdi), %edi
 // 	testb	$1, %sil
 // 	jne	.LBB14_2
 // 	xorl	%eax, %eax
 // 	retq
 // .LBB14_2:
-// 	blsrl	%edi, %eax
+// 	blsrl	(%rdi), %eax
 // 	retq
 // 	.cfi_endproc
 // ```

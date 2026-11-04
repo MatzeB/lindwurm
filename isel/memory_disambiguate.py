@@ -92,7 +92,8 @@ class DisambiguationPolicy:
     state_work: int = 64
     # Incoming edges pointer_difference() compares for two block arguments.
     argument_edges: int = 32
-    # Values each dependency walk of moving a load may visit.
+    # Values/uses each dependency or destination-frontier walk of a load's
+    # move may visit.
     move_work: int = 256
 
 

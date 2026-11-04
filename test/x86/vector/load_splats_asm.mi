@@ -428,15 +428,14 @@ func @cross_block {
 // ```output
 // cross_block:
 // 	.cfi_startproc
-// 	vmovsd	(%rdi), %xmm0
 // 	testb	$1, %dl
 // 	jne	.LBB14_2
 // 	retq
 // .LBB14_2:
-// 	vmovsd	.Lconst.cross_block.f64.4022000000000000(%rip), %xmm1
-// 	vmovsd	%xmm1, (%rdi)
-// 	vbroadcastsd	%xmm0, %ymm0
-// 	vmovups	%ymm0, (%rsi)
+// 	vmovsd	.Lconst.cross_block.f64.4022000000000000(%rip), %xmm0
+// 	vbroadcastsd	(%rdi), %ymm1
+// 	vmovsd	%xmm0, (%rdi)
+// 	vmovups	%ymm1, (%rsi)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc

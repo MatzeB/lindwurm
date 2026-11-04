@@ -176,7 +176,8 @@ Every pass keeps its own stage, name and index, so `--run-pass`,
 The merged passes are `x86_rewrite_libcalls`,
 `duplicate_returns_for_tail_calls` and `x86_rewrite_memory_calls`, `remove_unread_loads` with `cse_constants`, the
 generic lowering (`lower_x86_mir` to `split_x86_conditions`), the ABI and
-scalar legalization (`plan_x86_abi` to `legalize_scalar_operations`),
+scalar legalization and guarded-load sinking (`plan_x86_abi` to
+`sink_guarded_loads`),
 `x86_layout_frame` with `x86_prologue_epilogue`, and what runs after the
 frame is lowered (`x86_duplicate_indirect_branches` to
 `x86_break_false_dependencies`).
@@ -219,6 +220,7 @@ removed, and by the checks in the last column.
 | `legalize_scalar_types` | LLVM types | integers and pointers up to 64 bits on 32- or 64-bit carriers | order |
 | `materialize_x86_abi` | `abi_plan` | fixed-register constraints and extensions at the boundaries | raises without a plan; asserts a stale call plan |
 | `legalize_scalar_operations` | carrier types | target operation, constant and memory rules applied | order |
+| `sink_guarded_loads` | unscheduled generic MIR with explicit state dependencies | ordinary reads needed only below a guard moved to its unique-entry successor, without increasing execution | dominance and shared read-preservation query |
 
 Where a precondition fails without such a check, the failure is quiet: an
 unlowered i128 value would keep its LLVM type through scalar legalization,
