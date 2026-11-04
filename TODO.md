@@ -1390,10 +1390,14 @@ hoists edge transfers when they are safe. Resolve these residual copies
 without adding spills on hotter paths. Coverage:
 `test/x86/regalloc/regalloc_tied_edge_hint.mi`,
 `test/x86/frame_layout/loop_rotation_asm.mi` and
-`test/x86/regalloc_loops/regalloc_loop_carried_fp_asm.mi`; the remaining
-`SOR_execute` induction-variable case needs a minimized fixture. Reproduce
-PAQ8p `ContextMap::mix1`, nussinov, netbench-url and `SparseCompRow_matmult`
-before assigning their residual cost to this mechanism. See doc/regalloc.md
+`test/x86/regalloc_loops/regalloc_loop_carried_fp_asm.mi`.
+`test/x86/loops/carried_update_exit_asm.mi` covers the SOR shape: constant
+reassociation and initial address matching retain an already tested next counter, rather
+than rebuilding its exit expression from the old counter. This removes an
+artificial overlap before allocation; it does not relax the rule for a real
+old-value exit read. Reproduce PAQ8p `ContextMap::mix1`, nussinov, netbench-url
+and `SparseCompRow_matmult` before assigning their residual cost to this
+mechanism. See doc/regalloc.md
 for the implemented commutation preference and
 [Moves on control-flow edges](#moves-on-control-flow-edges-cost-a-jump-each).
 
@@ -1990,8 +1994,7 @@ assigned to those pairs again. No profiles were rerun after rebasing.
 | 1 | Nussinov `main` — implemented | +2,742,488,940 | +8.7% | Earlier join/header hints retain the accumulator through the max chain; complete integer-field vector reassembly now becomes a bitcast instead of unpacking and repacking its bits. The remaining gap meets the focused task's stopping threshold, including without alignment padding. See doc/benchmark_log.md, "retain Nussinov's carried maximum through an unallocated join" and "fold Nussinov's serialization back into a vector". |
 | 2 | Lua `luaV_execute` | +2,111,250,443 | +4.2% | Dispatch/handler joins and address formation: a handler returns PC through R12→R15, and addresses use separate LEAs and spills. llc keeps different homes. The shifted/masked operand offsets are done (2026-11-03, benchmark log). LEA attribution is audited (2026-11-04): dominant sites correspond to llc ADDs; the reduced conditional fold has no net gain. Dispatch residency remains the larger lead, medium/high. |
 | 3 | Misc/evalloop `eval` — implemented | +1,585,100,000 | +128.9% | The original gap above is addressed by allocated computed-goto tail duplication and safe inverse-copy elimination. The measured ledger is in doc/benchmark_log.md, "unfactor evalloop computed-goto tails after allocation". Constant-to-call moves and target-load folding remain separate follow-ups; Lua's switch joins are unchanged. |
-| 4 | Misc/salsa20 `salsa20` | +1,143,078,946 | +2.8% | The ARX loop has a four-register backedge permutation; llc keeps stable round-state homes. Both use LEA/RORX, and ours has fewer stack accesses, so this is not simply missing arithmetic selection. Loop copies/ties, medium. |
-| 5 | SciMark2-C `SOR_execute` | +873,410,524 | +3.8% | Unrolled loop ends with LEA into a fresh induction register, then copies it at the header; llc updates the induction in place. Remainder/address setup also spills. Backedge coalescing, medium. |
+| 4 | Misc/salsa20 `salsa20` | +1,143,078,946 | +2.8% | The ARX loop has a four-register backedge permutation; llc keeps stable round-state homes. Both use LEA/RORX, and ours has fewer stack accesses, so this is not simply missing arithmetic selection. Unlike SOR, there is no reassociated integer exit to repair: tied results compete for established header homes under pressure. Coordinated scheduling/home assignment remains open; a local copy count alone cannot price extra spills. Loop copies/ties, medium. |
 | 6 | Ooura `cftmdl` | +772,507,725 | +6.1% | Butterfly code retains extra scalar/vector copies and stack traffic around FMA ties; llc uses different 231 forms and fewer copies. Alias-check setup also differs. Separate hot butterfly pressure from cold checks before a policy change, medium/high. |
 | 7 | enc-3des `des3_crypt` | +772,000,000 | +9.7% | Each round rematerializes SB1…SB8 addresses with RIP-relative LEAs; llc retains table bases. llc also narrows permutations and recognizes more 32-bit rotates. Address residency / demanded bits, medium. |
 | 8 | netbench-url `find_destination` | +742,050,704 | +10.0% | Search join copies the updated position before the next lookup; llc gives it the loop home directly. Ours saves stack reads elsewhere but adds register moves. Loop-phi coalescing, medium. |

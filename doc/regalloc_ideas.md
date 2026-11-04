@@ -741,13 +741,14 @@ gets worse and each of them is explained. The ledger:
 
 ## Backedge-copy investigation: validation ledger
 
-The salsa20 and SOR follow-up first distinguishes an avoidable register-home
-choice from a genuine overlap between the old and next carried value. An
-exit that reads the old value prohibits overwriting its register; fixing
-that by changing allocation would be incorrect. Check recurrence expansion,
-constant reassociation, placement and scheduling before changing the
-allocator. A narrow fix preserving the intended post-increment form is
-preferable to a new eviction or home-selection policy.
+Backedge-copy analysis distinguishes an avoidable register-home choice
+from a genuine overlap between the old and next carried value. An exit
+that reads the old value prohibits overwriting its register; changing
+allocation cannot remove that overlap. Check recurrence expansion,
+constant reassociation, placement and scheduling first. Generic rewriting
+and initial address matching preserve a branch-tested carried update
+used by an exit expression. This avoids creating an artificial overlap;
+it does not introduce a new eviction or home-selection policy.
 
 Before an allocator or copy-placement prototype is promoted, the focused
 ledger covers these known failure mechanisms, with the same IR and frozen
@@ -756,7 +757,7 @@ compiler snapshots before and after:
 | Workload or case | What could flip |
 |---|---|
 | salsa20 | Commutable tied results compete for carried homes under pressure; fewer edge copies can add spills. |
-| SciMark2 SOR | The unrolled induction's old value survives on the exit; pointer setup and FP carries also compete for registers. |
+| SciMark2 SOR | Reassociation can rebuild an exit index from the old induction. Retaining the tested update must preserve actual old-value exit reads too; pointer setup and FP carries also compete for registers. |
 | TSVC Searching `s332`, both precisions | Post-increment exit tests and joined branch conditions can keep the old counter live or change taken paths. |
 | SQLite `patternCompare`, netbench URL and existing copy-coalescing fixtures | Join homes and early preferences can move a copy onto the busier arm or prevent an empty edge from disappearing. |
 | `Misc/flops-5`, `flops-6`, `flops-8` | Reusing an invariant's register can turn an entry store into a store or restore on each iteration. |

@@ -2058,20 +2058,28 @@ The costs:
 Combining `(x + c1) + c2` into `x + (c1 + c2)` must retain useful SSA
 sharing. A scalar constant add whose result feeds the block argument it
 increments and is tested by a same-block branch comparison is already
-materialized on the exit path too. Keep a non-cancelling constant add of that result as `next + c`: rebuilding it from the old
-argument can extend the old lifetime into an exit and overlap it with
-`next`, forcing a copy on every backedge. Complete cancellation still
-simplifies to the old argument.
+materialized on the exit path too. Keep a non-cancelling constant add of
+that result as `next + c`: rebuilding it from the old argument can extend
+the old lifetime into an exit and overlap it with `next`, forcing a copy
+on every backedge. Complete cancellation still simplifies to the old argument.
 
-`is_tested_carried_add()` in `isel/generic_analysis/loop_values.py` recognizes this
-direct edge relationship without CFG or liveness analysis. It requires a
-scalar integer, a nonzero constant step and a direct comparison consumed
+`is_tested_carried_add()` in `isel/generic_analysis/loop_values.py` recognizes
+this direct edge relationship without CFG or liveness analysis. It requires
+a scalar integer, a nonzero constant step and a direct comparison consumed
 by the same block's branch. An independent branch test leaves the update
 under ordinary reassociation, so it need not be forced onto an exit path.
-Feeding another argument does not qualify, and vectors retain ordinary constant reassociation. Targets
-that match nested arithmetic into an address must preserve this sharing
-too. This changes neither memory dependencies nor the allocator's rules
-for overlapping values; a real use of the old argument still keeps it live.
+Feeding another argument does not qualify, and vectors retain ordinary
+constant reassociation. Targets that match nested arithmetic into an address
+must preserve this sharing too. This changes neither memory dependencies
+nor the allocator's rules for overlapping values; a real use of the old
+argument still keeps it live.
+
+Retaining sharing is a cost preference, not a proof of globally optimal
+register assignment. An alternative value already available on a cleanup
+path can make reassociation cheaper there, and layout or branch encodings
+can change after a copy disappears. The regression ledger distinguishes
+loop-body savings, cleanup work and padding rather than counting static
+copies alone.
 
 ## Expression expansion before legalization
 

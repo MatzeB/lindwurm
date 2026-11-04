@@ -45,6 +45,191 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-04: preserve SOR's tested induction update before allocation
+
+Branch `codex_2_backedge_copies`, baseline `5867a669`; implementation
+`0beb246c`, with capture/runtime coverage completed in `1bf4733a`.
+The pre-implementation risk ledger is `c07f13c5` (published as `c614a3dc`);
+the rebased implementation is `f2f8caef`. No allocator, eviction,
+register-home or copy-placement policy changes. LLVM 23.1.0 native AVX2 IR,
+llc `-O3`, DynamoRIO, `--code-bytes --instruction-db -e '' --offsets 1 -j 4`,
+`nice`, CPUs 4–15. No perf, cycle, wall-time or remote measurements, or
+optional external suites. The compiler snapshots are:
+
+- Baseline: `585afb2b7121ab06e0f9b19e033cc46c064e1de36e1f5757b7f42cb964fb8a5d`.
+- Candidate: `1c06d13f2dda5662a31a6f17d86067bd8c0db1ddf1175c064116feade23ede86`.
+
+Tables count the executable's instructions, excluding shared libraries.
+Body counts exclude alignment padding and the executable's CRT/PLT code;
+padding counts belong to the benchmark's own functions. The raw JSON also
+retains counts for other images. Instruction and executed-byte counts are
+guides to generated code, not cycle estimates.
+
+**Root cause.** Strength reduction already expresses the remainder index
+as `next + 1`. Generic constant reassociation rewrites it to `old + 5`;
+initial x86 address matching can undo the sharing independently. That
+keeps `old` live on the exit alongside the backedge's `next`, forcing the
+header copy. Retain the already tested update at both stages. The old
+unrolled loop has `movq %r12, %r10`, then `leaq 4(%r10), %r12`; the new
+loop uses `addq $4, %r10` and the cleanup uses `incq %r10` rather than
+`addq $5, %r10`. Floating-point opcode counts are unchanged.
+
+The shared syntactic query requires a scalar nonzero constant update,
+feeding the same block argument, with a same-block comparison consumed by
+the branch. Unrelated arithmetic, vector updates, updates to another phi,
+and independent branch tests retain ordinary reassociation. Complete
+cancellation still folds. A genuine exit use of the old value still keeps
+it live; this does not coalesce overlapping values.
+
+| `SOR_execute` | baseline | candidate | llc |
+|---|---:|---:|---:|
+| Raw executed instructions | 23,583,656,664 | 23,018,508,668 | 22,710,246,140 |
+| Padding | 25,688,544 | 77,065,632 | 51,377,088 |
+| Body | 23,557,968,120 | 22,941,443,036 | 22,658,869,052 |
+| Static body instructions | 125 | 121 | 108 |
+| Static body bytes | 502 | 505 | 460 |
+| Executed body bytes | 126,468,897,616 | 124,722,863,036 | 123,567,927,068 |
+
+Raw instructions fall by 565,147,996 (-2.40%); body instructions fall by
+616,525,084 (-2.62%), offset by 51,377,088 more executed padding
+instructions. The remaining gap to llc is +1.36% raw, +1.25% body. The
+body loses 590,836,512 register moves and 25,688,544 direct jumps;
+one callee-save push/pop pair also disappears. LEAs becoming adds/inc are
+not additional instruction savings. Whole SciMark2 has the same raw and
+body deltas; this is its only changed executed function.
+
+**Named risk ledger.** All 39 configuration/workload checks pass for the
+13 focused programs, including llc. Salsa20, TSVC Searching `s332` in both
+precisions, flops-5/6/8, Adobe functionobjects/quicksort exits, Nussinov,
+evalloop, Lua and netbench URL have identical raw and body counts before
+and after. SQLite's `sqlite3AtoF` loses two static instructions but is not
+executed by this input. The focused sum falls by 565,147,996 raw and
+616,525,084 body instructions; no program regresses.
+
+**Other changed runnable programs.** All 52 checks pass for the 26 changed
+medium programs outside that focused set. Their actual 662 IR units all
+match content hashes in the assembly guard. The sum falls by 13,273,746
+raw and 15,657,067 body instructions, with 2,383,321 more padding
+instructions. These sums describe this fixed workload selection, not an
+average improvement. The nonzero per-program regressions and larger gains
+are:
+
+| Program | Raw B − A | Body B − A | Padding B − A |
+|---|---:|---:|---:|
+| Bullet | +7 | +7 | 0 |
+| ClamAV | +45 | 0 | +45 |
+| miniAMR | +64,160 | -2,242,400 | +2,306,560 |
+| TSVC LoopRestructuring-dbl | -6,657,600 | -6,696,000 | +38,400 |
+| TSVC LoopRestructuring-flt | -6,657,600 | -6,696,000 | +38,400 |
+
+Bullet's short-integer axis-sweep constructor executes one extra cleanup
+`inc` seven times (+21 executed bytes); the other constructor's analogous
+static growth is unexecuted. This is the only body-count regression.
+MiniAMR's `apply_bc` saves 1,280,000 body instructions but adds the same
+number of padding instructions; `check_sum` saves 962,400 body instructions
+and adds 1,026,560 padding instructions. ClamAV's raw growth is padding
+in `cli_ac_scanbuff`.
+
+The encoding costs are retained too: MiniAMR `apply_bc` adds 4,320,000
+executed body bytes because 2,560,000 short `je` executions become near
+branches, partly offset by removed jumps. Oggenc `res2_class` adds 510,237
+executed bytes from branch relaxation, with unchanged instruction counts.
+ClamAV adds 1,886 bytes and agrep adds 1,530 for the same reason. JPEG's
+AC/DC refinement adds 545/112 bytes from immediate rather than register
+compares, partly offset by shorter branches; MPEG `Flush_Buffer32` saves
+68 instructions but adds 136 executed bytes. These are explained encoding
+tradeoffs, not added hot spills. No cycle claim follows from them.
+
+**One final default-set round.** The no-positional-arguments selection
+resolves to 126 entries, the current form of the historical default-125
+set. No `--code-size all`, unsuitable opt-ins or external suites. All 252
+configuration/workload checks pass. Four programs improve and 122 tie;
+none regress in raw or body instruction counts. Net: -7,294,192 raw,
+-7,294,194 body and +2 padding instructions; static body bytes -23.
+
+| Changed default program | Raw B − A | Body B − A |
+|---|---:|---:|
+| ReedSolomon | -243,794 | -243,794 |
+| Shootout-C++ heapsort | -1,999,999 | -2,000,000 |
+| Shootout heapsort | -1,999,999 | -2,000,000 |
+| Stanford Bubblesort | -3,050,400 | -3,050,400 |
+
+Stanford Oscar's changed `Fft` is unobserved. ReedSolomon's executed body
+bytes increase by 3,503,678 despite fewer instructions: branch relaxation
+adds 3,197,787 bytes and arithmetic/setup changes add 305,891. There are
+no extra stack accesses; 2,162,346 fewer moves are partly offset by
+1,918,552 setup/counter subtracts. This is a disclosed encoding tradeoff,
+not evidence of a cycle win. Across the default set, executed body bytes
+fall by 17,697,122.
+
+The default's 125 previously cached IR inputs match the guard hashes.
+Its additional C methcall input now compiles with the catalog's existing
+upstream warning-demotion flag; the old retained corpus recorded its
+Clang error instead. Both compilers pass `--check-regalloc` for this input,
+checked output matches the benchmark assembly, and its before/after
+assembly is identical. This supplements the cached guard without another
+broad measurement invocation.
+
+**Assembly and correctness guard.** All 1,642 retained LLVM test-suite
+units compile before and after; 1,594 outputs are byte-identical and 48
+units change, covering 91 functions in 33 programs. Every changed unit
+passes `--check-regalloc`, with checked assembly byte-identical to normal
+assembly. The net static body change is -245 instructions and -864 bytes.
+Instruction growth is limited to the two Bullet constructors (+1 each)
+and Oggenc's unexecuted `res0_unpack` (+1). Seven functions grow in bytes:
+`res2_class` +1, `res0_unpack` +10, both constructors +3 each,
+`apply_bc` +5, `wavModel` +4 and `SOR_execute` +3. The complete per-function
+instruction, byte and dynamic ledger is retained with the reports: 30
+functions improve in body counts, 20 observed functions tie, 40 are
+unobserved under their symbols, and one has the seven-instruction Bullet
+regression. There are no unmatched functions or duplicate-symbol cases.
+Zero execution counts are identified rather than treated as runtime coverage.
+
+The handwritten `carried_update_exit` LLVM/MIR tests cover 32/64-bit,
+descending and wrapping updates, exact stores and exit results, real
+old-value reads, cancellation and independent tests. Direct-transfer unit
+fixtures distinguish edge identity before LSR canonicalizes phis. The
+existing wrapping-induction capture also improves; its runtime output
+matches the LLVM 23 oracle. Lint and all 10,066 tests pass (616 skipped).
+
+**Salsa20 remains open.** Its assembly and executed counts are unchanged:
+41,251,701,963 raw instructions versus llc's 40,108,623,017. Each of four
+backedge register moves executes 302,579,721 times. The function executes
+1,210,318,884 register moves versus llc's 336,199,690, but fewer stack
+loads and stores: 3,126,657,117 each versus 3,193,897,055. Its tied results
+compete for already established header homes under pressure. The SOR
+reassociation fix does not solve that permutation; no global recoloring
+or unpriced copy preference is promoted.
+
+Reports, raw profiles/segments, matching executables, cached IR, guard
+outputs and analysis scripts are retained under
+`~/bench_reports_keep/codex2_backedge_copies/`, with the report
+`~/bench_reports_keep/codex2_backedge_copies.md`. The fresh state is
+`~/llparse_bench_state_codex2_backedge_copies`, removed after archiving.
+Measurements stay pinned to the compiler hashes above; rebasing and final
+verification are recorded separately rather than attributed to this fix.
+
+**Rebased publication.** The branch is rebased onto `74dd9119`. A separate
+guard compiles 187 units on that main and the rebased candidate: all 91
+intended functions, the named risk functions, and 128 stratified small
+control units. Function filters cover all intended functions of the changed
+units, with `--check-regalloc` enabled; there are no unexpected changed
+functions or control changes. Static body
+deltas are now -248 instructions and -873 bytes, with the same seven
+byte-growth cases. Current main enables removal of three more moves in
+Pifft `mp_idiv`; the other 90 category deltas match the frozen comparison.
+SOR and Salsa20's function bodies match the measured bodies after function
+label indices are normalized. Eleven other function bodies inherit parent
+changes in both configurations; their current static/value-flow checks
+are retained separately from the frozen dynamic measurements. No further
+broad measurement was run. Final lint passes; the rebased full suite has
+10,074 passed and 616 skipped.
+
+- Rebased main source:
+  `1b3c2af30dbac9e30402a64cd16043f701800c115728fc96e54c8dbf75834149`.
+- Rebased candidate source:
+  `78bed0e1b3e3f793c30ddd9829a75117ccfca53e910249871d3376916c4ff8f6`.
+
 ## 2026-11-04: Lua LEA attribution; conditional folding rejected
 
 Branch `codex_2_lua_leas`, baseline main `2b7b18b9`. The measured trial is
