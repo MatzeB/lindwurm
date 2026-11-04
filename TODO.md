@@ -2018,7 +2018,24 @@ Do not label its RBP-relative heap accesses as frame spills.
 | miniFE `generate_matrix_structure<CSRMatrix<double,int,int>>` — implemented | +82,168,760 | +167.1% | The original gap is addressed by keeping supported compare/select mask groups packed before vector legalization. See doc/benchmark_log.md, "keep miniFE bounds mask chains packed". Scalar boolean splats, full-lane mask materialization and blend matching remain narrower follow-ups; reduce those before changing policy. |
 | lambda `var_node::reduce_vars` — implemented | +140,073,444 | +150.0% | Indirect sibling jumps now use epilogue-safe target/address registers with the existing register-argument eligibility rules. See doc/benchmark_log.md, "indirect sibling jumps in lambda". |
 | hexxagon `BitBoard64::co` | +40,544,952 | +133.3% | Two adjacent complemented 32-bit loads are shifted/combined; llc loads and complements one 64-bit word. Adjacent-load/bitwise-pack combine, small/medium. No game-derived source is committed. |
-| VersaBench/dbms `penalty` | +34,548,384 | +88.9% | Each 32-byte byval copy uses four scalar load/store pairs; llc uses one YMM load/store pair. Byval copy chunk width and a scalar temporary spill, small/medium. |
+| VersaBench/dbms `penalty` — copy width implemented | — | — | Outgoing byval copies use the shared memcpy width/alignment/store policy in `d8e903cd`, with AVX YMM moves and cleanup. Address materialization, the retained callee-saved base and scalar spill width remain separate follow-ups below. See doc/benchmark_log.md, "share memcpy planning with dbms byval copies". |
+
+### dbms byval-copy follow-ups
+
+`penalty` now uses packed copies. Its remaining instruction gap is address
+materialization plus a retained callee-saved register, rather than additional
+copy loads/stores: `_copy_byval` eagerly selects its source pointer, even
+where an inline copy could address a local frame object directly. Reduce a
+local initialized by one call and copied byval by another, together with
+incoming byval forwarding, shared addresses and REP fallback before changing
+that selection order. Keep stack ownership, state chains and unwinding intact.
+The complete opcode/assembly evidence is in the byval ledger.
+
+The floating result must survive another call. Its spill/reload still move a
+whole vector register where llc uses the scalar width; both use the same number
+of instructions. Narrowing that slot is a separate value-width/allocator task
+requiring its own ledger, not an explanation for the residual instruction gap.
+No allocator policy or memory-disambiguation extension is part of this fix.
 
 ### Lambda follow-ups after indirect sibling calls
 
@@ -2855,9 +2872,11 @@ Additional percentage cases worth reduced tests:
   `push; call memmove; pop; ret`; llc uses `jmp memmove`. Small-to-medium
   tail-call propagation lead, with ABI/unwind tests. This is wrapper work,
   not a claim about libc's copy loop.
-- **dbms `penalty`:** scalar GPR copies of by-value stack arguments replace
-  llc's vector load/store pair. Medium ABI-copy lead shared with the zstd
-  wrappers; FP volume calculation itself is outside this claim.
+- **dbms `penalty`: copy width implemented.** Byval and small memory
+  intrinsics share access planning, feature/tuning gates and store budgets.
+  The remaining frame-address setup and scalar spill width are separate;
+  FP volume calculation is unchanged. This may also cover the older zstd
+  wrapper shape, without an external-suite measurement in this task.
 - **SQLite:** the dispatch loop has extra preservation and separate
   load/extend paths, but both compilers spill there. The program wins overall
   despite `sqlite3VdbeExec` losing. Large follow-up requiring opcode-path

@@ -45,6 +45,152 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-03: share memcpy planning with dbms byval copies
+
+Reduction `1c4e41c9`, width policy `535c6220`, alignment guard `d9d6979f`,
+branch `codex_2_byval`, baseline main `8a5fa992`. Compiler source hashes:
+baseline `e1600b4019fcdf854dccc98a0efd5302d3578edc4ea4adb9e799eb11c1796c6e`,
+measured policy `4dbb34fea5d52eb339e791e9d8779a1c117839fa1c75e674e1c1a3ca0c5dbc05`,
+final guard `f7af2cf2c8c881439b1ff1a1cdefb92d2af3a63c61180d94510a563adfcfbc78`.
+Only `MultiSource/Benchmarks/VersaBench/dbms` is profiled, using common
+LLVM 23.1.0 native AVX2 `-O3` IR and llc `-O3`, DynamoRIO, `-e ''`, one
+offset, four jobs, `nice` and CPUs 4–15. Suite revision
+`4eee8855ad0dcf5683cb11822314401ea7ea1617`, IR key
+`863a368c20590988552f86da7db54f0765255d877b770fd5df8da7e0ed1e3277`.
+Fresh state `~/llparse_bench_state_codex2_byval`; no default/full benchmark
+round, optional external suite, cycle or wall-time measurement.
+All baseline/candidate/llc native references and profiles pass; every candidate
+unit compiles with `--check-regalloc`.
+
+These are executable-only instruction rows, excluding shared libraries.
+Body = raw minus executed alignment padding. All changed functions improve;
+there are no other changed function bodies or native count regressions.
+
+| Function | Baseline body | Candidate body | llc body | Change | Body gap to llc |
+|---|---:|---:|---:|---:|---:|
+| `penalty` | 73,415,316 | 51,822,576 | 38,866,932 | −21,592,740 (−29.4118%) | +12,955,644 (+33.3333%) |
+| `chooseEntry` | 53,233,453 | 47,012,449 | 47,750,210 | −6,221,004 (−11.6863%) | −737,761 (−1.5450%) |
+| `partitionEntries` | 10,169,889 | 9,014,208 | 8,300,588 | −1,155,681 (−11.3638%) | +713,620 (+8.5972%) |
+
+Baseline/candidate padding is zero in these functions. llc `chooseEntry`
+has 681,915 padding instructions, so its raw count is 48,432,125.
+
+| Whole program | Baseline | Candidate | llc |
+|---|---:|---:|---:|
+| Raw instructions | 1,823,147,647 | 1,794,178,222 | 1,771,033,977 |
+| Executed padding | 17,747,887 | 17,747,887 | 4,593,004 |
+| Body instructions | 1,805,399,760 | 1,776,430,335 | 1,766,440,973 |
+| Compiled static instructions | 3,811 | 3,779 | 3,056 |
+| Compiled static bytes, excluding alignment | 15,965 | 15,797 | 12,014 |
+
+The whole-program reduction is 28,969,425 instructions: −1.5890% raw,
+−1.6046% body. The remaining raw gap is +1.3068%; excluding the different
+padding, it is +0.5655%. Static `penalty` falls from 34 instructions / 144
+bytes to 24 / 100, versus llc's 18 / 86. `chooseEntry` falls 58 / 258 →
+52 / 219 (llc 44 / 177); `partitionEntries` 215 / 917 → 199 / 832
+(llc 174 / 699).
+
+**Cause and lowering.** A separate byval path forced copies through scalar
+quadwords up to and including 32 bytes, using XMM only above that size.
+It bypassed the existing feature/tuning/alignment/store policy for memcpy.
+Late byval copies now use the same pure chunk planner and memory policy.
+AVX permits raw YMM loads/stores without AVX2 integer arithmetic; SSE2
+permits XMM, and absent features or slow unaligned tuning select smaller
+accesses. Source alignment remains distinct from the ABI's stronger minimum
+destination alignment. Overlapping final chunks stay within the copy's
+byte range; overlapping byval inputs still receive separate private copies.
+
+Each `penalty` invocation makes two 32-byte copies. Four scalar load/store
+pairs become one YMM pair plus cleanup before each call. Across 2,159,274
+invocations this saves ten instructions per invocation, or 21,592,740.
+The same rule reduces the 48-byte argument copies in `chooseEntry` and the
+mixed copies in `partitionEntries`, without a program-specific rule.
+
+```asm
+# One original outgoing argument copy:
+movq    (%rax), %rcx
+movq    %rcx, (%rsp)
+movq    8(%rax), %rcx
+movq    %rcx, 8(%rsp)
+movq    16(%rax), %rcx
+movq    %rcx, 16(%rsp)
+movq    24(%rax), %rax
+movq    %rax, 24(%rsp)
+callq   volume@PLT
+
+# The same copy after shared policy selection:
+vmovups (%rax), %ymm0
+vmovups %ymm0, (%rsp)
+vzeroupper
+callq   volume@PLT
+```
+
+**Complete opcode delta and AVX cost.** Scalar MOV falls by 35,918,080,
+VMOVUPS rises by 342,424, and VZEROUPPER rises by 6,606,231. Their sum is
+the entire −28,969,425 instruction delta. Cleanup is included in the gain:
+VZEROUPPER goes from 4,645,664 to 11,251,895. A live YMM call argument
+prevents destructive cleanup, as the exact ABI fixture covers. Additional
+AVX state and processor frequency effects are not measured; this is no
+claim of a cycle or latency improvement. Tuning disables wide unaligned
+moves where appropriate. Literal RSP/RBP access deltas include argument
+copies, not merely spills; computed stack bases also appear as other loads.
+
+**Remaining `penalty` gap.** The original +34,548,384 gap is 62.5% closed.
+The remaining +12,955,644 is exactly six instructions per invocation:
+a push, pop and register move plus three LEAs relative to llc. The eagerly
+materialized local/incoming addresses keep RBX through calls. Both
+compilers now execute the same vector instruction count in this function.
+The first floating result still needs a spill/reload across `volume`;
+ours moves sixteen bytes where llc moves four, but both execute two
+instructions. That traffic/slot-width issue does not explain the remaining
+instruction count; no allocator policy was changed. Address selection and
+spill-width follow-ups are retained separately in TODO.
+
+**Capability and regression gates.** The shared width policy has explicit
+AVX-only, SSE-only, no-SSE, prefer-128/light-256, slow-unaligned, source
+alignment and store-budget coverage. Generic memory copies with 32-byte
+aligned global buffers work. ABI byval alignment beyond sixteen still
+requires unsupported stack realignment. A reduced dynamic caller exposed
+a pre-existing omission: its call area was only sixteen-byte aligned and
+had no outgoing StackObject for frame validation. The final guard rejects
+that contract explicitly in static and dynamic copies; it does not weaken
+the IR alignment. Unsupported `noimplicitfloat`/`prefer-vector-width`
+attributes remain errors. Volatile accesses are not widened.
+
+All 163 cached guard files compile with `--check-regalloc`. Against baseline,
+160 are byte-identical; only dbms `partitionEntries` and `penalty` change,
+with `penalty` also represented by the extra selected unit. The complete
+native run changes exactly `chooseEntry`, `partitionEntries` and `penalty`.
+After the alignment guard, all 163 guard files and all 41 native dbms
+assemblies are byte-identical to the measured policy compiler. A final
+build/check-only run passes; no profiles for different assembly are reused
+and no additional profiling round is needed.
+
+Final lint passes; the full suite passes 9,665 tests with 588 skips. The
+handwritten oracle makes 18,816 exact checks over copied byte patterns,
+source isolation and whole-buffer canaries. It passes with llpc on both
+sides and with llpc/llc callers and callees linked in both directions.
+Coverage includes 16/32/48/64-byte aggregates, odd overlapping tails,
+alignment promises 4/8/16, generic copies aligned to 32, overlapping byval
+sources, memmove overlap in both directions, volatile primitives, a float
+live across calls and live YMM argument registers. Static/dynamic ABI
+alignment rejection is kept as a generic MIR negative case.
+
+Rebased onto `50dec780` after the global-offset LSR change. The guard
+against that latest main still has exactly 160 identical files and only the
+same dbms copy changes. Relative to the pre-rebase candidate, cached
+`01808.ll` (obsequi) and `02560.ll` (gs) reflect main's LSR change equally
+in both checkouts. All forty-one rebased native dbms assemblies are still
+byte-identical to the measured candidate, and the checked build/reference
+passes. Rebased compiler source:
+`308f4f9260bddb3d0300e79515a1392b2f721574139d23b3664a3864fe9ac96c`.
+Rebased full tests pass: 9,671 passed, 592 skipped; lint passes again.
+
+Evidence: `~/bench_reports_keep/codex2_byval/`, with reference statuses,
+raw/padding/body and class/opcode rows, the assembly audit, compiler hashes,
+LLVM source analysis and complete native profiles. The fresh state is removed
+only after archiving and replay verification.
+
 ## 2026-11-03: constant offsets from a global as SCEV describes them
 
 Branch `claude_2_tsvc_lsr`, commit `7a6ed717`, measured on main `c1978ff9`
