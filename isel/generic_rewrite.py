@@ -1853,7 +1853,9 @@ def _rewrite_load_window(ctx: GenericRewriteContext, operation: Operation) -> bo
     return rewrite_load_window(operation, ctx.layout)
 
 
-R_LOAD_WINDOW = RewriteRule(_rewrite_load_window, operations=(ops.I_InsertElement,))
+R_LOAD_WINDOW = RewriteRule(
+    _rewrite_load_window, operations=(ops.I_InsertElement, ops.I_ShuffleVector)
+)
 
 
 def _rewrite_double_fmul(ctx: GenericRewriteContext, operation: Operation) -> bool:

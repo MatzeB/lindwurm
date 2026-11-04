@@ -1,8 +1,9 @@
 """Reload a contiguous vector window instead of rebuilding its loaded prefix.
 
 Run after vector/GEP legalization and before selection. InsertElement of a
-loaded scalar in lane zero of a one-lane shifted vector load can become a
-load from the scalar's address. The remaining lanes already read consecutive
+loaded scalar in lane zero of a one-lane shifted vector load, or a shuffle
+of an inserted scalar and the vector load, can become a load from the
+scalar's address. The remaining lanes already read consecutive
 bytes at that state; the scalar's bytes must be unchanged across every
 intervening explicit state effect. Its byte range is covered by the original
 reads; some bytes are reread. The replacement's state joins the original
@@ -28,8 +29,32 @@ from mir.mistate import optional_input_state, state_result, type_state
 from mir.state_join import join_states
 
 
+def _window_inputs(operation: Operation, lanes: int) -> tuple[Value, Value] | None:
+    """The scalar prefix and consecutive packed input of either spelling."""
+    if operation.name is ops.I_InsertElement:
+        shifted, prefix, index = g.data_inputs(operation)
+        if (
+            g.int_constant(index) != 0
+            or not g.matches(shifted, ops.I_ShuffleVector)
+            or len(shifted.uses) != 1
+        ):
+            return None
+        mask = g.vector_mask(shifted)
+        if mask is None or mask[1:] != tuple(range(lanes - 1)):
+            return None
+        return prefix, g.input_value(shifted, 0)
+    inserted, packed, _ = g.data_inputs(operation)
+    if (
+        not g.matches(inserted, ops.I_InsertElement)
+        or g.vector_mask(operation.results[0]) != (0, *range(lanes, 2 * lanes - 1))
+        or g.int_constant(g.input_value(inserted, 2)) != 0
+    ):
+        return None
+    return g.input_value(inserted, 1), packed
+
+
 def rewrite_load_window(operation: Operation, layout: DataLayout) -> bool:
-    """Replace an exclusively used shift plus loaded lane-zero insertion."""
+    """Replace a shifted packed input with a loaded lane-zero prefix."""
     typ = g.value_type(operation.results[0])
     if not isinstance(typ, VectorType) or typ.scalable or typ.num_elements < 2:
         return False
@@ -38,17 +63,10 @@ def rewrite_load_window(operation: Operation, layout: DataLayout) -> bool:
         isinstance(element, IntegerType) and element.bits in (8, 16, 32, 64)
     ):
         return False
-    shifted, prefix, index = g.data_inputs(operation)
-    if (
-        g.int_constant(index) != 0
-        or not g.matches(shifted, ops.I_ShuffleVector)
-        or len(shifted.uses) != 1
-    ):
+    inputs = _window_inputs(operation, typ.num_elements)
+    if inputs is None:
         return False
-    mask = g.vector_mask(shifted)
-    if mask is None or mask[1:] != tuple(range(typ.num_elements - 1)):
-        return False
-    packed = g.input_value(shifted, 0)
+    prefix, packed = inputs
     scalar_load, packed_load = g.defining_op(prefix), g.defining_op(packed)
     if (
         scalar_load is None

@@ -404,4 +404,97 @@ entry:
   ret void
 }
 
+define void @shuffle_window_f32(ptr %base, ptr %out, i64 %index, ptr %q) #0 {
+entry:
+  %p = getelementptr float, ptr %base, i64 %index
+  %prefix = getelementptr float, ptr %p, i64 0
+  %prior = getelementptr float, ptr %p, i64 -2
+  %written = getelementptr float, ptr %p, i64 -1
+  %next = getelementptr float, ptr %p, i64 1
+  %old = load float, ptr %prefix, align 1
+  %factor = load float, ptr %prior, align 1
+  %update = fmul float %old, %factor
+  store float %update, ptr %written, align 1
+  %packed = load <4 x float>, ptr %next, align 1
+  %inserted = insertelement <4 x float> poison, float %old, i64 0
+  %window = shufflevector <4 x float> %inserted, <4 x float> %packed, <4 x i32> <i32 0, i32 4, i32 5, i32 6>
+  %product = fmul <4 x float> %packed, %window
+  store <4 x float> %product, ptr %out, align 1
+  ret void
+}
+
+define void @shuffle_window_f64(ptr %base, ptr %out, i64 %index, ptr %q) #0 {
+entry:
+  %p = getelementptr double, ptr %base, i64 %index
+  %prefix = getelementptr double, ptr %p, i64 0
+  %prior = getelementptr double, ptr %p, i64 -2
+  %written = getelementptr double, ptr %p, i64 -1
+  %next = getelementptr double, ptr %p, i64 1
+  %old = load double, ptr %prefix, align 1
+  %factor = load double, ptr %prior, align 1
+  %update = fmul double %old, %factor
+  store double %update, ptr %written, align 1
+  %packed = load <4 x double>, ptr %next, align 1
+  %inserted = insertelement <4 x double> poison, double %old, i64 0
+  %window = shufflevector <4 x double> %inserted, <4 x double> %packed, <4 x i32> <i32 0, i32 4, i32 5, i32 6>
+  %product = fmul <4 x double> %packed, %window
+  store <4 x double> %product, ptr %out, align 1
+  ret void
+}
+
+define void @shuffle_window_bad_mask(ptr %base, ptr %out, i64 %index, ptr %q) #0 {
+entry:
+  %p = getelementptr float, ptr %base, i64 %index
+  %prefix = getelementptr float, ptr %p, i64 0
+  %prior = getelementptr float, ptr %p, i64 -2
+  %written = getelementptr float, ptr %p, i64 -1
+  %next = getelementptr float, ptr %p, i64 1
+  %old = load float, ptr %prefix, align 1
+  %factor = load float, ptr %prior, align 1
+  %update = fmul float %old, %factor
+  store float %update, ptr %written, align 1
+  %packed = load <4 x float>, ptr %next, align 1
+  %inserted = insertelement <4 x float> poison, float %old, i64 0
+  %window = shufflevector <4 x float> %inserted, <4 x float> %packed, <4 x i32> <i32 0, i32 5, i32 4, i32 6>
+  %product = fmul <4 x float> %packed, %window
+  store <4 x float> %product, ptr %out, align 1
+  ret void
+}
+
+define void @shuffle_window_volatile(ptr %base, ptr %out, i64 %index, ptr %q) #0 {
+entry:
+  %p = getelementptr double, ptr %base, i64 %index
+  %prefix = getelementptr double, ptr %p, i64 0
+  %prior = getelementptr double, ptr %p, i64 -2
+  %written = getelementptr double, ptr %p, i64 -1
+  %next = getelementptr double, ptr %p, i64 1
+  %old = load volatile double, ptr %prefix, align 1
+  %factor = load double, ptr %prior, align 1
+  %update = fmul double %old, %factor
+  store double %update, ptr %written, align 1
+  %packed = load <4 x double>, ptr %next, align 1
+  %inserted = insertelement <4 x double> poison, double %old, i64 0
+  %window = shufflevector <4 x double> %inserted, <4 x double> %packed, <4 x i32> <i32 0, i32 4, i32 5, i32 6>
+  %product = fmul <4 x double> %packed, %window
+  store <4 x double> %product, ptr %out, align 1
+  ret void
+}
+
+define void @shuffle_window_raw_bits(ptr %base, ptr %out, i64 %index, ptr %q) #0 {
+entry:
+  %p = getelementptr float, ptr %base, i64 %index
+  %prefix = getelementptr float, ptr %p, i64 0
+  %prior = getelementptr float, ptr %p, i64 -2
+  %written = getelementptr float, ptr %p, i64 -1
+  %next = getelementptr float, ptr %p, i64 1
+  %old = load float, ptr %prefix, align 1
+  store float 0.0, ptr %written, align 1
+  %packed = load <4 x float>, ptr %next, align 1
+  %inserted = insertelement <4 x float> poison, float %old, i64 0
+  %window = shufflevector <4 x float> %inserted, <4 x float> %packed, <4 x i32> <i32 0, i32 4, i32 5, i32 6>
+  store <4 x float> %packed, ptr %p, align 1
+  store <4 x float> %window, ptr %out, align 1
+  ret void
+}
+
 attributes #0 = { "target-features"="+sse2,+sse4.1,+avx,+avx2" }

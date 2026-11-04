@@ -1881,7 +1881,9 @@ across unrelated stores is a separate TODO using this shared proof.
 
 `isel/load_window.py` supplies `R_LOAD_WINDOW` to the same registry. It
 recognizes inserting a loaded scalar in lane zero of an exclusively used
-shuffle that shifts a vector load up by one lane. The vector load must
+shuffle that shifts a vector load up by one lane. It also recognizes the
+equivalent shuffle of a scalar inserted in the first input and consecutive
+lanes from the second input. The vector load must
 start one element after the scalar's address. A load starting at the
 scalar then supplies the complete window without the shuffle/insert pair.
 The element types are byte-sized integers and ordinary float/double; the

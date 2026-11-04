@@ -29,6 +29,11 @@ declare void @window_shared_shift(ptr, ptr, i64, ptr)
 declare void @window_ordered_use(ptr, ptr, i64, ptr)
 declare void @window_raw_bits(ptr, ptr, i64, ptr)
 declare void @window_raw_bits_f32(ptr, ptr, i64, ptr)
+declare void @shuffle_window_f32(ptr, ptr, i64, ptr)
+declare void @shuffle_window_f64(ptr, ptr, i64, ptr)
+declare void @shuffle_window_bad_mask(ptr, ptr, i64, ptr)
+declare void @shuffle_window_volatile(ptr, ptr, i64, ptr)
+declare void @shuffle_window_raw_bits(ptr, ptr, i64, ptr)
 
 define void @window_mutate(ptr %p) {
 entry:
@@ -1336,6 +1341,106 @@ loop:
   %outb20 = select i1 %m0, ptr %sameb20, ptr %candidate_outb20
   call void @window_raw_bits_f32(ptr %basea, ptr %outa20, i64 %index, ptr %qoa20)
   call void @reference_f32(ptr %baseb, ptr %outb20, i64 %index, ptr %qob20, i32 12, i64 4)
+  call void @compare()
+  call void @reset()
+  call void @fill_f32(ptr %basea, i32 %seed, i1 false)
+  call void @fill_f32(ptr %baseb, i32 %seed, i1 false)
+  %samea21 = getelementptr float, ptr %basea, i64 %index
+  %sameb21 = getelementptr float, ptr %baseb, i64 %index
+  %shifta21 = getelementptr float, ptr %samea21, i64 1
+  %shiftb21 = getelementptr float, ptr %sameb21, i64 1
+  %qa21 = getelementptr float, ptr %samea21, i64 -1
+  %qb21 = getelementptr float, ptr %sameb21, i64 -1
+  %qoa21 = select i1 %m0, ptr %samea21, ptr %qa21
+  %qob21 = select i1 %m0, ptr %sameb21, ptr %qb21
+  %sepa21 = getelementptr float, ptr %basea, i64 32
+  %sepb21 = getelementptr float, ptr %baseb, i64 32
+  %candidate_outa21 = select i1 %m1, ptr %shifta21, ptr %sepa21
+  %candidate_outb21 = select i1 %m1, ptr %shiftb21, ptr %sepb21
+  %outa21 = select i1 %m0, ptr %samea21, ptr %candidate_outa21
+  %outb21 = select i1 %m0, ptr %sameb21, ptr %candidate_outb21
+  call void @shuffle_window_f32(ptr %basea, ptr %outa21, i64 %index, ptr %qoa21)
+  call void @reference_f32(ptr %baseb, ptr %outb21, i64 %index, ptr %qob21, i32 0, i64 4)
+  call void @compare()
+  call void @reset()
+  call void @fill_f64(ptr %basea, i32 %seed, i1 false)
+  call void @fill_f64(ptr %baseb, i32 %seed, i1 false)
+  %samea22 = getelementptr double, ptr %basea, i64 %index
+  %sameb22 = getelementptr double, ptr %baseb, i64 %index
+  %shifta22 = getelementptr double, ptr %samea22, i64 1
+  %shiftb22 = getelementptr double, ptr %sameb22, i64 1
+  %qa22 = getelementptr double, ptr %samea22, i64 -1
+  %qb22 = getelementptr double, ptr %sameb22, i64 -1
+  %qoa22 = select i1 %m0, ptr %samea22, ptr %qa22
+  %qob22 = select i1 %m0, ptr %sameb22, ptr %qb22
+  %sepa22 = getelementptr double, ptr %basea, i64 32
+  %sepb22 = getelementptr double, ptr %baseb, i64 32
+  %candidate_outa22 = select i1 %m1, ptr %shifta22, ptr %sepa22
+  %candidate_outb22 = select i1 %m1, ptr %shiftb22, ptr %sepb22
+  %outa22 = select i1 %m0, ptr %samea22, ptr %candidate_outa22
+  %outb22 = select i1 %m0, ptr %sameb22, ptr %candidate_outb22
+  call void @shuffle_window_f64(ptr %basea, ptr %outa22, i64 %index, ptr %qoa22)
+  call void @reference_f64(ptr %baseb, ptr %outb22, i64 %index, ptr %qob22, i32 0, i64 4)
+  call void @compare()
+  call void @reset()
+  call void @fill_f32(ptr %basea, i32 %seed, i1 false)
+  call void @fill_f32(ptr %baseb, i32 %seed, i1 false)
+  %samea23 = getelementptr float, ptr %basea, i64 %index
+  %sameb23 = getelementptr float, ptr %baseb, i64 %index
+  %shifta23 = getelementptr float, ptr %samea23, i64 1
+  %shiftb23 = getelementptr float, ptr %sameb23, i64 1
+  %qa23 = getelementptr float, ptr %samea23, i64 -1
+  %qb23 = getelementptr float, ptr %sameb23, i64 -1
+  %qoa23 = select i1 %m0, ptr %samea23, ptr %qa23
+  %qob23 = select i1 %m0, ptr %sameb23, ptr %qb23
+  %sepa23 = getelementptr float, ptr %basea, i64 32
+  %sepb23 = getelementptr float, ptr %baseb, i64 32
+  %candidate_outa23 = select i1 %m1, ptr %shifta23, ptr %sepa23
+  %candidate_outb23 = select i1 %m1, ptr %shiftb23, ptr %sepb23
+  %outa23 = select i1 %m0, ptr %samea23, ptr %candidate_outa23
+  %outb23 = select i1 %m0, ptr %sameb23, ptr %candidate_outb23
+  call void @shuffle_window_bad_mask(ptr %basea, ptr %outa23, i64 %index, ptr %qoa23)
+  call void @reference_f32(ptr %baseb, ptr %outb23, i64 %index, ptr %qob23, i32 8, i64 4)
+  call void @compare()
+  call void @reset()
+  call void @fill_f64(ptr %basea, i32 %seed, i1 false)
+  call void @fill_f64(ptr %baseb, i32 %seed, i1 false)
+  %samea24 = getelementptr double, ptr %basea, i64 %index
+  %sameb24 = getelementptr double, ptr %baseb, i64 %index
+  %shifta24 = getelementptr double, ptr %samea24, i64 1
+  %shiftb24 = getelementptr double, ptr %sameb24, i64 1
+  %qa24 = getelementptr double, ptr %samea24, i64 -1
+  %qb24 = getelementptr double, ptr %sameb24, i64 -1
+  %qoa24 = select i1 %m0, ptr %samea24, ptr %qa24
+  %qob24 = select i1 %m0, ptr %sameb24, ptr %qb24
+  %sepa24 = getelementptr double, ptr %basea, i64 32
+  %sepb24 = getelementptr double, ptr %baseb, i64 32
+  %candidate_outa24 = select i1 %m1, ptr %shifta24, ptr %sepa24
+  %candidate_outb24 = select i1 %m1, ptr %shiftb24, ptr %sepb24
+  %outa24 = select i1 %m0, ptr %samea24, ptr %candidate_outa24
+  %outb24 = select i1 %m0, ptr %sameb24, ptr %candidate_outb24
+  call void @shuffle_window_volatile(ptr %basea, ptr %outa24, i64 %index, ptr %qoa24)
+  call void @reference_f64(ptr %baseb, ptr %outb24, i64 %index, ptr %qob24, i32 6, i64 4)
+  call void @compare()
+  call void @reset()
+  call void @fill_f32(ptr %basea, i32 %seed, i1 true)
+  call void @fill_f32(ptr %baseb, i32 %seed, i1 true)
+  %samea25 = getelementptr float, ptr %basea, i64 %index
+  %sameb25 = getelementptr float, ptr %baseb, i64 %index
+  %shifta25 = getelementptr float, ptr %samea25, i64 1
+  %shiftb25 = getelementptr float, ptr %sameb25, i64 1
+  %qa25 = getelementptr float, ptr %samea25, i64 -1
+  %qb25 = getelementptr float, ptr %sameb25, i64 -1
+  %qoa25 = select i1 %m0, ptr %samea25, ptr %qa25
+  %qob25 = select i1 %m0, ptr %sameb25, ptr %qb25
+  %sepa25 = getelementptr float, ptr %basea, i64 32
+  %sepb25 = getelementptr float, ptr %baseb, i64 32
+  %candidate_outa25 = select i1 %m1, ptr %shifta25, ptr %sepa25
+  %candidate_outb25 = select i1 %m1, ptr %shiftb25, ptr %sepb25
+  %outa25 = select i1 %m0, ptr %samea25, ptr %candidate_outa25
+  %outb25 = select i1 %m0, ptr %sameb25, ptr %candidate_outb25
+  call void @shuffle_window_raw_bits(ptr %basea, ptr %outa25, i64 %index, ptr %qoa25)
+  call void @reference_f32(ptr %baseb, ptr %outb25, i64 %index, ptr %qob25, i32 12, i64 4)
   call void @compare()
   %next = add i32 %case, 1
   %more = icmp ult i32 %next, 128
