@@ -1,0 +1,1218 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @llvm.fma.f64(double, double, double)
+declare float @llvm.fma.f32(float, float, float)
+declare void @forward_mutate(ptr)
+declare void @forward_steps_f64(ptr, ptr, i64) #0
+declare void @forward_rows_f64(ptr, ptr, i64) #0
+declare void @forward_unequal_f64(ptr, ptr, i64) #0
+declare void @forward_unknown_f64(ptr, ptr, i64) #0
+declare void @forward_partial_f64(ptr, ptr, i64) #0
+declare void @forward_call_f64(ptr, ptr, i64) #0
+declare void @forward_volatile_f64(ptr, ptr, i64) #0
+declare void @forward_steps_f32(ptr, ptr, i64) #0
+declare void @forward_rows_f32(ptr, ptr, i64) #0
+declare void @forward_unequal_f32(ptr, ptr, i64) #0
+declare void @forward_unknown_f32(ptr, ptr, i64) #0
+declare void @forward_partial_f32(ptr, ptr, i64) #0
+declare void @forward_call_f32(ptr, ptr, i64) #0
+declare void @forward_volatile_f32(ptr, ptr, i64) #0
+declare void @forward_raw_i8(ptr, ptr, i64) #0
+declare void @forward_raw_i16(ptr, ptr, i64) #0
+declare void @forward_raw_i32(ptr, ptr, i64) #0
+declare void @forward_raw_i64(ptr, ptr, i64) #0
+declare void @forward_raw_v4i32(ptr, ptr, i64) #0
+declare void @forward_raw_bits64(ptr, ptr, i64) #0
+declare void @forward_raw_bits32(ptr, ptr, i64) #0
+declare void @forward_mixed_type(ptr, ptr, i64) #0
+attributes #0 = { "target-features"="+sse2,+sse4.1,+avx,+avx2,+fma" }
+}
+g = import generic
+func @forward_steps_f64 {
+  attributes "target-features"="+sse2,+sse4.1,+avx,+avx2,+fma"
+  ^entry(%0:state, %base:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<double> = g.fconst [0x1p-1]
+    %4:llvm<double> = g.fconst [0x1p+2]
+    %5:llvm<i64> = g.iconst [16]
+    %6:llvm<double> = g.fconst [0x1p+0]
+    %7:llvm<double> = g.fconst [0x1p+1]
+    %8:llvm<i64> = g.iconst [3]
+    %9:llvm<i64> = g.iconst [32]
+    %10:state = g.arbitrary [state]
+    %starta:llvm<ptr> = g.ptr_add %base, %9
+    g.br
+    > ^loop %0, %1
+  ^loop(%11:state, %i:llvm<i64>):
+    %lsr.shl:llvm<i64> = g.shl %i, %8
+    %scevgep:llvm<ptr> = g.ptr_add %starta, %lsr.shl
+    %x:llvm<double>, %12:state = g.load [align=1] %scevgep, %11
+    %r0:llvm<double>, %13:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %x, %7, %6, %10
+    %14:state = g.store [align=1] %r0, %scevgep, %12
+    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %5
+    %15:state = g.store [align=1] %4, %scevgep1, %14
+    %reloaded:llvm<double>, %16:state = g.load [align=1] %scevgep, %15
+    %r1:llvm<double>, %17:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %3, %x, %reloaded, %10
+    %scevgep2:llvm<ptr> = g.ptr_add %scevgep, %9
+    %18:state = g.store [align=1] %r1, %scevgep2, %16
+    %next:llvm<i64> = g.add %i, %2
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %18, %next
+    > ^done %18
+  ^done(%19:state):
+    g.return
+    > ^exit %19
+  ^exit(%20:state):
+}
+// ```output
+// forward_steps_f64:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	vmovsd	.Lconst.forward_steps_f64.f64.4010000000000000(%rip), %xmm1
+// 	vmovsd	.Lconst.forward_steps_f64.f64.4000000000000000(%rip), %xmm2
+// 	.p2align	4
+// .LBB0_1:
+// 	vmovsd	32(%rdi,%rax,8), %xmm0
+// 	vmovaps	%xmm0, %xmm3
+// 	vfmadd213sd	.Lconst.forward_steps_f64.f64.3ff0000000000000(%rip), %xmm2, %xmm3
+// 	vmovsd	%xmm3, 32(%rdi,%rax,8)
+// 	vmovsd	%xmm1, 48(%rdi,%rax,8)
+// 	vmovsd	.Lconst.forward_steps_f64.f64.3fe0000000000000(%rip), %xmm3
+// 	vfmadd213sd	32(%rdi,%rax,8), %xmm3, %xmm0
+// 	vmovsd	%xmm0, 64(%rdi,%rax,8)
+// 	incq	%rax
+// 	cmpq	%rdx, %rax
+// 	jb	.LBB0_1
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.forward_steps_f64.f64.3fe0000000000000:
+// 	.quad	4602678819172646912
+// .section	.rodata
+// .Lconst.forward_steps_f64.f64.4010000000000000:
+// 	.quad	4616189618054758400
+// .section	.rodata
+// .Lconst.forward_steps_f64.f64.3ff0000000000000:
+// 	.quad	4607182418800017408
+// .section	.rodata
+// .Lconst.forward_steps_f64.f64.4000000000000000:
+// 	.quad	4611686018427387904
+// ```
+func @forward_rows_f64 {
+  attributes "target-features"="+sse2,+sse4.1,+avx,+avx2,+fma"
+  ^entry(%0:state, %base:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<double> = g.fconst [0x1p-1]
+    %4:llvm<double> = g.fconst [0x1p+0]
+    %5:llvm<double> = g.fconst [0x1p+1]
+    %6:llvm<i64> = g.iconst [3]
+    %7:llvm<i64> = g.iconst [32]
+    %8:state = g.arbitrary [state]
+    %starta:llvm<ptr> = g.ptr_add %base, %7
+    g.br
+    > ^loop %0, %1
+  ^loop(%9:state, %i:llvm<i64>):
+    %lsr.shl:llvm<i64> = g.shl %i, %6
+    %scevgep:llvm<ptr> = g.ptr_add %starta, %lsr.shl
+    %x:llvm<double>, %10:state = g.load [align=1] %scevgep, %9
+    %r0:llvm<double>, %11:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %x, %5, %4, %8
+    %12:state = g.store [align=1] %r0, %scevgep, %10
+    %reloaded:llvm<double>, %13:state = g.load [align=1] %scevgep, %12
+    %r1:llvm<double>, %14:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %3, %x, %reloaded, %8
+    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %7
+    %15:state = g.store [align=1] %r1, %scevgep1, %13
+    %next:llvm<i64> = g.add %i, %2
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %15, %next
+    > ^done %15
+  ^done(%16:state):
+    g.return
+    > ^exit %16
+  ^exit(%17:state):
+}
+// ```output
+// forward_rows_f64:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	vmovsd	.Lconst.forward_rows_f64.f64.4000000000000000(%rip), %xmm1
+// 	.p2align	4
+// .LBB1_1:
+// 	vmovsd	32(%rdi,%rax,8), %xmm0
+// 	vmovaps	%xmm0, %xmm2
+// 	vfmadd213sd	.Lconst.forward_rows_f64.f64.3ff0000000000000(%rip), %xmm1, %xmm2
+// 	vmovsd	%xmm2, 32(%rdi,%rax,8)
+// 	vmovsd	.Lconst.forward_rows_f64.f64.3fe0000000000000(%rip), %xmm2
+// 	vfmadd213sd	32(%rdi,%rax,8), %xmm2, %xmm0
+// 	vmovsd	%xmm0, 64(%rdi,%rax,8)
+// 	incq	%rax
+// 	cmpq	%rdx, %rax
+// 	jb	.LBB1_1
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.forward_rows_f64.f64.3fe0000000000000:
+// 	.quad	4602678819172646912
+// .section	.rodata
+// .Lconst.forward_rows_f64.f64.3ff0000000000000:
+// 	.quad	4607182418800017408
+// .section	.rodata
+// .Lconst.forward_rows_f64.f64.4000000000000000:
+// 	.quad	4611686018427387904
+// ```
+func @forward_unequal_f64 {
+  attributes "target-features"="+sse2,+sse4.1,+avx,+avx2,+fma"
+  ^entry(%0:state, %base:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<double> = g.fconst [0x1p-1]
+    %6:llvm<i64> = g.iconst [-32]
+    %7:llvm<double> = g.fconst [0x1p+0]
+    %8:llvm<double> = g.fconst [0x1p+1]
+    %9:llvm<i64> = g.iconst [3]
+    %10:llvm<i64> = g.iconst [32]
+    %11:state = g.arbitrary [state]
+    %starta:llvm<ptr> = g.ptr_add %base, %10
+    g.br
+    > ^loop %0, %2, %1
+  ^loop(%12:state, %lsr.iv:llvm<i64>, %i:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %9
+    %scevgep1:llvm<ptr> = g.ptr_add %starta, %lsr.shl1
+    %x:llvm<double>, %13:state = g.load [align=1] %scevgep1, %12
+    %r0:llvm<double>, %14:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %x, %8, %7, %11
+    %lsr.shl:llvm<i64> = g.shl %i, %9
+    %scevgep:llvm<ptr> = g.ptr_add %starta, %lsr.shl
+    %15:state = g.store [align=1] %r0, %scevgep, %13
+    %lsr.shl3:llvm<i64> = g.shl %lsr.iv, %9
+    %scevgep3:llvm<ptr> = g.ptr_add %starta, %lsr.shl3
+    %scevgep4:llvm<ptr> = g.ptr_add %scevgep3, %6
+    %reloaded:llvm<double>, %16:state = g.load [align=1] %scevgep4, %15
+    %r1:llvm<double>, %17:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %5, %x, %reloaded, %11
+    %lsr.shl2:llvm<i64> = g.shl %lsr.iv, %9
+    %scevgep2:llvm<ptr> = g.ptr_add %starta, %lsr.shl2
+    %18:state = g.store [align=1] %r1, %scevgep2, %16
+    %next:llvm<i64> = g.add %i, %4
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %3
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %18, %lsr.iv.next, %next
+    > ^done %18
+  ^done(%19:state):
+    g.return
+    > ^exit %19
+  ^exit(%20:state):
+}
+// ```output
+// forward_unequal_f64:
+// 	.cfi_startproc
+// 	movl	$4, %eax
+// 	xorl	%ecx, %ecx
+// 	vmovsd	.Lconst.forward_unequal_f64.f64.4000000000000000(%rip), %xmm1
+// 	.p2align	4
+// .LBB2_1:
+// 	vmovsd	32(%rdi,%rcx,8), %xmm0
+// 	vmovaps	%xmm0, %xmm2
+// 	vfmadd213sd	.Lconst.forward_unequal_f64.f64.3ff0000000000000(%rip), %xmm1, %xmm2
+// 	vmovsd	%xmm2, 32(%rdi,%rcx,8)
+// 	vmovsd	.Lconst.forward_unequal_f64.f64.3fe0000000000000(%rip), %xmm2
+// 	vfmadd213sd	(%rdi,%rax,8), %xmm2, %xmm0
+// 	vmovsd	%xmm0, 32(%rdi,%rax,8)
+// 	incq	%rcx
+// 	addq	$2, %rax
+// 	cmpq	%rdx, %rcx
+// 	jb	.LBB2_1
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.forward_unequal_f64.f64.3fe0000000000000:
+// 	.quad	4602678819172646912
+// .section	.rodata
+// .Lconst.forward_unequal_f64.f64.3ff0000000000000:
+// 	.quad	4607182418800017408
+// .section	.rodata
+// .Lconst.forward_unequal_f64.f64.4000000000000000:
+// 	.quad	4611686018427387904
+// ```
+func @forward_unknown_f64 {
+  attributes "target-features"="+sse2,+sse4.1,+avx,+avx2,+fma"
+  ^entry(%0:state, %base:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<double> = g.fconst [0x1p-1]
+    %4:llvm<double> = g.fconst [0x1p+3]
+    %5:llvm<double> = g.fconst [0x1p+0]
+    %6:llvm<double> = g.fconst [0x1p+1]
+    %7:llvm<i64> = g.iconst [3]
+    %8:llvm<i64> = g.iconst [32]
+    %9:state = g.arbitrary [state]
+    %starta:llvm<ptr> = g.ptr_add %base, %8
+    g.br
+    > ^loop %0, %1
+  ^loop(%10:state, %i:llvm<i64>):
+    %lsr.shl:llvm<i64> = g.shl %i, %7
+    %scevgep:llvm<ptr> = g.ptr_add %starta, %lsr.shl
+    %x:llvm<double>, %11:state = g.load [align=1] %scevgep, %10
+    %r0:llvm<double>, %12:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %x, %6, %5, %9
+    %13:state = g.store [align=1] %r0, %scevgep, %11
+    %14:state = g.store [align=1] %4, %q, %13
+    %reloaded:llvm<double>, %15:state = g.load [align=1] %scevgep, %14
+    %r1:llvm<double>, %16:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %3, %x, %reloaded, %9
+    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %8
+    %17:state = g.store [align=1] %r1, %scevgep1, %15
+    %next:llvm<i64> = g.add %i, %2
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %17, %next
+    > ^done %17
+  ^done(%18:state):
+    g.return
+    > ^exit %18
+  ^exit(%19:state):
+}
+// ```output
+// forward_unknown_f64:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	vmovsd	.Lconst.forward_unknown_f64.f64.4020000000000000(%rip), %xmm1
+// 	vmovsd	.Lconst.forward_unknown_f64.f64.4000000000000000(%rip), %xmm2
+// 	.p2align	4
+// .LBB3_1:
+// 	vmovsd	32(%rdi,%rax,8), %xmm0
+// 	vmovaps	%xmm0, %xmm3
+// 	vfmadd213sd	.Lconst.forward_unknown_f64.f64.3ff0000000000000(%rip), %xmm2, %xmm3
+// 	vmovsd	%xmm3, 32(%rdi,%rax,8)
+// 	vmovsd	%xmm1, (%rsi)
+// 	vmovsd	.Lconst.forward_unknown_f64.f64.3fe0000000000000(%rip), %xmm3
+// 	vfmadd213sd	32(%rdi,%rax,8), %xmm3, %xmm0
+// 	vmovsd	%xmm0, 64(%rdi,%rax,8)
+// 	incq	%rax
+// 	cmpq	%rdx, %rax
+// 	jb	.LBB3_1
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.forward_unknown_f64.f64.3fe0000000000000:
+// 	.quad	4602678819172646912
+// .section	.rodata
+// .Lconst.forward_unknown_f64.f64.4020000000000000:
+// 	.quad	4620693217682128896
+// .section	.rodata
+// .Lconst.forward_unknown_f64.f64.3ff0000000000000:
+// 	.quad	4607182418800017408
+// .section	.rodata
+// .Lconst.forward_unknown_f64.f64.4000000000000000:
+// 	.quad	4611686018427387904
+// ```
+func @forward_partial_f64 {
+  attributes "target-features"="+sse2,+sse4.1,+avx,+avx2,+fma"
+  ^entry(%0:state, %base:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<double> = g.fconst [0x1p-1]
+    %3:llvm<i8> = g.iconst [85]
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<double> = g.fconst [0x1p+0]
+    %6:llvm<double> = g.fconst [0x1p+1]
+    %7:llvm<i64> = g.iconst [3]
+    %8:llvm<i64> = g.iconst [32]
+    %9:state = g.arbitrary [state]
+    %starta:llvm<ptr> = g.ptr_add %base, %8
+    g.br
+    > ^loop %0, %1
+  ^loop(%10:state, %i:llvm<i64>):
+    %lsr.shl:llvm<i64> = g.shl %i, %7
+    %scevgep:llvm<ptr> = g.ptr_add %starta, %lsr.shl
+    %x:llvm<double>, %11:state = g.load [align=1] %scevgep, %10
+    %r0:llvm<double>, %12:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %x, %6, %5, %9
+    %13:state = g.store [align=1] %r0, %scevgep, %11
+    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %4
+    %14:state = g.store [align=1] %3, %scevgep1, %13
+    %reloaded:llvm<double>, %15:state = g.load [align=1] %scevgep, %14
+    %r1:llvm<double>, %16:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %2, %x, %reloaded, %9
+    %scevgep2:llvm<ptr> = g.ptr_add %scevgep, %8
+    %17:state = g.store [align=1] %r1, %scevgep2, %15
+    %next:llvm<i64> = g.add %i, %4
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %17, %next
+    > ^done %17
+  ^done(%18:state):
+    g.return
+    > ^exit %18
+  ^exit(%19:state):
+}
+// ```output
+// forward_partial_f64:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	vmovsd	.Lconst.forward_partial_f64.f64.4000000000000000(%rip), %xmm1
+// 	.p2align	4
+// .LBB4_1:
+// 	vmovsd	32(%rdi,%rax,8), %xmm0
+// 	vmovaps	%xmm0, %xmm2
+// 	vfmadd213sd	.Lconst.forward_partial_f64.f64.3ff0000000000000(%rip), %xmm1, %xmm2
+// 	vmovsd	%xmm2, 32(%rdi,%rax,8)
+// 	movb	$85, 33(%rdi,%rax,8)
+// 	vmovsd	.Lconst.forward_partial_f64.f64.3fe0000000000000(%rip), %xmm2
+// 	vfmadd213sd	32(%rdi,%rax,8), %xmm2, %xmm0
+// 	vmovsd	%xmm0, 64(%rdi,%rax,8)
+// 	incq	%rax
+// 	cmpq	%rdx, %rax
+// 	jb	.LBB4_1
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.forward_partial_f64.f64.3fe0000000000000:
+// 	.quad	4602678819172646912
+// .section	.rodata
+// .Lconst.forward_partial_f64.f64.3ff0000000000000:
+// 	.quad	4607182418800017408
+// .section	.rodata
+// .Lconst.forward_partial_f64.f64.4000000000000000:
+// 	.quad	4611686018427387904
+// ```
+func @forward_call_f64 {
+  attributes "target-features"="+sse2,+sse4.1,+avx,+avx2,+fma"
+  ^entry(%0:state, %base:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<double> = g.fconst [0x1p-1]
+    %forward_mutate:llvm<ptr> = g.global [@forward_mutate]
+    %4:llvm<double> = g.fconst [0x1p+0]
+    %5:llvm<double> = g.fconst [0x1p+1]
+    %6:llvm<i64> = g.iconst [3]
+    %7:llvm<i64> = g.iconst [32]
+    %8:state = g.arbitrary [state]
+    %starta:llvm<ptr> = g.ptr_add %base, %7
+    g.br
+    > ^loop %0, %1
+  ^loop(%9:state, %i:llvm<i64>):
+    %lsr.shl:llvm<i64> = g.shl %i, %6
+    %scevgep:llvm<ptr> = g.ptr_add %starta, %lsr.shl
+    %x:llvm<double>, %10:state = g.load [align=1] %scevgep, %9
+    %r0:llvm<double>, %11:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %x, %5, %4, %8
+    %12:state = g.store [align=1] %r0, %scevgep, %10
+    %13:state = g.call [function_type=llvm<"void (ptr)">] %forward_mutate, %scevgep, %12
+    %reloaded:llvm<double>, %14:state = g.load [align=1] %scevgep, %13
+    %r1:llvm<double>, %15:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %3, %x, %reloaded, %8
+    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %7
+    %16:state = g.store [align=1] %r1, %scevgep1, %14
+    %next:llvm<i64> = g.add %i, %2
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %16, %next
+    > ^done %16
+  ^done(%17:state):
+    g.return
+    > ^exit %17
+  ^exit(%18:state):
+}
+// ```output
+// forward_call_f64:
+// 	.cfi_startproc
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r15, -16
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r14, -24
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r13, -32
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %rbx, -40
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	vmovsd	.Lconst.forward_call_f64.f64.4000000000000000(%rip), %xmm1
+// 	xorl	%r15d, %r15d
+// 	movq	%rdi, %r14
+// 	movq	%rdx, %r13
+// 	jmp	.LBB5_2
+// 	.p2align	4
+// .LBB5_1:
+// 	vmovsd	.Lconst.forward_call_f64.f64.4000000000000000(%rip), %xmm1
+// .LBB5_2:
+// 	leaq	32(%r14,%r15,8), %rbx
+// 	vmovsd	(%rbx), %xmm0
+// 	vmovaps	%xmm0, %xmm2
+// 	vfmadd213sd	.Lconst.forward_call_f64.f64.3ff0000000000000(%rip), %xmm1, %xmm2
+// 	vmovsd	%xmm2, (%rbx)
+// 	movq	%rbx, %rdi
+// 	vmovups	%xmm0, (%rsp)
+// 	callq	forward_mutate@PLT
+// 	vmovups	(%rsp), %xmm0
+// 	vmovsd	.Lconst.forward_call_f64.f64.3fe0000000000000(%rip), %xmm1
+// 	vfmadd213sd	(%rbx), %xmm1, %xmm0
+// 	vmovsd	%xmm0, 32(%rbx)
+// 	incq	%r15
+// 	cmpq	%r13, %r15
+// 	jb	.LBB5_1
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 40
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.forward_call_f64.f64.3fe0000000000000:
+// 	.quad	4602678819172646912
+// .section	.rodata
+// .Lconst.forward_call_f64.f64.3ff0000000000000:
+// 	.quad	4607182418800017408
+// .section	.rodata
+// .Lconst.forward_call_f64.f64.4000000000000000:
+// 	.quad	4611686018427387904
+// ```
+func @forward_volatile_f64 {
+  attributes "target-features"="+sse2,+sse4.1,+avx,+avx2,+fma"
+  ^entry(%0:state, %base:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<double> = g.fconst [0x1p-1]
+    %4:llvm<double> = g.fconst [0x1p+0]
+    %5:llvm<double> = g.fconst [0x1p+1]
+    %6:llvm<i64> = g.iconst [3]
+    %7:llvm<i64> = g.iconst [32]
+    %8:state = g.arbitrary [state]
+    %starta:llvm<ptr> = g.ptr_add %base, %7
+    g.br
+    > ^loop %0, %1
+  ^loop(%9:state, %i:llvm<i64>):
+    %lsr.shl:llvm<i64> = g.shl %i, %6
+    %scevgep:llvm<ptr> = g.ptr_add %starta, %lsr.shl
+    %x:llvm<double>, %10:state = g.load [align=1] %scevgep, %9
+    %r0:llvm<double>, %11:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %x, %5, %4, %8
+    %12:state = g.store [align=1] %r0, %scevgep, %10
+    %reloaded:llvm<double>, %13:state = g.load [align=1, volatile=true] %scevgep, %12
+    %r1:llvm<double>, %14:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %3, %x, %reloaded, %8
+    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %7
+    %15:state = g.store [align=1] %r1, %scevgep1, %13
+    %next:llvm<i64> = g.add %i, %2
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %15, %next
+    > ^done %15
+  ^done(%16:state):
+    g.return
+    > ^exit %16
+  ^exit(%17:state):
+}
+// ```output
+// forward_volatile_f64:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	vmovsd	.Lconst.forward_volatile_f64.f64.4000000000000000(%rip), %xmm0
+// 	.p2align	4
+// .LBB6_1:
+// 	vmovsd	32(%rdi,%rax,8), %xmm1
+// 	vmovaps	%xmm1, %xmm2
+// 	vfmadd213sd	.Lconst.forward_volatile_f64.f64.3ff0000000000000(%rip), %xmm0, %xmm2
+// 	vmovsd	%xmm2, 32(%rdi,%rax,8)
+// 	vmovsd	32(%rdi,%rax,8), %xmm2
+// 	vfmadd132sd	.Lconst.forward_volatile_f64.f64.3fe0000000000000(%rip), %xmm2, %xmm1
+// 	vmovsd	%xmm1, 64(%rdi,%rax,8)
+// 	incq	%rax
+// 	cmpq	%rdx, %rax
+// 	jb	.LBB6_1
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.forward_volatile_f64.f64.3fe0000000000000:
+// 	.quad	4602678819172646912
+// .section	.rodata
+// .Lconst.forward_volatile_f64.f64.3ff0000000000000:
+// 	.quad	4607182418800017408
+// .section	.rodata
+// .Lconst.forward_volatile_f64.f64.4000000000000000:
+// 	.quad	4611686018427387904
+// ```
+func @forward_steps_f32 {
+  attributes "target-features"="+sse2,+sse4.1,+avx,+avx2,+fma"
+  ^entry(%0:state, %base:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<float> = g.fconst [0x1p-1]
+    %4:llvm<float> = g.fconst [0x1p+2]
+    %5:llvm<i64> = g.iconst [8]
+    %6:llvm<float> = g.fconst [0x1p+0]
+    %7:llvm<float> = g.fconst [0x1p+1]
+    %8:llvm<i64> = g.iconst [2]
+    %9:llvm<i64> = g.iconst [16]
+    %10:state = g.arbitrary [state]
+    %starta:llvm<ptr> = g.ptr_add %base, %9
+    g.br
+    > ^loop %0, %1
+  ^loop(%11:state, %i:llvm<i64>):
+    %lsr.shl:llvm<i64> = g.shl %i, %8
+    %scevgep:llvm<ptr> = g.ptr_add %starta, %lsr.shl
+    %x:llvm<float>, %12:state = g.load [align=1] %scevgep, %11
+    %r0:llvm<float>, %13:state = g.builtin_call [callee_name="llvm.fma.f32", function_type=llvm<"float (float, float, float)">] %x, %7, %6, %10
+    %14:state = g.store [align=1] %r0, %scevgep, %12
+    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %5
+    %15:state = g.store [align=1] %4, %scevgep1, %14
+    %reloaded:llvm<float>, %16:state = g.load [align=1] %scevgep, %15
+    %r1:llvm<float>, %17:state = g.builtin_call [callee_name="llvm.fma.f32", function_type=llvm<"float (float, float, float)">] %3, %x, %reloaded, %10
+    %scevgep2:llvm<ptr> = g.ptr_add %scevgep, %9
+    %18:state = g.store [align=1] %r1, %scevgep2, %16
+    %next:llvm<i64> = g.add %i, %2
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %18, %next
+    > ^done %18
+  ^done(%19:state):
+    g.return
+    > ^exit %19
+  ^exit(%20:state):
+}
+// ```output
+// forward_steps_f32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	vmovss	.Lconst.forward_steps_f32.f32.40800000(%rip), %xmm1
+// 	vmovss	.Lconst.forward_steps_f32.f32.40000000(%rip), %xmm2
+// 	.p2align	4
+// .LBB7_1:
+// 	vmovss	16(%rdi,%rax,4), %xmm0
+// 	vmovaps	%xmm0, %xmm3
+// 	vfmadd213ss	.Lconst.forward_steps_f32.f32.3f800000(%rip), %xmm2, %xmm3
+// 	vmovss	%xmm3, 16(%rdi,%rax,4)
+// 	vmovss	%xmm1, 24(%rdi,%rax,4)
+// 	vmovss	.Lconst.forward_steps_f32.f32.3f000000(%rip), %xmm3
+// 	vfmadd213ss	16(%rdi,%rax,4), %xmm3, %xmm0
+// 	vmovss	%xmm0, 32(%rdi,%rax,4)
+// 	incq	%rax
+// 	cmpq	%rdx, %rax
+// 	jb	.LBB7_1
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.forward_steps_f32.f32.3f000000:
+// 	.long	1056964608
+// .section	.rodata
+// .Lconst.forward_steps_f32.f32.40800000:
+// 	.long	1082130432
+// .section	.rodata
+// .Lconst.forward_steps_f32.f32.3f800000:
+// 	.long	1065353216
+// .section	.rodata
+// .Lconst.forward_steps_f32.f32.40000000:
+// 	.long	1073741824
+// ```
+func @forward_rows_f32 {
+  attributes "target-features"="+sse2,+sse4.1,+avx,+avx2,+fma"
+  ^entry(%0:state, %base:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<float> = g.fconst [0x1p-1]
+    %4:llvm<float> = g.fconst [0x1p+0]
+    %5:llvm<float> = g.fconst [0x1p+1]
+    %6:llvm<i64> = g.iconst [2]
+    %7:llvm<i64> = g.iconst [16]
+    %8:state = g.arbitrary [state]
+    %starta:llvm<ptr> = g.ptr_add %base, %7
+    g.br
+    > ^loop %0, %1
+  ^loop(%9:state, %i:llvm<i64>):
+    %lsr.shl:llvm<i64> = g.shl %i, %6
+    %scevgep:llvm<ptr> = g.ptr_add %starta, %lsr.shl
+    %x:llvm<float>, %10:state = g.load [align=1] %scevgep, %9
+    %r0:llvm<float>, %11:state = g.builtin_call [callee_name="llvm.fma.f32", function_type=llvm<"float (float, float, float)">] %x, %5, %4, %8
+    %12:state = g.store [align=1] %r0, %scevgep, %10
+    %reloaded:llvm<float>, %13:state = g.load [align=1] %scevgep, %12
+    %r1:llvm<float>, %14:state = g.builtin_call [callee_name="llvm.fma.f32", function_type=llvm<"float (float, float, float)">] %3, %x, %reloaded, %8
+    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %7
+    %15:state = g.store [align=1] %r1, %scevgep1, %13
+    %next:llvm<i64> = g.add %i, %2
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %15, %next
+    > ^done %15
+  ^done(%16:state):
+    g.return
+    > ^exit %16
+  ^exit(%17:state):
+}
+// ```output
+// forward_rows_f32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	vmovss	.Lconst.forward_rows_f32.f32.40000000(%rip), %xmm1
+// 	.p2align	4
+// .LBB8_1:
+// 	vmovss	16(%rdi,%rax,4), %xmm0
+// 	vmovaps	%xmm0, %xmm2
+// 	vfmadd213ss	.Lconst.forward_rows_f32.f32.3f800000(%rip), %xmm1, %xmm2
+// 	vmovss	%xmm2, 16(%rdi,%rax,4)
+// 	vmovss	.Lconst.forward_rows_f32.f32.3f000000(%rip), %xmm2
+// 	vfmadd213ss	16(%rdi,%rax,4), %xmm2, %xmm0
+// 	vmovss	%xmm0, 32(%rdi,%rax,4)
+// 	incq	%rax
+// 	cmpq	%rdx, %rax
+// 	jb	.LBB8_1
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.forward_rows_f32.f32.3f000000:
+// 	.long	1056964608
+// .section	.rodata
+// .Lconst.forward_rows_f32.f32.3f800000:
+// 	.long	1065353216
+// .section	.rodata
+// .Lconst.forward_rows_f32.f32.40000000:
+// 	.long	1073741824
+// ```
+func @forward_unequal_f32 {
+  attributes "target-features"="+sse2,+sse4.1,+avx,+avx2,+fma"
+  ^entry(%0:state, %base:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<float> = g.fconst [0x1p-1]
+    %4:llvm<i64> = g.iconst [3]
+    %5:llvm<float> = g.fconst [0x1p+0]
+    %6:llvm<float> = g.fconst [0x1p+1]
+    %7:llvm<i64> = g.iconst [2]
+    %8:llvm<i64> = g.iconst [16]
+    %9:state = g.arbitrary [state]
+    %starta:llvm<ptr> = g.ptr_add %base, %8
+    g.br
+    > ^loop %0, %1
+  ^loop(%10:state, %i:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %7
+    %scevgep1:llvm<ptr> = g.ptr_add %starta, %lsr.shl1
+    %x:llvm<float>, %11:state = g.load [align=1] %scevgep1, %10
+    %r0:llvm<float>, %12:state = g.builtin_call [callee_name="llvm.fma.f32", function_type=llvm<"float (float, float, float)">] %x, %6, %5, %9
+    %lsr.shl:llvm<i64> = g.shl %i, %7
+    %scevgep:llvm<ptr> = g.ptr_add %starta, %lsr.shl
+    %13:state = g.store [align=1] %r0, %scevgep, %11
+    %lsr.shl3:llvm<i64> = g.shl %i, %4
+    %scevgep4:llvm<ptr> = g.ptr_add %starta, %lsr.shl3
+    %reloaded:llvm<float>, %14:state = g.load [align=1] %scevgep4, %13
+    %r1:llvm<float>, %15:state = g.builtin_call [callee_name="llvm.fma.f32", function_type=llvm<"float (float, float, float)">] %3, %x, %reloaded, %9
+    %lsr.shl2:llvm<i64> = g.shl %i, %4
+    %scevgep2:llvm<ptr> = g.ptr_add %starta, %lsr.shl2
+    %scevgep3:llvm<ptr> = g.ptr_add %scevgep2, %8
+    %16:state = g.store [align=1] %r1, %scevgep3, %14
+    %next:llvm<i64> = g.add %i, %2
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %16, %next
+    > ^done %16
+  ^done(%17:state):
+    g.return
+    > ^exit %17
+  ^exit(%18:state):
+}
+// ```output
+// forward_unequal_f32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	vmovss	.Lconst.forward_unequal_f32.f32.40000000(%rip), %xmm1
+// 	.p2align	4
+// .LBB9_1:
+// 	vmovss	16(%rdi,%rax,4), %xmm0
+// 	vmovaps	%xmm0, %xmm2
+// 	vfmadd213ss	.Lconst.forward_unequal_f32.f32.3f800000(%rip), %xmm1, %xmm2
+// 	vmovss	%xmm2, 16(%rdi,%rax,4)
+// 	vmovss	.Lconst.forward_unequal_f32.f32.3f000000(%rip), %xmm2
+// 	vfmadd213ss	16(%rdi,%rax,8), %xmm2, %xmm0
+// 	vmovss	%xmm0, 32(%rdi,%rax,8)
+// 	incq	%rax
+// 	cmpq	%rdx, %rax
+// 	jb	.LBB9_1
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.forward_unequal_f32.f32.3f000000:
+// 	.long	1056964608
+// .section	.rodata
+// .Lconst.forward_unequal_f32.f32.3f800000:
+// 	.long	1065353216
+// .section	.rodata
+// .Lconst.forward_unequal_f32.f32.40000000:
+// 	.long	1073741824
+// ```
+func @forward_unknown_f32 {
+  attributes "target-features"="+sse2,+sse4.1,+avx,+avx2,+fma"
+  ^entry(%0:state, %base:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<float> = g.fconst [0x1p-1]
+    %4:llvm<float> = g.fconst [0x1p+3]
+    %5:llvm<float> = g.fconst [0x1p+0]
+    %6:llvm<float> = g.fconst [0x1p+1]
+    %7:llvm<i64> = g.iconst [2]
+    %8:llvm<i64> = g.iconst [16]
+    %9:state = g.arbitrary [state]
+    %starta:llvm<ptr> = g.ptr_add %base, %8
+    g.br
+    > ^loop %0, %1
+  ^loop(%10:state, %i:llvm<i64>):
+    %lsr.shl:llvm<i64> = g.shl %i, %7
+    %scevgep:llvm<ptr> = g.ptr_add %starta, %lsr.shl
+    %x:llvm<float>, %11:state = g.load [align=1] %scevgep, %10
+    %r0:llvm<float>, %12:state = g.builtin_call [callee_name="llvm.fma.f32", function_type=llvm<"float (float, float, float)">] %x, %6, %5, %9
+    %13:state = g.store [align=1] %r0, %scevgep, %11
+    %14:state = g.store [align=1] %4, %q, %13
+    %reloaded:llvm<float>, %15:state = g.load [align=1] %scevgep, %14
+    %r1:llvm<float>, %16:state = g.builtin_call [callee_name="llvm.fma.f32", function_type=llvm<"float (float, float, float)">] %3, %x, %reloaded, %9
+    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %8
+    %17:state = g.store [align=1] %r1, %scevgep1, %15
+    %next:llvm<i64> = g.add %i, %2
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %17, %next
+    > ^done %17
+  ^done(%18:state):
+    g.return
+    > ^exit %18
+  ^exit(%19:state):
+}
+// ```output
+// forward_unknown_f32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	vmovss	.Lconst.forward_unknown_f32.f32.41000000(%rip), %xmm1
+// 	vmovss	.Lconst.forward_unknown_f32.f32.40000000(%rip), %xmm2
+// 	.p2align	4
+// .LBB10_1:
+// 	vmovss	16(%rdi,%rax,4), %xmm0
+// 	vmovaps	%xmm0, %xmm3
+// 	vfmadd213ss	.Lconst.forward_unknown_f32.f32.3f800000(%rip), %xmm2, %xmm3
+// 	vmovss	%xmm3, 16(%rdi,%rax,4)
+// 	vmovss	%xmm1, (%rsi)
+// 	vmovss	.Lconst.forward_unknown_f32.f32.3f000000(%rip), %xmm3
+// 	vfmadd213ss	16(%rdi,%rax,4), %xmm3, %xmm0
+// 	vmovss	%xmm0, 32(%rdi,%rax,4)
+// 	incq	%rax
+// 	cmpq	%rdx, %rax
+// 	jb	.LBB10_1
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.forward_unknown_f32.f32.3f000000:
+// 	.long	1056964608
+// .section	.rodata
+// .Lconst.forward_unknown_f32.f32.41000000:
+// 	.long	1090519040
+// .section	.rodata
+// .Lconst.forward_unknown_f32.f32.3f800000:
+// 	.long	1065353216
+// .section	.rodata
+// .Lconst.forward_unknown_f32.f32.40000000:
+// 	.long	1073741824
+// ```
+func @forward_partial_f32 {
+  attributes "target-features"="+sse2,+sse4.1,+avx,+avx2,+fma"
+  ^entry(%0:state, %base:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<float> = g.fconst [0x1p-1]
+    %3:llvm<i8> = g.iconst [85]
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<float> = g.fconst [0x1p+0]
+    %6:llvm<float> = g.fconst [0x1p+1]
+    %7:llvm<i64> = g.iconst [2]
+    %8:llvm<i64> = g.iconst [16]
+    %9:state = g.arbitrary [state]
+    %starta:llvm<ptr> = g.ptr_add %base, %8
+    g.br
+    > ^loop %0, %1
+  ^loop(%10:state, %i:llvm<i64>):
+    %lsr.shl:llvm<i64> = g.shl %i, %7
+    %scevgep:llvm<ptr> = g.ptr_add %starta, %lsr.shl
+    %x:llvm<float>, %11:state = g.load [align=1] %scevgep, %10
+    %r0:llvm<float>, %12:state = g.builtin_call [callee_name="llvm.fma.f32", function_type=llvm<"float (float, float, float)">] %x, %6, %5, %9
+    %13:state = g.store [align=1] %r0, %scevgep, %11
+    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %4
+    %14:state = g.store [align=1] %3, %scevgep1, %13
+    %reloaded:llvm<float>, %15:state = g.load [align=1] %scevgep, %14
+    %r1:llvm<float>, %16:state = g.builtin_call [callee_name="llvm.fma.f32", function_type=llvm<"float (float, float, float)">] %2, %x, %reloaded, %9
+    %scevgep2:llvm<ptr> = g.ptr_add %scevgep, %8
+    %17:state = g.store [align=1] %r1, %scevgep2, %15
+    %next:llvm<i64> = g.add %i, %4
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %17, %next
+    > ^done %17
+  ^done(%18:state):
+    g.return
+    > ^exit %18
+  ^exit(%19:state):
+}
+// ```output
+// forward_partial_f32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	vmovss	.Lconst.forward_partial_f32.f32.40000000(%rip), %xmm1
+// 	.p2align	4
+// .LBB11_1:
+// 	vmovss	16(%rdi,%rax,4), %xmm0
+// 	vmovaps	%xmm0, %xmm2
+// 	vfmadd213ss	.Lconst.forward_partial_f32.f32.3f800000(%rip), %xmm1, %xmm2
+// 	vmovss	%xmm2, 16(%rdi,%rax,4)
+// 	movb	$85, 17(%rdi,%rax,4)
+// 	vmovss	.Lconst.forward_partial_f32.f32.3f000000(%rip), %xmm2
+// 	vfmadd213ss	16(%rdi,%rax,4), %xmm2, %xmm0
+// 	vmovss	%xmm0, 32(%rdi,%rax,4)
+// 	incq	%rax
+// 	cmpq	%rdx, %rax
+// 	jb	.LBB11_1
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.forward_partial_f32.f32.3f000000:
+// 	.long	1056964608
+// .section	.rodata
+// .Lconst.forward_partial_f32.f32.3f800000:
+// 	.long	1065353216
+// .section	.rodata
+// .Lconst.forward_partial_f32.f32.40000000:
+// 	.long	1073741824
+// ```
+func @forward_call_f32 {
+  attributes "target-features"="+sse2,+sse4.1,+avx,+avx2,+fma"
+  ^entry(%0:state, %base:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<float> = g.fconst [0x1p-1]
+    %forward_mutate:llvm<ptr> = g.global [@forward_mutate]
+    %4:llvm<float> = g.fconst [0x1p+0]
+    %5:llvm<float> = g.fconst [0x1p+1]
+    %6:llvm<i64> = g.iconst [2]
+    %7:llvm<i64> = g.iconst [16]
+    %8:state = g.arbitrary [state]
+    %starta:llvm<ptr> = g.ptr_add %base, %7
+    g.br
+    > ^loop %0, %1
+  ^loop(%9:state, %i:llvm<i64>):
+    %lsr.shl:llvm<i64> = g.shl %i, %6
+    %scevgep:llvm<ptr> = g.ptr_add %starta, %lsr.shl
+    %x:llvm<float>, %10:state = g.load [align=1] %scevgep, %9
+    %r0:llvm<float>, %11:state = g.builtin_call [callee_name="llvm.fma.f32", function_type=llvm<"float (float, float, float)">] %x, %5, %4, %8
+    %12:state = g.store [align=1] %r0, %scevgep, %10
+    %13:state = g.call [function_type=llvm<"void (ptr)">] %forward_mutate, %scevgep, %12
+    %reloaded:llvm<float>, %14:state = g.load [align=1] %scevgep, %13
+    %r1:llvm<float>, %15:state = g.builtin_call [callee_name="llvm.fma.f32", function_type=llvm<"float (float, float, float)">] %3, %x, %reloaded, %8
+    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %7
+    %16:state = g.store [align=1] %r1, %scevgep1, %14
+    %next:llvm<i64> = g.add %i, %2
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %16, %next
+    > ^done %16
+  ^done(%17:state):
+    g.return
+    > ^exit %17
+  ^exit(%18:state):
+}
+// ```output
+// forward_call_f32:
+// 	.cfi_startproc
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r15, -16
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r14, -24
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r13, -32
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %rbx, -40
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	vmovss	.Lconst.forward_call_f32.f32.40000000(%rip), %xmm1
+// 	xorl	%r15d, %r15d
+// 	movq	%rdi, %r14
+// 	movq	%rdx, %r13
+// 	jmp	.LBB12_2
+// 	.p2align	4
+// .LBB12_1:
+// 	vmovss	.Lconst.forward_call_f32.f32.40000000(%rip), %xmm1
+// .LBB12_2:
+// 	leaq	16(%r14,%r15,4), %rbx
+// 	vmovss	(%rbx), %xmm0
+// 	vmovaps	%xmm0, %xmm2
+// 	vfmadd213ss	.Lconst.forward_call_f32.f32.3f800000(%rip), %xmm1, %xmm2
+// 	vmovss	%xmm2, (%rbx)
+// 	movq	%rbx, %rdi
+// 	vmovups	%xmm0, (%rsp)
+// 	callq	forward_mutate@PLT
+// 	vmovups	(%rsp), %xmm0
+// 	vmovss	.Lconst.forward_call_f32.f32.3f000000(%rip), %xmm1
+// 	vfmadd213ss	(%rbx), %xmm1, %xmm0
+// 	vmovss	%xmm0, 16(%rbx)
+// 	incq	%r15
+// 	cmpq	%r13, %r15
+// 	jb	.LBB12_1
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 40
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.forward_call_f32.f32.3f000000:
+// 	.long	1056964608
+// .section	.rodata
+// .Lconst.forward_call_f32.f32.3f800000:
+// 	.long	1065353216
+// .section	.rodata
+// .Lconst.forward_call_f32.f32.40000000:
+// 	.long	1073741824
+// ```
+func @forward_volatile_f32 {
+  attributes "target-features"="+sse2,+sse4.1,+avx,+avx2,+fma"
+  ^entry(%0:state, %base:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<float> = g.fconst [0x1p-1]
+    %4:llvm<float> = g.fconst [0x1p+0]
+    %5:llvm<float> = g.fconst [0x1p+1]
+    %6:llvm<i64> = g.iconst [2]
+    %7:llvm<i64> = g.iconst [16]
+    %8:state = g.arbitrary [state]
+    %starta:llvm<ptr> = g.ptr_add %base, %7
+    g.br
+    > ^loop %0, %1
+  ^loop(%9:state, %i:llvm<i64>):
+    %lsr.shl:llvm<i64> = g.shl %i, %6
+    %scevgep:llvm<ptr> = g.ptr_add %starta, %lsr.shl
+    %x:llvm<float>, %10:state = g.load [align=1] %scevgep, %9
+    %r0:llvm<float>, %11:state = g.builtin_call [callee_name="llvm.fma.f32", function_type=llvm<"float (float, float, float)">] %x, %5, %4, %8
+    %12:state = g.store [align=1] %r0, %scevgep, %10
+    %reloaded:llvm<float>, %13:state = g.load [align=1, volatile=true] %scevgep, %12
+    %r1:llvm<float>, %14:state = g.builtin_call [callee_name="llvm.fma.f32", function_type=llvm<"float (float, float, float)">] %3, %x, %reloaded, %8
+    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %7
+    %15:state = g.store [align=1] %r1, %scevgep1, %13
+    %next:llvm<i64> = g.add %i, %2
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %15, %next
+    > ^done %15
+  ^done(%16:state):
+    g.return
+    > ^exit %16
+  ^exit(%17:state):
+}
+// ```output
+// forward_volatile_f32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	vmovss	.Lconst.forward_volatile_f32.f32.40000000(%rip), %xmm0
+// 	.p2align	4
+// .LBB13_1:
+// 	vmovss	16(%rdi,%rax,4), %xmm1
+// 	vmovaps	%xmm1, %xmm2
+// 	vfmadd213ss	.Lconst.forward_volatile_f32.f32.3f800000(%rip), %xmm0, %xmm2
+// 	vmovss	%xmm2, 16(%rdi,%rax,4)
+// 	vmovss	16(%rdi,%rax,4), %xmm2
+// 	vfmadd132ss	.Lconst.forward_volatile_f32.f32.3f000000(%rip), %xmm2, %xmm1
+// 	vmovss	%xmm1, 32(%rdi,%rax,4)
+// 	incq	%rax
+// 	cmpq	%rdx, %rax
+// 	jb	.LBB13_1
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.forward_volatile_f32.f32.3f000000:
+// 	.long	1056964608
+// .section	.rodata
+// .Lconst.forward_volatile_f32.f32.3f800000:
+// 	.long	1065353216
+// .section	.rodata
+// .Lconst.forward_volatile_f32.f32.40000000:
+// 	.long	1073741824
+// ```
+func @forward_raw_i8 {
+  attributes "target-features"="+sse2,+sse4.1,+avx,+avx2,+fma"
+  ^entry(%0:state, %base:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i8> = g.iconst [-1]
+    %2:state = g.store [align=1] %1, %base, %0
+    %v:llvm<i8>, %3:state = g.load [align=1] %base, %2
+    %4:state = g.store [align=1] %v, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// forward_raw_i8:
+// 	.cfi_startproc
+// 	movb	$255, (%rdi)
+// 	movzbl	(%rdi), %edi
+// 	movb	%dil, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @forward_raw_i16 {
+  attributes "target-features"="+sse2,+sse4.1,+avx,+avx2,+fma"
+  ^entry(%0:state, %base:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i16> = g.iconst [-1]
+    %2:state = g.store [align=1] %1, %base, %0
+    %v:llvm<i16>, %3:state = g.load [align=1] %base, %2
+    %4:state = g.store [align=1] %v, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// forward_raw_i16:
+// 	.cfi_startproc
+// 	movw	$65535, (%rdi)
+// 	movzwl	(%rdi), %edi
+// 	movw	%di, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @forward_raw_i32 {
+  attributes "target-features"="+sse2,+sse4.1,+avx,+avx2,+fma"
+  ^entry(%0:state, %base:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i32> = g.iconst [-1]
+    %2:state = g.store [align=1] %1, %base, %0
+    %v:llvm<i32>, %3:state = g.load [align=1] %base, %2
+    %4:state = g.store [align=1] %v, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// forward_raw_i32:
+// 	.cfi_startproc
+// 	movl	$4294967295, (%rdi)
+// 	movl	(%rdi), %edi
+// 	movl	%edi, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @forward_raw_i64 {
+  attributes "target-features"="+sse2,+sse4.1,+avx,+avx2,+fma"
+  ^entry(%0:state, %base:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [-1]
+    %2:state = g.store [align=1] %1, %base, %0
+    %v:llvm<i64>, %3:state = g.load [align=1] %base, %2
+    %4:state = g.store [align=1] %v, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// forward_raw_i64:
+// 	.cfi_startproc
+// 	movq	$-1, (%rdi)
+// 	movq	(%rdi), %rdi
+// 	movq	%rdi, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @forward_raw_v4i32 {
+  attributes "target-features"="+sse2,+sse4.1,+avx,+avx2,+fma"
+  ^entry(%0:state, %base:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 2147483647, i32 -2147483648, i32 0, i32 -1>"]
+    %2:state = g.store [align=1] %1, %base, %0
+    %v:llvm<<4 x i32>>, %3:state = g.load [align=1] %base, %2
+    %4:state = g.store [align=1] %v, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// forward_raw_v4i32:
+// 	.cfi_startproc
+// 	vmovups	.Lconst.forward_raw_v4i32.v128.ffffffff00000000800000007fffffff(%rip), %xmm0
+// 	vmovups	%xmm0, (%rdi)
+// 	vmovups	(%rdi), %xmm0
+// 	vmovups	%xmm0, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.forward_raw_v4i32.v128.ffffffff00000000800000007fffffff:
+// 	.quad	9223372039002259455
+// 	.quad	18446744069414584320
+// ```
+func @forward_raw_bits64 {
+  attributes "target-features"="+sse2,+sse4.1,+avx,+avx2,+fma"
+  ^entry(%0:state, %base:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<double> = g.fconst [-snan(0x1)]
+    %2:state = g.store [align=1] %1, %base, %0
+    %v:llvm<double>, %3:state = g.load [align=1] %base, %2
+    %4:state = g.store [align=1] %v, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// forward_raw_bits64:
+// 	.cfi_startproc
+// 	vmovsd	.Lconst.forward_raw_bits64.f64.fff0000000000001(%rip), %xmm0
+// 	vmovsd	%xmm0, (%rdi)
+// 	vmovsd	(%rdi), %xmm0
+// 	vmovsd	%xmm0, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.forward_raw_bits64.f64.fff0000000000001:
+// 	.quad	18442240474082181121
+// ```
+func @forward_raw_bits32 {
+  attributes "target-features"="+sse2,+sse4.1,+avx,+avx2,+fma"
+  ^entry(%0:state, %base:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<float> = g.fconst [-nan(0x1)]
+    %2:state = g.store [align=1] %1, %base, %0
+    %v:llvm<float>, %3:state = g.load [align=1] %base, %2
+    %4:state = g.store [align=1] %v, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// forward_raw_bits32:
+// 	.cfi_startproc
+// 	vmovss	.Lconst.forward_raw_bits32.f32.ffc00001(%rip), %xmm0
+// 	vmovss	%xmm0, (%rdi)
+// 	vmovss	(%rdi), %xmm0
+// 	vmovss	%xmm0, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.forward_raw_bits32.f32.ffc00001:
+// 	.long	4290772993
+// ```
+func @forward_mixed_type {
+  attributes "target-features"="+sse2,+sse4.1,+avx,+avx2,+fma"
+  ^entry(%0:state, %base:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i32> = g.iconst [-2147483648]
+    %2:state = g.store [align=1] %1, %base, %0
+    %v:llvm<float>, %3:state = g.load [align=1] %base, %2
+    %4:state = g.store [align=1] %v, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// forward_mixed_type:
+// 	.cfi_startproc
+// 	movl	$2147483648, (%rdi)
+// 	vmovss	(%rdi), %xmm0
+// 	vmovss	%xmm0, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
