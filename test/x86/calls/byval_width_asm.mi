@@ -1,0 +1,361 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+%B16 = type { [16 x i8] }
+%B32 = type { [32 x i8] }
+%B48 = type { [48 x i8] }
+%B64 = type { [64 x i8] }
+%B31 = type { [31 x i8] }
+%B63 = type { [63 x i8] }
+declare i64 @read_32(ptr byval(%B32) align 8)
+declare i64 @read_48(ptr byval(%B48) align 8)
+declare i64 @read_64(ptr byval(%B64) align 8)
+declare float @read_float(ptr byval(%B32) align 8)
+declare i64 @read_vector(<4 x i64>, ptr byval(%B32) align 8)
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)
+declare i64 @copy_byval_avx2_32_a8(ptr) #0
+declare i64 @copy_byval_avx2_48_a4(ptr) #0
+declare i64 @copy_byval_avx2_64_a16(ptr) #0
+declare i64 @copy_byval_sse2_32_a8(ptr) #1
+declare i64 @copy_byval_avx1_32_a8(ptr) #2
+declare i64 @forward_byval_32(ptr byval(%B32) align 8) #0
+declare float @copy_two_float(ptr, ptr) #0
+declare i64 @copy_vector_arg(ptr) #0
+declare void @copy_intrinsic_avx2_32_a32(ptr, ptr) #0
+declare void @move_intrinsic_avx2_64(ptr, ptr) #0
+declare void @copy_volatile(ptr, ptr) #0
+attributes #0 = { "target-features"="+avx2" "min-legal-vector-width"="0" }
+attributes #1 = { "target-features"="+sse2,-avx,-avx2" }
+attributes #2 = { "target-features"="+avx,-avx2" }
+}
+g = import generic
+func @copy_byval_avx2_32_a8 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %read_32:llvm<ptr> = g.global [@read_32]
+    %r:llvm<i64>, %1:state = g.call [argument_attributes=((Attribute(name="byval", argument=llvm<%B32>, is_string=false), Attribute(name="align", argument=8, is_string=false))), function_type=llvm<"i64 (ptr)">] %read_32, %p, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// copy_byval_avx2_32_a8:
+// 	.cfi_startproc
+// 	subq	$40, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	movq	(%rdi), %rax
+// 	movq	%rax, (%rsp)
+// 	movq	8(%rdi), %rax
+// 	movq	%rax, 8(%rsp)
+// 	movq	16(%rdi), %rax
+// 	movq	%rax, 16(%rsp)
+// 	movq	24(%rdi), %rdi
+// 	movq	%rdi, 24(%rsp)
+// 	callq	read_32@PLT
+// 	addq	$40, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @copy_byval_avx2_48_a4 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %read_48:llvm<ptr> = g.global [@read_48]
+    %r:llvm<i64>, %1:state = g.call [argument_attributes=((Attribute(name="byval", argument=llvm<%B48>, is_string=false), Attribute(name="align", argument=4, is_string=false))), function_type=llvm<"i64 (ptr)">] %read_48, %p, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// copy_byval_avx2_48_a4:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	vmovups	(%rdi), %xmm0
+// 	vmovups	%xmm0, (%rsp)
+// 	vmovups	16(%rdi), %xmm0
+// 	vmovups	%xmm0, 16(%rsp)
+// 	vmovups	32(%rdi), %xmm0
+// 	vmovups	%xmm0, 32(%rsp)
+// 	callq	read_48@PLT
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @copy_byval_avx2_64_a16 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %read_64:llvm<ptr> = g.global [@read_64]
+    %r:llvm<i64>, %1:state = g.call [argument_attributes=((Attribute(name="byval", argument=llvm<%B64>, is_string=false), Attribute(name="align", argument=16, is_string=false))), function_type=llvm<"i64 (ptr)">] %read_64, %p, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// copy_byval_avx2_64_a16:
+// 	.cfi_startproc
+// 	subq	$72, %rsp
+// 	.cfi_def_cfa_offset 80
+// 	vmovups	(%rdi), %xmm0
+// 	vmovups	%xmm0, (%rsp)
+// 	vmovups	16(%rdi), %xmm0
+// 	vmovups	%xmm0, 16(%rsp)
+// 	vmovups	32(%rdi), %xmm0
+// 	vmovups	%xmm0, 32(%rsp)
+// 	vmovups	48(%rdi), %xmm0
+// 	vmovups	%xmm0, 48(%rsp)
+// 	callq	read_64@PLT
+// 	addq	$72, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @copy_byval_sse2_32_a8 {
+  attributes "target-features"="+sse2,-avx,-avx2"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %read_32:llvm<ptr> = g.global [@read_32]
+    %r:llvm<i64>, %1:state = g.call [argument_attributes=((Attribute(name="byval", argument=llvm<%B32>, is_string=false), Attribute(name="align", argument=8, is_string=false))), function_type=llvm<"i64 (ptr)">] %read_32, %p, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// copy_byval_sse2_32_a8:
+// 	.cfi_startproc
+// 	subq	$40, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	movq	(%rdi), %rax
+// 	movq	%rax, (%rsp)
+// 	movq	8(%rdi), %rax
+// 	movq	%rax, 8(%rsp)
+// 	movq	16(%rdi), %rax
+// 	movq	%rax, 16(%rsp)
+// 	movq	24(%rdi), %rdi
+// 	movq	%rdi, 24(%rsp)
+// 	callq	read_32@PLT
+// 	addq	$40, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @copy_byval_avx1_32_a8 {
+  attributes "target-features"="+avx,-avx2"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %read_32:llvm<ptr> = g.global [@read_32]
+    %r:llvm<i64>, %1:state = g.call [argument_attributes=((Attribute(name="byval", argument=llvm<%B32>, is_string=false), Attribute(name="align", argument=8, is_string=false))), function_type=llvm<"i64 (ptr)">] %read_32, %p, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// copy_byval_avx1_32_a8:
+// 	.cfi_startproc
+// 	subq	$40, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	movq	(%rdi), %rax
+// 	movq	%rax, (%rsp)
+// 	movq	8(%rdi), %rax
+// 	movq	%rax, 8(%rsp)
+// 	movq	16(%rdi), %rax
+// 	movq	%rax, 16(%rsp)
+// 	movq	24(%rdi), %rdi
+// 	movq	%rdi, 24(%rsp)
+// 	callq	read_32@PLT
+// 	addq	$40, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @forward_byval_32 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %read_32:llvm<ptr> = g.global [@read_32]
+    %r:llvm<i64>, %1:state = g.call [argument_attributes=((Attribute(name="byval", argument=llvm<%B32>, is_string=false), Attribute(name="align", argument=8, is_string=false))), function_type=llvm<"i64 (ptr)">] %read_32, %p, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// forward_byval_32:
+// 	.cfi_startproc
+// 	subq	$40, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	leaq	48(%rsp), %rax
+// 	movq	(%rax), %rcx
+// 	movq	%rcx, (%rsp)
+// 	movq	8(%rax), %rcx
+// 	movq	%rcx, 8(%rsp)
+// 	movq	16(%rax), %rcx
+// 	movq	%rcx, 16(%rsp)
+// 	movq	24(%rax), %rax
+// 	movq	%rax, 24(%rsp)
+// 	callq	read_32@PLT
+// 	addq	$40, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @copy_two_float {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %read_float:llvm<ptr> = g.global [@read_float]
+    %a:llvm<float>, %1:state = g.call [argument_attributes=((Attribute(name="byval", argument=llvm<%B32>, is_string=false), Attribute(name="align", argument=8, is_string=false))), function_type=llvm<"float (ptr)">] %read_float, %p, %0
+    %b:llvm<float>, %2:state = g.call [argument_attributes=((Attribute(name="byval", argument=llvm<%B32>, is_string=false), Attribute(name="align", argument=8, is_string=false))), function_type=llvm<"float (ptr)">] %read_float, %q, %1
+    %r:llvm<float> = g.fsub %a, %b
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// copy_two_float:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	movq	(%rdi), %rax
+// 	movq	%rax, (%rsp)
+// 	movq	8(%rdi), %rax
+// 	movq	%rax, 8(%rsp)
+// 	movq	16(%rdi), %rax
+// 	movq	%rax, 16(%rsp)
+// 	movq	24(%rdi), %rdi
+// 	movq	%rdi, 24(%rsp)
+// 	movq	%rsi, 32(%rsp)
+// 	callq	read_float@PLT
+// 	movq	32(%rsp), %rax
+// 	movq	(%rax), %rcx
+// 	movq	%rcx, (%rsp)
+// 	movq	8(%rax), %rcx
+// 	movq	%rcx, 8(%rsp)
+// 	movq	16(%rax), %rcx
+// 	movq	%rcx, 16(%rsp)
+// 	movq	24(%rax), %rax
+// 	movq	%rax, 24(%rsp)
+// 	vmovups	%xmm0, 32(%rsp)
+// 	callq	read_float@PLT
+// 	vmovups	32(%rsp), %xmm1
+// 	vsubss	%xmm0, %xmm1, %xmm0
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @copy_vector_arg {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 1, i64 2, i64 4, i64 8>"]
+    %read_vector:llvm<ptr> = g.global [@read_vector]
+    %r:llvm<i64>, %2:state = g.call [argument_attributes=((), (Attribute(name="byval", argument=llvm<%B32>, is_string=false), Attribute(name="align", argument=8, is_string=false))), function_type=llvm<"i64 (<4 x i64>, ptr)">] %read_vector, %1, %p, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// copy_vector_arg:
+// 	.cfi_startproc
+// 	subq	$40, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	movq	(%rdi), %rax
+// 	movq	%rax, (%rsp)
+// 	movq	8(%rdi), %rax
+// 	movq	%rax, 8(%rsp)
+// 	movq	16(%rdi), %rax
+// 	movq	%rax, 16(%rsp)
+// 	movq	24(%rdi), %rdi
+// 	movq	%rdi, 24(%rsp)
+// 	vmovups	.Lconst.copy_vector_arg.v256.0000000000000008000000000000000400000000000000020000000000000001(%rip), %ymm0
+// 	callq	read_vector@PLT
+// 	addq	$40, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.copy_vector_arg.v256.0000000000000008000000000000000400000000000000020000000000000001:
+// 	.quad	1
+// 	.quad	2
+// 	.quad	4
+// 	.quad	8
+// ```
+func @copy_intrinsic_avx2_32_a32 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [32]
+    %3:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=32, is_string=false)), (Attribute(name="align", argument=32, is_string=false)), (), ()), callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %d, %s, %2, %1, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// copy_intrinsic_avx2_32_a32:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @move_intrinsic_avx2_64 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [64]
+    %3:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=1, is_string=false)), (Attribute(name="align", argument=1, is_string=false)), (), ()), callee_name="llvm.memmove.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %d, %s, %2, %1, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// move_intrinsic_avx2_64:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %ymm0
+// 	vmovups	32(%rsi), %ymm1
+// 	vmovups	%ymm0, (%rdi)
+// 	vmovups	%ymm1, 32(%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @copy_volatile {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [24]
+    %2:llvm<i64> = g.iconst [16]
+    %3:llvm<i64> = g.iconst [8]
+    %4:llvm<i64> = g.iconst [0]
+    %s0:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %s, %4
+    %v0:llvm<i64>, %5:state = g.load [align=4, volatile=true] %s0, %0
+    %d0:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %d, %4
+    %6:state = g.store [align=4, volatile=true] %v0, %d0, %5
+    %s1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %s, %3
+    %v1:llvm<i64>, %7:state = g.load [align=4, volatile=true] %s1, %6
+    %d1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %d, %3
+    %8:state = g.store [align=4, volatile=true] %v1, %d1, %7
+    %s2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %s, %2
+    %v2:llvm<i64>, %9:state = g.load [align=4, volatile=true] %s2, %8
+    %d2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %d, %2
+    %10:state = g.store [align=4, volatile=true] %v2, %d2, %9
+    %s3:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %s, %1
+    %v3:llvm<i64>, %11:state = g.load [align=4, volatile=true] %s3, %10
+    %d3:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %d, %1
+    %12:state = g.store [align=4, volatile=true] %v3, %d3, %11
+    g.return
+    > ^exit %12
+  ^exit(%13:state):
+}
+// ```output
+// copy_volatile:
+// 	.cfi_startproc
+// 	movq	(%rsi), %rax
+// 	movq	%rax, (%rdi)
+// 	movq	8(%rsi), %rax
+// 	movq	%rax, 8(%rdi)
+// 	movq	16(%rsi), %rax
+// 	movq	%rax, 16(%rdi)
+// 	movq	24(%rsi), %rsi
+// 	movq	%rsi, 24(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
