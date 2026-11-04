@@ -1,0 +1,38 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+%B16 = type { [16 x i8] }
+%B32 = type { [32 x i8] }
+%B48 = type { [48 x i8] }
+%B64 = type { [64 x i8] }
+%B31 = type { [31 x i8] }
+%B63 = type { [63 x i8] }
+declare i64 @overaligned(ptr byval(%B32) align 32)
+declare i64 @copy_align32(ptr) #0
+declare i64 @dynamic_align32(ptr, i64)
+attributes #0 = { "target-features"="+avx2" "min-legal-vector-width"="0" }
+}
+g = import generic
+func @copy_align32 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %overaligned:llvm<ptr> = g.global [@overaligned]
+    %r:llvm<i64>, %1:state = g.call [argument_attributes=((Attribute(name="byval", argument=llvm<%B32>, is_string=false), Attribute(name="align", argument=32, is_string=false))), function_type=llvm<"i64 (ptr)">] %overaligned, %p, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+func @dynamic_align32 {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %overaligned:llvm<ptr> = g.global [@overaligned]
+    %1:llvm<i8> = g.iconst [7]
+    %space:llvm<ptr>, %2:state = g.alloca [align=16, allocated_type=llvm<i8>] %n, %0
+    %3:state = g.store [volatile=true] %1, %space, %2
+    %r:llvm<i64>, %4:state = g.call [argument_attributes=((Attribute(name="byval", argument=llvm<%B32>, is_string=false), Attribute(name="align", argument=32, is_string=false))), function_type=llvm<"i64 (ptr)">] %overaligned, %p, %3
+    %v:llvm<i8>, %5:state = g.load [volatile=true] %space, %4
+    %w:llvm<i64> = g.zext %v
+    %out:llvm<i64> = g.add %r, %w
+    g.return
+    > ^exit %5, %out
+  ^exit(%6:state, %7:llvm<i64>):
+}

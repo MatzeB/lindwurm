@@ -1560,6 +1560,10 @@ def _copy_byval(
     exceeds that budget, `rep movsq` copies the quadwords and ordinary
     moves copy the tail. The outgoing block is private; overlapping tail
     chunks do not imply overlapping source/destination ranges."""
+    if location.align > STACK_ALIGNMENT:
+        # Dynamic call areas have no outgoing StackObject for frame layout
+        # to validate. They have the same stack-alignment limit as static ones.
+        raise ValueError("Byval stack alignment above 16 bytes is unsupported")
     source = pointer
     if not g.is_selected(source, ctx.function):
         selected = _isel_value_now(ctx, source)
