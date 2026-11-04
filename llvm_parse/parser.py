@@ -788,6 +788,34 @@ ATTRIBUTES = {
     id_captures,
 }
 
+# The attributes of LLVM 23 (llvm/IR/Attributes.td) the scanner has no
+# keyword for, and the function attributes its parser still reads and turns
+# into `memory(...)`. Their arguments, if any, are kept as written. Any
+# other word in an attribute list ends it, as in LLVM's parser.
+ATTRIBUTE_WORDS = frozenset(
+    {
+        "argmemonly",
+        "coro_elide_safe",
+        "dead_on_return",
+        "denormal_fpenv",
+        "flatten",
+        "hybrid_patchable",
+        "inaccessiblemem_or_argmemonly",
+        "inaccessiblememonly",
+        "initializes",
+        "nocreateundeforpoison",
+        "nodivergencesource",
+        "noext",
+        "noipa",
+        "nooutline",
+        "sanitize_alloc_token",
+        "sanitize_numerical_stability",
+        "sanitize_realtime",
+        "sanitize_realtime_blocking",
+        "sanitize_type",
+    }
+)
+
 PARAMETER_ATTRS_WITH_TYPE = {
     id_byval,
     id_byref,
@@ -802,6 +830,11 @@ PARAMETER_ATTRS_WITH_INT = {
     id_dereferenceable_or_null,
     id_alignstack,
 }
+
+
+def _is_attribute_word(t: Token) -> bool:
+    return t.__class__ is Identifier and t.value in ATTRIBUTE_WORDS
+
 
 invalid_type = make_basic_type("invalid type", None)
 invalid_symbol = "invalid symbol"
@@ -1679,8 +1712,7 @@ class Parser:
                         )
                 attributes.append(Attribute(name, string_argument, is_string=True))
                 continue
-            # A word that is no keyword is an attribute newer than this parser.
-            if t not in ATTRIBUTES and t.__class__ is not Identifier:
+            if t not in ATTRIBUTES and not _is_attribute_word(t):
                 break
             self._next()
             argument = self._capture_parenthesized() if self._t is lparen else None
@@ -3594,7 +3626,7 @@ class Parser:
                         argument = value.value.decode("utf-8", errors="surrogateescape")
                 attributes.append(Attribute(name, argument, is_string=True))
                 continue
-            if t not in ATTRIBUTES and t.__class__ is not Identifier:
+            if t not in ATTRIBUTES and not _is_attribute_word(t):
                 break
             if in_function_header and t is id_align:
                 # `align 16` is a property of the function, written behind its
@@ -4379,11 +4411,12 @@ def parse(
 
     The module is what the text says, where LLVM's reader changes some of
     it: constant expressions stay as written (LLVM folds `bitcast (float
-    1.0 to i32)` to `i32 1065353216` while reading), and attributes this
-    parser has no keyword for are kept as unknown ones, arguments and all,
-    where LLVM rejects them. Nor does it check all that LLVM's parser
-    checks, or any of what LLVM's verifier does: `uselistorder` directives
-    are dropped without comparing them with the use lists, and a phi below
+    1.0 to i32)` to `i32 1065353216` while reading), and the attributes of
+    ATTRIBUTE_WORDS keep their arguments as written. A word LLVM 23 knows as
+    no attribute is rejected, as LLVM rejects it. Not all that LLVM's parser
+    checks is checked, and none of what LLVM's verifier does: an attribute
+    is not checked to apply where it stands, `uselistorder` directives are
+    dropped without comparing them with the use lists, and a phi below
     a landing pad, or one naming a block that is not a predecessor, is read
     without complaint. `uselistorder_bb`, which LLVM 23 no longer reads, is
     still accepted and dropped.

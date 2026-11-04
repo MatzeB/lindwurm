@@ -48,7 +48,7 @@ declare !note !0 !other !1 void @declared_with_metadata()
 declare void @before_named_metadata()
 
 ; String attributes and attributes this parser has no keyword for.
-define "on_return" void @odd_attributes(i32 "plain" %a, i32 "key"="value" %b, ptr brand_new_attribute %p, ptr newer(1, 2) %q) {
+define "on_return" void @odd_attributes(i32 "plain" %a, i32 "key"="value" %b, ptr dead_on_return %p, ptr initializes((0, 4), (8, 12)) %q) {
   ret void
 }
 
