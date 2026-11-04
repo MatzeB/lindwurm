@@ -1,0 +1,92 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @shifted_window_f64(ptr, ptr, i64) #0
+declare void @shifted_window_f32(ptr, ptr, i64) #0
+attributes #0 = { "target-features"="+sse2,+sse4.1,+avx,+avx2" }
+}
+g = import generic
+func @shifted_window_f64 {
+  attributes "target-features"="+sse2,+sse4.1,+avx,+avx2"
+  ^entry(%0:state, %base:llvm<ptr>, %out:llvm<ptr>, %index:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 poison, i32 0, i32 1, i32 2>"]
+    %3:llvm<<4 x double>> = g.poison
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<i64> = g.iconst [-1]
+    %6:llvm<i64> = g.iconst [-2]
+    %p:llvm<ptr> = g.gep [source_element_type=llvm<double>] %base, %index
+    %prior:llvm<ptr> = g.gep [source_element_type=llvm<double>] %p, %6
+    %written:llvm<ptr> = g.gep [source_element_type=llvm<double>] %p, %5
+    %next:llvm<ptr> = g.gep [source_element_type=llvm<double>] %p, %4
+    %old:llvm<double>, %7:state = g.load [align=1] %p, %0
+    %factor:llvm<double>, %8:state = g.load [align=1] %prior, %0
+    %update:llvm<double> = g.fmul %old, %factor
+    %9:state = g.store [align=1] %update, %written, %12
+    %packed:llvm<<4 x double>>, %10:state = g.load [align=1] %next, %9
+    %shifted:llvm<<4 x double>> = g.shuffle_vector %packed, %3, %2
+    %window:llvm<<4 x double>> = g.insert_element %shifted, %old, %1
+    %product:llvm<<4 x double>> = g.fmul %packed, %window
+    %11:state = g.store [align=1] %product, %out, %10
+    %12:state = g.state_join %7:state, %8:state
+    g.return
+    > ^exit %11
+  ^exit(%13:state):
+}
+// ```output
+// shifted_window_f64:
+// 	.cfi_startproc
+// 	vmovsd	(%rdi,%rdx,8), %xmm0
+// 	vmulsd	-16(%rdi,%rdx,8), %xmm0, %xmm1
+// 	vmovsd	%xmm1, -8(%rdi,%rdx,8)
+// 	vmovups	8(%rdi,%rdx,8), %ymm1
+// 	vpermpd	$144, %ymm1, %ymm2
+// 	vblendpd	$1, %ymm0, %ymm2, %ymm2
+// 	vmulpd	%ymm2, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @shifted_window_f32 {
+  attributes "target-features"="+sse2,+sse4.1,+avx,+avx2"
+  ^entry(%0:state, %base:llvm<ptr>, %out:llvm<ptr>, %index:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 poison, i32 0, i32 1, i32 2>"]
+    %3:llvm<<4 x float>> = g.poison
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<i64> = g.iconst [-1]
+    %6:llvm<i64> = g.iconst [-2]
+    %p:llvm<ptr> = g.gep [source_element_type=llvm<float>] %base, %index
+    %prior:llvm<ptr> = g.gep [source_element_type=llvm<float>] %p, %6
+    %written:llvm<ptr> = g.gep [source_element_type=llvm<float>] %p, %5
+    %next:llvm<ptr> = g.gep [source_element_type=llvm<float>] %p, %4
+    %old:llvm<float>, %7:state = g.load [align=1] %p, %0
+    %factor:llvm<float>, %8:state = g.load [align=1] %prior, %0
+    %update:llvm<float> = g.fmul %old, %factor
+    %9:state = g.store [align=1] %update, %written, %12
+    %packed:llvm<<4 x float>>, %10:state = g.load [align=1] %next, %9
+    %shifted:llvm<<4 x float>> = g.shuffle_vector %packed, %3, %2
+    %window:llvm<<4 x float>> = g.insert_element %shifted, %old, %1
+    %product:llvm<<4 x float>> = g.fmul %packed, %window
+    %11:state = g.store [align=1] %product, %out, %10
+    %12:state = g.state_join %7:state, %8:state
+    g.return
+    > ^exit %11
+  ^exit(%13:state):
+}
+// ```output
+// shifted_window_f32:
+// 	.cfi_startproc
+// 	vmovss	(%rdi,%rdx,4), %xmm0
+// 	vmulss	-8(%rdi,%rdx,4), %xmm0, %xmm1
+// 	vmovss	%xmm1, -4(%rdi,%rdx,4)
+// 	vmovups	4(%rdi,%rdx,4), %xmm1
+// 	vpshufd	$144, %xmm1, %xmm2
+// 	vinsertps	$0, %xmm0, %xmm2, %xmm2
+// 	vmulps	%xmm2, %xmm1, %xmm1
+// 	vmovups	%xmm1, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
