@@ -739,6 +739,49 @@ gets worse and each of them is explained. The ledger:
 - **Compile time** of the largest units (403.gcc), since idea 1 adds a pass
   over each loop and idea 3 adds lookahead state.
 
+## Backedge-copy investigation: validation ledger
+
+The salsa20 and SOR follow-up first distinguishes an avoidable register-home
+choice from a genuine overlap between the old and next carried value. An
+exit that reads the old value prohibits overwriting its register; fixing
+that by changing allocation would be incorrect. Check recurrence expansion,
+constant reassociation, placement and scheduling before changing the
+allocator. A narrow fix preserving the intended post-increment form is
+preferable to a new eviction or home-selection policy.
+
+Before an allocator or copy-placement prototype is promoted, the focused
+ledger covers these known failure mechanisms, with the same IR and frozen
+compiler snapshots before and after:
+
+| Workload or case | What could flip |
+|---|---|
+| salsa20 | Commutable tied results compete for carried homes under pressure; fewer edge copies can add spills. |
+| SciMark2 SOR | The unrolled induction's old value survives on the exit; pointer setup and FP carries also compete for registers. |
+| TSVC Searching `s332`, both precisions | Post-increment exit tests and joined branch conditions can keep the old counter live or change taken paths. |
+| SQLite `patternCompare`, netbench URL and existing copy-coalescing fixtures | Join homes and early preferences can move a copy onto the busier arm or prevent an empty edge from disappearing. |
+| Misc flops kernels with invariant spills | Reusing an invariant's register can turn an entry store into a store or restore on each iteration. |
+| Adobe functionobjects quicksort exit | An exit read of the old induction value must survive destructive updates. |
+| Nussinov | Carried max defaults and join hints must preserve the common path's accumulator. |
+| evalloop | Indirect-dispatch duplication and edge reconciliation can expose new copies or jumps. |
+| Lua `luaV_execute` | Dispatch residency can trade a local copy for repeated saves, reloads or extended address lifetimes. |
+
+The assembly guard uses a substantially larger cached corpus than the
+minimum guard. Record every changed function's static instruction and byte
+counts, moves and stack accesses. Run `--check-regalloc` on changed outputs;
+profile every changed runnable program that is practical and list all
+uncovered functions separately. Compare raw instructions, alignment padding
+and body instructions, and rank regressions individually rather than hide
+them behind a net saving. An unexplained regression blocks promotion.
+
+The focused ledger is the iteration loop. The final general candidate may
+have one default-set LLVM test-suite comparison after that ledger is green;
+no larger round, optional external suite or repeated broad iteration is
+part of this task. It supplements the focused workload and assembly
+accounting rather than replacing them. Results and measured snapshot
+identities belong in the benchmark log; no cycle claim follows from
+instruction counts. Other allocator proposals retain the broader safety
+requirements above unless separately authorized.
+
 ## Combining proposals
 
 Both sets of proposals change the same few functions. Before they are
