@@ -45,6 +45,104 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-03: select symbolic stack addresses in dbms
+
+Commit `513a16ab`, branch `codex_2_stack_addresses`, baseline `5d9c8c3a`.
+Compiler source hashes: baseline
+`308f4f9260bddb3d0300e79515a1392b2f721574139d23b3664a3864fe9ac96c`,
+candidate `f12d09b5d63a3afb564be3d089c573664d0c2a1578f7aeaa612260cc4ea32b19`.
+Only `MultiSource/Benchmarks/VersaBench/dbms` was profiled. Common LLVM
+23.1.0 native AVX2 `-O3` IR, llc `-O3`, DynamoRIO executable instruction
+counts, `-e '' --offsets 1 -j 4`, `nice`, CPUs 4–15. Suite revision
+`4eee8855ad0dcf5683cb11822314401ea7ea1617`, shared IR
+`863a368c20590988552f86da7db54f0765255d877b770fd5df8da7e0ed1e3277`.
+Fresh state `~/llparse_bench_state_codex2_stack_addresses`. No timing,
+default/full benchmark round, optional external suite or allocator-policy
+change. All three native references/profiles pass; all forty-one candidate
+units compile with `--check-regalloc`.
+
+| Function body instructions | Baseline | Candidate | llc | Change |
+|---|---:|---:|---:|---:|
+| `penalty` | 51,822,576 | 38,866,932 | 38,866,932 | −12,955,644 (−25.0000%) |
+| `volume` | 44,897,600 | 40,407,840 | 40,407,840 | −4,489,760 (−10.0000%) |
+| `partitionEntries` | 9,014,208 | 8,928,602 | 8,300,588 | −85,606 (−0.9497%) |
+
+These are the only changed native function bodies/counts; all improve and
+none executes alignment padding. `penalty` now matches llc's instruction
+count and static body exactly: 18 instructions / 86 bytes, down from
+24 / 100. `volume` goes 10 / 42 → 9 / 40, llc 9 / 39.
+`partitionEntries` goes 199 / 832 → 197 / 868, llc 174 / 699.
+
+| Whole program | Baseline | Candidate | llc |
+|---|---:|---:|---:|
+| Raw executed instructions | 1,794,178,222 | 1,776,647,212 | 1,771,033,977 |
+| Executed padding | 17,747,887 | 17,747,887 | 4,593,004 |
+| Body instructions | 1,776,430,335 | 1,758,899,325 | 1,766,440,973 |
+| Compiled static instructions | 3,779 | 3,770 | 3,056 |
+| Compiled static bytes, excluding alignment | 15,797 | 15,817 | 12,014 |
+
+The reduction is 17,531,010 instructions: −0.9771% raw, −0.9869% body.
+Candidate is +0.3169% to llc raw, or −0.4269% excluding their different
+padding. Complete opcode delta: LEA −10,924,779, MOV −2,287,683, PUSH
+and POP each −2,159,274; jumps, calls and vector instructions are unchanged.
+Literal RSP-load classification rises while other loads fall equally:
+these are existing stack accesses exposed directly, not additional reloads.
+
+**Cause and scope.** Incoming byval arguments are mapped to stack-object
+LEAs during selection. A field pointer using that generic argument was
+subsequently selected as a second LEA with a register base; outgoing byval
+loads used that register too. The register-dependent LEA was ineligible
+for rematerialization, so `penalty` kept it in RBX across calls. Selection
+now recognizes the mapped stack-object address plus displacement when
+constructing both LEAs and ABI memory operands. It preserves the original
+memory state and frame-ready dependency. Frame layout chooses RSP or the
+maintained RBP. No combine workaround, recursive rematerialization,
+allocator-policy change or alias-disambiguation/state walk is added.
+
+`penalty` drops three LEAs plus PUSH/MOV/POP per invocation, over 2,159,274
+invocations. Its six-instruction residual is completely closed. `volume`
+drops a byval-address LEA over 4,489,760 invocations. In `partitionEntries`,
+direct local copies and changed register availability eliminate three
+moves per invocation while adding one LEA: net two fewer instructions.
+
+**Code-size tradeoff.** `partitionEntries` grows by 36 bytes despite fewer
+instructions. Frame ordering moves a spill from offset 96 to 128, forcing
+longer displacements on repeated accesses; the frame remains the same size.
+Whole-program static code grows by 20 bytes, +0.1266%. This is recorded as
+a code-size regression; no timing/cycle claim is made. In `penalty`, the
+scalar floating spill remains sixteen bytes rather than llc's four, and
+its allocation is 88 bytes rather than 72; both execute one store and one
+reload. Scalar/lane demand and spill width remain a separate follow-up.
+
+**Guard.** All 163 cached units pass `--check-regalloc`; 155 are byte-identical.
+Eight files change, covering eleven unique functions and the duplicate
+selected `penalty` unit. Every changed function uses fewer static instructions:
+PENNANT `main`; SimpleMOC `print_input_summary`, `generate_2D_segments`,
+`generate_2D_tracks`, `generate_polar_angles`, `generate_tracks`,
+`segments_per_2D_track_distribution`; city `operator<<(..., roadlet)`;
+simulator `FORMAT3_4`; dbms `partitionEntries` and `penalty`. Guard totals
+fall by 47 instructions including the duplicate. These are static checks,
+not additional benchmark profiles; unsuitable SimpleMOC is not measured.
+The complete native build changes exactly `partitionEntries`, `penalty`
+and `volume`. The measured `penalty` assembly matches the checked guard.
+
+Final lint passes; the full plain `scripts/test.sh` run passes 9,687 tests
+with 598 skips. Selector and assembly captures prove the direct-address
+shape before combine. New handwritten LLVM runtime checks exercise local
+objects, incoming fields, private mutation, ordinary/truncated pointer
+negatives, maintained frame pointers and dynamic call areas over 128 seeds.
+The independent 18,816-case byte-pattern/canary oracle also passes with
+llpc on both sides and llpc/llc callers and callees linked in both directions.
+The only existing golden changes are the direct stack references and
+resulting register choices in `memory_arguments_asm.mi`, and one folded
+byval load in `byval_width_asm.mi`.
+
+
+Evidence: `~/bench_reports_keep/codex2_stack_addresses/` and its companion
+report. Profiles, CSV rows, all native assemblies/IR, guard outputs and
+compiler identities are archived with checksums and cache-free replay.
+The fresh state is removed after verification.
+
 ## 2026-11-03: share memcpy planning with dbms byval copies
 
 Reduction `1c4e41c9`, width policy `535c6220`, alignment guard `d9d6979f`,
