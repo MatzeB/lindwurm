@@ -218,3 +218,24 @@ def test_scalable_constant_getelementptr(
     assert _errors(source, capsys) == [
         "line 2: Invalid base element for constant getelementptr"
     ]
+
+
+@pytest.mark.parametrize(
+    ("constant", "valid"),
+    [
+        ("float 0x7FF8000020000000", True),
+        ("float 0x7FF4000000000000", True),
+        ("float 0x7FF8000000000042", False),
+        ("float 0x7FF0000000000001", False),
+        ("half 0x7FF8000000000001", False),
+    ],
+)
+def test_nan_payload_must_fit(
+    constant: str, valid: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A NaN written as a double fits a narrower type only if no payload bit
+    is lost, as for LLVM's APFloat."""
+    errors = _errors(f"@g = global {constant}", capsys)
+    assert errors == (
+        [] if valid else ["line 1: Floating-point constant invalid for type"]
+    )

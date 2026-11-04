@@ -29,7 +29,7 @@ define i1 @uno_neginf_f32(float %x) {
 }
 
 define i1 @ord_qnan_f32(float %x) {
-  %r = fcmp ord float %x, 0x7FF8000000000042
+  %r = fcmp ord float %x, 0x7FF8000000000000
   ret i1 %r
 }
 

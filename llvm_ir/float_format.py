@@ -211,10 +211,15 @@ def convert(bits: int, source: FloatFormat, target: FloatFormat) -> tuple[int, b
     if value.float_class is FloatClass.INFINITY:
         return encode_infinity(target, value.negative), True
     if value.float_class is FloatClass.NAN:
-        # The payload keeps its distance from the quiet bit, as hardware does.
+        # The payload keeps its distance from the quiet bit, as hardware does;
+        # as for LLVM's APFloat, the NaN changes if payload bits are lost.
         shift = (target.fraction_bits - 1) - (source.fraction_bits - 1)
-        payload = value.payload << shift if shift >= 0 else value.payload >> -shift
-        return encode_nan(target, value.negative, payload, value.signaling), True
+        if shift >= 0:
+            payload, exact = value.payload << shift, True
+        else:
+            payload = value.payload >> -shift
+            exact = value.payload & ((1 << -shift) - 1) == 0
+        return encode_nan(target, value.negative, payload, value.signaling), exact
     return encode(target, value.negative, value.magnitude)
 
 
