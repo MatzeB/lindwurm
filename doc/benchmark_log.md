@@ -45,6 +45,48 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-03: decoded fields as one shift and an already scaled mask
+
+Branch `claude_3_shifted_fields`, commit `8dd01cc9`, baseline main
+`e26d0f44`. Only `MultiSource/Applications/lua` was profiled: common LLVM
+23.1.0 native `-O3` IR (sha256
+`7d05a5356d34b53e242a0871a34362b676e344a4265c9c0e9dcaba004655e374`),
+llc `-O3`, DynamoRIO executable instruction counts, `-e ''`, one offset,
+`nice` on CPUs 0–3, fresh state `~/bench_state_claude3_shifted` (deleted
+afterwards). No timing. All three builds pass the reference check.
+
+| Executed instructions | main | candidate | llc |
+|---|---:|---:|---:|
+| Lua, executable | 96,323,166,806 | 95,472,098,531 (−0.88%) | 100,537,267,960 |
+| `luaV_execute` | 52,337,374,306 | 51,486,306,082 (−1.63%) | 50,531,736,354 |
+| `getobjname` | 27,407 | 27,356 | 27,146 |
+
+Only these two functions change, both shorter. In `luaV_execute`
+567,383,764 `movzbl` and as many `shl` become `and`, and 283,684,511 moves
+go. Its gap to llc halves, from +1,805,637,952 (+3.6% of llc) to
++954,569,728 (+1.9%). Statically it goes from 1,364 to 1,346
+instructions (llc 1,287): 12 operand decodes lose one instruction each,
+and 6 copies go. What remains against llc in that function:
+- LEAs, +3.1G executed: 63 static against 37. Addresses are formed by a
+  separate LEA where llc folds them or keeps them.
+- rsp-relative stores, +1.3G: 17 static against 8. These are the bytecode
+  pointer and decoded field saved around dispatch, the other half of the
+  TODO entry.
+- Extensions, +0.42G.
+- Layout: +0.37G taken conditional branches, against 0.34G fewer direct
+  jumps.
+RBP loads and stores, +1.7G and +0.65G, are matched by as many fewer other
+loads and stores: RBP holds an ordinary pointer here.
+
+Assembly guard: 228 cached units (the 200-unit sample plus every Lua
+unit) and 77 more that a textual prefilter found holding the `lshr`,
+`and`, optional `zext`, `shl`/`mul`/GEP chain. Only four change, all
+shorter, and all pass `--check-regalloc`:
+- Lua `luaV_execute`, −18 instructions;
+- Lua `getobjname`, −2;
+- SPEC 403.gcc `expr.c` `do_jump`, −2 in both the LLVM 23 and the LLVM 21
+  IR. It is in an external suite, not profiled.
+
 ## 2026-11-03: select symbolic stack addresses in dbms
 
 Commit `513a16ab`, branch `codex_2_stack_addresses`, baseline `5d9c8c3a`.

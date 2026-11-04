@@ -1966,7 +1966,7 @@ assigned to those pairs again. No profiles were rerun after rebasing.
 | Rank | Workload / function | Extra instructions | Gap | Lead and scope |
 |---:|---|---:|---:|---|
 | 1 | Nussinov `main` — implemented | +2,742,488,940 | +8.7% | Earlier join/header hints retain the accumulator through the max chain; complete integer-field vector reassembly now becomes a bitcast instead of unpacking and repacking its bits. The remaining gap meets the focused task's stopping threshold, including without alignment padding. See doc/benchmark_log.md, "retain Nussinov's carried maximum through an unallocated join" and "fold Nussinov's serialization back into a vector". |
-| 2 | Lua `luaV_execute` | +2,111,250,443 | +4.2% | Dispatch/handler joins and address formation: a handler returns PC through R12→R15, and decoded operand offsets use separate shifts, addresses and spills. llc keeps different homes and shifted/masked offsets. Mixed causes; reduce the hot handlers before changing policy, medium/high. |
+| 2 | Lua `luaV_execute` | +2,111,250,443 | +4.2% | Dispatch/handler joins and address formation: a handler returns PC through R12→R15, and addresses use separate LEAs and spills. llc keeps different homes. The shifted/masked operand offsets are done (2026-11-03, benchmark log). Mixed causes; reduce the hot handlers before changing policy, medium/high. |
 | 3 | Misc/evalloop `eval` — implemented | +1,585,100,000 | +128.9% | The original gap above is addressed by allocated computed-goto tail duplication and safe inverse-copy elimination. The measured ledger is in doc/benchmark_log.md, "unfactor evalloop computed-goto tails after allocation". Constant-to-call moves and target-load folding remain separate follow-ups; Lua's switch joins are unchanged. |
 | 4 | Misc/salsa20 `salsa20` | +1,143,078,946 | +2.8% | The ARX loop has a four-register backedge permutation; llc keeps stable round-state homes. Both use LEA/RORX, and ours has fewer stack accesses, so this is not simply missing arithmetic selection. Loop copies/ties, medium. |
 | 5 | SciMark2-C `SOR_execute` | +873,410,524 | +3.8% | Unrolled loop ends with LEA into a fresh induction register, then copies it at the header; llc updates the induction in place. Remainder/address setup also spills. Backedge coalescing, medium. |
@@ -2730,18 +2730,22 @@ integer mechanisms; do not claim their FP/vector work as scalar coverage.
   offsets part of the comparison difference in this build, so count the
   whole paths rather than adding local savings blindly.
 
-- **Lua `luaV_execute`: dispatch residency and shifted-field addressing.**
-  This is a large function loss hidden inside a whole-program win. llpc
-  saves the bytecode pointer and decoded field around dispatch (`mov
+- **Lua `luaV_execute`: dispatch residency and address formation.** This
+  is a large function loss hidden inside a whole-program win. llpc saves
+  the bytecode pointer and decoded field around dispatch (`mov
   %r15,0x20(%rsp)` and `mov %r14,0x58(%rsp)`); llc saves its next-bytecode
-  pointer but keeps the decoded field in a register. In an arithmetic
-  handler, llpc has `shr $23; ...; movzbl %al,%eax; shl $4,%rax`, whereas
-  llc shifts by the smaller amount and masks the already-scaled field
-  (`shr $19; and $0xff0`). Separate a medium-effort demanded-bit/shift
-  combine from the larger dispatch allocation and reconciliation study.
-  The mask sequence is an observed opportunity, not an explanation of the
-  entire interpreter gap. RBP is also a live program pointer here: RBP-based
-  traffic must not be relabelled as spills.
+  pointer but keeps the decoded field in a register. That is the larger
+  dispatch allocation and reconciliation study. The decoded operand fields
+  became one shift and an already scaled mask (doc/isel.md, masked right
+  shifts; benchmark log 2026-11-03), which halved the function's gap. What
+  is left:
+  - **Spills:** the rsp-relative stores around dispatch.
+  - **Separate LEAs:** many more LEAs than llc, where llc folds the
+    address into the access or keeps it in a register. Reduce one hot
+    handler first.
+  - **Smaller items:** extensions and taken branches.
+  RBP is also a live program pointer here: RBP-based traffic must not be
+  relabelled as spills.
 
 - **Netbench URL `find_destination`: backedge homes and layout.** llpc
   copies `%rsi` to `%rbx` and `%rax` to `%rcx`, jumps to the header, then
