@@ -4,7 +4,8 @@ The use-list order directives and the summary are read and dropped.
 
   $ parser_test.py ${TESTDIR}/debug_records.ll
   @global = global i32 0
-  define i32 @records(i32 %x, ptr %p) {
+  @both = global [2 x ptr] [ptr @global, ptr @global]
+  define i32 @records(i32 %x, ptr %p) !dbg !6 {
   entry:
     #dbg_value(i32 %later, !1, !DIExpression(), !2)
     %later = add i32 %x, 1
@@ -31,9 +32,17 @@ The use-list order directives and the summary are read and dropped.
   next:
     ret void
   }
+  !llvm.dbg.cu = !{!8}
+  !llvm.module.flags = !{!11}
   !0 = !GenericDINode(tag: 3, header: "some\00header", operands: {!5, !5, null})
-  !1 = !{!"variable"}
-  !2 = !{!"location"}
-  !3 = !{!"label"}
+  !1 = !DILocalVariable(name: "x", scope: !6, file: !7, line: 1, type: !10)
+  !2 = !DILocation(line: 1, scope: !6)
+  !3 = !DILabel(scope: !6, name: "label", file: !7, line: 1)
   !4 = distinct !DIAssignID()
   !5 = !{}
+  !6 = distinct !DISubprogram(name: "records", scope: !7, file: !7, line: 1, type: !9, unit: !8, spFlags: DISPFlagDefinition)
+  !7 = !DIFile(filename: "debug_records.c", directory: "/")
+  !8 = distinct !DICompileUnit(language: DW_LANG_C11, file: !7, emissionKind: FullDebug)
+  !9 = !DISubroutineType(types: !5)
+  !10 = !DIBasicType(name: "int", size: 32, encoding: DW_ATE_signed)
+  !11 = !{i32 2, !"Debug Info Version", i32 3}
