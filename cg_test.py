@@ -44,6 +44,7 @@ from llvm_parse.parser import parse
 from llvm_print.print import DataPrinter
 from llvm_print.print import setup_dunder_str as llvm_setup_dunder_str
 from mir.branch_probability import mir_branch_probabilities
+from mir.cfg_analyses import dominator_notes, frequency_notes, postdominator_notes
 from mir.mifunction import MIFunction
 from mir.mimodule import MIModule
 from mir.mitarget import MITarget
@@ -709,6 +710,9 @@ ANALYSES: dict[str, Analysis] = {
     "regalloc.loops": loops_notes,
     "regalloc.flow": x86_flow_notes,
     "regalloc.state": state_notes,
+    "cfg.frequency": frequency_notes,
+    "cfg.dominators": dominator_notes,
+    "cfg.postdominators": postdominator_notes,
 }
 
 

@@ -68,6 +68,19 @@ def estimated_weights(
     return weights
 
 
+def successor_weights(
+    loops: LoopInfo[Block], block: Block, exit_block: Block
+) -> tuple[int, ...]:
+    """The weights of the successor slots of a block with several
+    successors, each at least 1, which `mir_branch_probabilities()`
+    normalizes: the block's own probabilities if it has them, otherwise
+    the estimate."""
+    numerators = successor_probabilities(block)
+    if numerators is None:
+        numerators = tuple(estimated_weights(loops, block, exit_block))
+    return tuple(max(numerator, 1) for numerator in numerators)
+
+
 def mir_branch_probabilities(loops: LoopInfo[Block]) -> BranchProbabilityInfo[Block]:
     """The probabilities of the successor slots of every block in `loops`,
     which must describe the function's current CFG."""
@@ -84,10 +97,7 @@ def mir_branch_probabilities(loops: LoopInfo[Block]) -> BranchProbabilityInfo[Bl
             function = block.parent
             assert isinstance(function, MIFunction)
             exit_block = function.exit()
-        numerators = successor_probabilities(block)
-        if numerators is None:
-            numerators = tuple(estimated_weights(loops, block, exit_block))
-        floored = [max(numerator, 1) for numerator in numerators]
-        total = sum(floored)
-        probabilities[block] = tuple(numerator / total for numerator in floored)
+        weights = successor_weights(loops, block, exit_block)
+        total = sum(weights)
+        probabilities[block] = tuple(weight / total for weight in weights)
     return BranchProbabilityInfo(successors, probabilities)

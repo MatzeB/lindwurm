@@ -253,3 +253,31 @@ def compute_dominator_tree[NodeT](
         nodes=dict(zip(nodes, infos, strict=True)),
         preorder=preorder,
     )
+
+
+def dominance_frontiers[NodeT](
+    tree: DominatorTree[NodeT],
+    predecessors: Callable[[NodeT], Iterable[NodeT]],
+) -> dict[NodeT, dict[NodeT, None]]:
+    """
+    The dominance frontier of each node of `tree`: the nodes where its
+    dominance ends, which it does not strictly dominate but one of whose
+    predecessors it dominates. Cooper, Harvey and Kennedy's walk: from each
+    predecessor of a node up the tree to the node's immediate dominator.
+
+    Frontiers are ordered by when the walk finds them, the nodes in the
+    tree's preorder; unreachable predecessors are ignored.
+    """
+    frontiers: dict[NodeT, dict[NodeT, None]] = {node: {} for node in tree.preorder}
+    for join in tree.preorder:
+        stop = tree.nodes[join].idom
+        for source in predecessors(join):
+            if not tree.is_reachable(source):
+                continue
+            # A node with one predecessor has it for its immediate dominator,
+            # so the walk stops at once there.
+            runner: DomTreeNode[NodeT] | None = tree.nodes[source]
+            while runner is not None and runner is not stop:
+                frontiers[runner.node][join] = None
+                runner = runner.idom
+    return frontiers
