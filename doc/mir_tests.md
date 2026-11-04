@@ -200,9 +200,12 @@ on and runs no pass at all:
 `ANALYSES` in cg_test.py names the analyses; each returns `Notes`, lines keyed
 by the block or operation they describe. Only what can be attached to the
 function's blocks and operations has a place, which keeps an analysis honest
-about deriving its results from the MIR it is given. `cfa_rows.mi` in
+about deriving its results from the MIR it is given. `cfi_rows.mi` in
 `test/x86/frame_layout/` is the first: the call frame information the
-emitter writes, read off the final MIR (doc/x86_unwind.md).
+emitter writes, read off the final MIR (doc/x86_unwind.md). The register
+allocator's analyses (`regalloc.liveness`, `.pressure`, `.loops`, `.flow`
+and `.state`) are dumps of this kind too, for comparing a second
+implementation of the allocator with this one (doc/regalloc.md).
 
 ### Tradeoffs
 

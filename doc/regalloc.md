@@ -1283,6 +1283,35 @@ goes when unread, a spill store or an ordinary load does not.
 `regalloc/check.py` accepts the removal of an operation without an effect:
 had something needed it, a read would find the wrong value.
 
+## Printing the analyses
+
+`cg_test.py --print-analysis=NAME` prints what the allocator's analyses say
+about the MIR a run writes, as comments under each block label and after
+each operation (doc/mir_tests.md, "Analyses"). They came with the Rust port
+of the backend, which compares its allocator with this one analysis by
+analysis to find the first place they disagree; the other side matches the
+formats literally, so a format changes only together with it.
+
+| Name | Notes |
+|---|---|
+| `regalloc.liveness` | each block's live-in and live-out values (`compute_liveness()`) |
+| `regalloc.pressure` | GPR and XMM demand at each instruction (`instruction_pressure()`) |
+| `regalloc.loops` | each block's loop depth, whether it heads its loop, and its frequency |
+| `regalloc.flow` | the lookahead of each register value where it is defined: next-use distance, use weight, clobbered units, affinity, local clobbers before the use, and hints |
+| `regalloc.state` | the register of each block argument and of each live-in and live-out value |
+
+Sets keep the order the analysis found them in; register units print as
+hexadecimal masks, weights with six decimals. `regalloc.pressure` needs
+scheduled MIR before allocation, `regalloc.flow` scheduled MIR, and
+`regalloc.state` is meant for allocated MIR; the other two read any MIR.
+The analyses read the MIR as it is printed, whereas the allocator computes
+them after its own preparation of the function (narrowed classes, operand
+constraints, carried loop invariants): where that preparation changes the
+function, the allocator works from other facts than a dump of its input
+shows. `regalloc/analyses.py` is target-neutral; `x86/regalloc_analyses.py`
+supplies the x86 pressure banks and copy classes. The tests are
+`test/x86/regalloc/analysis_*.mi`.
+
 ## Experiments
 
 A heuristic under evaluation goes in behind a name in `REGALLOC_EXPERIMENTS`

@@ -31,7 +31,7 @@ the task complete.
 | `mir/` | Machine IR built on `ir/`: `MIModule` (a compilation unit), `MIFunction`, `MIOperation`, stack and state modeling, register descriptions (`register.py`), symbol references (`symbol.py`), `verify.py`, `print.py` |
 | `isel/` | LLVM-to-MIR transfer, target-independent instruction selection and legalization, shared known-bit and demanded-bit analyses (`generic_analysis/`), typed generic operation properties (`generic_ops.py`) and field verification (`generic_verify.py`), ordered operation/callee rewrite rules and their runners (`rewrite.py`), the builders those rules use (`rewrite_utils.py`), calling-convention model (`calling_convention.py`) |
 | `scheduler/` | Target-independent scheduling, edge moves, tail duplication and block layout |
-| `regalloc/` | Target-independent register allocation, liveness and edge reconciliation; `regalloc.py` owns `CommutationInfo` |
+| `regalloc/` | Target-independent register allocation, liveness and edge reconciliation; `regalloc.py` owns `CommutationInfo`; `analyses.py` prints the allocator's analyses for `--print-analysis` |
 | `passes/` | Pass execution with printing, before/after hooks, and stop points |
 | `x86/` | x86-64 backend: isel, combine, regalloc, `calling_convention.py`, `operands.py` (operand kinds, adding operands), `frame.py` (stack layout), `callee_saves.py` (pushing spilled callee-saved registers), emission |
 
