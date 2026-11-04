@@ -212,7 +212,8 @@ _NO_EFFECT = frozenset(
         "approx-func-fp-math",
         "unsafe-fp-math",
         "less-precise-fpmad",
-        # A width hint; internal vectors use SSE2, vector ABI types are rejected.
+        # Original-IR width hint, not a limit on implicit memory-copy moves.
+        # Actual vector instructions and ABI values are feature-gated.
         "min-legal-vector-width",
         # Only takes effect together with a stack protector, which is rejected.
         "stack-protector-buffer-size",

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from math import gcd
 from typing import Never, cast
 
 from graph.dfs import postorder as postorder
@@ -60,6 +61,7 @@ from isel.isel import (
     make_operand_constraint,
 )
 from isel.legalize import known_extended
+from isel.lower_memops import plan_memory_accesses
 from isel.magic_division import (
     bounded_unsigned_division,
     divisibility_test,
@@ -468,6 +470,7 @@ from . import (
 from ._isel_address import AddressMatch, match_address, protected_addresses
 from .divrem import division_pairs
 from .isel_context import VarArgs, X86ISel
+from .memops import memory_lowering_policy
 from .vector import (
     require_vector_features,
     vector_bits,
@@ -1499,20 +1502,16 @@ class _MemoryAccess:
         return self.state
 
 
-# The moves of a byval copy, by size: XMM moves for long blocks, then the
-# largest integer move that fits for the rest.
-_COPY_MOVES = (
-    (16, I_MOVUPSrm, I_MOVUPSmr),
-    (8, I_MOV64rm, I_MOV64mr),
-    (4, I_MOV32rm, I_MOV32mr),
-    (2, I_MOVZX32rm16, I_MOV16mr),
-    (1, I_MOVZX32rm8, I_MOV8mr),
-)
-
-
-# The longest byval copy made of moves: eight XMM stores, LLVM's
-# MaxStoresPerMemcpy for x86-64 with SSE.
-_INLINE_COPY_BYTES = 128
+# Raw bit transfers for the shared memory policy's legal access widths.
+# AVX alone permits the YMM moves; no packed integer arithmetic is needed.
+_COPY_MOVES = {
+    32: (x86_instructions.I_VMOVUPSYrm, x86_instructions.I_VMOVUPSYmr),
+    16: (I_MOVUPSrm, I_MOVUPSmr),
+    8: (I_MOV64rm, I_MOV64mr),
+    4: (I_MOV32rm, I_MOV32mr),
+    2: (I_MOVZX32rm16, I_MOV16mr),
+    1: (I_MOVZX32rm8, I_MOV8mr),
+}
 
 
 def _repeat_move_quadwords(
@@ -1552,14 +1551,15 @@ def _copy_byval(
     pointer: Value,
     location: StackBlock,
     area_pointer: Value | None,
+    source_alignment: int,
 ) -> None:
     """Copy the memory a `byval` argument points to into its block of the
     outgoing arguments, in the call's state chain, as LLVM's
-    CreateCopyOfByValArgument does. Blocks of up to 32 bytes move in
-    quadwords like llc's, longer ones in XMM registers first. Beyond
-    `_INLINE_COPY_BYTES`, `rep movsq` copies the quadwords, as llc's
-    getMemcpy does once the moves would take more stores than
-    MaxStoresPerMemcpy allows, and moves the tail."""
+    CreateCopyOfByValArgument does. Use the memcpy policy's widths,
+    alignments, overlapping final chunks and store budget. If the plan
+    exceeds that budget, `rep movsq` copies the quadwords and ordinary
+    moves copy the tail. The outgoing block is private; overlapping tail
+    chunks do not imply overlapping source/destination ranges."""
     source = pointer
     if not g.is_selected(source, ctx.function):
         selected = _isel_value_now(ctx, source)
@@ -1573,22 +1573,37 @@ def _copy_byval(
             location.size, location.align, outgoing_offset=location.offset
         )
         base = 0
+    policy = memory_lowering_policy(ctx.policy)
+    chunks = (
+        plan_memory_accesses(
+            location.size,
+            source_alignment,
+            location.align,
+            policy,
+            policy.max_copy_stores,
+        )
+        if location.size <= policy.max_bytes
+        else None
+    )
     offset = 0
-    if location.size > _INLINE_COPY_BYTES:
+    if chunks is None:
         offset = location.size & -8
-        _repeat_move_quadwords(
-            ctx, stack_access, source, destination, base, offset // 8
+        if offset:
+            _repeat_move_quadwords(
+                ctx, stack_access, source, destination, base, offset // 8
+            )
+        chunks = plan_memory_accesses(
+            location.size - offset,
+            gcd(source_alignment, offset),
+            gcd(location.align, offset),
+            policy,
+            location.size,
         )
-    while offset < location.size:
-        left = location.size - offset
-        size, load, store = next(
-            move
-            for move in _COPY_MOVES
-            if move[0] <= left and (move[0] != 16 or location.size > 32)
-        )
-        value = stack_access.load(load, source, offset)
-        stack_access.store(store, destination, base + offset, value)
-        offset += size
+        assert chunks is not None
+    for at, access in chunks:
+        load, store = _COPY_MOVES[access.size]
+        value = stack_access.load(load, source, offset + at)
+        stack_access.store(store, destination, base + offset + at, value)
 
 
 def _va_pointer(value: Value) -> None:
@@ -2135,8 +2150,11 @@ def _isel_call(
             ctx, llvm_call, area_size, state_input
         )
     # Each argument, or each member of an i128, struct or array one, with
-    # its constraint and LLVM type.
-    arguments: list[tuple[Value, OperandConstraintType | None, LLVMType]] = []
+    # its constraint, LLVM type and original argument index. The last keeps
+    # byval source promises distinct from the outgoing ABI alignment.
+    arguments: list[
+        tuple[Value, OperandConstraintType | None, LLVMType, int | None]
+    ] = []
     result_slot = None
     if calling_convention.return_pointer:
         # A frame slot for the result, its address the hidden first argument.
@@ -2147,14 +2165,16 @@ def _isel_call(
             ctx.data_layout.alloc_size(return_type),
             ctx.data_layout.abi_alignment(return_type),
         )
-        arguments.append((_stack_pointer(ctx, result_slot), None, LLVMPointerType(0)))
+        arguments.append(
+            (_stack_pointer(ctx, result_slot), None, LLVMPointerType(0), None)
+        )
     constraints = operand_constraints(llvm_call)
     for index, argument in enumerate(g.call_arguments(llvm_call), start=1):
         members = _isel_eh.abi_parts(g.value_type(argument))
         if members is not None:
             parts = _isel_eh.aggregate_parts(ctx, argument)[: len(members)]
             arguments.extend(
-                (part, None, member)
+                (part, None, member, index - 1)
                 for part, member in zip(parts, members, strict=True)
             )
         else:
@@ -2163,9 +2183,10 @@ def _isel_call(
                     argument,
                     constraints[index] if constraints else None,
                     g.value_type(argument),
+                    index - 1,
                 )
             )
-    for (argument, _, typ), location in zip(
+    for (argument, _, typ, argument_index), location in zip(
         arguments, calling_convention.argument_locations, strict=True
     ):
         if isinstance(location, StackBlock) and typ is typ_x86_fp80:
@@ -2207,7 +2228,19 @@ def _isel_call(
         if isinstance(location, StackBlock):
             if tail:
                 raise ValueError("A tail call cannot pass memory byval")
-            _copy_byval(ctx, stack_access, argument, location, area_pointer)
+            assert argument_index is not None
+            memory = memory_arguments(
+                (call_argument_attributes(llvm_call, argument_index),), ctx.data_layout
+            )[0]
+            assert memory is not None
+            _copy_byval(
+                ctx,
+                stack_access,
+                argument,
+                location,
+                area_pointer,
+                memory.source_alignment,
+            )
             continue
         if not isinstance(location, int):
             continue
@@ -2320,7 +2353,7 @@ def _isel_call(
             )
         else:
             _isel_reg_op(ctx, operation, op.OP_dst, llvm_target)
-    for (argument, constraint, _), register in zip(
+    for (argument, constraint, _, _), register in zip(
         arguments, calling_convention.argument_locations, strict=True
     ):
         if not isinstance(register, Register):

@@ -275,10 +275,8 @@ func @call_big {
 // 	.cfi_startproc
 // 	subq	$24, %rsp
 // 	.cfi_def_cfa_offset 32
-// 	movq	(%rdi), %rax
-// 	movq	%rax, (%rsp)
-// 	movq	8(%rdi), %rax
-// 	movq	%rax, 8(%rsp)
+// 	movups	(%rdi), %xmm0
+// 	movups	%xmm0, (%rsp)
 // 	movq	16(%rdi), %rdi
 // 	movq	%rdi, 16(%rsp)
 // 	movl	$7, %edi

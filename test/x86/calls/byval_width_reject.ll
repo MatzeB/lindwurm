@@ -17,3 +17,6 @@ define i64 @copy_align32(ptr %p) #0 {
 attributes #0 = { "target-features"="+avx2" "min-legal-vector-width"="0" }
 attributes #1 = { "target-features"="+sse2,-avx,-avx2" }
 attributes #2 = { "target-features"="+avx,-avx2" }
+attributes #3 = { "target-features"="-sse,-sse2,-avx,-avx2" }
+attributes #4 = { "target-features"="+avx2,+slow-unaligned-mem-32" }
+attributes #5 = { "target-features"="+avx2,+slow-unaligned-mem-16" }

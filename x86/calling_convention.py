@@ -154,10 +154,15 @@ YMM_PARAMETER_REGS = CLS_VR256.members[:8]
 
 @dataclass(slots=True, frozen=True)
 class ByvalArgument:
-    """The size and alignment of the memory a `byval` argument passes."""
+    """Byval size, destination ABI alignment and the source's promise.
+
+    The ABI raises the destination alignment to at least eight; that does
+    not strengthen an explicit smaller alignment of the source pointer.
+    """
 
     size: int
     align: int
+    source_alignment: int = 1
 
 
 def memory_arguments(
@@ -182,7 +187,9 @@ def memory_arguments(
         )
         if not isinstance(align, int):
             align = layout.abi_alignment(typ)
-        result.append(ByvalArgument(max(layout.alloc_size(typ), 1), max(align, 8)))
+        result.append(
+            ByvalArgument(max(layout.alloc_size(typ), 1), max(align, 8), align)
+        )
     return tuple(result)
 
 

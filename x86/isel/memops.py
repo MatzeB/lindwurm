@@ -27,7 +27,7 @@ from x86.policy import X86Policy
 def memory_lowering_policy(policy: X86Policy) -> MemoryLoweringPolicy:
     """As LLVM's `getOptimalMemOpType()`: 32-byte vectors with AVX unless
     the CPU prefers 128-bit ones, 16-byte vectors with SSE2, at any
-    alignment unless unaligned 16-byte accesses are slow."""
+    alignment unless unaligned accesses of that width are slow."""
     accesses = SCALAR_ACCESSES
     features = policy.features
     required = X86Feature.FeatureSSE1 | X86Feature.FeatureSSE2
@@ -46,7 +46,15 @@ def memory_lowering_policy(policy: X86Policy) -> MemoryLoweringPolicy:
             widths.insert(0, 32)
         accesses = (
             *(
-                MemOpAccess(VectorType(element, width * 8 // element.bits), alignment)
+                MemOpAccess(
+                    VectorType(element, width * 8 // element.bits),
+                    max(
+                        alignment,
+                        32
+                        if width == 32 and X86Feature.TuningSlowUAMem32 in features
+                        else 1,
+                    ),
+                )
                 for width in widths
             ),
             *accesses,

@@ -9,6 +9,12 @@ serializes reads and memcpy/memset chunks.
 See doc/isel.md for eligibility, alignment and metadata rules.
 
 Function-level layout queries require an owning MIR module.
+
+`plan_memory_accesses()` is a pure chunk planner shared with late ABI copies.
+It enforces the supplied alignments and store limit, with all accesses inside
+the byte range. allow_overlap permits repeated bytes in the final chunk, not
+aliasing between source and destination; consumers still choose memcpy versus
+memmove ordering and handle plans that exceed the budget.
 """
 
 from __future__ import annotations
@@ -121,7 +127,7 @@ def _aligned(access: MemOpAccess, at: int, source: int, destination: int) -> boo
     return min(gcd(source, at), gcd(destination, at)) >= access.minimum_alignment
 
 
-def _chunks(
+def plan_memory_accesses(
     size: int,
     source_alignment: int,
     destination_alignment: int,
@@ -483,7 +489,9 @@ def rewrite_memory_intrinsic(
         if routine == "memset"
         else policy.max_copy_stores
     )
-    chunks = _chunks(size, source_alignment, destination_alignment, policy, limit)
+    chunks = plan_memory_accesses(
+        size, source_alignment, destination_alignment, policy, limit
+    )
     if chunks is None:
         return False
     _expand(call, routine, chunks, layout, parallel_loads=parallel_loads)

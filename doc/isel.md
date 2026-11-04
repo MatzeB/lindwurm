@@ -1497,6 +1497,16 @@ remain separate.
 
 ## Small memory intrinsics
 
+`plan_memory_accesses()` in `isel/lower_memops.py` is a pure planner shared
+with late ABI copies. The caller supplies source/destination alignment,
+legal access types and a store budget; the result lists offsets and types
+within the copied byte range, or rejects a plan beyond the budget. The
+generic builder emits ordinary loads/stores before legalization, whereas
+a late target consumer must provide a selected move for each planned width.
+An overlapping final chunk repeats bytes within that range; it does not
+authorize overlapping memcpy source/destination objects. Memmove still
+requires its separate read-before-write ordering.
+
 `isel/lower_memops.py:rewrite_memory_intrinsic()` expands ordinary nonvolatile
 `llvm.memcpy`, `llvm.memmove` and `llvm.memset` calls in address space zero.
 It rewrites unscheduled generic MIR immediately after `llvm2mir`, before vector

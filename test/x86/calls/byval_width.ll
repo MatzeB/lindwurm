@@ -189,6 +189,42 @@ define i64 @forward_byval_64(ptr byval(%B64) align 8 %p) #0 {
   %r = call i64 @read_64(ptr byval(%B64) align 8 %p)
   ret i64 %r
 }
+define i64 @copy_byval_nosse_32_a4(ptr %p) #3 {
+  %r = call i64 @read_32(ptr byval(%B32) align 4 %p)
+  ret i64 %r
+}
+define i64 @copy_byval_nosse_32_a16(ptr %p) #3 {
+  %r = call i64 @read_32(ptr byval(%B32) align 16 %p)
+  ret i64 %r
+}
+define i64 @copy_byval_nosse_64_a8(ptr %p) #3 {
+  %r = call i64 @read_64(ptr byval(%B64) align 8 %p)
+  ret i64 %r
+}
+define i64 @copy_byval_slow32_32_a4(ptr %p) #4 {
+  %r = call i64 @read_32(ptr byval(%B32) align 4 %p)
+  ret i64 %r
+}
+define i64 @copy_byval_slow32_32_a16(ptr %p) #4 {
+  %r = call i64 @read_32(ptr byval(%B32) align 16 %p)
+  ret i64 %r
+}
+define i64 @copy_byval_slow32_64_a8(ptr %p) #4 {
+  %r = call i64 @read_64(ptr byval(%B64) align 8 %p)
+  ret i64 %r
+}
+define i64 @copy_byval_slow16_32_a4(ptr %p) #5 {
+  %r = call i64 @read_32(ptr byval(%B32) align 4 %p)
+  ret i64 %r
+}
+define i64 @copy_byval_slow16_32_a16(ptr %p) #5 {
+  %r = call i64 @read_32(ptr byval(%B32) align 16 %p)
+  ret i64 %r
+}
+define i64 @copy_byval_slow16_64_a8(ptr %p) #5 {
+  %r = call i64 @read_64(ptr byval(%B64) align 8 %p)
+  ret i64 %r
+}
 define i64 @copy_pair(ptr %p, ptr %q) #0 {
   %r = call i64 @read_pair(ptr byval(%B32) align 4 %p, ptr byval(%B32) align 4 %q)
   ret i64 %r
@@ -386,4 +422,7 @@ define void @copy_volatile(ptr %d, ptr %s) #0 {
 attributes #0 = { "target-features"="+avx2" "min-legal-vector-width"="0" }
 attributes #1 = { "target-features"="+sse2,-avx,-avx2" }
 attributes #2 = { "target-features"="+avx,-avx2" }
+attributes #3 = { "target-features"="-sse,-sse2,-avx,-avx2" }
+attributes #4 = { "target-features"="+avx2,+slow-unaligned-mem-32" }
+attributes #5 = { "target-features"="+avx2,+slow-unaligned-mem-16" }
 

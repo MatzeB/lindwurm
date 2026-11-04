@@ -2227,10 +2227,21 @@ this hook.
   (a `StackBlock` location, `memory_arguments()` in
   x86/calling_convention.py). The caller copies it into its outgoing block
   in the call's state chain (`_copy_byval()`), as LLVM's
-  `CreateCopyOfByValArgument`: quadwords and a tail of 4, 2 and 1 bytes,
-  beyond 32 bytes XMM moves first, and beyond 128 bytes, where llc's moves
-  would exceed `MaxStoresPerMemcpy`, `rep movsq` with the tail moved after
-  it (`_repeat_move_quadwords()`). The callee's pointer is
+  `CreateCopyOfByValArgument`. It uses the same feature/tuning, alignment,
+  chunk and store-budget policy as small memcpy expansion. The source's
+  explicit alignment, or its byval type's ABI alignment, is retained
+  separately from the destination's ABI alignment: raising the latter to
+  eight does not strengthen a four-byte source promise. YMM bit transfers
+  need AVX alone, XMM transfers need SSE2, and scalar moves cover the tail
+  or targets without those features. The selected loads/stores stay in the
+  call's state chain. Copies beyond the plan's budget use `rep movsq` and
+  a bounded tail (`_repeat_move_quadwords()`), since a byval copy must be
+  inline. Tail chunks may overlap within the private copy's byte range;
+  different byval inputs may overlap each other. This does not permit
+  aliasing an outgoing argument block with its source. LLVM's CopyViaTemp
+  concerns tail-call argument shuffling; our byval calls are not tail calls.
+  ABI stack alignments above sixteen still require unsupported stack
+  realignment and are rejected. The callee's pointer is
   the address of its incoming block, which it may write. An `sret` pointer
   is an ordinary first argument, but a function defined with one returns it
   in `rax`, as SysV requires and C callers may rely on (`sret_argument`);
@@ -2418,7 +2429,9 @@ access covers the rest in one, as in LLVM's `findOptimalMemOpLowering()`:
 80 bytes are three 32-byte stores from one splat, not two and a 16-byte
 one from a second. Targets with
 `TuningSlowUAMem16` require both ends to have 16-byte alignment before using a
-vector; final overlapping accesses must satisfy that alignment too. With SSE2
+vector. A 32-byte access also requires 32-byte alignment when
+`TuningSlowUAMem32` is set; otherwise the smaller permitted types are used.
+Final overlapping accesses must satisfy their width's alignment too. With SSE2
 disabled, only integer accesses are offered. All accesses fit within the
 original byte range, so unaligned instructions need no extra dereferenceability
 assumptions. Vectors up to 128 bits use XMM registers; eligible 256-bit
@@ -2426,11 +2439,25 @@ operation graphs use YMM registers under AVX2, and wider vectors are split into
 legal pieces before selection. AVX-512 does not yet enable ZMM selection; the
 wide-vector limits are described in [x86_vectors.md](x86_vectors.md).
 
+Late byval copies use raw YMM moves with AVX, without introducing integer
+vector arithmetic that would require AVX2. `x86_insert_vzeroupper` handles
+their dirty upper lanes before ordinary calls; a live YMM call argument
+prevents a destructive cleanup. This changes AVX state and can affect
+frequency on some processors; an instruction-count reduction alone does
+not establish a cycle improvement. The minimum original-IR vector-width
+attribute is not a cap on implicit copy moves. Tuning features control
+light 256-bit use; unsupported `noimplicitfloat` and `prefer-vector-width`
+function attributes remain explicit attribute errors, never ignored promises.
+
 LLVM's
-[`getOptimalMemOpType`](https://github.com/llvm/llvm-project/blob/f613ead38efdc327c78d4b00f9195e84092c2d57/llvm/lib/Target/X86/X86ISelLoweringCall.cpp#L296)
+[`getOptimalMemOpType`](https://github.com/llvm/llvm-project/blob/f7e8e3d0bf7c9f5bfc8e7693ecad67cceda074ae/llvm/lib/Target/X86/X86ISelLoweringCall.cpp)
 chooses 64-byte vectors with AVX-512 and a suitable preferred vector width,
 32-byte vectors with AVX and suitable tuning, or 16-byte vectors with SSE2.
-It checks size, slow unaligned accesses and `noimplicitfloat`; x86-64's scalar
+It checks size, slow unaligned 16-byte accesses and `noimplicitfloat`;
+its source leaves the optimal-type check for slow unaligned 32-byte accesses
+as a TODO, while `isMemoryAccessFast` reports that cost separately. Our
+shared policy conservatively enforces the width-specific alignment above.
+x86-64's scalar
 fallback is i64 for at least eight bytes, otherwise i32. Its current SSE2
 preference is `<16 x i8>`, letting later legalization pick a splat sequence.
 Where the store budget does not cover a constant size up to 128 bytes, LLVM

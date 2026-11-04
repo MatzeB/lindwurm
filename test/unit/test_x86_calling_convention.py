@@ -6,6 +6,8 @@ from __future__ import annotations
 import pytest
 
 from isel.calling_convention import StackBlock
+from llvm_ir.attributes import Attribute
+from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import (
     ArrayType,
     FunctionType,
@@ -21,6 +23,7 @@ from x86.calling_convention import (
     ByvalArgument,
     aggregate_members,
     decide_calling_conv,
+    memory_arguments,
 )
 from x86.gen.registers import (
     R_R8,
@@ -39,6 +42,34 @@ from x86.gen.registers import (
 i32 = IntegerType(32)
 i64 = IntegerType(64)
 ptr = PointerType(0)
+
+
+@pytest.mark.parametrize("alignment", [4, 8, 16, 32])
+def test_byval_source_alignment_is_not_raised_to_destination_alignment(
+    alignment: int,
+) -> None:
+    attrs = (Attribute("byval", ArrayType(i32, 8)), Attribute("align", alignment))
+    memory = memory_arguments((attrs,), DataLayout())[0]
+    assert memory is not None
+    assert memory.source_alignment == alignment
+    assert memory.align == max(alignment, 8)
+
+
+@pytest.mark.parametrize(
+    "typ,alignment",
+    [
+        (ArrayType(i32, 8), 4),
+        (ArrayType(IntegerType(8), 32), 1),
+        (VectorType(i32, 4), 16),
+    ],
+)
+def test_byval_without_explicit_alignment_keeps_its_type_alignment(
+    typ: ArrayType | VectorType, alignment: int
+) -> None:
+    memory = memory_arguments(((Attribute("byval", typ),),), DataLayout())[0]
+    assert memory is not None
+    assert memory.source_alignment == alignment
+    assert memory.align == max(alignment, 8)
 
 
 def test_byval_takes_no_register_and_aligns_its_block() -> None:

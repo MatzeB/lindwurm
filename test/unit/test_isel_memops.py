@@ -19,6 +19,7 @@ from isel.lower_memops import (
     MemOpAccess,
     MemoryLoweringPolicy,
     lower_memory_intrinsics,
+    plan_memory_accesses,
 )
 from isel.rewrite_utils import as_value
 from llvm_ir.constants import ConstantInt
@@ -37,7 +38,7 @@ from test.mir.fixtures import transfer_to_mir as llvm2mir
 from x86.gen.features import X86Feature
 from x86.isel.lowering import lower_to_x86
 from x86.isel.memops import memory_lowering_policy
-from x86.policy import x86_policy
+from x86.policy import UnsupportedAttributeError, x86_policy
 from x86.target_info import resolve_module_target
 
 
@@ -461,6 +462,55 @@ def test_disabled_sse2_uses_scalar_accesses() -> None:
     check_function(MIVerifyContext(), selected)
     loads = [op for block in selected for op in block if op.name.name == "MOV64rm"]
     assert len(loads) == 8
+
+
+@pytest.mark.parametrize(
+    "features,source_alignment,destination_alignment,widths",
+    [
+        ("+avx2", 4, 8, [32]),
+        ("+avx,-avx2", 8, 8, [32]),
+        ("+avx2,+prefer-128-bit,-allow-light-256-bit", 8, 8, [16, 16]),
+        ("+avx2,+prefer-128-bit,+allow-light-256-bit", 8, 8, [32]),
+        ("+avx2,+prefer-256-bit,-prefer-128-bit", 8, 8, [32]),
+        ("+sse2,-avx,-avx2", 8, 8, [16, 16]),
+        ("-sse,-sse2,-avx,-avx2", 8, 8, [8, 8, 8, 8]),
+        ("+avx2,+slow-unaligned-mem-32", 8, 16, [16, 16]),
+        ("+avx2,+slow-unaligned-mem-32", 32, 32, [32]),
+        ("+avx2,+slow-unaligned-mem-16", 4, 16, [8, 8, 8, 8]),
+        ("+avx2,+slow-unaligned-mem-16", 16, 16, [32]),
+        ("+avx2,+slow-unaligned-mem-16,+slow-unaligned-mem-32", 16, 16, [16, 16]),
+    ],
+)
+def test_shared_copy_widths_respect_features_and_each_unaligned_tuning(
+    features: str, source_alignment: int, destination_alignment: int, widths: list[int]
+) -> None:
+    function = _function(
+        _module(
+            f'define void @f() "target-features"="{features}" '
+            '"min-legal-vector-width"="0" { ret void }'
+        )
+    )
+    policy = memory_lowering_policy(x86_policy(function))
+    chunks = plan_memory_accesses(
+        32, source_alignment, destination_alignment, policy, policy.max_copy_stores
+    )
+    assert chunks is not None
+    assert [access.size for _, access in chunks] == widths
+
+
+@pytest.mark.parametrize(
+    "attribute,name",
+    [
+        ("noimplicitfloat", "noimplicitfloat"),
+        ('"prefer-vector-width"="128"', "prefer-vector-width"),
+    ],
+)
+def test_unimplemented_copy_attribute_contracts_are_rejected(
+    attribute: str, name: str
+) -> None:
+    function = _function(_module(f"define void @f() {attribute} {{ ret void }}"))
+    with pytest.raises(UnsupportedAttributeError, match=name):
+        x86_policy(function)
 
 
 @pytest.mark.parametrize("kind,limit", [("memcpy", 8), ("memmove", 8), ("memset", 16)])
