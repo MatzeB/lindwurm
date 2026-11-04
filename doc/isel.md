@@ -1463,6 +1463,19 @@ such as `free_narrow_bits` and `cheap_factors`, and target facts such as
 provenance from the anchor and hand the old value's name to the
 replacement.
 
+**Relation to combinespec's phases.** combinespec's phase `backend` is this
+`isel/` rewriting, and a rule marked `backend, target-dependent` is one a
+target may use or not: that is the registry. A target opts in by listing the
+rule's `R_*` constant in its `rewrites_of()` call, and out by leaving it
+out; there is no flag in the context for it. `GENERIC_RULES` is the set
+every current target takes, so a `target-dependent` rule in it, such as
+`R_ICMP_MERGE_BIT_TESTS`, `R_SHIFT_FREE_WIDTH_MASK` or
+`R_MUL_CHEAP_FACTOR_SPLIT`, is no deviation from the specification: a
+target that prefers the other form builds a registry without it. What the
+rule needs of the target for its guard (`free_narrow_bits`,
+`cheap_factors`) is the `prefer` side and stays a number in the context.
+The family a rule implements is named in the comment at its function.
+
 ### Call preparation
 
 `isel/rewrite.py:rewrite_calls(rewrites, ctx)` runs a call-preparation
