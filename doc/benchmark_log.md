@@ -45,6 +45,112 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-04: Lua LEA attribution; conditional folding rejected
+
+Branch `codex_2_lua_leas`, baseline main `2b7b18b9`. The measured trial is
+`b2c46ca4` on `codex_2_lua_leas_trial`; it is **not retained**. Final coverage
+and documentation are rebased onto `f9d65065`. Only
+`MultiSource/Applications/lua` was run, using the shared LLVM 23.1.0 native
+`-O3` IR (sha256
+`7d05a5356d34b53e242a0871a34362b676e344a4265c9c0e9dcaba004655e374`),
+llc `-O3`, deterministic DynamoRIO counts and `--instruction-db`.
+`-e '' --offsets 1 -j 4`, `nice`, CPUs 4–15; no wall-time, cycle or remote
+measurements, default-set scan or optional suite. All configurations pass
+native and profiled reference checks. The fresh state
+`~/llparse_bench_state_codex2_lua_leas` is deleted after archiving evidence
+under `~/bench_reports_keep/codex2_lua_leas/`.
+
+| Executed instructions | main | rejected trial | llc |
+|---|---:|---:|---:|
+| Whole Lua, raw | 95,472,098,531 | 95,472,098,531 | 100,537,267,960 |
+| Whole Lua, padding | 208,571,797 | 208,571,797 | 353,719,085 |
+| Whole Lua, body | 95,263,526,734 | 95,263,526,734 | 100,183,548,875 |
+| `luaV_execute`, raw | 51,486,306,082 | 51,486,306,082 | 50,531,736,354 |
+| `luaV_execute`, padding | 107,568,053 | 107,568,053 | 76,099,376 |
+| `luaV_execute`, body | 51,378,738,029 | 51,378,738,029 | 50,455,636,978 |
+
+The function remains +954,569,728 raw instructions (+1.89%) or
++923,101,051 body instructions (+1.83%) versus llc. Whole Lua remains
+fewer instructions than llc. These are executable-only instruction counts,
+not a statement about elapsed time.
+
+**The LEA category was a misleading first ranking of missed folds.**
+`luaV_execute` has 63 static LEAs versus llc's 37, executing 4,741,741,228
+versus 1,633,111,829 times (+3,108,629,399). Inspection of corresponding
+instructions and their recorded weights gives:
+
+| llpc site | Executions | Corresponding llc work |
+|---|---:|---|
+| Jump-table RIP-relative base | 1,222,889,661 | The same LEA, the same number of times; no missing sharing. |
+| Decoded destination pointer | 1,222,889,661 | ADD of the base to the shifted field; the pointer is also materialized. |
+| Bytecode PC plus four | 1,222,889,661 | ADD plus preservation of the old PC; this is not an extra llpc instruction just because ours is a LEA. |
+| `luaV_gettable` source/key pointer pair | 139,304,588 each | ADDs producing pointer arguments; the call needs their values in registers. |
+| Second pointer before `luaV_equalval` | 32,667,687 | llc folds its tag comparison and materializes the pointer only for the 31,347,270 equal-tag calls. |
+
+The two dispatch ADD/LEA substitutions explain 2,445,779,322 of the category
+delta. Other LEAs include required pointer arguments, PC changes and ordinary
+arithmetic. Jump adjustment sometimes takes one displacement-bearing llpc
+LEA where llc uses LEA then ADD. Counting LEAs alone does not establish an
+extra-instruction budget or justify replacing them with ADDs.
+
+**Actual matcher gap, but no net gain from the isolated fix.**
+`_addressed_or_offset_locally()` rejects a nonlocal register consumer even
+when `protected_addresses()` has established that materialization does not
+cover every path. The trial permits those consumers while retaining the
+same-block register, escaping-edge and nonlocal-memory restrictions. The
+tag comparison then becomes `cmp 8(base,index),reg`, with the LEA sunk to
+the call arm. The comparison's shorter pointer lifetime also changes the
+allocation of its decoded field and call result:
+
+- LEAs: **−1,320,417** executed; register moves: **+1,320,417**.
+- All **580 per-function instruction totals** are identical, including
+  padding and body separately. No net whole-program or hot-function gain.
+- `luaV_execute` stays at **1,346 static instructions**, but grows from
+  **5,346 to 5,348 bytes** (llc: 1,287 instructions, 5,127 bytes).
+  Executed instruction bytes increase **62,694,540**.
+- A broader static-only unprotected-pointer experiment leaves the dispatch
+  LEA in place and grows the function to **1,349 instructions / 71 LEAs**,
+  with an extra RSP load and store. It was not profiled or committed.
+  The destination pointer still has register consumers in multiple handler
+  arms and an escaping phi edge; their shared SSA definition has to
+  dominate them. Folding its memory consumers cannot sink that definition
+  out of the common dispatch block. Cloning it would be a separate
+  placement decision, with code-size and lifetime costs.
+
+Keep the reduced LLVM IR, selection/emission captures and exact runtime
+oracle, but retain the main matcher. The remaining **+1,303,107,793 explicit
+RSP stores** are the larger substantive dispatch-residency lead. The
+function saves its old PC and decoded field around dispatch; llc saves its
+next PC and retains the field in a register. Extensions and join/layout
+choices remain separate. RBP is an ordinary live program pointer here;
+its accesses must not be counted as allocator spills. No allocator change
+was attempted.
+
+**Validation and identities.** The trial's 163-file `--check-regalloc`
+guard has 161 byte-identical files. Only office-ispell `cap_ok` and `flagpr`,
+and TimberWolfMC `qst`, change: respectively one fewer static instruction,
+then unchanged instruction counts with addressing/order changes. Lua's
+changed unit passes checking too. With the trial removed, all 163 final
+guard files are byte-identical to baseline. The from-scratch reductions
+cover indexed and byte addresses, positive/negative offsets, both branch
+outcomes, materialization covering every path, escaping edge operands and
+nonlocal memory reads. Selection and emission captures keep the retained
+policy explicit; the LLVM runtime checker checks exact values and pointers.
+Lint and the final rebased full suite pass (9,826 passed, 612 skipped).
+The retained Lua unit is also byte-identical to baseline with checking.
+The discarded trial passed its full suite too (9,821 passed, 612 skipped).
+
+Compiler source SHA-256s, including generated tables:
+
+- Baseline: `dd9ac97c06fd7d9e3b78be51c198bd949ecdd53f3a888ad0aa0751e149dd1823`.
+- Measured trial: `df12ac0dc4afcc6cb8552599decc2a8c2c2421579afde5ed8f8ddd6012ddf9a0`.
+- Retained rebased compiler: `11956e9273dc413f56930eb3de8f34afa1ef8cd73f9f6bf83286c376741a7ae7`.
+
+The archive includes commands, native/profiler results, per-instruction CSV
+rows, the DuckDB instruction database, both assemblies, function/class
+comparisons, the rejected patch and guard evidence. Its retained inputs and
+profiles permit analysis without the deleted build state.
+
 ## 2026-11-03: decoded fields as one shift and an already scaled mask
 
 Branch `claude_3_shifted_fields`, commit `8dd01cc9`, baseline main

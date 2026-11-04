@@ -580,6 +580,10 @@ participate in address matching.
   copies elsewhere. Fewer LEAs alone therefore establish neither fewer
   executed instructions nor better address sharing. Check the complete
   paths and distinguish address arithmetic from register reconciliation.
+  Folding memory consumers also cannot sink a shared pointer past the
+  common dominator of register consumers in several branch arms. Those
+  consumers retain one SSA definition even when some paths need no
+  materialization; duplicating that definition is a placement decision.
   An index scaling by 2, 4 or 8, a `shl` by 1 to 3 or the `mul` by the
   stride that GEP lowering emits, opens with several uses when every use
   is the offset of a `PtrAdd` in its block that only addresses memory: an unrolled loop reading and writing two rows at
