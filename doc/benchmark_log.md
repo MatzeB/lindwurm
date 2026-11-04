@@ -118,6 +118,113 @@ measured/checked identities, `guard-central.json`, full test logs, shared
 class/opcode reports, and `analysis/memory-disambiguate-audit.md`. No new
 TSVC pattern or allocator policy is part of this centralization.
 
+## 2026-11-03: forward stored TSVC recurrence values before FMA selection
+
+Reduction `819a1991`, implementation `a7583aa4` on `codex_2_tsvc`;
+compiler source hash
+`bbe385b27ac5438196a4406cadd9791f23408872a6bc4c6935e37296ba6b731e`.
+Same shared LLVM 23 AVX2 IR, baseline `7b502d4b`, llc and count-only setup
+as the initial scan below. All eight affected programs' complete baseline
+assemblies are byte-identical to the intermediate window compiler
+`f8a63f06` (all 16 units checked), so its unrelated window change is absent
+here. Ordinary `bench.py` configurations reuse the original baseline's
+cached profiles; there are no substituted units or mixed executables.
+Only those eight variants were reprofiled, and all 24 native reference
+checks/profiles pass. No timings, external suite or new broad scan.
+
+**Complete changed-kernel ledger.** Raw/padding deltas are candidate minus
+baseline; body = raw − padding. The final percentage divides the signed
+candidate/llc body gap by llc's body count. Every changed body improves;
+there are no hidden changed functions or body regressions.
+
+| Variant | Kernel | Raw delta | Padding delta | Body delta | Candidate body | llc body | Body gap |
+|---|---|---:|---:|---:|---:|---:|---:|
+| ControlFlow-dbl | `s275` | -4,700,160 | +0 | -4,700,160 | 22,937,606 | 22,614,693 | +1.4279% |
+| ControlFlow-flt | `s275` | -4,700,160 | +0 | -4,700,160 | 22,937,607 | 22,614,694 | +1.4279% |
+| InductionVariable-dbl | `s126` | -18,278,401 | -1 | -18,278,400 | 96,945,483 | 92,375,891 | +4.9467% |
+| InductionVariable-flt | `s126` | -18,278,401 | -1 | -18,278,400 | 96,945,484 | 92,375,892 | +4.9467% |
+| LoopRestructuring-dbl | `s2233` | -83,231,999 | +1 | -83,232,000 | 377,194,018 | 375,148,967 | +0.5451% |
+| LoopRestructuring-dbl | `s231` | -83,558,400 | +0 | -83,558,400 | 296,671,133 | 273,730,341 | +8.3808% |
+| LoopRestructuring-dbl | `s233` | -83,640,000 | -408,000 | -83,232,000 | 670,952,416 | 668,908,967 | +0.3055% |
+| LoopRestructuring-dbl | `s235` | -167,116,799 | +1 | -167,116,800 | 596,581,137 | 550,696,344 | +8.3321% |
+| LoopRestructuring-flt | `s2233` | -83,232,000 | +0 | -83,232,000 | 342,922,019 | 340,876,968 | +0.5999% |
+| LoopRestructuring-flt | `s231` | -83,558,400 | +0 | -83,558,400 | 296,671,134 | 273,730,342 | +8.3808% |
+| LoopRestructuring-flt | `s233` | -83,640,000 | -408,000 | -83,232,000 | 670,952,417 | 668,908,968 | +0.3055% |
+| LoopRestructuring-flt | `s235` | -167,116,799 | +1 | -167,116,800 | 596,581,138 | 550,696,345 | +8.3321% |
+| Recurrences-dbl | `s322` | -213,319,999 | +1 | -213,320,000 | 1,546,818,029 | 1,546,838,036 | -0.0013% |
+| Recurrences-flt | `s322` | -213,319,999 | +1 | -213,320,000 | 1,546,818,030 | 1,546,838,037 | -0.0013% |
+
+The forwarding change saves 1,306,875,520 body instructions over these
+14 kernel appearances. Raw improvement is 1,307,691,517, including 815,997
+fewer executed padding instructions. Each body's reduction equals its
+removed non-stack reads; vector-class counts overlap those same loads.
+All other class counts, including stack reads/writes, stores, calls,
+branches, moves and zeroing, stay unchanged. Full raw/padding/body counts
+and opcode rows for every function remain in the machine-readable ledger.
+Together with both `s116` window forms, the focused fixes save
+2,068,427,920 body instructions across 16 affected kernel appearances.
+
+**Root cause and remaining gap.** Within each unrolled recurrence, the
+stored result can replace the later same-type reload. Distinct row-pointer
+arguments have agreeing concrete offsets and equal increments on every
+incoming edge; the new query proves their relative byte addresses without
+merging pointers. Explicit read histories can cross ordinary reads and
+proven disjoint writes; every required state-join path must reach the same
+stored SSA value. Calls, unknown aliases, partial writes, different types,
+atomic/volatile effects and block boundaries stop it.
+
+The first `s235` step still reads memory and uses FMA213. The next four
+keep the addend in a register and use factor-memory FMA231, removing four
+loads per inner group. Static bytes for double `s235`: 770 → 726 (llc
+664). Its body falls 21.8826%, but remains 45,884,793 (+8.3321%) above llc.
+The residual opcode ledger attributes +41,779,200 to CMP and +4,092,800
+to ADD, with smaller setup/ABI differences. llc counts its inner index to
+zero and uses one row base; ours has an explicit compare and several
+row-pointer updates. The x86 LSR cost treats a macro-fusible compare as
+free, matching LLVM's hook, so a counter-cost change needs independent
+cycle evidence and a formula/expansion reduction. Pointer-argument
+coalescing is also separate from proving a memory read. No instruction
+count is presented as a cycle estimate.
+
+Double `s322` static bytes fall 599 → 575 (llc 552); its body falls
+12.1195% to 1,546,818,029 versus llc's 1,546,838,036, closing the old gap
+(−20,007 / −0.0013%). The scalar recurrence retains earlier stored
+results across a disjoint intervening write. The same general rule helps
+`s275`, `s126`, `s231`, `s233` and `s2233` in both precisions; no kernel
+name or allocator policy appears in the implementation.
+
+**Gates.** A handwritten LLVM reduction passes before the fix. The exact
+oracle executes 2,816 aliased/unaligned/canary cases, deliberately using
+volatile reference accesses so candidate forwarding cannot optimize both
+sides identically. Integer/vector/raw FP payloads, unequal pointer steps,
+unknown writes/calls and partial writes are included. Eighteen MIR
+histories and 17 address-query cases cover joins, synchronization,
+contradictory seeds, unseeded cycles and narrow indices. Lint and the full
+suite pass: 9,602 passed, 583 skipped. Three existing captures have audited
+changes: a narrow-index address read is kept volatile, a changed divisor
+becomes constant after forwarding, and a redundant read disappears before
+store merging. Barrier fixtures continue to exercise real unknown or
+partial observers; verifiers remain enabled.
+
+All 234 assembly-guard units pass `--check-regalloc`. Of the 162 general
+cached files, 161 are byte-identical. The only exception is SMG2000
+`communication.c`, `hypre_CommTypeEntryCreate`: five integer loads vanish
+from an unrolled copy loop, 181 → 176 static instructions, with unchanged
+stack accesses, stores, calls, branches and move counts. Among all 72 TSVC
+units, 64 are byte-identical to the intermediate compiler. The eight
+changed units contain exactly the 14 kernels in the table. All 16 measured
+candidate units are byte-identical to their allocation-checked guard.
+No broad runtime regression ledger is claimed outside the affected TSVC
+programs; the non-TSVC guard is static and allocation-checked.
+
+Evidence under `~/bench_reports_keep/codex2_tsvc/`: full signed scan rows;
+`forward.{json,html,log}`; `forward-deltas.json`; shared per-program dynamic
+class/opcode reports; paired hot `s235`/`s322` assembly and instruction
+rows; `forward-residual-opcodes.json`; `guard-forward.json`; baseline and
+measured-code equivalence manifests; reference and test logs. The new
+TODO section retains independent LSR/counter/row-address and allocation
+leads in their original measured rank order.
+
 ## 2026-11-03: the equivalent float TSVC loaded-window spelling
 
 Follow-up `f8a63f06`, compiler source hash `2e42d47d8b840ffbb9a8b2567d0fb78d3ebcedb50b91b1b1645d39053b2bceee`. Same frozen
@@ -132,7 +239,7 @@ were reprofiled after the complete allocation-checked assembly guard.
 | llc | 2,056,822,139 | 35,702 | 2,056,786,437 |
 
 Float saves 304,628,100 body instructions (13.3305% of baseline), ending
-76,219,508 below llc (−3.7037%). Padding is unchanged versus baseline;
+76,219,508 below llc (−3.7058%). Padding is unchanged versus baseline;
 the signed padding delta to llc is +1. Static `s116` bytes: 499 → 479
 (llc 483). Double exactly retains the previous fix's counts and assembly.
 The two-input shuffle uses the same covered-range and explicit-state proof;
