@@ -662,6 +662,13 @@ the legalization policy nor the set of bytes available to the program;
 the memory-order proof is in doc/isel.md, "Consecutive windows from loaded
 lanes".
 
+The same generic stage forwards an ordinary load from a proven same-type
+store in its explicit memory history. It keeps the legalized scalar/vector
+type and never forwards through partial writes, unknown aliases or
+synchronization. This is a memory-state rewrite, independent of the
+operation/type legalization tables; see doc/isel.md, "Forwarding values
+through explicit memory states".
+
 Selection now builds adjacent byte lanes by word pairs and `pinsrw` on
 SSE2, as LLVM's `LowerBUILD_VECTOR` does. This also covers insert chains
 that legalization creates around an unrolled operation. Pairing ends at

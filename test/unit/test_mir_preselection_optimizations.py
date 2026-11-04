@@ -110,13 +110,14 @@ def test_store_merging_keeps_atomic_and_volatile_stores(
 
 
 def test_store_merging_keeps_parallel_observer() -> None:
+    # A partial read remains observable: forwarding does not reinterpret bytes.
     function = _function("""
-        define i32 @f(ptr %p) {
+        define i16 @f(ptr %p) {
           %b = getelementptr i8, ptr %p, i64 4
           store i32 7, ptr %p
-          %v = load i32, ptr %p
+          %v = load i16, ptr %p
           store i32 8, ptr %b
-          ret i32 %v
+          ret i16 %v
         }
     """)
     block = function.entry()

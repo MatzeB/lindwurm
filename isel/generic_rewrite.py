@@ -67,6 +67,7 @@ from .load_window import rewrite_load_window
 from .relative_loads import rewrite_relative_load
 from .rewrite import RewriteContext, RewriteRule, Rewrites, apply_rewrites, rewrites_of
 from .simplify.floating import is_fp_two
+from .store_forward import forward_stored_load
 from .store_merging import merge_constant_stores
 
 
@@ -1849,6 +1850,13 @@ R_INTEGER_SLICES = RewriteRule(
 )
 
 
+def _forward_stored_load(ctx: GenericRewriteContext, operation: Operation) -> bool:
+    return forward_stored_load(operation, ctx.layout)
+
+
+R_STORED_LOAD = RewriteRule(_forward_stored_load, operations=(ops.I_Load,))
+
+
 def _rewrite_load_window(ctx: GenericRewriteContext, operation: Operation) -> bool:
     return rewrite_load_window(operation, ctx.layout)
 
@@ -2247,6 +2255,7 @@ GENERIC_RULES: tuple[RewriteRule[GenericRewriteContext], ...] = (
     R_BSWAP,
     R_INTEGER_SLICES,
     R_LOAD_WINDOW,
+    R_STORED_LOAD,
     R_DUPLICATE_OVER_INVARIANT_PHI,
 )
 

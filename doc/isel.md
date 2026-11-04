@@ -1877,6 +1877,34 @@ contracts or moves effects. Existing load folding's contraction and cycle
 checks remain in `isel/mir_state.py`; extending load-modify-store folding
 across unrelated stores is a separate TODO using this shared proof.
 
+### Forwarding values through explicit memory states
+
+`isel/store_forward.py` supplies `R_STORED_LOAD` to the generic rewrite
+registry. An ordinary scalar or fixed-vector load can take the SSA value
+of a same-type ordinary store to the same byte address. The store remains;
+the removed read's state users take its input state. There is no speculative
+load, write motion or cross-block memory dataflow.
+
+The proof walks backward through the load's explicit memory history,
+allowing ordinary reads and provably disjoint ordinary stores. Every
+required input of a state join must reach a matching store of the same SSA
+value. A missing store, different stored value, unknown alias, partial
+overlap, type mismatch, call, atomic or volatile effect stops the proof.
+Control-flow boundaries and the walk's budget also stop it. This applies
+to byte-sized native integer lanes and float/double, without byte
+reinterpretation or aggregate-padding reasoning.
+
+The byte-address query in `isel/memory_disambiguate.py` opens bounded affine
+pointer/index arithmetic, keeping unknown values as identity terms. Two
+distinct pointer arguments in the same block may have a constant relative
+displacement: every incoming edge must either prove that same concrete
+displacement or pass on the original pair with equal increments. A
+concrete seed is required; a cycle alone proves nothing. Contradictory
+seeds, unequal steps, unknown starts and narrow pointer-index arithmetic
+remain conservative. The query does not merge arguments or rewrite their
+provenance. This lets different row pointers denote the same stored byte
+inside an unrolled recurrence without adding a function-wide alias analysis.
+
 ### Consecutive windows from loaded lanes
 
 `isel/load_window.py` supplies `R_LOAD_WINDOW` to the same registry. It

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from ir.ir import Operation, Value
+from ir.ir import Block, Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import MemoryAccessProperties
@@ -188,3 +188,51 @@ def load_unchanged_at(load: Operation, after: Value, layout: DataLayout) -> bool
             return False
         pending.append(input_state(owner))
     return True
+
+
+def pointer_difference(first: Value, second: Value, layout: DataLayout) -> int | None:
+    """Second minus first, including seeded, equal-step pointer arguments.
+
+    Only a pair in one block is considered. Every incoming edge either proves
+    the same concrete displacement or passes that pair on with equal affine
+    increments. At least one concrete seed is required; no cyclic assumption
+    alone proves a displacement. This is a query, not a pointer/Phi rewrite.
+    """
+    a, b = memory_address(first, layout), memory_address(second, layout)
+    if a is None or b is None:
+        return None
+    known = address_difference(a, b)
+    if known is not None:
+        return known
+    if a.bits != b.bits or a.address_space != b.address_space or a.terms != b.terms:
+        return None
+    first_base, second_base = a.base, b.base
+    block = first_base.owner
+    if (
+        not isinstance(block, Block)
+        or second_base.owner is not block
+        or len(block.ins) > 32
+    ):
+        return None
+    displacement: int | None = None
+    modulus = (1 << a.bits) - 1
+    for edge in block.ins:
+        x = memory_address(edge.operands[first_base.number].value, layout)
+        y = memory_address(edge.operands[second_base.number].value, layout)
+        if x is None or y is None:
+            return None
+        delta = address_difference(x, y)
+        if delta is not None:
+            if displacement is not None and delta != displacement:
+                return None
+            displacement = delta
+        elif not (
+            x.base is first_base
+            and y.base is second_base
+            and x.terms == y.terms
+            and x.offset == y.offset
+        ):
+            return None
+    if displacement is None:
+        return None
+    return (displacement + b.offset - a.offset) & modulus

@@ -167,7 +167,9 @@ def _hoisted_source(typ: str, suffix: str, slot: int, *, case: str = "plain") ->
     ordering = " monotonic" if case == "atomic" else ""
     alignment = (4 if scalar == "float" else 8) if case == "atomic" else 1
     shared = f"store {typ} %old, ptr %out" if case == "shared" else ""
-    late = f"%late = load {typ}, ptr %q" if case == "dependent" else ""
+    # A distinct, possibly aliasing address keeps a real late read; reading
+    # %q itself would forward its immediately preceding stored zero.
+    late = f"%late = load {typ}, ptr %out" if case == "dependent" else ""
     first = "%late" if case == "dependent" else "%a"
     operands = [first, "%b"]
     operands.insert(slot, "%old")

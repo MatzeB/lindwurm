@@ -223,10 +223,12 @@ def test_repeated_adds_share_constant_outside_loop() -> None:
     """)
     lines = assembly.splitlines()
     loads = [i for i, line in enumerate(lines) if "vmovsd\t.Lconst." in line]
-    adds = [i for i, line in enumerate(lines) if "vaddsd\t(" in line]
+    adds = [i for i, line in enumerate(lines) if "vaddsd\t" in line]
     assert len(loads) == 1
     assert len(adds) == 2
-    # The constant load precedes the aligned loop label; both adds read %p.
+    # The constant is shared outside the loop. The first add reads %p;
+    # the second uses the value forwarded from its preceding store.
+    assert sum("vaddsd\t(" in line for line in lines) == 1
     label = max(i for i in range(adds[0]) if lines[i].startswith(".LBB"))
     assert loads[0] < label
 

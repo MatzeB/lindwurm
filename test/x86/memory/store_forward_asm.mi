@@ -72,18 +72,17 @@ func @forward_steps_f64 {
 // forward_steps_f64:
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
+// 	vmovsd	.Lconst.forward_steps_f64.f64.4000000000000000(%rip), %xmm0
 // 	vmovsd	.Lconst.forward_steps_f64.f64.4010000000000000(%rip), %xmm1
-// 	vmovsd	.Lconst.forward_steps_f64.f64.4000000000000000(%rip), %xmm2
 // 	.p2align	4
 // .LBB0_1:
-// 	vmovsd	32(%rdi,%rax,8), %xmm0
-// 	vmovaps	%xmm0, %xmm3
-// 	vfmadd213sd	.Lconst.forward_steps_f64.f64.3ff0000000000000(%rip), %xmm2, %xmm3
+// 	vmovsd	32(%rdi,%rax,8), %xmm2
+// 	vmovaps	%xmm2, %xmm3
+// 	vfmadd213sd	.Lconst.forward_steps_f64.f64.3ff0000000000000(%rip), %xmm0, %xmm3
+// 	vfmadd132sd	.Lconst.forward_steps_f64.f64.3fe0000000000000(%rip), %xmm3, %xmm2
 // 	vmovsd	%xmm3, 32(%rdi,%rax,8)
 // 	vmovsd	%xmm1, 48(%rdi,%rax,8)
-// 	vmovsd	.Lconst.forward_steps_f64.f64.3fe0000000000000(%rip), %xmm3
-// 	vfmadd213sd	32(%rdi,%rax,8), %xmm3, %xmm0
-// 	vmovsd	%xmm0, 64(%rdi,%rax,8)
+// 	vmovsd	%xmm2, 64(%rdi,%rax,8)
 // 	incq	%rax
 // 	cmpq	%rdx, %rax
 // 	jb	.LBB0_1
@@ -140,16 +139,15 @@ func @forward_rows_f64 {
 // forward_rows_f64:
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
-// 	vmovsd	.Lconst.forward_rows_f64.f64.4000000000000000(%rip), %xmm1
+// 	vmovsd	.Lconst.forward_rows_f64.f64.4000000000000000(%rip), %xmm0
 // 	.p2align	4
 // .LBB1_1:
-// 	vmovsd	32(%rdi,%rax,8), %xmm0
-// 	vmovaps	%xmm0, %xmm2
-// 	vfmadd213sd	.Lconst.forward_rows_f64.f64.3ff0000000000000(%rip), %xmm1, %xmm2
+// 	vmovsd	32(%rdi,%rax,8), %xmm1
+// 	vmovaps	%xmm1, %xmm2
+// 	vfmadd213sd	.Lconst.forward_rows_f64.f64.3ff0000000000000(%rip), %xmm0, %xmm2
+// 	vfmadd132sd	.Lconst.forward_rows_f64.f64.3fe0000000000000(%rip), %xmm2, %xmm1
 // 	vmovsd	%xmm2, 32(%rdi,%rax,8)
-// 	vmovsd	.Lconst.forward_rows_f64.f64.3fe0000000000000(%rip), %xmm2
-// 	vfmadd213sd	32(%rdi,%rax,8), %xmm2, %xmm0
-// 	vmovsd	%xmm0, 64(%rdi,%rax,8)
+// 	vmovsd	%xmm1, 64(%rdi,%rax,8)
 // 	incq	%rax
 // 	cmpq	%rdx, %rax
 // 	jb	.LBB1_1
@@ -581,18 +579,17 @@ func @forward_steps_f32 {
 // forward_steps_f32:
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
+// 	vmovss	.Lconst.forward_steps_f32.f32.40000000(%rip), %xmm0
 // 	vmovss	.Lconst.forward_steps_f32.f32.40800000(%rip), %xmm1
-// 	vmovss	.Lconst.forward_steps_f32.f32.40000000(%rip), %xmm2
 // 	.p2align	4
 // .LBB7_1:
-// 	vmovss	16(%rdi,%rax,4), %xmm0
-// 	vmovaps	%xmm0, %xmm3
-// 	vfmadd213ss	.Lconst.forward_steps_f32.f32.3f800000(%rip), %xmm2, %xmm3
+// 	vmovss	16(%rdi,%rax,4), %xmm2
+// 	vmovaps	%xmm2, %xmm3
+// 	vfmadd213ss	.Lconst.forward_steps_f32.f32.3f800000(%rip), %xmm0, %xmm3
+// 	vfmadd132ss	.Lconst.forward_steps_f32.f32.3f000000(%rip), %xmm3, %xmm2
 // 	vmovss	%xmm3, 16(%rdi,%rax,4)
 // 	vmovss	%xmm1, 24(%rdi,%rax,4)
-// 	vmovss	.Lconst.forward_steps_f32.f32.3f000000(%rip), %xmm3
-// 	vfmadd213ss	16(%rdi,%rax,4), %xmm3, %xmm0
-// 	vmovss	%xmm0, 32(%rdi,%rax,4)
+// 	vmovss	%xmm2, 32(%rdi,%rax,4)
 // 	incq	%rax
 // 	cmpq	%rdx, %rax
 // 	jb	.LBB7_1
@@ -649,16 +646,15 @@ func @forward_rows_f32 {
 // forward_rows_f32:
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
-// 	vmovss	.Lconst.forward_rows_f32.f32.40000000(%rip), %xmm1
+// 	vmovss	.Lconst.forward_rows_f32.f32.40000000(%rip), %xmm0
 // 	.p2align	4
 // .LBB8_1:
-// 	vmovss	16(%rdi,%rax,4), %xmm0
-// 	vmovaps	%xmm0, %xmm2
-// 	vfmadd213ss	.Lconst.forward_rows_f32.f32.3f800000(%rip), %xmm1, %xmm2
+// 	vmovss	16(%rdi,%rax,4), %xmm1
+// 	vmovaps	%xmm1, %xmm2
+// 	vfmadd213ss	.Lconst.forward_rows_f32.f32.3f800000(%rip), %xmm0, %xmm2
+// 	vfmadd132ss	.Lconst.forward_rows_f32.f32.3f000000(%rip), %xmm2, %xmm1
 // 	vmovss	%xmm2, 16(%rdi,%rax,4)
-// 	vmovss	.Lconst.forward_rows_f32.f32.3f000000(%rip), %xmm2
-// 	vfmadd213ss	16(%rdi,%rax,4), %xmm2, %xmm0
-// 	vmovss	%xmm0, 32(%rdi,%rax,4)
+// 	vmovss	%xmm1, 32(%rdi,%rax,4)
 // 	incq	%rax
 // 	cmpq	%rdx, %rax
 // 	jb	.LBB8_1
@@ -1058,8 +1054,7 @@ func @forward_raw_i8 {
 // forward_raw_i8:
 // 	.cfi_startproc
 // 	movb	$255, (%rdi)
-// 	movzbl	(%rdi), %edi
-// 	movb	%dil, (%rsi)
+// 	movb	$255, (%rsi)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -1078,8 +1073,7 @@ func @forward_raw_i16 {
 // forward_raw_i16:
 // 	.cfi_startproc
 // 	movw	$65535, (%rdi)
-// 	movzwl	(%rdi), %edi
-// 	movw	%di, (%rsi)
+// 	movw	$65535, (%rsi)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -1098,8 +1092,7 @@ func @forward_raw_i32 {
 // forward_raw_i32:
 // 	.cfi_startproc
 // 	movl	$4294967295, (%rdi)
-// 	movl	(%rdi), %edi
-// 	movl	%edi, (%rsi)
+// 	movl	$4294967295, (%rsi)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -1118,8 +1111,7 @@ func @forward_raw_i64 {
 // forward_raw_i64:
 // 	.cfi_startproc
 // 	movq	$-1, (%rdi)
-// 	movq	(%rdi), %rdi
-// 	movq	%rdi, (%rsi)
+// 	movq	$-1, (%rsi)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -1139,7 +1131,6 @@ func @forward_raw_v4i32 {
 // 	.cfi_startproc
 // 	vmovups	.Lconst.forward_raw_v4i32.v128.ffffffff00000000800000007fffffff(%rip), %xmm0
 // 	vmovups	%xmm0, (%rdi)
-// 	vmovups	(%rdi), %xmm0
 // 	vmovups	%xmm0, (%rsi)
 // 	retq
 // 	.cfi_endproc
@@ -1164,7 +1155,6 @@ func @forward_raw_bits64 {
 // 	.cfi_startproc
 // 	vmovsd	.Lconst.forward_raw_bits64.f64.fff0000000000001(%rip), %xmm0
 // 	vmovsd	%xmm0, (%rdi)
-// 	vmovsd	(%rdi), %xmm0
 // 	vmovsd	%xmm0, (%rsi)
 // 	retq
 // 	.cfi_endproc
@@ -1188,7 +1178,6 @@ func @forward_raw_bits32 {
 // 	.cfi_startproc
 // 	vmovss	.Lconst.forward_raw_bits32.f32.ffc00001(%rip), %xmm0
 // 	vmovss	%xmm0, (%rdi)
-// 	vmovss	(%rdi), %xmm0
 // 	vmovss	%xmm0, (%rsi)
 // 	retq
 // 	.cfi_endproc

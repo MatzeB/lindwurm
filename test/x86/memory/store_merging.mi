@@ -1,9 +1,9 @@
 // RUN: --run-pass=x86.isel.lower_generic.lower_x86_mir
 // Stores of constants to adjacent addresses, one right after the other in
 // memory order, become one store of both constants' bytes
-// (isel/store_merging.py, run by the generic rewrite). The last five functions
-// keep their stores apart: a load between, different bases, a gap, a volatile
-// store and different sizes.
+// (isel/store_merging.py, run by the generic rewrite). A forwardable load
+// between the stores disappears and permits merging. Different bases, a gap,
+// a volatile store and different sizes keep the stores apart.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -170,12 +170,11 @@ func @load_between {
 //     %3:llvm<i64> = g.iconst [4]
 //     %4:llvm<i64> = g.iconst [4]
 //     %b:llvm<ptr> = g.ptr_add %p, %4
-//     %5:state = g.store %2, %p, %0
-//     %v:llvm<i32>, %6:state = g.load %p, %5
-//     %7:state = g.store %1, %b, %6
+//     %5:state = g.store %6, %p, %0
+//     %6:llvm<i64> = g.iconst [34359738375]
 //     g.return
-//     > ^exit %7, %v
-//   ^exit(%8:state, %9:llvm<i32>):
+//     > ^exit %5, %2
+//   ^exit(%7:state, %8:llvm<i32>):
 // }
 // ```
 func @different_bases {

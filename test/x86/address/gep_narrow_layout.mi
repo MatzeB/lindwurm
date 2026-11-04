@@ -299,7 +299,7 @@ func @index32_memory {
   ^entry(%0:state, %p:llvm<ptr>, %i:llvm<i64>, %value:llvm<i32>):
     %q:llvm<ptr> = g.gep [source_element_type=llvm<i32>] %p, %i
     %1:state = g.store %value, %q, %0
-    %v:llvm<i32>, %2:state = g.load %q, %1
+    %v:llvm<i32>, %2:state = g.load [volatile=true] %q, %1
     g.return
     > ^exit %2, %v
   ^exit(%3:state, %4:llvm<i32>):
@@ -319,7 +319,7 @@ func @index32_memory {
 //     %10:llvm<i64> = g.or [flags=("disjoint")] %9, %7
 //     %q:llvm<ptr> = g.inttoptr %10
 //     %11:state = g.store %value, %q, %0
-//     %v:llvm<i32>, %12:state = g.load %q, %11
+//     %v:llvm<i32>, %12:state = g.load [volatile=true] %q, %11
 //     g.return
 //     > ^exit %12, %v
 //   ^exit(%13:state, %14:llvm<i32>):

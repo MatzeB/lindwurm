@@ -138,7 +138,7 @@ def test_lifetime_markers_order_memory_state(with_size: bool) -> None:
             call void @llvm.lifetime.end.p0({arguments})
             call void @llvm.lifetime.start.p0({arguments})
             store i64 %x, ptr %slot
-            %value = load i64, ptr %slot
+            %value = load volatile i64, ptr %slot
             call void @llvm.lifetime.end.p0({arguments})
             ret i64 %value
         }}

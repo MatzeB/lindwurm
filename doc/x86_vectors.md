@@ -817,6 +817,17 @@ that argument. XMM/YMM availability comes from the original load's already
 legalized type. Repeated reads of covered bytes are a memory-versus-shuffle
 tradeoff; the transformation does not predict cycle counts.
 
+### Stored recurrence operands
+
+Generic store-to-load forwarding can expose a previously computed operand
+of an unrolled scalar or vector recurrence. The proof follows explicit
+ordinary memory histories and checks byte-address equality, including
+seeded equal-step row pointers (doc/isel.md, "Forwarding values through
+explicit memory states"). Selection then uses its existing FMA form
+choice: a forwarded addend is a register operand, leaving a factor eligible
+for the memory form. It does not reassociate arithmetic, change FMA signs
+or rounding, or introduce an allocator policy.
+
 ### vzeroupper
 
 Legacy SSE code that runs while upper halves of YMM registers are dirty pays

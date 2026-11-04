@@ -72,12 +72,15 @@ func @changed_divisor {
 // 	movq	%rdi, %rax
 // 	divq	(%rsi)
 // 	movq	$3, (%rsi)
-// 	movq	%rax, %rcx
+// 	movabsq	$12297829382473034411, %rcx
+// 	movq	%rax, %rsi
 // 	movq	%rdi, %rax
-// 	xorl	%edx, %edx
-// 	divq	(%rsi)
-// 	movq	%rcx, %rax
-// 	xorq	%rdx, %rax
+// 	mulq	%rcx
+// 	shrq	$1, %rdx
+// 	imulq	$3, %rdx, %rdx
+// 	movq	%rdi, %rax
+// 	subq	%rdx, %rax
+// 	xorq	%rsi, %rax
 // 	retq
 // 	.cfi_endproc
 // ```
