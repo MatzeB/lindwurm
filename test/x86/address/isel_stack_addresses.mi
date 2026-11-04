@@ -1,0 +1,249 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// Stack-object fields and ABI copy loads are direct already after selection.
+// Ordinary and truncated pointer values retain their register dependencies.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+%Key = type { [8 x float] }
+%Entry = type { i64, %Key, i64 }
+declare void @make_key(ptr, ptr, ptr)
+declare float @measure_key(ptr byval(%Key) align 8)
+declare float @stack_copies(ptr byval(%Entry) align 8, ptr byval(%Entry) align 8) #0
+declare float @stack_copies_fp(ptr byval(%Entry) align 8, ptr byval(%Entry) align 8) #1
+declare float @dynamic_forward(ptr byval(%Entry) align 8, i64) #0
+declare float @ordinary_offset(ptr) #0
+declare i64 @truncated_stack(ptr byval(%Entry) align 8) #0
+attributes #0 = { "target-features"="+avx2" }
+attributes #1 = { "target-features"="+avx2" "frame-pointer"="all" }
+}
+g = import generic
+x = import x86
+func @stack_copies {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:i64<ptr>, %b:i64<ptr>):
+    %measure_key:i64<ptr> = g.global [@measure_key]
+    %make_key:i64<ptr> = g.global [@make_key]
+    %1:i64 = g.iconst [8]
+    %2:i32 = g.iconst [1]
+    %local:i64<ptr> = g.alloca [align=8, allocated_type=llvm<%Key>] %2
+    %3:i64 = g.iconst [8]
+    %ap:i64<ptr> = g.ptr_add %a, %3
+    %4:i64 = g.iconst [8]
+    %bp:i64<ptr> = g.ptr_add %b, %4
+    %5:state = g.call [function_type=llvm<"void (ptr, ptr, ptr)">] %make_key, %ap:x.rdi, %bp:x.rsi, %local:x.rdx, %0
+    %x:llvm<float>, %6:state = g.call [argument_attributes=((Attribute(name="byval", argument=llvm<%Key>, is_string=false), Attribute(name="align", argument=8, is_string=false))), function_type=llvm<"float (ptr)">] %measure_key, %local, %5
+    %y:llvm<float>, %7:state = g.call [argument_attributes=((Attribute(name="byval", argument=llvm<%Key>, is_string=false), Attribute(name="align", argument=8, is_string=false))), function_type=llvm<"float (ptr)">] %measure_key, %ap, %6
+    %r:llvm<float> = g.fsub %x, %y
+    g.return
+    > ^exit %7, %r
+  ^exit(%8:state, %9:llvm<float>):
+}
+// ```output
+// func @stack_copies {
+//   attributes "target-features"="+avx2"
+//   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+//     %8:state = g.frame_setup %0:state
+//     %9:x.gr64 = x.LEA64r [stack] %8:state
+//     %10:x.gr64 = x.LEA64r [stack.0] %8:state
+//     %11:x.vr128 = x.VSUBSSrr %17:x.vr128, %23:x.vr128
+//     %12:x.gr64 = x.LEA64r [local] %8:state
+//     %13:state, %14:x.vr256 = x.VMOVUPSYrm [local] %24:state, %8:state
+//     %15:state = x.VMOVUPSYmr [stack.1] %13:state, %14:x.vr256, %8:state
+//     %16:state, %17:x.xmm0 = x.CALL64pcrel32 [@measure_key@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %15:state, %8:state
+//     %18:x.gr64 = x.LEA64r [stack +8] %8:state
+//     %19:state, %20:x.vr256 = x.VMOVUPSYrm [stack +8] %16:state, %8:state
+//     %21:state = x.VMOVUPSYmr [stack.2] %19:state, %20:x.vr256, %8:state
+//     %22:state, %23:x.xmm0 = x.CALL64pcrel32 [@measure_key@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %21:state, %8:state
+//     %24:state = x.CALL64pcrel32 [@make_key@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %18:x.rdi, %25:x.rsi, %12:x.rdx, %8:state
+//     %25:x.gr64 = x.LEA64r [stack.0 +8] %8:state
+//     x.RET64
+//     > ^exit %22, %11, %1, %2, %3, %4, %5, %6, %7
+//   ^exit(%26:state, %27:x.xmm0, %28:x.rsp, %29:x.rbx, %30:x.rbp, %31:x.r12, %32:x.r13, %33:x.r14, %34:x.r15):
+//   frame {
+//     stack: size=48, align=8, incoming=8
+//     stack.0: size=48, align=8, incoming=56
+//     local: size=32, align=8
+//     stack.1: size=32, align=8, outgoing=0
+//     stack.2: size=32, align=8, outgoing=0
+//   }
+// }
+// ```
+func @stack_copies_fp {
+  attributes "target-features"="+avx2" "frame-pointer"="all"
+  ^entry(%0:state, %a:i64<ptr>, %b:i64<ptr>):
+    %measure_key:i64<ptr> = g.global [@measure_key]
+    %make_key:i64<ptr> = g.global [@make_key]
+    %1:i64 = g.iconst [8]
+    %2:i32 = g.iconst [1]
+    %local:i64<ptr> = g.alloca [align=8, allocated_type=llvm<%Key>] %2
+    %3:i64 = g.iconst [8]
+    %ap:i64<ptr> = g.ptr_add %a, %3
+    %4:i64 = g.iconst [8]
+    %bp:i64<ptr> = g.ptr_add %b, %4
+    %5:state = g.call [function_type=llvm<"void (ptr, ptr, ptr)">] %make_key, %ap:x.rdi, %bp:x.rsi, %local:x.rdx, %0
+    %x:llvm<float>, %6:state = g.call [argument_attributes=((Attribute(name="byval", argument=llvm<%Key>, is_string=false), Attribute(name="align", argument=8, is_string=false))), function_type=llvm<"float (ptr)">] %measure_key, %local, %5
+    %y:llvm<float>, %7:state = g.call [argument_attributes=((Attribute(name="byval", argument=llvm<%Key>, is_string=false), Attribute(name="align", argument=8, is_string=false))), function_type=llvm<"float (ptr)">] %measure_key, %ap, %6
+    %r:llvm<float> = g.fsub %x, %y
+    g.return
+    > ^exit %7, %r
+  ^exit(%8:state, %9:llvm<float>):
+}
+// ```output
+// func @stack_copies_fp {
+//   attributes "target-features"="+avx2" "frame-pointer"="all"
+//   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+//     %8:state = g.frame_setup %0:state
+//     %9:x.gr64 = x.LEA64r [stack] %8:state
+//     %10:x.gr64 = x.LEA64r [stack.0] %8:state
+//     %11:x.vr128 = x.VSUBSSrr %17:x.vr128, %23:x.vr128
+//     %12:x.gr64 = x.LEA64r [local] %8:state
+//     %13:state, %14:x.vr256 = x.VMOVUPSYrm [local] %24:state, %8:state
+//     %15:state = x.VMOVUPSYmr [stack.1] %13:state, %14:x.vr256, %8:state
+//     %16:state, %17:x.xmm0 = x.CALL64pcrel32 [@measure_key@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %15:state, %8:state
+//     %18:x.gr64 = x.LEA64r [stack +8] %8:state
+//     %19:state, %20:x.vr256 = x.VMOVUPSYrm [stack +8] %16:state, %8:state
+//     %21:state = x.VMOVUPSYmr [stack.2] %19:state, %20:x.vr256, %8:state
+//     %22:state, %23:x.xmm0 = x.CALL64pcrel32 [@measure_key@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %21:state, %8:state
+//     %24:state = x.CALL64pcrel32 [@make_key@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %18:x.rdi, %25:x.rsi, %12:x.rdx, %8:state
+//     %25:x.gr64 = x.LEA64r [stack.0 +8] %8:state
+//     x.RET64
+//     > ^exit %22, %11, %1, %2, %3, %4, %5, %6, %7
+//   ^exit(%26:state, %27:x.xmm0, %28:x.rsp, %29:x.rbx, %30:x.rbp, %31:x.r12, %32:x.r13, %33:x.r14, %34:x.r15):
+//   frame {
+//     stack: size=48, align=8, incoming=8
+//     stack.0: size=48, align=8, incoming=56
+//     local: size=32, align=8
+//     stack.1: size=32, align=8, outgoing=0
+//     stack.2: size=32, align=8, outgoing=0
+//   }
+// }
+// ```
+func @dynamic_forward {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:i64<ptr>, %n:i64):
+    %measure_key:i64<ptr> = g.global [@measure_key]
+    %1:i64 = g.iconst [8]
+    %2:i32<i8> = g.iconst [29]
+    %3:i32<i8> = g.iconst [13]
+    %4:i64 = g.iconst [1]
+    %5:i64 = g.add %n, %16
+    %6:i64 = g.and %5, %17
+    %local:i64<ptr>, %7:state = g.alloca [align=16, allocated_type=llvm<i8>, dynamic_size_lowered=true] %6, %0
+    %8:i64<ptr> = g.ptr_add %local, %n
+    %9:i64 = g.iconst [-1]
+    %last:i64<ptr> = g.ptr_add %8, %9
+    %10:state = g.store [volatile=true] %3, %local, %7
+    %11:state = g.store [volatile=true] %2, %last, %10
+    %12:i64 = g.iconst [8]
+    %ap:i64<ptr> = g.ptr_add %a, %12
+    %x:llvm<float>, %13:state = g.call [argument_attributes=((Attribute(name="byval", argument=llvm<%Key>, is_string=false), Attribute(name="align", argument=8, is_string=false))), function_type=llvm<"float (ptr)">] %measure_key, %ap, %11
+    %first:i32<i8>, %14:state = g.load [volatile=true] %local, %13
+    %end:i32<i8>, %15:state = g.load [volatile=true] %last, %14
+    %sum:i32<i8> = g.add [bits=32] %first, %end
+    %add:llvm<float> = g.uitofp %sum
+    %r:llvm<float> = g.fadd %x, %add
+    %16:i64 = g.iconst [15]
+    %17:i64 = g.iconst [-16]
+    g.return
+    > ^exit %15, %r
+  ^exit(%18:state, %19:llvm<float>):
+}
+// ```output
+// func @dynamic_forward dynamic_stack {
+//   attributes "target-features"="+avx2"
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.frame_setup %0:state
+//     %10:x.gr64 = x.LEA64r [stack] %9:state
+//     %11:x.gr64 = x.MOV64rr %2:x.gr64
+//     %12:x.gr64, %13:x.eflags = x.SUB64rr %11:x.gr64, %18:x.gr64
+//     %14:x.rsp, %15:state = x.MOV64rr %12:x.gr64, %0:state
+//     %16:x.gr64, %17:state = x.MOV64rr %14:x.gr64, %15:state
+//     %18:x.gr64, %19:x.eflags = x.AND64ri32 [-16] %20:x.gr64
+//     %20:x.gr64 = x.LEA64r [15(#0)] %1:x.gr64
+//     %21:x.vr128 = x.VADDSSrr %29:x.vr128, %35:x.vr128
+//     %22:x.rsp, %23:state = x.LEA64r [-32(#0)] %14:x.gr64, %40:state
+//     %24:x.gr64 = x.LEA64r [stack +8] %9:state
+//     %25:state, %26:x.vr256 = x.VMOVUPSYrm [stack +8] %23:state, %9:state
+//     %27:state = x.VMOVUPSYmr [0(#2)] %25:state, %26:x.vr256, %22:x.gr64
+//     %28:state, %29:x.xmm0 = x.CALL64pcrel32 [@measure_key@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %27:state, %9:state
+//     %30:x.rsp, %31:state = x.LEA64r [32(#0)] %22:x.gr64, %28:state
+//     %32:x.gr64<sub_32bit>, %33:x.eflags = x.ADD32rr %37:x.gr64<sub_32bit>, %39:x.gr64<sub_32bit>
+//     %34:x.gr64<sub_32bit> = x.MOVZX32rr8 %32:x.gr64<sub_8bit>
+//     %35:x.vr128 = x.VCVTSI2SSrr %42:x.vr128, %34:x.gr64<sub_32bit>
+//     %36:state, %37:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %31:state, %16:x.gr64
+//     %38:state, %39:x.gr64<sub_32bit> = x.MOVZX32rm8 [-1(#1,#2)] %36:state, %16:x.gr64, %1:x.gr64
+//     %40:state = x.MOV8mi [-1(#1,#2), 29] %41:state, %16:x.gr64, %1:x.gr64
+//     %41:state = x.MOV8mi [(#1), 13] %17:state, %16:x.gr64
+//     %42:x.vr128 = g.arbitrary [x.vr128]
+//     x.RET64
+//     > ^exit %38, %21, %30, %3, %4, %5, %6, %7, %8
+//   ^exit(%43:state, %44:x.xmm0, %45:x.rsp, %46:x.rbx, %47:x.rbp, %48:x.r12, %49:x.r13, %50:x.r14, %51:x.r15):
+//   frame {
+//     stack: size=48, align=8, incoming=8
+//   }
+// }
+// ```
+func @ordinary_offset {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi]):
+    %measure_key:i64<ptr> = g.global [@measure_key]
+    %1:i64 = g.iconst [8]
+    %2:i64 = g.iconst [8]
+    %ap:i64<ptr> = g.ptr_add %a, %2
+    %x:llvm<float>, %3:state = g.call [argument_attributes=((Attribute(name="byval", argument=llvm<%Key>, is_string=false), Attribute(name="align", argument=8, is_string=false))), function_type=llvm<"float (ptr)">] %measure_key, %ap, %0
+    %y:llvm<float>, %4:state = g.call [argument_attributes=((Attribute(name="byval", argument=llvm<%Key>, is_string=false), Attribute(name="align", argument=8, is_string=false))), function_type=llvm<"float (ptr)">] %measure_key, %ap, %3
+    %r:llvm<float> = g.fadd %x, %y
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<float>[x.xmm0]):
+}
+// ```output
+// func @ordinary_offset {
+//   attributes "target-features"="+avx2"
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.frame_setup %0:state
+//     %10:x.vr128 = x.VADDSSrr %16:x.vr128, %21:x.vr128
+//     %11:x.gr64 = x.LEA64r [8(#0)] %1:x.gr64
+//     %12:state, %13:x.vr256 = x.VMOVUPSYrm [0(#1)] %0:state, %11:x.gr64
+//     %14:state = x.VMOVUPSYmr [stack] %12:state, %13:x.vr256, %9:state
+//     %15:state, %16:x.xmm0 = x.CALL64pcrel32 [@measure_key@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %14:state, %9:state
+//     %17:state, %18:x.vr256 = x.VMOVUPSYrm [0(#1)] %15:state, %11:x.gr64
+//     %19:state = x.VMOVUPSYmr [stack.0] %17:state, %18:x.vr256, %9:state
+//     %20:state, %21:x.xmm0 = x.CALL64pcrel32 [@measure_key@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %19:state, %9:state
+//     x.RET64
+//     > ^exit %20, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%22:state, %23:x.xmm0, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
+//   frame {
+//     stack: size=32, align=8, outgoing=0
+//     stack.0: size=32, align=8, outgoing=0
+//   }
+// }
+// ```
+func @truncated_stack {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:i64<ptr>):
+    %1:i64 = g.iconst [8]
+    %p:i64 = g.ptrtoint %a
+    %narrow:i32 = g.trunc %p
+    %base:i64 = g.zext %narrow
+    %r:i64 = g.add %base, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i64):
+}
+// ```output
+// func @truncated_stack {
+//   attributes "target-features"="+avx2"
+//   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+//     %8:state = g.frame_setup %0:state
+//     %9:x.gr64 = x.LEA64r [stack] %8:state
+//     %10:x.gr64 = x.LEA64r [8(#0)] %11:x.gr64
+//     %11:x.gr64<sub_32bit> = x.MOV32rr %9:x.gr64<sub_32bit>
+//     x.RET64
+//     > ^exit %0, %10, %1, %2, %3, %4, %5, %6, %7
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+//   frame {
+//     stack: size=48, align=8, incoming=8
+//   }
+// }
+// ```

@@ -51,11 +51,10 @@ func @sum_big {
 // ```output
 // sum_big:
 // 	.cfi_startproc
-// 	leaq	8(%rsp), %rax
-// 	addq	(%rax), %rdi
-// 	addq	8(%rax), %rdi
-// 	addq	16(%rax), %rdi
 // 	movq	%rdi, %rax
+// 	addq	8(%rsp), %rax
+// 	addq	16(%rsp), %rax
+// 	addq	24(%rsp), %rax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -71,10 +70,8 @@ func @clobber_big {
 // ```output
 // clobber_big:
 // 	.cfi_startproc
-// 	leaq	8(%rsp), %rax
-// 	movq	(%rax), %rcx
-// 	movq	$0, (%rax)
-// 	movq	%rcx, %rax
+// 	movq	8(%rsp), %rax
+// 	movq	$0, 8(%rsp)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -109,15 +106,14 @@ func @after_registers {
 // 	.cfi_startproc
 // 	movq	24(%rsp), %rax
 // 	imulq	$1000, %rax, %rax
-// 	leaq	8(%rsp), %rcx
-// 	movslq	4(%rcx), %rdx
-// 	leaq	(%rdx,%rdx,4), %rdx
-// 	movslq	(%rcx), %rsi
-// 	leaq	(%rsi,%rdx,2), %rsi
-// 	movslq	8(%rcx), %rcx
+// 	movslq	12(%rsp), %rcx
+// 	leaq	(%rcx,%rcx,4), %rcx
+// 	movslq	8(%rsp), %rdx
+// 	leaq	(%rdx,%rcx,2), %rdx
+// 	movslq	16(%rsp), %rcx
 // 	imulq	$100, %rcx, %rcx
-// 	addq	%rcx, %rsi
-// 	addq	%rsi, %rax
+// 	addq	%rcx, %rdx
+// 	addq	%rdx, %rax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -169,23 +165,21 @@ func @odd_and_aligned {
 // 	.cfi_startproc
 // 	movq	8(%rsp), %rax
 // 	imulq	$7, %rax, %rax
-// 	leaq	16(%rsp), %rcx
-// 	movzbl	(%rcx), %edx
-// 	movzwl	2(%rcx), %esi
-// 	leaq	(%rdx,%rsi,2), %rdx
-// 	movzbl	4(%rcx), %esi
-// 	leaq	(%rsi,%rsi,2), %rsi
-// 	addq	%rsi, %rdx
-// 	movzbl	5(%rcx), %ecx
-// 	leaq	(%rdx,%rcx,4), %rdx
-// 	leaq	24(%rsp), %rcx
-// 	movq	(%rcx), %rsi
-// 	leaq	(%rsi,%rsi,4), %rsi
-// 	addq	%rsi, %rdx
-// 	movq	8(%rcx), %rcx
-// 	leaq	(%rcx,%rcx,2), %rcx
-// 	leaq	(%rdx,%rcx,2), %rdx
-// 	addq	%rdx, %rax
+// 	movzbl	16(%rsp), %ecx
+// 	movzwl	18(%rsp), %edx
+// 	leaq	(%rcx,%rdx,2), %rcx
+// 	movzbl	20(%rsp), %edx
+// 	leaq	(%rdx,%rdx,2), %rdx
+// 	addq	%rdx, %rcx
+// 	movzbl	21(%rsp), %edx
+// 	leaq	(%rcx,%rdx,4), %rcx
+// 	movq	24(%rsp), %rdx
+// 	leaq	(%rdx,%rdx,4), %rdx
+// 	addq	%rdx, %rcx
+// 	movq	32(%rsp), %rdx
+// 	leaq	(%rdx,%rdx,2), %rdx
+// 	leaq	(%rcx,%rdx,2), %rcx
+// 	addq	%rcx, %rax
 // 	retq
 // 	.cfi_endproc
 // ```

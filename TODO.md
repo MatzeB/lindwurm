@@ -2018,24 +2018,18 @@ Do not label its RBP-relative heap accesses as frame spills.
 | miniFE `generate_matrix_structure<CSRMatrix<double,int,int>>` — implemented | +82,168,760 | +167.1% | The original gap is addressed by keeping supported compare/select mask groups packed before vector legalization. See doc/benchmark_log.md, "keep miniFE bounds mask chains packed". Scalar boolean splats, full-lane mask materialization and blend matching remain narrower follow-ups; reduce those before changing policy. |
 | lambda `var_node::reduce_vars` — implemented | +140,073,444 | +150.0% | Indirect sibling jumps now use epilogue-safe target/address registers with the existing register-argument eligibility rules. See doc/benchmark_log.md, "indirect sibling jumps in lambda". |
 | hexxagon `BitBoard64::co` | +40,544,952 | +133.3% | Two adjacent complemented 32-bit loads are shifted/combined; llc loads and complements one 64-bit word. Adjacent-load/bitwise-pack combine, small/medium. No game-derived source is committed. |
-| VersaBench/dbms `penalty` — copy width implemented | — | — | Outgoing byval copies use the shared memcpy width/alignment/store policy in `d8e903cd`, with AVX YMM moves and cleanup. Address materialization, the retained callee-saved base and scalar spill width remain separate follow-ups below. See doc/benchmark_log.md, "share memcpy planning with dbms byval copies". |
+| VersaBench/dbms `penalty` — copy width implemented | — | — | Outgoing byval copies use the shared memcpy width/alignment/store policy in `d8e903cd`, with AVX YMM moves and cleanup. Symbolic stack addresses are also selected directly; scalar spill width remains a separate follow-up below. See doc/benchmark_log.md, "share memcpy planning with dbms byval copies". |
 
-### dbms byval-copy follow-ups
+### dbms scalar spill-width follow-up
 
-`penalty` now uses packed copies. Its remaining instruction gap is address
-materialization plus a retained callee-saved register, rather than additional
-copy loads/stores: `_copy_byval` eagerly selects its source pointer, even
-where an inline copy could address a local frame object directly. Reduce a
-local initialized by one call and copied byval by another, together with
-incoming byval forwarding, shared addresses and REP fallback before changing
-that selection order. Keep stack ownership, state chains and unwinding intact.
-The complete opcode/assembly evidence is in the byval ledger.
-
+`penalty` uses packed copies and symbolic stack-object addresses directly
+from selection. Its address setup and retained callee-saved base are resolved.
 The floating result must survive another call. Its spill/reload still move a
 whole vector register where llc uses the scalar width; both use the same number
-of instructions. Narrowing that slot is a separate value-width/allocator task
-requiring its own ledger, not an explanation for the residual instruction gap.
-No allocator policy or memory-disambiguation extension is part of this fix.
+of instructions. Narrowing that slot needs scalar/lane demand information and
+is a separate value-width/allocator task requiring its own ledger. It is not
+an explanation for an instruction-count gap. No allocator policy or
+memory-disambiguation extension is part of the address-selection fix.
 
 ### Lambda follow-ups after indirect sibling calls
 
@@ -2874,7 +2868,7 @@ Additional percentage cases worth reduced tests:
   not a claim about libc's copy loop.
 - **dbms `penalty`: copy width implemented.** Byval and small memory
   intrinsics share access planning, feature/tuning gates and store budgets.
-  The remaining frame-address setup and scalar spill width are separate;
+  Stack addresses are selected directly; scalar spill width remains separate;
   FP volume calculation is unchanged. This may also cover the older zstd
   wrapper shape, without an external-suite measurement in this task.
 - **SQLite:** the dispatch loop has extra preservation and separate

@@ -171,8 +171,7 @@ func @forward_byval_32 {
 // 	.cfi_startproc
 // 	subq	$40, %rsp
 // 	.cfi_def_cfa_offset 48
-// 	leaq	48(%rsp), %rax
-// 	vmovups	(%rax), %ymm0
+// 	vmovups	48(%rsp), %ymm0
 // 	vmovups	%ymm0, (%rsp)
 // 	vzeroupper
 // 	callq	read_32@PLT

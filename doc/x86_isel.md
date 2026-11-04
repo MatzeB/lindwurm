@@ -491,6 +491,21 @@ not replacing LEA with ADD by itself.
 
 ## Addresses
 
+Selected incoming byval pointers and allocas keep symbolic stack-object
+addresses. `_isel_address_op()` recognizes an already selected stack LEA
+through the value mapping when forming another address, so a field pointer
+becomes one stack-object-plus-offset LEA rather than a register-based chain.
+`_MemoryAccess.address()` uses the same `selected_stack_address()` matcher
+for byval loads and other ABI accesses. The memory operation retains its
+original state and gains the frame-ready dependency; no load is reordered
+across a store or call. Constant stack references stay rematerializable
+without preserving a computed pointer in a callee-saved register. Arbitrary
+register-based, truncated and segmented addresses retain their dependencies.
+Frame layout and prologue lowering choose RSP or a maintained RBP, including
+functions with dynamic outgoing call areas. This is done during selection,
+without an allocator-policy change or a later combine workaround.
+
+
 `match_address()` takes a native MIR pointer or integer `Value` and produces
 `base + index << scale + displacement`, possibly with a symbol. `AddressMatch`
 holds `Value | None` for `base` and `index`; callers matching an operation

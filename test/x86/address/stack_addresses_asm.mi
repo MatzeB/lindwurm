@@ -1,0 +1,236 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Constant frame addresses need no saved GPR, with RSP, maintained RBP,
+// or dynamically adjusted outgoing call areas.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+%Key = type { [8 x float] }
+%Entry = type { i64, %Key, i64 }
+declare void @make_key(ptr, ptr, ptr)
+declare float @measure_key(ptr byval(%Key) align 8)
+declare float @stack_copies(ptr byval(%Entry) align 8, ptr byval(%Entry) align 8) #0
+declare float @stack_copies_fp(ptr byval(%Entry) align 8, ptr byval(%Entry) align 8) #1
+declare float @dynamic_forward(ptr byval(%Entry) align 8, i64) #0
+declare float @ordinary_offset(ptr) #0
+declare i64 @truncated_stack(ptr byval(%Entry) align 8) #0
+attributes #0 = { "target-features"="+avx2" }
+attributes #1 = { "target-features"="+avx2" "frame-pointer"="all" }
+}
+g = import generic
+func @stack_copies {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %measure_key:llvm<ptr> = g.global [@measure_key]
+    %make_key:llvm<ptr> = g.global [@make_key]
+    %1:llvm<i64> = g.iconst [8]
+    %2:llvm<i32> = g.iconst [1]
+    %local:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<%Key>] %2
+    %ap:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %a, %1
+    %bp:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %b, %1
+    %3:state = g.call [function_type=llvm<"void (ptr, ptr, ptr)">] %make_key, %ap, %bp, %local, %0
+    %x:llvm<float>, %4:state = g.call [argument_attributes=((Attribute(name="byval", argument=llvm<%Key>, is_string=false), Attribute(name="align", argument=8, is_string=false))), function_type=llvm<"float (ptr)">] %measure_key, %local, %3
+    %y:llvm<float>, %5:state = g.call [argument_attributes=((Attribute(name="byval", argument=llvm<%Key>, is_string=false), Attribute(name="align", argument=8, is_string=false))), function_type=llvm<"float (ptr)">] %measure_key, %ap, %4
+    %r:llvm<float> = g.fsub %x, %y
+    g.return
+    > ^exit %5, %r
+  ^exit(%6:state, %7:llvm<float>):
+}
+// ```output
+// stack_copies:
+// 	.cfi_startproc
+// 	subq	$88, %rsp
+// 	.cfi_def_cfa_offset 96
+// 	leaq	104(%rsp), %rdi
+// 	leaq	152(%rsp), %rsi
+// 	leaq	48(%rsp), %rdx
+// 	callq	make_key@PLT
+// 	vmovups	48(%rsp), %ymm0
+// 	vmovups	%ymm0, (%rsp)
+// 	vzeroupper
+// 	callq	measure_key@PLT
+// 	vmovups	104(%rsp), %ymm1
+// 	vmovups	%ymm1, (%rsp)
+// 	vmovups	%xmm0, 32(%rsp)
+// 	vzeroupper
+// 	callq	measure_key@PLT
+// 	vmovups	32(%rsp), %xmm1
+// 	vsubss	%xmm0, %xmm1, %xmm0
+// 	addq	$88, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @stack_copies_fp {
+  attributes "target-features"="+avx2" "frame-pointer"="all"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %measure_key:llvm<ptr> = g.global [@measure_key]
+    %make_key:llvm<ptr> = g.global [@make_key]
+    %1:llvm<i64> = g.iconst [8]
+    %2:llvm<i32> = g.iconst [1]
+    %local:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<%Key>] %2
+    %ap:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %a, %1
+    %bp:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %b, %1
+    %3:state = g.call [function_type=llvm<"void (ptr, ptr, ptr)">] %make_key, %ap, %bp, %local, %0
+    %x:llvm<float>, %4:state = g.call [argument_attributes=((Attribute(name="byval", argument=llvm<%Key>, is_string=false), Attribute(name="align", argument=8, is_string=false))), function_type=llvm<"float (ptr)">] %measure_key, %local, %3
+    %y:llvm<float>, %5:state = g.call [argument_attributes=((Attribute(name="byval", argument=llvm<%Key>, is_string=false), Attribute(name="align", argument=8, is_string=false))), function_type=llvm<"float (ptr)">] %measure_key, %ap, %4
+    %r:llvm<float> = g.fsub %x, %y
+    g.return
+    > ^exit %5, %r
+  ^exit(%6:state, %7:llvm<float>):
+}
+// ```output
+// stack_copies_fp:
+// 	.cfi_startproc
+// 	subq	$88, %rsp
+// 	.cfi_def_cfa_offset 96
+// 	movq	%rbp, 80(%rsp)
+// 	.cfi_offset %rbp, -16
+// 	leaq	80(%rsp), %rbp
+// 	leaq	24(%rbp), %rdi
+// 	leaq	72(%rbp), %rsi
+// 	leaq	-48(%rbp), %rdx
+// 	callq	make_key@PLT
+// 	vmovups	-48(%rbp), %ymm0
+// 	vmovups	%ymm0, (%rsp)
+// 	vzeroupper
+// 	callq	measure_key@PLT
+// 	vmovups	24(%rbp), %ymm1
+// 	vmovups	%ymm1, (%rsp)
+// 	vmovups	%xmm0, -16(%rbp)
+// 	vzeroupper
+// 	callq	measure_key@PLT
+// 	vmovups	-16(%rbp), %xmm1
+// 	vsubss	%xmm0, %xmm1, %xmm0
+// 	movq	(%rbp), %rbp
+// 	addq	$88, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @dynamic_forward {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %n:llvm<i64>):
+    %measure_key:llvm<ptr> = g.global [@measure_key]
+    %1:llvm<i64> = g.iconst [8]
+    %2:llvm<i8> = g.iconst [29]
+    %3:llvm<i8> = g.iconst [13]
+    %4:llvm<i64> = g.iconst [1]
+    %local:llvm<ptr>, %5:state = g.alloca [align=16, allocated_type=llvm<i8>] %n, %0
+    %lastidx:llvm<i64> = g.sub %n, %4
+    %last:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %local, %lastidx
+    %6:state = g.store [volatile=true] %3, %local, %5
+    %7:state = g.store [volatile=true] %2, %last, %6
+    %ap:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %a, %1
+    %x:llvm<float>, %8:state = g.call [argument_attributes=((Attribute(name="byval", argument=llvm<%Key>, is_string=false), Attribute(name="align", argument=8, is_string=false))), function_type=llvm<"float (ptr)">] %measure_key, %ap, %7
+    %first:llvm<i8>, %9:state = g.load [volatile=true] %local, %8
+    %end:llvm<i8>, %10:state = g.load [volatile=true] %last, %9
+    %sum:llvm<i8> = g.add %first, %end
+    %add:llvm<float> = g.uitofp %sum
+    %r:llvm<float> = g.fadd %x, %add
+    g.return
+    > ^exit %10, %r
+  ^exit(%11:state, %12:llvm<float>):
+}
+// ```output
+// dynamic_forward:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movq	%rbp, 16(%rsp)
+// 	.cfi_offset %rbp, -16
+// 	leaq	16(%rsp), %rbp
+// 	leaq	15(%rdi), %rax
+// 	andq	$-16, %rax
+// 	movq	%rsp, %rcx
+// 	subq	%rax, %rcx
+// 	movq	%rcx, %rsp
+// 	.cfi_def_cfa %rbp, 16
+// 	movq	%rbx, -16(%rbp)
+// 	.cfi_offset %rbx, -32
+// 	movq	%rsp, %rbx
+// 	movb	$13, (%rbx)
+// 	movb	$29, -1(%rbx,%rdi)
+// 	leaq	-32(%rsp), %rsp
+// 	vmovups	24(%rbp), %ymm0
+// 	vmovups	%ymm0, (%rsp)
+// 	movq	%rdi, -8(%rbp)
+// 	vzeroupper
+// 	callq	measure_key@PLT
+// 	leaq	32(%rsp), %rsp
+// 	movzbl	(%rbx), %eax
+// 	movq	-8(%rbp), %rcx
+// 	movzbl	-1(%rbx,%rcx), %ebx
+// 	addl	%ebx, %eax
+// 	movzbl	%al, %eax
+// 	vcvtsi2ss	%eax, %xmm15, %xmm1
+// 	vaddss	%xmm1, %xmm0, %xmm0
+// 	movq	-16(%rbp), %rbx
+// 	leaq	-16(%rbp), %rsp
+// 	.cfi_def_cfa %rsp, 32
+// 	movq	(%rbp), %rbp
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ordinary_offset {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:llvm<ptr>):
+    %measure_key:llvm<ptr> = g.global [@measure_key]
+    %1:llvm<i64> = g.iconst [8]
+    %ap:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %a, %1
+    %x:llvm<float>, %2:state = g.call [argument_attributes=((Attribute(name="byval", argument=llvm<%Key>, is_string=false), Attribute(name="align", argument=8, is_string=false))), function_type=llvm<"float (ptr)">] %measure_key, %ap, %0
+    %y:llvm<float>, %3:state = g.call [argument_attributes=((Attribute(name="byval", argument=llvm<%Key>, is_string=false), Attribute(name="align", argument=8, is_string=false))), function_type=llvm<"float (ptr)">] %measure_key, %ap, %2
+    %r:llvm<float> = g.fadd %x, %y
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<float>):
+}
+// ```output
+// ordinary_offset:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	subq	$48, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	leaq	8(%rdi), %rbx
+// 	vmovups	(%rbx), %ymm0
+// 	vmovups	%ymm0, (%rsp)
+// 	vzeroupper
+// 	callq	measure_key@PLT
+// 	vmovups	(%rbx), %ymm1
+// 	vmovups	%ymm1, (%rsp)
+// 	vmovups	%xmm0, 32(%rsp)
+// 	vzeroupper
+// 	callq	measure_key@PLT
+// 	vmovups	32(%rsp), %xmm1
+// 	vaddss	%xmm0, %xmm1, %xmm0
+// 	addq	$48, %rsp
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @truncated_stack {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [8]
+    %p:llvm<i64> = g.ptrtoint %a
+    %narrow:llvm<i32> = g.trunc %p
+    %base:llvm<i64> = g.zext %narrow
+    %r:llvm<i64> = g.add %base, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// truncated_stack:
+// 	.cfi_startproc
+// 	leaq	8(%rsp), %rax
+// 	movl	%eax, %eax
+// 	addq	$8, %rax
+// 	retq
+// 	.cfi_endproc
+// ```

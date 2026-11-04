@@ -467,7 +467,12 @@ from . import (
     _isel_tls,
     _isel_vectors,
 )
-from ._isel_address import AddressMatch, match_address, protected_addresses
+from ._isel_address import (
+    AddressMatch,
+    match_address,
+    protected_addresses,
+    selected_stack_address,
+)
 from .divrem import division_pairs
 from .isel_context import VarArgs, X86ISel
 from .memops import memory_lowering_policy
@@ -553,6 +558,33 @@ def _isel_address_op(
         offset = address.address.offset if address.address is not None else 0
         properties.address = _stack_address(slot, offset)
         llvm_base = None
+    elif (
+        llvm_base is not None
+        and llvm_index is None
+        and address.segment is None
+        and (
+            address.address is None
+            or (
+                address.address.relocation is RelocationType.ABSOLUTE
+                and address.address.symbol_or_stackaddress is None
+            )
+        )
+    ):
+        selected = (
+            llvm_base
+            if g.is_selected(llvm_base, ctx.function)
+            else ctx.value_map.get(llvm_base)
+        )
+        offset = address.address.offset if address.address is not None else 0
+        stack = (
+            selected_stack_address(selected, offset)
+            if isinstance(selected, Value)
+            else None
+        )
+        if stack is not None:
+            properties.address = stack
+            slot = stack.symbol_or_stackaddress
+            llvm_base = None
     if llvm_base is not None:
         constraint = RegisterClassOperand(register_class)
         operand = add_mi_operand(operation, constraint)
@@ -1443,8 +1475,14 @@ class _MemoryAccess:
             add_address_op(operation, spec, _stack_address(base, offset), None, None, 0)
             return
         if g.is_selected(base, self.ctx.function):
+            stack = selected_stack_address(base, offset)
             add_address_op(
-                operation, spec, ConstantAddress(offset=offset), base, None, 0
+                operation,
+                spec,
+                stack if stack is not None else ConstantAddress(offset=offset),
+                None if stack is not None else base,
+                None,
+                0,
             )
         else:
             _isel_address_op(

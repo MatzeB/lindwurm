@@ -4,12 +4,14 @@ Arithmetic LEAs and memory operands use the same matcher. Each accepted step
 opens one generic MIR expression while keeping a representable address; a step which
 would need another register or an unencodable displacement leaves that value
 to be computed separately. Matching is bounded and does not reassociate the
-MIR or transfer its overflow flags to different operations.
+MIR or transfer its overflow flags to different operations. Selected symbolic
+stack addresses are also recognized when generic users or ABI copies form
+their addresses, without introducing register dependencies.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from ir.ir import Block, BlockEdge, BlockEdgeOperand, Operation, OpOperand, Value
 from isel import generic_ops
@@ -21,9 +23,11 @@ from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import FLAG_DISJOINT
 from llvm_ir.types import IntegerType, PointerType
 from mir.mifunction import MIFunction
+from mir.mistack import StackObject
 from mir.symbol import SymbolName
 from x86 import generic_ops as xg
 
+from ..gen.instructions import I_LEA64r, LEA64rProperties
 from ..generic_ops import I_ThreadPointer, I_TLSOffset
 from ..operands import (
     SEGMENT_ADDRESS_SPACES,
@@ -41,6 +45,33 @@ class AddressMatch:
     index: Value | None
     scale: int  # log2 of the index multiplier
     segment: Segment | None = None
+
+
+def selected_stack_address(value: Value, offset: int = 0) -> ConstantAddress | None:
+    """A selected frame-object address plus an encodable displacement.
+
+    Incoming byval arguments and selected allocas already have stack-object
+    LEAs when their generic users are selected. Keep their symbolic frame
+    reference instead of introducing a register dependency. Frame layout
+    chooses RSP or the maintained frame pointer; arbitrary register-based
+    LEAs, truncated addresses and segments do not qualify.
+    """
+    operation = value.owner
+    if not isinstance(operation, Operation) or operation.name is not I_LEA64r:
+        return None
+    properties = operation.props(LEA64rProperties).src
+    address = properties.address
+    if (
+        properties.base >= 0
+        or properties.index >= 0
+        or properties.segment is not None
+        or address is None
+        or address.relocation is not RelocationType.STACK_ADDRESS
+        or not isinstance(address.symbol_or_stackaddress, StackObject)
+        or not -(1 << 31) <= address.offset + offset < 1 << 31
+    ):
+        return None
+    return replace(address, offset=address.offset + offset)
 
 
 def _must_materialize(
