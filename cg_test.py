@@ -70,6 +70,7 @@ from passes.run import (
     boundary_selected,
     pass_name,
 )
+from regalloc.analyses import liveness_notes, loops_notes, state_notes
 from regalloc.check import (
     ValueFlowSnapshot,
     check_value_flow,
@@ -92,13 +93,6 @@ from x86.frame import x86_layout_frame
 from x86.gen.features import X86Feature
 from x86.isel.abi_phases import plan_x86_abi
 from x86.isel.legalize import prune_constant_pool
-from regalloc.analyses import (
-    flow_notes,
-    liveness_notes,
-    loops_notes,
-    pressure_notes,
-    state_notes,
-)
 from x86.lsda import ModuleExceptions, exception_table_notes
 from x86.parse import parse_mir
 from x86.passes import (
@@ -114,6 +108,7 @@ from x86.passes import (
 from x86.policy import function_policy, x86_policy
 from x86.print import print_context
 from x86.regalloc import VALUE_FLOW_HOOKS, x86_allocate_registers
+from x86.regalloc_analyses import x86_flow_notes, x86_pressure_notes
 from x86.register_pressure import x86_register_pressure
 from x86.target_info import effective_target, resolve_module_target, resolve_target
 from x86.unwind import cfi_notes
@@ -710,9 +705,9 @@ ANALYSES: dict[str, Analysis] = {
     "x86.unwind.cfi_rows": cfi_notes,
     "x86.lsda.exception_table": exception_table_notes,
     "regalloc.liveness": liveness_notes,
-    "regalloc.pressure": pressure_notes,
+    "regalloc.pressure": x86_pressure_notes,
     "regalloc.loops": loops_notes,
-    "regalloc.flow": flow_notes,
+    "regalloc.flow": x86_flow_notes,
     "regalloc.state": state_notes,
 }
 
