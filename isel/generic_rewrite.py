@@ -1884,9 +1884,8 @@ def _rewrite_widen_signed_byte_compose(
     return True
 
 
-# combinespec: no family yet; target_preferred.md names "Widening a signed
-# byte composition" among its related target policies. Backend,
-# target-dependent: it wants an extending byte load to the final width and
+# combinespec: combine.sext.byte-composition. Backend, target-dependent: it
+# wants an extending byte load to the final width and
 # operations at that width as cheap as at i32, so a target opts in by listing
 # this rule; GENERIC_RULES is the default set.
 R_WIDEN_SIGNED_BYTE_COMPOSE = RewriteRule(
