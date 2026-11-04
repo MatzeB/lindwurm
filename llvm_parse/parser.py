@@ -4193,11 +4193,17 @@ class Parser:
                 break
         return node
 
-    def _parse_metadata(self, patch: Callable[[MDNode], None]) -> Metadata | None:
-        """Anything that can be a metadata operand; `null` gives None."""
+    def _parse_metadata(
+        self, patch: Callable[[MDNode], None], *, definition: bool = False
+    ) -> Metadata | None:
+        """Anything that can be a metadata operand; `null` gives None. Only
+        the node of a `definition` may be `distinct`, as in LLVM."""
         if self._maybe_eat(id_null) is not None:
             return None
         distinct = self._maybe_eat(id_distinct) is not None
+        if distinct and not definition:
+            self._error("Expected metadata operand, got 'distinct'")
+            return None
         node: MDNode
         if (name := self._maybe_eat_cls(MetadataName)) is not None:
             node = self._parse_specialized_metadata(name.value)
@@ -4234,7 +4240,7 @@ class Parser:
             # `!1 = !0` is not a thing, so nothing can end up here.
             raise AssertionError(node)
 
-        metadata = self._parse_metadata(patch)
+        metadata = self._parse_metadata(patch, definition=True)
         if number_token is None:
             return
         number = number_token.value

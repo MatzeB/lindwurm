@@ -178,3 +178,23 @@ def test_global_without_name(source: str, capsys: pytest.CaptureFixture[str]) ->
     """LLVM's grammar has a global with nothing in front; its parser does not."""
     word = source.split()[0]
     assert _errors(source, capsys) == [f"line 1: Expected global, got '{word}'"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "!named = !{!0}\n!0 = !{i32 1, distinct !{}}",
+        "@g = global i32 0, !foo distinct !{}",
+        "declare void @f(metadata)\n"
+        "define void @g() {\n"
+        "  call void @f(metadata distinct !{})\n"
+        "  ret void\n"
+        "}",
+    ],
+)
+def test_distinct_operand(source: str, capsys: pytest.CaptureFixture[str]) -> None:
+    """Only a metadata definition, `!0 = distinct !{}`, may be distinct."""
+    line = source.count("\n", 0, source.index("distinct")) + 1
+    assert _errors(source, capsys)[0] == (
+        f"line {line}: Expected metadata operand, got 'distinct'"
+    )
