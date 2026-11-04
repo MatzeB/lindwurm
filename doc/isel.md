@@ -865,9 +865,11 @@ lifetimes across the comparison and branch. The list traversal in
 update its sum, and then advance the pointer in place. Dependencies between
 parallel prefix loads remain intact.
 
-The branch condition is frozen unless it is already a freeze. A poison select
-result may be unobserved; branching directly on poison would introduce immediate
-undefined behavior. Constant conditions, vector selects, identical arms, unused
+The branch condition is frozen unless it is already a freeze, as LLVM IR
+would require: there a poison select result may go unused, but a branch on
+poison is undefined. Generic MIR does not need the freeze, since its branch
+on poison takes one of the two successors ("Poison in generic MIR"), and
+selection drops it. Constant conditions, vector selects, identical arms, unused
 selects and `!unpredictable` selects do not form diamonds. Branch weights and
 debug metadata are retained as provenance without editing the LLVM graph.
 
@@ -932,22 +934,18 @@ and accept `I_And`/`I_Or` of `i1` as well as their logical forms,
     combined, as do two comparisons of the same values, `x == null & y ==
     null` and `x != null | y != null`, which fold into one comparison
     (ShouldEmitAsBranches()).
-- **Freezes:** each new branch tests its part frozen, unless the part is
-  known to be defined (`g.known_defined()`: a constant, a freeze, a
-  `noundef` argument or call result). A branch on undef or poison is
-  undefined, and the combined condition can be defined where a part is
-  not: `and undef, false` is false, as is the logical
-  `select undef, false, false`, but a branch on the undef part alone is
-  undefined. combinespec's split-logical-condition family requires the
-  freezes for this reason. Machine code would not mind, since the branch
-  tests whatever bits the register holds, and no pass after the split folds
-  a branch on undef. But generic MIR keeps LLVM's semantics up to selection
-  ("Poison in generic MIR"), and the freezes cost nothing: selection drops
-  them and branches on a comparison's flags through a single-use freeze.
-  LLVM's FindMergedConditions() splits in SelectionDAG, below LLVM IR, and
-  freezes nothing. The select chain needs no freeze: with an undef or
-  poison part it chooses between arms the combined condition could choose
-  as well, or is poison where the source select was too.
+- **No freezes:** the new branches test the parts as they are. In LLVM IR
+  that would be wrong, because there a branch on undef is undefined
+  behavior and the combined condition can be defined where a part is
+  not: `and undef, false` is false, as is `select undef, false, false`.
+  combinespec's split-logical-condition family therefore freezes each new
+  branch condition. In generic MIR a branch on undef or poison takes one
+  of its successors ("Poison in generic MIR"), so a branch on the undef
+  part goes on to the second or leaves early, and both reach the
+  successor the source took. The select chain needs no freeze in either
+  IR: with an undef or poison part it chooses between arms the combined
+  condition could choose as well, or is poison where the source select
+  was too.
 - A kept `select i1 a, b, false` is selected as `and` of the two booleans,
   `select i1 a, true, b` as `or`: they differ only in poison, which machine
   code does not have.
@@ -2095,8 +2093,25 @@ Generic MIR keeps LLVM's undef and poison from transfer until x86
 selection. An `add nsw` that overflows, a shift by the width or more, or a
 `gep inbounds` out of its object is poison, and poison passes through
 arithmetic, comparisons and bitwise logic. A `select` passes it on only
-from its condition and the arm it chooses, a branch on it is undefined
-behavior, and `freeze` makes it one fixed, arbitrary value. Instruction
+from its condition and the arm it chooses, and `freeze` makes it one
+fixed, arbitrary value.
+
+Unlike LLVM IR, a conditional branch or a switch on undef or poison is not
+undefined behavior: it takes one of its successors, and which one is up to
+the target. Transfer from LLVM IR is a refinement, as it only defines what
+was undefined. So a rule may branch on a value that the original only
+combined, as the split of a branch on an and/or does (Branches and selects
+on an and/or), and no pass may treat such a branch as unreachable or let
+it go anywhere but to a successor. A pass may still use the edge a branch
+took for the branched value itself: replacing `%c` by true below the true
+edge of `br %c` refines it. It may not conclude from the branch that the
+value is neither undef nor poison, as LLVM's programUndefinedIfPoison does:
+not to drop a freeze, nor to rely on an `nsw` that fed the condition, nor
+to replace `freeze %c` by true there. An indirect branch on an undef address
+remains undefined. On x86 a branch tests whatever bits the register holds.
+Each read of an `ARBITRARY` value may see different bits, though, so switch
+lowering freezes an undef or poison selector: the range check and the jump
+table index it guards must agree. Instruction
 simplification works with these rules (doc/generic_simplify.md), and so
 do rewrites: the GEP rule turns `inbounds` into `nsw` multiplications, a
 sign extension moves through an `add nsw` of a constant, and a `freeze` of
@@ -2112,11 +2127,8 @@ must freeze it, or know that it is defined:
 
 - Two comparisons merged into one (generic rewrite): `select a, true, b`
   becomes an `or` that reads `b` always, so its value is frozen.
-- A select becoming a diamond freezes the condition (Select diamonds): a
-  poison select result may go unused, but a branch on poison is undefined.
-- A branch on an and/or split into one branch per part freezes each part
-  (Branches and selects on an and/or): `and undef, false` is defined, but a
-  branch on its undef part is not.
+- A select becoming a diamond freezes the condition (Select diamonds), as
+  LLVM IR would require; generic MIR would not.
 - An expansion that uses an operand twice, as `llvm.abs` does, freezes it
   so that both uses see the same value.
 

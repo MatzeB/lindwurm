@@ -1,10 +1,10 @@
 // RUN: --run-pass=x86.isel.branch_conditions.split_x86_conditions
 // branch_and_undef branches on `and` of a block argument that is undef on
-// one path and a comparison false there: the combined condition is false,
-// but a branch on the undef part alone would be undefined, so each new
-// branch tests its part frozen. Selection drops the freezes.
-// select_and_undef becomes a chain of selects without a freeze: an undef or
-// poison part only chooses between arms the combined condition could choose.
+// one path and a comparison false there. The split branches test the parts
+// unfrozen: a branch on undef takes one of its successors in generic MIR,
+// and both lead to the successor the source took. select_and_undef becomes
+// a chain of selects: an undef or poison part only chooses between arms the
+// combined condition could choose.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -56,23 +56,21 @@ func @branch_and_undef {
 //     > ^join %6, %3
 //   ^join(%7:state, %c1:llvm<i1>):
 //     %v:llvm<i32>, %8:state = g.load %q, %7
-//     %9:llvm<i1> = g.freeze %c1
-//     g.br [probabilities=(0x60000000, 0x20000000)] %9
+//     g.br [probabilities=(0x60000000, 0x20000000)] %c1
 //     > ^join.cond.split %8
 //     > ^f %8
-//   ^join.cond.split(%10:state):
+//   ^join.cond.split(%9:state):
 //     %c2:llvm<i1> = g.icmp [pred=$g.eq] %v, %5
-//     %11:llvm<i1> = g.freeze %c2
-//     g.br [probabilities=(0x55555555, 0x2aaaaaab)] %11
-//     > ^t %10
-//     > ^f %10
-//   ^t(%12:state):
+//     g.br [probabilities=(0x55555555, 0x2aaaaaab)] %c2
+//     > ^t %9
+//     > ^f %9
+//   ^t(%10:state):
 //     g.return
-//     > ^exit %12, %2
-//   ^f(%13:state):
+//     > ^exit %10, %2
+//   ^f(%11:state):
 //     g.return
-//     > ^exit %13, %1
-//   ^exit(%14:state, %15:llvm<i32>):
+//     > ^exit %11, %1
+//   ^exit(%12:state, %13:llvm<i32>):
 // }
 // ```
 func @select_and_undef {
