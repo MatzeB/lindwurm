@@ -1090,6 +1090,10 @@ def lower_x86_mir(function: MIFunction, policy: X86Policy) -> bool:
         cheap_factors=(3, 5, 9),
         free_load_extensions=True,
         fold_pointer_offsets=True,
+        # LLVM's x86 shouldFoldConstantShiftPairToMask(): unless shifts are
+        # as cheap as masks on the CPU, a shift pair becomes shift and mask.
+        shift_pair_masks=X86Feature.TuningFastScalarShiftMasks not in policy.features,
+        index_scale_shifts=(1, 2, 3),
         rewrites=x86_rewrites(policy),
         disambiguation=policy.disambiguation,
     )

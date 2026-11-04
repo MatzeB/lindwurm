@@ -90,6 +90,13 @@ class GenericRewriteContext(RewriteContext):
     # The proofs and work limits of the memory queries
     # (isel/memory_disambiguate.py).
     disambiguation: DisambiguationPolicy = DEFAULT_DISAMBIGUATION
+    # Whether `((x >> c) & m) << s` with c > s becomes `(x >> (c - s)) &
+    # (m << s)`, one instruction fewer where nothing else absorbs the left
+    # shift (LLVM's shouldFoldConstantShiftPairToMask()).
+    shift_pair_masks: bool = False
+    # Left shifts an address absorbs as its index scale (x86: 1, 2 and 3);
+    # such an index keeps its narrow mask and the scale.
+    index_scale_shifts: tuple[int, ...] = ()
     # The operations emit() made, whose results take the names of those
     # they replace.
     made: set[Operation] = field(default_factory=set)
@@ -553,12 +560,23 @@ def _low_mask_bits(value: Value, bits: int) -> int | None:
 
 
 def _fold_shifted_mask_scale(ctx: GenericRewriteContext, operation: Operation) -> bool:
-    """`((x >> c) & m) << s` with c <= s is `(x & (m << c)) << (s - c)`: the
-    right shift only made room for a left shift that puts the bits back. A
-    scaled index then needs no shift at all, which LLVM's x86 selection gets
-    from foldMaskedShiftToScaledMask. Multiplication by 2**s, as GEP expansion
-    scales an index, counts as the shift. The product is exactly the same
-    integer, so the flags stay."""
+    """`((x >> c) & m) << s`, with m a low mask, in one shift and a mask.
+
+    With c <= s it is `(x & (m << c)) << (s - c)`: the right shift only made
+    room for a left shift that puts the bits back. A scaled index then needs
+    no shift at all, which LLVM's x86 selection gets from
+    foldMaskedShiftToScaledMask. With c > s and the target's
+    `shift_pair_masks` it is `(x >> (c - s)) & (m << s)`, LLVM's visitSHL
+    folding the shift pair after pulling the mask out: an instruction
+    decoder's `((insn >> 14) & 0xff) * 16` becomes `shr $10; and $0xff0`.
+    That case stays away from an index the address scales anyway, whose
+    narrow mask is the cheaper one.
+
+    Multiplication by 2**s, as GEP expansion scales an index, counts as the
+    shift, and a zero extension of the masked field may lie in between: the
+    field is then rebuilt in its own width and extended. The product is
+    exactly the same integer, so a left shift keeps the flags.
+    """
     if operation.name not in (ops.I_Shl, ops.I_Mul):
         return False
     masked, amount = g.data_inputs(operation)
@@ -572,39 +590,108 @@ def _fold_shifted_mask_scale(ctx: GenericRewriteContext, operation: Operation) -
     else:
         factor &= (1 << bits) - 1
         scale = factor.bit_length() - 1 if factor & (factor - 1) == 0 else None
+    extension = _single_use_of(masked, ops.I_ZExt)
+    if extension is not None:
+        masked = extension.operands[0].value
     mask_operation = _single_use_of(masked, ops.I_And)
     if scale is None or mask_operation is None:
         return False
+    field_type = g.value_type(masked)
+    if not isinstance(field_type, IntegerType):
+        return False
+    field_bits = field_type.bits
     shifted, mask = g.data_inputs(mask_operation)
+    width = _low_mask_bits(mask, field_bits)
     mask_value = g.int_constant(mask)
     shift_operation = _single_use_of(shifted, ops.I_LShr)
     if mask_value is None or shift_operation is None:
         return False
     source, count = g.data_inputs(shift_operation)
     shift = g.int_constant(count)
-    if shift is None or not 0 < shift <= scale:
+    if shift is None or not 0 < shift < field_bits:
         return False
-    moved = (mask_value << shift) & ((1 << bits) - 1)
-    if bits > 1 and moved >= 1 << (bits - 1):
-        moved -= 1 << bits
-    value = ctx.emit(
-        operation,
-        ops.I_And,
-        (source, ctx.constant(operation, typ, moved)),
-        LLVMValueType(typ),
-    )
-    if scale > shift:
+    if shift <= scale:
+        mask_value <<= shift
+        value = ctx.emit(
+            operation,
+            ops.I_And,
+            (
+                source,
+                ctx.constant(operation, field_type, _signed(mask_value, field_bits)),
+            ),
+            LLVMValueType(field_type),
+        )
+        remaining = scale - shift
+    elif _folds_shift_pair(ctx, operation, scale, width, shift, field_bits):
+        assert width is not None
+        value = ctx.emit(
+            operation,
+            ops.I_LShr,
+            (source, ctx.constant(operation, field_type, shift - scale)),
+            LLVMValueType(field_type),
+        )
+        value = ctx.emit(
+            operation,
+            ops.I_And,
+            (value, ctx.constant(operation, field_type, ((1 << width) - 1) << scale)),
+            LLVMValueType(field_type),
+        )
+        remaining = 0
+    else:
+        return False
+    if extension is not None:
+        value = ctx.emit(
+            operation,
+            ops.I_ZExt,
+            (value,),
+            LLVMValueType(typ),
+            flags=extension.props(ops.CastProperties).flags,
+        )
+    if remaining:
         value = ctx.emit(
             operation,
             ops.I_Shl,
-            (value, ctx.constant(operation, typ, scale - shift)),
+            (value, ctx.constant(operation, typ, remaining)),
             LLVMValueType(typ),
             flags=operation.props(ops.BinOpProperties).flags,
         )
     ctx.replace(operation, value)
+    if extension is not None:
+        invalidate_operation(extension)
     invalidate_operation(mask_operation)
     invalidate_operation(shift_operation)
     return True
+
+
+def _signed(value: int, bits: int) -> int:
+    value &= (1 << bits) - 1
+    if bits > 1 and value >= 1 << (bits - 1):
+        value -= 1 << bits
+    return value
+
+
+def _folds_shift_pair(
+    ctx: GenericRewriteContext,
+    operation: Operation,
+    scale: int,
+    width: int | None,
+    shift: int,
+    field_bits: int,
+) -> bool:
+    """Whether `((x >> shift) & (2**width - 1)) << scale` with shift > scale
+    becomes a right shift and a mask: the target asks for it, the field is a
+    low mask that fits its width after scaling, below a 32-bit signed
+    immediate, and no address absorbs the scale anyway."""
+    if not ctx.shift_pair_masks or width is None or scale == 0:
+        return False
+    if shift + width >= field_bits or scale + width > min(field_bits, 31):
+        return False
+    return scale not in ctx.index_scale_shifts or not all(
+        isinstance(use, OpOperand)
+        and use.owner.name is ops.I_PtrAdd
+        and use.number == 1
+        for use in operation.results[0].uses
+    )
 
 
 R_FOLD_SHIFTED_MASK_SCALE = RewriteRule(
@@ -2283,6 +2370,8 @@ def rewrite_generic_mir(
     cheap_factors: tuple[int, ...] = (),
     free_load_extensions: bool = False,
     fold_pointer_offsets: bool = False,
+    shift_pair_masks: bool = False,
+    index_scale_shifts: tuple[int, ...] = (),
     rewrites: Rewrites[GenericRewriteContext] = GENERIC_REWRITES,
     disambiguation: DisambiguationPolicy = DEFAULT_DISAMBIGUATION,
 ) -> bool:
@@ -2305,6 +2394,9 @@ def rewrite_generic_mir(
     that can address memory with a base and an index register.
     `disambiguation` says which proofs and work limits the rules that ask
     memory queries use (isel/memory_disambiguate.py).
+    `shift_pair_masks` lets a field extraction scaled by less than its shift
+    become one shift and a mask, except where an address scales the index
+    by one of `index_scale_shifts` (R_FOLD_SHIFTED_MASK_SCALE).
 
     Nonzero target limits enable constant-store and byte-access combining
     after GEP expansion. Byte combining assumes profitable unaligned accesses.
@@ -2317,6 +2409,8 @@ def rewrite_generic_mir(
         cheap_factors,
         free_load_extensions,
         disambiguation,
+        shift_pair_masks,
+        index_scale_shifts,
     )
     changed = _merge_offset_arguments(ctx)
     changed |= _merge_congruent_arguments(ctx)

@@ -326,7 +326,8 @@ against memory when the load-folding state and use checks permit it.
 and assembly captures cover the boundaries.
 
 Two rules look at masked right shifts, which GEP expansion turns into scaled
-table indices (DES's S-box lookups `sp[(x >> c) & 63]`):
+table indices (DES's S-box lookups `sp[(x >> c) & 63]`, a bytecode
+interpreter's operand fields):
 
 - `((x >> c) & m) << s` with `c <= s` is `(x & (m << c)) << (s - c)`, and
   the same for a multiplication by `2**s`. The right shift only made room for
@@ -338,6 +339,22 @@ table indices (DES's S-box lookups `sp[(x >> c) & 63]`):
   it becomes in scalar legalization: strength reduction expands a vector
   loop's trip count `n & -8` as `zext(trunc i61 (n >> 3)) << 3`, and that is
   one `and` again.
+  With `c > s`, the target's `shift_pair_masks` makes it `(x >> (c - s)) &
+  (m << s)`: one shift and the mask already scaled, as LLVM's `visitSHL`
+  folds the shift pair once `visitShiftByConstant` has pulled the mask out
+  (x86's `shouldFoldConstantShiftPairToMask()`). An interpreter decoding an
+  operand into 16-byte slots, `((insn >> 14) & 0xff) * 16`, then needs
+  `shr $10; and $0xff0` where it had `shr; movzbl; shl`. A zero extension
+  of the field may lie between mask and scale; the field is rebuilt in its
+  own width and extended. The mask must be a low mask that fits its width
+  once scaled, below a 32-bit signed immediate. The right shift must have
+  no other use: otherwise it stays anyway, and the rewrite would trade the
+  narrow mask and the shift for a second shift and the mask. An index an
+  address scales by one of `index_scale_shifts` (x86: by 2, 4 or 8) keeps
+  its narrow mask, `movzbl` and the scale: that is as short, with the
+  smaller encoding. x86 sets `shift_pair_masks` unless the CPU tunes for
+  fast scalar shift masks, where LLVM folds only equal shifts, the first
+  case above.
 - `(x >> c) & (2**n - 1)` of an integer wider than the target's
   `free_narrow_bits`, with `c + n` equal to that width, is the narrow shift
   of the truncated `x`, zero-extended: it leaves just `n` bits, so the mask
