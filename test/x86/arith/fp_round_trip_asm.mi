@@ -1,0 +1,327 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// The emitted round trips of fp_round_trip.ll: SSE2's cvttps2dq/cvtdq2ps
+// and their double forms, VEX encoded with AVX, and AVX-512DQ's
+// vcvttps2qq/vcvtqq2ps and unsigned forms.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare float @sse2_f32_i32_f32(float)
+declare double @sse2_f64_i32_f64(double)
+declare double @sse2_f32_i32_f64(float)
+declare float @sse2_f64_i32_f32(double)
+declare float @sse2_nneg(float)
+declare float @sse2_shared(float, ptr)
+declare float @sse2_f32_i64_f32(float)
+declare float @sse2_f32_u32_f32(float)
+declare float @sse2_blocks(float, i1)
+declare float @dq_f32_i64_f32(float) #0
+declare double @dq_f64_i64_f64(double) #0
+declare double @dq_f32_i64_f64(float) #0
+declare float @dq_f64_i64_f32(double) #0
+declare float @dq_f32_u32_f32(float) #0
+declare double @dq_f64_u32_f64(double) #0
+declare float @dq_f32_i64_u64_f32(float) #0
+declare float @dq_f32_i32_f32(float) #0
+attributes #0 = { "target-features"="+avx2,+avx512f,+avx512dq,+avx512vl" }
+}
+g = import generic
+func @sse2_f32_i32_f32 {
+  ^entry(%0:state, %x:llvm<float>):
+    %i:llvm<i32> = g.fptosi %x
+    %r:llvm<float> = g.sitofp %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// sse2_f32_i32_f32:
+// 	.cfi_startproc
+// 	cvttps2dq	%xmm0, %xmm0
+// 	cvtdq2ps	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sse2_f64_i32_f64 {
+  ^entry(%0:state, %x:llvm<double>):
+    %i:llvm<i32> = g.fptosi %x
+    %r:llvm<double> = g.sitofp %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// sse2_f64_i32_f64:
+// 	.cfi_startproc
+// 	cvttpd2dq	%xmm0, %xmm0
+// 	cvtdq2pd	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sse2_f32_i32_f64 {
+  ^entry(%0:state, %x:llvm<float>):
+    %i:llvm<i32> = g.fptosi %x
+    %r:llvm<double> = g.sitofp %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// sse2_f32_i32_f64:
+// 	.cfi_startproc
+// 	cvttps2dq	%xmm0, %xmm0
+// 	cvtdq2pd	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sse2_f64_i32_f32 {
+  ^entry(%0:state, %x:llvm<double>):
+    %i:llvm<i32> = g.fptosi %x
+    %r:llvm<float> = g.sitofp %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// sse2_f64_i32_f32:
+// 	.cfi_startproc
+// 	cvttpd2dq	%xmm0, %xmm0
+// 	cvtdq2ps	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sse2_nneg {
+  ^entry(%0:state, %x:llvm<float>):
+    %i:llvm<i32> = g.fptosi %x
+    %r:llvm<float> = g.uitofp [flags=("nneg")] %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// sse2_nneg:
+// 	.cfi_startproc
+// 	cvttps2dq	%xmm0, %xmm0
+// 	cvtdq2ps	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sse2_shared {
+  ^entry(%0:state, %x:llvm<float>, %p:llvm<ptr>):
+    %i:llvm<i32> = g.fptosi %x
+    %1:state = g.store %i, %p, %0
+    %r:llvm<float> = g.sitofp %i
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<float>):
+}
+// ```output
+// sse2_shared:
+// 	.cfi_startproc
+// 	cvttss2si	%xmm0, %eax
+// 	movl	%eax, (%rdi)
+// 	cvttps2dq	%xmm0, %xmm0
+// 	cvtdq2ps	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sse2_f32_i64_f32 {
+  ^entry(%0:state, %x:llvm<float>):
+    %i:llvm<i64> = g.fptosi %x
+    %r:llvm<float> = g.sitofp %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// sse2_f32_i64_f32:
+// 	.cfi_startproc
+// 	cvttss2si	%xmm0, %rax
+// 	xorps	%xmm0, %xmm0
+// 	cvtsi2ss	%rax, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sse2_f32_u32_f32 {
+  ^entry(%0:state, %x:llvm<float>):
+    %i:llvm<i32> = g.fptoui %x
+    %r:llvm<float> = g.uitofp %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// sse2_f32_u32_f32:
+// 	.cfi_startproc
+// 	cvttss2si	%xmm0, %rax
+// 	movl	%eax, %eax
+// 	xorps	%xmm0, %xmm0
+// 	cvtsi2ss	%rax, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sse2_blocks {
+  ^entry(%0:state, %x:llvm<float>, %c:llvm<i1>):
+    %1:llvm<float> = g.fconst [0x0p+0]
+    %i:llvm<i32> = g.fptosi %x
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^convert %0
+    > ^zero %0
+  ^convert(%2:state):
+    %r:llvm<float> = g.sitofp %i
+    g.return
+    > ^exit %2, %r
+  ^zero(%3:state):
+    g.return
+    > ^exit %3, %1
+  ^exit(%4:state, %5:llvm<float>):
+}
+// ```output
+// sse2_blocks:
+// 	.cfi_startproc
+// 	testb	$1, %dil
+// 	jne	.LBB8_2
+// 	xorps	%xmm0, %xmm0
+// 	retq
+// .LBB8_2:
+// 	cvttss2si	%xmm0, %eax
+// 	xorps	%xmm0, %xmm0
+// 	cvtsi2ss	%eax, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @dq_f32_i64_f32 {
+  attributes "target-features"="+avx2,+avx512f,+avx512dq,+avx512vl"
+  ^entry(%0:state, %x:llvm<float>):
+    %i:llvm<i64> = g.fptosi %x
+    %r:llvm<float> = g.sitofp %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// dq_f32_i64_f32:
+// 	.cfi_startproc
+// 	vcvttps2qq	%xmm0, %xmm0
+// 	vcvtqq2ps	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @dq_f64_i64_f64 {
+  attributes "target-features"="+avx2,+avx512f,+avx512dq,+avx512vl"
+  ^entry(%0:state, %x:llvm<double>):
+    %i:llvm<i64> = g.fptosi %x
+    %r:llvm<double> = g.sitofp %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// dq_f64_i64_f64:
+// 	.cfi_startproc
+// 	vcvttpd2qq	%xmm0, %xmm0
+// 	vcvtqq2pd	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @dq_f32_i64_f64 {
+  attributes "target-features"="+avx2,+avx512f,+avx512dq,+avx512vl"
+  ^entry(%0:state, %x:llvm<float>):
+    %i:llvm<i64> = g.fptosi %x
+    %r:llvm<double> = g.sitofp %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// dq_f32_i64_f64:
+// 	.cfi_startproc
+// 	vcvttps2qq	%xmm0, %xmm0
+// 	vcvtqq2pd	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @dq_f64_i64_f32 {
+  attributes "target-features"="+avx2,+avx512f,+avx512dq,+avx512vl"
+  ^entry(%0:state, %x:llvm<double>):
+    %i:llvm<i64> = g.fptosi %x
+    %r:llvm<float> = g.sitofp %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// dq_f64_i64_f32:
+// 	.cfi_startproc
+// 	vcvttpd2qq	%xmm0, %xmm0
+// 	vcvtqq2ps	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @dq_f32_u32_f32 {
+  attributes "target-features"="+avx2,+avx512f,+avx512dq,+avx512vl"
+  ^entry(%0:state, %x:llvm<float>):
+    %i:llvm<i32> = g.fptoui %x
+    %r:llvm<float> = g.uitofp %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// dq_f32_u32_f32:
+// 	.cfi_startproc
+// 	vcvttps2udq	%xmm0, %xmm0
+// 	vcvtudq2ps	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @dq_f64_u32_f64 {
+  attributes "target-features"="+avx2,+avx512f,+avx512dq,+avx512vl"
+  ^entry(%0:state, %x:llvm<double>):
+    %i:llvm<i32> = g.fptoui %x
+    %r:llvm<double> = g.uitofp %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// dq_f64_u32_f64:
+// 	.cfi_startproc
+// 	vcvttpd2udq	%xmm0, %xmm0
+// 	vcvtudq2pd	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @dq_f32_i64_u64_f32 {
+  attributes "target-features"="+avx2,+avx512f,+avx512dq,+avx512vl"
+  ^entry(%0:state, %x:llvm<float>):
+    %i:llvm<i64> = g.fptosi %x
+    %r:llvm<float> = g.uitofp %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// dq_f32_i64_u64_f32:
+// 	.cfi_startproc
+// 	vcvttps2qq	%xmm0, %xmm0
+// 	vcvtuqq2ps	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @dq_f32_i32_f32 {
+  attributes "target-features"="+avx2,+avx512f,+avx512dq,+avx512vl"
+  ^entry(%0:state, %x:llvm<float>):
+    %i:llvm<i32> = g.fptosi %x
+    %r:llvm<float> = g.sitofp %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// dq_f32_i32_f32:
+// 	.cfi_startproc
+// 	vcvttps2dq	%xmm0, %xmm0
+// 	vcvtdq2ps	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```

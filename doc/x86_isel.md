@@ -70,6 +70,36 @@ conversion sequence.
 `test/x86/arith/fp_conversion_nneg.mi` covers both FP precisions,
 unrestricted unsigned inputs, zero-extension, and a masked source.
 
+## Round trips through an integer
+
+A scalar `sitofp`/`uitofp` of an `fptosi`/`fptoui` of a float or double
+truncates toward zero, as C's `(float)(long)x` does. Selected one by one,
+the value goes from its XMM register to a GPR and back
+(`cvttss2si`/`cvtsi2ss`), which costs latency for the crossing between the
+register files on top of both conversions. `_isel_fp_round_trip()` selects
+two packed conversions of the low lane instead and leaves the value in its
+register, as LLVM's `lowerFPToIntToFP()` does:
+
+- signed through i32: SSE2's `cvttps2dq`/`cvttpd2dq`, then
+  `cvtdq2ps`/`cvtdq2pd`;
+- through i64, or unsigned: AVX-512DQ with VL, `vcvttps2qq`,
+  `vcvttpd2uqq` and the like, then `vcvtqq2ps`, `vcvtuqq2pd` and the like.
+  A `uitofp nneg` counts as signed. Unsigned i64 is lowered before
+  selection (`I_FPToUI64`) and keeps that sequence.
+
+The packed forms write the whole register, so unlike `cvtsi2ss` they need
+no source for the upper lanes and have no false dependency. Those lanes
+convert whatever the register holds and are never read, which assumes
+masked floating-point exceptions, as every ordinary conversion here does.
+
+Both conversions have to be in one block: LLVM sees the pair only within
+one block's DAG. Like LLVM, the rule does not ask whether the integer has
+other readers, which keep their own scalar `cvttss2si`. In Misc/pi a float
+recurrence runs through such a round trip, and on Zen 4 the GPR crossing
+made the loop's critical path longer than llc's.
+`test/x86/arith/fp_round_trip.mi`, `fp_round_trip_asm.mi` and
+`cg.fp_round_trip.t` cover the cases, the last with a runtime oracle.
+
 ## Values and registers
 
 - **Every integer lives in a 64-bit register**, whatever its LLVM width, and

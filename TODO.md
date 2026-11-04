@@ -646,7 +646,8 @@ Left to do:
     a three-byte VEX prefix (the same entry).
 - A flag consumer (`SETCC`, `CMOV`) is pinned. It could move together with the
   compare that feeds it.
-- Loop constants that a call separates from their loop (Misc/pi, FLOPS-3).
+- Loop constants that a call separates from their loop (FLOPS-3; Misc/pi
+  now loads them once, after its `puts`).
   Placement puts them in the only block above the loop, the one with the
   introductory `puts`, which is right at the block level. The scheduler then
   puts them in front of the call: not Sethi-Ullman's doing, but the order of
@@ -842,6 +843,16 @@ which pi trailed llc. Neither the scheduler nor the allocator weighs that a
 block argument wants a register a temporary still holds; a preference for
 placing the carried value's definition after the temporary's last use, or
 for giving the temporary another register, would remove it.
+
+The copy is still there, but it costs an instruction rather than latency:
+Zen 4 eliminates the register move at rename, and llvm-mca prices the loop
+the same with and without it. pi's cycle gap on Zen 4 came from its float
+recurrence, `yran - ymod*(float)(long)(yran/ymod)`, going through a GPR
+for the truncation. llc keeps it in the XMM register with
+`vcvttps2qq`/`vcvtqq2ps`, and so does selection now (doc/x86_isel.md,
+"Round trips through an integer"). llvm-mca still finds about 2% between
+the two loops after that: llpc groups the loop's divisions, which leaves
+more of them waiting for the divider.
 
 ## Remaining macro-fusion work
 

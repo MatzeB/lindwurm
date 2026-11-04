@@ -345,6 +345,26 @@ def adjust(data: dict[str, Instance], flags: dict[str, list[str]]) -> None:
             for precision in ("PS", "PD")
         ]
     )
+    # The AVX-512 conversions between floating-point and 64-bit or unsigned
+    # integer lanes, which have no SSE or VEX form; selection turns scalar
+    # round trips through an integer into them.
+    evex_fp = [
+        f"VCVT{kind}Z128rr"
+        for kind in (
+            "TPS2QQ",
+            "TPD2QQ",
+            "TPS2UQQ",
+            "TPD2UQQ",
+            "TPS2UDQ",
+            "TPD2UDQ",
+            "QQ2PS",
+            "QQ2PD",
+            "UQQ2PS",
+            "UQQ2PD",
+            "UDQ2PS",
+            "UDQ2PD",
+        )
+    ]
     vex_fp = ["V" + name for name in scalar_fp + packed_fp if not name.startswith("V")]
     # The 256-bit VEX forms: a Y in front of the operand kinds.
     ymm_fp = [
@@ -353,7 +373,7 @@ def adjust(data: dict[str, Instance], flags: dict[str, list[str]]) -> None:
         for stem, form in [_split_form("V" + name.removeprefix("V"))]
         if f"{stem}Y{form}" in data
     ]
-    for name in scalar_fp + packed_fp + vex_fp + ymm_fp:
+    for name in scalar_fp + packed_fp + vex_fp + ymm_fp + evex_fp:
         instance = data[name]
         instance["Uses"] = [use for use in instance["Uses"] if use["def"] != "MXCSR"]
         if name.endswith(("rm", "mi")):

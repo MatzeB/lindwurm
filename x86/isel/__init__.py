@@ -4309,9 +4309,90 @@ def _isel_fp_to_u64(ctx: X86ISel, instruction: Operation) -> Value:
     return _cmov_value(block, 64, CCODE.ABOVE_EQUAL, flags, small, large)
 
 
+# The packed conversions of a scalar round trip through an integer, keyed by
+# floating-point bits, integer bits and whether the conversion is signed.
+# Only the signed i32 ones are SSE2; the others need AVX-512DQ with VL.
+_LANES_TO_INTEGER = {
+    (32, 32, True): x86_instructions.I_CVTTPS2DQrr,
+    (64, 32, True): x86_instructions.I_CVTTPD2DQrr,
+    (32, 64, True): x86_instructions.I_VCVTTPS2QQZ128rr,
+    (64, 64, True): x86_instructions.I_VCVTTPD2QQZ128rr,
+    (32, 32, False): x86_instructions.I_VCVTTPS2UDQZ128rr,
+    (64, 32, False): x86_instructions.I_VCVTTPD2UDQZ128rr,
+    (32, 64, False): x86_instructions.I_VCVTTPS2UQQZ128rr,
+    (64, 64, False): x86_instructions.I_VCVTTPD2UQQZ128rr,
+}
+_LANES_FROM_INTEGER = {
+    (32, 32, True): x86_instructions.I_CVTDQ2PSrr,
+    (64, 32, True): x86_instructions.I_CVTDQ2PDrr,
+    (32, 64, True): x86_instructions.I_VCVTQQ2PSZ128rr,
+    (64, 64, True): x86_instructions.I_VCVTQQ2PDZ128rr,
+    (32, 32, False): x86_instructions.I_VCVTUDQ2PSZ128rr,
+    (64, 32, False): x86_instructions.I_VCVTUDQ2PDZ128rr,
+    (32, 64, False): x86_instructions.I_VCVTUQQ2PSZ128rr,
+    (64, 64, False): x86_instructions.I_VCVTUQQ2PDZ128rr,
+}
+
+
+def _isel_fp_round_trip(ctx: X86ISel, instruction: Operation) -> Value | None:
+    """`sitofp`/`uitofp` of an `fptosi`/`fptoui` of a float or double in
+    the same block, as two packed conversions of the low lane, or None.
+
+    The value stays in its XMM register instead of going to a GPR and back,
+    which costs latency: on Zen 4 a `cvttss2si`/`cvtsi2ss` pair takes several
+    cycles more than `vcvttps2qq`/`vcvtqq2ps`, and the packed forms write the
+    whole register, so they have no false dependency either. The other lanes
+    convert whatever the register holds, unread; this assumes masked
+    floating-point exceptions, like every ordinary conversion. LLVM's
+    `lowerFPToIntToFP()` does the same, also without asking whether the
+    integer has other readers, which keep their own scalar conversion."""
+    integer = instruction.operands[0].value
+    if not (
+        g.matches(integer, generic_ops.I_FPToSI)
+        or g.matches(integer, generic_ops.I_FPToUI)
+    ):
+        return None
+    to_integer = g.operation(integer)
+    block = isel_parent(ctx, instruction)
+    if isel_parent(ctx, to_integer) is not block:
+        return None
+    source = to_integer.operands[0].value
+    source_type = g.value_type(source)
+    dest_type = g.value_type(instruction.results[0])
+    integer_type = g.value_type(integer)
+    if (
+        source_type not in (typ_float, typ_double)
+        or dest_type not in (typ_float, typ_double)
+        or not isinstance(integer_type, LLVMIntegerType)
+        or integer_type.bits not in (32, 64)
+    ):
+        return None
+    signed_to = to_integer.name is generic_ops.I_FPToSI
+    signed_from = instruction.name is generic_ops.I_SIToFP or bool(
+        instruction.props(generic_ops.CastProperties).flags & FLAG_NNEG
+    )
+    features = ctx.policy.features
+    if not (
+        X86Feature.FeatureAVX512 in features
+        and X86Feature.FeatureDQI in features
+        and X86Feature.FeatureVLX in features
+    ) and (integer_type.bits != 32 or not signed_to or not signed_from):
+        return None
+    bits = integer_type.bits
+    to_op = _LANES_TO_INTEGER[_float_bits(source_type), bits, signed_to]
+    from_op = _LANES_FROM_INTEGER[_float_bits(dest_type), bits, signed_from]
+    lanes = _register_move(ctx, block, to_op, source)
+    return _register_move(ctx, block, from_op, lanes)
+
+
 def _isel_fp_conversion(ctx: X86ISel, instruction: Operation) -> Value:
     if (result := _isel_specialized_value(ctx, instruction)) is not None:
         assert isinstance(result, Value)
+        return result
+    if (
+        instruction.name in (generic_ops.I_SIToFP, generic_ops.I_UIToFP)
+        and (result := _isel_fp_round_trip(ctx, instruction)) is not None
+    ):
         return result
     source = instruction.operands[0].value
     source_type, dest_type = (

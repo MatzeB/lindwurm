@@ -1,0 +1,373 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// A scalar conversion from floating point to an integer and back, in one
+// block, becomes two packed conversions of the low lane, as LLVM's
+// lowerFPToIntToFP does: signed i32 with SSE2, i64 and unsigned with
+// AVX-512DQ and VL. Others, and an integer's other readers, convert
+// through a GPR. fp_round_trip.ll is the input.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare float @sse2_f32_i32_f32(float)
+declare double @sse2_f64_i32_f64(double)
+declare double @sse2_f32_i32_f64(float)
+declare float @sse2_f64_i32_f32(double)
+declare float @sse2_nneg(float)
+declare float @sse2_shared(float, ptr)
+declare float @sse2_f32_i64_f32(float)
+declare float @sse2_f32_u32_f32(float)
+declare float @sse2_blocks(float, i1)
+declare float @dq_f32_i64_f32(float) #0
+declare double @dq_f64_i64_f64(double) #0
+declare double @dq_f32_i64_f64(float) #0
+declare float @dq_f64_i64_f32(double) #0
+declare float @dq_f32_u32_f32(float) #0
+declare double @dq_f64_u32_f64(double) #0
+declare float @dq_f32_i64_u64_f32(float) #0
+declare float @dq_f32_i32_f32(float) #0
+attributes #0 = { "target-features"="+avx2,+avx512f,+avx512dq,+avx512vl" }
+}
+g = import generic
+x = import x86
+func @sse2_f32_i32_f32 {
+  ^entry(%0:state, %x:llvm<float>[x.xmm0]):
+    %i:i32 = g.fptosi %x
+    %r:llvm<float> = g.sitofp %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>[x.xmm0]):
+}
+// ```output
+// func @sse2_f32_i32_f32 {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.vr128 = x.CVTTPS2DQrr %1:x.vr128
+//     %10:x.vr128 = x.CVTDQ2PSrr %9:x.vr128
+//     x.RET64
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.xmm0, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+func @sse2_f64_i32_f64 {
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %i:i32 = g.fptosi %x
+    %r:llvm<double> = g.sitofp %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>[x.xmm0]):
+}
+// ```output
+// func @sse2_f64_i32_f64 {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.vr128 = x.CVTTPD2DQrr %1:x.vr128
+//     %10:x.vr128 = x.CVTDQ2PDrr %9:x.vr128
+//     x.RET64
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.xmm0, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+func @sse2_f32_i32_f64 {
+  ^entry(%0:state, %x:llvm<float>[x.xmm0]):
+    %i:i32 = g.fptosi %x
+    %r:llvm<double> = g.sitofp %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>[x.xmm0]):
+}
+// ```output
+// func @sse2_f32_i32_f64 {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.vr128 = x.CVTTPS2DQrr %1:x.vr128
+//     %10:x.vr128 = x.CVTDQ2PDrr %9:x.vr128
+//     x.RET64
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.xmm0, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+func @sse2_f64_i32_f32 {
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %i:i32 = g.fptosi %x
+    %r:llvm<float> = g.sitofp %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>[x.xmm0]):
+}
+// ```output
+// func @sse2_f64_i32_f32 {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.vr128 = x.CVTTPD2DQrr %1:x.vr128
+//     %10:x.vr128 = x.CVTDQ2PSrr %9:x.vr128
+//     x.RET64
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.xmm0, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+func @sse2_nneg {
+  ^entry(%0:state, %x:llvm<float>[x.xmm0]):
+    %i:i32 = g.fptosi %x
+    %r:llvm<float> = g.uitofp [flags=("nneg")] %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>[x.xmm0]):
+}
+// ```output
+// func @sse2_nneg {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.vr128 = x.CVTTPS2DQrr %1:x.vr128
+//     %10:x.vr128 = x.CVTDQ2PSrr %9:x.vr128
+//     x.RET64
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.xmm0, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+func @sse2_shared {
+  ^entry(%0:state, %x:llvm<float>[x.xmm0], %p:i64<ptr>[x.rdi]):
+    %i:i32 = g.fptosi %x
+    %1:state = g.store %i, %p, %0
+    %r:llvm<float> = g.sitofp %i
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<float>[x.xmm0]):
+}
+// ```output
+// func @sse2_shared {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rdi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.vr128 = x.CVTTPS2DQrr %1:x.vr128
+//     %11:x.vr128 = x.CVTDQ2PSrr %10:x.vr128
+//     %12:state = x.MOV32mr [(#2)] %0:state, %13:x.gr64<sub_32bit>, %2:x.gr64
+//     %13:x.gr64<sub_32bit> = x.CVTTSS2SIrr %1:x.vr128
+//     x.RET64
+//     > ^exit %12, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%14:state, %15:x.xmm0, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+// }
+// ```
+func @sse2_f32_i64_f32 {
+  ^entry(%0:state, %x:llvm<float>[x.xmm0]):
+    %i:i64 = g.fptosi %x
+    %r:llvm<float> = g.sitofp %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>[x.xmm0]):
+}
+// ```output
+// func @sse2_f32_i64_f32 {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.vr128 = x.CVTSI642SSrr %10:x.gr64
+//     %10:x.gr64 = x.CVTTSS2SI64rr %1:x.vr128
+//     x.RET64
+//     > ^exit %0, %9, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.xmm0, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+func @sse2_f32_u32_f32 {
+  ^entry(%0:state, %x:llvm<float>[x.xmm0]):
+    %i:i32 = g.fptoui %x
+    %r:llvm<float> = g.uitofp %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>[x.xmm0]):
+}
+// ```output
+// func @sse2_f32_u32_f32 {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.gr64 = x.CVTTSS2SI64rr %1:x.vr128
+//     %10:x.gr64<sub_32bit> = x.MOV32rr %9:x.gr64<sub_32bit>
+//     %11:x.vr128 = x.CVTSI642SSrr %10:x.gr64
+//     x.RET64
+//     > ^exit %0, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.xmm0, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @sse2_blocks {
+  ^entry(%0:state, %x:llvm<float>[x.xmm0], %c:i32<i1>[x.rdi]):
+    %1:llvm<float> = g.fconst [0x0p+0]
+    %i:i32 = g.fptosi %x
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^convert %0
+    > ^zero %0
+  ^convert(%2:state):
+    %r:llvm<float> = g.sitofp %i
+    g.return
+    > ^exit %2, %r
+  ^zero(%3:state):
+    g.return
+    > ^exit %3, %1
+  ^exit(%4:state, %5:llvm<float>[x.xmm0]):
+}
+// ```output
+// func @sse2_blocks {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rdi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.eflags = x.TEST8ri [1] %2:x.gr64<sub_8bit>
+//     %11:x.vr128 = x.V_SET0
+//     %12:x.gr64<sub_32bit> = x.CVTTSS2SIrr %1:x.vr128
+//     x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %10:x.eflags
+//     > ^convert %0
+//     > ^zero %0
+//   ^convert(%13:state):
+//     %14:x.vr128 = x.CVTSI2SSrr %12:x.gr64<sub_32bit>
+//     x.RET64
+//     > ^exit %13, %14, %3, %4, %5, %6, %7, %8, %9
+//   ^zero(%15:state):
+//     x.RET64
+//     > ^exit %15, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%16:state, %17:x.xmm0, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+// }
+// ```
+func @dq_f32_i64_f32 {
+  attributes "target-features"="+avx2,+avx512f,+avx512dq,+avx512vl"
+  ^entry(%0:state, %x:llvm<float>[x.xmm0]):
+    %i:i64 = g.fptosi %x
+    %r:llvm<float> = g.sitofp %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>[x.xmm0]):
+}
+// ```output
+// func @dq_f32_i64_f32 {
+//   attributes "target-features"="+avx2,+avx512f,+avx512dq,+avx512vl"
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.vr128x = x.VCVTTPS2QQZ128rr %1:x.vr128x
+//     %10:x.vr128x = x.VCVTQQ2PSZ128rr %9:x.vr128x
+//     x.RET64
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.xmm0, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+func @dq_f64_i64_f64 {
+  attributes "target-features"="+avx2,+avx512f,+avx512dq,+avx512vl"
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %i:i64 = g.fptosi %x
+    %r:llvm<double> = g.sitofp %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>[x.xmm0]):
+}
+// ```output
+// func @dq_f64_i64_f64 {
+//   attributes "target-features"="+avx2,+avx512f,+avx512dq,+avx512vl"
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.vr128x = x.VCVTTPD2QQZ128rr %1:x.vr128x
+//     %10:x.vr128x = x.VCVTQQ2PDZ128rr %9:x.vr128x
+//     x.RET64
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.xmm0, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+func @dq_f32_i64_f64 {
+  attributes "target-features"="+avx2,+avx512f,+avx512dq,+avx512vl"
+  ^entry(%0:state, %x:llvm<float>[x.xmm0]):
+    %i:i64 = g.fptosi %x
+    %r:llvm<double> = g.sitofp %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>[x.xmm0]):
+}
+// ```output
+// func @dq_f32_i64_f64 {
+//   attributes "target-features"="+avx2,+avx512f,+avx512dq,+avx512vl"
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.vr128x = x.VCVTTPS2QQZ128rr %1:x.vr128x
+//     %10:x.vr128x = x.VCVTQQ2PDZ128rr %9:x.vr128x
+//     x.RET64
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.xmm0, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+func @dq_f64_i64_f32 {
+  attributes "target-features"="+avx2,+avx512f,+avx512dq,+avx512vl"
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %i:i64 = g.fptosi %x
+    %r:llvm<float> = g.sitofp %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>[x.xmm0]):
+}
+// ```output
+// func @dq_f64_i64_f32 {
+//   attributes "target-features"="+avx2,+avx512f,+avx512dq,+avx512vl"
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.vr128x = x.VCVTTPD2QQZ128rr %1:x.vr128x
+//     %10:x.vr128x = x.VCVTQQ2PSZ128rr %9:x.vr128x
+//     x.RET64
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.xmm0, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+func @dq_f32_u32_f32 {
+  attributes "target-features"="+avx2,+avx512f,+avx512dq,+avx512vl"
+  ^entry(%0:state, %x:llvm<float>[x.xmm0]):
+    %i:i32 = g.fptoui %x
+    %r:llvm<float> = g.uitofp %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>[x.xmm0]):
+}
+// ```output
+// func @dq_f32_u32_f32 {
+//   attributes "target-features"="+avx2,+avx512f,+avx512dq,+avx512vl"
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.vr128x = x.VCVTTPS2UDQZ128rr %1:x.vr128x
+//     %10:x.vr128x = x.VCVTUDQ2PSZ128rr %9:x.vr128x
+//     x.RET64
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.xmm0, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+func @dq_f64_u32_f64 {
+  attributes "target-features"="+avx2,+avx512f,+avx512dq,+avx512vl"
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %i:i32 = g.fptoui %x
+    %r:llvm<double> = g.uitofp %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>[x.xmm0]):
+}
+// ```output
+// func @dq_f64_u32_f64 {
+//   attributes "target-features"="+avx2,+avx512f,+avx512dq,+avx512vl"
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.vr128x = x.VCVTTPD2UDQZ128rr %1:x.vr128x
+//     %10:x.vr128x = x.VCVTUDQ2PDZ128rr %9:x.vr128x
+//     x.RET64
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.xmm0, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+func @dq_f32_i64_u64_f32 {
+  attributes "target-features"="+avx2,+avx512f,+avx512dq,+avx512vl"
+  ^entry(%0:state, %x:llvm<float>[x.xmm0]):
+    %i:i64 = g.fptosi %x
+    %r:llvm<float> = g.uitofp %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>[x.xmm0]):
+}
+// ```output
+// func @dq_f32_i64_u64_f32 {
+//   attributes "target-features"="+avx2,+avx512f,+avx512dq,+avx512vl"
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.vr128x = x.VCVTTPS2QQZ128rr %1:x.vr128x
+//     %10:x.vr128x = x.VCVTUQQ2PSZ128rr %9:x.vr128x
+//     x.RET64
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.xmm0, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+func @dq_f32_i32_f32 {
+  attributes "target-features"="+avx2,+avx512f,+avx512dq,+avx512vl"
+  ^entry(%0:state, %x:llvm<float>[x.xmm0]):
+    %i:i32 = g.fptosi %x
+    %r:llvm<float> = g.sitofp %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>[x.xmm0]):
+}
+// ```output
+// func @dq_f32_i32_f32 {
+//   attributes "target-features"="+avx2,+avx512f,+avx512dq,+avx512vl"
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.vr128 = x.VCVTTPS2DQrr %1:x.vr128
+//     %10:x.vr128 = x.VCVTDQ2PSrr %9:x.vr128
+//     x.RET64
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.xmm0, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
