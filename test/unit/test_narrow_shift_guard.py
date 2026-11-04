@@ -10,8 +10,8 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_rewrite import (
     R_FOLD_MASKED_EXTENSION,
-    R_FOLD_SHIFTED_MASK_SCALE,
-    R_NARROW_MASKED_SHIFT,
+    R_SHIFT_FREE_WIDTH_MASK,
+    R_SHIFT_SCALED_FIELD_MASK,
     rewrite_generic_mir,
 )
 from isel.generic_simplify import simplify_context, simplify_generic_mir
@@ -59,7 +59,7 @@ def test_rejects_zero_mask_and_out_of_range_narrow_counts(
     assert not rewrite_generic_mir(
         function,
         free_narrow_bits=narrow,
-        rewrites=rewrites_of(R_NARROW_MASKED_SHIFT),
+        rewrites=rewrites_of(R_SHIFT_FREE_WIDTH_MASK),
     )
     assert not any(op.name is ops.I_Trunc for block in function for op in block)
     _verify(function)
@@ -73,7 +73,7 @@ def test_last_valid_count_still_narrows(narrow: int, shift: int) -> None:
     assert rewrite_generic_mir(
         function,
         free_narrow_bits=narrow,
-        rewrites=rewrites_of(R_NARROW_MASKED_SHIFT),
+        rewrites=rewrites_of(R_SHIFT_FREE_WIDTH_MASK),
     )
     shifted = next(op for block in function for op in block if op.name is ops.I_LShr)
     assert g.integer_bits(shifted.operands[0].value) == narrow
@@ -105,7 +105,7 @@ def test_zero_mask_is_not_a_shift_pair_field() -> None:
     assert not rewrite_generic_mir(
         function,
         shift_pair_masks=True,
-        rewrites=rewrites_of(R_FOLD_SHIFTED_MASK_SCALE),
+        rewrites=rewrites_of(R_SHIFT_SCALED_FIELD_MASK),
     )
     _verify(function)
 

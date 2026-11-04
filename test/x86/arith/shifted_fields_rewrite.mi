@@ -1,5 +1,5 @@
 // RUN: --run-pass=x86.isel.lower_generic.lower_x86_mir
-// Decoded fields scaled as offsets (R_FOLD_SHIFTED_MASK_SCALE): a scale smaller
+// Decoded fields scaled as offsets (R_SHIFT_SCALED_FIELD_MASK): a scale smaller
 // than the shift becomes `(x >> (c - s)) & (m << s)` in the field's width; scaled
 // indexes, fields without a shift or mask and shared values stay.
 target triple = "x86_64-unknown-linux-gnu"

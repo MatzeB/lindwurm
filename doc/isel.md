@@ -1454,7 +1454,7 @@ were once all tried in, so the first match among rules sharing a key is the
 same; `GENERIC_REWRITES` is their registry and the default. A target builds
 its own with `rewrites_of()`: x86's `x86_rewrites(policy)`
 (x86/isel/lower_generic.py) puts its lowering rules first and adds
-`R_FOLD_CONSTANT_SELECT`, after `R_MERGE_COMPARISONS`, the other generic
+`R_FOLD_CONSTANT_SELECT`, after `R_ICMP_MERGE_BIT_TESTS`, the other generic
 rule of `I_Select`. A rule a target may
 leave out needs no flag in the context; numbers the rules compute with,
 such as `free_narrow_bits` and `cheap_factors`, and target facts such as

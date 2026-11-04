@@ -694,7 +694,8 @@ def _folds_shift_pair(
     )
 
 
-R_FOLD_SHIFTED_MASK_SCALE = RewriteRule(
+# combinespec: combine.shift.scaled-field-mask; also handles c <= scale.
+R_SHIFT_SCALED_FIELD_MASK = RewriteRule(
     _fold_shifted_mask_scale, operations=(ops.I_Shl, ops.I_Mul)
 )
 
@@ -738,7 +739,8 @@ def _narrow_masked_shift(ctx: GenericRewriteContext, operation: Operation) -> bo
     return True
 
 
-R_NARROW_MASKED_SHIFT = RewriteRule(_narrow_masked_shift, operations=(ops.I_And,))
+# combinespec: combine.shift.free-width-mask.
+R_SHIFT_FREE_WIDTH_MASK = RewriteRule(_narrow_masked_shift, operations=(ops.I_And,))
 
 
 def _split_multiply(ctx: GenericRewriteContext, operation: Operation) -> bool:
@@ -786,7 +788,8 @@ def _split_multiply(ctx: GenericRewriteContext, operation: Operation) -> bool:
     return True
 
 
-R_SPLIT_MULTIPLY = RewriteRule(_split_multiply, operations=(ops.I_Mul,))
+# combinespec: combine.mul.cheap-factor-split.
+R_MUL_CHEAP_FACTOR_SPLIT = RewriteRule(_split_multiply, operations=(ops.I_Mul,))
 
 
 def _combine_constant_adds(ctx: GenericRewriteContext, operation: Operation) -> bool:
@@ -1054,7 +1057,8 @@ def _merge_comparisons(ctx: GenericRewriteContext, operation: Operation) -> bool
     return True
 
 
-R_MERGE_COMPARISONS = RewriteRule(
+# combinespec: combine.icmp.merge-bit-tests (spec opt-in; unconditional here).
+R_ICMP_MERGE_BIT_TESTS = RewriteRule(
     _merge_comparisons, operations=(ops.I_And, ops.I_Or, ops.I_Select)
 )
 
@@ -2324,7 +2328,7 @@ R_DUPLICATE_OVER_INVARIANT_PHI = RewriteRule(
 
 # The rules every target can use, in the order rules sharing a key are
 # tried. R_FOLD_CONSTANT_SELECT is a target's choice: it follows them
-# (after R_MERGE_COMPARISONS, the other Select rule) where wanted.
+# (after R_ICMP_MERGE_BIT_TESTS, the other Select rule) where wanted.
 GENERIC_RULES: tuple[RewriteRule[GenericRewriteContext], ...] = (
     R_DOUBLE_FMUL,
     R_GEP,
@@ -2334,9 +2338,9 @@ GENERIC_RULES: tuple[RewriteRule[GenericRewriteContext], ...] = (
     R_FREEZE,
     R_FOLD_CONSTANT_CAST,
     R_MASK_ODD_TRUNCATION,
-    R_FOLD_SHIFTED_MASK_SCALE,
-    R_NARROW_MASKED_SHIFT,
-    R_MERGE_COMPARISONS,
+    R_SHIFT_SCALED_FIELD_MASK,
+    R_SHIFT_FREE_WIDTH_MASK,
+    R_ICMP_MERGE_BIT_TESTS,
     R_NARROW_DEMANDED_MULTIPLY,
     R_FOLD_NEGATION,
     R_SIGN_EXTEND_IN_REGISTER,
@@ -2349,7 +2353,7 @@ GENERIC_RULES: tuple[RewriteRule[GenericRewriteContext], ...] = (
     R_FOLD_EXTENSION_CHAIN,
     R_COMBINE_CONSTANT_ADDS,
     R_DISTRIBUTE_MULTIPLY,
-    R_SPLIT_MULTIPLY,
+    R_MUL_CHEAP_FACTOR_SPLIT,
     R_RELATIVE_LOAD,
     R_WIDEN_SIGNED_BYTE_COMPOSE,
     R_BSWAP,
@@ -2397,7 +2401,7 @@ def rewrite_generic_mir(
     memory queries use (isel/memory_disambiguate.py).
     `shift_pair_masks` lets a field extraction scaled by less than its shift
     become one shift and a mask, except where an address scales the index
-    by one of `index_scale_shifts` (R_FOLD_SHIFTED_MASK_SCALE).
+    by one of `index_scale_shifts` (R_SHIFT_SCALED_FIELD_MASK).
 
     Nonzero target limits enable constant-store and byte-access combining
     after GEP expansion. Byte combining assumes profitable unaligned accesses.

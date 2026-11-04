@@ -1,6 +1,6 @@
 ; Decoded instruction fields used as scaled offsets, `((insn >> c) & m) * s`:
 ; where nothing absorbs the scale, the field is shifted by c - log2(s) and
-; masked already scaled, `shr $10; and $0xff0` (R_FOLD_SHIFTED_MASK_SCALE in
+; masked already scaled, `shr $10; and $0xff0` (R_SHIFT_SCALED_FIELD_MASK in
 ; isel/generic_rewrite.py). An index an address scales by 2, 4 or 8 keeps
 ; its narrow mask, and fields without a shift, without a mask or with more
 ; users stay as they are.
