@@ -1794,7 +1794,8 @@ def _rewrite_widen_signed_byte_compose(
     ctx: GenericRewriteContext, operation: Operation
 ) -> bool:
     """`sext i32 (composed big-endian value) to i64` -> compose directly at
-    i64, dropping the i32 intermediate and its final extend.
+    i64, dropping the i32 intermediate and its final extend. A `zext nneg`
+    counts as `sext`; a plain `zext` does not.
 
     SQLite decodes N-byte (N<4) big-endian signed integers by sign-extending
     the most significant byte to i32 and zero-extending the rest, shifting
@@ -1816,7 +1817,12 @@ def _rewrite_widen_signed_byte_compose(
     own bit 7 *is* bit 31, a data bit, not something to replicate again) is
     not eligible and is correctly left alone.
     """
-    if operation.name not in (ops.I_SExt, ops.I_ZExt):
+    # A `zext nneg` is a sign extension of what is not poison; a plain `zext`
+    # of a negative composition would keep bits 32 to 63 clear.
+    if operation.name is not ops.I_SExt and not (
+        operation.name is ops.I_ZExt
+        and operation.props(ops.CastProperties).flags & FLAG_NNEG
+    ):
         return False
     (source,) = g.data_inputs(operation)
     dest_type = g.value_type(operation.results[0])
@@ -1859,7 +1865,8 @@ def _rewrite_widen_signed_byte_compose(
                 ops.I_Shl,
                 (wide, ctx.constant(operation, bits64, term.shift)),
                 LLVMValueType(bits64),
-                flags=FLAG_NUW | FLAG_NSW,
+                # A negative signed byte shifts ones out: no `nuw`.
+                flags=FLAG_NSW if term.signed else FLAG_NUW | FLAG_NSW,
             )
         else:
             shifted = wide
@@ -1877,6 +1884,11 @@ def _rewrite_widen_signed_byte_compose(
     return True
 
 
+# combinespec: no family yet; target_preferred.md names "Widening a signed
+# byte composition" among its related target policies. Backend,
+# target-dependent: it wants an extending byte load to the final width and
+# operations at that width as cheap as at i32, so a target opts in by listing
+# this rule; GENERIC_RULES is the default set.
 R_WIDEN_SIGNED_BYTE_COMPOSE = RewriteRule(
     _rewrite_widen_signed_byte_compose, operations=(ops.I_SExt, ops.I_ZExt)
 )

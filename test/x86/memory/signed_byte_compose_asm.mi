@@ -1,0 +1,96 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Two big-endian bytes, the first sign-extended, composed at i32 and
+// extended to i64 (R_WIDEN_SIGNED_BYTE_COMPOSE). sext_two builds the
+// composition at i64 instead; the shift of the signed byte keeps only `nsw`,
+// as a negative byte shifts ones out. A plain zext of a negative composition
+// keeps bits 32 to 63 clear, so zext_two stays at i32; zext_nneg_two is a
+// sign extension and widens.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @sext_two(ptr)
+declare i64 @zext_two(ptr)
+declare i64 @zext_nneg_two(ptr)
+}
+g = import generic
+func @sext_two {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [8]
+    %2:llvm<i64> = g.iconst [1]
+    %b0:llvm<i8>, %3:state = g.load %p, %0
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %b1:llvm<i8>, %4:state = g.load %p1, %0
+    %s0:llvm<i32> = g.sext %b0
+    %z1:llvm<i32> = g.zext %b1
+    %hi:llvm<i32> = g.shl [flags=("nsw")] %s0, %1
+    %v:llvm<i32> = g.or [flags=("disjoint")] %hi, %z1
+    %w:llvm<i64> = g.sext %v
+    %5:state = g.state_join %3:state, %4:state
+    g.return
+    > ^exit %5, %w
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// sext_two:
+// 	.cfi_startproc
+// 	movsbq	(%rdi), %rax
+// 	shlq	$8, %rax
+// 	movzbl	1(%rdi), %edi
+// 	orq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @zext_two {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [8]
+    %2:llvm<i64> = g.iconst [1]
+    %b0:llvm<i8>, %3:state = g.load %p, %0
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %b1:llvm<i8>, %4:state = g.load %p1, %0
+    %s0:llvm<i32> = g.sext %b0
+    %z1:llvm<i32> = g.zext %b1
+    %hi:llvm<i32> = g.shl [flags=("nsw")] %s0, %1
+    %v:llvm<i32> = g.or [flags=("disjoint")] %hi, %z1
+    %w:llvm<i64> = g.zext %v
+    %5:state = g.state_join %3:state, %4:state
+    g.return
+    > ^exit %5, %w
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// zext_two:
+// 	.cfi_startproc
+// 	movsbl	(%rdi), %eax
+// 	shll	$8, %eax
+// 	movzbl	1(%rdi), %edi
+// 	addl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @zext_nneg_two {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [8]
+    %2:llvm<i64> = g.iconst [1]
+    %b0:llvm<i8>, %3:state = g.load %p, %0
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %b1:llvm<i8>, %4:state = g.load %p1, %0
+    %s0:llvm<i32> = g.sext %b0
+    %z1:llvm<i32> = g.zext %b1
+    %hi:llvm<i32> = g.shl [flags=("nsw")] %s0, %1
+    %v:llvm<i32> = g.or [flags=("disjoint")] %hi, %z1
+    %w:llvm<i64> = g.zext [flags=("nneg")] %v
+    %5:state = g.state_join %3:state, %4:state
+    g.return
+    > ^exit %5, %w
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// zext_nneg_two:
+// 	.cfi_startproc
+// 	movsbq	(%rdi), %rax
+// 	shlq	$8, %rax
+// 	movzbl	1(%rdi), %edi
+// 	orq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```

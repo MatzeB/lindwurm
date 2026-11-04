@@ -421,7 +421,14 @@ is any tree mixing more than one signed leaf. New leaf extends are anchored
 at the old leaf extend's position, not bunched at the outer extend far
 away, so x86 selection still finds the sign-extending load adjacent to its
 load and folds it, as it already does for a bare `sext i8` (see
-`doc/x86_isel.md`, "Folding loads").
+`doc/x86_isel.md`, "Folding loads"). A `zext nneg` as the outer extend
+counts as `sext`; a plain `zext` keeps the i32 composition, whose negative
+values it extends with zeros. The new shift of the signed byte carries
+`nsw` alone: a negative byte shifts ones out, which `nuw` would make poison.
+combinespec has no family for this rule yet; it names the widening among
+the related target policies of target_preferred.md, a backend,
+target-dependent choice for a target whose extending byte load reaches the
+final width for free.
 
 ## Vector legalization
 
@@ -1491,6 +1498,9 @@ target that prefers the other form builds a registry without it. What the
 rule needs of the target for its guard (`free_narrow_bits`,
 `cheap_factors`) is the `prefer` side and stays a number in the context.
 The family a rule implements is named in the comment at its function.
+`R_WIDEN_SIGNED_BYTE_COMPOSE` is target-dependent too, but has no family
+yet: combinespec lists the widening of a signed byte composition among its
+related target policies only.
 
 ### Call preparation
 
