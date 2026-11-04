@@ -1923,7 +1923,7 @@ and instruction rows are retained; the list is not a cycle prediction.
 
 | Body rank | Workload / kernel | Cause and next step |
 |---:|---|---|
-| 1, 6 | LinearDependence-dbl / LinearDependence-flt `s116` | Double form implemented in `b49816d1`: later groups use overlapping packed memory operands after a state proof; the first loop-carried prefix remains. The float sibling uses a two-input shuffle spelling and is the immediate follow-up. See the loaded-window ledger in doc/benchmark_log.md. |
+| 1, 6 | LinearDependence-dbl / LinearDependence-flt `s116` | Implemented for both precisions in `b49816d1` / `f8a63f06`: later groups use overlapping packed memory operands after a state proof; the first loop-carried prefix remains. Both body gaps close. See the loaded-window ledgers in doc/benchmark_log.md. |
 | 2, 3 | IndirectAddressing-dbl / IndirectAddressing-flt `s4114` | A separate store-pointer IV adds an update each inner iteration; llc addresses the store with its existing index. Reduce the LSR formula choice, separate from memory forwarding. |
 | 4, 5 | Symbolics-dbl / Symbolics-flt `s172` | The rebased counter needs a LEA adding its initial index before each compare; llc compares the original induction directly. Seed/rebase formula costing. |
 | 7, 8 | Recurrences-dbl / Recurrences-flt `s322` | Later recurrence terms reload values already stored earlier in the unrolled body; llc keeps those values for FMA operands. State-aware store forwarding, related to s235. |

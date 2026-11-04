@@ -118,6 +118,38 @@ measured/checked identities, `guard-central.json`, full test logs, shared
 class/opcode reports, and `analysis/memory-disambiguate-audit.md`. No new
 TSVC pattern or allocator policy is part of this centralization.
 
+## 2026-11-03: the equivalent float TSVC loaded-window spelling
+
+Follow-up `f8a63f06`, compiler source hash `2e42d47d8b840ffbb9a8b2567d0fb78d3ebcedb50b91b1b1645d39053b2bceee`. Same frozen
+baseline, shared IR and count-only setup as the two TSVC entries below.
+All six native references and profiles pass. Only LinearDependence-dbl/flt
+were reprofiled after the complete allocation-checked assembly guard.
+
+| `s116` float configuration | Raw instructions | Padding | Body instructions |
+|---|---:|---:|---:|
+| Main baseline | 2,285,230,732 | 35,703 | 2,285,195,029 |
+| Both window forms | 1,980,602,632 | 35,703 | 1,980,566,929 |
+| llc | 2,056,822,139 | 35,702 | 2,056,786,437 |
+
+Float saves 304,628,100 body instructions (13.3305% of baseline), ending
+76,219,508 below llc (−3.7037%). Padding is unchanged versus baseline;
+the signed padding delta to llc is +1. Static `s116` bytes: 499 → 479
+(llc 483). Double exactly retains the previous fix's counts and assembly.
+The two-input shuffle uses the same covered-range and explicit-state proof;
+the remaining first prefix still comes through a loop argument.
+
+All 162 general guard files remain byte-identical. All 72 TSVC units
+compile with `--check-regalloc`; 70 are byte-identical and only `s116` in
+the two precisions changes. Both measured units per variant match the
+checked guard byte for byte. The expanded exact LLVM oracle passes
+3,328 cases, including bad-mask, volatile and raw-payload spellings.
+Lint/focused tests pass; the complete suite is rerun with the following
+forwarding change. No timings or allocation-policy changes.
+
+Evidence: `reports/shuffle.{json,html,log}`, `shuffle-deltas.json`, shared
+dynamic class/opcode tables, `guard-shuffle.json` and measured/checked
+assembly identities under the final `~/bench_reports_keep/codex2_tsvc/`.
+
 ## 2026-11-03: TSVC consecutive loaded-window reconstruction
 
 First fix on `codex_2_tsvc`: reduction `929ec980`, implementation
