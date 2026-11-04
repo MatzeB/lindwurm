@@ -425,8 +425,7 @@ load and folds it, as it already does for a bare `sext i8` (see
 counts as `sext`; a plain `zext` keeps the i32 composition, whose negative
 values it extends with zeros. The new shift of the signed byte carries
 `nsw` alone: a negative byte shifts ones out, which `nuw` would make poison.
-combinespec has no family for this rule yet; it names the widening among
-the related target policies of target_preferred.md, a backend,
+The rule is combinespec's `combine.sext.byte-composition`, a backend,
 target-dependent choice for a target whose extending byte load reaches the
 final width for free.
 
@@ -1498,9 +1497,6 @@ target that prefers the other form builds a registry without it. What the
 rule needs of the target for its guard (`free_narrow_bits`,
 `cheap_factors`) is the `prefer` side and stays a number in the context.
 The family a rule implements is named in the comment at its function.
-`R_WIDEN_SIGNED_BYTE_COMPOSE` is target-dependent too, but has no family
-yet: combinespec lists the widening of a signed byte composition among its
-related target policies only.
 
 ### Call preparation
 
@@ -2092,7 +2088,9 @@ See `doc/intrinsic_lowering.md` for implemented helpers and candidate expansions
 ## Poison in generic MIR
 
 Generic MIR keeps LLVM's undef and poison from transfer until x86
-selection. An `add nsw` that overflows, a shift by the width or more, or a
+selection; doc/arbitrary_and_undef.md states the rules of both levels:
+target MIR after selection avoids undef and poison and uses `ARBITRARY`,
+which is `freeze(undef)`. An `add nsw` that overflows, a shift by the width or more, or a
 `gep inbounds` out of its object is poison, and poison passes through
 arithmetic, comparisons and bitwise logic. A `select` passes it on only
 from its condition and the arm it chooses, a branch on it is undefined
@@ -2120,8 +2118,9 @@ must freeze it, or know that it is defined:
 - An expansion that uses an operand twice, as `llvm.abs` does, freezes it
   so that both uses see the same value.
 
-A `freeze` costs nothing in machine code. Scalar legalization turns undef
-and poison into `ARBITRARY`, and a `freeze` of one becomes zero. x86
+A `freeze` costs nothing in machine code (doc/arbitrary_and_undef.md,
+section 4). Scalar legalization turns undef and poison into `ARBITRARY`,
+and selection makes a `freeze` of one zero for now. x86
 selection forwards any other `freeze` to its operand, and folds a load
 through it into a memory operand: the bits an instruction reads from
 memory are fixed, as the freeze wants them (doc/x86_isel.md). Selection

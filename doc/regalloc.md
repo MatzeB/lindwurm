@@ -77,7 +77,9 @@ resimulating block instructions to a fixed point.
 
 Block arguments are definitions at block entry; edge operands are uses after
 the source terminator's results. Even an unused destination argument requires
-its incoming edge transfer. ARBITRARY values are never live. The existing
+its incoming edge transfer. ARBITRARY values are never live; an instance
+read more than once whose reads must agree will be an ordinary definition
+(doc/arbitrary_and_undef.md, section 3). The existing
 exclusion of fixed-register operand values applies to instruction uses, not
 edge obligations. Bare Values without an SSA owner are external definitions.
 Disconnected components, closed cycles and traps are handled by inspecting

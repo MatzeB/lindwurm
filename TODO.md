@@ -1793,6 +1793,8 @@ need checking with programs that throw.
 
 ## `poison` and `undef`: what is left
 
+doc/arbitrary_and_undef.md, section 6, lists the steps from the shared
+`ARBITRARY` to one instance per read, committed where reads must agree.
 Instruction selection turns a register use of `undef` or `poison` into the
 function's one ARBITRARY value of that register class, never live and without
 a register (`mir/arbitrary.py`); `freeze` of one takes zero, as it

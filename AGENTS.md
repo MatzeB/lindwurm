@@ -49,6 +49,7 @@ shaped the way they are, and what is left:
 | `doc/mir_syntax.md` | Complete MIR text grammar, dialect imports, and operation spellings |
 | `doc/mir_self_contained.md` | MIR after `llvm2mir`: compilation-unit data, function and operation properties, symbol references, captures and enforcement |
 | `doc/mir_verify.md` | MIR register constraints, lifetimes, and final SSA verification |
+| `doc/arbitrary_and_undef.md` | Undef, poison and freeze in generic MIR (LLVM's rules, the rewrites that freeze), `ARBITRARY` as `freeze(undef)` in target MIR after selection: uncommitted and committed instances, selection to immediates, what is left |
 | `doc/stack_coloring.md` | Stack-object coverage guarantees, contents SSA reconstruction, and interference-based coloring |
 | `doc/x86_stack_coloring.md` | Stack access modeling, frame offset sharing, callee-save exclusions, and coloring switches |
 | `doc/regalloc_check.md` | Checking that register allocation preserved value flow (`--check-regalloc`) |

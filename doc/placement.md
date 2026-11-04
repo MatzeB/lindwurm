@@ -178,7 +178,8 @@ a choice, and placement should show only where it changed a block.
 - it is `UNSCHEDULED` (`mir/traits.py`), without a position of its own:
   frame setup, and `ARBITRARY`, one per register class in the start
   block. That is never live, so it costs nothing there, and sinking it would
-  only make copies of it.
+  only make copies of it. doc/arbitrary_and_undef.md plans one instance
+  per read instead, and a position for an instance whose reads must agree.
 
 An operation that *defines* an unspillable register its users read goes to
 the nearest common dominator of all its uses, whatever that block costs: its
