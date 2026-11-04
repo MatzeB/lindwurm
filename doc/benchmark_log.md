@@ -45,6 +45,79 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-03: prove and centralize the TSVC window's memory disambiguation
+
+Current-main proof on `c88ad10a`, source hash
+`e9618605995e602e1ec5703855ca94a3524568f668f6f74295c854209cd8bd01`.
+Only LinearDependence-dbl/flt, common LLVM 23.1.0 AVX2 IR and DynamoRIO;
+no timing or broad scan. Three isolated configurations use the normal rule,
+a disabled registry entry, and an input-state-equality-only predicate.
+Temporary measurement edits are dirty snapshots with `--allow-dirty`, not
+committed switches. All eight native references/profiles pass.
+
+| Precision | Configuration | Raw instructions | Padding | Body instructions |
+|---|---|---:|---:|---:|
+| dbl | Rule off / same-state-only | 2,285,266,431 | 35,703 | 2,285,230,728 |
+| dbl | Main rule on | 1,828,342,132 | 35,704 | 1,828,306,428 |
+| dbl | Centralized query | 1,828,342,132 | 35,704 | 1,828,306,428 |
+| dbl | llc | 1,828,413,539 | 35,703 | 1,828,377,836 |
+| flt | Off / same-state-only / on / centralized | 2,285,230,732 | 35,703 | 2,285,195,029 |
+| flt | llc | 2,056,822,139 | 35,702 | 2,056,786,437 |
+
+Double saves 456,924,300 body instructions (19.9947% of off). None of this
+gain comes from loads already sharing an input state: off and shared-only
+produce identical complete units. A diagnostic pass trace records exactly
+two accepted windows; each crosses one ordinary eight-byte store at relative
+offset −8 and one read, and the scalar/vector inputs differ. Main does not
+recognize the float two-input shuffle, so it gains nothing in this proof.
+The original allocation-checked guard finds the main rule firing only in
+`s116`, LinearDependence-dbl `1_tsc.ll`; the other general/TSVC units are
+unchanged. The unlanded float candidate is separate, not a main result.
+
+**Recommendation and implementation.** Retain the substantial benefit and
+centralize bounded state-edge disambiguation. State planning currently
+joins all pending reads at every store and makes that store the next load
+base; it does not compare byte ranges. User clarification accepted this
+conservative construction and a shared bounded query, rather than requiring
+a state-construction redesign. `50727c28` moves the address/range reasoning
+and the public contents-only `load_unchanged_at` into
+`isel/memory_disambiguate.py`. The window rule contains no history walk.
+The budget counts at most 64 state references, including duplicate join
+edges, and rejects oversized joins before expanding the worklist.
+
+A contents proof remains distinct from dependency contraction. The new
+handwritten RMW example proves a load unchanged across `store p+8`, but
+existing contraction correctly rejects replacing its state output with the
+final RMW: the intervening write would depend on that RMW and form a cycle.
+The requested separate TODO records the matcher restriction, required
+bypass/contraction plan, observer/flags conditions and exact runtime gates.
+No new load-modify-store or other selector fold is enabled.
+
+**Audit and gates.** Eight other routines traverse ordering or dependency
+graphs across five files: LLVM state contraction; MIR barrier, cycle and
+contraction queries; byte-combine dependency and store-chain searches;
+div/rem history compatibility; and carry-pattern dependency checks. Five
+are ordering walks and three traverse both data and state. They are not
+eight duplicate alias analyses; none currently performs this byte-range
+preservation proof. Direct store-merging edge checks and closed read-group
+checks are listed separately in the retained audit.
+
+Lint and the full suite pass (9,596 passed, 579 skipped). Fourteen direct
+query tests cover the user's RMW example, overlapping/unknown writes,
+volatile/atomic/call barriers, every join path and bounded duplicate/long
+histories. All existing goldens remain unchanged. Every one of the 162
+cached general files and 72 TSVC units compiles with `--check-regalloc`
+and is byte-identical to current main. The centralized compiler hash is
+`61ad00f1c59f8904e2754e340b4723b4886a8d3c99421b7848da1e0ed021abe5`;
+all eight repeated native references/profiles pass and its four measured
+units match the checked guard. The table above shows its unchanged counts.
+
+Evidence in the retained TSVC state/archive: `window-proof-counts.json`,
+source identities and temporary patches, main trace JSON, `central-counts.json`,
+measured/checked identities, `guard-central.json`, full test logs, shared
+class/opcode reports, and `analysis/memory-disambiguate-audit.md`. No new
+TSVC pattern or allocator policy is part of this centralization.
+
 ## 2026-11-03: TSVC consecutive loaded-window reconstruction
 
 First fix on `codex_2_tsvc`: reduction `929ec980`, implementation
