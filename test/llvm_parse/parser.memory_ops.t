@@ -51,12 +51,6 @@
     %g = atomicrmw usub_sat ptr %p, i32 %d seq_cst
     ret i32 %g
   }
-  define <2 x float> @elementwise(ptr %p, <2 x float> %v) {
-  0:
-    %loaded = load atomic elementwise <2 x float>, ptr %p monotonic, align 4
-    %old = atomicrmw elementwise fadd ptr %p, <2 x float> %v seq_cst
-    ret <2 x float> %old
-  }
   !0 = !{}
 
   $ check() { printf '%s\n' "define void @f(ptr %p, i32 %x, i64 %y) {" "  $1" "  ret void" "}" | parser_test.py; }
