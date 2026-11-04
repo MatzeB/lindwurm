@@ -162,7 +162,7 @@ $"quoted comdat" = comdat nodeduplicate
 @"\01_escaped" = global i32 1
 @0 = global i32 10
 @1 = private constant ptr @0
-global i32 12
+@2 = global i32 12
 @4 = global ptr @2
 @defined_later = global i32 5
 

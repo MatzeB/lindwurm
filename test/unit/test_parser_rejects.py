@@ -1,6 +1,4 @@
-"""The parser rejects what LLVM 23's parser rejects: attribute words LLVM
-does not know, and `uselistorder` directives that do not permute the uses of
-their value."""
+"""The parser rejects what LLVM 23's parser rejects."""
 
 from __future__ import annotations
 
@@ -173,3 +171,10 @@ def test_use_list_order_bb_is_gone(capsys: pytest.CaptureFixture[str]) -> None:
     """LLVM 23 no longer reads `uselistorder_bb`."""
     source = "define void @f() {\n  ret void\n}\nuselistorder_bb @f, %0, { 1, 0 }"
     assert _errors(source, capsys) == ["line 4: Expected global, got 'uselistorder_bb'"]
+
+
+@pytest.mark.parametrize("source", ["global i32 12", "private constant i32 1"])
+def test_global_without_name(source: str, capsys: pytest.CaptureFixture[str]) -> None:
+    """LLVM's grammar has a global with nothing in front; its parser does not."""
+    word = source.split()[0]
+    assert _errors(source, capsys) == [f"line 1: Expected global, got '{word}'"]

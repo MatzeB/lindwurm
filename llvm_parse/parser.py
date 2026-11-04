@@ -657,6 +657,64 @@ LINKAGE_KINDS = {
 }
 
 # What an unnamed global without even a `@N =` can start with.
+CASTS = {
+    id_trunc: ConstantExprOpcode.TRUNC,
+    id_bitcast: ConstantExprOpcode.BITCAST,
+    id_addrspacecast: ConstantExprOpcode.ADDRSPACECAST,
+    id_inttoptr: ConstantExprOpcode.INTTOPTR,
+    id_ptrtoint: ConstantExprOpcode.PTRTOINT,
+    id_ptrtoaddr: ConstantExprOpcode.PTRTOADDR,
+}
+CONSTANT_EXPR_BINOPS = {
+    id_add: ConstantExprOpcode.ADD,
+    id_sub: ConstantExprOpcode.SUB,
+    id_xor: ConstantExprOpcode.XOR,
+}
+CONSTANT_EXPR_VECTOR_OPS = {
+    id_extractelement: ConstantExprOpcode.EXTRACTELEMENT,
+    id_insertelement: ConstantExprOpcode.INSERTELEMENT,
+    id_shufflevector: ConstantExprOpcode.SHUFFLEVECTOR,
+}
+
+# What follows the attributes of a function header, in this order.
+FUNCTION_HEADER_PROPERTIES = frozenset(
+    (id_section, id_partition, id_comdat, id_gc, id_prefix, id_prologue, id_personality)
+)
+
+# The constant expressions an alias may name without a type in front.
+UNTYPED_ALIASEE_STARTS = frozenset(
+    (id_bitcast, id_getelementptr, id_addrspacecast, id_inttoptr)
+)
+
+# Linkages an alias or ifunc may have.
+ALIAS_LINKAGES = frozenset(
+    (
+        Linkage.EXTERNAL,
+        Linkage.PRIVATE,
+        Linkage.INTERNAL,
+        Linkage.WEAK_ANY,
+        Linkage.WEAK_ODR,
+        Linkage.LINKONCE_ANY,
+        Linkage.LINKONCE_ODR,
+        Linkage.AVAILABLE_EXTERNALLY,
+    )
+)
+
+LINKAGE_KINDS = {
+    id_private: Linkage.PRIVATE,
+    id_internal: Linkage.INTERNAL,
+    id_weak: Linkage.WEAK_ANY,
+    id_weak_odr: Linkage.WEAK_ODR,
+    id_linkonce: Linkage.LINKONCE_ANY,
+    id_linkonce_odr: Linkage.LINKONCE_ODR,
+    id_available_externally: Linkage.AVAILABLE_EXTERNALLY,
+    id_appending: Linkage.APPENDING,
+    id_common: Linkage.COMMON,
+    id_extern_weak: Linkage.EXTERNAL_WEAK,
+    id_external: Linkage.EXTERNAL,
+}
+
+# What an unnamed global without even a `@N =` can start with.
 UNNAMED_GLOBAL_STARTS = frozenset(
     (
         *LINKAGE_KINDS,
@@ -3996,8 +4054,9 @@ class Parser:
         self._register_global(global_value, number)
 
     def _parse_global_definition(self) -> None:
-        """A global variable, alias or ifunc: `@name = ...`, `@N = ...`, or
-        unnamed with nothing in front at all."""
+        """A global variable, alias or ifunc: `@name = ...` or `@N = ...`.
+        LLVM's grammar has one with nothing in front, but its parser does
+        not take it."""
         t = self._t
         name = ""
         number: int | None = None
@@ -4387,7 +4446,7 @@ class Parser:
                 self._parse_define()
             elif t is id_declare:
                 self._parse_declare()
-            elif cls is Symbol or cls is SymbolID or t in UNNAMED_GLOBAL_STARTS:
+            elif cls is Symbol or cls is SymbolID:
                 self._parse_global_definition()
             elif cls is ValueName or cls is ValueID:
                 self._parse_type_definition()
