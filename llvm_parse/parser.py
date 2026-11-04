@@ -493,7 +493,6 @@ from .identifiers import (
     id_unwind,
     id_urem,
     id_uselistorder,
-    id_uselistorder_bb,
     id_uwtable,
     id_va_arg,
     id_void,
@@ -3133,29 +3132,85 @@ class Parser:
                     break
         return DbgRecord(None, kind, arguments)
 
-    def _skip_use_list_order(self) -> None:
-        """`uselistorder <type> <value>, { 1, 0 }` and `uselistorder_bb @f, %bb,
-        { 1, 0 }`.
+    def _parse_use_list_order(self) -> tuple[Value, int, int] | None:
+        """`uselistorder <type> <value>, { 1, 0 }`: a permutation of the
+        value's uses.
 
         The order of a use list means nothing to this representation, so the
-        directive is read and dropped.
+        directive is checked as LLVM's parser checks it and then dropped.
+        Gives the value, the number of indexes and the line, for
+        _check_use_count() once the uses are known, or None after an error.
         """
-        if self._maybe_eat(id_uselistorder_bb) is not None:
-            self._parse_global_reference(self._typ_pointer)
-            self._expect(comma)
-            if self._t.__class__ in (ValueName, ValueID):
-                self._next()
-            else:
-                self._error(f"Expected basic block name, got '{self._t}'")
-        else:
-            self._eat(id_uselistorder)
-            self._parse_type_and_value()
+        line = self._scanner.token_line
+        self._eat(id_uselistorder)
+        value = self._parse_type_and_value()
         self._expect(comma)
-        self._expect(lcurly)
-        while self._maybe_eat_cls(IntegerLiteral) is not None:
+        indexes = self._parse_use_list_indexes()
+        if indexes is None:
+            return None
+        return value, len(indexes), line
+
+    def _check_use_count(self, value: Value, count: int, line: int) -> None:
+        """That `uselistorder` gave as many indexes as `value` has uses.
+
+        The count is checked for a function-local value only, one that only
+        instructions use: a global's or a constant's uses differ, as
+        constant expressions are not shared here and a personality function
+        is no use.
+        """
+        if not isinstance(value, (Argument, Instruction, BasicBlock)):
+            return
+        # A value in metadata, as debug records and `metadata` arguments
+        # refer to it, is no use for LLVM, nor is a phi's incoming block.
+        ignored = (
+            (MetadataAsValue, Phi) if isinstance(value, BasicBlock) else MetadataAsValue
+        )
+        users = [use.user for use in value.uses if not isinstance(use.user, ignored)]
+        if not all(isinstance(user, Instruction) for user in users):
+            # A block's `blockaddress`.
+            return
+        uses = len(users)
+        if uses == 0:
+            message = "Value has no uses"
+        elif uses == 1:
+            message = "Value only has one use"
+        elif uses != count:
+            message = f"Wrong number of indexes, expected {uses}"
+        else:
+            return
+        self._error(f"line {line}: {message}", at_token=False)
+
+    def _parse_use_list_indexes(self) -> list[int] | None:
+        """`{ 1, 0 }`, a permutation that changes the order of at least two
+        uses, or None after an error."""
+        line = self._scanner.token_line
+        if self._expect(lcurly) is None:
+            return None
+        if self._t is rcurly:
+            self._error("Expected non-empty list of uselistorder indexes")
+            self._next()
+            return None
+        indexes: list[int] = []
+        while True:
+            index = self._expect_cls(IntegerLiteral)
+            if index is None:
+                return None
+            indexes.append(index.value)
             if self._maybe_eat(comma) is None:
                 break
-        self._expect(rcurly)
+        if self._expect(rcurly) is None:
+            return None
+        identity = list(range(len(indexes)))
+        if len(indexes) < 2:
+            message = "Expected >= 2 uselistorder indexes"
+        elif sorted(indexes) != identity:
+            message = "Expected distinct uselistorder indexes in range [0, size)"
+        elif indexes == identity:
+            message = "Expected uselistorder indexes to change the order"
+        else:
+            return indexes
+        self._error(f"line {line}: {message}", at_token=False)
+        return None
 
     def _skip_summary_entry(self) -> None:
         """`^0 = module: (...)`: the ThinLTO summary describes the module for a
@@ -3412,6 +3467,7 @@ class Parser:
 
         basic_blocks: list[BasicBlock] = []
         current_block = None
+        use_list_orders: list[tuple[Value, int, int]] = []
 
         block_name_or_id: str | int | None = None
         while True:
@@ -3419,11 +3475,12 @@ class Parser:
                 break
 
             if self._t is id_uselistorder:
-                # Behind the last block; it must not open another one.
-                self._skip_use_list_order()
-                if self._maybe_eat(rcurly) is not None:
-                    break
-                continue
+                # Behind the last block, followed by nothing else.
+                while self._t is id_uselistorder:
+                    if (order := self._parse_use_list_order()) is not None:
+                        use_list_orders.append(order)
+                self._expect(rcurly)
+                break
 
             if (label := self._maybe_eat_cls(Label)) is not None:
                 block_name_or_id = label.value
@@ -3479,6 +3536,8 @@ class Parser:
                 value_metadata.value = value
         self._function_metadata_values.clear()
 
+        for value, count, line in use_list_orders:
+            self._check_use_count(resolved.get(value, value), count, line)
         return basic_blocks
 
     def _register_global(self, global_: GlobalValue, number: int | None = None) -> None:
@@ -4344,8 +4403,9 @@ class Parser:
                     self._error("Target definitions must precede module definitions")
                     return None
                 self._parse_target_definition()
-            elif t is id_uselistorder or t is id_uselistorder_bb:
-                self._skip_use_list_order()
+            elif t is id_uselistorder:
+                if (order := self._parse_use_list_order()) is not None:
+                    self._check_use_count(*order)
             elif cls is SummaryID:
                 self._skip_summary_entry()
             elif t is id_source_filename:
@@ -4415,11 +4475,10 @@ def parse(
     ATTRIBUTE_WORDS keep their arguments as written. A word LLVM 23 knows as
     no attribute is rejected, as LLVM rejects it. Not all that LLVM's parser
     checks is checked, and none of what LLVM's verifier does: an attribute
-    is not checked to apply where it stands, `uselistorder` directives are
-    dropped without comparing them with the use lists, and a phi below
-    a landing pad, or one naming a block that is not a predecessor, is read
-    without complaint. `uselistorder_bb`, which LLVM 23 no longer reads, is
-    still accepted and dropped.
+    is not checked to apply where it stands, `uselistorder` compares its
+    indexes with the uses of function-local values only, and a phi below a
+    landing pad, or one naming a block that is not a predecessor, is read
+    without complaint.
     """
     scanner = Scanner(fp)
     scanner.begin()

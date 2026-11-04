@@ -1,5 +1,6 @@
 """The parser rejects what LLVM 23's parser rejects: attribute words LLVM
-does not know."""
+does not know, and `uselistorder` directives that do not permute the uses of
+their value."""
 
 from __future__ import annotations
 
@@ -8,6 +9,30 @@ from io import StringIO
 import pytest
 
 from llvm_parse.parser import parse
+
+_TWO_USES = """define void @f(i32 %x) {
+  %a = add i32 %x, 1
+  %b = add i32 %x, 2
+  ret void
+  uselistorder i32 %x, INDEXES
+}
+"""
+
+# A value in metadata is no use: %x has two.
+_DEBUG_RECORD = """define void @f(i32 %x) !dbg !3 {
+  %a = add i32 %x, 1
+    #dbg_value(i32 %x, !1, !DIExpression(), !2)
+    #dbg_value(!DIArgList(i32 %x, i32 %a), !1, !DIExpression(), !2)
+  %b = add i32 %x, 2
+  ret void
+  uselistorder i32 %x, INDEXES
+}
+!1 = !DILocalVariable(name: "x", scope: !3)
+!2 = !DILocation(line: 1, scope: !3)
+!3 = distinct !DISubprogram(name: "f", unit: !4)
+!4 = distinct !DICompileUnit(language: DW_LANG_C11, file: !5)
+!5 = !DIFile(filename: "f.c", directory: "/")
+"""
 
 
 def _errors(source: str, capsys: pytest.CaptureFixture[str]) -> list[str]:
@@ -51,3 +76,100 @@ def test_unknown_attribute_word(
 def test_attribute_without_keyword(capsys: pytest.CaptureFixture[str]) -> None:
     source = "declare void @f(ptr initializes((0, 4)) dead_on_return) flatten"
     assert _errors(source, capsys) == []
+
+
+@pytest.mark.parametrize(
+    ("indexes", "error"),
+    [
+        ("{ 2, 0, 1 }", "line 5: Wrong number of indexes, expected 2"),
+        ("{ 0 }", "line 5: Expected >= 2 uselistorder indexes"),
+        (
+            "{ 1, 1 }",
+            "line 5: Expected distinct uselistorder indexes in range [0, size)",
+        ),
+        ("{ 0, 1 }", "line 5: Expected uselistorder indexes to change the order"),
+        ("{ }", "line 5: Expected non-empty list of uselistorder indexes"),
+    ],
+)
+def test_use_list_indexes(
+    indexes: str, error: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _errors(_TWO_USES.replace("INDEXES", indexes), capsys) == [error]
+
+
+def test_use_list_order_of_debug_record_value(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert _errors(_DEBUG_RECORD.replace("INDEXES", "{ 1, 0 }"), capsys) == []
+    assert _errors(_DEBUG_RECORD.replace("INDEXES", "{ 2, 0, 1 }"), capsys) == [
+        "line 7: Wrong number of indexes, expected 2"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("body", "error"),
+    [
+        ("  ret void\n", "line 3: Value has no uses"),
+        ("  %a = add i32 %x, 1\n  ret void\n", "line 4: Value only has one use"),
+    ],
+)
+def test_use_list_order_needs_uses(
+    body: str, error: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = f"define void @f(i32 %x) {{\n{body}  uselistorder i32 %x, {{ 1, 0 }}\n}}"
+    assert _errors(source, capsys) == [error]
+
+
+def test_use_list_order_of_forward_block(capsys: pytest.CaptureFixture[str]) -> None:
+    """Uses of a block named before it starts count once the body is read."""
+    source = """define void @f(i1 %c) {
+  br i1 %c, label %next, label %other
+other:
+  br label %next
+next:
+  ret void
+  uselistorder label %next, { 1, 0 }
+}
+"""
+    assert _errors(source, capsys) == []
+    assert _errors(source.replace("{ 1, 0 }", "{ 1, 2, 0 }"), capsys) == [
+        "line 7: Wrong number of indexes, expected 2"
+    ]
+
+
+def test_use_list_order_of_phi_block(capsys: pytest.CaptureFixture[str]) -> None:
+    """A phi's incoming block is no use of the block."""
+    source = """define i32 @f(i1 %c) {
+entry:
+  br i1 %c, label %a, label %b
+a:
+  br label %b
+b:
+  %p = phi i32 [ 1, %entry ], [ 2, %a ]
+  ret i32 %p
+  uselistorder label %b, { 1, 0 }
+}
+"""
+    assert _errors(source, capsys) == []
+    assert _errors(source.replace("label %b, {", "label %a, {"), capsys) == [
+        "line 9: Value only has one use"
+    ]
+
+
+def test_use_list_order_ends_the_body(capsys: pytest.CaptureFixture[str]) -> None:
+    source = """define void @f(i32 %x) {
+  %a = add i32 %x, 1
+  %b = add i32 %x, 2
+  br label %next
+  uselistorder i32 %x, { 1, 0 }
+next:
+  ret void
+}
+"""
+    assert _errors(source, capsys)[0] == "line 6: Expected '}', got 'next:'"
+
+
+def test_use_list_order_bb_is_gone(capsys: pytest.CaptureFixture[str]) -> None:
+    """LLVM 23 no longer reads `uselistorder_bb`."""
+    source = "define void @f() {\n  ret void\n}\nuselistorder_bb @f, %0, { 1, 0 }"
+    assert _errors(source, capsys) == ["line 4: Expected global, got 'uselistorder_bb'"]

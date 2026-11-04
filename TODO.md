@@ -1863,10 +1863,10 @@ then a builtin of this kind that folds a load takes the load's place in the
 chain with `contract_load_state()`, as division does, rather than a check of
 its own.
 
-**Not to do, for now: use-list order.** `uselistorder` and `uselistorder_bb`
-say in which order the uses of a value are kept, which a pass walking a use
-list can observe. Nothing here depends on that order, so the parser reads the
-directives and drops them, and the printer writes none. Should a pass ever
+**Not to do, for now: use-list order.** `uselistorder` says in which order
+the uses of a value are kept, which a pass walking a use list can observe.
+Nothing here depends on that order, so the parser checks the directives as
+LLVM does and drops them, and the printer writes none. Should a pass ever
 need reproducible use lists this can be revisited; it has low priority.
 
 What else is left:
