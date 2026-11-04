@@ -13,9 +13,9 @@ from __future__ import annotations
 from ir.ir import OpOperand, Value
 from llvm_ir.types import IntegerType
 
-from . import generic_ops as ops
-from . import matchers as g
-from .generic_ops import LegalizedScalarType
+from .. import generic_ops as ops
+from .. import matchers as g
+from ..generic_ops import LegalizedScalarType
 
 # How far demanded_low_bits() follows a value's users.
 DEMAND_DEPTH = 4

@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from ir.ir import Operation, OperationName, Value
-from isel.demanded_bits import signed_low_bits
+from isel.generic_analysis.demanded_bits import signed_low_bits
 from isel.generic_ops import (
     BuiltinCallProperties,
     I_Add,

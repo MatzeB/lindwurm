@@ -60,7 +60,7 @@ from . import matchers as g
 from .address_arguments import factor_address_arguments
 from .byte_combine import combine_byte_accesses, rewrite_bswap, rewrite_integer_slices
 from .constant_selects import fold_constant_select, split_factor
-from .demanded_bits import demanded_low_bits, signed_low_bits
+from .generic_analysis.demanded_bits import demanded_low_bits, signed_low_bits
 from .generic_ops import LLVMSourceProperties, LLVMValueType
 from .invariant_phis import duplicate_over_invariant_phi
 from .load_window import rewrite_load_window

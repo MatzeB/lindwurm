@@ -50,7 +50,7 @@ from llvm_ir.types import IntegerType
 
 from . import generic_ops as ops
 from . import matchers as g
-from .demanded_bits import signed_low_bits
+from .generic_analysis.demanded_bits import signed_low_bits
 from .rewrite_utils import as_value
 
 _DUPLICABLE = frozenset(

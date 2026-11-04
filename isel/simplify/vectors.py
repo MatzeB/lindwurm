@@ -18,6 +18,7 @@ from collections.abc import Sequence
 
 from ir.ir import Operation
 from isel import generic_ops as ops
+from isel.generic_analysis.known_bits import known_bits
 from isel.generic_ops import (
     I_Add,
     I_And,
@@ -72,7 +73,6 @@ from .context import (
     undef,
     vector_constant,
 )
-from .known_bits import known_bits
 from .poison import guaranteed_not_poison
 
 # isSplatValue looks through these, and select (MaxAnalysisRecursionDepth).

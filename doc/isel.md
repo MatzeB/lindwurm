@@ -200,7 +200,7 @@ byte as an `int`, and `zext i8 -1` would otherwise cost a `movzbl` of a
 materialized -1 instead of `movl $255`.
 
 A multiplication by a constant whose product is read only in its low `n`
-bits (`isel/demanded_bits.py`: users that pass on low bits alone, up to a
+bits (`isel/generic_analysis/demanded_bits.py`: users that pass on low bits alone, up to a
 truncation, a mask or a left shift) multiplies by the constant's `n`-bit
 signed value where that is smaller, as LLVM's SimplifyDemandedBits shrinks
 constants: `trunc(x - q * 255) to i8` multiplies by -1. The wrap flags go,

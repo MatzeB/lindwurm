@@ -15,6 +15,7 @@ from collections.abc import Sequence
 
 from ir.ir import Operation
 from isel import generic_ops as ops
+from isel.generic_analysis.known_bits import known_bits
 from isel.generic_ops import (
     GetElementPtrProperties,
     I_Add,
@@ -70,7 +71,6 @@ from .context import (
     term_type,
     undef,
 )
-from .known_bits import known_bits
 from .value_tracking import strip_offsets, underlying_object
 
 _I8 = IntegerType(8)

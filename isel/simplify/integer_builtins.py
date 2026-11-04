@@ -12,7 +12,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from isel.demanded_bits import signed_low_bits
+from isel.generic_analysis.demanded_bits import signed_low_bits
+from isel.generic_analysis.known_bits import known_bits
 from isel.generic_ops import I_AShr, I_ICmp, I_LShr, I_Shl
 from llvm_ir.constants import (
     Constant,
@@ -49,7 +50,6 @@ from .context import (
 )
 from .icmp import boolean_type
 from .insert_extract_value import aggregate_constant
-from .known_bits import known_bits
 from .predicates import compare
 from .value_tracking import is_known_power_of_two
 

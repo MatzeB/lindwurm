@@ -11,7 +11,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from ir.ir import OperationName
-from isel.demanded_bits import signed_low_bits
+from isel.generic_analysis.demanded_bits import signed_low_bits
+from isel.generic_analysis.known_bits import known_bits
 from isel.generic_ops import (
     I_Add,
     I_And,
@@ -63,7 +64,6 @@ from .context import (
     undef,
     zero,
 )
-from .known_bits import known_bits
 
 _SIGNED = frozenset((I_SDiv, I_SRem))
 _DIVISIONS = frozenset((I_UDiv, I_SDiv))

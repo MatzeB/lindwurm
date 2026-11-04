@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from isel.generic_analysis.known_bits import known_bits
 from isel.generic_ops import (
     I_Add,
     I_AddrSpaceCast,
@@ -51,7 +52,6 @@ from .context import (
     undef,
     zero,
 )
-from .known_bits import known_bits
 from .value_tracking import strip_offsets
 
 _STRIPPED = frozenset((I_GetElementPtr, I_PtrAdd, I_AddrSpaceCast, I_BitCast))

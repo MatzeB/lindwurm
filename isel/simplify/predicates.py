@@ -3,7 +3,7 @@ comparing integers by a predicate."""
 
 from __future__ import annotations
 
-from isel.demanded_bits import signed_low_bits
+from isel.generic_analysis.demanded_bits import signed_low_bits
 from llvm_ir.instructions import Predicate
 
 SIGNED = frozenset((Predicate.SLT, Predicate.SGT, Predicate.SLE, Predicate.SGE))

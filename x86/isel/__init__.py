@@ -34,8 +34,8 @@ from isel.abi_extensions import ExtensionKind as ABIExtensionKind
 from isel.alloca_lifetime import has_scoped_lifetime
 from isel.branch_conditions import logical_parts
 from isel.calling_convention import CallingConvention, StackBlock
-from isel.demanded_bits import demanded_low_bits, signed_low_bits
 from isel.extension import ExtensionKind, KnownExtensions
+from isel.generic_analysis.demanded_bits import demanded_low_bits, signed_low_bits
 from isel.generic_ops import (
     AllocaProperties,
     BuiltinCallProperties,

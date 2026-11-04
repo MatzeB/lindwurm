@@ -13,6 +13,7 @@ from __future__ import annotations
 from ir.ir import Operation, OperationName, Value
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_analysis.known_bits import known_bits
 from isel.generic_ops import (
     AllocaProperties,
     GetElementPtrProperties,
@@ -97,7 +98,6 @@ from .context import (
     splat,
     term_type,
 )
-from .known_bits import known_bits
 
 MAX_DEPTH = 6
 

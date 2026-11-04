@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from isel import generic_ops
 from isel import matchers as g
+from isel.generic_analysis.known_bits import num_sign_bits
 from isel.generic_ops import (
     BuiltinCallProperties,
     CompareProperties,
@@ -22,7 +23,6 @@ from isel.generic_ops import (
 from isel.isel import Forward, isel_map_state, isel_map_value, isel_parent
 from isel.magic_division import is_power_of_two, signed_division, unsigned_division
 from isel.masked_memory import masked_parts
-from isel.simplify.known_bits import num_sign_bits
 from llvm_ir.constants import (
     Constant,
     ConstantAggregateZero,

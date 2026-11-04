@@ -13,7 +13,8 @@ from collections.abc import Sequence
 
 from ir.ir import OperationName
 from isel import generic_ops as ops
-from isel.demanded_bits import signed_low_bits
+from isel.generic_analysis.demanded_bits import signed_low_bits
+from isel.generic_analysis.known_bits import known_bits
 from isel.generic_ops import (
     I_Add,
     I_And,
@@ -68,7 +69,6 @@ from .context import (
 )
 from .fcmp import and_or_of_fcmps
 from .icmp import boolean
-from .known_bits import known_bits
 from .predicates import is_unsigned, swapped
 from .value_tracking import is_known_nonzero, is_known_power_of_two
 

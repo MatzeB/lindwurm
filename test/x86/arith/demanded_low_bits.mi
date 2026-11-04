@@ -1,5 +1,5 @@
 // RUN: --run-pass=x86.isel.x86_select_instructions
-// Only the low bits of these values are read (isel/demanded_bits.py). byte_at's
+// Only the low bits of these values are read (isel/generic_analysis/demanded_bits.py). byte_at's
 // load zero-extends, since its signext i8 result is not extended outside
 // Darwin, and widened extends the call's result itself. `x % 255` stored as a
 // byte adds the quotient instead of subtracting 255 times it; a product read as

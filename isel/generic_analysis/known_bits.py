@@ -27,10 +27,7 @@ from isel.generic_ops import (
     I_Xor,
     I_ZExt,
 )
-from llvm_ir.constants import Constant, PoisonValue, UndefValue
-from llvm_ir.types import IntegerType
-
-from .context import (
+from isel.simplify.context import (
     Term,
     as_constant,
     incoming,
@@ -39,6 +36,8 @@ from .context import (
     scalar,
     term_type,
 )
+from llvm_ir.constants import Constant, PoisonValue, UndefValue
+from llvm_ir.types import IntegerType
 
 MAX_DEPTH = 6
 _UNDERSTOOD = frozenset(

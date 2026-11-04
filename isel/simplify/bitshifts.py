@@ -10,6 +10,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from ir.ir import OperationName
+from isel.generic_analysis.known_bits import (
+    KnownBits,
+    known_bits,
+    num_sign_bits,
+    shift_known,
+)
 from isel.generic_ops import I_AShr, I_LShr, I_Or, I_SExt, I_Shl
 from llvm_ir.constants import ConstantVector, PoisonValue, UndefValue
 from llvm_ir.instructions import FLAG_EXACT, FLAG_NSW, FLAG_NUW
@@ -38,7 +44,6 @@ from .context import (
     undef,
     zero,
 )
-from .known_bits import KnownBits, known_bits, num_sign_bits, shift_known
 
 
 def _is_poison_shift(ctx: SimplifyContext, amount: Term, bits: int) -> bool:

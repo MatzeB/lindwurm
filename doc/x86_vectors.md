@@ -407,7 +407,7 @@ Implemented operations:
   vector shapes. Truncation first sign-extends each lane's retained low bits,
   making signed saturation packs exact. Qword-to-dword truncation gathers the
   low halves with PSHUFD. Lanes whose top half and one more bit already copy
-  the sign (`num_sign_bits()` of the source, isel/simplify/known_bits.py),
+  the sign (`num_sign_bits()` of the source, isel/generic_analysis/known_bits.py),
   as compare masks narrowed to the width of the data they select do, pack
   without the shifts, as LLVM's truncateVectorWithPACKSS packs them; so do
   qwords of a YMM register that fit in a word, `vextracti128` and one

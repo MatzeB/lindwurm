@@ -78,7 +78,8 @@ canCreatePoison, isGuaranteedNotToBePoison for constants and `noundef`
 arguments), `conditions.py` (isImpliedCondition,
 dominating branch conditions and `llvm.assume`), `floating.py` (APFloat
 arithmetic, floating constant folding and matchers, a computeKnownFPClass)
-and `known_bits.py`. `calls.py` is the `I_Call` rule: it hands intrinsic
+and the shared known-bit queries in `isel/generic_analysis/known_bits.py`.
+`calls.py` is the `I_Call` rule: it hands intrinsic
 calls to the module of their specification.
 Intrinsic calls are `I_Call`s of an `I_Global` function; `intrinsic()`
 gives the name without type suffixes and the data arguments. The submodules reach the
@@ -178,7 +179,7 @@ operand that dominates it (`dominates_phi()`, LLVM's valueDominatesPHI).
 
 ### Known bits and sign bits
 
-`known_bits()` (`known_bits.py`) is a small computeKnownBits: constants,
+`known_bits()` (`isel/generic_analysis/known_bits.py`) is a small computeKnownBits: constants,
 `and`, `or`, `xor`, `add`, `sub` (by LLVM's carry computation), extensions,
 truncation, shifts (with an unknown amount, what every possible amount
 agrees on), selects and PHIs, to depth 6. `num_sign_bits()` is
@@ -186,7 +187,7 @@ ComputeNumSignBits for constants, extensions, truncation, shifts by a
 constant, bitwise operations, selects and PHIs, and otherwise what the
 known bits show. Both grow as rules need more.
 
-Both look at how a value is computed. `isel/demanded_bits.py` is the other
+Both look at how a value is computed. `isel/generic_analysis/demanded_bits.py` is the other
 direction, which bits a value's users read (a narrow SimplifyDemandedBits),
 for rewrites that may change what a value computes as long as its users
 cannot tell. InstSimplify never does that, so no rule here asks for it;

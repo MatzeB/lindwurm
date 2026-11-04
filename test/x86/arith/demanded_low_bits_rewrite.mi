@@ -1,6 +1,6 @@
 // RUN: --run-pass=x86.isel.lower_generic.lower_x86_mir
 // Products read only as bytes multiply by the constant's 8-bit value
-// (isel/demanded_bits.py): times 255 is minus the factor, times 254 a shift
+// (isel/generic_analysis/demanded_bits.py): times 255 is minus the factor, times 254 a shift
 // and a subtraction, before instruction selection sees a multiply.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"

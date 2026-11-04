@@ -15,7 +15,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from ir.ir import Operation, OperationName, OpOperand, Value
-from isel.demanded_bits import signed_low_bits
+from isel.generic_analysis.demanded_bits import signed_low_bits
+from isel.generic_analysis.known_bits import known_bits
 from isel.generic_ops import (
     I_Add,
     I_And,
@@ -86,7 +87,6 @@ from .context import (
     undef,
     zero,
 )
-from .known_bits import known_bits
 from .poison import implies_poison
 from .predicates import (
     INTEGER,
