@@ -310,12 +310,6 @@ coverage needs no comparison and must not encode `2**N` as an N-bit length.
 Explicitly reinterpret the sign bit when sorting, including our special i1
 constant representation.
 
-The check and the index it guards must read the same bits. A switch on undef
-or poison takes one of its successors in generic MIR (doc/isel.md, "Poison in
-generic MIR"), but each read of an undef value may see other bits, so
-`lower_switches()` freezes an undef or poison selector first; x86 selection
-makes that freeze zero.
-
 Each indexed node reports `requires_range_check` and an omission reason:
 
 - `PATH_BOUNDS`: preceding decisions or trusted range facts prove the index fits.

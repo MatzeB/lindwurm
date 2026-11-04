@@ -38,21 +38,23 @@ func @split_or {
 //     %1:llvm<i32> = g.iconst [20]
 //     %2:llvm<i32> = g.iconst [10]
 //     %ten:llvm<i1> = g.icmp [pred=$g.eq] %x, %2
-//     g.br [probabilities=(0x30000000, 0x50000000)] %ten
+//     %3:llvm<i1> = g.freeze %ten
+//     g.br [probabilities=(0x30000000, 0x50000000)] %3
 //     > ^then %0
 //     > ^entry.cond.split %0
-//   ^entry.cond.split(%3:state):
+//   ^entry.cond.split(%4:state):
 //     %twenty:llvm<i1> = g.icmp [pred=$g.eq] %y, %1
-//     g.br [probabilities=(0x4ccccccd, 0x33333333)] %twenty
-//     > ^then %3
-//     > ^done %3
-//   ^then(%4:state):
-//     %5:state = g.call [function_type=llvm<"void ()">] %a, %4
+//     %5:llvm<i1> = g.freeze %twenty
+//     g.br [probabilities=(0x4ccccccd, 0x33333333)] %5
+//     > ^then %4
+//     > ^done %4
+//   ^then(%6:state):
+//     %7:state = g.call [function_type=llvm<"void ()">] %a, %6
 //     g.br
-//     > ^done %5
-//   ^done(%6:state):
+//     > ^done %7
+//   ^done(%8:state):
 //     g.return
-//     > ^exit %6
-//   ^exit(%7:state):
+//     > ^exit %8
+//   ^exit(%9:state):
 // }
 // ```

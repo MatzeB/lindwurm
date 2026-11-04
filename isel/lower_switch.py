@@ -569,14 +569,6 @@ def lower_switches(function: MIFunction, policy: SwitchLoweringPolicy) -> bool:
             raise ValueError(
                 "Switch materialization requires integer widths 1 through 64"
             )
-        selector = switch.operands[0].value
-        if g.is_undef_or_poison(selector):
-            # A switch on undef takes one of its successors ("Poison in
-            # generic MIR", doc/isel.md), but each read of an undef value
-            # may see other bits: a range check and the table index it
-            # guards must read the same ones.
-            frozen = emit_before(switch, ops.I_Freeze, typ, (selector,))
-            switch.operands[0].set(frozen.results[0])
         bits = typ.bits
         low, high = -(1 << (bits - 1)), (1 << (bits - 1)) - 1
         cases: list[Value] = []

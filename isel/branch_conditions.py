@@ -8,9 +8,7 @@ normalization to select sequences). `split_branch_conditions()` gives a
 branch on such a condition one branch per part, in new blocks, the way
 SelectionDAGBuilder::FindMergedConditions() does, where a target's policy
 does not keep the parts together. Both accept `and`/`or` of `i1` and their
-logical forms, `select a, b, false` and `select a, true, b`. The parts
-are not frozen: a branch on undef or poison takes one of its successors in
-generic MIR, unlike LLVM IR. Run on
+logical forms, `select a, b, false` and `select a, true, b`. Run on
 unscheduled generic MIR before ABI materialization and legalization. The
 algorithm, what LLVM does and what is left are in doc/isel.md.
 """
@@ -489,6 +487,22 @@ def _part_probabilities(
     return probabilities_from_masses(masses)
 
 
+def _frozen(block: Block, part: Value, branch: Operation) -> Value:
+    """`part`, frozen at the end of `block` (before `branch` if it is
+    there) unless it is known to be defined.
+
+    A branch on undef or poison is undefined behavior, as in LLVM IR ("Poison
+    in generic MIR", doc/isel.md), and a combined condition can be defined
+    where a part is not: `and undef, false` is false. A branch on that undef
+    part alone would be undefined where the source branch was not, so each
+    new branch tests its part frozen. Selection drops the freeze."""
+    if g.known_defined(part):
+        return part
+    if branch.block is block:
+        return emit_before(branch, ops.I_Freeze, _I1, (part,)).results[0]
+    return emit(block, ops.I_Freeze, _I1, (part,), source=branch).results[0]
+
+
 def _split(
     function: MIFunction,
     block: Block,
@@ -519,7 +533,7 @@ def _split(
         tests.append(test)
     # The and/or tree goes; its parts are what the branches test.
     condition = branch.operands[0].value
-    branch.operands[0].set(leaves[0])
+    branch.operands[0].set(_frozen(block, leaves[0], branch))
     tree = [g.operation(condition)]
     index = 0
     while index < len(tree):
@@ -557,7 +571,7 @@ def _split(
                 source,
                 ops.I_Br,
                 typ_void,
-                (leaf,),
+                (_frozen(source, leaf, branch),),
                 source=branch,
             )
         source_state = state if source is block else source.arguments[0]
