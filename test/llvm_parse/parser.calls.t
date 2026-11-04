@@ -55,7 +55,8 @@
   0:
     %small = call i32 @llvm.umax.i32(i32 %a, i32 1)
     %large = call i64 @llvm.umax.i64(i64 %b, i64 2)
-    call void @llvm.lifetime.start.p0(ptr %p)
+    %slot = alloca i32
+    call void @llvm.lifetime.start.p0(ptr %slot)
     ret i64 %large
   }
   declare void @llvm.lifetime.start.p0(ptr)

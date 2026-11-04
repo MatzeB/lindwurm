@@ -48,7 +48,14 @@
   
   other:
     %second = catchpad within %switch []
-    %nested = catchswitch within %second [label %inner] unwind to caller
+    invoke void @may_throw() [ "funclet"(token %second) ]
+            to label %other_done unwind label %nested_dispatch
+  
+  other_done:
+    catchret from %second to label %done
+  
+  nested_dispatch:
+    %nested = catchswitch within %second [label %inner] unwind label %cleanup
   
   inner:
     %inner_pad = catchpad within %nested [ptr null]

@@ -57,7 +57,8 @@ define float @metadata_operands(i32 %x, float %f) {
 define i64 @undeclared_intrinsics(i32 %a, i64 %b, ptr %p) {
   %small = call i32 @llvm.umax(i32 %a, i32 1)
   %large = call i64 @llvm.umax(i64 %b, i64 2)
-  call void @llvm.lifetime.start.p0(ptr %p)
+  %slot = alloca i32
+  call void @llvm.lifetime.start.p0(ptr %slot)
   ret i64 %large
 }
 

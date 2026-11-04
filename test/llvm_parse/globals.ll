@@ -113,7 +113,7 @@ $"quoted comdat" = comdat nodeduplicate
 @e_insert = global <2 x i32> insertelement (<2 x i32> zeroinitializer, i32 1, i32 0)
 @e_shuffle = global <4 x i32> shufflevector (<2 x i32> <i32 1, i32 2>, <2 x i32> undef, <4 x i32> zeroinitializer)
 @e_blockaddress = global ptr blockaddress(@callee, %exit)
-@e_block_table = constant [2 x ptr] [ptr blockaddress(@callee, %entry), ptr blockaddress(@callee, %exit)]
+@e_block_table = constant [2 x ptr] [ptr blockaddress(@callee, %middle), ptr blockaddress(@callee, %exit)]
 @e_dso_local = global ptr dso_local_equivalent @callee
 @e_no_cfi = global ptr no_cfi @callee
 @e_ptrauth = global ptr ptrauth (ptr @callee, i32 1)
@@ -176,6 +176,9 @@ global i32 12
 
 define void @callee() {
 entry:
+  br label %middle
+
+middle:
   br label %exit
 
 exit:
@@ -202,6 +205,7 @@ attributes #0 = { "key"="value" "bare" }
 !named.md = !{!0, !1}
 
 !0 = !DIGlobalVariableExpression(var: !1, expr: !DIExpression(DW_OP_plus_uconst, 4))
-!1 = distinct !DIGlobalVariable(name: "o_metadata", scope: null, line: 3, type: !2, isLocal: false, isDefinition: true, flags: DIFlagArtificial | DIFlagPrototyped)
+!1 = distinct !DIGlobalVariable(name: "o_metadata", scope: null, line: 3, type: !4, isLocal: false, isDefinition: true)
 !2 = !{i64 0, !"typeid", ptr @o_metadata, null, !{}, distinct !{!2}}
 !3 = !{i32 7, !"PIC Level", i32 2}
+!4 = !DIBasicType(name: "int", size: 32, encoding: DW_ATE_signed, flags: DIFlagArtificial | DIFlagPrototyped)
