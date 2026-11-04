@@ -45,6 +45,71 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-03: constant offsets from a global as SCEV describes them
+
+Branch `claude_2_tsvc_lsr`, commit `7a6ed717`, measured on main `c1978ff9`
+and rebased onto `8a5fa992`. The recurrence analysis now describes a
+`PtrAddConstantExpr`, which GEP lowering makes of a constant
+`getelementptr` such as `global_data + 256032`, as the global plus the
+offset, instead of as an opaque term (doc/strength_reduction.md, stage 1).
+Counts only: DynamoRIO main-image instructions, LLVM 23.1.0, shared `-O3
+-march=native` raptorlake IR, `--profiler dynamorio --code-bytes -e ''
+--offsets 1 -j 4`, configurations `base` (main), `new` and `llc`. All runs
+pass their reference checks. No timing, default set or external suite.
+
+**Decisions.** `scripts/lsr_compare.py` (opt 24.0.0git with assertions,
+`-mcpu=generic`) on the TSVC modules, with alias-scope metadata stripped
+for opt: loops whose solution costs differ from LLVM's go from 232, 237,
+233 and 243 to 8, 9, 8 and 9 in IndirectAddressing, Symbolics,
+StatementReordering and LoopRestructuring-dbl; the float variants have 8
+or 9. All loops of s4114, s172, s211, s231, s233, s2233 and s235 now
+match. What still differs is the helpers `set2d` (an immediate that
+LLVM takes out of an outer recurrence's start) and `check`, and s171 and
+s1232, where ours costs less or one setup unit more.
+
+**Static guard.** 162 cached general files and the 72 TSVC units, main
+against the change, every new unit with `--check-regalloc`: no failures,
+196 files identical, 38 changed; 166 functions shorter, 6 longer, -611
+instructions. Longer: obsequi `set_position_values` +31 (8 of its 20
+loops now match LLVM's solution, 4 before), s175 +3 in both precisions
+(a callee-saved push and pop; its loop loses one instruction), s2101 +2 in
+both (now exactly LLVM's solution) and IndirectAddressing-dbl `main` +1.
+
+**Executed instructions**, the 36 TSVC programs, obsequi and 15 programs
+with arrays in globals (Stanford's seven, both Dhrystones, McGill queens
+and misr, huffbench, himenobmtxpa):
+
+| Kernel | main | new | llc |
+|---|---:|---:|---:|
+| s4114 dbl | 4,400,250,551 | 4,000,238,047 | 4,000,275,546 |
+| s4114 flt | 4,400,250,553 | 4,000,238,047 | 4,000,275,547 |
+| s172 dbl | 2,036,352,579 | 1,745,463,485 | 1,745,490,756 |
+| s172 flt | 2,036,352,582 | 1,745,463,487 | 1,745,490,757 |
+| s175 dbl | 2,036,279,845 | 1,745,408,939 | 2,036,307,120 |
+| s211 dbl | 4,480,153,632 | 4,266,813,634 | 4,266,853,641 |
+| s211 flt | 4,480,153,633 | 4,266,813,635 | 4,266,853,642 |
+| s235 dbl | 598,220,054 | 552,328,853 | 552,338,459 |
+| s231 dbl | 296,671,648 | 273,726,048 | 274,142,056 |
+| s233 dbl | 671,768,932 | 670,536,674 | 670,544,682 |
+| s2233 dbl | 377,602,533 | 375,962,275 | 375,967,081 |
+
+The float variants of s175, s235, s231, s233 and s2233 move the same way.
+Over the 52 programs that built with both: 373,051,360,643 →
+369,544,951,983 (-3,506,408,660, -0.94%); llc 377,532,910,082. 106
+functions execute fewer instructions and 14 more: s2101 +3,822,000 in
+both precisions (LLVM's solution; llc 76,637,255 against our
+76,519,647), IndirectAddressing-dbl `main` +2,500,000 (llc equal),
+s126 +89,250 in both, obsequi `set_position_values` +1,995, and six
+functions +1 or +2. Symbolics -9.20% / -11.08%, IndirectAddressing -2.60%
+/ -2.62%, LoopRestructuring -2.11% / -2.13%, StatementReordering -1.69%;
+the 15 programs with global arrays are unchanged. MallocBench/gs is left
+out: main fails in call selection on `18_zgeneric.ll`
+(`_isel_call`, a register-target call without an opcode), which the
+change only avoids by giving the code another shape.
+
+Reports, the guard scripts and summaries are in
+`~/bench_reports_keep/claude2_tsvc_lsr/`; the state is deleted.
+
 ## 2026-11-03: select an extracted bit into carry for 8b10b equality
 
 Reduction `6110c6b0`, implementation `efa592ed`, branch
@@ -145,6 +210,7 @@ Complete reference statuses, raw/padding/body rows, opcodes, source
 identities, checked assemblies and profiles are archived in
 `~/bench_reports_keep/codex2_bittest/` before the fresh state is removed.
 
+||||||| parent of 40414798 (benchmark_log, TODO: constant offsets from a global in strength reduction)
 ## 2026-11-03: share one memory-history query across the TSVC rewrites
 
 Final implementation `393a4149`, rebased onto centralized main `944e940f`;

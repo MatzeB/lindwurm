@@ -1923,16 +1923,16 @@ and instruction rows are retained; the list is not a cycle prediction.
 | Body rank | Workload / kernel | Cause and next step |
 |---:|---|---|
 | 1, 6 | LinearDependence-dbl / LinearDependence-flt `s116` | Implemented for both precisions in `b49816d1` / `2a45a31a`: later groups use overlapping packed memory operands after a state proof; the first loop-carried prefix remains. Both body gaps close. See the loaded-window ledgers in doc/benchmark_log.md. |
-| 2, 3 | IndirectAddressing-dbl / IndirectAddressing-flt `s4114` | A separate store-pointer IV adds an update each inner iteration; llc addresses the store with its existing index. Reduce the LSR formula choice, separate from memory forwarding. |
-| 4, 5 | Symbolics-dbl / Symbolics-flt `s172` | The rebased counter needs a LEA adding its initial index before each compare; llc compares the original induction directly. Seed/rebase formula costing. |
+| 2, 3 | IndirectAddressing-dbl / IndirectAddressing-flt `s4114` | Implemented in `7a6ed717`: the recurrence analysis describes a constant offset from a global as the global plus the offset, as SCEV does, so the store shares the loads' index. Both bodies match llc. See doc/benchmark_log.md, "constant offsets from a global as SCEV describes them". |
+| 4, 5 | Symbolics-dbl / Symbolics-flt `s172` | Implemented in `7a6ed717`, the same cause: the counter is compared as it is. Both match llc; `s175` goes below llc. |
 | 7, 8 | Recurrences-dbl / Recurrences-flt `s322` | Implemented in `1b2e4e3a`: same-block stored-value forwarding keeps earlier recurrence results across a disjoint write, closing both body gaps. No cross-iteration memory assumption. See the forwarding ledger in doc/benchmark_log.md. |
-| 9, 10 | StatementReordering-dbl / StatementReordering-flt `s211` | llpc compares after the induction update; llc counts to zero and branches on the update flags. Keep this separate from forwarding the recurrence. |
-| 11, 12 | LoopRestructuring-dbl / LoopRestructuring-flt `s235` | Forwarding implemented in `1b2e4e3a`: a seeded equal-step row-pointer proof exposes the stored addend and existing FMA231 factor fold. Remaining compare/countdown and redundant row-base updates are separate; the opcode ledger attributes them explicitly. |
+| 9, 10 | StatementReordering-dbl / StatementReordering-flt `s211` | Implemented in `7a6ed717`, the same cause: one register indexes every array and counts up to zero. Both match llc. |
+| 11, 12 | LoopRestructuring-dbl / LoopRestructuring-flt `s235` | Forwarding implemented in `1b2e4e3a`; the compare/countdown and row-base updates in `7a6ed717` (the same cause as `s4114`): the inner loops are llc's, both bodies match llc. |
 | 13 | ControlFlow-dbl `s279` | Branch/return-to-join homes introduce a three-copy register permutation and extra tied-FMA copies. Allocation/edge choices; no policy change without its ledger. |
 | 14 | InductionVariable-flt `s128` | The float vector induction has qword-lane updates/extracts around strided stores. Isolate the update/extract order and redundant induction setup before changing legalization. |
-| 15, 16 | LoopRestructuring-dbl / LoopRestructuring-flt `s231` | Forwarding in `1b2e4e3a` removes the repeated stored addend. Row-address IVs and the inner exit compare remain more expensive than llc. Reduce common-base row formulas and count-to-zero independently; macro-fusion makes a count-only cost change insufficient. |
-| 17, 18 | LoopRestructuring-dbl / LoopRestructuring-flt `s2233` | Forwarding in `1b2e4e3a` removes repeated stored reads. A smaller row-base/exit-counter gap remains; isolate common-base formulas from vector arithmetic. |
-| 19, 20 | LoopRestructuring-dbl / LoopRestructuring-flt `s233` | The same forwarding rule in `1b2e4e3a` removes repeated stored reads; a smaller row recurrence/induction gap remains. Retain row-address/countdown costing as a separate cause. |
+| 15, 16 | LoopRestructuring-dbl / LoopRestructuring-flt `s231` | Forwarding in `1b2e4e3a`; row addresses off one base and the count to zero in `7a6ed717`. Both bodies are below llc. |
+| 17, 18 | LoopRestructuring-dbl / LoopRestructuring-flt `s2233` | Forwarding in `1b2e4e3a`; the row base and exit counter in `7a6ed717`. Both bodies match llc. |
+| 19, 20 | LoopRestructuring-dbl / LoopRestructuring-flt `s233` | Forwarding in `1b2e4e3a`; the row recurrence and induction in `7a6ed717`. Both bodies match llc. |
 
 The same stored-value rule also improves `s275` in both ControlFlow
 variants and `s126` in both InductionVariable variants. All changed bodies
@@ -1941,10 +1941,20 @@ improve; the complete raw/padding/body and class ledger is in
 selection". The known window and reload causes above are implemented;
 this is still the initial scan's ranking, not a new broad profile.
 
-For the remaining LSR leads, the x86 scaling-factor cost, cost ordering and
-formula instruction charges match the corresponding LLVM hooks. Trace
-formula generation, seed/rebase choices and expansion before changing
-policy. A pointer analogue of generic MIR's integer offset-argument
+The LSR leads had one cause, in the analysis rather than the policy: a
+constant offset from a global was an opaque term, so every array of
+`global_data` had a base of its own (`7a6ed717`). What `lsr_compare.py`
+still finds different in the TSVC modules is narrower:
+
+- `set2d` (all variants): LLVM takes the constant out of an outer loop's
+  recurrence, `{%arg + 2048,+,16384}`, as an immediate and keeps the outer
+  recurrence as the register; we make the shifted recurrence a register of
+  its own (three registers against two). Initialization only.
+- `check`: we cost the loop without the global's register.
+- MallocBench/gs `18_zgeneric.ll` fails in call selection on main
+  (`_isel_call`: no opcode for a register-target call); the strength
+  reduction of `7a6ed717` gives that code another shape and avoids it, so
+  the bug stays hidden. Reduce it on main's IR. A pointer analogue of generic MIR's integer offset-argument
 coalescing could reuse the new relative-pointer proof, but needs its own
 profitability and assembly guard; this round only queries those relations.
 No allocator policy change is included. Both implemented memory rules use
