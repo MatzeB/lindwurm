@@ -1871,6 +1871,12 @@ before expanding the worklist. It permits normal reads and proven-disjoint
 normal stores in one block; calls, unknown writes, synchronization and
 control-flow boundaries remain barriers.
 
+The same bounded traversal finds the first possible clobber on each
+required path. `load_unchanged_at` requires no clobber before its original
+input; `stored_load_value` instead requires every path to reach a store
+of the same type, address and SSA value. Unknown roots or effects reject
+both queries. There is no separate history walker in either rewrite.
+
 A contents proof does not authorize replacing state outputs. A client
 must preserve all original observers and check data/state cycles when it
 contracts or moves effects. Existing load folding's contraction and cycle
@@ -1879,8 +1885,8 @@ across unrelated stores is a separate TODO using this shared proof.
 
 ### Forwarding values through explicit memory states
 
-`isel/store_forward.py` supplies `R_STORED_LOAD` to the generic rewrite
-registry. An ordinary scalar or fixed-vector load can take the SSA value
+`R_STORED_LOAD` uses the shared
+`isel/memory_disambiguate.py:stored_load_value` query. An ordinary scalar or fixed-vector load can take the SSA value
 of a same-type ordinary store to the same byte address. The store remains;
 the removed read's state users take its input state. There is no speculative
 load, write motion or cross-block memory dataflow.

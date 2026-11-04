@@ -9,7 +9,9 @@ provenance are inferred. Narrow pointer-index arithmetic stays opaque.
 load_unchanged_at() proves that an ordinary load's byte range retains its
 contents at another explicit state. Every required path must reach its original
 input through ordinary reads or proven-disjoint ordinary stores in one block.
-Unknown effects, synchronization and the work budget reject the query. This
+Unknown effects, synchronization and the work budget reject the query.
+stored_load_value() uses the same walk to find a same-type reaching value
+on every required path. Both queries share byte-address disambiguation. This
 proves contents only: consumers must separately preserve outgoing observations
 and check dependency cycles when contracting or moving memory operations.
 """
@@ -25,7 +27,14 @@ from isel.generic_ops import MemoryAccessProperties
 from isel.unread_loads import unordered_load
 from llvm_ir.data_layout import DataLayout, LayoutError
 from llvm_ir.globals import GlobalValue
-from llvm_ir.types import IntegerType, PointerType
+from llvm_ir.types import (
+    IntegerType,
+    PointerType,
+    Type,
+    VectorType,
+    typ_double,
+    typ_float,
+)
 from mir.mistate import input_state, optional_input_state
 from mir.state_join import STATE_JOIN
 
@@ -130,9 +139,8 @@ _STATE_WORK_LIMIT = 64
 def load_unchanged_at(load: Operation, after: Value, layout: DataLayout) -> bool:
     """Whether an ordinary load would read the same bytes at `after`.
 
-    Follow at most a fixed budget of state references, including duplicate join
-    edges. Every required path must reach the load's original input. This is a
-    side-effect-free query; it does not authorize rewiring the load's outputs.
+    This proves contents, not permission to rewire state outputs. Every
+    required path must reach the original input without a possible clobber.
     """
     if not unordered_load(load):
         return False
@@ -141,53 +149,107 @@ def load_unchanged_at(load: Operation, after: Value, layout: DataLayout) -> bool
         return False
     if before is after:
         return True
-    address = memory_address(load.operands[0].value, layout)
-    if address is None:
-        return False
+    return _reaching_stores(load, after, before, layout) == ()
+
+
+def _reaching_stores(
+    load: Operation, after: Value, before: Value | None, layout: DataLayout
+) -> tuple[Operation, ...] | None:
+    """First possible writes on every state path, or None for unknown history.
+
+    A known `before` ends a path without a clobber. With no such frontier,
+    every path must reach an ordinary store. Only proven-disjoint stores
+    are crossed. Both public queries use this same bounded traversal.
+    """
+    pointer = load.operands[0].value
+    pointer_type = g.value_type(pointer)
+    assert isinstance(pointer_type, PointerType)
+    bits = layout.pointer_size_bits(pointer_type.address_space_id)
     try:
         size = layout.store_size(g.value_type(load.results[0]))
     except LayoutError:
-        return False
+        return None
     pending = [after]
     seen: set[Value] = set()
+    stores: list[Operation] = []
     remaining = _STATE_WORK_LIMIT
     while pending:
         remaining -= 1
         if remaining < 0:
-            return False
+            return None
         state = pending.pop()
         if state is before or state in seen:
             continue
         seen.add(state)
         owner = state.owner
         if not isinstance(owner, Operation) or owner.block is not load.block:
-            return False
+            return None
         if owner.name is STATE_JOIN:
             if len(pending) + len(owner.operands) > remaining:
-                return False
+                return None
             pending.extend(operand.value for operand in owner.operands)
             continue
         if unordered_load(owner):
             previous = optional_input_state(owner)
             if previous is None:
-                return False
+                return None
             pending.append(previous)
             continue
         if owner.name is not ops.I_Store:
-            return False
+            return None
         props = owner.props(MemoryAccessProperties)
         if props.volatile or props.ordering is not None:
-            return False
-        value, pointer = g.data_inputs(owner)
-        written = memory_address(pointer, layout)
+            return None
+        value, destination = g.data_inputs(owner)
+        distance = pointer_difference(pointer, destination, layout)
         try:
             written_size = layout.store_size(g.value_type(value))
         except LayoutError:
+            return None
+        if distance is not None and size <= distance <= (1 << bits) - written_size:
+            pending.append(input_state(owner))
+        else:
+            stores.append(owner)
+    return tuple(stores)
+
+
+def _forwardable_type(typ: Type) -> bool:
+    if isinstance(typ, VectorType):
+        if typ.scalable:
             return False
-        if written is None or not disjoint_ranges(address, size, written, written_size):
-            return False
-        pending.append(input_state(owner))
-    return True
+        typ = typ.element_type
+    return typ in (typ_float, typ_double) or (
+        isinstance(typ, IntegerType) and typ.bits in (8, 16, 32, 64)
+    )
+
+
+def stored_load_value(load: Operation, layout: DataLayout) -> Value | None:
+    """A same-type SSA value every required reaching store wrote, if known.
+
+    Native byte-sized integer and float/double scalars or fixed vectors are
+    supported, without byte reinterpretation or aggregate-padding reasoning.
+    This is a query; ordinary load elimination remains the caller's job.
+    """
+    if not unordered_load(load):
+        return None
+    typ = g.value_type(load.results[0])
+    after = optional_input_state(load)
+    if after is None or not _forwardable_type(typ):
+        return None
+    stores = _reaching_stores(load, after, None, layout)
+    if not stores:
+        return None
+    replacement: Value | None = None
+    for store in stores:
+        value, destination = g.data_inputs(store)
+        if (
+            g.value_type(value) != typ
+            or pointer_difference(load.operands[0].value, destination, layout) != 0
+            or (replacement is not None and replacement is not value)
+        ):
+            return None
+        replacement = value
+    return replacement
 
 
 def pointer_difference(first: Value, second: Value, layout: DataLayout) -> int | None:

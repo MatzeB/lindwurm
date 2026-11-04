@@ -12,7 +12,7 @@ vector read, retaining subsequent write ordering.
 
 from __future__ import annotations
 
-from ir.ir import Operation
+from ir.ir import Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import MemoryAccessProperties

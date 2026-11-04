@@ -75,3 +75,9 @@ define void @rmw_several(ptr %p, i32 %x, ptr %unknown) {
   store i32 %sum, ptr %p, align 1
   ret void
 }
+
+define i32 @stored_direct(ptr %p, i32 %value) {
+  store i32 %value, ptr %p, align 1
+  %read = load i32, ptr %p, align 1
+  ret i32 %read
+}

@@ -9,25 +9,26 @@ import pytest
 from ir.ir import Operation
 from isel import generic_ops as ops
 from isel.generic_rewrite import rewrite_generic_mir
-from isel.memory_disambiguate import load_unchanged_at
+from isel.memory_disambiguate import load_unchanged_at, stored_load_value
 from isel.mir_state import contract_load_state
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationProperties
-from mir.mistate import input_state, state_result, type_state
+from mir.mistate import input_state, state_operand, state_result, type_state
 from mir.state_join import STATE_JOIN, join_states
 from test.mir.fixtures import transfer_to_mir
 
 INPUT = Path(__file__).parents[1] / "x86/memory/memory_disambiguate.ll"
 
 
-def _function(name: str) -> MIFunction:
+def _function(name: str, *, rewrite: bool = True) -> MIFunction:
     with INPUT.open() as stream:
         module = parse(stream)
     assert module is not None
     source = next(f for f in module.functions if f.name == name)
     function = transfer_to_mir(source)
-    rewrite_generic_mir(function)
+    if rewrite:
+        rewrite_generic_mir(function)
     return function
 
 
@@ -108,3 +109,25 @@ def test_long_read_chains_are_bounded() -> None:
         state = read.add_result(type_state)
         block.operations.insert(len(block.operations) - 1, read)
     assert not load_unchanged_at(load, state, function.data_layout)
+
+
+def test_stored_value_is_a_shared_history_query() -> None:
+    function = _function("stored_direct", rewrite=False)
+    block = function.entry()
+    load = next(op for op in block if op.name is ops.I_Load)
+    store = next(op for op in block if op.name is ops.I_Store)
+    assert stored_load_value(load, function.data_layout) is store.operands[0].value
+
+
+def test_stored_value_join_edges_are_also_bounded() -> None:
+    function = _function("stored_direct", rewrite=False)
+    block = function.entry()
+    load = next(op for op in block if op.name is ops.I_Load)
+    store = next(op for op in block if op.name is ops.I_Store)
+    join = Operation(STATE_JOIN, block, MIOperationProperties())
+    for _ in range(128):
+        join.add_operand(state_result(store))
+    after = join.add_result(type_state)
+    block.operations.insert(len(block.operations) - 1, join)
+    state_operand(load).set(after)
+    assert stored_load_value(load, function.data_layout) is None

@@ -64,10 +64,11 @@ from .demanded_bits import demanded_low_bits, signed_low_bits
 from .generic_ops import LLVMSourceProperties, LLVMValueType
 from .invariant_phis import duplicate_over_invariant_phi
 from .load_window import rewrite_load_window
+from .memory_disambiguate import stored_load_value
 from .relative_loads import rewrite_relative_load
 from .rewrite import RewriteContext, RewriteRule, Rewrites, apply_rewrites, rewrites_of
+from .rewrite_utils import replace_pure
 from .simplify.floating import is_fp_two
-from .store_forward import forward_stored_load
 from .store_merging import merge_constant_stores
 
 
@@ -1851,7 +1852,11 @@ R_INTEGER_SLICES = RewriteRule(
 
 
 def _forward_stored_load(ctx: GenericRewriteContext, operation: Operation) -> bool:
-    return forward_stored_load(operation, ctx.layout)
+    value = stored_load_value(operation, ctx.layout)
+    if value is None:
+        return False
+    replace_pure(operation, value)
+    return True
 
 
 R_STORED_LOAD = RewriteRule(_forward_stored_load, operations=(ops.I_Load,))
