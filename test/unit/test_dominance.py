@@ -5,7 +5,7 @@ from collections.abc import Mapping
 
 import pytest
 
-from graph.dominance import DominatorTree, compute_dominator_tree
+from graph.dominance import DominatorTree, compute_dominator_tree, dominance_frontiers
 
 type Graph[NodeT] = Mapping[NodeT, tuple[NodeT, ...]]
 
@@ -87,88 +87,21 @@ def _check_against_definition[NodeT](graph: Graph[NodeT], entry: NodeT) -> None:
         if idom is not None:
             assert position[idom] < position[node]
 
-
-@pytest.mark.parametrize(
-    ("graph", "expected"),
-    [
-        pytest.param({"entry": ()}, {"entry": None}, id="entry-only"),
-        pytest.param(
-            {"entry": ("a", "b"), "a": ("exit",), "b": ("exit",), "exit": ()},
-            {"entry": None, "a": "entry", "b": "entry", "exit": "entry"},
-            id="diamond",
-        ),
-        pytest.param(
-            {
-                "entry": ("outer",),
-                "outer": ("inner", "exit"),
-                "inner": ("body",),
-                "body": ("inner", "latch"),
-                "latch": ("outer",),
-                "exit": (),
-            },
-            {
-                "entry": None,
-                "outer": "entry",
-                "inner": "outer",
-                "body": "inner",
-                "latch": "body",
-                "exit": "outer",
-            },
-            id="nested-loops",
-        ),
-        pytest.param(
-            {"entry": ("a", "b"), "a": ("b",), "b": ("a", "exit"), "exit": ()},
-            {"entry": None, "a": "entry", "b": "entry", "exit": "b"},
-            id="irreducible",
-        ),
-        pytest.param(
-            {"entry": ("a",), "a": (), "dead": ("a", "dead2"), "dead2": ("dead",)},
-            {"entry": None, "a": "entry"},
-            id="unreachable-predecessor",
-        ),
-        pytest.param(
-            # The flowgraph of the paper by Lengauer and Tarjan, figure 1.
-            {
-                "R": ("A", "B", "C"),
-                "A": ("D",),
-                "B": ("A", "D", "E"),
-                "C": ("F", "G"),
-                "D": ("L",),
-                "E": ("H",),
-                "F": ("I",),
-                "G": ("I", "J"),
-                "H": ("E", "K"),
-                "I": ("K",),
-                "J": ("I",),
-                "K": ("I", "R"),
-                "L": ("H",),
-            },
-            {
-                "R": None,
-                "A": "R",
-                "B": "R",
-                "C": "R",
-                "D": "R",
-                "E": "R",
-                "F": "C",
-                "G": "C",
-                "H": "R",
-                "I": "R",
-                "J": "G",
-                "K": "R",
-                "L": "D",
-            },
-            id="lengauer-tarjan",
-        ),
-    ],
-)
-def test_immediate_dominators(
-    graph: dict[str, tuple[str, ...]], expected: dict[str, str | None]
-) -> None:
-    entry = next(iter(graph))
-    tree = _tree(graph, entry)
-    assert {node: tree.immediate_dominator(node) for node in tree.nodes} == expected
-    _check_against_definition(graph, entry)
+    # The frontier of d: the nodes d does not strictly dominate but one of
+    # whose predecessors it dominates.
+    predecessors = _predecessors(graph)
+    frontiers = dominance_frontiers(tree, predecessors.__getitem__)
+    for dominator in dominators:
+        expected_frontier = {
+            node
+            for node in dominators
+            if dominator not in dominators[node] - {node}
+            and any(
+                p in dominators and dominator in dominators[p]
+                for p in predecessors[node]
+            )
+        }
+        assert set(frontiers[dominator]) == expected_frontier
 
 
 def test_queries() -> None:

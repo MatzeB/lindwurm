@@ -1,0 +1,533 @@
+// RUN: --run-pass= --print-analysis=cfg.frequency
+// Block frequencies from the static branch probabilities every
+// frequency-driven pass uses (mir/branch_probability.py,
+// analysis/block_frequency.py; doc/branch_probability.md). A branch without
+// recorded probabilities gets LLVM's estimate: equal weights, an edge
+// leaving its loop 1/32 of the weight of one staying, a dead end the lowest
+// weight. Each block's frequency is the sum of the frequencies of the edges
+// into it; the entry's is 1.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+
+// Recorded probabilities, as llvm2mir attaches them, win over the estimate.
+func @recorded {
+  ^entry(%s:state, %c:llvm<i1>):
+    g.br [probabilities=(0x60000000, 0x20000000)] %c
+    > ^a %s
+    > ^b %s
+  ^a(%s1:state):
+    g.br
+    > ^join %s1
+  ^b(%s2:state):
+    g.br
+    > ^join %s2
+  ^join(%s3:state):
+    g.return
+    > ^exit %s3
+  ^exit(%s4:state):
+}
+// ```output
+// func @recorded {
+//   ^entry(%s:state, %c:llvm<i1>):
+//     // frequency: block 1.000000
+//     // frequency: in
+//     // frequency: out ^a 3/4 ^b 1/4 recorded
+//     g.br [probabilities=(0x60000000, 0x20000000)] %c
+//     > ^a %s
+//     > ^b %s
+//   ^a(%s1:state):
+//     // frequency: block 0.750000
+//     // frequency: in ^entry 0.750000
+//     // frequency: out ^join 1
+//     g.br
+//     > ^join %s1
+//   ^b(%s2:state):
+//     // frequency: block 0.250000
+//     // frequency: in ^entry 0.250000
+//     // frequency: out ^join 1
+//     g.br
+//     > ^join %s2
+//   ^join(%s3:state):
+//     // frequency: block 1.000000
+//     // frequency: in ^a 0.750000 ^b 0.250000
+//     // frequency: out ^exit 1
+//     g.return
+//     > ^exit %s3
+//   ^exit(%s4:state):
+//     // frequency: block 1.000000
+//     // frequency: in ^join 1.000000
+//     // frequency: out
+// }
+// ```
+
+// Two edges to one block keep separate slots; a cycle the entry does not
+// reach gets no frequency at all.
+func @parallel_edges {
+  ^entry(%s:state, %c:llvm<i1>):
+    g.br %c
+    > ^a %s
+    > ^a %s
+  ^a(%s1:state):
+    g.return
+    > ^exit %s1
+  ^dead(%s2:state, %d:llvm<i1>):
+    g.br %d
+    > ^dead %s2, %d
+    > ^exit %s2
+  ^exit(%s3:state):
+}
+// ```output
+// func @parallel_edges {
+//   ^entry(%s:state, %c:llvm<i1>):
+//     // frequency: block 1.000000
+//     // frequency: in
+//     // frequency: out ^a 1/2 ^a 1/2 estimated
+//     g.br %c
+//     > ^a %s
+//     > ^a %s
+//   ^a(%s1:state):
+//     // frequency: block 1.000000
+//     // frequency: in ^entry 0.500000 ^entry 0.500000
+//     // frequency: out ^exit 1
+//     g.return
+//     > ^exit %s1
+//   ^dead(%s2:state, %d:llvm<i1>):
+//     // frequency: unreachable
+//     g.br %d
+//     > ^dead %s2, %d
+//     > ^exit %s2
+//   ^exit(%s3:state):
+//     // frequency: block 1.000000
+//     // frequency: in ^a 1.000000 ^dead 0.000000
+//     // frequency: out
+// }
+// ```
+
+// A dead end is the least likely way: the branch takes the other side.
+func @dead_end {
+  ^entry(%s:state, %c:llvm<i1>):
+    g.br %c
+    > ^trap %s
+    > ^done %s
+  ^trap(%s1:state):
+    g.unreachable %s1
+  ^done(%s2:state):
+    g.return
+    > ^exit %s2
+  ^exit(%s3:state):
+}
+// ```output
+// func @dead_end {
+//   ^entry(%s:state, %c:llvm<i1>):
+//     // frequency: block 1.000000
+//     // frequency: in
+//     // frequency: out ^trap 1/1048576 ^done 1048575/1048576 estimated
+//     g.br %c
+//     > ^trap %s
+//     > ^done %s
+//   ^trap(%s1:state):
+//     // frequency: block 0.000001
+//     // frequency: in ^entry 0.000001
+//     // frequency: out
+//     g.unreachable %s1
+//   ^done(%s2:state):
+//     // frequency: block 0.999999
+//     // frequency: in ^entry 0.999999
+//     // frequency: out ^exit 1
+//     g.return
+//     > ^exit %s2
+//   ^exit(%s3:state):
+//     // frequency: block 0.999999
+//     // frequency: in ^done 0.999999
+//     // frequency: out
+// }
+// ```
+
+// A loop whose latch is its only exit runs 32 times per entry.
+func @self_loop {
+  ^entry(%s:state, %c:llvm<i1>):
+    g.br
+    > ^loop %s
+  ^loop(%s1:state):
+    g.br %c
+    > ^loop %s1
+    > ^done %s1
+  ^done(%s2:state):
+    g.return
+    > ^exit %s2
+  ^exit(%s3:state):
+}
+// ```output
+// func @self_loop {
+//   ^entry(%s:state, %c:llvm<i1>):
+//     // frequency: block 1.000000
+//     // frequency: in
+//     // frequency: out ^loop 1
+//     g.br
+//     > ^loop %s
+//   ^loop(%s1:state):
+//     // frequency: block 32.000000
+//     // frequency: in ^entry 1.000000 ^loop 31.000000
+//     // frequency: out ^loop 31/32 ^done 1/32 estimated
+//     g.br %c
+//     > ^loop %s1
+//     > ^done %s1
+//   ^done(%s2:state):
+//     // frequency: block 1.000000
+//     // frequency: in ^loop 1.000000
+//     // frequency: out ^exit 1
+//     g.return
+//     > ^exit %s2
+//   ^exit(%s3:state):
+//     // frequency: block 1.000000
+//     // frequency: in ^done 1.000000
+//     // frequency: out
+// }
+// ```
+
+// Exits from two blocks of one loop share the way out.
+func @two_exits {
+  ^entry(%s:state, %c:llvm<i1>, %d:llvm<i1>):
+    g.br
+    > ^a %s
+  ^a(%s1:state):
+    g.br %c
+    > ^b %s1
+    > ^done %s1
+  ^b(%s2:state):
+    g.br %d
+    > ^a %s2
+    > ^done %s2
+  ^done(%s3:state):
+    g.return
+    > ^exit %s3
+  ^exit(%s4:state):
+}
+// ```output
+// func @two_exits {
+//   ^entry(%s:state, %c:llvm<i1>, %d:llvm<i1>):
+//     // frequency: block 1.000000
+//     // frequency: in
+//     // frequency: out ^a 1
+//     g.br
+//     > ^a %s
+//   ^a(%s1:state):
+//     // frequency: block 16.253968
+//     // frequency: in ^entry 1.000000 ^b 15.253968
+//     // frequency: out ^b 31/32 ^done 1/32 estimated
+//     g.br %c
+//     > ^b %s1
+//     > ^done %s1
+//   ^b(%s2:state):
+//     // frequency: block 15.746032
+//     // frequency: in ^a 15.746032
+//     // frequency: out ^a 31/32 ^done 1/32 estimated
+//     g.br %d
+//     > ^a %s2
+//     > ^done %s2
+//   ^done(%s3:state):
+//     // frequency: block 1.000000
+//     // frequency: in ^a 0.507937 ^b 0.492063
+//     // frequency: out ^exit 1
+//     g.return
+//     > ^exit %s3
+//   ^exit(%s4:state):
+//     // frequency: block 1.000000
+//     // frequency: in ^done 1.000000
+//     // frequency: out
+// }
+// ```
+
+// The inner loop runs 32 times per iteration of the outer one.
+func @nested {
+  ^entry(%s:state, %c:llvm<i1>, %d:llvm<i1>):
+    g.br
+    > ^outer %s
+  ^outer(%s1:state):
+    g.br %c
+    > ^inner %s1
+    > ^done %s1
+  ^inner(%s2:state):
+    g.br
+    > ^body %s2
+  ^body(%s3:state):
+    g.br %d
+    > ^inner %s3
+    > ^latch %s3
+  ^latch(%s4:state):
+    g.br
+    > ^outer %s4
+  ^done(%s5:state):
+    g.return
+    > ^exit %s5
+  ^exit(%s6:state):
+}
+// ```output
+// func @nested {
+//   ^entry(%s:state, %c:llvm<i1>, %d:llvm<i1>):
+//     // frequency: block 1.000000
+//     // frequency: in
+//     // frequency: out ^outer 1
+//     g.br
+//     > ^outer %s
+//   ^outer(%s1:state):
+//     // frequency: block 32.000000
+//     // frequency: in ^entry 1.000000 ^latch 31.000000
+//     // frequency: out ^inner 31/32 ^done 1/32 estimated
+//     g.br %c
+//     > ^inner %s1
+//     > ^done %s1
+//   ^inner(%s2:state):
+//     // frequency: block 992.000000
+//     // frequency: in ^outer 31.000000 ^body 961.000000
+//     // frequency: out ^body 1
+//     g.br
+//     > ^body %s2
+//   ^body(%s3:state):
+//     // frequency: block 992.000000
+//     // frequency: in ^inner 992.000000
+//     // frequency: out ^inner 31/32 ^latch 1/32 estimated
+//     g.br %d
+//     > ^inner %s3
+//     > ^latch %s3
+//   ^latch(%s4:state):
+//     // frequency: block 31.000000
+//     // frequency: in ^body 31.000000
+//     // frequency: out ^outer 1
+//     g.br
+//     > ^outer %s4
+//   ^done(%s5:state):
+//     // frequency: block 1.000000
+//     // frequency: in ^outer 1.000000
+//     // frequency: out ^exit 1
+//     g.return
+//     > ^exit %s5
+//   ^exit(%s6:state):
+//     // frequency: block 1.000000
+//     // frequency: in ^done 1.000000
+//     // frequency: out
+// }
+// ```
+
+// Leaving two loops at once costs the exit weight once.
+func @exit_across_two_loops {
+  ^entry(%s:state, %v:llvm<i32>):
+    %one:llvm<i32> = g.iconst [1]
+    %two:llvm<i32> = g.iconst [2]
+    g.br
+    > ^outer %s
+  ^outer(%s1:state):
+    g.br
+    > ^inner %s1
+  ^inner(%s2:state):
+    g.br
+    > ^body %s2
+  ^body(%s3:state):
+    g.switch %v, %one, %two
+    > ^done %s3
+    > ^inner %s3
+    > ^outer %s3
+  ^done(%s4:state):
+    g.return
+    > ^exit %s4
+  ^exit(%s5:state):
+}
+// ```output
+// func @exit_across_two_loops {
+//   ^entry(%s:state, %v:llvm<i32>):
+//     // frequency: block 1.000000
+//     // frequency: in
+//     // frequency: out ^outer 1
+//     %one:llvm<i32> = g.iconst [1]
+//     %two:llvm<i32> = g.iconst [2]
+//     g.br
+//     > ^outer %s
+//   ^outer(%s1:state):
+//     // frequency: block 2.000000
+//     // frequency: in ^entry 1.000000 ^body 1.000000
+//     // frequency: out ^inner 1
+//     g.br
+//     > ^inner %s1
+//   ^inner(%s2:state):
+//     // frequency: block 33.000000
+//     // frequency: in ^outer 2.000000 ^body 31.000000
+//     // frequency: out ^body 1
+//     g.br
+//     > ^body %s2
+//   ^body(%s3:state):
+//     // frequency: block 33.000000
+//     // frequency: in ^inner 33.000000
+//     // frequency: out ^done 1/33 ^inner 31/33 ^outer 1/33 estimated
+//     g.switch %v, %one, %two
+//     > ^done %s3
+//     > ^inner %s3
+//     > ^outer %s3
+//   ^done(%s4:state):
+//     // frequency: block 1.000000
+//     // frequency: in ^body 1.000000
+//     // frequency: out ^exit 1
+//     g.return
+//     > ^exit %s4
+//   ^exit(%s5:state):
+//     // frequency: block 1.000000
+//     // frequency: in ^done 1.000000
+//     // frequency: out
+// }
+// ```
+
+// A cycle with two entries, ^a and ^b, inside a loop headed by ^outer, and
+// one with a self loop on one of its entries: both are solved as a whole.
+func @irreducible {
+  ^entry(%s:state, %c:llvm<i1>, %d:llvm<i1>, %v:llvm<i32>):
+    %one:llvm<i32> = g.iconst [1]
+    %two:llvm<i32> = g.iconst [2]
+    g.br
+    > ^outer %s
+  ^outer(%s1:state):
+    g.switch %v, %one, %two
+    > ^done %s1
+    > ^a %s1
+    > ^b %s1
+  ^a(%s2:state):
+    g.br
+    > ^b %s2
+  ^b(%s3:state):
+    g.br %c
+    > ^a %s3
+    > ^outer %s3
+  ^done(%s4:state):
+    g.br %d
+    > ^x %s4
+    > ^y %s4
+  ^x(%s5:state):
+    g.br
+    > ^y %s5
+  ^y(%s6:state):
+    g.switch %v, %one, %two
+    > ^end %s6
+    > ^x %s6
+    > ^y %s6
+  ^end(%s7:state):
+    g.return
+    > ^exit %s7
+  ^exit(%s8:state):
+}
+// ```output
+// func @irreducible {
+//   ^entry(%s:state, %c:llvm<i1>, %d:llvm<i1>, %v:llvm<i32>):
+//     // frequency: block 1.000000
+//     // frequency: in
+//     // frequency: out ^outer 1
+//     %one:llvm<i32> = g.iconst [1]
+//     %two:llvm<i32> = g.iconst [2]
+//     g.br
+//     > ^outer %s
+//   ^outer(%s1:state):
+//     // frequency: block 63.000000
+//     // frequency: in ^entry 1.000000 ^b 62.000000
+//     // frequency: out ^done 1/63 ^a 31/63 ^b 31/63 estimated
+//     g.switch %v, %one, %two
+//     > ^done %s1
+//     > ^a %s1
+//     > ^b %s1
+//   ^a(%s2:state):
+//     // frequency: block 1953.000000
+//     // frequency: in ^outer 31.000000 ^b 1922.000000
+//     // frequency: out ^b 1
+//     g.br
+//     > ^b %s2
+//   ^b(%s3:state):
+//     // frequency: block 1984.000000
+//     // frequency: in ^outer 31.000000 ^a 1953.000000
+//     // frequency: out ^a 31/32 ^outer 1/32 estimated
+//     g.br %c
+//     > ^a %s3
+//     > ^outer %s3
+//   ^done(%s4:state):
+//     // frequency: block 1.000000
+//     // frequency: in ^outer 1.000000
+//     // frequency: out ^x 1/2 ^y 1/2 estimated
+//     g.br %d
+//     > ^x %s4
+//     > ^y %s4
+//   ^x(%s5:state):
+//     // frequency: block 1.500000
+//     // frequency: in ^done 0.500000 ^y 1.000000
+//     // frequency: out ^y 1
+//     g.br
+//     > ^y %s5
+//   ^y(%s6:state):
+//     // frequency: block 33.000000
+//     // frequency: in ^done 0.500000 ^x 1.500000 ^y 31.000000
+//     // frequency: out ^end 1/33 ^x 1/33 ^y 31/33 estimated
+//     g.switch %v, %one, %two
+//     > ^end %s6
+//     > ^x %s6
+//     > ^y %s6
+//   ^end(%s7:state):
+//     // frequency: block 1.000000
+//     // frequency: in ^y 1.000000
+//     // frequency: out ^exit 1
+//     g.return
+//     > ^exit %s7
+//   ^exit(%s8:state):
+//     // frequency: block 1.000000
+//     // frequency: in ^end 1.000000
+//     // frequency: out
+// }
+// ```
+
+// Nothing leaves a closed cycle: it runs `inf` times and gives the exit no
+// flow.
+func @closed {
+  ^entry(%s:state, %c:llvm<i1>, %d:llvm<i1>):
+    g.br %c
+    > ^forever %s
+    > ^done %s
+  ^forever(%s1:state):
+    g.br %d
+    > ^forever %s1
+    > ^other %s1
+  ^other(%s2:state):
+    g.br
+    > ^forever %s2
+  ^done(%s3:state):
+    g.return
+    > ^exit %s3
+  ^exit(%s4:state):
+}
+// ```output
+// func @closed {
+//   ^entry(%s:state, %c:llvm<i1>, %d:llvm<i1>):
+//     // frequency: block 1.000000
+//     // frequency: in
+//     // frequency: out ^forever 1/2 ^done 1/2 estimated
+//     g.br %c
+//     > ^forever %s
+//     > ^done %s
+//   ^forever(%s1:state):
+//     // frequency: block inf
+//     // frequency: in ^entry 0.500000 ^forever inf ^other inf
+//     // frequency: out ^forever 1/2 ^other 1/2 estimated
+//     g.br %d
+//     > ^forever %s1
+//     > ^other %s1
+//   ^other(%s2:state):
+//     // frequency: block inf
+//     // frequency: in ^forever inf
+//     // frequency: out ^forever 1
+//     g.br
+//     > ^forever %s2
+//   ^done(%s3:state):
+//     // frequency: block 0.500000
+//     // frequency: in ^entry 0.500000
+//     // frequency: out ^exit 1
+//     g.return
+//     > ^exit %s3
+//   ^exit(%s4:state):
+//     // frequency: block 0.500000
+//     // frequency: in ^done 0.500000
+//     // frequency: out
+// }
+// ```

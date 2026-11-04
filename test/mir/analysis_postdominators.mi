@@ -1,0 +1,185 @@
+// RUN: --run-pass= --print-analysis=cfg.postdominators
+// The post-dominator tree, the dominator tree of the reversed CFG
+// (graph/dominance.py) under a root that stands for every block without
+// successors: each block's immediate post-dominator (`-` where only that
+// root is), its children and its post-dominance frontier, the blocks whose
+// branches decide whether it runs.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+
+// Both arms of the branch run under the entry's branch, the join always.
+func @diamond {
+  ^entry(%s:state, %c:llvm<i1>):
+    g.br %c
+    > ^a %s
+    > ^b %s
+  ^a(%s1:state):
+    g.br
+    > ^join %s1
+  ^b(%s2:state):
+    g.br
+    > ^join %s2
+  ^join(%s3:state):
+    g.return
+    > ^exit %s3
+  ^exit(%s4:state):
+}
+// ```output
+// func @diamond {
+//   ^entry(%s:state, %c:llvm<i1>):
+//     // postdominators: ipdom ^join
+//     // postdominators: children
+//     // postdominators: frontier
+//     g.br %c
+//     > ^a %s
+//     > ^b %s
+//   ^a(%s1:state):
+//     // postdominators: ipdom ^join
+//     // postdominators: children
+//     // postdominators: frontier ^entry
+//     g.br
+//     > ^join %s1
+//   ^b(%s2:state):
+//     // postdominators: ipdom ^join
+//     // postdominators: children
+//     // postdominators: frontier ^entry
+//     g.br
+//     > ^join %s2
+//   ^join(%s3:state):
+//     // postdominators: ipdom ^exit
+//     // postdominators: children ^entry ^a ^b
+//     // postdominators: frontier
+//     g.return
+//     > ^exit %s3
+//   ^exit(%s4:state):
+//     // postdominators: ipdom -
+//     // postdominators: children ^join
+//     // postdominators: frontier
+// }
+// ```
+
+// The body of a loop depends on the branch of its latch, which decides
+// whether it runs again, and so does the latch itself.
+func @loop {
+  ^entry(%s:state, %c:llvm<i1>, %d:llvm<i1>):
+    g.br
+    > ^head %s
+  ^head(%s1:state):
+    g.br %c
+    > ^then %s1
+    > ^latch %s1
+  ^then(%s2:state):
+    g.br
+    > ^latch %s2
+  ^latch(%s3:state):
+    g.br %d
+    > ^head %s3
+    > ^done %s3
+  ^done(%s4:state):
+    g.return
+    > ^exit %s4
+  ^exit(%s5:state):
+}
+// ```output
+// func @loop {
+//   ^entry(%s:state, %c:llvm<i1>, %d:llvm<i1>):
+//     // postdominators: ipdom ^head
+//     // postdominators: children
+//     // postdominators: frontier
+//     g.br
+//     > ^head %s
+//   ^head(%s1:state):
+//     // postdominators: ipdom ^latch
+//     // postdominators: children ^entry
+//     // postdominators: frontier ^latch
+//     g.br %c
+//     > ^then %s1
+//     > ^latch %s1
+//   ^then(%s2:state):
+//     // postdominators: ipdom ^latch
+//     // postdominators: children
+//     // postdominators: frontier ^head
+//     g.br
+//     > ^latch %s2
+//   ^latch(%s3:state):
+//     // postdominators: ipdom ^done
+//     // postdominators: children ^head ^then
+//     // postdominators: frontier ^latch
+//     g.br %d
+//     > ^head %s3
+//     > ^done %s3
+//   ^done(%s4:state):
+//     // postdominators: ipdom ^exit
+//     // postdominators: children ^latch
+//     // postdominators: frontier
+//     g.return
+//     > ^exit %s4
+//   ^exit(%s5:state):
+//     // postdominators: ipdom -
+//     // postdominators: children ^done
+//     // postdominators: frontier
+// }
+// ```
+
+// A trap is a second way out: what leads to both it and ^exit has only the
+// root as its post-dominator. Nothing leaves the closed cycle of ^forever,
+// which therefore is in no tree, and paths into it do not count: ^check
+// post-dominates the entry. (llvm2mir gives endless loops a way out that
+// is never taken, doc/infinite_loops.md.)
+func @two_ends {
+  ^entry(%s:state, %c:llvm<i1>, %d:llvm<i1>):
+    g.br %c
+    > ^check %s
+    > ^forever %s
+  ^check(%s1:state):
+    g.br %d
+    > ^trap %s1
+    > ^done %s1
+  ^trap(%s2:state):
+    g.unreachable %s2
+  ^forever(%s3:state):
+    g.br
+    > ^forever %s3
+  ^done(%s4:state):
+    g.return
+    > ^exit %s4
+  ^exit(%s5:state):
+}
+// ```output
+// func @two_ends {
+//   ^entry(%s:state, %c:llvm<i1>, %d:llvm<i1>):
+//     // postdominators: ipdom ^check
+//     // postdominators: children
+//     // postdominators: frontier
+//     g.br %c
+//     > ^check %s
+//     > ^forever %s
+//   ^check(%s1:state):
+//     // postdominators: ipdom -
+//     // postdominators: children ^entry
+//     // postdominators: frontier
+//     g.br %d
+//     > ^trap %s1
+//     > ^done %s1
+//   ^trap(%s2:state):
+//     // postdominators: ipdom -
+//     // postdominators: children
+//     // postdominators: frontier ^check
+//     g.unreachable %s2
+//   ^forever(%s3:state):
+//     // postdominators: no exit
+//     g.br
+//     > ^forever %s3
+//   ^done(%s4:state):
+//     // postdominators: ipdom ^exit
+//     // postdominators: children
+//     // postdominators: frontier ^check
+//     g.return
+//     > ^exit %s4
+//   ^exit(%s5:state):
+//     // postdominators: ipdom -
+//     // postdominators: children ^done
+//     // postdominators: frontier ^check
+// }
+// ```

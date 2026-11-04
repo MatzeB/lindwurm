@@ -1,0 +1,362 @@
+// RUN: --run-pass= --print-analysis=cfg.dominators
+// The dominator tree (graph/dominance.py): each block's immediate
+// dominator, its children in the tree and its dominance frontier, the
+// blocks where its dominance ends. Lists follow the order of the blocks.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+
+// Neither arm dominates the join, which is in the frontier of both.
+func @diamond {
+  ^entry(%s:state, %c:llvm<i1>):
+    g.br %c
+    > ^a %s
+    > ^b %s
+  ^a(%s1:state):
+    g.br
+    > ^join %s1
+  ^b(%s2:state):
+    g.br
+    > ^join %s2
+  ^join(%s3:state):
+    g.return
+    > ^exit %s3
+  ^exit(%s4:state):
+}
+// ```output
+// func @diamond {
+//   ^entry(%s:state, %c:llvm<i1>):
+//     // dominators: idom -
+//     // dominators: children ^a ^b ^join
+//     // dominators: frontier
+//     g.br %c
+//     > ^a %s
+//     > ^b %s
+//   ^a(%s1:state):
+//     // dominators: idom ^entry
+//     // dominators: children
+//     // dominators: frontier ^join
+//     g.br
+//     > ^join %s1
+//   ^b(%s2:state):
+//     // dominators: idom ^entry
+//     // dominators: children
+//     // dominators: frontier ^join
+//     g.br
+//     > ^join %s2
+//   ^join(%s3:state):
+//     // dominators: idom ^entry
+//     // dominators: children ^exit
+//     // dominators: frontier
+//     g.return
+//     > ^exit %s3
+//   ^exit(%s4:state):
+//     // dominators: idom ^join
+//     // dominators: children
+//     // dominators: frontier
+// }
+// ```
+
+// A loop header is in the frontier of the blocks of its loop, itself
+// included; ^dead, which the entry does not reach, is in no tree, and its
+// edge into ^exit does not make ^exit a join.
+func @nested {
+  ^entry(%s:state, %c:llvm<i1>, %d:llvm<i1>):
+    g.br
+    > ^outer %s
+  ^outer(%s1:state):
+    g.br %c
+    > ^inner %s1
+    > ^done %s1
+  ^inner(%s2:state):
+    g.br
+    > ^body %s2
+  ^body(%s3:state):
+    g.br %d
+    > ^inner %s3
+    > ^latch %s3
+  ^latch(%s4:state):
+    g.br
+    > ^outer %s4
+  ^done(%s5:state):
+    g.return
+    > ^exit %s5
+  ^dead(%s6:state):
+    g.br
+    > ^exit %s6
+  ^exit(%s7:state):
+}
+// ```output
+// func @nested {
+//   ^entry(%s:state, %c:llvm<i1>, %d:llvm<i1>):
+//     // dominators: idom -
+//     // dominators: children ^outer
+//     // dominators: frontier
+//     g.br
+//     > ^outer %s
+//   ^outer(%s1:state):
+//     // dominators: idom ^entry
+//     // dominators: children ^inner ^done
+//     // dominators: frontier ^outer
+//     g.br %c
+//     > ^inner %s1
+//     > ^done %s1
+//   ^inner(%s2:state):
+//     // dominators: idom ^outer
+//     // dominators: children ^body
+//     // dominators: frontier ^outer ^inner
+//     g.br
+//     > ^body %s2
+//   ^body(%s3:state):
+//     // dominators: idom ^inner
+//     // dominators: children ^latch
+//     // dominators: frontier ^outer ^inner
+//     g.br %d
+//     > ^inner %s3
+//     > ^latch %s3
+//   ^latch(%s4:state):
+//     // dominators: idom ^body
+//     // dominators: children
+//     // dominators: frontier ^outer
+//     g.br
+//     > ^outer %s4
+//   ^done(%s5:state):
+//     // dominators: idom ^outer
+//     // dominators: children ^exit
+//     // dominators: frontier
+//     g.return
+//     > ^exit %s5
+//   ^dead(%s6:state):
+//     // dominators: unreachable
+//     g.br
+//     > ^exit %s6
+//   ^exit(%s7:state):
+//     // dominators: idom ^done
+//     // dominators: children
+//     // dominators: frontier
+// }
+// ```
+
+// A cycle entered at ^a and at ^b: neither dominates the other.
+func @irreducible {
+  ^entry(%s:state, %c:llvm<i1>, %d:llvm<i1>):
+    g.br %c
+    > ^a %s
+    > ^b %s
+  ^a(%s1:state):
+    g.br
+    > ^b %s1
+  ^b(%s2:state):
+    g.br %d
+    > ^a %s2
+    > ^done %s2
+  ^done(%s3:state):
+    g.return
+    > ^exit %s3
+  ^exit(%s4:state):
+}
+// ```output
+// func @irreducible {
+//   ^entry(%s:state, %c:llvm<i1>, %d:llvm<i1>):
+//     // dominators: idom -
+//     // dominators: children ^a ^b
+//     // dominators: frontier
+//     g.br %c
+//     > ^a %s
+//     > ^b %s
+//   ^a(%s1:state):
+//     // dominators: idom ^entry
+//     // dominators: children
+//     // dominators: frontier ^b
+//     g.br
+//     > ^b %s1
+//   ^b(%s2:state):
+//     // dominators: idom ^entry
+//     // dominators: children ^done
+//     // dominators: frontier ^a
+//     g.br %d
+//     > ^a %s2
+//     > ^done %s2
+//   ^done(%s3:state):
+//     // dominators: idom ^b
+//     // dominators: children ^exit
+//     // dominators: frontier
+//     g.return
+//     > ^exit %s3
+//   ^exit(%s4:state):
+//     // dominators: idom ^done
+//     // dominators: children
+//     // dominators: frontier
+// }
+// ```
+
+// The flowgraph of figure 1 of Lengauer and Tarjan's paper, entered at ^r
+// from the entry, with a way out from ^k.
+func @lengauer_tarjan {
+  ^entry(%s:state, %c:llvm<i1>, %v:llvm<i32>):
+    %one:llvm<i32> = g.iconst [1]
+    %two:llvm<i32> = g.iconst [2]
+    g.br
+    > ^r %s
+  ^r(%s0:state):
+    g.switch %v, %one, %two
+    > ^a %s0
+    > ^b %s0
+    > ^c %s0
+  ^a(%s1:state):
+    g.br
+    > ^d %s1
+  ^b(%s2:state):
+    g.switch %v, %one, %two
+    > ^a %s2
+    > ^d %s2
+    > ^e %s2
+  ^c(%s3:state):
+    g.br %c
+    > ^f %s3
+    > ^g %s3
+  ^d(%s4:state):
+    g.br
+    > ^l %s4
+  ^e(%s5:state):
+    g.br
+    > ^h %s5
+  ^f(%s6:state):
+    g.br
+    > ^i %s6
+  ^g(%s7:state):
+    g.br %c
+    > ^i %s7
+    > ^j %s7
+  ^h(%s8:state):
+    g.br %c
+    > ^e %s8
+    > ^k %s8
+  ^i(%s9:state):
+    g.br
+    > ^k %s9
+  ^j(%s10:state):
+    g.br
+    > ^i %s10
+  ^k(%s11:state):
+    g.switch %v, %one, %two
+    > ^done %s11
+    > ^i %s11
+    > ^r %s11
+  ^l(%s12:state):
+    g.br
+    > ^h %s12
+  ^done(%s13:state):
+    g.return
+    > ^exit %s13
+  ^exit(%s14:state):
+}
+// ```output
+// func @lengauer_tarjan {
+//   ^entry(%s:state, %c:llvm<i1>, %v:llvm<i32>):
+//     // dominators: idom -
+//     // dominators: children ^r
+//     // dominators: frontier
+//     %one:llvm<i32> = g.iconst [1]
+//     %two:llvm<i32> = g.iconst [2]
+//     g.br
+//     > ^r %s
+//   ^r(%s0:state):
+//     // dominators: idom ^entry
+//     // dominators: children ^a ^b ^c ^d ^e ^h ^i ^k
+//     // dominators: frontier ^r
+//     g.switch %v, %one, %two
+//     > ^a %s0
+//     > ^b %s0
+//     > ^c %s0
+//   ^a(%s1:state):
+//     // dominators: idom ^r
+//     // dominators: children
+//     // dominators: frontier ^d
+//     g.br
+//     > ^d %s1
+//   ^b(%s2:state):
+//     // dominators: idom ^r
+//     // dominators: children
+//     // dominators: frontier ^a ^d ^e
+//     g.switch %v, %one, %two
+//     > ^a %s2
+//     > ^d %s2
+//     > ^e %s2
+//   ^c(%s3:state):
+//     // dominators: idom ^r
+//     // dominators: children ^f ^g
+//     // dominators: frontier ^i
+//     g.br %c
+//     > ^f %s3
+//     > ^g %s3
+//   ^d(%s4:state):
+//     // dominators: idom ^r
+//     // dominators: children ^l
+//     // dominators: frontier ^h
+//     g.br
+//     > ^l %s4
+//   ^e(%s5:state):
+//     // dominators: idom ^r
+//     // dominators: children
+//     // dominators: frontier ^h
+//     g.br
+//     > ^h %s5
+//   ^f(%s6:state):
+//     // dominators: idom ^c
+//     // dominators: children
+//     // dominators: frontier ^i
+//     g.br
+//     > ^i %s6
+//   ^g(%s7:state):
+//     // dominators: idom ^c
+//     // dominators: children ^j
+//     // dominators: frontier ^i
+//     g.br %c
+//     > ^i %s7
+//     > ^j %s7
+//   ^h(%s8:state):
+//     // dominators: idom ^r
+//     // dominators: children
+//     // dominators: frontier ^e ^k
+//     g.br %c
+//     > ^e %s8
+//     > ^k %s8
+//   ^i(%s9:state):
+//     // dominators: idom ^r
+//     // dominators: children
+//     // dominators: frontier ^k
+//     g.br
+//     > ^k %s9
+//   ^j(%s10:state):
+//     // dominators: idom ^g
+//     // dominators: children
+//     // dominators: frontier ^i
+//     g.br
+//     > ^i %s10
+//   ^k(%s11:state):
+//     // dominators: idom ^r
+//     // dominators: children ^done
+//     // dominators: frontier ^r ^i
+//     g.switch %v, %one, %two
+//     > ^done %s11
+//     > ^i %s11
+//     > ^r %s11
+//   ^l(%s12:state):
+//     // dominators: idom ^d
+//     // dominators: children
+//     // dominators: frontier ^h
+//     g.br
+//     > ^h %s12
+//   ^done(%s13:state):
+//     // dominators: idom ^k
+//     // dominators: children ^exit
+//     // dominators: frontier
+//     g.return
+//     > ^exit %s13
+//   ^exit(%s14:state):
+//     // dominators: idom ^done
+//     // dominators: children
+//     // dominators: frontier
+// }
+// ```

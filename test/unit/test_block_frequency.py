@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import random
 from math import inf
 
 import pytest
@@ -24,117 +25,24 @@ def _analyze[NodeT](
     return compute_block_frequencies(loops, probabilities)
 
 
-@pytest.mark.parametrize(
-    ("graph", "expected"),
-    [
-        pytest.param({"entry": ()}, {"entry": 1}, id="entry-only"),
-        pytest.param(
-            {"entry": ("a", "b"), "a": ("exit",), "b": ("exit",), "exit": ()},
-            {"entry": 1, "a": 0.5, "b": 0.5, "exit": 1},
-            id="diamond",
-        ),
-        pytest.param(
-            {"entry": ("a", "a", "b"), "a": (), "b": (), "dead": ("dead",)},
-            {"entry": 1, "a": 2 / 3, "b": 1 / 3},
-            id="parallel-edges-and-unreachable-cycle",
-        ),
-        pytest.param(
-            {"entry": ("loop",), "loop": ("loop", "exit"), "exit": ()},
-            {"entry": 1, "loop": 11, "exit": 1},
-            id="self-loop",
-        ),
-        pytest.param(
-            {"entry": ("loop",), "loop": ("loop", "x", "y"), "x": (), "y": ()},
-            {"entry": 1, "loop": 6, "x": 0.5, "y": 0.5},
-            id="multiple-exits",
-        ),
-        pytest.param(
-            {"entry": ("a",), "a": ("b", "exit"), "b": ("a", "exit"), "exit": ()},
-            {"entry": 1, "a": 121 / 21, "b": 110 / 21, "exit": 1},
-            id="exits-from-different-blocks",
-        ),
-        pytest.param(
-            {
-                "entry": ("outer",),
-                "outer": ("inner", "exit"),
-                "inner": ("body",),
-                "body": ("inner", "latch"),
-                "latch": ("outer",),
-                "exit": (),
-            },
-            {
-                "entry": 1,
-                "outer": 11,
-                "inner": 110,
-                "body": 110,
-                "latch": 10,
-                "exit": 1,
-            },
-            id="nested-loops",
-        ),
-        pytest.param(
-            {"entry": ("a",), "a": ("a", "b"), "b": ("b", "exit"), "exit": ()},
-            {"entry": 1, "a": 11, "b": 11, "exit": 1},
-            id="sibling-loops",
-        ),
-        pytest.param(
-            {
-                "entry": ("outer",),
-                "outer": ("inner",),
-                "inner": ("body",),
-                "body": ("inner", "outer", "exit"),
-                "exit": (),
-            },
-            {"entry": 1, "outer": 2, "inner": 12, "body": 12, "exit": 1},
-            id="exit-across-two-loops-is-penalized-once",
-        ),
-        pytest.param(
-            {
-                "entry": ("outer",),
-                "outer": ("a", "b", "exit"),
-                "a": ("b",),
-                "b": ("a", "outer"),
-                "exit": (),
-            },
-            {"entry": 1, "outer": 21, "a": 210, "b": 220, "exit": 1},
-            id="irreducible-inner-loop-in-reducible-outer-loop",
-        ),
-        pytest.param(
-            {"entry": ("a", "b"), "a": ("b",), "b": ("a", "b", "exit"), "exit": ()},
-            {"entry": 1, "a": 1.5, "b": 12, "exit": 1},
-            id="irreducible-with-nested-self-loop",
-        ),
-        pytest.param(
-            {
-                "entry": ("a", "a", "b"),
-                "a": ("b",),
-                "b": ("a", "b", "exit"),
-                "exit": (),
-            },
-            {"entry": 1, "a": 5 / 3, "b": 12, "exit": 1},
-            id="unequal-irreducible-entries",
-        ),
-        pytest.param(
-            {"entry": ("forever", "exit"), "forever": ("forever",), "exit": ()},
-            {"entry": 1, "forever": inf, "exit": 0.5},
-            id="closed-loop-does-not-invent-exit-flow",
-        ),
-        pytest.param(
-            {"entry": ("a", "b"), "a": ("b",), "b": ("a", "b")},
-            {"entry": 1, "a": inf, "b": inf},
-            id="closed-irreducible-cycle",
-        ),
-    ],
-)
-def test_expected_frequencies(
-    graph: dict[str, tuple[str, ...]], expected: dict[str, float]
-) -> None:
-    info = _analyze(graph, "entry")
-    assert info.frequencies == pytest.approx(expected)
-    assert info.frequency("dead") == 0
-    # Check flow conservation independently of the hierarchical algorithm.
+@pytest.mark.parametrize("seed", range(200))
+def test_random_graphs_conserve_flow(seed: int) -> None:
+    """The frequency of each block is the sum of the frequencies of the edges
+    into it, the entry's plus 1, whatever loops, irreducible cycles and
+    closed cycles the graph has; test/mir/analysis_frequency.mi has the
+    values of particular shapes."""
+    rng = random.Random(seed)  # noqa: S311
+    count = rng.randint(1, 12)
+    # The entry has no predecessors, as that of a function.
+    graph: dict[int, tuple[int, ...]] = {
+        node: tuple(rng.randrange(1, count) for _ in range(rng.randint(0, 3)))
+        if count > 1
+        else ()
+        for node in range(count)
+    }
+    info = _analyze(graph, 0)
     incoming = dict.fromkeys(info.frequencies, 0.0)
-    incoming["entry"] = 1.0
+    incoming[0] += 1.0
     for node, probabilities in info.branches.probabilities.items():
         assert sum(probabilities) == pytest.approx(1 if graph[node] else 0)
         for index, target in enumerate(graph[node]):
