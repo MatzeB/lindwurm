@@ -198,3 +198,23 @@ def test_distinct_operand(source: str, capsys: pytest.CaptureFixture[str]) -> No
     assert _errors(source, capsys)[0] == (
         f"line {line}: Expected metadata operand, got 'distinct'"
     )
+
+
+@pytest.mark.parametrize(
+    "element",
+    [
+        "<vscale x 2 x i32>",
+        "[2 x <vscale x 1 x i8>]",
+        "{ <vscale x 1 x i8>, <vscale x 1 x i8> }",
+    ],
+)
+def test_scalable_constant_getelementptr(
+    element: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Only the getelementptr instruction takes a scalable element type."""
+    source = (
+        f"@s = global i64 0\n@g = global ptr getelementptr ({element}, ptr @s, i64 1)"
+    )
+    assert _errors(source, capsys) == [
+        "line 2: Invalid base element for constant getelementptr"
+    ]

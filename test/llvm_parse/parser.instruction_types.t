@@ -19,6 +19,11 @@
     %res = insertelement <2 x ptr> %from_base, ptr %first, i32 1
     ret <2 x ptr> %res
   }
+  define ptr @scalable_element(ptr %p) {
+  0:
+    %q = getelementptr <vscale x 2 x i32>, ptr %p, i64 1
+    ret ptr %q
+  }
   define i1 @fcmp_constants(float %f) {
   0:
     %always = fcmp true float %f, 1.000000e+00
@@ -41,7 +46,6 @@
   "1st":
     ret void
   }
-  @scalable_element = global ptr getelementptr (<vscale x 2 x i32>, ptr @scalar, i64 1)
   @scalar = global i128 bitcast (<2 x i64> <i64 1, i64 2> to i128)
   @vector = global <4 x i32> bitcast (i128 5 to <4 x i32>)
 

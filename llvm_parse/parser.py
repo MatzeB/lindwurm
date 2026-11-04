@@ -185,6 +185,7 @@ from llvm_ir.types import (
     contains_non_global_target_type,
     is_first_class_type,
     is_floating_point_type,
+    is_scalable_type,
     is_sized_type,
     is_valid_element_type,
     make_basic_type,
@@ -2260,6 +2261,10 @@ class Parser:
         result_type = _getelementptr_result_type(operands)
         if not is_sized_type(source_element_type, scalable_is_sized=True):
             self._error("Base element of getelementptr must be sized")
+            return invalid_value
+        if is_scalable_type(source_element_type):
+            # Only the instruction takes one.
+            self._error("Invalid base element for constant getelementptr")
             return invalid_value
         if not _are_valid_gep_indices(source_element_type, indices):
             self._error("Invalid getelementptr indices")

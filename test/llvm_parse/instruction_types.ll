@@ -17,6 +17,12 @@ define <2 x ptr> @vector_gep(ptr %p, <2 x ptr> %ps, <2 x i64> %is) {
   ret <2 x ptr> %res
 }
 
+; Only the instruction takes a scalable element type.
+define ptr @scalable_element(ptr %p) {
+  %q = getelementptr <vscale x 2 x i32>, ptr %p, i64 1
+  ret ptr %q
+}
+
 define i1 @fcmp_constants(float %f) {
   %always = fcmp true float %f, 1.0
   %never = fcmp false float %f, 1.0
@@ -40,6 +46,5 @@ define void @negative_label() {
   ret void
 }
 
-@scalable_element = global ptr getelementptr (<vscale x 2 x i32>, ptr @scalar, i64 1)
 @scalar = global i128 bitcast (<2 x i64> <i64 1, i64 2> to i128)
 @vector = global <4 x i32> bitcast (i128 5 to <4 x i32>)

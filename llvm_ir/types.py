@@ -311,6 +311,17 @@ def is_valid_element_type(type: Type) -> bool:
     return type not in (typ_void, typ_label, typ_metadata, typ_token, typ_x86_amx)
 
 
+def is_scalable_type(type: Type, _visiting: frozenset[Type] = frozenset()) -> bool:
+    """Whether `type` is a scalable vector or holds one, as LLVM's
+    `Type::isScalableTy()` says; target extension types are not looked at."""
+    if isinstance(type, VectorType):
+        return type.scalable
+    if not isinstance(type, (ArrayType, StructType)) or type in _visiting:
+        return False
+    visiting = _visiting | {type}
+    return any(is_scalable_type(member, visiting) for member in type.contained_types)
+
+
 def is_sized_type(
     type: Type,
     _visiting: frozenset[Type] = frozenset(),
