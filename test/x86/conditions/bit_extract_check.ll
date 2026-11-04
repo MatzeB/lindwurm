@@ -87,6 +87,10 @@ declare i64 @bit_eq_masked_8(i64, i64, i64)
 @name_bit_eq_masked_8 = private constant [16 x i8] c"bit_eq_masked_8\00"
 declare i64 @bit_eq_masked_16(i64, i64, i64)
 @name_bit_eq_masked_16 = private constant [17 x i8] c"bit_eq_masked_16\00"
+declare i64 @bit_partial_mask_32(i64, i64, i64)
+@name_bit_partial_mask_32 = private constant [20 x i8] c"bit_partial_mask_32\00"
+declare i64 @bit_partial_mask_64(i64, i64, i64)
+@name_bit_partial_mask_64 = private constant [20 x i8] c"bit_partial_mask_64\00"
 
 define i32 @check(i1 %ok, ptr %name) {
   br i1 %ok, label %pass, label %fail
@@ -706,7 +710,39 @@ define i32 @run_case(i64 %wide_x, i64 %wide_n, i64 %wide_y) {
   %k39_ok = icmp eq i64 %k39_expected, %k39_actual
   %k39_fail = call i32 @check(i1 %k39_ok, ptr @name_bit_eq_masked_16)
   %k39_total = add i32 %k38_total, %k39_fail
-  ret i32 %k39_total
+  %k40_x = and i64 %wide_x, 4294967295
+  %k40_y = and i64 %wide_y, 4294967295
+  %k40_n = and i64 %wide_n, 15
+  %k40_ptr = getelementptr [64 x i64], ptr @powers, i64 0, i64 %k40_n
+  %k40_power = load i64, ptr %k40_ptr
+  %k40_quot = udiv i64 %k40_x, %k40_power
+  %k40_bit = urem i64 %k40_quot, 2
+  %k40_same = icmp eq i64 %k40_bit, %k40_y
+  %k40_alt = xor i64 %k40_x, 994
+  %k40_chosen = select i1 %k40_same, i64 %k40_x, i64 %k40_alt
+  %k40_raw = add i64 %k40_chosen, 0
+  %k40_expected = and i64 %k40_raw, 4294967295
+  %k40_actual = call i64 @bit_partial_mask_32(i64 %wide_x, i64 %wide_n, i64 %wide_y)
+  %k40_ok = icmp eq i64 %k40_expected, %k40_actual
+  %k40_fail = call i32 @check(i1 %k40_ok, ptr @name_bit_partial_mask_32)
+  %k40_total = add i32 %k39_total, %k40_fail
+  %k41_x = and i64 %wide_x, 18446744073709551615
+  %k41_y = and i64 %wide_y, 18446744073709551615
+  %k41_n = and i64 %wide_n, 31
+  %k41_ptr = getelementptr [64 x i64], ptr @powers, i64 0, i64 %k41_n
+  %k41_power = load i64, ptr %k41_ptr
+  %k41_quot = udiv i64 %k41_x, %k41_power
+  %k41_bit = urem i64 %k41_quot, 2
+  %k41_same = icmp eq i64 %k41_bit, %k41_y
+  %k41_alt = xor i64 %k41_x, 994
+  %k41_chosen = select i1 %k41_same, i64 %k41_x, i64 %k41_alt
+  %k41_raw = add i64 %k41_chosen, 0
+  %k41_expected = and i64 %k41_raw, 18446744073709551615
+  %k41_actual = call i64 @bit_partial_mask_64(i64 %wide_x, i64 %wide_n, i64 %wide_y)
+  %k41_ok = icmp eq i64 %k41_expected, %k41_actual
+  %k41_fail = call i32 @check(i1 %k41_ok, ptr @name_bit_partial_mask_64)
+  %k41_total = add i32 %k40_total, %k41_fail
+  ret i32 %k41_total
 }
 
 define i32 @main() {
