@@ -1,0 +1,110 @@
+"""Shared read-content proofs do not imply safe state-graph contraction."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from ir.ir import Operation
+from isel import generic_ops as ops
+from isel.generic_rewrite import rewrite_generic_mir
+from isel.memory_disambiguate import load_unchanged_at
+from isel.mir_state import contract_load_state
+from llvm_parse.parser import parse
+from mir.mifunction import MIFunction
+from mir.mioperation import MIOperationProperties
+from mir.mistate import input_state, state_result, type_state
+from mir.state_join import STATE_JOIN, join_states
+from test.mir.fixtures import transfer_to_mir
+
+INPUT = Path(__file__).parents[1] / "x86/memory/memory_disambiguate.ll"
+
+
+def _function(name: str) -> MIFunction:
+    with INPUT.open() as stream:
+        module = parse(stream)
+    assert module is not None
+    source = next(f for f in module.functions if f.name == name)
+    function = transfer_to_mir(source)
+    rewrite_generic_mir(function)
+    return function
+
+
+@pytest.mark.parametrize(
+    "name,expected",
+    [
+        ("rmw_disjoint", True),
+        ("rmw_alias", False),
+        ("rmw_partial", False),
+        ("rmw_unknown", False),
+        ("rmw_volatile", False),
+        ("rmw_atomic", False),
+        ("rmw_call", False),
+        ("rmw_several", True),
+    ],
+)
+def test_intervening_writes(name: str, expected: bool) -> None:
+    function = _function(name)
+    block = function.entry()
+    load = next(op for op in block if op.name is ops.I_Load)
+    store = [op for op in block if op.name is ops.I_Store][-1]
+    snapshot = tuple((op, tuple(o.value for o in op.operands)) for op in block)
+    assert load_unchanged_at(load, input_state(store), function.data_layout) is expected
+    assert tuple((op, tuple(o.value for o in op.operands)) for op in block) == snapshot
+
+
+def test_contents_proof_does_not_authorize_contraction() -> None:
+    function = _function("rmw_disjoint")
+    block = function.entry()
+    load = next(op for op in block if op.name is ops.I_Load)
+    store = [op for op in block if op.name is ops.I_Store][-1]
+    assert load_unchanged_at(load, input_state(store), function.data_layout)
+    # The unrelated store still consumes the old read's output. Simply
+    # redirecting it to the final RMW would form a dependency cycle.
+    assert contract_load_state(load, store) is None
+
+
+@pytest.mark.parametrize(
+    "name,expected", [("rmw_disjoint", True), ("rmw_alias", False)]
+)
+def test_every_join_input_is_required(name: str, expected: bool) -> None:
+    function = _function(name)
+    block = function.entry()
+    load = next(op for op in block if op.name is ops.I_Load)
+    store = next(op for op in block if op.name is ops.I_Store)
+    joined = join_states(block, [state_result(load), state_result(store)])
+    assert load_unchanged_at(load, joined, function.data_layout) is expected
+
+
+def test_same_input_needs_no_address_walk() -> None:
+    function = _function("rmw_unknown")
+    load = next(op for op in function.entry() if op.name is ops.I_Load)
+    assert load_unchanged_at(load, input_state(load), function.data_layout)
+
+
+def test_duplicate_join_edges_are_bounded() -> None:
+    function = _function("rmw_disjoint")
+    block = function.entry()
+    load = next(op for op in block if op.name is ops.I_Load)
+    join = Operation(STATE_JOIN, block, MIOperationProperties())
+    for _ in range(128):
+        join.add_operand(input_state(load))
+    after = join.add_result(type_state)
+    block.operations.insert(len(block.operations) - 1, join)
+    assert not load_unchanged_at(load, after, function.data_layout)
+
+
+def test_long_read_chains_are_bounded() -> None:
+    function = _function("rmw_disjoint")
+    block = function.entry()
+    load = next(op for op in block if op.name is ops.I_Load)
+    state = input_state(load)
+    for _ in range(128):
+        read = Operation(ops.I_Load, block, ops.MemoryAccessProperties(align=1))
+        read.add_operand(load.operands[0].value)
+        read.add_operand(state)
+        read.add_result(load.results[0].type)
+        state = read.add_result(type_state)
+        block.operations.insert(len(block.operations) - 1, read)
+    assert not load_unchanged_at(load, state, function.data_layout)

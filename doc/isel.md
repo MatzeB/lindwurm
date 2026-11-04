@@ -1861,6 +1861,22 @@ does not introduce a new wide-integer/vector bridge that legalization
 would need to split. No unaligned-access profitability option is required
 for this register-only rewrite.
 
+### Bounded memory disambiguation
+
+`isel/memory_disambiguate.py` centralizes affine byte-address comparisons,
+range separation and `load_unchanged_at(load, state, layout)`. The latter is
+a side-effect-free contents proof for an ordinary load, bounded by total
+state references including duplicate join edges. Oversized joins reject
+before expanding the worklist. It permits normal reads and proven-disjoint
+normal stores in one block; calls, unknown writes, synchronization and
+control-flow boundaries remain barriers.
+
+A contents proof does not authorize replacing state outputs. A client
+must preserve all original observers and check data/state cycles when it
+contracts or moves effects. Existing load folding's contraction and cycle
+checks remain in `isel/mir_state.py`; extending load-modify-store folding
+across unrelated stores is a separate TODO using this shared proof.
+
 ### Consecutive windows from loaded lanes
 
 `isel/load_window.py` supplies `R_LOAD_WINDOW` to the same registry. It
@@ -1875,15 +1891,15 @@ accessed. Some bytes are reread: this trades register reconstruction for a
 memory operand, not fewer memory accesses in every case.
 
 The scalar's value must still be in memory at the vector read's input
-state. A bounded walk follows every required state-join input back to the
-scalar read's input, allowing ordinary reads and stores proven disjoint
-from that scalar's byte range. Unknown writes, calls, synchronization,
+state. The shared `isel/memory_disambiguate.py:load_unchanged_at` query
+proves this, following every required state-join input back to the scalar
+read's input through ordinary reads and proven-disjoint ordinary stores. Unknown writes, calls, synchronization,
 volatile accesses and control-flow boundaries stop the proof. This follows
 explicit state edges rather than operation-list order. The prefix and
 vector reads must be in the replacement's block. A loop-carried scalar or
 an otherwise shared shuffle stays unchanged.
 
-`isel/memory_address.py` compares a common pointer base, same-width affine
+`isel/memory_disambiguate.py` compares a common pointer base, same-width affine
 integer terms and a modular byte displacement. It opens pointer additions,
 integer addition/subtraction and constant multiplication/shifts within a
 budget, recognizing separate references to the same global. Other terms

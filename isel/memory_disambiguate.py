@@ -1,22 +1,33 @@
-"""Bounded byte-address comparisons in unscheduled generic MIR.
+"""Bounded byte-address and read-preservation queries in unscheduled generic MIR.
 
 An address is one pointer base plus same-width affine integer terms and a
 modular displacement. Only PtrAdd, Add/Sub, constant Mul/Shl and constants
 are opened; other values remain opaque identity terms. Distinct copies of
 one GlobalValue share a base. No object bounds, noalias attributes or LLVM
 provenance are inferred. Narrow pointer-index arithmetic stays opaque.
+
+load_unchanged_at() proves that an ordinary load's byte range retains its
+contents at another explicit state. Every required path must reach its original
+input through ordinary reads or proven-disjoint ordinary stores in one block.
+Unknown effects, synchronization and the work budget reject the query. This
+proves contents only: consumers must separately preserve outgoing observations
+and check dependency cycles when contracting or moving memory operations.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from ir.ir import Value
+from ir.ir import Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
-from llvm_ir.data_layout import DataLayout
+from isel.generic_ops import MemoryAccessProperties
+from isel.unread_loads import unordered_load
+from llvm_ir.data_layout import DataLayout, LayoutError
 from llvm_ir.globals import GlobalValue
 from llvm_ir.types import IntegerType, PointerType
+from mir.mistate import input_state, optional_input_state
+from mir.state_join import STATE_JOIN
 
 
 @dataclass(slots=True)
@@ -111,3 +122,69 @@ def disjoint_ranges(
         distance is not None
         and first_size <= distance <= (1 << first.bits) - second_size
     )
+
+
+_STATE_WORK_LIMIT = 64
+
+
+def load_unchanged_at(load: Operation, after: Value, layout: DataLayout) -> bool:
+    """Whether an ordinary load would read the same bytes at `after`.
+
+    Follow at most a fixed budget of state references, including duplicate join
+    edges. Every required path must reach the load's original input. This is a
+    side-effect-free query; it does not authorize rewiring the load's outputs.
+    """
+    if not unordered_load(load):
+        return False
+    before = optional_input_state(load)
+    if before is None:
+        return False
+    if before is after:
+        return True
+    address = memory_address(load.operands[0].value, layout)
+    if address is None:
+        return False
+    try:
+        size = layout.store_size(g.value_type(load.results[0]))
+    except LayoutError:
+        return False
+    pending = [after]
+    seen: set[Value] = set()
+    remaining = _STATE_WORK_LIMIT
+    while pending:
+        remaining -= 1
+        if remaining < 0:
+            return False
+        state = pending.pop()
+        if state is before or state in seen:
+            continue
+        seen.add(state)
+        owner = state.owner
+        if not isinstance(owner, Operation) or owner.block is not load.block:
+            return False
+        if owner.name is STATE_JOIN:
+            if len(pending) + len(owner.operands) > remaining:
+                return False
+            pending.extend(operand.value for operand in owner.operands)
+            continue
+        if unordered_load(owner):
+            previous = optional_input_state(owner)
+            if previous is None:
+                return False
+            pending.append(previous)
+            continue
+        if owner.name is not ops.I_Store:
+            return False
+        props = owner.props(MemoryAccessProperties)
+        if props.volatile or props.ordering is not None:
+            return False
+        value, pointer = g.data_inputs(owner)
+        written = memory_address(pointer, layout)
+        try:
+            written_size = layout.store_size(g.value_type(value))
+        except LayoutError:
+            return False
+        if written is None or not disjoint_ranges(address, size, written, written_size):
+            return False
+        pending.append(input_state(owner))
+    return True
