@@ -45,6 +45,106 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-03: select an extracted bit into carry for 8b10b equality
+
+Reduction `6110c6b0`, implementation `efa592ed`, branch
+`codex_2_bittest`, baseline main `c1978ff9`. Compiler source identities:
+baseline `8ab74e30d944fda3151327d87ec416b8e8e6963ff15f0746fb2d7705fb96a096`,
+candidate `e1600b4019fcdf854dccc98a0efd5302d3578edc4ea4adb9e799eb11c1796c6e`.
+Only `MultiSource/Benchmarks/VersaBench/8b10b` is profiled, with common
+native AVX2 LLVM 23.1.0 `-O3` IR, llc `-O3`, and DynamoRIO. Suite revision
+`4eee8855ad0dcf5683cb11822314401ea7ea1617`; IR key
+`9f44f4777668fe3981b3e7e2fcdc8282c2195608d391dae4b7f9fd13942c59c4`.
+Fresh state `~/llparse_bench_state_codex2_bittest`, `-e '' --offsets 1 -j 4`,
+`nice` and CPUs 4–15; no default set, external suite, cycle or timing run.
+All three configurations pass the native reference and profile checks;
+the candidate compiles all units with `--check-regalloc`.
+
+Counts below are executable instruction rows, excluding shared libraries.
+Whole-program raw counts include 40,002 executed padding instructions in
+every configuration; `calc` executes no padding. Static bytes exclude
+alignment; whole-program static totals sum the compiled function bodies.
+
+| Scope | Baseline instructions | Candidate instructions | llc instructions | Change | Remaining llc gap |
+|---|---:|---:|---:|---:|---:|
+| `calc` | 15,416,840,000 | 14,933,360,000 | 14,700,320,000 | −483,480,000 (−3.1361%) | +233,040,000 (+1.5853%) |
+| Whole program | 18,616,961,570 | 18,133,481,570 | 17,900,441,569 | −483,480,000 (−2.5970%) | +233,040,001 (+1.3019%) |
+
+| Static scope | Baseline instructions / bytes | Candidate instructions / bytes | llc instructions / bytes |
+|---|---:|---:|---:|
+| `calc` | 53 / 180 | 51 / 175 | 55 / 194 |
+| Compiled functions | 294 / 1,195 | 292 / 1,190 | 244 / 955 |
+
+**Root cause.** Both table-word paths compare an arbitrary disparity word
+with `((word >> 18) & 1)`. The existing BT matcher handles a zero test;
+this equality fell through to SHR/AND/CMP. llc puts the bit in CF, then
+`SBB $0` subtracts it from the other word and supplies ZF to CMOV. The
+reduction reproduces LLVM's selection when the bit is the second operand;
+LLVM 23.1.0 retains the extraction with reversed operands. Our equality
+match safely handles either operand order.
+
+```asm
+# Baseline: the selected bit is materialized before the comparison.
+shrl    $18, %ecx
+andl    $1, %ecx
+cmpl    %ecx, %esi
+cmovnel %r8d, %edx
+
+# Candidate: CF carries the bit; ZF describes word == bit.
+btl     $18, %ecx
+sbbl    $0, %esi
+cmovnel %r8d, %edx
+```
+
+**Complete opcode/class delta.** SHR, AND and CMP each fall by
+483,480,000; BT and SBB each rise by 483,480,000. Their net is the entire
+483,480,000 instruction reduction. Stack/non-stack accesses, moves,
+branches, calls and CMOV counts are unchanged. Every other function's
+executed count is identical; no body regression is hidden by the total.
+The measured complete `0_calc.s` is byte-identical to the checked guard;
+`1_main.s` and `2_testbench.s` are unchanged from baseline.
+
+The original 716,520,000 gap is 67.4761% closed. The remaining `calc` gap is
+exactly 182,040,000 direct jumps plus 51,000,000 moves. Its conditional
+branches have different taken/fallthrough distributions from llc, but the
+same execution total. llc lays out the shared join differently. Those
+layout/register-home causes are separate from bit selection; they are
+retained in TODO rather than bundled into this fix. `runTestbench` is just
+five instructions above llc in this run, with identical candidate/baseline
+counts. These are instruction counts, not a claim about cycles.
+
+**Safety and regression scope.** Only private native i32/i64 extractions
+with proven in-range counts match. Shared shifts/masks, unbounded counts,
+non-single-bit masks and narrow comparisons keep their existing path.
+Partial count masks stay when hardware modulo is wider. Memory-backed
+inputs remain ordinary word loads plus register BT: register-indexed
+memory BT uses bit-string addressing. LLVM's own memory/register BT
+patterns are disassembly-only, while its immediate memory forms do have
+selection patterns. No memory BT or BTS/BTR/BTC rewrite is introduced.
+Existing extension and ADC/SBB rules are unchanged.
+
+A shared condition across a call exposed missing SBB result-flag recovery.
+The scheduler can now TEST the computed difference to recover ZF/SF;
+CF/OF consumers explicitly reject that recovery. The handwritten runtime
+oracle divides by committed powers of two, avoiding the shift-and-mask
+matcher, and checks immediate/register counts, memory-backed inputs,
+shared shifts/extractions, narrow values, independent carry arithmetic,
+shared flags and intervening calls. Hook tests cover the recovery boundary.
+All 163 assembly-guard files pass `--check-regalloc`; all 162 general
+cached files are byte-identical, and the only changed function in the
+additional 8b10b unit is `calc`. No unrelated golden changes are required.
+
+The full suite passes: 9,638 passed, 584 skipped; lint passes. Narrower
+count-mask captures in `f7480212` additionally retain masks below BT's
+hardware modulus. Their focused checks pass, and all 344,064 exact cases
+pass with the tested module compiled by baseline llpc, candidate llpc and
+llc against the independent division oracle. The candidate compiler source
+hash is unchanged by these fixture and documentation commits.
+
+Complete reference statuses, raw/padding/body rows, opcodes, source
+identities, checked assemblies and profiles are archived in
+`~/bench_reports_keep/codex2_bittest/` before the fresh state is removed.
+
 ## 2026-11-03: share one memory-history query across the TSVC rewrites
 
 Final implementation `393a4149`, rebased onto centralized main `944e940f`;

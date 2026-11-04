@@ -1834,8 +1834,8 @@ instruction by the shape of the comparison, the first match winning:
    bit — `x & (1 << n)`, `(x >> n) & 1`, or a 64-bit mask bit at 31 or above
    that `test`'s sign-extended immediate cannot hold: `bt`, which leaves the
    bit in CF (`jae` for equal to zero, `jb` otherwise). Always on a register:
-   `bt` with a memory operand addresses a bit string and is slow, so a load
-   stays a load (`_match_bit_test()`).
+   register-indexed memory `bt` addresses a bit string instead of wrapping
+   its index within the word, so a load stays a load (`_match_bit_test()`).
 2. `(a & b) <pred> 0` otherwise, the `and` used nowhere else: `test a, b`,
    a constant mask in a narrower `test` where that says the same (narrow
    tests, below).
@@ -1864,6 +1864,10 @@ LLVM's `LowerAndToBT`, `getBT` and `combineAddOrSubToADCOrSBB` in
 provide the corresponding bit-to-carry lowering. This equality match does
 not add memory BT or bit-modifying BTS/BTR/BTC selection, nor change the
 existing boolean-extension and carry-arithmetic rules.
+LLVM's [BT memory/register forms](https://github.com/llvm/llvm-project/blob/f7e8e3d0bf7c9f5bfc8e7693ecad67cceda074ae/llvm/lib/Target/X86/X86InstrMisc.td)
+likewise have no selection pattern for register-indexed memory operands.
+Its immediate memory forms have patterns; those safe folds remain outside
+this register-only match.
 
 `_match_flag_operands()` then picks the operand form, in order: an immediate
 second operand, with the first from memory if it folds (`mi`) or a register
