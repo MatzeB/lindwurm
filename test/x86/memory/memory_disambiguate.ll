@@ -81,3 +81,71 @@ define i32 @stored_direct(ptr %p, i32 %value) {
   %read = load i32, ptr %p, align 1
   ret i32 %read
 }
+
+; Different underlying objects: LLVM's identified objects never share a
+; byte, and a plain argument cannot point into the function's own objects.
+@first = global i32 0
+@second = global i32 0
+@second_alias = alias i32, ptr @second
+declare noalias ptr @fresh(i64)
+
+define void @obj_globals(i32 %x) {
+  %old = load i32, ptr @first, align 4
+  %sum = add i32 %old, %x
+  store i32 7, ptr @second, align 4
+  store i32 %sum, ptr @first, align 4
+  ret void
+}
+
+define void @obj_global_alias(i32 %x) {
+  %old = load i32, ptr @first, align 4
+  %sum = add i32 %old, %x
+  store i32 7, ptr @second_alias, align 4
+  store i32 %sum, ptr @first, align 4
+  ret void
+}
+
+define void @obj_alloca_argument(ptr %p, i32 %x) {
+  %local = alloca [4 x i32], align 4
+  call void @observe(ptr %local)
+  %slot = getelementptr i8, ptr %local, i64 4
+  %old = load i32, ptr %slot, align 4
+  %sum = add i32 %old, %x
+  store i32 7, ptr %p, align 4
+  store i32 %sum, ptr %slot, align 4
+  ret void
+}
+
+define void @obj_noalias_argument(ptr noalias %p, ptr %q, i32 %x) {
+  %old = load i32, ptr %p, align 4
+  %sum = add i32 %old, %x
+  store i32 7, ptr %q, align 4
+  store i32 %sum, ptr %p, align 4
+  ret void
+}
+
+define void @obj_arguments(ptr %p, ptr %q, i32 %x) {
+  %old = load i32, ptr %p, align 4
+  %sum = add i32 %old, %x
+  store i32 7, ptr %q, align 4
+  store i32 %sum, ptr %p, align 4
+  ret void
+}
+
+define void @obj_global_argument(ptr %q, i32 %x) {
+  %old = load i32, ptr @first, align 4
+  %sum = add i32 %old, %x
+  store i32 7, ptr %q, align 4
+  store i32 %sum, ptr @first, align 4
+  ret void
+}
+
+define void @obj_fresh_argument(ptr %q, i32 %x) {
+  %new = call ptr @fresh(i64 16)
+  %slot = getelementptr i8, ptr %new, i64 8
+  %old = load i32, ptr %slot, align 4
+  %sum = add i32 %old, %x
+  store i32 7, ptr %q, align 4
+  store i32 %sum, ptr %slot, align 4
+  ret void
+}

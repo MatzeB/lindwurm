@@ -1873,25 +1873,12 @@ for this register-only rewrite.
 
 ### Bounded memory disambiguation
 
-`isel/memory_disambiguate.py` centralizes affine byte-address comparisons,
-range separation and `load_unchanged_at(load, state, layout)`. The latter is
-a side-effect-free contents proof for an ordinary load, bounded by total
-state references including duplicate join edges. Oversized joins reject
-before expanding the worklist. It permits normal reads and proven-disjoint
-normal stores in one block; calls, unknown writes, synchronization and
-control-flow boundaries remain barriers.
-
-The same bounded traversal finds the first possible clobber on each
-required path. `load_unchanged_at` requires no clobber before its original
-input; `stored_load_value` instead requires every path to reach a store
-of the same type, address and SSA value. Unknown roots or effects reject
-both queries. There is no separate history walker in either rewrite.
-
-A contents proof does not authorize replacing state outputs. A client
-must preserve all original observers and check data/state cycles when it
-contracts or moves effects. Existing load folding's contraction and cycle
-checks remain in `isel/mir_state.py`; extending load-modify-store folding
-across unrelated stores is a separate TODO using this shared proof.
+Whether two accesses can share a byte, and whether a load's bytes are
+unchanged at a later state, are queries of `isel/memory_disambiguate.py`.
+[memory_disambiguation.md](memory_disambiguation.md) describes them: the
+affine addresses, the objects LLVM's alias rules tell apart, the bounded
+walk over the state graph, and what is planned. The two rules below are
+its clients.
 
 ### Forwarding values through explicit memory states
 
@@ -1911,16 +1898,9 @@ Control-flow boundaries and the walk's budget also stop it. This applies
 to byte-sized native integer lanes and float/double, without byte
 reinterpretation or aggregate-padding reasoning.
 
-The byte-address query in `isel/memory_disambiguate.py` opens bounded affine
-pointer/index arithmetic, keeping unknown values as identity terms. Two
-distinct pointer arguments in the same block may have a constant relative
-displacement: every incoming edge must either prove that same concrete
-displacement or pass on the original pair with equal increments. A
-concrete seed is required; a cycle alone proves nothing. Contradictory
-seeds, unequal steps, unknown starts and narrow pointer-index arithmetic
-remain conservative. The query does not merge arguments or rewrite their
-provenance. This lets different row pointers denote the same stored byte
-inside an unrolled recurrence without adding a function-wide alias analysis.
+Whether a store in between is disjoint from the load, including two row
+pointers of an unrolled recurrence that keep a fixed distance, is the
+shared alias query ([memory_disambiguation.md](memory_disambiguation.md)).
 
 ### Consecutive windows from loaded lanes
 
@@ -1946,14 +1926,6 @@ volatile accesses and control-flow boundaries stop the proof. This follows
 explicit state edges rather than operation-list order. The prefix and
 vector reads must be in the replacement's block. A loop-carried scalar or
 an otherwise shared shuffle stays unchanged.
-
-`isel/memory_disambiguate.py` compares a common pointer base, same-width affine
-integer terms and a modular byte displacement. It opens pointer additions,
-integer addition/subtraction and constant multiplication/shifts within a
-budget, recognizing separate references to the same global. Other terms
-remain opaque SSA values, and narrow pointer-index arithmetic is not
-opened. Range separation accounts for modular wraparound; no object bounds
-or alias attributes are assumed.
 
 The new read uses the vector read's input state and the scalar address's
 alignment. Its output state joins the original vector read before all

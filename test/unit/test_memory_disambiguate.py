@@ -43,6 +43,13 @@ def _function(name: str, *, rewrite: bool = True) -> MIFunction:
         ("rmw_atomic", False),
         ("rmw_call", False),
         ("rmw_several", True),
+        ("obj_globals", True),
+        ("obj_global_alias", False),
+        ("obj_alloca_argument", True),
+        ("obj_noalias_argument", True),
+        ("obj_arguments", False),
+        ("obj_global_argument", False),
+        ("obj_fresh_argument", True),
     ],
 )
 def test_intervening_writes(name: str, expected: bool) -> None:

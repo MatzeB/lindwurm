@@ -70,6 +70,7 @@ shaped the way they are, and what is left:
 | `doc/x86_placement.md` | x86 property copying for demand placement |
 | `doc/ssa_construction.md` | Lazy SSA construction: variable maps, sealing predecessors, edge inputs, and trivial argument removal |
 | `doc/cse.md` | Function-wide CSE and target policies |
+| `doc/memory_disambiguation.md` | Whether two accesses can share a byte and whether a load's bytes stay unchanged along the state graph: affine addresses, distinct objects, the bounded walk, and the plan for folds, calls, TBAA and scopes |
 | `doc/generic_simplify.md` | Instruction simplification of generic MIR after combinespec's rules, and checking it against their examples |
 | `doc/scheduling.md` | Instruction order within blocks: libfirm's normal scheduler, loop-carried values |
 | `doc/x86_cse.md` | The x86 policy: `cmp` sharing the flags of `sub`, recomputing flags |

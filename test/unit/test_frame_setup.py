@@ -64,7 +64,8 @@ def test_alloca_accesses_depend_on_one_shared_setup() -> None:
             %b = alloca i64
             store i64 %value, ptr %a
             store i64 %value, ptr %b
-            %result = load i64, ptr %a
+            ; Volatile, or the store to %a forwards its value past %b's.
+            %result = load volatile i64, ptr %a
             ret i64 %result
         }
     """)

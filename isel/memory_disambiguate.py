@@ -3,8 +3,16 @@
 An address is one pointer base plus same-width affine integer terms and a
 modular displacement. Only PtrAdd, Add/Sub, constant Mul/Shl and constants
 are opened; other values remain opaque identity terms. Distinct copies of
-one GlobalValue share a base. No object bounds, noalias attributes or LLVM
-provenance are inferred. Narrow pointer-index arithmetic stays opaque.
+one GlobalValue share a base. Narrow pointer-index arithmetic stays opaque.
+
+accesses_disjoint() is the one alias query: two byte ranges are disjoint
+when the same base gives them a known distance that keeps them apart, or
+when their bases are different objects in LLVM's sense (BasicAA's
+isIdentifiedObject): allocas, globals other than aliases, results of
+`noalias` calls and `noalias` or `byval` arguments of the function. Each
+of these cannot be reached from another, and none of the function's own
+objects can be reached from a plain argument. No object bounds or capture
+facts are used; anything else may alias.
 
 load_unchanged_at() proves that an ordinary load's byte range retains its
 contents at another explicit state. Every required path must reach its original
@@ -26,7 +34,8 @@ from isel import matchers as g
 from isel.generic_ops import MemoryAccessProperties
 from isel.unread_loads import unordered_load
 from llvm_ir.data_layout import DataLayout, LayoutError
-from llvm_ir.globals import GlobalValue
+from llvm_ir.function import Function
+from llvm_ir.globals import GlobalAlias, GlobalValue
 from llvm_ir.types import (
     IntegerType,
     PointerType,
@@ -35,6 +44,7 @@ from llvm_ir.types import (
     typ_double,
     typ_float,
 )
+from mir.mifunction import MIFunction
 from mir.mistate import input_state, optional_input_state
 from mir.state_join import STATE_JOIN
 
@@ -133,6 +143,103 @@ def disjoint_ranges(
     )
 
 
+# Kinds of underlying objects. An IDENTIFIED object is distinct from every
+# other identified object; a LOCAL one (an alloca, a fresh allocation, a
+# `noalias` or `byval` argument) also from whatever a plain ARGUMENT points
+# to, since the caller cannot pass in what the function itself creates or
+# what `noalias` keeps to itself.
+_ARGUMENT, _GLOBAL, _LOCAL = range(3)
+
+
+def _function_of(value: Value) -> MIFunction | None:
+    owner = value.owner
+    block = owner if isinstance(owner, Block) else getattr(owner, "block", None)
+    parent = getattr(block, "parent", None)
+    return parent if isinstance(parent, MIFunction) else None
+
+
+def _argument_attribute_names(argument: Value) -> frozenset[str] | None:
+    """The attributes of the LLVM argument an entry block argument stands
+    for, while the entry block's arguments still correspond to them."""
+    function = _function_of(argument)
+    if function is None or not isinstance(function.declaration, Function):
+        return None
+    declaration = function.declaration
+    entry = function.entry()
+    if argument.owner is not entry or argument.number == 0:
+        return None
+    if len(entry.arguments) - 1 != len(declaration.arguments):
+        return None
+    source = declaration.arguments[argument.number - 1]
+    if not isinstance(source.type, PointerType):
+        return None
+    return frozenset(a.name for a in source.attributes if not a.is_string)
+
+
+def _noalias_call(operation: Operation) -> bool:
+    if operation.name not in (ops.I_Call, ops.I_BuiltinCall):
+        return False
+    props = g.call_properties(operation)
+    attributes = [*props.return_attributes, *props.callee_return_attributes]
+    if operation.name is ops.I_Call:
+        target = g.payload(operation.operands[0].value)
+        if isinstance(target, Function):
+            attributes.extend(target.return_attributes)
+    return any(a.name == "noalias" and not a.is_string for a in attributes)
+
+
+def underlying_object(base: Value) -> tuple[int, object] | None:
+    """The kind and identity of the object an address base points into, if
+    LLVM's alias rules name one; None for a pointer from anywhere."""
+    owner = base.owner
+    if isinstance(owner, Block):
+        names = _argument_attribute_names(base)
+        if names is None:
+            return None
+        if "noalias" in names or "byval" in names:
+            return _LOCAL, base
+        return _ARGUMENT, base
+    assert isinstance(owner, Operation)
+    if owner.name is ops.I_Alloca:
+        return _LOCAL, owner
+    if owner.name is ops.I_ThreadLocal:
+        return _GLOBAL, g.thread_local_variable(base)
+    payload = g.payload(base)
+    if isinstance(payload, GlobalValue):
+        if isinstance(payload, GlobalAlias):
+            return None
+        return _GLOBAL, payload
+    if _noalias_call(owner):
+        return _LOCAL, owner
+    return None
+
+
+def distinct_objects(first: Value, second: Value) -> bool:
+    """Whether the two address bases point into different objects."""
+    a, b = underlying_object(first), underlying_object(second)
+    if a is None or b is None or a[1] is b[1]:
+        return False
+    if a[0] == _ARGUMENT and b[0] == _ARGUMENT:
+        return False
+    if _ARGUMENT in (a[0], b[0]):
+        return _LOCAL in (a[0], b[0])
+    return True
+
+
+def accesses_disjoint(
+    first: Value, first_size: int, second: Value, second_size: int, layout: DataLayout
+) -> bool:
+    """Whether accesses of these sizes at two pointers never share a byte."""
+    distance = pointer_difference(first, second, layout)
+    if distance is not None:
+        typ = g.value_type(first)
+        assert isinstance(typ, PointerType)
+        bits = layout.pointer_size_bits(typ.address_space_id)
+        return first_size <= distance <= (1 << bits) - second_size
+    a, b = memory_address(first, layout), memory_address(second, layout)
+    return a is not None and b is not None and distinct_objects(a.base, b.base)
+
+
 _STATE_WORK_LIMIT = 64
 
 
@@ -162,9 +269,6 @@ def _reaching_stores(
     are crossed. Both public queries use this same bounded traversal.
     """
     pointer = load.operands[0].value
-    pointer_type = g.value_type(pointer)
-    assert isinstance(pointer_type, PointerType)
-    bits = layout.pointer_size_bits(pointer_type.address_space_id)
     try:
         size = layout.store_size(g.value_type(load.results[0]))
     except LayoutError:
@@ -201,12 +305,11 @@ def _reaching_stores(
         if props.volatile or props.ordering is not None:
             return None
         value, destination = g.data_inputs(owner)
-        distance = pointer_difference(pointer, destination, layout)
         try:
             written_size = layout.store_size(g.value_type(value))
         except LayoutError:
             return None
-        if distance is not None and size <= distance <= (1 << bits) - written_size:
+        if accesses_disjoint(pointer, size, destination, written_size, layout):
             pending.append(input_state(owner))
         else:
             stores.append(owner)
