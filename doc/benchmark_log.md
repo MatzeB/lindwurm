@@ -103,9 +103,12 @@ s126 +89,250 in both, obsequi `set_position_values` +1,995, and six
 functions +1 or +2. Symbolics -9.20% / -11.08%, IndirectAddressing -2.60%
 / -2.62%, LoopRestructuring -2.11% / -2.13%, StatementReordering -1.69%;
 the 15 programs with global arrays are unchanged. MallocBench/gs is left
-out: main fails in call selection on `18_zgeneric.ll`
-(`_isel_call`, a register-target call without an opcode), which the
-change only avoids by giving the code another shape.
+out: the `base` checkout failed on `18_zgeneric.ll` in call selection, but
+not because of main. Its `x86/gen` was a copy made before `make generated`
+caught up with `4d93db46`, whose generator first emits `TAILJMPr64`;
+`base` selected it and found None. With current tables both main and the
+change compile all of gs. The 38 changed guard files compile to the same
+assembly with fresh tables, so the `base` numbers above stand.
 
 Reports, the guard scripts and summaries are in
 `~/bench_reports_keep/claude2_tsvc_lsr/`; the state is deleted.

@@ -1951,15 +1951,14 @@ still finds different in the TSVC modules is narrower:
   recurrence as the register; we make the shifted recurrence a register of
   its own (three registers against two). Initialization only.
 - `check`: we cost the loop without the global's register.
-- MallocBench/gs `18_zgeneric.ll` fails in call selection on main
-  (`_isel_call`: no opcode for a register-target call); the strength
-  reduction of `7a6ed717` gives that code another shape and avoids it, so
-  the bug stays hidden. Reduce it on main's IR. A pointer analogue of generic MIR's integer offset-argument
-coalescing could reuse the new relative-pointer proof, but needs its own
+
+A pointer analogue of generic MIR's integer offset-argument coalescing
+could reuse the new relative-pointer proof, but needs its own
 profitability and assembly guard; this round only queries those relations.
 No allocator policy change is included. Both implemented memory rules use
 the shared bounded history query in `isel/memory_disambiguate.py`
-(`393a4149`); unrelated-store RMW contraction remains the separate task above.
+(`393a4149`); unrelated-store RMW contraction remains the separate task
+above.
 
 Largest relative leaders outside that absolute shortlist: `s232` in both
 LoopRestructuring variants (repeated-multiplicand FMA ties and an induction
