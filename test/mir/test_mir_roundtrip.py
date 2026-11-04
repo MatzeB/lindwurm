@@ -30,7 +30,8 @@ TEST_DIR = Path(__file__).parents[1]
 # `globals` is a parser test whose functions use constant expression operands,
 # and `instruction_flags` one that divides: "No ISEL pattern for value UDiv".
 # `vector_ops`, `instruction_types`, `misc_instructions` and `function_headers`
-# are parser tests as well: no vector registers, aggregates or other conventions.
+# are parser tests as well: no vector registers, aggregates or other conventions,
+# and so is `newer_llvm`, with addrspacecast to another address space.
 UNSUPPORTED = frozenset(
     {
         "address_spaces",
@@ -44,6 +45,7 @@ UNSUPPORTED = frozenset(
         "instruction_types",
         "memory_ops",
         "misc_instructions",
+        "newer_llvm",
         "queens",
         "vector_ops",
     }

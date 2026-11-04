@@ -55,7 +55,7 @@
     catchret from %second to label %done
   
   nested_dispatch:
-    %nested = catchswitch within %second [label %inner] unwind label %cleanup
+    %nested = catchswitch within %second [label %inner] unwind to caller
   
   inner:
     %inner_pad = catchpad within %nested [ptr null]
