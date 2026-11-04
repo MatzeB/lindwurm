@@ -257,7 +257,9 @@ tools, and stay. The assembly tests become `.mi` tests:
   `.p2align`, `.type` and `.size` at the start of a line and
   `.Lfunc_endN:`, and keeps labels, instructions, `.cfi_*` directives and
   the indented `.p2align` that aligns a block; module output is never
-  filtered.
+  filtered. Emission always writes the full assembly; the driver takes
+  the body as a view of its collected output (`asm_body()`), before it
+  compares output blocks or writes the result.
   `--asm=full`, the default for LLVM input, keeps every line. That covers
   what the `.t` files filtered: the directive filters and the per-function
   `sed` ranges become body blocks, unfiltered output becomes `--asm=full`,

@@ -158,9 +158,6 @@ class CGContext(X86PipelineOptions):
     # (`Stage.verified`), and the passes whose results wait for that.
     defer_verification: bool = field(default=False, init=False)
     unverified: list[str] = field(default_factory=list, init=False, repr=False)
-    # "full" writes all of a function's assembly, "body" leaves out the
-    # lines that frame it (--asm).
-    asm_lines: str = "full"
     # Whether the first data block holds all of the module's globals rather
     # than those its functions refer to (--capture-data=all).
     capture_all_data: bool = False
@@ -486,12 +483,6 @@ def _run_function(ctx: CGContext, state: StageContext) -> None:
         ctx.asm_out.write(str(state.value))
 
 
-# The lines that frame a function's assembly, which `--asm=body` leaves out:
-# its section, symbol and alignment directives, not the indented ones that
-# align blocks.
-_FRAME_LINE = re.compile(r"\.(text|globl|p2align|type|size)\b|\.Lfunc_end\d+:$")
-
-
 def _emit_function(ctx: CGContext, state: StageContext) -> None:
     """Write the function's assembly, and its constant pool after it."""
     function = state.mir()
@@ -537,15 +528,40 @@ def _emit_function(ctx: CGContext, state: StageContext) -> None:
             data_layout=state.layout,
             footer=False,
         )
-    text = out.getvalue()
-    if ctx.asm_lines == "body":
-        text = "".join(
-            line for line in text.splitlines(True) if not _FRAME_LINE.match(line)
-        )
     _mark_output(ctx, function.name)
-    ctx.asm_out.write(text)
+    ctx.asm_out.write(out.getvalue())
     state.emitted = True
     ctx.emitted = True
+
+
+# The lines that frame a function's assembly, which `--asm=body` leaves out:
+# its section, symbol and alignment directives, not the indented ones that
+# align blocks.
+_FRAME_LINE = re.compile(r"\.(text|globl|p2align|type|size)\b|\.Lfunc_end\d+:$")
+
+
+def asm_body(
+    text: str, marks: list[tuple[str | None, int]]
+) -> tuple[str, list[tuple[str | None, int]]]:
+    """The view `--asm=body` gives of the output `text` and its `marks`
+    (_mark_output): each function's part without the lines that frame it.
+    What comes before the first mark and the module's part stay whole."""
+    if not marks:
+        return text, marks
+    starts = [offset for _, offset in marks] + [len(text)]
+    pieces = [text[: starts[0]]]
+    length = starts[0]
+    viewed: list[tuple[str | None, int]] = []
+    for (name, start), end in zip(marks, starts[1:], strict=True):
+        part = text[start:end]
+        if name is not None:
+            part = "".join(
+                line for line in part.splitlines(True) if not _FRAME_LINE.match(line)
+            )
+        viewed.append((name, length))
+        pieces.append(part)
+        length += len(part)
+    return "".join(pieces), viewed
 
 
 def _mark_output(ctx: CGContext, name: str | None) -> None:
@@ -868,6 +884,26 @@ def _check_output_blocks(
     sys.stdout.writelines(problems)
     sys.stdout.write(f"{path}: output differs; see {error_path} or use --update\n")
     sys.exit(1)
+
+
+def _write_output(
+    ctx: CGContext, args: argparse.Namespace, path: Path, text: str, asm_lines: str
+) -> None:
+    """Pass on the output collected in `ctx.asm_out`: with `asm_lines`
+    "body" as the view asm_body() gives, compared with the test's output
+    blocks or written into them with --check or --update, else to --output.
+    Output written straight to --output is already there."""
+    if not isinstance(ctx.asm_out, StringIO):
+        return
+    output, marks = ctx.asm_out.getvalue(), ctx.output_marks
+    if asm_lines == "body":
+        output, marks = asm_body(output, marks)
+    if args.check or args.update:
+        _check_output_blocks(path, text, output, args, marks)
+    elif args.output == "-":
+        sys.stdout.write(output)
+    else:
+        Path(args.output).write_text(output, encoding="utf-8")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -1281,7 +1317,10 @@ def main(argv: list[str] | None = None) -> None:
 
     if (args.check or args.update) and mir_module is None:
         parser.error("--check/--update require MIR input")
-    if args.check or args.update:
+    asm_lines = args.asm or ("body" if mir_module is not None else "full")
+    # Output blocks are compared, and the lines that frame each function's
+    # assembly left out, once all of it is there.
+    if args.check or args.update or asm_lines == "body":
         asm_out = StringIO()
     elif args.output == "-":
         asm_out = sys.stdout
@@ -1306,7 +1345,6 @@ def main(argv: list[str] | None = None) -> None:
             module_exceptions=ModuleExceptions(),
             run_passes=args.run_pass,
             reparse_after=args.reparse_after,
-            asm_lines=args.asm or ("body" if mir_module is not None else "full"),
             capture_all_data=args.capture_data == "all",
             capture_to_end=args.capture_to_end,
             print_analyses=args.print_analysis or (),
@@ -1377,15 +1415,7 @@ def main(argv: list[str] | None = None) -> None:
                 _emit_module(
                     cg_context, llvm_module, {f.name for f in mir_module.functions}
                 )
-            if args.check or args.update:
-                assert isinstance(asm_out, StringIO)
-                _check_output_blocks(
-                    Path(llvm_ir),
-                    text,
-                    asm_out.getvalue(),
-                    args,
-                    cg_context.output_marks,
-                )
+            _write_output(cg_context, args, Path(llvm_ir), text, asm_lines)
             return
         module_globals = list(llvm_module.globals)
         cg_context.data_definitions = [
@@ -1411,6 +1441,7 @@ def main(argv: list[str] | None = None) -> None:
                 {f.name for f in llvm_module.functions if f},
                 module_globals,
             )
+        _write_output(cg_context, args, Path(llvm_ir), text, asm_lines)
 
 
 if __name__ == "__main__":
