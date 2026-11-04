@@ -1843,7 +1843,27 @@ instruction by the shape of the comparison, the first match winning:
    `test` of it would: reuse them (flag reuse, below).
 4. `x <pred> 0`: `test x, x`, or `cmp $0, mem` for a folded load, since `test`
    cannot take memory twice.
-5. Anything else: `cmp`.
+5. A native word equal/not-equal to a private `(x >> n) & 1`: `bt` puts
+   the bit in CF and `sbb $0, word` sets ZF for the equality. Either
+   comparison operand order matches. Both the shift and mask must have one
+   data use and remain unselected in the comparison's block; the condition's
+   users must also be local. The count must be proven in range, including
+   explicit masks. Full-width register BT permits bypassing a redundant
+   count mask; an immediate index uses the immediate form. Shared shifts,
+   wider masks and unbounded counts keep the ordinary comparison path.
+   Narrow words retain their low-register comparisons, avoiding dependence
+   on unspecified upper bits. Memory-backed inputs retain a word load:
+   register-indexed memory BT treats memory as a bit string and cannot
+   inherit the register form's modulo-count behavior. The subtraction's
+   tied destination preserves a still-live comparison word with an ordinary
+   copy. Only its equality flags are used here.
+6. Anything else: `cmp`.
+
+LLVM's `LowerAndToBT`, `getBT` and `combineAddOrSubToADCOrSBB` in
+[`X86ISelLowering.cpp`](https://github.com/llvm/llvm-project/blob/f7e8e3d0bf7c9f5bfc8e7693ecad67cceda074ae/llvm/lib/Target/X86/X86ISelLowering.cpp)
+provide the corresponding bit-to-carry lowering. This equality match does
+not add memory BT or bit-modifying BTS/BTR/BTC selection, nor change the
+existing boolean-extension and carry-arithmetic rules.
 
 `_match_flag_operands()` then picks the operand form, in order: an immediate
 second operand, with the first from memory if it folds (`mi`) or a register

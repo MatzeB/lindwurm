@@ -219,6 +219,42 @@ define i64 @bit_live_flags_32(i64 %wide_x, i64 %wide_n, i64 %wide_y) {
   ret i64 %result
 }
 
+define i64 @bit_live_equal_32(i64 %wide_x, i64 %wide_n, i64 %wide_y) {
+  %x = trunc i64 %wide_x to i32
+  %n = trunc i64 %wide_n to i32
+  %y = trunc i64 %wide_y to i32
+  %count = and i32 %n, 31
+  %shift = lshr i32 %x, %count
+  %bit = and i32 %shift, 1
+  %condition = icmp eq i32 %bit, %y
+  %alternate = xor i32 %x, 994
+  %chosen = select i1 %condition, i32 %x, i32 %alternate
+  %sum = add i32 %x, %y
+  %overflow = icmp ult i32 %sum, %x
+  %ovword = zext i1 %overflow to i32
+  %out = xor i32 %chosen, %ovword
+  %result = zext i32 %out to i64
+  ret i64 %result
+}
+
+define i64 @bit_shared_condition_32(i64 %wide_x, i64 %wide_n, i64 %wide_y) {
+  %x = trunc i64 %wide_x to i32
+  %n = trunc i64 %wide_n to i32
+  %y = trunc i64 %wide_y to i32
+  %count = and i32 %n, 31
+  %shift = lshr i32 %x, %count
+  %bit = and i32 %shift, 1
+  %condition = icmp eq i32 %bit, %y
+  %alternate = xor i32 %x, 994
+  %saved_condition = zext i1 %condition to i64
+  store volatile i64 %saved_condition, ptr @branch_observer
+  call void @flag_clobber()
+  %chosen = select i1 %condition, i32 %x, i32 %alternate
+  %out = add i32 %chosen, 0
+  %result = zext i32 %out to i64
+  ret i64 %result
+}
+
 define i64 @bit_bts_32(i64 %wide_x, i64 %wide_n, i64 %wide_y) {
   %x = trunc i64 %wide_x to i32
   %n = trunc i64 %wide_n to i32
@@ -467,6 +503,42 @@ define i64 @bit_live_flags_64(i64 %wide_x, i64 %wide_n, i64 %wide_y) {
   ret i64 %result
 }
 
+define i64 @bit_live_equal_64(i64 %wide_x, i64 %wide_n, i64 %wide_y) {
+  %x = add i64 %wide_x, 0
+  %n = add i64 %wide_n, 0
+  %y = add i64 %wide_y, 0
+  %count = and i64 %n, 63
+  %shift = lshr i64 %x, %count
+  %bit = and i64 %shift, 1
+  %condition = icmp eq i64 %bit, %y
+  %alternate = xor i64 %x, 994
+  %chosen = select i1 %condition, i64 %x, i64 %alternate
+  %sum = add i64 %x, %y
+  %overflow = icmp ult i64 %sum, %x
+  %ovword = zext i1 %overflow to i64
+  %out = xor i64 %chosen, %ovword
+  %result = add i64 %out, 0
+  ret i64 %result
+}
+
+define i64 @bit_shared_condition_64(i64 %wide_x, i64 %wide_n, i64 %wide_y) {
+  %x = add i64 %wide_x, 0
+  %n = add i64 %wide_n, 0
+  %y = add i64 %wide_y, 0
+  %count = and i64 %n, 63
+  %shift = lshr i64 %x, %count
+  %bit = and i64 %shift, 1
+  %condition = icmp eq i64 %bit, %y
+  %alternate = xor i64 %x, 994
+  %saved_condition = zext i1 %condition to i64
+  store volatile i64 %saved_condition, ptr @branch_observer
+  call void @flag_clobber()
+  %chosen = select i1 %condition, i64 %x, i64 %alternate
+  %out = add i64 %chosen, 0
+  %result = add i64 %out, 0
+  ret i64 %result
+}
+
 define i64 @bit_bts_64(i64 %wide_x, i64 %wide_n, i64 %wide_y) {
   %x = add i64 %wide_x, 0
   %n = add i64 %wide_n, 0
@@ -529,4 +601,11 @@ define i64 @bit_eq_masked_16(i64 %wide_x, i64 %wide_n, i64 %wide_y) {
   %out = add i16 %chosen, 0
   %result = zext i16 %out to i64
   ret i64 %result
+}
+
+define void @flag_clobber() {
+  %v = load volatile i64, ptr @branch_observer
+  %w = add i64 %v, 7
+  store volatile i64 %w, ptr @branch_observer
+  ret void
 }

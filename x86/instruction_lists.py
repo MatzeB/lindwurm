@@ -203,6 +203,10 @@ FLAG_PRODUCERS: dict[MIOperationName, tuple[bool, int]] = {
     ins.I_INC64r: (False, 64),
     ins.I_DEC32r: (False, 32),
     ins.I_DEC64r: (False, 64),
+    # Bit-extraction equality reads ZF after SBB $0. A later clobber can
+    # recover ZF/SF from the difference, but never CF/OF from TEST.
+    ins.I_SBB32ri: (False, 32),
+    ins.I_SBB64ri32: (False, 64),
 }
 
 _SHIFT_FLAG_WIDTHS = {

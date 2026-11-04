@@ -98,6 +98,38 @@ def _setcc(block: Block, flags: Value) -> Operation:
     return operation
 
 
+@pytest.mark.parametrize("bits", [32, 64])
+@pytest.mark.parametrize(
+    "condition", [CCODE.EQUAL, CCODE.SIGN, CCODE.BELOW, CCODE.OVERFLOW]
+)
+def test_borrow_result_recovers_only_zero_sign_flags(
+    bits: int, condition: CCODE
+) -> None:
+    _, block, _, word, _ = _base()
+    cmp = ins.I_CMP32ri if bits == 32 else ins.I_CMP64ri32
+    compare = _new(block, cmp, src2=0)
+    add_reg_op(compare, cmp.OP_src1, word)
+    carry = add_reg_res(compare, cmp.RES_EFLAGS)
+    sbb = ins.I_SBB32ri if bits == 32 else ins.I_SBB64ri32
+    subtract = _new(block, sbb, src2=0)
+    add_reg_op(subtract, sbb.OP_EFLAGS, carry)
+    add_reg_op(subtract, sbb.OP_src1, word)
+    result = add_reg_res(subtract, sbb.RES_dst)
+    flags = add_reg_res(subtract, sbb.RES_EFLAGS)
+    user = _new(block, ins.I_SETCCr, cond=condition)
+    add_reg_op(user, ins.I_SETCCr.OP_EFLAGS, flags)
+    add_reg_res(user, ins.I_SETCCr.RES_dst)
+
+    recovered = recompute_flags(subtract, user)
+    if condition in (CCODE.BELOW, CCODE.OVERFLOW):
+        assert recovered is None
+    else:
+        assert recovered is not None
+        assert recovered.name is (ins.I_TEST32rr if bits == 32 else ins.I_TEST64rr)
+        assert len(recovered.operands) == 2
+        assert all(operand.value is result for operand in recovered.operands)
+
+
 def _verify(function: MIFunction) -> None:
     ctx = MIVerifyContext()
     check_function(ctx, function)

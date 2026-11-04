@@ -2937,6 +2937,70 @@ def _isel_bit_test(
     return add_reg_res(operation, op.RES_EFLAGS)
 
 
+def _private_extracted_bit(
+    ctx: X86ISel, value: Value, consumer: Operation, bits: int
+) -> tuple[Value, Value | int] | None:
+    """An unselected private `(x >> n) & 1` with a proven in-range count.
+
+    Do not duplicate a shared shift or extraction. A register BT wraps its
+    index, so only remove a mask after proving the original count in range.
+    Narrow values retain their existing low-register comparison path.
+    """
+    if (
+        bits not in (32, 64)
+        or not g.matches(value, generic_ops.I_And)
+        or len(g.data_uses(value)) != 1
+        or value in ctx.value_map
+        or g.value_block(value) is not consumer.block
+    ):
+        return None
+    first, second = g.data_inputs(g.operation(value))
+    for shifted, mask in ((first, second), (second, first)):
+        if (
+            _match_immediate_simple(mask) != 1
+            or not g.matches(shifted, generic_ops.I_LShr)
+            or len(g.data_uses(shifted)) != 1
+            or shifted in ctx.value_map
+            or g.value_block(shifted) is not consumer.block
+        ):
+            continue
+        source, count = g.data_inputs(g.operation(shifted))
+        if unsigned_upper_bound(count) >= bits:
+            continue
+        immediate = _match_immediate_simple(count)
+        return source, count if immediate is None else immediate
+    return None
+
+
+def _isel_bit_equality(
+    ctx: X86ISel, comparison: Operation, first: Value, second: Value, bits: int
+) -> Value | None:
+    """Equality flags for a word compared with an extracted bit: BT; SBB $0.
+
+    BT puts the selected bit in CF. Subtracting that carry from the other
+    word sets ZF exactly when they are equal, including words beyond 0/1.
+    Its destructive result is dead; the ordinary tied operand models the
+    needed copy when the original word remains live. Never use memory BT:
+    its register index addresses a bit string rather than wrapping in a word.
+    """
+    for word, extracted in ((first, second), (second, first)):
+        match = _private_extracted_bit(ctx, extracted, comparison, bits)
+        if match is None:
+            continue
+        if not _flags_stay_in_block(comparison):
+            return None
+        source, bit = match
+        block = isel_parent(ctx, comparison)
+        carry = _isel_bit_test(ctx, block, source, bit, bits)
+        op = x86_instructions.I_SBB32ri if bits == 32 else I_SBB64ri32
+        subtract = new_mi_operation(op, block, op.properties_type(src2=0))
+        add_reg_op(subtract, op.OP_EFLAGS, carry)
+        _isel_reg_op(ctx, subtract, op.OP_src1, word)
+        add_reg_res(subtract, op.RES_dst)
+        return add_reg_res(subtract, op.RES_EFLAGS)
+    return None
+
+
 def _flags_stay_in_block(comparison: Operation) -> bool:
     """Whether every user of `comparison` is an instruction of its block,
     so that flags of it need not reach another block."""
@@ -3015,7 +3079,9 @@ def _select_icmp_flags(
        what a `test` of it would: nothing more, reuse them (`_reuse_flags()`).
     3. `x <pred> 0`: `test x, x` for a register, `cmp $0, mem` for a load,
        since `test` cannot take memory twice.
-    4. Anything else: `cmp`.
+    4. A word equal/not-equal to a private extracted bit: `bt` then `sbb $0`
+       sets ZF without materializing the bit (`_isel_bit_equality()`).
+    5. Anything else: `cmp`.
 
     A load is folded only when the flags stay in the comparison's block:
     when a `setcc` right there turns them into a value (`local_flags`), or
@@ -3174,6 +3240,10 @@ def _select_icmp_flags(
         and (carried := _add_carry_flags(ctx, lhs, rhs, ccode, bits)) is not None
     ):
         return carried
+    if ccode in (CCODE.EQUAL, CCODE.NOT_EQUAL) and (
+        flags := _isel_bit_equality(ctx, llvm_icmp, lhs, rhs, bits)
+    ):
+        return ccode, flags
     if ccode in (CCODE.EQUAL, CCODE.NOT_EQUAL) and (
         flags := _isel_subset_test(ctx, block, llvm_icmp, lhs, rhs, bits)
     ):

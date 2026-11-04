@@ -7,6 +7,22 @@ test. Where flags come from is in `doc/x86_isel.md` (comparisons, flag
 reuse), how comparisons share them in `doc/x86_cse.md`, and how their
 lifetimes are kept apart in `doc/scheduling.md`.
 
+## Equality through a selected bit
+
+For an equality comparison between a word and `(x >> n) & 1`, register
+`bt` defines CF and `sbb $0, word` subtracts that bit. Its ZF then tests
+equality even when the word is neither zero nor one. Selection models the
+CF input, destructive register operand and new EFLAGS result separately;
+no consumer reads ZF directly from BT.
+
+When a later flag clobber separates the SBB from an equality consumer,
+`recompute_flags()` may emit TEST of the subtraction result. The result
+then stays live as an ordinary SSA value. This recovers ZF/SF only; carry
+and overflow users reject that recovery. Shared conditions, intervening
+calls and independent carry-producing arithmetic remain subject to normal
+scheduler repair and register verification. The bit-extraction runtime
+oracle and assembly captures cover these overlapping lifetimes.
+
 ## Flags live into an exit block
 
 The scheduler keeps the flags of a comparison live into a block whose only
