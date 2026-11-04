@@ -17,6 +17,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import MemoryAccessProperties
 from isel.memory_disambiguate import (
+    DisambiguationPolicy,
     address_difference,
     load_unchanged_at,
     memory_address,
@@ -53,7 +54,9 @@ def _window_inputs(operation: Operation, lanes: int) -> tuple[Value, Value] | No
     return g.input_value(inserted, 1), packed
 
 
-def rewrite_load_window(operation: Operation, layout: DataLayout) -> bool:
+def rewrite_load_window(
+    operation: Operation, layout: DataLayout, policy: DisambiguationPolicy
+) -> bool:
     """Replace a shifted packed input with a loaded lane-zero prefix."""
     typ = g.value_type(operation.results[0])
     if not isinstance(typ, VectorType) or typ.scalable or typ.num_elements < 2:
@@ -83,14 +86,14 @@ def rewrite_load_window(operation: Operation, layout: DataLayout) -> bool:
     if after is None:
         return False
     pointer = scalar_load.operands[0].value
-    first = memory_address(pointer, layout)
-    second = memory_address(packed_load.operands[0].value, layout)
+    first = memory_address(pointer, layout, policy)
+    second = memory_address(packed_load.operands[0].value, layout, policy)
     size = layout.store_size(element)
     if (
         first is None
         or second is None
         or address_difference(first, second) != size
-        or not load_unchanged_at(scalar_load, after, layout)
+        or not load_unchanged_at(scalar_load, after, layout, policy)
     ):
         return False
     load = emit_before(

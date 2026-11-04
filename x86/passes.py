@@ -19,6 +19,7 @@ from ir_transform.placement import place_operations
 from isel.cse import cse_constants
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
+from isel.memory_disambiguate import DisambiguationPolicy
 from isel.tail_returns import duplicate_returns_for_tail_calls
 from isel.unread_loads import remove_unread_loads
 from isel.wide_integers import lower_wide_integers
@@ -277,6 +278,8 @@ class X86PipelineOptions:
     tail_duplication: int | None = None
     early_tail_duplication_frame_frequency: float | None = None
     stack_coloring: bool = True
+    # Replaces the policy's memory query proofs and limits when given.
+    disambiguation: DisambiguationPolicy | None = None
     # CLI compilation strips LLVM bodies after transfer; repeated compilation
     # by library callers keeps them.
     strip_definitions: bool = False
@@ -518,4 +521,6 @@ def configured_policy(ctx: X86PipelineOptions, policy: X86Policy) -> X86Policy:
                 ctx.early_tail_duplication_frame_frequency
             ),
         )
+    if ctx.disambiguation is not None:
+        policy = replace(policy, disambiguation=ctx.disambiguation)
     return policy

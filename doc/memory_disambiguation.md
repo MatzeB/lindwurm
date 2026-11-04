@@ -64,6 +64,36 @@ Unknown always answers "may alias". There are no object sizes, no
 "based on" walk through selects and block arguments, and no metadata yet
 (see the plan below).
 
+## Policy
+
+A `DisambiguationPolicy` says which proofs the queries may use and how far
+their searches go:
+- **Proofs:** `same_base` and `distinct_objects`.
+- **Work limits:**
+  - values one address may open;
+  - state references one walk may visit;
+  - incoming edges compared for two block-argument pointers;
+  - values each dependency walk of a load's move may visit.
+
+Every query and `sink_load_state()` take it as an argument, with no
+default, so a caller has to say which one applies. A target chooses it
+per function: x86 keeps it in `X86Policy.disambiguation`.
+- `lower_x86_mir()` hands it to `rewrite_generic_mir()`, whose context
+  passes it to `R_STORED_LOAD` and `R_LOAD_WINDOW`.
+- Instruction selection reads it from its policy for the two folds.
+
+Turning a proof off makes the queries answer "may alias" where only that
+proof would separate two accesses. A search that runs out of work answers
+the same. `cg_test.py --disambiguation` selects a named set
+(`DISAMBIGUATION_CHOICES`):
+- `all`, the default;
+- `same-base`, which is what main had before distinct objects;
+- `objects`;
+- `none`, where only a load's own input state is "unchanged".
+
+This lets each proof be measured on its own. Later proofs, such as
+calls, TBAA and scopes, become further fields and choices.
+
 ## Unchanged contents along the state graph
 
 `load_unchanged_at(load, state, layout)` proves that an ordinary load would

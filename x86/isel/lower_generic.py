@@ -1091,6 +1091,7 @@ def lower_x86_mir(function: MIFunction, policy: X86Policy) -> bool:
         free_load_extensions=True,
         fold_pointer_offsets=True,
         rewrites=x86_rewrites(policy),
+        disambiguation=policy.disambiguation,
     )
     return changed
 

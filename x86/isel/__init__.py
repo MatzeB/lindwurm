@@ -921,7 +921,9 @@ def _sink_load_to_user(ctx: X86ISel, load: Operation, user: Operation) -> bool:
     states = [value for value in previous.results if value.type is type_state]
     if len(states) != 1:
         return False
-    return sink_load_state(load, states[0], ctx.data_layout, ctx.state_map)
+    return sink_load_state(
+        load, states[0], ctx.data_layout, ctx.policy.disambiguation, ctx.state_map
+    )
 
 
 def _match_binary_load(
@@ -7438,7 +7440,11 @@ def _match_read_modify_write(
         ):
             return None
     if sink and not sink_load_state(
-        load, input_state(llvm_store), ctx.data_layout, ctx.state_map
+        load,
+        input_state(llvm_store),
+        ctx.data_layout,
+        ctx.policy.disambiguation,
+        ctx.state_map,
     ):
         return None
     incoming = contract_load_state(load, llvm_store)

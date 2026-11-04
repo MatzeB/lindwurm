@@ -34,6 +34,7 @@ from analysis.register_pressure import RegisterPressure, print_register_pressure
 from graph.loops import compute_loopinfo
 from ir.ir import Block, predecessor_blocks, successor_blocks
 from ir.verify import context_str, print_verify_errors
+from isel.memory_disambiguate import DISAMBIGUATION_CHOICES
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalValue
 from llvm_ir.globals import GlobalVariable as LLVMGlobalVariable
@@ -1031,6 +1032,14 @@ def main(argv: list[str] | None = None) -> None:
         help="report block/function GPR and XMM pressure before allocation to stderr",
     )
     parser.add_argument(
+        "--disambiguation",
+        choices=tuple(DISAMBIGUATION_CHOICES),
+        default="all",
+        help="the proofs memory queries may use to tell a store from a load's "
+        "bytes: all, same-base distances only, distinct objects only, or none "
+        "(doc/memory_disambiguation.md)",
+    )
+    parser.add_argument(
         "--serial-state",
         dest="parallel_loads",
         action="store_false",
@@ -1301,6 +1310,7 @@ def main(argv: list[str] | None = None) -> None:
             scheduler=args.scheduler,
             count_clobbers=args.sethi_ullman_clobbers,
             parallel_loads=args.parallel_loads,
+            disambiguation=DISAMBIGUATION_CHOICES[args.disambiguation],
             constant_load_state=args.constant_load_state,
             pure_call_state=args.pure_call_state,
             safe_div_state=args.safe_div_state,

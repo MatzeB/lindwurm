@@ -14,6 +14,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from enum import Enum
 
+from isel.memory_disambiguate import DEFAULT_DISAMBIGUATION, DisambiguationPolicy
 from llvm_ir.attributes import Attribute
 from llvm_ir.function import Function
 from llvm_ir.module import Module
@@ -115,6 +116,9 @@ class X86Policy:
     # The object format, from the target triple unless a command line says
     # otherwise; Mach-O implies Darwin's thread-local variables.
     object_format: ObjectFormat = ObjectFormat.ELF
+    # The proofs and work limits of the memory queries: which stores a load
+    # may be moved past or forwarded across (isel/memory_disambiguate.py).
+    disambiguation: DisambiguationPolicy = DEFAULT_DISAMBIGUATION
     # Position-independent code that is not for an executable: the module has
     # a "PIC Level" flag and no "PIE Level". It decides the default TLS
     # models, as LLVM's TargetMachine::getTLSModel() (x86/isel/thread_local.py).

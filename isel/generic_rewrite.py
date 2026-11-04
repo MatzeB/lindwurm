@@ -64,7 +64,11 @@ from .demanded_bits import demanded_low_bits, signed_low_bits
 from .generic_ops import LLVMSourceProperties, LLVMValueType
 from .invariant_phis import duplicate_over_invariant_phi
 from .load_window import rewrite_load_window
-from .memory_disambiguate import stored_load_value
+from .memory_disambiguate import (
+    DEFAULT_DISAMBIGUATION,
+    DisambiguationPolicy,
+    stored_load_value,
+)
 from .relative_loads import rewrite_relative_load
 from .rewrite import RewriteContext, RewriteRule, Rewrites, apply_rewrites, rewrites_of
 from .rewrite_utils import replace_pure
@@ -83,6 +87,9 @@ class GenericRewriteContext(RewriteContext):
     # Whether a load with an extension among its users becomes the
     # extension's alone, the other users truncating it, which is free.
     free_load_extensions: bool = False
+    # The proofs and work limits of the memory queries
+    # (isel/memory_disambiguate.py).
+    disambiguation: DisambiguationPolicy = DEFAULT_DISAMBIGUATION
     # The operations emit() made, whose results take the names of those
     # they replace.
     made: set[Operation] = field(default_factory=set)
@@ -1852,7 +1859,7 @@ R_INTEGER_SLICES = RewriteRule(
 
 
 def _forward_stored_load(ctx: GenericRewriteContext, operation: Operation) -> bool:
-    value = stored_load_value(operation, ctx.layout)
+    value = stored_load_value(operation, ctx.layout, ctx.disambiguation)
     if value is None:
         return False
     replace_pure(operation, value)
@@ -1863,7 +1870,7 @@ R_STORED_LOAD = RewriteRule(_forward_stored_load, operations=(ops.I_Load,))
 
 
 def _rewrite_load_window(ctx: GenericRewriteContext, operation: Operation) -> bool:
-    return rewrite_load_window(operation, ctx.layout)
+    return rewrite_load_window(operation, ctx.layout, ctx.disambiguation)
 
 
 R_LOAD_WINDOW = RewriteRule(
@@ -2277,6 +2284,7 @@ def rewrite_generic_mir(
     free_load_extensions: bool = False,
     fold_pointer_offsets: bool = False,
     rewrites: Rewrites[GenericRewriteContext] = GENERIC_REWRITES,
+    disambiguation: DisambiguationPolicy = DEFAULT_DISAMBIGUATION,
 ) -> bool:
     """Rewrite supported generic operations in place; return whether changed.
 
@@ -2295,6 +2303,8 @@ def rewrite_generic_mir(
     `fold_pointer_offsets` factors address-only joins of one common pointer
     plus constant displacements into a join of offsets, for 64-bit targets
     that can address memory with a base and an index register.
+    `disambiguation` says which proofs and work limits the rules that ask
+    memory queries use (isel/memory_disambiguate.py).
 
     Nonzero target limits enable constant-store and byte-access combining
     after GEP expansion. Byte combining assumes profitable unaligned accesses.
@@ -2306,6 +2316,7 @@ def rewrite_generic_mir(
         free_narrow_bits,
         cheap_factors,
         free_load_extensions,
+        disambiguation,
     )
     changed = _merge_offset_arguments(ctx)
     changed |= _merge_congruent_arguments(ctx)

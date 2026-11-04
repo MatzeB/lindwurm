@@ -49,6 +49,43 @@ from mir.mistate import input_state, optional_input_state
 from mir.state_join import STATE_JOIN
 
 
+@dataclass(slots=True, frozen=True)
+class DisambiguationPolicy:
+    """Which proofs the queries may use and how far their searches go.
+
+    A target chooses one for its functions (x86: `X86Policy.disambiguation`);
+    the generic rewrites and instruction selection pass it to every query
+    here and to moving a load (isel/mir_state.py). Turning a proof off makes
+    the query answer "may alias" where only that proof would separate two
+    accesses; a work limit makes a search give up, which answers the same.
+    """
+
+    # Two addresses on one base at a known distance.
+    same_base: bool = True
+    # Different underlying objects, by LLVM's BasicAA rules.
+    distinct_objects: bool = True
+    # Values memory_address() may open for one pointer.
+    address_work: int = 64
+    # State references one walk over the state graph may visit, duplicate
+    # join edges included.
+    state_work: int = 64
+    # Incoming edges pointer_difference() compares for two block arguments.
+    argument_edges: int = 32
+    # Values each dependency walk of moving a load may visit.
+    move_work: int = 256
+
+
+DEFAULT_DISAMBIGUATION = DisambiguationPolicy()
+
+# Named sets of proofs, for drivers that compare what each contributes.
+DISAMBIGUATION_CHOICES = {
+    "all": DEFAULT_DISAMBIGUATION,
+    "same-base": DisambiguationPolicy(distinct_objects=False),
+    "objects": DisambiguationPolicy(same_base=False),
+    "none": DisambiguationPolicy(same_base=False, distinct_objects=False),
+}
+
+
 @dataclass(slots=True)
 class MemoryAddress:
     base: Value = field(repr=False)
@@ -91,15 +128,18 @@ def _index_terms(address: MemoryAddress, value: Value, budget: int) -> int | Non
     return budget
 
 
-def memory_address(pointer: Value, layout: DataLayout) -> MemoryAddress | None:
-    """The pointer's bounded affine address, or None when the budget runs out."""
+def memory_address(
+    pointer: Value, layout: DataLayout, policy: DisambiguationPolicy
+) -> MemoryAddress | None:
+    """The pointer's bounded affine address, or None when the policy's
+    address work runs out."""
     typ = g.value_type(pointer)
     assert isinstance(typ, PointerType)
     bits = layout.pointer_size_bits(typ.address_space_id)
     address = MemoryAddress(pointer, bits, typ.address_space_id)
     if layout.index_size_bits(typ.address_space_id) != bits:
         return address
-    budget = 64
+    budget = policy.address_work
     while g.matches(address.base, ops.I_PtrAdd):
         base, index = g.data_inputs(g.operation(address.base))
         remaining = _index_terms(address, index, budget - 1)
@@ -227,23 +267,32 @@ def distinct_objects(first: Value, second: Value) -> bool:
 
 
 def accesses_disjoint(
-    first: Value, first_size: int, second: Value, second_size: int, layout: DataLayout
+    first: Value,
+    first_size: int,
+    second: Value,
+    second_size: int,
+    layout: DataLayout,
+    policy: DisambiguationPolicy,
 ) -> bool:
-    """Whether accesses of these sizes at two pointers never share a byte."""
-    distance = pointer_difference(first, second, layout)
-    if distance is not None:
-        typ = g.value_type(first)
-        assert isinstance(typ, PointerType)
-        bits = layout.pointer_size_bits(typ.address_space_id)
-        return first_size <= distance <= (1 << bits) - second_size
-    a, b = memory_address(first, layout), memory_address(second, layout)
+    """Whether accesses of these sizes at two pointers never share a byte,
+    by the proofs the policy allows."""
+    if policy.same_base:
+        distance = pointer_difference(first, second, layout, policy)
+        if distance is not None:
+            typ = g.value_type(first)
+            assert isinstance(typ, PointerType)
+            bits = layout.pointer_size_bits(typ.address_space_id)
+            return first_size <= distance <= (1 << bits) - second_size
+    if not policy.distinct_objects:
+        return False
+    a = memory_address(first, layout, policy)
+    b = memory_address(second, layout, policy)
     return a is not None and b is not None and distinct_objects(a.base, b.base)
 
 
-_STATE_WORK_LIMIT = 64
-
-
-def load_unchanged_at(load: Operation, after: Value, layout: DataLayout) -> bool:
+def load_unchanged_at(
+    load: Operation, after: Value, layout: DataLayout, policy: DisambiguationPolicy
+) -> bool:
     """Whether an ordinary load would read the same bytes at `after`.
 
     This proves contents, not permission to rewire state outputs. Every
@@ -256,11 +305,15 @@ def load_unchanged_at(load: Operation, after: Value, layout: DataLayout) -> bool
         return False
     if before is after:
         return True
-    return _reaching_stores(load, after, before, layout) == ()
+    return _reaching_stores(load, after, before, layout, policy) == ()
 
 
 def _reaching_stores(
-    load: Operation, after: Value, before: Value | None, layout: DataLayout
+    load: Operation,
+    after: Value,
+    before: Value | None,
+    layout: DataLayout,
+    policy: DisambiguationPolicy,
 ) -> tuple[Operation, ...] | None:
     """First possible writes on every state path, or None for unknown history.
 
@@ -276,7 +329,7 @@ def _reaching_stores(
     pending = [after]
     seen: set[Value] = set()
     stores: list[Operation] = []
-    remaining = _STATE_WORK_LIMIT
+    remaining = policy.state_work
     while pending:
         remaining -= 1
         if remaining < 0:
@@ -309,7 +362,7 @@ def _reaching_stores(
             written_size = layout.store_size(g.value_type(value))
         except LayoutError:
             return None
-        if accesses_disjoint(pointer, size, destination, written_size, layout):
+        if accesses_disjoint(pointer, size, destination, written_size, layout, policy):
             pending.append(input_state(owner))
         else:
             stores.append(owner)
@@ -326,7 +379,9 @@ def _forwardable_type(typ: Type) -> bool:
     )
 
 
-def stored_load_value(load: Operation, layout: DataLayout) -> Value | None:
+def stored_load_value(
+    load: Operation, layout: DataLayout, policy: DisambiguationPolicy
+) -> Value | None:
     """A same-type SSA value every required reaching store wrote, if known.
 
     Native byte-sized integer and float/double scalars or fixed vectors are
@@ -339,7 +394,7 @@ def stored_load_value(load: Operation, layout: DataLayout) -> Value | None:
     after = optional_input_state(load)
     if after is None or not _forwardable_type(typ):
         return None
-    stores = _reaching_stores(load, after, None, layout)
+    stores = _reaching_stores(load, after, None, layout, policy)
     if not stores:
         return None
     replacement: Value | None = None
@@ -347,7 +402,8 @@ def stored_load_value(load: Operation, layout: DataLayout) -> Value | None:
         value, destination = g.data_inputs(store)
         if (
             g.value_type(value) != typ
-            or pointer_difference(load.operands[0].value, destination, layout) != 0
+            or pointer_difference(load.operands[0].value, destination, layout, policy)
+            != 0
             or (replacement is not None and replacement is not value)
         ):
             return None
@@ -355,7 +411,9 @@ def stored_load_value(load: Operation, layout: DataLayout) -> Value | None:
     return replacement
 
 
-def pointer_difference(first: Value, second: Value, layout: DataLayout) -> int | None:
+def pointer_difference(
+    first: Value, second: Value, layout: DataLayout, policy: DisambiguationPolicy
+) -> int | None:
     """Second minus first, including seeded, equal-step pointer arguments.
 
     Only a pair in one block is considered. Every incoming edge either proves
@@ -363,7 +421,8 @@ def pointer_difference(first: Value, second: Value, layout: DataLayout) -> int |
     increments. At least one concrete seed is required; no cyclic assumption
     alone proves a displacement. This is a query, not a pointer/Phi rewrite.
     """
-    a, b = memory_address(first, layout), memory_address(second, layout)
+    a = memory_address(first, layout, policy)
+    b = memory_address(second, layout, policy)
     if a is None or b is None:
         return None
     known = address_difference(a, b)
@@ -376,14 +435,14 @@ def pointer_difference(first: Value, second: Value, layout: DataLayout) -> int |
     if (
         not isinstance(block, Block)
         or second_base.owner is not block
-        or len(block.ins) > 32
+        or len(block.ins) > policy.argument_edges
     ):
         return None
     displacement: int | None = None
     modulus = (1 << a.bits) - 1
     for edge in block.ins:
-        x = memory_address(edge.operands[first_base.number].value, layout)
-        y = memory_address(edge.operands[second_base.number].value, layout)
+        x = memory_address(edge.operands[first_base.number].value, layout, policy)
+        y = memory_address(edge.operands[second_base.number].value, layout, policy)
         if x is None or y is None:
             return None
         delta = address_difference(x, y)

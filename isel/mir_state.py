@@ -16,7 +16,11 @@ from collections.abc import Container
 from ir.ir import Operation, OpOperand, Value
 from isel import generic_ops
 from isel import matchers as g
-from isel.memory_disambiguate import accesses_disjoint, load_unchanged_at
+from isel.memory_disambiguate import (
+    DisambiguationPolicy,
+    accesses_disjoint,
+    load_unchanged_at,
+)
 from isel.unread_loads import unordered_load
 from llvm_ir.data_layout import DataLayout, LayoutError
 from mir.arbitrary import ARBITRARY
@@ -141,10 +145,7 @@ def contract_load_state(load: Operation, consumer: Operation) -> Value | None:
     return join_states(consumer.block, retained)
 
 
-_SINK_WORK_LIMIT = 256
-
-
-def _reads_load_after(target: Value, load: Operation) -> bool | None:
+def _reads_load_after(target: Value, load: Operation, work: int) -> bool | None:
     """Whether what `target` depends on in the load's block reads the load's
     value, which moving the load to `target` would make a cycle; None when
     the walk runs out of budget. The load's own state output does not count:
@@ -153,7 +154,7 @@ def _reads_load_after(target: Value, load: Operation) -> bool | None:
     incoming = optional_input_state(load)
     pending = [target]
     seen: set[Value] = set()
-    remaining = _SINK_WORK_LIMIT
+    remaining = work
     while pending:
         value = pending.pop()
         if value in seen or value is incoming:
@@ -174,7 +175,11 @@ def _reads_load_after(target: Value, load: Operation) -> bool | None:
 
 
 def sink_load_state(
-    load: Operation, target: Value, layout: DataLayout, selected: Container[Operation]
+    load: Operation,
+    target: Value,
+    layout: DataLayout,
+    policy: DisambiguationPolicy,
+    selected: Container[Operation],
 ) -> bool:
     """Move an ordinary load to read at `target`, a later state of its block.
 
@@ -200,7 +205,7 @@ def sink_load_state(
     if target is incoming:
         return True
     output = state_result(load)
-    if not load_unchanged_at(load, target, layout):
+    if not load_unchanged_at(load, target, layout, policy):
         return False
     if any(
         not isinstance(use, OpOperand)
@@ -218,15 +223,16 @@ def sink_load_state(
         if use.owner in selected:
             # Its selected instruction keeps the state it has; that is
             # enough for a store that cannot write the load's bytes.
-            if not _writes_elsewhere(use.owner, load, layout):
+            if not _writes_elsewhere(use.owner, load, layout, policy):
                 return False
             continue
         later.append(use)
     # load_unchanged_at() reached the load's input on every path from
     # `target`; an effect after the load that `target` does not wait for
     # would lose its order with the read.
-    if _reads_load_after(target, load) is not False or not _orders_before(
-        output, target, load, selected
+    work = policy.move_work
+    if _reads_load_after(target, load, work) is not False or not _orders_before(
+        output, target, load, selected, work
     ):
         return False
     for use in list(output.uses):
@@ -239,7 +245,9 @@ def sink_load_state(
     return True
 
 
-def _writes_elsewhere(store: Operation, load: Operation, layout: DataLayout) -> bool:
+def _writes_elsewhere(
+    store: Operation, load: Operation, layout: DataLayout, policy: DisambiguationPolicy
+) -> bool:
     """Whether `store` is an ordinary store the alias query keeps off the
     load's bytes."""
     if store.name is not generic_ops.I_Store:
@@ -253,11 +261,17 @@ def _writes_elsewhere(store: Operation, load: Operation, layout: DataLayout) -> 
         read = layout.store_size(g.value_type(load.results[0]))
     except LayoutError:
         return False
-    return accesses_disjoint(load.operands[0].value, read, destination, written, layout)
+    return accesses_disjoint(
+        load.operands[0].value, read, destination, written, layout, policy
+    )
 
 
 def _orders_before(
-    output: Value, target: Value, load: Operation, selected: Container[Operation]
+    output: Value,
+    target: Value,
+    load: Operation,
+    selected: Container[Operation],
+    work: int,
 ) -> bool:
     """Whether every user of the load's output state is something `target`
     waits for: walking back from `target` over states reaches each one.
@@ -267,7 +281,7 @@ def _orders_before(
     users = {use.owner for use in output.uses if isinstance(use, OpOperand)}
     pending = [target]
     seen: set[Value] = set()
-    remaining = _SINK_WORK_LIMIT
+    remaining = work
     while pending:
         value = pending.pop()
         if value in seen or value is output:

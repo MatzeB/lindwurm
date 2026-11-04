@@ -9,7 +9,12 @@ import pytest
 from ir.ir import Operation
 from isel import generic_ops as ops
 from isel.generic_rewrite import rewrite_generic_mir
-from isel.memory_disambiguate import load_unchanged_at, stored_load_value
+from isel.memory_disambiguate import DEFAULT_DISAMBIGUATION as POLICY
+from isel.memory_disambiguate import (
+    DISAMBIGUATION_CHOICES,
+    load_unchanged_at,
+    stored_load_value,
+)
 from isel.mir_state import contract_load_state, sink_load_state
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
@@ -58,7 +63,10 @@ def test_intervening_writes(name: str, expected: bool) -> None:
     load = next(op for op in block if op.name is ops.I_Load)
     store = [op for op in block if op.name is ops.I_Store][-1]
     snapshot = tuple((op, tuple(o.value for o in op.operands)) for op in block)
-    assert load_unchanged_at(load, input_state(store), function.data_layout) is expected
+    assert (
+        load_unchanged_at(load, input_state(store), function.data_layout, POLICY)
+        is expected
+    )
     assert tuple((op, tuple(o.value for o in op.operands)) for op in block) == snapshot
 
 
@@ -67,7 +75,7 @@ def test_contents_proof_does_not_authorize_contraction() -> None:
     block = function.entry()
     load = next(op for op in block if op.name is ops.I_Load)
     store = [op for op in block if op.name is ops.I_Store][-1]
-    assert load_unchanged_at(load, input_state(store), function.data_layout)
+    assert load_unchanged_at(load, input_state(store), function.data_layout, POLICY)
     # The unrelated store still consumes the old read's output. Simply
     # redirecting it to the final RMW would form a dependency cycle.
     assert contract_load_state(load, store) is None
@@ -82,13 +90,13 @@ def test_every_join_input_is_required(name: str, expected: bool) -> None:
     load = next(op for op in block if op.name is ops.I_Load)
     store = next(op for op in block if op.name is ops.I_Store)
     joined = join_states(block, [state_result(load), state_result(store)])
-    assert load_unchanged_at(load, joined, function.data_layout) is expected
+    assert load_unchanged_at(load, joined, function.data_layout, POLICY) is expected
 
 
 def test_same_input_needs_no_address_walk() -> None:
     function = _function("rmw_unknown")
     load = next(op for op in function.entry() if op.name is ops.I_Load)
-    assert load_unchanged_at(load, input_state(load), function.data_layout)
+    assert load_unchanged_at(load, input_state(load), function.data_layout, POLICY)
 
 
 def test_duplicate_join_edges_are_bounded() -> None:
@@ -100,7 +108,7 @@ def test_duplicate_join_edges_are_bounded() -> None:
         join.add_operand(input_state(load))
     after = join.add_result(type_state)
     block.operations.insert(len(block.operations) - 1, join)
-    assert not load_unchanged_at(load, after, function.data_layout)
+    assert not load_unchanged_at(load, after, function.data_layout, POLICY)
 
 
 def test_long_read_chains_are_bounded() -> None:
@@ -115,7 +123,7 @@ def test_long_read_chains_are_bounded() -> None:
         read.add_result(load.results[0].type)
         state = read.add_result(type_state)
         block.operations.insert(len(block.operations) - 1, read)
-    assert not load_unchanged_at(load, state, function.data_layout)
+    assert not load_unchanged_at(load, state, function.data_layout, POLICY)
 
 
 def test_stored_value_is_a_shared_history_query() -> None:
@@ -123,7 +131,9 @@ def test_stored_value_is_a_shared_history_query() -> None:
     block = function.entry()
     load = next(op for op in block if op.name is ops.I_Load)
     store = next(op for op in block if op.name is ops.I_Store)
-    assert stored_load_value(load, function.data_layout) is store.operands[0].value
+    assert (
+        stored_load_value(load, function.data_layout, POLICY) is store.operands[0].value
+    )
 
 
 def test_stored_value_join_edges_are_also_bounded() -> None:
@@ -137,7 +147,7 @@ def test_stored_value_join_edges_are_also_bounded() -> None:
     after = join.add_result(type_state)
     block.operations.insert(len(block.operations) - 1, join)
     state_operand(load).set(after)
-    assert stored_load_value(load, function.data_layout) is None
+    assert stored_load_value(load, function.data_layout, POLICY) is None
 
 
 @pytest.mark.parametrize(
@@ -159,7 +169,7 @@ def test_sinking_makes_contraction_possible(name: str, expected: bool) -> None:
     load = next(op for op in block if op.name is ops.I_Load)
     store = [op for op in block if op.name is ops.I_Store][-1]
     before = input_state(load)
-    moved = sink_load_state(load, input_state(store), function.data_layout, ())
+    moved = sink_load_state(load, input_state(store), function.data_layout, POLICY, ())
     assert moved is expected
     if not moved:
         assert input_state(load) is before
@@ -183,7 +193,31 @@ def test_sinking_keeps_selected_writers_of_the_bytes() -> None:
     layout = function.data_layout
     # The last store writes the load's bytes; once selected, its state
     # cannot be rewired to wait for the moved read.
-    assert not sink_load_state(load, input_state(last), layout, {last})
+    assert not sink_load_state(load, input_state(last), layout, POLICY, {last})
     # The store in between is a user of the load's output: selected, it
     # already reads that state.
-    assert not sink_load_state(load, input_state(last), layout, {first})
+    assert not sink_load_state(load, input_state(last), layout, POLICY, {first})
+
+
+@pytest.mark.parametrize(
+    "name,choice,expected",
+    [
+        ("rmw_disjoint", "same-base", True),
+        ("rmw_disjoint", "objects", False),
+        ("obj_globals", "same-base", False),
+        ("obj_globals", "objects", True),
+        ("obj_noalias_argument", "objects", True),
+        ("rmw_disjoint", "none", False),
+        ("obj_globals", "none", False),
+    ],
+)
+def test_policy_chooses_the_proofs(name: str, choice: str, expected: bool) -> None:
+    function = _function(name)
+    block = function.entry()
+    load = next(op for op in block if op.name is ops.I_Load)
+    store = [op for op in block if op.name is ops.I_Store][-1]
+    policy = DISAMBIGUATION_CHOICES[choice]
+    assert (
+        load_unchanged_at(load, input_state(store), function.data_layout, policy)
+        is expected
+    )
