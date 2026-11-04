@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 from ir.ir import Block, Operation, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_ops import MemoryAccessProperties
+from isel.generic_ops import BuiltinCallProperties, MemoryAccessProperties
 from isel.unread_loads import unordered_load
 from llvm_ir.alias_metadata import scopes_disjoint, tbaa_disjoint
 from llvm_ir.attributes import Attribute
@@ -358,7 +358,7 @@ _CALLS = (ops.I_Call, ops.I_BuiltinCall)
 def _callee_attributes(call: Operation) -> tuple[Attribute, ...] | None:
     """The callee's function attributes, or None for an unknown callee."""
     if call.name is ops.I_BuiltinCall:
-        name = call.props(ops.BuiltinCallProperties).callee_name
+        name = call.props(BuiltinCallProperties).callee_name
         return intrinsic_attributes(name)
     target = g.payload(call.operands[0].value)
     return function_attributes(target) if isinstance(target, Function) else None
@@ -445,9 +445,24 @@ def call_may_modify(
     may write through, none of which may point into the bytes' object.
     `errnomem` is no access wider than an `int` and no object the function
     owns. And
-    `other` cannot reach an object whose address never escapes."""
+    `other` cannot reach an object whose address never escapes. Stack
+    restoration and returning-twice calls are barriers regardless of mod/ref:
+    a read can lose its storage or resume after intervening caller writes."""
     if not policy.calls:
         return True
+    if call.name is ops.I_BuiltinCall and call.props(
+        BuiltinCallProperties
+    ).callee_name.startswith(("llvm.stackrestore", "llvm.eh.sjlj.setjmp")):
+        return True
+    for attributes in (
+        g.call_properties(call).attributes,
+        _callee_attributes(call) or (),
+    ):
+        if any(
+            not attribute.is_string and attribute.name == "returns_twice"
+            for attribute in attributes
+        ):
+            return True
     effects = call_effects(call)
     if not effects.writes():
         return False

@@ -1,0 +1,293 @@
+// RUN: --run-pass=isel.guarded_loads.sink_guarded_loads
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@value = global i64 7, align 8
+@context = global [64 x i64] zeroinitializer, align 16
+declare i32 @_setjmp(ptr) returns_twice memory(argmem: readwrite, other: read)
+declare void @longjmp(ptr, i32) noreturn
+declare i64 @guarded_setjmp()
+declare i64 @guarded_setjmp_indirect(ptr)
+declare i32 @resume_decl() returns_twice memory(none)
+declare i32 @resume_site() memory(none)
+declare i64 @declaration_barrier()
+declare i64 @site_barrier()
+declare i64 @local_barrier()
+declare ptr @llvm.stacksave.p0()
+declare void @llvm.stackrestore.p0(ptr)
+declare void @fill(ptr)
+declare i64 @stack_restore_barrier(i64, i1)
+}
+g = import generic
+func @guarded_setjmp {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [1]
+    %longjmp:llvm<ptr> = g.global [@longjmp]
+    %2:llvm<i64> = g.iconst [99]
+    %3:llvm<i32> = g.iconst [0]
+    %context:llvm<ptr> = g.global [@context]
+    %_setjmp:llvm<ptr> = g.global [@_setjmp]
+    %value:llvm<ptr> = g.global [@value]
+    %old:llvm<i64>, %4:state = g.load [align=8] %value, %0
+    %r:llvm<i32>, %5:state = g.call [function_type=llvm<"i32 (ptr)">] %_setjmp, %context, %4
+    %resumed:llvm<i1> = g.icmp [pred=$g.ne] %r, %3
+    g.br [probabilities=(0x7ffff800, 0x00000800)] %resumed
+    > ^yes %5
+    > ^no %5
+  ^yes(%6:state):
+    g.return
+    > ^exit %6, %old
+  ^no(%7:state):
+    %8:state = g.store [align=8] %2, %value, %7
+    %9:state = g.call [function_type=llvm<"void (ptr, i32)">] %longjmp, %context, %1, %8
+    g.unreachable %9
+  ^exit(%10:state, %11:llvm<i64>):
+}
+// ```output
+// func @guarded_setjmp {
+//   ^entry(%0:state):
+//     %1:llvm<i32> = g.iconst [1]
+//     %longjmp:llvm<ptr> = g.global [@longjmp]
+//     %2:llvm<i64> = g.iconst [99]
+//     %3:llvm<i32> = g.iconst [0]
+//     %context:llvm<ptr> = g.global [@context]
+//     %_setjmp:llvm<ptr> = g.global [@_setjmp]
+//     %value:llvm<ptr> = g.global [@value]
+//     %old:llvm<i64>, %4:state = g.load [align=8] %value, %0
+//     %r:llvm<i32>, %5:state = g.call [function_type=llvm<"i32 (ptr)">] %_setjmp, %context, %4
+//     %resumed:llvm<i1> = g.icmp [pred=$g.ne] %r, %3
+//     g.br [probabilities=(0x7ffff800, 0x00000800)] %resumed
+//     > ^yes %5
+//     > ^no %5
+//   ^yes(%6:state):
+//     g.return
+//     > ^exit %6, %old
+//   ^no(%7:state):
+//     %8:state = g.store [align=8] %2, %value, %7
+//     %9:state = g.call [function_type=llvm<"void (ptr, i32)">] %longjmp, %context, %1, %8
+//     g.unreachable %9
+//   ^exit(%10:state, %11:llvm<i64>):
+// }
+// ```
+func @guarded_setjmp_indirect {
+  ^entry(%0:state, %fn:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [1]
+    %longjmp:llvm<ptr> = g.global [@longjmp]
+    %2:llvm<i64> = g.iconst [99]
+    %3:llvm<i32> = g.iconst [0]
+    %context:llvm<ptr> = g.global [@context]
+    %value:llvm<ptr> = g.global [@value]
+    %old:llvm<i64>, %4:state = g.load [align=8] %value, %0
+    %r:llvm<i32>, %5:state = g.call [attributes=(Attribute(name="returns_twice", argument=null, is_string=false), Attribute(name="memory", argument="argmem: readwrite, other: read", is_string=false)), function_type=llvm<"i32 (ptr)">] %fn, %context, %4
+    %resumed:llvm<i1> = g.icmp [pred=$g.ne] %r, %3
+    g.br [probabilities=(0x7ffff800, 0x00000800)] %resumed
+    > ^yes %5
+    > ^no %5
+  ^yes(%6:state):
+    g.return
+    > ^exit %6, %old
+  ^no(%7:state):
+    %8:state = g.store [align=8] %2, %value, %7
+    %9:state = g.call [function_type=llvm<"void (ptr, i32)">] %longjmp, %context, %1, %8
+    g.unreachable %9
+  ^exit(%10:state, %11:llvm<i64>):
+}
+// ```output
+// func @guarded_setjmp_indirect {
+//   ^entry(%0:state, %fn:llvm<ptr>):
+//     %1:llvm<i32> = g.iconst [1]
+//     %longjmp:llvm<ptr> = g.global [@longjmp]
+//     %2:llvm<i64> = g.iconst [99]
+//     %3:llvm<i32> = g.iconst [0]
+//     %context:llvm<ptr> = g.global [@context]
+//     %value:llvm<ptr> = g.global [@value]
+//     %old:llvm<i64>, %4:state = g.load [align=8] %value, %0
+//     %r:llvm<i32>, %5:state = g.call [attributes=(Attribute(name="returns_twice", argument=null, is_string=false), Attribute(name="memory", argument="argmem: readwrite, other: read", is_string=false)), function_type=llvm<"i32 (ptr)">] %fn, %context, %4
+//     %resumed:llvm<i1> = g.icmp [pred=$g.ne] %r, %3
+//     g.br [probabilities=(0x7ffff800, 0x00000800)] %resumed
+//     > ^yes %5
+//     > ^no %5
+//   ^yes(%6:state):
+//     g.return
+//     > ^exit %6, %old
+//   ^no(%7:state):
+//     %8:state = g.store [align=8] %2, %value, %7
+//     %9:state = g.call [function_type=llvm<"void (ptr, i32)">] %longjmp, %context, %1, %8
+//     g.unreachable %9
+//   ^exit(%10:state, %11:llvm<i64>):
+// }
+// ```
+func @declaration_barrier {
+  ^entry(%0:state):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %resume_decl:llvm<ptr> = g.global [@resume_decl]
+    %value:llvm<ptr> = g.global [@value]
+    %old:llvm<i64>, %3:state = g.load [align=8] %value, %0
+    %r:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 ()">] %resume_decl, %3
+    %take:llvm<i1> = g.icmp [pred=$g.ne] %r, %2
+    g.br [probabilities=(0x50000000, 0x30000000)] %take
+    > ^yes %4
+    > ^no %4
+  ^yes(%5:state):
+    g.return
+    > ^exit %5, %old
+  ^no(%6:state):
+    g.return
+    > ^exit %6, %1
+  ^exit(%7:state, %8:llvm<i64>):
+}
+// ```output
+// func @declaration_barrier {
+//   ^entry(%0:state):
+//     %1:llvm<i64> = g.iconst [0]
+//     %2:llvm<i32> = g.iconst [0]
+//     %resume_decl:llvm<ptr> = g.global [@resume_decl]
+//     %value:llvm<ptr> = g.global [@value]
+//     %old:llvm<i64>, %3:state = g.load [align=8] %value, %0
+//     %r:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 ()">] %resume_decl, %3
+//     %take:llvm<i1> = g.icmp [pred=$g.ne] %r, %2
+//     g.br [probabilities=(0x50000000, 0x30000000)] %take
+//     > ^yes %4
+//     > ^no %4
+//   ^yes(%5:state):
+//     g.return
+//     > ^exit %5, %old
+//   ^no(%6:state):
+//     g.return
+//     > ^exit %6, %1
+//   ^exit(%7:state, %8:llvm<i64>):
+// }
+// ```
+func @site_barrier {
+  ^entry(%0:state):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %resume_site:llvm<ptr> = g.global [@resume_site]
+    %value:llvm<ptr> = g.global [@value]
+    %old:llvm<i64>, %3:state = g.load [align=8] %value, %0
+    %r:llvm<i32>, %4:state = g.call [attributes=(Attribute(name="returns_twice", argument=null, is_string=false), Attribute(name="memory", argument="none", is_string=false)), function_type=llvm<"i32 ()">] %resume_site, %3
+    %take:llvm<i1> = g.icmp [pred=$g.ne] %r, %2
+    g.br [probabilities=(0x50000000, 0x30000000)] %take
+    > ^yes %4
+    > ^no %4
+  ^yes(%5:state):
+    g.return
+    > ^exit %5, %old
+  ^no(%6:state):
+    g.return
+    > ^exit %6, %1
+  ^exit(%7:state, %8:llvm<i64>):
+}
+// ```output
+// func @site_barrier {
+//   ^entry(%0:state):
+//     %1:llvm<i64> = g.iconst [0]
+//     %2:llvm<i32> = g.iconst [0]
+//     %resume_site:llvm<ptr> = g.global [@resume_site]
+//     %value:llvm<ptr> = g.global [@value]
+//     %old:llvm<i64>, %3:state = g.load [align=8] %value, %0
+//     %r:llvm<i32>, %4:state = g.call [attributes=(Attribute(name="returns_twice", argument=null, is_string=false), Attribute(name="memory", argument="none", is_string=false)), function_type=llvm<"i32 ()">] %resume_site, %3
+//     %take:llvm<i1> = g.icmp [pred=$g.ne] %r, %2
+//     g.br [probabilities=(0x50000000, 0x30000000)] %take
+//     > ^yes %4
+//     > ^no %4
+//   ^yes(%5:state):
+//     g.return
+//     > ^exit %5, %old
+//   ^no(%6:state):
+//     g.return
+//     > ^exit %6, %1
+//   ^exit(%7:state, %8:llvm<i64>):
+// }
+// ```
+func @local_barrier {
+  ^entry(%0:state):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %resume_decl:llvm<ptr> = g.global [@resume_decl]
+    %3:llvm<i64> = g.iconst [7]
+    %4:llvm<i32> = g.iconst [1]
+    %p:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<i64>] %4
+    %5:state = g.store [align=8] %3, %p, %0
+    %old:llvm<i64>, %6:state = g.load [align=8] %p, %5
+    %r:llvm<i32>, %7:state = g.call [function_type=llvm<"i32 ()">] %resume_decl, %6
+    %take:llvm<i1> = g.icmp [pred=$g.ne] %r, %2
+    g.br [probabilities=(0x50000000, 0x30000000)] %take
+    > ^yes %7
+    > ^no %7
+  ^yes(%8:state):
+    g.return
+    > ^exit %8, %old
+  ^no(%9:state):
+    g.return
+    > ^exit %9, %1
+  ^exit(%10:state, %11:llvm<i64>):
+}
+// ```output
+// func @local_barrier {
+//   ^entry(%0:state):
+//     %1:llvm<i64> = g.iconst [0]
+//     %2:llvm<i32> = g.iconst [0]
+//     %resume_decl:llvm<ptr> = g.global [@resume_decl]
+//     %3:llvm<i64> = g.iconst [7]
+//     %4:llvm<i32> = g.iconst [1]
+//     %p:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<i64>] %4
+//     %5:state = g.store [align=8] %3, %p, %0
+//     %old:llvm<i64>, %6:state = g.load [align=8] %p, %5
+//     %r:llvm<i32>, %7:state = g.call [function_type=llvm<"i32 ()">] %resume_decl, %6
+//     %take:llvm<i1> = g.icmp [pred=$g.ne] %r, %2
+//     g.br [probabilities=(0x50000000, 0x30000000)] %take
+//     > ^yes %7
+//     > ^no %7
+//   ^yes(%8:state):
+//     g.return
+//     > ^exit %8, %old
+//   ^no(%9:state):
+//     g.return
+//     > ^exit %9, %1
+//   ^exit(%10:state, %11:llvm<i64>):
+// }
+// ```
+func @stack_restore_barrier {
+  ^entry(%0:state, %count:llvm<i64>, %take:llvm<i1>):
+    %1:llvm<i64> = g.iconst [0]
+    %fill:llvm<ptr> = g.global [@fill]
+    %saved:llvm<ptr>, %2:state = g.builtin_call [callee_name="llvm.stacksave.p0", function_type=llvm<"ptr ()">] %0
+    %p:llvm<ptr>, %3:state = g.alloca [align=8, allocated_type=llvm<i64>] %count, %2
+    %4:state = g.call [function_type=llvm<"void (ptr)">] %fill, %p, %3
+    %old:llvm<i64>, %5:state = g.load [align=8] %p, %4
+    %6:state = g.builtin_call [attributes=(Attribute(name="memory", argument="inaccessiblemem: readwrite", is_string=false)), callee_name="llvm.stackrestore.p0", function_type=llvm<"void (ptr)">] %saved, %5
+    g.br [probabilities=(0x40000000, 0x40000000)] %take
+    > ^yes %6
+    > ^no %6
+  ^yes(%7:state):
+    g.return
+    > ^exit %7, %old
+  ^no(%8:state):
+    g.return
+    > ^exit %8, %1
+  ^exit(%9:state, %10:llvm<i64>):
+}
+// ```output
+// func @stack_restore_barrier {
+//   ^entry(%0:state, %count:llvm<i64>, %take:llvm<i1>):
+//     %1:llvm<i64> = g.iconst [0]
+//     %fill:llvm<ptr> = g.global [@fill]
+//     %saved:llvm<ptr>, %2:state = g.builtin_call [callee_name="llvm.stacksave.p0", function_type=llvm<"ptr ()">] %0
+//     %p:llvm<ptr>, %3:state = g.alloca [align=8, allocated_type=llvm<i64>] %count, %2
+//     %4:state = g.call [function_type=llvm<"void (ptr)">] %fill, %p, %3
+//     %old:llvm<i64>, %5:state = g.load [align=8] %p, %4
+//     %6:state = g.builtin_call [attributes=(Attribute(name="memory", argument="inaccessiblemem: readwrite", is_string=false)), callee_name="llvm.stackrestore.p0", function_type=llvm<"void (ptr)">] %saved, %5
+//     g.br [probabilities=(0x40000000, 0x40000000)] %take
+//     > ^yes %6
+//     > ^no %6
+//   ^yes(%7:state):
+//     g.return
+//     > ^exit %7, %old
+//   ^no(%8:state):
+//     g.return
+//     > ^exit %8, %1
+//   ^exit(%9:state, %10:llvm<i64>):
+// }
+// ```

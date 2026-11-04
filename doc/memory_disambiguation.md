@@ -219,6 +219,14 @@ backwards from `state`:
 - across ordinary stores that the alias query shows disjoint from the load;
 - across calls that `call_may_modify()` keeps off its bytes.
 
+Calls marked `returns_twice`, at the call site or on the callee, are always
+barriers. A resumed return can follow arbitrary writes in the caller, even
+when the callee's own memory effects mention only its jump buffer or no memory.
+Mod/ref attributes therefore cannot preserve a read across that control flow.
+The same applies to the `llvm.eh.sjlj.setjmp` intrinsic. `llvm.stackrestore`
+is also a barrier: restoring the stack can end an allocation's lifetime
+without an ordinary write of its bytes.
+
 Every required path must reach the load's own input state. Other calls,
 volatile and atomic accesses, unknown writes, other blocks and the work
 budget stop the walk. The budget counts every state reference, duplicate

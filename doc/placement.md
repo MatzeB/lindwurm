@@ -178,9 +178,10 @@ never hoisted out, including reads protected by null or bounds checks.
 
 The read must be neither volatile nor atomic. `load_unchanged_at()` from
 `isel/memory_disambiguate.py` proves that the source's remaining effects cannot
-change its bytes. Unknown writes, synchronization, or exhausted proof budgets
-keep the read in place. The old state output is bypassed and the moved load
-reads the successor's entry state. A bounded walk through that entry state's
+change its bytes. Unknown writes, synchronization, returning-twice calls,
+stack restoration, or exhausted proof budgets keep the read in place. The old
+state output is bypassed and the moved load reads the successor's entry state.
+A bounded walk through that entry state's
 parallel ordinary reads and joins finds the first ordered effects and outgoing
 edges. Each waits for the moved read as well as its original dependencies.
 This keeps a destination write after the read even when that write does not

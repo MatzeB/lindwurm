@@ -1,0 +1,112 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@value = global i64 7, align 8
+@context = global [64 x i64] zeroinitializer, align 16
+declare i32 @_setjmp(ptr) returns_twice memory(argmem: readwrite, other: read)
+declare void @longjmp(ptr, i32) noreturn
+declare i64 @guarded_setjmp()
+declare i64 @guarded_setjmp_indirect(ptr)
+}
+g = import generic
+func @guarded_setjmp {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [1]
+    %longjmp:llvm<ptr> = g.global [@longjmp]
+    %2:llvm<i64> = g.iconst [99]
+    %3:llvm<i32> = g.iconst [0]
+    %context:llvm<ptr> = g.global [@context]
+    %_setjmp:llvm<ptr> = g.global [@_setjmp]
+    %value:llvm<ptr> = g.global [@value]
+    %old:llvm<i64>, %4:state = g.load [align=8] %value, %0
+    %r:llvm<i32>, %5:state = g.call [function_type=llvm<"i32 (ptr)">] %_setjmp, %context, %4
+    %resumed:llvm<i1> = g.icmp [pred=$g.ne] %r, %3
+    g.br [probabilities=(0x7ffff800, 0x00000800)] %resumed
+    > ^yes %5
+    > ^no %5
+  ^yes(%6:state):
+    g.return
+    > ^exit %6, %old
+  ^no(%7:state):
+    %8:state = g.store [align=8] %2, %value, %7
+    %9:state = g.call [function_type=llvm<"void (ptr, i32)">] %longjmp, %context, %1, %8
+    g.unreachable %9
+  ^exit(%10:state, %11:llvm<i64>):
+}
+// ```output
+// guarded_setjmp:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movq	context@GOTPCREL(%rip), %rdi
+// 	movq	value@GOTPCREL(%rip), %rax
+// 	movq	(%rax), %rcx
+// 	movq	%rcx, (%rsp)
+// 	callq	_setjmp@PLT
+// 	testl	%eax, %eax
+// 	je	.LBB0_2
+// 	movq	(%rsp), %rax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_2:
+// 	.cfi_def_cfa_offset 16
+// 	movq	value@GOTPCREL(%rip), %rax
+// 	movq	$99, (%rax)
+// 	movl	$1, %esi
+// 	movq	context@GOTPCREL(%rip), %rdi
+// 	callq	longjmp@PLT
+// 	ud2
+// 	.cfi_endproc
+// ```
+func @guarded_setjmp_indirect {
+  ^entry(%0:state, %fn:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [1]
+    %longjmp:llvm<ptr> = g.global [@longjmp]
+    %2:llvm<i64> = g.iconst [99]
+    %3:llvm<i32> = g.iconst [0]
+    %context:llvm<ptr> = g.global [@context]
+    %value:llvm<ptr> = g.global [@value]
+    %old:llvm<i64>, %4:state = g.load [align=8] %value, %0
+    %r:llvm<i32>, %5:state = g.call [attributes=(Attribute(name="returns_twice", argument=null, is_string=false), Attribute(name="memory", argument="argmem: readwrite, other: read", is_string=false)), function_type=llvm<"i32 (ptr)">] %fn, %context, %4
+    %resumed:llvm<i1> = g.icmp [pred=$g.ne] %r, %3
+    g.br [probabilities=(0x7ffff800, 0x00000800)] %resumed
+    > ^yes %5
+    > ^no %5
+  ^yes(%6:state):
+    g.return
+    > ^exit %6, %old
+  ^no(%7:state):
+    %8:state = g.store [align=8] %2, %value, %7
+    %9:state = g.call [function_type=llvm<"void (ptr, i32)">] %longjmp, %context, %1, %8
+    g.unreachable %9
+  ^exit(%10:state, %11:llvm<i64>):
+}
+// ```output
+// guarded_setjmp_indirect:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movq	%rdi, %rax
+// 	movq	context@GOTPCREL(%rip), %rdi
+// 	movq	value@GOTPCREL(%rip), %rcx
+// 	movq	(%rcx), %rdx
+// 	movq	%rdx, (%rsp)
+// 	callq	*%rax
+// 	testl	%eax, %eax
+// 	je	.LBB1_2
+// 	movq	(%rsp), %rax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB1_2:
+// 	.cfi_def_cfa_offset 16
+// 	movq	value@GOTPCREL(%rip), %rax
+// 	movq	$99, (%rax)
+// 	movl	$1, %esi
+// 	movq	context@GOTPCREL(%rip), %rdi
+// 	callq	longjmp@PLT
+// 	ud2
+// 	.cfi_endproc
+// ```
