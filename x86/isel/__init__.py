@@ -442,6 +442,7 @@ from ..operands import (
     ConstantAddress,
     MemorySourceProperties,
     RelocationType,
+    Segment,
     add_address_op,
     add_reg_op,
     add_reg_res,
@@ -521,6 +522,24 @@ def _isel_constrained_register(
     return add_reg_res_direct(move, RegisterClassResult(register_class))
 
 
+def _isel_stack_address(
+    ctx: X86ISel, value: Value | None, offset: int, segment: Segment | None
+) -> ConstantAddress | None:
+    """A generic alloca or an already mapped frame-object address."""
+    if value is None:
+        return None
+    if _is_static_alloca(ctx, value):
+        return _stack_address(_alloca_slot(ctx, g.operation(value)), offset)
+    if segment is not None:
+        return None
+    selected = value if g.is_selected(value, ctx.function) else ctx.value_map.get(value)
+    return (
+        selected_stack_address(selected, offset)
+        if isinstance(selected, Value)
+        else None
+    )
+
+
 def _isel_address_op(
     ctx: X86ISel,
     operation: MIOperation,
@@ -542,48 +561,22 @@ def _isel_address_op(
     properties.segment = address.segment
     llvm_base = address.base
     llvm_index = address.index
-    if (
-        not _is_static_alloca(ctx, llvm_base)
-        and address.scale == 0
-        and _is_static_alloca(ctx, llvm_index)
+    stack = None
+    constant = address.address
+    if constant is None or (
+        constant.relocation is RelocationType.ABSOLUTE
+        and constant.symbol_or_stackaddress is None
     ):
-        llvm_base, llvm_index = llvm_index, llvm_base
-    slot = None
-    if _is_static_alloca(ctx, llvm_base):
-        # A static alloca is a fixed offset from the stack pointer, which
-        # frame lowering makes the base: N(%rsp), as LLVM's frame indices.
-        assert llvm_base is not None
-        assert address.address is None or address.address.symbol_or_stackaddress is None
-        slot = _alloca_slot(ctx, g.operation(llvm_base))
-        offset = address.address.offset if address.address is not None else 0
-        properties.address = _stack_address(slot, offset)
-        llvm_base = None
-    elif (
-        llvm_base is not None
-        and llvm_index is None
-        and address.segment is None
-        and (
-            address.address is None
-            or (
-                address.address.relocation is RelocationType.ABSOLUTE
-                and address.address.symbol_or_stackaddress is None
-            )
-        )
-    ):
-        selected = (
-            llvm_base
-            if g.is_selected(llvm_base, ctx.function)
-            else ctx.value_map.get(llvm_base)
-        )
-        offset = address.address.offset if address.address is not None else 0
-        stack = (
-            selected_stack_address(selected, offset)
-            if isinstance(selected, Value)
-            else None
-        )
+        offset = constant.offset if constant is not None else 0
+        stack = _isel_stack_address(ctx, llvm_base, offset, address.segment)
+        if stack is None and llvm_index is not None and address.scale == 0:
+            # Addition at scale one is commutative: the frame object must
+            # become the base, since frame lowering supplies RSP or RBP.
+            stack = _isel_stack_address(ctx, llvm_index, offset, address.segment)
+            if stack is not None:
+                llvm_base, llvm_index = llvm_index, llvm_base
         if stack is not None:
             properties.address = stack
-            slot = stack.symbol_or_stackaddress
             llvm_base = None
     if llvm_base is not None:
         constraint = RegisterClassOperand(register_class)
@@ -609,7 +602,7 @@ def _isel_address_op(
                     ctx, operation.block, llvm_index, register_class
                 )
             )
-    if slot is not None:
+    if stack is not None:
         # As add_address_op(): a direct stack access needs the frame set up.
         add_mi_operand(operation, type_state, frame_setup(ctx.function))
 

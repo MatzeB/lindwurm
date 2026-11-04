@@ -213,13 +213,12 @@ func @sum_huge {
 // sum_huge:
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
-// 	leaq	8(%rsp), %rcx
-// 	xorl	%edx, %edx
+// 	xorl	%ecx, %ecx
 // 	.p2align	4
 // .LBB4_1:
-// 	addq	(%rcx,%rdx,8), %rax
-// 	incq	%rdx
-// 	cmpq	$40, %rdx
+// 	addq	8(%rsp,%rcx,8), %rax
+// 	incq	%rcx
+// 	cmpq	$40, %rcx
 // 	jne	.LBB4_1
 // 	cvttsd2si	%xmm0, %rcx
 // 	addq	%rcx, %rax

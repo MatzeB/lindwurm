@@ -1,0 +1,274 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// No separate frame-base LEA for indexed incoming-array accesses.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare void @touch_scratch(ptr, i64)
+declare i64 @array_store4(ptr byval([256 x i8]) align 16, i64, i64)
+declare i64 @array_load8(ptr byval([256 x i8]) align 16, i64)
+declare i64 @array_load16(ptr byval([256 x i8]) align 16, i64)
+declare i64 @array_load_fp(ptr byval([256 x i8]) align 16, i64) "frame-pointer"="all"
+declare i64 @array_store_fp(ptr byval([256 x i8]) align 16, i64, i64) "frame-pointer"="all"
+declare i64 @reversed_load(ptr byval([256 x i8]) align 16, i64)
+declare i64 @reversed_store(ptr byval([256 x i8]) align 16, i64, i64)
+declare i64 @dynamic_index(ptr byval([256 x i8]) align 16, i64)
+declare i64 @wrapping_index(ptr byval([256 x i8]) align 16, i64)
+}
+g = import generic
+func @array_store4 {
+  ^entry(%0:state, %a:llvm<ptr>, %i:llvm<i64>, %value:llvm<i64>):
+    %1:llvm<i64> = g.iconst [24]
+    %2:llvm<i64> = g.iconst [4]
+    %offset:llvm<i64> = g.mul %i, %2
+    %base:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %a, %1
+    %p:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %base, %offset
+    %old:llvm<i64>, %3:state = g.load [align=1, volatile=true] %p, %0
+    %4:state = g.store [align=1, volatile=true] %value, %p, %3
+    %new:llvm<i64>, %5:state = g.load [align=1, volatile=true] %p, %4
+    %result:llvm<i64> = g.xor %old, %new
+    g.return
+    > ^exit %5, %result
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// array_store4:
+// 	.cfi_startproc
+// 	movq	32(%rsp,%rdi,4), %rax
+// 	movq	%rsi, 32(%rsp,%rdi,4)
+// 	movq	32(%rsp,%rdi,4), %rdi
+// 	xorq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @array_load8 {
+  ^entry(%0:state, %a:llvm<ptr>, %i:llvm<i64>):
+    %1:llvm<i64> = g.iconst [24]
+    %2:llvm<i64> = g.iconst [8]
+    %offset:llvm<i64> = g.mul %i, %2
+    %base:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %a, %1
+    %p:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %base, %offset
+    %old:llvm<i64>, %3:state = g.load [align=1, volatile=true] %p, %0
+    g.return
+    > ^exit %3, %old
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// array_load8:
+// 	.cfi_startproc
+// 	movq	32(%rsp,%rdi,8), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @array_load16 {
+  ^entry(%0:state, %a:llvm<ptr>, %i:llvm<i64>):
+    %1:llvm<i64> = g.iconst [24]
+    %2:llvm<i64> = g.iconst [16]
+    %offset:llvm<i64> = g.mul %i, %2
+    %base:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %a, %1
+    %p:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %base, %offset
+    %old:llvm<i64>, %3:state = g.load [align=1, volatile=true] %p, %0
+    g.return
+    > ^exit %3, %old
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// array_load16:
+// 	.cfi_startproc
+// 	shlq	$4, %rdi
+// 	movq	32(%rsp,%rdi), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @array_load_fp {
+  attributes "frame-pointer"="all"
+  ^entry(%0:state, %a:llvm<ptr>, %i:llvm<i64>):
+    %1:llvm<i64> = g.iconst [24]
+    %2:llvm<i64> = g.iconst [8]
+    %offset:llvm<i64> = g.mul %i, %2
+    %base:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %a, %1
+    %p:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %base, %offset
+    %old:llvm<i64>, %3:state = g.load [align=1, volatile=true] %p, %0
+    g.return
+    > ^exit %3, %old
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// array_load_fp:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movq	%rbp, (%rsp)
+// 	.cfi_offset %rbp, -16
+// 	leaq	(%rsp), %rbp
+// 	movq	40(%rbp,%rdi,8), %rax
+// 	movq	(%rbp), %rbp
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @array_store_fp {
+  attributes "frame-pointer"="all"
+  ^entry(%0:state, %a:llvm<ptr>, %i:llvm<i64>, %value:llvm<i64>):
+    %1:llvm<i64> = g.iconst [24]
+    %2:llvm<i64> = g.iconst [8]
+    %offset:llvm<i64> = g.mul %i, %2
+    %base:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %a, %1
+    %p:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %base, %offset
+    %old:llvm<i64>, %3:state = g.load [align=1, volatile=true] %p, %0
+    %4:state = g.store [align=1, volatile=true] %value, %p, %3
+    %new:llvm<i64>, %5:state = g.load [align=1, volatile=true] %p, %4
+    %result:llvm<i64> = g.xor %old, %new
+    g.return
+    > ^exit %5, %result
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// array_store_fp:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movq	%rbp, (%rsp)
+// 	.cfi_offset %rbp, -16
+// 	leaq	(%rsp), %rbp
+// 	movq	40(%rbp,%rdi,8), %rax
+// 	movq	%rsi, 40(%rbp,%rdi,8)
+// 	movq	40(%rbp,%rdi,8), %rdi
+// 	xorq	%rdi, %rax
+// 	movq	(%rbp), %rbp
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reversed_load {
+  ^entry(%0:state, %a:llvm<ptr>, %i:llvm<i64>):
+    %1:llvm<i64> = g.iconst [24]
+    %baseint:llvm<i64> = g.ptrtoint %a
+    %sum:llvm<i64> = g.add %i, %baseint
+    %bits:llvm<i64> = g.add %sum, %1
+    %p:llvm<ptr> = g.inttoptr %bits
+    %old:llvm<i64>, %2:state = g.load [align=1, volatile=true] %p, %0
+    g.return
+    > ^exit %2, %old
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// reversed_load:
+// 	.cfi_startproc
+// 	movq	32(%rsp,%rdi), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reversed_store {
+  ^entry(%0:state, %a:llvm<ptr>, %i:llvm<i64>, %value:llvm<i64>):
+    %1:llvm<i64> = g.iconst [24]
+    %baseint:llvm<i64> = g.ptrtoint %a
+    %sum:llvm<i64> = g.add %i, %baseint
+    %bits:llvm<i64> = g.add %sum, %1
+    %p:llvm<ptr> = g.inttoptr %bits
+    %old:llvm<i64>, %2:state = g.load [align=1, volatile=true] %p, %0
+    %3:state = g.store [align=1, volatile=true] %value, %p, %2
+    %new:llvm<i64>, %4:state = g.load [align=1, volatile=true] %p, %3
+    %result:llvm<i64> = g.xor %old, %new
+    g.return
+    > ^exit %4, %result
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// reversed_store:
+// 	.cfi_startproc
+// 	movq	32(%rsp,%rdi), %rax
+// 	movq	%rsi, 32(%rsp,%rdi)
+// 	movq	32(%rsp,%rdi), %rdi
+// 	xorq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @dynamic_index {
+  ^entry(%0:state, %a:llvm<ptr>, %i:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [24]
+    %3:llvm<i64> = g.iconst [8]
+    %touch_scratch:llvm<ptr> = g.global [@touch_scratch]
+    %4:llvm<i8> = g.iconst [5]
+    %5:llvm<i64> = g.iconst [33]
+    %n:llvm<i64> = g.add %i, %5
+    %space:llvm<ptr>, %6:state = g.alloca [align=16, allocated_type=llvm<i8>] %n, %0
+    %7:state = g.store [volatile=true] %4, %space, %6
+    %8:state = g.call [function_type=llvm<"void (ptr, i64)">] %touch_scratch, %space, %n, %7
+    %offset:llvm<i64> = g.mul %i, %3
+    %base:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %a, %2
+    %p:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %base, %offset
+    %old:llvm<i64>, %9:state = g.load [align=1, volatile=true] %p, %8
+    %lastindex:llvm<i64> = g.sub %n, %1
+    %last:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %space, %lastindex
+    %x:llvm<i8>, %10:state = g.load [volatile=true] %space, %9
+    %y:llvm<i8>, %11:state = g.load [volatile=true] %last, %10
+    %sum:llvm<i8> = g.add %x, %y
+    %wide:llvm<i64> = g.zext %sum
+    %result:llvm<i64> = g.xor %old, %wide
+    g.return
+    > ^exit %11, %result
+  ^exit(%12:state, %13:llvm<i64>):
+}
+// ```output
+// dynamic_index:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movq	%rbp, 16(%rsp)
+// 	.cfi_offset %rbp, -16
+// 	leaq	16(%rsp), %rbp
+// 	leaq	48(%rdi), %rax
+// 	andq	$-16, %rax
+// 	movq	%rsp, %rcx
+// 	subq	%rax, %rcx
+// 	movq	%rcx, %rsp
+// 	.cfi_def_cfa %rbp, 16
+// 	movq	%rbx, -16(%rbp)
+// 	.cfi_offset %rbx, -32
+// 	movq	%rsp, %rbx
+// 	movb	$5, (%rbx)
+// 	leaq	33(%rdi), %rsi
+// 	movq	%rdi, -8(%rbp)
+// 	movq	%rbx, %rdi
+// 	callq	touch_scratch@PLT
+// 	movq	-8(%rbp), %rax
+// 	movq	40(%rbp,%rax,8), %rcx
+// 	movzbl	(%rbx), %edx
+// 	movzbl	32(%rbx,%rax), %ebx
+// 	addl	%ebx, %edx
+// 	movzbl	%dl, %eax
+// 	xorq	%rcx, %rax
+// 	movq	-16(%rbp), %rbx
+// 	leaq	-16(%rbp), %rsp
+// 	.cfi_def_cfa %rsp, 32
+// 	movq	(%rbp), %rbp
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @wrapping_index {
+  ^entry(%0:state, %a:llvm<ptr>, %i:llvm<i64>):
+    %1:llvm<i64> = g.iconst [24]
+    %2:llvm<i32> = g.iconst [8]
+    %short:llvm<i32> = g.trunc %i
+    %product:llvm<i32> = g.mul %short, %2
+    %offset:llvm<i64> = g.zext %product
+    %base:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %a, %1
+    %p:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %base, %offset
+    %old:llvm<i64>, %3:state = g.load [align=1, volatile=true] %p, %0
+    g.return
+    > ^exit %3, %old
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// wrapping_index:
+// 	.cfi_startproc
+// 	shll	$3, %edi
+// 	movq	32(%rsp,%rdi), %rax
+// 	retq
+// 	.cfi_endproc
+// ```

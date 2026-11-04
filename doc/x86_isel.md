@@ -501,6 +501,11 @@ original state and gains the frame-ready dependency; no load is reordered
 across a store or call. Constant stack references stay rematerializable
 without preserving a computed pointer in a callee-saved register. Arbitrary
 register-based, truncated and segmented addresses retain their dependencies.
+Indexed stack accesses retain the consumer's index and scale while folding
+only the constant frame base. For an unscaled sum whose frame object arrives
+as the index, selection exchanges the terms so that frame lowering supplies
+the base register. This applies equally to loads and stores, without treating
+an indexed LEA itself as a constant or relaxing narrow-index wrapping rules.
 Frame layout and prologue lowering choose RSP or a maintained RBP, including
 functions with dynamic outgoing call areas. This is done during selection,
 without an allocator-policy change or a later combine workaround.
