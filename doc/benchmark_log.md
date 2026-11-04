@@ -45,6 +45,56 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-03: TSVC consecutive loaded-window reconstruction
+
+First fix on `codex_2_tsvc`: reduction `929ec980`, implementation
+`b49816d1`, compiler hash
+`e9618605995e602e1ec5703855ca94a3524568f668f6f74295c854209cd8bd01`.
+Against frozen main `7b502d4b` and llc with the same IR and setup as the
+TSVC scan below. Only the assembly-affected variant,
+LinearDependence-dbl, was reprofiled, with a frozen candidate checkout.
+All three native references and DynamoRIO profiles pass. No timings.
+
+| `s116` configuration | Raw instructions | Padding | Body instructions |
+|---|---:|---:|---:|
+| Main baseline | 2,285,266,431 | 35,703 | 2,285,230,728 |
+| Loaded window | 1,828,342,132 | 35,704 | 1,828,306,428 |
+| llc | 1,828,413,539 | 35,703 | 1,828,377,836 |
+
+Body improvement is 456,924,300 instructions (19.995% of baseline);
+the remaining signed gap to llc is −71,408 (−0.0039%). Raw improvement
+is 456,924,299; the additional executed padding instruction is disclosed.
+The whole program improves by the same body amount. Only `s116` changes.
+Its static bytes drop from 546 to 520 (llc 523). Other-memory read
+instructions increase from 685,436,302 to 837,732,502: two later unrolled
+windows use overlapping packed memory operands in place of VPERMPD,
+VBLENDPD and separate prefix loads. The first loop-carried prefix remains.
+This trades memory traffic for reconstruction; no cycle claim is made.
+
+**Proof and gates.** The rule accepts only covered consecutive bytes and
+explicit ordinary state paths containing reads or proven-disjoint stores.
+Replacement read state joins the original read before subsequent writes.
+A handwritten reduction and 2,688 exact LLVM runtime cases cover integer
+and FP lanes, unaligned and aliased buffers, raw NaN/zero payloads, later
+overlapping writes and negative barriers. Atomic/unknown-join/narrow-index
+MIR cases stay conservative. Lint and the full suite pass (9,578 passed,
+579 skipped). All 162 general cached guard files are byte-identical;
+all 72 TSVC units compile with `--check-regalloc`, 71 identical, with
+`s116` the sole changed function. Both measured candidate assemblies
+match their checked guard files byte for byte. No old golden changes.
+
+The float sibling spells the same window as a two-input shuffle of an
+inserted scalar, so it remains unchanged by this first registration and
+is the immediate follow-up. The higher-ranked `s4114`/`s172` leads are
+separate LSR formula choices; the x86 scaling-factor cost matches LLVM's
+`getScalingFactorCost`, so there is no justified hook correction here.
+
+Evidence: `~/bench_reports_keep/codex2_tsvc/` after completion, including
+`reports/window.{json,html,log}`, `window-deltas.json`, all shared dynamic
+class/opcode rows, `guard-window.json`, measured/checked assembly identity
+and the frozen source hashes. The working state remains available until
+the next focused fix is measured.
+
 ## 2026-11-03: TSVC AVX2 kernel scan
 
 `codex_2_tsvc`, frozen main `7b502d4b`, compiler source hash
