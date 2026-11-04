@@ -10,7 +10,7 @@ from ir.ir import Operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.branch_conditions import (
-    R_SPLIT_SELECT_CONDITIONS,
+    R_SELECT_CONDITION_CHAIN,
     BranchSplitPolicy,
     split_branch_conditions,
 )
@@ -78,7 +78,7 @@ def split_x86_conditions(function: MIFunction) -> bool:
     """Select and branch on the parts of an and/or as LLVM's x86 lowering
     does."""
     selects = apply_rewrites(
-        rewrites_of(R_SPLIT_SELECT_CONDITIONS), RewriteContext(function)
+        rewrites_of(R_SELECT_CONDITION_CHAIN), RewriteContext(function)
     )
     branches = split_branch_conditions(function, BRANCH_SPLIT_POLICY)
     return selects or branches

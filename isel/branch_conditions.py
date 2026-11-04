@@ -1,6 +1,6 @@
 """Branch and select on the parts of a logical and/or in generic MIR.
 
-`R_SPLIT_SELECT_CONDITIONS`, a rewrite rule, rewrites `select (and c1, c2),
+`R_SELECT_CONDITION_CHAIN`, a rewrite rule, rewrites `select (and c1, c2),
 x, y` into `select c1, (select c2, x, y), y`, and `select (or c1, c2), x, y`
 into `select c1, x, (select c2, x, y)`: a chain of conditional moves instead of
 materializing both conditions and combining them (DAGCombiner's
@@ -123,7 +123,8 @@ def _split_select(_ctx: RewriteContext, root: Operation) -> bool:
     return changed
 
 
-R_SPLIT_SELECT_CONDITIONS = RewriteRule(_split_select, operations=(ops.I_Select,))
+# combinespec: combine.select.condition-chain (backend, target-dependent).
+R_SELECT_CONDITION_CHAIN = RewriteRule(_split_select, operations=(ops.I_Select,))
 
 
 @dataclass(slots=True, frozen=True)
@@ -414,6 +415,7 @@ def _folds(is_and: bool, first: Value, second: Value) -> bool:
     )
 
 
+# combinespec: combine.branch.split-logical-condition (backend, target-dependent).
 def split_branch_conditions(function: MIFunction, policy: BranchSplitPolicy) -> bool:
     """Give conditional branches on an and/or one branch per part where
     `policy` does not keep them together; return whether MIR changed.

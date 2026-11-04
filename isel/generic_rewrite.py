@@ -1057,7 +1057,8 @@ def _merge_comparisons(ctx: GenericRewriteContext, operation: Operation) -> bool
     return True
 
 
-# combinespec: combine.icmp.merge-bit-tests (spec opt-in; unconditional here).
+# combinespec: combine.icmp.merge-bit-tests (backend, target-dependent: a target
+# opts in by listing this rule; GENERIC_RULES is the default set).
 R_ICMP_MERGE_BIT_TESTS = RewriteRule(
     _merge_comparisons, operations=(ops.I_And, ops.I_Or, ops.I_Select)
 )
