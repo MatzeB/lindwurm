@@ -12,7 +12,9 @@ isIdentifiedObject): allocas, globals other than aliases, results of
 `noalias` calls and `noalias` or `byval` arguments of the function. Each
 of these cannot be reached from another, and none of the function's own
 objects can be reached from a plain argument. No object bounds or capture
-facts are used; anything else may alias.
+facts are used. LLVM's alias metadata on the two accesses, `!tbaa` and
+the scope lists (llvm_ir/alias_metadata.py), is a third proof. Anything
+else may alias.
 
 load_unchanged_at() proves that an ordinary load's byte range retains its
 contents at another explicit state. Every required path must reach its original
@@ -33,6 +35,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import MemoryAccessProperties
 from isel.unread_loads import unordered_load
+from llvm_ir.alias_metadata import scopes_disjoint, tbaa_disjoint
 from llvm_ir.attributes import Attribute
 from llvm_ir.data_layout import DataLayout, LayoutError
 from llvm_ir.function import Function
@@ -76,6 +79,10 @@ class DisambiguationPolicy:
     distinct_objects: bool = True
     # Calls whose memory attributes keep them off the bytes (call_may_modify()).
     calls: bool = True
+    # LLVM's type-based alias metadata, `!tbaa`.
+    tbaa: bool = True
+    # LLVM's scoped alias metadata, `!alias.scope` and `!noalias`.
+    scopes: bool = True
     # The size of the C `int` errno is: no wider access can be errno.
     errno_bytes: int = 4
     # Values memory_address() may open for one pointer.
@@ -95,9 +102,19 @@ DEFAULT_DISAMBIGUATION = DisambiguationPolicy()
 DISAMBIGUATION_CHOICES = {
     "all": DEFAULT_DISAMBIGUATION,
     "no-calls": DisambiguationPolicy(calls=False),
-    "same-base": DisambiguationPolicy(distinct_objects=False, calls=False),
-    "objects": DisambiguationPolicy(same_base=False, calls=False),
-    "none": DisambiguationPolicy(same_base=False, distinct_objects=False, calls=False),
+    "no-metadata": DisambiguationPolicy(tbaa=False, scopes=False),
+    "same-base": DisambiguationPolicy(
+        distinct_objects=False, calls=False, tbaa=False, scopes=False
+    ),
+    "objects": DisambiguationPolicy(
+        same_base=False, calls=False, tbaa=False, scopes=False
+    ),
+    "metadata": DisambiguationPolicy(
+        same_base=False, distinct_objects=False, calls=False
+    ),
+    "none": DisambiguationPolicy(
+        same_base=False, distinct_objects=False, calls=False, tbaa=False, scopes=False
+    ),
 }
 
 
@@ -288,9 +305,12 @@ def accesses_disjoint(
     second_size: int,
     layout: DataLayout,
     policy: DisambiguationPolicy,
+    first_access: MemoryAccessProperties | None = None,
+    second_access: MemoryAccessProperties | None = None,
 ) -> bool:
     """Whether accesses of these sizes at two pointers never share a byte,
-    by the proofs the policy allows."""
+    by the proofs the policy allows. The accesses' properties carry LLVM's
+    alias metadata, where the caller has them."""
     if policy.same_base:
         distance = pointer_difference(first, second, layout, policy)
         if distance is not None:
@@ -298,11 +318,37 @@ def accesses_disjoint(
             assert isinstance(typ, PointerType)
             bits = layout.pointer_size_bits(typ.address_space_id)
             return first_size <= distance <= (1 << bits) - second_size
+    if (
+        first_access is not None
+        and second_access is not None
+        and _metadata_disjoint(first_access, second_access, policy)
+    ):
+        return True
     if not policy.distinct_objects:
         return False
     a = memory_address(first, layout, policy)
     b = memory_address(second, layout, policy)
     return a is not None and b is not None and distinct_objects(a.base, b.base)
+
+
+def _metadata_disjoint(
+    first: MemoryAccessProperties,
+    second: MemoryAccessProperties,
+    policy: DisambiguationPolicy,
+) -> bool:
+    if (
+        policy.tbaa
+        and first.tbaa is not None
+        and second.tbaa is not None
+        and tbaa_disjoint(first.tbaa, second.tbaa)
+    ):
+        return True
+    return policy.scopes and scopes_disjoint(
+        first.alias_scopes,
+        first.noalias_scopes,
+        second.alias_scopes,
+        second.noalias_scopes,
+    )
 
 
 _CALLS = (ops.I_Call, ops.I_BuiltinCall)
@@ -534,7 +580,16 @@ def _reaching_stores(
             written_size = layout.store_size(g.value_type(value))
         except LayoutError:
             return None
-        if accesses_disjoint(pointer, size, destination, written_size, layout, policy):
+        if accesses_disjoint(
+            pointer,
+            size,
+            destination,
+            written_size,
+            layout,
+            policy,
+            load.props(MemoryAccessProperties),
+            props,
+        ):
             pending.append(input_state(owner))
         else:
             stores.append(owner)

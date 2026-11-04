@@ -24,6 +24,7 @@ from isel.generic_ops import (
 )
 from isel.generic_symbols import SYMBOL_PREFIXES
 from llvm_ir import types as lt
+from llvm_ir.alias_metadata import TBAATag
 from llvm_ir.attributes import Attribute
 from llvm_ir.constants import Constant
 from llvm_ir.float_format import FORMATS, format_value_literal
@@ -101,7 +102,7 @@ def _format_value(value: Any) -> str:
         return llvm_type_spelling(value)
     if isinstance(value, (tuple, list)):
         return "(" + ", ".join(_format_value(item) for item in value) + ")"
-    if isinstance(value, (Attribute, OperandBundle)):
+    if isinstance(value, (Attribute, OperandBundle, TBAATag)):
         body = ", ".join(
             f"{f.name}={_format_value(getattr(value, f.name))}" for f in fields(value)
         )

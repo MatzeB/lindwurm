@@ -262,7 +262,14 @@ def _writes_elsewhere(
     except LayoutError:
         return False
     return accesses_disjoint(
-        load.operands[0].value, read, destination, written, layout, policy
+        load.operands[0].value,
+        read,
+        destination,
+        written,
+        layout,
+        policy,
+        load.props(generic_ops.MemoryAccessProperties),
+        props,
     )
 
 

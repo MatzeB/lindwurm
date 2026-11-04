@@ -284,6 +284,12 @@ the parser counts them. An operation made from an LLVM instruction of another
 kind, such as a `g.mul` split off a GEP, does not show that instruction's
 attributes. Type-valued attributes use the value type spelling:
 `g.call [function_type=llvm<"i32 (i64)">]`, `g.gep [source_element_type=llvm<i32>]`.
+A record is written as its class and named fields, as `Attribute(name="nonnull")`
+in call attributes. LLVM's alias metadata on loads and stores uses one,
+`tbaa=TBAATag(access=2, chain=(2, 3, 0), path=((7, 4), (2, 0), (3, 0), (0, 0)))`,
+and tuples of (scope, domain) pairs, `alias_scopes=((9, 10))
+noalias_scopes=((12, 10))`; the numbers are the metadata's `!N`
+(doc/mir_self_contained.md).
 
 `bits` is the width an operation computes in, which scalar legalization
 sets. It prints only where the types do not imply it: a missing width means

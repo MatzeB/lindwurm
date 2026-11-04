@@ -28,6 +28,7 @@ from isel.generic_ops import (
 )
 from isel.generic_print import implied_num_arguments, type_text
 from llvm_ir import types as lt
+from llvm_ir.alias_metadata import TBAATag
 from llvm_ir.attributes import Attribute
 from llvm_ir.constants import Constant
 from llvm_ir.float_format import (
@@ -87,7 +88,7 @@ _BASIC_TYPES = {
 }
 
 
-_RECORDS = {cls.__name__: cls for cls in (Attribute, OperandBundle)}
+_RECORDS = {cls.__name__: cls for cls in (Attribute, OperandBundle, TBAATag)}
 
 
 _FLAGS = {name: flag for flag, name in FLAG_KEYWORDS.items()}

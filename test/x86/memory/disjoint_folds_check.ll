@@ -36,6 +36,13 @@ target datalayout = "e-m:e-i64:64-n8:16:32:64-S128"
 @l_call_same = private constant [14 x i8] c"rmw_call_same\00"
 @l_call_same99 = private constant [17 x i8] c"rmw_call_same 99\00"
 @result = internal global double 0.0
+@floats = internal global [2 x float] zeroinitializer
+@l_tbaa = private constant [9 x i8] c"rmw_tbaa\00"
+@l_tbaa_f = private constant [11 x i8] c"rmw_tbaa f\00"
+@l_scoped = private constant [11 x i8] c"rmw_scoped\00"
+@l_scoped7 = private constant [13 x i8] c"rmw_scoped 7\00"
+@l_char = private constant [14 x i8] c"rmw_tbaa_char\00"
+@l_char_alias = private constant [20 x i8] c"rmw_tbaa_char alias\00"
 
 declare i32 @puts(ptr)
 declare void @rmw_offset(ptr, i32)
@@ -53,6 +60,9 @@ declare void @rmw_call_other(ptr, i32)
 declare void @rmw_call_errno(ptr, i64, double)
 declare void @rmw_call_selected(ptr, i64, double, ptr)
 declare void @rmw_call_same(ptr, i32)
+declare void @rmw_tbaa(ptr, ptr, i32)
+declare void @rmw_scoped(ptr, ptr, i32)
+declare void @rmw_tbaa_char(ptr, ptr, i32)
 
 define void @fill_word(ptr %p) {
   store i32 99, ptr %p, align 4
@@ -194,6 +204,29 @@ define i32 @main() {
   call void @rmw_call_same(ptr @buffer, i32 5)
   call void @expect(ptr @buffer, i32 15, ptr @l_call_same)
   call void @expect(ptr %b2, i32 99, ptr @l_call_same99)
+
+  call void @fill()
+  store float 1.0, ptr @floats, align 4
+  call void @rmw_tbaa(ptr @buffer, ptr @floats, i32 5)
+  call void @expect(ptr @buffer, i32 15, ptr @l_tbaa)
+  %fv = load float, ptr @floats, align 4
+  %fok = fcmp oeq float %fv, 0.0
+  call void @check(i1 %fok, ptr @l_tbaa_f)
+
+  call void @fill()
+  call void @rmw_scoped(ptr @buffer, ptr %b2, i32 5)
+  call void @expect(ptr @buffer, i32 15, ptr @l_scoped)
+  call void @expect(ptr %b2, i32 7, ptr @l_scoped7)
+
+  ; The char store lands in the loaded word's low byte, which the word
+  ; store then writes over: 10 + 5, read before the char store.
+  call void @fill()
+  %b3 = getelementptr i32, ptr @buffer, i64 3
+  call void @rmw_tbaa_char(ptr %b3, ptr %b3, i32 5)
+  call void @expect(ptr %b3, i32 18, ptr @l_char_alias)
+  call void @fill()
+  call void @rmw_tbaa_char(ptr @buffer, ptr %b2, i32 5)
+  call void @expect(ptr @buffer, i32 15, ptr @l_char)
 
   %failures = load i32, ptr @failures
   ret i32 %failures

@@ -31,6 +31,7 @@ from llvm_analysis.branch_probability import (
     select_probabilities,
 )
 from llvm_ir import instructions as llvm_instructions
+from llvm_ir.alias_metadata import alias_scopes, tbaa_tag
 from llvm_ir.attributes import Attribute, AttributeGroup
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.constant_bytes import constant_global_address
@@ -601,11 +602,20 @@ def instruction_attributes(
             result["attributes"] = tuple(result.get("attributes", ())) + tuple(
                 a for group in groups for a in group.attributes
             )
+    memory_access = isinstance(operation.name, MIOperationName) and issubclass(
+        operation.name.properties_type, ops.MemoryAccessProperties
+    )
     for kind, node in instruction.metadata:
         if kind in ("unpredictable", "nonnull"):
             result[kind] = True
         elif kind == "range" and (pairs := _range_pairs(node)) is not None:
             result["range"] = pairs
+        elif memory_access and kind == "tbaa":
+            result["tbaa"] = tbaa_tag(node)
+        elif memory_access and kind == "alias.scope":
+            result["alias_scopes"] = alias_scopes(node)
+        elif memory_access and kind == "noalias":
+            result["noalias_scopes"] = alias_scopes(node)
     if (
         isinstance(operation.name, MIOperationName)
         and issubclass(operation.name.properties_type, CallProperties)

@@ -16,6 +16,8 @@ declare void @sub_offset(ptr, i32)
 declare void @rmw_call_other(ptr noalias, i32)
 declare void @rmw_call_errno(ptr, i64, double)
 declare void @rmw_call_selected(ptr, i64, double, ptr)
+declare void @rmw_tbaa(ptr, ptr, i32)
+declare void @rmw_scoped(ptr, ptr, i32)
 declare void @rmw_same(ptr, i32)
 declare void @rmw_overlap(ptr, i32)
 declare void @rmw_arguments(ptr, ptr, i32)
@@ -23,6 +25,7 @@ declare void @rmw_global_argument(ptr, i32)
 declare void @rmw_call(ptr, i32)
 declare void @sub_same(ptr, i32)
 declare void @rmw_call_same(ptr, i32)
+declare void @rmw_tbaa_char(ptr, ptr, i32)
 }
 g = import generic
 func @rmw_offset {
@@ -239,6 +242,45 @@ func @rmw_call_selected {
 // 	retq
 // 	.cfi_endproc
 // ```
+func @rmw_tbaa {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %x:llvm<i32>):
+    %1:llvm<float> = g.fconst [0x0p+0]
+    %old:llvm<i32>, %2:state = g.load [align=4, tbaa=TBAATag(access=2, chain=(2, 3, 0), path=((2, 0), (3, 0), (0, 0)))] %p, %0
+    %sum:llvm<i32> = g.add %old, %x
+    %3:state = g.store [align=4, tbaa=TBAATag(access=6, chain=(6, 3, 0), path=((6, 0), (3, 0), (0, 0)))] %1, %q, %2
+    %4:state = g.store [align=4, tbaa=TBAATag(access=2, chain=(2, 3, 0), path=((2, 0), (3, 0), (0, 0)))] %sum, %p, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// rmw_tbaa:
+// 	.cfi_startproc
+// 	xorps	%xmm0, %xmm0
+// 	movss	%xmm0, (%rsi)
+// 	addl	%edx, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rmw_scoped {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [7]
+    %old:llvm<i32>, %2:state = g.load [alias_scopes=((12, 14)), align=4, noalias_scopes=((13, 14))] %p, %0
+    %sum:llvm<i32> = g.add %old, %x
+    %3:state = g.store [alias_scopes=((13, 14)), align=4, noalias_scopes=((12, 14))] %1, %q, %2
+    %4:state = g.store [alias_scopes=((12, 14)), align=4, noalias_scopes=((13, 14))] %sum, %p, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// rmw_scoped:
+// 	.cfi_startproc
+// 	movl	$7, (%rsi)
+// 	addl	%edx, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
 func @rmw_same {
   ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>):
     %1:llvm<i32> = g.iconst [7]
@@ -415,6 +457,26 @@ func @rmw_call_same {
 // 	.cfi_def_cfa_offset 16
 // 	popq	%rbx
 // 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rmw_tbaa_char {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %x:llvm<i32>):
+    %1:llvm<i8> = g.iconst [7]
+    %old:llvm<i32>, %2:state = g.load [align=4, tbaa=TBAATag(access=2, chain=(2, 3, 0), path=((2, 0), (3, 0), (0, 0)))] %p, %0
+    %sum:llvm<i32> = g.add %old, %x
+    %3:state = g.store [align=1, tbaa=TBAATag(access=3, chain=(3, 0), path=((3, 0), (0, 0)))] %1, %q, %2
+    %4:state = g.store [align=4, tbaa=TBAATag(access=2, chain=(2, 3, 0), path=((2, 0), (3, 0), (0, 0)))] %sum, %p, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// rmw_tbaa_char:
+// 	.cfi_startproc
+// 	addl	(%rdi), %edx
+// 	movb	$7, (%rsi)
+// 	movl	%edx, (%rdi)
 // 	retq
 // 	.cfi_endproc
 // ```

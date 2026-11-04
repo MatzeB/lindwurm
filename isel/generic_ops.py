@@ -14,6 +14,7 @@ from typing import Any, cast
 
 from ir.ir import KEEP, TERMINATOR, Operation, OperationName, Trait
 from llvm_ir import instructions as llvm_instructions
+from llvm_ir.alias_metadata import Scopes, TBAATag
 from llvm_ir.attributes import Attribute
 from llvm_ir.constants import Constant, ConstantFP, ConstantInt, PoisonValue, UndefValue
 from llvm_ir.dll_storage_class import DLLStorageClass
@@ -200,13 +201,21 @@ class AllocaProperties(MIOperationProperties):
 
 @dataclass(slots=True)
 class MemoryAccessProperties(MIOperationProperties):
-    """Load/store access attributes and an optional legalized memory width."""
+    """Load/store access attributes and an optional legalized memory width.
+
+    `tbaa`, `alias_scopes` and `noalias_scopes` are LLVM's alias metadata
+    (llvm_ir/alias_metadata.py). A copy through generic_properties() leaves
+    them out unless given: a merged access may not keep one part's facts.
+    """
 
     align: int = 0
     volatile: bool = False
     ordering: AtomicOrdering | None = None
     sync_scope: bytes | None = None
     memory_bits: int | None = None
+    tbaa: TBAATag | None = None
+    alias_scopes: Scopes | None = None
+    noalias_scopes: Scopes | None = None
 
 
 @dataclass(slots=True)
@@ -586,7 +595,16 @@ def generic_properties(
     if not isinstance(name, MIOperationName):
         raise TypeError(f"No property schema for {name.name}")
     if isinstance(source, Operation) and source.name is name:
-        return replace(source.props(MIOperationProperties), **attributes)
+        properties = source.props(MIOperationProperties)
+        if isinstance(properties, MemoryAccessProperties):
+            # Alias facts describe the source's bytes; the copy states its own.
+            attributes = {
+                "tbaa": None,
+                "alias_scopes": None,
+                "noalias_scopes": None,
+                **attributes,
+            }
+        return replace(properties, **attributes)
     # Opcode construction validates the class; its constructor signatures
     # vary, so properties_type is deliberately a bare type on the descriptor.
     return cast(MIOperationProperties, name.properties_type(**attributes))

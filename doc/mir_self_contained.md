@@ -132,7 +132,8 @@ entirely in operands, result types and CFG edges use plain
 
 The records contain flags, predicates, alignment, ordering, call information
 or other fields appropriate to the opcode. Builders copy semantic fields
-only when rebuilding the same opcode. Readers use `op.props(PropertiesType)`
+only when rebuilding the same opcode, except a memory access's alias facts,
+which describe the source's bytes and are copied only when given. Readers use `op.props(PropertiesType)`
 for checked, typed field access; updates use the declared record fields. `mir/verify.py` delegates property checks to
 `isel/generic_verify.py`, which checks the declared type and dispatches field
 checks through `isinstance` on property classes.
@@ -143,6 +144,12 @@ Metadata interpreted by a pass is represented explicitly:
 
 - `!unpredictable` becomes a boolean property on branches and selects.
 - `!nonnull` and `!range` become value facts on the relevant records.
+- `!tbaa`, `!alias.scope` and `!noalias` on loads and stores become the
+  `tbaa`, `alias_scopes` and `noalias_scopes` fields of
+  `MemoryAccessProperties` (`llvm_ir/alias_metadata.py`). A tag holds the
+  type path that LLVM's rules look at, and a scope list holds (scope,
+  domain) pairs, each type, scope and domain named by its `!N`. Neither
+  needs the metadata nodes again (doc/memory_disambiguation.md).
 - `!prof` and static estimates for a select become its true/false
   `probabilities`, computed during transfer while its LLVM condition is
   available. Actual edge probabilities belong to the block's

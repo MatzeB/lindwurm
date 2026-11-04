@@ -96,6 +96,25 @@ define void @rmw_call_selected(ptr %p, i64 %x, double %d, ptr %out) {
   ret void
 }
 
+; Over a store of a float: an int is never a float (`!tbaa`).
+define void @rmw_tbaa(ptr %p, ptr %q, i32 %x) {
+  %old = load i32, ptr %p, align 4, !tbaa !1
+  %sum = add i32 %old, %x
+  store float 0.0, ptr %q, align 4, !tbaa !4
+  store i32 %sum, ptr %p, align 4, !tbaa !1
+  ret void
+}
+
+; Over a store in another scope of an inlined function's `noalias`
+; arguments (`!alias.scope`, `!noalias`).
+define void @rmw_scoped(ptr %p, ptr %q, i32 %x) {
+  %old = load i32, ptr %p, align 4, !alias.scope !10, !noalias !11
+  %sum = add i32 %old, %x
+  store i32 7, ptr %q, align 4, !alias.scope !11, !noalias !10
+  store i32 %sum, ptr %p, align 4, !alias.scope !10, !noalias !11
+  ret void
+}
+
 ; The stores in between may write the loaded bytes: no instruction on
 ; memory, the read stays before the store.
 define void @rmw_same(ptr %p, i32 %x) {
@@ -159,3 +178,25 @@ define void @rmw_call_same(ptr %p, i32 %x) {
   store i32 %sum, ptr %p, align 4
   ret void
 }
+
+; A char store may write any type's bytes.
+define void @rmw_tbaa_char(ptr %p, ptr %q, i32 %x) {
+  %old = load i32, ptr %p, align 4, !tbaa !1
+  %sum = add i32 %old, %x
+  store i8 7, ptr %q, align 1, !tbaa !5
+  store i32 %sum, ptr %p, align 4, !tbaa !1
+  ret void
+}
+
+!0 = !{!"Simple C/C++ TBAA"}
+!1 = !{!2, !2, i64 0}
+!2 = !{!"int", !3, i64 0}
+!3 = !{!"omnipotent char", !0, i64 0}
+!4 = !{!6, !6, i64 0}
+!5 = !{!3, !3, i64 0}
+!6 = !{!"float", !3, i64 0}
+!10 = !{!12}
+!11 = !{!13}
+!12 = distinct !{!12, !14, !"callee: argument 0"}
+!13 = distinct !{!13, !14, !"callee: argument 1"}
+!14 = distinct !{!14, !"callee"}

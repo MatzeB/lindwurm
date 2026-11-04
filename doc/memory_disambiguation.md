@@ -30,12 +30,15 @@ denote the same stored byte without a function-wide alias analysis.
 
 ## The alias query
 
-`accesses_disjoint(first, first_size, second, second_size, layout)` is the
-one question every client asks: can accesses of these sizes at these two
-pointers share a byte? It tries two proofs, cheapest first.
+`accesses_disjoint(first, first_size, second, second_size, layout, policy,
+first_access, second_access)` is the one question every client asks: can
+accesses of these sizes at these two pointers share a byte? It tries three
+proofs, cheapest first, as far as the policy allows.
 
 - **Same base.** A known distance that keeps the two ranges apart, with
   modular wraparound accounted for (`disjoint_ranges()`).
+- **Alias metadata.** The two accesses' TBAA tags or scope lists, where
+  the caller passes their properties (below).
 - **Different objects.** `underlying_object()` names the object an address
   base points into, where LLVM's BasicAA calls it identified:
   - an alloca;
@@ -68,8 +71,8 @@ Unknown always answers "may alias". There are no object sizes, no
 
 A `DisambiguationPolicy` says which proofs the queries may use and how far
 their searches go:
-- **Proofs:** `same_base`, `distinct_objects` and `calls`, with the size
-  of the C `int` for errno.
+- **Proofs:** `same_base`, `distinct_objects`, `calls`, `tbaa` and
+  `scopes`, with the size of the C `int` for errno.
 - **Work limits:**
   - values one address may open;
   - state references one walk may visit;
@@ -89,12 +92,68 @@ the same. `cg_test.py --disambiguation` selects a named set
 (`DISAMBIGUATION_CHOICES`):
 - `all`, the default;
 - `no-calls`, everything but calls;
+- `no-metadata`, everything but TBAA and scopes;
+- `metadata`, TBAA and scopes only;
 - `same-base`, which is what main had before distinct objects;
 - `objects`;
 - `none`, where only a load's own input state is "unchanged".
 
-This lets each proof be measured on its own. Later proofs, such as TBAA
-and scopes, become further fields and choices.
+This lets each proof be measured on its own.
+
+## LLVM's alias metadata
+
+`llvm2mir` turns three attachments of loads and stores into fields of
+`MemoryAccessProperties` (`llvm_ir/alias_metadata.py`):
+
+- **`!tbaa`.** A struct-path tag: base type, access type and offset, in a
+  DAG of type nodes under one root. A scalar type names its parent, and a
+  struct type names its fields by offset. Clang emits it for every access
+  under strict aliasing. The field holds a `TBAATag`, which has what LLVM's
+  `TypeBasedAAResult` looks at:
+  - the types from the base at the offset down to the root, with the
+    offset into each;
+  - the access type;
+  - the access type's ancestors.
+
+  Type nodes are named by their `!N`. Two tags are disjoint unless one
+  access may be part of the other's object (`matchAccessTags()`):
+  - two fields of one struct are disjoint;
+  - a field and a plain access of its type may alias;
+  - `char` is every type's ancestor, so it may alias anything;
+  - tags under different roots tell nothing.
+
+  An access of a whole struct is no fact: LLVM's rules would set it apart
+  from an access of one of its fields through a pointer to that field's
+  type.
+- **`!alias.scope` and `!noalias`.** Lists of scopes, each in a domain,
+  kept as (scope, domain) pairs by `!N`. A and B are disjoint when, in
+  some domain of B's `!noalias`, A has scopes and all of them are listed
+  there, or the other way round (`ScopedNoAliasAAResult`).
+- **Restrict.** Clang emits nothing for a `restrict` local variable or
+  struct member, only the `noalias` attribute on a parameter, which the
+  object rules use. Inlining turns each `noalias` parameter into a scope,
+  with an `llvm.experimental.noalias.scope.decl` call where it begins.
+  Duplicating passes such as unrolling use the decl to rename a copy's
+  scopes, so that two iterations are not claimed disjoint. The decl stays
+  dropped here: the queries stay within one block, never compare two
+  iterations of a loop, and no pass before selection copies code into a
+  block twice. A pass that does, or a query across a back edge, must
+  rename the copy's scopes first.
+
+The facts need no metadata nodes after the transfer, and the MIR text
+prints and parses them (mir_syntax.md). They describe the bytes of their
+own access. A copy of the properties through `generic_properties()`
+therefore leaves them out unless the caller passes them: a merged access
+may not keep one part's facts, while a piece of one access could keep all
+of them. `merged_alias_facts()` gives what a merged access may keep, by
+LLVM's `combineMetadata()`:
+- a TBAA tag all parts share;
+- the scopes of the domains every part has scopes in;
+- the `!noalias` scopes every part lists.
+
+Selection consumes the facts; they are not carried into x86 instructions.
+`DisambiguationPolicy.tbaa` and `scopes` switch the two proofs.
+`--disambiguation no-metadata` and `metadata` compare them.
 
 ## Calls
 
@@ -222,45 +281,14 @@ correct even when the fold that asked for it does not happen afterwards.
 
 These steps are ordered so that each is useful and measurable on its own.
 
-1. **LLVM's alias metadata.**
-   - **TBAA.** `!tbaa` is a struct-path access tag: base type, access type
-     and offset in a type DAG. Clang emits it everywhere. Two tags are
-     disjoint when neither tag's access type is reachable from the other
-     tag's base type at its offset (TypeBasedAAResult).
-   - **Scopes.** `!alias.scope` and `!noalias` are sets of scopes in
-     domains. Accesses A and B are disjoint when, in some domain, every
-     scope of A's `!alias.scope` there is in B's `!noalias`
-     (ScopedNoAliasAA).
-   - **Restrict.** Clang emits nothing for a `restrict` local variable or
-     struct member, only the `noalias` attribute on a parameter. The object
-     rule above uses it. Inlining turns each `noalias` parameter into a
-     scope, with an `llvm.experimental.noalias.scope.decl` call where it
-     begins. Duplicating passes such as unrolling use the decl to rename a
-     copy's scopes, so that two iterations are not claimed disjoint.
-   - **Representation.** Typed fields on the generic memory access
-     properties, not LLVM payloads (mir_self_contained.md):
-     - a TBAA tag referring to a type table of the module;
-     - interned scope sets with their domains.
-
-     `llvm2mir` fills them from the attachments, and the MIR text prints and
-     parses them.
-   - **Merging.** Every place that merges accesses (store merging, byte
-     combining, load windows, memcmp) or splits them (wide integers, vector
-     legalization, odd-width integers) applies LLVM's combineMetadata rules:
-     - the most generic common TBAA tag, or none;
-     - the union of the `!alias.scope` sets;
-     - the intersection of the `!noalias` sets.
-
-     A piece keeps its scopes, and keeps TBAA only where it is the whole
-     scalar access. Dropping is always correct. The expansion of a memcpy
-     takes the call's scopes for both its loads and its stores.
-   - **The decl intrinsic stays dropped.** The queries stay within one
-     block, never compare two iterations of a loop, and no pass before
-     selection copies code into a block twice. A pass that does, or a
-     query across a back edge, must rename the copy's scopes first.
-   - **Selection consumes the facts.** They are not carried into x86
-     instruction properties; state edges keep what scheduling needs
-     afterwards.
+1. **Alias facts on pieces and merged accesses.** A copy drops the facts
+   for now. These sites could keep or combine them:
+   - the pieces of a split access (wide integers, vector legalization,
+     odd-width integers): a piece keeps every fact of its access;
+   - the merged accesses (store merging, byte combining): they take
+     `merged_alias_facts()`;
+   - the loads and stores of an expanded memcpy: they take the call's
+     scopes.
 2. **Moving other folds.** The stateful folds of calls and divisions
    could move their loads the same way.
 3. **Disjoint stores in parallel.** Following state_dag.md's later
