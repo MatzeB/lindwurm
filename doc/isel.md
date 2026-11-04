@@ -1886,7 +1886,8 @@ across unrelated stores is a separate TODO using this shared proof.
 ### Forwarding values through explicit memory states
 
 `R_STORED_LOAD` uses the shared
-`isel/memory_disambiguate.py:stored_load_value` query. An ordinary scalar or fixed-vector load can take the SSA value
+`isel/memory_disambiguate.py:stored_load_value` query. An ordinary scalar or
+fixed-vector load can take the SSA value
 of a same-type ordinary store to the same byte address. The store remains;
 the removed read's state users take its input state. There is no speculative
 load, write motion or cross-block memory dataflow.
@@ -1929,7 +1930,8 @@ memory operand, not fewer memory accesses in every case.
 The scalar's value must still be in memory at the vector read's input
 state. The shared `isel/memory_disambiguate.py:load_unchanged_at` query
 proves this, following every required state-join input back to the scalar
-read's input through ordinary reads and proven-disjoint ordinary stores. Unknown writes, calls, synchronization,
+read's input through ordinary reads and proven-disjoint ordinary stores.
+Unknown writes, calls, synchronization,
 volatile accesses and control-flow boundaries stop the proof. This follows
 explicit state edges rather than operation-list order. The prefix and
 vector reads must be in the replacement's block. A loop-carried scalar or

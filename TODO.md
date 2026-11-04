@@ -1916,24 +1916,23 @@ variants, common LLVM 23 native `-O3` IR and DynamoRIO. Every native
 reference/profile passes. Rank by extra body instructions, excluding
 alignment no-ops; raw/padding/body counts and relative ranking are in
 `doc/benchmark_log.md`, "TSVC AVX2 kernel scan", and the complete machine
-readable ledger in `~/bench_reports_keep/codex2_tsvc/` after completion
-(current working evidence: `~/llparse_bench_state_codex2_tsvc/reports/`).
+readable ledger in `~/bench_reports_keep/codex2_tsvc/`.
 Pure padding differences do not become optimization leads. Paired loops
 and instruction rows are retained; the list is not a cycle prediction.
 
 | Body rank | Workload / kernel | Cause and next step |
 |---:|---|---|
-| 1, 6 | LinearDependence-dbl / LinearDependence-flt `s116` | Implemented for both precisions in `b49816d1` / `f8a63f06`: later groups use overlapping packed memory operands after a state proof; the first loop-carried prefix remains. Both body gaps close. See the loaded-window ledgers in doc/benchmark_log.md. |
+| 1, 6 | LinearDependence-dbl / LinearDependence-flt `s116` | Implemented for both precisions in `b49816d1` / `2a45a31a`: later groups use overlapping packed memory operands after a state proof; the first loop-carried prefix remains. Both body gaps close. See the loaded-window ledgers in doc/benchmark_log.md. |
 | 2, 3 | IndirectAddressing-dbl / IndirectAddressing-flt `s4114` | A separate store-pointer IV adds an update each inner iteration; llc addresses the store with its existing index. Reduce the LSR formula choice, separate from memory forwarding. |
 | 4, 5 | Symbolics-dbl / Symbolics-flt `s172` | The rebased counter needs a LEA adding its initial index before each compare; llc compares the original induction directly. Seed/rebase formula costing. |
-| 7, 8 | Recurrences-dbl / Recurrences-flt `s322` | Implemented in `a7583aa4`: same-block stored-value forwarding keeps earlier recurrence results across a disjoint write, closing both body gaps. No cross-iteration memory assumption. See the forwarding ledger in doc/benchmark_log.md. |
+| 7, 8 | Recurrences-dbl / Recurrences-flt `s322` | Implemented in `1b2e4e3a`: same-block stored-value forwarding keeps earlier recurrence results across a disjoint write, closing both body gaps. No cross-iteration memory assumption. See the forwarding ledger in doc/benchmark_log.md. |
 | 9, 10 | StatementReordering-dbl / StatementReordering-flt `s211` | llpc compares after the induction update; llc counts to zero and branches on the update flags. Keep this separate from forwarding the recurrence. |
-| 11, 12 | LoopRestructuring-dbl / LoopRestructuring-flt `s235` | Forwarding implemented in `a7583aa4`: a seeded equal-step row-pointer proof exposes the stored addend and existing FMA231 factor fold. Remaining compare/countdown and redundant row-base updates are separate; the opcode ledger attributes them explicitly. |
+| 11, 12 | LoopRestructuring-dbl / LoopRestructuring-flt `s235` | Forwarding implemented in `1b2e4e3a`: a seeded equal-step row-pointer proof exposes the stored addend and existing FMA231 factor fold. Remaining compare/countdown and redundant row-base updates are separate; the opcode ledger attributes them explicitly. |
 | 13 | ControlFlow-dbl `s279` | Branch/return-to-join homes introduce a three-copy register permutation and extra tied-FMA copies. Allocation/edge choices; no policy change without its ledger. |
 | 14 | InductionVariable-flt `s128` | The float vector induction has qword-lane updates/extracts around strided stores. Isolate the update/extract order and redundant induction setup before changing legalization. |
-| 15, 16 | LoopRestructuring-dbl / LoopRestructuring-flt `s231` | Forwarding in `a7583aa4` removes the repeated stored addend. Row-address IVs and the inner exit compare remain more expensive than llc. Reduce common-base row formulas and count-to-zero independently; macro-fusion makes a count-only cost change insufficient. |
-| 17, 18 | LoopRestructuring-dbl / LoopRestructuring-flt `s2233` | Forwarding in `a7583aa4` removes repeated stored reads. A smaller row-base/exit-counter gap remains; isolate common-base formulas from vector arithmetic. |
-| 19, 20 | LoopRestructuring-dbl / LoopRestructuring-flt `s233` | The same forwarding rule in `a7583aa4` removes repeated stored reads; a smaller row recurrence/induction gap remains. Retain row-address/countdown costing as a separate cause. |
+| 15, 16 | LoopRestructuring-dbl / LoopRestructuring-flt `s231` | Forwarding in `1b2e4e3a` removes the repeated stored addend. Row-address IVs and the inner exit compare remain more expensive than llc. Reduce common-base row formulas and count-to-zero independently; macro-fusion makes a count-only cost change insufficient. |
+| 17, 18 | LoopRestructuring-dbl / LoopRestructuring-flt `s2233` | Forwarding in `1b2e4e3a` removes repeated stored reads. A smaller row-base/exit-counter gap remains; isolate common-base formulas from vector arithmetic. |
+| 19, 20 | LoopRestructuring-dbl / LoopRestructuring-flt `s233` | The same forwarding rule in `1b2e4e3a` removes repeated stored reads; a smaller row recurrence/induction gap remains. Retain row-address/countdown costing as a separate cause. |
 
 The same stored-value rule also improves `s275` in both ControlFlow
 variants and `s126` in both InductionVariable variants. All changed bodies
@@ -1948,7 +1947,9 @@ formula generation, seed/rebase choices and expansion before changing
 policy. A pointer analogue of generic MIR's integer offset-argument
 coalescing could reuse the new relative-pointer proof, but needs its own
 profitability and assembly guard; this round only queries those relations.
-No allocator policy change is included.
+No allocator policy change is included. Both implemented memory rules use
+the shared bounded history query in `isel/memory_disambiguate.py`
+(`393a4149`); unrelated-store RMW contraction remains the separate task above.
 
 Largest relative leaders outside that absolute shortlist: `s232` in both
 LoopRestructuring variants (repeated-multiplicand FMA ties and an induction

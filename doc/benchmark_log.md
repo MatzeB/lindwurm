@@ -45,6 +45,38 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-03: share one memory-history query across the TSVC rewrites
+
+Final implementation `393a4149`, rebased onto centralized main `944e940f`;
+compiler source hash
+`8ab74e30d944fda3151327d87ec416b8e8e6963ff15f0746fb2d7705fb96a096`.
+The two-input float window and stored-value forwarding candidates below
+now use `isel/memory_disambiguate.py` for both byte-address reasoning and
+one bounded state-history traversal. The separate `store_forward.py`
+walker is removed. This port adds no rewrite family, RMW contraction,
+state-construction change or allocator policy.
+
+All 234 allocation-checked guard units (162 general cached files and all
+72 TSVC units) are byte-identical to the complete measured `a7583aa4`
+candidate. This includes every unit in the previously measured affected
+programs, so its count ledgers below remain applicable to this port.
+There are no newly changed functions or reused profiles for different
+assembly; no further broad scan or timing was run. Final lint passes;
+full tests: 9,622 passed, 583 skipped, including the exact window and
+forwarding runtime oracles. The shared-query cases also check stored
+values, duplicate-edge work limits and the RMW contents/contraction
+boundary.
+
+Historical measurement identities remain frozen below. Their rebased
+commits are `f8a63f06` → `2a45a31a`, `819a1991` → `a52a2244`,
+`2d642202` → `d37cb4ff`, `a7583aa4` → `1b2e4e3a`, and
+`2a7303b9` → `22451649`. The final assembly-equivalence guard is
+`reports/guard-final.json` in `~/bench_reports_keep/codex2_tsvc/`,
+with identities, complete profiles and the earlier on/off/shared-state
+proof. The state is removed only after this archive is verified.
+Unrelated-store RMW folding is a separately assignable TODO: a surviving
+byte value alone does not authorize a cycle-free state contraction.
+
 ## 2026-11-03: prove and centralize the TSVC window's memory disambiguation
 
 Current-main proof on `c88ad10a`, source hash
