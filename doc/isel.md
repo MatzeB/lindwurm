@@ -2090,7 +2090,8 @@ See `doc/intrinsic_lowering.md` for implemented helpers and candidate expansions
 Generic MIR keeps LLVM's undef and poison from transfer until x86
 selection; doc/arbitrary_and_undef.md states the rules of both levels:
 target MIR after selection avoids undef and poison and uses `ARBITRARY`,
-which is `freeze(undef)`. An `add nsw` that overflows, a shift by the width or more, or a
+which is `freeze(undef)`. An `add nsw` that overflows, a shift by the
+width or more, or a
 `gep inbounds` out of its object is poison, and poison passes through
 arithmetic, comparisons and bitwise logic. A `select` passes it on only
 from its condition and the arm it chooses, a branch on it is undefined
@@ -2120,7 +2121,7 @@ must freeze it, or know that it is defined:
 
 A `freeze` costs nothing in machine code (doc/arbitrary_and_undef.md,
 section 4). Scalar legalization turns undef and poison into `ARBITRARY`,
-and selection makes a `freeze` of one zero for now. x86
+and a `freeze` of one gives its readers one instance of it. x86
 selection forwards any other `freeze` to its operand, and folds a load
 through it into a memory operand: the bits an instruction reads from
 memory are fixed, as the freeze wants them (doc/x86_isel.md). Selection
@@ -2166,7 +2167,7 @@ RMW/cmpxchg/fences (currently rejected explicitly by selection).
   folds use `contract_load_state()` to retain sibling dependencies and the
   load's input while excluding its consumed output. Retained state/data paths
   back to either folded effect reject the fold.
-- The ARBITRARY state (`mir/arbitrary.py`), one per function in the start
+- `ARBITRARY_STATE` (`mir/arbitrary.py`), one per function in the start
   block, is the state for reads that order against nothing: memory that is
   written before the program runs and never changes, the constant pool and
   the GOT. A branch or a return hands on no state; selection records it

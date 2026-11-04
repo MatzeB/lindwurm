@@ -176,10 +176,11 @@ a choice, and placement should show only where it changed a block.
 - it reads an unspillable register, such as a flags register. That value
   cannot follow it across a block boundary;
 - it is `UNSCHEDULED` (`mir/traits.py`), without a position of its own:
-  frame setup, and `ARBITRARY`, one per register class in the start
-  block. That is never live, so it costs nothing there, and sinking it would
-  only make copies of it. doc/arbitrary_and_undef.md plans one instance
-  per read instead, and a position for an instance whose reads must agree.
+  frame setup, and `ARBITRARY_STATE`. An uncommitted `ARBITRARY`, read once
+  in its block, is parked in the start block while placement moves its
+  reader, then joins the reader in its final block; it is never live. A
+  committed one, whose reads must agree, is placed like any other operation
+  (doc/arbitrary_and_undef.md).
 
 An operation that *defines* an unspillable register its users read goes to
 the nearest common dominator of all its uses, whatever that block costs: its

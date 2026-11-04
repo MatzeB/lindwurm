@@ -83,9 +83,10 @@ allocated function or a spill slot.
 
 At a block entry, a location holds what every incoming edge agrees on. It
 also holds an original argument of that block if every edge carries the
-argument's incoming value, or leaves the argument undefined (an ARBITRARY
-incoming value, which is `freeze(undef)` read once:
-doc/arbitrary_and_undef.md). This covers arguments the allocator demoted to a slot, and
+argument's incoming value, or leaves the argument undefined (an
+uncommitted ARBITRARY incoming value, `freeze(undef)` read once:
+doc/arbitrary_and_undef.md). This covers arguments the allocator demoted
+to a slot, and
 arguments it added: their contents come from the edge operands in the same
 way.
 

@@ -1793,12 +1793,32 @@ need checking with programs that throw.
 
 ## `poison` and `undef`: what is left
 
-doc/arbitrary_and_undef.md, section 6, lists the steps from the shared
-`ARBITRARY` to one instance per read, committed where reads must agree.
-Instruction selection turns a register use of `undef` or `poison` into the
-function's one ARBITRARY value of that register class, never live and without
-a register (`mir/arbitrary.py`); `freeze` of one takes zero, as it
-promises a single value. Scalar VEX conversion upper lanes now choose a
+Instruction selection turns each register read of `undef` or `poison` into
+an `ARBITRARY` instance of its own, never live and without a register, and
+the readers of a `freeze` of one into readers of one instance, committed
+where they must agree (doc/arbitrary_and_undef.md). Left:
+
+- A freeze whose readers would all take an immediate could give each a 0
+  and need no instance; selection takes the immediate only for a single
+  read in the freeze's block (`_frozen_undefined_once()`). The address
+  forms (`lea`) do not take it even there.
+- One generic read that selection turns into several x86 reads, where one
+  folds the undef as an immediate and another reads an instance, can see
+  two different values, as before the instances: such reads should all take
+  the immediate or all one committed instance.
+- The undefined limbs of an aggregate argument or result
+  (`from_abi_parts()` in x86/isel/_isel_eh.py) are shared by all readers of
+  the aggregate, so they are committed and live.
+- Passes before allocation other than placement and edge splitting that
+  move a read of an uncommitted instance to another block (cmov
+  conversion) leave it committed, costing a register.
+- Rematerialize an operation that reads an uncommitted instance where its
+  result does not depend on the instance's bits: every use of the instance
+  is in that operation, as in `xor %u, %u`. The allocator rematerializes
+  only operations without register operands so far
+  (`_is_rematerializable()` in regalloc/regalloc.py).
+
+Scalar VEX conversion upper lanes now choose a
 source with good clearance after allocation, reusing true dependencies and
 zeroing only dead registers (`doc/false_dependencies.md`). For other untied
 reads, emission names the first register of the class, which can make the

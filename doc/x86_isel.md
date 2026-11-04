@@ -163,9 +163,9 @@ unrestricted unsigned inputs, zero-extension, and a masked source.
      `cmpw` against memory. Atomic, volatile and full-width users keep the
      original access.
 - **Undef and poison** select as zero (`_match_immediate_simple()`) where
-  the instruction takes an immediate, and as an `ARBITRARY` value
-  otherwise, which costs neither an instruction nor a register. The model
-  behind both, and what is left of it, is in doc/arbitrary_and_undef.md.
+  the instruction takes an immediate, and as an `ARBITRARY` instance of
+  their own otherwise, which costs neither an instruction nor a register
+  (doc/arbitrary_and_undef.md).
 - **Copies, spills and reloads keep the width.** A value whose type has a
   subregister index (`x.gr64<sub_32bit>`, `<sub_16bit>`, `<sub_8bit>`,
   `<sub_8bit_hi>`) is narrow: the allocator copies it with `movl`, swaps two
@@ -923,9 +923,10 @@ or scalar legalization run from the selection worklists.
   Scalar legalization turns supported undef/poison into `ARBITRARY` and null
   pointers into `I_IConst(0)`. Selection assigns arbitrary values their
   register class; remaining vector and fp80 undef/poison materialize zero.
-  Freeze of a scalar undef/poison explicitly materializes stable zero bits;
-  doc/arbitrary_and_undef.md, section 4, plans an uninitialized but
-  committed register for users that cannot all take an immediate.
+  The readers of a freeze of a scalar undef/poison read one `ARBITRARY`
+  instance, committed to an uninitialized register where they are more
+  than one read in the freeze's block (doc/arbitrary_and_undef.md,
+  section 4).
 - Integer constants are materialized in the entry block by `_isel_int_constant()`:
   `movl` for values below 2^32 (the 32-bit write zero-extends), `movq $imm32`
   for sign-extendable ones, `movabs` otherwise.
@@ -1764,8 +1765,9 @@ No diamonds are inferred from scalar selects synthesized later by ISel.
 For a single-use freeze of a comparison, branch selection uses the
 comparison's flags directly. The machine flags provide one concrete choice
 without materializing an integer boolean. A shared freeze is retained so all
-of its uses observe the same chosen value (doc/arbitrary_and_undef.md); other users of the comparison
-itself need not observe it, so they do not stop the bypass.
+of its uses observe the same chosen value (doc/arbitrary_and_undef.md);
+other users of the comparison itself need not observe it, so they do not
+stop the bypass.
 
 `_isel_fp_select.py` matches `float` and `double` selects before the general
 flags/CMOV lowering. The condition must be a single-use `fcmp` with the same

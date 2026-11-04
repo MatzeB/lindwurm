@@ -12,9 +12,8 @@ reader needs neither a register nor an instruction, while one shared by
 several readers must hold its bits in a register.
 
 This document states the rules of both levels and how selection gets from
-one to the other. x86 is the target today, and its selection the example.
-It also lists what the implementation does not yet do: sections 3 and 4
-describe the model, and section 6 how far the code is from it.
+one to the other. x86 is the target today, and its selection the example;
+TODO.md lists what is left.
 
 ## 1. Generic MIR: LLVM's rules
 
@@ -71,62 +70,87 @@ successors belongs to target MIR, where every value has concrete bits.
 Target-specific MIR after instruction selection should have no undef and
 no poison: a register holds bits. A target's selection translates them as
 section 4 describes, and its later passes keep to these rules. `ARBITRARY`
-(`mir/arbitrary.py`) is a definition with no instruction. Its bits are
-whatever its register happens to hold, and all its users see the same
-bits. Each `ARBITRARY` is an instance: one `freeze(undef)`.
+(`mir/arbitrary.py`) is a definition with no instruction (NO_CODE), in the
+schedule like any other operation. Its bits are whatever its register
+happens to hold, and all its users see the same bits. Each `ARBITRARY` is
+an instance: one `freeze(undef)`.
 
 - **Many instances.** Reads that need not see the same bits get separate
   instances, any number per register class, and creating them is
-  encouraged. An instance is cheap only while it has one reader.
-- **Uncommitted instance:** one read, defined right at that read and
-  without a position of its own. It is never live, and has no register.
-  Its reader takes any bits: emission names whatever register the operand
-  allows (`_arbitrary_register()` in x86/emit.py). After allocation, the
-  register can be chosen for the pipeline, as
-  `x86/false_dependencies.py:_pick_undef_source()` does for VEX upper lanes.
-  An edge operand is such a read: the block argument takes whatever its
-  register holds. That includes the fixed-register arguments of a landing
-  pad, which the unwinder sets.
-- **Committed instance:** an instance whose bits must be the same at more
-  than one read. That is several reads, or one read that may run more often
+  encouraged. An instance is cheap only while it has one reader, so it is
+  created in its reader's block.
+- **Uncommitted instance:** one read, in the instance's own block
+  (`is_arbitrary()`). It is never live, and has no register: liveness and
+  the allocator skip the read. Its reader takes any bits: emission names
+  whatever register the operand allows (`_arbitrary_register()` in
+  x86/emit.py). After allocation, the register can be chosen for the
+  pipeline, as `x86/false_dependencies.py:_pick_undef_source()` does for
+  VEX upper lanes. An edge operand out of the instance's block is such a
+  read: the block argument takes whatever its register holds. That
+  includes the fixed-register arguments of a landing pad, which the
+  unwinder sets.
+- **Committed instance:** any other, whose bits must be the same at more
+  than one read, or at one read in another block, which may run more often
   than the definition, as a read in a loop of an instance defined before
-  it. A committed instance has a position in the schedule. It is an
-  ordinary definition from there to its last use, with a register the
-  allocator picks, but no instruction. It cannot be rematerialized, since a
-  second definition might see other bits, so spilling stores it.
-  Committedness follows from the instance's position and its uses. There is
-  one opcode.
+  it. It is an ordinary definition from its position to its last use, with
+  a register the allocator picks, but no instruction. Committedness follows
+  from the instance's uses. There is one opcode.
+- **DISTINCT.** Two instances are never merged, and none is copied or
+  rematerialized: another definition might see other bits. CSE leaves
+  them apart (a merge would turn two free reads into one committed
+  register), allocation spills a committed instance by storing it, and the
+  value checker does not take one for another (`regalloc/check.py`).
+- **Moving a reader.** A pass that moves the reader of an uncommitted
+  instance to another block moves the instance with it, so that it stays
+  uncommitted:
+  - placement parks the uncommitted instances in the start block while it
+    moves their readers, then puts each into its reader's final block. A
+    committed instance takes part in placement like any other operation and
+    sinks to the block above all its uses;
+  - splitting an edge moves an instance that only the edge reads into the
+    new block (`carry_edge_arbitrary()`);
+  - after allocation, an instance without a register was uncommitted when
+    the allocator ran. Edge-move hoisting, block layout's forwarding of
+    jump-only blocks and the late tail duplications may move or copy such a
+    read elsewhere; `localize_unallocated_arbitrary()` then gives each read
+    an instance of its own in front of it.
+
+  Before allocation, an instance left behind by a pass that does not move
+  it is committed, which is correct and costs a register.
 - **Copying a reader.** A pass that copies an operation reading an
-  uncommitted instance decides by what the copies are for:
+  uncommitted instance gets what the copies are for:
   - **Copies on disjoint paths**, as tail duplication makes, run at most one
-    per execution, so each copy takes a fresh instance.
+    per execution. Duplicating a block copies the instance in it along with
+    its reader, so each copy reads a fresh one.
   - **Copies that recompute one value for several consumers**, as flag
-    rematerialization and demand placement make, must read the same bits.
-    The instance is committed before the original reader, which dominates
-    the copies.
-- **CSE never merges instances.** A merge would turn two free reads into
-  one committed register. `ARBITRARY` is KEEP, which function-wide CSE
-  already leaves alone (`ir_transform/cse.py`).
-- **The ARBITRARY state is something else.** The `ARBITRARY` of the state
-  type orders nothing: an operation taking it as its state operand comes
-  after nothing. It has no bits, and none of the above applies to it.
+    rematerialization makes, must read the same bits. They read the same
+    instance as the original, which dominates them, and it is committed.
+  - **Rematerialization during or after allocation** would make the
+    copies read bits that the allocator gave nobody, so it is allowed only
+    where the result does not depend on them: where every use of the
+    instance is in the operation itself, as in `xor %u, %u`.
+- **ARBITRARY_STATE is something else.** The function's state value that
+  orders nothing: an operation taking it as its state operand comes after
+  nothing. It has no bits, is shared, and stays unscheduled at the start of
+  its block; none of the above applies to it.
 
 ## 4. Selection: from generic MIR to target MIR
 
 Scalar legalization turns undef and poison into a generic `ARBITRARY` once
-their type is legal; until selection it still means LLVM's undef. A
-target's selection then translates each read, as x86's does or will
-(section 6):
+their type is legal; until selection it still means LLVM's undef. x86
+selection first gives each read of an undef or poison a definition of its
+own in the reader's block, which generic undef allows
+(`_split_undefined_reads()`), and then translates each read:
 
 - **Undef or poison read once:** an immediate where the instruction takes
   one (0, or whatever value suits the instruction best), otherwise a fresh
-  uncommitted instance.
-- **`freeze` of undef or poison:** its users must agree, so they decide
-  together.
-  - If every user takes an immediate, all of them use 0.
-  - Otherwise all users read one shared, committed instance. None takes an
-    immediate, and nothing zeroes a register: an uninitialized register
-    costs less than a zeroed one.
+  uncommitted instance in the reader's block. Vectors and `x86_fp80` take
+  stable zero bits.
+- **`freeze` of undef or poison:** its users must agree. All of them read
+  the one instance made for the undef, in the freeze's block: it is
+  uncommitted where they are one read in that block, which may then also
+  be an immediate 0, and committed otherwise. Nothing zeroes a register: an
+  uninitialized register costs less than a zeroed one.
 - **Any other `freeze`** is forwarded to its operand. A machine register
   holds concrete bits, and x86 folds a load through a freeze into a memory
   operand, whose bits are fixed as well (doc/x86_isel.md).
@@ -146,34 +170,3 @@ These are recalled, not checked against the sources:
 - SelectionDAG has a `FREEZE` node, which instruction selection turns into
   a copy of its operand.
 - Cranelift's IR has no undef: every value is concrete.
-
-## 6. Current implementation and what is left
-
-What the code does today, and where it differs from sections 3 and 4:
-
-- **One shared instance.** Selection makes one `ARBITRARY` per register
-  class in the start block (`isel_undef_value()` in x86/isel/__init__.py)
-  and gives it to every read. Liveness, next-use, transfers and the value
-  checker treat all its reads as never live, as if each read had its own
-  uncommitted instance. A read in a loop is fine for the same reason.
-- **Freeze of undef becomes 0.** Selection makes `freeze` of undef, poison
-  or `ARBITRARY` the constant 0 (`_value_freeze()`), and any one-time read
-  of undef in an immediate position 0 (`_match_immediate_simple()`). A
-  committed instance does not exist yet.
-- **A latent disagreement.** Flag rematerialization
-  (`scheduler/schedule.py:_clone_before()`) copies a comparison whose input
-  is the shared `ARBITRARY`. The copies may then read different bits where
-  the consumers of one generic comparison must agree. Committing the
-  instance before the original comparison is the fix.
-
-What is left, in order:
-
-1. Committed instances in placement, scheduling, liveness, allocation,
-   spilling (no rematerialization), check_regalloc, emission and the
-   verifier: an `ARBITRARY` with a position is an ordinary definition.
-2. Selection: a fresh instance per read instead of the shared one; the joint
-   decision for a freeze's users.
-3. The copying passes: fresh instances in tail duplication, committed ones
-   in flag rematerialization and demand placement.
-4. The `mir/arbitrary.py` docstring and the descriptions of never-live
-   values in the allocator's documents.
