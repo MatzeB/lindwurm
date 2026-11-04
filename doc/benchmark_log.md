@@ -45,6 +45,112 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-03: TSVC AVX2 kernel scan
+
+`codex_2_tsvc`, frozen main `7b502d4b`, compiler source hash
+`13fe21223213594e00e212d8eb4605b5486a089c464754caa1acab8435fbd2bd`.
+LLVM test-suite `4eee8855ad0dcf5683cb11822314401ea7ea1617`, LLVM 23.1.0,
+shared `-O3 -march=native` raptorlake AVX2 IR and `llc -O3`. Default
+DynamoRIO, `-e '' --offsets 1 --code-bytes`, nice CPU affinity 4–15, at
+most four build workers. No timings, default set, optional external suite,
+AVX-512 or remote execution. This is the single initial TSVC-wide scan;
+subsequent profiles are limited to affected variants.
+
+**Coverage and accounting.** The suite lives in MultiSource/Benchmarks/TSVC.
+All 18 families' dbl/flt variants match their CMake subdirectories and the
+harness metadata: 36 programs, 72 shared IR units, 144 assemblies, all 72
+native reference checks/profiles `ok`. Kernel names come from the TSVC
+source definitions (including the `v*` control kernels), matched to symbols.
+There are 151 distinct kernel names and 302 program/kernel appearances:
+190 execute fewer body instructions than llc, seven tie and 105 execute
+more. None of the positive body leads is a pure padding-only difference.
+Complete signed rankings are retained, including wins and ties.
+
+Raw counts below are exclusive executions in each kernel, including
+alignment no-ops; body = raw − padding, and percentages divide body delta
+by llc's body total. Calls count as call instructions, not their callees'
+work. Init/check/dummy/startup functions remain in program totals but are
+not ranked as kernels. Whole-executable program totals, including these
+helpers and padding, are 289,338,374,033 (llpc) / 286,909,855,622 (llc).
+Padding is 55,108,204 / 59,826,133; bodies 289,283,265,829 / 286,850,029,489.
+
+**Largest absolute body gaps, per kernel appearance.**
+
+| Rank | Variant | Kernel | Raw delta | Padding delta | Body delta | Body gap |
+|---:|---|---|---:|---:|---:|---:|
+| 1 | LinearDependence-dbl | `s116` | +456,852,892 | +0 | +456,852,892 | +24.987% |
+| 2 | IndirectAddressing-dbl | `s4114` | +399,975,005 | -12,501 | +399,987,506 | +9.999% |
+| 3 | IndirectAddressing-flt | `s4114` | +399,975,006 | -12,500 | +399,987,506 | +9.999% |
+| 4 | Symbolics-dbl | `s172` | +290,861,823 | -2 | +290,861,825 | +16.664% |
+| 5 | Symbolics-flt | `s172` | +290,861,825 | +0 | +290,861,825 | +16.664% |
+| 6 | LinearDependence-flt | `s116` | +228,408,593 | +1 | +228,408,592 | +11.105% |
+| 7 | Recurrences-dbl | `s322` | +213,309,991 | +9,998 | +213,299,993 | +13.789% |
+| 8 | Recurrences-flt | `s322` | +213,309,991 | +9,998 | +213,299,993 | +13.789% |
+| 9 | StatementReordering-dbl | `s211` | +213,299,991 | +19,999 | +213,279,992 | +4.999% |
+| 10 | StatementReordering-flt | `s211` | +213,299,991 | +19,999 | +213,279,992 | +4.999% |
+| 11 | LoopRestructuring-dbl | `s235` | +212,998,394 | -3,199 | +213,001,593 | +38.679% |
+| 12 | LoopRestructuring-flt | `s235` | +212,998,394 | -3,199 | +213,001,593 | +38.679% |
+| 13 | ControlFlow-dbl | `s279` | +148,625,667 | -1 | +148,625,668 | +34.734% |
+| 14 | InductionVariable-flt | `s128` | +109,090,787 | -36,400 | +109,127,187 | +8.562% |
+| 15 | LoopRestructuring-dbl | `s231` | +106,087,992 | -411,200 | +106,499,192 | +38.907% |
+| 16 | LoopRestructuring-flt | `s231` | +106,087,992 | -411,200 | +106,499,192 | +38.907% |
+| 17 | LoopRestructuring-dbl | `s2233` | +84,867,451 | -409,600 | +85,277,051 | +22.732% |
+| 18 | LoopRestructuring-flt | `s2233` | +84,867,451 | -409,600 | +85,277,051 | +25.017% |
+| 19 | LoopRestructuring-dbl | `s233` | +84,864,250 | -411,199 | +85,275,449 | +12.748% |
+| 20 | LoopRestructuring-flt | `s233` | +84,864,250 | -411,199 | +85,275,449 | +12.748% |
+
+**Largest relative body gaps.**
+
+| Variant | Kernel | Body delta | Body gap |
+|---|---|---:|---:|
+| LoopRestructuring-dbl | `s232` | +63,227,192 | +46.044% |
+| LoopRestructuring-flt | `s232` | +63,227,192 | +46.044% |
+| LoopRestructuring-dbl | `s231` | +106,499,192 | +38.907% |
+| LoopRestructuring-flt | `s231` | +106,499,192 | +38.907% |
+| ControlFlow-flt | `s2710` | +32,543,477 | +38.837% |
+| LoopRestructuring-dbl | `s235` | +213,001,593 | +38.679% |
+| LoopRestructuring-flt | `s235` | +213,001,593 | +38.679% |
+| ControlFlow-dbl | `s279` | +148,625,668 | +34.734% |
+| LoopRestructuring-flt | `s2233` | +85,277,051 | +25.017% |
+| LinearDependence-dbl | `s116` | +456,852,892 | +24.987% |
+| InductionVariable-dbl | `s126` | +22,847,992 | +24.734% |
+| InductionVariable-flt | `s126` | +22,847,992 | +24.734% |
+
+**Assembly evidence and order.** `s116` double is the first target, with
+its float sibling handled by the same rule. llpc rebuilds each shifted
+packed window with VPERMPD/VBLENDPD and keeps extra scalar loads. llc
+retains the first loop-carried prefix but, in later unrolled groups, reads
+adjacent unchanged bytes as a packed memory source after a disjoint store.
+A scalar load shared with the preceding scalar multiply can then fold
+there. This requires a memory/state proof, not unconditional shuffle-to-load
+substitution.
+
+Next in absolute rank, `s4114` adds a separate store-pointer update every
+inner iteration while llc indexes the store from the existing induction;
+`s172` compares `initial + rebased_counter` through an extra LEA where llc
+compares its original induction. These are distinct LSR leads. `s322`
+reuses earlier stored recurrence values in llc; `s211` uses a zero-ending
+induction update in llc but separate CMP in llpc. `s235` reloads stored
+results into FMA213 addends while llc forwards them and uses FMA231 memory
+factors; row-pointer/countdown setup is a second cost. Existing FMA forms
+already support the instruction: value availability is the missing piece.
+
+The strongest relative gap, `s232`, copies a repeated FMA multiplicand
+before its tied update, and also copies an induction result at the backedge.
+llc uses one register for both multiplicand reads and the destination.
+`s279` has a branch-to-join register permutation plus FMA tie choices.
+These allocation questions stay separate from memory forwarding; no
+allocator policy is changed by the scan.
+
+Evidence: `~/llparse_bench_state_codex2_tsvc/reports/scan.{json,html}`,
+`scan-kernels.{json,csv}`, raw/padding/body `scan-ranking.txt`, shared class
+reports, and `analysis/leads/` paired assembly/hot rows. The completed
+archive will be `~/bench_reports_keep/codex2_tsvc/`. The first invocation
+named the parent directory, which the harness cannot discover directly;
+it ran no program. The authoritative scan explicitly expands all CMake
+variants, whose identity list is retained. This entry records the initial
+scan; fixes and focused validation follow separately.
+
 ## 2026-11-03: fold Nussinov's serialization back into a vector
 
 `codex_2_nussinov2`, baseline main `7fe337a9`, handwritten reduction

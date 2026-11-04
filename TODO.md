@@ -1882,6 +1882,39 @@ Beyond parsing: nearly everything the parser accepts is more than instruction
 selection compiles; `scripts/backend_inventory.py` ranks what is missing
 there. Calling conventions other than C are recorded but not honoured.
 
+## Leads 2026-11-03 TSVC
+
+Current-main AVX2 scan on `7b502d4b`, all upstream double/float CMake
+variants, common LLVM 23 native `-O3` IR and DynamoRIO. Every native
+reference/profile passes. Rank by extra body instructions, excluding
+alignment no-ops; raw/padding/body counts and relative ranking are in
+`doc/benchmark_log.md`, "TSVC AVX2 kernel scan", and the complete machine
+readable ledger in `~/bench_reports_keep/codex2_tsvc/` after completion
+(current working evidence: `~/llparse_bench_state_codex2_tsvc/reports/`).
+Pure padding differences do not become optimization leads. Paired loops
+and instruction rows are retained; the list is not a cycle prediction.
+
+| Body rank | Workload / kernel | Cause and next step |
+|---:|---|---|
+| 1, 6 | LinearDependence-dbl / LinearDependence-flt `s116` | Shifted-window reconstruction: later groups can reload unchanged adjacent bytes across a disjoint store; the first group carries a scalar through a loop argument. Memory/shuffle combine, first fix; both precisions. |
+| 2, 3 | IndirectAddressing-dbl / IndirectAddressing-flt `s4114` | A separate store-pointer IV adds an update each inner iteration; llc addresses the store with its existing index. Reduce the LSR formula choice, separate from memory forwarding. |
+| 4, 5 | Symbolics-dbl / Symbolics-flt `s172` | The rebased counter needs a LEA adding its initial index before each compare; llc compares the original induction directly. Seed/rebase formula costing. |
+| 7, 8 | Recurrences-dbl / Recurrences-flt `s322` | Later recurrence terms reload values already stored earlier in the unrolled body; llc keeps those values for FMA operands. State-aware store forwarding, related to s235. |
+| 9, 10 | StatementReordering-dbl / StatementReordering-flt `s211` | llpc compares after the induction update; llc counts to zero and branches on the update flags. Keep this separate from forwarding the recurrence. |
+| 11, 12 | LoopRestructuring-dbl / LoopRestructuring-flt `s235` | Stored recurrence results reload as later FMA addends; llc forwards them and folds the factor with FMA231. Equal addresses have different row bases; needs an address proof. Row IV/countdown costs remain separate. |
+| 13 | ControlFlow-dbl `s279` | Branch/return-to-join homes introduce a three-copy register permutation and extra tied-FMA copies. Allocation/edge choices; no policy change without its ledger. |
+| 14 | InductionVariable-flt `s128` | The float vector induction has qword-lane updates/extracts around strided stores. Isolate the update/extract order and redundant induction setup before changing legalization. |
+| 15, 16 | LoopRestructuring-dbl / LoopRestructuring-flt `s231` | Row-address IVs and the inner exit compare remain more expensive than llc. Reduce common-base row formulas and count-to-zero independently. |
+| 17, 18 | LoopRestructuring-dbl / LoopRestructuring-flt `s2233` | Row base/exit-counter setup differs, with separate carried bases; isolate address setup from vector arithmetic before a fix. |
+| 19, 20 | LoopRestructuring-dbl / LoopRestructuring-flt `s233` | Row recurrence/induction differences; investigate store forwarding with s235, retaining row-address costing as a separate cause. |
+
+Largest relative leaders outside that absolute shortlist: `s232` in both
+LoopRestructuring variants (repeated-multiplicand FMA ties and an induction
+copy), `s2710` float (control-flow/selection), and `s126` in both precisions
+(loop-carried scalar copies). Their exact ratios and body deltas are in the
+same log. This refreshes the older TSVC leads; historical magnitudes in
+those sections are not current ranking evidence.
+
 ## Leads 2026-11-02 llvm-test-suite round
 
 One AVX2 laptop scan of the 290 suitable LLVM SingleSource/MultiSource
