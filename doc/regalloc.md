@@ -1312,6 +1312,29 @@ shows. `regalloc/analyses.py` is target-neutral; `x86/regalloc_analyses.py`
 supplies the x86 pressure banks and copy classes. The tests are
 `test/x86/regalloc/analysis_*.mi`.
 
+## Printing the CFG analyses
+
+Three analyses that are not the allocator's own but that it and other
+passes depend on print the same way, from `mir/cfg_analyses.py`, which is
+target-neutral:
+
+| Name | Notes per block |
+|---|---|
+| `cfg.frequency` | `block` with its frequency, `in` with the frequency of each edge into it, `out` with the probability of each edge out of it, `recorded` or `estimated` (doc/branch_probability.md) |
+| `cfg.dominators` | `idom`, `-` for the entry; `children` in the dominator tree; `frontier`, the dominance frontier; `unreachable` for a block the entry does not reach |
+| `cfg.postdominators` | the same for the reversed CFG (`ipdom`); its root stands for every block without successors, `-` names it, and paths that never end are not counted (`no exit`) |
+
+The frequencies are those every frequency-driven pass computes
+(`mir_branch_probabilities()`, `compute_block_frequencies()`), which are
+floating point and print with six decimals, `inf` for a closed cycle.
+Probabilities print exactly, as reduced fractions of the integer weights
+they are normalized from (`successor_weights()`). Block lists follow the
+order of the function's blocks, edges that of a block's edges, so that
+another implementation need not reproduce the order in which a walk finds
+them. The tests are `test/mir/analysis_{frequency,dominators,postdominators}.mi`,
+hand-written generic MIR; the unit tests of `test/unit/test_dominance.py`
+and `test_block_frequency.py` keep the property checks over random graphs.
+
 ## Experiments
 
 A heuristic under evaluation goes in behind a name in `REGALLOC_EXPERIMENTS`

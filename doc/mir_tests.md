@@ -205,7 +205,9 @@ about deriving its results from the MIR it is given. `cfi_rows.mi` in
 emitter writes, read off the final MIR (doc/x86_unwind.md). The register
 allocator's analyses (`regalloc.liveness`, `.pressure`, `.loops`, `.flow`
 and `.state`) are dumps of this kind too, for comparing a second
-implementation of the allocator with this one (doc/regalloc.md).
+implementation of the allocator with this one (doc/regalloc.md), and so
+are `cfg.frequency`, `cfg.dominators` and `cfg.postdominators`: the cases
+of the frequency and dominance algorithms are `.mi` tests of them.
 
 ### Tradeoffs
 

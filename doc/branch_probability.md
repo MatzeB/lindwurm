@@ -242,6 +242,14 @@ at 1/32 per exiting branch a loop with twelve exits is still estimated at
 under three iterations, so weighing entries against iterations would still
 mislead on such loops; that needs measuring first.
 
+## Printing them
+
+`cg_test.py --print-analysis=cfg.frequency` prints each block's frequency,
+its in-edge frequencies and its out-edge probabilities as fractions, marked
+`recorded` or `estimated` (doc/regalloc.md, "Printing the CFG analyses");
+`test/mir/analysis_frequency.mi` shows the estimate on loops, dead ends,
+irreducible and closed cycles.
+
 ## Not implemented
 
 - LLVM's machine passes update probabilities for general tail duplication
