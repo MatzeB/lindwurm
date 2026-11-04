@@ -925,6 +925,22 @@ and accept `I_And`/`I_Or` of `i1` as well as their logical forms,
     combined, as do two comparisons of the same values, `x == null & y ==
     null` and `x != null | y != null`, which fold into one comparison
     (ShouldEmitAsBranches()).
+- **Freezes:** each new branch tests its part frozen, unless the part is
+  known to be defined (`g.known_defined()`: a constant, a freeze, a
+  `noundef` argument or call result). A branch on undef or poison is
+  undefined, and the combined condition can be defined where a part is
+  not: `and undef, false` is false, as is the logical
+  `select undef, false, false`, but a branch on the undef part alone is
+  undefined. combinespec's split-logical-condition family requires the
+  freezes for this reason. Machine code would not mind, since the branch
+  tests whatever bits the register holds, and no pass after the split folds
+  a branch on undef. But generic MIR keeps LLVM's semantics up to selection
+  ("Poison in generic MIR"), and the freezes cost nothing: selection drops
+  them and branches on a comparison's flags through a single-use freeze.
+  LLVM's FindMergedConditions() splits in SelectionDAG, below LLVM IR, and
+  freezes nothing. The select chain needs no freeze: with an undef or
+  poison part it chooses between arms the combined condition could choose
+  as well, or is poison where the source select was too.
 - A kept `select i1 a, b, false` is selected as `and` of the two booleans,
   `select i1 a, true, b` as `or`: they differ only in poison, which machine
   code does not have.
@@ -2088,6 +2104,9 @@ must freeze it, or know that it is defined:
   becomes an `or` that reads `b` always, so its value is frozen.
 - A select becoming a diamond freezes the condition (Select diamonds): a
   poison select result may go unused, but a branch on poison is undefined.
+- A branch on an and/or split into one branch per part freezes each part
+  (Branches and selects on an and/or): `and undef, false` is defined, but a
+  branch on its undef part is not.
 - An expansion that uses an operand twice, as `llvm.abs` does, freezes it
   so that both uses see the same value.
 

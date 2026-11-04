@@ -3508,6 +3508,7 @@ def _isel_condition(
     # A private freeze of a comparison needs no boolean materialization: the
     # machine comparison chooses concrete flags even for a poison input.
     # Do not bypass a shared freeze, whose other uses must see the same bits.
+    # The comparison may have other users: they need not see the frozen bits.
     if (
         g.matches(llvm_conv, generic_ops.I_Freeze)
         and len(g.data_uses(llvm_conv)) == 1
@@ -3515,7 +3516,6 @@ def _isel_condition(
             g.matches(g.input_value(llvm_conv, 0), generic_ops.I_ICmp)
             or g.matches(g.input_value(llvm_conv, 0), generic_ops.I_FCmp)
         )
-        and (len(g.data_uses(g.input_value(llvm_conv, 0))) == 1)
     ):
         llvm_conv = g.input_value(llvm_conv, 0)
     if g.matches(llvm_conv, generic_ops.I_BitTest):

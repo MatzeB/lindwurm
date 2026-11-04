@@ -1757,10 +1757,11 @@ functions stay branchless. `X86Policy.select_diamonds` defaults to true;
 `CGContext(select_diamonds=False)` disable the preparation for comparisons.
 No diamonds are inferred from scalar selects synthesized later by ISel.
 
-For a single-use freeze of a single-use comparison, branch selection uses
-the comparison's flags directly. The machine flags provide one concrete
-choice without materializing an integer boolean. A shared freeze is retained
-so all of its uses observe the same chosen value.
+For a single-use freeze of a comparison, branch selection uses the
+comparison's flags directly. The machine flags provide one concrete choice
+without materializing an integer boolean. A shared freeze is retained so all
+of its uses observe the same chosen value; other users of the comparison
+itself need not observe it, so they do not stop the bypass.
 
 `_isel_fp_select.py` matches `float` and `double` selects before the general
 flags/CMOV lowering. The condition must be a single-use `fcmp` with the same

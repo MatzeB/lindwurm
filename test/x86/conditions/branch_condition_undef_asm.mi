@@ -1,0 +1,92 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// branch_and_undef branches on `and` of a block argument that is undef on
+// one path and a comparison false there: the combined condition is false,
+// but a branch on the undef part alone would be undefined, so each new
+// branch tests its part frozen. Selection drops the freezes.
+// select_and_undef becomes a chain of selects without a freeze: an undef or
+// poison part only chooses between arms the combined condition could choose.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @branch_and_undef(i1, ptr)
+declare i32 @select_and_undef(i1, ptr, i32, i32)
+}
+g = import generic
+func @branch_and_undef {
+  ^entry(%0:state, %p:llvm<i1>, %q:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i1> = g.iconst [1]
+    %4:llvm<i1> = g.undef
+    %5:llvm<i32> = g.iconst [7]
+    g.br [probabilities=(0x40000000, 0x40000000)] %p
+    > ^a %0
+    > ^join %0, %4
+  ^a(%6:state):
+    g.br
+    > ^join %6, %3
+  ^join(%7:state, %c1:llvm<i1>):
+    %v:llvm<i32>, %8:state = g.load %q, %7
+    %c2:llvm<i1> = g.icmp [pred=$g.eq] %v, %5
+    %c:llvm<i1> = g.and %c1, %c2
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^t %8
+    > ^f %8
+  ^t(%9:state):
+    g.return
+    > ^exit %9, %2
+  ^f(%10:state):
+    g.return
+    > ^exit %10, %1
+  ^exit(%11:state, %12:llvm<i32>):
+}
+// ```output
+// branch_and_undef:
+// 	.cfi_startproc
+// 	movl	$1, %eax
+// 	testb	$1, %dil
+// 	movl	(%rsi), %esi
+// 	testb	$1, %al
+// 	je	.LBB0_4
+// 	cmpl	$7, %esi
+// 	jne	.LBB0_4
+// 	movl	$1, %eax
+// 	retq
+// .LBB0_4:
+// 	xorl	%eax, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @select_and_undef {
+  ^entry(%0:state, %p:llvm<i1>, %q:llvm<ptr>, %x:llvm<i32>, %y:llvm<i32>):
+    %1:llvm<i1> = g.iconst [1]
+    %2:llvm<i1> = g.undef
+    %3:llvm<i32> = g.iconst [7]
+    g.br [probabilities=(0x40000000, 0x40000000)] %p
+    > ^a %0
+    > ^join %0, %2
+  ^a(%4:state):
+    g.br
+    > ^join %4, %1
+  ^join(%5:state, %c1:llvm<i1>):
+    %v:llvm<i32>, %6:state = g.load %q, %5
+    %c2:llvm<i1> = g.icmp [pred=$g.eq] %v, %3
+    %c:llvm<i1> = g.and %c1, %c2
+    %r:llvm<i32> = g.select %c, %x, %y
+    g.return
+    > ^exit %6, %r
+  ^exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// select_and_undef:
+// 	.cfi_startproc
+// 	movl	$1, %eax
+// 	testb	$1, %dil
+// 	cmpl	$7, (%rsi)
+// 	cmovnel	%ecx, %edx
+// 	testb	$1, %al
+// 	movl	%ecx, %eax
+// 	cmovnel	%edx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```

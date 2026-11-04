@@ -31,18 +31,13 @@ from isel.generic_ops import (
     CompareProperties,
     MemoryAccessProperties,
 )
-from llvm_ir.attributes import Attribute
 from llvm_ir.constants import (
     ConstantAggregateZero,
-    ConstantByte,
-    ConstantDataSequential,
-    ConstantFP,
     ConstantInt,
     ConstantPointerNull,
     ConstantVector,
 )
 from llvm_ir.data_layout import DataLayout, LayoutError
-from llvm_ir.function import Function
 from llvm_ir.gep import decompose_gep
 from llvm_ir.instructions import (
     FLAG_DISJOINT,
@@ -450,59 +445,11 @@ def _rewrite_abs(ctx: GenericRewriteContext, operation: Operation) -> bool:
 R_ABS = RewriteRule(_rewrite_abs, callee_prefixes=("llvm.abs.",))
 
 
-def _noundef(attributes: tuple[Attribute, ...]) -> bool:
-    return any(
-        attribute.name == "noundef" and not attribute.is_string
-        for attribute in attributes
-    )
-
-
-def _known_defined(operand: Value) -> bool:
-    producer = operand.owner
-    name = producer.name
-    if name in (
-        ops.I_Freeze,
-        ops.I_Global,
-        ops.I_IConst,
-        ops.I_FConst,
-    ):
-        return True
-    if name is not ops.I_Constant and name not in ops.NONTERMINATING_CALLS:
-        return False
-    assert isinstance(producer, Operation)
-    source = producer.properties
-    if name is ops.I_Constant and isinstance(source, LLVMSourceProperties):
-        return isinstance(
-            source.value,
-            (
-                ConstantInt,
-                ConstantByte,
-                ConstantFP,
-                ConstantPointerNull,
-                ConstantAggregateZero,
-                ConstantDataSequential,
-            ),
-        )
-    if name in ops.NONTERMINATING_CALLS:
-        attributes = g.call_properties(producer).return_attributes or ()
-        if name is ops.I_Call:
-            target = g.payload(producer.operands[0].value)
-            if isinstance(target, Function):
-                attributes = (*attributes, *target.return_attributes)
-        else:
-            attributes = (
-                *attributes,
-                *(g.call_properties(producer).callee_return_attributes or ()),
-            )
-        return _noundef(attributes)
-    return False
-
-
 def _rewrite_freeze(ctx: GenericRewriteContext, operation: Operation) -> bool:
     if operation.name is not ops.I_Freeze:
         return False
     operand = operation.operands[0].value
-    if not g.noundef_argument(operand) and not _known_defined(operand):
+    if not g.known_defined(operand):
         return False
     ctx.replace(operation, operand)
     return True

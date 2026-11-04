@@ -95,18 +95,20 @@ func @loop {
 //     %vz:llvm<i32> = g.zext %v
 //     %c1:llvm<i1> = g.icmp [pred=$g.ne] %vz, %2
 //     %scevgep1:llvm<ptr> = g.ptr_add %lsr.iv, %3
-//     g.br %c1
+//     %7:llvm<i1> = g.freeze %c1
+//     g.br %7
 //     > ^loop.cond.split %6
 //     > ^e %6
-//   ^loop.cond.split(%7:state):
+//   ^loop.cond.split(%8:state):
 //     %c2:llvm<i1> = g.icmp [pred=$g.ne] %vz, %x
-//     g.br %c2
-//     > ^loop %7, %scevgep1
-//     > ^e %7
-//   ^e(%8:state):
+//     %9:llvm<i1> = g.freeze %c2
+//     g.br %9
+//     > ^loop %8, %scevgep1
+//     > ^e %8
+//   ^e(%10:state):
 //     g.return
-//     > ^exit %8, %scevgep1
-//   ^exit(%9:state, %10:llvm<ptr>):
+//     > ^exit %10, %scevgep1
+//   ^exit(%11:state, %12:llvm<ptr>):
 // }
 // ```
 func @chain {
@@ -189,16 +191,18 @@ func @phi_part {
 //     %i1:llvm<i32> = g.add %i, %4
 //     %lsr.add:llvm<i32> = g.add %i, %4
 //     %more:llvm<i1> = g.icmp [pred=$g.slt] %lsr.add, %n
-//     g.br %more
+//     %9:llvm<i1> = g.freeze %more
+//     g.br %9
 //     > ^bb1 %8, %i1, %hit
 //     > ^bb1.cond.split %8
-//   ^bb1.cond.split(%9:state):
-//     g.br %seen
-//     > ^bb1 %9, %i1, %hit
-//     > ^bb2 %9, %i1
-//   ^bb2(%10:state, %r:llvm<i32>):
+//   ^bb1.cond.split(%10:state):
+//     %11:llvm<i1> = g.freeze %seen
+//     g.br %11
+//     > ^bb1 %10, %i1, %hit
+//     > ^bb2 %10, %i1
+//   ^bb2(%12:state, %r:llvm<i32>):
 //     g.return
-//     > ^exit %10, %r
-//   ^exit(%11:state, %12:llvm<i32>):
+//     > ^exit %12, %r
+//   ^exit(%13:state, %14:llvm<i32>):
 // }
 // ```

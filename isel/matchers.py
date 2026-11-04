@@ -32,7 +32,15 @@ from isel.generic_ops import (
     SelectProperties,
 )
 from llvm_ir.constant_bytes import constant_global_address
-from llvm_ir.constants import Constant, ConstantInt
+from llvm_ir.constants import (
+    Constant,
+    ConstantAggregateZero,
+    ConstantByte,
+    ConstantDataSequential,
+    ConstantFP,
+    ConstantInt,
+    ConstantPointerNull,
+)
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue, GlobalVariable
@@ -240,6 +248,52 @@ def noundef_argument(value: object) -> bool:
         a.name == "noundef" and not a.is_string
         for a in declaration.arguments[index].attributes
     )
+
+
+def known_defined(value: Value) -> bool:
+    """Whether `value` is neither undef nor poison by how it is made: a
+    `freeze`, a global address, a scalar integer or floating-point constant,
+    a constant without undef or poison in it, a `noundef` argument
+    (`noundef_argument()`) or the result of a call whose return attributes
+    say `noundef`. Nothing is derived through operations."""
+    if noundef_argument(value):
+        return True
+    producer = value.owner
+    name = producer.name
+    if name in (ops.I_Freeze, ops.I_Global, ops.I_IConst, ops.I_FConst):
+        return True
+    if name is not ops.I_Constant and name not in ops.NONTERMINATING_CALLS:
+        return False
+    assert isinstance(producer, Operation)
+    source = producer.properties
+    if name is ops.I_Constant and isinstance(source, LLVMSourceProperties):
+        return isinstance(
+            source.value,
+            (
+                ConstantInt,
+                ConstantByte,
+                ConstantFP,
+                ConstantPointerNull,
+                ConstantAggregateZero,
+                ConstantDataSequential,
+            ),
+        )
+    if name in ops.NONTERMINATING_CALLS:
+        attributes = call_properties(producer).return_attributes or ()
+        if name is ops.I_Call:
+            target = payload(producer.operands[0].value)
+            if isinstance(target, Function):
+                attributes = (*attributes, *target.return_attributes)
+        else:
+            attributes = (
+                *attributes,
+                *(call_properties(producer).callee_return_attributes or ()),
+            )
+        return any(
+            attribute.name == "noundef" and not attribute.is_string
+            for attribute in attributes
+        )
+    return False
 
 
 def select_probabilities(operation: Operation) -> tuple[int, ...] | None:
