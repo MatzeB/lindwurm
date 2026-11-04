@@ -63,6 +63,7 @@ from .constant_selects import fold_constant_select, split_factor
 from .demanded_bits import demanded_low_bits, signed_low_bits
 from .generic_ops import LLVMSourceProperties, LLVMValueType
 from .invariant_phis import duplicate_over_invariant_phi
+from .load_window import rewrite_load_window
 from .relative_loads import rewrite_relative_load
 from .rewrite import RewriteContext, RewriteRule, Rewrites, apply_rewrites, rewrites_of
 from .simplify.floating import is_fp_two
@@ -1848,6 +1849,13 @@ R_INTEGER_SLICES = RewriteRule(
 )
 
 
+def _rewrite_load_window(ctx: GenericRewriteContext, operation: Operation) -> bool:
+    return rewrite_load_window(operation, ctx.layout)
+
+
+R_LOAD_WINDOW = RewriteRule(_rewrite_load_window, operations=(ops.I_InsertElement,))
+
+
 def _rewrite_double_fmul(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """LLVM visitFMUL: X * +2.0 is X + X, without fast-math assumptions."""
     if operation.name is not ops.I_FMul:
@@ -2236,6 +2244,7 @@ GENERIC_RULES: tuple[RewriteRule[GenericRewriteContext], ...] = (
     R_WIDEN_SIGNED_BYTE_COMPOSE,
     R_BSWAP,
     R_INTEGER_SLICES,
+    R_LOAD_WINDOW,
     R_DUPLICATE_OVER_INVARIANT_PHI,
 )
 

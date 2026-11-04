@@ -802,6 +802,21 @@ unit of a register frees it, whether that value holds the whole register,
 the XMM part of a YMM one or the YMM register around an XMM one
 (`_register_occupant()` in regalloc/regalloc.py).
 
+### Consecutive memory windows
+
+The generic `R_LOAD_WINDOW` rule runs after vector legalization. Where a
+loaded scalar and a shifted vector load form a contiguous packed window,
+it can replace the reconstruction by a load if intervening explicit state
+effects leave the scalar's bytes unchanged (doc/isel.md, "Consecutive
+windows from loaded lanes"). Selection can then use that window as the
+memory source of packed arithmetic. A scalar that no longer feeds the
+window may also become single-use and fold into its other arithmetic user.
+The first window of a loop can still need its register shuffle when its
+prefix is a loop-carried value: the rule makes no memory assumption about
+that argument. XMM/YMM availability comes from the original load's already
+legalized type. Repeated reads of covered bytes are a memory-versus-shuffle
+tradeoff; the transformation does not predict cycle counts.
+
 ### vzeroupper
 
 Legacy SSE code that runs while upper halves of YMM registers are dirty pays

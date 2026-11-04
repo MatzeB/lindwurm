@@ -1861,6 +1861,44 @@ does not introduce a new wide-integer/vector bridge that legalization
 would need to split. No unaligned-access profitability option is required
 for this register-only rewrite.
 
+### Consecutive windows from loaded lanes
+
+`isel/load_window.py` supplies `R_LOAD_WINDOW` to the same registry. It
+recognizes inserting a loaded scalar in lane zero of an exclusively used
+shuffle that shifts a vector load up by one lane. The vector load must
+start one element after the scalar's address. A load starting at the
+scalar then supplies the complete window without the shuffle/insert pair.
+The element types are byte-sized integers and ordinary float/double; the
+new load has the original vector load's already legalized type. Its range
+is covered by the original scalar and vector reads, with no new addresses
+accessed. Some bytes are reread: this trades register reconstruction for a
+memory operand, not fewer memory accesses in every case.
+
+The scalar's value must still be in memory at the vector read's input
+state. A bounded walk follows every required state-join input back to the
+scalar read's input, allowing ordinary reads and stores proven disjoint
+from that scalar's byte range. Unknown writes, calls, synchronization,
+volatile accesses and control-flow boundaries stop the proof. This follows
+explicit state edges rather than operation-list order. The prefix and
+vector reads must be in the replacement's block. A loop-carried scalar or
+an otherwise shared shuffle stays unchanged.
+
+`isel/memory_address.py` compares a common pointer base, same-width affine
+integer terms and a modular byte displacement. It opens pointer additions,
+integer addition/subtraction and constant multiplication/shifts within a
+budget, recognizing separate references to the same global. Other terms
+remain opaque SSA values, and narrow pointer-index arithmetic is not
+opened. Range separation accounts for modular wraparound; no object bounds
+or alias attributes are assumed.
+
+The new read uses the vector read's input state and the scalar address's
+alignment. Its output state joins the original vector read before all
+existing state users, so even an overlapping write between the window's
+construction and its later data use stays after both reads. Original
+loads and intermediate values keep their other users. This ordering also
+allows selection to fold the new read into a packed arithmetic instruction
+where its normal state/dependency checks permit it.
+
 ## Selection on demand
 
 Selection starts from the end, not the beginning. The roots are the

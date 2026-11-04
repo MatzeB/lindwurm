@@ -655,6 +655,13 @@ unsupported reduction shapes,
 variable shifts, division by differing constants, conversions of qword
 integer lanes, qword compares without SSE4.1/4.2 and vector GEPs.
 
+After type legalization, generic rewriting can replace a shifted vector
+load plus a loaded scalar prefix with a consecutive load of that same legal
+type, where explicit state/range proofs permit it. This changes neither
+the legalization policy nor the set of bytes available to the program;
+the memory-order proof is in doc/isel.md, "Consecutive windows from loaded
+lanes".
+
 Selection now builds adjacent byte lanes by word pairs and `pinsrw` on
 SSE2, as LLVM's `LowerBUILD_VECTOR` does. This also covers insert chains
 that legalization creates around an unrolled operation. Pairing ends at
