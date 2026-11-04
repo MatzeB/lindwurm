@@ -128,7 +128,7 @@ def our_decisions(path: Path) -> list[Decision]:
         if not isinstance(function, Function) or not function.basic_blocks:
             continue
         _name_unnamed(function)
-        lower_geps(function)
+        lower_geps(function, scalar_only=True)
 
         def record(
             header: BasicBlock, plan: LSRPlan | None, function: Function = function

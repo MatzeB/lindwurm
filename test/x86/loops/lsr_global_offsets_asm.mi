@@ -1,0 +1,307 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=body
+// Keep: LLVM-only strength reduction of addresses into one global.
+//
+// Arrays at constant offsets into @data share it as their base, with the
+// offsets as displacements, as LLVM's SCEV folds such constant
+// expressions. @gather's store uses the index of its loads instead of a
+// pointer of its own; @strided compares its counter without adding the
+// start back; @countdown counts up to zero and branches on the flags of
+// the update; @rows reads three rows off one column pointer.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@data = dso_local global [1081344 x i8] zeroinitializer, align 64
+declare void @gather(ptr, i32)
+declare void @strided(i32, i32)
+declare void @countdown()
+declare void @rows()
+}
+g = import generic
+func @gather {
+  ^entry(%0:state, %ip:llvm<ptr>, %k:llvm<i32>):
+    %1:llvm<i64> = g.iconst [1023]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [24584]
+    %4:llvm<i64> = g.iconst [8200]
+    %data:llvm<ptr> = g.global [@data]
+    %5:llvm<i64> = g.iconst [3]
+    %6:llvm<ptr> = g.constant [constant="ptr getelementptr (i8, ptr @data, i64 16384)"]
+    %7:llvm<i64> = g.iconst [8]
+    %8:llvm<i32> = g.iconst [1023]
+    %9:llvm<i64> = g.iconst [4]
+    %10:llvm<i64> = g.iconst [2]
+    %11:llvm<i64> = g.iconst [-1]
+    %12:llvm<i32> = g.iconst [-1]
+    %k1:llvm<i32> = g.add %k, %12
+    %start:llvm<i64> = g.sext %k1
+    %lsr.add:llvm<i64> = g.add %start, %11
+    g.br
+    > ^loop %0, %lsr.add
+  ^loop(%13:state, %lsr.iv:llvm<i64>):
+    %lsr.shl3:llvm<i64> = g.shl %lsr.iv, %10
+    %scevgep6:llvm<ptr> = g.ptr_add %ip, %lsr.shl3
+    %scevgep7:llvm<ptr> = g.ptr_add %scevgep6, %9
+    %index:llvm<i32>, %14:state = g.load [align=4] %scevgep7, %13
+    %reversed:llvm<i32> = g.sub [flags=("nsw")] %8, %index
+    %reversed.64:llvm<i64> = g.sext %reversed
+    %gep.prep.2:llvm<i64> = g.mul [flags=("nsw")] %reversed.64, %7
+    %c.index:llvm<ptr> = g.ptr_add %6, %gep.prep.2
+    %c:llvm<double>, %15:state = g.load [align=8] %c.index, %13
+    %lsr.shl2:llvm<i64> = g.shl %lsr.iv, %5
+    %scevgep4:llvm<ptr> = g.ptr_add %data, %lsr.shl2
+    %scevgep5:llvm<ptr> = g.ptr_add %scevgep4, %4
+    %b:llvm<double>, %16:state = g.load [align=8] %scevgep5, %13
+    %lsr.shl1:llvm<i64> = g.shl %lsr.iv, %5
+    %scevgep2:llvm<ptr> = g.ptr_add %data, %lsr.shl1
+    %scevgep3:llvm<ptr> = g.ptr_add %scevgep2, %3
+    %d:llvm<double>, %17:state = g.load [align=8] %scevgep3, %13
+    %product:llvm<double> = g.fmul %c, %d
+    %sum:llvm<double> = g.fadd %b, %product
+    %lsr.shl:llvm<i64> = g.shl %lsr.iv, %5
+    %scevgep:llvm<ptr> = g.ptr_add %data, %lsr.shl
+    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %7
+    %18:state = g.store [align=8] %sum, %scevgep1, %19
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %2
+    %more:llvm<i1> = g.icmp [pred=$g.slt] %lsr.iv.next, %1
+    %19:state = g.state_join %14:state, %15:state, %16:state, %17:state
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %18, %lsr.iv.next
+    > ^exit %18
+  ^exit(%20:state):
+    g.return
+    > ^abi_exit %20
+  ^abi_exit(%21:state):
+}
+// ```output
+// gather:
+// 	.cfi_startproc
+// 	decl	%esi
+// 	movslq	%esi, %rsi
+// 	decq	%rsi
+// 	leaq	data(%rip), %rax
+// 	.p2align	4
+// .LBB0_1:
+// 	movl	$1023, %ecx
+// 	subl	4(%rdi,%rsi,4), %ecx
+// 	movslq	%ecx, %rcx
+// 	movsd	16384(%rax,%rcx,8), %xmm0
+// 	mulsd	24584(%rax,%rsi,8), %xmm0
+// 	addsd	8200(%rax,%rsi,8), %xmm0
+// 	movsd	%xmm0, 8(%rax,%rsi,8)
+// 	incq	%rsi
+// 	cmpq	$1023, %rsi
+// 	jl	.LBB0_1
+// 	retq
+// 	.cfi_endproc
+// ```
+func @strided {
+  ^entry(%0:state, %n1:llvm<i32>, %n3:llvm<i32>):
+    %1:llvm<i64> = g.iconst [1024]
+    %2:llvm<i64> = g.iconst [8192]
+    %data:llvm<ptr> = g.global [@data]
+    %3:llvm<i64> = g.iconst [3]
+    %4:llvm<i32> = g.iconst [1024]
+    %5:llvm<i32> = g.iconst [-1]
+    %first:llvm<i32> = g.add %n1, %5
+    %below:llvm<i1> = g.icmp [pred=$g.slt] %first, %4
+    g.br [probabilities=(0x40000000, 0x40000000)] %below
+    > ^preheader %0
+    > ^exit %0
+  ^preheader(%6:state):
+    %start:llvm<i64> = g.sext %first
+    %step:llvm<i64> = g.sext %n3
+    g.br
+    > ^loop %6, %start
+  ^loop(%7:state, %i:llvm<i64>):
+    %lsr.shl2:llvm<i64> = g.shl %i, %3
+    %scevgep2:llvm<ptr> = g.ptr_add %data, %lsr.shl2
+    %scevgep3:llvm<ptr> = g.ptr_add %scevgep2, %2
+    %b:llvm<double>, %8:state = g.load [align=8] %scevgep3, %7
+    %lsr.shl1:llvm<i64> = g.shl %i, %3
+    %scevgep1:llvm<ptr> = g.ptr_add %data, %lsr.shl1
+    %a:llvm<double>, %9:state = g.load [align=8] %scevgep1, %7
+    %sum:llvm<double> = g.fadd %a, %b
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %data, %lsr.shl
+    %10:state = g.store [align=8] %sum, %scevgep, %11
+    %i.next:llvm<i64> = g.add %i, %step
+    %more:llvm<i1> = g.icmp [pred=$g.slt] %i.next, %1
+    %11:state = g.state_join %8:state, %9:state
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %10, %i.next
+    > ^loop.loopexit %10
+  ^loop.loopexit(%12:state):
+    g.br
+    > ^exit %12
+  ^exit(%13:state):
+    g.return
+    > ^abi_exit %13
+  ^abi_exit(%14:state):
+}
+// ```output
+// strided:
+// 	.cfi_startproc
+// 	decl	%edi
+// 	cmpl	$1024, %edi
+// 	jge	.LBB1_3
+// 	movslq	%esi, %rsi
+// 	movslq	%edi, %rdi
+// 	leaq	data(%rip), %rax
+// 	.p2align	4
+// .LBB1_2:
+// 	movsd	(%rax,%rdi,8), %xmm0
+// 	addsd	8192(%rax,%rdi,8), %xmm0
+// 	movsd	%xmm0, (%rax,%rdi,8)
+// 	addq	%rsi, %rdi
+// 	cmpq	$1024, %rdi
+// 	jl	.LBB1_2
+// .LBB1_3:
+// 	retq
+// 	.cfi_endproc
+// ```
+func @countdown {
+  ^entry(%0:state):
+    %1:llvm<i64> = g.iconst [-1022]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [-8208]
+    %5:llvm<i64> = g.iconst [-8200]
+    %6:llvm<i64> = g.iconst [-16400]
+    %7:llvm<i64> = g.iconst [8176]
+    %8:llvm<i64> = g.iconst [-16]
+    %9:llvm<i64> = g.iconst [-8216]
+    %10:llvm<i64> = g.iconst [3]
+    %11:llvm<i64> = g.iconst [24584]
+    %data:llvm<ptr> = g.global [@data]
+    %scevgep:llvm<ptr> = g.ptr_add %data, %11
+    g.br
+    > ^loop %0, %1
+  ^loop(%12:state, %lsr.iv:llvm<i64>):
+    %lsr.shl5:llvm<i64> = g.shl %lsr.iv, %10
+    %scevgep11:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl5
+    %scevgep12:llvm<ptr> = g.ptr_add %scevgep11, %9
+    %b0:llvm<double>, %13:state = g.load [align=8] %scevgep12, %12
+    %lsr.shl4:llvm<i64> = g.shl %lsr.iv, %10
+    %scevgep9:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl4
+    %scevgep10:llvm<ptr> = g.ptr_add %scevgep9, %8
+    %c:llvm<double>, %14:state = g.load [align=8] %scevgep10, %12
+    %lsr.shl3:llvm<i64> = g.shl %lsr.iv, %10
+    %scevgep7:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl3
+    %scevgep8:llvm<ptr> = g.ptr_add %scevgep7, %7
+    %d:llvm<double>, %15:state = g.load [align=8] %scevgep8, %12
+    %product:llvm<double> = g.fmul %c, %d
+    %a.value:llvm<double> = g.fadd %b0, %product
+    %lsr.shl2:llvm<i64> = g.shl %lsr.iv, %10
+    %scevgep5:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl2
+    %scevgep6:llvm<ptr> = g.ptr_add %scevgep5, %6
+    %16:state = g.store [align=8] %a.value, %scevgep6, %19
+    %lsr.shl1:llvm<i64> = g.shl %lsr.iv, %10
+    %scevgep3:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl1
+    %scevgep4:llvm<ptr> = g.ptr_add %scevgep3, %5
+    %b2:llvm<double>, %17:state = g.load [align=8] %scevgep4, %16
+    %b.value:llvm<double> = g.fsub %b2, %c
+    %lsr.shl:llvm<i64> = g.shl %lsr.iv, %10
+    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl
+    %scevgep2:llvm<ptr> = g.ptr_add %scevgep1, %4
+    %18:state = g.store [align=8] %b.value, %scevgep2, %17
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %3
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %2
+    %19:state = g.state_join %13:state, %14:state, %15:state
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %18
+    > ^loop %18, %lsr.iv.next
+  ^exit(%20:state):
+    g.return
+    > ^abi_exit %20
+  ^abi_exit(%21:state):
+}
+// ```output
+// countdown:
+// 	.cfi_startproc
+// 	movq	$-1022, %rax
+// 	leaq	data(%rip), %rcx
+// 	.p2align	4
+// .LBB2_1:
+// 	movsd	24568(%rcx,%rax,8), %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	mulsd	32760(%rcx,%rax,8), %xmm1
+// 	addsd	16368(%rcx,%rax,8), %xmm1
+// 	movsd	%xmm1, 8184(%rcx,%rax,8)
+// 	movsd	16384(%rcx,%rax,8), %xmm1
+// 	subsd	%xmm0, %xmm1
+// 	movsd	%xmm1, 16376(%rcx,%rax,8)
+// 	incq	%rax
+// 	jne	.LBB2_1
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rows {
+  ^entry(%0:state):
+    %1:llvm<i64> = g.iconst [-522240]
+    %2:llvm<i64> = g.iconst [8]
+    %3:llvm<i64> = g.iconst [256]
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<i64> = g.iconst [0]
+    %6:llvm<i64> = g.iconst [2048]
+    %7:llvm<i64> = g.iconst [-2048]
+    %8:llvm<i64> = g.iconst [522240]
+    %9:llvm<i64> = g.iconst [-4096]
+    %10:llvm<i64> = g.iconst [559104]
+    %data:llvm<ptr> = g.global [@data]
+    %scevgep:llvm<ptr> = g.ptr_add %data, %10
+    g.br
+    > ^column %0, %scevgep, %5
+  ^column(%11:state, %lsr.iv1:llvm<ptr>, %i:llvm<i64>):
+    g.br
+    > ^row %11, %1
+  ^row(%12:state, %lsr.iv:llvm<i64>):
+    %scevgep6:llvm<ptr> = g.ptr_add %lsr.iv1, %lsr.iv
+    %scevgep7:llvm<ptr> = g.ptr_add %scevgep6, %9
+    %x:llvm<double>, %13:state = g.load [align=8] %scevgep7, %12
+    %scevgep4:llvm<ptr> = g.ptr_add %lsr.iv1, %lsr.iv
+    %scevgep5:llvm<ptr> = g.ptr_add %scevgep4, %8
+    %y:llvm<double>, %14:state = g.load [align=8] %scevgep5, %12
+    %sum:llvm<double> = g.fadd %x, %y
+    %scevgep2:llvm<ptr> = g.ptr_add %lsr.iv1, %lsr.iv
+    %scevgep3:llvm<ptr> = g.ptr_add %scevgep2, %7
+    %15:state = g.store [align=8] %sum, %scevgep3, %16
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %6
+    %rows.done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %5
+    %16:state = g.state_join %13:state, %14:state
+    g.br [probabilities=(0x04000000, 0x7c000000)] %rows.done
+    > ^column.end %15
+    > ^row %15, %lsr.iv.next
+  ^column.end(%17:state):
+    %i.next:llvm<i64> = g.add [flags=("nuw", "nsw")] %i, %4
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %i.next, %3
+    %scevgep1:llvm<ptr> = g.ptr_add %lsr.iv1, %2
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %17
+    > ^column %17, %scevgep1, %i.next
+  ^exit(%18:state):
+    g.return
+    > ^abi_exit %18
+  ^abi_exit(%19:state):
+}
+// ```output
+// rows:
+// 	.cfi_startproc
+// 	leaq	data+559104(%rip), %rax
+// 	xorl	%ecx, %ecx
+// 	.p2align	4
+// .LBB3_1:
+// 	movq	$-522240, %rdx
+// 	.p2align	4
+// .LBB3_2:
+// 	movsd	-4096(%rax,%rdx), %xmm0
+// 	addsd	522240(%rax,%rdx), %xmm0
+// 	movsd	%xmm0, -2048(%rax,%rdx)
+// 	addq	$2048, %rdx
+// 	jne	.LBB3_2
+// 	incq	%rcx
+// 	addq	$8, %rax
+// 	cmpq	$256, %rcx
+// 	jne	.LBB3_1
+// 	retq
+// 	.cfi_endproc
+// ```

@@ -187,6 +187,14 @@ It mirrors the parts of SCEV that LSR relies on:
 - `udiv`/`lshr` by a constant and `and` with a run of ones, of invariants,
   as SCEV builds them (`Quotient` terms);
 - a pointer's `base`, kept apart as SCEV's pointer base;
+- a constant byte offset from a global, which GEP lowering leaves as a
+  constant expression: the global as the base plus the offset, as SCEV
+  folds a constant `getelementptr`. Programs that keep their arrays in one
+  global, as TSVC's `global_data`, address each array through such a
+  constant. Taken as a term of its own, every array would have its own base:
+  the uses of a loop could not share a formula, and the solver gave
+  addresses registers or recurrences of their own, rebased its counters and
+  did not count to zero where LLVM does;
 - instructions outside the loop, described by their operands;
 - recurrences of enclosing loops as `Rec` terms, in SCEV's canonical shape:
   a sum with such a recurrence is that recurrence with whatever does not vary

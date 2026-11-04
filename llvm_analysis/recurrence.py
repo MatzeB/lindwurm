@@ -35,7 +35,10 @@ exact for every input without reasoning about overflow. The analysis opens:
   from counters whose updates carry the same flag: a wrapped value is then
   poison, and anything may replace poison. A counter the exit test keeps
   below the sign bit sign-extends as it zero-extends. The extension of an
-  invariant is an `Extended` term.
+  invariant is an `Extended` term;
+- a constant byte offset from a pointer constant, the `PtrAddConstantExpr`
+  of GEP lowering: the pointer plus the offset, as SCEV folds a constant
+  `getelementptr`.
 
 Instructions outside the loop are described by their operands as well, as
 SCEV folds them: before the loop that makes invariant expressions of the
@@ -65,7 +68,7 @@ from dataclasses import dataclass
 
 from llvm_analysis.loops import LoopBlocks
 from llvm_ir.basic_block import BasicBlock, Instruction
-from llvm_ir.constants import ConstantInt, ConstantPointerNull
+from llvm_ir.constants import ConstantInt, ConstantPointerNull, PtrAddConstantExpr
 from llvm_ir.instructions import (
     FLAG_DISJOINT,
     FLAG_NSW,
@@ -1392,6 +1395,18 @@ class Recurrences:
             return self._constant(value.type, bits, value.value)
         if isinstance(value, ConstantPointerNull):
             return self._constant(value.type, bits, 0)
+        if isinstance(value, PtrAddConstantExpr):
+            # As SCEV, a constant byte offset from a global is the global
+            # plus the offset, so that addresses into one global share it.
+            base = self._describe(value.operands[0], None)
+            offset = value.operands[1]
+            if base is not None and isinstance(offset, ConstantInt):
+                combined = self.combine(
+                    value.type, base, self._constant(offset.type, bits, offset.value)
+                )
+                if combined is not None:
+                    return combined
+            return self._term_expression(value, None)
         if self.is_invariant_value(value):
             if isinstance(value, Phi):
                 outer = self._enclosing_recurrence(value, None)
