@@ -45,6 +45,43 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-04: Misc/pi's round trip through an integer stays in XMM
+
+Branch `claude_3_pi`, baseline `a86a2faf`; `86a06fc2` selects a scalar
+`sitofp(fptosi x)` as two packed conversions, `357eaf05` also across
+blocks. LLVM 23.1.0 IR, llc `-O3`.
+
+**The gap.** In the vultr-1 default round (EPYC Genoa, `-march=native`,
+main `74dd9119`, `--offsets 4`) Misc/pi took 1,220,719,147 cycles with
+llpc and 995,288,603 with llc (+22.7%), with nearly the same instructions:
+744.5M against 736.5M. The spread over the four offsets was 0.1%, so code
+position is not the cause. The loop is unrolled five times and bound by the
+latency of the float recurrence `yran = prod - ymod*(float)(long)(prod/ymod)`:
+30.5 cycles per source iteration for llpc, 24.9 for llc. llc keeps the
+truncation in the XMM register (`vcvttps2qq`/`vcvtqq2ps`, AVX-512DQ),
+llpc went through a GPR (`vcvttss2si`/`vcvtsi2ss`).
+
+**llvm-mca, `-mcpu=znver4`**, cycles per five iterations: llpc 136 before,
+124 after, llc 121. Replacing only the five GPR round trips in llpc's loop
+by hand gives the same 124. Removing the back-edge `vmovaps` changes
+nothing: Zen 4 eliminates the move. What is left is pressure on FP1 from
+the grouped divisions (TODO.md, "Scheduling against a loop-carried
+register"). The hardware gap was larger than mca's model of it, which
+underrates the GPR crossing.
+
+**Laptop** (i5-1340P, `-march=native`, no AVX-512, fresh state, `--offsets
+4`): llpc 1,389,706,957 cycles and 800,392,000 instructions, llc
+1,412,052,626 and 760,392,012. bench.py flagged both as run while the
+pinned core's other thread was busy. Without AVX-512DQ there is no packed
+i64 conversion, so llc's loop crosses to a GPR as well and there is no
+cycle gap here. After the change pi's native assembly is byte-identical,
+so these numbers stand for both.
+
+**Assembly guard**, the 126 default-set entries compiled by both checkouts
+(`--no-run`): `-march=native`, all identical; `-march=znver4`, only Misc/pi
+changes. No Genoa cycles after the change yet: vultr-1 was running
+codex11's default round.
+
 ## 2026-11-04: preserve SOR's tested induction update before allocation
 
 Branch `codex_2_backedge_copies`, baseline `5867a669`; implementation
