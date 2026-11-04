@@ -56,6 +56,7 @@ from .address_arguments import factor_address_arguments
 from .byte_combine import combine_byte_accesses, rewrite_bswap, rewrite_integer_slices
 from .constant_selects import fold_constant_select, split_factor
 from .generic_analysis.demanded_bits import demanded_low_bits, signed_low_bits
+from .generic_analysis.loop_values import is_tested_carried_add
 from .generic_ops import LLVMSourceProperties, LLVMValueType
 from .invariant_phis import duplicate_over_invariant_phi
 from .load_window import rewrite_load_window
@@ -743,7 +744,7 @@ def _combine_constant_adds(ctx: GenericRewriteContext, operation: Operation) -> 
     """`(x + c1) + c2` is `x + (c1 + c2)`, as InstCombine reassociates
     constants: the inner sum then has one reader fewer, often none, and the
     lanes of an unrolled vector index `(i + 3) + 4` stay one add from `i`.
-    The flags go."""
+    The flags go. A shared scalar carried update retains its identity."""
     outer = _constant_add(operation.results[0]) if operation.results else None
     if outer is None:
         return False
@@ -757,6 +758,11 @@ def _combine_constant_adds(ctx: GenericRewriteContext, operation: Operation) -> 
     if _splat_int(value) is not None:
         return False
     total = signed_low_bits(constant + outer[1], lane.bits)
+    # Keep a materialized next-iteration value: rebuilding an exit's next+c
+    # from old+(step+c) keeps old live alongside the update and costs a
+    # copy on each backedge. Complete cancellation still removes the add.
+    if total and is_tested_carried_add(outer[0]):
+        return False
     result = (
         value
         if total == 0

@@ -1,0 +1,358 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @post_increment_exit(ptr, i64)
+declare i32 @post_increment_exit32(ptr, i32)
+declare i64 @descending_exit(ptr, i64, i64)
+declare i8 @wrapping_exit(ptr, i8, i8)
+declare i64 @old_value_exit(ptr, i64)
+declare i64 @ordinary_nested(ptr, i64)
+declare i64 @different_carried_argument(ptr, i64)
+declare i64 @cancelled_exit(ptr, i64)
+declare i64 @untested_exit(ptr, i1)
+}
+g = import generic
+x = import x86
+func @post_increment_exit {
+  ^entry(%0:state, %data:i64<ptr>[x.rdi], %limit:i64[x.rsi]):
+    %1:i64 = g.iconst [0]
+    %2:i64 = g.iconst [1]
+    %3:i64 = g.iconst [4]
+    %4:i64 = g.iconst [3]
+    g.br
+    > ^loop %0, %1
+  ^loop(%5:state, %i:i64):
+    %lsr.shl:i64 = g.shl %i, %4
+    %scevgep:i64<ptr> = g.ptr_add %data, %lsr.shl
+    %6:state = g.store [align=8, volatile=true] %i, %scevgep, %5
+    %next:i64 = g.add %i, %3
+    %exit_value:i64 = g.add %next, %2
+    %done:i32<i1> = g.icmp [pred=$g.eq] %limit, %next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %6
+    > ^loop %6, %next
+  ^exit(%7:state):
+    g.return
+    > ^abi_exit %7, %exit_value
+  ^abi_exit(%8:state, %9:i64[x.rax]):
+}
+// ```output
+// func @post_increment_exit {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     x.JMP_1
+//     > ^loop %0, %10
+//   ^exit.0(%11:state):
+//     x.RET64
+//     > ^exit %11, %14, %3, %4, %5, %6, %7, %8, %9
+//   ^loop(%12:state, %13:x.gr64):
+//     %14:x.gr64 = x.LEA64r [1(#0)] %16:x.gr64
+//     %15:x.eflags = x.CMP64rr %2:x.gr64, %16:x.gr64
+//     %16:x.gr64 = x.LEA64r [4(#0)] %13:x.gr64
+//     %17:state = x.MOV64mr [(#2,#3,8)] %12:state, %13:x.gr64, %1:x.gr64, %13:x.gr64
+//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %15:x.eflags
+//     > ^exit.0 %17
+//     > ^loop %17, %16
+//   ^exit(%18:state, %19:x.rax, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
+// }
+// ```
+func @post_increment_exit32 {
+  ^entry(%0:state, %out:i64<ptr>[x.rdi], %limit:i32[x.rsi]):
+    %1:i32 = g.iconst [0]
+    %2:i32 = g.iconst [1]
+    %3:i32 = g.iconst [4]
+    g.br
+    > ^loop %0, %1
+  ^loop(%4:state, %i:i32):
+    %5:state = g.store [align=4, volatile=true] %i, %out, %4
+    %next:i32 = g.add %i, %3
+    %exit_value:i32 = g.add %next, %2
+    %done:i32<i1> = g.icmp [pred=$g.eq] %limit, %next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %5
+    > ^loop %5, %next
+  ^exit(%6:state):
+    g.return
+    > ^abi_exit %6, %exit_value
+  ^abi_exit(%7:state, %8:i32[x.rax]):
+}
+// ```output
+// func @post_increment_exit32 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     x.JMP_1
+//     > ^loop %0, %10
+//   ^exit.0(%11:state):
+//     x.RET64
+//     > ^exit %11, %14, %3, %4, %5, %6, %7, %8, %9
+//   ^loop(%12:state, %13:x.gr64):
+//     %14:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %16:x.gr64
+//     %15:x.eflags = x.CMP32rr %2:x.gr64<sub_32bit>, %16:x.gr64<sub_32bit>
+//     %16:x.gr64<sub_32bit> = x.LEA64_32r [4(#0)] %13:x.gr64
+//     %17:state = x.MOV32mr [(#2)] %12:state, %13:x.gr64<sub_32bit>, %1:x.gr64
+//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %15:x.eflags
+//     > ^exit.0 %17
+//     > ^loop %17, %16
+//   ^exit(%18:state, %19:x.rax, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
+// }
+// ```
+func @descending_exit {
+  ^entry(%0:state, %out:i64<ptr>[x.rdi], %start:i64[x.rsi], %limit:i64[x.rdx]):
+    %1:i64 = g.iconst [-3]
+    %2:i64 = g.iconst [-4]
+    g.br
+    > ^loop %0, %start
+  ^loop(%3:state, %i:i64):
+    %4:state = g.store [align=8, volatile=true] %i, %out, %3
+    %next:i64 = g.add %i, %2
+    %exit_value:i64 = g.add %next, %1
+    %done:i32<i1> = g.icmp [pred=$g.eq] %limit, %next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %4
+    > ^loop %4, %next
+  ^exit(%5:state):
+    g.return
+    > ^abi_exit %5, %exit_value
+  ^abi_exit(%6:state, %7:i64[x.rax]):
+}
+// ```output
+// func @descending_exit {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     x.JMP_1
+//     > ^loop %0, %2
+//   ^exit.0(%11:state):
+//     x.RET64
+//     > ^exit %11, %14, %4, %5, %6, %7, %8, %9, %10
+//   ^loop(%12:state, %13:x.gr64):
+//     %14:x.gr64 = x.LEA64r [-3(#0)] %16:x.gr64
+//     %15:x.eflags = x.CMP64rr %3:x.gr64, %16:x.gr64
+//     %16:x.gr64 = x.LEA64r [-4(#0)] %13:x.gr64
+//     %17:state = x.MOV64mr [(#2)] %12:state, %13:x.gr64, %1:x.gr64
+//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %15:x.eflags
+//     > ^exit.0 %17
+//     > ^loop %17, %16
+//   ^exit(%18:state, %19:x.rax, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
+// }
+// ```
+func @wrapping_exit {
+  ^entry(%0:state, %out:i64<ptr>[x.rdi], %start:i32<i8>[x.rsi], %limit:i32<i8>[x.rdx]):
+    %1:i32<i8> = g.iconst [1]
+    %2:i32<i8> = g.iconst [4]
+    g.br
+    > ^loop %0, %start
+  ^loop(%3:state, %i:i32<i8>):
+    %4:state = g.store [align=1, volatile=true] %i, %out, %3
+    %next:i32<i8> = g.add [bits=32] %i, %2
+    %exit_value:i32<i8> = g.add [bits=32] %next, %1
+    %done:i32<i1> = g.icmp [pred=$g.eq] %limit, %next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %4
+    > ^loop %4, %next
+  ^exit(%5:state):
+    g.return
+    > ^abi_exit %5, %exit_value
+  ^abi_exit(%6:state, %7:i32<i8>[x.rax]):
+}
+// ```output
+// func @wrapping_exit {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     x.JMP_1
+//     > ^loop %0, %2
+//   ^exit.0(%11:state):
+//     x.RET64
+//     > ^exit %11, %14, %4, %5, %6, %7, %8, %9, %10
+//   ^loop(%12:state, %13:x.gr64):
+//     %14:x.gr64<sub_32bit>, %15:x.eflags = x.ADD32ri [1] %17:x.gr64<sub_32bit>
+//     %16:x.eflags = x.CMP8rr %3:x.gr64<sub_8bit>, %17:x.gr64<sub_8bit>
+//     %17:x.gr64<sub_32bit>, %18:x.eflags = x.ADD32ri [4] %13:x.gr64<sub_32bit>
+//     %19:state = x.MOV8mr [(#2)] %12:state, %13:x.gr64<sub_8bit>, %1:x.gr64
+//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %16:x.eflags
+//     > ^exit.0 %19
+//     > ^loop %19, %17
+//   ^exit(%20:state, %21:x.rax, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
+// }
+// ```
+func @old_value_exit {
+  ^entry(%0:state, %out:i64<ptr>[x.rdi], %limit:i64[x.rsi]):
+    %1:i64 = g.iconst [0]
+    %2:i64 = g.iconst [-4]
+    %3:i64 = g.iconst [4]
+    g.br
+    > ^loop %0, %1
+  ^loop(%4:state, %i:i64):
+    %5:state = g.store [align=8, volatile=true] %i, %out, %4
+    %next:i64 = g.add %i, %3
+    %done:i32<i1> = g.icmp [pred=$g.eq] %limit, %next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %5
+    > ^loop %5, %next
+  ^exit(%6:state):
+    g.return
+    > ^abi_exit %6, %i
+  ^abi_exit(%7:state, %8:i64[x.rax]):
+}
+// ```output
+// func @old_value_exit {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     x.JMP_1
+//     > ^loop %0, %10
+//   ^exit.0(%11:state):
+//     x.RET64
+//     > ^exit %11, %13, %3, %4, %5, %6, %7, %8, %9
+//   ^loop(%12:state, %13:x.gr64):
+//     %14:x.eflags = x.CMP64rr %2:x.gr64, %15:x.gr64
+//     %15:x.gr64 = x.LEA64r [4(#0)] %13:x.gr64
+//     %16:state = x.MOV64mr [(#2)] %12:state, %13:x.gr64, %1:x.gr64
+//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %14:x.eflags
+//     > ^exit.0 %16
+//     > ^loop %16, %15
+//   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
+// }
+// ```
+func @ordinary_nested {
+  ^entry(%0:state, %out:i64<ptr>[x.rdi], %value:i64[x.rsi]):
+    %1:i64 = g.iconst [1]
+    %2:i64 = g.iconst [4]
+    %inner:i64 = g.add %value, %2
+    %3:state = g.store [align=8] %inner, %out, %0
+    %4:i64 = g.iconst [5]
+    %outer:i64 = g.add %value, %4
+    g.return
+    > ^exit %3, %outer
+  ^exit(%5:state, %6:i64[x.rax]):
+}
+// ```output
+// func @ordinary_nested {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.gr64 = x.LEA64r [5(#0)] %2:x.gr64
+//     %11:state = x.MOV64mr [(#2)] %0:state, %12:x.gr64, %1:x.gr64
+//     %12:x.gr64 = x.LEA64r [4(#0)] %2:x.gr64
+//     x.RET64
+//     > ^exit %11, %10, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+func @different_carried_argument {
+  ^entry(%0:state, %out:i64<ptr>[x.rdi], %limit:i64[x.rsi]):
+    %1:i64 = g.iconst [7]
+    %2:i64 = g.iconst [-3]
+    %3:i64 = g.iconst [8]
+    %4:i64 = g.iconst [0]
+    g.br
+    > ^loop %0, %2, %4
+  ^loop(%5:state, %lsr.iv:i64, %j:i64):
+    %6:state = g.store [align=8, volatile=true] %j, %out, %5
+    %lsr.iv.next:i64 = g.add %lsr.iv, %3
+    %lsr.add1:i64 = g.sub %lsr.iv.next, %limit
+    %done:i32<i1> = g.icmp [pred=$g.eq] %lsr.add1, %2
+    %lsr.add:i64 = g.add %lsr.iv, %1
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %6
+    > ^loop %6, %lsr.iv.next, %lsr.add
+  ^exit(%7:state):
+    g.return
+    > ^abi_exit %7, %lsr.iv.next
+  ^abi_exit(%8:state, %9:i64[x.rax]):
+}
+// ```output
+// func @different_carried_argument {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.gr64 = x.MOV64ri32 [-3]
+//     %11:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     x.JMP_1
+//     > ^loop %0, %10, %11
+//   ^exit.0(%12:state):
+//     x.RET64
+//     > ^exit %12, %16, %3, %4, %5, %6, %7, %8, %9
+//   ^loop(%13:state, %14:x.gr64, %15:x.gr64):
+//     %16:x.gr64 = x.LEA64r [8(#0)] %14:x.gr64
+//     %17:x.eflags = x.CMP64ri32 [-3] %18:x.gr64
+//     %18:x.gr64, %19:x.eflags = x.SUB64rr %16:x.gr64, %2:x.gr64
+//     %20:x.gr64 = x.LEA64r [7(#0)] %14:x.gr64
+//     %21:state = x.MOV64mr [(#2)] %13:state, %15:x.gr64, %1:x.gr64
+//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %17:x.eflags
+//     > ^exit.0 %21
+//     > ^loop %21, %16, %20
+//   ^exit(%22:state, %23:x.rax, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
+// }
+// ```
+func @cancelled_exit {
+  ^entry(%0:state, %out:i64<ptr>[x.rdi], %limit:i64[x.rsi]):
+    %1:i64 = g.iconst [0]
+    %2:i64 = g.iconst [-4]
+    %3:i64 = g.iconst [4]
+    g.br
+    > ^loop %0, %1
+  ^loop(%4:state, %i:i64):
+    %5:state = g.store [align=8, volatile=true] %i, %out, %4
+    %next:i64 = g.add %i, %3
+    %done:i32<i1> = g.icmp [pred=$g.eq] %limit, %next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %5
+    > ^loop %5, %next
+  ^exit(%6:state):
+    g.return
+    > ^abi_exit %6, %i
+  ^abi_exit(%7:state, %8:i64[x.rax]):
+}
+// ```output
+// func @cancelled_exit {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     x.JMP_1
+//     > ^loop %0, %10
+//   ^exit.0(%11:state):
+//     x.RET64
+//     > ^exit %11, %13, %3, %4, %5, %6, %7, %8, %9
+//   ^loop(%12:state, %13:x.gr64):
+//     %14:x.eflags = x.CMP64rr %2:x.gr64, %15:x.gr64
+//     %15:x.gr64 = x.LEA64r [4(#0)] %13:x.gr64
+//     %16:state = x.MOV64mr [(#2)] %12:state, %13:x.gr64, %1:x.gr64
+//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %14:x.eflags
+//     > ^exit.0 %16
+//     > ^loop %16, %15
+//   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
+// }
+// ```
+func @untested_exit {
+  ^entry(%0:state, %out:i64<ptr>[x.rdi], %again:i32<i1>[x.rsi]):
+    %1:i64 = g.iconst [0]
+    %2:i64 = g.iconst [1]
+    %3:i64 = g.iconst [4]
+    g.br
+    > ^loop %0, %1
+  ^loop(%4:state, %i:i64):
+    %5:state = g.store [align=8, volatile=true] %i, %out, %4
+    %next:i64 = g.add %i, %3
+    %6:i64 = g.iconst [5]
+    %exit_value:i64 = g.add %i, %6
+    g.br [probabilities=(0x7c000000, 0x04000000)] %again
+    > ^loop %5, %next
+    > ^exit %5
+  ^exit(%7:state):
+    g.return
+    > ^abi_exit %7, %exit_value
+  ^abi_exit(%8:state, %9:i64[x.rax]):
+}
+// ```output
+// func @untested_exit {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     x.JMP_1
+//     > ^loop %0, %10
+//   ^exit.0(%11:state):
+//     x.RET64
+//     > ^exit %11, %14, %3, %4, %5, %6, %7, %8, %9
+//   ^loop(%12:state, %13:x.gr64):
+//     %14:x.gr64 = x.LEA64r [5(#0)] %13:x.gr64
+//     %15:x.eflags = x.TEST8ri [1] %2:x.gr64<sub_8bit>
+//     %16:x.gr64 = x.LEA64r [4(#0)] %13:x.gr64
+//     %17:state = x.MOV64mr [(#2)] %12:state, %13:x.gr64, %1:x.gr64
+//     x.JCC_1 [$x.not_equal, probabilities=(0x7c000000, 0x04000000)] %15:x.eflags
+//     > ^loop %17, %16
+//     > ^exit.0 %17
+//   ^exit(%18:state, %19:x.rax, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
+// }
+// ```

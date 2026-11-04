@@ -759,7 +759,7 @@ compiler snapshots before and after:
 | SciMark2 SOR | The unrolled induction's old value survives on the exit; pointer setup and FP carries also compete for registers. |
 | TSVC Searching `s332`, both precisions | Post-increment exit tests and joined branch conditions can keep the old counter live or change taken paths. |
 | SQLite `patternCompare`, netbench URL and existing copy-coalescing fixtures | Join homes and early preferences can move a copy onto the busier arm or prevent an empty edge from disappearing. |
-| Misc flops kernels with invariant spills | Reusing an invariant's register can turn an entry store into a store or restore on each iteration. |
+| `Misc/flops-5`, `flops-6`, `flops-8` | Reusing an invariant's register can turn an entry store into a store or restore on each iteration. |
 | Adobe functionobjects quicksort exit | An exit read of the old induction value must survive destructive updates. |
 | Nussinov | Carried max defaults and join hints must preserve the common path's accumulator. |
 | evalloop | Indirect-dispatch duplication and edge reconciliation can expose new copies or jumps. |

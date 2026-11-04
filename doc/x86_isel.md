@@ -558,6 +558,14 @@ participate in address matching.
   sum's base and index live up to them, so only the allocation changes.
   `cg_test.py` and `llpc` accept `--no-x86-isel-am-protect` to disable the
   prepass for experiments; `--x86-isel-am-protect` enables it explicitly.
+  A scalar constant update also stays intact when it feeds the block
+  argument it increments, a same-block branch comparison tests it, and
+  another constant add reads its result. Generic
+  rewriting preserves this `next + c` form; address selection must not
+  flatten it back into `old + (step + c)` and extend the old value across
+  the update. Selecting the update's own LEA still opens its root. The
+  check shares `is_tested_carried_add()` with generic rewriting and does not
+  alter any memory dependencies or register-allocation policy.
   Unprotected pointer-plus-constant calculations can become displacements.
   Pointers used only as load/store addresses also remain foldable:
   `(%rbx,%r8,4)` in both accesses needs no separate pointer value, and a LEA

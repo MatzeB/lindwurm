@@ -13,9 +13,9 @@
 // when the loop exits on its first iteration.
 //
 //
-// Starting at INT_MAX and adding 1 wraps to INT_MIN in ECX. The exit keeps ECX
-// as the matched value and derives the inclusive trip count from the prior EAX;
-// for n=INT_MIN+2 this is three iterations, not two.
+// Starting at INT_MAX and adding 1 wraps to INT_MIN in EAX. The exit keeps the
+// tested counter and derives the inclusive trip count from it; for
+// n=INT_MIN+2 this is three iterations, not two.
 //
 //
 // Both entries initialize the matching counter and accumulator: (a,0) for true,
@@ -183,16 +183,13 @@ func @wraps {
 // wraps:
 // 	.cfi_startproc
 // 	movl	$2147483647, %eax
-// 	jmp	.LBB2_2
 // 	.p2align	4
 // .LBB2_1:
-// 	movl	%ecx, %eax
-// .LBB2_2:
-// 	leal	1(%rax), %ecx
-// 	cmpl	%ecx, %edi
+// 	incl	%eax
+// 	cmpl	%eax, %edi
 // 	jne	.LBB2_1
-// 	imull	$1000, %eax, %eax
-// 	leal	2000(%rcx,%rax), %eax
+// 	imull	$1000, %eax, %ecx
+// 	leal	1000(%rax,%rcx), %eax
 // 	retq
 // 	.cfi_endproc
 // ```

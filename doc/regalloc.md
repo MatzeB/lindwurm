@@ -269,6 +269,17 @@ reads of the original pointer before its update. Once that input dies, the
 allocator's existing vacated-register choice can assign the LEA result to
 the same register; no interference or eviction exception is needed.
 
+Generic constant reassociation and x86 address matching retain a scalar
+constant add that directly feeds the block argument it increments when a comparison feeding the same block's branch already
+tests it and another constant add reads its result. An exit expression `next + c` must
+not become `old + (step + c)`: that would keep the old value live on the
+exit while the backedge already needs the next one, prohibiting reuse.
+The shared syntactic query is in `isel/generic_analysis/loop_values.py`.
+It follows direct edge operands, requires no CFG search, and does not
+change allocation or spill policy. Complete cancellation still simplifies,
+and a value feeding a different argument is not treated as an update of
+its input. Genuine exit reads of the old value retain their overlap.
+
 Once a block's entry registers are known, a reverse walk propagates result
 preferences through operands that die at a tied instruction. This updates
 copy preferences with header assignments made after immutable lookahead was

@@ -18,6 +18,7 @@ from isel import generic_ops
 from isel import matchers as g
 from isel.address_uses import call_address_operand
 from isel.address_uses import only_addressed as _only_addressed
+from isel.generic_analysis.loop_values import is_tested_carried_add
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import FLAG_DISJOINT
@@ -114,17 +115,30 @@ def _must_materialize(
 
 
 def protected_addresses(function: MIFunction) -> frozenset[Value]:
-    """Mark pointer sums guaranteed to materialize as register values.
+    """Mark materialized pointer sums and reused scalar carried updates.
 
     Start with libfirm's distinction between address consumers and consumers
     that materialize a computation. Require those register uses to cover all
     paths from the definition: a cold call must not force a LEA onto a hot
     path that only loads through the address. Multiple branch arms may cover
     the paths together, and edge uses count only on their particular edge.
+    A constant add of a direct scalar carried update retains that update:
+    unfolding it would undo the sharing generic rewriting kept for the
+    backedge, keeping the old argument live alongside its successor.
     """
     protected: set[Value] = set()
     for block in function.blocks:
         for operation in block.operations:
+            if operation.name is generic_ops.I_Add:
+                left, right = g.data_inputs(operation)
+                if g.int_constant(right) is None:
+                    left, right = right, left
+                if g.int_constant(right) is not None and is_tested_carried_add(left):
+                    # Preserve the next+c form retained by generic rewriting.
+                    # Its backedge already needs next in a register; unfolding
+                    # it into this LEA would overlap old and next again.
+                    protected.add(left)
+                continue
             if operation.name is not generic_ops.I_PtrAdd:
                 continue
             value = g.result_value(operation)
