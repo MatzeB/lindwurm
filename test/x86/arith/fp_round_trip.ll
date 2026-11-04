@@ -58,7 +58,7 @@ define float @sse2_f32_u32_f32(float %x) {
   ret float %r
 }
 
-; Conversions in different blocks stay scalar, as in LLVM.
+; Conversions in different blocks combine too; LLVM sees one block at a time.
 define float @sse2_blocks(float %x, i1 %c) {
 entry:
   %i = fptosi float %x to i32

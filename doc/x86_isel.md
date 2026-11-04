@@ -92,9 +92,11 @@ no source for the upper lanes and have no false dependency. Those lanes
 convert whatever the register holds and are never read, which assumes
 masked floating-point exceptions, as every ordinary conversion here does.
 
-Both conversions have to be in one block: LLVM sees the pair only within
-one block's DAG. Like LLVM, the rule does not ask whether the integer has
-other readers, which keep their own scalar `cvttss2si`. In Misc/pi a float
+LLVM sees the pair only within one block's DAG; here the conversions may
+be in different blocks. Both packed conversions go into the `sitofp`'s
+block, and placement moves them like any other operation. Like LLVM, the
+rule does not ask whether the integer has other readers, which keep their
+own scalar `cvttss2si`. In Misc/pi a float
 recurrence runs through such a round trip, and on Zen 4 the GPR crossing
 made the loop's critical path longer than llc's.
 `test/x86/arith/fp_round_trip.mi`, `fp_round_trip_asm.mi` and

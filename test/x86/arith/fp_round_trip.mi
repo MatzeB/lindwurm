@@ -1,7 +1,7 @@
 // RUN: --run-pass=x86.isel.x86_select_instructions
-// A scalar conversion from floating point to an integer and back, in one
-// block, becomes two packed conversions of the low lane, as LLVM's
-// lowerFPToIntToFP does: signed i32 with SSE2, i64 and unsigned with
+// A scalar conversion from floating point to an integer and back becomes
+// two packed conversions of the low lane, as LLVM's lowerFPToIntToFP does
+// within a block, here in any: signed i32 with SSE2, i64 and unsigned with
 // AVX-512DQ and VL. Others, and an integer's other readers, convert
 // through a GPR. fp_round_trip.ll is the input.
 target triple = "x86_64-unknown-linux-gnu"
@@ -197,14 +197,14 @@ func @sse2_blocks {
 //   ^entry(%0:state, %1:x.xmm0, %2:x.rdi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:x.eflags = x.TEST8ri [1] %2:x.gr64<sub_8bit>
 //     %11:x.vr128 = x.V_SET0
-//     %12:x.gr64<sub_32bit> = x.CVTTSS2SIrr %1:x.vr128
 //     x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %10:x.eflags
 //     > ^convert %0
 //     > ^zero %0
-//   ^convert(%13:state):
-//     %14:x.vr128 = x.CVTSI2SSrr %12:x.gr64<sub_32bit>
+//   ^convert(%12:state):
+//     %13:x.vr128 = x.CVTTPS2DQrr %1:x.vr128
+//     %14:x.vr128 = x.CVTDQ2PSrr %13:x.vr128
 //     x.RET64
-//     > ^exit %13, %14, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %12, %14, %3, %4, %5, %6, %7, %8, %9
 //   ^zero(%15:state):
 //     x.RET64
 //     > ^exit %15, %11, %3, %4, %5, %6, %7, %8, %9

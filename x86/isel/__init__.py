@@ -4335,8 +4335,8 @@ _LANES_FROM_INTEGER = {
 
 
 def _isel_fp_round_trip(ctx: X86ISel, instruction: Operation) -> Value | None:
-    """`sitofp`/`uitofp` of an `fptosi`/`fptoui` of a float or double in
-    the same block, as two packed conversions of the low lane, or None.
+    """`sitofp`/`uitofp` of an `fptosi`/`fptoui` of a float or double, as
+    two packed conversions of the low lane in the `sitofp`'s block, or None.
 
     The value stays in its XMM register instead of going to a GPR and back,
     which costs latency: on Zen 4 a `cvttss2si`/`cvtsi2ss` pair takes several
@@ -4345,7 +4345,8 @@ def _isel_fp_round_trip(ctx: X86ISel, instruction: Operation) -> Value | None:
     convert whatever the register holds, unread; this assumes masked
     floating-point exceptions, like every ordinary conversion. LLVM's
     `lowerFPToIntToFP()` does the same, also without asking whether the
-    integer has other readers, which keep their own scalar conversion."""
+    integer has other readers, which keep their own scalar conversion, but
+    only within one block's DAG; placement decides where both go here."""
     integer = instruction.operands[0].value
     if not (
         g.matches(integer, generic_ops.I_FPToSI)
@@ -4353,9 +4354,6 @@ def _isel_fp_round_trip(ctx: X86ISel, instruction: Operation) -> Value | None:
     ):
         return None
     to_integer = g.operation(integer)
-    block = isel_parent(ctx, instruction)
-    if isel_parent(ctx, to_integer) is not block:
-        return None
     source = to_integer.operands[0].value
     source_type = g.value_type(source)
     dest_type = g.value_type(instruction.results[0])
@@ -4381,6 +4379,7 @@ def _isel_fp_round_trip(ctx: X86ISel, instruction: Operation) -> Value | None:
     bits = integer_type.bits
     to_op = _LANES_TO_INTEGER[_float_bits(source_type), bits, signed_to]
     from_op = _LANES_FROM_INTEGER[_float_bits(dest_type), bits, signed_from]
+    block = isel_parent(ctx, instruction)
     lanes = _register_move(ctx, block, to_op, source)
     return _register_move(ctx, block, from_op, lanes)
 
