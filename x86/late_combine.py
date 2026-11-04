@@ -39,7 +39,7 @@ from typing import cast
 from ir.ir import INVALID_BLOCK, Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel.extension import ExtensionKind, KnownExtensions
-from mir.arbitrary import arbitrary_value
+from mir.arbitrary import new_arbitrary
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import (
     MIOperationName,
@@ -473,13 +473,13 @@ def _replace_adjustment(
     invalidate_operation(adjustment)
 
 
-def _push_slot(function: MIFunction, sub: Operation) -> None:
+def _push_slot(sub: Operation) -> None:
     """Allocate the slot with a push of bits nobody reads; emission names
     the first register of the class, `pushq %rax`, as LLVM does."""
     push = Operation(I_PUSH64r, INVALID_BLOCK, I_PUSH64r.properties_type())
     add_state_op(push, I_PUSH64r.OP_state, sub.operands[1].value)
     add_reg_op(push, I_PUSH64r.OP_RSP, sub.operands[0].value)
-    add_reg_op(push, I_PUSH64r.OP_reg, arbitrary_value(function, CLS_GR64))
+    add_reg_op(push, I_PUSH64r.OP_reg, new_arbitrary(sub.block, CLS_GR64, before=sub))
     state = add_state_res(push, I_PUSH64r.RES_state)
     stack_pointer = add_reg_res(push, I_PUSH64r.RES_RSP)
     _replace_adjustment(sub, push, stack_pointer, state)
@@ -833,7 +833,7 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
             adjustment = _slot_adjustment(operation)
             if adjustment:
                 if adjustment < 0:
-                    _push_slot(function, operation)
+                    _push_slot(operation)
                     continue
                 if pop_liveness is None:
                     pop_liveness = RegisterLivenessQuery(

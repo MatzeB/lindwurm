@@ -177,7 +177,7 @@ def _bit_scan(
     when None."""
     operation = new_mi_operation(op, block)
     fallback_value = (
-        isel.isel_undef_value(ctx, CLS_GR64)
+        isel.isel_undef_value(CLS_GR64, block)
         if fallback is None
         else isel._isel_int_constant(ctx, fallback, 32)
     )
@@ -540,7 +540,7 @@ def select_intrinsic(
     elif base in ("get", "set") and parts[2:] == ["rounding"]:
         return select_rounding(ctx, llvm_call, name)
     elif base == "invariant" and parts[2:3] == ["start"]:
-        result = isel.isel_undef_value(ctx, CLS_GR64)
+        result = isel.isel_undef_value(CLS_GR64, isel_parent(ctx, llvm_call))
     elif base == "prefetch":
         return _prefetch(ctx, llvm_call, name), None
     elif name in ("llvm.x86.bmi.bzhi.32", "llvm.x86.bmi.bzhi.64"):

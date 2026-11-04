@@ -8,9 +8,15 @@ from ir.ir import Trait
 UNSCHEDULED = Trait("unscheduled")
 
 # A dependency-only operation: ordered normally, but no emitted instruction,
-# register effects, or execution cost. Unlike UNSCHEDULED it has a real place
-# in the dependency graph. Currently used by StateJoin.
+# clobbers, or execution cost. Unlike UNSCHEDULED it has a real place in the
+# dependency graph. Used by StateJoin, and by COMMITTED_ARBITRARY, whose
+# register result holds whatever its register does (mir/arbitrary.py).
 NO_CODE = Trait("no_code")
+
+# Two such operations with the same operands and properties may produce
+# different results, and so may two executions of one: CSE does not merge
+# them, and nothing copies or rematerializes them. COMMITTED_ARBITRARY.
+DISTINCT = Trait("distinct")
 
 # LLVM's isReMaterializable: the instruction may be executed again instead
 # of keeping its result, as long as its operands are still available.

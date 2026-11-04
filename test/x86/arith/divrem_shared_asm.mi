@@ -119,7 +119,7 @@ func @unsigned_pair24 {
 func @safe_pair {
   ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
     %1:llvm<i64> = g.iconst [1]
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %divisor:llvm<i64> = g.or %b, %1
     %q:llvm<i64> = g.udiv %a, %divisor, %2
     %r:llvm<i64> = g.urem %a, %divisor, %2

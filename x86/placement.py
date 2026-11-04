@@ -8,6 +8,7 @@ from enum import Enum
 
 from ir.ir import Operation
 from mir.mioperation import MIOperationProperties
+from mir.register import RegisterClass
 from x86.operands import AddressProperties, ConstantAddress
 
 
@@ -26,7 +27,9 @@ def clone_properties(operation: Operation) -> MIOperationProperties | None:
             value.address = copy(value.address)
         elif isinstance(value, ConstantAddress):
             value = copy(value)
-        elif not isinstance(value, (int, float, str, bool, Enum, type(None))):
+        elif not isinstance(
+            value, (int, float, str, bool, Enum, RegisterClass, type(None))
+        ):
             return None
         setattr(properties, field.name, value)
     return properties

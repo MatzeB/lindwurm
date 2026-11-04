@@ -48,6 +48,7 @@ from ir.ir import (
     successor_blocks,
 )
 from ir.mutate import invalidate_operation, replace_uses_with
+from mir.traits import DISTINCT
 from scheduler.schedule import block_rpo
 
 DEBUG = False
@@ -79,7 +80,11 @@ class StructuralCSE:
     def key(self, operation: Operation) -> Hashable | None:
         # A terminator is the end of its block and there is one per block;
         # what is kept on purpose is not for CSE to take away.
-        if operation.has_trait(TERMINATOR) or operation.has_trait(KEEP):
+        if (
+            operation.has_trait(TERMINATOR)
+            or operation.has_trait(KEEP)
+            or operation.has_trait(DISTINCT)
+        ):
             return None
         return (
             operation.name,

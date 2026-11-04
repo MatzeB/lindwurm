@@ -121,8 +121,9 @@ func @frozen_views {
 // 	movzbl	(%rdi), %edi
 // 	testb	$1, %sil
 // 	jne	.LBB2_2
-// 	movzbl	%al, %eax
+// 	movzbl	%al, %ecx
 // 	movsbq	%al, %rdx
+// 	movl	%ecx, %eax
 // 	retq
 // .LBB2_2:
 // 	movzbl	%dil, %eax

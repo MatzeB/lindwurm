@@ -97,7 +97,7 @@ def abi_parts(source_type: LLVMType) -> tuple[LLVMType, ...] | None:
 
 
 def from_abi_parts(
-    ctx: X86ISel, source_type: LLVMType, parts: Sequence[Value]
+    ctx: X86ISel, source_type: LLVMType, parts: Sequence[Value], block: Block
 ) -> tuple[Value, ...]:
     """The limbs of a value that arrived as its abi_parts(): the limbs its
     promoted width adds beyond its store size are undefined, as the bits
@@ -105,13 +105,13 @@ def from_abi_parts(
     members = scalar_parts(source_type)
     assert members is not None and len(parts) <= len(members)
     return tuple(parts) + tuple(
-        _undef_value(ctx, member) for member in members[len(parts) :]
+        _undef_value(ctx, member, block) for member in members[len(parts) :]
     )
 
 
-def _undef_value(ctx: X86ISel, source_type: LLVMType) -> Value:
+def _undef_value(ctx: X86ISel, source_type: LLVMType, block: Block) -> Value:
     typ = legalize_type(source_type, X86_SCALAR_LEGALIZATION, ctx.data_layout)
-    return isel.isel_undef_value(ctx, isel._register_class_for_type(typ))
+    return isel.isel_undef_value(isel._register_class_for_type(typ), block)
 
 
 def aggregate_parts(ctx: X86ISel, source_value: Value) -> tuple[Value, ...]:
@@ -132,7 +132,9 @@ def aggregate_parts(ctx: X86ISel, source_value: Value) -> tuple[Value, ...]:
         isel._add_block_arguments(ctx, parent)
         parts = ctx.aggregate_parts[source_value]
     elif g.is_undef_or_poison(source_value):
-        parts = tuple(_undef_value(ctx, member) for member in members)
+        owner = g.operation(source_value)
+        block = isel.isel_block(ctx, owner.block)
+        parts = tuple(_undef_value(ctx, member, block) for member in members)
     elif g.matches(source_value, *generic_ops.NONTERMINATING_CALLS):
         # A call returning a struct, including `umul.with.overflow`.
         isel._isel_call(ctx, g.operation(source_value))
@@ -339,7 +341,7 @@ def select_invoke(ctx: X86ISel, llvm_invoke: Operation) -> Value:
     edge = block.add_successor(pad)
     edge.add_operand(state)
     for _register in (R_RAX, R_RDX):
-        edge.add_operand(_undef_value(ctx, PointerType(0)))
+        edge.add_operand(_undef_value(ctx, PointerType(0), block))
     landing_block_arguments(ctx, unwind)
     values = [*edge_values(ctx, source_block, unwind), exception, selector]
     isel._isel_jumptarget(

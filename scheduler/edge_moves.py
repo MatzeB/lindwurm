@@ -56,7 +56,7 @@ from ir.ir import (
     successor_blocks,
 )
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
-from mir.arbitrary import is_arbitrary
+from mir.arbitrary import is_arbitrary, localize_unallocated_arbitrary
 from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import (
     REGISTERS_ASSIGNED,
@@ -74,7 +74,7 @@ from mir.mioperation import (
 from mir.mistate import StateType
 from mir.register import RegisterUnits
 from mir.registers import assigned_register, step_backward
-from mir.traits import NO_CODE, UNSCHEDULED
+from mir.traits import DISTINCT, NO_CODE, UNSCHEDULED
 from scheduler.adjacency import ShouldScheduleAdjacent, adjacent, requested_pairs
 
 DEBUG = False
@@ -168,7 +168,11 @@ def _movable(block: Block) -> bool:
             if isinstance(operand.value.type, StateType):
                 return False
         for result in operation.results:
-            if isinstance(result.type, StateType) or assigned_register(result) is None:
+            if isinstance(result.type, StateType):
+                return False
+            # An uncommitted ARBITRARY has no register; it moves with its
+            # reader, which is in this block (mir/arbitrary.py).
+            if assigned_register(result) is None and not is_arbitrary(result):
                 return False
     return True
 
@@ -305,6 +309,7 @@ def _merge_duplicates(moves: list[Operation], blocks: list[Block]) -> list[Block
                     move
                     for move in moves
                     if move.name is operation.name
+                    and not move.has_trait(DISTINCT)
                     and move.properties == operation.properties
                     and len(move.results) == len(operation.results) == 1
                     and [o.value for o in move.operands]
@@ -392,3 +397,5 @@ def hoist_edge_moves(
     ):
         for block in changed:
             transfers[block] = _register_transfer(block)
+    # A hoisted ARBITRARY that the edge it stays on reads needs one there.
+    localize_unallocated_arbitrary(function)

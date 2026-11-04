@@ -184,12 +184,13 @@ def test_arbitrary_values_and_excluded_instruction_uses() -> None:
     fn, (entry, use, exit_block) = _graph([(1,), (2,), ()])
     register = Register("fixed", 1, "fixed", {})
     external = entry.add_argument(FixedRegisterOperand(register))
-    arbitrary = Operation(ARBITRARY, entry)
-    entry.operations.append(arbitrary)
-    unknown = arbitrary.add_result(TYPE)
-    _op(use, external, unknown)
+    # One uncommitted instance per read, in the reader's block: never live.
+    instances = [Operation(ARBITRARY, use) for _ in range(2)]
+    use.operations[:0] = instances
+    read, passed = (instance.add_result(TYPE) for instance in instances)
+    _op(use, external, read)
     exit_block.add_argument(TYPE)
-    use.outs[0].add_operand(unknown)
+    use.outs[0].add_operand(passed)
     flow = compute_liveness({register}, fn)
     assert all(not i.live_in and not i.live_out for i in flow.values())
     # Exclusions apply to instruction uses, not explicit edge obligations.

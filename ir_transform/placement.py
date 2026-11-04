@@ -57,7 +57,7 @@ from ir.ssa_construction import (
     ssa_write,
 )
 from ir_transform.cse import CSEPolicy, StructuralCSE, cse_function
-from mir.arbitrary import is_arbitrary
+from mir.arbitrary import ARBITRARY, is_arbitrary
 from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import MIFunction, get_value_name
 from mir.mioperation import (
@@ -72,7 +72,7 @@ from mir.mioperation import (
 from mir.mistack import is_frame_ready
 from mir.mistate import AntiDependencyType, StateType
 from mir.register import Register
-from mir.traits import UNSCHEDULED
+from mir.traits import DISTINCT, UNSCHEDULED
 
 DEBUG = False
 
@@ -106,26 +106,32 @@ def _is_unspillable(value_type: object, registers: frozenset[Register]) -> bool:
     )
 
 
-def _is_pinned(operation: Operation, registers: frozenset[Register]) -> bool:
+def _is_pinned(
+    operation: Operation,
+    registers: frozenset[Register],
+    parked: frozenset[Operation] = frozenset(),
+) -> bool:
     """Whether `operation` has to stay in the block it is in.
 
     Anything that takes part in the state chain does: every block has a state
     argument of its own, which confines the operation to its block as it is,
     and what orders against memory, may trap or has an effect must not run on
-    paths it was not on. A state operand of the ARBITRARY value orders
+    paths it was not on. A state operand of ARBITRARY_STATE orders
     nothing, and a state result nobody reads orders nothing either: a load
     from the constant pool has both and is free to move. Neither does the
     frame-ready state of FrameSetup, which holds in every block: the address
     of a stack slot moves as freely. An operation
     reading an unspillable register stays because that value cannot follow
     it across a block boundary; its definition is brought to it instead, see
-    _sink(). An UNSCHEDULED operation has no position to move: ARBITRARY,
-    which is never live, stays in the start block.
+    _sink(). An UNSCHEDULED operation has no position to move, nor has an
+    uncommitted ARBITRARY that `place_operations()` parked in the start block
+    for the time being (`parked`).
     """
     if (
         not is_mi_operation(operation)
         or operation.has_trait(TERMINATOR)
         or operation.has_trait(UNSCHEDULED)
+        or operation in parked
     ):
         return True
     for operand in operation.operands:
@@ -190,6 +196,7 @@ def _hoist(
     function: MIFunction,
     tree: DominatorTree[Block],
     registers: frozenset[Register],
+    parked: frozenset[Operation] = frozenset(),
 ) -> None:
     """Move every operation up to the deepest definition among its operands.
 
@@ -217,7 +224,7 @@ def _hoist(
                 stack.pop()
                 if not tree.is_reachable(operation.block):
                     continue
-                if _is_pinned(operation, registers):
+                if _is_pinned(operation, registers, parked):
                     continue
                 early = entry
                 for operand in operation.operands:
@@ -340,6 +347,7 @@ class _PlacementCSE:
     frequencies: BlockFrequencyInfo[Block]
     registers: frozenset[Register]
     factor: float
+    parked: frozenset[Operation] = frozenset()
     blocks: dict[Operation, Block | None] = field(default_factory=dict, repr=False)
     # For each operation in `blocks` that sinks: the nearest common dominator
     # of its uses' blocks and whether a use needs an unspillable register.
@@ -397,7 +405,7 @@ class _PlacementCSE:
                 continue
             if not self.tree.is_reachable(operation.block):
                 self.blocks[operation] = None
-            elif _is_pinned(operation, self.registers):
+            elif _is_pinned(operation, self.registers, self.parked):
                 self.blocks[operation] = operation.block
             elif not ready:
                 stack.append((operation, True))
@@ -432,7 +440,9 @@ class _PlacementCSE:
             for block in (first, second)
             if block is not None
         )
-        if _is_pinned(existing, self.registers) or _is_pinned(new, self.registers):
+        if _is_pinned(existing, self.registers, self.parked) or _is_pinned(
+            new, self.registers, self.parked
+        ):
             merged_block: Block | None = existing.block
         else:
             demands = [
@@ -497,6 +507,7 @@ def _sink(
     budget: PlacementBudget,
     clone_properties: CloneProperties,
     split_constants: bool,
+    parked: frozenset[Operation] = frozenset(),
 ) -> None:
     """Move every operation down towards its uses, and out of loops.
 
@@ -533,7 +544,7 @@ def _sink(
                     continue
                 if not tree.is_reachable(operation.block):
                     continue
-                if _is_pinned(operation, registers):
+                if _is_pinned(operation, registers, parked):
                     continue
                 if not any(result.uses for result in operation.results):
                     if DEBUG:
@@ -604,6 +615,7 @@ def _is_constant(operation: Operation) -> bool:
     return (
         not operation.operands
         and not operation.has_trait(KEEP)
+        and not operation.has_trait(DISTINCT)
         and not operation.has_trait(MI_CLOBBERS)
         and all(
             not result.uses or isinstance(result.type, RegisterClassResult)
@@ -864,6 +876,42 @@ def _place_demands(
     return copies
 
 
+def _park_uncommitted(function: MIFunction) -> frozenset[Operation]:
+    """Move each uncommitted ARBITRARY with a reader to the start block, and
+    pin it there: its reader may then move as if it read nothing, as it
+    does (mir/arbitrary.py)."""
+    entry = function.entry()
+    parked: list[Operation] = []
+    for block in function.blocks:
+        for operation in list(block.operations):
+            result = operation.results[0] if operation.results else None
+            if (
+                operation.name is ARBITRARY
+                and result is not None
+                and len(result.uses) == 1
+                and is_arbitrary(result)
+            ):
+                parked.append(operation)
+    for operation in parked:
+        operation.block.operations.remove(operation)
+        operation.block = entry
+        entry.operations.insert(0, operation)
+    return frozenset(parked)
+
+
+def _unpark(parked: frozenset[Operation]) -> None:
+    """Move each parked ARBITRARY into the block of its reader, wherever
+    placement put that, so that it stays uncommitted; one whose reader went
+    goes as well. One that demand placement's copies of its reader all read
+    stays in the start block, committed: the copies stand for one value."""
+    for operation in parked:
+        uses = operation.results[0].uses
+        if not uses:
+            invalidate_operation(operation)
+        elif len(uses) == 1:
+            _move(operation, _use_block(uses[0]))
+
+
 def _restore_order(block: Block, original: list[Operation]) -> None:
     """Put what is in `block` as it was before back into the order it had.
 
@@ -915,8 +963,9 @@ def place_operations(
         raise ValueError("cse_frequency_factor must be finite and at least 1.0")
     entry = function.entry()
     original = {block: list(block.operations) for block in function.blocks}
+    parked = _park_uncommitted(function)
     tree = compute_dominator_tree(entry, predecessor_blocks, successor_blocks)
-    _hoist(function, tree, unspillable_registers)
+    _hoist(function, tree, unspillable_registers, parked)
     loops = compute_loopinfo(entry, predecessor_blocks, successor_blocks)
     probabilities = mir_branch_probabilities(loops)
     frequencies = compute_block_frequencies(loops, probabilities)
@@ -926,6 +975,7 @@ def place_operations(
         frequencies,
         unspillable_registers,
         cse_frequency_factor,
+        parked=parked,
         reconsider=reconsider,
     )
     cse_function(
@@ -948,6 +998,8 @@ def place_operations(
         budget,
         clone_properties,
         split_constants,
+        parked,
     )
+    _unpark(parked)
     for block, operations in original.items():
         _restore_order(block, operations)

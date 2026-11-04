@@ -20,7 +20,7 @@ func @vla_args {
   }
   ^entry(%0:state, %n:i64[x.rdi]):
     %1:i64<ptr> = g.global [@const.vla_args.f64.3fe0000000000000]
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:llvm<double>, %4:state = g.load [align=8] %1, %2
     %5:i64 = g.iconst [7]
     %6:i64 = g.iconst [6]
@@ -73,7 +73,7 @@ func @vla_args {
 //     %36:x.gr64<sub_32bit> = x.MOV32ri [5]
 //     %37:x.gr64<sub_32bit> = x.MOV32ri [6]
 //     %38:state, %39:x.vr128 = x.MOVSDrm [@const.vla_args.f64.3fe0000000000000@RIPREL] %40:state
-//     %40:state = g.arbitrary [state]
+//     %40:state = g.arbitrary_state
 //     %41:state = x.MOV64mi32 [(#1), 100] %16:state, %15:x.gr64
 //     x.RET64
 //     > ^exit %20, %21, %29, %3, %4, %5, %6, %7, %8
@@ -87,7 +87,7 @@ func @loop_args {
   ^entry(%0:state, %n:i64[x.rdi]):
     %1:i64 = g.iconst [0]
     %2:i64<ptr> = g.global [@const.loop_args.f64.3fe0000000000000]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %4:llvm<double>, %5:state = g.load [align=8] %2, %3
     %6:i64 = g.iconst [7]
     %7:i64 = g.iconst [6]
@@ -145,7 +145,7 @@ func @loop_args {
 //     %14:x.gr64<sub_32bit> = x.MOV32ri [5]
 //     %15:x.gr64<sub_32bit> = x.MOV32ri [6]
 //     %16:state, %17:x.vr128 = x.MOVSDrm [@const.loop_args.f64.3fe0000000000000@RIPREL] %18:state
-//     %18:state = g.arbitrary [state]
+//     %18:state = g.arbitrary_state
 //     %19:x.gr64<sub_32bit> = x.MOV32ri [0]
 //     %20:x.rsp, %21:state = x.LEA64r [-16(#0)] %2:x.gr64, %30:state
 //     %22:state = x.MOV64mr [0(#2)] %21:state, %10:x.gr64, %20:x.gr64

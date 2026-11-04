@@ -23,7 +23,7 @@ from llvm_ir.globals import ComdatSelectionKind, GlobalValue, is_local_linkage
 from llvm_ir.linkage import Linkage
 from llvm_ir.target import ObjectFormat
 from llvm_ir.visibility import Visibility
-from mir.arbitrary import ARBITRARY, is_arbitrary
+from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, is_arbitrary
 from mir.block_address import block_address_symbol, split_block_address_symbol
 from mir.infinite_loops import emitted_blocks
 from mir.jump_table import MIJumpTable, jump_tables
@@ -804,7 +804,7 @@ def _emit_operation(
     out = ctx.out
     if (
         not isinstance(operation.name, MIOperationName)
-        or operation.name is ARBITRARY
+        or operation.name in (ARBITRARY, ARBITRARY_STATE)
         or operation.has_trait(NO_CODE)
     ):
         return

@@ -37,7 +37,7 @@ func @half scheduled registers_assigned frame_layouted frame_lowered blocks_layo
     @const.half.f64.3fe0000000000000 = private unnamed_addr constant double 5.000000e-01, align 8
   }
   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-    %9:state = g.arbitrary [state]
+    %9:state = g.arbitrary_state
     %10:state, %11:x.vr128[x.xmm0] = x.MULSDrm [@const.half.f64.3fe0000000000000@RIPREL] %9:state, %1:x.vr128
     x.RET64
     > ^exit %0, %11, %2, %3, %4, %5, %6, %7, %8

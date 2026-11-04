@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from copy import copy
 from dataclasses import dataclass, field, replace
 from math import gcd
 from typing import Never, cast
@@ -13,6 +14,7 @@ from ir.ir import (
     INVALID_VALUE,
     Block,
     BlockEdge,
+    BlockEdgeOperand,
     Operand,
     Operation,
     OperationName,
@@ -102,7 +104,13 @@ from llvm_ir.types import Type as LLVMType
 from llvm_ir.types import VectorType as LLVMVectorType
 from llvm_ir.types import typ_double, typ_float, typ_x86_fp80
 from llvm_ir.types import typ_void as llvm_typ_void
-from mir.arbitrary import ARBITRARY, ArbitraryProperties, is_arbitrary
+from mir.arbitrary import (
+    ARBITRARY,
+    ARBITRARY_STATE,
+    ArbitraryProperties,
+    is_arbitrary,
+    is_arbitrary_instance,
+)
 from mir.block_address import constant_block_address_symbol
 from mir.dead_arguments import remove_unused_block_arguments
 from mir.infinite_loops import LOOP_INFINITE
@@ -615,7 +623,7 @@ def _state_ref_value(ctx: X86ISel, reference: Value) -> Value | Forward:
         return _add_block_arguments(ctx, source)
     assert isinstance(reference.owner, Operation)
     operation = reference.owner
-    if operation.name is ARBITRARY:
+    if operation.name is ARBITRARY_STATE:
         return isel_arbitrary_state(ctx)
     if operation.name is not STATE_JOIN:
         return Forward(reference)
@@ -753,10 +761,25 @@ LLVM_PREDICATE_TO_CCODE: dict[LLVMPredicate, CCODE] = {
 
 
 def _match_immediate_simple(source_value: Value) -> int | None:
-    if g.is_undef_or_poison(source_value):
+    if g.is_undef_or_poison(source_value) or _frozen_undefined_once(source_value):
         # Any value does for undef and poison; see `_isel_undef_value()`.
         return 0
     return g.int_constant(source_value)
+
+
+def _frozen_undefined_once(value: Value) -> bool:
+    """A freeze of undef or poison with one reader, in its block: that read
+    alone sees its bits, so they may be an immediate's
+    (doc/arbitrary_and_undef.md)."""
+    if not g.matches(value, generic_ops.I_Freeze):
+        return False
+    owner = g.operation(value)
+    uses = value.uses
+    return (
+        g.is_undef_or_poison(g.data_inputs(owner)[0])
+        and len(uses) == 1
+        and _reader_block(uses[0]) is owner.block
+    )
 
 
 def _match_immediate(source_value: Value, size: int) -> int | None:
@@ -1214,29 +1237,25 @@ def _is_discarded_intrinsic(name: str) -> bool:
     )
 
 
-def isel_undef_value(ctx: X86ISel, register_class: RegisterClass) -> Value:
-    """An LLVM `undef` or `poison` value of `register_class`, or bits nobody
-    may rely on otherwise: the function's one ARBITRARY value of that class,
-    in the start block."""
-    value = ctx.arbitrary.get(register_class)
-    if value is None:
-        operation = new_mi_operation(
-            ARBITRARY, ctx.entry, ArbitraryProperties(register_class)
-        )
-        value = add_reg_res_direct(operation, RegisterClassResult(register_class))
-        ctx.arbitrary[register_class] = value
-    return value
+def isel_undef_value(register_class: RegisterClass, block: Block) -> Value:
+    """Bits nobody chose, of `register_class`, for reads in `block`: a fresh
+    ARBITRARY there (doc/arbitrary_and_undef.md). It stays uncommitted, never
+    live, while one read in `block` is all it has."""
+    operation = new_mi_operation(ARBITRARY, block, ArbitraryProperties(register_class))
+    return add_reg_res_direct(operation, RegisterClassResult(register_class))
 
 
 def isel_arbitrary_state(ctx: X86ISel) -> Value:
-    """A state value nothing is ordered after: the function's one ARBITRARY
-    value of the state type. What reads memory that never changes, the
-    constant pool, takes it, and is then free to move and to be recreated."""
-    value = ctx.arbitrary.get(None)
+    """A state value nothing is ordered after: the function's one
+    ARBITRARY_STATE. What reads memory that never changes, the constant
+    pool, takes it, and is then free to move and to be recreated."""
+    value = ctx.arbitrary_state
     if value is None:
-        operation = new_mi_operation(ARBITRARY, ctx.entry, ArbitraryProperties())
+        operation = new_mi_operation(
+            ARBITRARY_STATE, ctx.entry, MIOperationProperties()
+        )
         value = operation.add_result(type_state)
-        ctx.arbitrary[None] = value
+        ctx.arbitrary_state = value
     return value
 
 
@@ -1381,7 +1400,7 @@ def _setup_function_arguments(ctx: X86ISel) -> None:
                     assert isinstance(location, Register)
                     parts.append(register_values[location])
             ctx.aggregate_parts[llvm_arg] = _isel_eh.from_abi_parts(
-                ctx, g.value_type(llvm_arg), parts
+                ctx, g.value_type(llvm_arg), parts, ctx.entry
             )
             continue
         location = next(locations)
@@ -2488,6 +2507,7 @@ def _isel_call(
             ctx,
             g.call_properties(llvm_call).function_type.return_type,
             results if result_slot is None else parts,
+            isel_parent(ctx, llvm_call),
         )
         return result_state, None
     result_value = None
@@ -3902,7 +3922,7 @@ def _isel_return(ctx: X86ISel, llvm_return: Operation) -> None:
             returned,
             strict=True,
         ):
-            if not is_arbitrary(value):  # Poison members are left alone.
+            if not is_arbitrary_instance(value):  # Poison members are left alone.
                 access.store(
                     _member_moves(member)[1], ctx.return_pointer, offset, value
                 )
@@ -4392,7 +4412,7 @@ def _isel_fp_conversion(ctx: X86ISel, instruction: Operation) -> Value:
                 _isel_state_op(ctx, operation, memory.OP_state, _state_input(ctx, load))
                 if avx:
                     add_reg_op(
-                        operation, memory.OP_src1, isel_undef_value(ctx, CLS_VR128)
+                        operation, memory.OP_src1, isel_undef_value(CLS_VR128, block)
                     )
                 _isel_address_op(ctx, operation, memory.OP_src, address)
                 isel_map_state(ctx, load, add_state_res(operation, memory.RES_state))
@@ -7809,6 +7829,11 @@ def _value_freeze(ctx: X86ISel, value: Operation) -> Value | Forward:
         return result
     assert len(g.data_inputs(value)) == 1
     operand = value.operands[0].value
+    if g.matches(operand, ARBITRARY):
+        # freeze(undef): the freeze's readers all read the one instance made
+        # for the undef, which only the freeze reads; it stays uncommitted
+        # where they are one read in its block (doc/arbitrary_and_undef.md).
+        return Forward(operand)
     if g.is_undef_or_poison(operand):
         if g.value_type(value.results[0]) in (typ_float, typ_double):
             return add_reg_res(
@@ -7921,7 +7946,10 @@ def _isel_undef_value(ctx: X86ISel, operation: Operation) -> Value:
         return _isel_vectors._bits(ctx, 0)
     if typ is typ_x86_fp80:
         return _isel_vectors._bits(ctx, 0)
-    return isel_undef_value(ctx, _register_class_for_type(operation.results[0].type))
+    return isel_undef_value(
+        _register_class_for_type(operation.results[0].type),
+        isel_block(ctx, operation.block),
+    )
 
 
 def _isel_global(ctx: X86ISel, operation: Operation) -> Value:
@@ -8108,6 +8136,7 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
         raise ValueError("X86 ISel requires little-endian data and 64-bit pointers")
     require_vector_features(graph, policy)
     _isel_fp80.require_features(graph, policy)
+    _split_undefined_reads(graph)
     ctx = isel_begin_function(
         X86ISel, calling_convention=calling_convention, source=graph
     )
@@ -8133,6 +8162,40 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
     assert graph.module is not None
     graph.module.replace(graph, function)
     return function
+
+
+_UNDEFINED = (ARBITRARY, generic_ops.I_UndefValue, generic_ops.I_PoisonValue)
+
+
+def _reader_block(use: Operand) -> Block:
+    if isinstance(use, BlockEdgeOperand):
+        return use.owner.source
+    assert isinstance(use, OpOperand)
+    return use.owner.block
+
+
+def _split_undefined_reads(function: MIFunction) -> None:
+    """Give each read of an undef or poison its own definition, in the
+    reader's block. Generic undef may differ at each read, so this changes
+    nothing; selection then makes one ARBITRARY instance per read there,
+    uncommitted and never live (doc/arbitrary_and_undef.md)."""
+    for block in function.blocks:
+        for operation in list(block.operations):
+            if operation.name not in _UNDEFINED or len(operation.results) != 1:
+                continue
+            result = operation.results[0]
+            uses = list(result.uses)
+            if len(uses) == 1 and _reader_block(uses[0]) is block:
+                continue
+            for use in uses:
+                reader = _reader_block(use)
+                copy_operation = Operation(
+                    operation.name, reader, copy(operation.properties)
+                )
+                copied = copy_operation.add_result(copy(result.type))
+                reader.operations.insert(0, copy_operation)
+                use.set(copied)
+            invalidate_operation(operation)
 
 
 def _select_function(ctx: X86ISel) -> MIFunction:

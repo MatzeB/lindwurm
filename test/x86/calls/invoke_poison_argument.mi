@@ -1,21 +1,19 @@
 // RUN: --run-pass=x86.regalloc.x86_allocate_registers
-// poison_argument keeps the shared ARBITRARY on the landing-pad edge, even
-// when the looping invoke reads that same arbitrary argument in RDX. Do not
-// replace the unwinder edge operand with a carried allocated register value.
+// poison_argument reads an uncommitted ARBITRARY in RDX at the looping
+// invoke: it is not carried around the loop in RDX, and the landing-pad edge
+// keeps only what the unwinder sets.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 g = import generic
 x = import x86
-// The `poison` argument and the operands on the edge to the landing pad are
-// the one ARBITRARY value of their register class. The call reads it in rdx on
-// every iteration of the loop; the edge to the landing pad has to go on
-// passing the ARBITRARY itself, whose operands only say that the unwinder
-// sets rax and rdx. (It used to be carried around the loop in rdx, and the
-// allocator then replaced those operands with the carried value.)
+// The `poison` argument is an instance of its own in the loop, right in
+// front of the call that reads it in rdx: never live, so nothing carries it
+// around the loop. (A value shared with the landing-pad edge used to be
+// carried in rdx, and the allocator then replaced the edge's operands with
+// the carried value.)
 func @poison_argument scheduled {
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:state = g.frame_setup %0:state
-    %10:x.gr64 = g.arbitrary [x.gr64]
     %11:x.gr64<sub_32bit> = x.MOV32ri [0]
     x.JMP_1
     > ^loop %0
@@ -23,7 +21,8 @@ func @poison_argument scheduled {
     x.RET64
     > ^exit %12, %2, %3, %4, %5, %6, %7, %8
   ^loop(%13:state):
-    %14:state = x.CALL64r_INVOKE [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %1:x.gr64, %11:x.rdi, %11:x.rsi, %10:x.rdx, %9:state
+    %arb10_1:x.gr64 = g.arbitrary [x.gr64]
+    %14:state = x.CALL64r_INVOKE [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %1:x.gr64, %11:x.rdi, %11:x.rsi, %arb10_1:x.rdx, %9:state
     > ^loop_loop
     > ^lpad.pad %14
   ^loop_loop:
@@ -38,28 +37,28 @@ func @poison_argument scheduled {
 // func @poison_argument scheduled registers_assigned {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.frame_setup %0:state
-//     %10:x.gr64 = g.arbitrary [x.gr64]
-//     %11:state = x.MOV64mr [stack] %9:state, %8:x.gr64
-//     %12:x.gr64[x.r15] = x.MOV64rr %1:x.gr64
+//     %10:state = x.MOV64mr [stack] %9:state, %8:x.gr64
+//     %11:x.gr64[x.r15] = x.MOV64rr %1:x.gr64
 //     x.JMP_1
-//     > ^loop %0, %12
-//   ^lpad(%13:state):
-//     %14:state, %15:x.gr64[x.r15] = x.MOV64rm [stack] %9:state
+//     > ^loop %0, %11
+//   ^lpad(%12:state):
+//     %13:state, %14:x.gr64[x.r15] = x.MOV64rm [stack] %9:state
 //     x.RET64
-//     > ^exit %13, %2, %3, %4, %5, %6, %7, %15
-//   ^loop(%16:state, %17:x.gr64[x.r15]):
-//     %18:x.gr64<sub_32bit>[x.rdi] = x.MOV32ri [0]
-//     %19:x.gr64<sub_32bit>[x.rsi] = x.MOV32ri [0]
-//     %20:state = x.CALL64r_INVOKE [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %17:x.gr64, %18:x.rdi, %19:x.rsi, %10:x.rdx, %9:state
+//     > ^exit %12, %2, %3, %4, %5, %6, %7, %14
+//   ^loop(%15:state, %16:x.gr64[x.r15]):
+//     %arb10_1:x.gr64 = g.arbitrary [x.gr64]
+//     %17:x.gr64<sub_32bit>[x.rdi] = x.MOV32ri [0]
+//     %18:x.gr64<sub_32bit>[x.rsi] = x.MOV32ri [0]
+//     %19:state = x.CALL64r_INVOKE [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %15:state, %16:x.gr64, %17:x.rdi, %18:x.rsi, %arb10_1:x.rdx, %9:state
 //     > ^loop_loop
-//     > ^lpad.pad %20
+//     > ^lpad.pad %19
 //   ^loop_loop:
 //     x.JMP_1
-//     > ^loop %20, %17
-//   ^lpad.pad(%21:state) landing_pad:
+//     > ^loop %19, %16
+//   ^lpad.pad(%20:state) landing_pad:
 //     x.JMP_1
-//     > ^lpad %21
-//   ^exit(%22:state, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
+//     > ^lpad %20
+//   ^exit(%21:state, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
 //   frame {
 //     stack: size=8, align=8, does_not_escape=true, model=direct
 //   }

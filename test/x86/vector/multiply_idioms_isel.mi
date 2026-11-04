@@ -36,7 +36,7 @@ func @dot_sse2 {
 //     %11:state = x.MOVUPSmr [(#2)] %12:state, %13:x.vr128, %3:x.gr64
 //     %12:state = g.state_join %15:state, %17:state
 //     %13:x.vr128 = x.PMADDWDrr %16:x.vr128, %18:x.vr128
-//     %14:state = g.arbitrary [state]
+//     %14:state = g.arbitrary_state
 //     %15:state, %16:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
 //     %17:state, %18:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %2:x.gr64
 //     x.RET64
@@ -66,7 +66,7 @@ func @dot_avx2 {
 //     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %14:x.vr256, %3:x.gr64
 //     %12:state = g.state_join %16:state, %13:state
 //     %13:state, %14:x.vr256 = x.VPMADDWDYrm [(#2)] %0:state, %17:x.vr256, %2:x.gr64
-//     %15:state = g.arbitrary [state]
+//     %15:state = g.arbitrary_state
 //     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
 //     x.RET64
 //     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
@@ -92,7 +92,7 @@ func @dot_commuted {
 //     %11:state = x.MOVUPSmr [(#2)] %12:state, %13:x.vr128, %3:x.gr64
 //     %12:state = g.state_join %17:state, %15:state
 //     %13:x.vr128 = x.PMADDWDrr %16:x.vr128, %18:x.vr128
-//     %14:state = g.arbitrary [state]
+//     %14:state = g.arbitrary_state
 //     %15:state, %16:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %2:x.gr64
 //     %17:state, %18:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
 //     x.RET64
@@ -164,7 +164,7 @@ func @dot_unsigned {
 //     %35:x.vr128 = x.PUNPCKLWDrr %106:x.vr128, %34:x.vr128
 //     %36:x.vr128 = x.V_SET0
 //     %37:state, %38:x.vr128 = x.MOVUPSrm [@const.dot_unsigned.v128.0000000000000000000000000000ffff@RIPREL] %39:state
-//     %39:state = g.arbitrary [state]
+//     %39:state = g.arbitrary_state
 //     %40:x.vr128 = x.ANDPSrr %108:x.vr128, %38:x.vr128
 //     %41:x.vr128 = x.ORPSrr %36:x.vr128, %40:x.vr128
 //     %42:x.vr128 = x.PSRLDQri [4] %108:x.vr128
@@ -304,7 +304,7 @@ func @dot_bad_lanes {
 //     %39:x.vr128 = x.PUNPCKLWDrr %110:x.vr128, %38:x.vr128
 //     %40:x.vr128 = x.V_SET0
 //     %41:state, %42:x.vr128 = x.MOVUPSrm [@const.dot_bad_lanes.v128.0000000000000000000000000000ffff@RIPREL] %43:state
-//     %43:state = g.arbitrary [state]
+//     %43:state = g.arbitrary_state
 //     %44:x.vr128 = x.ANDPSrr %112:x.vr128, %42:x.vr128
 //     %45:x.vr128 = x.ORPSrr %40:x.vr128, %44:x.vr128
 //     %46:x.vr128 = x.PSRLDQri [4] %112:x.vr128
@@ -483,7 +483,7 @@ func @dot_split {
 //     %42:x.vr128 = x.PSRLDQri [8] %175:x.vr128
 //     %43:x.vr128 = x.V_SET0
 //     %44:state, %45:x.vr128 = x.MOVUPSrm [@const.dot_split.v128.0000000000000000000000000000ffff@RIPREL] %46:state
-//     %46:state = g.arbitrary [state]
+//     %46:state = g.arbitrary_state
 //     %47:x.vr128 = x.ANDPSrr %177:x.vr128, %45:x.vr128
 //     %48:x.vr128 = x.ORPSrr %43:x.vr128, %47:x.vr128
 //     %49:x.vr128 = x.PSRLDQri [4] %177:x.vr128
@@ -695,7 +695,7 @@ func @dot_escaping {
 //     %25:x.vr128 = x.PUNPCKLWDrr %60:x.vr128, %24:x.vr128
 //     %26:x.vr128 = x.V_SET0
 //     %27:state, %28:x.vr128 = x.MOVUPSrm [@const.dot_escaping.v128.0000000000000000000000000000ffff@RIPREL] %29:state
-//     %29:state = g.arbitrary [state]
+//     %29:state = g.arbitrary_state
 //     %30:x.vr128 = x.ANDPSrr %62:x.vr128, %28:x.vr128
 //     %31:x.vr128 = x.ORPSrr %26:x.vr128, %30:x.vr128
 //     %32:x.vr128 = x.PSRLDQri [4] %62:x.vr128
@@ -755,7 +755,7 @@ func @dot_sse2_aligned {
 //     %11:state = x.MOVUPSmr [(#2)] %12:state, %14:x.vr128, %3:x.gr64
 //     %12:state = g.state_join %16:state, %13:state
 //     %13:state, %14:x.vr128 = x.PMADDWDrm [(#2)] %0:state, %17:x.vr128, %2:x.gr64
-//     %15:state = g.arbitrary [state]
+//     %15:state = g.arbitrary_state
 //     %16:state, %17:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
 //     x.RET64
 //     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
@@ -781,7 +781,7 @@ func @dot_avx128 {
 //     %11:state = x.VMOVUPSmr [(#2)] %12:state, %14:x.vr128, %3:x.gr64
 //     %12:state = g.state_join %16:state, %13:state
 //     %13:state, %14:x.vr128 = x.VPMADDWDrm [(#2)] %0:state, %17:x.vr128, %2:x.gr64
-//     %15:state = g.arbitrary [state]
+//     %15:state = g.arbitrary_state
 //     %16:state, %17:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %1:x.gr64
 //     x.RET64
 //     > ^exit %11, %4, %5, %6, %7, %8, %9, %10

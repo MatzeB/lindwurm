@@ -208,19 +208,20 @@ func @invoked {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.frame_setup %0:state
 //     %10:x.gr64 = g.arbitrary [x.gr64]
-//     %11:state, %12:x.rax = x.CALL64m_INVOKE [@sink@GOTPCREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3, probabilities=(0x7ffff800, 0x00000800)] %0:state, %1:x.rdi, %9:state
-//     > ^done %11, %12
-//     > ^unwind.pad %11, %10
-//   ^done(%13:state, %14:x.rax):
+//     %11:x.gr64 = g.arbitrary [x.gr64]
+//     %12:state, %13:x.rax = x.CALL64m_INVOKE [@sink@GOTPCREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3, probabilities=(0x7ffff800, 0x00000800)] %0:state, %1:x.rdi, %9:state
+//     > ^done %12, %13
+//     > ^unwind.pad %12, %10
+//   ^done(%14:state, %15:x.rax):
 //     x.RET64
-//     > ^exit %13, %14, %2, %3, %4, %5, %6, %7, %8
-//   ^unwind(%15:state, %16:x.gr64):
-//     %17:state = x.CALL64m [@_Unwind_Resume@GOTPCREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %15:state, %16:x.rdi, %9:state
-//     %18:state = x.TRAP_KEEP %17:state, %4:x.gr64, %8:x.gr64, %7:x.gr64, %6:x.gr64, %5:x.gr64, %3:x.gr64
-//   ^unwind.pad(%19:state, %20:x.rax) landing_pad(cleanup):
+//     > ^exit %14, %15, %2, %3, %4, %5, %6, %7, %8
+//   ^unwind(%16:state, %17:x.gr64):
+//     %18:state = x.CALL64m [@_Unwind_Resume@GOTPCREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %17:x.rdi, %9:state
+//     %19:state = x.TRAP_KEEP %18:state, %4:x.gr64, %8:x.gr64, %7:x.gr64, %6:x.gr64, %5:x.gr64, %3:x.gr64
+//   ^unwind.pad(%20:state, %21:x.rax) landing_pad(cleanup):
 //     x.JMP_1
-//     > ^unwind %19, %20
-//   ^exit(%21:state, %22:x.rax, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
+//     > ^unwind %20, %21
+//   ^exit(%22:state, %23:x.rax, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
 // }
 // ```
 data {

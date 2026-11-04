@@ -42,7 +42,7 @@ func @forward_steps_f64 {
     %7:llvm<double> = g.fconst [0x1p+1]
     %8:llvm<i64> = g.iconst [3]
     %9:llvm<i64> = g.iconst [32]
-    %10:state = g.arbitrary [state]
+    %10:state = g.arbitrary_state
     %starta:llvm<ptr> = g.ptr_add %base, %9
     g.br
     > ^loop %0, %1
@@ -111,7 +111,7 @@ func @forward_rows_f64 {
     %5:llvm<double> = g.fconst [0x1p+1]
     %6:llvm<i64> = g.iconst [3]
     %7:llvm<i64> = g.iconst [32]
-    %8:state = g.arbitrary [state]
+    %8:state = g.arbitrary_state
     %starta:llvm<ptr> = g.ptr_add %base, %7
     g.br
     > ^loop %0, %1
@@ -176,7 +176,7 @@ func @forward_unequal_f64 {
     %8:llvm<double> = g.fconst [0x1p+1]
     %9:llvm<i64> = g.iconst [3]
     %10:llvm<i64> = g.iconst [32]
-    %11:state = g.arbitrary [state]
+    %11:state = g.arbitrary_state
     %starta:llvm<ptr> = g.ptr_add %base, %10
     g.br
     > ^loop %0, %2, %1
@@ -249,7 +249,7 @@ func @forward_unknown_f64 {
     %6:llvm<double> = g.fconst [0x1p+1]
     %7:llvm<i64> = g.iconst [3]
     %8:llvm<i64> = g.iconst [32]
-    %9:state = g.arbitrary [state]
+    %9:state = g.arbitrary_state
     %starta:llvm<ptr> = g.ptr_add %base, %8
     g.br
     > ^loop %0, %1
@@ -319,7 +319,7 @@ func @forward_partial_f64 {
     %6:llvm<double> = g.fconst [0x1p+1]
     %7:llvm<i64> = g.iconst [3]
     %8:llvm<i64> = g.iconst [32]
-    %9:state = g.arbitrary [state]
+    %9:state = g.arbitrary_state
     %starta:llvm<ptr> = g.ptr_add %base, %8
     g.br
     > ^loop %0, %1
@@ -386,7 +386,7 @@ func @forward_call_f64 {
     %5:llvm<double> = g.fconst [0x1p+1]
     %6:llvm<i64> = g.iconst [3]
     %7:llvm<i64> = g.iconst [32]
-    %8:state = g.arbitrary [state]
+    %8:state = g.arbitrary_state
     %starta:llvm<ptr> = g.ptr_add %base, %7
     g.br
     > ^loop %0, %1
@@ -484,7 +484,7 @@ func @forward_volatile_f64 {
     %5:llvm<double> = g.fconst [0x1p+1]
     %6:llvm<i64> = g.iconst [3]
     %7:llvm<i64> = g.iconst [32]
-    %8:state = g.arbitrary [state]
+    %8:state = g.arbitrary_state
     %starta:llvm<ptr> = g.ptr_add %base, %7
     g.br
     > ^loop %0, %1
@@ -549,7 +549,7 @@ func @forward_steps_f32 {
     %7:llvm<float> = g.fconst [0x1p+1]
     %8:llvm<i64> = g.iconst [2]
     %9:llvm<i64> = g.iconst [16]
-    %10:state = g.arbitrary [state]
+    %10:state = g.arbitrary_state
     %starta:llvm<ptr> = g.ptr_add %base, %9
     g.br
     > ^loop %0, %1
@@ -618,7 +618,7 @@ func @forward_rows_f32 {
     %5:llvm<float> = g.fconst [0x1p+1]
     %6:llvm<i64> = g.iconst [2]
     %7:llvm<i64> = g.iconst [16]
-    %8:state = g.arbitrary [state]
+    %8:state = g.arbitrary_state
     %starta:llvm<ptr> = g.ptr_add %base, %7
     g.br
     > ^loop %0, %1
@@ -681,7 +681,7 @@ func @forward_unequal_f32 {
     %6:llvm<float> = g.fconst [0x1p+1]
     %7:llvm<i64> = g.iconst [2]
     %8:llvm<i64> = g.iconst [16]
-    %9:state = g.arbitrary [state]
+    %9:state = g.arbitrary_state
     %starta:llvm<ptr> = g.ptr_add %base, %8
     g.br
     > ^loop %0, %1
@@ -751,7 +751,7 @@ func @forward_unknown_f32 {
     %6:llvm<float> = g.fconst [0x1p+1]
     %7:llvm<i64> = g.iconst [2]
     %8:llvm<i64> = g.iconst [16]
-    %9:state = g.arbitrary [state]
+    %9:state = g.arbitrary_state
     %starta:llvm<ptr> = g.ptr_add %base, %8
     g.br
     > ^loop %0, %1
@@ -821,7 +821,7 @@ func @forward_partial_f32 {
     %6:llvm<float> = g.fconst [0x1p+1]
     %7:llvm<i64> = g.iconst [2]
     %8:llvm<i64> = g.iconst [16]
-    %9:state = g.arbitrary [state]
+    %9:state = g.arbitrary_state
     %starta:llvm<ptr> = g.ptr_add %base, %8
     g.br
     > ^loop %0, %1
@@ -888,7 +888,7 @@ func @forward_call_f32 {
     %5:llvm<float> = g.fconst [0x1p+1]
     %6:llvm<i64> = g.iconst [2]
     %7:llvm<i64> = g.iconst [16]
-    %8:state = g.arbitrary [state]
+    %8:state = g.arbitrary_state
     %starta:llvm<ptr> = g.ptr_add %base, %7
     g.br
     > ^loop %0, %1
@@ -986,7 +986,7 @@ func @forward_volatile_f32 {
     %5:llvm<float> = g.fconst [0x1p+1]
     %6:llvm<i64> = g.iconst [2]
     %7:llvm<i64> = g.iconst [16]
-    %8:state = g.arbitrary [state]
+    %8:state = g.arbitrary_state
     %starta:llvm<ptr> = g.ptr_add %base, %7
     g.br
     > ^loop %0, %1

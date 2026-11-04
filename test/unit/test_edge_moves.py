@@ -100,8 +100,9 @@ def test_transfer_handles_kills_clobbers_reads_arguments_and_edge_uses() -> None
     rbx = entry.add_argument(FixedRegisterResult(R_RBX))
     rdx = entry.add_argument(FixedRegisterResult(R_RDX))
     local = block.add_argument(FixedRegisterResult(R_XMM0))
-    arbitrary = Operation(ARBITRARY, entry, ArbitraryProperties())
-    entry.operations.append(arbitrary)
+    # Uncommitted: in the block whose edge alone reads it.
+    arbitrary = Operation(ARBITRARY, block, ArbitraryProperties())
+    block.operations.append(arbitrary)
     arbitrary_value = arbitrary.add_result(FixedRegisterResult(R_XMM1))
     _op(block, (local, rbx, rdx), (R_RDX,), R_RCX.register_units)
     # A narrow write kills the overlapping full register, even if unused.

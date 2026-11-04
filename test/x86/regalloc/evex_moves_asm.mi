@@ -44,7 +44,7 @@ func @tie_copy_ymm {
     %18:llvm<i64> = g.iconst [96]
     %19:llvm<i64> = g.iconst [64]
     %20:llvm<i64> = g.iconst [32]
-    %21:state = g.arbitrary [state]
+    %21:state = g.arbitrary_state
     %c0:llvm<<4 x double>>, %22:state = g.load %c, %0
     %p1:llvm<ptr> = g.ptr_add %c, %20
     %c1:llvm<<4 x double>>, %23:state = g.load %p1, %0
@@ -187,7 +187,7 @@ func @tie_copy_xmm {
     %18:llvm<i64> = g.iconst [48]
     %19:llvm<i64> = g.iconst [32]
     %20:llvm<i64> = g.iconst [16]
-    %21:state = g.arbitrary [state]
+    %21:state = g.arbitrary_state
     %c0:llvm<<2 x double>>, %22:state = g.load %c, %0
     %p1:llvm<ptr> = g.ptr_add %c, %20
     %c1:llvm<<2 x double>>, %23:state = g.load %p1, %0
@@ -327,7 +327,7 @@ func @tie_zero {
     %16:llvm<i64> = g.iconst [4]
     %17:llvm<i64> = g.iconst [3]
     %clobber:llvm<ptr> = g.global [@clobber]
-    %18:state = g.arbitrary [state]
+    %18:state = g.arbitrary_state
     %19:state = g.call [function_type=llvm<"void ()">] %clobber, %0
     %p0:llvm<ptr> = g.gep [source_element_type=llvm<<4 x double>>] %in, %17
     %c0:llvm<<4 x double>>, %20:state = g.load [volatile=true] %p0, %19
@@ -447,7 +447,7 @@ func @tie_ones {
     %15:llvm<i64> = g.iconst [3]
     %clobber:llvm<ptr> = g.global [@clobber]
     %16:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 -1, i64 -1, i64 -1, i64 -1>"]
-    %17:state = g.arbitrary [state]
+    %17:state = g.arbitrary_state
     %x:llvm<<4 x double>> = g.bitcast %16
     %18:state = g.call [function_type=llvm<"void ()">] %clobber, %0
     %p0:llvm<ptr> = g.gep [source_element_type=llvm<<4 x double>>] %in, %15
@@ -569,7 +569,7 @@ func @tie_reload {
     %16:llvm<i64> = g.iconst [4]
     %17:llvm<i64> = g.iconst [3]
     %clobber:llvm<ptr> = g.global [@clobber]
-    %18:state = g.arbitrary [state]
+    %18:state = g.arbitrary_state
     %x:llvm<<4 x double>>, %19:state = g.load [volatile=true] %in, %0
     %20:state = g.call [function_type=llvm<"void ()">] %clobber, %19
     %p0:llvm<ptr> = g.gep [source_element_type=llvm<<4 x double>>] %in, %17

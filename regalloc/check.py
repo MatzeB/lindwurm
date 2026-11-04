@@ -47,6 +47,7 @@ from mir.mifunction import MIFunction, get_value_name, prepare_value_names
 from mir.mioperation import FixedRegisterResult, RegisterClassResult
 from mir.mistack import is_frame_ready
 from mir.stack_model import StackContentsType
+from mir.traits import DISTINCT
 
 
 @dataclass(slots=True, frozen=True)
@@ -227,8 +228,10 @@ def _still_argument(argument: Value, block: Block) -> bool:
 
 def _is_invariant(operation: Operation) -> bool:
     """No register operand and no ordering: state operands are ARBITRARY or
-    the frame-ready state, which holds everywhere (a stack slot's LEA)."""
-    return all(
+    the frame-ready state, which holds everywhere (a stack slot's LEA). A
+    DISTINCT operation, such as a committed ARBITRARY, is not: another one
+    may produce other bits."""
+    return not operation.has_trait(DISTINCT) and all(
         is_arbitrary(operand.value) or is_frame_ready(operand.value)
         for operand in operation.operands
     )

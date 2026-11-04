@@ -14,7 +14,7 @@ func @_get_self {
 // func @_get_self {
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:state, %9:x.gr64 = x.MOV64rm [@_get_self@GOTPCREL] %10:state
-//     %10:state = g.arbitrary [state]
+//     %10:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %0, %9, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
@@ -31,7 +31,7 @@ func @_get_ptr {
 // func @_get_ptr {
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:state, %9:x.gr64 = x.MOV64rm [@_g_var@GOTPCREL] %10:state
-//     %10:state = g.arbitrary [state]
+//     %10:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %0, %9, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
@@ -53,7 +53,7 @@ func @_get_a {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state, %10:x.gr64 = x.MOV64rm [(#1,#2,2)] %0:state, %12:x.gr64, %1:x.gr64
 //     %11:state, %12:x.gr64 = x.MOV64rm [@_g_array@GOTPCREL] %13:state
-//     %13:state = g.arbitrary [state]
+//     %13:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %9, %10, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):

@@ -50,7 +50,7 @@ g = import generic
 func @ctpop_v16i8 {
   attributes nounwind
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %x:llvm<<16 x i8>>, %2:state = g.load [align=1] %in, %0
     %r:llvm<<16 x i8>>, %3:state = g.builtin_call [callee_name="llvm.ctpop.v16i8", function_type=llvm<"<16 x i8> (<16 x i8>)">] %x, %1
     %4:state = g.store [align=1] %r, %out, %2
@@ -95,7 +95,7 @@ func @ctpop_v16i8 {
 func @ctpop_v8i16 {
   attributes nounwind
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %x:llvm<<8 x i16>>, %2:state = g.load [align=1] %in, %0
     %r:llvm<<8 x i16>>, %3:state = g.builtin_call [callee_name="llvm.ctpop.v8i16", function_type=llvm<"<8 x i16> (<8 x i16>)">] %x, %1
     %4:state = g.store [align=1] %r, %out, %2
@@ -144,7 +144,7 @@ func @ctpop_v8i16 {
 func @ctpop_v4i32 {
   attributes nounwind
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %x:llvm<<4 x i32>>, %2:state = g.load [align=1] %in, %0
     %r:llvm<<4 x i32>>, %3:state = g.builtin_call [callee_name="llvm.ctpop.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>)">] %x, %1
     %4:state = g.store [align=1] %r, %out, %2
@@ -196,7 +196,7 @@ func @ctpop_v4i32 {
 func @ctpop_v2i64 {
   attributes nounwind
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %x:llvm<<2 x i64>>, %2:state = g.load [align=1] %in, %0
     %r:llvm<<2 x i64>>, %3:state = g.builtin_call [callee_name="llvm.ctpop.v2i64", function_type=llvm<"<2 x i64> (<2 x i64>)">] %x, %1
     %4:state = g.store [align=1] %r, %out, %2
@@ -244,7 +244,7 @@ func @ctlz_v16i8 {
   attributes nounwind
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
     %1:llvm<i1> = g.iconst [0]
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %x:llvm<<16 x i8>>, %3:state = g.load [align=1] %in, %0
     %r:llvm<<16 x i8>>, %4:state = g.builtin_call [callee_name="llvm.ctlz.v16i8", function_type=llvm<"<16 x i8> (<16 x i8>, i1)">] %x, %1, %2
     %5:state = g.store [align=1] %r, %out, %3
@@ -314,7 +314,7 @@ func @ctlz_v8i16 {
   attributes nounwind
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
     %1:llvm<i1> = g.iconst [0]
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %x:llvm<<8 x i16>>, %3:state = g.load [align=1] %in, %0
     %r:llvm<<8 x i16>>, %4:state = g.builtin_call [callee_name="llvm.ctlz.v8i16", function_type=llvm<"<8 x i16> (<8 x i16>, i1)">] %x, %1, %2
     %5:state = g.store [align=1] %r, %out, %3
@@ -378,7 +378,7 @@ func @ctlz_v4i32 {
   attributes nounwind
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
     %1:llvm<i1> = g.iconst [0]
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %x:llvm<<4 x i32>>, %3:state = g.load [align=1] %in, %0
     %r:llvm<<4 x i32>>, %4:state = g.builtin_call [callee_name="llvm.ctlz.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, i1)">] %x, %1, %2
     %5:state = g.store [align=1] %r, %out, %3
@@ -448,7 +448,7 @@ func @ctlz_v2i64 {
   attributes nounwind
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
     %1:llvm<i1> = g.iconst [0]
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %x:llvm<<2 x i64>>, %3:state = g.load [align=1] %in, %0
     %r:llvm<<2 x i64>>, %4:state = g.builtin_call [callee_name="llvm.ctlz.v2i64", function_type=llvm<"<2 x i64> (<2 x i64>, i1)">] %x, %1, %2
     %5:state = g.store [align=1] %r, %out, %3
@@ -516,7 +516,7 @@ func @cttz_v16i8 {
   attributes nounwind
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
     %1:llvm<i1> = g.iconst [0]
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %x:llvm<<16 x i8>>, %3:state = g.load [align=1] %in, %0
     %r:llvm<<16 x i8>>, %4:state = g.builtin_call [callee_name="llvm.cttz.v16i8", function_type=llvm<"<16 x i8> (<16 x i8>, i1)">] %x, %1, %2
     %5:state = g.store [align=1] %r, %out, %3
@@ -566,7 +566,7 @@ func @cttz_v8i16 {
   attributes nounwind
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
     %1:llvm<i1> = g.iconst [0]
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %x:llvm<<8 x i16>>, %3:state = g.load [align=1] %in, %0
     %r:llvm<<8 x i16>>, %4:state = g.builtin_call [callee_name="llvm.cttz.v8i16", function_type=llvm<"<8 x i16> (<8 x i16>, i1)">] %x, %1, %2
     %5:state = g.store [align=1] %r, %out, %3
@@ -620,7 +620,7 @@ func @cttz_v4i32 {
   attributes nounwind
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
     %1:llvm<i1> = g.iconst [0]
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %x:llvm<<4 x i32>>, %3:state = g.load [align=1] %in, %0
     %r:llvm<<4 x i32>>, %4:state = g.builtin_call [callee_name="llvm.cttz.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, i1)">] %x, %1, %2
     %5:state = g.store [align=1] %r, %out, %3
@@ -677,7 +677,7 @@ func @cttz_v2i64 {
   attributes nounwind
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
     %1:llvm<i1> = g.iconst [0]
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %x:llvm<<2 x i64>>, %3:state = g.load [align=1] %in, %0
     %r:llvm<<2 x i64>>, %4:state = g.builtin_call [callee_name="llvm.cttz.v2i64", function_type=llvm<"<2 x i64> (<2 x i64>, i1)">] %x, %1, %2
     %5:state = g.store [align=1] %r, %out, %3
@@ -728,7 +728,7 @@ func @cttz_v2i64 {
 func @ctpop_v8i32 {
   attributes nounwind
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %x:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
     %r:llvm<<8 x i32>>, %3:state = g.builtin_call [callee_name="llvm.ctpop.v8i32", function_type=llvm<"<8 x i32> (<8 x i32>)">] %x, %1
     %4:state = g.store [align=1] %r, %out, %2
@@ -802,7 +802,7 @@ func @ctlz_v32i8 {
   attributes nounwind
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
     %1:llvm<i1> = g.iconst [0]
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %x:llvm<<32 x i8>>, %3:state = g.load [align=1] %in, %0
     %r:llvm<<32 x i8>>, %4:state = g.builtin_call [callee_name="llvm.ctlz.v32i8", function_type=llvm<"<32 x i8> (<32 x i8>, i1)">] %x, %1, %2
     %5:state = g.store [align=1] %r, %out, %3
@@ -900,7 +900,7 @@ func @cttz_v4i64 {
   attributes nounwind
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
     %1:llvm<i1> = g.iconst [0]
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %x:llvm<<4 x i64>>, %3:state = g.load [align=1] %in, %0
     %r:llvm<<4 x i64>>, %4:state = g.builtin_call [callee_name="llvm.cttz.v4i64", function_type=llvm<"<4 x i64> (<4 x i64>, i1)">] %x, %1, %2
     %5:state = g.store [align=1] %r, %out, %3
@@ -970,7 +970,7 @@ func @cttz_v4i64 {
 func @ctpop_v2i32 {
   attributes nounwind
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %x:llvm<<2 x i32>>, %2:state = g.load [align=1] %in, %0
     %r:llvm<<2 x i32>>, %3:state = g.builtin_call [callee_name="llvm.ctpop.v2i32", function_type=llvm<"<2 x i32> (<2 x i32>)">] %x, %1
     %4:state = g.store [align=1] %r, %out, %2
@@ -1023,7 +1023,7 @@ func @ctlz_v8i8 {
   attributes nounwind
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
     %1:llvm<i1> = g.iconst [0]
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %x:llvm<<8 x i8>>, %3:state = g.load [align=1] %in, %0
     %r:llvm<<8 x i8>>, %4:state = g.builtin_call [callee_name="llvm.ctlz.v8i8", function_type=llvm<"<8 x i8> (<8 x i8>, i1)">] %x, %1, %2
     %5:state = g.store [align=1] %r, %out, %3

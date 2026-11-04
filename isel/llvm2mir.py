@@ -62,7 +62,7 @@ from llvm_ir.metadata import MDTuple, ValueAsMetadata
 from llvm_ir.transform import block_labels
 from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_void
 from llvm_ir.values import Value as LLVMValue
-from mir.arbitrary import ARBITRARY, ArbitraryProperties
+from mir.arbitrary import ARBITRARY_STATE
 from mir.mifunction import (
     MIFunction,
     set_block_address,
@@ -70,7 +70,7 @@ from mir.mifunction import (
     set_value_name,
 )
 from mir.mimodule import MIModule
-from mir.mioperation import MIOperationName
+from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import type_state
 from mir.state_join import join_states
 
@@ -751,7 +751,7 @@ def llvm2mir(
         exit_block.add_argument(LLVMValueType(function_type.return_type))
 
     if plan.independent:
-        arbitrary = Operation(ARBITRARY, entry, ArbitraryProperties())
+        arbitrary = Operation(ARBITRARY_STATE, entry, MIOperationProperties())
         entry.operations.append(arbitrary)
         transfer.arbitrary_state = arbitrary.add_result(type_state)
 

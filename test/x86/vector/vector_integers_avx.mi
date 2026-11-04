@@ -23,7 +23,7 @@ func @sext8_32 {
     %6:i32 = g.iconst [-1]
     %7:i32 = g.iconst [0]
     %sext8_32.in:i64<ptr> = g.global [@sext8_32.in, linkage=$g.linkage.private, dso_local=true]
-    %8:state = g.arbitrary [state]
+    %8:state = g.arbitrary_state
     %v:llvm<<4 x i8>>, %9:state = g.load [align=16] %sext8_32.in, %8
     %r:llvm<<4 x i32>> = g.sext %v
     %e0:i32 = g.extract_element %r, %7
@@ -63,7 +63,7 @@ func @sext8_32 {
 //     %26:x.gr64<sub_32bit> = x.MOVZX32rr8 %25:x.gr64<sub_8bit>
 //     %27:x.gr64<sub_32bit> = x.VPEXTRDrri [2] %29:x.vr128
 //     %28:state, %29:x.vr128 = x.VPMOVSXBDrm [@sext8_32.in@RIPREL] %30:state
-//     %30:state = g.arbitrary [state]
+//     %30:state = g.arbitrary_state
 //     %31:x.gr64<sub_32bit> = x.VMOVPDI2DIrr %29:x.vr128
 //     %32:x.gr64<sub_32bit> = x.VPEXTRDrri [1] %29:x.vr128
 //     x.RET64
@@ -86,7 +86,7 @@ func @mul4 {
     %8:i32 = g.iconst [0]
     %9:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 17, i32 -19088744, i32 65537, i32 -2023406815>"]
     %mul4.in:i64<ptr> = g.global [@mul4.in, linkage=$g.linkage.private, dso_local=true]
-    %10:state = g.arbitrary [state]
+    %10:state = g.arbitrary_state
     %v:llvm<<4 x i32>>, %11:state = g.load [align=16] %mul4.in, %10
     %r:llvm<<4 x i32>> = g.mul %v, %9
     %e0:i32 = g.extract_element %r, %8
@@ -129,7 +129,7 @@ func @mul4 {
 //     %26:x.gr64<sub_32bit> = x.MOVZX32rr8 %25:x.gr64<sub_8bit>
 //     %27:x.gr64<sub_32bit> = x.VPEXTRDrri [2] %29:x.vr128
 //     %28:state, %29:x.vr128 = x.VPMULLDrm [@mul4.in@RIPREL] %30:state, %34:x.vr128
-//     %30:state = g.arbitrary [state]
+//     %30:state = g.arbitrary_state
 //     %31:x.gr64<sub_32bit> = x.VMOVPDI2DIrr %29:x.vr128
 //     %32:x.gr64<sub_32bit> = x.VPEXTRDrri [1] %29:x.vr128
 //     %33:state, %34:x.vr128 = x.VMOVUPSrm [@const.mul4.v128.8765432100010001fedcba9800000011@RIPREL] %30:state
@@ -145,7 +145,7 @@ func @add4i32 {
   ^entry(%0:state):
     %1:i32 = g.iconst [78]
     %add4i32.in:i64<ptr> = g.global [@add4i32.in, linkage=$g.linkage.private, dso_local=true]
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %v:llvm<<4 x i32>>, %3:state = g.load [align=16] %add4i32.in, %2
     %r:i32, %4:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v4i32", function_type=llvm<"i32 (<4 x i32>)">] %v, %0
     %ok0:i32<i1> = g.icmp [pred=$g.eq] %r, %1
@@ -165,7 +165,7 @@ func @add4i32 {
 //     %13:x.vr128 = x.VPADDDrr %11:x.vr128, %12:x.vr128
 //     %14:x.gr64<sub_32bit> = x.VMOVPDI2DIrr %13:x.vr128
 //     %15:state, %16:x.vr128 = x.VMOVUPSrm [@add4i32.in@RIPREL] %17:state
-//     %17:state = g.arbitrary [state]
+//     %17:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %0, %9, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%18:state, %19:x.rax, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):

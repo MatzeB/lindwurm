@@ -10,8 +10,7 @@ x = import x86
 func @polynomials scheduled {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %1:x.rdi, %2:x.xmm0, %3:x.xmm1, %4:x.rsi, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
-    %12:state = g.arbitrary [state]
-    %13:x.vr128 = g.arbitrary [x.vr128]
+    %12:state = g.arbitrary_state
     %14:x.vr128 = x.VDIVSDrr %2:x.vr128, %3:x.vr128
     %15:state, %16:x.vr128 = x.VMOVSDrm [(#1)] %0:state, %1:x.gr64
     %17:state, %18:x.vr128 = x.VMOVSDrm [56(#1)] %0:state, %1:x.gr64
@@ -35,7 +34,8 @@ func @polynomials scheduled {
     x.RET64
     > ^exit %44, %103, %5, %6, %7, %8, %9, %10, %11
   ^loop(%45:state, %46:x.gr64, %47:x.vr128):
-    %48:x.vr128 = x.VCVTSI642SDrr %13:x.vr128, %46:x.gr64
+    %arb13_1:x.vr128 = g.arbitrary [x.vr128]
+    %48:x.vr128 = x.VCVTSI642SDrr %arb13_1:x.vr128, %46:x.gr64
     %49:x.vr128 = x.VMULSDrr %48:x.vr128, %14:x.vr128
     %50:x.vr128 = x.VMULSDrr %49:x.vr128, %49:x.vr128
     %51:x.vr128 = x.VFMADD213SDr %38:x.vr128, %50:x.vr128, %40:x.vr128
@@ -54,7 +54,8 @@ func @polynomials scheduled {
     %64:x.vr128 = x.VMULSDrr %57:x.vr128, %63:x.vr128
     %65:x.vr128 = x.VADDSDrr %47:x.vr128, %64:x.vr128
     %66:x.gr64 = x.LEA64r [1(#0)] %46:x.gr64
-    %67:x.vr128 = x.VCVTSI642SDrr %13:x.vr128, %66:x.gr64
+    %arb13_2:x.vr128 = g.arbitrary [x.vr128]
+    %67:x.vr128 = x.VCVTSI642SDrr %arb13_2:x.vr128, %66:x.gr64
     %68:x.vr128 = x.VMULSDrr %67:x.vr128, %14:x.vr128
     %69:x.vr128 = x.VMULSDrr %68:x.vr128, %68:x.vr128
     %70:x.vr128 = x.VFMADD213SDr %38:x.vr128, %69:x.vr128, %40:x.vr128
@@ -73,7 +74,8 @@ func @polynomials scheduled {
     %83:x.vr128 = x.VMULSDrr %76:x.vr128, %82:x.vr128
     %84:x.vr128 = x.VADDSDrr %65:x.vr128, %83:x.vr128
     %85:x.gr64 = x.LEA64r [2(#0)] %46:x.gr64
-    %86:x.vr128 = x.VCVTSI642SDrr %13:x.vr128, %85:x.gr64
+    %arb13_3:x.vr128 = g.arbitrary [x.vr128]
+    %86:x.vr128 = x.VCVTSI642SDrr %arb13_3:x.vr128, %85:x.gr64
     %87:x.vr128 = x.VMULSDrr %86:x.vr128, %14:x.vr128
     %88:x.vr128 = x.VMULSDrr %87:x.vr128, %87:x.vr128
     %89:x.vr128 = x.VFMADD213SDr %38:x.vr128, %88:x.vr128, %40:x.vr128
@@ -105,107 +107,109 @@ func @polynomials scheduled {
 // func @polynomials scheduled registers_assigned {
 //   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.xmm0, %3:x.xmm1, %4:x.rsi, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
-//     %12:state = g.arbitrary [state]
-//     %13:x.vr128 = g.arbitrary [x.vr128]
-//     %14:state = g.frame_setup %0:state
-//     %15:x.vr128[x.xmm0] = x.VDIVSDrr %2:x.vr128, %3:x.vr128
-//     %16:state = x.VMOVUPSmr [stack] %14:state, %15:x.vr128
-//     %17:state, %18:x.vr128[x.xmm1] = x.VMOVSDrm [(#1)] %0:state, %1:x.gr64
-//     %19:state, %20:x.vr128[x.xmm2] = x.VMOVSDrm [56(#1)] %0:state, %1:x.gr64
-//     %21:state, %22:x.vr128[x.xmm3] = x.VMOVSDrm [8(#1)] %0:state, %1:x.gr64
-//     %23:state, %24:x.vr128[x.xmm4] = x.VMOVSDrm [64(#1)] %0:state, %1:x.gr64
-//     %25:state, %26:x.vr128[x.xmm5] = x.VMOVSDrm [16(#1)] %0:state, %1:x.gr64
-//     %27:state, %28:x.vr128[x.xmm6] = x.VMOVSDrm [72(#1)] %0:state, %1:x.gr64
-//     %29:state, %30:x.vr128[x.xmm7] = x.VMOVSDrm [24(#1)] %0:state, %1:x.gr64
-//     %31:state, %32:x.vr128[x.xmm8] = x.VMOVSDrm [80(#1)] %0:state, %1:x.gr64
-//     %33:state, %34:x.vr128[x.xmm9] = x.VMOVSDrm [32(#1)] %0:state, %1:x.gr64
-//     %35:state, %36:x.vr128[x.xmm10] = x.VMOVSDrm [96(#1)] %0:state, %1:x.gr64
-//     %37:state, %38:x.vr128[x.xmm11] = x.VMOVSDrm [88(#1)] %0:state, %1:x.gr64
-//     %39:state, %40:x.vr128[x.xmm12] = x.VMOVSDrm [48(#1)] %0:state, %1:x.gr64
-//     %41:state = x.VMOVUPSmr [stack.0] %14:state, %40:x.vr128
-//     %42:state, %43:x.vr128[x.xmm13] = x.VMOVSDrm [40(#1)] %0:state, %1:x.gr64
-//     %44:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [1]
-//     %45:x.vr128[x.xmm14] = x.V_SET0
-//     %46:state = g.state_join %17:state, %21:state, %25:state, %29:state, %33:state, %42:state, %39:state, %19:state, %23:state, %27:state, %31:state, %37:state, %35:state
+//     %12:state = g.arbitrary_state
+//     %13:state = g.frame_setup %0:state
+//     %14:x.vr128[x.xmm0] = x.VDIVSDrr %2:x.vr128, %3:x.vr128
+//     %15:state = x.VMOVUPSmr [stack] %13:state, %14:x.vr128
+//     %16:state, %17:x.vr128[x.xmm1] = x.VMOVSDrm [(#1)] %0:state, %1:x.gr64
+//     %18:state, %19:x.vr128[x.xmm2] = x.VMOVSDrm [56(#1)] %0:state, %1:x.gr64
+//     %20:state, %21:x.vr128[x.xmm3] = x.VMOVSDrm [8(#1)] %0:state, %1:x.gr64
+//     %22:state, %23:x.vr128[x.xmm4] = x.VMOVSDrm [64(#1)] %0:state, %1:x.gr64
+//     %24:state, %25:x.vr128[x.xmm5] = x.VMOVSDrm [16(#1)] %0:state, %1:x.gr64
+//     %26:state, %27:x.vr128[x.xmm6] = x.VMOVSDrm [72(#1)] %0:state, %1:x.gr64
+//     %28:state, %29:x.vr128[x.xmm7] = x.VMOVSDrm [24(#1)] %0:state, %1:x.gr64
+//     %30:state, %31:x.vr128[x.xmm8] = x.VMOVSDrm [80(#1)] %0:state, %1:x.gr64
+//     %32:state, %33:x.vr128[x.xmm9] = x.VMOVSDrm [32(#1)] %0:state, %1:x.gr64
+//     %34:state, %35:x.vr128[x.xmm10] = x.VMOVSDrm [96(#1)] %0:state, %1:x.gr64
+//     %36:state, %37:x.vr128[x.xmm11] = x.VMOVSDrm [88(#1)] %0:state, %1:x.gr64
+//     %38:state, %39:x.vr128[x.xmm12] = x.VMOVSDrm [48(#1)] %0:state, %1:x.gr64
+//     %40:state = x.VMOVUPSmr [stack.0] %13:state, %39:x.vr128
+//     %41:state, %42:x.vr128[x.xmm13] = x.VMOVSDrm [40(#1)] %0:state, %1:x.gr64
+//     %43:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [1]
+//     %44:x.vr128[x.xmm14] = x.V_SET0
+//     %45:state = g.state_join %16:state, %20:state, %24:state, %28:state, %32:state, %41:state, %38:state, %18:state, %22:state, %26:state, %30:state, %36:state, %34:state
 //     x.JMP_1
-//     > ^loop %46, %44, %45, %4, %18, %15, %20, %22, %24, %26, %28, %30, %32, %34, %36, %38
-//   ^exit.0(%47:state):
-//     %48:x.vr128[x.xmm0] = x.VMOVAPSrr %131:x.vr128
+//     > ^loop %45, %43, %44, %4, %17, %14, %19, %21, %23, %25, %27, %29, %31, %33, %35, %37
+//   ^exit.0(%46:state):
+//     %47:x.vr128[x.xmm0] = x.VMOVAPSrr %130:x.vr128
 //     x.RET64
-//     > ^exit %47, %48, %5, %6, %7, %8, %9, %10, %11
-//   ^loop(%49:state, %50:x.gr64[x.rax], %51:x.vr128[x.xmm14], %52:x.gr64[x.rsi], %53:x.vr128[x.xmm1], %54:x.vr128[x.xmm0], %55:x.vr128[x.xmm2], %56:x.vr128[x.xmm3], %57:x.vr128[x.xmm4], %58:x.vr128[x.xmm5], %59:x.vr128[x.xmm6], %60:x.vr128[x.xmm7], %61:x.vr128[x.xmm8], %62:x.vr128[x.xmm9], %63:x.vr128[x.xmm10], %64:x.vr128[x.xmm11]):
-//     %65:x.vr128[x.xmm15] = x.VCVTSI642SDrr %13:x.vr128, %50:x.gr64
-//     %66:x.vr128[x.xmm15] = x.VMULSDrr %65:x.vr128, %54:x.vr128
-//     %67:x.vr128[x.xmm12] = x.VMULSDrr %66:x.vr128, %66:x.vr128
-//     %68:state, %69:x.vr128[x.xmm0] = x.VMOVUPSrm [stack.0] %14:state
-//     %70:x.vr128[x.xmm0] = x.VFMADD213SDr %69:x.vr128, %67:x.vr128, %43:x.vr128
-//     %71:x.vr128[x.xmm0] = x.VFMADD213SDr %70:x.vr128, %67:x.vr128, %62:x.vr128
-//     %72:x.vr128[x.xmm0] = x.VFMADD213SDr %71:x.vr128, %67:x.vr128, %60:x.vr128
-//     %73:x.vr128[x.xmm0] = x.VFMADD213SDr %72:x.vr128, %67:x.vr128, %58:x.vr128
-//     %74:x.vr128[x.xmm0] = x.VFMADD213SDr %73:x.vr128, %67:x.vr128, %56:x.vr128
-//     %75:x.vr128[x.xmm0] = x.VFMADD213SDr %74:x.vr128, %67:x.vr128, %53:x.vr128
-//     %76:x.vr128[x.xmm15] = x.VMULSDrr %66:x.vr128, %75:x.vr128
-//     %77:x.vr128[x.xmm0] = x.VMOVAPSrr %63:x.vr128
-//     %78:x.vr128[x.xmm0] = x.VFMADD213SDr %77:x.vr128, %67:x.vr128, %64:x.vr128
-//     %79:x.vr128[x.xmm0] = x.VFMADD213SDr %78:x.vr128, %67:x.vr128, %61:x.vr128
-//     %80:x.vr128[x.xmm0] = x.VFMADD213SDr %79:x.vr128, %67:x.vr128, %59:x.vr128
-//     %81:x.vr128[x.xmm0] = x.VFMADD213SDr %80:x.vr128, %67:x.vr128, %57:x.vr128
-//     %82:x.vr128[x.xmm0] = x.VFMADD213SDr %81:x.vr128, %67:x.vr128, %55:x.vr128
-//     %83:x.vr128[x.xmm0] = x.VFMADD213SDr %82:x.vr128, %67:x.vr128, %53:x.vr128
-//     %84:x.vr128[x.xmm15] = x.VMULSDrr %76:x.vr128, %83:x.vr128
-//     %85:x.vr128[x.xmm14] = x.VADDSDrr %51:x.vr128, %84:x.vr128
-//     %86:x.gr64[x.rcx] = x.LEA64r [1(#0)] %50:x.gr64
-//     %87:x.vr128[x.xmm0] = x.VCVTSI642SDrr %13:x.vr128, %86:x.gr64
-//     %88:state, %89:x.vr128[x.xmm0] = x.VMULSDrm [stack] %14:state, %87:x.vr128
-//     %90:x.vr128[x.xmm15] = x.VMULSDrr %89:x.vr128, %89:x.vr128
-//     %91:state, %92:x.vr128[x.xmm12] = x.VMOVUPSrm [stack.0] %14:state
-//     %93:x.vr128[x.xmm12] = x.VFMADD213SDr %92:x.vr128, %90:x.vr128, %43:x.vr128
-//     %94:x.vr128[x.xmm12] = x.VFMADD213SDr %93:x.vr128, %90:x.vr128, %62:x.vr128
-//     %95:x.vr128[x.xmm12] = x.VFMADD213SDr %94:x.vr128, %90:x.vr128, %60:x.vr128
-//     %96:x.vr128[x.xmm12] = x.VFMADD213SDr %95:x.vr128, %90:x.vr128, %58:x.vr128
-//     %97:x.vr128[x.xmm12] = x.VFMADD213SDr %96:x.vr128, %90:x.vr128, %56:x.vr128
-//     %98:x.vr128[x.xmm12] = x.VFMADD213SDr %97:x.vr128, %90:x.vr128, %53:x.vr128
-//     %99:x.vr128[x.xmm0] = x.VMULSDrr %89:x.vr128, %98:x.vr128
-//     %100:x.vr128[x.xmm12] = x.VMOVAPSrr %63:x.vr128
-//     %101:x.vr128[x.xmm12] = x.VFMADD213SDr %100:x.vr128, %90:x.vr128, %64:x.vr128
-//     %102:x.vr128[x.xmm12] = x.VFMADD213SDr %101:x.vr128, %90:x.vr128, %61:x.vr128
-//     %103:x.vr128[x.xmm12] = x.VFMADD213SDr %102:x.vr128, %90:x.vr128, %59:x.vr128
-//     %104:x.vr128[x.xmm12] = x.VFMADD213SDr %103:x.vr128, %90:x.vr128, %57:x.vr128
-//     %105:x.vr128[x.xmm12] = x.VFMADD213SDr %104:x.vr128, %90:x.vr128, %55:x.vr128
-//     %106:x.vr128[x.xmm12] = x.VFMADD213SDr %105:x.vr128, %90:x.vr128, %53:x.vr128
-//     %107:x.vr128[x.xmm0] = x.VMULSDrr %99:x.vr128, %106:x.vr128
-//     %108:x.vr128[x.xmm14] = x.VADDSDrr %85:x.vr128, %107:x.vr128
-//     %109:x.gr64[x.rcx] = x.LEA64r [2(#0)] %50:x.gr64
-//     %110:x.vr128[x.xmm0] = x.VCVTSI642SDrr %13:x.vr128, %109:x.gr64
-//     %111:state, %112:x.vr128[x.xmm0] = x.VMULSDrm [stack] %14:state, %110:x.vr128
-//     %113:x.vr128[x.xmm12] = x.VMULSDrr %112:x.vr128, %112:x.vr128
-//     %114:state, %115:x.vr128[x.xmm15] = x.VMOVUPSrm [stack.0] %14:state
-//     %116:x.vr128[x.xmm15] = x.VFMADD213SDr %115:x.vr128, %113:x.vr128, %43:x.vr128
-//     %117:x.vr128[x.xmm15] = x.VFMADD213SDr %116:x.vr128, %113:x.vr128, %62:x.vr128
-//     %118:x.vr128[x.xmm15] = x.VFMADD213SDr %117:x.vr128, %113:x.vr128, %60:x.vr128
-//     %119:x.vr128[x.xmm15] = x.VFMADD213SDr %118:x.vr128, %113:x.vr128, %58:x.vr128
-//     %120:x.vr128[x.xmm15] = x.VFMADD213SDr %119:x.vr128, %113:x.vr128, %56:x.vr128
-//     %121:x.vr128[x.xmm15] = x.VFMADD213SDr %120:x.vr128, %113:x.vr128, %53:x.vr128
-//     %122:x.vr128[x.xmm0] = x.VMULSDrr %112:x.vr128, %121:x.vr128
-//     %123:x.vr128[x.xmm15] = x.VMOVAPSrr %63:x.vr128
-//     %124:x.vr128[x.xmm15] = x.VFMADD213SDr %123:x.vr128, %113:x.vr128, %64:x.vr128
-//     %125:x.vr128[x.xmm15] = x.VFMADD213SDr %124:x.vr128, %113:x.vr128, %61:x.vr128
-//     %126:x.vr128[x.xmm15] = x.VFMADD213SDr %125:x.vr128, %113:x.vr128, %59:x.vr128
-//     %127:x.vr128[x.xmm15] = x.VFMADD213SDr %126:x.vr128, %113:x.vr128, %57:x.vr128
-//     %128:x.vr128[x.xmm15] = x.VFMADD213SDr %127:x.vr128, %113:x.vr128, %55:x.vr128
-//     %129:x.vr128[x.xmm15] = x.VFMADD213SDr %128:x.vr128, %113:x.vr128, %53:x.vr128
-//     %130:x.vr128[x.xmm0] = x.VMULSDrr %122:x.vr128, %129:x.vr128
-//     %131:x.vr128[x.xmm14] = x.VADDSDrr %108:x.vr128, %130:x.vr128
-//     %132:x.gr64[x.rax] = x.LEA64r [3(#0)] %50:x.gr64
-//     %133:x.eflags = x.CMP64rr %132:x.gr64, %52:x.gr64
-//     x.JCC_1 [$x.below, probabilities=(0x7c000000, 0x04000000)] %133:x.eflags
+//     > ^exit %46, %47, %5, %6, %7, %8, %9, %10, %11
+//   ^loop(%48:state, %49:x.gr64[x.rax], %50:x.vr128[x.xmm14], %51:x.gr64[x.rsi], %52:x.vr128[x.xmm1], %53:x.vr128[x.xmm0], %54:x.vr128[x.xmm2], %55:x.vr128[x.xmm3], %56:x.vr128[x.xmm4], %57:x.vr128[x.xmm5], %58:x.vr128[x.xmm6], %59:x.vr128[x.xmm7], %60:x.vr128[x.xmm8], %61:x.vr128[x.xmm9], %62:x.vr128[x.xmm10], %63:x.vr128[x.xmm11]):
+//     %arb13_1:x.vr128 = g.arbitrary [x.vr128]
+//     %64:x.vr128[x.xmm15] = x.VCVTSI642SDrr %arb13_1:x.vr128, %49:x.gr64
+//     %65:x.vr128[x.xmm15] = x.VMULSDrr %64:x.vr128, %53:x.vr128
+//     %66:x.vr128[x.xmm12] = x.VMULSDrr %65:x.vr128, %65:x.vr128
+//     %67:state, %68:x.vr128[x.xmm0] = x.VMOVUPSrm [stack.0] %13:state
+//     %69:x.vr128[x.xmm0] = x.VFMADD213SDr %68:x.vr128, %66:x.vr128, %42:x.vr128
+//     %70:x.vr128[x.xmm0] = x.VFMADD213SDr %69:x.vr128, %66:x.vr128, %61:x.vr128
+//     %71:x.vr128[x.xmm0] = x.VFMADD213SDr %70:x.vr128, %66:x.vr128, %59:x.vr128
+//     %72:x.vr128[x.xmm0] = x.VFMADD213SDr %71:x.vr128, %66:x.vr128, %57:x.vr128
+//     %73:x.vr128[x.xmm0] = x.VFMADD213SDr %72:x.vr128, %66:x.vr128, %55:x.vr128
+//     %74:x.vr128[x.xmm0] = x.VFMADD213SDr %73:x.vr128, %66:x.vr128, %52:x.vr128
+//     %75:x.vr128[x.xmm15] = x.VMULSDrr %65:x.vr128, %74:x.vr128
+//     %76:x.vr128[x.xmm0] = x.VMOVAPSrr %62:x.vr128
+//     %77:x.vr128[x.xmm0] = x.VFMADD213SDr %76:x.vr128, %66:x.vr128, %63:x.vr128
+//     %78:x.vr128[x.xmm0] = x.VFMADD213SDr %77:x.vr128, %66:x.vr128, %60:x.vr128
+//     %79:x.vr128[x.xmm0] = x.VFMADD213SDr %78:x.vr128, %66:x.vr128, %58:x.vr128
+//     %80:x.vr128[x.xmm0] = x.VFMADD213SDr %79:x.vr128, %66:x.vr128, %56:x.vr128
+//     %81:x.vr128[x.xmm0] = x.VFMADD213SDr %80:x.vr128, %66:x.vr128, %54:x.vr128
+//     %82:x.vr128[x.xmm0] = x.VFMADD213SDr %81:x.vr128, %66:x.vr128, %52:x.vr128
+//     %83:x.vr128[x.xmm15] = x.VMULSDrr %75:x.vr128, %82:x.vr128
+//     %84:x.vr128[x.xmm14] = x.VADDSDrr %50:x.vr128, %83:x.vr128
+//     %85:x.gr64[x.rcx] = x.LEA64r [1(#0)] %49:x.gr64
+//     %arb13_2:x.vr128 = g.arbitrary [x.vr128]
+//     %86:x.vr128[x.xmm0] = x.VCVTSI642SDrr %arb13_2:x.vr128, %85:x.gr64
+//     %87:state, %88:x.vr128[x.xmm0] = x.VMULSDrm [stack] %13:state, %86:x.vr128
+//     %89:x.vr128[x.xmm15] = x.VMULSDrr %88:x.vr128, %88:x.vr128
+//     %90:state, %91:x.vr128[x.xmm12] = x.VMOVUPSrm [stack.0] %13:state
+//     %92:x.vr128[x.xmm12] = x.VFMADD213SDr %91:x.vr128, %89:x.vr128, %42:x.vr128
+//     %93:x.vr128[x.xmm12] = x.VFMADD213SDr %92:x.vr128, %89:x.vr128, %61:x.vr128
+//     %94:x.vr128[x.xmm12] = x.VFMADD213SDr %93:x.vr128, %89:x.vr128, %59:x.vr128
+//     %95:x.vr128[x.xmm12] = x.VFMADD213SDr %94:x.vr128, %89:x.vr128, %57:x.vr128
+//     %96:x.vr128[x.xmm12] = x.VFMADD213SDr %95:x.vr128, %89:x.vr128, %55:x.vr128
+//     %97:x.vr128[x.xmm12] = x.VFMADD213SDr %96:x.vr128, %89:x.vr128, %52:x.vr128
+//     %98:x.vr128[x.xmm0] = x.VMULSDrr %88:x.vr128, %97:x.vr128
+//     %99:x.vr128[x.xmm12] = x.VMOVAPSrr %62:x.vr128
+//     %100:x.vr128[x.xmm12] = x.VFMADD213SDr %99:x.vr128, %89:x.vr128, %63:x.vr128
+//     %101:x.vr128[x.xmm12] = x.VFMADD213SDr %100:x.vr128, %89:x.vr128, %60:x.vr128
+//     %102:x.vr128[x.xmm12] = x.VFMADD213SDr %101:x.vr128, %89:x.vr128, %58:x.vr128
+//     %103:x.vr128[x.xmm12] = x.VFMADD213SDr %102:x.vr128, %89:x.vr128, %56:x.vr128
+//     %104:x.vr128[x.xmm12] = x.VFMADD213SDr %103:x.vr128, %89:x.vr128, %54:x.vr128
+//     %105:x.vr128[x.xmm12] = x.VFMADD213SDr %104:x.vr128, %89:x.vr128, %52:x.vr128
+//     %106:x.vr128[x.xmm0] = x.VMULSDrr %98:x.vr128, %105:x.vr128
+//     %107:x.vr128[x.xmm14] = x.VADDSDrr %84:x.vr128, %106:x.vr128
+//     %108:x.gr64[x.rcx] = x.LEA64r [2(#0)] %49:x.gr64
+//     %arb13_3:x.vr128 = g.arbitrary [x.vr128]
+//     %109:x.vr128[x.xmm0] = x.VCVTSI642SDrr %arb13_3:x.vr128, %108:x.gr64
+//     %110:state, %111:x.vr128[x.xmm0] = x.VMULSDrm [stack] %13:state, %109:x.vr128
+//     %112:x.vr128[x.xmm12] = x.VMULSDrr %111:x.vr128, %111:x.vr128
+//     %113:state, %114:x.vr128[x.xmm15] = x.VMOVUPSrm [stack.0] %13:state
+//     %115:x.vr128[x.xmm15] = x.VFMADD213SDr %114:x.vr128, %112:x.vr128, %42:x.vr128
+//     %116:x.vr128[x.xmm15] = x.VFMADD213SDr %115:x.vr128, %112:x.vr128, %61:x.vr128
+//     %117:x.vr128[x.xmm15] = x.VFMADD213SDr %116:x.vr128, %112:x.vr128, %59:x.vr128
+//     %118:x.vr128[x.xmm15] = x.VFMADD213SDr %117:x.vr128, %112:x.vr128, %57:x.vr128
+//     %119:x.vr128[x.xmm15] = x.VFMADD213SDr %118:x.vr128, %112:x.vr128, %55:x.vr128
+//     %120:x.vr128[x.xmm15] = x.VFMADD213SDr %119:x.vr128, %112:x.vr128, %52:x.vr128
+//     %121:x.vr128[x.xmm0] = x.VMULSDrr %111:x.vr128, %120:x.vr128
+//     %122:x.vr128[x.xmm15] = x.VMOVAPSrr %62:x.vr128
+//     %123:x.vr128[x.xmm15] = x.VFMADD213SDr %122:x.vr128, %112:x.vr128, %63:x.vr128
+//     %124:x.vr128[x.xmm15] = x.VFMADD213SDr %123:x.vr128, %112:x.vr128, %60:x.vr128
+//     %125:x.vr128[x.xmm15] = x.VFMADD213SDr %124:x.vr128, %112:x.vr128, %58:x.vr128
+//     %126:x.vr128[x.xmm15] = x.VFMADD213SDr %125:x.vr128, %112:x.vr128, %56:x.vr128
+//     %127:x.vr128[x.xmm15] = x.VFMADD213SDr %126:x.vr128, %112:x.vr128, %54:x.vr128
+//     %128:x.vr128[x.xmm15] = x.VFMADD213SDr %127:x.vr128, %112:x.vr128, %52:x.vr128
+//     %129:x.vr128[x.xmm0] = x.VMULSDrr %121:x.vr128, %128:x.vr128
+//     %130:x.vr128[x.xmm14] = x.VADDSDrr %107:x.vr128, %129:x.vr128
+//     %131:x.gr64[x.rax] = x.LEA64r [3(#0)] %49:x.gr64
+//     %132:x.eflags = x.CMP64rr %131:x.gr64, %51:x.gr64
+//     x.JCC_1 [$x.below, probabilities=(0x7c000000, 0x04000000)] %132:x.eflags
 //     > ^loop_loop
-//     > ^exit.0 %49
+//     > ^exit.0 %48
 //   ^loop_loop:
-//     %134:state, %135:x.vr128[x.xmm0] = x.VMOVUPSrm [stack] %14:state
+//     %133:state, %134:x.vr128[x.xmm0] = x.VMOVUPSrm [stack] %13:state
 //     x.JMP_1
-//     > ^loop %49, %132, %131, %52, %53, %135, %55, %56, %57, %58, %59, %60, %61, %62, %63, %64
-//   ^exit(%136:state, %137:x.xmm0, %138:x.rsp, %139:x.rbx, %140:x.rbp, %141:x.r12, %142:x.r13, %143:x.r14, %144:x.r15):
+//     > ^loop %48, %131, %130, %51, %52, %134, %54, %55, %56, %57, %58, %59, %60, %61, %62, %63
+//   ^exit(%135:state, %136:x.xmm0, %137:x.rsp, %138:x.rbx, %139:x.rbp, %140:x.r12, %141:x.r13, %142:x.r14, %143:x.r15):
 //   frame {
 //     stack: size=16, align=16, does_not_escape=true, model=direct
 //     stack.0: size=16, align=16, does_not_escape=true, model=direct

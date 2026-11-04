@@ -69,7 +69,7 @@ func @loop_pair {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:x.gr64<sub_32bit> = x.MOV32ri [6]
 //     %10:state, %11:x.vr128 = x.VMOVUPSrm [@const.loop_pair.v128.000000000000000000000000fffffffd@RIPREL] %12:state
-//     %12:state = g.arbitrary [state]
+//     %12:state = g.arbitrary_state
 //     %13:state, %14:x.vr128 = x.VMOVUPSrm [@const.loop_pair.v128.00000000000000000000000100000001@RIPREL] %12:state
 //     x.JMP_1
 //     > ^loop %0, %9, %11

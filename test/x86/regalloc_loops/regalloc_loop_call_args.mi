@@ -12,7 +12,7 @@ func @loop_call_args scheduled {
   }
   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.rdi, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:state = g.frame_setup %0:state
-    %12:state = g.arbitrary [state]
+    %12:state = g.arbitrary_state
     %13:state, %14:x.vr128 = x.MOVSDrm [@const.loop_call_args.f64.4010000000000000@RIPREL] %12:state
     %15:x.gr64<sub_32bit> = x.MOV32ri [1]
     %16:x.vr128 = x.V_SET0
@@ -58,7 +58,7 @@ func @loop_call_args scheduled {
 //   }
 //   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.rdi<sub_32bit>, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = g.frame_setup %0:state
-//     %12:state = g.arbitrary [state]
+//     %12:state = g.arbitrary_state
 //     %13:state = x.MOVUPSmr [stack] %11:state, %2:x.vr128
 //     %14:state = x.MOVUPSmr [stack.0] %11:state, %1:x.vr128
 //     %15:x.vr128[x.xmm3] = x.V_SET0

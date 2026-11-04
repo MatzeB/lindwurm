@@ -191,7 +191,7 @@ func @tied_memory {
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:state, %9:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %13:state, %11:x.gr64
 //     %10:state, %11:x.gr64 = x.MOV64rm [@cell@GOTPCREL] %12:state
-//     %12:state = g.arbitrary [state]
+//     %12:state = g.arbitrary_state
 //     %13:state = x.INLINEASM ["addl $$1, $0", ("m1:32", "m1:32"), 0x800800002000000] %14:state, %11:x.gr64
 //     %14:state, %15:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %0:state, %11:x.gr64
 //     x.RET64

@@ -320,7 +320,7 @@ func @sparse {
 //     %18:x.vr128 = x.PINSRWrri [7] %29:x.vr128, %16:x.gr64<sub_32bit>
 //     %19:x.vr128 = x.MOVDI2PDIrr %1:x.gr64<sub_32bit>
 //     %20:state, %21:x.vr128 = x.MOVUPSrm [@const.sparse.v128.000000000000000000000000000000ff@RIPREL] %22:state
-//     %22:state = g.arbitrary [state]
+//     %22:state = g.arbitrary_state
 //     %23:x.vr128 = x.ANDPSrr %19:x.vr128, %21:x.vr128
 //     %24:x.vr128 = x.PSLLDQri [3] %23:x.vr128
 //     %25:state, %26:x.vr128 = x.MOVUPSrm [@const.sparse.v128.ffffffffffffffffffffffff00ffffff@RIPREL] %22:state
@@ -391,7 +391,7 @@ func @shared {
 //     %12:state = x.MOVUPSmr [(#2)] %33:state, %22:x.vr128, %4:x.gr64
 //     %13:x.vr128 = x.MOVDI2PDIrr %2:x.gr64<sub_32bit>
 //     %14:state, %15:x.vr128 = x.MOVUPSrm [@const.shared.v128.000000000000000000000000000000ff@RIPREL] %16:state
-//     %16:state = g.arbitrary [state]
+//     %16:state = g.arbitrary_state
 //     %17:x.vr128 = x.ANDPSrr %13:x.vr128, %15:x.vr128
 //     %18:x.vr128 = x.PSLLDQri [7] %17:x.vr128
 //     %19:state, %20:x.vr128 = x.MOVUPSrm [@const.shared.v128.ffffffffffffffff00ffffffffffffff@RIPREL] %16:state
@@ -482,7 +482,7 @@ func @short {
 //     %20:x.vr128 = x.PINSRWrri [0] %31:x.vr128, %18:x.gr64<sub_32bit>
 //     %21:x.vr128 = x.MOVDI2PDIrr %1:x.gr64<sub_32bit>
 //     %22:state, %23:x.vr128 = x.MOVUPSrm [@const.short.v128.000000000000000000000000000000ff@RIPREL] %24:state
-//     %24:state = g.arbitrary [state]
+//     %24:state = g.arbitrary_state
 //     %25:x.vr128 = x.ANDPSrr %21:x.vr128, %23:x.vr128
 //     %26:x.vr128 = x.PSLLDQri [2] %25:x.vr128
 //     %27:state, %28:x.vr128 = x.MOVUPSrm [@const.short.v128.ffffffffffffffffffffffffff00ffff@RIPREL] %24:state

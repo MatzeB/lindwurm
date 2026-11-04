@@ -54,7 +54,7 @@ func @best_pair scheduled {
     @const.best_pair.f32.c0000000 = private unnamed_addr constant float -2.000000e+00, align 4
   }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.rsp, %7:x.rbx, %8:x.rbp, %9:x.r12, %10:x.r13, %11:x.r14, %12:x.r15):
-    %13:state = g.arbitrary [state]
+    %13:state = g.arbitrary_state
     %14:state, %15:x.vr128 = x.MOVSSrm [@const.best_pair.f32.cb189680@RIPREL] %13:state
     %16:x.gr64<sub_32bit> = x.MOV32ri [0]
     %17:x.eflags = x.TEST64rr %1:x.gr64, %1:x.gr64
@@ -225,7 +225,7 @@ func @best_pair scheduled {
 //     @const.best_pair.f32.c0000000 = private unnamed_addr constant float -2.000000e+00, align 4
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.rsp, %7:x.rbx, %8:x.rbp, %9:x.r12, %10:x.r13, %11:x.r14, %12:x.r15):
-//     %13:state = g.arbitrary [state]
+//     %13:state = g.arbitrary_state
 //     %14:state = g.frame_setup %0:state
 //     %15:state, %16:x.vr128[x.xmm0] = x.MOVSSrm [@const.best_pair.f32.cb189680@RIPREL] %13:state
 //     %17:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]

@@ -171,7 +171,7 @@ func @alias_float {
     %3:i64 = g.iconst [0]
     %4:llvm<<4 x float>> = g.poison
     %5:i64<ptr> = g.global [@const.alias_float.f32.41100000]
-    %6:state = g.arbitrary [state]
+    %6:state = g.arbitrary_state
     %7:llvm<float>, %8:state = g.load [align=4] %5, %6
     %v:llvm<float>, %9:state = g.load [align=1] %p, %0
     %10:state = g.store [align=1] %7, %alias, %9
@@ -193,7 +193,7 @@ func @alias_float {
 //     %13:state = x.VMOVUPSmr [(#2)] %14:state, %12:x.vr128, %2:x.gr64
 //     %14:state = x.VMOVSSmr [(#2)] %11:state, %16:x.vr128, %3:x.gr64
 //     %15:state, %16:x.vr128 = x.VMOVSSrm [@const.alias_float.f32.41100000@RIPREL] %17:state
-//     %17:state = g.arbitrary [state]
+//     %17:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %13, %12, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%18:state, %19:x.xmm0, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
@@ -210,7 +210,7 @@ func @alias_double {
     %3:i64 = g.iconst [0]
     %4:llvm<<4 x double>> = g.poison
     %5:i64<ptr> = g.global [@const.alias_double.f64.4022000000000000]
-    %6:state = g.arbitrary [state]
+    %6:state = g.arbitrary_state
     %7:llvm<double>, %8:state = g.load [align=8] %5, %6
     %v:llvm<double>, %9:state = g.load [align=1] %p, %0
     %10:state = g.store [align=1] %7, %alias, %9
@@ -233,7 +233,7 @@ func @alias_double {
 //     %14:state = x.VMOVUPSYmr [(#2)] %15:state, %12:x.vr256, %2:x.gr64
 //     %15:state = x.VMOVSDmr [(#2)] %11:state, %17:x.vr128, %3:x.gr64
 //     %16:state, %17:x.vr128 = x.VMOVSDrm [@const.alias_double.f64.4022000000000000@RIPREL] %18:state
-//     %18:state = g.arbitrary [state]
+//     %18:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %14, %13, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%19:state, %20:x.xmm0, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
@@ -384,7 +384,7 @@ func @overwrite {
   }
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %1:i64<ptr> = g.global [@const.overwrite.f64.4022000000000000]
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:llvm<double>, %4:state = g.load [align=8] %1, %2
     %5:state = g.store [align=1] %3, %p, %0
     g.return
@@ -399,7 +399,7 @@ func @overwrite {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = x.MOVSDmr [(#2)] %0:state, %11:x.vr128, %1:x.gr64
 //     %10:state, %11:x.vr128 = x.MOVSDrm [@const.overwrite.f64.4022000000000000@RIPREL] %12:state
-//     %12:state = g.arbitrary [state]
+//     %12:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %9, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%13:state, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
@@ -419,7 +419,7 @@ func @mixed_widths {
     %6:i64 = g.iconst [0]
     %7:llvm<<4 x double>> = g.poison
     %8:i64<ptr> = g.global [@const.mixed_widths.f64.4022000000000000]
-    %9:state = g.arbitrary [state]
+    %9:state = g.arbitrary_state
     %10:llvm<double>, %11:state = g.load [align=8] %8, %9
     %v:llvm<double>, %12:state = g.load [align=1] %p, %0
     %13:state = g.store [align=1] %10, %alias, %12
@@ -446,7 +446,7 @@ func @mixed_widths {
 //     %16:state = x.VMOVUPSYmr [(#2)] %17:state, %13:x.vr256, %2:x.gr64
 //     %17:state = x.VMOVSDmr [(#2)] %12:state, %19:x.vr128, %4:x.gr64
 //     %18:state, %19:x.vr128 = x.VMOVSDrm [@const.mixed_widths.f64.4022000000000000@RIPREL] %20:state
-//     %20:state = g.arbitrary [state]
+//     %20:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %15, %14, %5, %6, %7, %8, %9, %10, %11
 //   ^exit(%21:state, %22:x.xmm0, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
@@ -463,7 +463,7 @@ func @cross_block {
     %3:i64 = g.iconst [0]
     %4:llvm<<4 x double>> = g.poison
     %5:i64<ptr> = g.global [@const.cross_block.f64.4022000000000000]
-    %6:state = g.arbitrary [state]
+    %6:state = g.arbitrary_state
     %7:llvm<double>, %8:state = g.load [align=8] %5, %6
     %v:llvm<double>, %9:state = g.load [align=1] %p, %0
     g.br [probabilities=(0x40000000, 0x40000000)] %condition
@@ -491,7 +491,7 @@ func @cross_block {
 //     %11:x.eflags = x.TEST8ri [1] %3:x.gr64<sub_8bit>
 //     %12:state, %13:x.vr128 = x.VMOVSDrm [(#1)] %0:state, %1:x.gr64
 //     %14:state, %15:x.vr128 = x.VMOVSDrm [@const.cross_block.f64.4022000000000000@RIPREL] %16:state
-//     %16:state = g.arbitrary [state]
+//     %16:state = g.arbitrary_state
 //     x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %11:x.eflags
 //     > ^yes %12
 //     > ^done %12
@@ -543,7 +543,7 @@ func @conditional_widths {
     %2:llvm<<4 x double>> = g.poison
     %3:llvm<<4 x double>> = g.poison
     %4:i64<ptr> = g.global [@const.conditional_widths.f64.4022000000000000]
-    %5:state = g.arbitrary [state]
+    %5:state = g.arbitrary_state
     %6:llvm<double>, %7:state = g.load [align=8] %4, %5
     %8:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
     %9:llvm<<2 x double>> = g.poison
@@ -579,7 +579,7 @@ func @conditional_widths {
 //     %14:x.eflags = x.TEST8ri [1] %4:x.gr64<sub_8bit>
 //     %15:state = x.VMOVUPSmr [(#2)] %12:state, %13:x.vr128, %2:x.gr64
 //     %16:state, %17:x.vr128 = x.VMOVSDrm [@const.conditional_widths.f64.4022000000000000@RIPREL] %18:state
-//     %18:state = g.arbitrary [state]
+//     %18:state = g.arbitrary_state
 //     x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %14:x.eflags
 //     > ^yes %15
 //     > ^done %15

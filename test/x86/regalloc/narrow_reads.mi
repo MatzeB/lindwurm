@@ -28,7 +28,7 @@ x = import x86
 func @truncated scheduled {
   attributes nounwind
   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
-    %8:state = g.arbitrary [state]
+    %8:state = g.arbitrary_state
     %9:state = g.frame_setup %0:state
     %10:state, %11:x.gr64 = x.MOV64rm [@g@GOTPCREL] %8:state
     %12:state, %13:x.gr64 = x.MOV64rm [(#1)] %0:state, %11:x.gr64
@@ -68,7 +68,7 @@ func @truncated scheduled {
 // func @truncated scheduled registers_assigned {
 //   attributes nounwind
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
-//     %8:state = g.arbitrary [state]
+//     %8:state = g.arbitrary_state
 //     %9:state = g.frame_setup %0:state
 //     %10:state, %11:x.gr64[x.rax] = x.MOV64rm [@g@GOTPCREL] %8:state
 //     %12:state = x.MOV64mr [stack] %9:state, %2:x.gr64
@@ -142,7 +142,7 @@ func @loop_phi scheduled {
   attributes nounwind
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:state = g.frame_setup %0:state
-    %10:state = g.arbitrary [state]
+    %10:state = g.arbitrary_state
     %11:state, %12:x.gr64 = x.MOV64rm [@k@GOTPCREL] %10:state
     %13:x.gr64<sub_32bit> = x.MOV32ri [1]
     x.JMP_1
@@ -168,7 +168,7 @@ func @loop_phi scheduled {
 //   attributes nounwind
 //   ^entry(%0:state, %1:x.rdi<sub_32bit>, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.frame_setup %0:state
-//     %10:state = g.arbitrary [state]
+//     %10:state = g.arbitrary_state
 //     %11:state = x.MOV64mr [stack] %9:state, %3:x.gr64
 //     %12:state, %13:x.gr64[x.rbx] = x.MOV64rm [@k@GOTPCREL] %10:state
 //     %14:state = x.MOV64mr [stack.0] %9:state, %8:x.gr64
@@ -207,7 +207,7 @@ func @join scheduled {
   attributes nounwind
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:state = g.frame_setup %0:state
-    %10:state = g.arbitrary [state]
+    %10:state = g.arbitrary_state
     %11:state, %12:x.gr64 = x.MOV64rm [@g@GOTPCREL] %10:state
     %13:state, %14:x.gr64 = x.MOV64rm [(#1)] %0:state, %12:x.gr64
     %15:state, %16:x.gr64 = x.MOV64rm [8(#1)] %13:state, %12:x.gr64
@@ -252,7 +252,7 @@ func @join scheduled {
 //   attributes nounwind
 //   ^entry(%0:state, %1:x.rdi<sub_32bit>, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.frame_setup %0:state
-//     %10:state = g.arbitrary [state]
+//     %10:state = g.arbitrary_state
 //     %11:state, %12:x.gr64[x.rax] = x.MOV64rm [@g@GOTPCREL] %10:state
 //     %13:state = x.MOV64mr [stack] %9:state, %3:x.gr64
 //     %14:state, %15:x.gr64[x.rbx] = x.MOV64rm [(#1)] %0:state, %12:x.gr64

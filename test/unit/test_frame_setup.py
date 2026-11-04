@@ -10,7 +10,7 @@ import pytest
 from ir.ir import Block, Operation
 from ir_transform.placement import place_operations
 from llvm_parse.parser import parse
-from mir.arbitrary import ARBITRARY
+from mir.arbitrary import ARBITRARY_STATE
 from mir.critical_edges import split_critical_edges
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationProperties, add_mi_operand
@@ -81,7 +81,7 @@ def test_alloca_accesses_depend_on_one_shared_setup() -> None:
     assert all(any(arg.value is state for arg in op.operands) for op in accesses)
     _schedule(function)
     assert (
-        next(op for op in function.entry().operations if op.name is not ARBITRARY)
+        next(op for op in function.entry().operations if op.name is not ARBITRARY_STATE)
         is setup
     )
     assert not _errors(function)
@@ -101,7 +101,7 @@ def test_leaf_stays_frameless_until_spills_request_setup() -> None:
     state = frame_setup(function)
     assert stored.owner.operands[0].value is state
     assert loaded.owner.operands[0].value is state
-    assert [op for op in function.entry().operations if op.name is not ARBITRARY][
+    assert [op for op in function.entry().operations if op.name is not ARBITRARY_STATE][
         :3
     ] == [function._frame_setup, stored.owner, loaded.owner]
     assert not _errors(function)
@@ -127,7 +127,7 @@ def test_setup_without_entry_state_uses_arbitrary_state() -> None:
     state = frame_setup(function)
     assert isinstance(state.owner, Operation)
     source = state.owner.operands[0].value
-    assert isinstance(source.owner, Operation) and source.owner.name is ARBITRARY
+    assert isinstance(source.owner, Operation) and source.owner.name is ARBITRARY_STATE
     assert function.entry().operations == [source.owner, state.owner]
 
 
@@ -150,7 +150,7 @@ def test_allocator_creates_setup_before_entry_spills() -> None:
     assert spills
     assert all(op.operands[0].value is state for op in spills)
     entry_instructions = [
-        op for op in function.entry().operations if op.name is not ARBITRARY
+        op for op in function.entry().operations if op.name is not ARBITRARY_STATE
     ]
     assert entry_instructions[0] is state.owner
     assert not _errors(function)

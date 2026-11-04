@@ -23,7 +23,7 @@ from isel.memory_disambiguate import (
 )
 from isel.unread_loads import unordered_load
 from llvm_ir.data_layout import DataLayout, LayoutError
-from mir.arbitrary import ARBITRARY
+from mir.arbitrary import ARBITRARY, ARBITRARY_STATE
 from mir.mifunction import MIFunction
 from mir.mistate import optional_input_state, state_operand, state_result, type_state
 from mir.state_join import STATE_JOIN, join_states
@@ -101,7 +101,7 @@ def previous_effects(graph: MIFunction) -> dict[Operation, Operation | None]:
     for block in graph.blocks[:-1]:
         previous = None
         for operation in block.operations:
-            if operation.name in (ARBITRARY, STATE_JOIN):
+            if operation.name in (ARBITRARY, ARBITRARY_STATE, STATE_JOIN):
                 continue
             result[operation] = previous
             if any(value.type is type_state for value in operation.results):

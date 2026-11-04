@@ -62,7 +62,7 @@ func @divisible_u32_eq_3 {
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
     %2:llvm<i32> = g.iconst [3]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i32> = g.urem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -84,7 +84,7 @@ func @divisible_u32_eq_6 {
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
     %2:llvm<i32> = g.iconst [6]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i32> = g.urem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -107,7 +107,7 @@ func @divisible_u32_eq_7 {
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
     %2:llvm<i32> = g.iconst [7]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i32> = g.urem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -129,7 +129,7 @@ func @divisible_u32_eq_31 {
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
     %2:llvm<i32> = g.iconst [31]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i32> = g.urem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -151,7 +151,7 @@ func @divisible_u32_eq_2147483649 {
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
     %2:llvm<i32> = g.iconst [-2147483647]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i32> = g.urem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -173,7 +173,7 @@ func @divisible_u32_eq_4294967295 {
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
     %2:llvm<i32> = g.iconst [-1]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i32> = g.urem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -195,7 +195,7 @@ func @divisible_u32_ne_3 {
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
     %2:llvm<i32> = g.iconst [3]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i32> = g.urem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -217,7 +217,7 @@ func @divisible_u32_ne_6 {
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
     %2:llvm<i32> = g.iconst [6]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i32> = g.urem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -240,7 +240,7 @@ func @divisible_u32_ne_7 {
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
     %2:llvm<i32> = g.iconst [7]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i32> = g.urem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -262,7 +262,7 @@ func @divisible_u32_ne_31 {
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
     %2:llvm<i32> = g.iconst [31]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i32> = g.urem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -284,7 +284,7 @@ func @divisible_u32_ne_2147483649 {
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
     %2:llvm<i32> = g.iconst [-2147483647]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i32> = g.urem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -306,7 +306,7 @@ func @divisible_u32_ne_4294967295 {
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
     %2:llvm<i32> = g.iconst [-1]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i32> = g.urem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -328,7 +328,7 @@ func @divisible_s32_eq_3 {
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
     %2:llvm<i32> = g.iconst [3]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i32> = g.srem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -351,7 +351,7 @@ func @divisible_s32_eq_neg3 {
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
     %2:llvm<i32> = g.iconst [-3]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i32> = g.srem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -374,7 +374,7 @@ func @divisible_s32_eq_6 {
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
     %2:llvm<i32> = g.iconst [6]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i32> = g.srem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -398,7 +398,7 @@ func @divisible_s32_eq_neg10 {
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
     %2:llvm<i32> = g.iconst [-10]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i32> = g.srem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -422,7 +422,7 @@ func @divisible_s32_eq_2147483647 {
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
     %2:llvm<i32> = g.iconst [2147483647]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i32> = g.srem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -445,7 +445,7 @@ func @divisible_s32_ne_3 {
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
     %2:llvm<i32> = g.iconst [3]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i32> = g.srem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -468,7 +468,7 @@ func @divisible_s32_ne_neg3 {
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
     %2:llvm<i32> = g.iconst [-3]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i32> = g.srem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -491,7 +491,7 @@ func @divisible_s32_ne_6 {
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
     %2:llvm<i32> = g.iconst [6]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i32> = g.srem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -515,7 +515,7 @@ func @divisible_s32_ne_neg10 {
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
     %2:llvm<i32> = g.iconst [-10]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i32> = g.srem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -539,7 +539,7 @@ func @divisible_s32_ne_2147483647 {
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
     %2:llvm<i32> = g.iconst [2147483647]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i32> = g.srem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -562,7 +562,7 @@ func @divisible_u64_eq_3 {
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [3]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i64> = g.urem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -586,7 +586,7 @@ func @divisible_u64_eq_6 {
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [6]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i64> = g.urem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -611,7 +611,7 @@ func @divisible_u64_eq_7 {
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [7]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i64> = g.urem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -635,7 +635,7 @@ func @divisible_u64_eq_31 {
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [31]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i64> = g.urem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -659,7 +659,7 @@ func @divisible_u64_eq_9223372036854775809 {
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [-9223372036854775807]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i64> = g.urem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -682,7 +682,7 @@ func @divisible_u64_eq_18446744073709551615 {
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [-1]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i64> = g.urem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -704,7 +704,7 @@ func @divisible_u64_ne_3 {
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [3]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i64> = g.urem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -728,7 +728,7 @@ func @divisible_u64_ne_6 {
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [6]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i64> = g.urem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -753,7 +753,7 @@ func @divisible_u64_ne_7 {
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [7]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i64> = g.urem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -777,7 +777,7 @@ func @divisible_u64_ne_31 {
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [31]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i64> = g.urem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -801,7 +801,7 @@ func @divisible_u64_ne_9223372036854775809 {
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [-9223372036854775807]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i64> = g.urem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -824,7 +824,7 @@ func @divisible_u64_ne_18446744073709551615 {
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [-1]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i64> = g.urem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -846,7 +846,7 @@ func @divisible_s64_eq_3 {
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [3]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i64> = g.srem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -872,7 +872,7 @@ func @divisible_s64_eq_neg3 {
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [-3]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i64> = g.srem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -898,7 +898,7 @@ func @divisible_s64_eq_6 {
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [6]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i64> = g.srem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -924,7 +924,7 @@ func @divisible_s64_eq_neg10 {
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [-10]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i64> = g.srem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -950,7 +950,7 @@ func @divisible_s64_eq_9223372036854775807 {
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [9223372036854775807]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i64> = g.srem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -974,7 +974,7 @@ func @divisible_s64_ne_3 {
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [3]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i64> = g.srem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -1000,7 +1000,7 @@ func @divisible_s64_ne_neg3 {
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [-3]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i64> = g.srem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -1026,7 +1026,7 @@ func @divisible_s64_ne_6 {
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [6]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i64> = g.srem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -1052,7 +1052,7 @@ func @divisible_s64_ne_neg10 {
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [-10]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i64> = g.srem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -1078,7 +1078,7 @@ func @divisible_s64_ne_9223372036854775807 {
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [9223372036854775807]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i64> = g.srem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
     %v:llvm<i32> = g.zext %c
@@ -1102,7 +1102,7 @@ func @divisible_shared {
   ^entry(%0:state, %x:llvm<i32>, %p:llvm<ptr>):
     %1:llvm<i32> = g.iconst [0]
     %2:llvm<i32> = g.iconst [7]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i32> = g.urem %x, %2, %3
     %4:state = g.store %r, %p, %0
     %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
@@ -1131,7 +1131,7 @@ func @divisible_freeze {
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [10]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i64> = g.srem %x, %2, %3
     %f:llvm<i64> = g.freeze %r
     %c:llvm<i1> = g.icmp [pred=$g.eq] %f, %1
@@ -1179,7 +1179,7 @@ func @divisible_narrow {
   ^entry(%0:state, %x:llvm<i16>):
     %1:llvm<i16> = g.iconst [0]
     %2:llvm<i16> = g.iconst [7]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i16> = g.urem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
     g.return
@@ -1203,7 +1203,7 @@ func @divisible_reversed {
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
     %2:llvm<i32> = g.iconst [3]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i32> = g.urem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.eq] %1, %r
     %v:llvm<i32> = g.zext %c
@@ -1227,7 +1227,7 @@ func @divisible_branch {
     %2:llvm<i32> = g.iconst [17]
     %3:llvm<i64> = g.iconst [0]
     %4:llvm<i64> = g.iconst [-6]
-    %5:state = g.arbitrary [state]
+    %5:state = g.arbitrary_state
     %r:llvm<i64> = g.srem %x, %4, %5
     %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %3
     g.br [probabilities=(0x50000000, 0x30000000)] %c
@@ -1263,7 +1263,7 @@ func @divisible_cross_block {
     %1:llvm<i1> = g.iconst [0]
     %2:llvm<i32> = g.iconst [0]
     %3:llvm<i32> = g.iconst [7]
-    %4:state = g.arbitrary [state]
+    %4:state = g.arbitrary_state
     %r:llvm<i32> = g.urem %x, %3, %4
     g.br [probabilities=(0x40000000, 0x40000000)] %take
     > ^test %0
@@ -1300,7 +1300,7 @@ func @divisible_power_two {
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [-8]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i64> = g.srem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
     g.return
@@ -1324,7 +1324,7 @@ func @divisible_one {
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
     %2:llvm<i32> = g.iconst [1]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %r:llvm<i32> = g.urem %x, %2, %3
     %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
     g.return

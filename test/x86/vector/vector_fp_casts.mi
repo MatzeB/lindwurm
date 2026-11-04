@@ -15,7 +15,7 @@ func @signed1 {
     %1:i32 = g.iconst [-822083584]
     %2:i32 = g.iconst [0]
     %signed1.in:i64<ptr> = g.global [@signed1.in, linkage=$g.linkage.private, dso_local=true]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %in:llvm<<1 x i32>>, %4:state = g.load [align=1] %signed1.in, %3
     %v:llvm<<1 x float>> = g.sitofp %in
     %v0:llvm<float> = g.extract_element %v, %2
@@ -34,7 +34,7 @@ func @signed1 {
 //     %10:x.gr64<sub_32bit> = x.MOVPDI2DIrr %11:x.vr128
 //     %11:x.vr128 = x.CVTDQ2PSrr %13:x.vr128
 //     %12:state, %13:x.vr128 = x.MOVSSrm [@signed1.in@RIPREL] %14:state
-//     %14:state = g.arbitrary [state]
+//     %14:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %0, %9, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
@@ -48,7 +48,7 @@ func @unsigned1 {
     %1:i32 = g.iconst [1325400065]
     %2:i32 = g.iconst [0]
     %unsigned1.in:i64<ptr> = g.global [@unsigned1.in, linkage=$g.linkage.private, dso_local=true]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %in:llvm<<1 x i32>>, %4:state = g.load [align=1] %unsigned1.in, %3
     %v:llvm<<1 x float>> = g.uitofp %in
     %v0:llvm<float> = g.extract_element %v, %2
@@ -71,7 +71,7 @@ func @unsigned1 {
 //     %10:x.gr64<sub_32bit> = x.MOVPDI2DIrr %21:x.vr128
 //     %11:x.vr128 = x.PSRLDri [16] %23:x.vr128
 //     %12:state, %13:x.vr128 = x.MOVUPSrm [@const.unsigned1.v128.0000ffff0000ffff0000ffff0000ffff@RIPREL] %14:state
-//     %14:state = g.arbitrary [state]
+//     %14:state = g.arbitrary_state
 //     %15:x.vr128 = x.ANDPSrr %23:x.vr128, %13:x.vr128
 //     %16:x.vr128 = x.CVTDQ2PSrr %11:x.vr128
 //     %17:x.vr128 = x.CVTDQ2PSrr %15:x.vr128
@@ -92,7 +92,7 @@ func @nneg1 {
     %1:i32 = g.iconst [1325400064]
     %2:i32 = g.iconst [0]
     %nneg1.in:i64<ptr> = g.global [@nneg1.in, linkage=$g.linkage.private, dso_local=true]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %in:llvm<<1 x i32>>, %4:state = g.load [align=1] %nneg1.in, %3
     %v:llvm<<1 x float>> = g.uitofp [flags=("nneg")] %in
     %v0:llvm<float> = g.extract_element %v, %2
@@ -111,7 +111,7 @@ func @nneg1 {
 //     %10:x.gr64<sub_32bit> = x.MOVPDI2DIrr %11:x.vr128
 //     %11:x.vr128 = x.CVTDQ2PSrr %13:x.vr128
 //     %12:state, %13:x.vr128 = x.MOVSSrm [@nneg1.in@RIPREL] %14:state
-//     %14:state = g.arbitrary [state]
+//     %14:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %0, %9, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
@@ -125,7 +125,7 @@ func @tosi1 {
     %1:i32 = g.iconst [-2147483648]
     %2:i32 = g.iconst [0]
     %tosi1.in:i64<ptr> = g.global [@tosi1.in, linkage=$g.linkage.private, dso_local=true]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %in:llvm<<1 x float>>, %4:state = g.load [align=1] %tosi1.in, %3
     %v:llvm<<1 x i32>> = g.fptosi %in
     %v0:i32 = g.extract_element %v, %2
@@ -143,7 +143,7 @@ func @tosi1 {
 //     %10:x.gr64<sub_32bit> = x.MOVPDI2DIrr %11:x.vr128
 //     %11:x.vr128 = x.CVTTPS2DQrr %13:x.vr128
 //     %12:state, %13:x.vr128 = x.MOVSSrm [@tosi1.in@RIPREL] %14:state
-//     %14:state = g.arbitrary [state]
+//     %14:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %0, %9, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
@@ -157,7 +157,7 @@ func @toui1 {
     %1:i32 = g.iconst [-256]
     %2:i32 = g.iconst [0]
     %toui1.in:i64<ptr> = g.global [@toui1.in, linkage=$g.linkage.private, dso_local=true]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %in:llvm<<1 x float>>, %4:state = g.load [align=1] %toui1.in, %3
     %v:llvm<<1 x i32>> = g.fptoui %in
     %v0:i32 = g.extract_element %v, %2
@@ -180,7 +180,7 @@ func @toui1 {
 //     %12:x.gr64 = x.CVTTSS2SI64rr %20:x.vr128
 //     %13:x.vr128 = x.MOV64toPQIrr %12:x.gr64
 //     %14:state, %15:x.vr128 = x.MOVUPSrm [@const.toui1.v128.000000000000000000000000ffffffff@RIPREL] %16:state
-//     %16:state = g.arbitrary [state]
+//     %16:state = g.arbitrary_state
 //     %17:x.vr128 = x.ANDPSrr %13:x.vr128, %15:x.vr128
 //     %18:x.vr128 = x.ORPSrr %11:x.vr128, %17:x.vr128
 //     %19:state, %20:x.vr128 = x.MOVSSrm [@toui1.in@RIPREL] %16:state
@@ -199,7 +199,7 @@ func @signed2 {
     %3:i32 = g.iconst [-822083584]
     %4:i32 = g.iconst [0]
     %signed2.in:i64<ptr> = g.global [@signed2.in, linkage=$g.linkage.private, dso_local=true]
-    %5:state = g.arbitrary [state]
+    %5:state = g.arbitrary_state
     %in:llvm<<2 x i32>>, %6:state = g.load [align=1] %signed2.in, %5
     %v:llvm<<2 x float>> = g.sitofp %in
     %v0:llvm<float> = g.extract_element %v, %4
@@ -229,7 +229,7 @@ func @signed2 {
 //     %18:x.vr128 = x.CVTDQ2PSrr %21:x.vr128
 //     %19:x.vr128 = x.PSRLDQri [4] %18:x.vr128
 //     %20:state, %21:x.vr128 = x.MOVSDrm [@signed2.in@RIPREL] %22:state
-//     %22:state = g.arbitrary [state]
+//     %22:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %0, %8, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%23:state, %24:x.rax, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
@@ -245,7 +245,7 @@ func @unsigned2 {
     %3:i32 = g.iconst [1325400065]
     %4:i32 = g.iconst [0]
     %unsigned2.in:i64<ptr> = g.global [@unsigned2.in, linkage=$g.linkage.private, dso_local=true]
-    %5:state = g.arbitrary [state]
+    %5:state = g.arbitrary_state
     %in:llvm<<2 x i32>>, %6:state = g.load [align=1] %unsigned2.in, %5
     %v:llvm<<2 x float>> = g.uitofp %in
     %v0:llvm<float> = g.extract_element %v, %4
@@ -278,7 +278,7 @@ func @unsigned2 {
 //     %17:x.gr64<sub_32bit> = x.MOVPDI2DIrr %29:x.vr128
 //     %18:x.vr128 = x.PSRLDri [16] %31:x.vr128
 //     %19:state, %20:x.vr128 = x.MOVUPSrm [@const.unsigned2.v128.0000ffff0000ffff0000ffff0000ffff@RIPREL] %21:state
-//     %21:state = g.arbitrary [state]
+//     %21:state = g.arbitrary_state
 //     %22:x.vr128 = x.ANDPSrr %31:x.vr128, %20:x.vr128
 //     %23:x.vr128 = x.CVTDQ2PSrr %18:x.vr128
 //     %24:x.vr128 = x.CVTDQ2PSrr %22:x.vr128
@@ -301,7 +301,7 @@ func @nneg2 {
     %2:i32 = g.iconst [1325400064]
     %3:i32 = g.iconst [0]
     %nneg2.in:i64<ptr> = g.global [@nneg2.in, linkage=$g.linkage.private, dso_local=true]
-    %4:state = g.arbitrary [state]
+    %4:state = g.arbitrary_state
     %in:llvm<<2 x i32>>, %5:state = g.load [align=1] %nneg2.in, %4
     %v:llvm<<2 x float>> = g.uitofp [flags=("nneg")] %in
     %v0:llvm<float> = g.extract_element %v, %3
@@ -331,7 +331,7 @@ func @nneg2 {
 //     %18:x.vr128 = x.CVTDQ2PSrr %21:x.vr128
 //     %19:x.vr128 = x.PSRLDQri [4] %18:x.vr128
 //     %20:state, %21:x.vr128 = x.MOVSDrm [@nneg2.in@RIPREL] %22:state
-//     %22:state = g.arbitrary [state]
+//     %22:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %0, %8, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%23:state, %24:x.rax, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
@@ -347,7 +347,7 @@ func @tosi2 {
     %3:i32 = g.iconst [-2147483648]
     %4:i32 = g.iconst [0]
     %tosi2.in:i64<ptr> = g.global [@tosi2.in, linkage=$g.linkage.private, dso_local=true]
-    %5:state = g.arbitrary [state]
+    %5:state = g.arbitrary_state
     %in:llvm<<2 x float>>, %6:state = g.load [align=1] %tosi2.in, %5
     %v:llvm<<2 x i32>> = g.fptosi %in
     %v0:i32 = g.extract_element %v, %4
@@ -375,7 +375,7 @@ func @tosi2 {
 //     %18:x.gr64<sub_32bit> = x.MOVPDI2DIrr %17:x.vr128
 //     %19:x.vr128 = x.CVTTPS2DQrr %21:x.vr128
 //     %20:state, %21:x.vr128 = x.MOVSDrm [@tosi2.in@RIPREL] %22:state
-//     %22:state = g.arbitrary [state]
+//     %22:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %0, %8, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%23:state, %24:x.rax, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
@@ -391,7 +391,7 @@ func @toui2 {
     %3:i32 = g.iconst [-256]
     %4:i32 = g.iconst [0]
     %toui2.in:i64<ptr> = g.global [@toui2.in, linkage=$g.linkage.private, dso_local=true]
-    %5:state = g.arbitrary [state]
+    %5:state = g.arbitrary_state
     %in:llvm<<2 x float>>, %6:state = g.load [align=1] %toui2.in, %5
     %v:llvm<<2 x i32>> = g.fptoui %in
     %v0:i32 = g.extract_element %v, %4
@@ -424,7 +424,7 @@ func @toui2 {
 //     %20:x.gr64 = x.CVTTSS2SI64rr %36:x.vr128
 //     %21:x.vr128 = x.MOV64toPQIrr %20:x.gr64
 //     %22:state, %23:x.vr128 = x.MOVUPSrm [@const.toui2.v128.000000000000000000000000ffffffff@RIPREL] %24:state
-//     %24:state = g.arbitrary [state]
+//     %24:state = g.arbitrary_state
 //     %25:x.vr128 = x.ANDPSrr %21:x.vr128, %23:x.vr128
 //     %26:x.vr128 = x.ORPSrr %19:x.vr128, %25:x.vr128
 //     %27:x.vr128 = x.PSRLDQri [4] %36:x.vr128
@@ -454,7 +454,7 @@ func @signed4 {
     %7:i32 = g.iconst [-822083584]
     %8:i32 = g.iconst [0]
     %signed4.in:i64<ptr> = g.global [@signed4.in, linkage=$g.linkage.private, dso_local=true]
-    %9:state = g.arbitrary [state]
+    %9:state = g.arbitrary_state
     %in:llvm<<4 x i32>>, %10:state = g.load [align=1] %signed4.in, %9
     %v:llvm<<4 x float>> = g.sitofp %in
     %v0:llvm<float> = g.extract_element %v, %8
@@ -504,7 +504,7 @@ func @signed4 {
 //     %32:x.vr128 = x.CVTDQ2PSrr %35:x.vr128
 //     %33:x.vr128 = x.PSRLDQri [4] %32:x.vr128
 //     %34:state, %35:x.vr128 = x.MOVUPSrm [@signed4.in@RIPREL] %36:state
-//     %36:state = g.arbitrary [state]
+//     %36:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %0, %8, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%37:state, %38:x.rax, %39:x.rsp, %40:x.rbx, %41:x.rbp, %42:x.r12, %43:x.r13, %44:x.r14, %45:x.r15):
@@ -523,7 +523,7 @@ func @unsigned4 {
     %6:i32 = g.iconst [1325400065]
     %7:i32 = g.iconst [0]
     %unsigned4.in:i64<ptr> = g.global [@unsigned4.in, linkage=$g.linkage.private, dso_local=true]
-    %8:state = g.arbitrary [state]
+    %8:state = g.arbitrary_state
     %in:llvm<<4 x i32>>, %9:state = g.load [align=1] %unsigned4.in, %8
     %v:llvm<<4 x float>> = g.uitofp %in
     %v0:llvm<float> = g.extract_element %v, %7
@@ -576,7 +576,7 @@ func @unsigned4 {
 //     %31:x.vr128 = x.PSRLDQri [8] %42:x.vr128
 //     %32:x.vr128 = x.PSRLDri [16] %45:x.vr128
 //     %33:state, %34:x.vr128 = x.MOVUPSrm [@const.unsigned4.v128.0000ffff0000ffff0000ffff0000ffff@RIPREL] %35:state
-//     %35:state = g.arbitrary [state]
+//     %35:state = g.arbitrary_state
 //     %36:x.vr128 = x.ANDPSrr %45:x.vr128, %34:x.vr128
 //     %37:x.vr128 = x.CVTDQ2PSrr %32:x.vr128
 //     %38:x.vr128 = x.CVTDQ2PSrr %36:x.vr128
@@ -603,7 +603,7 @@ func @nneg4 {
     %6:i32 = g.iconst [1325400064]
     %7:i32 = g.iconst [0]
     %nneg4.in:i64<ptr> = g.global [@nneg4.in, linkage=$g.linkage.private, dso_local=true]
-    %8:state = g.arbitrary [state]
+    %8:state = g.arbitrary_state
     %in:llvm<<4 x i32>>, %9:state = g.load [align=1] %nneg4.in, %8
     %v:llvm<<4 x float>> = g.uitofp [flags=("nneg")] %in
     %v0:llvm<float> = g.extract_element %v, %7
@@ -653,7 +653,7 @@ func @nneg4 {
 //     %32:x.vr128 = x.CVTDQ2PSrr %35:x.vr128
 //     %33:x.vr128 = x.PSRLDQri [4] %32:x.vr128
 //     %34:state, %35:x.vr128 = x.MOVUPSrm [@nneg4.in@RIPREL] %36:state
-//     %36:state = g.arbitrary [state]
+//     %36:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %0, %8, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%37:state, %38:x.rax, %39:x.rsp, %40:x.rbx, %41:x.rbp, %42:x.r12, %43:x.r13, %44:x.r14, %45:x.r15):
@@ -672,7 +672,7 @@ func @tosi4 {
     %6:i32 = g.iconst [-2147483648]
     %7:i32 = g.iconst [0]
     %tosi4.in:i64<ptr> = g.global [@tosi4.in, linkage=$g.linkage.private, dso_local=true]
-    %8:state = g.arbitrary [state]
+    %8:state = g.arbitrary_state
     %in:llvm<<4 x float>>, %9:state = g.load [align=1] %tosi4.in, %8
     %v:llvm<<4 x i32>> = g.fptosi %in
     %v0:i32 = g.extract_element %v, %7
@@ -718,7 +718,7 @@ func @tosi4 {
 //     %32:x.vr128 = x.PSRLDQri [4] %30:x.vr128
 //     %33:x.gr64<sub_32bit> = x.MOVPDI2DIrr %32:x.vr128
 //     %34:state, %35:x.vr128 = x.MOVUPSrm [@tosi4.in@RIPREL] %36:state
-//     %36:state = g.arbitrary [state]
+//     %36:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %0, %8, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%37:state, %38:x.rax, %39:x.rsp, %40:x.rbx, %41:x.rbp, %42:x.r12, %43:x.r13, %44:x.r14, %45:x.r15):
@@ -737,7 +737,7 @@ func @toui4 {
     %6:i32 = g.iconst [-256]
     %7:i32 = g.iconst [0]
     %toui4.in:i64<ptr> = g.global [@toui4.in, linkage=$g.linkage.private, dso_local=true]
-    %8:state = g.arbitrary [state]
+    %8:state = g.arbitrary_state
     %in:llvm<<4 x float>>, %9:state = g.load [align=1] %toui4.in, %8
     %v:llvm<<4 x i32>> = g.fptoui %in
     %v0:i32 = g.extract_element %v, %7
@@ -785,7 +785,7 @@ func @toui4 {
 //     %31:x.gr64 = x.CVTTSS2SI64rr %66:x.vr128
 //     %32:x.vr128 = x.MOV64toPQIrr %31:x.gr64
 //     %33:state, %34:x.vr128 = x.MOVUPSrm [@const.toui4.v128.000000000000000000000000ffffffff@RIPREL] %35:state
-//     %35:state = g.arbitrary [state]
+//     %35:state = g.arbitrary_state
 //     %36:x.vr128 = x.ANDPSrr %32:x.vr128, %34:x.vr128
 //     %37:x.vr128 = x.ORPSrr %30:x.vr128, %36:x.vr128
 //     %38:x.vr128 = x.PSRLDQri [4] %66:x.vr128
@@ -826,7 +826,7 @@ func @unsigned_double1 {
     %1:i64 = g.iconst [4751297606873776128]
     %2:i32 = g.iconst [0]
     %unsigned_double1.in:i64<ptr> = g.global [@unsigned_double1.in, linkage=$g.linkage.private, dso_local=true]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %in:llvm<<1 x i32>>, %4:state = g.load [align=1] %unsigned_double1.in, %3
     %v:llvm<<1 x double>> = g.uitofp %in
     %v0:llvm<double> = g.extract_element %v, %2
@@ -851,7 +851,7 @@ func @unsigned_double1 {
 //     %13:x.vr128 = x.CVTDQ2PDrr %12:x.vr128
 //     %14:x.vr128 = x.CVTDQ2PDrr %21:x.vr128
 //     %15:state, %16:x.vr128 = x.MOVUPSrm [@const.unsigned_double1.v128.000000000000000041f0000000000000@RIPREL] %17:state
-//     %17:state = g.arbitrary [state]
+//     %17:state = g.arbitrary_state
 //     %18:x.vr128 = x.MULPDrr %13:x.vr128, %16:x.vr128
 //     %19:x.vr128 = x.ADDPDrr %14:x.vr128, %18:x.vr128
 //     %20:state, %21:x.vr128 = x.MOVSSrm [@unsigned_double1.in@RIPREL] %17:state
@@ -868,7 +868,7 @@ func @double_tosi1 {
     %1:i32 = g.iconst [-2147483648]
     %2:i32 = g.iconst [0]
     %double_tosi1.in:i64<ptr> = g.global [@double_tosi1.in, linkage=$g.linkage.private, dso_local=true]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %in:llvm<<1 x double>>, %4:state = g.load [align=1] %double_tosi1.in, %3
     %v:llvm<<1 x i32>> = g.fptosi %in
     %v0:i32 = g.extract_element %v, %2
@@ -886,7 +886,7 @@ func @double_tosi1 {
 //     %10:x.gr64<sub_32bit> = x.MOVPDI2DIrr %11:x.vr128
 //     %11:x.vr128 = x.CVTTPD2DQrr %13:x.vr128
 //     %12:state, %13:x.vr128 = x.MOVSDrm [@double_tosi1.in@RIPREL] %14:state
-//     %14:state = g.arbitrary [state]
+//     %14:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %0, %9, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
@@ -900,7 +900,7 @@ func @double_toui1 {
     %1:i32 = g.iconst [-1]
     %2:i32 = g.iconst [0]
     %double_toui1.in:i64<ptr> = g.global [@double_toui1.in, linkage=$g.linkage.private, dso_local=true]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %in:llvm<<1 x double>>, %4:state = g.load [align=1] %double_toui1.in, %3
     %v:llvm<<1 x i32>> = g.fptoui %in
     %v0:i32 = g.extract_element %v, %2
@@ -923,7 +923,7 @@ func @double_toui1 {
 //     %12:x.gr64 = x.CVTTSD2SI64rr %20:x.vr128
 //     %13:x.vr128 = x.MOV64toPQIrr %12:x.gr64
 //     %14:state, %15:x.vr128 = x.MOVUPSrm [@const.double_toui1.v128.000000000000000000000000ffffffff@RIPREL] %16:state
-//     %16:state = g.arbitrary [state]
+//     %16:state = g.arbitrary_state
 //     %17:x.vr128 = x.ANDPSrr %13:x.vr128, %15:x.vr128
 //     %18:x.vr128 = x.ORPSrr %11:x.vr128, %17:x.vr128
 //     %19:state, %20:x.vr128 = x.MOVSDrm [@double_toui1.in@RIPREL] %16:state
@@ -940,7 +940,7 @@ func @extend1 {
     %1:i64 = g.iconst [-9223372036854775808]
     %2:i32 = g.iconst [0]
     %extend1.in:i64<ptr> = g.global [@extend1.in, linkage=$g.linkage.private, dso_local=true]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %in:llvm<<1 x float>>, %4:state = g.load [align=1] %extend1.in, %3
     %v:llvm<<1 x double>> = g.fpext %in
     %v0:llvm<double> = g.extract_element %v, %2
@@ -960,7 +960,7 @@ func @extend1 {
 //     %11:x.gr64 = x.MOV64ri [9223372036854775808]
 //     %12:x.vr128 = x.CVTPS2PDrr %14:x.vr128
 //     %13:state, %14:x.vr128 = x.MOVSSrm [@extend1.in@RIPREL] %15:state
-//     %15:state = g.arbitrary [state]
+//     %15:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %0, %9, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
@@ -974,7 +974,7 @@ func @narrow1 {
     %1:i32 = g.iconst [1065353216]
     %2:i32 = g.iconst [0]
     %narrow1.in:i64<ptr> = g.global [@narrow1.in, linkage=$g.linkage.private, dso_local=true]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %in:llvm<<1 x double>>, %4:state = g.load [align=1] %narrow1.in, %3
     %v:llvm<<1 x float>> = g.fptrunc %in
     %v0:llvm<float> = g.extract_element %v, %2
@@ -993,7 +993,7 @@ func @narrow1 {
 //     %10:x.gr64<sub_32bit> = x.MOVPDI2DIrr %11:x.vr128
 //     %11:x.vr128 = x.CVTPD2PSrr %13:x.vr128
 //     %12:state, %13:x.vr128 = x.MOVSDrm [@narrow1.in@RIPREL] %14:state
-//     %14:state = g.arbitrary [state]
+//     %14:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %0, %9, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
@@ -1009,7 +1009,7 @@ func @unsigned_double2 {
     %3:i64 = g.iconst [4751297606873776128]
     %4:i32 = g.iconst [0]
     %unsigned_double2.in:i64<ptr> = g.global [@unsigned_double2.in, linkage=$g.linkage.private, dso_local=true]
-    %5:state = g.arbitrary [state]
+    %5:state = g.arbitrary_state
     %in:llvm<<2 x i32>>, %6:state = g.load [align=1] %unsigned_double2.in, %5
     %v:llvm<<2 x double>> = g.uitofp %in
     %v0:llvm<double> = g.extract_element %v, %4
@@ -1045,7 +1045,7 @@ func @unsigned_double2 {
 //     %21:x.vr128 = x.CVTDQ2PDrr %20:x.vr128
 //     %22:x.vr128 = x.CVTDQ2PDrr %30:x.vr128
 //     %23:state, %24:x.vr128 = x.MOVUPSrm [@const.unsigned_double2.v128.41f000000000000041f0000000000000@RIPREL] %25:state
-//     %25:state = g.arbitrary [state]
+//     %25:state = g.arbitrary_state
 //     %26:x.vr128 = x.MULPDrr %21:x.vr128, %24:x.vr128
 //     %27:x.vr128 = x.ADDPDrr %22:x.vr128, %26:x.vr128
 //     %28:x.vr128 = x.PSRLDQri [8] %27:x.vr128
@@ -1065,7 +1065,7 @@ func @double_tosi2 {
     %3:i32 = g.iconst [-2147483648]
     %4:i32 = g.iconst [0]
     %double_tosi2.in:i64<ptr> = g.global [@double_tosi2.in, linkage=$g.linkage.private, dso_local=true]
-    %5:state = g.arbitrary [state]
+    %5:state = g.arbitrary_state
     %in:llvm<<2 x double>>, %6:state = g.load [align=1] %double_tosi2.in, %5
     %v:llvm<<2 x i32>> = g.fptosi %in
     %v0:i32 = g.extract_element %v, %4
@@ -1093,7 +1093,7 @@ func @double_tosi2 {
 //     %18:x.gr64<sub_32bit> = x.MOVPDI2DIrr %17:x.vr128
 //     %19:x.vr128 = x.CVTTPD2DQrr %21:x.vr128
 //     %20:state, %21:x.vr128 = x.MOVUPSrm [@double_tosi2.in@RIPREL] %22:state
-//     %22:state = g.arbitrary [state]
+//     %22:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %0, %8, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%23:state, %24:x.rax, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
@@ -1109,7 +1109,7 @@ func @double_toui2 {
     %3:i32 = g.iconst [-1]
     %4:i32 = g.iconst [0]
     %double_toui2.in:i64<ptr> = g.global [@double_toui2.in, linkage=$g.linkage.private, dso_local=true]
-    %5:state = g.arbitrary [state]
+    %5:state = g.arbitrary_state
     %in:llvm<<2 x double>>, %6:state = g.load [align=1] %double_toui2.in, %5
     %v:llvm<<2 x i32>> = g.fptoui %in
     %v0:i32 = g.extract_element %v, %4
@@ -1142,7 +1142,7 @@ func @double_toui2 {
 //     %20:x.gr64 = x.CVTTSD2SI64rr %36:x.vr128
 //     %21:x.vr128 = x.MOV64toPQIrr %20:x.gr64
 //     %22:state, %23:x.vr128 = x.MOVUPSrm [@const.double_toui2.v128.000000000000000000000000ffffffff@RIPREL] %24:state
-//     %24:state = g.arbitrary [state]
+//     %24:state = g.arbitrary_state
 //     %25:x.vr128 = x.ANDPSrr %21:x.vr128, %23:x.vr128
 //     %26:x.vr128 = x.ORPSrr %19:x.vr128, %25:x.vr128
 //     %27:x.vr128 = x.PSRLDQri [8] %36:x.vr128
@@ -1168,7 +1168,7 @@ func @extend2 {
     %3:i64 = g.iconst [-9223372036854775808]
     %4:i32 = g.iconst [0]
     %extend2.in:i64<ptr> = g.global [@extend2.in, linkage=$g.linkage.private, dso_local=true]
-    %5:state = g.arbitrary [state]
+    %5:state = g.arbitrary_state
     %in:llvm<<2 x float>>, %6:state = g.load [align=1] %extend2.in, %5
     %v:llvm<<2 x double>> = g.fpext %in
     %v0:llvm<double> = g.extract_element %v, %4
@@ -1200,7 +1200,7 @@ func @extend2 {
 //     %20:x.vr128 = x.CVTPS2PDrr %23:x.vr128
 //     %21:x.vr128 = x.PSRLDQri [8] %20:x.vr128
 //     %22:state, %23:x.vr128 = x.MOVSDrm [@extend2.in@RIPREL] %24:state
-//     %24:state = g.arbitrary [state]
+//     %24:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %0, %8, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%25:state, %26:x.rax, %27:x.rsp, %28:x.rbx, %29:x.rbp, %30:x.r12, %31:x.r13, %32:x.r14, %33:x.r15):
@@ -1216,7 +1216,7 @@ func @narrow2 {
     %3:i32 = g.iconst [1065353216]
     %4:i32 = g.iconst [0]
     %narrow2.in:i64<ptr> = g.global [@narrow2.in, linkage=$g.linkage.private, dso_local=true]
-    %5:state = g.arbitrary [state]
+    %5:state = g.arbitrary_state
     %in:llvm<<2 x double>>, %6:state = g.load [align=1] %narrow2.in, %5
     %v:llvm<<2 x float>> = g.fptrunc %in
     %v0:llvm<float> = g.extract_element %v, %4
@@ -1246,7 +1246,7 @@ func @narrow2 {
 //     %18:x.vr128 = x.CVTPD2PSrr %21:x.vr128
 //     %19:x.vr128 = x.PSRLDQri [4] %18:x.vr128
 //     %20:state, %21:x.vr128 = x.MOVUPSrm [@narrow2.in@RIPREL] %22:state
-//     %22:state = g.arbitrary [state]
+//     %22:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %0, %8, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%23:state, %24:x.rax, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
@@ -1262,7 +1262,7 @@ func @narrow_special {
     %3:i32 = g.iconst [-2147483648]
     %4:i32 = g.iconst [0]
     %narrow_special.in:i64<ptr> = g.global [@narrow_special.in, linkage=$g.linkage.private, dso_local=true]
-    %5:state = g.arbitrary [state]
+    %5:state = g.arbitrary_state
     %in:llvm<<2 x double>>, %6:state = g.load [align=1] %narrow_special.in, %5
     %v:llvm<<2 x float>> = g.fptrunc %in
     %v0:llvm<float> = g.extract_element %v, %4
@@ -1292,7 +1292,7 @@ func @narrow_special {
 //     %18:x.vr128 = x.CVTPD2PSrr %21:x.vr128
 //     %19:x.vr128 = x.PSRLDQri [4] %18:x.vr128
 //     %20:state, %21:x.vr128 = x.MOVUPSrm [@narrow_special.in@RIPREL] %22:state
-//     %22:state = g.arbitrary [state]
+//     %22:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %0, %8, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%23:state, %24:x.rax, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
@@ -1306,7 +1306,7 @@ func @narrow_tiny {
     %1:i32 = g.iconst [1]
     %2:i32 = g.iconst [0]
     %narrow_tiny.in:i64<ptr> = g.global [@narrow_tiny.in, linkage=$g.linkage.private, dso_local=true]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %in:llvm<<2 x double>>, %4:state = g.load [align=1] %narrow_tiny.in, %3
     %v:llvm<<2 x float>> = g.fptrunc %in
     %v0:llvm<float> = g.extract_element %v, %2
@@ -1336,7 +1336,7 @@ func @narrow_tiny {
 //     %18:x.vr128 = x.CVTPD2PSrr %21:x.vr128
 //     %19:x.vr128 = x.PSRLDQri [4] %18:x.vr128
 //     %20:state, %21:x.vr128 = x.MOVUPSrm [@narrow_tiny.in@RIPREL] %22:state
-//     %22:state = g.arbitrary [state]
+//     %22:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %0, %8, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%23:state, %24:x.rax, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
@@ -1355,7 +1355,7 @@ func @unsigned_low {
     %6:i32 = g.iconst [1]
     %7:i32 = g.iconst [0]
     %unsigned_low.in:i64<ptr> = g.global [@unsigned_low.in, linkage=$g.linkage.private, dso_local=true]
-    %8:state = g.arbitrary [state]
+    %8:state = g.arbitrary_state
     %in:llvm<<4 x i32>>, %9:state = g.load [align=1] %unsigned_low.in, %8
     %v:llvm<<4 x float>> = g.uitofp %in
     %v0:llvm<float> = g.extract_element %v, %7
@@ -1408,7 +1408,7 @@ func @unsigned_low {
 //     %31:x.vr128 = x.PSRLDQri [8] %42:x.vr128
 //     %32:x.vr128 = x.PSRLDri [16] %45:x.vr128
 //     %33:state, %34:x.vr128 = x.MOVUPSrm [@const.unsigned_low.v128.0000ffff0000ffff0000ffff0000ffff@RIPREL] %35:state
-//     %35:state = g.arbitrary [state]
+//     %35:state = g.arbitrary_state
 //     %36:x.vr128 = x.ANDPSrr %45:x.vr128, %34:x.vr128
 //     %37:x.vr128 = x.CVTDQ2PSrr %32:x.vr128
 //     %38:x.vr128 = x.CVTDQ2PSrr %36:x.vr128
@@ -1432,7 +1432,7 @@ func @unsigned_poison {
     %3:i32 = g.iconst [7]
     %4:i32 = g.iconst [1]
     %unsigned_poison.in:i64<ptr> = g.global [@unsigned_poison.in, linkage=$g.linkage.private, dso_local=true]
-    %5:state = g.arbitrary [state]
+    %5:state = g.arbitrary_state
     %in:llvm<<4 x float>>, %6:state = g.load [align=1] %unsigned_poison.in, %5
     %v:llvm<<4 x i32>> = g.fptoui %in
     %v1:i32 = g.extract_element %v, %4
@@ -1466,7 +1466,7 @@ func @unsigned_poison {
 //     %21:x.gr64 = x.CVTTSS2SI64rr %53:x.vr128
 //     %22:x.vr128 = x.MOV64toPQIrr %21:x.gr64
 //     %23:state, %24:x.vr128 = x.MOVUPSrm [@const.unsigned_poison.v128.000000000000000000000000ffffffff@RIPREL] %25:state
-//     %25:state = g.arbitrary [state]
+//     %25:state = g.arbitrary_state
 //     %26:x.vr128 = x.ANDPSrr %22:x.vr128, %24:x.vr128
 //     %27:x.vr128 = x.ORPSrr %20:x.vr128, %26:x.vr128
 //     %28:x.vr128 = x.PSRLDQri [4] %53:x.vr128
@@ -1504,7 +1504,7 @@ func @unsigned_double_poison {
     %1:i32 = g.iconst [-1]
     %2:i32 = g.iconst [1]
     %unsigned_double_poison.in:i64<ptr> = g.global [@unsigned_double_poison.in, linkage=$g.linkage.private, dso_local=true]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %in:llvm<<2 x double>>, %4:state = g.load [align=1] %unsigned_double_poison.in, %3
     %v:llvm<<2 x i32>> = g.fptoui %in
     %v1:i32 = g.extract_element %v, %2
@@ -1528,7 +1528,7 @@ func @unsigned_double_poison {
 //     %13:x.gr64 = x.CVTTSD2SI64rr %29:x.vr128
 //     %14:x.vr128 = x.MOV64toPQIrr %13:x.gr64
 //     %15:state, %16:x.vr128 = x.MOVUPSrm [@const.unsigned_double_poison.v128.000000000000000000000000ffffffff@RIPREL] %17:state
-//     %17:state = g.arbitrary [state]
+//     %17:state = g.arbitrary_state
 //     %18:x.vr128 = x.ANDPSrr %14:x.vr128, %16:x.vr128
 //     %19:x.vr128 = x.ORPSrr %12:x.vr128, %18:x.vr128
 //     %20:x.vr128 = x.PSRLDQri [8] %29:x.vr128

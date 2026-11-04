@@ -23,7 +23,7 @@ x = import x86
 func @narrow scheduled {
   attributes nounwind
   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
-    %8:state = g.arbitrary [state]
+    %8:state = g.arbitrary_state
     %9:state = g.frame_setup %0:state
     %10:state, %11:x.gr64 = x.MOV64rm [@g@GOTPCREL] %8:state
     %12:state, %13:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %0:state, %11:x.gr64
@@ -52,7 +52,7 @@ func @narrow scheduled {
 // func @narrow scheduled registers_assigned {
 //   attributes nounwind
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
-//     %8:state = g.arbitrary [state]
+//     %8:state = g.arbitrary_state
 //     %9:state = g.frame_setup %0:state
 //     %10:state, %11:x.gr64[x.rax] = x.MOV64rm [@g@GOTPCREL] %8:state
 //     %12:state = x.MOV64mr [stack] %9:state, %2:x.gr64
@@ -106,7 +106,7 @@ func @narrow scheduled {
 func @whole scheduled {
   attributes nounwind
   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
-    %8:state = g.arbitrary [state]
+    %8:state = g.arbitrary_state
     %9:state = g.frame_setup %0:state
     %10:state, %11:x.gr64 = x.MOV64rm [@g@GOTPCREL] %8:state
     %12:state, %13:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %0:state, %11:x.gr64
@@ -135,7 +135,7 @@ func @whole scheduled {
 // func @whole scheduled registers_assigned {
 //   attributes nounwind
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
-//     %8:state = g.arbitrary [state]
+//     %8:state = g.arbitrary_state
 //     %9:state = g.frame_setup %0:state
 //     %10:state, %11:x.gr64[x.rax] = x.MOV64rm [@g@GOTPCREL] %8:state
 //     %12:state = x.MOV64mr [stack] %9:state, %2:x.gr64

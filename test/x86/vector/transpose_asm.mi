@@ -108,7 +108,7 @@ func @abs_columns8 {
     %15:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 8, i32 16, i32 24, i32 32, i32 40, i32 48, i32 56>"]
     %16:llvm<<64 x i32>> = g.poison
     %17:llvm<i1> = g.iconst [1]
-    %18:state = g.arbitrary [state]
+    %18:state = g.arbitrary_state
     %m:llvm<<64 x i32>>, %19:state = g.load [align=4] %in, %0
     %a:llvm<<64 x i32>>, %20:state = g.builtin_call [callee_name="llvm.abs.v64i32", function_type=llvm<"<64 x i32> (<64 x i32>, i1)">] %m, %17, %18
     %c0:llvm<<8 x i32>> = g.shuffle_vector %a, %16, %15
@@ -201,7 +201,7 @@ func @abs_columns_partial {
     %7:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 8, i32 16, i32 24, i32 32, i32 40, i32 48, i32 56>"]
     %8:llvm<<64 x i32>> = g.poison
     %9:llvm<i1> = g.iconst [1]
-    %10:state = g.arbitrary [state]
+    %10:state = g.arbitrary_state
     %m:llvm<<64 x i32>>, %11:state = g.load [align=4] %in, %0
     %a:llvm<<64 x i32>>, %12:state = g.builtin_call [callee_name="llvm.abs.v64i32", function_type=llvm<"<64 x i32> (<64 x i32>, i1)">] %m, %9, %10
     %c0:llvm<<8 x i32>> = g.shuffle_vector %a, %8, %7
@@ -302,7 +302,7 @@ func @abs_columns_twice {
     %15:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 8, i32 16, i32 24, i32 32, i32 40, i32 48, i32 56>"]
     %16:llvm<<64 x i32>> = g.poison
     %17:llvm<i1> = g.iconst [1]
-    %18:state = g.arbitrary [state]
+    %18:state = g.arbitrary_state
     %m:llvm<<64 x i32>>, %19:state = g.load [align=4] %in, %0
     %a:llvm<<64 x i32>>, %20:state = g.builtin_call [callee_name="llvm.abs.v64i32", function_type=llvm<"<64 x i32> (<64 x i32>, i1)">] %m, %17, %18
     %c0:llvm<<8 x i32>> = g.shuffle_vector %a, %16, %15
@@ -448,7 +448,7 @@ func @xor_columns8 {
     %14:llvm<<64 x i32>> = g.poison
     %15:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 3, i32 11, i32 19, i32 27, i32 35, i32 43, i32 51, i32 59>"]
     %16:llvm<<64 x i32>> = g.poison
-    %17:state = g.arbitrary [state]
+    %17:state = g.arbitrary_state
     %m:llvm<<64 x i32>>, %18:state = g.load [align=4] %in, %0
     %c0:llvm<<8 x i32>> = g.shuffle_vector %m, %16, %15
     %c1:llvm<<8 x i32>> = g.shuffle_vector %m, %14, %13
@@ -902,7 +902,7 @@ func @idct_row {
     %55:llvm<i64> = g.iconst [0]
     %56:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 8, i32 16, i32 24>"]
     %57:llvm<<32 x i16>> = g.poison
-    %58:state = g.arbitrary [state]
+    %58:state = g.arbitrary_state
     %m:llvm<<32 x i16>>, %59:state = g.load [align=2] %in, %0
     %c0:llvm<<4 x i16>> = g.shuffle_vector %m, %57, %56
     %d0:llvm<<4 x double>> = g.sitofp %c0
@@ -1213,7 +1213,7 @@ func @abs_lanes {
     %8:llvm<i64> = g.iconst [16]
     %9:llvm<i64> = g.iconst [16]
     %10:llvm<i1> = g.iconst [0]
-    %11:state = g.arbitrary [state]
+    %11:state = g.arbitrary_state
     %d:llvm<<4 x i32>>, %12:state = g.load [align=16] %in, %0
     %ad:llvm<<4 x i32>>, %13:state = g.builtin_call [callee_name="llvm.abs.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, i1)">] %d, %10, %11
     %14:state = g.store [align=16] %ad, %out, %12

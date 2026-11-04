@@ -10,7 +10,7 @@ func @scalar_pool_wide_user {
     @wide_k = private constant float 8.0, align 4
   }
   ^entry(%state:state, %x:x.vr128):
-    %arbitrary:state = g.arbitrary [state]
+    %arbitrary:state = g.arbitrary_state
     %loaded:state, %constant:x.vr128 = x.VMOVSSrm [@wide_k@RIPREL] %arbitrary:state
     %result:x.vr128 = x.VADDPSrr %x:x.vr128, %constant:x.vr128
     x.RET64
@@ -23,7 +23,7 @@ func @scalar_pool_wide_user {
 //     @wide_k = private constant float 8.000000e+00, align 4
 //   }
 //   ^entry(%state:state, %x:x.vr128):
-//     %arbitrary:state = g.arbitrary [state]
+//     %arbitrary:state = g.arbitrary_state
 //     %loaded:state, %constant:x.vr128 = x.VMOVSSrm [@wide_k@RIPREL] %arbitrary:state
 //     %result:x.vr128 = x.VADDPSrr %x:x.vr128, %constant:x.vr128
 //     x.RET64
@@ -64,7 +64,7 @@ func @scalar_pool_local {
     @local_k = private constant double 8.0, align 8
   }
   ^entry(%state:state, %x:x.vr128):
-    %arbitrary:state = g.arbitrary [state]
+    %arbitrary:state = g.arbitrary_state
     %loaded:state, %constant:x.vr128 = x.VMOVSDrm [@local_k@RIPREL] %arbitrary:state
     %result:x.vr128 = x.VDIVSDrr %x:x.vr128, %constant:x.vr128
     x.RET64
@@ -77,7 +77,7 @@ func @scalar_pool_local {
 //     @local_k = private constant double 8.000000e+00, align 8
 //   }
 //   ^entry(%state:state, %x:x.vr128):
-//     %arbitrary:state = g.arbitrary [state]
+//     %arbitrary:state = g.arbitrary_state
 //     %0:state, %result:x.vr128 = x.VDIVSDrm [@local_k@RIPREL] %arbitrary:state, %x:x.vr128
 //     x.RET64
 //     > ^exit %state, %result

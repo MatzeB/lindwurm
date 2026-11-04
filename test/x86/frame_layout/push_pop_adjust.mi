@@ -206,10 +206,10 @@ func @after_saves scheduled registers_assigned frame_layouted frame_lowered {
 // ```output
 // func @after_saves scheduled registers_assigned frame_layouted frame_lowered {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:x.gr64 = g.arbitrary [x.gr64]
-//     %10:state, %11:x.rsp, %12:contents(stack) = x.PUSH64r %0:state, %2:x.rsp, %8:x.gr64
-//     %13:state, %14:x.rsp, %15:contents(stack.0) = x.PUSH64r %10:state, %11:x.rsp, %7:x.gr64
-//     %16:state, %17:x.rsp = x.PUSH64r %13:state, %14:x.rsp, %9:x.gr64
+//     %9:state, %10:x.rsp, %11:contents(stack) = x.PUSH64r %0:state, %2:x.rsp, %8:x.gr64
+//     %12:state, %13:x.rsp, %14:contents(stack.0) = x.PUSH64r %9:state, %10:x.rsp, %7:x.gr64
+//     %15:x.gr64 = g.arbitrary [x.gr64]
+//     %16:state, %17:x.rsp = x.PUSH64r %12:state, %13:x.rsp, %15:x.gr64
 //     %18:x.gr64<sub_32bit>[x.r15], %19:x.eflags = x.MOV32r0
 //     %20:x.gr64[x.r14] = x.MOV64rr %1:x.gr64
 //     x.JMP_1
@@ -217,8 +217,8 @@ func @after_saves scheduled registers_assigned frame_layouted frame_lowered {
 //   ^exit.0(%21:state):
 //     %22:x.gr64[x.rax] = x.MOV64rr %40:x.gr64
 //     %23:state, %24:x.gr64[x.rcx], %25:x.rsp = x.POP64r %21:state, %17:x.rsp
-//     %26:state, %27:x.gr64[x.r14], %28:x.rsp = x.POP64r %23:state, %25:x.rsp, %15:contents(stack.0)
-//     %29:state, %30:x.gr64[x.r15], %31:x.rsp = x.POP64r %26:state, %28:x.rsp, %12:contents(stack)
+//     %26:state, %27:x.gr64[x.r14], %28:x.rsp = x.POP64r %23:state, %25:x.rsp, %14:contents(stack.0)
+//     %29:state, %30:x.gr64[x.r15], %31:x.rsp = x.POP64r %26:state, %28:x.rsp, %11:contents(stack)
 //     x.RET64 %29:state
 //     > ^exit %29, %22, %31, %3, %4, %5, %6, %27, %30
 //   ^loop(%32:state, %33:x.gr64[x.r15], %34:x.gr64[x.r14]):

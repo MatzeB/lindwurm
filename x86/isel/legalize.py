@@ -32,8 +32,9 @@ from llvm_ir.types import (
     typ_float,
 )
 from llvm_ir.unnamed_addr import UnnamedAddr
-from mir.arbitrary import ARBITRARY, ArbitraryProperties
+from mir.arbitrary import ARBITRARY_STATE
 from mir.mifunction import MIFunction
+from mir.mioperation import MIOperationProperties
 from mir.mistate import type_state
 from x86.operands import SEGMENT_ADDRESS_SPACES, AddressProperties, ConstantAddress
 
@@ -140,7 +141,7 @@ def _legalize_float_constant(
     block = operation.block
     address = Operation(ops.I_Global, block, LLVMSourceProperties(entry))
     pointer = address.add_result(LegalizedScalarType(PointerType(0), 64))
-    arbitrary = Operation(ARBITRARY, block, ArbitraryProperties())
+    arbitrary = Operation(ARBITRARY_STATE, block, MIOperationProperties())
     state = arbitrary.add_result(type_state)
     position = block.operations.index(operation)
     block.operations[position:position] = (address, arbitrary)

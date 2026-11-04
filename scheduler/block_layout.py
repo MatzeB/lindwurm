@@ -74,6 +74,7 @@ from ir.ir import (
     successor_blocks,
 )
 from ir.mutate import invalidate_operation, remove_edge, set_edge_destination
+from mir.arbitrary import ARBITRARY, is_arbitrary, localize_unallocated_arbitrary
 from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import (
     BLOCKS_LAYOUTED,
@@ -228,11 +229,28 @@ def _local_use(use: Operand, block: Block) -> bool:
     return isinstance(use, OpOperand) and use.owner.block is block
 
 
+def _edge_arbitrary(operation: Operation, block: Block) -> bool:
+    """An uncommitted ARBITRARY that only the edge out of `block` reads: the
+    edges that bypass `block` read bits of their own instead."""
+    return (
+        operation.name is ARBITRARY
+        and is_arbitrary(operation.results[0])
+        and all(
+            isinstance(use, BlockEdgeOperand) and use.owner.source is block
+            for use in operation.results[0].uses
+        )
+    )
+
+
 def forwarded_value(value: Value, block: Block) -> Value:
     """What an edge that bypasses the jump-only `block` passes for `value`,
     which the edge out of `block` passes: the state read by the operations
     that `forwarding_blocks()` let stay in it, not their results."""
     while isinstance(value.owner, Operation) and value.owner.block is block:
+        if value.owner.name is ARBITRARY:
+            # The bypassing edge reads it; localize_unallocated_arbitrary()
+            # gives that read an instance of its own.
+            return value
         passed = _passed_state(value.owner)
         assert passed is not None
         value = passed
@@ -267,7 +285,8 @@ def forwarding_blocks(function: MIFunction) -> dict[Block, Block]:
         # edge passes the state they read.
         outgoing = block.outs[0]
         if terminator.results or not all(
-            _passed_state(operation) is not None for operation in block.operations[:-1]
+            _passed_state(operation) is not None or _edge_arbitrary(operation, block)
+            for operation in block.operations[:-1]
         ):
             continue
         if any(
@@ -986,6 +1005,9 @@ def layout_blocks(
     }
     placed = _compact_loops(placed, loops, forward, frequencies, recursive)
     _rewrite_forwarded_edges(function, forward)
+    # Each edge that took over a forwarded block's edge reads ARBITRARY bits
+    # of its own (mir/arbitrary.py).
+    localize_unallocated_arbitrary(function)
     retained = set(placed) | {exit_block}
     _remove_blocks([block for block in function.blocks if block not in retained])
     function.blocks[:] = [*placed, exit_block]

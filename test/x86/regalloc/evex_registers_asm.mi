@@ -505,7 +505,7 @@ func @floor_mixed {
     %18:llvm<i64> = g.iconst [12]
     %19:llvm<i64> = g.iconst [8]
     %20:llvm<i64> = g.iconst [4]
-    %21:state = g.arbitrary [state]
+    %21:state = g.arbitrary_state
     %c0:llvm<float>, %22:state = g.load %c, %0
     %p1:llvm<ptr> = g.ptr_add %c, %20
     %c1:llvm<float>, %23:state = g.load %p1, %0

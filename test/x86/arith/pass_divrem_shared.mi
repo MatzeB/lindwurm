@@ -126,7 +126,7 @@ func @unsigned_pair24 {
 func @safe_pair {
   ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
     %1:i64 = g.iconst [1]
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %divisor:i64 = g.or %b, %1
     %q:i64 = g.udiv %a, %divisor, %2
     %r:i64 = g.urem %a, %divisor, %2
@@ -141,7 +141,7 @@ func @safe_pair {
 //     %10:x.gr64, %11:x.eflags = x.XOR64rr %14:x.gr64, %15:x.gr64
 //     %12:x.gr64<sub_32bit> = x.MOV32ri [0]
 //     %13:state, %14:x.rax, %15:x.rdx, %16:x.eflags = x.DIV64r %17:state, %1:x.rax, %12:x.rdx, %18:x.gr64
-//     %17:state = g.arbitrary [state]
+//     %17:state = g.arbitrary_state
 //     %18:x.gr64, %19:x.eflags = x.OR64ri32 [1] %2:x.gr64
 //     x.RET64
 //     > ^exit %0, %10, %3, %4, %5, %6, %7, %8, %9

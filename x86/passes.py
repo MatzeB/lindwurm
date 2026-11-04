@@ -26,6 +26,7 @@ from isel.wide_integers import lower_wide_integers
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.transform import strip_definition
+from mir.arbitrary import localize_unallocated_arbitrary
 from mir.critical_edges import split_critical_edges, split_edge
 from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
 from mir.mimodule import MIModule
@@ -120,6 +121,7 @@ def x86_duplicate_return_blocks(
     any, through the jump-only blocks that layout forwards."""
     if function.has_property(REGISTERS_ASSIGNED):
         duplicate_return_blocks(function, clone_properties, limit)
+        localize_unallocated_arbitrary(function)
         return
     # A function with calls most likely saves registers, and each copy of
     # a return gets its own epilogue then.
@@ -143,11 +145,13 @@ def x86_duplicate_jump_targets(function: MIFunction, limit: int) -> None:
     """After layout, copy each small block that jumps on in place of a jump
     to it that layout left taken."""
     duplicate_jump_targets(function, clone_properties, limit)
+    localize_unallocated_arbitrary(function)
 
 
 def x86_duplicate_indirect_branches(function: MIFunction, limit: int = 10) -> None:
     """Copy computed-goto tails once their register and frame work is fixed."""
     duplicate_indirect_branches(function, clone_properties, limit)
+    localize_unallocated_arbitrary(function)
 
 
 # Register sign extensions: what placement's CSE offers again to the copies it

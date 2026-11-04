@@ -29,7 +29,7 @@ func @sdiv_v4i32_m7 {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [(#2)] %24:state, %23:x.vr128, %3:x.gr64
 //     %12:state, %13:x.vr128 = x.MOVUPSrm [@const.sdiv_v4i32_m7.v128.6db6db6d6db6db6d6db6db6d6db6db6d@RIPREL] %14:state
-//     %14:state = g.arbitrary [state]
+//     %14:state = g.arbitrary_state
 //     %15:x.vr128 = x.PMULDQrr %25:x.vr128, %13:x.vr128
 //     %16:x.vr128 = x.PSHUFDri [245] %25:x.vr128
 //     %17:x.vr128 = x.PMULDQrr %16:x.vr128, %13:x.vr128

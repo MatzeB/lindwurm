@@ -115,7 +115,7 @@ func @add_ole_one {
   }
   ^entry(%0:state, %a:llvm<float>[x.xmm0], %x:i64[x.rdi]):
     %1:i64<ptr> = g.global [@const.add_ole_one.f32.3f800000]
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %3:llvm<float>, %4:state = g.load [align=4] %1, %2
     %c:i32<i1> = g.fcmp [pred=$g.ole] %a, %3
     %e:i64 = g.zext %c
@@ -133,7 +133,7 @@ func @add_ole_one {
 //     %10:x.eflags = x.UCOMISSrr %14:x.vr128, %1:x.vr128
 //     %11:x.gr64, %12:x.eflags = x.SBB64ri32 [-1] %10:x.eflags, %2:x.gr64
 //     %13:state, %14:x.vr128 = x.MOVSSrm [@const.add_ole_one.f32.3f800000@RIPREL] %15:state
-//     %15:state = g.arbitrary [state]
+//     %15:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %0, %11, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):

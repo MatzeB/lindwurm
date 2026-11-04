@@ -25,7 +25,7 @@ from dataclasses import dataclass
 
 from ir.ir import INVALID_BLOCK, Operation
 from ir.mutate import invalidate_operation
-from mir.arbitrary import arbitrary_value
+from mir.arbitrary import new_arbitrary
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     ControlFlowShape,
@@ -98,7 +98,9 @@ def fold_trap(
         constraint = constraints[position]
         assert constraint is not None
         value = (
-            arbitrary_value(function, CLS_GR64) if position == index else operand.value
+            new_arbitrary(operation.block, CLS_GR64, before=operation)
+            if position == index
+            else operand.value
         )
         add_mi_operand(replacement, constraint, value)
     for result in operation.results:

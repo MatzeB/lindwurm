@@ -42,7 +42,7 @@ func @matvec {
     %22:llvm<i64> = g.iconst [8]
     %23:llvm<i64> = g.iconst [8]
     %24:llvm<i64> = g.iconst [4]
-    %25:state = g.arbitrary [state]
+    %25:state = g.arbitrary_state
     %scevgep:llvm<ptr> = g.ptr_add %cols, %24
     %scevgep4:llvm<ptr> = g.ptr_add %vals, %23
     g.br

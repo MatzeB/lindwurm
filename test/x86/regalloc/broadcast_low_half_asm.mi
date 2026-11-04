@@ -60,7 +60,7 @@ func @mix {
     %44:llvm<i64> = g.iconst [0]
     %45:llvm<<8 x float>> = g.poison
     %46:llvm<i64> = g.iconst [-20]
-    %47:state = g.arbitrary [state]
+    %47:state = g.arbitrary_state
     g.br
     > ^loop %0, %1, %n
   ^loop(%48:state, %lsr.iv1:llvm<i64>, %lsr.iv:llvm<i64>):

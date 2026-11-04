@@ -140,7 +140,7 @@ func @bitwise {
 func @add_udiv {
   ^entry(%0:state, %a:i32<i8>[x.rdi], %b:i32<i8>[x.rsi]):
     %1:i32<i8> = g.iconst [7]
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %s:i32<i8> = g.add [bits=32] %a, %b
     %q:i32<i8> = g.udiv %s, %1, %2
     %z:i32 = g.zext %q
@@ -154,7 +154,7 @@ func @add_udiv {
 //     %10:x.gr64<sub_32bit> = x.MOVZX32rr8 %17:x.gr64<sub_8bit>
 //     %11:x.gr64, %12:x.eflags = x.IMUL64rri32 [293] %10:x.gr64
 //     %13:x.gr64, %14:x.eflags = x.SHR64ri [11] %11:x.gr64
-//     %15:state = g.arbitrary [state]
+//     %15:state = g.arbitrary_state
 //     %16:x.gr64<sub_32bit> = x.MOVZX32rr8 %13:x.gr64<sub_8bit>
 //     %17:x.gr64<sub_32bit>, %18:x.eflags = x.ADD32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
 //     x.RET64

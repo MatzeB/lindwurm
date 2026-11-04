@@ -161,7 +161,7 @@ func @word_cross {
 //     %11:state = x.VMOVUPSmr [(#2)] %12:state, %16:x.vr128, %3:x.gr64
 //     %12:state = g.state_join %17:state, %19:state
 //     %13:state, %14:x.vr128 = x.VMOVUPSrm [@const.word_cross.v128.0f0e0d0c0b0a09080706050403020908@RIPREL] %15:state
-//     %15:state = g.arbitrary [state]
+//     %15:state = g.arbitrary_state
 //     %16:x.vr128 = x.VPSHUFBrr %18:x.vr128, %14:x.vr128
 //     %17:state, %18:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %1:x.gr64
 //     %19:state, %20:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %2:x.gr64
@@ -193,7 +193,7 @@ func @word_both {
 //     %11:state = x.VMOVUPSmr [(#2)] %12:state, %16:x.vr128, %3:x.gr64
 //     %12:state = g.state_join %17:state, %19:state
 //     %13:state, %14:x.vr128 = x.VMOVUPSrm [@const.word_both.v128.0b0a0d0c09080f0e0302010005040706@RIPREL] %15:state
-//     %15:state = g.arbitrary [state]
+//     %15:state = g.arbitrary_state
 //     %16:x.vr128 = x.VPSHUFBrr %18:x.vr128, %14:x.vr128
 //     %17:state, %18:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %1:x.gr64
 //     %19:state, %20:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %2:x.gr64
@@ -464,7 +464,7 @@ func @word_nonzero {
 //     %10:state = x.MOVUPSmr [(#2)] %0:state, %11:x.vr128, %2:x.gr64
 //     %11:x.vr128 = x.PINSRWrri [0] %13:x.vr128, %1:x.gr64<sub_32bit>
 //     %12:state, %13:x.vr128 = x.MOVUPSrm [@const.word_nonzero.v128.00000000000000000000000000070000@RIPREL] %14:state
-//     %14:state = g.arbitrary [state]
+//     %14:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %10, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%15:state, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
@@ -578,7 +578,7 @@ func @word_scalar_upper {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = x.VMOVUPSmr [(#2)] %0:state, %14:x.vr128, %2:x.gr64
 //     %11:state, %12:x.vr128 = x.VMOVUPSrm [@const.word_scalar_upper.v128.0f0e0d0c0b0a01000100010003020100@RIPREL] %13:state
-//     %13:state = g.arbitrary [state]
+//     %13:state = g.arbitrary_state
 //     %14:x.vr128 = x.VPSHUFBrr %15:x.vr128, %12:x.vr128
 //     %15:x.vr128 = x.VPINSRWrri [0] %16:x.vr128, %1:x.gr64<sub_32bit>
 //     %16:x.vr128 = x.V_SET0
@@ -613,7 +613,7 @@ func @word_nonzero_shuffle {
 //     %11:x.vr128 = x.VPSHUFLWri [4] %12:x.vr128
 //     %12:x.vr128 = x.VPINSRWrri [0] %14:x.vr128, %1:x.gr64<sub_32bit>
 //     %13:state, %14:x.vr128 = x.VMOVUPSrm [@const.word_nonzero_shuffle.v128.00000000000000000000000000070000@RIPREL] %15:state
-//     %15:state = g.arbitrary [state]
+//     %15:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %10, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%16:state, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):

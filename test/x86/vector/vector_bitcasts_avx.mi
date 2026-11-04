@@ -18,7 +18,7 @@ func @cast2 {
     %4:i32 = g.iconst [2143363909]
     %5:i32 = g.iconst [0]
     %bits2:i64<ptr> = g.global [@bits2, linkage=$g.linkage.private, dso_local=true]
-    %6:state = g.arbitrary [state]
+    %6:state = g.arbitrary_state
     %s:i64, %7:state = g.load [align=1] %bits2, %6
     %v:llvm<<2 x float>> = g.bitcast %s
     %e0:llvm<float> = g.extract_element %v, %5
@@ -57,7 +57,7 @@ func @cast2 {
 //     %24:x.gr64<sub_32bit> = x.VMOVPDI2DIrr %29:x.vr128
 //     %25:x.vr128 = x.VPSRLDQri [4] %29:x.vr128
 //     %26:state, %27:x.vr128 = x.VMOVSDrm [@bits2@RIPREL] %28:state
-//     %28:state = g.arbitrary [state]
+//     %28:state = g.arbitrary_state
 //     %29:x.vr128 = x.VMOV64toPQIrr %31:x.gr64
 //     %30:state, %31:x.gr64 = x.MOV64rm [@bits2@RIPREL] %28:state
 //     x.RET64
@@ -76,7 +76,7 @@ func @cast6 {
     %4:i32 = g.iconst [2143363909]
     %5:i32 = g.iconst [0]
     %bits6:i64<ptr> = g.global [@bits6, linkage=$g.linkage.private, dso_local=true]
-    %6:state = g.arbitrary [state]
+    %6:state = g.arbitrary_state
     %s:llvm<double>, %7:state = g.load [align=1] %bits6, %6
     %v:llvm<<2 x float>> = g.bitcast %s
     %e0:llvm<float> = g.extract_element %v, %5
@@ -116,7 +116,7 @@ func @cast6 {
 //     %24:x.gr64<sub_32bit> = x.VMOVPDI2DIrr %30:x.vr128
 //     %25:x.vr128 = x.VPSRLDQri [4] %30:x.vr128
 //     %26:state, %27:x.vr128 = x.VMOVSDrm [@bits6@RIPREL] %28:state
-//     %28:state = g.arbitrary [state]
+//     %28:state = g.arbitrary_state
 //     %29:state, %30:x.vr128 = x.VMOVSDrm [@bits6@RIPREL] %28:state
 //     x.RET64
 //     > ^exit %0, %8, %1, %2, %3, %4, %5, %6, %7

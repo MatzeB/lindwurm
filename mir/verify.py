@@ -348,10 +348,11 @@ def _check_result(ctx: MIVerifyContext, operation: MIOperation, result: Value) -
                 ctx.error("Operand in use has wrong value")
         if (
             operation.name is ARBITRARY
+            and is_arbitrary(result)
             and isinstance(constraint, RegisterClassResult)
             and constraint._register is None
         ):
-            # Never live, so no register (mir/arbitrary.py).
+            # Uncommitted: never live, so no register (mir/arbitrary.py).
             return
         _check_result_constraint(ctx, constraint)
         _check_result_tie(ctx, operation, constraint)
@@ -649,10 +650,11 @@ def _check_never_taken(ctx: MIVerifyContext, block: Block) -> None:
     never runs."""
     if len(block.ins) != 1:
         ctx.error("the never-taken ALWAYS edge must be its target's only edge in")
+    # An ARBITRARY there is the trap's own read (mir/arbitrary.py).
     operations = [
         operation
         for operation in block.operations
-        if not operation.has_trait(UNSCHEDULED)
+        if not operation.has_trait(UNSCHEDULED) and operation.name is not ARBITRARY
     ]
     if len(operations) != 1 or block.outs or not operations[0].has_trait(TERMINATOR):
         ctx.error(

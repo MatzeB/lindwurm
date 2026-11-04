@@ -1,0 +1,93 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// freeze_shared divides twice by one committed ARBITRARY instance: a
+// register that nothing initializes, rather than a zero. committed_sinks
+// reads it only in one arm, which is where it is live. freeze_once reads an
+// uncommitted instance, which needs no register of its own.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @freeze_once(i32)
+declare i32 @freeze_shared(i32, i32)
+declare i32 @committed_sinks(i1, i32, i32)
+}
+g = import generic
+func @freeze_once {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.undef
+    %f:llvm<i32> = g.freeze %1
+    %r:llvm<i32> = g.add %x, %f
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// freeze_once:
+// 	.cfi_startproc
+// 	leal	(%rdi,%rax), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @freeze_shared {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %1:llvm<i32> = g.undef
+    %f:llvm<i32> = g.freeze %1
+    %q:llvm<i32>, %2:state = g.udiv %x, %f, %0
+    %r:llvm<i32>, %3:state = g.urem %y, %f, %2
+    %s:llvm<i32> = g.add %q, %r
+    g.return
+    > ^exit %3, %s
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// freeze_shared:
+// 	.cfi_startproc
+// 	xorl	%edx, %edx
+// 	movl	%edi, %eax
+// 	divl	%ecx
+// 	movl	%eax, %edi
+// 	movl	%esi, %eax
+// 	xorl	%edx, %edx
+// 	divl	%ecx
+// 	leal	(%rdi,%rdx), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @committed_sinks {
+  ^entry(%0:state, %c:llvm<i1>, %x:llvm<i32>, %y:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.undef
+    %f:llvm<i32> = g.freeze %2
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^then %0
+    > ^else %0
+  ^then(%3:state):
+    %q:llvm<i32>, %4:state = g.udiv %x, %f, %3
+    %r:llvm<i32>, %5:state = g.urem %y, %f, %4
+    %s:llvm<i32> = g.add %q, %r
+    g.return
+    > ^exit %5, %s
+  ^else(%6:state):
+    g.return
+    > ^exit %6, %1
+  ^exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// committed_sinks:
+// 	.cfi_startproc
+// 	testb	$1, %dil
+// 	jne	.LBB2_2
+// 	xorl	%eax, %eax
+// 	retq
+// .LBB2_2:
+// 	movl	%edx, %ecx
+// 	xorl	%edx, %edx
+// 	movl	%esi, %eax
+// 	divl	%edi
+// 	movl	%eax, %esi
+// 	movl	%ecx, %eax
+// 	xorl	%edx, %edx
+// 	divl	%edi
+// 	leal	(%rsi,%rdx), %eax
+// 	retq
+// 	.cfi_endproc
+// ```

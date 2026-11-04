@@ -41,7 +41,7 @@ from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import Add
 from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
-from mir.arbitrary import ARBITRARY
+from mir.arbitrary import ARBITRARY_STATE
 from mir.mifunction import get_value_name
 from mir.mioperation import MIOperationProperties
 from mir.mistate import StateType
@@ -286,7 +286,7 @@ def test_independent_state_policies() -> None:
     store = next(op for op in block if op.name is I_Store)
     loads = [op for op in block if op.name is I_Load]
     calls = [op for op in block if isinstance(op.properties, CallProperties)]
-    arbitrary = next(op for op in block if op.name is ARBITRARY).results[0]
+    arbitrary = next(op for op in block if op.name is ARBITRARY_STATE).results[0]
     assert loads[0].operands[-1].value is arbitrary
     assert loads[1].operands[-1].value is store.results[-1]
     assert calls[0].operands[-1].value is arbitrary
@@ -308,7 +308,7 @@ def test_independent_state_policies() -> None:
         is next(op for op in default if op.name is I_Store).results[-1]
     )
     assert default_calls[0].operands[-1].value is default_loads[1].results[-1]
-    assert not any(op.name is ARBITRARY for op in default)
+    assert not any(op.name is ARBITRARY_STATE for op in default)
 
 
 def test_proven_safe_divisions_have_no_state_result() -> None:
@@ -332,7 +332,7 @@ def test_proven_safe_divisions_have_no_state_result() -> None:
     source = module.functions[0]
     function = llvm2mir(source, safe_div_state=True)
     block = function.entry()
-    arbitrary = next(op for op in block if op.name is ARBITRARY).results[0]
+    arbitrary = next(op for op in block if op.name is ARBITRARY_STATE).results[0]
     store = next(op for op in block if op.name is I_Store)
     divisions = [op for op in block if op.name in (I_UDiv, I_URem, I_SDiv, I_SRem)]
     assert len(divisions) == 7
@@ -352,7 +352,7 @@ def test_proven_safe_divisions_have_no_state_result() -> None:
         op for op in serial if op.name in (I_UDiv, I_URem, I_SDiv, I_SRem)
     ]
     assert all(len(op.results) == 2 for op in serial_divisions)
-    assert not any(op.name is ARBITRARY for op in serial)
+    assert not any(op.name is ARBITRARY_STATE for op in serial)
 
 
 @pytest.mark.parametrize("transparent", [False, True])
@@ -496,7 +496,7 @@ def test_constant_global_gep_load_checks_bounds_and_alignment() -> None:
     function = llvm2mir(module.functions[0], constant_load_state=True)
     entry = function.entry()
     loads = [op for op in entry if op.name is I_Load]
-    arbitrary = next(op for op in entry if op.name is ARBITRARY).results[0]
+    arbitrary = next(op for op in entry if op.name is ARBITRARY_STATE).results[0]
     assert loads[0].operands[-1].value is arbitrary
     assert loads[1].operands[-1].value is entry.arguments[0]
     assert loads[2].operands[-1].value is entry.arguments[0]

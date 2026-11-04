@@ -17,7 +17,7 @@ func @checks {
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:state = g.frame_setup %0:state
     %12:x.eflags = x.TEST8rr %3:x.gr64<sub_8bit>, %3:x.gr64<sub_8bit>
-    %13:state = g.arbitrary [state]
+    %13:state = g.arbitrary_state
     x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %12:x.eflags
     > ^entry_checked
     > ^fail1 %0
@@ -75,7 +75,7 @@ func @checks {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = g.frame_setup %0:state
 //     %12:x.eflags = x.TEST8rr %3:x.gr64<sub_8bit>, %3:x.gr64<sub_8bit>
-//     %13:state = g.arbitrary [state]
+//     %13:state = g.arbitrary_state
 //     x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %12:x.eflags
 //     > ^entry_checked
 //     > ^fail1 %0
@@ -123,7 +123,7 @@ func @either {
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:state = g.frame_setup %0:state
     %11:x.eflags = x.TEST8ri [1] %2:x.gr64<sub_8bit>
-    %12:state = g.arbitrary [state]
+    %12:state = g.arbitrary_state
     %13:x.gr64<sub_32bit> = x.MOV32ri [1]
     %14:x.gr64<sub_32bit> = x.MOV32ri [2]
     x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %11:x.eflags
@@ -157,7 +157,7 @@ func @either {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = g.frame_setup %0:state
 //     %11:x.eflags = x.TEST8ri [1] %2:x.gr64<sub_8bit>
-//     %12:state = g.arbitrary [state]
+//     %12:state = g.arbitrary_state
 //     %13:x.gr64 = x.MOVSX64rr32 %1:x.gr64<sub_32bit>
 //     %14:x.gr64, %15:x.eflags = x.IMUL64rri32 [1717986919] %13:x.gr64
 //     %16:x.gr64, %17:x.eflags = x.SAR64ri [35] %14:x.gr64

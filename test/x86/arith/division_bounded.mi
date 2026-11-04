@@ -17,7 +17,7 @@ func @random_step {
     %1:i64 = g.iconst [29573]
     %2:i64 = g.iconst [3877]
     %3:i64 = g.iconst [139968]
-    %4:state = g.arbitrary [state]
+    %4:state = g.arbitrary_state
     %r:i64 = g.urem %last, %3, %4
     %m:i64 = g.mul %r, %2
     %a:i64 = g.add %m, %1
@@ -34,7 +34,7 @@ func @random_step {
 //     %12:x.gr64, %13:x.eflags = x.SHR64ri [46] %10:x.gr64
 //     %14:x.gr64, %15:x.eflags = x.IMUL64rri32 [139968] %12:x.gr64
 //     %16:x.gr64, %17:x.eflags = x.SUB64rr %9:x.gr64, %14:x.gr64
-//     %18:state = g.arbitrary [state]
+//     %18:state = g.arbitrary_state
 //     %19:x.gr64, %20:x.eflags = x.IMUL64rri32 [3877] %29:x.gr64
 //     %21:x.rax, %22:x.rdx, %23:x.eflags = x.MUL64r %1:x.rax, %24:x.gr64
 //     %24:x.gr64 = x.MOV64ri [4318579316753219217]
@@ -51,7 +51,7 @@ func @masked {
   ^entry(%0:state, %x:i64[x.rdi]):
     %1:i64 = g.iconst [10]
     %2:i64 = g.iconst [1023]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %low:i64 = g.and %x, %2
     %q:i64 = g.udiv %low, %1, %3
     g.return
@@ -64,7 +64,7 @@ func @masked {
 //     %9:x.gr64, %10:x.eflags = x.AND64ri32 [1023] %1:x.gr64
 //     %11:x.gr64, %12:x.eflags = x.IMUL64rri32 [205] %9:x.gr64
 //     %13:x.gr64, %14:x.eflags = x.SHR64ri [11] %11:x.gr64
-//     %15:state = g.arbitrary [state]
+//     %15:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %0, %13, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
@@ -75,7 +75,7 @@ func @shifted {
   ^entry(%0:state, %x:i32[x.rdi]):
     %1:i32 = g.iconst [7]
     %2:i32 = g.iconst [20]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %high:i32 = g.lshr %x, %2
     %q:i32 = g.udiv %high, %1, %3
     g.return
@@ -88,7 +88,7 @@ func @shifted {
 //     %9:x.gr64<sub_32bit>, %10:x.eflags = x.SHR32ri [20] %1:x.gr64<sub_32bit>
 //     %11:x.gr64, %12:x.eflags = x.IMUL64rri32 [2341] %9:x.gr64
 //     %13:x.gr64, %14:x.eflags = x.SHR64ri [14] %11:x.gr64
-//     %15:state = g.arbitrary [state]
+//     %15:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %0, %13, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
@@ -98,7 +98,7 @@ func @shifted {
 func @unbounded {
   ^entry(%0:state, %x:i64[x.rdi]):
     %1:i64 = g.iconst [10]
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %q:i64 = g.udiv %x, %1, %2
     g.return
     > ^exit %0, %q
@@ -110,7 +110,7 @@ func @unbounded {
 //     %9:x.rax, %10:x.rdx, %11:x.eflags = x.MUL64r %1:x.rax, %12:x.gr64
 //     %12:x.gr64 = x.MOV64ri [14757395258967641293]
 //     %13:x.gr64, %14:x.eflags = x.SHR64ri [3] %10:x.gr64
-//     %15:state = g.arbitrary [state]
+//     %15:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %0, %13, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):

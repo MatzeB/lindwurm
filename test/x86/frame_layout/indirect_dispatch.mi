@@ -12,7 +12,7 @@ x = import x86
 func @dispatch_values scheduled registers_assigned frame_layouted frame_lowered {
   block_addresses ["dispatch", "add", "push", "pop", "halt"]
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-    %11:state = g.arbitrary [state]
+    %11:state = g.arbitrary_state
     %12:state, %13:x.rsp, %14:contents(stack) = x.PUSH64r %0:state, %4:x.rsp, %10:x.gr64
     %15:state, %16:x.rsp, %17:contents(stack.0) = x.PUSH64r %12:state, %13:x.rsp, %9:x.gr64
     %18:state, %19:x.rsp, %20:contents(stack.1) = x.PUSH64r %15:state, %16:x.rsp, %8:x.gr64
@@ -86,7 +86,7 @@ func @dispatch_values scheduled registers_assigned frame_layouted frame_lowered 
 // func @dispatch_values scheduled registers_assigned frame_layouted frame_lowered {
 //   block_addresses ["dispatch", "add", "push", "pop", "halt"]
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = g.arbitrary [state]
+//     %11:state = g.arbitrary_state
 //     %12:state, %13:x.rsp, %14:contents(stack) = x.PUSH64r %0:state, %4:x.rsp, %10:x.gr64
 //     %15:state, %16:x.rsp, %17:contents(stack.0) = x.PUSH64r %12:state, %13:x.rsp, %9:x.gr64
 //     %18:state, %19:x.rsp, %20:contents(stack.1) = x.PUSH64r %15:state, %16:x.rsp, %8:x.gr64

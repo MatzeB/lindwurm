@@ -8,14 +8,14 @@ g = import generic
 x = import x86
 func @convert_counter scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-    %9:state = g.arbitrary [state]
-    %10:x.vr128 = g.arbitrary [x.vr128]
+    %9:state = g.arbitrary_state
     %11:x.gr64<sub_32bit>[x.rax], %12:x.eflags = x.MOV32r0
     %13:x.vr128[x.xmm0] = x.V_SET0
     x.JMP_1
     > ^loop %0, %11, %13, %1
   ^loop(%14:state, %15:x.gr64[x.rax], %16:x.vr128[x.xmm0], %17:x.gr64[x.rdi]) align=16:
-    %18:x.vr128[x.xmm1] = x.VCVTSI642SDrr %10:x.vr128, %15:x.gr64
+    %arb10_1:x.vr128 = g.arbitrary [x.vr128]
+    %18:x.vr128[x.xmm1] = x.VCVTSI642SDrr %arb10_1:x.vr128, %15:x.gr64
     %19:state, %20:x.vr128[x.xmm1] = x.VMULSDrm [@const.convert_counter.f64.3fe0000000000000@RIPREL] %9:state, %18:x.vr128
     %21:x.vr128[x.xmm0] = x.VADDSDrr %16:x.vr128, %20:x.vr128
     %22:x.gr64[x.rax], %23:x.eflags = x.INC64r %15:x.gr64
@@ -31,25 +31,25 @@ func @convert_counter scheduled registers_assigned frame_layouted frame_lowered 
 // ```output
 // func @convert_counter scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.arbitrary [state]
-//     %10:x.vr128 = g.arbitrary [x.vr128]
-//     %11:x.gr64<sub_32bit>[x.rax], %12:x.eflags = x.MOV32r0
-//     %13:x.vr128[x.xmm0] = x.V_SET0
+//     %9:state = g.arbitrary_state
+//     %10:x.gr64<sub_32bit>[x.rax], %11:x.eflags = x.MOV32r0
+//     %12:x.vr128[x.xmm0] = x.V_SET0
 //     x.JMP_1
-//     > ^loop %0, %11, %13, %1
-//   ^loop(%14:state, %15:x.gr64[x.rax], %16:x.vr128[x.xmm0], %17:x.gr64[x.rdi]) align=16:
-//     %18:x.vr128[x.xmm1] = x.VCVTSI642SDrr %10:x.xmm15, %15:x.gr64
-//     %19:state, %20:x.vr128[x.xmm1] = x.VMULSDrm [@const.convert_counter.f64.3fe0000000000000@RIPREL] %9:state, %18:x.vr128
-//     %21:x.vr128[x.xmm0] = x.VADDSDrr %16:x.vr128, %20:x.vr128
-//     %22:x.gr64[x.rax], %23:x.eflags = x.INC64r %15:x.gr64
-//     %24:x.eflags = x.CMP64rr %17:x.gr64, %22:x.gr64
-//     x.JCC_1 [$x.equal] %24:x.eflags
-//     > ^exit.0 %14
-//     > ^loop %14, %22, %21, %17
-//   ^exit.0(%25:state):
+//     > ^loop %0, %10, %12, %1
+//   ^loop(%13:state, %14:x.gr64[x.rax], %15:x.vr128[x.xmm0], %16:x.gr64[x.rdi]) align=16:
+//     %arb10_1:x.vr128 = g.arbitrary [x.vr128]
+//     %17:x.vr128[x.xmm1] = x.VCVTSI642SDrr %arb10_1:x.xmm15, %14:x.gr64
+//     %18:state, %19:x.vr128[x.xmm1] = x.VMULSDrm [@const.convert_counter.f64.3fe0000000000000@RIPREL] %9:state, %17:x.vr128
+//     %20:x.vr128[x.xmm0] = x.VADDSDrr %15:x.vr128, %19:x.vr128
+//     %21:x.gr64[x.rax], %22:x.eflags = x.INC64r %14:x.gr64
+//     %23:x.eflags = x.CMP64rr %16:x.gr64, %21:x.gr64
+//     x.JCC_1 [$x.equal] %23:x.eflags
+//     > ^exit.0 %13
+//     > ^loop %13, %21, %20, %16
+//   ^exit.0(%24:state):
 //     x.RET64
-//     > ^exit %25, %21, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%26:state, %27:x.xmm0, %28:x.rsp, %29:x.rbx, %30:x.rbp, %31:x.r12, %32:x.r13, %33:x.r14, %34:x.r15):
+//     > ^exit %24, %20, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%25:state, %26:x.xmm0, %27:x.rsp, %28:x.rbx, %29:x.rbp, %30:x.r12, %31:x.r13, %32:x.r14, %33:x.r15):
 // }
 // ```
 func @convert_after_multiply scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
@@ -189,7 +189,6 @@ func @convert_after_call scheduled registers_assigned frame_layouted frame_lower
   attributes "target-cpu"="x86-64-v3"
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:x.gr64 = g.arbitrary [x.gr64]
-    %10:x.vr128 = g.arbitrary [x.vr128]
     %11:state, %12:x.rsp = x.PUSH64r %0:state, %2:x.rsp, %9:x.gr64
     %13:state, %14:contents(stack) = x.MOV64mr [0(#2)] %11:state, %1:x.gr64, %12:x.gr64
     %15:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %11:state
@@ -199,7 +198,8 @@ func @convert_after_call scheduled registers_assigned frame_layouted frame_lower
     x.JMP_1
     > ^loop %15, %16, %18, %20
   ^loop(%21:state, %22:x.gr64[x.rax], %23:x.vr128[x.xmm0], %24:x.gr64[x.rcx]) align=16:
-    %25:x.vr128[x.xmm1] = x.VCVTSI642SDrr %10:x.vr128, %22:x.gr64
+    %arb10_1:x.vr128 = g.arbitrary [x.vr128]
+    %25:x.vr128[x.xmm1] = x.VCVTSI642SDrr %arb10_1:x.vr128, %22:x.gr64
     %26:x.vr128[x.xmm0] = x.VADDSDrr %23:x.vr128, %25:x.vr128
     %27:x.gr64[x.rax], %28:x.eflags = x.INC64r %22:x.gr64
     %29:x.eflags = x.CMP64rr %24:x.gr64, %27:x.gr64
@@ -221,28 +221,28 @@ func @convert_after_call scheduled registers_assigned frame_layouted frame_lower
 //   attributes "target-cpu"="x86-64-v3"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:x.gr64 = g.arbitrary [x.gr64]
-//     %10:x.vr128 = g.arbitrary [x.vr128]
-//     %11:state, %12:x.rsp = x.PUSH64r %0:state, %2:x.rsp, %9:x.gr64
-//     %13:state, %14:contents(stack) = x.MOV64mr [0(#2)] %11:state, %1:x.gr64, %12:x.gr64
-//     %15:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %11:state
-//     %16:x.gr64<sub_32bit>[x.rax], %17:x.eflags = x.MOV32r0
-//     %18:x.vr128[x.xmm0] = x.V_SET0
-//     %19:state, %20:x.gr64[x.rcx] = x.MOV64rm [0(#2)] %11:state, %14:contents(stack), %12:x.gr64
+//     %10:state, %11:x.rsp = x.PUSH64r %0:state, %2:x.rsp, %9:x.gr64
+//     %12:state, %13:contents(stack) = x.MOV64mr [0(#2)] %10:state, %1:x.gr64, %11:x.gr64
+//     %14:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %10:state
+//     %15:x.gr64<sub_32bit>[x.rax], %16:x.eflags = x.MOV32r0
+//     %17:x.vr128[x.xmm0] = x.V_SET0
+//     %18:state, %19:x.gr64[x.rcx] = x.MOV64rm [0(#2)] %10:state, %13:contents(stack), %11:x.gr64
 //     x.JMP_1
-//     > ^loop %15, %16, %18, %20
-//   ^loop(%21:state, %22:x.gr64[x.rax], %23:x.vr128[x.xmm0], %24:x.gr64[x.rcx]) align=16:
-//     %25:x.vr128[x.xmm1] = x.VCVTSI642SDrr %10:x.xmm15, %22:x.gr64
-//     %26:x.vr128[x.xmm0] = x.VADDSDrr %23:x.vr128, %25:x.vr128
-//     %27:x.gr64[x.rax], %28:x.eflags = x.INC64r %22:x.gr64
-//     %29:x.eflags = x.CMP64rr %24:x.gr64, %27:x.gr64
-//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %29:x.eflags
-//     > ^exit.0 %21
-//     > ^loop %21, %27, %26, %24
-//   ^exit.0(%30:state):
-//     %31:state, %32:x.gr64[x.rax], %33:x.rsp = x.POP64r %30:state, %12:x.rsp
-//     x.RET64 %31:state
-//     > ^exit %31, %26, %33, %3, %4, %5, %6, %7, %8
-//   ^exit(%34:state, %35:x.xmm0, %36:x.rsp, %37:x.rbx, %38:x.rbp, %39:x.r12, %40:x.r13, %41:x.r14, %42:x.r15):
+//     > ^loop %14, %15, %17, %19
+//   ^loop(%20:state, %21:x.gr64[x.rax], %22:x.vr128[x.xmm0], %23:x.gr64[x.rcx]) align=16:
+//     %arb10_1:x.vr128 = g.arbitrary [x.vr128]
+//     %24:x.vr128[x.xmm1] = x.VCVTSI642SDrr %arb10_1:x.xmm15, %21:x.gr64
+//     %25:x.vr128[x.xmm0] = x.VADDSDrr %22:x.vr128, %24:x.vr128
+//     %26:x.gr64[x.rax], %27:x.eflags = x.INC64r %21:x.gr64
+//     %28:x.eflags = x.CMP64rr %23:x.gr64, %26:x.gr64
+//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %28:x.eflags
+//     > ^exit.0 %20
+//     > ^loop %20, %26, %25, %23
+//   ^exit.0(%29:state):
+//     %30:state, %31:x.gr64[x.rax], %32:x.rsp = x.POP64r %29:state, %11:x.rsp
+//     x.RET64 %30:state
+//     > ^exit %30, %25, %32, %3, %4, %5, %6, %7, %8
+//   ^exit(%33:state, %34:x.xmm0, %35:x.rsp, %36:x.rbx, %37:x.rbp, %38:x.r12, %39:x.r13, %40:x.r14, %41:x.r15):
 //   frame {
 //     stack: size=8, align=8, does_not_escape=true, model=ssa, offset=0
 //     size=8

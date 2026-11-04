@@ -19,7 +19,7 @@ from llvm_ir.function import Function
 from llvm_ir.transform import set_operand
 from llvm_ir.types import IntegerType, PointerType
 from llvm_parse.parser import parse
-from mir.arbitrary import ARBITRARY
+from mir.arbitrary import ARBITRARY, is_arbitrary
 from mir.mifunction import MIFunction, get_value_name
 from mir.mioperation import (
     FixedRegisterOperand,
@@ -524,14 +524,17 @@ def test_pointer_load_store_and_phi_use_legalized_values() -> None:
 
 
 @pytest.mark.parametrize("literal", ["undef", "poison"])
-def test_freeze_undefined_scalar_materializes_stable_value(literal: str) -> None:
+def test_freeze_undefined_scalar_read_once_is_an_instance(literal: str) -> None:
+    """One read of a freeze of undef in its block is an uncommitted ARBITRARY
+    instance there (doc/arbitrary_and_undef.md), not a zero."""
     source, function = _prepare(
         f"define i32 @f() {{ %x = freeze i32 {literal} ret i32 %x }}"
     )
     selected = _select(source, function)
     returned = selected.exit().ins[0].operands[1].value
     assert isinstance(returned.owner, Operation)
-    assert returned.owner.name is not ARBITRARY
+    assert returned.owner.name is ARBITRARY
+    assert is_arbitrary(returned)
 
 
 @pytest.mark.parametrize(

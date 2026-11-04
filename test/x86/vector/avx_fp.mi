@@ -117,10 +117,10 @@ func @convert_i32_ss {
 // func @convert_i32_ss {
 //   attributes "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:x.vr128 = x.VCVTSI2SSrr %10:x.vr128, %1:x.gr64<sub_32bit>
-//     %10:x.vr128 = g.arbitrary [x.vr128]
+//     %9:x.vr128 = g.arbitrary [x.vr128]
+//     %10:x.vr128 = x.VCVTSI2SSrr %9:x.vr128, %1:x.gr64<sub_32bit>
 //     x.RET64
-//     > ^exit %0, %9, %2, %3, %4, %5, %6, %7, %8
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%11:state, %12:x.xmm0, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
 // }
 // ```
@@ -158,10 +158,10 @@ func @convert_i64_ss {
 // func @convert_i64_ss {
 //   attributes "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:x.vr128 = x.VCVTSI642SSrr %10:x.vr128, %1:x.gr64
-//     %10:x.vr128 = g.arbitrary [x.vr128]
+//     %9:x.vr128 = g.arbitrary [x.vr128]
+//     %10:x.vr128 = x.VCVTSI642SSrr %9:x.vr128, %1:x.gr64
 //     x.RET64
-//     > ^exit %0, %9, %2, %3, %4, %5, %6, %7, %8
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%11:state, %12:x.xmm0, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
 // }
 // ```
@@ -290,10 +290,10 @@ func @convert_i32_sd {
 // func @convert_i32_sd {
 //   attributes "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:x.vr128 = x.VCVTSI2SDrr %10:x.vr128, %1:x.gr64<sub_32bit>
-//     %10:x.vr128 = g.arbitrary [x.vr128]
+//     %9:x.vr128 = g.arbitrary [x.vr128]
+//     %10:x.vr128 = x.VCVTSI2SDrr %9:x.vr128, %1:x.gr64<sub_32bit>
 //     x.RET64
-//     > ^exit %0, %9, %2, %3, %4, %5, %6, %7, %8
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%11:state, %12:x.xmm0, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
 // }
 // ```
@@ -331,10 +331,10 @@ func @convert_i64_sd {
 // func @convert_i64_sd {
 //   attributes "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:x.vr128 = x.VCVTSI642SDrr %10:x.vr128, %1:x.gr64
-//     %10:x.vr128 = g.arbitrary [x.vr128]
+//     %9:x.vr128 = g.arbitrary [x.vr128]
+//     %10:x.vr128 = x.VCVTSI642SDrr %9:x.vr128, %1:x.gr64
 //     x.RET64
-//     > ^exit %0, %9, %2, %3, %4, %5, %6, %7, %8
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%11:state, %12:x.xmm0, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
 // }
 // ```
@@ -410,7 +410,7 @@ func @negate_bits {
     %1:llvm<double> = x.float_neg %f, %4
     %r:i64 = g.bitcast %1
     %2:i64<ptr> = g.global [@const.negate_bits.f64.8000000000000000]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %4:llvm<double>, %5:state = g.load [align=8] %2, %3
     g.return
     > ^exit %0, %r
@@ -427,7 +427,7 @@ func @negate_bits {
 //     %10:x.vr128 = x.VXORPSrr %11:x.vr128, %13:x.vr128
 //     %11:x.vr128 = x.VMOV64toPQIrr %1:x.gr64
 //     %12:state, %13:x.vr128 = x.VMOVSDrm [@const.negate_bits.f64.8000000000000000@RIPREL] %14:state
-//     %14:state = g.arbitrary [state]
+//     %14:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %0, %9, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):

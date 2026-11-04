@@ -9,7 +9,7 @@ g = import generic
 func @quotient53668 {
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.iconst [53668]
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %q:llvm<i64> = g.sdiv %x, %1, %2
     g.return
     > ^exit %0, %q
@@ -32,7 +32,7 @@ func @quotient53668 {
 func @quotient52774 {
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.iconst [52774]
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %q:llvm<i64> = g.sdiv %x, %1, %2
     g.return
     > ^exit %0, %q

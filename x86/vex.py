@@ -14,7 +14,7 @@ from dataclasses import fields
 
 from ir.ir import INVALID_BLOCK, Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
-from mir.arbitrary import ARBITRARY, ArbitraryProperties
+from mir.arbitrary import new_arbitrary
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     MIOperationName,
@@ -23,7 +23,6 @@ from mir.mioperation import (
     RegisterClassOperand,
     RegisterClassResult,
     WriteRegister,
-    new_mi_operation,
     operand_constraints,
 )
 
@@ -36,7 +35,7 @@ from .instruction_lists import (
     VEX_SAME_INPUTS,
 )
 from .mutate import insert_before
-from .operands import add_reg_op, add_reg_res, add_reg_res_direct
+from .operands import add_reg_op, add_reg_res
 from .policy import X86Policy
 
 _SAME_INPUTS = VEX_MOVES | VEX_SAME_INPUTS
@@ -102,31 +101,15 @@ def select_vex(function: MIFunction, policy: X86Policy) -> None:
     """Expose AVX's untied destinations before scheduling and allocation."""
     if X86Feature.FeatureAVX not in policy.features:
         return
-    upper: Value | None = None
     for block in function.blocks:
         for operation in list(block.operations):
             name = operation.name
             if (vex := _SAME_INPUTS.get(name)) is not None:
                 _retarget(operation, vex)
             elif (vex := VEX_INT_CONVERSIONS.get(name)) is not None:
-                if upper is None:
-                    upper = next(
-                        (
-                            op.results[0]
-                            for op in function.entry().operations
-                            if op.name is ARBITRARY
-                            and isinstance(op.properties, ArbitraryProperties)
-                            and op.properties.register_class is CLS_VR128
-                        ),
-                        None,
-                    )
-                    if upper is None:
-                        definition = new_mi_operation(
-                            ARBITRARY, function.entry(), ArbitraryProperties(CLS_VR128)
-                        )
-                        upper = add_reg_res_direct(
-                            definition, RegisterClassResult(CLS_VR128)
-                        )
+                # Each conversion reads upper lanes of its own: an
+                # uncommitted ARBITRARY right in front of it.
+                upper = new_arbitrary(block, CLS_VR128, before=operation)
                 _unary(operation, vex, upper)
             elif (vex := VEX_FP_UNARY.get(name)) is not None:
                 _unary(operation, vex, operation.operands[0].value)

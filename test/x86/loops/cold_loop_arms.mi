@@ -17,8 +17,7 @@ func @cold_loop_arms scheduled registers_assigned frame_layouted frame_lowered {
     @const.cold_loop_arms.f64.4000000000000000 = private unnamed_addr constant double 2.000000e+00, align 8
   }
   ^entry(%0:state, %1:x.xmm0, %2:x.rdi<sub_32bit>, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-    %10:state = g.arbitrary [state]
-    %11:x.vr128 = g.arbitrary [x.vr128]
+    %10:state = g.arbitrary_state
     %12:state, %13:x.rsp, %14:contents(stack) = x.PUSH64r %0:state, %3:x.rsp, %9:x.gr64
     %15:state, %16:x.rsp, %17:contents(stack.0) = x.PUSH64r %12:state, %13:x.rsp, %8:x.gr64
     %18:state, %19:x.rsp, %20:contents(stack.1) = x.PUSH64r %15:state, %16:x.rsp, %4:x.gr64
@@ -51,7 +50,8 @@ func @cold_loop_arms scheduled registers_assigned frame_layouted frame_lowered {
     x.JMP_1
     > ^pixel %45, %50, %59, %56, %54
   ^pixel(%57:state, %58:x.gr64<sub_32bit>[x.r15], %59:x.gr64<sub_32bit>[x.rbx], %60:x.vr128[x.xmm0], %61:contents(stack.3)):
-    %62:x.vr128[x.xmm2] = x.VCVTSI2SDrr %11:x.vr128, %58:x.gr64<sub_32bit>
+    %arb11_1:x.vr128 = g.arbitrary [x.vr128]
+    %62:x.vr128[x.xmm2] = x.VCVTSI2SDrr %arb11_1:x.vr128, %58:x.gr64<sub_32bit>
     %63:x.vr128[x.xmm2] = x.VADDSDrr %60:x.vr128, %62:x.vr128
     %64:x.gr64<sub_32bit>[x.r14], %65:x.eflags = x.MOV32r0
     x.JMP_1
@@ -124,83 +124,83 @@ func @cold_loop_arms scheduled registers_assigned frame_layouted frame_lowered {
 //     @const.cold_loop_arms.f64.4000000000000000 = private unnamed_addr constant double 2.000000e+00, align 8
 //   }
 //   ^entry(%0:state, %1:x.xmm0, %2:x.rdi<sub_32bit>, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.arbitrary [state]
-//     %11:x.vr128 = g.arbitrary [x.vr128]
-//     %12:state, %13:x.rsp, %14:contents(stack) = x.PUSH64r %0:state, %3:x.rsp, %9:x.gr64
-//     %15:state, %16:x.rsp, %17:contents(stack.0) = x.PUSH64r %12:state, %13:x.rsp, %8:x.gr64
-//     %18:state, %19:x.rsp, %20:contents(stack.1) = x.PUSH64r %15:state, %16:x.rsp, %4:x.gr64
-//     %21:x.gr64[x.rsp], %22:x.eflags, %23:state = x.SUB64ri32 [48] %19:x.gr64, %18:state
-//     %24:state, %25:contents(stack.2) = x.VMOVUPSmr [32(#2)] %23:state, %1:x.vr128, %21:x.gr64
-//     %26:x.vr128[x.xmm2] = x.V_SET0
-//     %27:state, %28:contents(stack.3) = x.VMOVUPSmr [16(#2)] %23:state, %26:x.vr128, %21:x.gr64
-//     %29:x.gr64<sub_32bit>[x.r15], %30:x.eflags = x.MOV32r0
-//     %31:x.gr64<sub_32bit>[x.rbx] = x.MOV32rr %2:x.gr64<sub_32bit>
+//     %10:state = g.arbitrary_state
+//     %11:state, %12:x.rsp, %13:contents(stack) = x.PUSH64r %0:state, %3:x.rsp, %9:x.gr64
+//     %14:state, %15:x.rsp, %16:contents(stack.0) = x.PUSH64r %11:state, %12:x.rsp, %8:x.gr64
+//     %17:state, %18:x.rsp, %19:contents(stack.1) = x.PUSH64r %14:state, %15:x.rsp, %4:x.gr64
+//     %20:x.gr64[x.rsp], %21:x.eflags, %22:state = x.SUB64ri32 [48] %18:x.gr64, %17:state
+//     %23:state, %24:contents(stack.2) = x.VMOVUPSmr [32(#2)] %22:state, %1:x.vr128, %20:x.gr64
+//     %25:x.vr128[x.xmm2] = x.V_SET0
+//     %26:state, %27:contents(stack.3) = x.VMOVUPSmr [16(#2)] %22:state, %25:x.vr128, %20:x.gr64
+//     %28:x.gr64<sub_32bit>[x.r15], %29:x.eflags = x.MOV32r0
+//     %30:x.gr64<sub_32bit>[x.rbx] = x.MOV32rr %2:x.gr64<sub_32bit>
 //     x.JMP_1
-//     > ^pixel %0, %29, %31, %1, %28
-//   ^pixel_done(%32:state) align=16:
-//     %33:state, %34:x.vr128[x.xmm0] = x.VMOVUPSrm [16(#2)] %23:state, %48:contents(stack.3), %21:x.gr64
-//     %35:state, %36:x.vr128[x.xmm0] = x.VADDSDrm [0(#3)] %23:state, %34:x.vr128, %62:contents(stack.4), %21:x.gr64
-//     %37:x.gr64<sub_32bit>[x.r15], %38:x.eflags = x.INC32r %45:x.gr64<sub_32bit>
-//     %39:x.eflags = x.CMP32rr %37:x.gr64<sub_32bit>, %46:x.gr64<sub_32bit>
-//     x.JCC_1 [$x.below, probabilities=(0x7c000000, 0x04000000)] %39:x.eflags
+//     > ^pixel %0, %28, %30, %1, %27
+//   ^pixel_done(%31:state) align=16:
+//     %32:state, %33:x.vr128[x.xmm0] = x.VMOVUPSrm [16(#2)] %22:state, %47:contents(stack.3), %20:x.gr64
+//     %34:state, %35:x.vr128[x.xmm0] = x.VADDSDrm [0(#3)] %22:state, %33:x.vr128, %61:contents(stack.4), %20:x.gr64
+//     %36:x.gr64<sub_32bit>[x.r15], %37:x.eflags = x.INC32r %44:x.gr64<sub_32bit>
+//     %38:x.eflags = x.CMP32rr %36:x.gr64<sub_32bit>, %45:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.below, probabilities=(0x7c000000, 0x04000000)] %38:x.eflags
 //     > ^pixel_done_pixel
-//     > ^done %32
+//     > ^done %31
 //   ^pixel_done_pixel:
-//     %40:state, %41:contents(stack.3) = x.VMOVUPSmr [16(#2)] %23:state, %36:x.vr128, %21:x.gr64
-//     %42:state, %43:x.vr128[x.xmm0] = x.VMOVUPSrm [32(#2)] %23:state, %25:contents(stack.2), %21:x.gr64
+//     %39:state, %40:contents(stack.3) = x.VMOVUPSmr [16(#2)] %22:state, %35:x.vr128, %20:x.gr64
+//     %41:state, %42:x.vr128[x.xmm0] = x.VMOVUPSrm [32(#2)] %22:state, %24:contents(stack.2), %20:x.gr64
 //     x.JMP_1
-//     > ^pixel %32, %37, %46, %43, %41
-//   ^pixel(%44:state, %45:x.gr64<sub_32bit>[x.r15], %46:x.gr64<sub_32bit>[x.rbx], %47:x.vr128[x.xmm0], %48:contents(stack.3)):
-//     %49:x.vr128[x.xmm2] = x.VCVTSI2SDrr %11:x.vr128, %45:x.gr64<sub_32bit>
-//     %50:x.vr128[x.xmm2] = x.VADDSDrr %47:x.vr128, %49:x.vr128
-//     %51:x.gr64<sub_32bit>[x.r14], %52:x.eflags = x.MOV32r0
+//     > ^pixel %31, %36, %45, %42, %40
+//   ^pixel(%43:state, %44:x.gr64<sub_32bit>[x.r15], %45:x.gr64<sub_32bit>[x.rbx], %46:x.vr128[x.xmm0], %47:contents(stack.3)):
+//     %arb11_1:x.vr128 = g.arbitrary [x.vr128]
+//     %48:x.vr128[x.xmm2] = x.VCVTSI2SDrr %arb11_1:x.vr128, %44:x.gr64<sub_32bit>
+//     %49:x.vr128[x.xmm2] = x.VADDSDrr %46:x.vr128, %48:x.vr128
+//     %50:x.gr64<sub_32bit>[x.r14], %51:x.eflags = x.MOV32r0
 //     x.JMP_1
-//     > ^inner %44, %50, %51
-//   ^inner(%53:state, %54:x.vr128[x.xmm2], %55:x.gr64<sub_32bit>[x.r14]) align=16:
-//     %56:x.vr128[x.xmm3] = x.VMULSDrr %54:x.vr128, %54:x.vr128
-//     %57:x.eflags = x.VUCOMISDrr %56:x.vr128, %56:x.vr128
-//     x.JCC_1 [$x.float_unordered, probabilities=(0x00000800, 0x7ffff800)] %57:x.eflags
-//     > ^cold_first %53
-//     > ^normal %53, %56
-//   ^normal(%58:state, %59:x.vr128[x.xmm3]):
-//     %60:x.vr128[x.xmm0] = x.VMOVAPSrr %59:x.vr128
-//     %61:state, %62:contents(stack.4) = x.VMOVUPSmr [0(#2)] %23:state, %59:x.vr128, %21:x.gr64
-//     %63:state, %64:x.xmm0 = x.CALL64pcrel32 [@observe@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %58:state, %60:x.xmm0, %23:state
-//     %65:state, %66:x.vr128[x.xmm1] = x.VMOVSDrm [@const.cold_loop_arms.f64.4000000000000000@RIPREL] %10:state
-//     %67:x.eflags = x.VUCOMISDrr %66:x.vr128, %64:x.vr128
-//     x.JCC_1 [$x.float_above, probabilities=(0x7c000000, 0x04000000)] %67:x.eflags
-//     > ^check_attempt %63
-//     > ^pixel_done %63
-//   ^check_attempt(%68:state):
-//     %69:x.eflags = x.CMP32ri [9] %55:x.gr64<sub_32bit>
-//     x.JCC_1 [$x.below, probabilities=(0x7c000000, 0x04000000)] %69:x.eflags
-//     > ^retry %68
-//     > ^pixel_done %68
-//   ^retry(%70:state):
-//     %71:state, %72:x.vr128[x.xmm0] = x.VMOVUPSrm [0(#2)] %23:state, %62:contents(stack.4), %21:x.gr64
-//     %73:state, %74:x.vr128[x.xmm2] = x.VADDSDrm [@const.cold_loop_arms.f64.3ff0000000000000@RIPREL] %10:state, %72:x.vr128
-//     %75:x.gr64<sub_32bit>[x.r14], %76:x.eflags = x.INC32r %55:x.gr64<sub_32bit>
+//     > ^inner %43, %49, %50
+//   ^inner(%52:state, %53:x.vr128[x.xmm2], %54:x.gr64<sub_32bit>[x.r14]) align=16:
+//     %55:x.vr128[x.xmm3] = x.VMULSDrr %53:x.vr128, %53:x.vr128
+//     %56:x.eflags = x.VUCOMISDrr %55:x.vr128, %55:x.vr128
+//     x.JCC_1 [$x.float_unordered, probabilities=(0x00000800, 0x7ffff800)] %56:x.eflags
+//     > ^cold_first %52
+//     > ^normal %52, %55
+//   ^normal(%57:state, %58:x.vr128[x.xmm3]):
+//     %59:x.vr128[x.xmm0] = x.VMOVAPSrr %58:x.vr128
+//     %60:state, %61:contents(stack.4) = x.VMOVUPSmr [0(#2)] %22:state, %58:x.vr128, %20:x.gr64
+//     %62:state, %63:x.xmm0 = x.CALL64pcrel32 [@observe@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %57:state, %59:x.xmm0, %22:state
+//     %64:state, %65:x.vr128[x.xmm1] = x.VMOVSDrm [@const.cold_loop_arms.f64.4000000000000000@RIPREL] %10:state
+//     %66:x.eflags = x.VUCOMISDrr %65:x.vr128, %63:x.vr128
+//     x.JCC_1 [$x.float_above, probabilities=(0x7c000000, 0x04000000)] %66:x.eflags
+//     > ^check_attempt %62
+//     > ^pixel_done %62
+//   ^check_attempt(%67:state):
+//     %68:x.eflags = x.CMP32ri [9] %54:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.below, probabilities=(0x7c000000, 0x04000000)] %68:x.eflags
+//     > ^retry %67
+//     > ^pixel_done %67
+//   ^retry(%69:state):
+//     %70:state, %71:x.vr128[x.xmm0] = x.VMOVUPSrm [0(#2)] %22:state, %61:contents(stack.4), %20:x.gr64
+//     %72:state, %73:x.vr128[x.xmm2] = x.VADDSDrm [@const.cold_loop_arms.f64.3ff0000000000000@RIPREL] %10:state, %71:x.vr128
+//     %74:x.gr64<sub_32bit>[x.r14], %75:x.eflags = x.INC32r %54:x.gr64<sub_32bit>
 //     x.JMP_1
-//     > ^inner %70, %74, %75
-//   ^cold_first(%77:state):
-//     %78:x.eflags = x.VUCOMISDrr %54:x.vr128, %54:x.vr128
-//     x.JCC_1 [$x.float_unordered, probabilities=(0x00000800, 0x7ffff800)] %78:x.eflags
-//     > ^cold_recover %77
-//     > ^normal %77, %56
-//   ^cold_recover(%79:state):
-//     %80:x.vr128[x.xmm0] = x.VMOVAPSrr %54:x.vr128
-//     %81:state, %82:x.xmm0 = x.CALL64pcrel32 [@recover@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %79:state, %80:x.xmm0, %23:state
-//     %83:x.vr128[x.xmm3] = x.VMOVAPSrr %82:x.vr128
+//     > ^inner %69, %73, %74
+//   ^cold_first(%76:state):
+//     %77:x.eflags = x.VUCOMISDrr %53:x.vr128, %53:x.vr128
+//     x.JCC_1 [$x.float_unordered, probabilities=(0x00000800, 0x7ffff800)] %77:x.eflags
+//     > ^cold_recover %76
+//     > ^normal %76, %55
+//   ^cold_recover(%78:state):
+//     %79:x.vr128[x.xmm0] = x.VMOVAPSrr %53:x.vr128
+//     %80:state, %81:x.xmm0 = x.CALL64pcrel32 [@recover@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %78:state, %79:x.xmm0, %22:state
+//     %82:x.vr128[x.xmm3] = x.VMOVAPSrr %81:x.vr128
 //     x.JMP_1
-//     > ^normal %81, %83
-//   ^done(%84:state):
-//     %85:x.gr64[x.rsp], %86:x.eflags, %87:state = x.ADD64ri32 [48] %21:x.gr64, %84:state
-//     %88:state, %89:x.gr64[x.rbx], %90:x.rsp = x.POP64r %87:state, %85:x.rsp, %20:contents(stack.1)
-//     %91:state, %92:x.gr64[x.r14], %93:x.rsp = x.POP64r %88:state, %90:x.rsp, %17:contents(stack.0)
-//     %94:state, %95:x.gr64[x.r15], %96:x.rsp = x.POP64r %91:state, %93:x.rsp, %14:contents(stack)
-//     x.RET64 %94:state
-//     > ^exit %94, %36, %96, %89, %5, %6, %7, %92, %95
-//   ^exit(%97:state, %98:x.xmm0, %99:x.rsp, %100:x.rbx, %101:x.rbp, %102:x.r12, %103:x.r13, %104:x.r14, %105:x.r15):
+//     > ^normal %80, %82
+//   ^done(%83:state):
+//     %84:x.gr64[x.rsp], %85:x.eflags, %86:state = x.ADD64ri32 [48] %20:x.gr64, %83:state
+//     %87:state, %88:x.gr64[x.rbx], %89:x.rsp = x.POP64r %86:state, %84:x.rsp, %19:contents(stack.1)
+//     %90:state, %91:x.gr64[x.r14], %92:x.rsp = x.POP64r %87:state, %89:x.rsp, %16:contents(stack.0)
+//     %93:state, %94:x.gr64[x.r15], %95:x.rsp = x.POP64r %90:state, %92:x.rsp, %13:contents(stack)
+//     x.RET64 %93:state
+//     > ^exit %93, %35, %95, %88, %5, %6, %7, %91, %94
+//   ^exit(%96:state, %97:x.xmm0, %98:x.rsp, %99:x.rbx, %100:x.rbp, %101:x.r12, %102:x.r13, %103:x.r14, %104:x.r15):
 //   frame {
 //     stack: size=8, align=8, does_not_escape=true, model=ssa, offset=64, pushed=$x.r15
 //     stack.0: size=8, align=8, does_not_escape=true, model=ssa, offset=56, pushed=$x.r14
@@ -219,8 +219,7 @@ func @cold_loop_no_hot_call scheduled registers_assigned frame_layouted frame_lo
     @const.cold_loop_no_hot_call.f64.4000000000000000 = private unnamed_addr constant double 2.000000e+00, align 8
   }
   ^entry(%0:state, %1:x.xmm0, %2:x.rdi<sub_32bit>, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-    %10:state = g.arbitrary [state]
-    %11:x.vr128 = g.arbitrary [x.vr128]
+    %10:state = g.arbitrary_state
     %12:state, %13:x.rsp, %14:contents(stack) = x.PUSH64r %0:state, %3:x.rsp, %9:x.gr64
     %15:state, %16:x.rsp, %17:contents(stack.0) = x.PUSH64r %12:state, %13:x.rsp, %8:x.gr64
     %18:state, %19:x.rsp, %20:contents(stack.1) = x.PUSH64r %15:state, %16:x.rsp, %4:x.gr64
@@ -253,7 +252,8 @@ func @cold_loop_no_hot_call scheduled registers_assigned frame_layouted frame_lo
     x.JMP_1
     > ^pixel %46, %50, %57, %68, %67, %54
   ^pixel(%55:state, %56:x.gr64<sub_32bit>[x.r15], %57:x.gr64<sub_32bit>[x.rbx], %58:x.vr128[x.xmm0], %59:x.vr128[x.xmm1], %60:contents(stack.2)):
-    %61:x.vr128[x.xmm2] = x.VCVTSI2SDrr %11:x.vr128, %56:x.gr64<sub_32bit>
+    %arb11_1:x.vr128 = g.arbitrary [x.vr128]
+    %61:x.vr128[x.xmm2] = x.VCVTSI2SDrr %arb11_1:x.vr128, %56:x.gr64<sub_32bit>
     %62:x.vr128[x.xmm2] = x.VADDSDrr %58:x.vr128, %61:x.vr128
     %63:x.gr64<sub_32bit>[x.r14], %64:x.eflags = x.MOV32r0
     x.JMP_1
@@ -323,81 +323,81 @@ func @cold_loop_no_hot_call scheduled registers_assigned frame_layouted frame_lo
 //     @const.cold_loop_no_hot_call.f64.4000000000000000 = private unnamed_addr constant double 2.000000e+00, align 8
 //   }
 //   ^entry(%0:state, %1:x.xmm0, %2:x.rdi<sub_32bit>, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.arbitrary [state]
-//     %11:x.vr128 = g.arbitrary [x.vr128]
-//     %12:state, %13:x.rsp, %14:contents(stack) = x.PUSH64r %0:state, %3:x.rsp, %9:x.gr64
-//     %15:state, %16:x.rsp, %17:contents(stack.0) = x.PUSH64r %12:state, %13:x.rsp, %8:x.gr64
-//     %18:state, %19:x.rsp, %20:contents(stack.1) = x.PUSH64r %15:state, %16:x.rsp, %4:x.gr64
-//     %21:x.gr64[x.rsp], %22:x.eflags, %23:state = x.SUB64ri32 [32] %19:x.gr64, %18:state
-//     %24:state, %25:x.vr128[x.xmm1] = x.VMOVSDrm [@const.cold_loop_no_hot_call.f64.4000000000000000@RIPREL] %10:state
-//     %26:x.vr128[x.xmm2] = x.V_SET0
-//     %27:state, %28:contents(stack.2) = x.VMOVUPSmr [0(#2)] %23:state, %26:x.vr128, %21:x.gr64
-//     %29:x.gr64<sub_32bit>[x.r15], %30:x.eflags = x.MOV32r0
-//     %31:x.gr64<sub_32bit>[x.rbx] = x.MOV32rr %2:x.gr64<sub_32bit>
+//     %10:state = g.arbitrary_state
+//     %11:state, %12:x.rsp, %13:contents(stack) = x.PUSH64r %0:state, %3:x.rsp, %9:x.gr64
+//     %14:state, %15:x.rsp, %16:contents(stack.0) = x.PUSH64r %11:state, %12:x.rsp, %8:x.gr64
+//     %17:state, %18:x.rsp, %19:contents(stack.1) = x.PUSH64r %14:state, %15:x.rsp, %4:x.gr64
+//     %20:x.gr64[x.rsp], %21:x.eflags, %22:state = x.SUB64ri32 [32] %18:x.gr64, %17:state
+//     %23:state, %24:x.vr128[x.xmm1] = x.VMOVSDrm [@const.cold_loop_no_hot_call.f64.4000000000000000@RIPREL] %10:state
+//     %25:x.vr128[x.xmm2] = x.V_SET0
+//     %26:state, %27:contents(stack.2) = x.VMOVUPSmr [0(#2)] %22:state, %25:x.vr128, %20:x.gr64
+//     %28:x.gr64<sub_32bit>[x.r15], %29:x.eflags = x.MOV32r0
+//     %30:x.gr64<sub_32bit>[x.rbx] = x.MOV32rr %2:x.gr64<sub_32bit>
 //     x.JMP_1
-//     > ^pixel %0, %29, %31, %1, %25, %28
-//   ^cold_first(%32:state):
-//     %33:x.eflags = x.VUCOMISDrr %53:x.vr128, %53:x.vr128
-//     x.JCC_1 [$x.float_unordered, probabilities=(0x00000800, 0x7ffff800)] %33:x.eflags
-//     > ^cold_recover %32
-//     > ^normal %32, %57, %55, %56
-//   ^cold_recover(%34:state):
-//     %35:state, %36:contents(stack.3) = x.VMOVUPSmr [16(#2)] %23:state, %56:x.vr128, %21:x.gr64
-//     %37:x.vr128[x.xmm0] = x.VMOVAPSrr %53:x.vr128
-//     %38:state, %39:x.xmm0 = x.CALL64pcrel32 [@recover@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %34:state, %37:x.xmm0, %23:state
-//     %40:x.vr128[x.xmm3] = x.VMOVAPSrr %39:x.vr128
-//     %41:state, %42:x.vr128[x.xmm1] = x.VMOVSDrm [@const.cold_loop_no_hot_call.f64.4000000000000000@RIPREL] %10:state
-//     %43:state, %44:x.vr128[x.xmm0] = x.VMOVUPSrm [16(#2)] %23:state, %36:contents(stack.3), %21:x.gr64
+//     > ^pixel %0, %28, %30, %1, %24, %27
+//   ^cold_first(%31:state):
+//     %32:x.eflags = x.VUCOMISDrr %52:x.vr128, %52:x.vr128
+//     x.JCC_1 [$x.float_unordered, probabilities=(0x00000800, 0x7ffff800)] %32:x.eflags
+//     > ^cold_recover %31
+//     > ^normal %31, %56, %54, %55
+//   ^cold_recover(%33:state):
+//     %34:state, %35:contents(stack.3) = x.VMOVUPSmr [16(#2)] %22:state, %55:x.vr128, %20:x.gr64
+//     %36:x.vr128[x.xmm0] = x.VMOVAPSrr %52:x.vr128
+//     %37:state, %38:x.xmm0 = x.CALL64pcrel32 [@recover@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %33:state, %36:x.xmm0, %22:state
+//     %39:x.vr128[x.xmm3] = x.VMOVAPSrr %38:x.vr128
+//     %40:state, %41:x.vr128[x.xmm1] = x.VMOVSDrm [@const.cold_loop_no_hot_call.f64.4000000000000000@RIPREL] %10:state
+//     %42:state, %43:x.vr128[x.xmm0] = x.VMOVUPSrm [16(#2)] %22:state, %35:contents(stack.3), %20:x.gr64
 //     x.JMP_1
-//     > ^normal %38, %40, %42, %44
-//   ^check_attempt(%45:state) align=16:
-//     %46:x.eflags = x.CMP32ri [9] %54:x.gr64<sub_32bit>
-//     x.JCC_1 [$x.below, probabilities=(0x7c000000, 0x04000000)] %46:x.eflags
-//     > ^retry %45
-//     > ^pixel_done %45
-//   ^retry(%47:state):
-//     %48:state, %49:x.vr128[x.xmm2] = x.VADDSDrm [@const.cold_loop_no_hot_call.f64.3ff0000000000000@RIPREL] %10:state, %60:x.vr128
-//     %50:x.gr64<sub_32bit>[x.r14], %51:x.eflags = x.INC32r %54:x.gr64<sub_32bit>
+//     > ^normal %37, %39, %41, %43
+//   ^check_attempt(%44:state) align=16:
+//     %45:x.eflags = x.CMP32ri [9] %53:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.below, probabilities=(0x7c000000, 0x04000000)] %45:x.eflags
+//     > ^retry %44
+//     > ^pixel_done %44
+//   ^retry(%46:state):
+//     %47:state, %48:x.vr128[x.xmm2] = x.VADDSDrm [@const.cold_loop_no_hot_call.f64.3ff0000000000000@RIPREL] %10:state, %59:x.vr128
+//     %49:x.gr64<sub_32bit>[x.r14], %50:x.eflags = x.INC32r %53:x.gr64<sub_32bit>
 //     x.JMP_1
-//     > ^inner %47, %49, %50, %61, %62
-//   ^inner(%52:state, %53:x.vr128[x.xmm2], %54:x.gr64<sub_32bit>[x.r14], %55:x.vr128[x.xmm1], %56:x.vr128[x.xmm0]):
-//     %57:x.vr128[x.xmm3] = x.VMULSDrr %53:x.vr128, %53:x.vr128
-//     %58:x.eflags = x.VUCOMISDrr %57:x.vr128, %57:x.vr128
-//     x.JCC_1 [$x.float_unordered, probabilities=(0x00000800, 0x7ffff800)] %58:x.eflags
-//     > ^cold_first %52
-//     > ^normal %52, %57, %55, %56
-//   ^normal(%59:state, %60:x.vr128[x.xmm3], %61:x.vr128[x.xmm1], %62:x.vr128[x.xmm0]):
-//     %63:x.eflags = x.VUCOMISDrr %61:x.vr128, %60:x.vr128
-//     x.JCC_1 [$x.float_above, probabilities=(0x7c000000, 0x04000000)] %63:x.eflags
-//     > ^check_attempt %59
-//     > ^pixel_done %59
-//   ^pixel_done(%64:state):
-//     %65:state, %66:x.vr128[x.xmm2] = x.VMOVUPSrm [0(#2)] %23:state, %78:contents(stack.2), %21:x.gr64
-//     %67:x.vr128[x.xmm2] = x.VADDSDrr %66:x.vr128, %60:x.vr128
-//     %68:x.gr64<sub_32bit>[x.r15], %69:x.eflags = x.INC32r %74:x.gr64<sub_32bit>
-//     %70:x.eflags = x.CMP32rr %68:x.gr64<sub_32bit>, %75:x.gr64<sub_32bit>
-//     x.JCC_1 [$x.below, probabilities=(0x7c000000, 0x04000000)] %70:x.eflags
+//     > ^inner %46, %48, %49, %60, %61
+//   ^inner(%51:state, %52:x.vr128[x.xmm2], %53:x.gr64<sub_32bit>[x.r14], %54:x.vr128[x.xmm1], %55:x.vr128[x.xmm0]):
+//     %56:x.vr128[x.xmm3] = x.VMULSDrr %52:x.vr128, %52:x.vr128
+//     %57:x.eflags = x.VUCOMISDrr %56:x.vr128, %56:x.vr128
+//     x.JCC_1 [$x.float_unordered, probabilities=(0x00000800, 0x7ffff800)] %57:x.eflags
+//     > ^cold_first %51
+//     > ^normal %51, %56, %54, %55
+//   ^normal(%58:state, %59:x.vr128[x.xmm3], %60:x.vr128[x.xmm1], %61:x.vr128[x.xmm0]):
+//     %62:x.eflags = x.VUCOMISDrr %60:x.vr128, %59:x.vr128
+//     x.JCC_1 [$x.float_above, probabilities=(0x7c000000, 0x04000000)] %62:x.eflags
+//     > ^check_attempt %58
+//     > ^pixel_done %58
+//   ^pixel_done(%63:state):
+//     %64:state, %65:x.vr128[x.xmm2] = x.VMOVUPSrm [0(#2)] %22:state, %77:contents(stack.2), %20:x.gr64
+//     %66:x.vr128[x.xmm2] = x.VADDSDrr %65:x.vr128, %59:x.vr128
+//     %67:x.gr64<sub_32bit>[x.r15], %68:x.eflags = x.INC32r %73:x.gr64<sub_32bit>
+//     %69:x.eflags = x.CMP32rr %67:x.gr64<sub_32bit>, %74:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.below, probabilities=(0x7c000000, 0x04000000)] %69:x.eflags
 //     > ^pixel_done_pixel
-//     > ^done %64
+//     > ^done %63
 //   ^pixel_done_pixel:
-//     %71:state, %72:contents(stack.2) = x.VMOVUPSmr [0(#2)] %23:state, %67:x.vr128, %21:x.gr64
+//     %70:state, %71:contents(stack.2) = x.VMOVUPSmr [0(#2)] %22:state, %66:x.vr128, %20:x.gr64
 //     x.JMP_1
-//     > ^pixel %64, %68, %75, %62, %61, %72
-//   ^pixel(%73:state, %74:x.gr64<sub_32bit>[x.r15], %75:x.gr64<sub_32bit>[x.rbx], %76:x.vr128[x.xmm0], %77:x.vr128[x.xmm1], %78:contents(stack.2)):
-//     %79:x.vr128[x.xmm2] = x.VCVTSI2SDrr %11:x.vr128, %74:x.gr64<sub_32bit>
-//     %80:x.vr128[x.xmm2] = x.VADDSDrr %76:x.vr128, %79:x.vr128
-//     %81:x.gr64<sub_32bit>[x.r14], %82:x.eflags = x.MOV32r0
+//     > ^pixel %63, %67, %74, %61, %60, %71
+//   ^pixel(%72:state, %73:x.gr64<sub_32bit>[x.r15], %74:x.gr64<sub_32bit>[x.rbx], %75:x.vr128[x.xmm0], %76:x.vr128[x.xmm1], %77:contents(stack.2)):
+//     %arb11_1:x.vr128 = g.arbitrary [x.vr128]
+//     %78:x.vr128[x.xmm2] = x.VCVTSI2SDrr %arb11_1:x.vr128, %73:x.gr64<sub_32bit>
+//     %79:x.vr128[x.xmm2] = x.VADDSDrr %75:x.vr128, %78:x.vr128
+//     %80:x.gr64<sub_32bit>[x.r14], %81:x.eflags = x.MOV32r0
 //     x.JMP_1
-//     > ^inner %73, %80, %81, %77, %76
-//   ^done(%83:state):
-//     %84:x.vr128[x.xmm0] = x.VMOVAPSrr %67:x.vr128
-//     %85:x.gr64[x.rsp], %86:x.eflags, %87:state = x.ADD64ri32 [32] %21:x.gr64, %83:state
-//     %88:state, %89:x.gr64[x.rbx], %90:x.rsp = x.POP64r %87:state, %85:x.rsp, %20:contents(stack.1)
-//     %91:state, %92:x.gr64[x.r14], %93:x.rsp = x.POP64r %88:state, %90:x.rsp, %17:contents(stack.0)
-//     %94:state, %95:x.gr64[x.r15], %96:x.rsp = x.POP64r %91:state, %93:x.rsp, %14:contents(stack)
-//     x.RET64 %94:state
-//     > ^exit %94, %84, %96, %89, %5, %6, %7, %92, %95
-//   ^exit(%97:state, %98:x.xmm0, %99:x.rsp, %100:x.rbx, %101:x.rbp, %102:x.r12, %103:x.r13, %104:x.r14, %105:x.r15):
+//     > ^inner %72, %79, %80, %76, %75
+//   ^done(%82:state):
+//     %83:x.vr128[x.xmm0] = x.VMOVAPSrr %66:x.vr128
+//     %84:x.gr64[x.rsp], %85:x.eflags, %86:state = x.ADD64ri32 [32] %20:x.gr64, %82:state
+//     %87:state, %88:x.gr64[x.rbx], %89:x.rsp = x.POP64r %86:state, %84:x.rsp, %19:contents(stack.1)
+//     %90:state, %91:x.gr64[x.r14], %92:x.rsp = x.POP64r %87:state, %89:x.rsp, %16:contents(stack.0)
+//     %93:state, %94:x.gr64[x.r15], %95:x.rsp = x.POP64r %90:state, %92:x.rsp, %13:contents(stack)
+//     x.RET64 %93:state
+//     > ^exit %93, %83, %95, %88, %5, %6, %7, %91, %94
+//   ^exit(%96:state, %97:x.xmm0, %98:x.rsp, %99:x.rbx, %100:x.rbp, %101:x.r12, %102:x.r13, %103:x.r14, %104:x.r15):
 //   frame {
 //     stack: size=8, align=8, does_not_escape=true, model=ssa, offset=48, pushed=$x.r15
 //     stack.0: size=8, align=8, does_not_escape=true, model=ssa, offset=40, pushed=$x.r14

@@ -8,7 +8,7 @@ from ir.ir import TERMINATOR, Block, Operation, OperationName, Type
 from ir.print import format_operation_name
 from isel import generic_parse
 from isel.generic_symbols import SYMBOL_NAMESPACES
-from mir.arbitrary import ARBITRARY
+from mir.arbitrary import ARBITRARY, ARBITRARY_STATE
 from mir.infinite_loops import LOOP_INFINITE
 from mir.mifunction import set_successor_probabilities
 from mir.mimodule import MIModule
@@ -109,6 +109,7 @@ def _operation_names() -> dict[str, OperationName]:
         FRAME_SETUP.name: FRAME_SETUP,
         STATE_JOIN.name: STATE_JOIN,
         ARBITRARY.name: ARBITRARY,
+        ARBITRARY_STATE.name: ARBITRARY_STATE,
         I_TRAP_KEEP.name: I_TRAP_KEEP,
         I_INLINEASM.name: I_INLINEASM,
         LOOP_INFINITE.name: LOOP_INFINITE,

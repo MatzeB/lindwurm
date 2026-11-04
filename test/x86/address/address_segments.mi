@@ -170,7 +170,7 @@ func @gs_cast {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state, %10:x.gr64<sub_32bit> = x.MOV32rm [$x.segment.gs:0(#1)] %0:state, %12:x.gr64
 //     %11:state, %12:x.gr64 = x.MOV64rm [@g@GOTPCREL] %13:state
-//     %13:state = g.arbitrary [state]
+//     %13:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %9, %10, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):

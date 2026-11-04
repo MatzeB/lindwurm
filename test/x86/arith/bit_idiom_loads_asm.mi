@@ -142,7 +142,7 @@ func @tzcnt_load32 {
   attributes "target-features"="+bmi"
   ^entry(%0:state, %p:llvm<ptr>):
     %1:llvm<i1> = g.iconst [0]
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %x:llvm<i32>, %3:state = g.load %p, %0
     %r:llvm<i32>, %4:state = g.builtin_call [callee_name="llvm.cttz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %1, %2
     g.return
@@ -160,7 +160,7 @@ func @tzcnt_load64 {
   attributes "target-features"="+bmi"
   ^entry(%0:state, %p:llvm<ptr>):
     %1:llvm<i1> = g.iconst [0]
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %x:llvm<i64>, %3:state = g.load %p, %0
     %r:llvm<i64>, %4:state = g.builtin_call [callee_name="llvm.cttz.i64", function_type=llvm<"i64 (i64, i1)">] %x, %1, %2
     g.return
@@ -178,7 +178,7 @@ func @lzcnt_load32 {
   attributes "target-features"="+lzcnt"
   ^entry(%0:state, %p:llvm<ptr>):
     %1:llvm<i1> = g.iconst [0]
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %x:llvm<i32>, %3:state = g.load %p, %0
     %r:llvm<i32>, %4:state = g.builtin_call [callee_name="llvm.ctlz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %1, %2
     g.return
@@ -195,7 +195,7 @@ func @lzcnt_load32 {
 func @popcnt_load64 {
   attributes "target-features"="+popcnt"
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:state = g.arbitrary [state]
+    %1:state = g.arbitrary_state
     %x:llvm<i64>, %2:state = g.load %p, %0
     %r:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.ctpop.i64", function_type=llvm<"i64 (i64)">] %x, %1
     g.return
@@ -235,7 +235,7 @@ func @tzcnt_store_between {
   ^entry(%0:state, %p:llvm<ptr>):
     %1:llvm<i1> = g.iconst [0]
     %2:llvm<i32> = g.iconst [0]
-    %3:state = g.arbitrary [state]
+    %3:state = g.arbitrary_state
     %x:llvm<i32>, %4:state = g.load %p, %0
     %5:state = g.store %2, %p, %4
     %r:llvm<i32>, %6:state = g.builtin_call [callee_name="llvm.cttz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %1, %3
@@ -327,7 +327,7 @@ func @tzcnt_narrow_load {
   attributes "target-features"="+bmi"
   ^entry(%0:state, %p:llvm<ptr>):
     %1:llvm<i1> = g.iconst [0]
-    %2:state = g.arbitrary [state]
+    %2:state = g.arbitrary_state
     %b:llvm<i16>, %3:state = g.load %p, %0
     %x:llvm<i32> = g.zext %b
     %r:llvm<i32>, %4:state = g.builtin_call [callee_name="llvm.cttz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %1, %2

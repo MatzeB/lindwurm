@@ -36,7 +36,7 @@ from llvm_ir.types import (
     typ_double,
     typ_float,
 )
-from mir.arbitrary import ARBITRARY
+from mir.arbitrary import ARBITRARY, ARBITRARY_STATE
 from mir.mifunction import MIFunction, get_value_name
 
 
@@ -399,6 +399,7 @@ def _nonconstant_operations(block: Block) -> list[Operation]:
             generic_ops.I_UndefValue,
             generic_ops.I_PoisonValue,
             ARBITRARY,
+            ARBITRARY_STATE,
         )
     ]
 

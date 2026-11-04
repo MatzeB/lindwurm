@@ -35,7 +35,7 @@ func @facts {
 // ```output
 // func @facts {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.arbitrary [state]
+//     %10:state = g.arbitrary_state
 //     %11:state, %12:x.gr64<sub_32bit>, %13:x.eflags = x.ADD32rm [(#2)] %0:state, %2:x.gr64<sub_32bit>, %1:x.gr64
 //     x.RET64
 //     > ^exit %11, %12, %3, %4, %5, %6, %7, %8, %9

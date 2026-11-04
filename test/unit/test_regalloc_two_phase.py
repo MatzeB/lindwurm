@@ -244,7 +244,7 @@ def test_dead_phi_cleanup_cascades_without_constraining_abi_arguments() -> None:
                 StringIO("""
 func @dead_phis scheduled {
   ^entry(%a:x.rdi, %b:x.rsi):
-    %s:state = g.arbitrary [state]
+    %s:state = g.arbitrary_state
     x.JMP_1
     > ^middle %a, %b
   ^middle(%x:x.gr64, %y:x.gr64):

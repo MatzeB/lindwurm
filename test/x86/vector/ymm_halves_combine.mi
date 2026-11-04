@@ -29,7 +29,7 @@ func @words {
     %17:x.vr256 = x.VINSERTI128rri [1] %15:x.vr256, %26:x.vr128
     %18:state, %19:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
     %20:state, %21:x.vr128 = x.VMOVUPSrm [@const.words.v128.0d0c0f0e09080b0a0504070601000302@RIPREL] %22:state
-    %22:state = g.arbitrary [state]
+    %22:state = g.arbitrary_state
     %23:x.vr128 = x.VPSHUFBrr %27:x.vr128, %21:x.vr128
     %24:state, %25:x.vr128 = x.VMOVUPSrm [@const.words.v128.0d0c0f0e09080b0a0504070601000302@RIPREL] %22:state
     %26:x.vr128 = x.VPSHUFBrr %28:x.vr128, %25:x.vr128
@@ -54,7 +54,7 @@ func @words {
 //     %15:x.vr256 = x.VINSERTI128rri [1] %21:x.vr256, %24:x.vr128
 //     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
 //     %18:state, %19:x.vr128 = x.VMOVUPSrm [@const.words.v128.0d0c0f0e09080b0a0504070601000302@RIPREL] %20:state
-//     %20:state = g.arbitrary [state]
+//     %20:state = g.arbitrary_state
 //     %21:x.vr256<sub_xmm> = x.VPSHUFBrr %17:x.vr256<sub_xmm>, %19:x.vr128
 //     %22:state, %23:x.vr128 = x.VMOVUPSrm [@const.words.v128.0d0c0f0e09080b0a0504070601000302@RIPREL] %20:state
 //     %24:x.vr128 = x.VPSHUFBrr %25:x.vr128, %23:x.vr128

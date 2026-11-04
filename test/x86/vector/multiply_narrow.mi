@@ -276,7 +276,7 @@ func @qmul_shift48 {
 //     %13:x.vr128 = x.PMULDQrr %19:x.vr128, %24:x.vr128
 //     %14:x.vr128 = x.PSRLQri [48] %26:x.vr128
 //     %15:state, %16:x.vr128 = x.MOVUPSrm [@const.qmul_shift48.v128.00000000000080000000000000008000@RIPREL] %17:state
-//     %17:state = g.arbitrary [state]
+//     %17:state = g.arbitrary_state
 //     %18:x.vr128 = x.XORPSrr %14:x.vr128, %16:x.vr128
 //     %19:x.vr128 = x.PSUBQrr %18:x.vr128, %16:x.vr128
 //     %20:x.vr128 = x.PSRLQri [48] %28:x.vr128
@@ -325,7 +325,7 @@ func @qmul_shift31 {
 //     %20:x.vr128 = x.PADDQrr %13:x.vr128, %19:x.vr128
 //     %21:x.vr128 = x.PSRLQri [31] %33:x.vr128
 //     %22:state, %23:x.vr128 = x.MOVUPSrm [@const.qmul_shift31.v128.00000001000000000000000100000000@RIPREL] %24:state
-//     %24:state = g.arbitrary [state]
+//     %24:state = g.arbitrary_state
 //     %25:x.vr128 = x.XORPSrr %21:x.vr128, %23:x.vr128
 //     %26:x.vr128 = x.PSUBQrr %25:x.vr128, %23:x.vr128
 //     %27:x.vr128 = x.PSRLQri [31] %35:x.vr128

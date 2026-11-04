@@ -240,16 +240,20 @@ def test_edges_loops_and_function_maxima_use_liveness() -> None:
     assert loops_only.maximum == {"GPR": 2, "XMM": 0}
 
 
+def _undefined(block: Block) -> Value:
+    """An uncommitted ARBITRARY for one read in `block`."""
+    arbitrary = Operation(ARBITRARY, block, ArbitraryProperties(CLS_GR64))
+    block.operations.insert(0, arbitrary)
+    return arbitrary.add_result(RegisterClassResult(CLS_GR64))
+
+
 def test_closed_loop_and_arbitrary_edge_values() -> None:
     fn, (entry, loop) = _function("entry", "loop")
     x = entry.add_argument(RegisterClassResult(CLS_GR64))
-    arbitrary = Operation(ARBITRARY, entry, ArbitraryProperties(CLS_GR64))
-    entry.operations.append(arbitrary)
-    undefined = arbitrary.add_result(RegisterClassResult(CLS_GR64))
-    entry.add_successor(loop).add_operand(undefined)
+    entry.add_successor(loop).add_operand(_undefined(entry))
     loop.add_argument(RegisterClassResult(CLS_GR64))
-    loop.add_successor(loop).add_operand(undefined)
-    _use(loop, x, undefined)
+    loop.add_successor(loop).add_operand(_undefined(loop))
+    _use(loop, x, _undefined(loop))
     report = x86_register_pressure(fn)
     assert report.blocks[entry]["GPR"].count == 1
     assert report.blocks[loop]["GPR"].count == 1

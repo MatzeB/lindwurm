@@ -128,11 +128,9 @@ class ISelContext:
     aggregate_parts: dict[Value, tuple[Value, ...]] = field(
         default_factory=dict, repr=False
     )
-    # The one ARBITRARY value of each register class (mir/arbitrary.py), and
-    # under None the one of the state type.
-    arbitrary: dict[RegisterClass | None, Value] = field(
-        default_factory=dict, repr=False
-    )
+    # The function's ARBITRARY_STATE, once selection needs it
+    # (mir/arbitrary.py).
+    arbitrary_state: Value | None = field(default=None, repr=False)
     # The flags of an instruction that computed a value in memory only,
     # updating it in place, for the comparisons of that value.
     memory_flags: dict[Value, Value] = field(default_factory=dict, repr=False)

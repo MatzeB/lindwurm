@@ -29,7 +29,7 @@ func @unsigned_pair {
 //     %12:x.vr128 = x.CVTDQ2PDrr %11:x.vr128
 //     %13:x.vr128 = x.CVTDQ2PDrr %20:x.vr128
 //     %14:state, %15:x.vr128 = x.MOVUPSrm [@const.unsigned_pair.v128.41f000000000000041f0000000000000@RIPREL] %16:state
-//     %16:state = g.arbitrary [state]
+//     %16:state = g.arbitrary_state
 //     %17:x.vr128 = x.MULPDrr %12:x.vr128, %15:x.vr128
 //     %18:x.vr128 = x.ADDPDrr %13:x.vr128, %17:x.vr128
 //     %19:state, %20:x.vr128 = x.MOVSDrm [(#1)] %0:state, %1:x.gr64

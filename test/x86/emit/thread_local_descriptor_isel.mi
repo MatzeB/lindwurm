@@ -47,7 +47,7 @@ func @gd_address {
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:state = g.frame_setup %0:state
 //     %9:state, %10:x.gr64, %11:x.eflags = x.ADD64rm [$x.segment.fs:0] %12:state, %13:x.gr64
-//     %12:state = g.arbitrary [state]
+//     %12:state = g.arbitrary_state
 //     %13:x.rax = x.TLS_desc64 [@gd@TLSDESC, 0x400000000000000000000000000000000000000000000000000000000000010000800000000003] %8:state
 //     x.RET64
 //     > ^exit %0, %10, %1, %2, %3, %4, %5, %6, %7
@@ -113,7 +113,7 @@ func @ld_address {
 //     %8:state = g.frame_setup %0:state
 //     %9:x.gr64 = x.LEA64r [@ld_array@DTPOFF(#0,#1)] %11:x.gr64, %13:x.gr64
 //     %10:state, %11:x.gr64 = x.MOV64rm [$x.segment.fs:0] %12:state
-//     %12:state = g.arbitrary [state]
+//     %12:state = g.arbitrary_state
 //     %13:x.rax = x.TLS_desc64 [@_TLS_MODULE_BASE_@TLSDESC, 0x400000000000000000000000000000000000000000000000000000000000010000800000000003] %8:state
 //     x.RET64
 //     > ^exit %0, %9, %1, %2, %3, %4, %5, %6, %7

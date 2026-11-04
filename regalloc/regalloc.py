@@ -65,7 +65,7 @@ from mir.mistack import StackObject, is_frame_ready
 from mir.mistate import AntiDependencyType, StateType, type_state
 from mir.register import Register, RegisterClass, RegisterUnits
 from mir.registers import assigned_register
-from mir.traits import AS_CHEAP_AS_MOVE, REMATERIALIZABLE, UNSCHEDULED
+from mir.traits import AS_CHEAP_AS_MOVE, DISTINCT, REMATERIALIZABLE, UNSCHEDULED
 
 from .class_constraints import subclass_of
 from .flow import FlowCursor, FlowInfo, Hint, Summary, compute_flow
@@ -478,6 +478,7 @@ def _is_rematerializable(value: Value) -> bool:
     return (
         isinstance(value.type, RegisterClassResult)
         and not operation.name.has_trait(MI_CLOBBERS)
+        and not operation.name.has_trait(DISTINCT)
         and all(
             result is value
             or (
@@ -2459,8 +2460,8 @@ def _allocate_operation(
 
     if DEBUG:
         print(f" Allocating: {operation.name.name}")
-    if operation.name is ARBITRARY:
-        # Never live, so it gets no register (mir/arbitrary.py).
+    if operation.name is ARBITRARY and is_arbitrary(operation.results[0]):
+        # Uncommitted: never live, so it gets no register (mir/arbitrary.py).
         return
 
     # Values this operation reads or defines, whose registers must survive until
