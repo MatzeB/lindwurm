@@ -1,0 +1,123 @@
+// RUN: --run-pass= --print-analysis=regalloc.pressure
+// GPR and XMM demand at each instruction, counted with the values live
+// after it (analysis/register_pressure.py). The call to @scale counts the
+// registers it clobbers on top of the values live across it, more than
+// either bank has.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @scale(double)
+declare double @sum(ptr, i64)
+declare void @fill(ptr, i64, i64)
+}
+g = import generic
+x = import x86
+func @sum scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state = g.frame_setup %0:state
+    %11:x.eflags = x.TEST64rr %2:x.gr64, %2:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %11:x.eflags
+    > ^entry_exit.0
+    > ^loop.preheader %0
+  ^entry_exit.0:
+    %12:x.vr128 = x.V_SET0
+    x.RET64
+    > ^exit %0, %12, %3, %4, %5, %6, %7, %8, %9
+  ^loop.preheader(%13:state):
+    %14:x.gr64<sub_32bit> = x.MOV32ri [0]
+    %15:x.vr128 = x.V_SET0
+    x.JMP_1
+    > ^loop %13, %14, %15
+  ^loop.loopexit(%16:state):
+    x.RET64
+    > ^exit %16, %19, %3, %4, %5, %6, %7, %8, %9
+  ^latch(%17:state, %18:x.vr128):
+    %19:x.vr128 = x.ADDSDrr %24:x.vr128, %18:x.vr128
+    %20:x.gr64 = x.LEA64r [1(#0)] %23:x.gr64
+    %21:x.eflags = x.CMP64rr %2:x.gr64, %20:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %21:x.eflags
+    > ^loop.loopexit %17
+    > ^latch_loop
+  ^latch_loop:
+    x.JMP_1
+    > ^loop %17, %20, %19
+  ^loop(%22:state, %23:x.gr64, %24:x.vr128):
+    %25:state, %26:x.vr128 = x.MOVSDrm [(#1,#2,8)] %22:state, %1:x.gr64, %23:x.gr64
+    %27:x.eflags = x.UCOMISDrr %15:x.vr128, %26:x.vr128
+    x.JCC_1 [$x.float_above, probabilities=(0x40000000, 0x40000000)] %27:x.eflags
+    > ^call %25
+    > ^loop_latch
+  ^loop_latch:
+    x.JMP_1
+    > ^latch %25, %26
+  ^call(%28:state):
+    %29:state, %30:x.xmm0 = x.CALL64pcrel32 [@scale@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %28:state, %26:x.xmm0, %10:state
+    x.JMP_1
+    > ^latch %29, %30
+  ^exit(%31:state, %32:x.xmm0, %33:x.rsp, %34:x.rbx, %35:x.rbp, %36:x.r12, %37:x.r13, %38:x.r14, %39:x.r15):
+}
+// ```output
+// func @sum scheduled {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.frame_setup %0:state
+//     %11:x.eflags = x.TEST64rr %2:x.gr64, %2:x.gr64
+//     // pressure: GPR=8 XMM=0
+//     x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %11:x.eflags
+//     // pressure: GPR=8 XMM=0
+//     > ^entry_exit.0
+//     > ^loop.preheader %0
+//   ^entry_exit.0:
+//     %12:x.vr128 = x.V_SET0
+//     // pressure: GPR=6 XMM=1
+//     x.RET64
+//     // pressure: GPR=6 XMM=1
+//     > ^exit %0, %12, %3, %4, %5, %6, %7, %8, %9
+//   ^loop.preheader(%13:state):
+//     %14:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     // pressure: GPR=9 XMM=0
+//     %15:x.vr128 = x.V_SET0
+//     // pressure: GPR=9 XMM=1
+//     x.JMP_1
+//     // pressure: GPR=9 XMM=1
+//     > ^loop %13, %14, %15
+//   ^loop.loopexit(%16:state):
+//     x.RET64
+//     // pressure: GPR=6 XMM=1
+//     > ^exit %16, %19, %3, %4, %5, %6, %7, %8, %9
+//   ^latch(%17:state, %18:x.vr128):
+//     %19:x.vr128 = x.ADDSDrr %24:x.vr128, %18:x.vr128
+//     // pressure: GPR=9 XMM=3
+//     %20:x.gr64 = x.LEA64r [1(#0)] %23:x.gr64
+//     // pressure: GPR=9 XMM=2
+//     %21:x.eflags = x.CMP64rr %2:x.gr64, %20:x.gr64
+//     // pressure: GPR=9 XMM=2
+//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %21:x.eflags
+//     // pressure: GPR=9 XMM=2
+//     > ^loop.loopexit %17
+//     > ^latch_loop
+//   ^latch_loop:
+//     x.JMP_1
+//     // pressure: GPR=9 XMM=2
+//     > ^loop %17, %20, %19
+//   ^loop(%22:state, %23:x.gr64, %24:x.vr128):
+//     %25:state, %26:x.vr128 = x.MOVSDrm [(#1,#2,8)] %22:state, %1:x.gr64, %23:x.gr64
+//     // pressure: GPR=9 XMM=3
+//     %27:x.eflags = x.UCOMISDrr %15:x.vr128, %26:x.vr128
+//     // pressure: GPR=9 XMM=3
+//     x.JCC_1 [$x.float_above, probabilities=(0x40000000, 0x40000000)] %27:x.eflags
+//     // pressure: GPR=9 XMM=3
+//     > ^call %25
+//     > ^loop_latch
+//   ^loop_latch:
+//     x.JMP_1
+//     // pressure: GPR=9 XMM=3
+//     > ^latch %25, %26
+//   ^call(%28:state):
+//     %29:state, %30:x.xmm0 = x.CALL64pcrel32 [@scale@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %28:state, %26:x.xmm0, %10:state
+//     // pressure: GPR=18 XMM=18
+//     x.JMP_1
+//     // pressure: GPR=9 XMM=3
+//     > ^latch %29, %30
+//   ^exit(%31:state, %32:x.xmm0, %33:x.rsp, %34:x.rbx, %35:x.rbp, %36:x.r12, %37:x.r13, %38:x.r14, %39:x.r15):
+// }
+// ```

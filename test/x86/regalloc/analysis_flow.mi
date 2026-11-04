@@ -1,0 +1,135 @@
+// RUN: --run-pass= --print-analysis=regalloc.flow
+// The allocator's lookahead (regalloc/flow.py) for each register value at
+// its definition: distance and weight of its uses, the registers it may
+// lose (clobber, affinity, before) and the ones its uses want (hints).
+// %26, loaded in ^loop, crosses no call on the way to ^latch but wants
+// XMM0 for the call on the other path.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @scale(double)
+declare double @sum(ptr, i64)
+declare void @fill(ptr, i64, i64)
+}
+g = import generic
+x = import x86
+func @sum scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state = g.frame_setup %0:state
+    %11:x.eflags = x.TEST64rr %2:x.gr64, %2:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %11:x.eflags
+    > ^entry_exit.0
+    > ^loop.preheader %0
+  ^entry_exit.0:
+    %12:x.vr128 = x.V_SET0
+    x.RET64
+    > ^exit %0, %12, %3, %4, %5, %6, %7, %8, %9
+  ^loop.preheader(%13:state):
+    %14:x.gr64<sub_32bit> = x.MOV32ri [0]
+    %15:x.vr128 = x.V_SET0
+    x.JMP_1
+    > ^loop %13, %14, %15
+  ^loop.loopexit(%16:state):
+    x.RET64
+    > ^exit %16, %19, %3, %4, %5, %6, %7, %8, %9
+  ^latch(%17:state, %18:x.vr128):
+    %19:x.vr128 = x.ADDSDrr %24:x.vr128, %18:x.vr128
+    %20:x.gr64 = x.LEA64r [1(#0)] %23:x.gr64
+    %21:x.eflags = x.CMP64rr %2:x.gr64, %20:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %21:x.eflags
+    > ^loop.loopexit %17
+    > ^latch_loop
+  ^latch_loop:
+    x.JMP_1
+    > ^loop %17, %20, %19
+  ^loop(%22:state, %23:x.gr64, %24:x.vr128):
+    %25:state, %26:x.vr128 = x.MOVSDrm [(#1,#2,8)] %22:state, %1:x.gr64, %23:x.gr64
+    %27:x.eflags = x.UCOMISDrr %15:x.vr128, %26:x.vr128
+    x.JCC_1 [$x.float_above, probabilities=(0x40000000, 0x40000000)] %27:x.eflags
+    > ^call %25
+    > ^loop_latch
+  ^loop_latch:
+    x.JMP_1
+    > ^latch %25, %26
+  ^call(%28:state):
+    %29:state, %30:x.xmm0 = x.CALL64pcrel32 [@scale@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %28:state, %26:x.xmm0, %10:state
+    x.JMP_1
+    > ^latch %29, %30
+  ^exit(%31:state, %32:x.xmm0, %33:x.rsp, %34:x.rbx, %35:x.rbp, %36:x.r12, %37:x.r13, %38:x.r14, %39:x.r15):
+}
+// ```output
+// func @sum scheduled {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     // flow: %1: distance=6 weight=20.000000 clobber=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 affinity=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 before=0x0 hints=[]
+//     // flow: %2: distance=1 weight=1.000000 clobber=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 affinity=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 before=0x0 hints=[]
+//     // flow: %3: distance=5 weight=0.625000 clobber=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 affinity=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 before=0x0 hints=[RSP:0.625000:4194364]
+//     // flow: %4: distance=5 weight=0.625000 clobber=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 affinity=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 before=0x0 hints=[RBX:0.625000:4194364]
+//     // flow: %5: distance=5 weight=0.625000 clobber=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 affinity=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 before=0x0 hints=[RBP:0.625000:4194364]
+//     // flow: %6: distance=5 weight=0.625000 clobber=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 affinity=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 before=0x0 hints=[R12:0.625000:4194364]
+//     // flow: %7: distance=5 weight=0.625000 clobber=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 affinity=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 before=0x0 hints=[R13:0.625000:4194364]
+//     // flow: %8: distance=5 weight=0.625000 clobber=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 affinity=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 before=0x0 hints=[R14:0.625000:4194364]
+//     // flow: %9: distance=5 weight=0.625000 clobber=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 affinity=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 before=0x0 hints=[R15:0.625000:4194364]
+//     %10:state = g.frame_setup %0:state
+//     %11:x.eflags = x.TEST64rr %2:x.gr64, %2:x.gr64
+//     // flow: %11: distance=1 weight=1.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[EFLAGS:1.000000:5]
+//     x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %11:x.eflags
+//     > ^entry_exit.0
+//     > ^loop.preheader %0
+//   ^entry_exit.0:
+//     %12:x.vr128 = x.V_SET0
+//     // flow: %12: distance=2 weight=0.375000 clobber=0x0 affinity=0x0 before=0x0 hints=[XMM0:0.375000:8]
+//     x.RET64
+//     > ^exit %0, %12, %3, %4, %5, %6, %7, %8, %9
+//   ^loop.preheader(%13:state):
+//     %14:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     // flow: %14: distance=3 weight=20.000000 clobber=0x0 affinity=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 before=0x0 hints=[]
+//     %15:x.vr128 = x.V_SET0
+//     // flow: %15: distance=3 weight=20.000000 clobber=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 affinity=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 before=0x0 hints=[XMM0:0.625000:4194348]
+//     x.JMP_1
+//     > ^loop %13, %14, %15
+//   ^loop.loopexit(%16:state):
+//     x.RET64
+//     > ^exit %16, %19, %3, %4, %5, %6, %7, %8, %9
+//   ^latch(%17:state, %18:x.vr128):
+//     // flow: %18: distance=0 weight=20.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+//     %19:x.vr128 = x.ADDSDrr %24:x.vr128, %18:x.vr128
+//     // flow: %19: distance=9 weight=20.000000 clobber=0x0 affinity=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 before=0x0 hints=[XMM0:0.625000:4194324]
+//     %20:x.gr64 = x.LEA64r [1(#0)] %23:x.gr64
+//     // flow: %20: distance=1 weight=20.000000 clobber=0x0 affinity=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 before=0x0 hints=[]
+//     %21:x.eflags = x.CMP64rr %2:x.gr64, %20:x.gr64
+//     // flow: %21: distance=1 weight=20.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[EFLAGS:20.000000:5]
+//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %21:x.eflags
+//     > ^loop.loopexit %17
+//     > ^latch_loop
+//   ^latch_loop:
+//     x.JMP_1
+//     > ^loop %17, %20, %19
+//   ^loop(%22:state, %23:x.gr64, %24:x.vr128):
+//     // flow: %23: distance=0 weight=20.000000 clobber=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 affinity=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 before=0x0 hints=[]
+//     // flow: %24: distance=4 weight=20.000000 clobber=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 affinity=0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3 before=0x0 hints=[XMM0:0.625000:4194340]
+//     %25:state, %26:x.vr128 = x.MOVSDrm [(#1,#2,8)] %22:state, %1:x.gr64, %23:x.gr64
+//     // flow: %26: distance=1 weight=20.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[XMM0:10.000000:13]
+//     %27:x.eflags = x.UCOMISDrr %15:x.vr128, %26:x.vr128
+//     // flow: %27: distance=1 weight=20.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[EFLAGS:20.000000:5]
+//     x.JCC_1 [$x.float_above, probabilities=(0x40000000, 0x40000000)] %27:x.eflags
+//     > ^call %25
+//     > ^loop_latch
+//   ^loop_latch:
+//     x.JMP_1
+//     > ^latch %25, %26
+//   ^call(%28:state):
+//     %29:state, %30:x.xmm0 = x.CALL64pcrel32 [@scale@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %28:state, %26:x.xmm0, %10:state
+//     // flow: %30: distance=2 weight=20.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+//     x.JMP_1
+//     > ^latch %29, %30
+//   ^exit(%31:state, %32:x.xmm0, %33:x.rsp, %34:x.rbx, %35:x.rbp, %36:x.r12, %37:x.r13, %38:x.r14, %39:x.r15):
+//     // flow: %32: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+//     // flow: %33: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+//     // flow: %34: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+//     // flow: %35: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+//     // flow: %36: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+//     // flow: %37: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+//     // flow: %38: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+//     // flow: %39: distance=1073741824 weight=0.000000 clobber=0x0 affinity=0x0 before=0x0 hints=[]
+// }
+// ```
