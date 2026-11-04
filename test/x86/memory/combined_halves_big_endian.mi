@@ -1,0 +1,85 @@
+// RUN: --run-pass=x86.isel.lower_generic.lower_x86_mir
+// In a big-endian layout the low half of a word is at its higher address:
+// halves loaded so combine, those in little-endian order stay apart.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "E-m:e-p:64:64-i64:64-n8:16:32:64-S128"
+data {
+declare i64 @high_first(ptr)
+declare i64 @low_first(ptr)
+}
+g = import generic
+func @high_first {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [32]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i32> = g.iconst [-1]
+    %ph:llvm<ptr> = g.ptr_add %p, %2
+    %lo:llvm<i32>, %4:state = g.load [align=4] %ph, %0
+    %hi:llvm<i32>, %5:state = g.load [align=4] %p, %0
+    %nlo:llvm<i32> = g.xor %lo, %3
+    %nhi:llvm<i32> = g.xor %hi, %3
+    %zhi:llvm<i64> = g.zext %nhi
+    %shi:llvm<i64> = g.shl [flags=("nuw")] %zhi, %1
+    %zlo:llvm<i64> = g.zext %nlo
+    %r:llvm<i64> = g.or [flags=("disjoint")] %shi, %zlo
+    %6:state = g.state_join %4:state, %5:state
+    g.return
+    > ^exit %6, %r
+  ^exit(%7:state, %8:llvm<i64>):
+}
+// ```output
+// func @high_first {
+//   ^entry(%0:state, %p:llvm<ptr>):
+//     %1:llvm<i64> = g.iconst [32]
+//     %2:llvm<i64> = g.iconst [4]
+//     %3:llvm<i32> = g.iconst [-1]
+//     %ph:llvm<ptr> = g.ptr_add %p, %2
+//     %4:llvm<i64>, %5:state = g.load [align=4] %p, %0
+//     %6:llvm<i64> = g.iconst [-1]
+//     %7:llvm<i64> = g.xor %4, %6
+//     %8:state = g.state_join %5:state, %5:state
+//     g.return
+//     > ^exit %8, %7
+//   ^exit(%9:state, %10:llvm<i64>):
+// }
+// ```
+func @low_first {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [32]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i32> = g.iconst [-1]
+    %ph:llvm<ptr> = g.ptr_add %p, %2
+    %lo:llvm<i32>, %4:state = g.load [align=4] %p, %0
+    %hi:llvm<i32>, %5:state = g.load [align=4] %ph, %0
+    %nlo:llvm<i32> = g.xor %lo, %3
+    %nhi:llvm<i32> = g.xor %hi, %3
+    %zhi:llvm<i64> = g.zext %nhi
+    %shi:llvm<i64> = g.shl [flags=("nuw")] %zhi, %1
+    %zlo:llvm<i64> = g.zext %nlo
+    %r:llvm<i64> = g.or [flags=("disjoint")] %shi, %zlo
+    %6:state = g.state_join %4:state, %5:state
+    g.return
+    > ^exit %6, %r
+  ^exit(%7:state, %8:llvm<i64>):
+}
+// ```output
+// func @low_first {
+//   ^entry(%0:state, %p:llvm<ptr>):
+//     %1:llvm<i64> = g.iconst [32]
+//     %2:llvm<i64> = g.iconst [4]
+//     %3:llvm<i32> = g.iconst [-1]
+//     %ph:llvm<ptr> = g.ptr_add %p, %2
+//     %lo:llvm<i32>, %4:state = g.load [align=4] %p, %0
+//     %hi:llvm<i32>, %5:state = g.load [align=4] %ph, %0
+//     %nlo:llvm<i32> = g.xor %lo, %3
+//     %nhi:llvm<i32> = g.xor %hi, %3
+//     %zhi:llvm<i64> = g.zext %nhi
+//     %shi:llvm<i64> = g.shl [flags=("nuw")] %zhi, %1
+//     %zlo:llvm<i64> = g.zext %nlo
+//     %r:llvm<i64> = g.or [flags=("disjoint")] %shi, %zlo
+//     %6:state = g.state_join %4:state, %5:state
+//     g.return
+//     > ^exit %6, %r
+//   ^exit(%7:state, %8:llvm<i64>):
+// }
+// ```

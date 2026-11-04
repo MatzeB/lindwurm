@@ -54,6 +54,11 @@ from . import generic_ops as ops
 from . import matchers as g
 from .address_arguments import factor_address_arguments
 from .byte_combine import combine_byte_accesses, rewrite_bswap, rewrite_integer_slices
+from .combined_halves import (
+    combine_half_test,
+    combine_halves,
+    load_vector_as_integer,
+)
 from .constant_selects import fold_constant_select, split_factor
 from .generic_analysis.demanded_bits import demanded_low_bits, signed_low_bits
 from .generic_analysis.loop_values import is_tested_carried_add
@@ -93,6 +98,9 @@ class GenericRewriteContext(RewriteContext):
     # Left shifts an address absorbs as its index scale (x86: 1, 2 and 3);
     # such an index keeps its narrow mask and the scale.
     index_scale_shifts: tuple[int, ...] = ()
+    # The largest access, in bytes, that may combine narrower ones, also
+    # where unaligned (isel/combined_halves.py). Zero: none.
+    combine_access_bytes: int = 0
     # The operations emit() made, whose results take the names of those
     # they replace.
     made: set[Operation] = field(default_factory=set)
@@ -1935,6 +1943,42 @@ R_LOAD_WINDOW = RewriteRule(
 )
 
 
+def _combine_halves(ctx: GenericRewriteContext, operation: Operation) -> bool:
+    return combine_halves(
+        operation, ctx.layout, ctx.disambiguation, ctx.combine_access_bytes
+    )
+
+
+# Backend, target-dependent: the target's combine_access_bytes says how
+# wide a combined access may be. No combinespec family yet; LLVM folds only
+# complemented halves, by hoisting the complement before combining loads.
+R_COMBINE_HALVES = RewriteRule(_combine_halves, operations=(ops.I_Or, ops.I_Add))
+
+
+def _combine_half_test(ctx: GenericRewriteContext, operation: Operation) -> bool:
+    return combine_half_test(
+        operation, ctx.layout, ctx.disambiguation, ctx.combine_access_bytes
+    )
+
+
+# Backend, target-dependent, as R_COMBINE_HALVES. It sees the join that
+# combine.icmp.merge-bit-tests makes of two zero tests.
+R_COMBINE_HALF_TEST = RewriteRule(_combine_half_test, operations=(ops.I_ICmp,))
+
+
+def _load_vector_as_integer(ctx: GenericRewriteContext, operation: Operation) -> bool:
+    return load_vector_as_integer(operation, ctx.layout)
+
+
+# A target's choice, which a target with integer registers lists: a small
+# vector loaded for its bits loads as an integer. combinespec:
+# combine.load.operation-type and combine.store.value-type with more users
+# than one.
+R_LOAD_VECTOR_AS_INTEGER = RewriteRule(
+    _load_vector_as_integer, operations=(ops.I_BitCast,)
+)
+
+
 def _rewrite_double_fmul(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """LLVM visitFMUL: X * +2.0 is X + X, without fast-math assumptions."""
     if operation.name is not ops.I_FMul:
@@ -2325,6 +2369,8 @@ GENERIC_RULES: tuple[RewriteRule[GenericRewriteContext], ...] = (
     R_INTEGER_SLICES,
     R_LOAD_WINDOW,
     R_STORED_LOAD,
+    R_COMBINE_HALVES,
+    R_COMBINE_HALF_TEST,
     R_DUPLICATE_OVER_INVARIANT_PHI,
 )
 
@@ -2381,6 +2427,7 @@ def rewrite_generic_mir(
         disambiguation,
         shift_pair_masks,
         index_scale_shifts,
+        combine_access_bytes,
     )
     changed = _merge_offset_arguments(ctx)
     changed |= _merge_congruent_arguments(ctx)

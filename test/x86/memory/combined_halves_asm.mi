@@ -1,0 +1,693 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Halves of words that combine into word accesses, and those that stay
+// apart (combined_halves.ll; isel/combined_halves.py).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @not_halves(ptr)
+declare i64 @and_halves(ptr, ptr)
+declare i64 @or_halves(ptr, ptr)
+declare i64 @xor_halves_commuted(ptr, ptr)
+declare i64 @masked_halves(ptr)
+declare i64 @nand_halves(ptr, ptr)
+declare i64 @split_value(ptr, i64)
+declare i32 @not_halves16(ptr)
+declare i64 @store_between_disjoint(ptr, ptr noalias, i32)
+declare i1 @any_set(ptr)
+declare i1 @none_set(ptr)
+declare i1 @all_set(ptr)
+declare i1 @equal_words(ptr, ptr)
+declare i64 @copy_as_integer(ptr, ptr)
+declare i32 @bytes_as_integer(ptr)
+declare i64 @swapped_halves(ptr)
+declare i64 @gap_between(ptr)
+declare i64 @different_operations(ptr, ptr)
+declare i64 @shared_half(ptr, ptr)
+declare i64 @store_between(ptr, ptr, i32)
+declare i64 @volatile_half(ptr)
+declare i64 @atomic_half(ptr)
+declare i1 @any_set_apart(ptr)
+declare i64 @copy_with_lane_use(ptr, ptr)
+}
+g = import generic
+func @not_halves {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [32]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i32> = g.iconst [-1]
+    %lo:llvm<i32>, %4:state = g.load [align=4] %p, %0
+    %nlo:llvm<i32> = g.xor %lo, %3
+    %ph:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %hi:llvm<i32>, %5:state = g.load [align=4] %ph, %0
+    %nhi:llvm<i32> = g.xor %hi, %3
+    %zhi:llvm<i64> = g.zext %nhi
+    %shi:llvm<i64> = g.shl [flags=("nuw")] %zhi, %1
+    %zlo:llvm<i64> = g.zext %nlo
+    %r:llvm<i64> = g.or [flags=("disjoint")] %shi, %zlo
+    %6:state = g.state_join %4:state, %5:state
+    g.return
+    > ^exit %6, %r
+  ^exit(%7:state, %8:llvm<i64>):
+}
+// ```output
+// not_halves:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	notq	%rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @and_halves {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [32]
+    %2:llvm<i64> = g.iconst [4]
+    %a:llvm<i32>, %3:state = g.load [align=4] %p, %0
+    %b:llvm<i32>, %4:state = g.load [align=4] %q, %0
+    %lo:llvm<i32> = g.and %b, %a
+    %pa:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %c:llvm<i32>, %5:state = g.load [align=4] %pa, %0
+    %pb:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %q, %2
+    %d:llvm<i32>, %6:state = g.load [align=4] %pb, %0
+    %hi:llvm<i32> = g.and %d, %c
+    %zhi:llvm<i64> = g.zext %hi
+    %shi:llvm<i64> = g.shl [flags=("nuw")] %zhi, %1
+    %zlo:llvm<i64> = g.zext %lo
+    %r:llvm<i64> = g.or [flags=("disjoint")] %shi, %zlo
+    %7:state = g.state_join %3:state, %4:state, %5:state, %6:state
+    g.return
+    > ^exit %7, %r
+  ^exit(%8:state, %9:llvm<i64>):
+}
+// ```output
+// and_halves:
+// 	.cfi_startproc
+// 	movq	(%rsi), %rax
+// 	andq	(%rdi), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @or_halves {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [32]
+    %2:llvm<i64> = g.iconst [4]
+    %a:llvm<i32>, %3:state = g.load [align=4] %p, %0
+    %b:llvm<i32>, %4:state = g.load [align=4] %q, %0
+    %lo:llvm<i32> = g.or %b, %a
+    %pa:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %c:llvm<i32>, %5:state = g.load [align=4] %pa, %0
+    %pb:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %q, %2
+    %d:llvm<i32>, %6:state = g.load [align=4] %pb, %0
+    %hi:llvm<i32> = g.or %d, %c
+    %zhi:llvm<i64> = g.zext %hi
+    %shi:llvm<i64> = g.shl [flags=("nuw")] %zhi, %1
+    %zlo:llvm<i64> = g.zext %lo
+    %r:llvm<i64> = g.or [flags=("disjoint")] %shi, %zlo
+    %7:state = g.state_join %3:state, %4:state, %5:state, %6:state
+    g.return
+    > ^exit %7, %r
+  ^exit(%8:state, %9:llvm<i64>):
+}
+// ```output
+// or_halves:
+// 	.cfi_startproc
+// 	movq	(%rsi), %rax
+// 	orq	(%rdi), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @xor_halves_commuted {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [32]
+    %2:llvm<i64> = g.iconst [4]
+    %a:llvm<i32>, %3:state = g.load [align=4] %p, %0
+    %b:llvm<i32>, %4:state = g.load [align=4] %q, %0
+    %lo:llvm<i32> = g.xor %a, %b
+    %pa:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %c:llvm<i32>, %5:state = g.load [align=4] %pa, %0
+    %pb:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %q, %2
+    %d:llvm<i32>, %6:state = g.load [align=4] %pb, %0
+    %hi:llvm<i32> = g.xor %d, %c
+    %zhi:llvm<i64> = g.zext %hi
+    %shi:llvm<i64> = g.shl [flags=("nuw")] %zhi, %1
+    %zlo:llvm<i64> = g.zext %lo
+    %r:llvm<i64> = g.or [flags=("disjoint")] %zlo, %shi
+    %7:state = g.state_join %3:state, %4:state, %5:state, %6:state
+    g.return
+    > ^exit %7, %r
+  ^exit(%8:state, %9:llvm<i64>):
+}
+// ```output
+// xor_halves_commuted:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	xorq	(%rsi), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @masked_halves {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [32]
+    %2:llvm<i32> = g.iconst [65535]
+    %3:llvm<i32> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [4]
+    %5:llvm<i32> = g.iconst [255]
+    %6:llvm<i32> = g.iconst [16]
+    %lo:llvm<i32>, %7:state = g.load [align=4] %p, %0
+    %olo:llvm<i32> = g.or %lo, %6
+    %alo:llvm<i32> = g.and %olo, %5
+    %ph:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %4
+    %hi:llvm<i32>, %8:state = g.load [align=4] %ph, %0
+    %ohi:llvm<i32> = g.or %hi, %3
+    %ahi:llvm<i32> = g.and %ohi, %2
+    %zhi:llvm<i64> = g.zext %ahi
+    %shi:llvm<i64> = g.shl [flags=("nuw")] %zhi, %1
+    %zlo:llvm<i64> = g.zext %alo
+    %r:llvm<i64> = g.add %shi, %zlo
+    %9:state = g.state_join %7:state, %8:state
+    g.return
+    > ^exit %9, %r
+  ^exit(%10:state, %11:llvm<i64>):
+}
+// ```output
+// masked_halves:
+// 	.cfi_startproc
+// 	movabsq	$4294967312, %rax
+// 	orq	(%rdi), %rax
+// 	movabsq	$281470681743615, %rcx
+// 	andq	%rcx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @nand_halves {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [32]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i32> = g.iconst [-1]
+    %a:llvm<i32>, %4:state = g.load [align=4] %p, %0
+    %b:llvm<i32>, %5:state = g.load [align=4] %q, %0
+    %x:llvm<i32> = g.and %a, %b
+    %lo:llvm<i32> = g.xor %x, %3
+    %pa:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %c:llvm<i32>, %6:state = g.load [align=4] %pa, %0
+    %pb:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %q, %2
+    %d:llvm<i32>, %7:state = g.load [align=4] %pb, %0
+    %y:llvm<i32> = g.and %c, %d
+    %hi:llvm<i32> = g.xor %y, %3
+    %zhi:llvm<i64> = g.zext %hi
+    %shi:llvm<i64> = g.shl [flags=("nuw")] %zhi, %1
+    %zlo:llvm<i64> = g.zext %lo
+    %r:llvm<i64> = g.or [flags=("disjoint")] %shi, %zlo
+    %8:state = g.state_join %4:state, %5:state, %6:state, %7:state
+    g.return
+    > ^exit %8, %r
+  ^exit(%9:state, %10:llvm<i64>):
+}
+// ```output
+// nand_halves:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	andq	(%rsi), %rax
+// 	notq	%rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @split_value {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %1:llvm<i64> = g.iconst [32]
+    %2:llvm<i64> = g.iconst [4]
+    %a:llvm<i32>, %3:state = g.load [align=4] %p, %0
+    %vlo:llvm<i32> = g.trunc %v
+    %lo:llvm<i32> = g.and %a, %vlo
+    %pa:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %c:llvm<i32>, %4:state = g.load [align=4] %pa, %0
+    %vs:llvm<i64> = g.lshr %v, %1
+    %vhi:llvm<i32> = g.trunc %vs
+    %hi:llvm<i32> = g.and %c, %vhi
+    %zhi:llvm<i64> = g.zext %hi
+    %shi:llvm<i64> = g.shl [flags=("nuw")] %zhi, %1
+    %zlo:llvm<i64> = g.zext %lo
+    %r:llvm<i64> = g.or [flags=("disjoint")] %shi, %zlo
+    %5:state = g.state_join %3:state, %4:state
+    g.return
+    > ^exit %5, %r
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// split_value:
+// 	.cfi_startproc
+// 	movq	%rsi, %rax
+// 	andq	(%rdi), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @not_halves16 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [16]
+    %2:llvm<i64> = g.iconst [2]
+    %3:llvm<i16> = g.iconst [-1]
+    %lo:llvm<i16>, %4:state = g.load [align=2] %p, %0
+    %nlo:llvm<i16> = g.xor %lo, %3
+    %ph:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %hi:llvm<i16>, %5:state = g.load [align=2] %ph, %0
+    %nhi:llvm<i16> = g.xor %hi, %3
+    %zhi:llvm<i32> = g.zext %nhi
+    %shi:llvm<i32> = g.shl [flags=("nuw")] %zhi, %1
+    %zlo:llvm<i32> = g.zext %nlo
+    %r:llvm<i32> = g.or [flags=("disjoint")] %shi, %zlo
+    %6:state = g.state_join %4:state, %5:state
+    g.return
+    > ^exit %6, %r
+  ^exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// not_halves16:
+// 	.cfi_startproc
+// 	movl	(%rdi), %eax
+// 	notl	%eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @store_between_disjoint {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %v:llvm<i32>):
+    %1:llvm<i64> = g.iconst [32]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i64> = g.iconst [8]
+    %4:llvm<i32> = g.iconst [-1]
+    %lo:llvm<i32>, %5:state = g.load [align=4] %p, %0
+    %nlo:llvm<i32> = g.xor %lo, %4
+    %pv:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %3
+    %6:state = g.store [align=4] %v, %pv, %5
+    %7:state = g.store [align=4] %v, %q, %6
+    %ph:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %hi:llvm<i32>, %8:state = g.load [align=4] %ph, %7
+    %nhi:llvm<i32> = g.xor %hi, %4
+    %zhi:llvm<i64> = g.zext %nhi
+    %shi:llvm<i64> = g.shl [flags=("nuw")] %zhi, %1
+    %zlo:llvm<i64> = g.zext %nlo
+    %r:llvm<i64> = g.or [flags=("disjoint")] %shi, %zlo
+    g.return
+    > ^exit %8, %r
+  ^exit(%9:state, %10:llvm<i64>):
+}
+// ```output
+// store_between_disjoint:
+// 	.cfi_startproc
+// 	movl	%edx, 8(%rdi)
+// 	movl	%edx, (%rsi)
+// 	movq	(%rdi), %rax
+// 	notq	%rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @any_set {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i32> = g.iconst [0]
+    %lo:llvm<i32>, %4:state = g.load [align=4] %p, %0
+    %tlo:llvm<i1> = g.icmp [pred=$g.ne] %lo, %3
+    %ph:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %hi:llvm<i32>, %5:state = g.load [align=4] %ph, %0
+    %thi:llvm<i1> = g.icmp [pred=$g.ne] %hi, %3
+    %r:llvm<i1> = g.select [probabilities=(0x50000000, 0x30000000)] %tlo, %1, %thi
+    %6:state = g.state_join %4:state, %5:state
+    g.return
+    > ^exit %6, %r
+  ^exit(%7:state, %8:llvm<i1>):
+}
+// ```output
+// any_set:
+// 	.cfi_startproc
+// 	movl	(%rdi), %eax
+// 	orl	4(%rdi), %eax
+// 	setne	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @none_set {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [4]
+    %ph:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %hi:llvm<i32>, %3:state = g.load [align=4] %ph, %0
+    %lo:llvm<i32>, %4:state = g.load [align=4] %p, %0
+    %j:llvm<i32> = g.or %hi, %lo
+    %r:llvm<i1> = g.icmp [pred=$g.eq] %j, %1
+    %5:state = g.state_join %3:state, %4:state
+    g.return
+    > ^exit %5, %r
+  ^exit(%6:state, %7:llvm<i1>):
+}
+// ```output
+// none_set:
+// 	.cfi_startproc
+// 	cmpq	$0, (%rdi)
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @all_set {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [-1]
+    %2:llvm<i64> = g.iconst [4]
+    %lo:llvm<i32>, %3:state = g.load [align=4] %p, %0
+    %ph:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %hi:llvm<i32>, %4:state = g.load [align=4] %ph, %0
+    %j:llvm<i32> = g.and %lo, %hi
+    %r:llvm<i1> = g.icmp [pred=$g.eq] %j, %1
+    %5:state = g.state_join %3:state, %4:state
+    g.return
+    > ^exit %5, %r
+  ^exit(%6:state, %7:llvm<i1>):
+}
+// ```output
+// all_set:
+// 	.cfi_startproc
+// 	cmpq	$-1, (%rdi)
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @equal_words {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [4]
+    %a:llvm<i32>, %3:state = g.load [align=4] %p, %0
+    %b:llvm<i32>, %4:state = g.load [align=4] %q, %0
+    %x:llvm<i32> = g.xor %a, %b
+    %pa:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %c:llvm<i32>, %5:state = g.load [align=4] %pa, %0
+    %pb:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %q, %2
+    %d:llvm<i32>, %6:state = g.load [align=4] %pb, %0
+    %y:llvm<i32> = g.xor %c, %d
+    %j:llvm<i32> = g.or %x, %y
+    %r:llvm<i1> = g.icmp [pred=$g.eq] %j, %1
+    %7:state = g.state_join %3:state, %4:state, %5:state, %6:state
+    g.return
+    > ^exit %7, %r
+  ^exit(%8:state, %9:llvm<i1>):
+}
+// ```output
+// equal_words:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rdi
+// 	xorq	(%rsi), %rdi
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @copy_as_integer {
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
+    %v:llvm<<2 x i32>>, %1:state = g.load [align=4] %s, %0
+    %2:state = g.store [align=4] %v, %d, %1
+    %r:llvm<i64> = g.bitcast %v
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// copy_as_integer:
+// 	.cfi_startproc
+// 	movq	(%rsi), %rax
+// 	movq	%rax, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @bytes_as_integer {
+  ^entry(%0:state, %s:llvm<ptr>):
+    %v:llvm<<4 x i8>>, %1:state = g.load [align=1] %s, %0
+    %r:llvm<i32> = g.bitcast %v
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// bytes_as_integer:
+// 	.cfi_startproc
+// 	movl	(%rdi), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @swapped_halves {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [32]
+    %2:llvm<i32> = g.iconst [-1]
+    %3:llvm<i64> = g.iconst [4]
+    %pl:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %3
+    %lo:llvm<i32>, %4:state = g.load [align=4] %pl, %0
+    %nlo:llvm<i32> = g.xor %lo, %2
+    %hi:llvm<i32>, %5:state = g.load [align=4] %p, %0
+    %nhi:llvm<i32> = g.xor %hi, %2
+    %zhi:llvm<i64> = g.zext %nhi
+    %shi:llvm<i64> = g.shl [flags=("nuw")] %zhi, %1
+    %zlo:llvm<i64> = g.zext %nlo
+    %r:llvm<i64> = g.or [flags=("disjoint")] %shi, %zlo
+    %6:state = g.state_join %4:state, %5:state
+    g.return
+    > ^exit %6, %r
+  ^exit(%7:state, %8:llvm<i64>):
+}
+// ```output
+// swapped_halves:
+// 	.cfi_startproc
+// 	movl	(%rdi), %eax
+// 	notl	%eax
+// 	shlq	$32, %rax
+// 	movl	4(%rdi), %edi
+// 	notl	%edi
+// 	addq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @gap_between {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [32]
+    %2:llvm<i64> = g.iconst [8]
+    %3:llvm<i32> = g.iconst [-1]
+    %lo:llvm<i32>, %4:state = g.load [align=4] %p, %0
+    %nlo:llvm<i32> = g.xor %lo, %3
+    %ph:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %hi:llvm<i32>, %5:state = g.load [align=4] %ph, %0
+    %nhi:llvm<i32> = g.xor %hi, %3
+    %zhi:llvm<i64> = g.zext %nhi
+    %shi:llvm<i64> = g.shl [flags=("nuw")] %zhi, %1
+    %zlo:llvm<i64> = g.zext %nlo
+    %r:llvm<i64> = g.or [flags=("disjoint")] %shi, %zlo
+    %6:state = g.state_join %4:state, %5:state
+    g.return
+    > ^exit %6, %r
+  ^exit(%7:state, %8:llvm<i64>):
+}
+// ```output
+// gap_between:
+// 	.cfi_startproc
+// 	movl	8(%rdi), %eax
+// 	notl	%eax
+// 	shlq	$32, %rax
+// 	movl	(%rdi), %edi
+// 	notl	%edi
+// 	addq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @different_operations {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [32]
+    %2:llvm<i64> = g.iconst [4]
+    %a:llvm<i32>, %3:state = g.load [align=4] %p, %0
+    %b:llvm<i32>, %4:state = g.load [align=4] %q, %0
+    %lo:llvm<i32> = g.and %a, %b
+    %pa:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %c:llvm<i32>, %5:state = g.load [align=4] %pa, %0
+    %pb:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %q, %2
+    %d:llvm<i32>, %6:state = g.load [align=4] %pb, %0
+    %hi:llvm<i32> = g.or %c, %d
+    %zhi:llvm<i64> = g.zext %hi
+    %shi:llvm<i64> = g.shl [flags=("nuw")] %zhi, %1
+    %zlo:llvm<i64> = g.zext %lo
+    %r:llvm<i64> = g.or [flags=("disjoint")] %shi, %zlo
+    %7:state = g.state_join %3:state, %4:state, %5:state, %6:state
+    g.return
+    > ^exit %7, %r
+  ^exit(%8:state, %9:llvm<i64>):
+}
+// ```output
+// different_operations:
+// 	.cfi_startproc
+// 	movl	4(%rdi), %eax
+// 	orl	4(%rsi), %eax
+// 	movl	(%rdi), %edi
+// 	andl	(%rsi), %edi
+// 	shlq	$32, %rax
+// 	addq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @shared_half {
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [32]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i32> = g.iconst [-1]
+    %lo:llvm<i32>, %4:state = g.load [align=4] %p, %0
+    %nlo:llvm<i32> = g.xor %lo, %3
+    %5:state = g.store [align=4] %nlo, %out, %4
+    %ph:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %hi:llvm<i32>, %6:state = g.load [align=4] %ph, %5
+    %nhi:llvm<i32> = g.xor %hi, %3
+    %zhi:llvm<i64> = g.zext %nhi
+    %shi:llvm<i64> = g.shl [flags=("nuw")] %zhi, %1
+    %zlo:llvm<i64> = g.zext %nlo
+    %r:llvm<i64> = g.or [flags=("disjoint")] %shi, %zlo
+    g.return
+    > ^exit %6, %r
+  ^exit(%7:state, %8:llvm<i64>):
+}
+// ```output
+// shared_half:
+// 	.cfi_startproc
+// 	movl	(%rdi), %eax
+// 	notl	%eax
+// 	movl	%eax, (%rsi)
+// 	movl	4(%rdi), %edi
+// 	notl	%edi
+// 	shlq	$32, %rdi
+// 	addq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @store_between {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %v:llvm<i32>):
+    %1:llvm<i64> = g.iconst [32]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i32> = g.iconst [-1]
+    %lo:llvm<i32>, %4:state = g.load [align=4] %p, %0
+    %nlo:llvm<i32> = g.xor %lo, %3
+    %5:state = g.store [align=4] %v, %q, %4
+    %ph:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %hi:llvm<i32>, %6:state = g.load [align=4] %ph, %5
+    %nhi:llvm<i32> = g.xor %hi, %3
+    %zhi:llvm<i64> = g.zext %nhi
+    %shi:llvm<i64> = g.shl [flags=("nuw")] %zhi, %1
+    %zlo:llvm<i64> = g.zext %nlo
+    %r:llvm<i64> = g.or [flags=("disjoint")] %shi, %zlo
+    g.return
+    > ^exit %6, %r
+  ^exit(%7:state, %8:llvm<i64>):
+}
+// ```output
+// store_between:
+// 	.cfi_startproc
+// 	movl	(%rdi), %eax
+// 	movl	%edx, (%rsi)
+// 	movl	4(%rdi), %edi
+// 	notl	%edi
+// 	shlq	$32, %rdi
+// 	notl	%eax
+// 	addq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @volatile_half {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [32]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i32> = g.iconst [-1]
+    %lo:llvm<i32>, %4:state = g.load [align=4] %p, %0
+    %nlo:llvm<i32> = g.xor %lo, %3
+    %ph:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %hi:llvm<i32>, %5:state = g.load [align=4, volatile=true] %ph, %4
+    %nhi:llvm<i32> = g.xor %hi, %3
+    %zhi:llvm<i64> = g.zext %nhi
+    %shi:llvm<i64> = g.shl [flags=("nuw")] %zhi, %1
+    %zlo:llvm<i64> = g.zext %nlo
+    %r:llvm<i64> = g.or [flags=("disjoint")] %shi, %zlo
+    g.return
+    > ^exit %5, %r
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// volatile_half:
+// 	.cfi_startproc
+// 	movl	(%rdi), %eax
+// 	movl	4(%rdi), %edi
+// 	notl	%edi
+// 	shlq	$32, %rdi
+// 	notl	%eax
+// 	addq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @atomic_half {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [32]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i32> = g.iconst [-1]
+    %lo:llvm<i32>, %4:state = g.load [align=4, ordering=$g.ordering.monotonic] %p, %0
+    %nlo:llvm<i32> = g.xor %lo, %3
+    %ph:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %hi:llvm<i32>, %5:state = g.load [align=4] %ph, %4
+    %nhi:llvm<i32> = g.xor %hi, %3
+    %zhi:llvm<i64> = g.zext %nhi
+    %shi:llvm<i64> = g.shl [flags=("nuw")] %zhi, %1
+    %zlo:llvm<i64> = g.zext %nlo
+    %r:llvm<i64> = g.or [flags=("disjoint")] %shi, %zlo
+    g.return
+    > ^exit %5, %r
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// atomic_half:
+// 	.cfi_startproc
+// 	movl	(%rdi), %eax
+// 	movl	4(%rdi), %edi
+// 	notl	%edi
+// 	shlq	$32, %rdi
+// 	notl	%eax
+// 	addq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @any_set_apart {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [8]
+    %lo:llvm<i32>, %3:state = g.load [align=4] %p, %0
+    %ph:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %hi:llvm<i32>, %4:state = g.load [align=4] %ph, %0
+    %j:llvm<i32> = g.or %lo, %hi
+    %r:llvm<i1> = g.icmp [pred=$g.ne] %j, %1
+    %5:state = g.state_join %3:state, %4:state
+    g.return
+    > ^exit %5, %r
+  ^exit(%6:state, %7:llvm<i1>):
+}
+// ```output
+// any_set_apart:
+// 	.cfi_startproc
+// 	movl	(%rdi), %eax
+// 	orl	8(%rdi), %eax
+// 	setne	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @copy_with_lane_use {
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
+    %v:llvm<<2 x i32>>, %1:state = g.load [align=4] %s, %0
+    %w:llvm<<2 x i32>> = g.add %v, %v
+    %2:state = g.store [align=4] %w, %d, %1
+    %r:llvm<i64> = g.bitcast %v
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// copy_with_lane_use:
+// 	.cfi_startproc
+// 	movsd	(%rsi), %xmm0
+// 	movq	%xmm0, %rax
+// 	movaps	%xmm0, %xmm1
+// 	paddd	%xmm0, %xmm1
+// 	movsd	%xmm1, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```

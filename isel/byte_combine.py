@@ -70,7 +70,9 @@ def _same_base(a: Value, b: Value) -> bool:
     )
 
 
-def _depends_on(values: list[Value], operations: set[Operation]) -> bool:
+def depends_on(values: list[Value], operations: set[Operation]) -> bool:
+    """Whether one of `values` is computed from a result of `operations`,
+    following operands of every kind, states included; consumes `values`."""
     seen: set[Value] = set()
     while values:
         value = values.pop()
@@ -213,7 +215,7 @@ def _combine_load(root: Operation, layout: DataLayout, max_bytes: int) -> bool:
         return False
     first = loads[[offset for _, offset in addresses].index(min(offsets))]
     pointer = first.operands[0].value
-    if _depends_on([pointer, state], set(loads)):
+    if depends_on([pointer, state], set(loads)):
         return False
     typ = IntegerType(8 * count)
     # The combined load owns its access attributes, without an origin chain.
@@ -351,7 +353,7 @@ def _merge_stores(stores: list[Operation], layout: DataLayout) -> bool:
     first = min(zip(stores, addresses, strict=True), key=_address_order)[0]
     pointer = first.operands[1].value
     state = input_state(stores[-1])
-    if _depends_on([pointer, source, state], set(stores)):
+    if depends_on([pointer, source, state], set(stores)):
         return False
     anchor = stores[0]
     typ = IntegerType(8 * count)
