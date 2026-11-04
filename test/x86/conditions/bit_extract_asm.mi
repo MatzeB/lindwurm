@@ -1,0 +1,157 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @bit_eq_imm_32(i64, i64, i64)
+declare i64 @bit_shared_shift_32(i64, i64, i64)
+declare i64 @bit_eq_masked_64(i64, i64, i64)
+declare i64 @bit_live_flags_64(i64, i64, i64)
+}
+g = import generic
+func @bit_eq_imm_32 {
+  ^entry(%0:state, %wide_x:llvm<i64>, %wide_n:llvm<i64>, %wide_y:llvm<i64>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [994]
+    %3:llvm<i32> = g.iconst [1]
+    %4:llvm<i32> = g.iconst [18]
+    %5:llvm<i32> = g.iconst [31]
+    %x:llvm<i32> = g.trunc %wide_x
+    %n:llvm<i32> = g.trunc %wide_n
+    %y:llvm<i32> = g.trunc %wide_y
+    %count:llvm<i32> = g.and %n, %5
+    %shift:llvm<i32> = g.lshr %x, %4
+    %bit:llvm<i32> = g.and %shift, %3
+    %condition:llvm<i1> = g.icmp [pred=$g.eq] %y, %bit
+    %alternate:llvm<i32> = g.xor %x, %2
+    %chosen:llvm<i32> = g.select %condition, %x, %alternate
+    %out:llvm<i32> = g.add %chosen, %1
+    %result:llvm<i64> = g.zext %out
+    g.return
+    > ^exit %0, %result
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// bit_eq_imm_32:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	shrl	$18, %eax
+// 	andl	$1, %eax
+// 	movl	%edi, %ecx
+// 	xorl	$994, %ecx
+// 	cmpl	%eax, %edx
+// 	cmovel	%edi, %ecx
+// 	leal	(%rcx), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @bit_shared_shift_32 {
+  ^entry(%0:state, %wide_x:llvm<i64>, %wide_n:llvm<i64>, %wide_y:llvm<i64>):
+    %1:llvm<i32> = g.iconst [994]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i32> = g.iconst [31]
+    %x:llvm<i32> = g.trunc %wide_x
+    %n:llvm<i32> = g.trunc %wide_n
+    %y:llvm<i32> = g.trunc %wide_y
+    %count:llvm<i32> = g.and %n, %3
+    %shift:llvm<i32> = g.lshr %x, %count
+    %bit:llvm<i32> = g.and %shift, %2
+    %condition:llvm<i1> = g.icmp [pred=$g.eq] %bit, %y
+    %alternate:llvm<i32> = g.xor %x, %1
+    %chosen:llvm<i32> = g.select %condition, %x, %alternate
+    %out:llvm<i32> = g.add %chosen, %shift
+    %result:llvm<i64> = g.zext %out
+    g.return
+    > ^exit %0, %result
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// bit_shared_shift_32:
+// 	.cfi_startproc
+// 	movl	%esi, %ecx
+// 	movl	%edi, %eax
+// 	shrl	%cl, %eax
+// 	movl	%edi, %ecx
+// 	xorl	$994, %ecx
+// 	movl	%eax, %esi
+// 	andl	$1, %esi
+// 	cmpl	%edx, %esi
+// 	cmovel	%edi, %ecx
+// 	addl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @bit_eq_masked_64 {
+  ^entry(%0:state, %wide_x:llvm<i64>, %wide_n:llvm<i64>, %wide_y:llvm<i64>):
+    %1:llvm<i64> = g.iconst [994]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [63]
+    %4:llvm<i64> = g.iconst [0]
+    %x:llvm<i64> = g.add %wide_x, %4
+    %n:llvm<i64> = g.add %wide_n, %4
+    %y:llvm<i64> = g.add %wide_y, %4
+    %count:llvm<i64> = g.and %n, %3
+    %shift:llvm<i64> = g.lshr %x, %count
+    %bit:llvm<i64> = g.and %shift, %2
+    %condition:llvm<i1> = g.icmp [pred=$g.eq] %bit, %y
+    %alternate:llvm<i64> = g.xor %x, %1
+    %chosen:llvm<i64> = g.select %condition, %x, %alternate
+    %out:llvm<i64> = g.add %chosen, %4
+    %result:llvm<i64> = g.add %out, %4
+    g.return
+    > ^exit %0, %result
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// bit_eq_masked_64:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	movq	%rsi, %rcx
+// 	movq	%rax, %rsi
+// 	shrq	%cl, %rsi
+// 	andq	$1, %rsi
+// 	movq	%rax, %rcx
+// 	xorq	$994, %rcx
+// 	cmpq	%rdx, %rsi
+// 	cmovneq	%rcx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @bit_live_flags_64 {
+  ^entry(%0:state, %wide_x:llvm<i64>, %wide_n:llvm<i64>, %wide_y:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [63]
+    %3:llvm<i64> = g.iconst [0]
+    %x:llvm<i64> = g.add %wide_x, %3
+    %n:llvm<i64> = g.add %wide_n, %3
+    %y:llvm<i64> = g.add %wide_y, %3
+    %count:llvm<i64> = g.and %n, %2
+    %shift:llvm<i64> = g.lshr %x, %count
+    %bit:llvm<i64> = g.and %shift, %1
+    %condition:llvm<i1> = g.icmp [pred=$g.ne] %bit, %3
+    %carry:llvm<i64> = g.zext %condition
+    %sum:llvm<i64> = g.add %x, %y
+    %overflow:llvm<i1> = g.icmp [pred=$g.ult] %sum, %x
+    %adjusted:llvm<i64> = g.add %sum, %carry
+    %overflow_word:llvm<i64> = g.zext %overflow
+    %out:llvm<i64> = g.xor %adjusted, %overflow_word
+    %result:llvm<i64> = g.add %out, %3
+    g.return
+    > ^exit %0, %result
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// bit_live_flags_64:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	addq	%rdi, %rdx
+// 	movq	%rsi, %rcx
+// 	setb	%al
+// 	shrq	%cl, %rdi
+// 	andq	$1, %rdi
+// 	cmpq	$1, %rdi
+// 	sbbq	$-1, %rdx
+// 	xorq	%rax, %rdx
+// 	movq	%rdx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
