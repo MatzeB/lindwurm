@@ -573,6 +573,13 @@ participate in address matching.
   block keeps the pointer a register, since the inputs would otherwise
   stay live up to it. The normal address-encoding checks still reject a
   third register or a displacement outside the signed 32-bit range.
+  Compare complete instruction sequences when evaluating this policy:
+  a three-address LEA can replace a two-address ADD, and a pointer passed
+  as a call argument needs a register value. Folding a shared pointer
+  into a memory operand can extend the base/index lifetimes and require
+  copies elsewhere. Fewer LEAs alone therefore establish neither fewer
+  executed instructions nor better address sharing. Check the complete
+  paths and distinguish address arithmetic from register reconciliation.
   An index scaling by 2, 4 or 8, a `shl` by 1 to 3 or the `mul` by the
   stride that GEP lowering emits, opens with several uses when every use
   is the offset of a `PtrAdd` in its block that only addresses memory: an unrolled loop reading and writing two rows at

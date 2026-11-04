@@ -1,0 +1,179 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Indexed pointers with conditional register uses and local memory accesses.
+// All-path materialization, escaping edges and nonlocal reads keep sharing.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @read_field(ptr)
+declare i32 @read_byte(ptr)
+declare i32 @indexed_conditional_call(ptr, i64, i32)
+declare i32 @byte_conditional_call(ptr, i64, i32)
+declare i32 @indexed_covered_call(ptr, i64, i32)
+declare ptr @indexed_escape(ptr, i64, ptr, i1)
+declare i32 @cross_block_address(ptr, i64, i32)
+}
+g = import generic
+func @indexed_conditional_call {
+  ^entry(%0:state, %base:llvm<ptr>, %index:llvm<i64>, %tag:llvm<i32>):
+    %read_field:llvm<ptr> = g.global [@read_field]
+    %1:llvm<i64> = g.iconst [4]
+    %p:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %base, %index
+    %field:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %value:llvm<i32>, %2:state = g.load [align=1] %field, %0
+    %same:llvm<i1> = g.icmp [pred=$g.eq] %value, %tag
+    g.br [probabilities=(0x40000000, 0x40000000)] %same
+    > ^materialize %2
+    > ^done %2
+  ^materialize(%3:state):
+    %called:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (ptr)">] %read_field, %p, %3
+    g.return
+    > ^exit %4, %called
+  ^done(%5:state):
+    g.return
+    > ^exit %5, %value
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// indexed_conditional_call:
+// 	.cfi_startproc
+// 	leaq	(%rdi,%rsi,8), %rdi
+// 	movl	4(%rdi), %eax
+// 	cmpl	%edx, %eax
+// 	je	.LBB0_2
+// 	retq
+// .LBB0_2:
+// 	jmp	read_field@PLT
+// 	.cfi_endproc
+// ```
+func @byte_conditional_call {
+  ^entry(%0:state, %base:llvm<ptr>, %index:llvm<i64>, %tag:llvm<i32>):
+    %read_byte:llvm<ptr> = g.global [@read_byte]
+    %p:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %base, %index
+    %value:llvm<i8>, %1:state = g.load [align=1] %p, %0
+    %wide:llvm<i32> = g.zext %value
+    %same:llvm<i1> = g.icmp [pred=$g.eq] %wide, %tag
+    g.br [probabilities=(0x40000000, 0x40000000)] %same
+    > ^materialize %1
+    > ^done %1
+  ^materialize(%2:state):
+    %called:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (ptr)">] %read_byte, %p, %2
+    g.return
+    > ^exit %3, %called
+  ^done(%4:state):
+    g.return
+    > ^exit %4, %wide
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// byte_conditional_call:
+// 	.cfi_startproc
+// 	addq	%rsi, %rdi
+// 	movzbl	(%rdi), %eax
+// 	cmpl	%edx, %eax
+// 	je	.LBB1_2
+// 	retq
+// .LBB1_2:
+// 	jmp	read_byte@PLT
+// 	.cfi_endproc
+// ```
+func @indexed_covered_call {
+  ^entry(%0:state, %base:llvm<ptr>, %index:llvm<i64>, %tag:llvm<i32>):
+    %read_byte:llvm<ptr> = g.global [@read_byte]
+    %read_field:llvm<ptr> = g.global [@read_field]
+    %1:llvm<i64> = g.iconst [4]
+    %p:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %base, %index
+    %field:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %value:llvm<i32>, %2:state = g.load [align=1] %field, %0
+    %same:llvm<i1> = g.icmp [pred=$g.eq] %value, %tag
+    g.br [probabilities=(0x40000000, 0x40000000)] %same
+    > ^left %2
+    > ^right %2
+  ^left(%3:state):
+    %a:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (ptr)">] %read_field, %p, %3
+    g.return
+    > ^exit %4, %a
+  ^right(%5:state):
+    %b:llvm<i32>, %6:state = g.call [function_type=llvm<"i32 (ptr)">] %read_byte, %p, %5
+    g.return
+    > ^exit %6, %b
+  ^exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// indexed_covered_call:
+// 	.cfi_startproc
+// 	leaq	(%rdi,%rsi,8), %rdi
+// 	cmpl	%edx, 4(%rdi)
+// 	je	.LBB2_2
+// 	jmp	read_byte@PLT
+// .LBB2_2:
+// 	jmp	read_field@PLT
+// 	.cfi_endproc
+// ```
+func @indexed_escape {
+  ^entry(%0:state, %base:llvm<ptr>, %index:llvm<i64>, %out:llvm<ptr>, %choose:llvm<i1>):
+    %1:llvm<i64> = g.iconst [4]
+    %p:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %base, %index
+    %field:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %value:llvm<i32>, %2:state = g.load [align=1] %field, %0
+    %3:state = g.store [align=1] %value, %out, %2
+    g.br [probabilities=(0x40000000, 0x40000000)] %choose
+    > ^left %3
+    > ^right %3
+  ^left(%4:state):
+    g.br
+    > ^join %4, %p
+  ^right(%5:state):
+    g.br
+    > ^join %5, %base
+  ^join(%6:state, %selected:llvm<ptr>):
+    g.return
+    > ^exit %6, %selected
+  ^exit(%7:state, %8:llvm<ptr>):
+}
+// ```output
+// indexed_escape:
+// 	.cfi_startproc
+// 	leaq	(%rdi,%rsi,8), %rax
+// 	movl	4(%rax), %esi
+// 	movl	%esi, (%rdx)
+// 	testb	$1, %cl
+// 	jne	.LBB3_2
+// 	movq	%rdi, %rax
+// 	retq
+// .LBB3_2:
+// 	retq
+// 	.cfi_endproc
+// ```
+func @cross_block_address {
+  ^entry(%0:state, %base:llvm<ptr>, %index:llvm<i64>, %tag:llvm<i32>):
+    %read_field:llvm<ptr> = g.global [@read_field]
+    %1:llvm<i64> = g.iconst [4]
+    %p:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %base, %index
+    %field:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %value:llvm<i32>, %2:state = g.load [align=1] %field, %0
+    %same:llvm<i1> = g.icmp [pred=$g.eq] %value, %tag
+    g.br [probabilities=(0x40000000, 0x40000000)] %same
+    > ^materialize %2
+    > ^other_read %2
+  ^materialize(%3:state):
+    %called:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (ptr)">] %read_field, %p, %3
+    g.return
+    > ^exit %4, %called
+  ^other_read(%5:state):
+    %other:llvm<i32>, %6:state = g.load [align=1, volatile=true] %p, %5
+    g.return
+    > ^exit %6, %other
+  ^exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// cross_block_address:
+// 	.cfi_startproc
+// 	leaq	(%rdi,%rsi,8), %rdi
+// 	cmpl	%edx, 4(%rdi)
+// 	je	.LBB4_2
+// 	movl	(%rdi), %eax
+// 	retq
+// .LBB4_2:
+// 	jmp	read_field@PLT
+// 	.cfi_endproc
+// ```
