@@ -1,0 +1,302 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-n8:16:32:64-S128"
+data {
+declare i64 @zero_mask_boundary(i64)
+declare i64 @zero_mask_reversed(i64)
+declare i64 @zero_mask_below(i64)
+declare i64 @zero_mask_above(i64)
+declare i64 @zero_mask_last(i64)
+declare i64 @zero_mask_no_shift(i64)
+declare i64 @last_narrow_bit(i64)
+declare i64 @last_narrow_field(i64)
+declare i64 @wide_boundary_bit(i64)
+declare i64 @wide_above_bit(i64)
+declare i64 @last_wide_bit(i64)
+declare i64 @ordinary_narrow_field(i64)
+declare i64 @invalid_wide_count(i64)
+declare i64 @invalid_zero_count(i64)
+declare i64 @invalid_above_count(i64)
+}
+g = import generic
+func @zero_mask_boundary {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [32]
+    %s:llvm<i64> = g.lshr %x, %2
+    %r:llvm<i64> = g.and %s, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// zero_mask_boundary:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	shrq	$32, %rax
+// 	andq	$0, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @zero_mask_reversed {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [32]
+    %s:llvm<i64> = g.lshr %x, %2
+    %r:llvm<i64> = g.and %1, %s
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// zero_mask_reversed:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	shrq	$32, %rax
+// 	xorl	%ecx, %ecx
+// 	andq	%rcx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @zero_mask_below {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [31]
+    %s:llvm<i64> = g.lshr %x, %2
+    %r:llvm<i64> = g.and %s, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// zero_mask_below:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	shrq	$31, %rax
+// 	andq	$0, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @zero_mask_above {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [33]
+    %s:llvm<i64> = g.lshr %x, %2
+    %r:llvm<i64> = g.and %s, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// zero_mask_above:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	shrq	$33, %rax
+// 	andq	$0, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @zero_mask_last {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [63]
+    %s:llvm<i64> = g.lshr %x, %2
+    %r:llvm<i64> = g.and %s, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// zero_mask_last:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	shrq	$63, %rax
+// 	andq	$0, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @zero_mask_no_shift {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %s:llvm<i64> = g.lshr %x, %1
+    %r:llvm<i64> = g.and %s, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// zero_mask_no_shift:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	shrq	$0, %rax
+// 	andq	$0, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @last_narrow_bit {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [31]
+    %s:llvm<i64> = g.lshr %x, %2
+    %r:llvm<i64> = g.and %s, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// last_narrow_bit:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	shrl	$31, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @last_narrow_field {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [3]
+    %2:llvm<i64> = g.iconst [30]
+    %s:llvm<i64> = g.lshr %x, %2
+    %r:llvm<i64> = g.and %s, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// last_narrow_field:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	shrl	$30, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @wide_boundary_bit {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [32]
+    %s:llvm<i64> = g.lshr %x, %2
+    %r:llvm<i64> = g.and %s, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// wide_boundary_bit:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	shrq	$32, %rax
+// 	andq	$1, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @wide_above_bit {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [33]
+    %s:llvm<i64> = g.lshr %x, %2
+    %r:llvm<i64> = g.and %s, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// wide_above_bit:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	shrq	$33, %rax
+// 	andq	$1, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @last_wide_bit {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [63]
+    %s:llvm<i64> = g.lshr %x, %2
+    %r:llvm<i64> = g.and %s, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// last_wide_bit:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	shrq	$63, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ordinary_narrow_field {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [63]
+    %2:llvm<i64> = g.iconst [26]
+    %s:llvm<i64> = g.lshr %x, %2
+    %r:llvm<i64> = g.and %s, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// ordinary_narrow_field:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	shrl	$26, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @invalid_wide_count {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [64]
+    %s:llvm<i64> = g.lshr %x, %2
+    %r:llvm<i64> = g.and %s, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// invalid_wide_count:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	shrq	$0, %rax
+// 	andq	$1, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @invalid_zero_count {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [64]
+    %s:llvm<i64> = g.lshr %x, %2
+    %r:llvm<i64> = g.and %s, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// invalid_zero_count:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	shrq	$0, %rax
+// 	andq	$0, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @invalid_above_count {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [3]
+    %2:llvm<i64> = g.iconst [65]
+    %s:llvm<i64> = g.lshr %x, %2
+    %r:llvm<i64> = g.and %s, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// invalid_above_count:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	shrq	$1, %rax
+// 	andq	$3, %rax
+// 	retq
+// 	.cfi_endproc
+// ```

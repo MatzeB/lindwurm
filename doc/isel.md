@@ -358,7 +358,9 @@ interpreter's operand fields):
 - `(x >> c) & (2**n - 1)` of an integer wider than the target's
   `free_narrow_bits`, with `c + n` equal to that width, is the narrow shift
   of the truncated `x`, zero-extended: it leaves just `n` bits, so the mask
-  goes. LLVM reaches the same `shrl $26` through demanded-bits narrowing.
+  goes. The low mask must be nonzero and the count must be in range for
+  the new width: a zero mask at the boundary must not introduce a poison
+  narrow shift. LLVM reaches the same `shrl $26` through demanded-bits narrowing.
   The target states the width (32 on x86, where truncation is a
   subregister and 32-bit results are zero-extended); zero disables it.
 

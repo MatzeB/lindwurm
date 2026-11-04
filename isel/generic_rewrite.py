@@ -551,12 +551,12 @@ def _single_use_of(value: Value, name: OperationName) -> Operation | None:
 
 
 def _low_mask_bits(value: Value, bits: int) -> int | None:
-    """n if `value` is the constant 2**n - 1 of a `bits`-wide type."""
+    """Positive n if `value` is 2**n - 1 of a `bits`-wide type."""
     mask = g.int_constant(value)
     if mask is None:
         return None
     mask &= (1 << bits) - 1
-    return mask.bit_length() if mask & (mask + 1) == 0 else None
+    return mask.bit_length() if mask != 0 and mask & (mask + 1) == 0 else None
 
 
 def _fold_shifted_mask_scale(ctx: GenericRewriteContext, operation: Operation) -> bool:
@@ -701,7 +701,8 @@ R_FOLD_SHIFTED_MASK_SCALE = RewriteRule(
 
 def _narrow_masked_shift(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """`(x >> c) & (2**n - 1)` of a wide x, with c + n the free narrow width,
-    is that narrow shift extended: it leaves n bits, so it needs no mask.
+    is that narrow shift extended: it leaves positive n bits, so it needs no
+    mask. The count must be in range for the new narrow shift.
     LLVM gets there by narrowing the demanded bits; DES's S-box indices
     `(x >> 26) & 63` become one `shrl $26`."""
     narrow = ctx.free_narrow_bits
@@ -720,7 +721,7 @@ def _narrow_masked_shift(ctx: GenericRewriteContext, operation: Operation) -> bo
         return False
     source, count = g.data_inputs(shift_operation)
     shift = g.int_constant(count)
-    if shift is None or shift + width != narrow:
+    if shift is None or not 0 <= shift < narrow or shift + width != narrow:
         return False
     narrow_type = IntegerType(narrow)
     low = ctx.emit(operation, ops.I_Trunc, (source,), LLVMValueType(narrow_type))
