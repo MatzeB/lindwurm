@@ -3915,6 +3915,7 @@ class Parser:
                 self._parse_metadata_attachment(global_var.metadata)
             else:
                 self._error(f"Unknown global variable property '{t}'")
+                self._next()
                 break
 
         global_var.attributes = self._parse_attributes(global_var.attribute_groups)
