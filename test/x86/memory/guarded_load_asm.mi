@@ -2,6 +2,7 @@
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
+@pair = external global [2 x i64], align 16
 declare i64 @guarded_payload(ptr, ptr, i64)
 declare i64 @target_store(ptr, i1)
 declare i64 @nested_loop(ptr, i1, i64)
@@ -10,8 +11,9 @@ g = import generic
 func @guarded_payload {
   ^entry(%0:state, %gatep:llvm<ptr>, %payload:llvm<ptr>, %mask:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
+    %pair:llvm<ptr> = g.global [@pair]
     %gate:llvm<i64>, %2:state = g.load [align=8] %gatep, %0
-    %value:llvm<i64>, %3:state = g.load [align=8] %payload, %0
+    %value:llvm<i64>, %3:state = g.load [align=8] %pair, %0
     %reject:llvm<i1> = g.icmp [pred=$g.eq] %gate, %1
     %4:state = g.state_join %2:state, %3:state
     g.br [probabilities=(0x30000000, 0x50000000)] %reject
@@ -31,8 +33,9 @@ func @guarded_payload {
 // 	.cfi_startproc
 // 	cmpq	$0, (%rdi)
 // 	je	.LBB0_2
+// 	movq	pair@GOTPCREL(%rip), %rax
+// 	andq	(%rax), %rdx
 // 	movq	%rdx, %rax
-// 	andq	(%rsi), %rax
 // 	retq
 // .LBB0_2:
 // 	xorl	%eax, %eax
@@ -43,12 +46,13 @@ func @target_store {
   ^entry(%0:state, %payload:llvm<ptr>, %take:llvm<i1>):
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [99]
-    %value:llvm<i64>, %3:state = g.load [align=8] %payload, %0
+    %pair:llvm<ptr> = g.global [@pair]
+    %value:llvm<i64>, %3:state = g.load [align=8] %pair, %0
     g.br [probabilities=(0x40000000, 0x40000000)] %take
     > ^yes %3
     > ^no %3
   ^yes(%4:state):
-    %5:state = g.store [align=8] %2, %payload, %4
+    %5:state = g.store [align=8] %2, %pair, %4
     g.return
     > ^exit %5, %value
   ^no(%6:state):
@@ -64,8 +68,10 @@ func @target_store {
 // 	xorl	%eax, %eax
 // 	retq
 // .LBB1_2:
-// 	movq	(%rdi), %rax
-// 	movq	$99, (%rdi)
+// 	movq	pair@GOTPCREL(%rip), %rax
+// 	movq	(%rax), %rcx
+// 	movq	$99, (%rax)
+// 	movq	%rcx, %rax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -73,7 +79,8 @@ func @nested_loop {
   ^entry(%0:state, %payload:llvm<ptr>, %take:llvm<i1>, %n:llvm<i64>):
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [1]
-    %value:llvm<i64>, %3:state = g.load [align=8] %payload, %0
+    %pair:llvm<ptr> = g.global [@pair]
+    %value:llvm<i64>, %3:state = g.load [align=8] %pair, %0
     g.br [probabilities=(0x40000000, 0x40000000)] %take
     > ^preheader %3
     > ^no %3
@@ -103,12 +110,14 @@ func @nested_loop {
 // 	xorl	%eax, %eax
 // 	retq
 // .LBB2_2:
-// 	movq	(%rdi), %rdi
-// 	xorl	%eax, %eax
+// 	movq	pair@GOTPCREL(%rip), %rax
+// 	movq	(%rax), %rax
 // 	xorl	%ecx, %ecx
+// 	movq	%rax, %rsi
+// 	xorl	%eax, %eax
 // 	.p2align	4
 // .LBB2_3:
-// 	addq	%rdi, %rax
+// 	addq	%rsi, %rax
 // 	incq	%rcx
 // 	cmpq	%rdx, %rcx
 // 	jb	.LBB2_3

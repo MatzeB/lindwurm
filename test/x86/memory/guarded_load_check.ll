@@ -12,8 +12,11 @@
 @null = private constant [13 x i8] c"guarded null\00"
 @branches = private constant [9 x i8] c"branches\00"
 @loop = private constant [5 x i8] c"loop\00"
+@dynamic = private constant [16 x i8] c"dynamic address\00"
 @word = private constant [7 x i8] c"word32\00"
 
+declare i64 @dynamic_payload(ptr, i1)
+declare i64 @indexed_payload(i64, i1)
 declare i32 @puts(ptr)
 declare i64 @guarded_payload(ptr, ptr, i64)
 declare i64 @guarded_phi(ptr, i1)
@@ -173,6 +176,19 @@ define i32 @main() {
   %o7 = and i1 %o6, %o5
   %f12 = call i32 @check(i1 %o7, ptr @branches)
 
+  %p0 = call i64 @dynamic_payload(ptr @pair, i1 true)
+  %p1 = call i64 @dynamic_payload(ptr @pair, i1 false)
+  %p2 = call i64 @indexed_payload(i64 0, i1 true)
+  %p3 = call i64 @indexed_payload(i64 1, i1 false)
+  %p4 = icmp eq i64 %p0, 7
+  %p5 = icmp eq i64 %p1, 0
+  %p6 = icmp eq i64 %p2, 7
+  %p7 = icmp eq i64 %p3, 0
+  %p8 = and i1 %p4, %p5
+  %p9 = and i1 %p6, %p7
+  %p10 = and i1 %p8, %p9
+  %f13 = call i32 @check(i1 %p10, ptr @dynamic)
+
   %s0 = add i32 %f0, %f1
   %s1 = add i32 %s0, %f2
   %s2 = add i32 %s1, %f3
@@ -185,5 +201,6 @@ define i32 @main() {
   %s9 = add i32 %s8, %f10
   %s10 = add i32 %s9, %f11
   %s11 = add i32 %s10, %f12
-  ret i32 %s11
+  %s12 = add i32 %s11, %f13
+  ret i32 %s12
 }

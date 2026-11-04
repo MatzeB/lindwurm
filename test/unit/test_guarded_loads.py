@@ -25,6 +25,8 @@ from x86.parse import parse_mir
     [
         ("guarded_payload", replace(DEFAULT_DISAMBIGUATION, move_work=0)),
         ("source_disjoint", replace(DEFAULT_DISAMBIGUATION, state_work=0)),
+        ("dynamic_payload", DEFAULT_DISAMBIGUATION),
+        ("indexed_payload", DEFAULT_DISAMBIGUATION),
     ],
 )
 def test_exhausted_proof_is_nonmutating(

@@ -220,7 +220,7 @@ removed, and by the checks in the last column.
 | `legalize_scalar_types` | LLVM types | integers and pointers up to 64 bits on 32- or 64-bit carriers | order |
 | `materialize_x86_abi` | `abi_plan` | fixed-register constraints and extensions at the boundaries | raises without a plan; asserts a stale call plan |
 | `legalize_scalar_operations` | carrier types | target operation, constant and memory rules applied | order |
-| `sink_guarded_loads` | unscheduled generic MIR with explicit state dependencies | ordinary reads needed only below a guard moved to its unique-entry successor, without increasing execution | dominance and shared read-preservation query |
+| `sink_guarded_loads` | unscheduled generic MIR with explicit state dependencies | fixed-global reads needed only below a guard moved to its unique-entry successor, without increasing execution or extending dynamic address inputs | dominance and shared read-preservation query |
 
 Where a precondition fails without such a check, the failure is quiet: an
 unlowered i128 value would keep its LLVM type through scalar legalization,

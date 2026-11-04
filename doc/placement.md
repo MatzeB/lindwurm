@@ -167,6 +167,13 @@ branch whose value is needed only after the guard. `sink_guarded_loads()`
 handles this before instruction selection, while loads and their state
 dependencies still have generic forms.
 
+Eligibility is deliberately restricted to a fixed global symbol plus a
+constant offset. Such an address can be formed where the read moves, without
+carrying a dynamic base or index through the guard. Fewer reads alone do not
+justify sinking: a longer address lifetime can introduce copies, saved
+registers, spills, and different branch/layout choices. Dynamic addresses need
+a separate profitability model before this pass may sink them.
+
 The source must end in a conditional branch. The selected successor must have
 exactly one incoming edge and dominate every data use of the load; an edge use
 counts in its predecessor. A successor that dominates the source is excluded.
@@ -188,9 +195,8 @@ This keeps a destination write after the read even when that write does not
 use its value, preserves parallel reads, and handles independent state paths
 without relying on operation-list order.
 
-This rule reduces executions of the read, but its address can remain live
-longer instead of the loaded value. Register pressure and downstream layout
-still need inspection when evaluating changes. Extending it to successors
+This rule reduces executions of the read. Register pressure and downstream
+layout still need inspection even with a rematerializable address. Extending it to successors
 with other incoming edges would require a separate execution and state-merge
 proof.
 

@@ -735,8 +735,10 @@ along with parallel loads.
 
 ## Generic MIR to target MIR
 
-Before selection, `sink_guarded_loads()` moves ordinary reads needed only on
-one side of a guard into that successor. It requires a unique incoming edge,
+Before selection, `sink_guarded_loads()` moves ordinary reads at fixed global
+addresses needed only on one side of a guard into that successor. Dynamic
+bases and indices stay in place until a profitability model accounts for
+carrying them through the guard. It requires a unique incoming edge,
 dominance of every data use, and unchanged bytes through the source's remaining
 effects. The shared memory-disambiguation query supplies that last proof; the
 pass rewires the destination's read/ordered-effect frontier explicitly. It

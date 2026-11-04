@@ -71,11 +71,11 @@ func @call_loop {
 // 	.cfi_offset %rbx, -32
 // 	subq	$32, %rsp
 // 	.cfi_def_cfa_offset 64
+// 	vmovups	(%rdi), %ymm0
 // 	testq	%rdx, %rdx
 // 	je	.LBB0_7
 // 	leaq	-1(%rdx), %rbx
-// 	vmovups	(%rdi), %ymm1
-// 	vmovups	%ymm1, (%rsp)
+// 	vmovups	%ymm0, (%rsp)
 // 	movq	%rbx, %r15
 // 	movq	%rsi, %r14
 // 	movq	%rdi, %rbx
