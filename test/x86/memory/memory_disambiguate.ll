@@ -1,5 +1,8 @@
-; Shared contents proofs for a future load-modify-store contraction.
-; The intervening store remains an ordered effect in all these inputs.
+; Inputs of the shared contents proofs and of moving a load in the state
+; chain (test/unit/test_memory_disambiguate.py): a load, a store in between
+; that may or may not write its bytes, and a store back to the load's
+; address, which a read-modify-write instruction takes once the load
+; reads at the last store's input.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-i64:64-n8:16:32:64-S128"
 

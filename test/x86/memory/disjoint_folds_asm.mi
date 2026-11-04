@@ -1,0 +1,286 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc --asm=body
+// Loads folded across disjoint stores, and the stores that keep them apart.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-n8:16:32:64-S128"
+data {
+@counter = global i32 0
+@other = global i32 0
+declare void @touch(ptr)
+declare void @rmw_offset(ptr, i32)
+declare void @rmw_globals(i32)
+declare void @rmw_restrict(ptr noalias, ptr, i64)
+declare i32 @rmw_local(ptr, i32)
+declare void @sub_offset(ptr, i32)
+declare void @rmw_same(ptr, i32)
+declare void @rmw_overlap(ptr, i32)
+declare void @rmw_arguments(ptr, ptr, i32)
+declare void @rmw_global_argument(ptr, i32)
+declare void @rmw_call(ptr, i32)
+declare void @sub_same(ptr, i32)
+}
+g = import generic
+func @rmw_offset {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [7]
+    %2:llvm<i64> = g.iconst [8]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %old:llvm<i32>, %3:state = g.load [align=4] %p, %0
+    %sum:llvm<i32> = g.add %old, %x
+    %4:state = g.store [align=4] %1, %q, %3
+    %5:state = g.store [align=4] %sum, %p, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// rmw_offset:
+// 	.cfi_startproc
+// 	movl	$7, 8(%rdi)
+// 	addl	%esi, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rmw_globals {
+  ^entry(%0:state, %x:llvm<i32>):
+    %other:llvm<ptr> = g.global [@other]
+    %1:llvm<i32> = g.iconst [7]
+    %counter:llvm<ptr> = g.global [@counter]
+    %old:llvm<i32>, %2:state = g.load [align=4] %counter, %0
+    %sum:llvm<i32> = g.sub %old, %x
+    %3:state = g.store [align=4] %1, %other, %2
+    %4:state = g.store [align=4] %sum, %counter, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// rmw_globals:
+// 	.cfi_startproc
+// 	movq	other@GOTPCREL(%rip), %rax
+// 	movl	$7, (%rax)
+// 	movq	counter@GOTPCREL(%rip), %rax
+// 	subl	%edi, (%rax)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rmw_restrict {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %old:llvm<i64>, %2:state = g.load [align=8] %p, %0
+    %sum:llvm<i64> = g.or %old, %x
+    %3:state = g.store [align=8] %1, %q, %2
+    %4:state = g.store [align=8] %sum, %p, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// rmw_restrict:
+// 	.cfi_startproc
+// 	movq	$0, (%rsi)
+// 	orq	%rdx, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rmw_local {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [3]
+    %touch:llvm<ptr> = g.global [@touch]
+    %2:llvm<i32> = g.iconst [1]
+    %local:llvm<ptr> = g.alloca [align=4, allocated_type=llvm<[2 x i32]>] %2
+    %3:state = g.call [function_type=llvm<"void (ptr)">] %touch, %local, %0
+    %old:llvm<i32>, %4:state = g.load [align=4] %p, %3
+    %sum:llvm<i32> = g.xor %old, %x
+    %5:state = g.store [align=4] %1, %local, %4
+    %6:state = g.store [align=4] %sum, %p, %5
+    %back:llvm<i32>, %7:state = g.load [align=4] %local, %6
+    g.return
+    > ^exit %7, %back
+  ^exit(%8:state, %9:llvm<i32>):
+}
+// ```output
+// rmw_local:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movq	%rdi, 8(%rsp)
+// 	leaq	16(%rsp), %rdi
+// 	movl	%esi, (%rsp)
+// 	callq	touch@PLT
+// 	movl	$3, 16(%rsp)
+// 	movl	(%rsp), %eax
+// 	movq	8(%rsp), %rcx
+// 	xorl	%eax, (%rcx)
+// 	movl	$3, %eax
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_offset {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [7]
+    %2:llvm<i64> = g.iconst [16]
+    %3:llvm<i64> = g.iconst [8]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %3
+    %r:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %old:llvm<i32>, %4:state = g.load [align=4] %p, %0
+    %5:state = g.store [align=4] %1, %q, %4
+    %d:llvm<i32> = g.sub %x, %old
+    %6:state = g.store [align=4] %d, %r, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// sub_offset:
+// 	.cfi_startproc
+// 	movl	$7, 8(%rdi)
+// 	subl	(%rdi), %esi
+// 	movl	%esi, 16(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rmw_same {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [7]
+    %old:llvm<i32>, %2:state = g.load [align=4] %p, %0
+    %sum:llvm<i32> = g.add %old, %x
+    %3:state = g.store [align=4] %1, %p, %2
+    %4:state = g.store [align=4] %sum, %p, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// rmw_same:
+// 	.cfi_startproc
+// 	addl	(%rdi), %esi
+// 	movl	$7, (%rdi)
+// 	movl	%esi, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rmw_overlap {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>):
+    %1:llvm<i8> = g.iconst [7]
+    %2:llvm<i64> = g.iconst [3]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %old:llvm<i32>, %3:state = g.load [align=4] %p, %0
+    %sum:llvm<i32> = g.add %old, %x
+    %4:state = g.store [align=1] %1, %q, %3
+    %5:state = g.store [align=4] %sum, %p, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// rmw_overlap:
+// 	.cfi_startproc
+// 	addl	(%rdi), %esi
+// 	movb	$7, 3(%rdi)
+// 	movl	%esi, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rmw_arguments {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [7]
+    %old:llvm<i32>, %2:state = g.load [align=4] %p, %0
+    %sum:llvm<i32> = g.add %old, %x
+    %3:state = g.store [align=4] %1, %q, %2
+    %4:state = g.store [align=4] %sum, %p, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// rmw_arguments:
+// 	.cfi_startproc
+// 	addl	(%rdi), %edx
+// 	movl	$7, (%rsi)
+// 	movl	%edx, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rmw_global_argument {
+  ^entry(%0:state, %q:llvm<ptr>, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [7]
+    %counter:llvm<ptr> = g.global [@counter]
+    %old:llvm<i32>, %2:state = g.load [align=4] %counter, %0
+    %sum:llvm<i32> = g.add %old, %x
+    %3:state = g.store [align=4] %1, %q, %2
+    %4:state = g.store [align=4] %sum, %counter, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// rmw_global_argument:
+// 	.cfi_startproc
+// 	movq	counter@GOTPCREL(%rip), %rax
+// 	addl	(%rax), %esi
+// 	movl	$7, (%rdi)
+// 	movl	%esi, (%rax)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rmw_call {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>):
+    %touch:llvm<ptr> = g.global [@touch]
+    %1:llvm<i64> = g.iconst [8]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %old:llvm<i32>, %2:state = g.load [align=4] %p, %0
+    %sum:llvm<i32> = g.add %old, %x
+    %3:state = g.call [function_type=llvm<"void (ptr)">] %touch, %q, %2
+    %4:state = g.store [align=4] %sum, %p, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// rmw_call:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	subq	$16, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movl	%esi, %ebx
+// 	addl	(%rdi), %ebx
+// 	leaq	8(%rdi), %rax
+// 	movq	%rdi, (%rsp)
+// 	movq	%rax, %rdi
+// 	callq	touch@PLT
+// 	movq	(%rsp), %rax
+// 	movl	%ebx, (%rax)
+// 	addq	$16, %rsp
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_same {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [7]
+    %2:llvm<i64> = g.iconst [16]
+    %r:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %old:llvm<i32>, %3:state = g.load [align=4] %p, %0
+    %4:state = g.store [align=4] %1, %p, %3
+    %d:llvm<i32> = g.sub %x, %old
+    %5:state = g.store [align=4] %d, %r, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// sub_same:
+// 	.cfi_startproc
+// 	movl	(%rdi), %eax
+// 	subl	%eax, %esi
+// 	movl	$7, (%rdi)
+// 	movl	%esi, 16(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```

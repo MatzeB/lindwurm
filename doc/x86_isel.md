@@ -631,10 +631,11 @@ takes a LEA.
 from memory. The load must
 
 - have a single use, by an instruction in the same block. Pure operations
-  and ordinary sibling loads with the same input state may intervene; stores,
-  calls, serial loads, atomic/volatile accesses and unknown effects block the
-  fold. The consumer's other operands must not depend on the load's data or
-  state output, which would create a cycle in unscheduled MIR;
+  and ordinary sibling loads with the same input state may intervene. Other
+  effects in between block the fold, unless the load can read after them
+  instead (below). The consumer's other operands must not depend on the
+  load's data or state output, which would create a cycle in unscheduled
+  MIR;
 - be non-atomic and non-volatile;
 - not be selected yet.
 
@@ -674,6 +675,21 @@ both scalar and packed addends, including a sign that also has an
 observable store outside the FMA.
 Atomic, volatile, shared and already-selected loads retain their restrictions.
 Other consumers keep the conservative list-order check.
+
+When that check finds effects between the load and its consumer, the load
+may move to read after the consumer's previous effect instead
+(`_sink_load_to_user()`, `isel/mir_state.py:sink_load_state()`). Each of the
+following refuses the move:
+- the shared contents query shows the effects in between may write the
+  load's bytes ([memory_disambiguation.md](memory_disambiguation.md));
+- one of them does not come before that point in the state graph;
+- an effect at that point is already selected and may write the bytes (a
+  store selected before its value keeps the state it took);
+- the move would close a cycle.
+
+Then the instruction reads memory where the consumer stands: after the
+store 8 bytes away in `sub_offset` of `test/x86/memory/disjoint_folds.ll`,
+`subl (%rdi), %esi`.
 
 Scalar `fadd` additionally folds a sole volatile float/double read by moving
 the pure add to the read's original state position. The memory operand reads
@@ -751,6 +767,13 @@ load's state successor, neither is atomic or volatile, and the loaded value
 has no other use except the ADD carry comparisons described below; `sub`
 only with the loaded value on the left. The
 instruction takes the load's input state and stands for the states of both.
+A load further back, with effects between it and the store, first moves to
+read at the store's input (`sink_load_state()`), under the same conditions
+as for a memory operand above. Then stores to other bytes stay in front of
+the instruction on memory: `movl $7, 8(%rdi); addl %esi, (%rdi)` in
+`rmw_offset` of `test/x86/memory/disjoint_folds.ll`. The same applies to a
+store to another global, through another argument than a `noalias` one, or
+into the function's own alloca.
 An address only the load and the store use is opened as if it had one use.
 
 The computed value may also be compared with zero in the store's block, at

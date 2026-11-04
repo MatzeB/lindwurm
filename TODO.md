@@ -694,8 +694,9 @@ programs than ours, so revisit these once the benchmarks grow.
   depend on the load's memory (`prevents_AM()`, a reachability check on the
   graph). `_match_load_address_operand()` in `x86/isel/__init__.py` now crosses
   ordinary sibling loads with identical input states, with a data/state
-  dependency-cycle check. Crossing stores or calls still needs an alias/effect
-  proof; serial reads and other effects remain conservative barriers.
+  dependency-cycle check, and moves the load past stores the alias query
+  separates (doc/memory_disambiguation.md). Calls, serial reads and other
+  effects remain barriers until the query knows calls.
 - Read-modify-write (`use_dest_am()`) needs load, operation and store in one
   block on both sides; nothing to take over there.
 
@@ -1882,33 +1883,6 @@ Beyond parsing: nearly everything the parser accepts is more than instruction
 selection compiles; `scripts/backend_inventory.py` ranks what is missing
 there. Calling conventions other than C are recorded but not honoured.
 
-## Fold load-modify-store across unrelated stores
-
-Recognize `load p; op; store q; store p` as a memory-destination operation
-when `q` is provably disjoint from the loaded bytes. Current
-`x86/isel/__init__.py:_match_read_modify_write` requires the final store's
-previous ordered effect to be the load, so the intervening store blocks
-the match even when its byte range is unrelated.
-
-Use the shared bounded `isel/memory_disambiguate.py:load_unchanged_at`
-query; do not add another alias/state walk in x86. The query can prove
-that the old read's contents survive, but that alone does not permit a
-fold. The intervening store currently consumes the load's state output;
-naively redirecting that output to the final RMW closes a dependency cycle.
-A contraction plan must bypass only the absorbed read in retained
-intervening dependencies, keep the intervening write before the RMW,
-and preserve all other observers and data dependencies. Existing
-`isel/mir_state.py:contract_load_state` conservatively rejects that cycle.
-Stateful call/divide load folds may share the same contraction work.
-
-Reduce with handwritten `.ll`/`.mi` and an exact runtime checker. Cover
-adjacent and multi-store disjoint cases, overlapping/unknown pointers,
-read observers, aliased loaded values, dependent addresses/data, joins,
-volatile/atomic accesses and work-budget exhaustion. Preserve flags and
-all existing use restrictions. Keep this separate from TSVC's window
-recognizer; the disambiguation query is shared, the RMW extension is not
-enabled yet.
-
 ## Leads 2026-11-03 TSVC
 
 Current-main AVX2 scan on `7b502d4b`, all upstream double/float CMake
@@ -1957,8 +1931,8 @@ could reuse the new relative-pointer proof, but needs its own
 profitability and assembly guard; this round only queries those relations.
 No allocator policy change is included. Both implemented memory rules use
 the shared bounded history query in `isel/memory_disambiguate.py`
-(`393a4149`); unrelated-store RMW contraction remains the separate task
-above.
+(`393a4149`); read-modify-write across unrelated stores now uses it as
+well (doc/memory_disambiguation.md).
 
 Largest relative leaders outside that absolute shortlist: `s232` in both
 LoopRestructuring variants (repeated-multiplicand FMA ties and an induction

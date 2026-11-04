@@ -77,6 +77,7 @@ from isel.mir_state import (
     load_fold_crosses_barrier,
     load_fold_would_cycle,
     previous_effects,
+    sink_load_state,
 )
 from llvm_ir.constants import BlockAddress as LLVMBlockAddress
 from llvm_ir.constants import Constant as LLVMConstant
@@ -138,7 +139,7 @@ from mir.mioperation import (
 )
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import StateType as StateType
-from mir.mistate import optional_input_state, type_state
+from mir.mistate import input_state, optional_input_state, type_state
 from mir.register import Register, RegisterClass
 from mir.registers import assigned_register
 from mir.state_join import STATE_JOIN
@@ -898,6 +899,7 @@ def _match_load_address_operand(
         or (
             user is not hoist_consumer
             and load_fold_crosses_barrier(ctx.previous_effect, load, user)
+            and not _sink_load_to_user(ctx, load, user)
         )
         or load_fold_would_cycle(load, consumer, data_inputs=hoist_inputs)
     ):
@@ -907,6 +909,19 @@ def _match_load_address_operand(
         load_ptr, ctx.data_layout, protected=ctx.protected_addresses
     )
     return load, address
+
+
+def _sink_load_to_user(ctx: X86ISel, load: Operation, user: Operation) -> bool:
+    """Move the load to read after the user's previous effect, where the
+    instruction taking it as a memory operand stands, if the effects in
+    between do not write its bytes (sink_load_state())."""
+    previous = ctx.previous_effect.get(user)
+    if previous is None or previous.block is not load.block:
+        return False
+    states = [value for value in previous.results if value.type is type_state]
+    if len(states) != 1:
+        return False
+    return sink_load_state(load, states[0], ctx.data_layout, ctx.state_map)
 
 
 def _match_binary_load(
@@ -7395,15 +7410,12 @@ def _match_read_modify_write(
         if ccode is None or (not logic and ccode not in ZERO_SIGN_CONDITIONS):
             return None
     load = ctx.previous_effect.get(llvm_store)
-    if (
-        load is None
-        or load.name is not generic_ops.I_Load
-        or not _same_address(ctx, load.operands[0].value, llvm_ptr)
-        or load.props(MemoryAccessProperties).ordering is not None
-        or load.props(MemoryAccessProperties).volatile
-        or (g.result_value(load) in ctx.value_map)
-        or (load in ctx.state_map and llvm_store not in ctx.state_map)
-    ):
+    # A load further back may read at the store's input instead, when the
+    # effects in between do not write its bytes: it is moved there below.
+    sink = load is None or not _rmw_load(ctx, load, llvm_ptr)
+    if sink:
+        load = _rmw_sunk_load(ctx, operation, llvm_store, llvm_ptr)
+    if load is None or (load in ctx.state_map and llvm_store not in ctx.state_map):
         return None
     lhs, rhs = g.data_inputs(operation)
     load_result = g.result_value(load)
@@ -7425,10 +7437,44 @@ def _match_read_modify_write(
             or _carry_sum(user) is not value
         ):
             return None
+    if sink and not sink_load_state(
+        load, input_state(llvm_store), ctx.data_layout, ctx.state_map
+    ):
+        return None
     incoming = contract_load_state(load, llvm_store)
     if incoming is None:
         return None
     return _ReadModifyWrite(llvm_store, load, value, name, rhs, incoming)
+
+
+def _rmw_load(ctx: X86ISel, load: Operation, llvm_ptr: Value) -> bool:
+    """Whether `load` is an ordinary read of the store's address that the
+    instruction on memory can take over."""
+    return (
+        load.name is generic_ops.I_Load
+        and _same_address(ctx, load.operands[0].value, llvm_ptr)
+        and load.props(MemoryAccessProperties).ordering is None
+        and not load.props(MemoryAccessProperties).volatile
+        and g.result_value(load) not in ctx.value_map
+    )
+
+
+def _rmw_sunk_load(
+    ctx: X86ISel, operation: Operation, llvm_store: Operation, llvm_ptr: Value
+) -> Operation | None:
+    """A load of the store's address among the operation's inputs that is
+    not the store's previous effect, in the store's block and not yet
+    selected: a candidate to read at the store's input instead."""
+    for value in g.data_inputs(operation):
+        load = g.defining_op(value)
+        if (
+            load is not None
+            and load.block is llvm_store.block
+            and load not in ctx.state_map
+            and _rmw_load(ctx, load, llvm_ptr)
+        ):
+            return load
+    return None
 
 
 def _isel_read_modify_write(ctx: X86ISel, match: _ReadModifyWrite) -> Value:

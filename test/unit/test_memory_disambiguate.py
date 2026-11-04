@@ -10,7 +10,7 @@ from ir.ir import Operation
 from isel import generic_ops as ops
 from isel.generic_rewrite import rewrite_generic_mir
 from isel.memory_disambiguate import load_unchanged_at, stored_load_value
-from isel.mir_state import contract_load_state
+from isel.mir_state import contract_load_state, sink_load_state
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationProperties
@@ -138,3 +138,52 @@ def test_stored_value_join_edges_are_also_bounded() -> None:
     block.operations.insert(len(block.operations) - 1, join)
     state_operand(load).set(after)
     assert stored_load_value(load, function.data_layout) is None
+
+
+@pytest.mark.parametrize(
+    "name,expected",
+    [
+        ("rmw_disjoint", True),
+        ("rmw_several", True),
+        ("obj_globals", True),
+        ("rmw_alias", False),
+        ("rmw_partial", False),
+        ("rmw_unknown", False),
+        ("rmw_call", False),
+        ("obj_arguments", False),
+    ],
+)
+def test_sinking_makes_contraction_possible(name: str, expected: bool) -> None:
+    function = _function(name)
+    block = function.entry()
+    load = next(op for op in block if op.name is ops.I_Load)
+    store = [op for op in block if op.name is ops.I_Store][-1]
+    before = input_state(load)
+    moved = sink_load_state(load, input_state(store), function.data_layout, ())
+    assert moved is expected
+    if not moved:
+        assert input_state(load) is before
+        return
+    # The load reads at the last store's input; the stores in between take
+    # its old input, and the last store waits for the read.
+    assert input_state(load) is not before
+    assert all(
+        input_state(op) is not state_result(load)
+        for op in block
+        if op.name is ops.I_Store and op is not store
+    )
+    assert contract_load_state(load, store) is not None
+
+
+def test_sinking_keeps_selected_writers_of_the_bytes() -> None:
+    function = _function("rmw_disjoint")
+    block = function.entry()
+    load = next(op for op in block if op.name is ops.I_Load)
+    first, last = [op for op in block if op.name is ops.I_Store]
+    layout = function.data_layout
+    # The last store writes the load's bytes; once selected, its state
+    # cannot be rewired to wait for the moved read.
+    assert not sink_load_state(load, input_state(last), layout, {last})
+    # The store in between is a user of the load's output: selected, it
+    # already reads that state.
+    assert not sink_load_state(load, input_state(last), layout, {first})

@@ -87,6 +87,28 @@ contracts or moves effects must keep every original observer of a state
 and check that no data/state cycle forms. The contraction and cycle checks
 of load folding are in `isel/mir_state.py`.
 
+## Moving a load later
+
+`sink_load_state(load, target, layout, selected)` in `isel/mir_state.py`
+makes an ordinary load read at a later state of its block. It needs four
+things:
+- **Same bytes:** `load_unchanged_at()` shows the bytes are the same at
+  `target`.
+- **Order kept:** every effect ordered after the load comes before
+  `target`, so the load stays after them all.
+- **No cycle:** `target` does not depend on the load's value.
+- **Rewirable:** nothing that would need rewiring is selected already. A
+  selected store that the alias query keeps off the load's bytes may keep
+  its state, since it needs no order with the read.
+
+The effects that used the load's output state take its input state, so
+they no longer wait for the read. The effects that used `target` take it
+joined with the load's output, so a later write of the loaded bytes still
+waits for the read. Loads reading at `target` stay parallel to it.
+
+A move only reorders reads that see the same bytes either way, so it is
+correct even when the fold that asked for it does not happen afterwards.
+
 ## Clients
 
 - `R_STORED_LOAD` (`isel/generic_rewrite.py`) forwards stored values to
@@ -95,27 +117,19 @@ of load folding are in `isel/mir_state.py`.
 - `R_LOAD_WINDOW` (`isel/load_window.py`) rereads a vector window from a
   scalar's address when the scalar is unchanged ([isel.md](isel.md),
   "Consecutive windows from loaded lanes").
+- **x86 read-modify-write** (`_match_read_modify_write()`): a load that is
+  not the store's previous effect moves to the store's input first, so
+  `load p; op; store q; store p` becomes `store q; op mem`
+  ([x86_isel.md](x86_isel.md)).
+- **x86 memory operands** (`_match_load_address_operand()`): where effects
+  lie between a load and its consumer, the load moves after the consumer's
+  previous effect.
 
 ## Plan
 
 These steps are ordered so that each is useful and measurable on its own.
 
-1. **The x86 folds use the query.**
-   - Today, a load folds into a memory operand only when nothing but
-     sibling loads lies between it and its consumer
-     (`load_fold_crosses_barrier`).
-   - A read-modify-write needs the load to be the store's immediate
-     predecessor effect. Otherwise contracting the load's state closes a
-     cycle through the store in between.
-   - A primitive in `isel/mir_state.py` will move a load later in the state
-     chain, past effects the walk proves harmless. It re-threads the load's
-     input state, gives the load's old observers its old input, and checks
-     for cycles.
-   - Read-modify-write folding and memory-operand folding then try that
-     move before giving up.
-   - `_same_address` stays the read-modify-write's test of equal addresses,
-     since that is equality, not disjointness.
-2. **Calls in the walk.**
+1. **Calls in the walk.**
    - **LLVM's annotations.** The function attribute `memory(...)` gives a
      mod/ref kind per location: `argmem`, `inaccessiblemem`, `errnomem`,
      `target_mem0`/`target_mem1` and `other`. The older `readnone`,
@@ -138,7 +152,7 @@ These steps are ordered so that each is useful and measurable on its own.
      - writes `other` while the access is to an alloca whose address never
        escapes.
    - The walk can then cross such calls, and so can every client.
-3. **LLVM's alias metadata.**
+2. **LLVM's alias metadata.**
    - **TBAA.** `!tbaa` is a struct-path access tag: base type, access type
      and offset in a type DAG. Clang emits it everywhere. Two tags are
      disjoint when neither tag's access type is reachable from the other
@@ -177,6 +191,8 @@ These steps are ordered so that each is useful and measurable on its own.
    - **Selection consumes the facts.** They are not carried into x86
      instruction properties; state edges keep what scheduling needs
      afterwards.
+3. **Moving other folds.** The stateful folds of calls and divisions
+   could move their loads the same way.
 4. **Disjoint stores in parallel.** Following state_dag.md's later
    extension and libfirm's `parallelize_mem`:
    - Stores, and loads after stores, that the query separates go on

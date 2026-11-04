@@ -80,9 +80,8 @@ func @gather_sparse_difference {
 // 	vmovd	%eax, %xmm0
 // 	movzwl	8(%rdi), %eax
 // 	vpinsrw	$1, %eax, %xmm0, %xmm0
-// 	movzwl	16(%rdi), %eax
 // 	vpinsrw	$2, 24(%rdi), %xmm0, %xmm0
-// 	vpinsrw	$3, %eax, %xmm0, %xmm0
+// 	vpinsrw	$3, 16(%rdi), %xmm0, %xmm0
 // 	vpmovzxwd	%xmm0, %xmm0
 // 	movzwl	(%rsi), %eax
 // 	vmovd	%eax, %xmm1
