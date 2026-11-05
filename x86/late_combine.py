@@ -17,7 +17,8 @@ An addition of a negation that nothing else reads becomes a subtraction.
 Branch terminators and their ordered successor probabilities stay intact.
 A shared base/index LEA folds into nearby local memory users when its source
 registers keep their bits through the last address read.
-Repeated vector zeroes reuse a prior zero in the same assigned register
+Repeated constants, vector zeroes and general register immediates, reuse a
+prior materialization of the same bits in the same assigned register
 within a bounded window, following only unique predecessors and stopping
 at register writes, clobbers, block arguments, joins or cycles.
 Widened SETCC results use a free pre-zeroed register where x86/setcc.py can
@@ -77,6 +78,7 @@ from .gen.instructions import (
     I_MOV32ri,
     I_MOV32rr,
     I_MOV64ri,
+    I_MOV64ri32,
     I_MOV64rr,
     I_MUL64r,
     I_NEG32r,
@@ -91,6 +93,8 @@ from .gen.instructions import (
     I_SUB64rr,
     LEA64rProperties,
     MOV32riProperties,
+    MOV64ri32Properties,
+    MOV64riProperties,
 )
 from .gen.registers import (
     CLS_GR64,
@@ -563,16 +567,56 @@ def _place_multiply_constant(operation: Operation) -> None:
 # Vector zeroing pseudos; AVX-512's are what allocation rematerializes in
 # xmm16 to xmm31 (x86/evex.py).
 _VECTOR_ZEROS = (I_V_SET0, I_AVX_SET0, I_AVX512_128_SET0, I_AVX512_256_SET0)
+_MASK32 = (1 << 32) - 1
+_MASK64 = (1 << 64) - 1
 
 
-def _previous_vector_zero(operation: Operation, entry: Block) -> Value | None:
-    """A dominating zero whose assigned register is still zero here.
+def _constant_contents(operation: Operation) -> tuple[object, int] | None:
+    """What a constant materialization leaves in its register: a kind and
+    the bits, equal for instructions that leave the same contents in
+    registers of the same view, None for anything else. MOV32r0, which
+    late combining makes of `movl $0`, holds what that held."""
+    name = operation.name
+    if name in _VECTOR_ZEROS:
+        return name, 0
+    if name is I_MOV32r0:
+        return I_MOV32ri, 0
+    if name is I_MOV32ri:
+        source = operation.props(MOV32riProperties).src
+        return (I_MOV32ri, source & _MASK32) if isinstance(source, int) else None
+    if name is I_MOV64ri32:
+        source = operation.props(MOV64ri32Properties).src
+        return (name, source & _MASK64) if isinstance(source, int) else None
+    if name is I_MOV64ri:
+        source = operation.props(MOV64riProperties).src
+        return (name, source & _MASK64) if isinstance(source, int) else None
+    return None
+
+
+def _same_view(a: Value, b: Value) -> bool:
+    a_type, b_type = a.type, b.type
+    return (
+        isinstance(a_type, RegisterClassResult)
+        and isinstance(b_type, RegisterClassResult)
+        and a_type.register_class is b_type.register_class
+        and a_type.subregister_index is b_type.subregister_index
+    )
+
+
+def _previous_constant(operation: Operation, entry: Block) -> Value | None:
+    """A dominating materialization of the same constant whose assigned
+    register still holds it here.
 
     Block arguments are writes on edges, including copies implicit in the
     edge transfer. Stop there rather than inferring their incoming values.
     A unique-predecessor walk cannot cross a join or a loop's entry.
     """
-    register = assigned_register(operation.results[0])
+    contents = _constant_contents(operation)
+    if contents is None or any(result.uses for result in operation.results[1:]):
+        # A flags result someone reads must stay.
+        return None
+    result = operation.results[0]
+    register = assigned_register(result)
     assert register is not None
     block = operation.block
     end = block.operations.index(operation)
@@ -582,13 +626,18 @@ def _previous_vector_zero(operation: Operation, entry: Block) -> Value | None:
         seen.add(block)
         for previous in reversed(block.operations[max(0, end - budget) : end]):
             if (
-                previous.name is operation.name
+                previous.results
                 and assigned_register(previous.results[0]) is register
+                and _constant_contents(previous) == contents
+                and (
+                    operation.name in _VECTOR_ZEROS
+                    or _same_view(previous.results[0], result)
+                )
             ):
                 return previous.results[0]
             written = clobbered_register_units(previous)
-            for result in previous.results:
-                assigned = assigned_register(result)
+            for value in previous.results:
+                assigned = assigned_register(value)
                 if assigned is not None:
                     written |= assigned.register_units
             if written & register.register_units:
@@ -824,8 +873,8 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
             if operation.block is not block:
                 continue  # A negation _fold_negation() removed.
             operation = _copy_lea(operation)
-            if operation.name in _VECTOR_ZEROS:
-                previous = _previous_vector_zero(operation, function.entry())
+            if _constant_contents(operation) is not None:
+                previous = _previous_constant(operation, function.entry())
                 if previous is not None:
                     replace_uses_with(operation.results[0], previous)
                     invalidate_operation(operation)

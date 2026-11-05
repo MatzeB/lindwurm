@@ -2648,13 +2648,20 @@ including overlapping subregisters. The search stays within the block and checks
 at most 32 preceding instructions. Incoming live flags and register conflicts
 leave the `movl` in place. This does not move the compare or any side effect.
 
-Repeated vector zeroes (`V_SET0` and `AVX_SET0`) reuse an earlier zero in
-the same assigned register when a backward search proves it unchanged.
-The search examines at most 64 operations, follows only unique predecessors,
-and stops at overlapping register writes, call clobbers, block arguments,
-joins and cycles. The old zero's SSA result replaces the redundant result;
-no instruction moves and no flags change. XMM and YMM zeroes remain distinct
-so the rewrite does not infer wider register contents from a narrower value.
+Repeated constants reuse an earlier materialization of the same constant
+in the same assigned register when a backward search proves it unchanged:
+vector zeroes (`V_SET0`, `AVX_SET0` and their EVEX forms), and general
+register immediates (`MOV32ri`, `MOV32r0`, `MOV64ri32`, `MOV64ri`) of the
+same register view that leave the same bits, a `movl $0` and a `MOV32r0`
+alike. The search examines at most 64 operations, follows only unique
+predecessors, and stops at overlapping register writes, call clobbers,
+block arguments, joins and cycles. The old constant's SSA result replaces
+the redundant result; no instruction moves and no flags change, and a
+`MOV32r0` whose flags someone reads stays. XMM and YMM zeroes remain
+distinct so the rewrite does not infer wider register contents from a
+narrower value. Edge moves hoisted in front of successive branches leave
+such repeats: a loop flag that is true on three edges into a join was
+materialized before each of the three tests (Stanford Queens' `Try`).
 
 After SETCC fixup, late combining removes repeated register CMP/TEST operations
 whose exact flags survive a bounded unique-predecessor walk. It requires equal
