@@ -505,6 +505,7 @@ _YMM_CONVERSIONS = frozenset(
         ops.I_SIToFP,
         ops.I_UIToFP,
         ops.I_FPToSI,
+        ops.I_FPToUI,
         ops.I_FPExt,
         ops.I_FPTrunc,
         ops.I_ZExt,
@@ -514,11 +515,13 @@ _YMM_CONVERSIONS = frozenset(
 )
 
 
-def _ymm_conversion(operation: Operation) -> bool:
+def _ymm_conversion(operation: Operation, features: X86Feature) -> bool:
     """Conversions with a 256-bit form: between i32 and float lanes of one
-    width (`vcvtdq2ps`, `vcvttps2dq`, unsigned in two halves of 16 bits);
+    width (`vcvtdq2ps`, `vcvttps2dq`, unsigned in two halves of 16 bits
+    or native with AVX-512F/VL);
     from a vector of at most 128 bits to one of 256 (`vpmovzx`/`vpmovsx`,
-    `vcvtps2pd`, `vcvtdq2pd` of signed or non-negative lanes); and from 256
+    `vcvtps2pd`, `vcvtdq2pd` of signed or non-negative lanes, or
+    `vcvtudq2pd` with AVX-512F/VL); and from 256
     bits to fewer (`vcvtpd2ps`, `vcvttpd2dq`, truncations in each half joined
     by a pack). Wider vectors convert in pieces of that size, taking halves
     of the narrower side apart or putting them together."""
@@ -534,13 +537,20 @@ def _ymm_conversion(operation: Operation) -> bool:
     ):
         return False
     name = operation.name
+    unsigned_native = (
+        X86Feature.FeatureAVX512 in features and X86Feature.FeatureVLX in features
+    )
+    if name is ops.I_FPToUI and not unsigned_native:
+        return False
     narrow, wide = sorted((source, result), key=element_bits)
     if element_bits(narrow) == element_bits(wide):
         integer, floating = (
-            (source, result) if name is not ops.I_FPToSI else (result, source)
+            (result, source)
+            if name in (ops.I_FPToSI, ops.I_FPToUI)
+            else (source, result)
         )
         return (
-            name in (ops.I_SIToFP, ops.I_UIToFP, ops.I_FPToSI)
+            name in (ops.I_SIToFP, ops.I_UIToFP, ops.I_FPToSI, ops.I_FPToUI)
             and integer.element_type == IntegerType(32)
             and floating.element_type is typ_float
         )
@@ -555,8 +565,8 @@ def _ymm_conversion(operation: Operation) -> bool:
         signed = name is ops.I_SIToFP or bool(
             operation.props(ops.CastProperties).flags & FLAG_NNEG
         )
-        return signed and s == IntegerType(32) and r is typ_double
-    if name is ops.I_FPToSI:
+        return (signed or unsigned_native) and s == IntegerType(32) and r is typ_double
+    if name in (ops.I_FPToSI, ops.I_FPToUI):
         return s is typ_double and r == IntegerType(32)
     return False
 
@@ -579,7 +589,7 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
     ):
         return True
     if name in _YMM_CONVERSIONS:
-        return _ymm_conversion(operation)
+        return _ymm_conversion(operation, features)
     if name in (ops.I_BitCast, ops.I_PtrToInt, ops.I_IntToPtr):
         # Pointers are qword lanes: the casts between them and integers of
         # that width are bitcasts.

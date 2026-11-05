@@ -117,6 +117,10 @@ def is_ymm_operation(operation: Operation) -> bool:
 
 # 256-bit forms whose names do not follow from the 128-bit ones.
 _YMM_FORMS = {
+    ins.I_VCVTUDQ2PSZ128rr: ins.I_VCVTUDQ2PSZ256rr,
+    ins.I_VCVTUDQ2PDZ128rr: ins.I_VCVTUDQ2PDZ256rr,
+    ins.I_VCVTTPS2UDQZ128rr: ins.I_VCVTTPS2UDQZ256rr,
+    ins.I_VCVTTPD2UDQZ128rr: ins.I_VCVTTPD2UDQZ256rr,
     ins.I_PBLENDVBrr0: ins.I_VPBLENDVBYrrr,
     ins.I_VPBLENDVBrrr: ins.I_VPBLENDVBYrrr,
     ins.I_V_SET0: ins.I_AVX_SET0,
@@ -3329,6 +3333,12 @@ def _fp_conversion(ctx: X86ISel, instruction: Operation) -> Value:
             or instruction.props(generic_ops.CastProperties).flags & FLAG_NNEG
         ):
             return isel._register_move(ctx, block, convert, source)
+        if (
+            X86Feature.FeatureAVX512 in ctx.policy.features
+            and X86Feature.FeatureVLX in ctx.policy.features
+        ):
+            op = ins.I_VCVTUDQ2PSZ128rr if dst is typ_float else ins.I_VCVTUDQ2PDZ128rr
+            return isel._register_move(ctx, block, _form(ctx, op), source)
         if dst is typ_double:
             # Signed conversion is exact. Add 2^32 for lanes whose sign bit is set.
             high = _unary(ctx, block, ins.I_PSRLDri, source, 31)
@@ -3370,6 +3380,14 @@ def _fp_conversion(ctx: X86ISel, instruction: Operation) -> Value:
             )
         if instruction.name is generic_ops.I_FPToSI:
             op = ins.I_CVTTPS2DQrr if src is typ_float else ins.I_CVTTPD2DQrr
+            return isel._register_move(ctx, block, _form(ctx, op), source)
+        if (
+            X86Feature.FeatureAVX512 in ctx.policy.features
+            and X86Feature.FeatureVLX in ctx.policy.features
+        ):
+            op = (
+                ins.I_VCVTTPS2UDQZ128rr if src is typ_float else ins.I_VCVTTPD2UDQZ128rr
+            )
             return isel._register_move(ctx, block, _form(ctx, op), source)
         # A valid u32 result fits signed i64. SSE2 only has scalar conversion
         # to i64, so extract lanes and repack their low dwords. Mask even poison

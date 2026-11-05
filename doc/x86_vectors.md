@@ -1366,3 +1366,12 @@ whole lanes. Not yet: `ptest` with a memory operand, and the carry flag,
 which would test an `or` of inverted compares (`icmp ne` lowers to
 `pcmpeq` and an inversion) as the `and` of the compares against all ones
 without the inversions.
+
+Packed unsigned dword conversions use native `vcvtudq2ps/pd` and
+`vcvttps/pd2udq` in 128- or 256-bit pieces when AVX-512F and VL are both
+available. Signed or `nneg` inputs retain signed conversions. Without both
+features, unsigned integer-to-float keeps its exact high/low decomposition,
+and float-to-unsigned keeps the scalar-i64 conversion and lane repacking.
+Out-of-range float-to-integer lanes remain poison and cannot contaminate
+neighboring valid lanes. Conversions involving doubles split according to
+the wider side's width, so their integer side can occupy only half an XMM.

@@ -1,0 +1,1330 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-p:64:64-i64:64-n8:16:32:64-S128"
+data {
+declare void @tofp_float2_0(ptr, ptr) #0
+declare void @tou32_float2_0(ptr, ptr) #0
+declare void @tofp_float4_0(ptr, ptr) #0
+declare void @tou32_float4_0(ptr, ptr) #0
+declare void @tofp_float8_0(ptr, ptr) #0
+declare void @tou32_float8_0(ptr, ptr) #0
+declare void @tofp_double2_0(ptr, ptr) #0
+declare void @tou32_double2_0(ptr, ptr) #0
+declare void @tofp_double4_0(ptr, ptr) #0
+declare void @tou32_double4_0(ptr, ptr) #0
+declare void @tofp_double8_0(ptr, ptr) #0
+declare void @tou32_double8_0(ptr, ptr) #0
+declare void @tofp_float2_1(ptr, ptr) #1
+declare void @tou32_float2_1(ptr, ptr) #1
+declare void @tofp_float4_1(ptr, ptr) #1
+declare void @tou32_float4_1(ptr, ptr) #1
+declare void @tofp_float8_1(ptr, ptr) #1
+declare void @tou32_float8_1(ptr, ptr) #1
+declare void @tofp_double2_1(ptr, ptr) #1
+declare void @tou32_double2_1(ptr, ptr) #1
+declare void @tofp_double4_1(ptr, ptr) #1
+declare void @tou32_double4_1(ptr, ptr) #1
+declare void @tofp_double8_1(ptr, ptr) #1
+declare void @tou32_double8_1(ptr, ptr) #1
+declare void @tofp_float2_2(ptr, ptr) #2
+declare void @tou32_float2_2(ptr, ptr) #2
+declare void @tofp_float4_2(ptr, ptr) #2
+declare void @tou32_float4_2(ptr, ptr) #2
+declare void @tofp_float8_2(ptr, ptr) #2
+declare void @tou32_float8_2(ptr, ptr) #2
+declare void @tofp_double2_2(ptr, ptr) #2
+declare void @tou32_double2_2(ptr, ptr) #2
+declare void @tofp_double4_2(ptr, ptr) #2
+declare void @tou32_double4_2(ptr, ptr) #2
+declare void @tofp_double8_2(ptr, ptr) #2
+declare void @tou32_double8_2(ptr, ptr) #2
+declare void @nonnegative_float4(ptr, ptr) #0
+attributes #0 = { "target-cpu"="x86-64" "target-features"="+avx,+avx2,+avx512f,+avx512vl" }
+attributes #1 = { "target-cpu"="x86-64" "target-features"="+avx,+avx2,-avx512f,-avx512vl" }
+attributes #2 = { "target-cpu"="x86-64" "target-features"="+avx,+avx2,+avx512f,-avx512vl" }
+}
+g = import generic
+func @tofp_float2_0 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+avx512f,+avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<2 x i32>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<2 x float>> = g.uitofp %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tofp_float2_0:
+// 	.cfi_startproc
+// 	vmovsd	(%rdi), %xmm0
+// 	vcvtudq2ps	%xmm0, %xmm0
+// 	vmovsd	%xmm0, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @tou32_float2_0 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+avx512f,+avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<2 x float>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<2 x i32>> = g.fptoui %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tou32_float2_0:
+// 	.cfi_startproc
+// 	vmovsd	(%rdi), %xmm0
+// 	vcvttps2udq	%xmm0, %xmm0
+// 	vmovsd	%xmm0, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @tofp_float4_0 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+avx512f,+avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<4 x float>> = g.uitofp %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tofp_float4_0:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %xmm0
+// 	vcvtudq2ps	%xmm0, %xmm0
+// 	vmovups	%xmm0, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @tou32_float4_0 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+avx512f,+avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<4 x float>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<4 x i32>> = g.fptoui %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tou32_float4_0:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %xmm0
+// 	vcvttps2udq	%xmm0, %xmm0
+// 	vmovups	%xmm0, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @tofp_float8_0 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+avx512f,+avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<8 x i32>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<8 x float>> = g.uitofp %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tofp_float8_0:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %ymm0
+// 	vcvtudq2ps	%ymm0, %ymm0
+// 	vmovups	%ymm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @tou32_float8_0 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+avx512f,+avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<8 x float>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<8 x i32>> = g.fptoui %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tou32_float8_0:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %ymm0
+// 	vcvttps2udq	%ymm0, %ymm0
+// 	vmovups	%ymm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @tofp_double2_0 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+avx512f,+avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<2 x i32>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<2 x double>> = g.uitofp %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tofp_double2_0:
+// 	.cfi_startproc
+// 	vmovsd	(%rdi), %xmm0
+// 	vcvtudq2pd	%xmm0, %xmm0
+// 	vmovups	%xmm0, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @tou32_double2_0 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+avx512f,+avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<2 x double>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<2 x i32>> = g.fptoui %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tou32_double2_0:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %xmm0
+// 	vcvttpd2udq	%xmm0, %xmm0
+// 	vmovsd	%xmm0, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @tofp_double4_0 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+avx512f,+avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<4 x double>> = g.uitofp %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tofp_double4_0:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %xmm0
+// 	vcvtudq2pd	%xmm0, %ymm0
+// 	vmovups	%ymm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @tou32_double4_0 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+avx512f,+avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<4 x double>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<4 x i32>> = g.fptoui %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tou32_double4_0:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %ymm0
+// 	vcvttpd2udq	%ymm0, %xmm0
+// 	vmovups	%xmm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @tofp_double8_0 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+avx512f,+avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<8 x i32>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<8 x double>> = g.uitofp %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tofp_double8_0:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %ymm0
+// 	vextracti128	$0, %ymm0, %xmm1
+// 	vcvtudq2pd	%xmm1, %ymm1
+// 	vmovups	%ymm1, (%rsi)
+// 	vextracti128	$1, %ymm0, %xmm0
+// 	vcvtudq2pd	%xmm0, %ymm0
+// 	vmovups	%ymm0, 32(%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @tou32_double8_0 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+avx512f,+avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<8 x double>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<8 x i32>> = g.fptoui %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tou32_double8_0:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %ymm0
+// 	vcvttpd2udq	%ymm0, %xmm0
+// 	vmovups	32(%rdi), %ymm1
+// 	vcvttpd2udq	%ymm1, %xmm1
+// 	vinserti128	$1, %xmm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @tofp_float2_1 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,-avx512f,-avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<2 x i32>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<2 x float>> = g.uitofp %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tofp_float2_1:
+// 	.cfi_startproc
+// 	vmovsd	(%rdi), %xmm0
+// 	vandps	.Lconst.tofp_float2_1.v128.0000ffff0000ffff0000ffff0000ffff(%rip), %xmm0, %xmm1
+// 	vcvtdq2ps	%xmm1, %xmm1
+// 	vpsrld	$16, %xmm0, %xmm0
+// 	vcvtdq2ps	%xmm0, %xmm0
+// 	vmulps	.Lconst.tofp_float2_1.v128.00000000000000004780000047800000(%rip), %xmm0, %xmm0
+// 	vaddps	%xmm0, %xmm1, %xmm1
+// 	vmovsd	%xmm1, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.tofp_float2_1.v128.0000ffff0000ffff0000ffff0000ffff:
+// 	.quad	281470681808895
+// 	.quad	281470681808895
+// .section	.rodata
+// .Lconst.tofp_float2_1.v128.00000000000000004780000047800000:
+// 	.quad	5152117974911418368
+// 	.zero	8
+// ```
+func @tou32_float2_1 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,-avx512f,-avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<2 x float>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<2 x i32>> = g.fptoui %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tou32_float2_1:
+// 	.cfi_startproc
+// 	vmovsd	(%rdi), %xmm0
+// 	vcvttss2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm1
+// 	vpsrldq	$4, %xmm0, %xmm0
+// 	vcvttss2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm0
+// 	vmovups	.Lconst.tou32_float2_1.v128.000000000000000000000000ffffffff(%rip), %xmm2
+// 	vandps	%xmm2, %xmm1, %xmm1
+// 	vandps	%xmm2, %xmm0, %xmm0
+// 	vxorps	%xmm2, %xmm2, %xmm2
+// 	vorps	%xmm1, %xmm2, %xmm2
+// 	vpslldq	$4, %xmm0, %xmm0
+// 	vorps	%xmm0, %xmm2, %xmm2
+// 	vmovsd	%xmm2, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.tou32_float2_1.v128.000000000000000000000000ffffffff:
+// 	.quad	4294967295
+// 	.zero	8
+// ```
+func @tofp_float4_1 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,-avx512f,-avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<4 x float>> = g.uitofp %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tofp_float4_1:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %xmm0
+// 	vandps	.Lconst.tofp_float4_1.v128.0000ffff0000ffff0000ffff0000ffff(%rip), %xmm0, %xmm1
+// 	vcvtdq2ps	%xmm1, %xmm1
+// 	vpsrld	$16, %xmm0, %xmm0
+// 	vcvtdq2ps	%xmm0, %xmm0
+// 	vmulps	.Lconst.tofp_float4_1.v128.47800000478000004780000047800000(%rip), %xmm0, %xmm0
+// 	vaddps	%xmm0, %xmm1, %xmm1
+// 	vmovups	%xmm1, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.tofp_float4_1.v128.0000ffff0000ffff0000ffff0000ffff:
+// 	.quad	281470681808895
+// 	.quad	281470681808895
+// .section	.rodata
+// .Lconst.tofp_float4_1.v128.47800000478000004780000047800000:
+// 	.quad	5152117974911418368
+// 	.quad	5152117974911418368
+// ```
+func @tou32_float4_1 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,-avx512f,-avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<4 x float>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<4 x i32>> = g.fptoui %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tou32_float4_1:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %xmm0
+// 	vcvttss2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm1
+// 	vmovups	.Lconst.tou32_float4_1.v128.000000000000000000000000ffffffff(%rip), %xmm2
+// 	vandps	%xmm2, %xmm1, %xmm1
+// 	vxorps	%xmm3, %xmm3, %xmm3
+// 	vorps	%xmm1, %xmm3, %xmm3
+// 	vpsrldq	$4, %xmm0, %xmm1
+// 	vcvttss2si	%xmm1, %rax
+// 	vmovq	%rax, %xmm1
+// 	vandps	%xmm2, %xmm1, %xmm1
+// 	vpslldq	$4, %xmm1, %xmm1
+// 	vorps	%xmm1, %xmm3, %xmm3
+// 	vpsrldq	$8, %xmm0, %xmm1
+// 	vcvttss2si	%xmm1, %rax
+// 	vmovq	%rax, %xmm1
+// 	vandps	%xmm2, %xmm1, %xmm1
+// 	vpslldq	$8, %xmm1, %xmm1
+// 	vorps	%xmm1, %xmm3, %xmm3
+// 	vpsrldq	$12, %xmm0, %xmm0
+// 	vcvttss2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm0
+// 	vandps	%xmm2, %xmm0, %xmm0
+// 	vpslldq	$12, %xmm0, %xmm0
+// 	vorps	%xmm0, %xmm3, %xmm3
+// 	vmovups	%xmm3, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.tou32_float4_1.v128.000000000000000000000000ffffffff:
+// 	.quad	4294967295
+// 	.zero	8
+// ```
+func @tofp_float8_1 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,-avx512f,-avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<8 x i32>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<8 x float>> = g.uitofp %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tofp_float8_1:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %ymm0
+// 	vandps	.Lconst.tofp_float8_1.v256.0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff(%rip), %ymm0, %ymm1
+// 	vcvtdq2ps	%ymm1, %ymm1
+// 	vpsrld	$16, %ymm0, %ymm0
+// 	vcvtdq2ps	%ymm0, %ymm0
+// 	vmulps	.Lconst.tofp_float8_1.v256.4780000047800000478000004780000047800000478000004780000047800000(%rip), %ymm0, %ymm0
+// 	vaddps	%ymm0, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.tofp_float8_1.v256.0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff:
+// 	.quad	281470681808895
+// 	.quad	281470681808895
+// 	.quad	281470681808895
+// 	.quad	281470681808895
+// .section	.rodata
+// .Lconst.tofp_float8_1.v256.4780000047800000478000004780000047800000478000004780000047800000:
+// 	.quad	5152117974911418368
+// 	.quad	5152117974911418368
+// 	.quad	5152117974911418368
+// 	.quad	5152117974911418368
+// ```
+func @tou32_float8_1 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,-avx512f,-avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<8 x float>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<8 x i32>> = g.fptoui %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tou32_float8_1:
+// 	.cfi_startproc
+// 	vmovups	16(%rdi), %xmm0
+// 	vcvttss2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm1
+// 	vmovups	.Lconst.tou32_float8_1.v128.000000000000000000000000ffffffff(%rip), %xmm2
+// 	vandps	%xmm2, %xmm1, %xmm1
+// 	vxorps	%xmm3, %xmm3, %xmm3
+// 	vorps	%xmm1, %xmm3, %xmm1
+// 	vpsrldq	$4, %xmm0, %xmm4
+// 	vcvttss2si	%xmm4, %rax
+// 	vmovq	%rax, %xmm4
+// 	vandps	%xmm2, %xmm4, %xmm4
+// 	vpslldq	$4, %xmm4, %xmm4
+// 	vorps	%xmm4, %xmm1, %xmm1
+// 	vpsrldq	$8, %xmm0, %xmm4
+// 	vcvttss2si	%xmm4, %rax
+// 	vmovq	%rax, %xmm4
+// 	vandps	%xmm2, %xmm4, %xmm4
+// 	vpslldq	$8, %xmm4, %xmm4
+// 	vorps	%xmm4, %xmm1, %xmm1
+// 	vpsrldq	$12, %xmm0, %xmm0
+// 	vcvttss2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm0
+// 	vandps	%xmm2, %xmm0, %xmm0
+// 	vpslldq	$12, %xmm0, %xmm0
+// 	vorps	%xmm0, %xmm1, %xmm1
+// 	vmovups	(%rdi), %xmm0
+// 	vcvttss2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm4
+// 	vandps	%xmm2, %xmm4, %xmm4
+// 	vorps	%xmm4, %xmm3, %xmm3
+// 	vpsrldq	$4, %xmm0, %xmm4
+// 	vcvttss2si	%xmm4, %rax
+// 	vmovq	%rax, %xmm4
+// 	vandps	%xmm2, %xmm4, %xmm4
+// 	vpslldq	$4, %xmm4, %xmm4
+// 	vorps	%xmm4, %xmm3, %xmm3
+// 	vpsrldq	$8, %xmm0, %xmm4
+// 	vcvttss2si	%xmm4, %rax
+// 	vmovq	%rax, %xmm4
+// 	vandps	%xmm2, %xmm4, %xmm4
+// 	vpslldq	$8, %xmm4, %xmm4
+// 	vorps	%xmm4, %xmm3, %xmm3
+// 	vpsrldq	$12, %xmm0, %xmm0
+// 	vcvttss2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm0
+// 	vandps	%xmm2, %xmm0, %xmm0
+// 	vpslldq	$12, %xmm0, %xmm0
+// 	vorps	%xmm0, %xmm3, %xmm3
+// 	vmovups	%xmm3, (%rsi)
+// 	vmovups	%xmm1, 16(%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.tou32_float8_1.v128.000000000000000000000000ffffffff:
+// 	.quad	4294967295
+// 	.zero	8
+// ```
+func @tofp_double2_1 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,-avx512f,-avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<2 x i32>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<2 x double>> = g.uitofp %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tofp_double2_1:
+// 	.cfi_startproc
+// 	vmovsd	(%rdi), %xmm0
+// 	vcvtdq2pd	%xmm0, %xmm1
+// 	vpsrld	$31, %xmm0, %xmm0
+// 	vcvtdq2pd	%xmm0, %xmm0
+// 	vmulpd	.Lconst.tofp_double2_1.v128.41f000000000000041f0000000000000(%rip), %xmm0, %xmm0
+// 	vaddpd	%xmm0, %xmm1, %xmm1
+// 	vmovups	%xmm1, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.tofp_double2_1.v128.41f000000000000041f0000000000000:
+// 	.quad	4751297606875873280
+// 	.quad	4751297606875873280
+// ```
+func @tou32_double2_1 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,-avx512f,-avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<2 x double>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<2 x i32>> = g.fptoui %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tou32_double2_1:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %xmm0
+// 	vcvttsd2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm1
+// 	vpsrldq	$8, %xmm0, %xmm0
+// 	vcvttsd2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm0
+// 	vmovups	.Lconst.tou32_double2_1.v128.000000000000000000000000ffffffff(%rip), %xmm2
+// 	vandps	%xmm2, %xmm1, %xmm1
+// 	vandps	%xmm2, %xmm0, %xmm0
+// 	vxorps	%xmm2, %xmm2, %xmm2
+// 	vorps	%xmm1, %xmm2, %xmm2
+// 	vpslldq	$4, %xmm0, %xmm0
+// 	vorps	%xmm0, %xmm2, %xmm2
+// 	vmovsd	%xmm2, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.tou32_double2_1.v128.000000000000000000000000ffffffff:
+// 	.quad	4294967295
+// 	.zero	8
+// ```
+func @tofp_double4_1 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,-avx512f,-avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<4 x double>> = g.uitofp %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tofp_double4_1:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %xmm0
+// 	vpsrld	$31, %xmm0, %xmm1
+// 	vcvtdq2pd	%xmm1, %xmm1
+// 	vmovups	.Lconst.tofp_double4_1.v128.41f000000000000041f0000000000000(%rip), %xmm2
+// 	vmulpd	%xmm2, %xmm1, %xmm1
+// 	vcvtdq2pd	%xmm0, %xmm3
+// 	vaddpd	%xmm1, %xmm3, %xmm3
+// 	vmovups	%xmm3, (%rsi)
+// 	vpsrldq	$8, %xmm0, %xmm0
+// 	vpsrld	$31, %xmm0, %xmm1
+// 	vcvtdq2pd	%xmm1, %xmm1
+// 	vmulpd	%xmm2, %xmm1, %xmm1
+// 	vcvtdq2pd	%xmm0, %xmm0
+// 	vaddpd	%xmm1, %xmm0, %xmm0
+// 	vmovups	%xmm0, 16(%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.tofp_double4_1.v128.41f000000000000041f0000000000000:
+// 	.quad	4751297606875873280
+// 	.quad	4751297606875873280
+// ```
+func @tou32_double4_1 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,-avx512f,-avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<4 x double>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<4 x i32>> = g.fptoui %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tou32_double4_1:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %xmm0
+// 	vmovups	16(%rdi), %xmm1
+// 	vcvttsd2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm2
+// 	vpsrldq	$8, %xmm0, %xmm0
+// 	vcvttsd2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm0
+// 	vcvttsd2si	%xmm1, %rax
+// 	vmovq	%rax, %xmm3
+// 	vpsrldq	$8, %xmm1, %xmm1
+// 	vcvttsd2si	%xmm1, %rax
+// 	vmovq	%rax, %xmm1
+// 	vmovups	.Lconst.tou32_double4_1.v128.000000000000000000000000ffffffff(%rip), %xmm4
+// 	vandps	%xmm4, %xmm2, %xmm2
+// 	vandps	%xmm4, %xmm0, %xmm0
+// 	vandps	%xmm4, %xmm3, %xmm3
+// 	vandps	%xmm4, %xmm1, %xmm1
+// 	vxorps	%xmm4, %xmm4, %xmm4
+// 	vorps	%xmm2, %xmm4, %xmm2
+// 	vorps	%xmm3, %xmm4, %xmm4
+// 	vpslldq	$4, %xmm0, %xmm0
+// 	vorps	%xmm0, %xmm2, %xmm2
+// 	vpslldq	$4, %xmm1, %xmm1
+// 	vorps	%xmm1, %xmm4, %xmm4
+// 	vpunpcklqdq	%xmm4, %xmm2, %xmm2
+// 	vmovups	%xmm2, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.tou32_double4_1.v128.000000000000000000000000ffffffff:
+// 	.quad	4294967295
+// 	.zero	8
+// ```
+func @tofp_double8_1 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,-avx512f,-avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<8 x i32>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<8 x double>> = g.uitofp %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tofp_double8_1:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %xmm0
+// 	vpsrld	$31, %xmm0, %xmm1
+// 	vcvtdq2pd	%xmm1, %xmm1
+// 	vmovups	.Lconst.tofp_double8_1.v128.41f000000000000041f0000000000000(%rip), %xmm2
+// 	vmulpd	%xmm2, %xmm1, %xmm1
+// 	vcvtdq2pd	%xmm0, %xmm3
+// 	vaddpd	%xmm1, %xmm3, %xmm3
+// 	vmovups	16(%rdi), %xmm1
+// 	vmovups	%xmm3, (%rsi)
+// 	vpsrldq	$8, %xmm0, %xmm0
+// 	vpsrld	$31, %xmm0, %xmm3
+// 	vcvtdq2pd	%xmm3, %xmm3
+// 	vmulpd	%xmm2, %xmm3, %xmm3
+// 	vcvtdq2pd	%xmm0, %xmm0
+// 	vaddpd	%xmm3, %xmm0, %xmm0
+// 	vmovups	%xmm0, 16(%rsi)
+// 	vpsrld	$31, %xmm1, %xmm0
+// 	vcvtdq2pd	%xmm0, %xmm0
+// 	vmulpd	%xmm2, %xmm0, %xmm0
+// 	vcvtdq2pd	%xmm1, %xmm3
+// 	vaddpd	%xmm0, %xmm3, %xmm3
+// 	vmovups	%xmm3, 32(%rsi)
+// 	vpsrldq	$8, %xmm1, %xmm1
+// 	vpsrld	$31, %xmm1, %xmm0
+// 	vcvtdq2pd	%xmm0, %xmm0
+// 	vmulpd	%xmm2, %xmm0, %xmm0
+// 	vcvtdq2pd	%xmm1, %xmm1
+// 	vaddpd	%xmm0, %xmm1, %xmm1
+// 	vmovups	%xmm1, 48(%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.tofp_double8_1.v128.41f000000000000041f0000000000000:
+// 	.quad	4751297606875873280
+// 	.quad	4751297606875873280
+// ```
+func @tou32_double8_1 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,-avx512f,-avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<8 x double>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<8 x i32>> = g.fptoui %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tou32_double8_1:
+// 	.cfi_startproc
+// 	vmovups	32(%rdi), %xmm0
+// 	vcvttsd2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm1
+// 	vmovups	.Lconst.tou32_double8_1.v128.000000000000000000000000ffffffff(%rip), %xmm2
+// 	vandps	%xmm2, %xmm1, %xmm1
+// 	vxorps	%xmm3, %xmm3, %xmm3
+// 	vorps	%xmm1, %xmm3, %xmm1
+// 	vpsrldq	$8, %xmm0, %xmm0
+// 	vcvttsd2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm0
+// 	vandps	%xmm2, %xmm0, %xmm0
+// 	vpslldq	$4, %xmm0, %xmm0
+// 	vorps	%xmm0, %xmm1, %xmm1
+// 	vmovups	48(%rdi), %xmm0
+// 	vcvttsd2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm4
+// 	vandps	%xmm2, %xmm4, %xmm4
+// 	vorps	%xmm4, %xmm3, %xmm4
+// 	vpsrldq	$8, %xmm0, %xmm0
+// 	vcvttsd2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm0
+// 	vandps	%xmm2, %xmm0, %xmm0
+// 	vpslldq	$4, %xmm0, %xmm0
+// 	vorps	%xmm0, %xmm4, %xmm4
+// 	vpunpcklqdq	%xmm4, %xmm1, %xmm1
+// 	vmovups	(%rdi), %xmm0
+// 	vcvttsd2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm4
+// 	vandps	%xmm2, %xmm4, %xmm4
+// 	vorps	%xmm4, %xmm3, %xmm4
+// 	vpsrldq	$8, %xmm0, %xmm0
+// 	vcvttsd2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm0
+// 	vandps	%xmm2, %xmm0, %xmm0
+// 	vpslldq	$4, %xmm0, %xmm0
+// 	vorps	%xmm0, %xmm4, %xmm4
+// 	vmovups	16(%rdi), %xmm0
+// 	vcvttsd2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm5
+// 	vandps	%xmm2, %xmm5, %xmm5
+// 	vorps	%xmm5, %xmm3, %xmm3
+// 	vpsrldq	$8, %xmm0, %xmm0
+// 	vcvttsd2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm0
+// 	vandps	%xmm2, %xmm0, %xmm0
+// 	vpslldq	$4, %xmm0, %xmm0
+// 	vorps	%xmm0, %xmm3, %xmm3
+// 	vpunpcklqdq	%xmm3, %xmm4, %xmm4
+// 	vmovups	%xmm4, (%rsi)
+// 	vmovups	%xmm1, 16(%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.tou32_double8_1.v128.000000000000000000000000ffffffff:
+// 	.quad	4294967295
+// 	.zero	8
+// ```
+func @tofp_float2_2 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+avx512f,-avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<2 x i32>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<2 x float>> = g.uitofp %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tofp_float2_2:
+// 	.cfi_startproc
+// 	vmovsd	(%rdi), %xmm0
+// 	vandps	.Lconst.tofp_float2_2.v128.0000ffff0000ffff0000ffff0000ffff(%rip), %xmm0, %xmm1
+// 	vcvtdq2ps	%xmm1, %xmm1
+// 	vpsrld	$16, %xmm0, %xmm0
+// 	vcvtdq2ps	%xmm0, %xmm0
+// 	vmulps	.Lconst.tofp_float2_2.v128.00000000000000004780000047800000(%rip), %xmm0, %xmm0
+// 	vaddps	%xmm0, %xmm1, %xmm1
+// 	vmovsd	%xmm1, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.tofp_float2_2.v128.0000ffff0000ffff0000ffff0000ffff:
+// 	.quad	281470681808895
+// 	.quad	281470681808895
+// .section	.rodata
+// .Lconst.tofp_float2_2.v128.00000000000000004780000047800000:
+// 	.quad	5152117974911418368
+// 	.zero	8
+// ```
+func @tou32_float2_2 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+avx512f,-avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<2 x float>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<2 x i32>> = g.fptoui %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tou32_float2_2:
+// 	.cfi_startproc
+// 	vmovsd	(%rdi), %xmm0
+// 	vcvttss2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm1
+// 	vpsrldq	$4, %xmm0, %xmm0
+// 	vcvttss2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm0
+// 	vmovups	.Lconst.tou32_float2_2.v128.000000000000000000000000ffffffff(%rip), %xmm2
+// 	vandps	%xmm2, %xmm1, %xmm1
+// 	vandps	%xmm2, %xmm0, %xmm0
+// 	vxorps	%xmm2, %xmm2, %xmm2
+// 	vorps	%xmm1, %xmm2, %xmm2
+// 	vpslldq	$4, %xmm0, %xmm0
+// 	vorps	%xmm0, %xmm2, %xmm2
+// 	vmovsd	%xmm2, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.tou32_float2_2.v128.000000000000000000000000ffffffff:
+// 	.quad	4294967295
+// 	.zero	8
+// ```
+func @tofp_float4_2 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+avx512f,-avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<4 x float>> = g.uitofp %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tofp_float4_2:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %xmm0
+// 	vandps	.Lconst.tofp_float4_2.v128.0000ffff0000ffff0000ffff0000ffff(%rip), %xmm0, %xmm1
+// 	vcvtdq2ps	%xmm1, %xmm1
+// 	vpsrld	$16, %xmm0, %xmm0
+// 	vcvtdq2ps	%xmm0, %xmm0
+// 	vmulps	.Lconst.tofp_float4_2.v128.47800000478000004780000047800000(%rip), %xmm0, %xmm0
+// 	vaddps	%xmm0, %xmm1, %xmm1
+// 	vmovups	%xmm1, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.tofp_float4_2.v128.0000ffff0000ffff0000ffff0000ffff:
+// 	.quad	281470681808895
+// 	.quad	281470681808895
+// .section	.rodata
+// .Lconst.tofp_float4_2.v128.47800000478000004780000047800000:
+// 	.quad	5152117974911418368
+// 	.quad	5152117974911418368
+// ```
+func @tou32_float4_2 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+avx512f,-avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<4 x float>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<4 x i32>> = g.fptoui %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tou32_float4_2:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %xmm0
+// 	vcvttss2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm1
+// 	vmovups	.Lconst.tou32_float4_2.v128.000000000000000000000000ffffffff(%rip), %xmm2
+// 	vandps	%xmm2, %xmm1, %xmm1
+// 	vxorps	%xmm3, %xmm3, %xmm3
+// 	vorps	%xmm1, %xmm3, %xmm3
+// 	vpsrldq	$4, %xmm0, %xmm1
+// 	vcvttss2si	%xmm1, %rax
+// 	vmovq	%rax, %xmm1
+// 	vandps	%xmm2, %xmm1, %xmm1
+// 	vpslldq	$4, %xmm1, %xmm1
+// 	vorps	%xmm1, %xmm3, %xmm3
+// 	vpsrldq	$8, %xmm0, %xmm1
+// 	vcvttss2si	%xmm1, %rax
+// 	vmovq	%rax, %xmm1
+// 	vandps	%xmm2, %xmm1, %xmm1
+// 	vpslldq	$8, %xmm1, %xmm1
+// 	vorps	%xmm1, %xmm3, %xmm3
+// 	vpsrldq	$12, %xmm0, %xmm0
+// 	vcvttss2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm0
+// 	vandps	%xmm2, %xmm0, %xmm0
+// 	vpslldq	$12, %xmm0, %xmm0
+// 	vorps	%xmm0, %xmm3, %xmm3
+// 	vmovups	%xmm3, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.tou32_float4_2.v128.000000000000000000000000ffffffff:
+// 	.quad	4294967295
+// 	.zero	8
+// ```
+func @tofp_float8_2 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+avx512f,-avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<8 x i32>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<8 x float>> = g.uitofp %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tofp_float8_2:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %ymm0
+// 	vandps	.Lconst.tofp_float8_2.v256.0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff(%rip), %ymm0, %ymm1
+// 	vcvtdq2ps	%ymm1, %ymm1
+// 	vpsrld	$16, %ymm0, %ymm0
+// 	vcvtdq2ps	%ymm0, %ymm0
+// 	vmulps	.Lconst.tofp_float8_2.v256.4780000047800000478000004780000047800000478000004780000047800000(%rip), %ymm0, %ymm0
+// 	vaddps	%ymm0, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.tofp_float8_2.v256.0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff:
+// 	.quad	281470681808895
+// 	.quad	281470681808895
+// 	.quad	281470681808895
+// 	.quad	281470681808895
+// .section	.rodata
+// .Lconst.tofp_float8_2.v256.4780000047800000478000004780000047800000478000004780000047800000:
+// 	.quad	5152117974911418368
+// 	.quad	5152117974911418368
+// 	.quad	5152117974911418368
+// 	.quad	5152117974911418368
+// ```
+func @tou32_float8_2 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+avx512f,-avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<8 x float>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<8 x i32>> = g.fptoui %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tou32_float8_2:
+// 	.cfi_startproc
+// 	vmovups	16(%rdi), %xmm0
+// 	vcvttss2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm1
+// 	vmovups	.Lconst.tou32_float8_2.v128.000000000000000000000000ffffffff(%rip), %xmm2
+// 	vandps	%xmm2, %xmm1, %xmm1
+// 	vxorps	%xmm3, %xmm3, %xmm3
+// 	vorps	%xmm1, %xmm3, %xmm1
+// 	vpsrldq	$4, %xmm0, %xmm4
+// 	vcvttss2si	%xmm4, %rax
+// 	vmovq	%rax, %xmm4
+// 	vandps	%xmm2, %xmm4, %xmm4
+// 	vpslldq	$4, %xmm4, %xmm4
+// 	vorps	%xmm4, %xmm1, %xmm1
+// 	vpsrldq	$8, %xmm0, %xmm4
+// 	vcvttss2si	%xmm4, %rax
+// 	vmovq	%rax, %xmm4
+// 	vandps	%xmm2, %xmm4, %xmm4
+// 	vpslldq	$8, %xmm4, %xmm4
+// 	vorps	%xmm4, %xmm1, %xmm1
+// 	vpsrldq	$12, %xmm0, %xmm0
+// 	vcvttss2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm0
+// 	vandps	%xmm2, %xmm0, %xmm0
+// 	vpslldq	$12, %xmm0, %xmm0
+// 	vorps	%xmm0, %xmm1, %xmm1
+// 	vmovups	(%rdi), %xmm0
+// 	vcvttss2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm4
+// 	vandps	%xmm2, %xmm4, %xmm4
+// 	vorps	%xmm4, %xmm3, %xmm3
+// 	vpsrldq	$4, %xmm0, %xmm4
+// 	vcvttss2si	%xmm4, %rax
+// 	vmovq	%rax, %xmm4
+// 	vandps	%xmm2, %xmm4, %xmm4
+// 	vpslldq	$4, %xmm4, %xmm4
+// 	vorps	%xmm4, %xmm3, %xmm3
+// 	vpsrldq	$8, %xmm0, %xmm4
+// 	vcvttss2si	%xmm4, %rax
+// 	vmovq	%rax, %xmm4
+// 	vandps	%xmm2, %xmm4, %xmm4
+// 	vpslldq	$8, %xmm4, %xmm4
+// 	vorps	%xmm4, %xmm3, %xmm3
+// 	vpsrldq	$12, %xmm0, %xmm0
+// 	vcvttss2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm0
+// 	vandps	%xmm2, %xmm0, %xmm0
+// 	vpslldq	$12, %xmm0, %xmm0
+// 	vorps	%xmm0, %xmm3, %xmm3
+// 	vmovups	%xmm3, (%rsi)
+// 	vmovups	%xmm1, 16(%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.tou32_float8_2.v128.000000000000000000000000ffffffff:
+// 	.quad	4294967295
+// 	.zero	8
+// ```
+func @tofp_double2_2 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+avx512f,-avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<2 x i32>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<2 x double>> = g.uitofp %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tofp_double2_2:
+// 	.cfi_startproc
+// 	vmovsd	(%rdi), %xmm0
+// 	vcvtdq2pd	%xmm0, %xmm1
+// 	vpsrld	$31, %xmm0, %xmm0
+// 	vcvtdq2pd	%xmm0, %xmm0
+// 	vmulpd	.Lconst.tofp_double2_2.v128.41f000000000000041f0000000000000(%rip), %xmm0, %xmm0
+// 	vaddpd	%xmm0, %xmm1, %xmm1
+// 	vmovups	%xmm1, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.tofp_double2_2.v128.41f000000000000041f0000000000000:
+// 	.quad	4751297606875873280
+// 	.quad	4751297606875873280
+// ```
+func @tou32_double2_2 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+avx512f,-avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<2 x double>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<2 x i32>> = g.fptoui %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tou32_double2_2:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %xmm0
+// 	vcvttsd2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm1
+// 	vpsrldq	$8, %xmm0, %xmm0
+// 	vcvttsd2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm0
+// 	vmovups	.Lconst.tou32_double2_2.v128.000000000000000000000000ffffffff(%rip), %xmm2
+// 	vandps	%xmm2, %xmm1, %xmm1
+// 	vandps	%xmm2, %xmm0, %xmm0
+// 	vxorps	%xmm2, %xmm2, %xmm2
+// 	vorps	%xmm1, %xmm2, %xmm2
+// 	vpslldq	$4, %xmm0, %xmm0
+// 	vorps	%xmm0, %xmm2, %xmm2
+// 	vmovsd	%xmm2, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.tou32_double2_2.v128.000000000000000000000000ffffffff:
+// 	.quad	4294967295
+// 	.zero	8
+// ```
+func @tofp_double4_2 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+avx512f,-avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<4 x double>> = g.uitofp %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tofp_double4_2:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %xmm0
+// 	vpsrld	$31, %xmm0, %xmm1
+// 	vcvtdq2pd	%xmm1, %xmm1
+// 	vmovups	.Lconst.tofp_double4_2.v128.41f000000000000041f0000000000000(%rip), %xmm2
+// 	vmulpd	%xmm2, %xmm1, %xmm1
+// 	vcvtdq2pd	%xmm0, %xmm3
+// 	vaddpd	%xmm1, %xmm3, %xmm3
+// 	vmovups	%xmm3, (%rsi)
+// 	vpsrldq	$8, %xmm0, %xmm0
+// 	vpsrld	$31, %xmm0, %xmm1
+// 	vcvtdq2pd	%xmm1, %xmm1
+// 	vmulpd	%xmm2, %xmm1, %xmm1
+// 	vcvtdq2pd	%xmm0, %xmm0
+// 	vaddpd	%xmm1, %xmm0, %xmm0
+// 	vmovups	%xmm0, 16(%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.tofp_double4_2.v128.41f000000000000041f0000000000000:
+// 	.quad	4751297606875873280
+// 	.quad	4751297606875873280
+// ```
+func @tou32_double4_2 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+avx512f,-avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<4 x double>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<4 x i32>> = g.fptoui %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tou32_double4_2:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %xmm0
+// 	vmovups	16(%rdi), %xmm1
+// 	vcvttsd2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm2
+// 	vpsrldq	$8, %xmm0, %xmm0
+// 	vcvttsd2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm0
+// 	vcvttsd2si	%xmm1, %rax
+// 	vmovq	%rax, %xmm3
+// 	vpsrldq	$8, %xmm1, %xmm1
+// 	vcvttsd2si	%xmm1, %rax
+// 	vmovq	%rax, %xmm1
+// 	vmovups	.Lconst.tou32_double4_2.v128.000000000000000000000000ffffffff(%rip), %xmm4
+// 	vandps	%xmm4, %xmm2, %xmm2
+// 	vandps	%xmm4, %xmm0, %xmm0
+// 	vandps	%xmm4, %xmm3, %xmm3
+// 	vandps	%xmm4, %xmm1, %xmm1
+// 	vxorps	%xmm4, %xmm4, %xmm4
+// 	vorps	%xmm2, %xmm4, %xmm2
+// 	vorps	%xmm3, %xmm4, %xmm4
+// 	vpslldq	$4, %xmm0, %xmm0
+// 	vorps	%xmm0, %xmm2, %xmm2
+// 	vpslldq	$4, %xmm1, %xmm1
+// 	vorps	%xmm1, %xmm4, %xmm4
+// 	vpunpcklqdq	%xmm4, %xmm2, %xmm2
+// 	vmovups	%xmm2, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.tou32_double4_2.v128.000000000000000000000000ffffffff:
+// 	.quad	4294967295
+// 	.zero	8
+// ```
+func @tofp_double8_2 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+avx512f,-avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<8 x i32>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<8 x double>> = g.uitofp %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tofp_double8_2:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %xmm0
+// 	vpsrld	$31, %xmm0, %xmm1
+// 	vcvtdq2pd	%xmm1, %xmm1
+// 	vmovups	.Lconst.tofp_double8_2.v128.41f000000000000041f0000000000000(%rip), %xmm2
+// 	vmulpd	%xmm2, %xmm1, %xmm1
+// 	vcvtdq2pd	%xmm0, %xmm3
+// 	vaddpd	%xmm1, %xmm3, %xmm3
+// 	vmovups	16(%rdi), %xmm1
+// 	vmovups	%xmm3, (%rsi)
+// 	vpsrldq	$8, %xmm0, %xmm0
+// 	vpsrld	$31, %xmm0, %xmm3
+// 	vcvtdq2pd	%xmm3, %xmm3
+// 	vmulpd	%xmm2, %xmm3, %xmm3
+// 	vcvtdq2pd	%xmm0, %xmm0
+// 	vaddpd	%xmm3, %xmm0, %xmm0
+// 	vmovups	%xmm0, 16(%rsi)
+// 	vpsrld	$31, %xmm1, %xmm0
+// 	vcvtdq2pd	%xmm0, %xmm0
+// 	vmulpd	%xmm2, %xmm0, %xmm0
+// 	vcvtdq2pd	%xmm1, %xmm3
+// 	vaddpd	%xmm0, %xmm3, %xmm3
+// 	vmovups	%xmm3, 32(%rsi)
+// 	vpsrldq	$8, %xmm1, %xmm1
+// 	vpsrld	$31, %xmm1, %xmm0
+// 	vcvtdq2pd	%xmm0, %xmm0
+// 	vmulpd	%xmm2, %xmm0, %xmm0
+// 	vcvtdq2pd	%xmm1, %xmm1
+// 	vaddpd	%xmm0, %xmm1, %xmm1
+// 	vmovups	%xmm1, 48(%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.tofp_double8_2.v128.41f000000000000041f0000000000000:
+// 	.quad	4751297606875873280
+// 	.quad	4751297606875873280
+// ```
+func @tou32_double8_2 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+avx512f,-avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<8 x double>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<8 x i32>> = g.fptoui %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tou32_double8_2:
+// 	.cfi_startproc
+// 	vmovups	32(%rdi), %xmm0
+// 	vcvttsd2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm1
+// 	vmovups	.Lconst.tou32_double8_2.v128.000000000000000000000000ffffffff(%rip), %xmm2
+// 	vandps	%xmm2, %xmm1, %xmm1
+// 	vxorps	%xmm3, %xmm3, %xmm3
+// 	vorps	%xmm1, %xmm3, %xmm1
+// 	vpsrldq	$8, %xmm0, %xmm0
+// 	vcvttsd2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm0
+// 	vandps	%xmm2, %xmm0, %xmm0
+// 	vpslldq	$4, %xmm0, %xmm0
+// 	vorps	%xmm0, %xmm1, %xmm1
+// 	vmovups	48(%rdi), %xmm0
+// 	vcvttsd2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm4
+// 	vandps	%xmm2, %xmm4, %xmm4
+// 	vorps	%xmm4, %xmm3, %xmm4
+// 	vpsrldq	$8, %xmm0, %xmm0
+// 	vcvttsd2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm0
+// 	vandps	%xmm2, %xmm0, %xmm0
+// 	vpslldq	$4, %xmm0, %xmm0
+// 	vorps	%xmm0, %xmm4, %xmm4
+// 	vpunpcklqdq	%xmm4, %xmm1, %xmm1
+// 	vmovups	(%rdi), %xmm0
+// 	vcvttsd2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm4
+// 	vandps	%xmm2, %xmm4, %xmm4
+// 	vorps	%xmm4, %xmm3, %xmm4
+// 	vpsrldq	$8, %xmm0, %xmm0
+// 	vcvttsd2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm0
+// 	vandps	%xmm2, %xmm0, %xmm0
+// 	vpslldq	$4, %xmm0, %xmm0
+// 	vorps	%xmm0, %xmm4, %xmm4
+// 	vmovups	16(%rdi), %xmm0
+// 	vcvttsd2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm5
+// 	vandps	%xmm2, %xmm5, %xmm5
+// 	vorps	%xmm5, %xmm3, %xmm3
+// 	vpsrldq	$8, %xmm0, %xmm0
+// 	vcvttsd2si	%xmm0, %rax
+// 	vmovq	%rax, %xmm0
+// 	vandps	%xmm2, %xmm0, %xmm0
+// 	vpslldq	$4, %xmm0, %xmm0
+// 	vorps	%xmm0, %xmm3, %xmm3
+// 	vpunpcklqdq	%xmm3, %xmm4, %xmm4
+// 	vmovups	%xmm4, (%rsi)
+// 	vmovups	%xmm1, 16(%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.tou32_double8_2.v128.000000000000000000000000ffffffff:
+// 	.quad	4294967295
+// 	.zero	8
+// ```
+func @nonnegative_float4 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+avx512f,+avx512vl"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<4 x float>> = g.uitofp [flags=("nneg")] %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// nonnegative_float4:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %xmm0
+// 	vcvtdq2ps	%xmm0, %xmm0
+// 	vmovups	%xmm0, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
