@@ -1949,9 +1949,9 @@ def _combine_halves(ctx: GenericRewriteContext, operation: Operation) -> bool:
     )
 
 
-# Backend, target-dependent: the target's combine_access_bytes says how
-# wide a combined access may be. No combinespec family yet; LLVM folds only
-# complemented halves, by hoisting the complement before combining loads.
+# combinespec: combine.load.halves (backend, target-dependent).
+# The target's combine_access_bytes bounds profitable access width; memory
+# disambiguation separately proves the common snapshot and adjacency.
 R_COMBINE_HALVES = RewriteRule(_combine_halves, operations=(ops.I_Or, ops.I_Add))
 
 
@@ -1961,8 +1961,9 @@ def _combine_half_test(ctx: GenericRewriteContext, operation: Operation) -> bool
     )
 
 
-# Backend, target-dependent, as R_COMBINE_HALVES. It sees the join that
-# combine.icmp.merge-bit-tests makes of two zero tests.
+# combinespec: combine.load.half-test (backend, target-dependent).
+# combine.icmp.merge-bit-tests can expose the strict half join; this family
+# additionally proves that the underlying memory accesses can be fused.
 R_COMBINE_HALF_TEST = RewriteRule(_combine_half_test, operations=(ops.I_ICmp,))
 
 
@@ -1970,10 +1971,10 @@ def _load_vector_as_integer(ctx: GenericRewriteContext, operation: Operation) ->
     return load_vector_as_integer(operation, ctx.layout)
 
 
-# A target's choice, which a target with integer registers lists: a small
-# vector loaded for its bits loads as an integer. combinespec:
-# combine.load.operation-type and combine.store.value-type with more users
-# than one.
+# combinespec: combine.load.vector-as-integer (backend, target-dependent).
+# Retype a small vector load when every user can use the integer bits.
+# The spec's LLVM IR store-user capture needs definedness of the whole value
+# to preserve partial poison; that obligation depends on the MIR contract.
 R_LOAD_VECTOR_AS_INTEGER = RewriteRule(
     _load_vector_as_integer, operations=(ops.I_BitCast,)
 )
