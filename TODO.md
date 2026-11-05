@@ -2895,10 +2895,6 @@ Additional percentage cases worth reduced tests:
   cmp tmp,key; jge ...`; llc folds the load and reuses comparison flags.
   It also preserves insertion state across malloc more economically.
   Medium flags/folding lead; call preservation is a separate larger task.
-- **Stanford Queens:** llpc reloads invariant argument homes at the backedge
-  and rematerializes a true boolean at successive tests. llc retains the
-  homes and reuses the boolean. Medium-to-large loop-demand/reconciliation
-  investigation; do not attribute it solely to spills or solely to layout.
 - **Large fasta:** llpc advances both an index and a table pointer while
   searching; llc advances the pointer and loads the selected character at
   its final displacement. Medium strength-reduction/use-rewriting lead.

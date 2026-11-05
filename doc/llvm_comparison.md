@@ -833,22 +833,25 @@ executes more work. That merits a focused dependency or layout experiment; it
 does not establish that the byte idiom itself is slower, nor justify
 dismissing the result as noise.
 
-### McGill queens: deferred saves do not outweigh the rest of the function
+### McGill queens: padding in front of a loop entered once per call
 
 **Function:** `McGill/queens::find`.
 
 llpc defers callee-save stores until after its solved/empty checks, but still
-adjusts RSP at entry and explicitly stores/restores preserved registers. The
-recursive path also spills an index across `find` and performs extra
-address/register transfers. llc uses pushes and keeps the recurring index in a
-preserved register. The local trace has more llpc instructions and memory
-references; counting explicit RSP references alone exaggerates the latter
-difference because it excludes llc's pushes/pops. This is not another
-confirmed Fibonacci-style whole-program win. The local average retains a lead,
-with overlapping position ranges. The conditional-loop orientation and
-register/stack choices differ, but their individual timing effects have not
-been isolated. This remains a measured lead without an established
-compiler-design advantage.
+adjusts RSP at entry and explicitly stores/restores preserved registers. That
+costs as many instructions as llc's pushes and pops on the searching path and
+fewer on the solved one; counting explicit RSP references alone exaggerates
+the difference in memory references, since it excludes llc's pushes/pops.
+The loop entry used to shuffle the registers its preheader computed the
+diagonal pointers in (doc/regalloc.md, "Choosing loop-entry values"); it now
+copies only the values that arrive in registers the recursive call clobbers.
+What remains is layout: the search loop around the recursive call keeps the
+fall-through entry (doc/block_layout.md, "Rotation"), and the alignment of
+its header puts padding on that path, which every call executes. llc rotates
+the loop and jumps over its padding. This is not another confirmed
+Fibonacci-style whole-program win. The local average retains a lead, with
+overlapping position ranges; the timing effects of the loop orientation have
+not been isolated.
 
 The durable test targets are cheap returns, unnecessary copies and recurring
 loop bookkeeping. Static sharing, favorable assignment and VM timing luck

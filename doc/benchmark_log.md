@@ -45,6 +45,79 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-05: queens: loop-entry homes, rare restores off the back edge, constants reused
+
+Branch `claude_2_queens`, measured as base `82fc42ff` (main) against new
+`6194cf2a`, beside `llc -O3`, LLVM 23.1.0, on the AVX2 Raptor Lake laptop.
+DynamoRIO instruction counts only (`-e ''`, one offset), the shared default
+bench state. Every output check passes in all three configurations.
+
+The two queens programs the 2026-11-05 default run had llpc losing:
+
+| Function | Base | New | llc | New − base |
+|---|---:|---:|---:|---:|
+| McGill `find` | 4,365,964,705 | 4,257,992,877 | 4,208,759,710 | −107,971,828 (−2.47%) |
+| Stanford `Try` | 81,625,000 | 73,075,000 | 74,035,000 | −8,550,000 (−10.47%) |
+
+- **Stanford `Try`** (now 1.3% below llc). Two invariants that only the
+  recursive call reads sat in registers the call clobbers; the latch join
+  turned them out for their rare read, and the header, which keeps them in
+  those registers, reloaded both on every round (`_header_keeps()`). They are
+  now restored after the call. The loop flag's `true`, hoisted in front of
+  each of three tests by edge-move hoisting, is materialized once
+  (late combining reuses general register constants).
+- **McGill `find`** (+1.17% to llc, was +3.74%). The loop entry shuffled six
+  registers on each of its 27.0M calls, since the first arguments took the
+  callee-saved registers the preheader had left the diagonal pointers and
+  the index in (`_takes_pending_home()`); now three copies remain, of values
+  arriving in registers the call clobbers. The rest of the gap is layout:
+  the loop around the recursive call keeps its fall-through entry, and its
+  header's alignment executes `nopw` + `nopl` on every call, 53,985,914
+  instructions, more than the whole gap. llc rotates the loop and jumps over
+  its padding. The callee-save stores and loads cost as many instructions as
+  llc's pushes and pops.
+
+Default set (126 programs): 1,190,600,607,556 → 1,190,473,355,013
+instructions (−127,252,543); llc 1,221,517,044,647. 28 programs improve,
+9 grow: eight by 3 to 33 instructions, and Adobe `stepanov_vector` by
+300,488, all in `main` with only renamed registers, i.e. alignment padding
+that moved. Static instructions 314,033 → 312,163, bytes 1,447,225 →
+1,443,082. Other gains: stepanov_container −5.39M, McGill misr −2.00M,
+linpack-pc −1.93M.
+
+Programs outside the default set with the largest static growth, run
+separately (13 programs): 165,966,531,228 → 165,518,812,133 (−447,719,095);
+none grows. Lua −384,150,294 (`luaV_execute` keeps more in registers,
+`luaF_close` and `luaV_equalval` lose moves and repeated zeroes), SPASS
+−44.3M, sqlite3 −17.1M, gs −1.0M. The largest losing functions:
+`luaS_newlstr` +2,193,458 (0.88M stack stores and as many reloads
+replaced by 1.98M moves; the rest unlisted classes), JM lencod
+`submacroblock_mode_decision` +144,144 (+177K LEAs, −100K stack accesses),
+SPASS `subs_SubsumesInternBasic` +39,986.
+
+Guard over the cached corpus (1,643 units): 1,019 identical; 2,529
+functions in 624 units change, 2,357 smaller, 84 same size, 88 larger
+(largest +42 instructions, ClamAV `cli_ac_scanbuff`); static instructions
+1,153,452 → 1,146,170 and `(%rsp)` accesses 178,702 → 178,859 over the
+changed functions.
+
+The ledger shaped the rules. The first candidate, with both allocator
+rules unrestricted, changed 3,540 functions and grew static `(%rsp)`
+accesses by 1,614: the join rule kept constants and values without a stack
+copy in registers through joins of loops without calls (Stanford `Bubble`
+0 → 15 stack accesses, `Quick` 2 → 17, Polybench `trmm` +1.2M), and the
+loop-entry rule turned out values loops without calls read (oggenc
+`dradf4` +214 instructions, SMG2000 `hypre_SMG2BuildRAPSym` +94). With both
+limited to loops that call, Lua's dispatch loop still grew by 427M: 15
+values live across its calls against six surviving registers, and an early
+displacement left a later value in memory. The loop-entry rule now applies
+only where the call-crossing values fit the surviving register file.
+
+All 624 changed units pass `--check-regalloc`; lint and the full test
+suite pass (10,245 passed, 665 skipped; 10,268 after rebasing onto
+`6cfe3c72`, whose changes are the bench scripts'). Reports, guard diffs and the
+per-round results are kept in `~/bench_reports_keep/claude2_queens/`.
+
 ## 2026-11-05: free-width bitwise demotion exposes 3DES word rotates
 
 Measured against main `3c0c553e`, with the PHI-budget fix and free-width
