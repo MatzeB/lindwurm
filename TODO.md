@@ -1210,8 +1210,8 @@ reloads seven values and stores them back unchanged into their own slots
 +44M (+48%), lencod `OneComponentChromaPrediction4x4_regenerate` +73M and
 `computeSATD` +71M (both `mov [rsp]`), miniFE
 `Hex8::gradients_and_invJ_and_detJ` +90M (+22%, YMM spills) and lame
-`window_subband` (ten YMM reloads per outer iteration). TSVC `s232` adds +109M
-(+79%) and `s343` +171M (+17%); `s343`'s loop rematerializes a global's `lea`
+`window_subband` (ten YMM reloads per outer iteration). TSVC `s343` adds
++171M (+17%); its loop rematerializes a global's `lea`
 in every taken branch, doc/regalloc_ideas.md. Storing back a value that was
 reloaded from the same slot and not changed is the cheapest of these to stop.
 
@@ -1971,10 +1971,13 @@ the shared bounded history query in `isel/memory_disambiguate.py`
 (`393a4149`); read-modify-write across unrelated stores now uses it as
 well (doc/memory_disambiguation.md).
 
-Largest relative leaders outside that absolute shortlist: `s232` in both
-LoopRestructuring variants (repeated-multiplicand FMA ties and an induction
-copy), `s2710` float (control-flow/selection), and `s126` in both precisions
-(loop-carried scalar copies). Their exact ratios and body deltas are in the
+Largest relative leaders outside that absolute shortlist: `s2710` float
+(control-flow/selection) and `s126` in both precisions (loop-carried scalar
+copies). `s232` in both LoopRestructuring variants copied its multiplicand
+before every tied FMA of `x = x * x + b[i]`, because the allocator marked
+the untied read as the last use; a tied operand now takes that marker
+(doc/regalloc.md, "Tied operands and commutation"), and the loops match
+llc's. Two copies in its outer loop remain. Their exact ratios and body deltas are in the
 same log. This refreshes the older TSVC leads; historical magnitudes in
 those sections are not current ranking evidence.
 
@@ -2006,12 +2009,12 @@ assigned to those pairs again. No profiles were rerun after rebasing.
 | 2 | Lua `luaV_execute` | +2,111,250,443 | +4.2% | Dispatch/handler joins and address formation: a handler returns PC through R12→R15, and addresses use separate LEAs and spills. llc keeps different homes. The shifted/masked operand offsets are done (2026-11-03, benchmark log). LEA attribution is audited (2026-11-04): dominant sites correspond to llc ADDs; the reduced conditional fold has no net gain. Dispatch residency remains the larger lead, medium/high. |
 | 3 | Misc/evalloop `eval` — implemented | +1,585,100,000 | +128.9% | The original gap above is addressed by allocated computed-goto tail duplication and safe inverse-copy elimination. The measured ledger is in doc/benchmark_log.md, "unfactor evalloop computed-goto tails after allocation". Constant-to-call moves and target-load folding remain separate follow-ups; Lua's switch joins are unchanged. |
 | 4 | Misc/salsa20 `salsa20` | +1,143,078,946 | +2.8% | The ARX loop has a four-register backedge permutation; llc keeps stable round-state homes. Both use LEA/RORX, and ours has fewer stack accesses, so this is not simply missing arithmetic selection. Unlike SOR, there is no reassociated integer exit to repair: tied results compete for established header homes under pressure. Coordinated scheduling/home assignment remains open; a local copy count alone cannot price extra spills. Loop copies/ties, medium. |
-| 6 | Ooura `cftmdl` | +772,507,725 | +6.1% | Butterfly code retains extra scalar/vector copies and stack traffic around FMA ties; llc uses different 231 forms and fewer copies. Alias-check setup also differs. Separate hot butterfly pressure from cold checks before a policy change, medium/high. |
+| 6 | Ooura `cftmdl` | +772,507,725 | +6.1% | Not FMA ties: the two hottest scalar butterfly loops (90M iterations each) take 52 and 51 instructions against llc's 48, with no tie copy in either. llpc's order computes one output's difference early and keeps it, spilled, across the other three butterflies, and keeps three of the six twiddle factors in registers where llc stores each output pair as it completes it and keeps five; one spill, one reload and two more factor reloads per iteration. Scheduling under pressure, medium/high. |
 | 7 | enc-3des `des3_crypt` | +772,000,000 | +9.7% | Each round rematerializes SB1…SB8 addresses with RIP-relative LEAs; llc retains table bases. llc also narrows permutations and recognizes more 32-bit rotates. Address residency / demanded bits, medium. |
 | 8 | netbench-url `find_destination` | +742,050,704 | +10.0% | Search join copies the updated position before the next lookup; llc gives it the loop home directly. Ours saves stack reads elsewhere but adds register moves. Loop-phi coalescing, medium. |
 | 9 | VersaBench/8b10b `calc` — bit equality implemented | — | — | Private native-word bit extractions compared with arbitrary words now use BT/SBB in `efa592ed`, with range-checked counts and ZF/SF recovery after clobbers. The residual gap consists of a taken join jump and extra moves; those layout/home choices are separate. See doc/benchmark_log.md, "select an extracted bit into carry for 8b10b equality". |
 | 10 | mafft `G__align11_noalign` | +659,530,609 | +2.8% | Dynamic deltas trade llc LEAs for MOV/SUB/ADD sequences and more join copies. Address arithmetic and loop homes are candidates; the dominant individual sequence is not isolated yet, exploratory. |
-| 11 | SciMark2-C `LU_factor` | +562,230,934 | +5.4% | Matrix-update addressing has extra pointer setup and stack reloads alongside different FMA ties. The vector arithmetic is present in both; isolate the spilling update loop rather than change vector width, exploratory. |
+| 11 | SciMark2-C `LU_factor` | +562,230,934 | +5.4% | Not FMA ties: the update loops are the same instructions as llc's, `vfnmadd213pd` with a negated product where llc negates the multiplier once. The gap is the integer glue around them, reloads of row pointers and bounds before each inner loop (`mov 0x68(%rsp)`, four in the remainder setup), the Linpack cleanup/base-setup problem below. Exploratory. |
 | 12 | Ptrdist/anagram `FindAnagram` | +528,775,167 | +15.6% | Guarded sinking of a fixed global read is implemented: the second signature read now runs after the first rejection. Extra spills/reloads and recursive-call homes remain; investigate pressure and next-use paths separately (doc/placement.md). |
 | 13 | TSVC LinearDependence-dbl `s116` | +456,852,892 | +25.0% | llc reuses overlapping stored data as a memory source for later packed multiplies; ours rebuilds shifted lanes with VPERMPD/VBLENDPD and extra scalar loads. Memory/shuffle combine, medium; AVX2 case. |
 | 14 | TSVC LoopRestructuring-dbl `s235` | +212,998,394 | +38.6% | Four unrolled recurrence steps load the value just stored, then use FMA213; llc forwards that accumulator and folds the other source into FMA231. Store-to-load forwarding, medium; the float sibling has the same shape. |
