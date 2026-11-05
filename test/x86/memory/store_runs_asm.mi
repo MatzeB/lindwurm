@@ -1,0 +1,283 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Runs of constant stores merged in address order, and those that stay
+// apart (store_runs.ll; isel/store_merging.py).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@marker = external global i8
+declare void @init_object(ptr)
+declare void @double_zeros(ptr)
+declare void @float_pair(ptr)
+declare void @mixed_widths(ptr)
+declare void @variable_between(ptr, i32)
+declare void @noalias_between(ptr, ptr noalias, i32)
+declare void @zero_words(ptr)
+declare void @aliased_between(ptr, ptr, i32)
+declare void @overlapping(ptr)
+declare void @volatile_between(ptr, ptr)
+declare void @gap(ptr)
+}
+g = import generic
+func @init_object {
+  ^entry(%0:state, %o:llvm<ptr>):
+    %marker:llvm<ptr> = g.global [@marker]
+    %1:llvm<i64> = g.iconst [32]
+    %2:llvm<i8> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [11]
+    %4:llvm<i32> = g.iconst [0]
+    %5:llvm<i64> = g.iconst [56]
+    %6:llvm<ptr> = g.constant [constant="ptr null"]
+    %7:llvm<i64> = g.iconst [24]
+    %8:llvm<i8> = g.iconst [-1]
+    %9:llvm<i64> = g.iconst [10]
+    %10:llvm<ptr> = g.constant [constant="ptr null"]
+    %11:llvm<i64> = g.iconst [16]
+    %f16:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %o, %11
+    %12:state = g.store [align=8] %10, %f16, %0
+    %f10:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %o, %9
+    %13:state = g.store [align=2] %8, %f10, %12
+    %f24:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %o, %7
+    %14:state = g.store [align=8] %6, %f24, %13
+    %f56:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %o, %5
+    %15:state = g.store [align=8] %4, %f56, %14
+    %f11:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %o, %3
+    %16:state = g.store [align=1] %2, %f11, %15
+    %f32:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %o, %1
+    %17:state = g.store [align=8] %marker, %f32, %16
+    g.return
+    > ^exit %17
+  ^exit(%18:state):
+}
+// ```output
+// init_object:
+// 	.cfi_startproc
+// 	xorps	%xmm0, %xmm0
+// 	movups	%xmm0, 16(%rdi)
+// 	movl	$0, 56(%rdi)
+// 	movw	$255, 10(%rdi)
+// 	movq	marker@GOTPCREL(%rip), %rax
+// 	movq	%rax, 32(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @double_zeros {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [8]
+    %2:llvm<double> = g.fconst [0x0p+0]
+    %3:state = g.store [align=8] %2, %p, %0
+    %b:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %1
+    %4:state = g.store [align=8] %2, %b, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// double_zeros:
+// 	.cfi_startproc
+// 	xorps	%xmm0, %xmm0
+// 	movups	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @float_pair {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<float> = g.fconst [-0x1p+1]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<float> = g.fconst [0x1p+0]
+    %4:state = g.store [align=4] %3, %p, %0
+    %b:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %5:state = g.store [align=4] %1, %b, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// float_pair:
+// 	.cfi_startproc
+// 	movabsq	$13835058056347516928, %rax
+// 	movq	%rax, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mixed_widths {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i8> = g.iconst [1]
+    %2:llvm<i16> = g.iconst [772]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i8> = g.iconst [2]
+    %5:llvm<i64> = g.iconst [1]
+    %b1:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %5
+    %6:state = g.store [align=1] %4, %b1, %0
+    %b2:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %3
+    %7:state = g.store [align=2] %2, %b2, %6
+    %8:state = g.store [align=1] %1, %p, %7
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// mixed_widths:
+// 	.cfi_startproc
+// 	movl	$50594305, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @variable_between {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %1:llvm<i32> = g.iconst [2]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i64> = g.iconst [8]
+    %4:llvm<i32> = g.iconst [1]
+    %5:state = g.store [align=4] %4, %p, %0
+    %c:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %3
+    %6:state = g.store [align=4] %v, %c, %5
+    %b:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %7:state = g.store [align=4] %1, %b, %6
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// variable_between:
+// 	.cfi_startproc
+// 	movl	%esi, 8(%rdi)
+// 	movabsq	$8589934593, %rax
+// 	movq	%rax, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @noalias_between {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %v:llvm<i32>):
+    %1:llvm<i32> = g.iconst [2]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i32> = g.iconst [1]
+    %4:state = g.store [align=4] %3, %p, %0
+    %5:state = g.store [align=4] %v, %q, %4
+    %b:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %6:state = g.store [align=4] %1, %b, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// noalias_between:
+// 	.cfi_startproc
+// 	movl	%edx, (%rsi)
+// 	movabsq	$8589934593, %rax
+// 	movq	%rax, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @zero_words {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [8]
+    %3:llvm<i64> = g.iconst [4]
+    %4:llvm<i32> = g.iconst [0]
+    %5:state = g.store [align=4] %4, %p, %0
+    %b:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %3
+    %6:state = g.store [align=4] %4, %b, %5
+    %c:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %7:state = g.store [align=4] %1, %c, %6
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// zero_words:
+// 	.cfi_startproc
+// 	xorps	%xmm0, %xmm0
+// 	movups	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @aliased_between {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %v:llvm<i32>):
+    %1:llvm<i32> = g.iconst [2]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i32> = g.iconst [1]
+    %4:state = g.store [align=4] %3, %p, %0
+    %5:state = g.store [align=4] %v, %q, %4
+    %b:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %6:state = g.store [align=4] %1, %b, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// aliased_between:
+// 	.cfi_startproc
+// 	movl	$1, (%rdi)
+// 	movl	%edx, (%rsi)
+// 	movl	$2, 4(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @overlapping {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i16> = g.iconst [5]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i16> = g.iconst [-1]
+    %4:llvm<i64> = g.iconst [2]
+    %5:llvm<i32> = g.iconst [287454020]
+    %6:state = g.store [align=4] %5, %p, %0
+    %b:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %4
+    %7:state = g.store [align=2] %3, %b, %6
+    %c:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %8:state = g.store [align=2] %1, %c, %7
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// overlapping:
+// 	.cfi_startproc
+// 	movl	$287454020, (%rdi)
+// 	movw	$65535, 2(%rdi)
+// 	movw	$5, 4(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @volatile_between {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [2]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i32> = g.iconst [3]
+    %4:llvm<i32> = g.iconst [1]
+    %5:state = g.store [align=4] %4, %p, %0
+    %6:state = g.store [align=4, volatile=true] %3, %q, %5
+    %b:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %7:state = g.store [align=4] %1, %b, %6
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// volatile_between:
+// 	.cfi_startproc
+// 	movl	$1, (%rdi)
+// 	movl	$3, (%rsi)
+// 	movl	$2, 4(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @gap {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [2]
+    %2:llvm<i64> = g.iconst [8]
+    %3:llvm<i32> = g.iconst [1]
+    %4:state = g.store [align=4] %3, %p, %0
+    %b:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %5:state = g.store [align=4] %1, %b, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// gap:
+// 	.cfi_startproc
+// 	movl	$1, (%rdi)
+// 	movl	$2, 8(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```

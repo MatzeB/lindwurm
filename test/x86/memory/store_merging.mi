@@ -3,7 +3,8 @@
 // memory order, become one store of both constants' bytes
 // (isel/store_merging.py, run by the generic rewrite). A forwardable load
 // between the stores disappears and permits merging. Different bases, a gap,
-// a volatile store and different sizes keep the stores apart.
+// a volatile store and six bytes, which no store covers, keep the stores
+// apart. store_runs.ll has stores out of address order and across others.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -115,13 +116,11 @@ func @four_halves {
 //     %c:llvm<ptr> = g.ptr_add %p, %9
 //     %10:llvm<i64> = g.iconst [6]
 //     %d:llvm<ptr> = g.ptr_add %p, %10
-//     %11:state = g.store %14, %p, %0
-//     %12:llvm<i32> = g.iconst [131073]
-//     %13:llvm<i32> = g.iconst [262147]
-//     %14:llvm<i64> = g.iconst [1125912791875585]
+//     %11:state = g.store %12, %p, %0
+//     %12:llvm<i64> = g.iconst [1125912791875585]
 //     g.return
 //     > ^exit %11
-//   ^exit(%15:state):
+//   ^exit(%13:state):
 // }
 // ```
 func @bytes_all_ones {

@@ -2383,6 +2383,7 @@ def rewrite_generic_mir(
     function: MIFunction,
     *,
     merge_store_bytes: int = 0,
+    merge_zero_vector_bytes: int = 0,
     combine_access_bytes: int = 0,
     free_narrow_bits: int = 0,
     cheap_factors: tuple[int, ...] = (),
@@ -2418,6 +2419,8 @@ def rewrite_generic_mir(
 
     Nonzero target limits enable constant-store and byte-access combining
     after GEP expansion. Byte combining assumes profitable unaligned accesses.
+    `merge_zero_vector_bytes` is the size of a zero vector store that runs of
+    zero bytes may merge into, beyond `merge_store_bytes` (isel/store_merging.py).
     """
     layout = function.data_layout
     ctx = GenericRewriteContext(
@@ -2438,5 +2441,7 @@ def rewrite_generic_mir(
         changed |= factor_address_arguments(function)
     changed |= _scale_vector_inductions(ctx)
     changed |= combine_byte_accesses(function, combine_access_bytes)
-    changed |= merge_constant_stores(function, merge_store_bytes)
+    changed |= merge_constant_stores(
+        function, merge_store_bytes, disambiguation, merge_zero_vector_bytes
+    )
     return changed

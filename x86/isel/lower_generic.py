@@ -1087,6 +1087,8 @@ def lower_x86_mir(function: MIFunction, policy: X86Policy) -> bool:
     changed |= rewrite_generic_mir(
         function,
         merge_store_bytes=8,
+        # Sixteen zero bytes are one store of a zeroed XMM register.
+        merge_zero_vector_bytes=16,
         combine_access_bytes=8,
         free_narrow_bits=32,
         cheap_factors=(3, 5, 9),
