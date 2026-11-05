@@ -1376,6 +1376,26 @@ Out-of-range float-to-integer lanes remain poison and cannot contaminate
 neighboring valid lanes. Conversions involving doubles split according to
 the wider side's width, so their integer side can occupy only half an XMM.
 
+### Ternary Boolean expressions
+
+On AVX-512F with VL, instruction selection can fold two vector AND, OR or
+XOR operations to one `vpternlogd` in XMM or YMM registers. A truth table
+computed for the chosen operand order handles all nine operator pairs,
+independent of the LLVM lane width. Wider vectors use the existing vector
+legalization and do not require projecting the expression into a ZMM value.
+
+The intermediate must have one use and be in the consumer block so that
+both original operations disappear without sinking invariant work into loops.
+At least one of its inputs must be local, preserving placement opportunities.
+A nonconstant leaf must have no use outside the folded expression and becomes
+the tied destination, and must also be defined in the consumer block. Otherwise the existing two-instruction form remains:
+a copy to preserve a live input could consume the expected instruction saving.
+Existing variable-mask blends and complement-to-ANDN selection take precedence.
+A legal whole-register load can remain the memory operand; short vectors and
+volatile reads retain exact standalone accesses. Existing load/state and
+cycle checks govern folding. No register-allocation or scheduling policy
+changes are required.
+
 In-place shuffles of short vectors can use the same XMM blend as a full
 128-bit vector: only the defined low lanes participate. The mask still
 uses the source lane count, and the unused high register bits do not become

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from ir.ir import Block, Operation, OperationName, OpOperand, Value
+from ir.ir import Block, Operation, OperationName, OpOperand, Value, value_block
 from isel import generic_ops
 from isel import matchers as g
 from isel.generic_analysis.known_bits import num_sign_bits
@@ -3724,6 +3724,107 @@ def _complemented(value: Value) -> Value | None:
     return None
 
 
+_BOOLEAN_OPERATIONS = (generic_ops.I_And, generic_ops.I_Or, generic_ops.I_Xor)
+
+
+def _boolean_table(name: OperationName, a: int, b: int) -> int:
+    if name is generic_ops.I_And:
+        return a & b
+    if name is generic_ops.I_Or:
+        return a | b
+    assert name is generic_ops.I_Xor
+    return a ^ b
+
+
+def _ternary_logic(ctx: X86ISel, value: Operation) -> Value | None:
+    """Fold two Boolean operations when a dying input can be the tied dst.
+
+    Keep variable blends and ANDN ahead of this rule. Both folded operations
+    must disappear, and a leaf must die here: otherwise a destination copy
+    can erase the instruction saving. The truth table is independent of lane
+    type; only AVX-512F+VL register forms are needed for XMM/YMM values.
+    """
+    features = ctx.policy.features
+    if (
+        X86Feature.FeatureAVX512 not in features
+        or X86Feature.FeatureVLX not in features
+        or value.name not in _BOOLEAN_OPERATIONS
+    ):
+        return None
+    outer = g.data_inputs(value)
+    for nested, other in (outer, outer[::-1]):
+        if (
+            not isinstance(nested.owner, Operation)
+            or nested.owner.name not in _BOOLEAN_OPERATIONS
+            or len(nested.uses) != 1
+            or nested.owner.block is not value.block
+        ):
+            continue
+        inner = nested.owner
+        if all(value_block(leaf) is not value.block for leaf in g.data_inputs(inner)):
+            continue  # Do not hide an operation placement can hoist out.
+        leaves = (*g.data_inputs(inner), other)
+        if len(set(leaves)) != 3:
+            continue  # Leave two-input identities to ordinary simplification.
+        # Constants cannot donate a register. An edge or any use outside the
+        # folded tree means that the leaf remains live after this operation.
+        for tied in leaves:
+            if (
+                g.payload(tied) is not tied
+                or value_block(tied) is not value.block
+                or not all(
+                    isinstance(use, OpOperand) and use.owner in (inner, value)
+                    for use in tied.uses
+                )
+            ):
+                continue
+            ordered = [tied, *(leaf for leaf in leaves if leaf is not tied)]
+            # Preserve a foldable load as src3, the sole memory operand.
+            # The access remains exactly one whole register; short vectors
+            # must use the register form to avoid widening their read.
+            match = None
+            if vector_bits(g.value_type(value.results[0])) >= 128:
+                for index in (2, 1):
+                    if ordered[index] is tied:
+                        continue
+                    candidate = isel._match_load_address_operand(
+                        ctx,
+                        ordered[index],
+                        hoist_consumer=value,
+                        hoist_inputs=tuple(ordered),
+                        absorbed=(inner,),
+                    )
+                    if candidate is not None:
+                        ordered[index], ordered[2] = ordered[2], ordered[index]
+                        match = candidate
+                        break
+            tables = dict(zip(ordered, (0xF0, 0xCC, 0xAA), strict=True))
+            a, b, c = (tables[leaf] for leaf in leaves)
+            immediate = _boolean_table(value.name, _boolean_table(inner.name, a, b), c)
+            if match is None:
+                op = ins.I_VPTERNLOGDZ256rri if ctx.ymm else ins.I_VPTERNLOGDZ128rri
+            else:
+                op = ins.I_VPTERNLOGDZ256rmi if ctx.ymm else ins.I_VPTERNLOGDZ128rmi
+            operation = new_mi_operation(
+                op, isel_parent(ctx, value), op.properties_type(src4=immediate)
+            )
+            if match is not None:
+                load, _ = match
+                isel._isel_state_op(
+                    ctx, operation, op.OP_state, isel._state_input(ctx, load)
+                )
+            for spec, leaf in zip((op.OP_src1, op.OP_src2), ordered[:2], strict=True):
+                isel._isel_reg_op(ctx, operation, spec, leaf)
+            if match is None:
+                isel._isel_reg_op(ctx, operation, op.OP_src3, ordered[2])
+            else:
+                load, address = match
+                isel._isel_address_op(ctx, operation, op.OP_src3, address)
+                isel_map_state(ctx, load, add_state_res(operation, op.RES_state))
+            return add_reg_res(operation, op.RES_dst)
+    return None
+
+
 def select_value(ctx: X86ISel, value: Operation) -> Value | Forward | None:
     if value.name is generic_ops.I_BitCast and (
         isinstance(g.value_type(value.results[0]), VectorType)
@@ -3850,6 +3951,9 @@ def select_value(ctx: X86ISel, value: Operation) -> Value | Forward | None:
                     return _binary(
                         ctx, isel_parent(ctx, value), ins.I_ANDNPSrr, inner, other
                     )
+        ternary = _ternary_logic(ctx, value)
+        if ternary is not None:
+            return ternary
         folded = _fold_load(ctx, value, op)
         if folded is not None:
             return folded
