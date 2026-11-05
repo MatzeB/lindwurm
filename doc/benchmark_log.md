@@ -45,6 +45,84 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-04: Load and store combining survey; halves of words combined
+
+Branch `claude_2_load_combines`, baseline main `74dd9119`, measured commit
+`f7450e6a` (the later work budget changes no output: the seven changed
+units compile identically). Design and ranking: doc/load_store_combining.md.
+LLVM 23.1.0 native `-O3` IR, llc `-O3`, deterministic DynamoRIO counts of
+the main image only; no timing, no default-set run. Fresh state
+`~/bench_state_claude2_halves`, deleted afterwards. All configurations pass
+the reference checks.
+
+**Survey of the 2026-11-02 round** (`codex2_tsuite_leads2`, 1643 IR units):
+
+| Pattern in the IR | Occurrences | Functions |
+|---|---:|---:|
+| Join of two halves of the same bitwise tree, adjacent loads | 4 | 4 |
+| Zero test of the join of adjacent loads | 13 | 9 |
+| Small vector loaded for its integer bits | 2 | 2 |
+| Adjacent copies (load and store interleaved) | 2,968 | 401 |
+| Adjacent constant stores | 3,260 | 908 |
+| Truncated slices of one value stored | 946 | — |
+
+Of the truncated slices, only 12 are non-byte slices of one source (`i16`
+and `i32`). Executed stores of immediates over the whole round: ours
+6.63G, llc 7.14G. The largest residues where llc stores fewer are
+`luaH_new` (+6.4M, two null pointers merged into a 16-byte zero store) and
+`sqlite3Parser` (+0.34M).
+
+**hexxagon** (IR sha256
+`841e24e729764cc57a2b1f66798deaa794a4a341aecb7afde399ac66d9c8f8af`):
+
+| Executed instructions | base | new | llc |
+|---|---:|---:|---:|
+| Whole program | 40,883,661,826 | 40,298,451,290 | 42,768,601,016 |
+| `an` (AND of two boards) | 763,536,116 | 327,229,764 | 763,536,116 |
+| `aS` (vector copy as integer) | 271,258,000 | 203,443,500 | 203,443,500 |
+| `co` (complement) | 70,953,666 | 30,408,714 | 30,408,714 |
+| `or` (OR of two boards) | 70,953,281 | 30,408,549 | 70,953,281 |
+| `cvb` (frozen zero test) | 218,153,176 | 218,153,176 | — |
+
+−585,210,536 (−1.43%) for the program; static instructions 4185 → 4168.
+`an` and `or` now run fewer instructions than llc's, which keeps four loads
+for them. `cvb` is the select form of the zero test, left for x86
+selection.
+
+**The other affected programs** (IR sha256 sqlite3 `80f5d473…7d0e`,
+consumer-lame `d90852d8…718e`, consumer-typeset `4e9c7d25…451f`):
+
+| Executed instructions | base | new | llc |
+|---|---:|---:|---:|
+| sqlite3 | 13,871,332,655 | 13,870,924,575 | 14,333,977,051 |
+| consumer-lame | 597,202,188 | 596,326,271 | 583,021,838 |
+| consumer-typeset | 431,901,437 | 431,883,158 | 427,560,192 |
+
+The changes are −408,080, −875,917 (`count_bits`: `cmpq $0` on the word)
+and −18,279. Static instructions: 143,949 → 143,930, 46,997 → 46,988 and
+119,832 → 119,784. These runs have no per-function split; every other
+function's assembly is identical, so the differences come from the changed
+functions and the code placement they shift.
+
+**Assembly identity**: all 1643 units of the round compiled with base and
+new. 1636 are identical; 19 functions in 7 units changed, all statically
+smaller: hexxagon (5), sqlite3 (8), consumer-lame (1) and
+consumer-typeset (5). `--check-regalloc` passes on all 7 changed units.
+
+```sh
+S=<scratch>; base=$S/base (74dd9119), new=$S/new (f7450e6a)
+scripts/bench.py MultiSource/Applications/hexxagon -c base=llpc:$S/base \
+  -c new=llpc:$S/new -c llc -e '' --profiler dynamorio --profile \
+  --profile-summary --state ~/bench_state_claude2_halves --json hexxagon.json
+scripts/bench.py MultiSource/Applications/sqlite3 \
+  MultiSource/Benchmarks/MiBench/consumer-lame \
+  MultiSource/Benchmarks/MiBench/consumer-typeset -c base=llpc:$S/base \
+  -c new=llpc:$S/new -c llc -e '' --profiler dynamorio --profile \
+  --state ~/bench_state_claude2_halves --json affected.json
+```
+
+Evidence is kept in `~/bench_reports_keep/claude2_load_combines/`.
+
 ## 2026-11-04: Misc/pi's round trip through an integer stays in XMM
 
 Branch `claude_3_pi`, baseline `a86a2faf`; `86a06fc2` selects a scalar
@@ -267,6 +345,7 @@ broad measurement was run. Final lint passes; the rebased full suite has
 - Rebased candidate source:
   `78bed0e1b3e3f793c30ddd9829a75117ccfca53e910249871d3376916c4ff8f6`.
 
+||||||| parent of d5108473 (doc: load and store combining, the survey and its ranked variants)
 ## 2026-11-04: Lua LEA attribution; conditional folding rejected
 
 Branch `codex_2_lua_leas`, baseline main `2b7b18b9`. The measured trial is

@@ -1901,6 +1901,11 @@ integer slices before operation legalization. LLVM also handles broader byte
 providers, richer address equivalence, and target memory-access profitability
 checks. See [DAGCombiner.cpp](https://github.com/llvm/llvm-project/blob/main/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp).
 
+Halves of a word that are loaded and computed apart before their join, and
+small vectors loaded for their integer bits, combine as R_ rules
+(`isel/combined_halves.py`); [load_store_combining.md](load_store_combining.md)
+describes them, with the variants LLVM combines and those still open.
+
 ### Reassembling an integer in vector lanes
 
 The same module supplies `R_INTEGER_SLICES`, an `InsertElement` rule in the

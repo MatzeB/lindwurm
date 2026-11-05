@@ -269,6 +269,9 @@ correct even when the fold that asked for it does not happen afterwards.
 - `R_LOAD_WINDOW` (`isel/load_window.py`) rereads a vector window from a
   scalar's address when the scalar is unchanged ([isel.md](isel.md),
   "Consecutive windows from loaded lanes").
+- `R_COMBINE_HALVES` and `R_COMBINE_HALF_TEST` (`isel/combined_halves.py`)
+  load a word at the later of two half loads' states when the earlier
+  half is unchanged there ([load_store_combining.md](load_store_combining.md)).
 - **x86 read-modify-write** (`_match_read_modify_write()`): a load that is
   not the store's previous effect moves to the store's input first, so
   `load p; op; store q; store p` becomes `store q; op mem`
