@@ -45,6 +45,41 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-05: native packed unsigned conversions on Genoa
+
+Code `d30fc304`, branch `codex11_packed_unsigned_conv`, independently based on
+main `b7eb957a`. AVX-512F/VL unsigned dword conversions now use native
+128/256-bit forms; signed/nneg and non-VL fallbacks remain. No allocator
+policy changes. Independent LLVM IR boundary/feature tests and assembly
+captures pass; full tests and lint pass.
+
+Genoa VM, LLVM 23.1.0, native znver4/AVX-512, DynamoRIO 11.3.0-1, CPU 4
+(sibling 5 excluded), four offsets, three repeats. Both checkouts compile
+with `--check-regalloc`. No other work during timing, zero sibling
+interference. Compilerbench `35483df5ae7f954d62ed015cabc9c7af53a5a505`.
+Quake2 main/new/llc cycles:
+
+| Workload | Main | New | llc | New/main |
+| --- | ---: | ---: | ---: | ---: |
+| demo | 4,827,150,630 | 4,813,873,957 | 4,837,467,017 | -0.28% |
+| demo-640 | 4,165,992,302 | 4,168,673,863 | 4,201,021,234 | +0.06% |
+
+Whole-program DynamoRIO Ir drops 11.49M / 9.91M. R_AddDynamicLights shrinks
+905/5143 instructions/bytes to 578/3018; its instruction-summary work falls
+20.4% (11.78M / 6.97M instructions). Cycle changes remain small/noisy.
+All native and profiled output checks pass.
+
+Default-set guard: 126 programs, both compilers pass all 252 checks;
+1864 function bodies identical, four changed main bodies statically checked.
+The affected mvt/fdtd-2d/jacobi-1d/jacobi-2d catalog entries are normally
+untimed. A separate timing-only catalog enables four offsets while retaining
+compile/run/check settings. New/main cycles: -0.27%, +1.10%, +0.95%, -1.30%.
+The fdtd offset ranges overlap; a fresh reversed-order repeat changes +1.10%
+to -1.69% (4.648G main, 4.569G new), so the initial regression does not
+persist. Jacobi-1d's 3.4M-cycle run is too short for a strong timing claim.
+Reports/commands/JSON/logs: `/root/bench_reports_keep/codex11_packed_unsigned_conv/`.
+No game sources or data added to llparse or reports.
+
 ## 2026-11-05: a tied operand takes the last use of a value read twice
 
 Instruction counts from DynamoRIO, LLVM 23.1.0, the same `clang -O3`
