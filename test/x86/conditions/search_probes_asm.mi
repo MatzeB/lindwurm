@@ -133,7 +133,8 @@ func @tree_find {
 // 	cmpl	%edx, 32(%rax)
 // 	cmovgeq	%rax, %rcx
 // 	setl	%dil
-// 	movq	16(%rax,%rdi,8), %rax
+// 	shll	$3, %edi
+// 	movq	16(%rax,%rdi), %rax
 // 	testq	%rax, %rax
 // 	jne	.LBB1_1
 // 	cmpq	%rsi, %rcx

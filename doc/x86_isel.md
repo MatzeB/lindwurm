@@ -1612,6 +1612,13 @@ for one variable, which it does, where llc calls again.
   bytes, which has no instruction, expands before selection
   (`expand_byte_funnel_shift()`): both bytes side by side in 32 bits,
   shifted by the count modulo 8, as llc does.
+  Generic free-width rewriting also exposes 32-bit pairs originally
+  expressed with 64-bit operations and masks. A wide right shift retains
+  its width when meaningful high bits reach the demanded low word; such a
+  pair must not become a 32-bit rotate. Narrowing the surrounding bitwise
+  operations remains possible without changing that shift. Table-address
+  residency is separate: an indexed address needs a base register because
+  x86 cannot combine a RIP-relative displacement with a scaled index.
 - **`select`** is `cmov` on the flags of its condition (see below).
   Scalar floating-point selects driven by a same-width `fcmp`
   stay in XMM registers through masks, blends, or exact min/max patterns;

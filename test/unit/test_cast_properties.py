@@ -164,14 +164,22 @@ def test_dynamic_alloca_sizing_builds_typed_casts(count_bits: int) -> None:
     source = module.functions[-1]
     function = transfer_to_mir(source)
     assert lower_x86_mir(function, x86_policy(source))
-    (cast,) = [
+    casts = [
         op
         for block in function
         for op in block
         if isinstance(op.properties, CastProperties)
     ]
-    assert cast.name is (ops.I_ZExt if count_bits < 64 else ops.I_Trunc)
-    assert cast.props(CastProperties).flags == 0
+    expected = ops.I_ZExt if count_bits < 64 else ops.I_Trunc
+    assert any(
+        cast.name is expected
+        and cast.operands[0].value.type == LLVMValueType(IntegerType(count_bits))
+        and cast.results[0].type == LLVMValueType(IntegerType(64))
+        for cast in casts
+    )
+    # Free-width alignment arithmetic can add casts without changing the
+    # original count-to-pointer-size conversion or its typed properties.
+    assert all(cast.props(CastProperties).flags == 0 for cast in casts)
     context = MIVerifyContext()
     check_function(context, function)
     assert not context.errors

@@ -40,6 +40,7 @@ from isel.expand import (
 )
 from isel.generic_ops import BuiltinCallProperties, MemoryAccessProperties
 from isel.generic_rewrite import (
+    FREE_WIDTH_REWRITES,
     GENERIC_RULES,
     R_FOLD_CONSTANT_SELECT,
     R_LOAD_VECTOR_AS_INTEGER,
@@ -50,7 +51,13 @@ from isel.generic_rewrite import (
 )
 from isel.libcalls import expand_memory_intrinsic
 from isel.negation import push_negations
-from isel.rewrite import RewriteContext, RewriteRule, Rewrites, rewrites_of
+from isel.rewrite import (
+    RewriteContext,
+    RewriteRule,
+    Rewrites,
+    apply_rewrites,
+    rewrites_of,
+)
 from isel.rewrite_utils import (
     as_value,
     declare_function,
@@ -1106,6 +1113,12 @@ def lower_x86_mir(function: MIFunction, policy: X86Policy) -> bool:
         index_scale_shifts=(1, 2, 3),
         rewrites=x86_rewrites(policy),
         disambiguation=policy.disambiguation,
+    )
+    # Preserve complete word idioms before choosing their free-width parts.
+    changed |= apply_rewrites(
+        FREE_WIDTH_REWRITES,
+        GenericRewriteContext(function, function.data_layout, free_narrow_bits=32),
+        fixpoint=True,
     )
     return changed
 

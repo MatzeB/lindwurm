@@ -121,14 +121,15 @@ func @fields64 {
 // fields64:
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
-// 	movl	$5140, %ecx
-// 	xorl	%edx, %edx
+// 	xorl	%ecx, %ecx
 // 	.p2align	4
 // .LBB2_1:
-// 	bextrq	%rcx, (%rdi,%rdx,8), %r8
-// 	addq	%r8, %rax
-// 	incq	%rdx
-// 	cmpq	%rsi, %rdx
+// 	movq	(%rdi,%rcx,8), %rdx
+// 	shrq	$20, %rdx
+// 	andl	$1048575, %edx
+// 	addq	%rdx, %rax
+// 	incq	%rcx
+// 	cmpq	%rsi, %rcx
 // 	jb	.LBB2_1
 // 	retq
 // 	.cfi_endproc

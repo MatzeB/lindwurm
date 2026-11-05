@@ -283,10 +283,13 @@ func @offset16_i64 {
 //     %4:llvm<i64> = g.iconst [36]
 //     %5:llvm<i64> = g.lshr %word, %4
 //     %6:llvm<i64> = g.iconst [4080]
-//     %r:llvm<i64> = g.and %5, %6
+//     %7:llvm<i32> = g.trunc %5
+//     %8:llvm<i32> = g.iconst [4080]
+//     %9:llvm<i32> = g.and %7, %8
+//     %r:llvm<i64> = g.zext %9
 //     g.return
 //     > ^exit %0, %r
-//   ^exit(%7:state, %8:llvm<i64>):
+//   ^exit(%10:state, %11:llvm<i64>):
 // }
 // ```
 func @offset16_i64_wide {
@@ -308,11 +311,15 @@ func @offset16_i64_wide {
 //     %2:llvm<i64> = g.iconst [268435455]
 //     %3:llvm<i64> = g.iconst [20]
 //     %s:llvm<i64> = g.lshr %word, %3
-//     %m:llvm<i64> = g.and %s, %2
-//     %r:llvm<i64> = g.shl [flags=("nuw", "nsw")] %m, %1
+//     %4:llvm<i32> = g.trunc %s
+//     %5:llvm<i32> = g.iconst [268435455]
+//     %6:llvm<i32> = g.and %4, %5
+//     %7:llvm<i32> = g.iconst [4]
+//     %8:llvm<i32> = g.shl %6, %7
+//     %r:llvm<i64> = g.zext %8
 //     g.return
 //     > ^exit %0, %r
-//   ^exit(%4:state, %5:llvm<i64>):
+//   ^exit(%9:state, %10:llvm<i64>):
 // }
 // ```
 func @load_scaled8 {
@@ -474,12 +481,13 @@ func @offset16_shift2 {
 //     %3:llvm<i32> = g.iconst [2]
 //     %4:llvm<i32> = g.iconst [1020]
 //     %5:llvm<i32> = g.and %insn, %4
-//     %6:llvm<i64> = g.zext [flags=("nneg")] %5
-//     %7:llvm<i64> = g.iconst [2]
-//     %r:llvm<i64> = g.shl [flags=("nuw", "nsw")] %6, %7
+//     %6:llvm<i64> = g.iconst [2]
+//     %7:llvm<i32> = g.iconst [2]
+//     %8:llvm<i32> = g.shl %5, %7
+//     %r:llvm<i64> = g.zext %8
 //     g.return
 //     > ^exit %0, %r
-//   ^exit(%8:state, %9:llvm<i64>):
+//   ^exit(%9:state, %10:llvm<i64>):
 // }
 // ```
 func @offset16_shift4 {

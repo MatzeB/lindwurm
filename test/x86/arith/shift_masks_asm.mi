@@ -405,8 +405,9 @@ func @masked_bit_test {
 // ```output
 // masked_bit_test:
 // 	.cfi_startproc
-// 	btq	%rsi, %rdi
-// 	setb	%al
+// 	shrxq	%rsi, %rdi, %rdi
+// 	testb	$1, %dil
+// 	setne	%al
 // 	retq
 // 	.cfi_endproc
 // ```

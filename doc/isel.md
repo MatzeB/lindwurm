@@ -201,12 +201,42 @@ materialized -1 instead of `movl $255`.
 
 A multiplication by a constant whose product is read only in its low `n`
 bits (`isel/generic_analysis/demanded_bits.py`: users that pass on low bits alone, up to a
-truncation, a mask or a left shift) multiplies by the constant's `n`-bit
+truncation, a mask or a constant shift) multiplies by the constant's `n`-bit
 signed value where that is smaller, as LLVM's SimplifyDemandedBits shrinks
 constants: `trunc(x - q * 255) to i8` multiplies by -1. The wrap flags go,
 since they spoke of the bits above. `x * -1` then becomes `0 - x` and
 `x * -2**k` `0 - (x << k)`, and `a - (0 - b)` and `a + (0 - b)` fold into
 `a + b` and `a - b`, so `x - q * 255` read as a byte is `x + q`.
+
+The same bounded user query carries low-bit demand backwards through a
+constant logical right shift: observing the low `d` output bits can observe
+the low `d + count` input bits, capped at the input width. Variable counts,
+out-of-range counts and unrecognized users conservatively demand every bit.
+All uses contribute, including a second use that observes the full value.
+
+With a target's `free_narrow_bits`, bitwise AND/OR/XOR and constant left and
+logical right shifts may be evaluated at that width and zero-extended back.
+Every discarded result bit must be known zero or unobserved by all users.
+A right shift also requires the discarded source bits to be known zero,
+or the demanded output plus the shift count to fit in the narrow width.
+Truncating a right-shift result alone does not justify truncating its input.
+Counts must remain strictly below the new width; new arithmetic drops wrap,
+exact and disjoint flags. Existing narrow operands behind zero extensions
+are reused, and dead cast wrappers are removed so they do not obscure
+one-use shift pairs from instruction selection. An all-ones low-word mask
+becomes the truncation itself. This implements combinespec's target-dependent
+`combine.bitwise.free-width`, the free-width counterpart of
+`combine.trunc.tree-arithmetic` and `combine.trunc.tree-shifts`; it also
+accepts known-zero discarded bits without an explicit truncation root.
+
+The target runs this demotion after whole-word load/store combining and
+integer-slice reconstruction, within the same lowering stage. Those recognize
+the original word before its byte-extraction shifts are narrowed. The final
+fixpoint includes cast, mask and comparison cleanup and ordinary-load
+narrowing, so new word operations can still fold their memory operands
+before selection. Comparisons of zero-extended words shrink to their word
+width with unsigned predicates where needed; the cast must not hide a mask
+from TEST or bit-test selection.
 
 Two rules remove extensions, as DAGCombiner does. With
 `free_load_extensions` (on for x86), a `sext` or `zext` of a plain load
@@ -1477,7 +1507,9 @@ replacements are in `isel/rewrite_utils.py`, the state-edge queries in
 with a `GenericRewriteContext`, which derives from the shared base. x86's
 `lower_x86_mir` calls it after its dynamic-stack/FMA preparation with one
 registry, its lowering rules (operation and intrinsic keys), thread-local
-addresses and the generic rules; their opcode/callee audit is in
+addresses and the generic rules. After whole-word memory and slice combining,
+it applies `FREE_WIDTH_REWRITES` to choose narrow register computations, with
+cast, comparison and load cleanup in the same final fixpoint. Their opcode/callee audit is in
 doc/x86_isel.md, "Generic expansion boundary". isel/generic_rewrite.py exports each rule as an `R_*` constant beside
 its function, keyed by the operations its guard accepts, `llvm.abs.`,
 `llvm.load.relative.` and `llvm.bswap.` by callee prefix. `GENERIC_RULES`

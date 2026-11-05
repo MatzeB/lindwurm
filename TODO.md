@@ -2018,7 +2018,7 @@ assigned to those pairs again. No profiles were rerun after rebasing.
 | 3 | Misc/evalloop `eval` — implemented | +1,585,100,000 | +128.9% | The original gap above is addressed by allocated computed-goto tail duplication and safe inverse-copy elimination. The measured ledger is in doc/benchmark_log.md, "unfactor evalloop computed-goto tails after allocation". Constant-to-call moves and target-load folding remain separate follow-ups; Lua's switch joins are unchanged. |
 | 4 | Misc/salsa20 `salsa20` | +1,143,078,946 | +2.8% | The ARX loop has a four-register backedge permutation; llc keeps stable round-state homes. Both use LEA/RORX, and ours has fewer stack accesses, so this is not simply missing arithmetic selection. Unlike SOR, there is no reassociated integer exit to repair: tied results compete for established header homes under pressure. Coordinated scheduling/home assignment remains open; a local copy count alone cannot price extra spills. Loop copies/ties, medium. |
 | 6 | Ooura `cftmdl` | +772,507,725 | +6.1% | Not FMA ties: the two hottest scalar butterfly loops (90M iterations each) take 52 and 51 instructions against llc's 48, with no tie copy in either. llpc's order computes one output's difference early and keeps it, spilled, across the other three butterflies, and keeps three of the six twiddle factors in registers where llc stores each output pair as it completes it and keeps five; one spill, one reload and two more factor reloads per iteration. Scheduling under pressure, medium/high. |
-| 7 | enc-3des `des3_crypt` | +772,000,000 | +9.7% | Each round rematerializes SB1…SB8 addresses with RIP-relative LEAs; llc retains table bases. llc also narrows permutations and recognizes more 32-bit rotates. Address residency / demanded bits, medium. |
+| 7 | enc-3des `des3_crypt` — free-width narrowing implemented | — | — | `combine.bitwise.free-width` exposes the narrow permutations and existing rotate selection. Repeated SB1…SB8 address materialization remains: retaining bases competes with live data and callee-save setup. This requires a separate allocator residency ledger; the current instruction-count results are in doc/benchmark_log.md. |
 | 8 | netbench-url `find_destination` | +742,050,704 | +10.0% | Search join copies the updated position before the next lookup; llc gives it the loop home directly. Ours saves stack reads elsewhere but adds register moves. Loop-phi coalescing, medium. |
 | 9 | VersaBench/8b10b `calc` — bit equality implemented | — | — | Private native-word bit extractions compared with arbitrary words now use BT/SBB in `efa592ed`, with range-checked counts and ZF/SF recovery after clobbers. The residual gap consists of a taken join jump and extra moves; those layout/home choices are separate. See doc/benchmark_log.md, "select an extracted bit into carry for 8b10b equality". |
 | 10 | mafft `G__align11_noalign` | +659,530,609 | +2.8% | Dynamic deltas trade llc LEAs for MOV/SUB/ADD sequences and more join copies. Address arithmetic and loop homes are candidates; the dominant individual sequence is not isolated yet, exploratory. |
@@ -2850,15 +2850,15 @@ integer mechanisms; do not claim their FP/vector work as scalar coverage.
   redundant stack-store leads above; its driver's improvement partially
   hides the kernel loss. Do not count this as an independent root cause.
 
-- **DES `des3_crypt`: table-address rematerialization and narrow arithmetic.**
-  llpc repeatedly emits `lea table(%rip),tmp; xor (tmp,index,8),acc` in the
-  unrolled rounds; llc retains several table bases and reuses them. llpc
-  also keeps wider masked arithmetic where llc obtains a narrow rotate.
-  Medium-to-large effort to trace table-base lifetime and rematerialization
-  against scheduling. This is not a stack-reload loop: the tables' addresses
-  are repeatedly recomputed, and avoiding callee-save setup is a countercost.
-  Include the XXH constant-materialization and fast-compression countercases
-  from the external review in the regression gate.
+- **DES `des3_crypt`: table-address residency.** Free-width bitwise
+  demotion now exposes the narrow permutations and rotates. A wide right
+  shift stays wide when meaningful high bits enter the observed word.
+  Repeated `lea table(%rip),tmp; xor (tmp,index,8),acc` remains: llc retains
+  several table bases. Investigate the residency of already shared address
+  values against live data and callee-save setup; indexed x86 operands cannot
+  also use RIP-relative addressing. This is not a stack-reload loop. Include
+  the XXH constant-materialization and fast-compression countercases from
+  the external review in the allocator regression ledger.
 
 - **Anagram `FindAnagram` and spiff `G_do_miller`: path-sensitive residency.**
   The guarded second signature read is now sunk to the acceptance path

@@ -72,7 +72,7 @@ func @lib_bump {
 // 	addq	%fs:lib_ld@DTPOFF(%rax), %rsi
 // 	addq	%rsi, %rcx
 // 	movq	%rsi, %fs:lib_ld@DTPOFF(%rax)
-// 	andq	$3, %rdx
+// 	andl	$3, %edx
 // 	movl	%edi, %esi
 // 	addl	%fs:lib_ld_zero@DTPOFF(%rax,%rdx,4), %esi
 // 	movl	%esi, %fs:lib_ld_zero@DTPOFF(%rax,%rdx,4)

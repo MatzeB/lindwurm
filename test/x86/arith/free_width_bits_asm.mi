@@ -1,0 +1,508 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @rotate_mask(i32)
+declare i32 @rotate_trunc(i32)
+declare i64 @funnel_word(i32, i32)
+declare i1 @masked_test(i64)
+declare i1 @masked_signed_compare(i64)
+declare i64 @permutation(i32, i32)
+declare i32 @high_bits_matter(i64)
+declare i64 @full_result(i32)
+declare i64 @shared_left(i32, ptr)
+declare i64 @wide_count(i64)
+declare i64 @wide_left_count(i64)
+declare i64 @variable_count(i64, i64)
+declare i64 @variable_left_count(i64, i64)
+declare i64 @flagged(i32)
+declare i64 @volatile_word(ptr)
+declare i64 @atomic_word(ptr)
+declare i64 @rotate_bmi2(i32) #0
+declare i64 @bytes_roundtrip(i64)
+declare i64 @load_bytes(ptr)
+attributes #0 = { "target-features"="+bmi2" }
+}
+g = import generic
+func @rotate_mask {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i64> = g.iconst [4294967295]
+    %2:llvm<i64> = g.iconst [31]
+    %3:llvm<i64> = g.iconst [1]
+    %wide:llvm<i64> = g.zext %x
+    %left:llvm<i64> = g.shl %wide, %3
+    %right:llvm<i64> = g.lshr %wide, %2
+    %pair:llvm<i64> = g.or %left, %right
+    %word:llvm<i64> = g.and %pair, %1
+    g.return
+    > ^exit %0, %word
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// rotate_mask:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	roll	$1, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rotate_trunc {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i64> = g.iconst [4]
+    %2:llvm<i64> = g.iconst [28]
+    %wide:llvm<i64> = g.zext %x
+    %left:llvm<i64> = g.shl %wide, %2
+    %right:llvm<i64> = g.lshr %wide, %1
+    %pair:llvm<i64> = g.or %right, %left
+    %word:llvm<i32> = g.trunc %pair
+    g.return
+    > ^exit %0, %word
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// rotate_trunc:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	roll	$28, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @funnel_word {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %1:llvm<i64> = g.iconst [4294967295]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i64> = g.iconst [28]
+    %a:llvm<i64> = g.zext %x
+    %b:llvm<i64> = g.zext %y
+    %left:llvm<i64> = g.shl %a, %3
+    %right:llvm<i64> = g.lshr %b, %2
+    %pair:llvm<i64> = g.or %left, %right
+    %word:llvm<i64> = g.and %pair, %1
+    g.return
+    > ^exit %0, %word
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// funnel_word:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	shldl	$28, %esi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @masked_test {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [128]
+    %masked:llvm<i64> = g.and %x, %2
+    %result:llvm<i1> = g.icmp [pred=$g.ne] %masked, %1
+    g.return
+    > ^exit %0, %result
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// masked_test:
+// 	.cfi_startproc
+// 	testb	$128, %dil
+// 	setne	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @masked_signed_compare {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [2147483647]
+    %2:llvm<i64> = g.iconst [4294967295]
+    %masked:llvm<i64> = g.and %x, %2
+    %result:llvm<i1> = g.icmp [pred=$g.sgt] %masked, %1
+    g.return
+    > ^exit %0, %result
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// masked_signed_compare:
+// 	.cfi_startproc
+// 	cmpl	$2147483647, %edi
+// 	seta	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @permutation {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %1:llvm<i64> = g.iconst [4294967295]
+    %2:llvm<i64> = g.iconst [31]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [252645135]
+    %5:llvm<i64> = g.iconst [4]
+    %a:llvm<i64> = g.zext %x
+    %b:llvm<i64> = g.zext %y
+    %shifted:llvm<i64> = g.lshr %a, %5
+    %difference:llvm<i64> = g.xor %shifted, %b
+    %bits:llvm<i64> = g.and %difference, %4
+    %changed:llvm<i64> = g.xor %bits, %b
+    %moved:llvm<i64> = g.shl %bits, %5
+    %other:llvm<i64> = g.xor %moved, %a
+    %left:llvm<i64> = g.shl %other, %3
+    %right:llvm<i64> = g.lshr %other, %2
+    %rotated:llvm<i64> = g.or %left, %right
+    %word:llvm<i64> = g.and %rotated, %1
+    %answer:llvm<i64> = g.xor %word, %changed
+    g.return
+    > ^exit %0, %answer
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// permutation:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	shrl	$4, %eax
+// 	xorl	%esi, %eax
+// 	andl	$252645135, %eax
+// 	xorl	%eax, %esi
+// 	shll	$4, %eax
+// 	xorl	%edi, %eax
+// 	roll	$1, %eax
+// 	xorl	%esi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @high_bits_matter {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [4]
+    %2:llvm<i64> = g.iconst [28]
+    %left:llvm<i64> = g.shl %x, %2
+    %right:llvm<i64> = g.lshr %x, %1
+    %pair:llvm<i64> = g.or %left, %right
+    %word:llvm<i32> = g.trunc %pair
+    g.return
+    > ^exit %0, %word
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// high_bits_matter:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	shll	$28, %eax
+// 	shrq	$4, %rdi
+// 	orl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @full_result {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i64> = g.iconst [4]
+    %2:llvm<i64> = g.iconst [28]
+    %wide:llvm<i64> = g.zext %x
+    %left:llvm<i64> = g.shl %wide, %2
+    %right:llvm<i64> = g.lshr %wide, %1
+    %pair:llvm<i64> = g.or %left, %right
+    g.return
+    > ^exit %0, %pair
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// full_result:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	shlq	$28, %rax
+// 	shrl	$4, %edi
+// 	orq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @shared_left {
+  ^entry(%0:state, %x:llvm<i32>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [4294967295]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i64> = g.iconst [28]
+    %wide:llvm<i64> = g.zext %x
+    %left:llvm<i64> = g.shl %wide, %3
+    %4:state = g.store [align=8] %left, %out, %0
+    %right:llvm<i64> = g.lshr %wide, %2
+    %pair:llvm<i64> = g.or %left, %right
+    %word:llvm<i64> = g.and %pair, %1
+    g.return
+    > ^exit %4, %word
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// shared_left:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	shlq	$28, %rax
+// 	movq	%rax, (%rsi)
+// 	shrl	$4, %edi
+// 	orl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @wide_count {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [4294967295]
+    %2:llvm<i64> = g.iconst [32]
+    %shifted:llvm<i64> = g.lshr %x, %2
+    %word:llvm<i64> = g.and %shifted, %1
+    g.return
+    > ^exit %0, %word
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// wide_count:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	shrq	$32, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @wide_left_count {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [4294967295]
+    %2:llvm<i64> = g.iconst [32]
+    %shifted:llvm<i64> = g.shl %x, %2
+    %word:llvm<i64> = g.and %shifted, %1
+    g.return
+    > ^exit %0, %word
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// wide_left_count:
+// 	.cfi_startproc
+// 	shlq	$32, %rdi
+// 	movl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @variable_count {
+  ^entry(%0:state, %x:llvm<i64>, %count:llvm<i64>):
+    %1:llvm<i64> = g.iconst [4294967295]
+    %shifted:llvm<i64> = g.lshr %x, %count
+    %word:llvm<i64> = g.and %shifted, %1
+    g.return
+    > ^exit %0, %word
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// variable_count:
+// 	.cfi_startproc
+// 	movl	%esi, %ecx
+// 	shrq	%cl, %rdi
+// 	movl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @variable_left_count {
+  ^entry(%0:state, %x:llvm<i64>, %count:llvm<i64>):
+    %1:llvm<i64> = g.iconst [4294967295]
+    %shifted:llvm<i64> = g.shl %x, %count
+    %word:llvm<i64> = g.and %shifted, %1
+    g.return
+    > ^exit %0, %word
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// variable_left_count:
+// 	.cfi_startproc
+// 	movl	%esi, %ecx
+// 	shlq	%cl, %rdi
+// 	movl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @flagged {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i64> = g.iconst [65535]
+    %2:llvm<i64> = g.iconst [16]
+    %3:llvm<i32> = g.iconst [65535]
+    %small:llvm<i32> = g.and %x, %3
+    %wide:llvm<i64> = g.zext %small
+    %shifted:llvm<i64> = g.shl [flags=("nuw", "nsw")] %wide, %2
+    %result:llvm<i64> = g.or [flags=("disjoint")] %shifted, %1
+    g.return
+    > ^exit %0, %result
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// flagged:
+// 	.cfi_startproc
+// 	movzwl	%di, %eax
+// 	shll	$16, %eax
+// 	orl	$65535, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @volatile_word {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [4294967295]
+    %value:llvm<i64>, %2:state = g.load [align=8, volatile=true] %p, %0
+    %word:llvm<i64> = g.and %value, %1
+    g.return
+    > ^exit %2, %word
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// volatile_word:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rdi
+// 	movl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @atomic_word {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [4294967295]
+    %value:llvm<i64>, %2:state = g.load [align=8, ordering=$g.ordering.monotonic] %p, %0
+    %word:llvm<i64> = g.and %value, %1
+    g.return
+    > ^exit %2, %word
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// atomic_word:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rdi
+// 	movl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rotate_bmi2 {
+  attributes "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i64> = g.iconst [4294967295]
+    %2:llvm<i64> = g.iconst [31]
+    %3:llvm<i64> = g.iconst [1]
+    %wide:llvm<i64> = g.zext %x
+    %left:llvm<i64> = g.shl %wide, %3
+    %right:llvm<i64> = g.lshr %wide, %2
+    %pair:llvm<i64> = g.or %left, %right
+    %word:llvm<i64> = g.and %pair, %1
+    g.return
+    > ^exit %0, %word
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// rotate_bmi2:
+// 	.cfi_startproc
+// 	rorxl	$31, %edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @bytes_roundtrip {
+  ^entry(%0:state, %word:llvm<i64>):
+    %1:llvm<i64> = g.iconst [7]
+    %2:llvm<i64> = g.iconst [6]
+    %3:llvm<i64> = g.iconst [5]
+    %4:llvm<i64> = g.iconst [4]
+    %5:llvm<i64> = g.iconst [3]
+    %6:llvm<i64> = g.iconst [2]
+    %7:llvm<i64> = g.iconst [1]
+    %8:llvm<i64> = g.iconst [0]
+    %9:llvm<<8 x i8>> = g.poison
+    %10:llvm<i64> = g.iconst [56]
+    %11:llvm<i64> = g.iconst [48]
+    %12:llvm<i64> = g.iconst [40]
+    %13:llvm<i64> = g.iconst [32]
+    %14:llvm<i64> = g.iconst [24]
+    %15:llvm<i64> = g.iconst [16]
+    %16:llvm<i64> = g.iconst [8]
+    %b0:llvm<i8> = g.trunc %word
+    %s1:llvm<i64> = g.lshr %word, %16
+    %b1:llvm<i8> = g.trunc %s1
+    %s2:llvm<i64> = g.lshr %word, %15
+    %b2:llvm<i8> = g.trunc %s2
+    %s3:llvm<i64> = g.lshr %word, %14
+    %b3:llvm<i8> = g.trunc %s3
+    %s4:llvm<i64> = g.lshr %word, %13
+    %b4:llvm<i8> = g.trunc %s4
+    %s5:llvm<i64> = g.lshr %word, %12
+    %b5:llvm<i8> = g.trunc %s5
+    %s6:llvm<i64> = g.lshr %word, %11
+    %b6:llvm<i8> = g.trunc %s6
+    %s7:llvm<i64> = g.lshr %word, %10
+    %b7:llvm<i8> = g.trunc %s7
+    %v0:llvm<<8 x i8>> = g.insert_element %9, %b0, %8
+    %v1:llvm<<8 x i8>> = g.insert_element %v0, %b1, %7
+    %v2:llvm<<8 x i8>> = g.insert_element %v1, %b2, %6
+    %v3:llvm<<8 x i8>> = g.insert_element %v2, %b3, %5
+    %v4:llvm<<8 x i8>> = g.insert_element %v3, %b4, %4
+    %v5:llvm<<8 x i8>> = g.insert_element %v4, %b5, %3
+    %v6:llvm<<8 x i8>> = g.insert_element %v5, %b6, %2
+    %v7:llvm<<8 x i8>> = g.insert_element %v6, %b7, %1
+    %result:llvm<i64> = g.bitcast %v7
+    g.return
+    > ^exit %0, %result
+  ^exit(%17:state, %18:llvm<i64>):
+}
+// ```output
+// bytes_roundtrip:
+// 	.cfi_startproc
+// 	movq	%rdi, %xmm0
+// 	movq	%xmm0, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @load_bytes {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [56]
+    %2:llvm<i64> = g.iconst [7]
+    %3:llvm<i64> = g.iconst [48]
+    %4:llvm<i64> = g.iconst [6]
+    %5:llvm<i64> = g.iconst [40]
+    %6:llvm<i64> = g.iconst [5]
+    %7:llvm<i64> = g.iconst [32]
+    %8:llvm<i64> = g.iconst [4]
+    %9:llvm<i64> = g.iconst [24]
+    %10:llvm<i64> = g.iconst [3]
+    %11:llvm<i64> = g.iconst [16]
+    %12:llvm<i64> = g.iconst [2]
+    %13:llvm<i64> = g.iconst [8]
+    %14:llvm<i64> = g.iconst [1]
+    %15:llvm<i64> = g.iconst [0]
+    %p0:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %15
+    %b0:llvm<i8>, %16:state = g.load [align=1] %p0, %0
+    %z0:llvm<i64> = g.zext %b0
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %14
+    %b1:llvm<i8>, %17:state = g.load [align=1] %p1, %0
+    %z1:llvm<i64> = g.zext %b1
+    %s1:llvm<i64> = g.shl %z1, %13
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %12
+    %b2:llvm<i8>, %18:state = g.load [align=1] %p2, %0
+    %z2:llvm<i64> = g.zext %b2
+    %s2:llvm<i64> = g.shl %z2, %11
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %10
+    %b3:llvm<i8>, %19:state = g.load [align=1] %p3, %0
+    %z3:llvm<i64> = g.zext %b3
+    %s3:llvm<i64> = g.shl %z3, %9
+    %p4:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %8
+    %b4:llvm<i8>, %20:state = g.load [align=1] %p4, %0
+    %z4:llvm<i64> = g.zext %b4
+    %s4:llvm<i64> = g.shl %z4, %7
+    %p5:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %6
+    %b5:llvm<i8>, %21:state = g.load [align=1] %p5, %0
+    %z5:llvm<i64> = g.zext %b5
+    %s5:llvm<i64> = g.shl %z5, %5
+    %p6:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %4
+    %b6:llvm<i8>, %22:state = g.load [align=1] %p6, %0
+    %z6:llvm<i64> = g.zext %b6
+    %s6:llvm<i64> = g.shl %z6, %3
+    %p7:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %b7:llvm<i8>, %23:state = g.load [align=1] %p7, %0
+    %z7:llvm<i64> = g.zext %b7
+    %s7:llvm<i64> = g.shl %z7, %1
+    %w1:llvm<i64> = g.or %z0, %s1
+    %w2:llvm<i64> = g.or %w1, %s2
+    %w3:llvm<i64> = g.or %w2, %s3
+    %w4:llvm<i64> = g.or %w3, %s4
+    %w5:llvm<i64> = g.or %w4, %s5
+    %w6:llvm<i64> = g.or %w5, %s6
+    %w7:llvm<i64> = g.or %w6, %s7
+    %24:state = g.state_join %16:state, %17:state, %18:state, %19:state, %20:state, %21:state, %22:state, %23:state
+    g.return
+    > ^exit %24, %w7
+  ^exit(%25:state, %26:llvm<i64>):
+}
+// ```output
+// load_bytes:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	retq
+// 	.cfi_endproc
+// ```

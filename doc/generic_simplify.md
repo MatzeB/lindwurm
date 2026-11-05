@@ -185,7 +185,9 @@ truncation, shifts (with an unknown amount, what every possible amount
 agrees on), selects and PHIs, to depth 6. `num_sign_bits()` is
 ComputeNumSignBits for constants, extensions, truncation, shifts by a
 constant, bitwise operations, selects and PHIs, and otherwise what the
-known bits show. Both grow as rules need more.
+known bits show. PHI inputs receive the last query level; another PHI consumes
+that level rather than resetting it, so mutually carried values terminate
+conservatively. Both grow as rules need more.
 
 Both look at how a value is computed. `isel/generic_analysis/demanded_bits.py` is the other
 direction, which bits a value's users read (a narrow SimplifyDemandedBits),

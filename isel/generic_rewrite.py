@@ -66,6 +66,7 @@ from .float_bits import (
     store_value_type,
 )
 from .generic_analysis.demanded_bits import demanded_low_bits, signed_low_bits
+from .generic_analysis.known_bits import known_bits
 from .generic_analysis.loop_values import is_tested_carried_add
 from .generic_ops import LLVMSourceProperties, LLVMValueType
 from .invariant_phis import duplicate_over_invariant_phi
@@ -702,6 +703,75 @@ def _narrow_masked_shift(ctx: GenericRewriteContext, operation: Operation) -> bo
 
 # combinespec: combine.shift.free-width-mask.
 R_SHIFT_FREE_WIDTH_MASK = RewriteRule(_narrow_masked_shift, operations=(ops.I_And,))
+
+
+def _free_width_value(
+    ctx: GenericRewriteContext, operation: Operation, value: Value, typ: IntegerType
+) -> Value:
+    """Read a low word, reusing an existing word before its zero extension."""
+    if g.matches(value, ops.I_ZExt):
+        source = g.data_inputs(g.operation(value))[0]
+        if g.value_type(source) == typ:
+            return source
+    return ctx.emit(operation, ops.I_Trunc, (value,), LLVMValueType(typ))
+
+
+def _narrow_bitwise(ctx: GenericRewriteContext, operation: Operation) -> bool:
+    """Use the target's free word width for bitwise integer operations.
+
+    Discarded bits must be known zero or unobserved by every user. Right
+    shifts additionally need zero source high bits or a demand that never
+    reaches those bits. All shift counts must remain in range. New operations
+    drop overflow/exact/disjoint flags.
+    """
+    bits = ctx.free_narrow_bits
+    typ = g.value_type(operation.results[0])
+    if not bits or not isinstance(typ, IntegerType) or typ.bits <= bits:
+        return False
+    first, second = g.data_inputs(operation)
+    demanded = demanded_low_bits(operation.results[0])
+    shift = operation.name in (ops.I_Shl, ops.I_LShr)
+    if shift:
+        count = g.int_constant(second)
+        if count is None or not 0 <= count < bits:
+            return False
+        if operation.name is ops.I_LShr and demanded + count > bits:
+            source = known_bits(first)
+            if source is None or source.count_max_active_bits() > bits:
+                return False
+    if demanded > bits:
+        result = known_bits(operation.results[0])
+        if result is None or result.count_max_active_bits() > bits:
+            return False
+    narrow = IntegerType(bits)
+    left = _free_width_value(ctx, operation, first, narrow)
+    right = (
+        left if first is second else _free_width_value(ctx, operation, second, narrow)
+    )
+    if operation.name is ops.I_And and g.int_constant(second) == (1 << bits) - 1:
+        value = left
+    elif operation.name is ops.I_And and g.int_constant(first) == (1 << bits) - 1:
+        value = right
+    else:
+        value = ctx.emit(
+            operation, operation.name, (left, right), LLVMValueType(narrow)
+        )
+    ctx.replace(
+        operation, ctx.emit(operation, ops.I_ZExt, (value,), LLVMValueType(typ))
+    )
+    # Cast wrappers left unread here must not give the new shifts apparent
+    # extra users: the selector folds a one-use pair into a rotate/funnel.
+    for operand in dict.fromkeys((first, second)):
+        if not operand.uses and g.matches(operand, ops.I_ZExt):
+            invalidate_operation(g.operation(operand))
+    return True
+
+
+# combinespec: combine.bitwise.free-width (backend, target-dependent).
+# A target opts in via free_narrow_bits.
+R_NARROW_BITWISE = RewriteRule(
+    _narrow_bitwise, operations=(ops.I_And, ops.I_Or, ops.I_Xor, ops.I_Shl, ops.I_LShr)
+)
 
 
 def _split_multiply(ctx: GenericRewriteContext, operation: Operation) -> bool:
@@ -2424,6 +2494,17 @@ GENERIC_RULES: tuple[RewriteRule[GenericRewriteContext], ...] = (
 )
 
 GENERIC_REWRITES = rewrites_of(*GENERIC_RULES)
+
+# Run after whole-word load/store and vector-slice recognition: demoting a
+# byte-extraction shift first would hide its common word from those matchers.
+FREE_WIDTH_REWRITES = rewrites_of(
+    R_NARROW_BITWISE,
+    R_FOLD_CONSTANT_CAST,
+    R_FOLD_EXTENSION_CHAIN,
+    R_FOLD_MASKED_EXTENSION,
+    R_NARROW_EXTENDED_COMPARISON,
+    R_NARROW_LOADED_BITS,
+)
 
 
 def rewrite_generic_mir(

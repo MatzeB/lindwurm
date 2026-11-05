@@ -378,12 +378,12 @@ func @insert_i12 {
 // 	.cfi_startproc
 // 	movl	%esi, %eax
 // 	andl	$4095, %eax
-// 	shlq	$12, %rax
+// 	shll	$12, %eax
 // 	movzwl	(%rdi), %ecx
 // 	andl	$4095, %ecx
 // 	xorl	%edx, %edx
-// 	orq	%rcx, %rdx
-// 	orq	%rdx, %rax
+// 	orl	%ecx, %edx
+// 	orl	%edx, %eax
 // 	movzwl	8(%rdi), %edi
 // 	shlq	$24, %rdi
 // 	orq	%rdi, %rax

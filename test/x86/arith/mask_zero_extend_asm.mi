@@ -50,7 +50,7 @@ func @mask_byte_keep_source {
 // mask_byte_keep_source:
 // 	.cfi_startproc
 // 	movzbl	%dil, %eax
-// 	shlq	$16, %rax
+// 	shll	$16, %eax
 // 	xorq	%rdi, %rax
 // 	retq
 // .Lfunc_end1:

@@ -2,8 +2,8 @@
 
 `demanded_low_bits()` follows a value's users in generic MIR through
 arithmetic and logic whose low result bits depend on the low operand bits
-alone, up to a mask, a truncation or a left shift by a constant that drops
-the rest, as a narrow form of LLVM's SimplifyDemandedBits. Rewrites use it
+alone, up to a mask, a truncation or a constant shift that bounds the input
+bits, as a narrow form of LLVM's SimplifyDemandedBits. Rewrites use it
 to choose cheaper operations that agree on those bits: a multiplication by
 255 of which only 8 bits are read is one by -1 (`signed_low_bits()`).
 """
@@ -61,11 +61,16 @@ def demanded_low_bits(value: Value, depth: int = DEMAND_DEPTH) -> int:
                 mask = _constant(second if first is value else first)
                 if mask is not None:
                     read = min(read, (mask & ((1 << width) - 1)).bit_length())
-        elif name is ops.I_Shl and use.number == 0:
+        elif name in (ops.I_Shl, ops.I_LShr) and use.number == 0:
             count = _constant(g.data_inputs(user)[1])
             if count is None or not 0 <= count < width:
                 return width
-            read = max(0, demanded_low_bits(user.results[0], depth - 1) - count)
+            output = demanded_low_bits(user.results[0], depth - 1)
+            read = (
+                max(0, output - count)
+                if name is ops.I_Shl
+                else min(width, output + count)
+            )
         else:
             return width
         demanded = max(demanded, read)

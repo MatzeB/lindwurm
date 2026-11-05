@@ -213,7 +213,7 @@ func @offset16_i64 {
 // 	.cfi_startproc
 // 	movq	%rdi, %rax
 // 	shrq	$36, %rax
-// 	andq	$4080, %rax
+// 	andl	$4080, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -234,8 +234,8 @@ func @offset16_i64_wide {
 // 	.cfi_startproc
 // 	movq	%rdi, %rax
 // 	shrq	$20, %rax
-// 	andq	$268435455, %rax
-// 	shlq	$4, %rax
+// 	andl	$268435455, %eax
+// 	shll	$4, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -360,7 +360,7 @@ func @offset16_shift2 {
 // offset16_shift2:
 // 	.cfi_startproc
 // 	andl	$1020, %edi
-// 	leaq	(,%rdi,4), %rax
+// 	leal	(,%rdi,4), %eax
 // 	retq
 // 	.cfi_endproc
 // ```

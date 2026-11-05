@@ -141,9 +141,9 @@ func @rmw_both_flags {
 // 	xorl	%ecx, %ecx
 // 	addq	%rsi, (%rdi)
 // 	sete	%al
-// 	leaq	(%rax,%rax), %rax
+// 	leal	(%rax,%rax), %eax
 // 	setb	%cl
-// 	orq	%rcx, %rax
+// 	orl	%ecx, %eax
 // 	retq
 // 	.cfi_endproc
 // ```

@@ -141,9 +141,9 @@ func @pressure {
 // 	.cfi_def_cfa_offset 16
 // 	.cfi_offset %rbx, -16
 // 	movq	%rdi, %rax
-// 	xorq	%rsi, %rax
-// 	xorq	%rdx, %rax
-// 	xorq	%rcx, %rax
+// 	xorl	%esi, %eax
+// 	xorl	%edx, %eax
+// 	xorl	%ecx, %eax
 // 	#APP
 // 	xorl %r8d, %r8d
 // 	xorl %r9d, %r9d

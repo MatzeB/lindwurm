@@ -162,7 +162,7 @@ func @value_above {
 // 	.cfi_def_cfa_offset 48
 // 	vmovups	%ymm1, (%rsp)
 // 	tzcntl	%edx, %edx
-// 	andq	$3, %rdx
+// 	andl	$3, %edx
 // 	vmovsd	(%rsp,%rdx,8), %xmm0
 // 	addq	$40, %rsp
 // 	.cfi_def_cfa_offset 8

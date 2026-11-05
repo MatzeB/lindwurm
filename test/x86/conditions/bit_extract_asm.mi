@@ -271,8 +271,9 @@ func @bit_eq_imm_64 {
 // 	movq	%rdi, %rax
 // 	movq	%rax, %rcx
 // 	xorq	$994, %rcx
-// 	btq	$63, %rax
-// 	sbbq	$0, %rdx
+// 	movq	%rax, %rsi
+// 	shrq	$63, %rsi
+// 	cmpq	%rsi, %rdx
 // 	cmovneq	%rcx, %rax
 // 	retq
 // 	.cfi_endproc
@@ -302,10 +303,13 @@ func @bit_eq_masked_64 {
 // bit_eq_masked_64:
 // 	.cfi_startproc
 // 	movq	%rdi, %rax
+// 	movq	%rsi, %rcx
+// 	movq	%rax, %rsi
+// 	shrq	%cl, %rsi
+// 	andl	$1, %esi
 // 	movq	%rax, %rcx
 // 	xorq	$994, %rcx
-// 	btq	%rsi, %rax
-// 	sbbq	$0, %rdx
+// 	cmpq	%rdx, %rsi
 // 	cmovneq	%rcx, %rax
 // 	retq
 // 	.cfi_endproc
@@ -335,10 +339,13 @@ func @bit_load_eq_64 {
 // bit_load_eq_64:
 // 	.cfi_startproc
 // 	movq	(%rdi), %rax
+// 	movq	%rsi, %rcx
+// 	movq	%rax, %rsi
+// 	shrq	%cl, %rsi
+// 	andl	$1, %esi
 // 	movq	%rax, %rcx
 // 	xorq	$994, %rcx
-// 	btq	%rsi, %rax
-// 	sbbq	$0, %rdx
+// 	cmpq	%rsi, %rdx
 // 	cmovneq	%rcx, %rax
 // 	retq
 // 	.cfi_endproc
@@ -370,16 +377,19 @@ func @bit_live_equal_64 {
 // ```output
 // bit_live_equal_64:
 // 	.cfi_startproc
+// 	movq	%rsi, %rcx
 // 	movq	%rdi, %rax
-// 	xorq	$994, %rax
-// 	btq	%rsi, %rdi
-// 	movq	%rdx, %rcx
-// 	sbbq	$0, %rcx
-// 	cmoveq	%rdi, %rax
-// 	xorl	%ecx, %ecx
+// 	shrq	%cl, %rax
+// 	andl	$1, %eax
+// 	movq	%rdi, %rcx
+// 	xorq	$994, %rcx
+// 	cmpq	%rdx, %rax
+// 	cmoveq	%rdi, %rcx
+// 	xorl	%eax, %eax
 // 	addq	%rdx, %rdi
-// 	setb	%cl
-// 	xorq	%rcx, %rax
+// 	setb	%al
+// 	xorq	%rax, %rcx
+// 	movq	%rcx, %rax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -480,11 +490,14 @@ func @bit_partial_mask_64 {
 // bit_partial_mask_64:
 // 	.cfi_startproc
 // 	movq	%rdi, %rax
-// 	andq	$31, %rsi
+// 	movq	%rsi, %rcx
+// 	andl	$31, %ecx
+// 	movq	%rax, %rsi
+// 	shrq	%cl, %rsi
+// 	andl	$1, %esi
 // 	movq	%rax, %rcx
 // 	xorq	$994, %rcx
-// 	btq	%rsi, %rax
-// 	sbbq	$0, %rdx
+// 	cmpq	%rdx, %rsi
 // 	cmovneq	%rcx, %rax
 // 	retq
 // 	.cfi_endproc

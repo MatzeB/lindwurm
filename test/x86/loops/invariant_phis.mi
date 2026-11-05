@@ -192,41 +192,44 @@ func @steps8 {
 //     %scevgep2:llvm<ptr> = g.ptr_add %lsr.iv, %12
 //     %50:state = g.store %v6, %scevgep2, %49
 //     %51:state = g.store %v7, %lsr.iv, %50
-//     %bit:llvm<i64> = g.and %i, %11
-//     %is.odd:llvm<i1> = g.icmp [pred=$g.ne] %bit, %10
-//     %52:llvm<i32> = g.add [flags=("nsw")] %e0, %v0
-//     %53:llvm<i32> = g.add [flags=("nsw")] %e1, %v1
-//     %54:llvm<i32> = g.add [flags=("nsw")] %e2, %v2
-//     %55:llvm<i32> = g.add [flags=("nsw")] %e3, %v3
-//     %56:llvm<i32> = g.add [flags=("nsw")] %e4, %v4
-//     %57:llvm<i32> = g.add [flags=("nsw")] %e5, %v5
-//     %58:llvm<i32> = g.add [flags=("nsw")] %e6, %v6
-//     %59:llvm<i32> = g.add [flags=("nsw")] %e7, %v7
+//     %52:llvm<i32> = g.trunc %i
+//     %53:llvm<i32> = g.iconst [1]
+//     %54:llvm<i32> = g.and %52, %53
+//     %55:llvm<i32> = g.iconst [0]
+//     %is.odd:llvm<i1> = g.icmp [pred=$g.ne] %54, %55
+//     %56:llvm<i32> = g.add [flags=("nsw")] %e0, %v0
+//     %57:llvm<i32> = g.add [flags=("nsw")] %e1, %v1
+//     %58:llvm<i32> = g.add [flags=("nsw")] %e2, %v2
+//     %59:llvm<i32> = g.add [flags=("nsw")] %e3, %v3
+//     %60:llvm<i32> = g.add [flags=("nsw")] %e4, %v4
+//     %61:llvm<i32> = g.add [flags=("nsw")] %e5, %v5
+//     %62:llvm<i32> = g.add [flags=("nsw")] %e6, %v6
+//     %63:llvm<i32> = g.add [flags=("nsw")] %e7, %v7
 //     g.br [probabilities=(0x40000000, 0x40000000)] %is.odd
 //     > ^odd.path %51
-//     > ^join %51, %52, %53, %54, %55, %56, %57, %58, %59
-//   ^odd.path(%60:state):
-//     %61:llvm<i32> = g.add [flags=("nsw")] %o0, %v0
-//     %62:llvm<i32> = g.add [flags=("nsw")] %o1, %v1
-//     %63:llvm<i32> = g.add [flags=("nsw")] %o2, %v2
-//     %64:llvm<i32> = g.add [flags=("nsw")] %o3, %v3
-//     %65:llvm<i32> = g.add [flags=("nsw")] %o4, %v4
-//     %66:llvm<i32> = g.add [flags=("nsw")] %o5, %v5
-//     %67:llvm<i32> = g.add [flags=("nsw")] %o6, %v6
-//     %68:llvm<i32> = g.add [flags=("nsw")] %o7, %v7
+//     > ^join %51, %56, %57, %58, %59, %60, %61, %62, %63
+//   ^odd.path(%64:state):
+//     %65:llvm<i32> = g.add [flags=("nsw")] %o0, %v0
+//     %66:llvm<i32> = g.add [flags=("nsw")] %o1, %v1
+//     %67:llvm<i32> = g.add [flags=("nsw")] %o2, %v2
+//     %68:llvm<i32> = g.add [flags=("nsw")] %o3, %v3
+//     %69:llvm<i32> = g.add [flags=("nsw")] %o4, %v4
+//     %70:llvm<i32> = g.add [flags=("nsw")] %o5, %v5
+//     %71:llvm<i32> = g.add [flags=("nsw")] %o6, %v6
+//     %72:llvm<i32> = g.add [flags=("nsw")] %o7, %v7
 //     g.br
-//     > ^join %60, %61, %62, %63, %64, %65, %66, %67, %68
-//   ^join(%69:state, %w0:llvm<i32>, %w1:llvm<i32>, %w2:llvm<i32>, %w3:llvm<i32>, %w4:llvm<i32>, %w5:llvm<i32>, %w6:llvm<i32>, %w7:llvm<i32>):
+//     > ^join %64, %65, %66, %67, %68, %69, %70, %71, %72
+//   ^join(%73:state, %w0:llvm<i32>, %w1:llvm<i32>, %w2:llvm<i32>, %w3:llvm<i32>, %w4:llvm<i32>, %w5:llvm<i32>, %w6:llvm<i32>, %w7:llvm<i32>):
 //     %i.next:llvm<i64> = g.add %i, %11
 //     %scevgep1:llvm<ptr> = g.ptr_add %lsr.iv, %9
 //     %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %i.next
 //     g.br [probabilities=(0x04000000, 0x7c000000)] %done
-//     > ^exit %69
-//     > ^loop %69, %scevgep1, %i.next, %w0, %w1, %w2, %w3, %w4, %w5, %w6, %w7
-//   ^exit(%70:state):
+//     > ^exit %73
+//     > ^loop %73, %scevgep1, %i.next, %w0, %w1, %w2, %w3, %w4, %w5, %w6, %w7
+//   ^exit(%74:state):
 //     g.return
-//     > ^abi_exit %70
-//   ^abi_exit(%71:state):
+//     > ^abi_exit %74
+//   ^abi_exit(%75:state):
 // }
 // ```
 func @sub_both_ways {

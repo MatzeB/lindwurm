@@ -86,7 +86,7 @@ func @ld_sum {
 // 	.cfi_startproc
 // 	pushq	%rax
 // 	.cfi_def_cfa_offset 16
-// 	andq	$3, %rdi
+// 	andl	$3, %edi
 // 	leaq	_TLS_MODULE_BASE_@tlsdesc(%rip), %rax
 // 	callq	*_TLS_MODULE_BASE_@tlscall(%rax)
 // 	movslq	%fs:ld_array@DTPOFF(%rax,%rdi,4), %rdi

@@ -365,13 +365,12 @@ func @reverse64 {
 // 	orl	%ecx, %eax
 // 	pinsrw	$1, %eax, %xmm0
 // 	movq	%rdi, %rax
-// 	shrq	$24, %rax
-// 	movzbl	%al, %eax
+// 	shrl	$16, %eax
+// 	shll	$8, %eax
 // 	movq	%rdi, %rcx
-// 	shrq	$16, %rcx
-// 	shll	$8, %ecx
-// 	orl	%ecx, %eax
-// 	pinsrw	$2, %eax, %xmm0
+// 	shrl	$24, %ecx
+// 	orl	%eax, %ecx
+// 	pinsrw	$2, %ecx, %xmm0
 // 	movq	%rdi, %rax
 // 	shll	$8, %edi
 // 	movzbl	%ah, %eax
@@ -431,13 +430,13 @@ func @shifted64 {
 // shifted64:
 // 	.cfi_startproc
 // 	movq	%rdi, %rax
-// 	shrq	$8, %rax
+// 	shrl	$8, %eax
 // 	shll	$8, %eax
 // 	movzbl	%dil, %ecx
 // 	orl	%eax, %ecx
 // 	movd	%ecx, %xmm0
 // 	movq	%rdi, %rax
-// 	shrq	$16, %rax
+// 	shrl	$16, %eax
 // 	movzbl	%al, %eax
 // 	movq	%rdi, %rcx
 // 	shrq	$25, %rcx
@@ -513,16 +512,16 @@ func @mixed64 {
 // mixed64:
 // 	.cfi_startproc
 // 	movq	%rdi, %rax
-// 	shrq	$8, %rax
+// 	shrl	$8, %eax
 // 	shll	$8, %eax
 // 	movzbl	%dil, %ecx
 // 	orl	%eax, %ecx
 // 	movd	%ecx, %xmm0
 // 	movq	%rdi, %rax
-// 	shrq	$16, %rax
+// 	shrl	$16, %eax
 // 	movzbl	%al, %eax
 // 	movq	%rdi, %rcx
-// 	shrq	$24, %rcx
+// 	shrl	$24, %ecx
 // 	shll	$8, %ecx
 // 	orl	%ecx, %eax
 // 	pinsrw	$1, %eax, %xmm0
@@ -589,17 +588,17 @@ func @partial64 {
 // partial64:
 // 	.cfi_startproc
 // 	movq	%rdi, %rax
-// 	shrq	$8, %rax
+// 	shrl	$8, %eax
 // 	shll	$8, %eax
 // 	movzbl	%dil, %ecx
 // 	orl	%eax, %ecx
 // 	xorps	%xmm0, %xmm0
 // 	pinsrw	$0, %ecx, %xmm0
 // 	movq	%rdi, %rax
-// 	shrq	$16, %rax
+// 	shrl	$16, %eax
 // 	movzbl	%al, %eax
 // 	movq	%rdi, %rcx
-// 	shrq	$24, %rcx
+// 	shrl	$24, %ecx
 // 	shll	$8, %ecx
 // 	orl	%ecx, %eax
 // 	pinsrw	$1, %eax, %xmm0
@@ -678,17 +677,17 @@ func @duplicate64 {
 // duplicate64:
 // 	.cfi_startproc
 // 	movq	%rdi, %rax
-// 	shrq	$8, %rax
+// 	shrl	$8, %eax
 // 	shll	$8, %eax
 // 	movzbl	%dil, %ecx
 // 	orl	%eax, %ecx
 // 	xorps	%xmm0, %xmm0
 // 	pinsrw	$0, %ecx, %xmm0
 // 	movq	%rdi, %rax
-// 	shrq	$16, %rax
+// 	shrl	$16, %eax
 // 	movzbl	%al, %eax
 // 	movq	%rdi, %rcx
-// 	shrq	$24, %rcx
+// 	shrl	$24, %ecx
 // 	shll	$8, %ecx
 // 	orl	%ecx, %eax
 // 	pinsrw	$1, %eax, %xmm0
