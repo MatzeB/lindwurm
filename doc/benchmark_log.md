@@ -49,7 +49,8 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 Instruction counts from DynamoRIO, LLVM 23.1.0, the same `clang -O3`
 native AVX2 IR for llpc and `llc -O3`, one offset. Base is main `c081a608`,
-the candidate `d060701b` on it (allocator only; `7edad8d0` changes a test).
+the candidate `d060701b` on it (allocator only; `7edad8d0` changes a test),
+delivered as `a602832c` on main `b7eb957a`.
 
 The lead was "FMA form selection and repeated-multiplicand ties" in TSVC
 `s232`, Ooura `cftmdl` and SciMark2 `LU_factor`. Only `s232` is a tie
