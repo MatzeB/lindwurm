@@ -1387,3 +1387,12 @@ scalar lane is observed, so its other duplicated lanes are unspecified.
 Extraction from a YMM first chooses the appropriate XMM half. Integer
 extracts, SSE2-only targets and multi-lane contiguous slices retain their
 existing forms; a two-lane slice must not duplicate its second lane.
+
+A vector comparison/select expansion can use packed `minps/minpd` or
+`maxps/maxpd` when the selected arms are exactly its compared operands.
+The scalar and packed matchers share operand-order rules: ordered strict
+and unordered inclusive comparisons select one arm for both equal and
+unordered inputs, just as x86 chooses its second source in both cases.
+Ordered inclusive or unordered strict predicates retain compare/blend forms
+because their NaN and signed-zero choices differ. No fast-math assumption
+or floating-point reassociation is needed.

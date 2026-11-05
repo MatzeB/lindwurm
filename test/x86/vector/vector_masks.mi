@@ -1465,19 +1465,16 @@ func @fcmp_ogt_v2double {
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [(#2)] %12:state, %13:x.vr128, %3:x.gr64
-//     %12:state = g.state_join %20:state, %18:state
-//     %13:x.vr128 = x.ORPSrr %14:x.vr128, %15:x.vr128
-//     %14:x.vr128 = x.ANDPSrr %16:x.vr128, %17:x.vr128
-//     %15:x.vr128 = x.ANDNPSrr %16:x.vr128, %19:x.vr128
-//     %16:x.vr128 = x.CMPPDrri [1] %19:x.vr128, %17:x.vr128
-//     %17:x.vr128 = x.ANDPSrr %21:x.vr128, %23:x.vr128
-//     %18:state, %19:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %2:x.gr64
-//     %20:state, %21:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
-//     %22:state, %23:x.vr128 = x.MOVUPSrm [@const.fcmp_ogt_v2double.v128.c01fffffffffffffc01fffffffffffff@RIPREL] %24:state
-//     %24:state = g.arbitrary_state
+//     %12:state = g.state_join %17:state, %15:state
+//     %13:x.vr128 = x.MAXPDrr %14:x.vr128, %16:x.vr128
+//     %14:x.vr128 = x.ANDPSrr %18:x.vr128, %20:x.vr128
+//     %15:state, %16:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %2:x.gr64
+//     %17:state, %18:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %19:state, %20:x.vr128 = x.MOVUPSrm [@const.fcmp_ogt_v2double.v128.c01fffffffffffffc01fffffffffffff@RIPREL] %21:state
+//     %21:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%25:state, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
+//   ^exit(%22:state, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
 // }
 // ```
 // Guard fcmp_oge_v2double: preserve this predicate/mask operation at its lane
@@ -1561,19 +1558,16 @@ func @fcmp_olt_v2double {
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [(#2)] %12:state, %13:x.vr128, %3:x.gr64
-//     %12:state = g.state_join %20:state, %18:state
-//     %13:x.vr128 = x.ORPSrr %14:x.vr128, %15:x.vr128
-//     %14:x.vr128 = x.ANDPSrr %16:x.vr128, %17:x.vr128
-//     %15:x.vr128 = x.ANDNPSrr %16:x.vr128, %19:x.vr128
-//     %16:x.vr128 = x.CMPPDrri [1] %17:x.vr128, %19:x.vr128
-//     %17:x.vr128 = x.ANDPSrr %21:x.vr128, %23:x.vr128
-//     %18:state, %19:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %2:x.gr64
-//     %20:state, %21:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
-//     %22:state, %23:x.vr128 = x.MOVUPSrm [@const.fcmp_olt_v2double.v128.c01fffffffffffffc01fffffffffffff@RIPREL] %24:state
-//     %24:state = g.arbitrary_state
+//     %12:state = g.state_join %17:state, %15:state
+//     %13:x.vr128 = x.MINPDrr %14:x.vr128, %16:x.vr128
+//     %14:x.vr128 = x.ANDPSrr %18:x.vr128, %20:x.vr128
+//     %15:state, %16:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %2:x.gr64
+//     %17:state, %18:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %19:state, %20:x.vr128 = x.MOVUPSrm [@const.fcmp_olt_v2double.v128.c01fffffffffffffc01fffffffffffff@RIPREL] %21:state
+//     %21:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%25:state, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
+//   ^exit(%22:state, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
 // }
 // ```
 // Guard fcmp_ole_v2double: preserve this predicate/mask operation at its lane
@@ -1853,19 +1847,16 @@ func @fcmp_uge_v2double {
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [(#2)] %12:state, %13:x.vr128, %3:x.gr64
-//     %12:state = g.state_join %20:state, %18:state
-//     %13:x.vr128 = x.ORPSrr %14:x.vr128, %15:x.vr128
-//     %14:x.vr128 = x.ANDPSrr %16:x.vr128, %17:x.vr128
-//     %15:x.vr128 = x.ANDNPSrr %16:x.vr128, %19:x.vr128
-//     %16:x.vr128 = x.CMPPDrri [5] %17:x.vr128, %19:x.vr128
-//     %17:x.vr128 = x.ANDPSrr %21:x.vr128, %23:x.vr128
-//     %18:state, %19:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %2:x.gr64
-//     %20:state, %21:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
-//     %22:state, %23:x.vr128 = x.MOVUPSrm [@const.fcmp_uge_v2double.v128.c01fffffffffffffc01fffffffffffff@RIPREL] %24:state
-//     %24:state = g.arbitrary_state
+//     %12:state = g.state_join %17:state, %14:state
+//     %13:x.vr128 = x.MAXPDrr %15:x.vr128, %16:x.vr128
+//     %14:state, %15:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %2:x.gr64
+//     %16:x.vr128 = x.ANDPSrr %18:x.vr128, %20:x.vr128
+//     %17:state, %18:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %19:state, %20:x.vr128 = x.MOVUPSrm [@const.fcmp_uge_v2double.v128.c01fffffffffffffc01fffffffffffff@RIPREL] %21:state
+//     %21:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%25:state, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
+//   ^exit(%22:state, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
 // }
 // ```
 // Guard fcmp_ult_v2double: preserve this predicate/mask operation at its lane
@@ -1949,19 +1940,16 @@ func @fcmp_ule_v2double {
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [(#2)] %12:state, %13:x.vr128, %3:x.gr64
-//     %12:state = g.state_join %20:state, %18:state
-//     %13:x.vr128 = x.ORPSrr %14:x.vr128, %15:x.vr128
-//     %14:x.vr128 = x.ANDPSrr %16:x.vr128, %17:x.vr128
-//     %15:x.vr128 = x.ANDNPSrr %16:x.vr128, %19:x.vr128
-//     %16:x.vr128 = x.CMPPDrri [5] %19:x.vr128, %17:x.vr128
-//     %17:x.vr128 = x.ANDPSrr %21:x.vr128, %23:x.vr128
-//     %18:state, %19:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %2:x.gr64
-//     %20:state, %21:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
-//     %22:state, %23:x.vr128 = x.MOVUPSrm [@const.fcmp_ule_v2double.v128.c01fffffffffffffc01fffffffffffff@RIPREL] %24:state
-//     %24:state = g.arbitrary_state
+//     %12:state = g.state_join %17:state, %14:state
+//     %13:x.vr128 = x.MINPDrr %15:x.vr128, %16:x.vr128
+//     %14:state, %15:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %2:x.gr64
+//     %16:x.vr128 = x.ANDPSrr %18:x.vr128, %20:x.vr128
+//     %17:state, %18:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %19:state, %20:x.vr128 = x.MOVUPSrm [@const.fcmp_ule_v2double.v128.c01fffffffffffffc01fffffffffffff@RIPREL] %21:state
+//     %21:state = g.arbitrary_state
 //     x.RET64
 //     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%25:state, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
+//   ^exit(%22:state, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
 // }
 // ```
 // Guard fcmp_une_v2double: preserve this predicate/mask operation at its lane

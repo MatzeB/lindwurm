@@ -73,6 +73,7 @@ from ..operands import (
     add_state_res,
 )
 from ._isel_address import AddressMatch, match_address
+from .fp_minmax import minmax_operands
 from .integer_minmax import abs_opcode, clamp_bounds, minmax_opcode, unsigned_bound
 from .integer_multiply import PMADD_INTRINSICS, qword_product_opcode
 from .integer_saturation import saturation_opcode
@@ -3587,13 +3588,43 @@ _VARIABLE_BLENDS = {
 }
 
 
+def _blended_minmax(
+    ctx: X86ISel, block: Block, mask: Value, true: Value, false: Value
+) -> Value | None:
+    """The bitwise expansion of an exact FP min/max select, still in XMM."""
+    if not g.matches(mask, generic_ops.I_SExt):
+        return None
+    compare = g.input_value(mask, 0)
+    if not g.matches(compare, generic_ops.I_FCmp):
+        return None
+    # Vector-mask lowering bitcasts the selected FP arms to integer lanes.
+    if g.matches(true, generic_ops.I_BitCast):
+        true = g.input_value(true, 0)
+    if g.matches(false, generic_ops.I_BitCast):
+        false = g.input_value(false, 0)
+    typ = g.value_type(true)
+    if (
+        not isinstance(typ, VectorType)
+        or typ.element_type not in (typ_float, typ_double)
+        or g.value_type(false) != typ
+    ):
+        return None
+    matched = minmax_operands(g.operation(compare), true, false)
+    if matched is None:
+        return None
+    minimum, first, second = matched
+    if typ.element_type is typ_float:
+        op = ins.I_MINPSrr if minimum else ins.I_MAXPSrr
+    else:
+        op = ins.I_MINPDrr if minimum else ins.I_MAXPDrr
+    return _binary(ctx, block, op, first, second)
+
+
 def _blend(ctx: X86ISel, value: Operation) -> Value | None:
     """`(m & a) | (~m & b)` under a mask m as one blend: `blendvps` and
     `blendvpd` for dword and qword lanes, `pblendvb` otherwise, with
     SSE4.1, whose mask is XMM0, or their VEX forms with AVX."""
     features = ctx.policy.features
-    if X86Feature.FeatureSSE41 not in features:
-        return None
     typ = g.value_type(value.results[0])
     assert isinstance(typ, VectorType)
     legacy, vex = _VARIABLE_BLENDS.get(
@@ -3615,6 +3646,11 @@ def _blend(ctx: X86ISel, value: Operation) -> Value | None:
             ):
                 if _complemented(not_m) is m and _is_mask(m):
                     block = isel_parent(ctx, value)
+                    minmax = _blended_minmax(ctx, block, m, a, b)
+                    if minmax is not None:
+                        return minmax
+                    if X86Feature.FeatureSSE41 not in features:
+                        return None
                     if X86Feature.FeatureAVX in features:
                         op = _form(ctx, vex)
                         operation = new_mi_operation(op, block)

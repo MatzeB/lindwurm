@@ -1,0 +1,1018 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-p:64:64-i64:64-n8:16:32:64-S128"
+data {
+declare void @minmax_sse2_32_2_olt_0(ptr, ptr, ptr) "target-features"="+sse2,-avx"
+declare void @minmax_sse2_32_2_olt_1(ptr, ptr, ptr) "target-features"="+sse2,-avx"
+declare void @minmax_avx_32_2_olt_0(ptr, ptr, ptr) "target-features"="+avx"
+declare void @minmax_sse2_32_2_ogt_0(ptr, ptr, ptr) "target-features"="+sse2,-avx"
+declare void @minmax_sse2_32_2_ogt_1(ptr, ptr, ptr) "target-features"="+sse2,-avx"
+declare void @minmax_avx_32_2_ogt_0(ptr, ptr, ptr) "target-features"="+avx"
+declare void @minmax_sse2_32_2_ule_0(ptr, ptr, ptr) "target-features"="+sse2,-avx"
+declare void @minmax_sse2_32_2_ule_1(ptr, ptr, ptr) "target-features"="+sse2,-avx"
+declare void @minmax_avx_32_2_ule_0(ptr, ptr, ptr) "target-features"="+avx"
+declare void @minmax_sse2_32_2_uge_0(ptr, ptr, ptr) "target-features"="+sse2,-avx"
+declare void @minmax_sse2_32_2_uge_1(ptr, ptr, ptr) "target-features"="+sse2,-avx"
+declare void @minmax_avx_32_2_uge_0(ptr, ptr, ptr) "target-features"="+avx"
+declare void @minmax_sse2_32_2_ole_0(ptr, ptr, ptr) "target-features"="+sse2,-avx"
+declare void @minmax_sse2_32_2_ole_1(ptr, ptr, ptr) "target-features"="+sse2,-avx"
+declare void @minmax_avx_32_2_ole_0(ptr, ptr, ptr) "target-features"="+avx"
+declare void @minmax_sse2_32_2_oge_0(ptr, ptr, ptr) "target-features"="+sse2,-avx"
+declare void @minmax_sse2_32_2_oge_1(ptr, ptr, ptr) "target-features"="+sse2,-avx"
+declare void @minmax_avx_32_2_oge_0(ptr, ptr, ptr) "target-features"="+avx"
+declare void @minmax_sse2_32_2_ult_0(ptr, ptr, ptr) "target-features"="+sse2,-avx"
+declare void @minmax_sse2_32_2_ult_1(ptr, ptr, ptr) "target-features"="+sse2,-avx"
+declare void @minmax_avx_32_2_ult_0(ptr, ptr, ptr) "target-features"="+avx"
+declare void @minmax_sse2_32_2_ugt_0(ptr, ptr, ptr) "target-features"="+sse2,-avx"
+declare void @minmax_sse2_32_2_ugt_1(ptr, ptr, ptr) "target-features"="+sse2,-avx"
+declare void @minmax_avx_32_2_ugt_0(ptr, ptr, ptr) "target-features"="+avx"
+declare void @minmax_avx2_32_4_olt_0(ptr, ptr, ptr) "target-features"="+avx,+avx2"
+declare void @minmax_avx2_32_4_olt_1(ptr, ptr, ptr) "target-features"="+avx,+avx2"
+declare void @minmax_avx2_32_4_uge_0(ptr, ptr, ptr) "target-features"="+avx,+avx2"
+declare void @minmax_avx2_32_4_uge_1(ptr, ptr, ptr) "target-features"="+avx,+avx2"
+declare void @minmax_avx2_32_8_olt_0(ptr, ptr, ptr) "target-features"="+avx,+avx2"
+declare void @minmax_avx2_32_8_olt_1(ptr, ptr, ptr) "target-features"="+avx,+avx2"
+declare void @minmax_avx2_32_8_uge_0(ptr, ptr, ptr) "target-features"="+avx,+avx2"
+declare void @minmax_avx2_32_8_uge_1(ptr, ptr, ptr) "target-features"="+avx,+avx2"
+declare void @minmax_avx2_64_2_olt_0(ptr, ptr, ptr) "target-features"="+avx,+avx2"
+declare void @minmax_avx2_64_2_olt_1(ptr, ptr, ptr) "target-features"="+avx,+avx2"
+declare void @minmax_avx2_64_2_uge_0(ptr, ptr, ptr) "target-features"="+avx,+avx2"
+declare void @minmax_avx2_64_2_uge_1(ptr, ptr, ptr) "target-features"="+avx,+avx2"
+declare void @minmax_avx2_64_4_olt_0(ptr, ptr, ptr) "target-features"="+avx,+avx2"
+declare void @minmax_avx2_64_4_olt_1(ptr, ptr, ptr) "target-features"="+avx,+avx2"
+declare void @minmax_avx2_64_4_uge_0(ptr, ptr, ptr) "target-features"="+avx,+avx2"
+declare void @minmax_avx2_64_4_uge_1(ptr, ptr, ptr) "target-features"="+avx,+avx2"
+}
+g = import generic
+func @minmax_sse2_32_2_olt_0 {
+  attributes "target-features"="+sse2,-avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.olt] %x, %y
+    %r:llvm<<2 x float>> = g.select %c, %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_sse2_32_2_olt_0:
+// 	.cfi_startproc
+// 	movsd	(%rdi), %xmm0
+// 	movsd	(%rsi), %xmm1
+// 	minps	%xmm1, %xmm0
+// 	movsd	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_sse2_32_2_olt_1 {
+  attributes "target-features"="+sse2,-avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.olt] %x, %y
+    %r:llvm<<2 x float>> = g.select %c, %y, %x
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_sse2_32_2_olt_1:
+// 	.cfi_startproc
+// 	movsd	(%rsi), %xmm0
+// 	movsd	(%rdi), %xmm1
+// 	maxps	%xmm1, %xmm0
+// 	movsd	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_avx_32_2_olt_0 {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.olt] %x, %y
+    %r:llvm<<2 x float>> = g.select %c, %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_avx_32_2_olt_0:
+// 	.cfi_startproc
+// 	vmovsd	(%rdi), %xmm0
+// 	vmovsd	(%rsi), %xmm1
+// 	vminps	%xmm1, %xmm0, %xmm0
+// 	vmovsd	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_sse2_32_2_ogt_0 {
+  attributes "target-features"="+sse2,-avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.ogt] %x, %y
+    %r:llvm<<2 x float>> = g.select %c, %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_sse2_32_2_ogt_0:
+// 	.cfi_startproc
+// 	movsd	(%rdi), %xmm0
+// 	movsd	(%rsi), %xmm1
+// 	maxps	%xmm1, %xmm0
+// 	movsd	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_sse2_32_2_ogt_1 {
+  attributes "target-features"="+sse2,-avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.ogt] %x, %y
+    %r:llvm<<2 x float>> = g.select %c, %y, %x
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_sse2_32_2_ogt_1:
+// 	.cfi_startproc
+// 	movsd	(%rsi), %xmm0
+// 	movsd	(%rdi), %xmm1
+// 	minps	%xmm1, %xmm0
+// 	movsd	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_avx_32_2_ogt_0 {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.ogt] %x, %y
+    %r:llvm<<2 x float>> = g.select %c, %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_avx_32_2_ogt_0:
+// 	.cfi_startproc
+// 	vmovsd	(%rdi), %xmm0
+// 	vmovsd	(%rsi), %xmm1
+// 	vmaxps	%xmm1, %xmm0, %xmm0
+// 	vmovsd	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_sse2_32_2_ule_0 {
+  attributes "target-features"="+sse2,-avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.ule] %x, %y
+    %r:llvm<<2 x float>> = g.select %c, %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_sse2_32_2_ule_0:
+// 	.cfi_startproc
+// 	movsd	(%rsi), %xmm0
+// 	movsd	(%rdi), %xmm1
+// 	minps	%xmm1, %xmm0
+// 	movsd	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_sse2_32_2_ule_1 {
+  attributes "target-features"="+sse2,-avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.ule] %x, %y
+    %r:llvm<<2 x float>> = g.select %c, %y, %x
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_sse2_32_2_ule_1:
+// 	.cfi_startproc
+// 	movsd	(%rdi), %xmm0
+// 	movsd	(%rsi), %xmm1
+// 	maxps	%xmm1, %xmm0
+// 	movsd	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_avx_32_2_ule_0 {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.ule] %x, %y
+    %r:llvm<<2 x float>> = g.select %c, %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_avx_32_2_ule_0:
+// 	.cfi_startproc
+// 	vmovsd	(%rsi), %xmm0
+// 	vmovsd	(%rdi), %xmm1
+// 	vminps	%xmm1, %xmm0, %xmm0
+// 	vmovsd	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_sse2_32_2_uge_0 {
+  attributes "target-features"="+sse2,-avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.uge] %x, %y
+    %r:llvm<<2 x float>> = g.select %c, %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_sse2_32_2_uge_0:
+// 	.cfi_startproc
+// 	movsd	(%rsi), %xmm0
+// 	movsd	(%rdi), %xmm1
+// 	maxps	%xmm1, %xmm0
+// 	movsd	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_sse2_32_2_uge_1 {
+  attributes "target-features"="+sse2,-avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.uge] %x, %y
+    %r:llvm<<2 x float>> = g.select %c, %y, %x
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_sse2_32_2_uge_1:
+// 	.cfi_startproc
+// 	movsd	(%rdi), %xmm0
+// 	movsd	(%rsi), %xmm1
+// 	minps	%xmm1, %xmm0
+// 	movsd	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_avx_32_2_uge_0 {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.uge] %x, %y
+    %r:llvm<<2 x float>> = g.select %c, %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_avx_32_2_uge_0:
+// 	.cfi_startproc
+// 	vmovsd	(%rsi), %xmm0
+// 	vmovsd	(%rdi), %xmm1
+// 	vmaxps	%xmm1, %xmm0, %xmm0
+// 	vmovsd	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_sse2_32_2_ole_0 {
+  attributes "target-features"="+sse2,-avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.ole] %x, %y
+    %r:llvm<<2 x float>> = g.select %c, %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_sse2_32_2_ole_0:
+// 	.cfi_startproc
+// 	movsd	(%rdi), %xmm0
+// 	movsd	(%rsi), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	cmpps	$2, %xmm1, %xmm2
+// 	movaps	%xmm2, %xmm3
+// 	andps	%xmm0, %xmm3
+// 	andnps	%xmm1, %xmm2
+// 	orps	%xmm2, %xmm3
+// 	movsd	%xmm3, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_sse2_32_2_ole_1 {
+  attributes "target-features"="+sse2,-avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.ole] %x, %y
+    %r:llvm<<2 x float>> = g.select %c, %y, %x
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_sse2_32_2_ole_1:
+// 	.cfi_startproc
+// 	movsd	(%rsi), %xmm0
+// 	movsd	(%rdi), %xmm1
+// 	movaps	%xmm1, %xmm2
+// 	cmpps	$2, %xmm0, %xmm2
+// 	movaps	%xmm2, %xmm3
+// 	andps	%xmm0, %xmm3
+// 	andnps	%xmm1, %xmm2
+// 	orps	%xmm2, %xmm3
+// 	movsd	%xmm3, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_avx_32_2_ole_0 {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.ole] %x, %y
+    %r:llvm<<2 x float>> = g.select %c, %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_avx_32_2_ole_0:
+// 	.cfi_startproc
+// 	vmovsd	(%rsi), %xmm0
+// 	vmovsd	(%rdi), %xmm1
+// 	vcmpps	$2, %xmm0, %xmm1, %xmm2
+// 	vblendvps	%xmm2, %xmm1, %xmm0, %xmm0
+// 	vmovsd	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_sse2_32_2_oge_0 {
+  attributes "target-features"="+sse2,-avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.oge] %x, %y
+    %r:llvm<<2 x float>> = g.select %c, %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_sse2_32_2_oge_0:
+// 	.cfi_startproc
+// 	movsd	(%rdi), %xmm0
+// 	movsd	(%rsi), %xmm1
+// 	movaps	%xmm1, %xmm2
+// 	cmpps	$2, %xmm0, %xmm2
+// 	movaps	%xmm2, %xmm3
+// 	andps	%xmm0, %xmm3
+// 	andnps	%xmm1, %xmm2
+// 	orps	%xmm2, %xmm3
+// 	movsd	%xmm3, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_sse2_32_2_oge_1 {
+  attributes "target-features"="+sse2,-avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.oge] %x, %y
+    %r:llvm<<2 x float>> = g.select %c, %y, %x
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_sse2_32_2_oge_1:
+// 	.cfi_startproc
+// 	movsd	(%rsi), %xmm0
+// 	movsd	(%rdi), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	cmpps	$2, %xmm1, %xmm2
+// 	movaps	%xmm2, %xmm3
+// 	andps	%xmm0, %xmm3
+// 	andnps	%xmm1, %xmm2
+// 	orps	%xmm2, %xmm3
+// 	movsd	%xmm3, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_avx_32_2_oge_0 {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.oge] %x, %y
+    %r:llvm<<2 x float>> = g.select %c, %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_avx_32_2_oge_0:
+// 	.cfi_startproc
+// 	vmovsd	(%rsi), %xmm0
+// 	vmovsd	(%rdi), %xmm1
+// 	vcmpps	$2, %xmm1, %xmm0, %xmm2
+// 	vblendvps	%xmm2, %xmm1, %xmm0, %xmm0
+// 	vmovsd	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_sse2_32_2_ult_0 {
+  attributes "target-features"="+sse2,-avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.ult] %x, %y
+    %r:llvm<<2 x float>> = g.select %c, %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_sse2_32_2_ult_0:
+// 	.cfi_startproc
+// 	movsd	(%rdi), %xmm0
+// 	movsd	(%rsi), %xmm1
+// 	movaps	%xmm1, %xmm2
+// 	cmpps	$6, %xmm0, %xmm2
+// 	movaps	%xmm2, %xmm3
+// 	andps	%xmm0, %xmm3
+// 	andnps	%xmm1, %xmm2
+// 	orps	%xmm2, %xmm3
+// 	movsd	%xmm3, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_sse2_32_2_ult_1 {
+  attributes "target-features"="+sse2,-avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.ult] %x, %y
+    %r:llvm<<2 x float>> = g.select %c, %y, %x
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_sse2_32_2_ult_1:
+// 	.cfi_startproc
+// 	movsd	(%rsi), %xmm0
+// 	movsd	(%rdi), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	cmpps	$6, %xmm1, %xmm2
+// 	movaps	%xmm2, %xmm3
+// 	andps	%xmm0, %xmm3
+// 	andnps	%xmm1, %xmm2
+// 	orps	%xmm2, %xmm3
+// 	movsd	%xmm3, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_avx_32_2_ult_0 {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.ult] %x, %y
+    %r:llvm<<2 x float>> = g.select %c, %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_avx_32_2_ult_0:
+// 	.cfi_startproc
+// 	vmovsd	(%rsi), %xmm0
+// 	vmovsd	(%rdi), %xmm1
+// 	vcmpps	$6, %xmm1, %xmm0, %xmm2
+// 	vblendvps	%xmm2, %xmm1, %xmm0, %xmm0
+// 	vmovsd	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_sse2_32_2_ugt_0 {
+  attributes "target-features"="+sse2,-avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.ugt] %x, %y
+    %r:llvm<<2 x float>> = g.select %c, %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_sse2_32_2_ugt_0:
+// 	.cfi_startproc
+// 	movsd	(%rdi), %xmm0
+// 	movsd	(%rsi), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	cmpps	$6, %xmm1, %xmm2
+// 	movaps	%xmm2, %xmm3
+// 	andps	%xmm0, %xmm3
+// 	andnps	%xmm1, %xmm2
+// 	orps	%xmm2, %xmm3
+// 	movsd	%xmm3, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_sse2_32_2_ugt_1 {
+  attributes "target-features"="+sse2,-avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.ugt] %x, %y
+    %r:llvm<<2 x float>> = g.select %c, %y, %x
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_sse2_32_2_ugt_1:
+// 	.cfi_startproc
+// 	movsd	(%rsi), %xmm0
+// 	movsd	(%rdi), %xmm1
+// 	movaps	%xmm1, %xmm2
+// 	cmpps	$6, %xmm0, %xmm2
+// 	movaps	%xmm2, %xmm3
+// 	andps	%xmm0, %xmm3
+// 	andnps	%xmm1, %xmm2
+// 	orps	%xmm2, %xmm3
+// 	movsd	%xmm3, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_avx_32_2_ugt_0 {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.ugt] %x, %y
+    %r:llvm<<2 x float>> = g.select %c, %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_avx_32_2_ugt_0:
+// 	.cfi_startproc
+// 	vmovsd	(%rsi), %xmm0
+// 	vmovsd	(%rdi), %xmm1
+// 	vcmpps	$6, %xmm0, %xmm1, %xmm2
+// 	vblendvps	%xmm2, %xmm1, %xmm0, %xmm0
+// 	vmovsd	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_avx2_32_4_olt_0 {
+  attributes "target-features"="+avx,+avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<4 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.olt] %x, %y
+    %r:llvm<<4 x float>> = g.select %c, %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_avx2_32_4_olt_0:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %xmm0
+// 	vmovups	(%rsi), %xmm1
+// 	vminps	%xmm1, %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_avx2_32_4_olt_1 {
+  attributes "target-features"="+avx,+avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<4 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.olt] %x, %y
+    %r:llvm<<4 x float>> = g.select %c, %y, %x
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_avx2_32_4_olt_1:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %xmm0
+// 	vmovups	(%rdi), %xmm1
+// 	vmaxps	%xmm1, %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_avx2_32_4_uge_0 {
+  attributes "target-features"="+avx,+avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<4 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.uge] %x, %y
+    %r:llvm<<4 x float>> = g.select %c, %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_avx2_32_4_uge_0:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %xmm0
+// 	vmovups	(%rdi), %xmm1
+// 	vmaxps	%xmm1, %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_avx2_32_4_uge_1 {
+  attributes "target-features"="+avx,+avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<4 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.uge] %x, %y
+    %r:llvm<<4 x float>> = g.select %c, %y, %x
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_avx2_32_4_uge_1:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %xmm0
+// 	vmovups	(%rsi), %xmm1
+// 	vminps	%xmm1, %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_avx2_32_8_olt_0 {
+  attributes "target-features"="+avx,+avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<8 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<8 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<8 x i1>> = g.fcmp [pred=$g.olt] %x, %y
+    %r:llvm<<8 x float>> = g.select %c, %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_avx2_32_8_olt_0:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vminps	%ymm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_avx2_32_8_olt_1 {
+  attributes "target-features"="+avx,+avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<8 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<8 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<8 x i1>> = g.fcmp [pred=$g.olt] %x, %y
+    %r:llvm<<8 x float>> = g.select %c, %y, %x
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_avx2_32_8_olt_1:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %ymm0
+// 	vmovups	(%rdi), %ymm1
+// 	vmaxps	%ymm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_avx2_32_8_uge_0 {
+  attributes "target-features"="+avx,+avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<8 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<8 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<8 x i1>> = g.fcmp [pred=$g.uge] %x, %y
+    %r:llvm<<8 x float>> = g.select %c, %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_avx2_32_8_uge_0:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %ymm0
+// 	vmovups	(%rdi), %ymm1
+// 	vmaxps	%ymm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_avx2_32_8_uge_1 {
+  attributes "target-features"="+avx,+avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<8 x float>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<8 x float>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<8 x i1>> = g.fcmp [pred=$g.uge] %x, %y
+    %r:llvm<<8 x float>> = g.select %c, %y, %x
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_avx2_32_8_uge_1:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vminps	%ymm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_avx2_64_2_olt_0 {
+  attributes "target-features"="+avx,+avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x double>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x double>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.olt] %x, %y
+    %r:llvm<<2 x double>> = g.select %c, %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_avx2_64_2_olt_0:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %xmm0
+// 	vmovups	(%rsi), %xmm1
+// 	vminpd	%xmm1, %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_avx2_64_2_olt_1 {
+  attributes "target-features"="+avx,+avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x double>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x double>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.olt] %x, %y
+    %r:llvm<<2 x double>> = g.select %c, %y, %x
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_avx2_64_2_olt_1:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %xmm0
+// 	vmovups	(%rdi), %xmm1
+// 	vmaxpd	%xmm1, %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_avx2_64_2_uge_0 {
+  attributes "target-features"="+avx,+avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x double>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x double>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.uge] %x, %y
+    %r:llvm<<2 x double>> = g.select %c, %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_avx2_64_2_uge_0:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %xmm0
+// 	vmovups	(%rdi), %xmm1
+// 	vmaxpd	%xmm1, %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_avx2_64_2_uge_1 {
+  attributes "target-features"="+avx,+avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x double>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x double>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.uge] %x, %y
+    %r:llvm<<2 x double>> = g.select %c, %y, %x
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_avx2_64_2_uge_1:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %xmm0
+// 	vmovups	(%rsi), %xmm1
+// 	vminpd	%xmm1, %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_avx2_64_4_olt_0 {
+  attributes "target-features"="+avx,+avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<4 x double>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x double>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.olt] %x, %y
+    %r:llvm<<4 x double>> = g.select %c, %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_avx2_64_4_olt_0:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vminpd	%ymm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_avx2_64_4_olt_1 {
+  attributes "target-features"="+avx,+avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<4 x double>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x double>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.olt] %x, %y
+    %r:llvm<<4 x double>> = g.select %c, %y, %x
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_avx2_64_4_olt_1:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %ymm0
+// 	vmovups	(%rdi), %ymm1
+// 	vmaxpd	%ymm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_avx2_64_4_uge_0 {
+  attributes "target-features"="+avx,+avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<4 x double>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x double>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.uge] %x, %y
+    %r:llvm<<4 x double>> = g.select %c, %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_avx2_64_4_uge_0:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %ymm0
+// 	vmovups	(%rdi), %ymm1
+// 	vmaxpd	%ymm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minmax_avx2_64_4_uge_1 {
+  attributes "target-features"="+avx,+avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<4 x double>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x double>>, %2:state = g.load [align=1] %b, %0
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.uge] %x, %y
+    %r:llvm<<4 x double>> = g.select %c, %y, %x
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// minmax_avx2_64_4_uge_1:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vminpd	%ymm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```

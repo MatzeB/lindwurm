@@ -312,7 +312,7 @@ def adjust(data: dict[str, Instance], flags: dict[str, list[str]]) -> None:
     packed_fp = (
         [
             f"{stem}{precision}{form}"
-            for stem in ("ADD", "SUB", "MUL", "DIV")
+            for stem in ("ADD", "SUB", "MUL", "DIV", "MIN", "MAX")
             for precision in ("PS", "PD")
             for form in ("rr", "rm")
         ]

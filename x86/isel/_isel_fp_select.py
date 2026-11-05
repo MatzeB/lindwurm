@@ -19,6 +19,7 @@ from mir.mioperation import MIOperationName, new_mi_operation
 from x86 import isel
 from x86.gen import instructions as ins
 from x86.gen.features import X86Feature
+from x86.isel.fp_minmax import minmax_operands
 from x86.isel.isel_context import X86ISel
 from x86.operands import add_reg_op, add_reg_res
 
@@ -39,14 +40,6 @@ _MASK_PREDICATES = {
     Predicate.ULT: (6, True),
     Predicate.UEQ: (8, False),
     Predicate.ONE: (12, False),
-}
-
-# Normalize the comparison to compare the true arm against the false arm.
-_SWAPPED_MINMAX = {
-    Predicate.OLT: Predicate.OGT,
-    Predicate.OGT: Predicate.OLT,
-    Predicate.ULE: Predicate.UGE,
-    Predicate.UGE: Predicate.ULE,
 }
 
 
@@ -74,20 +67,10 @@ def _minmax(
     ctx: X86ISel, select: Operation, compare: Operation, block: Block
 ) -> Value | None:
     _, true, false = g.data_inputs(select)
-    lhs, rhs = g.data_inputs(compare)
-    pred = compare.props(CompareProperties).pred
-    if pred not in _SWAPPED_MINMAX:
+    matched = minmax_operands(compare, true, false)
+    if matched is None:
         return None
-    if lhs is false and rhs is true:
-        pred = _SWAPPED_MINMAX[pred]
-    elif lhs is not true or rhs is not false:
-        return None
-    # MIN/MAX choose their second operand for unordered or equal inputs.
-    # These four predicates choose the same arm for both cases. OLE/OGE and
-    # ULT/UGT do not, so folding those would change NaNs or signed zero.
-    minimum = pred in (Predicate.OLT, Predicate.ULE)
-    if pred in (Predicate.ULE, Predicate.UGE):
-        true, false = false, true
+    minimum, true, false = matched
     if g.value_type(select.results[0]) is typ_float:
         op = ins.I_MINSSrr if minimum else ins.I_MAXSSrr
     else:
