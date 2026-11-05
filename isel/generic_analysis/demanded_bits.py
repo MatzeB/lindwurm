@@ -52,6 +52,13 @@ def demanded_low_bits(value: Value, depth: int = DEMAND_DEPTH) -> int:
             return width
         user = use.owner
         name = user.name
+        if (
+            isinstance(user.properties, (ops.BinOpProperties, ops.CastProperties))
+            and user.properties.flags
+        ):
+            # Poison promises can observe discarded bits: trunc nsw observes
+            # sign-extension bits and sub nuw observes unsigned underflow.
+            return width
         if name is ops.I_Trunc:
             read = value_bits(user.results[0])
         elif name in LOW_BITS_OPERATIONS:

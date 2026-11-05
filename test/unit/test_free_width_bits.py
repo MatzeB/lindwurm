@@ -53,6 +53,35 @@ def test_right_shift_count_and_full_value_use_demand_every_bit() -> None:
     assert demanded_low_bits(function.entry().arguments[2]) == 64
 
 
+@pytest.mark.parametrize(
+    "user",
+    [
+        "trunc nsw i64 %value to i32",
+        "trunc nuw i64 %value to i32",
+        "sub nuw i64 %value, 4294967296",
+        "add nsw i64 %value, 1",
+        "shl nuw i64 %value, 1",
+        "lshr exact i64 %value, 1",
+    ],
+)
+def test_poison_promises_observe_high_bits(user: str) -> None:
+    result_type = "i32" if user.startswith("trunc") else "i64"
+    module = parse(
+        StringIO(f"""
+        define i32 @f(i64 %x) {{
+          %value = or i64 %x, 4294967296
+          %observed = {user}
+          {"" if result_type == "i32" else "%small = trunc i64 %observed to i32"}
+          ret i32 {"%observed" if result_type == "i32" else "%small"}
+        }}
+    """)
+    )
+    assert module is not None
+    function = transfer_to_mir(module.functions[0])
+    value = next(op.results[0] for op in function.entry() if op.name is ops.I_Or)
+    assert demanded_low_bits(value) == 64
+
+
 @pytest.mark.parametrize("bits", [0, 32])
 def test_free_width_is_a_target_choice_and_reaches_a_fixpoint(bits: int) -> None:
     path = Path(__file__).parents[1] / "x86/arith/free_width_bits.ll"
