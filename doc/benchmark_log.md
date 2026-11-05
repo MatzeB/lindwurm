@@ -45,6 +45,81 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-05: a tied operand takes the last use of a value read twice
+
+Instruction counts from DynamoRIO, LLVM 23.1.0, the same `clang -O3`
+native AVX2 IR for llpc and `llc -O3`, one offset. Base is main `c081a608`,
+the candidate `d060701b` on it (allocator only; `7edad8d0` changes a test).
+
+The lead was "FMA form selection and repeated-multiplicand ties" in TSVC
+`s232`, Ooura `cftmdl` and SciMark2 `LU_factor`. Only `s232` is a tie
+problem, and its cause is the allocator's last-use marking, not the FMA
+form. Selection emits FMA213 and the allocator commutes to 231 or 132 as
+before. In `x = x * x + b[i]` the value `x` is read by the tied operand and
+by an untied one. `_compute_last_uses()` marked the rightmost read, the
+untied factor, as the kill. The tied read therefore looked live through, and
+the allocator copied `x` before the FMA and back after it: two `vmovaps`
+per element. The tied operand now takes the marker, and the untied read is
+handed the register the tie gave up. `cftmdl`'s two hottest butterfly loops
+(90M iterations each) have no tie copy: 52 and 51 instructions per
+iteration against llc's 48. One difference is spilled across the other
+butterflies, and three twiddle factors stay in registers against llc's
+five, so the lead is scheduling under pressure. `LU_factor`'s update loops
+are llc's instructions (`vfnmadd213pd` where llc negates the multiplier
+once). Its gap is the integer glue: row pointers and bounds are reloaded
+before each inner loop. TODO.md has both.
+
+The three programs:
+
+| Function | Base | Candidate | llc | Candidate − base |
+|---|---:|---:|---:|---:|
+| TSVC LoopRestructuring-dbl `s232` | 193,727,648 | 140,070,048 | 138,433,255 | -53,657,600 (-27.7%) |
+| TSVC LoopRestructuring-flt `s232` | 193,727,649 | 140,070,049 | 138,433,256 | -53,657,600 (-27.7%) |
+| Ooura `cftmdl` | 13,390,633,905 | 13,390,633,905 | 12,593,825,937 | 0 |
+| SciMark2 `LU_factor` | 11,058,755,652 | 11,058,755,652 | 10,496,524,718 | 0 |
+
+Both `s232` reductions are register moves only. No other function of these
+four programs changed. The two copies left in `s232`'s outer loop are
++708,800 moves against llc.
+
+Regression ledger over the default set (126 programs, 3,901 functions):
+
+- **Static**: 13 of 3,379 compiled functions change. Together they lose 44
+  instructions, 33 of them register moves, and 2 frame accesses, and none
+  gains an instruction or a frame access.
+- **Executed**: -372,762,152 instructions (-349,752,672 moves, -5,845,999
+  `rsp` loads). Seven functions differ:
+
+| Function | Base | Candidate | Candidate − base |
+|---|---:|---:|---:|
+| SmallPT `radiance` | 13,133,919,127 | 12,860,294,493 | -273,624,634 (-2.1%) |
+| almabench `planetpv` | 4,264,267,080 | 4,171,129,600 | -93,137,480 (-2.2%) |
+| fbench `trace_line` | 894,000,000 | 888,000,000 | -6,000,000 (-0.7%) |
+| mandel-text `main` | 3,266,713,731 | 3,266,713,691 | -40 |
+| Misc/pi `main` | 800,000,038 | 800,000,040 | +2 |
+| durbin `main` | 24,393,228 | 24,393,228 | 0 (-1,999 `rsp` loads) |
+| n-body `main` | 30,000,415 | 30,000,415 | 0 (moves reordered) |
+
+  Misc/pi's +2 is one copy pair moved into the block that enters the loop,
+  executed once; its loop is unchanged.
+- **Cycles** of the programs whose functions changed most, with `perf stat
+  -e cpu_core/cycles/u` on CPU 3. Each entry is the median of seven runs
+  interleaved with the other builds, at one code position. bench.py's
+  catalog marks these entries `timed = false`, so these runs were outside
+  it.
+
+| Program | Base | Candidate | llc | Candidate / base |
+|---|---:|---:|---:|---:|
+| SmallPT | 12,528.1M | 12,432.8M | 11,614.7M | 0.9924 |
+| almabench | 9,783.4M | 9,701.4M | 9,605.2M | 0.9916 |
+| fbench | 1,634.0M | 1,634.1M | 1,643.9M | 1.0001 |
+
+  The seven runs of base and candidate do not overlap for SmallPT and
+  almabench. TSVC was not timed: its native run takes 96 s, of which `s232`
+  is a small part.
+- Not run: SPEC 2006, zstd, the function kernels and the all-size LLVM
+  set.
+
 ## 2026-11-05: Half tests in selection, vector copies, store runs, field copies
 
 Branch `claude_2_store_combines`, baseline main `f4145e4c`, measured commit
