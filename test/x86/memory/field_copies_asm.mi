@@ -1,0 +1,270 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Adjacent field copies merged into vector copies, and those that stay
+// apart (field_copies.ll; isel/store_merging.py).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @pointers(ptr, ptr)
+declare void @interleaved(ptr noalias, ptr)
+declare void @doubles(ptr noalias, ptr)
+declare void @high_first(ptr, ptr)
+declare void @words(ptr, ptr)
+declare void @interleaved_aliased(ptr, ptr)
+declare void @crossed(ptr, ptr)
+declare i32 @value_used(ptr, ptr)
+declare void @mixed_types(ptr, ptr)
+declare void @volatile_load(ptr, ptr)
+declare void @gap(ptr, ptr)
+}
+g = import generic
+func @pointers {
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [8]
+    %a:llvm<ptr>, %2:state = g.load [align=8] %s, %0
+    %s8:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %s, %1
+    %b:llvm<ptr>, %3:state = g.load [align=8] %s8, %0
+    %4:state = g.store [align=8] %a, %d, %6
+    %d8:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %d, %1
+    %5:state = g.store [align=8] %b, %d8, %4
+    %6:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// pointers:
+// 	.cfi_startproc
+// 	movups	(%rsi), %xmm0
+// 	movups	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @interleaved {
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [4]
+    %a:llvm<i32>, %2:state = g.load [align=4] %s, %0
+    %3:state = g.store [align=4] %a, %d, %2
+    %s4:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %s, %1
+    %b:llvm<i32>, %4:state = g.load [align=4] %s4, %3
+    %d4:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %d, %1
+    %5:state = g.store [align=4] %b, %d4, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// interleaved:
+// 	.cfi_startproc
+// 	movsd	(%rsi), %xmm0
+// 	movsd	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @doubles {
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [8]
+    %a:llvm<double>, %2:state = g.load [align=8] %s, %0
+    %3:state = g.store [align=8] %a, %d, %2
+    %s8:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %s, %1
+    %b:llvm<double>, %4:state = g.load [align=8] %s8, %3
+    %d8:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %d, %1
+    %5:state = g.store [align=8] %b, %d8, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// doubles:
+// 	.cfi_startproc
+// 	movups	(%rsi), %xmm0
+// 	movups	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @high_first {
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [4]
+    %s4:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %s, %1
+    %b:llvm<float>, %2:state = g.load [align=1] %s4, %0
+    %a:llvm<float>, %3:state = g.load [align=1] %s, %0
+    %d4:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %d, %1
+    %4:state = g.store [align=1] %b, %d4, %6
+    %5:state = g.store [align=1] %a, %d, %4
+    %6:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// high_first:
+// 	.cfi_startproc
+// 	movsd	(%rsi), %xmm0
+// 	movsd	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @words {
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [8]
+    %a:llvm<i64>, %2:state = g.load [align=8] %s, %0
+    %s8:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %s, %1
+    %b:llvm<i64>, %3:state = g.load [align=8] %s8, %0
+    %4:state = g.store [align=8] %a, %d, %6
+    %d8:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %d, %1
+    %5:state = g.store [align=8] %b, %d8, %4
+    %6:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// words:
+// 	.cfi_startproc
+// 	movups	(%rsi), %xmm0
+// 	movups	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @interleaved_aliased {
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [4]
+    %a:llvm<i32>, %2:state = g.load [align=4] %s, %0
+    %3:state = g.store [align=4] %a, %d, %2
+    %s4:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %s, %1
+    %b:llvm<i32>, %4:state = g.load [align=4] %s4, %3
+    %d4:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %d, %1
+    %5:state = g.store [align=4] %b, %d4, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// interleaved_aliased:
+// 	.cfi_startproc
+// 	movl	(%rsi), %eax
+// 	movl	%eax, (%rdi)
+// 	movl	4(%rsi), %esi
+// 	movl	%esi, 4(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @crossed {
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [4]
+    %a:llvm<i32>, %2:state = g.load [align=4] %s, %0
+    %s4:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %s, %1
+    %b:llvm<i32>, %3:state = g.load [align=4] %s4, %0
+    %d4:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %d, %1
+    %4:state = g.store [align=4] %a, %d4, %6
+    %5:state = g.store [align=4] %b, %d, %4
+    %6:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// crossed:
+// 	.cfi_startproc
+// 	movl	(%rsi), %eax
+// 	movl	4(%rsi), %esi
+// 	movl	%eax, 4(%rdi)
+// 	movl	%esi, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @value_used {
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [4]
+    %a:llvm<i32>, %2:state = g.load [align=4] %s, %0
+    %s4:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %s, %1
+    %b:llvm<i32>, %3:state = g.load [align=4] %s4, %0
+    %4:state = g.store [align=4] %a, %d, %6
+    %d4:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %d, %1
+    %5:state = g.store [align=4] %b, %d4, %4
+    %6:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %5, %a
+  ^exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// value_used:
+// 	.cfi_startproc
+// 	movl	(%rsi), %eax
+// 	movl	4(%rsi), %esi
+// 	movl	%eax, (%rdi)
+// 	movl	%esi, 4(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mixed_types {
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [8]
+    %a:llvm<i64>, %2:state = g.load [align=8] %s, %0
+    %s8:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %s, %1
+    %b:llvm<ptr>, %3:state = g.load [align=8] %s8, %0
+    %4:state = g.store [align=8] %a, %d, %6
+    %d8:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %d, %1
+    %5:state = g.store [align=8] %b, %d8, %4
+    %6:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// mixed_types:
+// 	.cfi_startproc
+// 	movq	(%rsi), %rax
+// 	movq	8(%rsi), %rsi
+// 	movq	%rax, (%rdi)
+// 	movq	%rsi, 8(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @volatile_load {
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [4]
+    %a:llvm<i32>, %2:state = g.load [align=4] %s, %0
+    %s4:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %s, %1
+    %b:llvm<i32>, %3:state = g.load [align=4, volatile=true] %s4, %2
+    %4:state = g.store [align=4] %a, %d, %3
+    %d4:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %d, %1
+    %5:state = g.store [align=4] %b, %d4, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// volatile_load:
+// 	.cfi_startproc
+// 	movl	(%rsi), %eax
+// 	movl	4(%rsi), %esi
+// 	movl	%eax, (%rdi)
+// 	movl	%esi, 4(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @gap {
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [4]
+    %2:llvm<i64> = g.iconst [8]
+    %a:llvm<i32>, %3:state = g.load [align=4] %s, %0
+    %s8:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %s, %2
+    %b:llvm<i32>, %4:state = g.load [align=4] %s8, %0
+    %5:state = g.store [align=4] %a, %d, %7
+    %d4:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %d, %1
+    %6:state = g.store [align=4] %b, %d4, %5
+    %7:state = g.state_join %3:state, %4:state
+    g.return
+    > ^exit %6
+  ^exit(%8:state):
+}
+// ```output
+// gap:
+// 	.cfi_startproc
+// 	movl	(%rsi), %eax
+// 	movl	8(%rsi), %esi
+// 	movl	%eax, (%rdi)
+// 	movl	%esi, 4(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```

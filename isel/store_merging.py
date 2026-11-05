@@ -34,15 +34,25 @@ from isel.memory_disambiguate import (
     memory_address,
 )
 from isel.rewrite_utils import emit
+from isel.unread_loads import unordered_load
 from llvm_ir.constants import (
     ConstantAggregateZero,
     ConstantInt,
     ConstantPointerNull,
 )
 from llvm_ir.data_layout import DataLayout, LayoutError
-from llvm_ir.types import IntegerType, PointerType, VectorType, typ_void
+from llvm_ir.types import (
+    IntegerType,
+    PointerType,
+    Type,
+    VectorType,
+    typ_double,
+    typ_float,
+    typ_void,
+)
 from mir.mifunction import MIFunction
 from mir.mistate import input_state, state_result
+from mir.state_join import STATE_JOIN
 
 # Stores of a run taken together, which bounds the pairs of stores checked.
 _MAX_RUN = 64
@@ -340,4 +350,221 @@ def merge_constant_stores(
                     changed |= _merge_run(
                         window, layout, policy, max_bytes, zero_vector_bytes
                     )
+    return changed
+
+
+def _copied_load(store: Operation) -> Operation | None:
+    """The ordinary load in the store's block whose value only `store`
+    stores."""
+    value = g.data_inputs(store)[0]
+    if len(value.uses) != 1 or not g.matches(value, ops.I_Load):
+        return None
+    load = g.operation(value)
+    if not unordered_load(load) or load.block is not store.block:
+        return None
+    return load
+
+
+def _sole_user(value: Value) -> Operation | None:
+    uses = value.uses
+    if len(uses) != 1 or not isinstance(uses[0], OpOperand):
+        return None
+    return uses[0].owner
+
+
+def _copy_lane(typ: Type, layout: DataLayout) -> int | None:
+    """The size of a field type that copies as a vector lane: 4 or 8 bytes
+    of an integer, floating-point value or pointer."""
+    if isinstance(typ, IntegerType) and typ.bits in (32, 64):
+        return typ.bits // 8
+    if typ in (typ_float, typ_double):
+        return layout.store_size(typ)
+    if isinstance(typ, PointerType) and layout.pointer_size_bits(
+        typ.address_space_id
+    ) in (32, 64):
+        return layout.store_size(typ)
+    return None
+
+
+def _copy_start(
+    first: Operation, second: Operation, loads: tuple[Operation, Operation]
+) -> Value | None:
+    """The state the copy's vector load reads at: the earlier load's input,
+    if nothing but the two loads and the first store lies between it and
+    the second store, each state read by the next alone. Loads first
+    (forked from one state and joined, or chained) or interleaved, load,
+    store, load, store."""
+    a, b = loads
+    before = input_state(first)
+    if before.owner is b and _sole_user(state_result(b)) is first:
+        a, b = b, a
+    if (
+        before.owner is a
+        and _sole_user(state_result(a)) is first
+        and input_state(a).owner is b
+        and _sole_user(state_result(b)) is a
+        and _sole_user(state_result(first)) is second
+    ):
+        # Chained loads: b, a, first, second.
+        return input_state(b)
+    a, b = loads
+    owner = before.owner
+    if (
+        isinstance(owner, Operation)
+        and owner.name is STATE_JOIN
+        and _sole_user(before) is first
+        and len(owner.operands) == 2
+        and {operand.value.owner for operand in owner.operands} == {a, b}
+        and input_state(a) is input_state(b)
+        and _sole_user(state_result(a)) is owner
+        and _sole_user(state_result(b)) is owner
+        and _sole_user(state_result(first)) is second
+    ):
+        return input_state(a)
+    if before.owner is b and _sole_user(state_result(b)) is first:
+        a, b = b, a
+    if (
+        before.owner is a
+        and _sole_user(state_result(a)) is first
+        and input_state(b) is state_result(first)
+        and _sole_user(state_result(first)) is b
+        and input_state(second) is state_result(b)
+        and _sole_user(state_result(b)) is second
+    ):
+        # Interleaved: a, first, b, second. b moves above the first store.
+        return input_state(a)
+    return None
+
+
+def _merge_copy(
+    second: Operation,
+    layout: DataLayout,
+    policy: DisambiguationPolicy,
+    max_bytes: int,
+) -> bool:
+    """Merge `second` and the store before it, each storing a load of the
+    same field type, into one copy of the two fields as a vector, if both
+    the loads and the stores are adjacent in one order."""
+    if not _ordinary(second):
+        return False
+    state = input_state(second)
+    first = state.owner
+    if first.name is not ops.I_Store:
+        load = state.owner
+        if not isinstance(load, Operation) or load.name is not ops.I_Load:
+            return False
+        first = input_state(load).owner
+    if (
+        not isinstance(first, Operation)
+        or first.name is not ops.I_Store
+        or first.block is not second.block
+        or not _ordinary(first)
+    ):
+        return False
+    first_load, second_load = _copied_load(first), _copied_load(second)
+    if first_load is None or second_load is None:
+        return False
+    loads = first_load, second_load
+    typ = g.value_type(loads[0].results[0])
+    if g.value_type(loads[1].results[0]) != typ:
+        return False
+    lane = _copy_lane(typ, layout)
+    if lane is None or 2 * lane > max_bytes:
+        return False
+    sources = [
+        address
+        for load in loads
+        if (address := memory_address(load.operands[0].value, layout, policy))
+    ]
+    targets = [
+        address
+        for store in (first, second)
+        if (address := memory_address(store.operands[1].value, layout, policy))
+    ]
+    if len(sources) != 2 or len(targets) != 2:
+        return False
+    low = None
+    for index in (0, 1):
+        source_low, source_high = sources[index], sources[1 - index]
+        target_low, target_high = targets[index], targets[1 - index]
+        if (
+            address_difference(source_low, source_high) == lane
+            and address_difference(target_low, target_high) == lane
+        ):
+            low = index
+    if low is None:
+        return False
+    start = _copy_start(first, second, loads)
+    if start is None:
+        return False
+    if input_state(second_load) is state_result(first) and not accesses_disjoint(
+        first.operands[1].value,
+        lane,
+        second_load.operands[0].value,
+        lane,
+        layout,
+        policy,
+        first.props(MemoryAccessProperties),
+        second_load.props(MemoryAccessProperties),
+    ):
+        # The second field is loaded after the first store, which may write it.
+        return False
+    source_load = loads[low]
+    target_store = (first, second)[low]
+    vector_type = VectorType(typ, 2)
+    join = input_state(first).owner
+    replaced = (*loads, first)
+    for operation in replaced:
+        replace_uses_with(state_result(operation), input_state(operation))
+    copy = emit(
+        second.block,
+        ops.I_Load,
+        vector_type,
+        (source_load.operands[0].value,),
+        state=start,
+        before=second,
+        align=source_load.props(MemoryAccessProperties).align,
+    )
+    merged = emit(
+        second.block,
+        ops.I_Store,
+        typ_void,
+        (copy.results[0], target_store.operands[1].value),
+        state=state_result(copy),
+        before=second,
+        align=target_store.props(MemoryAccessProperties).align,
+    )
+    replace_uses_with(state_result(second), state_result(merged))
+    for operation in (second, first, *loads):
+        invalidate_operation(operation)
+    if (
+        isinstance(join, Operation)
+        and join.name is STATE_JOIN
+        and not join.results[0].uses
+    ):
+        invalidate_operation(join)
+    return True
+
+
+def merge_field_copies(
+    function: MIFunction,
+    max_bytes: int,
+    policy: DisambiguationPolicy = DEFAULT_DISAMBIGUATION,
+) -> bool:
+    """Copy two adjacent fields of one type, each loaded and stored on its
+    own, as one vector of `max_bytes` at most: a vector keeps each lane's
+    poison apart, as the two copies did, where an integer of both fields
+    would be poison as a whole (doc/load_store_combining.md)."""
+    layout = function.data_layout
+    if max_bytes < 8:
+        return False
+    changed = False
+    for block in function:
+        for operation in tuple(block.operations):
+            if (
+                operation.name is ops.I_Store
+                and operation.block is block
+                and _merge_copy(operation, layout, policy, max_bytes)
+            ):
+                changed = True
     return changed

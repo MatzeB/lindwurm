@@ -74,7 +74,7 @@ from .relative_loads import rewrite_relative_load
 from .rewrite import RewriteContext, RewriteRule, Rewrites, apply_rewrites, rewrites_of
 from .rewrite_utils import replace_pure
 from .simplify.floating import is_fp_two
-from .store_merging import merge_constant_stores
+from .store_merging import merge_constant_stores, merge_field_copies
 
 
 @dataclass(slots=True)
@@ -2384,6 +2384,7 @@ def rewrite_generic_mir(
     *,
     merge_store_bytes: int = 0,
     merge_zero_vector_bytes: int = 0,
+    merge_copy_bytes: int = 0,
     combine_access_bytes: int = 0,
     free_narrow_bits: int = 0,
     cheap_factors: tuple[int, ...] = (),
@@ -2421,6 +2422,8 @@ def rewrite_generic_mir(
     after GEP expansion. Byte combining assumes profitable unaligned accesses.
     `merge_zero_vector_bytes` is the size of a zero vector store that runs of
     zero bytes may merge into, beyond `merge_store_bytes` (isel/store_merging.py).
+    `merge_copy_bytes` is the widest vector that two adjacent field copies
+    may merge into.
     """
     layout = function.data_layout
     ctx = GenericRewriteContext(
@@ -2444,4 +2447,5 @@ def rewrite_generic_mir(
     changed |= merge_constant_stores(
         function, merge_store_bytes, disambiguation, merge_zero_vector_bytes
     )
+    changed |= merge_field_copies(function, merge_copy_bytes, disambiguation)
     return changed
