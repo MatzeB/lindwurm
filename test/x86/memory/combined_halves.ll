@@ -266,6 +266,18 @@ define i64 @copy_as_integer(ptr %d, ptr %s) {
   ret i64 %r
 }
 
+; Only the low half of the copied word is defined: the vector store keeps
+; it, where an integer copy would be poison as a whole (generic MIR keeps the
+; vector; x86 copies the bits through a general register).
+define i64 @copy_partly_defined(ptr %d, i32 %x) {
+  %m = alloca i64, align 8
+  store i32 %x, ptr %m, align 8
+  %v = load <2 x i32>, ptr %m, align 8
+  store <2 x i32> %v, ptr %d, align 4
+  %r = bitcast <2 x i32> %v to i64
+  ret i64 %r
+}
+
 define i32 @bytes_as_integer(ptr %s) {
   %v = load <4 x i8>, ptr %s, align 1
   %r = bitcast <4 x i8> %v to i32

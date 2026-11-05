@@ -1,7 +1,8 @@
 // RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // Halves of words that combine into word accesses, and those that stay
 // apart (combined_halves.ll; isel/combined_halves.py; the frozen zero
-// tests in x86 selection).
+// tests in x86 selection, the copies through general registers in
+// x86/combine.py).
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -24,6 +25,7 @@ declare i1 @none_set(ptr)
 declare i1 @all_set(ptr)
 declare i1 @equal_words(ptr, ptr)
 declare i64 @copy_as_integer(ptr, ptr)
+declare i64 @copy_partly_defined(ptr, i32)
 declare i32 @bytes_as_integer(ptr)
 declare i64 @swapped_halves(ptr)
 declare i64 @gap_between(ptr)
@@ -550,6 +552,31 @@ func @copy_as_integer {
 // 	.cfi_startproc
 // 	movq	(%rsi), %rax
 // 	movq	%rax, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @copy_partly_defined {
+  ^entry(%0:state, %d:llvm<ptr>, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [1]
+    %m:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<i64>] %1
+    %2:state = g.store [align=8] %x, %m, %0
+    %v:llvm<<2 x i32>>, %3:state = g.load [align=8] %m, %2
+    %4:state = g.store [align=4] %v, %d, %3
+    %r:llvm<i64> = g.bitcast %v
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// copy_partly_defined:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movl	%esi, (%rsp)
+// 	movq	(%rsp), %rax
+// 	movq	%rax, (%rdi)
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
 // ```

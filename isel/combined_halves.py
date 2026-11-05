@@ -454,7 +454,13 @@ def combine_half_test(
 
 def load_vector_as_integer(operation: Operation, layout: DataLayout) -> bool:
     """Load the vector a bitcast reads as its integer, if every user of the
-    load is such a bitcast or stores the vector."""
+    load is such a bitcast.
+
+    A store of the vector keeps the vector: a lane of it may be poison, as
+    the byte it was loaded from, and the store then keeps the other lanes'
+    bytes, where the integer, poison as a whole, would poison them all.
+    x86 combining copies such a vector through an integer register instead
+    (doc/load_store_combining.md)."""
     if operation.name is not ops.I_BitCast:
         return False
     vector = g.input_value(operation.results[0], 0)
@@ -476,20 +482,13 @@ def load_vector_as_integer(operation: Operation, layout: DataLayout) -> bool:
     except LayoutError:
         return False
     casts: list[Operation] = []
-    stores: list[OpOperand] = []
     for use in vector.uses:
         if not isinstance(use, OpOperand):
             return False
         user = use.owner
-        if user.name is ops.I_BitCast and g.value_type(user.results[0]) == typ:
-            casts.append(user)
-        elif user.name is ops.I_Store and use is user.operands[0]:
-            props = user.props(MemoryAccessProperties)
-            if props.volatile or props.ordering is not None:
-                return False
-            stores.append(use)
-        else:
+        if user.name is not ops.I_BitCast or g.value_type(user.results[0]) != typ:
             return False
+        casts.append(user)
     props = load.props(MemoryAccessProperties)
     word = emit(
         load.block,
@@ -501,8 +500,6 @@ def load_vector_as_integer(operation: Operation, layout: DataLayout) -> bool:
         align=props.align or 1,
     )
     replace_uses_with(state_result(load), state_result(word))
-    for use in stores:
-        use.set(word.results[0])
     for cast in casts:
         replace_uses_with(cast.results[0], word.results[0])
         invalidate_operation(cast)

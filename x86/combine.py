@@ -8,7 +8,9 @@ instead of copying it out, and let a VEX instruction's XMM result serve as
 the low half of a YMM value instead of inserting it into a zeroed one. Read
 the second byte of a register as AH, BH, CH or DH where its zero extension or
 store is the only reader of a shift right by 8. Remove the ordinary stores to
-a local stack object outside its bounds.
+a local stack object outside its bounds. Copy a scalar or small vector that
+is loaded into an XMM register only to be stored and moved to a general
+register through the general register instead.
 """
 
 from __future__ import annotations
@@ -69,11 +71,21 @@ from .gen.instructions import (
     I_LEA64r,
     I_MOV8mr,
     I_MOV8mr_NOREX,
+    I_MOV32mr,
     I_MOV32ri,
+    I_MOV32rm,
     I_MOV32rr,
+    I_MOV64mr,
     I_MOV64ri,
     I_MOV64ri32,
+    I_MOV64rm,
     I_MOV64rr,
+    I_MOVPDI2DIrr,
+    I_MOVPQIto64rr,
+    I_MOVSDmr,
+    I_MOVSDrm,
+    I_MOVSSmr,
+    I_MOVSSrm,
     I_MOVZX32rr8,
     I_MOVZX32rr8_NOREX,
     I_MOVZX32rr16,
@@ -89,6 +101,12 @@ from .gen.instructions import (
     I_SUB64ri32,
     I_VEXTRACTI128rri,
     I_VINSERTI128rri,
+    I_VMOVPDI2DIrr,
+    I_VMOVPQIto64rr,
+    I_VMOVSDmr,
+    I_VMOVSDrm,
+    I_VMOVSSmr,
+    I_VMOVSSrm,
     MOV8mrProperties,
     MOV32riProperties,
     SETCCrProperties,
@@ -630,6 +648,120 @@ def _combine_low_half(operation: Operation) -> None:
     invalidate_operation(operation)
 
 
+# The XMM loads of 8 and 4 bytes, with their stores and moves to a general
+# register, and the general register load and store of their width.
+_XMM_COPIES: dict[
+    MIOperationName,
+    tuple[
+        frozenset[MIOperationName],
+        frozenset[MIOperationName],
+        MIOperationName,
+        MIOperationName,
+    ],
+] = {
+    I_MOVSDrm: (
+        frozenset((I_MOVSDmr, I_VMOVSDmr)),
+        frozenset((I_MOVPQIto64rr, I_VMOVPQIto64rr)),
+        I_MOV64rm,
+        I_MOV64mr,
+    ),
+    I_VMOVSDrm: (
+        frozenset((I_MOVSDmr, I_VMOVSDmr)),
+        frozenset((I_MOVPQIto64rr, I_VMOVPQIto64rr)),
+        I_MOV64rm,
+        I_MOV64mr,
+    ),
+    I_MOVSSrm: (
+        frozenset((I_MOVSSmr, I_VMOVSSmr)),
+        frozenset((I_MOVPDI2DIrr, I_VMOVPDI2DIrr)),
+        I_MOV32rm,
+        I_MOV32mr,
+    ),
+    I_VMOVSSrm: (
+        frozenset((I_MOVSSmr, I_VMOVSSmr)),
+        frozenset((I_MOVPDI2DIrr, I_VMOVPDI2DIrr)),
+        I_MOV32rm,
+        I_MOV32mr,
+    ),
+}
+
+
+def _copy_address(
+    old: Operation, old_spec: MIOperandSpec, new: Operation, new_spec: MIOperandSpec
+) -> None:
+    """Give `new` the address of `old`, with the same base and index."""
+    name = old_spec.name
+    assert name is not None
+    address = cast(AddressProperties, getattr(old.properties, name))
+    base = old.operands[address.base].value if address.base >= 0 else None
+    index = old.operands[address.index].value if address.index >= 0 else None
+    add_address_op(
+        new,
+        new_spec,
+        copy(address.address),
+        base,
+        index,
+        address.scale,
+        address.segment,
+    )
+
+
+def _combine_xmm_copy(operation: Operation) -> bool:
+    """`mov (src), %gpr` and `mov %gpr, (dst)` for a load into an XMM
+    register that is only stored and moved to a general register: the
+    copy of a small vector whose bits are also an integer, such as a struct
+    of two fields copied and returned. The move to the general register
+    then goes; without one the copy stays in XMM, as cheap there.
+
+    Generic MIR cannot do this as an integer load, since an integer is
+    poison where any of its bytes is while a vector store keeps the
+    defined lanes (doc/load_store_combining.md). In registers they are bits.
+    """
+    load_op = cast(MIOperationName, operation.name)
+    stores_ops, moves_ops, load_gpr, store_gpr = _XMM_COPIES[load_op]
+    value = result(operation, load_op.RES_dst)
+    stores: list[Operation] = []
+    moves: list[Operation] = []
+    for use in value.uses:
+        if not isinstance(use, OpOperand):
+            return False
+        user = use.owner
+        if user.name in stores_ops:
+            spec = cast(MIOperationName, user.name).OP_src
+            assert isinstance(spec, ReadRegister)
+            if use is not user.operands[spec.operand_index]:
+                return False
+            stores.append(user)
+        elif user.name in moves_ops:
+            moves.append(user)
+        else:
+            return False
+    if not moves:
+        return False
+    block = operation.block
+    load = new_mi_operation(load_gpr, block, load_gpr.properties_type())
+    add_state_op(load, load_gpr.OP_state, operand_value(operation, load_op.OP_state))
+    _copy_address(operation, load_op.OP_src, load, load_gpr.OP_src)
+    state = add_state_res(load, load_gpr.RES_state)
+    word = add_reg_res(load, load_gpr.RES_dst)
+    replace_uses_with(result(operation, load_op.RES_state), state)
+    for store in stores:
+        store_op = cast(MIOperationName, store.name)
+        new = new_mi_operation(store_gpr, store.block, store_gpr.properties_type())
+        add_state_op(new, store_gpr.OP_state, operand_value(store, store_op.OP_state))
+        add_reg_op(new, store_gpr.OP_src, word)
+        _copy_address(store, store_op.OP_dst, new, store_gpr.OP_dst)
+        replace_uses_with(
+            result(store, store_op.RES_state), add_state_res(new, store_gpr.RES_state)
+        )
+        invalidate_operation(store)
+    for move in moves:
+        replace_uses_with(result(move, cast(MIOperationName, move.name).RES_dst), word)
+        invalidate_operation(move)
+    invalidate_operation(operation)
+    return True
+
+
 def _combine_operation(ctx: CombineContext, operation: Operation) -> Operation | None:
     if operation.block is INVALID_BLOCK:
         # Removed by an earlier rewrite of this round.
@@ -641,6 +773,8 @@ def _combine_operation(ctx: CombineContext, operation: Operation) -> Operation |
         return None
     if op is I_MOV8mr:
         return _combine_byte_store(operation)
+    if op in _XMM_COPIES and _combine_xmm_copy(operation):
+        return None
     if _combine_redundant_extension(ctx, operation):
         return None
     if combined := _combine_mask(operation):

@@ -1972,9 +1972,10 @@ def _load_vector_as_integer(ctx: GenericRewriteContext, operation: Operation) ->
 
 
 # combinespec: combine.load.vector-as-integer (backend, target-dependent).
-# Retype a small vector load when every user can use the integer bits.
-# The spec's LLVM IR store-user capture needs definedness of the whole value
-# to preserve partial poison; that obligation depends on the MIR contract.
+# Retype a small vector load when every user is a bitcast to the integer.
+# A store of the vector would need the whole value noundef to keep partial
+# poison, which MIR loads do not record: such a vector stays one, and x86
+# combining copies it through a general register (x86/combine.py).
 R_LOAD_VECTOR_AS_INTEGER = RewriteRule(
     _load_vector_as_integer, operations=(ops.I_BitCast,)
 )

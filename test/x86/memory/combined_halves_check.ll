@@ -21,6 +21,7 @@ target triple = "x86_64-unknown-linux-gnu"
 @scratch = internal global [2 x i32] zeroinitializer, align 4
 @dst = internal global [2 x i32] zeroinitializer, align 4
 @dst2 = internal global [2 x i32] zeroinitializer, align 4
+@dst3 = internal global [2 x i32] zeroinitializer, align 4
 @u = internal constant [12 x i8] [i8 -91, i8 1, i8 2, i8 3, i8 4, i8 5, i8 6, i8 7, i8 8, i8 9, i8 10, i8 11], align 4
 @failures = internal global i32 0
 @label0 = private constant [11 x i8] c"not_halves\00"
@@ -101,6 +102,7 @@ declare i1 @all_set(ptr)
 declare i1 @equal_words(ptr, ptr)
 declare i64 @copy_as_integer(ptr, ptr)
 declare i32 @bytes_as_integer(ptr)
+declare i64 @copy_partly_defined(ptr, i32)
 declare i64 @swapped_halves(ptr)
 declare i64 @gap_between(ptr)
 declare i64 @different_operations(ptr, ptr)
@@ -504,11 +506,16 @@ define internal void @check_memory() {
   %s = load i32, ptr @scratch, align 4
   %m_ok = icmp eq i32 %m, 7
   call void @check(i1 %m_ok, ptr @label_m)
+  %unused = call i64 @copy_partly_defined(ptr @dst3, i32 42)
+  %p = load i32, ptr @dst3, align 4
+  %p_ok = icmp eq i32 %p, 42
+  call void @check(i1 %p_ok, ptr @label_p)
   ret void
 }
 
 @label_dst = private constant [12 x i8] c"copied word\00"
 @label_m = private constant [17 x i8] c"stored half word\00"
+@label_p = private constant [20 x i8] c"copy_partly_defined\00"
 
 define i32 @main() {
   call void @check0()
