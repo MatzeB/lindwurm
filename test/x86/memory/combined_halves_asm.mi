@@ -932,9 +932,8 @@ func @copy_with_lane_use {
 // 	.cfi_startproc
 // 	movsd	(%rsi), %xmm0
 // 	movq	%xmm0, %rax
-// 	movaps	%xmm0, %xmm1
-// 	paddd	%xmm0, %xmm1
-// 	movsd	%xmm1, (%rdi)
+// 	paddd	%xmm0, %xmm0
+// 	movsd	%xmm0, (%rdi)
 // 	retq
 // 	.cfi_endproc
 // ```
