@@ -165,7 +165,9 @@ Ordinary memory reads carry real state and stay pinned during global code
 placement. LLVM input can nevertheless contain a read before a rejecting
 branch whose value is needed only after the guard. `sink_guarded_loads()`
 handles this before instruction selection, while loads and their state
-dependencies still have generic forms.
+dependencies still have generic forms. It uses the block-local memory-state
+form produced by LLVM-to-MIR: control-flow edges carry state into successor
+block arguments.
 
 Eligibility is deliberately restricted to a fixed global symbol plus a
 constant offset. Such an address can be formed where the read moves, without
@@ -191,6 +193,10 @@ state output is bypassed and the moved load reads the successor's entry state.
 A bounded walk through that entry state's
 parallel ordinary reads and joins finds the first ordered effects and outgoing
 edges. Each waits for the moved read as well as its original dependencies.
+The destination must have one state entry argument. Direct references to
+predecessor state and independent arbitrary-state roots can be valid SSA but
+bypass its entry frontier; such a destination is conservatively excluded. The local-input
+check and frontier traversal each have a bounded work budget.
 This keeps a destination write after the read even when that write does not
 use its value, preserves parallel reads, and handles independent state paths
 without relying on operation-list order.

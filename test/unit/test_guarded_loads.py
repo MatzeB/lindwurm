@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from ir.mutate import remove_block_argument, replace_uses_with
 from isel import generic_ops as ops
 from isel.guarded_loads import sink_guarded_loads
 from isel.memory_disambiguate import (
@@ -15,7 +16,10 @@ from isel.memory_disambiguate import (
     load_unchanged_at,
 )
 from llvm_parse.parser import parse
-from mir.mistate import state_result
+from mir.arbitrary import arbitrary_state
+from mir.mistate import state_operand, state_result
+from mir.state_join import join_states
+from mir.verify import MIVerifyContext, check_function
 from test.mir.fixtures import transfer_to_mir
 from x86.parse import parse_mir
 
@@ -82,3 +86,55 @@ def test_nonlocal_effect_is_a_contents_barrier(name: str) -> None:
         load, state_result(call), function.data_layout, DEFAULT_DISAMBIGUATION
     )
     assert not sink_guarded_loads(function, DEFAULT_DISAMBIGUATION)
+
+
+@pytest.mark.parametrize("through_join", [False, True])
+def test_nonlocal_destination_state_is_not_bypassed(through_join: bool) -> None:
+    path = Path(__file__).parents[1] / "x86/memory/guarded_load.mi"
+    with path.open() as stream:
+        module = parse_mir(stream)
+    function = next(f for f in module.functions if f.name == "target_store")
+    load = next(op for b in function for op in b if op.name is ops.I_Load)
+    store = next(op for b in function for op in b if op.name is ops.I_Store)
+    state = state_result(load)
+    if through_join:
+        state = join_states(store.block, (state_operand(store).value, state))
+    state_operand(store).set(state)
+    context = MIVerifyContext()
+    check_function(context, function)
+    assert not context.errors
+    assert not sink_guarded_loads(function, DEFAULT_DISAMBIGUATION)
+    assert state_operand(store).value is state
+    assert load.block is function.entry()
+
+
+def test_destination_without_state_entry_is_not_rewritten() -> None:
+    path = Path(__file__).parents[1] / "x86/memory/guarded_load.mi"
+    with path.open() as stream:
+        module = parse_mir(stream)
+    function = next(f for f in module.functions if f.name == "target_store")
+    load = next(op for b in function for op in b if op.name is ops.I_Load)
+    store = next(op for b in function for op in b if op.name is ops.I_Store)
+    entry = state_operand(store).value
+    replace_uses_with(entry, state_result(load))
+    remove_block_argument(entry)
+    context = MIVerifyContext()
+    check_function(context, function)
+    assert not context.errors
+    assert not sink_guarded_loads(function, DEFAULT_DISAMBIGUATION)
+    assert load.block is function.entry()
+
+
+def test_unthreaded_destination_effect_is_not_bypassed() -> None:
+    path = Path(__file__).parents[1] / "x86/memory/guarded_load.mi"
+    with path.open() as stream:
+        module = parse_mir(stream)
+    function = next(f for f in module.functions if f.name == "target_store")
+    load = next(op for b in function for op in b if op.name is ops.I_Load)
+    store = next(op for b in function for op in b if op.name is ops.I_Store)
+    state_operand(store).set(arbitrary_state(function))
+    context = MIVerifyContext()
+    check_function(context, function)
+    assert not context.errors
+    assert not sink_guarded_loads(function, DEFAULT_DISAMBIGUATION)
+    assert load.block is function.entry()

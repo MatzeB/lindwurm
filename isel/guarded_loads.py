@@ -10,7 +10,8 @@ loop. This never hoists a read onto a path that did not execute it.
 The shared load_unchanged_at() query proves its bytes survive the source's
 remaining effects. At the destination, ordinary reads stay parallel while the
 new read precedes every subsequent ordered effect and outgoing state edge.
-Only unscheduled generic MIR is supported. See doc/placement.md.
+The input is unscheduled generic MIR with block-local memory state passed on
+CFG edges, as produced by LLVM-to-MIR. See doc/placement.md.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from ir.ir import (
     Value,
     predecessor_blocks,
     successor_blocks,
+    value_block,
 )
 from ir.mutate import replace_uses_with
 from isel import generic_ops as ops
@@ -40,13 +42,31 @@ from mir.mistate import StateType, input_state, state_operand, state_result
 from mir.state_join import STATE_JOIN, join_states
 
 
-def _frontier(block: Block, work: int) -> list[OpOperand | BlockEdgeOperand] | None:
+def _frontier(
+    block: Block, work: int
+) -> tuple[Value, list[OpOperand | BlockEdgeOperand]] | None:
     """First ordered effects and edges reached through parallel reads/joins.
 
     This follows explicit dependencies, not operation-list order: a block can
     have several independent state paths. Budget exhaustion refuses the move.
     """
-    (entry,) = (a for a in block.arguments if isinstance(a.type, StateType))
+    entries = [a for a in block.arguments if isinstance(a.type, StateType)]
+    if len(entries) != 1:
+        return None
+    (entry,) = entries
+    local_work = work
+    for operation in block.operations:
+        local_work -= 1
+        if local_work < 0:
+            return None
+        for operand in operation.operands:
+            value = operand.value
+            if isinstance(value.type, StateType) and (
+                is_arbitrary(value) or value_block(value) is not block
+            ):
+                # Independent state roots and predecessor references can be
+                # valid SSA but bypass this block's entry frontier.
+                return None
     pending = [entry]
     seen = {entry}
     result: list[OpOperand | BlockEdgeOperand] = []
@@ -71,7 +91,7 @@ def _frontier(block: Block, work: int) -> list[OpOperand | BlockEdgeOperand] | N
                     pending.append(after)
             else:
                 result.append(use)
-    return result
+    return entry, result
 
 
 def _all_uses_below(
@@ -127,19 +147,13 @@ def sink_guarded_loads(function: MIFunction, policy: DisambiguationPolicy) -> bo
                     or not _all_uses_below(uses, target, tree)
                 ):
                     continue
-                (incoming,) = (
-                    use.value
-                    for use in edge.operands
-                    if isinstance(use.value.type, StateType)
-                )
+                destination = _frontier(target, policy.move_work)
+                if destination is None:
+                    continue
+                entry, frontier = destination
+                incoming = edge.operands[entry.number].value
                 if not load_unchanged_at(load, incoming, function.data_layout, policy):
                     continue
-                frontier = _frontier(target, policy.move_work)
-                if frontier is None:
-                    continue
-                (entry,) = (
-                    a for a in target.arguments if isinstance(a.type, StateType)
-                )
                 after = state_result(load)
                 replace_uses_with(after, input_state(load))
                 source.operations.remove(load)
