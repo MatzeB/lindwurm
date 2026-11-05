@@ -892,7 +892,7 @@ def _shuffle(ctx: X86ISel, instruction: Operation) -> Value | Forward:
             moved = _shift(ctx, block, source, first * width // 8)
             return moved if g.is_selected(moved, ctx.function) else Forward(moved)
     if (
-        result_bits == 128
+        result_bits <= 128
         and len(mask) == typ.num_elements
         and all(lane is None or lane % len(mask) == i for i, lane in enumerate(mask))
     ):
@@ -951,7 +951,7 @@ def _shuffle(ctx: X86ISel, instruction: Operation) -> Value | Forward:
             return shuffled
     lanes = len(mask)
     in_place = (
-        result_bits == 128
+        result_bits <= 128
         and lanes == typ.num_elements
         and all(lane is None or lane % lanes == i for i, lane in enumerate(mask))
     )
@@ -1064,7 +1064,7 @@ def _inplace_blend(
     *,
     single: bool = False,
 ) -> Value | None:
-    """A shuffle of 128 bits that keeps every lane in place, as LLVM's
+    """A shuffle of at most 128 bits that keeps every lane in place, as LLVM's
     `lowerShuffleAsBlend()`, at the widest lanes its mask moves together,
     undefined lanes going either way: `vpblendd` of dwords and qwords with
     AVX2, `blendps`/`blendpd` of floating lanes and `pblendw` of others

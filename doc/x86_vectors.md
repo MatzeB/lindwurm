@@ -1375,3 +1375,9 @@ and float-to-unsigned keeps the scalar-i64 conversion and lane repacking.
 Out-of-range float-to-integer lanes remain poison and cannot contaminate
 neighboring valid lanes. Conversions involving doubles split according to
 the wider side's width, so their integer side can occupy only half an XMM.
+
+In-place shuffles of short vectors can use the same XMM blend as a full
+128-bit vector: only the defined low lanes participate. The mask still
+uses the source lane count, and the unused high register bits do not become
+LLVM result lanes. Byte shuffles and the SSE2 bitwise fallback remain for
+targets without a profitable single-instruction blend.

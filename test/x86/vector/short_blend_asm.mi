@@ -1,0 +1,336 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-p:64:64-i64:64-n8:16:32:64-S128"
+data {
+declare void @blend_sse2_float2(ptr, ptr, ptr) "target-features"="+sse2,-ssse3,-sse4.1,-avx"
+declare void @blend_sse2_word2(ptr, ptr, ptr) "target-features"="+sse2,-ssse3,-sse4.1,-avx"
+declare void @blend_sse2_word4(ptr, ptr, ptr) "target-features"="+sse2,-ssse3,-sse4.1,-avx"
+declare void @blend_ssse3_float2(ptr, ptr, ptr) "target-features"="+ssse3,-sse4.1,-avx"
+declare void @blend_ssse3_word2(ptr, ptr, ptr) "target-features"="+ssse3,-sse4.1,-avx"
+declare void @blend_ssse3_word4(ptr, ptr, ptr) "target-features"="+ssse3,-sse4.1,-avx"
+declare void @blend_sse41_float2(ptr, ptr, ptr) "target-features"="+sse4.1,-avx"
+declare void @blend_sse41_word2(ptr, ptr, ptr) "target-features"="+sse4.1,-avx"
+declare void @blend_sse41_word4(ptr, ptr, ptr) "target-features"="+sse4.1,-avx"
+declare void @blend_avx2_float2(ptr, ptr, ptr) "target-features"="+avx,+avx2"
+declare void @blend_avx2_word2(ptr, ptr, ptr) "target-features"="+avx,+avx2"
+declare void @blend_avx2_word4(ptr, ptr, ptr) "target-features"="+avx,+avx2"
+}
+g = import generic
+func @blend_sse2_float2 {
+  attributes "target-features"="+sse2,-ssse3,-sse4.1,-avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 3>"]
+    %x:llvm<<2 x float>>, %2:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x float>>, %3:state = g.load [align=1] %b, %0
+    %r:llvm<<2 x float>> = g.shuffle_vector %x, %y, %1
+    %4:state = g.store [align=1] %r, %out, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// blend_sse2_float2:
+// 	.cfi_startproc
+// 	movsd	(%rdi), %xmm0
+// 	movsd	(%rsi), %xmm1
+// 	movups	.Lconst.blend_sse2_float2.v128.0000000000000000ffffffff00000000(%rip), %xmm2
+// 	andps	%xmm2, %xmm1
+// 	andnps	%xmm0, %xmm2
+// 	orps	%xmm1, %xmm2
+// 	movsd	%xmm2, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.blend_sse2_float2.v128.0000000000000000ffffffff00000000:
+// 	.quad	18446744069414584320
+// 	.zero	8
+// ```
+func @blend_sse2_word2 {
+  attributes "target-features"="+sse2,-ssse3,-sse4.1,-avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 3>"]
+    %x:llvm<<2 x i16>>, %2:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x i16>>, %3:state = g.load [align=1] %b, %0
+    %r:llvm<<2 x i16>> = g.shuffle_vector %x, %y, %1
+    %4:state = g.store [align=1] %r, %out, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// blend_sse2_word2:
+// 	.cfi_startproc
+// 	movss	(%rdi), %xmm0
+// 	movss	(%rsi), %xmm1
+// 	movups	.Lconst.blend_sse2_word2.v128.000000000000000000000000ffff0000(%rip), %xmm2
+// 	andps	%xmm2, %xmm1
+// 	andnps	%xmm0, %xmm2
+// 	orps	%xmm1, %xmm2
+// 	movss	%xmm2, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.blend_sse2_word2.v128.000000000000000000000000ffff0000:
+// 	.quad	4294901760
+// 	.zero	8
+// ```
+func @blend_sse2_word4 {
+  attributes "target-features"="+sse2,-ssse3,-sse4.1,-avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 5, i32 2, i32 7>"]
+    %x:llvm<<4 x i16>>, %2:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i16>>, %3:state = g.load [align=1] %b, %0
+    %r:llvm<<4 x i16>> = g.shuffle_vector %x, %y, %1
+    %4:state = g.store [align=1] %r, %out, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// blend_sse2_word4:
+// 	.cfi_startproc
+// 	movsd	(%rdi), %xmm0
+// 	movsd	(%rsi), %xmm1
+// 	movups	.Lconst.blend_sse2_word4.v128.0000000000000000ffff0000ffff0000(%rip), %xmm2
+// 	andps	%xmm2, %xmm1
+// 	andnps	%xmm0, %xmm2
+// 	orps	%xmm1, %xmm2
+// 	movsd	%xmm2, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.blend_sse2_word4.v128.0000000000000000ffff0000ffff0000:
+// 	.quad	18446462603027742720
+// 	.zero	8
+// ```
+func @blend_ssse3_float2 {
+  attributes "target-features"="+ssse3,-sse4.1,-avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 3>"]
+    %x:llvm<<2 x float>>, %2:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x float>>, %3:state = g.load [align=1] %b, %0
+    %r:llvm<<2 x float>> = g.shuffle_vector %x, %y, %1
+    %4:state = g.store [align=1] %r, %out, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// blend_ssse3_float2:
+// 	.cfi_startproc
+// 	movsd	(%rdi), %xmm0
+// 	movsd	(%rsi), %xmm1
+// 	movups	.Lconst.blend_ssse3_float2.v128.0000000000000000ffffffff00000000(%rip), %xmm2
+// 	andps	%xmm2, %xmm1
+// 	andnps	%xmm0, %xmm2
+// 	orps	%xmm1, %xmm2
+// 	movsd	%xmm2, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.blend_ssse3_float2.v128.0000000000000000ffffffff00000000:
+// 	.quad	18446744069414584320
+// 	.zero	8
+// ```
+func @blend_ssse3_word2 {
+  attributes "target-features"="+ssse3,-sse4.1,-avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 3>"]
+    %x:llvm<<2 x i16>>, %2:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x i16>>, %3:state = g.load [align=1] %b, %0
+    %r:llvm<<2 x i16>> = g.shuffle_vector %x, %y, %1
+    %4:state = g.store [align=1] %r, %out, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// blend_ssse3_word2:
+// 	.cfi_startproc
+// 	movss	(%rdi), %xmm0
+// 	movss	(%rsi), %xmm1
+// 	movups	.Lconst.blend_ssse3_word2.v128.000000000000000000000000ffff0000(%rip), %xmm2
+// 	andps	%xmm2, %xmm1
+// 	andnps	%xmm0, %xmm2
+// 	orps	%xmm1, %xmm2
+// 	movss	%xmm2, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.blend_ssse3_word2.v128.000000000000000000000000ffff0000:
+// 	.quad	4294901760
+// 	.zero	8
+// ```
+func @blend_ssse3_word4 {
+  attributes "target-features"="+ssse3,-sse4.1,-avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 5, i32 2, i32 7>"]
+    %x:llvm<<4 x i16>>, %2:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i16>>, %3:state = g.load [align=1] %b, %0
+    %r:llvm<<4 x i16>> = g.shuffle_vector %x, %y, %1
+    %4:state = g.store [align=1] %r, %out, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// blend_ssse3_word4:
+// 	.cfi_startproc
+// 	movsd	(%rdi), %xmm0
+// 	movsd	(%rsi), %xmm1
+// 	movups	.Lconst.blend_ssse3_word4.v128.0000000000000000ffff0000ffff0000(%rip), %xmm2
+// 	andps	%xmm2, %xmm1
+// 	andnps	%xmm0, %xmm2
+// 	orps	%xmm1, %xmm2
+// 	movsd	%xmm2, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.blend_ssse3_word4.v128.0000000000000000ffff0000ffff0000:
+// 	.quad	18446462603027742720
+// 	.zero	8
+// ```
+func @blend_sse41_float2 {
+  attributes "target-features"="+sse4.1,-avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 3>"]
+    %x:llvm<<2 x float>>, %2:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x float>>, %3:state = g.load [align=1] %b, %0
+    %r:llvm<<2 x float>> = g.shuffle_vector %x, %y, %1
+    %4:state = g.store [align=1] %r, %out, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// blend_sse41_float2:
+// 	.cfi_startproc
+// 	movsd	(%rdi), %xmm0
+// 	movsd	(%rsi), %xmm1
+// 	blendps	$2, %xmm1, %xmm0
+// 	movsd	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @blend_sse41_word2 {
+  attributes "target-features"="+sse4.1,-avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 3>"]
+    %x:llvm<<2 x i16>>, %2:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x i16>>, %3:state = g.load [align=1] %b, %0
+    %r:llvm<<2 x i16>> = g.shuffle_vector %x, %y, %1
+    %4:state = g.store [align=1] %r, %out, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// blend_sse41_word2:
+// 	.cfi_startproc
+// 	movss	(%rdi), %xmm0
+// 	movss	(%rsi), %xmm1
+// 	pblendw	$2, %xmm1, %xmm0
+// 	movss	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @blend_sse41_word4 {
+  attributes "target-features"="+sse4.1,-avx"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 5, i32 2, i32 7>"]
+    %x:llvm<<4 x i16>>, %2:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i16>>, %3:state = g.load [align=1] %b, %0
+    %r:llvm<<4 x i16>> = g.shuffle_vector %x, %y, %1
+    %4:state = g.store [align=1] %r, %out, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// blend_sse41_word4:
+// 	.cfi_startproc
+// 	movsd	(%rdi), %xmm0
+// 	movsd	(%rsi), %xmm1
+// 	pblendw	$10, %xmm1, %xmm0
+// 	movsd	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @blend_avx2_float2 {
+  attributes "target-features"="+avx,+avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 3>"]
+    %x:llvm<<2 x float>>, %2:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x float>>, %3:state = g.load [align=1] %b, %0
+    %r:llvm<<2 x float>> = g.shuffle_vector %x, %y, %1
+    %4:state = g.store [align=1] %r, %out, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// blend_avx2_float2:
+// 	.cfi_startproc
+// 	vmovsd	(%rdi), %xmm0
+// 	vmovsd	(%rsi), %xmm1
+// 	vblendps	$2, %xmm1, %xmm0, %xmm0
+// 	vmovsd	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @blend_avx2_word2 {
+  attributes "target-features"="+avx,+avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 3>"]
+    %x:llvm<<2 x i16>>, %2:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x i16>>, %3:state = g.load [align=1] %b, %0
+    %r:llvm<<2 x i16>> = g.shuffle_vector %x, %y, %1
+    %4:state = g.store [align=1] %r, %out, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// blend_avx2_word2:
+// 	.cfi_startproc
+// 	vmovss	(%rdi), %xmm0
+// 	vmovss	(%rsi), %xmm1
+// 	vpblendw	$2, %xmm1, %xmm0, %xmm0
+// 	vmovss	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @blend_avx2_word4 {
+  attributes "target-features"="+avx,+avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 5, i32 2, i32 7>"]
+    %x:llvm<<4 x i16>>, %2:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i16>>, %3:state = g.load [align=1] %b, %0
+    %r:llvm<<4 x i16>> = g.shuffle_vector %x, %y, %1
+    %4:state = g.store [align=1] %r, %out, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// blend_avx2_word4:
+// 	.cfi_startproc
+// 	vmovsd	(%rdi), %xmm0
+// 	vmovsd	(%rsi), %xmm1
+// 	vpblendw	$10, %xmm1, %xmm0, %xmm0
+// 	vmovsd	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
