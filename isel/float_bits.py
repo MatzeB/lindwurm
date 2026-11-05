@@ -1,8 +1,8 @@
 """Floating-point values that are only bits on their way.
 
 `select_float_constant_bits()` selects the bits of a floating-point select
-of two constants as an integer, where the target does such selects in
-integer registers: `select c, 1.0, 0.0` becomes
+of two constants that is only stored as an integer, where the target does
+such selects in integer registers: `select c, 1.0, 0.0` becomes
 `bitcast (select c, 0x3ff0000000000000, 0)`, whose constants are integer
 immediates rather than constant-pool loads moved to integer registers.
 `store_value_type()` stores the source of a bitcast instead of its
@@ -13,7 +13,7 @@ bits fit a store immediate as that integer. doc/load_store_combining.md,
 
 from __future__ import annotations
 
-from ir.ir import Operation
+from ir.ir import Operation, OpOperand
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -25,9 +25,12 @@ from llvm_ir.types import IntegerType, PointerType, typ_double, typ_float
 
 def select_float_constant_bits(operation: Operation) -> bool:
     """`select c, FC1, FC2` of floats or doubles, on a condition that is not
-    a floating-point comparison, as the integer select of their bits. With
-    one arm computed, the select may better become a branch to compute it
-    on its path alone, which an integer select would not."""
+    a floating-point comparison and that only stores read, as the integer
+    select of their bits, which the stores then store. A value computed
+    with would need moving to a vector register again, and its integer
+    select could become arithmetic on the condition that no branch replaces
+    where a CMOV of the arms would become one; with one arm computed, the
+    select may become a branch that computes the arm on its path alone."""
     if operation.name is not ops.I_Select:
         return False
     condition, true, false = g.data_inputs(operation)
@@ -35,6 +38,13 @@ def select_float_constant_bits(operation: Operation) -> bool:
     if typ not in (typ_float, typ_double) or g.matches(condition, ops.I_FCmp):
         # A select on a floating-point comparison stays in vector registers.
         return False
+    for use in operation.results[0].uses:
+        if (
+            not isinstance(use, OpOperand)
+            or use.owner.name is not ops.I_Store
+            or use is not use.owner.operands[0]
+        ):
+            return False
     true_bits, false_bits = g.float_constant_bits(true), g.float_constant_bits(false)
     if true_bits is None or false_bits is None:
         return False

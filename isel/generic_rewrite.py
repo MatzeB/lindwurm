@@ -1994,7 +1994,8 @@ def _select_float_constant_bits(
 
 # A target's choice, for a target that selects floating-point values on an
 # integer condition in integer registers (x86's CMOV): two constant arms
-# are then integer immediates instead of constant-pool loads moved over. No
+# of a select only stored are then integer immediates and the store an
+# integer store, instead of constant-pool loads moved over and back. No
 # combinespec family; combine.bitcast.select-constant is the reverse, which
 # moves a bitcast into the select.
 R_SELECT_FLOAT_CONSTANT_BITS = RewriteRule(

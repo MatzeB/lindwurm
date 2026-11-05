@@ -32,7 +32,8 @@ define void @flags_float(ptr %d, i32 %a, i32 %b) {
   ret void
 }
 
-; The select's value is computed with, so it is moved to an XMM register.
+; The select's value is computed with: it stays a floating-point select,
+; whose integer CMOV in selection takes the constants as immediates.
 define double @scaled(i1 %c, double %x) {
   %v = select i1 %c, double 2.5, double -1.0
   %r = fmul double %v, %x
