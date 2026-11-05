@@ -458,6 +458,27 @@ handles joins feeding a later demoted PHI even when their own lifetime has
 no clobber. The frequency threshold still protects values with a hot read
 before a merely possible clobber.
 
+In a loop with a call, a live-through value that the header of the join's
+loop already keeps in the chosen register, that some edge brings to the
+join in memory only, and that nothing between the join and the back edges
+takes the register from, is never rejected (`_header_keeps()`). The header
+wants it there on every round, so turning it out at the join spares no
+restore: it moves the restore from the edges that bring the value in
+memory to the back edges, which run whenever the join does. Stanford
+Queens' `Try` keeps two invariants in registers its recursive call
+clobbers, for that call alone, and restored both on every round rather
+than after the call, which few rounds make. Paths that leave the loop
+take the value along as it is; a walk beyond 32 blocks gives up. A
+rematerializable value stays rejected, since it is recreated where needed
+at no restore's cost; so does one that arrives in registers on every edge,
+which no edge has to restore. Without these two limits the rule kept
+constants and values without a stack copy in registers through joins of
+loops without calls, and Stanford's `Bubble` spilled its running minimum
+for them. In a loop without a call, a value arrives in memory because the
+loop had no room for it, not because a rare path clobbered its register;
+keeping the register at the join took it from another value, and the
+kernel of Polybench's `trmm` stored and reloaded an index on its hot path.
+
 Apply the same check to original PHIs at loop headers. Otherwise the header
 can demand a register every iteration which the body immediately gives up.
 Conversely, demoting only at the header is insufficient: ordinary joins can
@@ -1134,6 +1155,33 @@ resident value needed furthest away, preferring among the values needed
 only after the loop the one holding a register the argument arrives in:
 that saves the entry copy, and any such victim costs the same store and
 reload.
+
+An argument left with only registers that other loop values still to be
+placed arrive in turns out a resident value instead
+(`_takes_pending_home()`), as one with no free surviving register does:
+the one needed furthest away, and only if that is further than both the
+argument and the value arriving in the register. Taking that register
+would move the arriving value, and it whatever it takes, a chain of
+copies on every entry, while short of registers some value goes out for
+the loop anyway. McGill queens' `find` carries the file pointer and the
+column, which arrive in registers its recursive call clobbers, and its
+preheader leaves the diagonal pointers and the column's index in
+callee-saved registers. The first two took those, and the entry shuffled
+six registers on every call.
+
+It applies only where that premise holds: in a loop with a call, when
+more of the values that live across its clobbers remain than free
+registers survive them, but no more than survive them at all. In a loop
+without a call, what has no room can go to memory as an argument or as a
+value needed after the loop; an early displacement turned out a value
+the loop reads, or one an outer loop restores on every entry, and
+oggenc's `dradf4` and SMG2000's `hypre_SMG2BuildRAPSym` gained stack
+accesses. Where more values live across the call than any registers
+survive it, the next-use order decides which of them go to memory, and an
+early displacement only hands one of them a register another wanted: Lua's
+dispatch loop then reloaded a value on its hot paths. A register the
+argument arrives in itself or wants for a use is no such case either: an
+accumulator returned in RAX keeps RAX where another value arrives in it.
 
 For arguments and values restored from memory, first prefer compatible
 registers surviving the lookahead's clobbers. Among those, next-use or

@@ -290,23 +290,22 @@ func @place {
 // 	pushq	%rax
 // 	.cfi_def_cfa_offset 48
 // 	leal	1(%rsi), %ebx
-// 	movq	%rdi, %r15
-// 	movq	%rdx, %r14
-// 	movl	%ebx, %r13d
-// 	xorl	%ebx, %ebx
+// 	xorl	%r15d, %r15d
+// 	movq	%rdi, %r14
+// 	movq	%rdx, %r13
 // 	.p2align	4
 // .LBB3_2:
-// 	cmpb	$0, (%r15,%rbx)
+// 	cmpb	$0, (%r14,%r15)
 // 	je	.LBB3_4
-// 	movb	$0, (%r15,%rbx)
-// 	movq	%r15, %rdi
-// 	movl	%r13d, %esi
-// 	movq	%r14, %rdx
+// 	movb	$0, (%r14,%r15)
+// 	movq	%r14, %rdi
+// 	movl	%ebx, %esi
+// 	movq	%r13, %rdx
 // 	callq	place@PLT
-// 	movb	$1, (%r15,%rbx)
+// 	movb	$1, (%r14,%r15)
 // .LBB3_4:
-// 	incl	%ebx
-// 	cmpl	%ebx, %r14d
+// 	incl	%r15d
+// 	cmpl	%r15d, %r13d
 // 	jne	.LBB3_2
 // 	popq	%rax
 // 	.cfi_def_cfa_offset 40

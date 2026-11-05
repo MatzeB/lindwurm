@@ -76,28 +76,27 @@ func @call_loop {
 // 	je	.LBB0_7
 // 	leaq	-1(%rdx), %rbx
 // 	vmovups	%ymm0, (%rsp)
-// 	movq	%rbx, %r15
 // 	movq	%rsi, %r14
-// 	movq	%rdi, %rbx
+// 	movq	%rdi, %r15
 // 	jmp	.LBB0_5
 // 	.p2align	4
 // .LBB0_2:
 // 	vmovups	(%rsp), %ymm0
 // 	vpaddd	.Lconst.call_loop.v256.0000000300000003000000030000000300000003000000030000000300000003(%rip), %ymm0, %ymm0
 // 	vmovups	%ymm0, (%r14)
-// 	testq	%r15, %r15
+// 	testq	%rbx, %rbx
 // 	je	.LBB0_7
 // 	vmovups	%ymm0, (%rsp)
 // .LBB0_4:
-// 	decq	%r15
+// 	decq	%rbx
 // 	addq	$32, %r14
 // .LBB0_5:
-// 	movq	%rbx, %rdi
+// 	movq	%r15, %rdi
 // 	vzeroupper
 // 	callq	overwrite@PLT
 // 	testl	%eax, %eax
 // 	jne	.LBB0_2
-// 	testq	%r15, %r15
+// 	testq	%rbx, %rbx
 // 	jne	.LBB0_4
 // .LBB0_7:
 // 	addq	$32, %rsp

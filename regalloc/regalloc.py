@@ -970,6 +970,19 @@ def _free_beside_arguments(
     return register
 
 
+def _operation_clobbers(operation: Operation) -> RegisterUnits:
+    """The registers `operation` takes from a value living across it: those
+    it clobbers and those it reads or writes as fixed operands."""
+    clobbers = clobbered_register_units(operation)
+    for constraint in operand_constraints(operation):
+        if isinstance(constraint, FixedRegisterOperand):
+            clobbers |= constraint.expected_register.register_units
+    for result in operation.results:
+        if isinstance(result.type, FixedRegisterResult):
+            clobbers |= result.type.register.register_units
+    return clobbers
+
+
 def _clobbered(clobbered_units: RegisterUnits, register: Register) -> bool:
     register_units = register.register_units
     return (clobbered_units & register_units) != 0
@@ -1271,13 +1284,7 @@ def _prepare_loop_costs(
         clobbers = 0
         for block in members:
             for operation in block.operations:
-                clobbers |= clobbered_register_units(operation)
-                for constraint in operand_constraints(operation):
-                    if isinstance(constraint, FixedRegisterOperand):
-                        clobbers |= constraint.expected_register.register_units
-                for result in operation.results:
-                    if isinstance(result.type, FixedRegisterResult):
-                        clobbers |= result.type.register.register_units
+                clobbers |= _operation_clobbers(operation)
         ctx.loop_clobbers[loop] = clobbers
         if loop.depth == 0:
             continue
@@ -3503,6 +3510,38 @@ def _entry_state(
                     allocated,
                     reserved_units,
                 )
+        elif loop_entry and _takes_pending_home(
+            ctx,
+            block,
+            argument,
+            register,
+            pending_locations,
+            allocated,
+            next_uses,
+            assigned_units,
+        ):
+            assert register is not None
+            owners = [
+                _next_use_distance(next_uses, other)
+                for other, units in pending_locations.items()
+                if _clobbered(units, register)
+            ]
+            displaced = _displaced_live_in(
+                ctx,
+                state,
+                next_uses,
+                argument_type.register_class,
+                assigned_units,
+                avoid_units | reserved_units,
+                max(_next_use_distance(next_uses, argument), *owners),
+                _incoming_units(ctx, block, argument, allocated),
+            )
+            if displaced is not None:
+                value, freed = displaced
+                del state.register[value]
+                _yield_register(ctx, state, value)
+                assigned_units &= ~freed.register_units
+                register = freed
         # An invariant read only by fixed/tied operands gains nothing from
         # a header register that the loop clobbers: it forces restoration on
         # the fast backedges even when only the slow call needs its bits.
@@ -3605,9 +3644,81 @@ def _lost_before_use(
         return True
     if 4 * ahead.use_weight >= _weight(ctx, block):
         return False
+    if _header_keeps(ctx, block, loop, value, register):
+        return False
     return _clobbered(ahead.may_clobber, register) or _arrives_in_memory(
         ctx, block, value
     )
+
+
+def _loop_calls(ctx: RegAllocContext, loop: Loop[Block]) -> bool:
+    """Whether a block of `loop`, nested loops included, calls."""
+    return any(
+        operation.name.has_trait(IS_CALL)
+        for member in ctx.loop_members[loop]
+        for operation in member.operations
+    )
+
+
+# Blocks _header_keeps() walks from a join to its loop's header at most.
+_HEADER_WALK_BLOCKS = 32
+
+
+def _header_keeps(
+    ctx: RegAllocContext,
+    block: Block,
+    loop: Loop[Block],
+    value: Value,
+    register: Register,
+) -> bool:
+    """Whether the header of `loop`, the innermost loop of join `block`,
+    already holds live-through `value` in `register`, some edge into the join
+    brings it in memory only, and nothing between the join and the back
+    edges to the header takes that register, in a loop that calls. A
+    rematerializable value is never such a case.
+
+    The header then wants the value in `register` on every round. Turning it
+    out at the join for a rare read does not spare a restore: it moves the
+    restore from the edges that bring the value here in memory to the back
+    edges, which run whenever the join does. Stanford Queens' `Try` reloaded
+    two invariants on every round for a recursive call that few rounds
+    make, which had stored them.
+    """
+    header = loop.members[0]
+    assert isinstance(header, Block)
+    boundary = ctx.entry_states.get(header)
+    if (
+        not _loop_calls(ctx, loop)
+        or boundary is None
+        or boundary.register.get(value) is not register
+        or _is_rematerializable(value)
+    ):
+        # A constant is recreated where it is needed at no restore's cost.
+        return False
+    if not any(
+        value in incoming.in_memory and value not in incoming.register
+        for incoming in (ctx.exit_states.get(edge.source) for edge in block.ins)
+        if incoming is not None
+    ):
+        # Nothing to restore: keeping the register spares no edge anything.
+        return False
+    members = ctx.loop_members[loop]
+    seen = {block}
+    work = [block]
+    while work:
+        current = work.pop()
+        for operation in current.operations:
+            if _clobbered(_operation_clobbers(operation), register):
+                return False
+        for successor in successor_blocks(current):
+            if successor is header or successor in seen or successor not in members:
+                # Paths that leave the loop take the value along as it is.
+                continue
+            if len(seen) == _HEADER_WALK_BLOCKS:
+                return False
+            seen.add(successor)
+            work.append(successor)
+    return True
 
 
 def _arrives_in_memory(ctx: RegAllocContext, block: Block, value: Value) -> bool:
@@ -3658,6 +3769,80 @@ def _loop_entry_priority(
     # Among equally urgent values, satisfy available use preferences before
     # letting an unpreferred choice consume one of those registers.
     return _next_use_distance(next_uses, value), not preferred, ctx.value_order[value]
+
+
+def _takes_pending_home(
+    ctx: RegAllocContext,
+    block: Block,
+    argument: Value,
+    register: Register | None,
+    pending_locations: dict[Value, RegisterUnits],
+    allocated: list[Block],
+    next_uses: FlowCursor,
+    assigned_units: RegisterUnits,
+) -> bool:
+    """Whether loop entry `block` gives `argument`, for want of another, a
+    register another loop value still to be placed arrives in, while the
+    loop calls, and more of the values that live across its clobbers remain
+    than free registers survive them, but no more than survive them at all.
+
+    That value then has to move as well, and whatever it takes in turn, a
+    chain of copies on every entry into the loop. With registers short,
+    some value goes out of its register for the loop anyway; taking it out
+    now leaves the arriving one where it is. A register `argument` arrives
+    in itself or wants for a use of its own is no such case.
+    """
+    if register is None or _clobbered(
+        _incoming_units(ctx, block, argument, allocated), register
+    ):
+        return False
+    argument_type = argument.type
+    assert isinstance(argument_type, RegisterClassResult)
+    hints = (
+        *next_uses.lookahead(argument).hints,
+        *_carried_preferences(ctx, block, argument, allocated)[1],
+    )
+    if any(hint.register is register for hint in hints):
+        return False
+    pending = [
+        other
+        for other in pending_locations
+        if other is not argument
+        and isinstance(other.type, RegisterClassResult)
+        and any(
+            member in argument_type.register_class
+            for member in other.type.register_class
+        )
+        # Only values living across a clobber of the loop compete for the
+        # registers that survive it.
+        and _loop_entry_clobbers(
+            ctx, block, next_uses.lookahead(other).affinity_clobbers
+        )
+    ]
+    if not any(_clobbered(pending_locations[other], register) for other in pending):
+        return False
+    assert ctx.flow is not None
+    loop = ctx.flow.loops.node2loop[block]
+    if not _loop_calls(ctx, loop):
+        # Without a call, the values the loop has no room for can go to
+        # memory instead; nothing says a resident has to.
+        return False
+    clobbers = ctx.loop_clobbers[loop]
+    surviving = sum(
+        1
+        for candidate in argument_type.register_class
+        if _available(assigned_units, candidate) and not _clobbered(clobbers, candidate)
+    )
+    # Where more values cross the loop's clobbers than registers survive
+    # them at all, the next-use order decides which go to memory, and an
+    # early displacement only hands one of them a register another wanted:
+    # Lua's dispatch loop then reloaded a value on its hot paths.
+    room = sum(
+        1
+        for candidate in argument_type.register_class
+        if not _clobbered(clobbers | ctx.unallocatable_units, candidate)
+    )
+    return surviving < len(pending) + 1 <= room
 
 
 def _loop_entry_locations(
