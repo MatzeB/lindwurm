@@ -146,21 +146,15 @@ def test_extended_predicates_require_avx(mode: str, pred: str) -> None:
         assert "cmov" in assembly and "blend" not in assembly
 
 
-@pytest.mark.parametrize("condition", ["integer", "different_width"])
-def test_cmov_fallback(condition: str) -> None:
-    compare = "%c = fcmp olt double %a, %b"
-    parameters = "double %a, double %b, i1 %flag, ptr %p"
-    if condition == "integer":
-        compare = "%c = icmp eq i1 %flag, true"
-    else:
-        parameters += ", float %x, float %y"
-        compare = "%c = fcmp olt float %x, %y"
-    assembly = _compile(f"""
-define double @fallback({parameters}) {{
-    {compare}
+def test_cmov_fallback() -> None:
+    # Cross-precision FP predicates now have LLVM IR/MIR coverage in
+    # test/x86/conditions/cross_fp_select*; integer predicates still use CMOV.
+    assembly = _compile("""
+define double @fallback(double %a, double %b, i1 %flag) {
+    %c = icmp eq i1 %flag, true
     %r = select i1 %c, double %a, double %b
     ret double %r
-}}
+}
 """)
     assert "cmov" in assembly
 

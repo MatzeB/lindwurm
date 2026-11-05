@@ -1,0 +1,322 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-p:64:64-i64:64-n8:16:32:64-S128"
+data {
+declare void @cross_sse2_64_32(i64, i64, i32, i32, ptr) "target-features"="+sse2,-sse4.1,-avx"
+declare void @cross_sse2_32_64(i32, i32, i64, i64, ptr) "target-features"="+sse2,-sse4.1,-avx"
+declare void @cross_sse41_64_32(i64, i64, i32, i32, ptr) "target-features"="+sse4.1,-avx"
+declare void @cross_sse41_32_64(i32, i32, i64, i64, ptr) "target-features"="+sse4.1,-avx"
+declare void @cross_avx_64_32(i64, i64, i32, i32, ptr) "target-features"="+avx"
+declare void @cross_avx_32_64(i32, i32, i64, i64, ptr) "target-features"="+avx"
+}
+g = import generic
+func @cross_sse2_64_32 {
+  attributes "target-features"="+sse2,-sse4.1,-avx"
+  ^entry(%0:state, %abits:llvm<i64>, %bbits:llvm<i64>, %tbits:llvm<i32>, %fbits:llvm<i32>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [2]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [0]
+    %a:llvm<double> = g.bitcast %abits
+    %b:llvm<double> = g.bitcast %bbits
+    %t:llvm<float> = g.bitcast %tbits
+    %f:llvm<float> = g.bitcast %fbits
+    %c0:llvm<i1> = g.fcmp [pred=$g.olt] %a, %b
+    %v0:llvm<float> = g.select %c0, %t, %f
+    %p0:llvm<ptr> = g.gep [source_element_type=llvm<float>] %out, %3
+    %4:state = g.store %v0, %p0, %0
+    %c1:llvm<i1> = g.fcmp [pred=$g.uge] %a, %b
+    %v1:llvm<float> = g.select %c1, %t, %f
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<float>] %out, %2
+    %5:state = g.store %v1, %p1, %4
+    %c2:llvm<i1> = g.fcmp [pred=$g.one] %a, %b
+    %v2:llvm<float> = g.select [probabilities=(0x50000000, 0x30000000)] %c2, %t, %f
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<float>] %out, %1
+    %6:state = g.store %v2, %p2, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// cross_sse2_64_32:
+// 	.cfi_startproc
+// 	movq	%rdi, %xmm0
+// 	movq	%rsi, %xmm1
+// 	movd	%edx, %xmm2
+// 	ucomisd	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm3
+// 	cmpsd	$5, %xmm1, %xmm3
+// 	cmpsd	$1, %xmm1, %xmm0
+// 	movd	%ecx, %xmm1
+// 	movaps	%xmm0, %xmm4
+// 	andps	%xmm2, %xmm4
+// 	andnps	%xmm1, %xmm0
+// 	orps	%xmm0, %xmm4
+// 	movss	%xmm4, (%r8)
+// 	movaps	%xmm3, %xmm0
+// 	andps	%xmm2, %xmm0
+// 	andnps	%xmm1, %xmm3
+// 	orps	%xmm3, %xmm0
+// 	movss	%xmm0, 4(%r8)
+// 	movd	%xmm1, %eax
+// 	movd	%xmm2, %ecx
+// 	cmovnel	%ecx, %eax
+// 	movd	%eax, %xmm0
+// 	movss	%xmm0, 8(%r8)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @cross_sse2_32_64 {
+  attributes "target-features"="+sse2,-sse4.1,-avx"
+  ^entry(%0:state, %abits:llvm<i32>, %bbits:llvm<i32>, %tbits:llvm<i64>, %fbits:llvm<i64>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [2]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [0]
+    %a:llvm<float> = g.bitcast %abits
+    %b:llvm<float> = g.bitcast %bbits
+    %t:llvm<double> = g.bitcast %tbits
+    %f:llvm<double> = g.bitcast %fbits
+    %c0:llvm<i1> = g.fcmp [pred=$g.olt] %a, %b
+    %v0:llvm<double> = g.select %c0, %t, %f
+    %p0:llvm<ptr> = g.gep [source_element_type=llvm<double>] %out, %3
+    %4:state = g.store %v0, %p0, %0
+    %c1:llvm<i1> = g.fcmp [pred=$g.uge] %a, %b
+    %v1:llvm<double> = g.select %c1, %t, %f
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<double>] %out, %2
+    %5:state = g.store %v1, %p1, %4
+    %c2:llvm<i1> = g.fcmp [pred=$g.one] %a, %b
+    %v2:llvm<double> = g.select [probabilities=(0x50000000, 0x30000000)] %c2, %t, %f
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<double>] %out, %1
+    %6:state = g.store %v2, %p2, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// cross_sse2_32_64:
+// 	.cfi_startproc
+// 	movd	%edi, %xmm0
+// 	movd	%esi, %xmm1
+// 	movq	%rdx, %xmm2
+// 	ucomiss	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm3
+// 	cmpss	$5, %xmm1, %xmm3
+// 	cmpss	$1, %xmm1, %xmm0
+// 	movq	%rcx, %xmm1
+// 	pshufd	$0, %xmm0, %xmm0
+// 	movaps	%xmm0, %xmm4
+// 	andps	%xmm2, %xmm4
+// 	andnps	%xmm1, %xmm0
+// 	orps	%xmm0, %xmm4
+// 	movsd	%xmm4, (%r8)
+// 	pshufd	$0, %xmm3, %xmm3
+// 	movaps	%xmm3, %xmm0
+// 	andps	%xmm2, %xmm0
+// 	andnps	%xmm1, %xmm3
+// 	orps	%xmm3, %xmm0
+// 	movsd	%xmm0, 8(%r8)
+// 	movq	%xmm1, %rax
+// 	movq	%xmm2, %rcx
+// 	cmovneq	%rcx, %rax
+// 	movq	%rax, %xmm0
+// 	movsd	%xmm0, 16(%r8)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @cross_sse41_64_32 {
+  attributes "target-features"="+sse4.1,-avx"
+  ^entry(%0:state, %abits:llvm<i64>, %bbits:llvm<i64>, %tbits:llvm<i32>, %fbits:llvm<i32>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [2]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [0]
+    %a:llvm<double> = g.bitcast %abits
+    %b:llvm<double> = g.bitcast %bbits
+    %t:llvm<float> = g.bitcast %tbits
+    %f:llvm<float> = g.bitcast %fbits
+    %c0:llvm<i1> = g.fcmp [pred=$g.olt] %a, %b
+    %v0:llvm<float> = g.select %c0, %t, %f
+    %p0:llvm<ptr> = g.gep [source_element_type=llvm<float>] %out, %3
+    %4:state = g.store %v0, %p0, %0
+    %c1:llvm<i1> = g.fcmp [pred=$g.uge] %a, %b
+    %v1:llvm<float> = g.select %c1, %t, %f
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<float>] %out, %2
+    %5:state = g.store %v1, %p1, %4
+    %c2:llvm<i1> = g.fcmp [pred=$g.one] %a, %b
+    %v2:llvm<float> = g.select [probabilities=(0x50000000, 0x30000000)] %c2, %t, %f
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<float>] %out, %1
+    %6:state = g.store %v2, %p2, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// cross_sse41_64_32:
+// 	.cfi_startproc
+// 	movq	%rdi, %xmm0
+// 	movq	%rsi, %xmm1
+// 	movd	%ecx, %xmm2
+// 	ucomisd	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm3
+// 	cmpsd	$5, %xmm1, %xmm3
+// 	cmpsd	$1, %xmm1, %xmm0
+// 	movd	%edx, %xmm1
+// 	movaps	%xmm2, %xmm4
+// 	blendvps	%xmm0, %xmm1, %xmm4
+// 	movss	%xmm4, (%r8)
+// 	movaps	%xmm3, %xmm0
+// 	movaps	%xmm2, %xmm3
+// 	blendvps	%xmm0, %xmm1, %xmm3
+// 	movss	%xmm3, 4(%r8)
+// 	movd	%xmm2, %eax
+// 	movd	%xmm1, %ecx
+// 	cmovnel	%ecx, %eax
+// 	movd	%eax, %xmm0
+// 	movss	%xmm0, 8(%r8)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @cross_sse41_32_64 {
+  attributes "target-features"="+sse4.1,-avx"
+  ^entry(%0:state, %abits:llvm<i32>, %bbits:llvm<i32>, %tbits:llvm<i64>, %fbits:llvm<i64>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [2]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [0]
+    %a:llvm<float> = g.bitcast %abits
+    %b:llvm<float> = g.bitcast %bbits
+    %t:llvm<double> = g.bitcast %tbits
+    %f:llvm<double> = g.bitcast %fbits
+    %c0:llvm<i1> = g.fcmp [pred=$g.olt] %a, %b
+    %v0:llvm<double> = g.select %c0, %t, %f
+    %p0:llvm<ptr> = g.gep [source_element_type=llvm<double>] %out, %3
+    %4:state = g.store %v0, %p0, %0
+    %c1:llvm<i1> = g.fcmp [pred=$g.uge] %a, %b
+    %v1:llvm<double> = g.select %c1, %t, %f
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<double>] %out, %2
+    %5:state = g.store %v1, %p1, %4
+    %c2:llvm<i1> = g.fcmp [pred=$g.one] %a, %b
+    %v2:llvm<double> = g.select [probabilities=(0x50000000, 0x30000000)] %c2, %t, %f
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<double>] %out, %1
+    %6:state = g.store %v2, %p2, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// cross_sse41_32_64:
+// 	.cfi_startproc
+// 	movd	%edi, %xmm0
+// 	movd	%esi, %xmm1
+// 	movq	%rcx, %xmm2
+// 	ucomiss	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm3
+// 	cmpss	$5, %xmm1, %xmm3
+// 	cmpss	$1, %xmm1, %xmm0
+// 	movq	%rdx, %xmm1
+// 	pshufd	$0, %xmm0, %xmm0
+// 	movaps	%xmm2, %xmm4
+// 	blendvpd	%xmm0, %xmm1, %xmm4
+// 	movsd	%xmm4, (%r8)
+// 	pshufd	$0, %xmm3, %xmm0
+// 	movaps	%xmm2, %xmm3
+// 	blendvpd	%xmm0, %xmm1, %xmm3
+// 	movsd	%xmm3, 8(%r8)
+// 	movq	%xmm2, %rax
+// 	movq	%xmm1, %rcx
+// 	cmovneq	%rcx, %rax
+// 	movq	%rax, %xmm0
+// 	movsd	%xmm0, 16(%r8)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @cross_avx_64_32 {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %abits:llvm<i64>, %bbits:llvm<i64>, %tbits:llvm<i32>, %fbits:llvm<i32>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [2]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [0]
+    %a:llvm<double> = g.bitcast %abits
+    %b:llvm<double> = g.bitcast %bbits
+    %t:llvm<float> = g.bitcast %tbits
+    %f:llvm<float> = g.bitcast %fbits
+    %c0:llvm<i1> = g.fcmp [pred=$g.olt] %a, %b
+    %v0:llvm<float> = g.select %c0, %t, %f
+    %p0:llvm<ptr> = g.gep [source_element_type=llvm<float>] %out, %3
+    %4:state = g.store %v0, %p0, %0
+    %c1:llvm<i1> = g.fcmp [pred=$g.uge] %a, %b
+    %v1:llvm<float> = g.select %c1, %t, %f
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<float>] %out, %2
+    %5:state = g.store %v1, %p1, %4
+    %c2:llvm<i1> = g.fcmp [pred=$g.one] %a, %b
+    %v2:llvm<float> = g.select [probabilities=(0x50000000, 0x30000000)] %c2, %t, %f
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<float>] %out, %1
+    %6:state = g.store %v2, %p2, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// cross_avx_64_32:
+// 	.cfi_startproc
+// 	vmovq	%rdi, %xmm0
+// 	vmovq	%rsi, %xmm1
+// 	vmovd	%ecx, %xmm2
+// 	vmovd	%edx, %xmm3
+// 	vcmpsd	$1, %xmm1, %xmm0, %xmm4
+// 	vblendvps	%xmm4, %xmm3, %xmm2, %xmm4
+// 	vmovss	%xmm4, (%r8)
+// 	vcmpsd	$12, %xmm1, %xmm0, %xmm4
+// 	vcmpsd	$5, %xmm1, %xmm0, %xmm0
+// 	vblendvps	%xmm4, %xmm3, %xmm2, %xmm4
+// 	vblendvps	%xmm0, %xmm3, %xmm2, %xmm2
+// 	vmovss	%xmm2, 4(%r8)
+// 	vmovss	%xmm4, 8(%r8)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @cross_avx_32_64 {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %abits:llvm<i32>, %bbits:llvm<i32>, %tbits:llvm<i64>, %fbits:llvm<i64>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [2]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [0]
+    %a:llvm<float> = g.bitcast %abits
+    %b:llvm<float> = g.bitcast %bbits
+    %t:llvm<double> = g.bitcast %tbits
+    %f:llvm<double> = g.bitcast %fbits
+    %c0:llvm<i1> = g.fcmp [pred=$g.olt] %a, %b
+    %v0:llvm<double> = g.select %c0, %t, %f
+    %p0:llvm<ptr> = g.gep [source_element_type=llvm<double>] %out, %3
+    %4:state = g.store %v0, %p0, %0
+    %c1:llvm<i1> = g.fcmp [pred=$g.uge] %a, %b
+    %v1:llvm<double> = g.select %c1, %t, %f
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<double>] %out, %2
+    %5:state = g.store %v1, %p1, %4
+    %c2:llvm<i1> = g.fcmp [pred=$g.one] %a, %b
+    %v2:llvm<double> = g.select [probabilities=(0x50000000, 0x30000000)] %c2, %t, %f
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<double>] %out, %1
+    %6:state = g.store %v2, %p2, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// cross_avx_32_64:
+// 	.cfi_startproc
+// 	vmovd	%edi, %xmm0
+// 	vmovd	%esi, %xmm1
+// 	vmovq	%rcx, %xmm2
+// 	vmovq	%rdx, %xmm3
+// 	vcmpss	$1, %xmm1, %xmm0, %xmm4
+// 	vpshufd	$0, %xmm4, %xmm4
+// 	vblendvpd	%xmm4, %xmm3, %xmm2, %xmm4
+// 	vmovsd	%xmm4, (%r8)
+// 	vcmpss	$12, %xmm1, %xmm0, %xmm4
+// 	vcmpss	$5, %xmm1, %xmm0, %xmm0
+// 	vpshufd	$0, %xmm0, %xmm0
+// 	vblendvpd	%xmm0, %xmm3, %xmm2, %xmm0
+// 	vmovsd	%xmm0, 8(%r8)
+// 	vpshufd	$0, %xmm4, %xmm4
+// 	vblendvpd	%xmm4, %xmm3, %xmm2, %xmm2
+// 	vmovsd	%xmm2, 16(%r8)
+// 	retq
+// 	.cfi_endproc
+// ```

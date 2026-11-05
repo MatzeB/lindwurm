@@ -1,6 +1,6 @@
 """Scalar floating-point selects that can stay in XMM registers.
 
-Match same-width comparisons before the generic flags/CMOV path.
+Match FP comparisons of either precision before the generic flags/CMOV path.
 Only the low scalar lane is significant. Ordinary LLVM FP environment rules
 apply, as for arithmetic; constrained comparisons are not handled here.
 See doc/x86_isel.md for predicate, min/max and subtarget choices.
@@ -100,9 +100,10 @@ def select_fp(ctx: X86ISel, select: Operation) -> Value | None:
     if g.value_type(select.results[0]) not in (typ_float, typ_double):
         return None
     compare, true, false = g.data_inputs(select)
-    if not g.matches(compare, generic_ops.I_FCmp) or g.value_type(
-        g.input_value(compare, 0)
-    ) is not g.value_type(select.results[0]):
+    if not g.matches(compare, generic_ops.I_FCmp):
+        return None
+    compare_type = g.value_type(g.input_value(compare, 0))
+    if compare_type not in (typ_float, typ_double):
         return None
     if g.operation(compare).props(CompareProperties).pred in (
         Predicate.FCMP_TRUE,
@@ -127,8 +128,16 @@ def select_fp(ctx: X86ISel, select: Operation) -> Value | None:
     single = g.value_type(select.results[0]) is typ_float
     # Emit legacy forms here; select_vex removes ties and chooses VEX forms.
     # Extended predicates only reach that rewrite in AVX-enabled functions.
-    op = ins.I_CMPSSrri if single else ins.I_CMPSDrri
+    op = ins.I_CMPSSrri if compare_type is typ_float else ins.I_CMPSDrri
     mask = _binary(block, op, _value(ctx, lhs), _value(ctx, rhs), cc)
+    if compare_type is typ_float and not single:
+        # The float comparison defines only 32 mask bits. Duplicate them
+        # before a double blend (or bitwise fallback) reads all low 64 bits.
+        op = ins.I_PSHUFDri
+        shuffle = new_mi_operation(op, block, op.properties_type(src2=0))
+        add_reg_op(shuffle, op.OP_src1, mask)
+        mask = add_reg_res(shuffle, op.RES_dst)
+    # A double mask already defines all bits a float selection reads.
     # Positive zero is all zero bits; negative zero must take the full path.
     if g.float_constant_bits(false) == 0:
         return _binary(block, ins.I_ANDPSrr, mask, _value(ctx, true))

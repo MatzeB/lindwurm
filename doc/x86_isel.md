@@ -3230,3 +3230,9 @@ text, constraints and flags from `InlineAsmCallProperties`. Argument readers
 use `g.call_arguments` rather than assuming a callee precedes the arguments.
 Aggregate-result handling recognizes all three nonterminating call kinds.
 Unsupported branching intrinsic and assembly forms receive explicit diagnostics.
+
+Scalar FP selects under an FP comparison keep their value bits in XMM even
+when the comparison and result use different precisions. A double mask's
+low dword already selects a float; a float mask is duplicated to cover the
+low qword before selecting a double. Predicate availability still controls
+the SSE/AVX fallback; scalar min/max folding still requires matching arms.
