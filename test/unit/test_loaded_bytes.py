@@ -21,6 +21,8 @@ from llvm_ir.instructions import AtomicOrdering
 from llvm_ir.types import IntegerType, VectorType
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
+from mir.mistate import input_state, state_operand, state_result
+from mir.state_join import join_states
 from mir.verify import MIVerifyContext, check_function
 from test.mir.fixtures import transfer_to_mir
 
@@ -172,3 +174,20 @@ def test_gep_addresses_before_lowering(index: str) -> None:
         )
         is None
     )
+
+
+def test_parallel_observer_does_not_inherit_another_read_order() -> None:
+    function = _function("read_after_alias_store", parallel=False)
+    operations = [op for block in function for op in block]
+    reads = [op for op in operations if op.name is ops.I_Load]
+    store = next(op for op in operations if op.name is ops.I_Store)
+    first, last = reads
+    # Keep the low-byte read ordered before the aliasing store, but let the
+    # high-byte read run on an independent state branch. Joining only the
+    # high-byte read's observers would let the store overtake a merged read.
+    state_operand(last).set(input_state(first))
+    users = tuple(state_result(last).uses)
+    joined = join_states(last.block, (state_result(last), state_result(store)))
+    for use in users:
+        use.set(joined)
+    assert not _combine(function)

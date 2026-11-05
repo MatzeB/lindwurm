@@ -6,7 +6,8 @@ byte shifts and ORs, including OR reductions. A complete native-order tiling
 becomes one load of the result type, within the target's unaligned size limit.
 No byte outside the original ordinary loads is read. All source bytes must
 be unchanged at the latest source load's input state; its outgoing observers
-also wait for the replacement read. Shared source computations remain valid.
+also wait for the replacement read. Earlier observers must precede that
+frontier or wait for its outgoing state. Shared computations remain valid.
 The bounded, memoized query rejects unknown bytes, holes and permutations.
 """
 
@@ -15,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from math import gcd
 
-from ir.ir import Block, Operation, Value
+from ir.ir import Block, Operation, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import BuiltinCallProperties
@@ -223,6 +224,8 @@ def _combine(
     state = input_state(last)
     if any(not load_unchanged_at(load, state, layout, policy) for load in loads):
         return False
+    if not _observers_ordered(loads, last, state, policy.move_work):
+        return False
     pointer = first.operands[0].value
     # Do not introduce a dependency cycle through an address computed by
     # one of the reads whose outgoing observations are being joined.
@@ -265,6 +268,64 @@ def _combine(
     for user in users:
         user.set(joined)
     replace_pure(operation, replacement.results[0])
+    return True
+
+
+def _state_ancestors(
+    values: list[Value], block: Block, budget: int
+) -> set[Value] | None:
+    pending = values.copy()
+    seen: set[Value] = set()
+    while pending:
+        value = pending.pop()
+        if value in seen:
+            continue
+        seen.add(value)
+        if len(seen) > budget:
+            return None
+        owner = value.owner
+        if isinstance(owner, Operation) and owner.block is block:
+            pending.extend(
+                operand.value
+                for operand in owner.operands
+                if operand.value.type is type_state
+            )
+    return seen
+
+
+def _observers_ordered(
+    loads: set[Operation], last: Operation, state: Value, budget: int
+) -> bool:
+    # List order chooses a candidate frontier, not memory ordering. Earlier
+    # readers' observers must either precede that frontier (the contents
+    # proof covers intervening writes) or wait for the last reader's output,
+    # whose observers will also wait for the replacement read.
+    before = _state_ancestors([state], last.block, budget)
+    if before is None:
+        return False
+    predecessors = {value.owner for value in before}
+    output = state_result(last)
+    remaining = budget
+    for load in loads:
+        if load is last:
+            continue
+        for use in state_result(load).uses:
+            remaining -= 1
+            if remaining < 0 or not isinstance(use, OpOperand):
+                return False
+            owner = use.owner
+            if owner is last or owner in predecessors:
+                continue
+            if not isinstance(owner, Operation) or owner.block is not last.block:
+                return False
+            inputs = [
+                operand.value
+                for operand in owner.operands
+                if operand.value.type is type_state
+            ]
+            ancestors = _state_ancestors(inputs, last.block, budget)
+            if ancestors is None or output not in ancestors:
+                return False
     return True
 
 

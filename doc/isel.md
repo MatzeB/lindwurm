@@ -1949,6 +1949,10 @@ that each source retains its bytes at the last source load's input state,
 including across proven-disjoint stores. Unknown writes and synchronization
 reject the fold. The replacement reads that input state; a join makes the
 last original load's outgoing observers wait for the replacement as well.
+Every earlier source load's observer must either precede the chosen state
+frontier or already wait for that last load; a bounded state walk proves
+this separately from the byte-contents query. List order alone never proves
+that independent state branches are ordered.
 Thus a shared load can still feed an aliased store without allowing that
 store to change the replacement read. Address dependencies on the source
 reads are rejected, and queries have work/depth limits. Dead reconstruction
