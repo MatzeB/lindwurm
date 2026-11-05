@@ -1,12 +1,16 @@
 # Benchmark harness
 
 `scripts/bench.py --help` describes selection, configurations, cached artifacts
-and reports. Use your own `--state` directory for experiments; several runs
-can share one, with per-entry cache locks and private `work/run-*` directories.
-Only fresh perf measurements take `perf.lock`. Profiling, compilation,
-`--no-run` and cache hits do not take it. Shared CMake/input setup has its own
-lock; `ll_files` is an atomic link to immutable inputs. Delete old work runs
-to reclaim space without removing reusable `data/` entries.
+and reports. All runs share one state, the default `~/llparse_bench_state`:
+do not pass `--state` for experiments, nor make and delete states per task.
+The cache keys cover everything that decides an artifact, so any run reuses
+what another made: llc's assembly of the same IR, the measurements of an
+executable that another compiler revision linked to the same bytes. A
+number that looks stale is a bug of a key, to report and fix
+(`--remeasure-perf` measures again meanwhile), not a reason for a fresh
+state. Entries need no locks (see "Cache keys"); only fresh perf
+measurements take `perf.lock`, and the CMake setup of the test suite its
+own. Each run evicts old entries at its end ("Eviction").
 
 `--instruction-db` needs duckdb, from the `bench` dependency group (`uv run
 --group bench`), which uv installs into the project's `.venv`; `uv sync`
@@ -23,7 +27,7 @@ For instruction counts without cycle timing:
 
 ```sh
 nice -n 19 taskset -c 4-15 .venv/bin/python scripts/bench.py \
-  --state ~/my_bench_state --profile -e '' PROGRAM
+  --profile -e '' PROGRAM
 ```
 
 Use a quiet machine for perf. Instruction counts do not predict the latency
@@ -56,7 +60,7 @@ reports and the instruction database. `gcc@ARG` appends options, as in
 
 ```sh
 nice -n 19 taskset -c 4-15 .venv/bin/python scripts/bench.py \
-  --state ~/my_bench_state -e '' --code-bytes -c llpc -c llc -c gcc \
+  -e '' --code-bytes -c llpc -c llc -c gcc \
   --external-flake zstd=~/dev/compilerbench/zstd MultiSource/Applications/sqlite3 zstd/test
 ```
 
@@ -986,7 +990,7 @@ names and final path components take precedence over substring matches.
 runs is, side by side for every configuration with the ratio to the first:
 
 ```sh
-.venv/bin/python scripts/bench.py --state ~/my_bench_state -e '' --code-bytes \
+.venv/bin/python scripts/bench.py -e '' --code-bytes \
   --summary-top 10 -c llpc -c llc --html sizes.html PROGRAM...
 ```
 
@@ -1042,9 +1046,90 @@ bytes. With `--include-padding`, its bytes include the padding's bytes.
 
 ## Cache keys
 
-Measurements are keyed by what decides them, so that checkouts, state
-directories and shells share them where nothing that runs differs.
+Measurements are keyed by what decides them, so that checkouts, runs and
+shells share them where nothing that runs differs, and never where
+something does.
 
+### Entries
+
+Every cache entry is one file, `data/<hash>.<kind>`, its name the SHA-256
+of a description of everything that decides its content (`digest()`). It
+is written under a temporary name, `.tmp-<pid>-<random>.<hash>.<kind>` in
+the same directory, and moved into place by `os.replace()` once complete
+(`ArtifactStore.file()`). A reader therefore finds a whole entry or none;
+a run killed while making one leaves only its temporary, which no reader
+takes for an entry and eviction removes once it is a day old. No lock
+guards an entry: two processes that make the same one at once make the
+same content (perf samples differ, but either is a valid measurement), and
+the last rename wins. A missing file is a miss, and the reader makes the
+entry.
+
+A run reads the entries it uses through hard links in its private
+`work/run-*` directory (`bench_cache.pin()`): the IR under `ir/`, the
+assembly next to the executables, the instruction rows and the perf
+results next to their executable. Eviction can take an entry's name away,
+but not what a run has linked. A kind whose artifact is several files, the
+compiler snapshot and the profiles with their segments, is one tar file,
+unpacked into the run that uses it (`ArtifactStore.archive()`;
+`PROGRAM.dynamorio.d`, `PROGRAM.callgrind.d`, `PROGRAM.bolt.d`).
+
+Two things in the state are directories, as exceptions:
+
+- **The CMake build of the test suite** (`data/<hash>.suite_build`, with its
+  benchmarking-only sibling `.suite_build.benchmarking`). CMake records the
+  build's own path in it, so it cannot be configured elsewhere and renamed
+  into place. It is configured in place under `<hash>.suite_build.lock`, a
+  kernel-released flock that leaves nothing stale, and is complete once
+  `.configured` exists, made last; a build without it is configured again.
+  The benchmarks' shared inputs that their setup generates in it are made
+  under the build's `.bench.lock`. Configuring takes seconds, so each run
+  could configure its own; but its path would then be in the units' flags (`-I<build>/include`) and so in every IR key,
+  which would have to normalize it, and the generated inputs would be made
+  again by every run. The lock is the smaller exception.
+- **Toolchain links** (`toolchains/<package>-<hash>`), Nix out-links that
+  are garbage collector roots for their store paths; Nix replaces them
+  atomically. A use touches the link, not the store path.
+
+Apart from these, the only lock is `perf.lock`, which serializes fresh
+timing (see "CPU selection and interference").
+
+### What each key covers
+
+| Artifact | Entry | Key |
+|---|---|---|
+| Suite IR | `<h>.ll`, one per translation unit | suite path and commit (clean checkout), clang or clang++ (resolved path, version), the suite's flags, `-march` and, for `native`, the CPU identity, the Nix wrapper variables and PATH, the unit's source path and flags, the harness code |
+| External IR | `<h>.ll`, one per unit | the build directory, the contents of the source and of every header clang reads (`clang -M`), compiler, flags, `-march`, CPU for `native`, environment, harness |
+| llpc snapshot | `<h>.llpc_source.tar` | the hashes of the compiler's files (see below) |
+| llpc assembly | `<h>.s` | compiler file hash, interpreter (binary hash, installation, version), IR contents, cg_test.py options, `PYTHON*` variables, harness |
+| llc assembly | `<h>.s` | llc's resolved path and version, `-O3 -relocation-model=pic`, IR contents, `LLVM_*` variables, harness |
+| gcc assembly | `<h>.s` | bench-gcc's store path and version, its whole command, the contents of the source and its headers, CPU for `native`, environment, harness |
+| Perf samples | `<h>.perf`, JSON of every measurement | runtime key (below), perf's path and version, the CPU number, CPU identity (vendor, family, model, stepping, microcode, flags), host, kernel, frequency governor and energy preference, turbo, SMT, address-space randomization, events, PMU, repetitions, harness |
+| DynamoRIO profile | `<h>.dynamorio.tar` | expected exit, runtime key, DynamoRIO's store path, version, client hash, options and format, CPU identity, kernel, harness |
+| Callgrind profile | `<h>.callgrind.tar` | expected exit, runtime key, Valgrind, options, the helper's source and compiler, process hint, CPU identity, kernel, harness |
+| BOLT profile | `<h>.bolt.tar` | expected exit, runtime key, llvm-bolt, options, linker, CPU identity, kernel, harness |
+| Annotated disassembly | `<h>.asm` | the profile's contents, executable identity, objdump, harness |
+| Instruction rows | `<h>.csv` | the profile's contents, executable identity, objdump, harness |
+| Suite build | `<h>.suite_build/` | suite path and commit, clang, clang++, tclsh, the configured subdirectories |
+| Toolchain | `toolchains/<package>-<h>` | the package and the contents of `flake.nix`, `flake.lock` and, for DynamoRIO, `tools/dynamorio` |
+
+The runtime key of a measurement is the executable's identity, its
+arguments, stdin, the name of its runtime directory and the contents of
+its files, and the environment it runs in. Objects and executables are no
+entries: each run links its own, which takes well under a second, and the
+measurements are keyed by what the executable is, not by how it was made.
+`--code-bytes` reads the static sizes from the objects each run, and the
+executed ones from the instruction rows, an entry: an identical executable
+takes them from the cache.
+
+- **The harness.** A key includes `code_identity()` of the bench.py code
+  that makes the artifact: the source of that function, of the functions,
+  classes and constants of bench.py it refers to, transitively, and the
+  whole file of any other module of `scripts/` it reaches (asm_summary,
+  dynamorio, bolt_profile). Changing how an artifact is made or read
+  misses its old entries, without a format number to remember to raise;
+  an edit elsewhere in bench.py keeps them. Names are followed in the
+  globals of the code using them, attribute names included, which errs
+  towards hashing more.
 - **The llpc compiler.** llpc assembly is keyed by the content of the
   compiler, not by a commit (`compiler_files()`): the tracked files of its
   packages and `cg_test.py`, without docs, READMEs or test trees, the
@@ -1052,9 +1137,10 @@ directories and shells share them where nothing that runs differs.
   and the interpreter. A commit that changes docs, tests or scripts alone,
   or the same code in another checkout, reuses the assembly; regenerated
   tables do not. At the start of a run each llpc configuration's compiler
-  is copied into the state under that hash (`snapshot_compiler()`,
-  `data/*.llpc_source`) and compiled from there, so editing the checkout
-  while a run goes on reaches none of its builds.
+  is stored under that hash (`snapshot_compiler()`) and unpacked into the
+  run, which compiles from there, so editing the checkout while a run goes
+  on reaches none of its builds. `test_compiler_manifest_covers_local_imports`
+  checks that the files cover what a compilation imports.
 - **Uncommitted changes.** A checkout with staged, modified or untracked
   files is refused, as the cache would otherwise mix code no commit names,
   unless `--allow-dirty` asks for it: then the snapshot holds the changes,
@@ -1062,7 +1148,6 @@ directories and shells share them where nothing that runs differs.
   the instruction database records the compiler as the commit plus
   `+dirty:` and the start of the snapshot's hash. The llvm-test-suite
   checkout still has to be clean.
-
 - **Executables.** A Nix shell's stdenv setup puts `-rpath $out/lib` in front
   of `NIX_LDFLAGS`, where `out` is `outputs/out` below the checkout the shell
   was opened in. The directory does not exist, so no library comes from it,
@@ -1082,22 +1167,83 @@ directories and shells share them where nothing that runs differs.
   of it. An llc and an llpc build whose code and symbols are the same share
   measurements; any difference in what runs, an address included, does not.
   A file that is not an ELF executable hashes whole.
-- **Environment.** Compiler keys hash the variables that configure the
-  compilers (`tool_environment()`: Nix's wrapper flags, PATH, the
-  interpreter settings llpc runs under). The rest of a shell's environment
-  differs between sessions: the per-shell temporary directory, terminal and
-  agent identifiers, the checkout as `PWD` and `out`. Benchmarks run in a
-  fixed environment (`BENCHMARK_ENV`: PATH, HOME, user, locale, time zone),
-  as lit runs the suite's tests, and their keys hash it: a program's run,
-  where its stack starts included, depends on its environment's size.
+- **Environment.** A compiler's key hashes the variables it reads: clang's
+  the Nix wrapper's (`NIX_*`) and PATH, llpc's the interpreter settings
+  (`PYTHON*`), llc's LLVM's own (`LLVM_*`). llc is named by its resolved
+  path and llpc runs no other program, so PATH, which differs between
+  shells running the same compilers, is not in theirs. The rest of a
+  shell's environment differs between sessions: the per-shell temporary
+  directory, terminal and agent identifiers, the checkout as `PWD` and
+  `out`. Benchmarks run in a fixed environment (`BENCHMARK_ENV`: PATH,
+  HOME, user, locale, time zone), as lit runs the suite's tests, and their
+  keys hash it: a program's run, where its stack starts included, depends
+  on its environment's size.
 - **Runtime directory.** A program runs in a copy of its directory under the
   state, named as the original; the key names the directory and hashes its
-  files, not where the original or the state is.
+  files, not where the original or the state is, nor the executable and
+  the `PROGRAM.*` files bench.py leaves next to it.
+- **Profiles and the kernel.** Instruction counts include the code of the
+  vDSO, which is the kernel's, so profile keys name the kernel release.
 
-Old entries were keyed by the whole executable and the whole environment
-under the field `exe`; the new keys name `executable`, so no old entry can
-match a new key. Old entries are never read again; delete `data/` entries
-to reclaim their space.
+### Reusing perf samples
+
+A perf entry keeps every measurement of its key, the latest last. Its
+samples stand for a new measurement only if the executable, inputs,
+protocol (the harness code, events, repetitions) and machine (host, CPU
+and microcode, kernel, core, governor, turbo, SMT) are the same, which the
+key says, and the latest measurement was clean (`reusable_measurement()`):
+
+- pinned to a core (`--core any` never is);
+- known not disturbed: the other hardware thread of the core was busy for
+  at most `DISTURBED` (5%) of every run, and every run was long enough for
+  `/proc/stat` to tell; a run of a few ticks says nothing either way;
+- on a quiet machine: a one-minute load average of at most 2.0 when it
+  started, which allows for the benchmark measured just before.
+
+Otherwise the run measures again and appends the new measurement; a
+measurement under load is still a measurement of now. `--remeasure-perf`
+measures again whatever the latest one was. These rules are deliberately
+conservative: they cost a measurement where a sample might have been good
+enough, never a stale number.
+
+Old entries were directories, under kind names this version does not use
+(`s_files`, `ll_files`, `perf_samples`, ...); no key of this version can
+match them, and eviction removes them by age like any other.
+
+## Eviction
+
+Each run ends with a GC of the state (`bench_cache.collect_garbage()`,
+`--no-gc` skips it): it removes, whole, every unit not used for
+`--max-age` (30 days by default), then, the least recently used first, as
+many as it takes to bring the state under `--max-size`. That defaults to
+200 GiB, or less where the file system has less room: the state may grow
+into the free space as far as it leaves 10% of the file system free.
+Nothing used within the last day goes, whatever the limits, so the size
+limit stops there. `--gc` runs one without benchmarks, `--gc-dry-run`
+lists what it would remove, `--state-usage` prints the size of the state
+by kind, with how long ago the least and the most recently used of each
+were used.
+
+- **Units.** An entry file; a leftover temporary (a day after its last
+  write); the suite build of one hash, while nobody holds its lock; a
+  work directory, by the newest file in it; a toolchain link. Entries of
+  older versions of bench.py, directories with a lock file each, go as
+  units too.
+- **Last use.** Every use of an entry sets its modification time with
+  `os.utime()` (`bench_cache.touch()`), one system call, unless that time
+  is less than an hour old, so that a loop of hits writes no metadata. A
+  directory's children change only while it is made, so its own time is
+  free for this. Access times are not used: relatime updates them once a
+  day, noatime never. A state that is read-only, or another user's, still
+  serves its entries; their use is then not recorded.
+- **Safety.** No GC removes what a running process uses: everything it
+  uses or makes is touched or written within the day, and what it has
+  linked into its work directory keeps its content when the entry's name
+  goes. A directory is renamed away before it is deleted, so no reader
+  sees part of one. Several GCs may run at once; what one removes, the
+  others find gone. Every kind is treated alike, by last use alone.
+- **Cost.** A GC walks the state, which takes a second or so for a state of
+  a full comparison; there is no index to keep in step with the files.
 
 ## Timeouts
 
@@ -1288,9 +1434,9 @@ assembly, and omit those gaps from backend gain estimates. For example:
 Static comparison is the secondary form, useful before running a workload:
 
 ```sh
-.venv/bin/python scripts/bench.py --state ~/my_bench_state --no-run \
+.venv/bin/python scripts/bench.py --no-run \
   -c base=llpc:WT_BASE -c new=llpc:WT_NEW -c llc PROGRAM...
-.venv/bin/python scripts/bench_diff.py run ~/my_bench_state/work/run-XXXX --exact
+.venv/bin/python scripts/bench_diff.py run ~/llparse_bench_state/work/run-XXXX --exact
 .venv/bin/python scripts/bench_diff.py compile -c base=WT_BASE \
   -c new=WT_NEW --llc test/x86/frame_layout/
 ```
