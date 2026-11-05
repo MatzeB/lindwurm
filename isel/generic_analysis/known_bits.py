@@ -168,11 +168,12 @@ def known_bits(term: Term, depth: int = 0) -> KnownBits | None:
         return unknown
     if phi_block(term) is not None:
         # As LLVM, the incoming values get the last level of the budget.
+        # A following PHI must consume it too, including mutual PHI cycles.
         result: KnownBits | None = None
         for _source, value in incoming(term):
             if value is term:
                 continue
-            known = known_bits(value, MAX_DEPTH - 1) or unknown
+            known = known_bits(value, max(depth + 1, MAX_DEPTH - 1)) or unknown
             result = known if result is None else result.intersect(known)
         return result or unknown
     operation = term.owner
@@ -268,7 +269,9 @@ def _operation_sign_bits(term: Term, bits: int, depth: int) -> int:
         values = [value for _source, value in incoming(term) if value is not term]
         if not values:
             return 1
-        return min(num_sign_bits(value, MAX_DEPTH - 1) for value in values)
+        return min(
+            num_sign_bits(value, max(depth + 1, MAX_DEPTH - 1)) for value in values
+        )
     assert not isinstance(term, Constant)
     operation = term.owner
     name = operation.name
