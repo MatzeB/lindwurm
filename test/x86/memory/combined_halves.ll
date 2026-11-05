@@ -153,9 +153,10 @@ define i64 @store_between_disjoint(ptr %p, ptr noalias %q, i32 %v) {
   ret i64 %r
 }
 
-; Whether any bit of the word is set, or all of them. The select form
-; stays apart: `c || d` freezes the high half's test, which the word's
-; load would not keep from the poison of either half.
+; Whether any bit of the word is set, or all of them. In the select form
+; `c || d` the high half's test is frozen, which a word load in generic MIR
+; would not keep from the poison of either half; x86 selection compares
+; the word in memory instead.
 define i1 @any_set(ptr %p) {
   %lo = load i32, ptr %p, align 4
   %tlo = icmp ne i32 %lo, 0
@@ -163,6 +164,63 @@ define i1 @any_set(ptr %p) {
   %hi = load i32, ptr %ph, align 4
   %thi = icmp ne i32 %hi, 0
   %r = select i1 %tlo, i1 true, i1 %thi
+  ret i1 %r
+}
+
+; The select forms of all bits set, of byte halves, of a branch, of the
+; high half at the lower address, and the freeze written out.
+define i1 @all_set_select(ptr %p) {
+  %lo = load i32, ptr %p, align 4
+  %tlo = icmp eq i32 %lo, -1
+  %ph = getelementptr inbounds nuw i8, ptr %p, i64 4
+  %hi = load i32, ptr %ph, align 4
+  %thi = icmp eq i32 %hi, -1
+  %r = select i1 %tlo, i1 %thi, i1 false
+  ret i1 %r
+}
+
+define i1 @any_set_bytes(ptr %p) {
+  %lo = load i8, ptr %p, align 1
+  %tlo = icmp ne i8 %lo, 0
+  %ph = getelementptr inbounds nuw i8, ptr %p, i64 1
+  %hi = load i8, ptr %ph, align 1
+  %thi = icmp ne i8 %hi, 0
+  %r = select i1 %tlo, i1 true, i1 %thi
+  ret i1 %r
+}
+
+define i32 @any_set_branch(ptr %p) {
+entry:
+  %lo = load i16, ptr %p, align 2
+  %tlo = icmp ne i16 %lo, 0
+  %ph = getelementptr inbounds nuw i8, ptr %p, i64 2
+  %hi = load i16, ptr %ph, align 2
+  %thi = icmp ne i16 %hi, 0
+  %c = select i1 %tlo, i1 true, i1 %thi
+  br i1 %c, label %set, label %clear
+set:
+  ret i32 1
+clear:
+  ret i32 2
+}
+
+define i1 @any_set_high_first(ptr %p) {
+  %ph = getelementptr inbounds nuw i8, ptr %p, i64 4
+  %hi = load i32, ptr %ph, align 4
+  %thi = icmp ne i32 %hi, 0
+  %lo = load i32, ptr %p, align 4
+  %tlo = icmp ne i32 %lo, 0
+  %r = select i1 %thi, i1 true, i1 %tlo
+  ret i1 %r
+}
+
+define i1 @none_set_frozen(ptr %p) {
+  %lo = load i32, ptr %p, align 4
+  %ph = getelementptr inbounds nuw i8, ptr %p, i64 4
+  %hi = load i32, ptr %ph, align 4
+  %f = freeze i32 %hi
+  %j = or i32 %f, %lo
+  %r = icmp eq i32 %j, 0
   ret i1 %r
 }
 
@@ -323,6 +381,40 @@ define i1 @any_set_apart(ptr %p) {
   %j = or i32 %lo, %hi
   %r = icmp ne i32 %j, 0
   ret i1 %r
+}
+
+; The select form across a store that may write the high half, with a
+; volatile half, and with a half that is used on its own too.
+define i1 @any_set_store_between(ptr %p, ptr %q, i32 %v) {
+  %lo = load i32, ptr %p, align 4
+  %tlo = icmp ne i32 %lo, 0
+  store i32 %v, ptr %q, align 4
+  %ph = getelementptr inbounds nuw i8, ptr %p, i64 4
+  %hi = load i32, ptr %ph, align 4
+  %thi = icmp ne i32 %hi, 0
+  %r = select i1 %tlo, i1 true, i1 %thi
+  ret i1 %r
+}
+
+define i1 @any_set_volatile(ptr %p) {
+  %lo = load i32, ptr %p, align 4
+  %tlo = icmp ne i32 %lo, 0
+  %ph = getelementptr inbounds nuw i8, ptr %p, i64 4
+  %hi = load volatile i32, ptr %ph, align 4
+  %thi = icmp ne i32 %hi, 0
+  %r = select i1 %tlo, i1 true, i1 %thi
+  ret i1 %r
+}
+
+define i32 @any_set_shared(ptr %p, ptr %out) {
+  %lo = load i32, ptr %p, align 4
+  %tlo = icmp ne i32 %lo, 0
+  %ph = getelementptr inbounds nuw i8, ptr %p, i64 4
+  %hi = load i32, ptr %ph, align 4
+  %thi = icmp ne i32 %hi, 0
+  %c = select i1 %tlo, i1 true, i1 %thi
+  %r = select i1 %c, i32 %hi, i32 -1
+  ret i32 %r
 }
 
 ; The vector has a lane operation too.

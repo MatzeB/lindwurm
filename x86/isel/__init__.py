@@ -73,6 +73,7 @@ from isel.magic_division import (
     unsigned_division,
 )
 from isel.masked_memory import MaskedKind, masked_kind
+from isel.memory_disambiguate import address_difference, memory_address
 from isel.mir_bounds import unsigned_upper_bound
 from isel.mir_state import (
     contract_load_state,
@@ -147,7 +148,7 @@ from mir.mioperation import (
 )
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import StateType as StateType
-from mir.mistate import input_state, optional_input_state, type_state
+from mir.mistate import input_state, optional_input_state, state_result, type_state
 from mir.register import Register, RegisterClass
 from mir.registers import assigned_register
 from mir.state_join import STATE_JOIN
@@ -3267,6 +3268,14 @@ def _select_icmp_flags(
         if (flags := _read_modify_write_flags(ctx, lhs)) is not None:
             return ccode, flags
         if (
+            ccode in (CCODE.EQUAL, CCODE.NOT_EQUAL)
+            and fold_loads
+            and g.matches(lhs, generic_ops.I_Or)
+            and (flags := _isel_halves_test(ctx, block, llvm_icmp, lhs, bits))
+            is not None
+        ):
+            return ccode, flags
+        if (
             REUSE_FLAGS
             and ccode in ZERO_SIGN_CONDITIONS
             and g.matches(lhs, generic_ops.I_And)
@@ -3345,6 +3354,14 @@ def _select_icmp_flags(
         and (carried := _add_carry_flags(ctx, lhs, rhs, ccode, bits)) is not None
     ):
         return carried
+    if (
+        ccode in (CCODE.EQUAL, CCODE.NOT_EQUAL)
+        and fold_loads
+        and _is_all_ones(rhs, bits)
+        and g.matches(lhs, generic_ops.I_And)
+        and (flags := _isel_halves_test(ctx, block, llvm_icmp, lhs, bits)) is not None
+    ):
+        return ccode, flags
     if ccode in (CCODE.EQUAL, CCODE.NOT_EQUAL) and (
         flags := _isel_bit_equality(ctx, llvm_icmp, lhs, rhs, bits)
     ):
@@ -3444,6 +3461,81 @@ def _isel_divisibility_flags(
         add_reg_op(operation, op.OP_src1, value)
         add_reg_op(operation, op.OP_src2, _isel_int_constant(ctx, plan.limit, bits))
     return add_reg_res(operation, op.RES_EFLAGS)
+
+
+def _half_load(value: Value) -> Operation | None:
+    """The plain load that `value` is, or a freeze of, read only there."""
+    if g.matches(value, generic_ops.I_Freeze):
+        if len(value.uses) != 1:
+            return None
+        value = g.data_inputs(g.operation(value))[0]
+    if not g.matches(value, generic_ops.I_Load) or len(value.uses) != 1:
+        return None
+    load = g.operation(value)
+    access = load.props(MemoryAccessProperties)
+    return None if access.volatile or access.ordering is not None else load
+
+
+def _isel_halves_test(
+    ctx: X86ISel, block: Block, comparison: Operation, value: Value, bits: int
+) -> Value | None:
+    """`(a | b) == 0` or `(a & b) == -1` where `a` and `b` are the two
+    halves of a word in memory: `cmp $0` or `cmp $-1` of the word.
+
+    Either half may be frozen, as `combine.icmp.merge-bit-tests` leaves the
+    select form `a != 0 || b != 0`. Generic MIR cannot load the word for
+    that: the word is poison where either half is, and the frozen form is
+    defined when `a` is nonzero. The bits an instruction reads from memory
+    are no poison, and for each half they are a value its load or freeze
+    may give, so the word's test answers as the halves' does. Which half
+    lies lower does not matter. Both loads read one state, and fold into
+    the `cmp` as each would alone (`_match_load_address_operand()`).
+    """
+    ones = g.matches(value, generic_ops.I_And)
+    if (
+        bits not in (8, 16, 32)
+        or not (ones or g.matches(value, generic_ops.I_Or))
+        or len(g.data_uses(value)) != 1
+        or g.value_block(value) is not g.value_block(comparison)
+        or g.result_value(value) in ctx.value_map
+    ):
+        return None
+    first, second = g.data_inputs(g.operation(value))
+    first_load, second_load = _half_load(first), _half_load(second)
+    if first_load is None or second_load is None:
+        return None
+    loads = first_load, second_load
+    if optional_input_state(loads[0]) is not optional_input_state(loads[1]):
+        return None
+    policy = ctx.policy.disambiguation
+    addresses = tuple(
+        memory_address(load.operands[0].value, ctx.data_layout, policy)
+        for load in loads
+    )
+    if addresses[0] is None or addresses[1] is None:
+        return None
+    if address_difference(addresses[0], addresses[1]) == bits // 8:
+        low = 0
+    elif address_difference(addresses[1], addresses[0]) == bits // 8:
+        low = 1
+    else:
+        return None
+    first_match = _match_load_address_operand(ctx, first)
+    second_match = _match_load_address_operand(ctx, second)
+    if (
+        first_match is None
+        or second_match is None
+        # Folding may have moved a load to a later state.
+        or _state_input(ctx, first_load) is not _state_input(ctx, second_load)
+    ):
+        return None
+    word = 2 * bits
+    immediate = (-1 if word == 64 else (1 << word) - 1) if ones else 0
+    load, address = second_match if low else first_match
+    operands = _FlagOperands("mi", immediate=immediate, load=load, address=address)
+    flags = _emit_flag_operation(ctx, block, _CMP_FORMS, word, operands)
+    isel_map_state(ctx, loads[1 - low], state_result(g.operation(flags)))
+    return flags
 
 
 def _isel_subset_test(

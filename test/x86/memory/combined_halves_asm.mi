@@ -1,6 +1,7 @@
 // RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // Halves of words that combine into word accesses, and those that stay
-// apart (combined_halves.ll; isel/combined_halves.py).
+// apart (combined_halves.ll; isel/combined_halves.py; the frozen zero
+// tests in x86 selection).
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -14,6 +15,11 @@ declare i64 @split_value(ptr, i64)
 declare i32 @not_halves16(ptr)
 declare i64 @store_between_disjoint(ptr, ptr noalias, i32)
 declare i1 @any_set(ptr)
+declare i1 @all_set_select(ptr)
+declare i1 @any_set_bytes(ptr)
+declare i32 @any_set_branch(ptr)
+declare i1 @any_set_high_first(ptr)
+declare i1 @none_set_frozen(ptr)
 declare i1 @none_set(ptr)
 declare i1 @all_set(ptr)
 declare i1 @equal_words(ptr, ptr)
@@ -27,6 +33,9 @@ declare i64 @store_between(ptr, ptr, i32)
 declare i64 @volatile_half(ptr)
 declare i64 @atomic_half(ptr)
 declare i1 @any_set_apart(ptr)
+declare i1 @any_set_store_between(ptr, ptr, i32)
+declare i1 @any_set_volatile(ptr)
+declare i32 @any_set_shared(ptr, ptr)
 declare i64 @copy_with_lane_use(ptr, ptr)
 }
 g = import generic
@@ -318,9 +327,140 @@ func @any_set {
 // ```output
 // any_set:
 // 	.cfi_startproc
-// 	movl	(%rdi), %eax
-// 	orl	4(%rdi), %eax
+// 	cmpq	$0, (%rdi)
 // 	setne	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @all_set_select {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i32> = g.iconst [-1]
+    %lo:llvm<i32>, %4:state = g.load [align=4] %p, %0
+    %tlo:llvm<i1> = g.icmp [pred=$g.eq] %lo, %3
+    %ph:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %hi:llvm<i32>, %5:state = g.load [align=4] %ph, %0
+    %thi:llvm<i1> = g.icmp [pred=$g.eq] %hi, %3
+    %r:llvm<i1> = g.select [probabilities=(0x30000000, 0x50000000)] %tlo, %thi, %1
+    %6:state = g.state_join %4:state, %5:state
+    g.return
+    > ^exit %6, %r
+  ^exit(%7:state, %8:llvm<i1>):
+}
+// ```output
+// all_set_select:
+// 	.cfi_startproc
+// 	cmpq	$-1, (%rdi)
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @any_set_bytes {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i8> = g.iconst [0]
+    %lo:llvm<i8>, %4:state = g.load [align=1] %p, %0
+    %tlo:llvm<i1> = g.icmp [pred=$g.ne] %lo, %3
+    %ph:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %hi:llvm<i8>, %5:state = g.load [align=1] %ph, %0
+    %thi:llvm<i1> = g.icmp [pred=$g.ne] %hi, %3
+    %r:llvm<i1> = g.select [probabilities=(0x50000000, 0x30000000)] %tlo, %1, %thi
+    %6:state = g.state_join %4:state, %5:state
+    g.return
+    > ^exit %6, %r
+  ^exit(%7:state, %8:llvm<i1>):
+}
+// ```output
+// any_set_bytes:
+// 	.cfi_startproc
+// 	cmpw	$0, (%rdi)
+// 	setne	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @any_set_branch {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [2]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i1> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [2]
+    %5:llvm<i16> = g.iconst [0]
+    %lo:llvm<i16>, %6:state = g.load [align=2] %p, %0
+    %tlo:llvm<i1> = g.icmp [pred=$g.ne] %lo, %5
+    %ph:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %4
+    %hi:llvm<i16>, %7:state = g.load [align=2] %ph, %0
+    %thi:llvm<i1> = g.icmp [pred=$g.ne] %hi, %5
+    %c:llvm<i1> = g.select [probabilities=(0x50000000, 0x30000000)] %tlo, %3, %thi
+    %8:state = g.state_join %6:state, %7:state
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^set %8
+    > ^clear %8
+  ^set(%9:state):
+    g.return
+    > ^exit %9, %2
+  ^clear(%10:state):
+    g.return
+    > ^exit %10, %1
+  ^exit(%11:state, %12:llvm<i32>):
+}
+// ```output
+// any_set_branch:
+// 	.cfi_startproc
+// 	cmpl	$0, (%rdi)
+// 	jne	.LBB12_2
+// 	movl	$2, %eax
+// 	retq
+// .LBB12_2:
+// 	movl	$1, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @any_set_high_first {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [1]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [4]
+    %ph:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %3
+    %hi:llvm<i32>, %4:state = g.load [align=4] %ph, %0
+    %thi:llvm<i1> = g.icmp [pred=$g.ne] %hi, %2
+    %lo:llvm<i32>, %5:state = g.load [align=4] %p, %0
+    %tlo:llvm<i1> = g.icmp [pred=$g.ne] %lo, %2
+    %r:llvm<i1> = g.select [probabilities=(0x50000000, 0x30000000)] %thi, %1, %tlo
+    %6:state = g.state_join %4:state, %5:state
+    g.return
+    > ^exit %6, %r
+  ^exit(%7:state, %8:llvm<i1>):
+}
+// ```output
+// any_set_high_first:
+// 	.cfi_startproc
+// 	cmpq	$0, (%rdi)
+// 	setne	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @none_set_frozen {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [4]
+    %lo:llvm<i32>, %3:state = g.load [align=4] %p, %0
+    %ph:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %hi:llvm<i32>, %4:state = g.load [align=4] %ph, %0
+    %f:llvm<i32> = g.freeze %hi
+    %j:llvm<i32> = g.or %f, %lo
+    %r:llvm<i1> = g.icmp [pred=$g.eq] %j, %1
+    %5:state = g.state_join %3:state, %4:state
+    g.return
+    > ^exit %5, %r
+  ^exit(%6:state, %7:llvm<i1>):
+}
+// ```output
+// none_set_frozen:
+// 	.cfi_startproc
+// 	cmpq	$0, (%rdi)
+// 	sete	%al
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -667,6 +807,86 @@ func @any_set_apart {
 // 	movl	(%rdi), %eax
 // 	orl	8(%rdi), %eax
 // 	setne	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @any_set_store_between {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %v:llvm<i32>):
+    %1:llvm<i1> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i32> = g.iconst [0]
+    %lo:llvm<i32>, %4:state = g.load [align=4] %p, %0
+    %tlo:llvm<i1> = g.icmp [pred=$g.ne] %lo, %3
+    %5:state = g.store [align=4] %v, %q, %4
+    %ph:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %hi:llvm<i32>, %6:state = g.load [align=4] %ph, %5
+    %thi:llvm<i1> = g.icmp [pred=$g.ne] %hi, %3
+    %r:llvm<i1> = g.select [probabilities=(0x50000000, 0x30000000)] %tlo, %1, %thi
+    g.return
+    > ^exit %6, %r
+  ^exit(%7:state, %8:llvm<i1>):
+}
+// ```output
+// any_set_store_between:
+// 	.cfi_startproc
+// 	movl	(%rdi), %eax
+// 	movl	%edx, (%rsi)
+// 	orl	4(%rdi), %eax
+// 	setne	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @any_set_volatile {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i32> = g.iconst [0]
+    %lo:llvm<i32>, %4:state = g.load [align=4] %p, %0
+    %tlo:llvm<i1> = g.icmp [pred=$g.ne] %lo, %3
+    %ph:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %hi:llvm<i32>, %5:state = g.load [align=4, volatile=true] %ph, %4
+    %thi:llvm<i1> = g.icmp [pred=$g.ne] %hi, %3
+    %r:llvm<i1> = g.select [probabilities=(0x50000000, 0x30000000)] %tlo, %1, %thi
+    g.return
+    > ^exit %5, %r
+  ^exit(%6:state, %7:llvm<i1>):
+}
+// ```output
+// any_set_volatile:
+// 	.cfi_startproc
+// 	movl	(%rdi), %eax
+// 	movl	4(%rdi), %edi
+// 	orl	%edi, %eax
+// 	setne	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @any_set_shared {
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [-1]
+    %2:llvm<i1> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [4]
+    %4:llvm<i32> = g.iconst [0]
+    %lo:llvm<i32>, %5:state = g.load [align=4] %p, %0
+    %tlo:llvm<i1> = g.icmp [pred=$g.ne] %lo, %4
+    %ph:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %3
+    %hi:llvm<i32>, %6:state = g.load [align=4] %ph, %0
+    %thi:llvm<i1> = g.icmp [pred=$g.ne] %hi, %4
+    %c:llvm<i1> = g.select [probabilities=(0x50000000, 0x30000000)] %tlo, %2, %thi
+    %r:llvm<i32> = g.select %c, %hi, %1
+    %7:state = g.state_join %5:state, %6:state
+    g.return
+    > ^exit %7, %r
+  ^exit(%8:state, %9:llvm<i32>):
+}
+// ```output
+// any_set_shared:
+// 	.cfi_startproc
+// 	movl	4(%rdi), %eax
+// 	movl	%eax, %ecx
+// 	orl	(%rdi), %ecx
+// 	movq	$-1, %rcx
+// 	cmovel	%ecx, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
