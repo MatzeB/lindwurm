@@ -45,6 +45,57 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-05: AVX-512VL ternary Boolean selection, partial default timing
+
+Measured `6ea8b15d` against main `3c0c553e` on AMD EPYC-Genoa,
+kernel 6.1.0-54-amd64, native znver4/AVX-512, clang/llc 23.1.0 and
+DynamoRIO 11.3.0-1. Compilerbench `35483df5` Quake2; CPU 4, sibling 5
+excluded from the controller; four offsets, three repeats. Sibling activity
+was below the warning threshold but nonzero: Quake demo candidate0.833%,
+llc0.787%; partial defaults up to1.754% (Deriche baseline), LU candidate
+0.062%, Nussinov baseline/candidate0.323%/0.321%. This limits timing claims. All compiler
+configurations used `--check-regalloc`. No allocator/scheduler policy change.
+
+| Workload | Main cycles | Candidate cycles | llc cycles | Main Ir | Candidate Ir |
+|---|---:|---:|---:|---:|---:|
+| quake2/demo | 4,824,410,868 | 4,831,394,599 | 4,819,858,081 | 11,910,308,991 | 11,894,627,907 |
+| quake2/demo-640 | 4,170,624,708 | 4,168,016,873 | 4,191,366,853 | 11,342,544,151 | 11,325,560,648 |
+
+Cycles +0.145%/-0.063%, with overlapping offset ranges: no established
+cycle win. Matched function counts save 16,962,206/19,515,968 instructions.
+`D_DrawZSpans` saves 16,529,906/19,299,812 Ir, from 518,645,386/479,614,150
+to 502,115,480/460,314,338, below llc's 518,700,068/465,060,483. Its nine
+AND/OR pairs become nine YMM ternary instructions: 212 to 203 static
+instructions, 1016 to 959 bytes (llc 182 instructions/803 bytes with ZMM).
+`R_AliasCheckFrameBBox` saves another 432,300/216,156 Ir and nine bytes.
+No other function changes its attributed dynamic instruction count.
+
+Native default guard: all 252 checks passed, 126 units, 1,813 identical
+function bodies, 55 reviewed changes across 30 programs. No larger static
+instruction count. A rejected draft sank invariant Adobe work into a loop;
+locality guards fixed it before timing. Final lint and full tests pass:
+10,185 passed, 648 skipped, with LLVM runtime oracles and assembly captures.
+
+**Default timing is incomplete at the user's shutdown request.** Twenty of
+30 programs completed all three compilers/four offsets; Seidel-2D was
+interrupted and nine later programs were not timed. All had passed the
+native correctness guard. LU's +1.338% cycles (65.080G to 65.951G) has
+nonoverlapping ranges; its queued fresh reversed-order check was cancelled.
+This remains an unresolved regression signal. Nussinov +0.254% also has
+disjoint ranges. Doitgen +1.473% overlaps widely. Jacobi-1D +4.783% and
+covariance +2.678% overlap at only about 3.4M/1.7M cycles. Puzzle retires
+1.792% more instructions but uses 0.840% fewer cycles (ranges overlap), a
+hot-copy/load versus dependency-chain tradeoff. Deriche -0.382% has disjoint
+ranges; Cholesky -0.558% overlaps. No claim of a broad default-set timing win.
+
+Full Quake2 HTML/JSON/log, bench_diff function gaps, partial-default HTML,
+all retained raw perf samples and the explicit unmeasured list are in
+`/root/bench_reports_keep/codex11_ternary_select/`. Quake wall time 1021.18 s
+includes a timing-lock wait during validation; actual timing began only
+after all build/test/native-guard jobs completed. Generated tables retained;
+temporary state removed after report export. No game source/data/IR or
+complete game assembly copied into the repository or reports.
+
 ## 2026-11-05: keep FP selections and floating lanes in XMM
 
 Measured `a98fb14a` (four rule commits from `0a823c2e`) against main
