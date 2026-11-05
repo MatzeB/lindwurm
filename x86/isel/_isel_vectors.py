@@ -357,6 +357,14 @@ def _extract_lane(
             operation = new_mi_operation(op, block, op.properties_type(src2=index))
             _reg_op(ctx, operation, op.OP_src1, source)
             return add_reg_res(operation, op.RES_dst)
+    if (
+        typ.element_type is typ_float
+        and index == 1
+        and X86Feature.FeatureSSE3 in ctx.policy.features
+    ):
+        # Only the scalar low lane is demanded. MOVSHDUP copies lane 1
+        # there without an integer-domain shift or a tied destination.
+        return _unary(ctx, block, ins.I_MOVSHDUPrr, source)
     value = (
         _bits(ctx, 0)
         if index is None

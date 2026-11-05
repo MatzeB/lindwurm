@@ -1,0 +1,231 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-p:64:64-i64:64-n8:16:32:64-S128"
+data {
+declare void @extract_sse2_2_1(ptr, ptr, ptr) "target-features"="+sse2,-sse3,-avx"
+declare void @extract_sse3_2_1(ptr, ptr, ptr) "target-features"="+sse3,-avx"
+declare void @extract_sse3_4_1(ptr, ptr, ptr) "target-features"="+sse3,-avx"
+declare void @extract_avx_4_1(ptr, ptr, ptr) "target-features"="+avx"
+declare void @extract_avx2_8_5(ptr, ptr, ptr) "target-features"="+avx2"
+declare void @extract_avx2_8_3(ptr, ptr, ptr) "target-features"="+avx2"
+declare void @contiguous_pair(ptr, ptr, ptr) "target-features"="+sse3,-avx"
+declare void @integer_lane(ptr, ptr, ptr) "target-features"="+sse3,-sse4.1,-avx"
+}
+g = import generic
+func @extract_sse2_2_1 {
+  attributes "target-features"="+sse2,-sse3,-avx"
+  ^entry(%0:state, %in:llvm<ptr>, %whole:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [1]
+    %v:llvm<<2 x float>>, %2:state = g.load [align=1] %in, %0
+    %3:state = g.store [align=1] %v, %whole, %2
+    %lane:llvm<float> = g.extract_element %v, %1
+    %negated:llvm<float> = g.fneg %lane
+    %4:state = g.store [align=1] %negated, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// extract_sse2_2_1:
+// 	.cfi_startproc
+// 	movsd	(%rdi), %xmm0
+// 	movsd	%xmm0, (%rsi)
+// 	psrldq	$4, %xmm0
+// 	movss	.Lconst.extract_sse2_2_1.f32.80000000(%rip), %xmm1
+// 	xorps	%xmm1, %xmm0
+// 	movss	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.extract_sse2_2_1.f32.80000000:
+// 	.long	2147483648
+// ```
+func @extract_sse3_2_1 {
+  attributes "target-features"="+sse3,-avx"
+  ^entry(%0:state, %in:llvm<ptr>, %whole:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [1]
+    %v:llvm<<2 x float>>, %2:state = g.load [align=1] %in, %0
+    %3:state = g.store [align=1] %v, %whole, %2
+    %lane:llvm<float> = g.extract_element %v, %1
+    %negated:llvm<float> = g.fneg %lane
+    %4:state = g.store [align=1] %negated, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// extract_sse3_2_1:
+// 	.cfi_startproc
+// 	movsd	(%rdi), %xmm0
+// 	movsd	%xmm0, (%rsi)
+// 	movshdup	%xmm0, %xmm0
+// 	movss	.Lconst.extract_sse3_2_1.f32.80000000(%rip), %xmm1
+// 	xorps	%xmm1, %xmm0
+// 	movss	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.extract_sse3_2_1.f32.80000000:
+// 	.long	2147483648
+// ```
+func @extract_sse3_4_1 {
+  attributes "target-features"="+sse3,-avx"
+  ^entry(%0:state, %in:llvm<ptr>, %whole:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [1]
+    %v:llvm<<4 x float>>, %2:state = g.load [align=1] %in, %0
+    %3:state = g.store [align=1] %v, %whole, %2
+    %lane:llvm<float> = g.extract_element %v, %1
+    %negated:llvm<float> = g.fneg %lane
+    %4:state = g.store [align=1] %negated, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// extract_sse3_4_1:
+// 	.cfi_startproc
+// 	movups	(%rdi), %xmm0
+// 	movups	%xmm0, (%rsi)
+// 	movshdup	%xmm0, %xmm0
+// 	movss	.Lconst.extract_sse3_4_1.f32.80000000(%rip), %xmm1
+// 	xorps	%xmm1, %xmm0
+// 	movss	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.extract_sse3_4_1.f32.80000000:
+// 	.long	2147483648
+// ```
+func @extract_avx_4_1 {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %in:llvm<ptr>, %whole:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [1]
+    %v:llvm<<4 x float>>, %2:state = g.load [align=1] %in, %0
+    %3:state = g.store [align=1] %v, %whole, %2
+    %lane:llvm<float> = g.extract_element %v, %1
+    %negated:llvm<float> = g.fneg %lane
+    %4:state = g.store [align=1] %negated, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// extract_avx_4_1:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %xmm0
+// 	vmovups	%xmm0, (%rsi)
+// 	vmovshdup	%xmm0, %xmm0
+// 	vmovss	.Lconst.extract_avx_4_1.f32.80000000(%rip), %xmm1
+// 	vxorps	%xmm1, %xmm0, %xmm0
+// 	vmovss	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.extract_avx_4_1.f32.80000000:
+// 	.long	2147483648
+// ```
+func @extract_avx2_8_5 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %in:llvm<ptr>, %whole:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [5]
+    %v:llvm<<8 x float>>, %2:state = g.load [align=1] %in, %0
+    %3:state = g.store [align=1] %v, %whole, %2
+    %lane:llvm<float> = g.extract_element %v, %1
+    %negated:llvm<float> = g.fneg %lane
+    %4:state = g.store [align=1] %negated, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// extract_avx2_8_5:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	%ymm0, (%rsi)
+// 	vextracti128	$1, %ymm0, %xmm0
+// 	vmovshdup	%xmm0, %xmm0
+// 	vmovss	.Lconst.extract_avx2_8_5.f32.80000000(%rip), %xmm1
+// 	vxorps	%xmm1, %xmm0, %xmm0
+// 	vmovss	%xmm0, (%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.extract_avx2_8_5.f32.80000000:
+// 	.long	2147483648
+// ```
+func @extract_avx2_8_3 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %in:llvm<ptr>, %whole:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [3]
+    %v:llvm<<8 x float>>, %2:state = g.load [align=1] %in, %0
+    %3:state = g.store [align=1] %v, %whole, %2
+    %lane:llvm<float> = g.extract_element %v, %1
+    %negated:llvm<float> = g.fneg %lane
+    %4:state = g.store [align=1] %negated, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// extract_avx2_8_3:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	%ymm0, (%rsi)
+// 	vpsrldq	$12, %xmm0, %xmm0
+// 	vmovss	.Lconst.extract_avx2_8_3.f32.80000000(%rip), %xmm1
+// 	vxorps	%xmm1, %xmm0, %xmm0
+// 	vmovss	%xmm0, (%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.extract_avx2_8_3.f32.80000000:
+// 	.long	2147483648
+// ```
+func @contiguous_pair {
+  attributes "target-features"="+sse3,-avx"
+  ^entry(%0:state, %in:llvm<ptr>, %whole:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 1, i32 2>"]
+    %2:llvm<<4 x float>> = g.poison
+    %v:llvm<<4 x float>>, %3:state = g.load [align=1] %in, %0
+    %4:state = g.store [align=1] %v, %whole, %3
+    %pair:llvm<<2 x float>> = g.shuffle_vector %v, %2, %1
+    %5:state = g.store [align=1] %pair, %out, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// contiguous_pair:
+// 	.cfi_startproc
+// 	movups	(%rdi), %xmm0
+// 	movups	%xmm0, (%rsi)
+// 	psrldq	$4, %xmm0
+// 	movsd	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @integer_lane {
+  attributes "target-features"="+sse3,-sse4.1,-avx"
+  ^entry(%0:state, %in:llvm<ptr>, %whole:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [1]
+    %v:llvm<<4 x i32>>, %2:state = g.load [align=1] %in, %0
+    %3:state = g.store [align=1] %v, %whole, %2
+    %lane:llvm<i32> = g.extract_element %v, %1
+    %4:state = g.store [align=1] %lane, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// integer_lane:
+// 	.cfi_startproc
+// 	movups	(%rdi), %xmm0
+// 	movups	%xmm0, (%rsi)
+// 	psrldq	$4, %xmm0
+// 	movd	%xmm0, %eax
+// 	movl	%eax, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```

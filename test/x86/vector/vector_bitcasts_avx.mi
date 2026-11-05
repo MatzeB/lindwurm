@@ -55,7 +55,7 @@ func @cast2 {
 //     %22:x.gr64 = x.VMOVPQIto64rr %27:x.vr128
 //     %23:x.gr64 = x.MOV64ri [9223372038998139717]
 //     %24:x.gr64<sub_32bit> = x.VMOVPDI2DIrr %29:x.vr128
-//     %25:x.vr128 = x.VPSRLDQri [4] %29:x.vr128
+//     %25:x.vr128 = x.VMOVSHDUPrr %29:x.vr128
 //     %26:state, %27:x.vr128 = x.VMOVSDrm [@bits2@RIPREL] %28:state
 //     %28:state = g.arbitrary_state
 //     %29:x.vr128 = x.VMOV64toPQIrr %31:x.gr64
@@ -114,7 +114,7 @@ func @cast6 {
 //     %22:x.gr64 = x.VMOVPQIto64rr %27:x.vr128
 //     %23:x.gr64 = x.MOV64ri [18410715278833951557]
 //     %24:x.gr64<sub_32bit> = x.VMOVPDI2DIrr %30:x.vr128
-//     %25:x.vr128 = x.VPSRLDQri [4] %30:x.vr128
+//     %25:x.vr128 = x.VMOVSHDUPrr %30:x.vr128
 //     %26:state, %27:x.vr128 = x.VMOVSDrm [@bits6@RIPREL] %28:state
 //     %28:state = g.arbitrary_state
 //     %29:state, %30:x.vr128 = x.VMOVSDrm [@bits6@RIPREL] %28:state

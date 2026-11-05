@@ -81,7 +81,7 @@ func @unsigned4 {
 //     %39:state, %40:x.vr128 = x.VMOVUPSrm [@const.unsigned4.v128.47800000478000004780000047800000@RIPREL] %35:state
 //     %41:x.vr128 = x.VMULPSrr %37:x.vr128, %40:x.vr128
 //     %42:x.vr128 = x.VADDPSrr %38:x.vr128, %41:x.vr128
-//     %43:x.vr128 = x.VPSRLDQri [4] %42:x.vr128
+//     %43:x.vr128 = x.VMOVSHDUPrr %42:x.vr128
 //     %44:state, %45:x.vr128 = x.VMOVUPSrm [@unsigned4.in@RIPREL] %35:state
 //     x.RET64
 //     > ^exit %0, %8, %1, %2, %3, %4, %5, %6, %7
@@ -217,7 +217,7 @@ func @narrow2 {
 //     %16:x.gr64<sub_32bit> = x.VMOVPDI2DIrr %18:x.vr128
 //     %17:x.gr64<sub_32bit> = x.VMOVPDI2DIrr %19:x.vr128
 //     %18:x.vr128 = x.VCVTPD2PSrr %21:x.vr128
-//     %19:x.vr128 = x.VPSRLDQri [4] %18:x.vr128
+//     %19:x.vr128 = x.VMOVSHDUPrr %18:x.vr128
 //     %20:state, %21:x.vr128 = x.VMOVUPSrm [@narrow2.in@RIPREL] %22:state
 //     %22:state = g.arbitrary_state
 //     x.RET64

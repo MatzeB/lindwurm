@@ -1381,3 +1381,9 @@ In-place shuffles of short vectors can use the same XMM blend as a full
 uses the source lane count, and the unused high register bits do not become
 LLVM result lanes. Byte shuffles and the SSE2 bitwise fallback remain for
 targets without a profitable single-instruction blend.
+
+Extracting float lane 1 from an XMM uses SSE3 `movshdup`: only the low
+scalar lane is observed, so its other duplicated lanes are unspecified.
+Extraction from a YMM first chooses the appropriate XMM half. Integer
+extracts, SSE2-only targets and multi-lane contiguous slices retain their
+existing forms; a two-lane slice must not duplicate its second lane.
