@@ -214,7 +214,9 @@ def test_hoist_fmuladd_to_load(
         (fma,) = [op for op in operations if op.name.name == opcode]
         # A folded load retains its state position, so even an aliasing store
         # waits for the FMA's read. The later pure computation moves up to it.
-        store = next(op for op in operations if op.name.name.endswith("mr"))
+        store = next(
+            op for op in operations if op.name.name.endswith(("mr", "mi", "mi32"))
+        )
         assert store.operands[0].value is fma.results[0]
         assert fma.operands[0].value is function.entry().arguments[0]
     elif case in ("shared", "volatile"):
@@ -224,7 +226,9 @@ def test_hoist_fmuladd_to_load(
         # state: moving the FMA before that store would make a cycle. The
         # later load may itself fold, but the old one must remain separate.
         old_load = next(op for op in operations if op.name.name.endswith("rm"))
-        store = next(op for op in operations if op.name.name.endswith("mr"))
+        store = next(
+            op for op in operations if op.name.name.endswith(("mr", "mi", "mi32"))
+        )
         assert store.operands[0].value is old_load.results[0]
     # Verify the complete schedule and allocation, too.
     _compile(_hoisted_source(typ, suffix, slot, case=case), check_regalloc=True)

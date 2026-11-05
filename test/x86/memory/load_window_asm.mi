@@ -873,8 +873,7 @@ func @window_raw_bits {
 // window_raw_bits:
 // 	.cfi_startproc
 // 	vmovsd	(%rdi,%rdx,8), %xmm0
-// 	vxorps	%xmm0, %xmm0, %xmm0
-// 	vmovsd	%xmm0, -8(%rdi,%rdx,8)
+// 	movq	$0, -8(%rdi,%rdx,8)
 // 	vmovups	8(%rdi,%rdx,8), %ymm0
 // 	vmovups	(%rdi,%rdx,8), %ymm1
 // 	vmovups	%ymm0, (%rdi,%rdx,8)
@@ -913,8 +912,7 @@ func @window_raw_bits_f32 {
 // window_raw_bits_f32:
 // 	.cfi_startproc
 // 	vmovss	(%rdi,%rdx,4), %xmm0
-// 	vxorps	%xmm0, %xmm0, %xmm0
-// 	vmovss	%xmm0, -4(%rdi,%rdx,4)
+// 	movl	$0, -4(%rdi,%rdx,4)
 // 	vmovups	4(%rdi,%rdx,4), %xmm0
 // 	vmovups	(%rdi,%rdx,4), %xmm1
 // 	vmovups	%xmm0, (%rdi,%rdx,4)
@@ -1117,8 +1115,7 @@ func @shuffle_window_raw_bits {
 // shuffle_window_raw_bits:
 // 	.cfi_startproc
 // 	vmovss	(%rdi,%rdx,4), %xmm0
-// 	vxorps	%xmm0, %xmm0, %xmm0
-// 	vmovss	%xmm0, -4(%rdi,%rdx,4)
+// 	movl	$0, -4(%rdi,%rdx,4)
 // 	vmovups	4(%rdi,%rdx,4), %xmm0
 // 	vmovups	(%rdi,%rdx,4), %xmm1
 // 	vmovups	%xmm0, (%rdi,%rdx,4)

@@ -60,6 +60,11 @@ from .combined_halves import (
     load_vector_as_integer,
 )
 from .constant_selects import fold_constant_select, split_factor
+from .float_bits import (
+    select_float_constant_bits,
+    store_float_constant_bits,
+    store_value_type,
+)
 from .generic_analysis.demanded_bits import demanded_low_bits, signed_low_bits
 from .generic_analysis.loop_values import is_tested_carried_add
 from .generic_ops import LLVMSourceProperties, LLVMValueType
@@ -1981,6 +1986,44 @@ R_LOAD_VECTOR_AS_INTEGER = RewriteRule(
 )
 
 
+def _select_float_constant_bits(
+    _ctx: GenericRewriteContext, operation: Operation
+) -> bool:
+    return select_float_constant_bits(operation)
+
+
+# A target's choice, for a target that selects floating-point values on an
+# integer condition in integer registers (x86's CMOV): two constant arms
+# are then integer immediates instead of constant-pool loads moved over. No
+# combinespec family; combine.bitcast.select-constant is the reverse, which
+# moves a bitcast into the select.
+R_SELECT_FLOAT_CONSTANT_BITS = RewriteRule(
+    _select_float_constant_bits, operations=(ops.I_Select,)
+)
+
+
+def _store_value_type(_ctx: GenericRewriteContext, operation: Operation) -> bool:
+    return store_value_type(operation)
+
+
+# combinespec: combine.store.value-type, for unordered stores of scalars.
+R_STORE_VALUE_TYPE = RewriteRule(_store_value_type, operations=(ops.I_Store,))
+
+
+def _store_float_constant_bits(
+    _ctx: GenericRewriteContext, operation: Operation
+) -> bool:
+    return store_float_constant_bits(operation)
+
+
+# A target's choice, for a target that stores integer immediates more
+# cheaply than it loads floating-point constants from memory. No combinespec
+# family: LLVM does it in SelectionDAG (replaceStoreOfFPConstant).
+R_STORE_FLOAT_CONSTANT_BITS = RewriteRule(
+    _store_float_constant_bits, operations=(ops.I_Store,)
+)
+
+
 def _rewrite_double_fmul(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """LLVM visitFMUL: X * +2.0 is X + X, without fast-math assumptions."""
     if operation.name is not ops.I_FMul:
@@ -2371,6 +2414,7 @@ GENERIC_RULES: tuple[RewriteRule[GenericRewriteContext], ...] = (
     R_INTEGER_SLICES,
     R_LOAD_WINDOW,
     R_STORED_LOAD,
+    R_STORE_VALUE_TYPE,
     R_COMBINE_HALVES,
     R_COMBINE_HALF_TEST,
     R_DUPLICATE_OVER_INVARIANT_PHI,

@@ -43,6 +43,8 @@ from isel.generic_rewrite import (
     GENERIC_RULES,
     R_FOLD_CONSTANT_SELECT,
     R_LOAD_VECTOR_AS_INTEGER,
+    R_SELECT_FLOAT_CONSTANT_BITS,
+    R_STORE_FLOAT_CONSTANT_BITS,
     GenericRewriteContext,
     rewrite_generic_mir,
 )
@@ -1073,6 +1075,8 @@ def x86_rewrites(policy: X86Policy) -> Rewrites[GenericRewriteContext]:
         *GENERIC_RULES,
         R_FOLD_CONSTANT_SELECT,
         R_LOAD_VECTOR_AS_INTEGER,
+        R_SELECT_FLOAT_CONSTANT_BITS,
+        R_STORE_FLOAT_CONSTANT_BITS,
     )
 
 

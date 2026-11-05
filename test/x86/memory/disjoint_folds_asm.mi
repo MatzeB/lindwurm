@@ -256,8 +256,7 @@ func @rmw_tbaa {
 // ```output
 // rmw_tbaa:
 // 	.cfi_startproc
-// 	xorps	%xmm0, %xmm0
-// 	movss	%xmm0, (%rsi)
+// 	movl	$0, (%rsi)
 // 	addl	%edx, (%rdi)
 // 	retq
 // 	.cfi_endproc

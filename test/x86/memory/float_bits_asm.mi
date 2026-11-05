@@ -1,0 +1,248 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Floating-point constants selected or stored as integer immediates, and
+// those that stay floating-point (float_bits.ll; isel/float_bits.py).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @flags(ptr, ptr, i32, i64)
+declare void @flags_float(ptr, i32, i32)
+declare double @scaled(i1, double)
+declare void @store_double(ptr)
+declare void @store_float(ptr)
+declare void @store_zeros(ptr)
+declare void @store_bitcast(ptr, i64)
+declare double @one_constant(i1, double)
+declare void @compared(ptr, double, double)
+declare void @store_volatile(ptr)
+}
+g = import generic
+func @flags {
+  ^entry(%0:state, %d:llvm<ptr>, %k:llvm<ptr>, %key:llvm<i32>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [3]
+    %4:llvm<double> = g.fconst [0x0p+0]
+    %5:llvm<double> = g.fconst [0x1p+0]
+    %6:llvm<i64> = g.iconst [2]
+    g.br
+    > ^loop %0, %1
+  ^loop(%7:state, %i:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %6
+    %scevgep1:llvm<ptr> = g.ptr_add %k, %lsr.shl1
+    %kv:llvm<i32>, %8:state = g.load [align=4] %scevgep1, %7
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %kv, %key
+    %v:llvm<double> = g.select %c, %5, %4
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %d, %lsr.shl
+    %9:state = g.store [align=8] %v, %scevgep, %8
+    %next:llvm<i64> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %9
+    > ^loop %9, %next
+  ^exit(%10:state):
+    g.return
+    > ^abi_exit %10
+  ^abi_exit(%11:state):
+}
+// ```output
+// flags:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	movabsq	$4607182418800017408, %r8
+// 	.p2align	4
+// .LBB0_1:
+// 	xorl	%r9d, %r9d
+// 	cmpl	%edx, (%rsi,%rax,4)
+// 	cmoveq	%r8, %r9
+// 	movq	%r9, (%rdi,%rax,8)
+// 	incq	%rax
+// 	cmpq	%rax, %rcx
+// 	jne	.LBB0_1
+// 	retq
+// 	.cfi_endproc
+// ```
+func @flags_float {
+  ^entry(%0:state, %d:llvm<ptr>, %a:llvm<i32>, %b:llvm<i32>):
+    %1:llvm<float> = g.fconst [0x1p+2]
+    %2:llvm<float> = g.fconst [-0x1.4p+1]
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    %v:llvm<float> = g.select %c, %2, %1
+    %3:state = g.store [align=4] %v, %d, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// flags_float:
+// 	.cfi_startproc
+// 	cmpl	%edx, %esi
+// 	movl	$1082130432, %eax
+// 	movq	$-1071644672, %rcx
+// 	cmovll	%ecx, %eax
+// 	movl	%eax, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @scaled {
+  ^entry(%0:state, %c:llvm<i1>, %x:llvm<double>):
+    %1:llvm<double> = g.fconst [-0x1p+0]
+    %2:llvm<double> = g.fconst [0x1.4p+1]
+    %v:llvm<double> = g.select %c, %2, %1
+    %r:llvm<double> = g.fmul %v, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// scaled:
+// 	.cfi_startproc
+// 	testb	$1, %dil
+// 	movabsq	$13830554455654793216, %rax
+// 	movabsq	$4612811918334230528, %rcx
+// 	cmovneq	%rcx, %rax
+// 	movq	%rax, %xmm1
+// 	mulsd	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @store_double {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<double> = g.fconst [0x1p+0]
+    %2:state = g.store [align=8] %1, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// store_double:
+// 	.cfi_startproc
+// 	movabsq	$4607182418800017408, %rax
+// 	movq	%rax, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @store_float {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<float> = g.fconst [0x1p+0]
+    %2:state = g.store [align=4] %1, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// store_float:
+// 	.cfi_startproc
+// 	movl	$1065353216, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @store_zeros {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<double> = g.fconst [-0x0p+0]
+    %2:llvm<i64> = g.iconst [16]
+    %3:llvm<float> = g.fconst [0x0p+0]
+    %4:llvm<i64> = g.iconst [8]
+    %5:llvm<double> = g.fconst [0x0p+0]
+    %6:state = g.store [align=8] %5, %p, %0
+    %f:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %4
+    %7:state = g.store [align=4] %3, %f, %6
+    %n:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %2
+    %8:state = g.store [align=8] %1, %n, %7
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// store_zeros:
+// 	.cfi_startproc
+// 	movq	$0, (%rdi)
+// 	movl	$0, 8(%rdi)
+// 	movabsq	$9223372036854775808, %rax
+// 	movq	%rax, 16(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @store_bitcast {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %d:llvm<double> = g.bitcast %v
+    %1:state = g.store [align=8] %d, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store_bitcast:
+// 	.cfi_startproc
+// 	movq	%rsi, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @one_constant {
+  ^entry(%0:state, %c:llvm<i1>, %x:llvm<double>):
+    %1:llvm<double> = g.fconst [0x1p+0]
+    %y:llvm<double> = g.fmul %x, %x
+    %v:llvm<double> = g.select %c, %y, %1
+    g.return
+    > ^exit %0, %v
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// one_constant:
+// 	.cfi_startproc
+// 	testb	$1, %dil
+// 	movaps	%xmm0, %xmm1
+// 	mulsd	%xmm0, %xmm1
+// 	movq	%xmm1, %rax
+// 	movq	.Lconst.one_constant.f64.3ff0000000000000(%rip), %rcx
+// 	cmovneq	%rax, %rcx
+// 	movq	%rcx, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.one_constant.f64.3ff0000000000000:
+// 	.quad	4607182418800017408
+// ```
+func @compared {
+  ^entry(%0:state, %d:llvm<ptr>, %a:llvm<double>, %b:llvm<double>):
+    %1:llvm<double> = g.fconst [0x0p+0]
+    %2:llvm<double> = g.fconst [0x1p+0]
+    %c:llvm<i1> = g.fcmp [pred=$g.olt] %a, %b
+    %v:llvm<double> = g.select %c, %2, %1
+    %3:state = g.store [align=8] %v, %d, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// compared:
+// 	.cfi_startproc
+// 	cmpsd	$1, %xmm1, %xmm0
+// 	movsd	.Lconst.compared.f64.3ff0000000000000(%rip), %xmm1
+// 	andps	%xmm1, %xmm0
+// 	movsd	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.compared.f64.3ff0000000000000:
+// 	.quad	4607182418800017408
+// ```
+func @store_volatile {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<double> = g.fconst [0x1p+0]
+    %2:state = g.store [align=8, volatile=true] %1, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// store_volatile:
+// 	.cfi_startproc
+// 	movsd	.Lconst.store_volatile.f64.3ff0000000000000(%rip), %xmm0
+// 	movsd	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.store_volatile.f64.3ff0000000000000:
+// 	.quad	4607182418800017408
+// ```

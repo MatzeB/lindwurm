@@ -166,14 +166,10 @@ func @alias_float {
 // alias_float:
 // 	.cfi_startproc
 // 	vbroadcastss	(%rdi), %xmm0
-// 	vmovss	.Lconst.alias_float.f32.41100000(%rip), %xmm1
-// 	vmovss	%xmm1, (%rdx)
+// 	movl	$1091567616, (%rdx)
 // 	vmovups	%xmm0, (%rsi)
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.alias_float.f32.41100000:
-// 	.long	1091567616
 // ```
 func @alias_double {
   attributes "target-cpu"="x86-64-v3"
@@ -196,16 +192,13 @@ func @alias_double {
 // alias_double:
 // 	.cfi_startproc
 // 	vbroadcastsd	(%rdi), %ymm0
-// 	vmovsd	.Lconst.alias_double.f64.4022000000000000(%rip), %xmm1
-// 	vmovsd	%xmm1, (%rdx)
+// 	movabsq	$4621256167635550208, %rax
+// 	movq	%rax, (%rdx)
 // 	vmovups	%ymm0, (%rsi)
 // 	vextracti128	$0, %ymm0, %xmm0
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.alias_double.f64.4022000000000000:
-// 	.quad	4621256167635550208
 // ```
 func @call_double {
   attributes "target-cpu"="x86-64-v3"
@@ -353,13 +346,10 @@ func @overwrite {
 // ```output
 // overwrite:
 // 	.cfi_startproc
-// 	movsd	.Lconst.overwrite.f64.4022000000000000(%rip), %xmm0
-// 	movsd	%xmm0, (%rdi)
+// 	movabsq	$4621256167635550208, %rax
+// 	movq	%rax, (%rdi)
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.overwrite.f64.4022000000000000:
-// 	.quad	4621256167635550208
 // ```
 func @mixed_widths {
   attributes "target-cpu"="x86-64-v3"
@@ -389,17 +379,14 @@ func @mixed_widths {
 // mixed_widths:
 // 	.cfi_startproc
 // 	vbroadcastsd	(%rdi), %ymm0
-// 	vmovsd	.Lconst.mixed_widths.f64.4022000000000000(%rip), %xmm1
-// 	vmovsd	%xmm1, (%rcx)
+// 	movabsq	$4621256167635550208, %rax
+// 	movq	%rax, (%rcx)
 // 	vmovups	%ymm0, (%rsi)
 // 	vmovups	%xmm0, (%rdx)
 // 	vextracti128	$0, %ymm0, %xmm0
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.mixed_widths.f64.4022000000000000:
-// 	.quad	4621256167635550208
 // ```
 func @cross_block {
   attributes "target-cpu"="x86-64-v3"
@@ -433,16 +420,13 @@ func @cross_block {
 // 	jne	.LBB14_2
 // 	retq
 // .LBB14_2:
-// 	vmovsd	.Lconst.cross_block.f64.4022000000000000(%rip), %xmm1
-// 	vmovsd	%xmm1, (%rdi)
+// 	movabsq	$4621256167635550208, %rax
+// 	movq	%rax, (%rdi)
 // 	vbroadcastsd	%xmm0, %ymm0
 // 	vmovups	%ymm0, (%rsi)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.cross_block.f64.4022000000000000:
-// 	.quad	4621256167635550208
 // ```
 func @partial_mask {
   attributes "target-cpu"="x86-64-v3"
@@ -507,14 +491,11 @@ func @conditional_widths {
 // 	jne	.LBB16_2
 // 	retq
 // .LBB16_2:
-// 	vmovsd	.Lconst.conditional_widths.f64.4022000000000000(%rip), %xmm1
-// 	vmovsd	%xmm1, (%rdi)
+// 	movabsq	$4621256167635550208, %rax
+// 	movq	%rax, (%rdi)
 // 	vbroadcastsd	%xmm0, %ymm1
 // 	vmovups	%ymm1, (%rdx)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.conditional_widths.f64.4022000000000000:
-// 	.quad	4621256167635550208
 // ```
