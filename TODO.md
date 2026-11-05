@@ -2012,7 +2012,7 @@ assigned to those pairs again. No profiles were rerun after rebasing.
 | 9 | VersaBench/8b10b `calc` — bit equality implemented | — | — | Private native-word bit extractions compared with arbitrary words now use BT/SBB in `efa592ed`, with range-checked counts and ZF/SF recovery after clobbers. The residual gap consists of a taken join jump and extra moves; those layout/home choices are separate. See doc/benchmark_log.md, "select an extracted bit into carry for 8b10b equality". |
 | 10 | mafft `G__align11_noalign` | +659,530,609 | +2.8% | Dynamic deltas trade llc LEAs for MOV/SUB/ADD sequences and more join copies. Address arithmetic and loop homes are candidates; the dominant individual sequence is not isolated yet, exploratory. |
 | 11 | SciMark2-C `LU_factor` | +562,230,934 | +5.4% | Matrix-update addressing has extra pointer setup and stack reloads alongside different FMA ties. The vector arithmetic is present in both; isolate the spilling update loop rather than change vector width, exploratory. |
-| 12 | Ptrdist/anagram `FindAnagram` | +528,775,167 | +15.6% | The candidate loop eagerly reads aqMainSign+8 before the first rejection; llc sinks it after that guard. Extra spills/reloads and recursive-call homes also remain. Guarded load placement first, medium. |
+| 12 | Ptrdist/anagram `FindAnagram` | +528,775,167 | +15.6% | Guarded sinking of a fixed global read is implemented: the second signature read now runs after the first rejection. Extra spills/reloads and recursive-call homes remain; investigate pressure and next-use paths separately (doc/placement.md). |
 | 13 | TSVC LinearDependence-dbl `s116` | +456,852,892 | +25.0% | llc reuses overlapping stored data as a memory source for later packed multiplies; ours rebuilds shifted lanes with VPERMPD/VBLENDPD and extra scalar loads. Memory/shuffle combine, medium; AVX2 case. |
 | 14 | TSVC LoopRestructuring-dbl `s235` | +212,998,394 | +38.6% | Four unrolled recurrence steps load the value just stored, then use FMA213; llc forwards that accumulator and folds the other source into FMA231. Store-to-load forwarding, medium; the float sibling has the same shape. |
 
@@ -2079,6 +2079,21 @@ paths and frame setup. Preserve the flops reductions and the existing
 allocator ledger before changing the default. PAQ8p `Mixer::p` additionally
 changes pressured-loop reconciliation and needs its own reduction. These
 are measured small regressions, not correctness failures; see the ledger.
+
+### Guarded dynamic reads: profitability
+
+`isel/guarded_loads.py` currently sinks only fixed global symbol-plus-offset
+reads. A broader dynamic-base/index variant removed reads but regressed `ks`,
+`perimeter` and `sim`: address inputs live across the guard changed copies,
+spill homes, callee-save setup and branch/layout choices. Before extending the
+rule, price the live address inputs and register banks, and inspect downstream
+folding and frame costs. Fewer reads and unchanged memory contents alone are
+insufficient profitability criteria. Preserve the guarded fast paths and the
+countercases in doc/benchmark_log.md; keep allocator policy changes separate.
+Fixed external globals can still require GOT reads, and sharing/rematerializing
+those bases changes homes, address arithmetic and frame setup (`espresso`'s `massive_count`).
+Retain the disclosed copy/home and loop-padding countercases when tuning this
+eligibility rule; fixed addresses are not universally free.
 
 ## Leads 2026-10-25 llvm-test-suite round
 
@@ -2835,10 +2850,10 @@ integer mechanisms; do not claim their FP/vector work as scalar coverage.
   from the external review in the regression gate.
 
 - **Anagram `FindAnagram` and spiff `G_do_miller`: path-sensitive residency.**
-  The anagram reject loop reloads a carried stack value and loads a second
-  global mask before knowing whether it is needed; llc keeps the carried
-  value and loads that mask on the acceptance path. Both sides store the
-  evolving result state, so those stores are not unique llpc spills.
+  The guarded second signature read is now sunk to the acceptance path
+  (doc/placement.md). The anagram reject loop still reloads a carried stack
+  value that llc retains. Both sides store the evolving result state, so
+  those stores are not unique llpc spills.
   In spiff, the `_Z_myalloc` call has several llpc save/reload pairs versus
   llc's narrower preservation sequence. Large allocation/placement study;
   identify the actual victim and next-use paths before proposing a shared

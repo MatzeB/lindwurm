@@ -45,6 +45,161 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-04: sink Anagram's second signature read below its rejection
+
+This is an instruction-count comparison, not a cycle or wall-time measurement:
+LLVM 23.1.0, the same `clang -O3` native AVX2 IR for llpc and `llc -O3`,
+DynamoRIO, one offset, and `-e ''`. Base is `a86a2faf`. The frozen candidate
+`c2d72101` applies `699a20ba`, `67282c2b`, `3fcf8ece` and `66ae58bb` to
+that base, isolating this change from the unrelated Pi improvements on
+`fd0324f3`. The deliverable is rebased onto that main. Anagram's assembly
+from the rebased checkout is checked against the frozen candidate separately.
+
+| Compiler | Source SHA-256 |
+|---|---|
+| Base | `78bed0e1b3e3f793c30ddd9829a75117ccfca53e910249871d3376916c4ff8f6` |
+| Fixed global candidate | `db9e044afcded5814bbdd1e0ed560053ae1d938f093937b1fbe8b50787413b36` |
+
+The eager `aqMainSign+8` read already exists in LLVM block 45, before its
+first rejection. `place_operations()` does not hoist it: its real memory
+state pins it there. Its first data use is in block 59. Moving it to block
+57 puts it below the guard, outside the nested loop, as in llc. The new pass
+shares the bounded read-preservation query and explicitly joins its read
+before the destination's ordered effects. No allocator policy changes.
+
+| Scope | Base | Candidate | llc | Candidate − base |
+|---|---:|---:|---:|---:|
+| Program body | 4,875,732,805 | 4,648,101,670 | 4,477,890,353 | -227,631,135 (-4.67%) |
+| `FindAnagram` body | 3,901,149,252 | 3,673,518,677 | 3,374,404,010 | -227,630,575 (-5.83%) |
+| Program raw ELF | 4,924,949,094 | 4,704,768,651 | 4,525,071,375 | -220,180,443 (-4.47%) |
+| `FindAnagram` raw | 3,916,120,339 | 3,695,940,456 | 3,387,345,172 | -220,179,883 (-5.62%) |
+
+Body excludes alignment nops and startup/PLT code; raw ELF includes them.
+`FindAnagram` removes exactly 227,630,575 non-stack reads. All its other
+instruction-class counts are unchanged. It retains 151 static body instructions
+and grows from 617 to 620 body bytes. Program body size falls from 4,852 to
+4,850 bytes: `main` also loses one instruction/five bytes, saving 560 body
+instructions when its `cchPhraseLength` read sinks below the `cpwCand` guard
+and becomes a memory comparison. Padding adds 7,450,692 executions, so the
+raw program reduction is 220,180,443 rather than its body reduction.
+
+The remaining `FindAnagram` gap is 299,114,667 body instructions (+8.86% vs
+llc), or 308,595,284 raw instructions (+9.11%). Recursive-call and loop homes
+are untouched: the candidate retains 257,162,212 RSP loads and 500,757,105
+RSP stores, versus llc's 11,287,308 and 477,049,718. Keep that residency lead
+open; the guarded-read part does not fix it.
+
+The first trial allowed dynamic addresses. Its 82 affected programs passed
+native references and profiling, with a net reduction of 322,330,037 body
+instructions, but the aggregate hid unacceptable countercases:
+
+| Program | Rejected trial body delta | Relative to base |
+|---|---:|---:|
+| Ptrdist/ks | +243,738,618 | +5.77% |
+| Olden/perimeter | +16,797,696 | +3.34% |
+| sim | +125,744,460 | +0.69% |
+
+`ks` delays an indexed `cost` read; its new address inputs and register homes
+change the dispatch/layout, adding 137,465,036 direct jumps and substantial
+spills/copies. `perimeter` delays a node field and introduces RBX push/pop
+on paths that previously needed a frame only for recursion. `sim` delays
+several row/index reads, extending address lifetimes and trading removed
+reads for stack traffic. These are measured costs, not correctness failures.
+The rule now accepts only fixed global symbol-plus-offset reads, leaving
+dynamic bases and indices for a separate profitability model. The three
+countercases restore baseline assembly; their final counts appear below.
+
+The final cached guard compiles all 1,642 units: 1,488 remain byte-identical,
+154 change, with 359 changed object-function definitions in 46 programs.
+All changed functions pass `--check-regalloc` from the exact guard snapshot.
+Their static bodies sum to 418 fewer instructions and 1,024 fewer bytes.
+The run uses exactly the audited IR; all 1,472 native build assembly files
+are byte-identical to the guard's outputs, with actual compiler/IR hashes
+checked. The conservative environment cache key rebuilt the baseline; this
+agreement prevents that rebuild from becoming a comparison confounder.
+A constructor alias is resolved by identical ELF section/address rather
+than treated as a missing zero-sized function. Full per-definition and
+unique-symbol static/dynamic classifications are retained, including
+unexecuted functions and repeated weak definitions.
+
+The final selection is exactly the 46 changed programs plus the three
+rejected-trial countercases; no default-set or external-suite round.
+All 49 pass committed native references and DynamoRIO. Body counts improve
+in 28 programs, are unchanged in 17, and increase in four. Net body change
+is −322,314,092; padding increases by 46,878,599, giving −275,435,493 raw
+ELF instructions. Weighted body bytes fall by 2,440,008,762. `ks`,
+`perimeter` and `sim` have exactly zero body, padding, raw and size deltas.
+The earlier functionobjects quicksort fast path remains byte-identical.
+
+Every program with a raw instruction increase is listed here. Body
+percentages use the base body total; raw percentages use the base raw
+ELF total. Padding costs are real counted instructions, not dismissed as
+noise; these measurements do not establish their cycle cost.
+
+| Program | Body delta | Body % | Padding delta | Raw ELF delta | Raw % |
+|---|---:|---:|---:|---:|---:|
+| MultiSource/Benchmarks/DOE-ProxyApps-C/miniAMR | -11,961 | -0.0017% | +10,240,000 | +10,228,039 | +1.4535% |
+| MultiSource/Benchmarks/MallocBench/espresso | +461,958 | +0.0329% | +0 | +461,958 | +0.0322% |
+| MultiSource/Benchmarks/MiBench/consumer-typeset | +112,272 | +0.0264% | -1,876 | +110,396 | +0.0256% |
+| MultiSource/Benchmarks/Ptrdist/yacr2 | +52,680 | +0.0013% | +0 | +52,680 | +0.0013% |
+| MultiSource/Benchmarks/MiBench/consumer-lame | +8,044 | +0.0014% | -1,150 | +6,894 | +0.0012% |
+| MultiSource/Benchmarks/Prolangs-C/bison/mybison | -25 | -0.0019% | +35 | +10 | +0.0007% |
+
+MiniAMR's `stencil_calc` accounts for 10,240,000 extra padding instructions
+with zero body-instruction increase; its weighted body bytes increase by
+24,720,000 despite 14 fewer static body bytes. This raw regression remains
+disclosed, alongside the instruction-body reductions elsewhere.
+
+The function-level body regressions, including losses hidden by program
+wins, are:
+
+| Program | Function | Body delta | Static byte delta | Weighted body byte delta |
+|---|---|---:|---:|---:|
+| MultiSource/Benchmarks/MallocBench/espresso | `massive_count` | +461,959 | +12 | +1,385,867 |
+| MultiSource/Benchmarks/MiBench/consumer-typeset | `ManifestCl` | +111,440 | -9 | +780,080 |
+| MultiSource/Benchmarks/Ptrdist/yacr2 | `LeftNetsAssign` | +52,800 | +3 | -579,900 |
+| MultiSource/Applications/JM/lencod | `computeBiPredSAD1` | +43,531 | +9 | -144,077,257 |
+| MultiSource/Benchmarks/DOE-ProxyApps-C/miniAMR | `check_sum` | +16,040 | +11 | +1,106,760 |
+| MultiSource/Applications/JM/lencod | `IntraChromaPrediction` | +9,255 | +98 | +342,435 |
+| MultiSource/Benchmarks/MiBench/consumer-lame | `lame_encode_buffer` | +8,044 | +51 | +20,686 |
+| MultiSource/Benchmarks/MiBench/consumer-typeset | `PS_PrintWord` | +1,839 | +39 | +1,031 |
+| MultiSource/Benchmarks/DOE-ProxyApps-C/miniAMR | `refine_level` | +210 | +21 | +840 |
+| MultiSource/Benchmarks/Prolangs-C/bison/mybison | `action_row` | +28 | +11 | +1,588 |
+
+Espresso's `massive_count` adds 307,975 executed LEAs and 153,986 direct
+jumps while trading one push/pop pair for stack-slot traffic. The shared
+`cube` address is reconstructed below the guard. Source GOT loads relax
+to LEAs in the linked executable, so source assembly alone understates
+this address work. Typeset's `ManifestCl` rematerializes `zz_lengths`
+and adds 111,440 LEAs. `LeftNetsAssign` adds 52,800 moves through changed
+homes; its RBP-based array accesses becoming other-base accesses are not
+a spill increase. Lame trades saved registers for stack traffic and a
+join jump. The lencod regressions involve extra moves and changed stack/extension choices
+(with smaller encodings in `computeBiPredSAD1`); miniAMR adds a checksum store and a refine jump.
+Bison's `action_row` adds an address materialization. Complete assembly
+diffs, classes, opcodes and every changed/unexecuted definition are in
+the archive. These costs are retained rather than claimed regression-free.
+
+The proof audit also found that ModRef alone does not describe caller writes
+before a second return: a standalone `setjmp` case changed a saved value from
+7 to 99 after sinking. Returning-twice calls, SjLj setjmp and stack restoration
+now block the shared preservation query regardless of memory attributes.
+Direct/indirect setjmp runtime cases preserve 7. SjLj is a query-only MIR
+case, not a claim that the backend lowers that intrinsic. Valid SSA can also
+refer directly to predecessor state or independent state roots; destinations
+that bypass the local entry frontier are refused, as are destinations without
+one state entry. Native alias/disjoint-write, null-guard, nested-loop and
+state-frontier runtime checkers pass. Final lint and the complete test suite
+pass (10,111 passed, 625 skipped).
+
+Commands, frozen compilers, all audited IR, ELF/object/profile evidence,
+static/function costs, rejected-trial and final ledgers, HTML reports and a
+replay driver are in `~/bench_reports_keep/codex2_findanagram/`. The final
+reports are `narrow.html` and `official-narrow.html`; `affected.html` is the
+rejected broad trial. The archive replay reproduces counts, code sizes,
+weighted bytes and numeric tables without running a benchmark. Development
+validation-driver errors are retained separately and are not final validation.
+
 ## 2026-11-04: Load and store combining survey; halves of words combined
 
 Branch `claude_2_load_combines`, baseline main `74dd9119`, measured commit
@@ -123,6 +278,7 @@ scripts/bench.py MultiSource/Applications/sqlite3 \
 
 Evidence is kept in `~/bench_reports_keep/claude2_load_combines/`.
 
+||||||| parent of 6fb96e01 (doc: record guarded-load sinking and Anagram's remaining call homes)
 ## 2026-11-04: Misc/pi's round trip through an integer stays in XMM
 
 Branch `claude_3_pi`, baseline `a86a2faf`; `86a06fc2` selects a scalar

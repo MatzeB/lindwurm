@@ -201,8 +201,11 @@ This keeps a destination write after the read even when that write does not
 use its value, preserves parallel reads, and handles independent state paths
 without relying on operation-list order.
 
-This rule reduces executions of the read. Register pressure and downstream
-layout still need inspection even with a rematerializable address. Extending it to successors
+This rule reduces executions of the original read. A fixed address is not
+necessarily free to rematerialize in position-independent code: external
+globals can require GOT reads, and sharing their bases with other accesses
+changes register lifetimes and address work. Copy homes, instruction
+encodings and loop alignment remain costs to inspect. Extending it to successors
 with other incoming edges would require a separate execution and state-merge
 proof.
 
