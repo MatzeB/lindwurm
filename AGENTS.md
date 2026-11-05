@@ -71,7 +71,7 @@ shaped the way they are, and what is left:
 | `doc/x86_placement.md` | x86 property copying for demand placement |
 | `doc/ssa_construction.md` | Lazy SSA construction: variable maps, sealing predecessors, edge inputs, and trivial argument removal |
 | `doc/cse.md` | Function-wide CSE and target policies |
-| `doc/load_store_combining.md` | Combining narrow loads and stores: what exists, what LLVM combines, the variants ranked by measured frequency, halves of words computed apart, the store-side recommendation |
+| `doc/load_store_combining.md` | Combining narrow loads and stores: what exists, what LLVM combines, the variants ranked by measured frequency, halves of words computed apart, half tests in x86 selection, runs of constant stores, field copies as vectors, and where poison keeps generic MIR from a wide access |
 | `doc/memory_disambiguation.md` | Whether two accesses can share a byte and whether a load's bytes stay unchanged along the state graph: affine addresses, distinct objects, the bounded walk, and the plan for folds, calls, TBAA and scopes |
 | `doc/generic_simplify.md` | Instruction simplification of generic MIR after combinespec's rules, and checking it against their examples |
 | `doc/scheduling.md` | Instruction order within blocks: libfirm's normal scheduler, loop-carried values |

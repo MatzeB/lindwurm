@@ -1841,20 +1841,18 @@ keeps its spills and reloads there; LLVM's block placement reaches the same
 layout through its own rules.
 ## Store merging
 
-Generic MIR rewriting optionally merges stores of integer constants to
-adjacent addresses (`isel/store_merging.py`, after LLVM's
-MergeConsecutiveStores): two stores
-off the same base, linked by an exclusively used state result in the same
-block and adjacent in address order, become one store of both constants'
-bytes, up to the target limit (8 bytes for x86), so that Dhrystone's
-`Array1Glob[8] = 7; Array1Glob[9] = 7` is one 64-bit store of a constant
-in a register. Nothing between them may
-touch memory or trap; volatile and atomic stores stay as they are. Physical
-operation order is irrelevant: a state fork, join, intervening load, or block
-edge prevents contraction. The lower address supplies the alignment. The
-pass runs after GEP expansion and before scalar legalization, and currently
-supports only little-endian layouts. LLVM also merges stores of loaded values and stores that are not adjacent in
-program order where alias analysis allows; this does neither.
+Generic MIR rewriting optionally merges stores of constants to adjacent
+addresses (`isel/store_merging.py`, after LLVM's MergeConsecutiveStores):
+within a block's run of stores linked by exclusively used state results,
+the stores of constants to one object, sorted by address, become stores
+of 2, 4 or 8 bytes up to the target limit (8 bytes for x86), or one zero
+vector store of 16, so that Dhrystone's `Array1Glob[8] = 7;
+Array1Glob[9] = 7` is one 64-bit store of a constant in a register. The
+stores they pass must be disjoint by the alias query; a state fork, join,
+intervening load or block edge ends a run, and volatile and atomic stores
+stay as they are. Two adjacent fields copied by separate loads and stores
+become one vector copy. [load_store_combining.md](load_store_combining.md)
+has the design, "Runs of constant stores" and "Copies of adjacent fields".
 
 ## Combining byte accesses
 

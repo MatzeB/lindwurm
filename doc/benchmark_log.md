@@ -45,6 +45,84 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-05: Half tests in selection, vector copies, store runs, field copies
+
+Branch `claude_2_store_combines`, baseline main `f4145e4c`, measured commit
+`bbeca72d` (four commits: the frozen half test in x86 selection; stored
+vectors kept whole with x86's copy through a general register; runs of
+constant stores in address order; adjacent field copies as vectors).
+Design: doc/load_store_combining.md. LLVM 23.1.0 native `-O3` IR of the
+2026-11-02 round, llc `-O3`, deterministic DynamoRIO counts of the main
+image only; no timing, no default-set run. Fresh state
+`~/bench_state_claude2_stores`, deleted afterwards. All configurations pass
+the reference checks.
+
+**Assembly identity** over all 1643 units of the round: every unit
+compiles with base and new; 1514 are identical. 297 functions in 129 units
+changed: 224 statically smaller, 62 the same size, 11 larger (at most +11
+instructions, sqlite3's `autoIncBegin`, register assignment after merged
+stores). `--check-regalloc` passes on all 129 changed units. The 15
+workloads below are those whose changed functions executed at least 10M
+instructions in the round.
+
+| Executed instructions | base | new | change | llc |
+|---|---:|---:|---:|---:|
+| VersaBench/beamformer | 4,414,582,555 | 4,414,582,507 | −48 | 4,466,023,082 |
+| FreeBench/fourinarow | 1,826,116,407 | 1,814,112,999 | −12,003,408 | 1,649,243,321 |
+| DOE-ProxyApps-C++/miniFE | 14,855,258,118 | 14,855,804,299 | +546,181 | 14,657,014,904 |
+| nbench | 4,961,864,008 | 4,961,844,805 | −19,203 | 5,186,025,532 |
+| sqlite3 | 13,870,583,620 | 13,869,383,603 | −1,200,017 | 14,333,977,051 |
+| SIBsim4 | 14,360,045,120 | 14,360,045,145 | +25 | 13,677,315,376 |
+| hexxagon | 40,298,451,290 | 40,243,912,996 | −54,538,294 | 42,768,601,016 |
+| PAQ8p/paq8p | 44,071,766,455 | 44,069,671,218 | −2,095,237 | 44,006,870,628 |
+| Olden/health | 304,877,824 | 304,877,824 | 0 | 391,332,011 |
+| lua | 95,625,833,574 | 95,622,374,518 | −3,459,056 | 100,537,267,960 |
+| Bullet/bullet | 15,406,969,814 | 15,406,708,426 | −261,388 | 14,772,160,945 |
+| DOE-ProxyApps-C++/CLAMR | 7,001,792,011 | 7,001,782,276 | −9,735 | 6,793,153,696 |
+| DOE-ProxyApps-C++/PENNANT | 2,095,294,265 | 2,090,709,779 | −4,584,486 | 2,167,541,475 |
+| MiBench/telecomm-fft | 36,497,836 | 36,497,830 | −6 | 36,497,216 |
+| sgefa | 213,819,850 | 213,819,844 | −6 | 218,510,099 |
+| Total | 259,343,752,747 | 259,266,128,069 | −77,624,678 | |
+
+Functions behind the changes (base → new, llc):
+
+- hexxagon `cvb`, the select-form zero test of two halves: 218,153,176 →
+  163,614,882 (llc 218,153,176), now one `cmpq $0`.
+- fourinarow `value`: 1,800,511,200 → 1,788,507,792 (llc 1,623,460,932):
+  floating-point constant stores merged as integers instead of going
+  through XMM.
+- PENNANT `Mesh::calcCharLen`: 47,728,790 → 43,144,310 (llc 40,451,350).
+- paq8p `matchModel`: 211,038,044 → 206,847,570 (llc 230,771,466).
+- lua `luaH_new`: 137,312,130 → 133,853,940 (llc 138,929,718), the null
+  pointer pair as one 16-byte zero store and the flag bytes as one 16-bit
+  store.
+- sqlite3 `sqlite3Parser` −340,868, `sqlite3CompleteInsertion` −185,024,
+  `codeInteger` −146,206, `sqlite3OpenTable` −81,233.
+- beamformer `begin`: two 32-bit constant stores of a 64-bit field as one,
+  outside the hot loop.
+- The one regression, miniFE `impose_dirichlet`: 1,527,744,841 →
+  1,528,291,023 (+0.04%; llc 1,524,861,173). A constant-pool `movsd` of 1.0
+  that was only moved to a general register is now loaded into it
+  directly (x86 copy combining), which changes the register assignment and
+  block order of the function; the instruction itself is one fewer.
+
+IR sha256 per workload: beamformer `e0c652a8…2572`, fourinarow
+`f030b4ae…89dd`, miniFE `3facf56a…65c3`, nbench `b0389639…6b5c`, sqlite3
+`80f5d473…7d0e`, SIBsim4 `fb684f9b…3c2e`, hexxagon `841e24e7…f8af`, paq8p
+`3e277e35…4b23`, health `22ea6074…63db`, lua `7d05a535…e374`, bullet
+`f04a0a24…d180`, CLAMR `515feeb1…c022`, PENNANT `5cacc0d1…a9ab`,
+telecomm-fft `7d59c668…4aba`, sgefa `a8fe0277…8d0f`.
+
+```sh
+S=<scratch>; base=$S/base (f4145e4c), new=$S/new (bbeca72d)
+scripts/bench.py <the 15 workloads> -c base=llpc:$S/base \
+  -c new=llpc:$S/new -c llc -e '' --profiler dynamorio --profile \
+  --profile-summary -j 4 --state ~/bench_state_claude2_stores \
+  --json affected.json
+```
+
+Evidence is kept in `~/bench_reports_keep/claude2_store_combines/`.
+
 ## 2026-11-05: recover xxh64 words before vector legalization
 
 Branch `codex11_xxh64`, candidate `8c13288a`, baseline main `fd0324f3`.

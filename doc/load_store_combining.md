@@ -8,8 +8,9 @@ doc/benchmark_log.md, "load and store combining survey".
 
 ## What exists
 
-All of these run on generic MIR within `rewrite_generic_mir`, after GEP
-expansion and before scalar legalization, with x86's limits (8 bytes).
+Except where a bullet says otherwise, these run on generic MIR within
+`rewrite_generic_mir`, after GEP expansion and before scalar legalization,
+with x86's limits (8 bytes, 16 for zero vectors and field copies).
 
 - **Byte compositions** (`isel/byte_combine.py`, doc/isel.md "Combining
   byte accesses"): an OR tree of zero-extended loads, shifted by multiples
@@ -18,14 +19,24 @@ expansion and before scalar legalization, with x86's limits (8 bytes).
   one store. A complete vector built from the slices of one integer is a
   bitcast.
 - **Constant stores** (`isel/store_merging.py`, doc/isel.md "Store
-  merging"): two stores of integer constants of equal width, adjacent in
-  address order and linked by an exclusive state edge, become one.
+  merging", and "Runs of constant stores" below): the stores of constants
+  in a block's run of stores, sorted by address, become stores of 2, 4 or
+  8 bytes, or of a zero vector of 16, across the stores between them that
+  the alias query separates.
 - **Vector windows** (`isel/load_window.py`): a lane-zero scalar inserted
   into a shifted vector load rereads the window from the scalar's address.
 - **Halves computed apart** (`isel/combined_halves.py`, below): the two
   halves of a word, each loaded and run through the same bitwise
   operations, become the operations on words; also zero tests of the
   halves' join, and small vectors loaded only for their integer bits.
+- **In x86 selection and combining**, where loads read bits: the zero test
+  of two halves one of which is frozen becomes one `cmp` of the word
+  (x86/isel/__init__.py, `_isel_halves_test()`), and a small vector copied
+  and also moved to a general register is copied through that register
+  (x86/combine.py, `_combine_xmm_copy()`).
+- **Field copies** (`isel/store_merging.py`, `merge_field_copies()`): two
+  adjacent fields of one type, each loaded and stored on its own, become a
+  copy of one vector of both.
 - **Memory queries** (`isel/memory_disambiguate.py`,
   doc/memory_disambiguation.md): the one alias query and the proof that a
   load's bytes are unchanged at a later state, which the combines across
@@ -65,10 +76,10 @@ SelectionDAG then combines:
   halves that each AND two loads keep their four loads: LLVM has no rule
   that pairs the operands of the halves.
 
-combinespec inventories InstCombine and InstructionSimplify. It lists
-"Combining narrow memory accesses" among the candidate target policies of
-target_preferred.md, without a family. The rules here need families of
-their own; see "Open questions".
+combinespec inventories InstCombine and InstructionSimplify, and has
+since captured the generic rules here as backend families of their own
+(`combine.load.halves`, `combine.load.half-test`,
+`combine.load.vector-as-integer`); see "Open questions" for the rest.
 
 ## Finding the variants
 
@@ -92,31 +103,31 @@ In order of executed instructions to gain in that round, most first.
    two loads, the result beats llc, which keeps both halves.
 2. **A small vector loaded for its integer bits** and stored as it was, a
    struct copy returning the copied value: it went to an XMM register and
-   was moved out. Implemented, `R_LOAD_VECTOR_AS_INTEGER`.
+   was moved out. Implemented in x86 combining, since generic MIR may not
+   store the integer in place of the vector ("Vectors loaded for their
+   bits"); `R_LOAD_VECTOR_AS_INTEGER` takes the form without stores.
 3. **The halves' zero test** `lo != 0 || hi != 0`. The plain join
    `(lo | hi) != 0` and its relatives are implemented, `R_COMBINE_HALF_TEST`.
    They are the form that recurs across programs: tests of two adjacent
    flag bytes or two counter words, each worth little alone.
    The select form, which `combine.icmp.merge-bit-tests` turns into
-   `(lo | freeze hi) != 0`, stays apart: a load of the word is poison when
-   either half is, while the frozen form is defined whenever `lo` is
-   nonzero, and freezing the word does not keep that answer. Generic MIR
-   keeps LLVM's semantics, so the combination belongs in x86 selection,
-   where loads produce bits: `cmp $0, qword` for the OR of a load and a
-   frozen adjacent load. Not implemented.
+   `(lo | freeze hi) != 0`, cannot become a word load in generic MIR: a
+   load of the word is poison when either half is, while the frozen form
+   is defined whenever `lo` is nonzero, and freezing the word does not keep
+   that answer. Implemented in x86 selection, where loads produce bits
+   ("Half tests in selection").
 4. **Constant stores in offset order.** LLVM sorts a block's stores by
    offset and merges across stores to other offsets: two null pointers 8
    bytes apart become one 16-byte store of a zeroed XMM register, and two
    byte constants an `i16` store, even with a store between them in program
-   order. Ours merges only directly chained stores of equal integer widths,
-   and treats neither null pointers nor floating-point constants as
-   constants. Measured over the whole round, our constant stores are about
-   at par with llc's, so this is a minor, scattered gain (object
-   initialization in lua and sqlite).
+   order. Measured over the whole round, our constant stores were about at
+   par with llc's, so this is a minor, scattered gain (object
+   initialization in lua and sqlite). Implemented ("Runs of constant
+   stores").
 5. **Copies of adjacent fields**, load and store interleaved. They are
    frequent statically, but llc leaves the sampled ones apart as well:
    merging them moves a load above a store, which needs the store proved
-   disjoint (`load_unchanged_at` can). No measured gain.
+   disjoint. Implemented as vector copies ("Copies of adjacent fields").
 6. **Wider slices of one value stored** (`i16` halves of an `i32`, `i32`
    halves of an `i64`): `mergeTruncStores` takes them, our store side only
    bytes. Rare, and in cold code.
@@ -180,41 +191,124 @@ loads only read. The new operations copy no attributes from the join:
 ### Vectors loaded for their bits
 
 `load_vector_as_integer()` (`R_LOAD_VECTOR_AS_INTEGER`, on BitCast) loads a
-vector of 2, 4 or 8 bytes as the integer of its size. Every user of the
-vector load must be a bitcast to that integer or a store of the vector,
-neither volatile nor atomic. The stores then store the integer, the
-bitcasts are its value, and the load keeps its address, alignment and state.
-A lane operation among the users keeps the vector. The rule is a target's
-choice, which x86 lists, because it prefers integer registers for the bits;
-combinespec's `combine.load.operation-type` and `combine.store.value-type`
-are the single-user forms of it.
+vector of 2, 4 or 8 bytes as the integer of its size, where every user of
+the vector load is a bitcast to that integer. The bitcasts become the
+integer, and the load keeps its address, alignment and state. The rule is
+a target's choice, which x86 lists, because it prefers integer registers
+for the bits; combinespec's `combine.load.operation-type` is its
+single-user form.
 
-## Store combining: recommendation
+A store of the vector keeps the vector load. LLVM gives each lane of a
+loaded vector the value of its bytes, so a vector loaded from memory that
+holds `<1, poison>` (a field written, its neighbour not) stores the 1 back.
+The integer of those bytes is poison as a whole, and storing it makes both
+bytes poison. combinespec's Alive2 run of the rule found exactly that: the
+store is right only for a loaded value known to be neither undef nor
+poison (`!noundef`), which generic MIR does not record for loads.
 
-The round shows no store family where llc gains much over us. Constant
-stores are at par in total; the residue is constant stores in offset order,
-variant 4. If it is done, the natural shape is an extension of
-`isel/store_merging.py` rather than R_ rules on single stores:
+Machine registers hold bits, so x86 does the copy after selection
+instead: `_combine_xmm_copy()` (x86/combine.py) turns an XMM load of 8 or
+4 bytes (`movsd`, `movss`) whose only users are stores of the register
+and moves to a general register into a general-register load, whose value
+the stores store and the moves become. A copy without such a move stays
+in XMM, where it costs the same.
 
-- collect a block's run of stores along its exclusive state chain, as
-  `combine_byte_accesses` does, but across stores that the alias query
-  separates;
-- sort them by offset and merge equal-width runs of constants, null
-  pointers and floating-point zero included;
-- use the target's vector store for 16 zero bytes;
-- check that the merged store keeps the order against every store it
-  passes.
+## Half tests in selection
 
-Copies of loaded values (variant 5) would reuse the same collection with
-`load_unchanged_at` for the loads. Both need a ledger of their own before
-they are worth a series.
+`_isel_halves_test()` (x86/isel/__init__.py, from `_select_icmp_flags()`)
+selects `(a | b) == 0`, `(a | b) != 0`, `(a & b) == -1` and
+`(a & b) != -1`, `a` and `b` the two halves of a word in memory, each a
+load or a freeze of one, as `cmp $0` or `cmp $-1` of the word. Which half
+lies lower does not matter, as the test asks the same of both. The loads
+are ordinary, read one state and fold into the `cmp` as each would alone,
+across the same effects; the OR or AND and any freeze have no other user.
+
+The condition that makes it sound is where it happens. A machine read of
+memory gives bits, never poison, and for each half they are one of the
+values its load or its freeze may give. If `a` is defined, the word test
+answers as the original: true where `a` is nonzero, else whatever the
+bits of `b` say, one value `freeze b` may take. If `a` is poison, so is the
+original comparison, and any answer is right. The same reasoning fails in
+generic MIR, which keeps LLVM's values: there a word load would be poison
+when `b` alone is, and so poison where the frozen form says true
+(`select (a != 0), true, (b != 0)` is defined when `a` is nonzero). That
+is why combinespec leaves the short-circuit forms out of its families, and
+why the rule is not a generic one.
+
+## Runs of constant stores
+
+`merge_constant_stores()` (isel/store_merging.py) runs once after the
+generic rewrites. It takes each block's runs of stores: stores whose state
+output only the next store of the block reads, so that no load or other
+effect sees a state between them; a volatile or atomic store ends a run. A
+run is looked at in windows of 64 stores, which bounds the pairs checked.
+
+The stores of constants in the window are grouped by object, by
+`address_difference()` of their addresses, and sorted by offset; a group
+with overlapping stores is left alone, since the later store's bytes win
+there. Constants are integers, floating-point values (their encoding),
+null pointers and zero vectors, of a type that fills its store size, so
+not `i1` or `x86_fp80`. From the lowest address, the widest store whose
+bytes adjacent stores tile exactly is taken: 16 bytes if all of them are
+zero and the target gives a zero vector size (x86: `<2 x i64>`, a zeroed
+XMM register and `movups`), else 8, 4 or 2 up to the target's limit. Any
+mix of widths that tiles the bytes merges, unlike LLVM, which merges
+stores of one width.
+
+The merged store takes the place of the last of its stores in the run.
+Each of the others moves down to it, past the stores between, and each
+store it passes must be disjoint from it by `accesses_disjoint()`, with
+the stores' alias metadata; a store that may share a byte keeps the group
+from merging at that width. Planning all merges of a window against the
+original order is sound: two stores change their order only if one moves
+past the other, and that pair was checked. The merged store has the
+lowest store's address and alignment and no alias metadata, since it
+would hold for one part only.
+
+## Copies of adjacent fields
+
+`merge_field_copies()` (isel/store_merging.py) runs after the constant
+stores. Two stores of one block, each storing the value of an ordinary
+load that nothing else reads, become one load and one store of a vector of
+the two values, if both are 4 or 8 bytes of one integer, floating-point or
+pointer type, the loads read adjacent fields, the stores write adjacent
+fields, and the lower source field goes to the lower target field. The
+target bounds the vector (x86: 16 bytes, a `movsd` or `movups` copy).
+
+The copy is a vector and not an integer for the same reason as above: a
+lane of a loaded vector is poison only where its own bytes are, so each
+field arrives as the two copies left it, where an integer of both fields
+would be poison as a whole. Mixed types stay apart, since a pointer copied
+in an integer lane would lose what LLVM tracks of it.
+
+The state between the operations must be one of three shapes, each state
+read by the next operation alone:
+
+- both loads at one state, joined, then the two stores;
+- the loads chained, then the two stores;
+- load, store, load, store: the second load then moves above the first
+  store, which must be disjoint from the second source field by
+  `accesses_disjoint()`.
+
+The vector load reads at the earliest load's input state and the vector
+store follows it, in place of the second store. Where both loads come
+first, the source and the target may overlap: the copy reads both fields
+before it writes, as before.
+
+A vector copy of fields just written by two narrower stores cannot forward
+from them and waits for both to reach the cache, which an instruction
+count does not show; the measurements count instructions only.
 
 ## Open questions
 
-- combinespec families for the rules here, all backend and target
-  dependent: the join of halves over paired leaves, the zero and all-ones
-  tests of the join, and the multi-user vector load as integer.
-- The frozen zero test (variant 3) in x86 selection.
+- combinespec has families for the generic rules, backend and target
+  dependent: `combine.load.halves`, `combine.load.half-test` and
+  `combine.load.vector-as-integer` (integer users, or a store user of a
+  value noundef as a whole). The half test in x86 selection, the copy
+  through a general register, the store runs and the field copies have
+  none; the first two are target MIR, outside its scope.
 - Halves wider than 32 bits (two `i64` into an `i128`) would need the
   wide-integer legalization to see the result; nothing in the round asked
   for it.
+- 32 zero bytes as one YMM store with AVX, as LLVM does, which needs
+  `vzeroupper` accounting.
