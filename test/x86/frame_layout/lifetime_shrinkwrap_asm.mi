@@ -1,0 +1,85 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-p:64:64-i64:64-n8:16:32:64-S128"
+data {
+declare void @consume(ptr)
+declare void @llvm.lifetime.start.p0(ptr)
+declare void @llvm.lifetime.end.p0(ptr)
+declare void @conditional_frame(i1) #0
+declare i64 @conditional_contents(i1, i64)
+attributes #0 = { "target-cpu"="znver4" "target-features"="+avx,+avx2,+avx512f,+avx512vl,+avx512dq,+avx512bw,+sse4.1,+sse4.2,+bmi,+bmi2" }
+}
+g = import generic
+func @conditional_frame {
+  attributes "target-cpu"="znver4" "target-features"="+avx,+avx2,+avx512f,+avx512vl,+avx512dq,+avx512bw,+sse4.1,+sse4.2,+bmi,+bmi2"
+  ^entry(%0:state, %work:llvm<i1>):
+    %consume:llvm<ptr> = g.global [@consume]
+    %1:llvm<i32> = g.iconst [1]
+    %buffer:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[4096 x i64]>] %1
+    %2:state = g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (ptr)">] %buffer, %0
+    g.br [probabilities=(0x40000000, 0x40000000)] %work
+    > ^use %2
+    > ^exit %2
+  ^use(%3:state):
+    %4:state = g.call [function_type=llvm<"void (ptr)">] %consume, %buffer, %3
+    g.br
+    > ^exit %4
+  ^exit(%5:state):
+    %6:state = g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (ptr)">] %buffer, %5
+    g.return
+    > ^abi_exit %6
+  ^abi_exit(%7:state):
+}
+// ```output
+// conditional_frame:
+// 	.cfi_startproc
+// 	testb	$1, %dil
+// 	jne	.LBB0_2
+// 	retq
+// .LBB0_2:
+// 	subq	$32776, %rsp
+// 	.cfi_def_cfa_offset 32784
+// 	movq	%rsp, %rdi
+// 	callq	consume@PLT
+// 	addq	$32776, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @conditional_contents {
+  ^entry(%0:state, %work:llvm<i1>, %value:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    %buffer:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[2 x i64]>] %2
+    %3:state = g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (ptr)">] %buffer, %0
+    g.br [probabilities=(0x40000000, 0x40000000)] %work
+    > ^use %3
+    > ^exit %3, %1
+  ^use(%4:state):
+    %5:state = g.store [align=16, volatile=true] %value, %buffer, %4
+    %read:llvm<i64>, %6:state = g.load [align=16, volatile=true] %buffer, %5
+    g.br
+    > ^exit %6, %read
+  ^exit(%7:state, %result:llvm<i64>):
+    %8:state = g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (ptr)">] %buffer, %7
+    g.return
+    > ^abi_exit %8, %result
+  ^abi_exit(%9:state, %10:llvm<i64>):
+}
+// ```output
+// conditional_contents:
+// 	.cfi_startproc
+// 	testb	$1, %dil
+// 	jne	.LBB1_2
+// 	xorl	%eax, %eax
+// 	retq
+// .LBB1_2:
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movq	%rsi, (%rsp)
+// 	movq	(%rsp), %rax
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

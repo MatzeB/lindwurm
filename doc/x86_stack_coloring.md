@@ -91,7 +91,13 @@ fresh undefined contents. Partial stores after a start therefore do not keep
 incoming bytes alive before the start. The existing contents SSA handles
 repeated regions and CFG joins, including loop backedges. Actual reads and
 writes still determine interference; missing markers leave those ordinary
-dependencies intact. Marker-only objects are discarded before layout.
+dependencies intact. Marker-only objects are discarded before layout. After layout has consumed
+the remaining boundaries, prologue lowering removes them and forwards their
+states before choosing a save point. A boundary that defines contents SSA
+retains that fresh version as an address-free `LIFETIME_CONTENTS` pseudo;
+its readers and joins still distinguish undefined contents across regions.
+Their symbolic addresses and readiness
+operands must not force a physical frame into an entry or common-exit block.
 `lifetime_coloring.ll` and its MIR captures cover disjoint and overlapping
 contents, partial extents, unused allocations and branch/loop regions; the
 LLVM runtime checker runs with coloring enabled and disabled.

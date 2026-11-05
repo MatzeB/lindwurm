@@ -1,0 +1,121 @@
+// RUN: --run-pass=x86.prologue_epilogue.x86_prologue_epilogue
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-p:64:64-i64:64-n8:16:32:64-S128"
+data {
+declare void @consume(ptr)
+declare void @llvm.lifetime.start.p0(ptr)
+declare void @llvm.lifetime.end.p0(ptr)
+declare void @conditional_frame(i1) #0
+declare i64 @conditional_contents(i1, i64)
+attributes #0 = { "target-cpu"="znver4" "target-features"="+avx,+avx2,+avx512f,+avx512vl,+avx512dq,+avx512bw,+sse4.1,+sse4.2,+bmi,+bmi2" }
+}
+g = import generic
+x = import x86
+func @conditional_frame scheduled registers_assigned frame_layouted {
+  attributes "target-cpu"="znver4" "target-features"="+avx,+avx2,+avx512f,+avx512vl,+avx512dq,+avx512bw,+sse4.1,+sse4.2,+bmi,+bmi2"
+  ^entry(%0:state, %1:x.rdi<sub_32bit>, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state = g.frame_setup %0:state
+    %10:state = x.LIFETIME_START [buffer] %0:state, %9:state
+    %11:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
+    x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %11:x.eflags
+    > ^use %10
+    > ^entry_exit.0
+  ^entry_exit.0:
+    x.JMP_1
+    > ^exit.0 %10
+  ^exit.0(%12:state):
+    %13:state = x.LIFETIME_END [buffer] %12:state, %9:state
+    x.RET64
+    > ^exit %13, %2, %3, %4, %5, %6, %7, %8
+  ^use(%14:state):
+    %15:x.gr64[x.rdi] = x.LEA64r [buffer] %9:state
+    %16:state = x.CALL64pcrel32 [@consume@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %14:state, %15:x.rdi, %9:state
+    x.JMP_1
+    > ^exit.0 %16
+  ^exit(%17:state, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+  frame {
+    buffer: size=32768, align=16, offset=0
+    size=32776
+  }
+}
+// ```output
+// func @conditional_frame scheduled registers_assigned frame_layouted frame_lowered {
+//   attributes "target-cpu"="znver4" "target-features"="+avx,+avx2,+avx512f,+avx512vl,+avx512dq,+avx512bw,+sse4.1,+sse4.2,+bmi,+bmi2"
+//   ^entry(%0:state, %1:x.rdi<sub_32bit>, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
+//     x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %9:x.eflags
+//     > ^use %0
+//     > ^entry_exit.0
+//   ^entry_exit.0:
+//     x.JMP_1
+//     > ^exit.0 %0, %2
+//   ^exit.0(%10:state, %11:x.rsp):
+//     x.RET64
+//     > ^exit %10, %11, %3, %4, %5, %6, %7, %8
+//   ^use(%12:state):
+//     %13:x.gr64[x.rsp], %14:x.eflags, %15:state = x.SUB64ri32 [32776] %2:x.gr64, %12:state
+//     %16:x.gr64[x.rdi] = x.LEA64r [0(#1)] %15:state, %13:x.gr64
+//     %17:state = x.CALL64pcrel32 [@consume@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %12:state, %16:x.rdi, %15:state
+//     %18:x.gr64[x.rsp], %19:x.eflags, %20:state = x.ADD64ri32 [32776] %13:x.gr64, %17:state
+//     x.JMP_1
+//     > ^exit.0 %20, %18
+//   ^exit(%21:state, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
+//   frame {
+//     buffer: size=32768, align=16, offset=0
+//     size=32776
+//   }
+// }
+// ```
+func @conditional_contents scheduled registers_assigned frame_layouted {
+  ^entry(%0:state, %1:x.rdi<sub_32bit>, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state = g.frame_setup %0:state
+    %11:state, %12:contents(buffer) = x.LIFETIME_START [buffer] %0:state, %10:state
+    %13:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
+    x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %13:x.eflags
+    > ^use %11
+    > ^entry_exit.0
+  ^entry_exit.0:
+    %14:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
+    %15:state, %16:contents(buffer) = x.LIFETIME_END [buffer] %11:state, %10:state
+    x.RET64
+    > ^exit %15, %14, %3, %4, %5, %6, %7, %8, %9
+  ^use(%17:state):
+    %18:state, %19:contents(buffer) = x.MOV64mr [buffer] %17:state, %2:x.gr64, %10:state, %12:contents(buffer)
+    %20:state, %21:x.gr64[x.rax] = x.MOV64rm [buffer] %18:state, %10:state, %19:contents(buffer)
+    %22:state, %23:contents(buffer) = x.LIFETIME_END [buffer] %20:state, %10:state
+    x.RET64
+    > ^exit %22, %21, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%24:state, %25:x.rax, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
+  frame {
+    buffer: size=16, align=16, does_not_escape=true, lifetime_scoped=true, model=ssa, offset=0
+    size=24
+  }
+}
+// ```output
+// func @conditional_contents scheduled registers_assigned frame_layouted frame_lowered {
+//   ^entry(%0:state, %1:x.rdi<sub_32bit>, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:contents(buffer) = x.LIFETIME_CONTENTS
+//     %11:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
+//     x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %11:x.eflags
+//     > ^use %0
+//     > ^entry_exit.0
+//   ^entry_exit.0:
+//     %12:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
+//     %13:contents(buffer) = x.LIFETIME_CONTENTS
+//     x.RET64
+//     > ^exit %0, %12, %3, %4, %5, %6, %7, %8, %9
+//   ^use(%14:state):
+//     %15:x.gr64[x.rsp], %16:x.eflags, %17:state = x.SUB64ri32 [24] %3:x.gr64, %14:state
+//     %18:state, %19:contents(buffer) = x.MOV64mr [0(#4)] %14:state, %2:x.gr64, %17:state, %10:contents(buffer), %15:x.gr64
+//     %20:state, %21:x.gr64[x.rax] = x.MOV64rm [0(#3)] %18:state, %17:state, %19:contents(buffer), %15:x.gr64
+//     %22:contents(buffer) = x.LIFETIME_CONTENTS
+//     %23:x.gr64[x.rsp], %24:x.eflags, %25:state = x.ADD64ri32 [24] %15:x.gr64, %20:state
+//     x.RET64 %25:state
+//     > ^exit %25, %21, %23, %4, %5, %6, %7, %8, %9
+//   ^exit(%26:state, %27:x.rax, %28:x.rsp, %29:x.rbx, %30:x.rbp, %31:x.r12, %32:x.r13, %33:x.r14, %34:x.r15):
+//   frame {
+//     buffer: size=16, align=16, does_not_escape=true, lifetime_scoped=true, model=ssa, offset=0
+//     size=24
+//   }
+// }
+// ```

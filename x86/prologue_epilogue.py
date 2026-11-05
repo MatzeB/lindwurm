@@ -86,6 +86,7 @@ from .gen.instructions import (
     I_SUB64ri32,
 )
 from .gen.registers import CLS_GR64, R_RBP, R_RSP
+from .lifetime import discard_lifetimes
 from .mutate import insert_before
 from .operands import (
     ConstantAddress,
@@ -664,6 +665,7 @@ def x86_prologue_epilogue(
     assert function.has_property(REGISTERS_ASSIGNED)
     assert function.has_property(FRAME_LAYOUTED)
     assert not function.has_property(FRAME_LOWERED), "Frame is already lowered"
+    discard_lifetimes(function)
     if policy is None:
         policy = function_policy(function)
     use_frame_pointer = policy.has_frame_pointer

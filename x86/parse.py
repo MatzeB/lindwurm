@@ -49,7 +49,7 @@ from mir.scan import (
 )
 from mir.state_join import STATE_JOIN
 from mir.symbol import SymbolName
-from x86.lifetime import LIFETIME_MARKERS
+from x86.lifetime import LIFETIME_CONTENTS, LIFETIME_MARKERS
 
 from . import fp80_call, generic_ops
 from .division import I_DIV64r_FAST32
@@ -121,7 +121,9 @@ def _operation_names() -> dict[str, OperationName]:
             result[value.name] = value
     result.update((opcode.name, opcode) for opcode in FP80_OPCODES)
     result.update((opcode.name, opcode) for opcode in FP80_EXPRESSION_OPCODES.values())
-    result.update((opcode.name, opcode) for opcode in LIFETIME_MARKERS)
+    result.update(
+        (opcode.name, opcode) for opcode in (*LIFETIME_MARKERS, LIFETIME_CONTENTS)
+    )
     result.update(generic_parse.OPERATIONS)
     result.update(
         (op.name, op)
