@@ -1802,6 +1802,16 @@ and read by an FP
 arithmetic instruction in the movable slice. This lets the unchanged path
 bypass both the arithmetic and the FP-to-GPR CMOV round trip.
 
+A select that stays branchless and is not on an FCmp becomes an integer
+CMOV of the arms' bits, each moved to a general register. An arm that is a
+floating-point constant, or a load of the constant-pool entry scalar
+legalization made of one, is the integer immediate of its bits instead
+(`_float_in_gpr()`): no memory read and no XMM move, and allocation
+rematerializes it rather than spilling a moved register. Selects of two
+constants that only stores read are integer selects before that already
+(`R_SELECT_FLOAT_CONSTANT_BITS`, isel/float_bits.py), and their stores
+store the general register.
+
 This is a static heuristic: a loop recurrence does not prove its condition
 predictable, and mispredictions may outweigh the saved work. Cheap isolated
 adds, sign changes, shared computations, `!unpredictable`, and size-optimized

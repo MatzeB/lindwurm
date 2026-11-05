@@ -299,6 +299,54 @@ A vector copy of fields just written by two narrower stores cannot forward
 from them and waits for both to reach the cache, which an instruction
 count does not show; the measurements count instructions only.
 
+## Floating-point bits
+
+Floating-point values that are only stored, or selected between constants
+for a store, are bits on their way, and x86 moves such bits more cheaply in
+general registers and immediates than through the constant pool and XMM
+registers (isel/float_bits.py):
+
+- `R_STORE_FLOAT_CONSTANT_BITS`: a store of a float or double constant
+  whose bits fit a signed 32-bit immediate stores that integer: `movl
+  $imm` for every float, `movq $0` for 0.0 (LLVM's DAGCombiner does the
+  same, `replaceStoreOfFPConstant`). A double such as 1.0 needs a register
+  for its bits either way; `movabsq` takes a general register in place of
+  an XMM one and is no shorter, and in code short of general registers
+  that showed as reloads and copies (CrystalMk, PENNANT), so it stays a
+  pool load. Volatile and atomic stores keep their type.
+- `R_STORE_VALUE_TYPE`: `store (bitcast V)` stores `V`, for unordered
+  stores of scalars (combinespec `combine.store.value-type`).
+- `R_SELECT_FLOAT_CONSTANT_BITS`: `select c, FC1, FC2` of two constants on
+  a condition that is not an FCmp, read by stores alone, becomes an
+  integer select of their bits and a bitcast, which the stores then store
+  as an integer. x86 selects the floating-point select as an integer CMOV
+  anyway; this way its arms are immediates and its result needs no XMM
+  register. A select that arithmetic reads stays floating-point: its
+  value goes to XMM again, and as an integer select of two constants
+  `R_FOLD_CONSTANT_SELECT` would make it arithmetic on the condition that
+  cmov conversion cannot turn into a branch (PENNANT's `calcCharLen`). A
+  select with a computed arm may become a branch that computes the arm on
+  its path alone, and stays too.
+- Where a floating-point select stays and becomes an integer CMOV, x86
+  selection gives its constant arms, pool loads by then, as immediates
+  (doc/x86_isel.md).
+
+The rules run in `rewrite_generic_mir`, before scalar legalization moves
+nonzero constants to the pool, so they see `g.fconst`. They came from
+miniFE: `_combine_xmm_copy()` had turned the pool load of 1.0 that a CMOV
+select moved to a general register into a general-register load from the
+pool, and the allocator's spills and copies around the loop changed for
+the worse. As an immediate the constant is rematerialized, and the store of
+the select needs no XMM register. A hoisted immediate still holds a
+general register across a loop where a pool load was read in place, which
+can cost a spill (fourinarow's `value`); the allocator does not yet
+rematerialize it in place of spilling another value. And where cmov
+conversion makes such a select a branch, edge-move hoisting can move one
+side's immediate in front of it, which a pool load did not do: a triangle
+in place of a diamond, of equal length on average, but longer on the
+side taken where the input favours the other one (PENNANT's
+`calcCharLen`).
+
 ## Open questions
 
 - combinespec has families for the generic rules, backend and target

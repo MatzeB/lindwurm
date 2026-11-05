@@ -45,6 +45,90 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-05: Floating-point constants as integer bits; miniFE regression
+
+Branch `claude_2_minife_dirichlet`, baseline main `b7eb957a`, measured
+commit `648ae2f3`. It removes the `impose_dirichlet` regression of the
+2026-11-05 store combining entry below: `_combine_xmm_copy()` had turned
+the pool load of 1.0 that a CMOV select moved to a general register into a
+general-register load from the pool, and the allocator's spills and copies
+around the loop grew. Now a select of two float constants that only stores
+read is an integer select of immediates stored from the general register,
+float stores of constants that fit an immediate are immediate stores, and
+selection gives a CMOV select's constant arms as immediates
+(doc/load_store_combining.md, "Floating-point bits"). LLVM 23.1.0 native
+`-O3` IR of the 2026-11-02 round, llc `-O3`, deterministic DynamoRIO counts
+of the main image only; no timing, no default-set run. Fresh state
+`~/bench_state_claude2_dirichlet`, deleted afterwards. All configurations
+pass the reference checks.
+
+**Assembly identity** over all 1643 units: all compile with base and new;
+1411 are identical. 643 functions in 231 units changed: 462 statically
+smaller, 169 the same size, 12 larger (at most +2 instructions; one more,
+Bullet's `btRaycastVehicle::updateFriction`, only seems larger to the
+comparison script, which splits functions at labels and lost a removed
+pool label; its assembly is two lines shorter). `--check-regalloc` passes
+on all 231 changed units.
+
+**Two intermediate versions** were measured and changed. Storing every
+double constant as `movabsq` and `movq` cost CrystalMk's `Crystal_div`
++14,000,000 and PENNANT's `calcCharLen` +7,235,200: the general register it
+takes cost reloads and copies, and it is no shorter than the pool load into
+XMM; only constants that one immediate store writes are stored so now.
+Selecting two constants as integers also where arithmetic reads the select
+made PENNANT's `select c, 4.0, 3.0` arithmetic on the condition
+(`setne`, `shl`, `add`) in place of the branch cmov conversion made of the
+CMOV; only stored selects are integers now.
+
+Executed instructions of the 33 workloads whose changed functions executed
+at least 1G instructions in the round, with the programs of the previous
+entry and three whose functions grew statically; those not listed are
+unchanged or within ±12,000:
+
+| Executed instructions | base | new | change | llc |
+|---|---:|---:|---:|---:|
+| DOE-ProxyApps-C++/miniFE | 14,855,804,299 | 14,847,758,745 | −8,045,554 | 14,657,014,904 |
+| Bullet/bullet | 15,406,708,426 | 15,397,551,822 | −9,156,604 | 14,772,160,945 |
+| Polybench adi | 19,721,430,694 | 19,720,931,693 | −499,001 | 19,726,973,199 |
+| FreeBench/fourinarow | 1,814,112,999 | 1,814,613,141 | +500,142 | 1,649,243,321 |
+| DOE-ProxyApps-C++/PENNANT | 2,090,709,779 | 2,095,209,778 | +4,499,999 | 2,167,541,475 |
+| hexxagon | 40,243,912,996 | 40,243,912,996 | 0 | 42,768,601,016 |
+| All 33 | 453,785,260,054 | 453,772,533,563 | −12,726,491 | |
+
+- miniFE `impose_dirichlet`: 1,528,291,023 → 1,527,696,683 (llc
+  1,524,861,173), below its 1,527,744,841 before the regression; its loop
+  stores the flag from a general register with 1.0 a hoisted `movabsq`.
+  `MatrixInitOp::operator()` −7,189,057 and `diffusionMatrix_symm`
+  −262,144 from floating-point zeros stored as immediates.
+- Bullet: `convertContact` −1,997,879, `addFrictionConstraint` −1,997,911,
+  `integrateTransforms` −954,700, `setCenterOfMassTransform` −954,000 and
+  others; `solveGroupCacheFriendlyIterations` +316,835.
+- hexxagon unchanged: its `aS` copy through a general register stays.
+- PENNANT `calcCharLen`: 43,144,310 → 47,644,310 (llc 40,451,350). Its two
+  pool loads are immediates in the same branches cmov conversion makes;
+  edge-move hoisting then moves one side's immediate in front of the
+  branch, a triangle where the pool loads stayed a diamond. Both take 2 or
+  3 instructions by direction; the hoisted side is the one this input
+  rarely takes. No branch probability decides it.
+- fourinarow `value`: 1,788,507,792 → 1,789,007,934. The −1.0 of a stored
+  select is an immediate placement hoists out of the loop, where it holds
+  a general register and costs a spill; the allocator does not
+  rematerialize it instead.
+
+IR sha256: miniFE `3facf56a…65c3`, bullet `f04a0a24…d180`, adi
+`30a5722d…17af`, fourinarow `f030b4ae…89dd`, PENNANT `5cacc0d1…a9ab`,
+hexxagon `841e24e7…f8af`, CrystalMk `cd8ec6f5…cf2d`.
+
+```sh
+S=<scratch>; base=$S/base (b7eb957a), new=$S/new (648ae2f3)
+scripts/bench.py <the 33 workloads> -c base=llpc:$S/base \
+  -c new=llpc:$S/new -c llc -e '' --profiler dynamorio --profile \
+  --profile-summary -j 4 --state ~/bench_state_claude2_dirichlet \
+  --json affected.json
+```
+
+Evidence is kept in `~/bench_reports_keep/claude2_minife_dirichlet/`.
+
 ## 2026-11-05: lifetime boundaries no longer pin physical frames
 
 Code `a9c31e3e`, branch `codex11_lifetime_shrinkwrap`, independently based

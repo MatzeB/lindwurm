@@ -1592,6 +1592,14 @@ investigation in doc/benchmark_log.md.
 
 ## Smaller items
 
+- A select of two floating-point constants whose result floating-point
+  arithmetic reads goes through an integer CMOV and a move to XMM, or stays
+  in XMM on an FCmp. LLVM's DAGCombiner
+  (`convertSelectOfFPConstantsToLoadOffset`) loads it from a two-entry pool
+  array instead, at `zext(c) * size`: SETcc and one load straight into XMM.
+  Worth it where the value feeds arithmetic; for a value only stored, the
+  integer select and store (isel/float_bits.py) are shorter.
+
 - `bench.py --profiler bolt` (doc/bench.md) misses the functions BOLT
   cannot rewrite, and which ones depends on the compiler: in zstd llpc's
   `HUF_readDTableX1_wksp`, whose jump-table `lea` placement puts before the
