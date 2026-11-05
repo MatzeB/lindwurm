@@ -1265,15 +1265,36 @@ a page of Pivoette tables (`<pivoette-table>`, editable in place, with a
 `<pivoette-editor>` panel below each):
 
 - the geometric means of each other configuration's cycles, instructions and
-  profiler instructions (Ir) relative to the first one's, per set of
-  benchmarks (MultiSource, SingleSource, each external suite, local `.ll`)
-  and over all, with the number of benchmarks and of those below 1, where
-  the first configuration counts more;
+  profiler instructions (Ir) relative to the first one's, per suite and, if
+  the page has several, over all, with the number of benchmarks and of those
+  below 1, where the first configuration counts more;
 - per counter, the benchmarks measured in both, the lowest ratio first: with
   `-c llpc -c llc`, the benchmarks on which llpc is furthest behind llc;
 - the counters per benchmark, the static counts, the code sizes of
   `--code-bytes` and the executed instruction classes, each with the ratio
   to the first configuration, and the failures and disturbed runs.
+
+Each table holds the benchmarks of every suite together. A benchmark's suite
+is a column before its name: `llvm` for llvm-test-suite, an external suite's
+own name, `local` for `.ll` files. The name is the program's path in its
+suite: `SingleSource/Benchmarks/Misc/pi`, `MultiSource/Benchmarks/Olden/bh`,
+the test's path in an external build without the suite's name, the file's
+stem. The report in the terminal keeps the short names of SingleSource
+programs (`Misc/pi`); the command line takes either. Sorting,
+grouping and the editor see the whole name; a name wider than its column
+shows its start, an ellipsis and its last component
+(`SingleSource/Benchmarks/Pol…/gemm`), with the whole name as the cell's
+tooltip and in what a copy of the cell takes. The tables render in shadow
+roots, where the page's CSS does not reach, and Pivoette has no hook for the
+text of a row header, so a small script of the page shortens them
+(`NAME_SCRIPT`): it adds a stylesheet to each table's shadow root and
+marks the cells of names whenever the table renders rows, and the
+stylesheet draws the short name over the cell. Pivoette sizes the column by
+the whole names, up to its own limit.
+
+The selection options choose which benchmarks run and have nothing to do
+with these suites: `--set` names the benchmark list (`scripts/benchmarks.toml`
+by default) and `--code-size` its SingleSource or MultiSource entries.
 
 The page loads the library from PIVOETTE_ELEMENT on GitHub Pages, so it needs
 the network to show anything. `--inline-pivoette[=SRC]` puts the library
@@ -1306,7 +1327,8 @@ are ignored or keep their defaults, and the profiles, which no report reads,
 are dropped. Before `external_suites` was recorded, the names of external
 suites come from the `--external` and `--external-flake` options of the
 recorded command. An unnamed one is named after its build directory, which
-the command does not show, so its benchmarks count as SingleSource.
+the command does not show, so its benchmarks show as llvm SingleSource
+programs.
 `bench_diff.py --json` output is a list of rows, not results, and is refused.
 
 ## Instruction-class comparison

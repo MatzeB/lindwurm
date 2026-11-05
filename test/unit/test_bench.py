@@ -171,6 +171,11 @@ def test_names_select_benchmarks(tmp_path: Path) -> None:
     # Other arguments than the suite's own have no reference output.
     assert fib2_30.args == ("30",) and fib2_30.reference is None
     assert not fib2_30.timed
+    # The name a report shows selects the same program.
+    (shown,) = bench.select(
+        ["SingleSource/Benchmarks/Shootout/fib2@30"], suite, listing
+    )
+    assert shown == fib2_30
     with pytest.raises(SystemExit):
         bench.select(["nothing"], suite, listing)
 

@@ -9,7 +9,8 @@
     python scripts/bench.py --external-flake example=/path/to/suite --no-run
 
 Benchmarks are llvm-test-suite programs, named by their path under
-SingleSource/Benchmarks or any unique part of it, a MultiSource program by
+SingleSource/Benchmarks (as the --html page shows it, or without that
+directory) or any unique part of it, a MultiSource program by
 its directory (`MultiSource/Benchmarks/Olden/bh`), or local `.ll` files with
 optional arguments after a colon. Without names, the set in
 scripts/benchmarks.toml runs, less the entries it marks `skipped`, and of
@@ -219,16 +220,20 @@ too.
 
 `--html PATH` writes the same results as an HTML page: the geometric means
 of the other configurations' cycles, instructions and Ir relative to the
-first one's per set of benchmarks, those ratios per benchmark with the worst
-for the first configuration first, a sortable pivot table of the counters
-and one of the static counts, each with the ratio to the first
-configuration, and those of --code-bytes. The tables are Pivoette's
-`<pivoette-table>` element, editable in place and with a `<pivoette-editor>`
-panel below each; the page loads them from PIVOETTE_ELEMENT, so viewing it
-needs network access, unless --inline-pivoette puts the library into the
-page. `--from-json RESULTS.json` (repeatable) writes that page from saved
---json results, merged, without running anything (doc/bench.md, "HTML
-reports and saved results").
+first one's per suite and over all, those ratios per benchmark with the
+worst for the first configuration first, a sortable pivot table of the
+counters and one of the static counts, each with the ratio to the first
+configuration, and those of --code-bytes. Every table lists the benchmarks
+of all suites together, the suite (`llvm` for llvm-test-suite, an external
+suite's name, `local` for .ll files) in a column before the name, which is
+the program's path in its suite (`SingleSource/Benchmarks/Misc/pi`). The
+tables are Pivoette's `<pivoette-table>` element, editable in place and with
+a `<pivoette-editor>` panel below each; the page loads them from
+PIVOETTE_ELEMENT, so viewing it needs network access, unless
+--inline-pivoette puts the library into the page. `--from-json
+RESULTS.json` (repeatable) writes that page from saved --json results,
+merged, without running anything (doc/bench.md, "HTML reports and saved
+results").
 """
 
 from __future__ import annotations
@@ -2010,6 +2015,8 @@ def select(
                 Benchmark(name=source.stem, source=source, args=tuple(args.split()))
             )
             continue
+        # The name a report shows, the path in llvm-test-suite, selects too.
+        spec = spec.removeprefix("SingleSource/Benchmarks/")
         # A source path is also an alias for its configured entries. Resolve
         # those before the raw-source shortcut so flags and run settings survive.
         configured = [
@@ -4314,19 +4321,6 @@ def report(
     benchmarks = list(dict.fromkeys(r.benchmark for r in results))
     timed = [b for b in benchmarks if b not in untimed]
     base = configs[0].label
-    # The set of each benchmark, an outer level of the tables with its own
-    # totals where a run mixes them.
-    sets = {
-        name: "MultiSource"
-        if name.startswith("MultiSource/")
-        else "local .ll"
-        if "/" not in name
-        else "SingleSource"
-        for name in benchmarks
-    }
-    pivot_rows: list[dict[str, str]] = [{"field": "benchmark", "sort": "asc"}]
-    if len(set(sets.values())) > 1:
-        pivot_rows.insert(0, {"field": "set", "sort": "desc"})
     width = max(len(b) for b in benchmarks) + 2
     for event in events:
         measured = benchmarks if event == "Ir" else timed
@@ -4593,7 +4587,7 @@ def _ratio_axis(configs: list[Config], decimals: int) -> dict[str, object]:
 def code_size_bundles(
     results: list[Result],
     configs: list[Config],
-    sets: dict[str, str],
+    suites: dict[str, tuple[str, str]],
     pivot_rows: list[dict[str, str]],
     top: int,
 ) -> list[dict[str, object]]:
@@ -4602,8 +4596,8 @@ def code_size_bundles(
     bytes, in any configuration."""
     rows = [
         {
-            "set": sets[r.benchmark],
-            "benchmark": r.benchmark,
+            "suite": suites[r.benchmark][0],
+            "benchmark": suites[r.benchmark][1],
             "config": r.config,
             "metric": title,
             "value": value,
@@ -4615,7 +4609,7 @@ def code_size_bundles(
     ]
     if not rows:
         return []
-    names = list(dict.fromkeys(row["benchmark"] for row in rows))
+    names = list(dict.fromkeys(r.benchmark for r in results if r.code_size))
     axis = _ratio_axis(configs, 3)
     display = {
         "frameless": True,
@@ -4661,7 +4655,8 @@ def code_size_bundles(
                     if value is not None:
                         function_rows.append(
                             {
-                                "benchmark": name,
+                                "suite": suites[name][0],
+                                "benchmark": suites[name][1],
                                 "function": function,
                                 "config": r.config,
                                 "metric": title,
@@ -4680,10 +4675,7 @@ def code_size_bundles(
                 ),
                 "data": {"rows": function_rows},
                 "view": {
-                    "pivotRows": [
-                        {"field": "benchmark", "sort": "asc"},
-                        {"field": "function", "sort": "asc"},
-                    ],
+                    "pivotRows": [*pivot_rows, {"field": "function", "sort": "asc"}],
                     "pivotColumns": [{"field": "metric"}, axis],
                     "columns": [{"id": "value", "agg": "sum"}],
                 },
@@ -4694,20 +4686,34 @@ def code_size_bundles(
     return bundles
 
 
-def benchmark_sets(benchmarks: list[str], external: Collection[str]) -> dict[str, str]:
-    """The set of each benchmark, an outer level of the HTML tables with its
-    own totals where a run mixes them: its external suite, MultiSource,
-    SingleSource or local .ll."""
-    return {
-        name: name.partition("/")[0]
-        if name.partition("/")[0] in external
-        else "MultiSource"
-        if name.startswith("MultiSource/")
-        else "local .ll"
-        if "/" not in name
-        else "SingleSource"
-        for name in benchmarks
-    }
+# The suite of llvm-test-suite programs and of local .ll files in reports.
+LLVM_SUITE = "llvm"
+LOCAL_SUITE = "local"
+# Where llvm-test-suite programs whose names have no directory of the suite
+# in front are: those named by their path under SingleSource/Benchmarks.
+LLVM_SUITE_TOPS = ("SingleSource/", "MultiSource/", "Bitcode/", "MicroBenchmarks/")
+
+
+def benchmark_suites(
+    benchmarks: list[str], external: Collection[str]
+) -> dict[str, tuple[str, str]]:
+    """The suite of each benchmark and its name in that suite, as reports
+    show them: an external suite's own name and the test's path in its
+    build, LLVM_SUITE and the path in llvm-test-suite
+    (`SingleSource/Benchmarks/Misc/pi`), or LOCAL_SUITE and the file's
+    stem."""
+    result = {}
+    for name in benchmarks:
+        prefix, _, rest = name.partition("/")
+        if prefix in external and rest:
+            result[name] = (prefix, rest)
+        elif not rest:
+            result[name] = (LOCAL_SUITE, name)
+        elif name.startswith(LLVM_SUITE_TOPS):
+            result[name] = (LLVM_SUITE, name)
+        else:
+            result[name] = (LLVM_SUITE, f"SingleSource/Benchmarks/{name}")
+    return result
 
 
 # The counters ratio_bundles() compares.
@@ -4715,12 +4721,14 @@ RATIO_METRICS = ("cycles", "instructions", "Ir")
 
 
 def ratio_bundles(
-    results: list[Result], configs: list[Config], sets: dict[str, str]
+    results: list[Result],
+    configs: list[Config],
+    suites: dict[str, tuple[str, str]],
 ) -> list[dict[str, object]]:
     """Pivoette tables of each other configuration's counters relative to
-    the first one's: the geometric mean of the ratios per set of benchmarks
-    and over all, then per counter the benchmarks measured in both, the
-    lowest ratio, the worst for the first configuration, first."""
+    the first one's: the geometric mean of the ratios per suite and, where
+    there are several, over all, then per counter the benchmarks measured in
+    both, the lowest ratio, the worst for the first configuration, first."""
     by = {(r.benchmark, r.config): r for r in results}
     benchmarks = list(dict.fromkeys(r.benchmark for r in results))
     base = configs[0].label
@@ -4744,8 +4752,8 @@ def ratio_bundles(
                 if low and high:
                     rows.append(
                         {
-                            "set": sets[name],
-                            "benchmark": name,
+                            "suite": suites[name][0],
+                            "benchmark": suites[name][1],
                             "base": low,
                             "other": high,
                             "ratio": high / low,
@@ -4755,14 +4763,16 @@ def ratio_bundles(
                 continue
             what = f"{metric} ({profilers})" if metric == "Ir" else metric
             ratio = f"{other.label}/{base} {what}"
-            groups = sorted({str(row["set"]) for row in rows})
+            groups = sorted({str(row["suite"]) for row in rows})
             for group in [*groups, "all"] if len(groups) > 1 else groups:
                 ratios = [
-                    float(row["ratio"]) for row in rows if group in ("all", row["set"])
+                    float(row["ratio"])
+                    for row in rows
+                    if group in ("all", row["suite"])
                 ]
                 means.append(
                     {
-                        "set": group,
+                        "suite": group,
                         "ratio": ratio,
                         "geomean": math.exp(sum(map(math.log, ratios)) / len(ratios)),
                         "benchmarks": len(ratios),
@@ -4779,7 +4789,7 @@ def ratio_bundles(
                     },
                     "view": {
                         "columns": [
-                            {"id": "set"},
+                            {"id": "suite"},
                             {"id": "benchmark"},
                             *(
                                 {
@@ -4801,18 +4811,24 @@ def ratio_bundles(
                         ],
                         "sort": [{"field": "ratio", "direction": "asc"}],
                     },
-                    "display": {**display, "scalePlacement": "header"},
+                    "display": {
+                        **display,
+                        "scalePlacement": "header",
+                        "indexColumns": 2,
+                    },
                     "height": min(600, 90 + 28 * len(rows)),
                 }
             )
     if not means:
         return []
+    # The suites in order, whichever counters they have, and all of them last.
+    means.sort(key=lambda row: (row["suite"] == "all", str(row["suite"])))
     summary = {
         "title": f"geometric means of the ratios to {base} "
         f"(below 1: benchmarks where {base} counts more)",
         "data": {"rows": means},
         "view": {
-            "pivotRows": [{"field": "set"}],
+            "pivotRows": [{"field": "suite"}],
             "pivotColumns": [{"field": "ratio"}],
             "columns": [
                 {
@@ -4825,7 +4841,7 @@ def ratio_bundles(
             ],
         },
         "display": display,
-        "height": min(600, 120 + 28 * len({row["set"] for row in means})),
+        "height": min(600, 120 + 28 * len({row["suite"] for row in means})),
     }
     return [summary, *tables]
 
@@ -4856,6 +4872,64 @@ THEME_SCRIPT = (
 )
 
 
+# Shortens the benchmark names of the Pivoette tables, which may be long
+# paths, in the middle: a name too wide for its column shows as much of its
+# start as fits, an ellipsis and its last component, as
+# `SingleSource/Benchmarks/Pol…/gemm`. The cell keeps the whole name as its
+# text, which a copy takes, and as its title; the short one is drawn over it.
+# The tables render in shadow roots, out of reach of the page's CSS and with
+# no hook for what a row header shows, so the script gives each table its
+# own stylesheet and marks the cells of names, again whenever it renders
+# rows anew.
+NAME_SCRIPT = """(()=>{
+const names=new Set(NAMES);
+const css=new CSSStyleSheet();
+css.replaceSync("[data-short]::after{content:attr(data-short);position:absolute;"
++"inset:0;padding:inherit;background:inherit;overflow:hidden}"
++"td[data-short]{position:relative}");
+const measure=document.createElement('canvas').getContext('2d');
+const shorten=(cell,text)=>{
+const style=getComputedStyle(cell);
+const room=cell.clientWidth-parseFloat(style.paddingLeft)
+-parseFloat(style.paddingRight);
+measure.font=`${style.fontStyle} ${style.fontWeight} ${style.fontSize} `
++style.fontFamily;
+const cut=text.lastIndexOf('/');
+const tail='…'+text.slice(cut);
+let low=0,high=cut;
+while(low<high){const mid=(low+high+1)>>1;
+if(measure.measureText(text.slice(0,mid)+tail).width<=room)low=mid;
+else high=mid-1}
+return text.slice(0,low)+tail};
+const mark=root=>{for(const cell of root.querySelectorAll('th,td')){
+const text=cell.textContent;
+if(names.has(text)){
+if(cell.dataset.name===text&&cell.dataset.width==cell.clientWidth)continue;
+cell.title=text;cell.dataset.name=text;cell.dataset.width=cell.clientWidth;
+if(cell.scrollWidth>cell.clientWidth)cell.dataset.short=shorten(cell,text);
+else delete cell.dataset.short;
+}else if('name' in cell.dataset){cell.removeAttribute('title');
+for(const key of ['name','width','short'])delete cell.dataset[key]}}};
+const attach=(table,tries)=>{const root=table.shadowRoot;
+if(!root){if(tries)requestAnimationFrame(()=>attach(table,tries-1));return}
+root.adoptedStyleSheets=[...root.adoptedStyleSheets,css];
+let queued=false;
+const run=()=>{queued=false;mark(root)};
+const later=()=>{if(!queued){queued=true;requestAnimationFrame(run)}};
+new MutationObserver(later).observe(root,
+{childList:true,subtree:true,characterData:true});
+later()};
+for(const table of document.querySelectorAll('pivoette-table'))attach(table,600);
+})();"""
+
+
+def name_script(names: Collection[str]) -> str:
+    """NAME_SCRIPT for the benchmark `names` of a page; those without a
+    directory are short."""
+    listed = json.dumps(sorted(name for name in names if "/" in name))
+    return NAME_SCRIPT.replace("NAMES", listed.replace("</", "<\\/"), 1)
+
+
 def write_html_report(
     path: Path,
     results: list[Result],
@@ -4878,10 +4952,12 @@ def write_html_report(
     by = {(r.benchmark, r.config): r for r in results}
     benchmarks = list(dict.fromkeys(r.benchmark for r in results))
     base = configs[0].label
-    sets = benchmark_sets(benchmarks, external)
-    pivot_rows: list[dict[str, str]] = [{"field": "benchmark", "sort": "asc"}]
-    if len(set(sets.values())) > 1:
-        pivot_rows.insert(0, {"field": "set", "sort": "desc"})
+    suites = benchmark_suites(benchmarks, external)
+    # One table of all benchmarks, the suite a column in front of the name.
+    pivot_rows: list[dict[str, str]] = [
+        {"field": "suite", "sort": "asc"},
+        {"field": "benchmark", "sort": "asc"},
+    ]
 
     def rows_for(
         names: list[str],
@@ -4891,8 +4967,8 @@ def write_html_report(
         """One row per (metric, benchmark, config) with a value."""
         return [
             {
-                "set": sets[name],
-                "benchmark": name,
+                "suite": suites[name][0],
+                "benchmark": suites[name][1],
                 "config": config.label,
                 "metric": metric,
                 "value": value,
@@ -4908,7 +4984,7 @@ def write_html_report(
 
     config_axis = _ratio_axis(configs, 2)
 
-    bundles = ratio_bundles(results, configs, sets)
+    bundles = ratio_bundles(results, configs, suites)
     if events:
         rows = rows_for(
             benchmarks,
@@ -4978,11 +5054,12 @@ def write_html_report(
             "height": min(600, 90 + 28 * len(benchmarks)),
         }
     )
-    bundles.extend(code_size_bundles(results, configs, sets, pivot_rows, top))
+    bundles.extend(code_size_bundles(results, configs, suites, pivot_rows, top))
 
     summary_data = [
         {
-            "benchmark": result.benchmark,
+            "suite": suites[result.benchmark][0],
+            "benchmark": suites[result.benchmark][1],
             "config": result.config,
             "metric": category,
             "value": row[category],
@@ -4998,7 +5075,7 @@ def write_html_report(
                 "title": "executed instruction classes (not cycles)",
                 "data": {"rows": summary_data},
                 "view": {
-                    "pivotRows": [{"field": "benchmark"}],
+                    "pivotRows": pivot_rows,
                     "pivotColumns": [{"field": "metric"}, config_axis],
                     "columns": [{"id": "value", "agg": "sum"}],
                 },
@@ -5069,6 +5146,8 @@ def write_html_report(
         inline = inline.replace("<!--", r"<\x21--")
         parts.append(f"<script>{inline}</script>")
     parts.append(f"<script>{THEME_SCRIPT}</script>")
+    shown = {name for _suite, name in suites.values()}
+    parts.append(f"<script>{name_script(shown)}</script>")
     write_atomically(path, "\n".join(parts))
 
 

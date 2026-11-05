@@ -71,26 +71,34 @@ def test_merge_keeps_the_first_failure() -> None:
 def test_ratio_bundles() -> None:
     saved = bench.load_saved_results([DYNAMORIO, PERF])
     benchmarks = sorted({r.benchmark for r in saved.results})
-    sets = bench.benchmark_sets(benchmarks, saved.external)
-    assert sets == {
-        "Misc/mandel": "SingleSource",
-        "MultiSource/Benchmarks/Olden/bh": "MultiSource",
-        "spec/456.hmmer/train.leng100": "spec",
-        "zstd/decompress": "zstd",
+    suites = bench.benchmark_suites(benchmarks, saved.external)
+    assert suites == {
+        "Misc/mandel": ("llvm", "SingleSource/Benchmarks/Misc/mandel"),
+        "MultiSource/Benchmarks/Olden/bh": (
+            "llvm",
+            "MultiSource/Benchmarks/Olden/bh",
+        ),
+        "spec/456.hmmer/train.leng100": ("spec", "456.hmmer/train.leng100"),
+        "zstd/decompress": ("zstd", "decompress"),
     }
-    summary, *tables = bench.ratio_bundles(saved.results, saved.configs, sets)
+    summary, *tables = bench.ratio_bundles(saved.results, saved.configs, suites)
     means = {
-        (row["ratio"], row["set"]): (row["geomean"], row["benchmarks"], row["below"])
+        (row["ratio"], row["suite"]): (
+            row["geomean"],
+            row["benchmarks"],
+            row["below"],
+        )
         for row in summary["data"]["rows"]
     }
+    # Per suite, and over all where there are several.
     assert means == {
-        ("llc/llpc cycles", "SingleSource"): (0.25, 1, 1),
+        ("llc/llpc cycles", "llvm"): (0.25, 1, 1),
         ("llc/llpc cycles", "zstd"): (1.0, 1, 0),
         ("llc/llpc cycles", "all"): (pytest.approx(0.5), 2, 1),
-        ("llc/llpc instructions", "SingleSource"): (0.5, 1, 1),
+        ("llc/llpc instructions", "llvm"): (0.5, 1, 1),
         ("llc/llpc instructions", "zstd"): (1.0, 1, 0),
         ("llc/llpc instructions", "all"): (pytest.approx(math.sqrt(0.5)), 2, 1),
-        ("llc/llpc Ir (dynamorio)", "SingleSource"): (0.5, 1, 1),
+        ("llc/llpc Ir (dynamorio)", "llvm"): (0.5, 1, 1),
         ("llc/llpc Ir (dynamorio)", "spec"): (2.0, 1, 0),
         ("llc/llpc Ir (dynamorio)", "all"): (pytest.approx(1.0), 2, 1),
     }
@@ -101,16 +109,40 @@ def test_ratio_bundles() -> None:
     ]
     ir = tables[2]
     # bh failed to build with llpc, so it has no ratio.
-    assert [(row["benchmark"], row["ratio"]) for row in ir["data"]["rows"]] == [
-        ("Misc/mandel", 0.5),
-        ("spec/456.hmmer/train.leng100", 2.0),
+    assert [
+        (row["suite"], row["benchmark"], row["ratio"]) for row in ir["data"]["rows"]
+    ] == [
+        ("llvm", "SingleSource/Benchmarks/Misc/mandel", 0.5),
+        ("spec", "456.hmmer/train.leng100", 2.0),
     ]
     assert ir["view"]["sort"] == [{"field": "ratio", "direction": "asc"}]
 
 
 def test_ratio_bundles_need_two_configs() -> None:
     result = bench.Result("a", "llc", counters={"cycles": 1.0})
-    assert bench.ratio_bundles([result], [bench.Config("llc", "llc")], {"a": "x"}) == []
+    configs = [bench.Config("llc", "llc")]
+    assert bench.ratio_bundles([result], configs, {"a": ("local", "a")}) == []
+
+
+def test_benchmark_suites() -> None:
+    """One suite per benchmark; the name in it keeps SingleSource or
+    MultiSource, and only an external suite's prefix goes."""
+    names = [
+        "Shootout/fib2",
+        "MultiSource/Benchmarks/Olden/bh",
+        "Bitcode/Benchmarks/Halide/blur",
+        "queens",
+        "zstd/level/3",
+        "other/name",
+    ]
+    assert bench.benchmark_suites(names, {"zstd"}) == {
+        "Shootout/fib2": ("llvm", "SingleSource/Benchmarks/Shootout/fib2"),
+        "MultiSource/Benchmarks/Olden/bh": ("llvm", "MultiSource/Benchmarks/Olden/bh"),
+        "Bitcode/Benchmarks/Halide/blur": ("llvm", "Bitcode/Benchmarks/Halide/blur"),
+        "queens": ("local", "queens"),
+        "zstd/level/3": ("zstd", "level/3"),
+        "other/name": ("llvm", "SingleSource/Benchmarks/other/name"),
+    }
 
 
 def test_from_json_page(tmp_path: Path) -> None:
@@ -154,11 +186,16 @@ def test_from_json_page(tmp_path: Path) -> None:
     ]
     counters = bundles(text)[4]
     rows = counters["data"]["rows"]
-    assert {row["set"] for row in rows} == {
-        "SingleSource",
-        "MultiSource",
-        "spec",
-        "zstd",
+    # One table of every suite, the suite a column in front of the name.
+    assert counters["view"]["pivotRows"] == [
+        {"field": "suite", "sort": "asc"},
+        {"field": "benchmark", "sort": "asc"},
+    ]
+    assert {(row["suite"], row["benchmark"]) for row in rows} == {
+        ("llvm", "SingleSource/Benchmarks/Misc/mandel"),
+        ("llvm", "MultiSource/Benchmarks/Olden/bh"),
+        ("spec", "456.hmmer/train.leng100"),
+        ("zstd", "decompress"),
     }
     # Only llc's of bh, which failed to build with llpc.
     assert [
@@ -166,6 +203,11 @@ def test_from_json_page(tmp_path: Path) -> None:
         for row in rows
         if row["benchmark"] == "MultiSource/Benchmarks/Olden/bh"
     ] == [("llc", "Ir")]
+    # The script that shortens long names knows those with a directory.
+    assert (
+        'new Set(["456.hmmer/train.leng100", "MultiSource/Benchmarks/Olden/bh", '
+        '"SingleSource/Benchmarks/Misc/mandel"])' in text
+    )
 
 
 def test_from_json_rejects_benchmarks(tmp_path: Path) -> None:
