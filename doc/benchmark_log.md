@@ -157,8 +157,15 @@ so these numbers stand for both.
 
 **Assembly guard**, the 126 default-set entries compiled by both checkouts
 (`--no-run`): `-march=native`, all identical; `-march=znver4`, only Misc/pi
-changes. No Genoa cycles after the change yet: vultr-1 was running
-codex11's default round.
+changes.
+
+**Genoa after the change** (vultr-1, `fd0324f3` against `a86a2faf`, three
+repeats at four offsets, fresh state, `~/bench_reports_keep/codex11_pi/`):
+llpc before 1,221,108,887 cycles, after 998,219,213 (-18.25%), llc
+996,170,632, so llpc is 0.21% above llc. Instructions are unchanged
+(744.48M against llc's 736.48M): the five GPR round trips became packed
+`vcvttps2qq`/`vcvtqq2ps`, a latency gain only. Sibling activity at most
+3.70%.
 
 ## 2026-11-04: preserve SOR's tested induction update before allocation
 
@@ -345,7 +352,6 @@ broad measurement was run. Final lint passes; the rebased full suite has
 - Rebased candidate source:
   `78bed0e1b3e3f793c30ddd9829a75117ccfca53e910249871d3376916c4ff8f6`.
 
-||||||| parent of d5108473 (doc: load and store combining, the survey and its ranked variants)
 ## 2026-11-04: Lua LEA attribution; conditional folding rejected
 
 Branch `codex_2_lua_leas`, baseline main `2b7b18b9`. The measured trial is
@@ -906,7 +912,6 @@ Complete reference statuses, raw/padding/body rows, opcodes, source
 identities, checked assemblies and profiles are archived in
 `~/bench_reports_keep/codex2_bittest/` before the fresh state is removed.
 
-||||||| parent of 40414798 (benchmark_log, TODO: constant offsets from a global in strength reduction)
 ## 2026-11-03: share one memory-history query across the TSVC rewrites
 
 Final implementation `393a4149`, rebased onto centralized main `944e940f`;
