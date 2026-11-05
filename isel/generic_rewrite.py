@@ -1992,12 +1992,11 @@ def _select_float_constant_bits(
     return select_float_constant_bits(operation)
 
 
-# A target's choice, for a target that selects floating-point values on an
-# integer condition in integer registers (x86's CMOV): two constant arms
-# of a select only stored are then integer immediates and the store an
-# integer store, instead of constant-pool loads moved over and back. No
-# combinespec family; combine.bitcast.select-constant is the reverse, which
-# moves a bitcast into the select.
+# combinespec: combine.select.fp-constant-bits.
+# backend, target-dependent: a target opts in by listing this rule.
+# Select the bits of floating constants on a non-fcmp condition when only
+# stores read the result; combine.store.value-type exposes integer stores.
+# This opposes combine.bitcast.select-constant, which moves the cast inside.
 R_SELECT_FLOAT_CONSTANT_BITS = RewriteRule(
     _select_float_constant_bits, operations=(ops.I_Select,)
 )
@@ -2018,9 +2017,11 @@ def _store_float_constant_bits(
     return store_float_constant_bits(operation, 32)
 
 
-# A target's choice, x86's: a floating-point constant that one store of an
-# immediate writes, all floats and doubles like 0.0, is stored as one. No
-# combinespec family: LLVM does it in SelectionDAG (replaceStoreOfFPConstant).
+# combinespec: combine.store.fp-constant-bits.
+# backend, target-dependent: a target opts in by listing this rule.
+# One immediate writes the exact constant bits at the original store size.
+# On x86 this covers all floats and fitting doubles such as 0.0; other double
+# encodings can require materialization in a register.
 R_STORE_FLOAT_CONSTANT_BITS = RewriteRule(
     _store_float_constant_bits, operations=(ops.I_Store,)
 )
