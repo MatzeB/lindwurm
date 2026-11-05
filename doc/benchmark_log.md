@@ -45,6 +45,106 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-05: recover xxh64 words before vector legalization
+
+Branch `codex11_xxh64`, candidate `8c13288a`, baseline main `fd0324f3`.
+Implementation `a783f87b`; observer-order proof `8c13288a`.
+Compilerbench `35483df5ae7f954d62ed015cabc9c7af53a5a505`, external
+`noncommercial/doom` and `noncommercial/quake2`. EPYC Genoa VM (znver4),
+Linux 6.1.0-54-amd64, `-march=native` with AVX-512; pinned clang/llc
+23.1.0, DynamoRIO 11.3.0. CPU 2, sibling 3 excluded from the controller;
+four code offsets and three repeats. Fresh per-suite states; suites ran
+sequentially with no concurrent tests or other substantive jobs during
+timing; monitoring used short log reads. Both checkouts had
+`make generated`. The suites' sources and data stayed outside llparse.
+
+**Cause.** LLVM's SLP byte-column construction of four little-endian words
+reached vector legalization as masked loads, shuffles, zero extensions,
+shifts and ORs. Legalization fragmented the reconstruction and kept many
+constant vectors live. Rotates and multiplies already had native forms.
+The general byte-provenance rule recovers exact contiguous loads before
+vector legalization, bounded to 32 bytes by x86. It proves unchanged source
+bytes and preserves outgoing memory observers; it does not widen the read.
+A separate bounded state walk proves earlier observers precede the frontier
+or wait for the last read, including independent state branches.
+The main hash loop becomes seven native instructions, including a 32-byte
+memory `vpmullq`, `vpaddq`, `vprolq` and the second `vpmullq`; the tail
+becomes a scalar load folded into `imulq`. Independent LLVM IR/MIR cases
+cover the reconstruction without copying game code. Their eight functions
+have 415 static instructions before, 179 after, 185 with llc; five shorten
+and three rejection cases remain unchanged (`bench_diff.py compile`).
+
+| Program | Before cycles | After cycles | llc cycles | After/before |
+|---|---:|---:|---:|---:|
+| doom/demos | 3,955,545,151 | 2,860,312,572 | 3,081,514,516 | 0.723 |
+| doom/fullscreen | 4,268,310,908 | 3,180,431,531 | 3,354,210,598 | 0.745 |
+| quake2/demo-640 | 4,601,234,150 | 4,157,877,865 | 4,206,354,050 | 0.904 |
+| quake2/demo | 5,176,133,110 | 4,852,337,650 | 4,824,900,023 | 0.937 |
+
+**xxh64 only**, executed instructions excluding alignment padding:
+
+| Workload | Before | After | llc |
+|---|---:|---:|---:|
+| doom/demos and fullscreen, each | 3,697,187,593 | 156,934,438 | 1,470,756,381 |
+| quake2/demo-640 | 1,432,358,344 | 60,499,741 | 569,567,978 |
+| quake2/demo | 1,121,232,878 | 47,478,989 | 445,943,521 |
+
+The function shrinks from 378 instructions / 2,171 bytes to 191 / 945,
+against llc's 265 / 1,304: 1,226 bytes saved, now 359 bytes below llc.
+`bench_diff.py dynamic` finds only xxh64 changed in either suite; all other
+emitted functions are text-identical. All twelve compiler/workload results
+build and pass. No workload regresses against the baseline. Quake2 demo is
+0.57% higher in cycles than llc, with overlapping offset ranges
+(4.813–4.876G against 4.815–4.835G), so this is a timing near tie. All final
+configurations measured 0% sibling disturbance. Doom's initial load-average
+warning (7.4) followed completed tests, with no substantive work during
+timing beyond short log reads. The earlier 74dd9119 round has identical
+xxh64 counts: its quoted +14.5G Doom / +4.4G Quake2 gaps are executed bytes,
+not instructions. The instruction gaps before this fix are +2.226G /
++675.3M against llc.
+
+**Default-set guard:** all 126 native assembly files, covering 1,868
+functions, are identical between fd0324f3 and the final candidate.
+`bench.py --no-run --offsets 4` checks both checkouts with a fresh state;
+all 252 compiler/program output checks pass, with no failures or skips.
+No additional default-set timing was needed for identical native code.
+
+Commands, one suite at a time (`SUITE=doom`, then `SUITE=quake2`):
+
+```sh
+python scripts/bench.py \
+  --external-flake "$SUITE=/root/.local/share/gdev/workspaces/llparse/compilerbench/noncommercial/$SUITE" \
+  --state "/root/llparse_bench_state_codex11_xxh64_$SUITE" \
+  --offsets 4 --profile --code-bytes --profile-summary \
+  -c before=llpc:/root/codex11_scratch/pi_main \
+  -c after=llpc:/root/.local/share/gdev/workspaces/llparse/codex11 -c llc \
+  --html "/root/bench_reports_keep/codex11_xxh64/$SUITE/benchmark.html" \
+  --json "/root/bench_reports_keep/codex11_xxh64/$SUITE/benchmark.json"
+```
+
+Reports, exact commands, provenance, function/class gaps, independent
+reproduction and assembly extracts are in
+`/root/bench_reports_keep/codex11_xxh64/`. Doom wall time 293.406s;
+Quake2 570.543s. Suite states were removed after reports were saved.
+
+## 2026-11-05: Genoa confirmation of Misc/pi's XMM round trip
+
+Clean main `fd0324f3` against `a86a2faf` and llc, pinned LLVM 23.1.0,
+EPYC Genoa, native AVX-512, CPU 2, four offsets / three repeats. Generated
+tables built in clean scratch worktrees. The only workload was `Misc/pi`.
+
+| Compiler | Cycles | Perf instructions |
+|---|---:|---:|
+| llpc a86a2faf | 1,221,108,886.75 | 744,476,243.5 |
+| llpc fd0324f3 | 998,219,212.5 | 744,476,145.5 |
+| llc 23.1.0 | 996,170,632.25 | 736,476,297 |
+
+Cycles fall 18.25%, within 0.21% of llc. Assembly confirms packed XMM
+`vcvttps2qq` / `vcvtqq2ps`; the instruction count stays effectively equal.
+Maximum sibling disturbance 3.70%, below the 5% warning threshold.
+Wall time 24.663s. HTML, JSON, log, exact invocation and assembly:
+`/root/bench_reports_keep/codex11_pi/`. Fresh state removed after copying.
+
 ## 2026-11-04: sink Anagram's second signature read below its rejection
 
 This is an instruction-count comparison, not a cycle or wall-time measurement:
@@ -278,7 +378,6 @@ scripts/bench.py MultiSource/Applications/sqlite3 \
 
 Evidence is kept in `~/bench_reports_keep/claude2_load_combines/`.
 
-||||||| parent of 6fb96e01 (doc: record guarded-load sinking and Anagram's remaining call homes)
 ## 2026-11-04: Misc/pi's round trip through an integer stays in XMM
 
 Branch `claude_3_pi`, baseline `a86a2faf`; `86a06fc2` selects a scalar
