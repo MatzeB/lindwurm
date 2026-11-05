@@ -14,11 +14,19 @@ the plan.
 
 `memory_address()` describes a pointer as one base, a modular byte
 displacement and same-width affine integer terms. It opens `PtrAdd` chains,
-integer additions and subtractions, and multiplications and shifts by
+scalar GEPs with pointer-width variable indices, integer additions and
+subtractions, and multiplications and shifts by
 constants, within a work budget. Every other value stays an opaque term,
 compared by identity. Narrow pointer-index arithmetic, where the index is
 narrower than the pointer, is not opened. Separate references to one
 global share a base.
+
+GEP queries use the same layout/stride decomposition as GEP lowering,
+without changing MIR. This lets clients before vector legalization compare
+the addresses of scalar and vector loads, even before ordinary GEPs have
+become `PtrAdd`. A narrower variable index leaves its GEP opaque, and a
+layout with narrower pointer-index arithmetic keeps the whole address
+opaque. Constant GEP indices still contribute their layout-derived offset.
 
 `address_difference()` gives the distance of two addresses that agree in
 base, width, address space and terms. `pointer_difference()` adds one case:

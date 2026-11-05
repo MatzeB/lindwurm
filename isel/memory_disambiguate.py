@@ -1,8 +1,9 @@
 """Bounded byte-address and read-preservation queries in unscheduled generic MIR.
 
 An address is one pointer base plus same-width affine integer terms and a
-modular displacement. Only PtrAdd, Add/Sub, constant Mul/Shl and constants
-are opened; other values remain opaque identity terms. Distinct copies of
+modular displacement. PtrAdd, scalar GEP with pointer-width indices,
+Add/Sub, constant Mul/Shl and constants are opened; other values remain
+opaque identity terms. Distinct copies of
 one GlobalValue share a base. Narrow pointer-index arithmetic stays opaque.
 
 accesses_disjoint() is the one alias query: two byte ranges are disjoint
@@ -39,6 +40,7 @@ from llvm_ir.alias_metadata import scopes_disjoint, tbaa_disjoint
 from llvm_ir.attributes import Attribute
 from llvm_ir.data_layout import DataLayout, LayoutError
 from llvm_ir.function import Function
+from llvm_ir.gep import decompose_gep
 from llvm_ir.globals import GlobalAlias, GlobalValue
 from llvm_ir.intrinsics import function_attributes, intrinsic_attributes
 from llvm_ir.memory_effects import (
@@ -128,8 +130,10 @@ class MemoryAddress:
     terms: dict[Value, int] = field(default_factory=dict, repr=False)
 
 
-def _index_terms(address: MemoryAddress, value: Value, budget: int) -> int | None:
-    pending = [(value, 1)]
+def _index_terms(
+    address: MemoryAddress, value: Value, budget: int, scale: int = 1
+) -> int | None:
+    pending = [(value, scale)]
     while pending:
         value, scale = pending.pop()
         budget -= 1
@@ -173,12 +177,46 @@ def memory_address(
     if layout.index_size_bits(typ.address_space_id) != bits:
         return address
     budget = policy.address_work
-    while g.matches(address.base, ops.I_PtrAdd):
-        base, index = g.data_inputs(g.operation(address.base))
-        remaining = _index_terms(address, index, budget - 1)
-        if remaining is None:
+    while g.matches(address.base, ops.I_PtrAdd, ops.I_GetElementPtr):
+        operation = g.operation(address.base)
+        if budget < len(operation.operands):
             return None
-        budget = remaining
+        if operation.name is ops.I_PtrAdd:
+            base, index = g.data_inputs(operation)
+            terms = [(index, 1)]
+        else:
+            gep = g.gep_of(operation)
+            try:
+                plan = decompose_gep(gep, layout)
+            except LayoutError:
+                break
+            terms = [
+                (
+                    operation.operands[
+                        next(
+                            i
+                            for i, operand in enumerate(gep.operands)
+                            if operand is index
+                        )
+                    ].value,
+                    stride,
+                )
+                for index, stride in plan.terms
+            ]
+            # A narrow index wraps before being added to the pointer. Leave
+            # the entire GEP opaque rather than treating it as pointer-width.
+            if any(g.value_type(index) != IntegerType(bits) for index, _ in terms):
+                break
+            address.offset += plan.constant
+            base = operation.operands[0].value
+        budget -= 1
+        for index, stride in terms:
+            remaining = _index_terms(address, index, budget, stride)
+            if remaining is None:
+                return None
+            budget = remaining
+        if budget < 0:
+            return None
         address.base = base
     mask = (1 << bits) - 1
     address.offset &= mask

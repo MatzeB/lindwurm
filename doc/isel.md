@@ -1916,6 +1916,44 @@ small vectors loaded for their integer bits, combine as R_ rules
 (`isel/combined_halves.py`); [load_store_combining.md](load_store_combining.md)
 describes them, with the variants LLVM combines and those still open.
 
+### Recovering loaded words from vector byte reconstruction
+
+`isel/loaded_bytes.py` recognizes the other direction before vector type
+legalization. A bounded, memoized query follows the bytes of each integer
+lane through constant shuffles, insert/extract element, zero extension,
+truncation, shifts by whole bytes and OR. It also follows an integer
+`llvm.vector.reduce.or` across lanes. A byte is either zero or the exact
+byte of an ordinary load. OR can join a loaded byte with zero or with
+itself; two different byte providers cannot occupy the same position.
+Poison, unknown values, variable indices, partial-byte shifts and unsupported
+operations make the query decline. Unselected poison lanes are never read.
+
+Every byte of the final result must name an existing read, in consecutive
+native memory order. A hole, duplicate position, permutation or constant
+byte prevents replacement, including masked-off lanes that originally read
+nothing. Source accesses may be shared: the replacement rereads their bytes,
+and dead reads disappear only when their data is no longer used. This handles
+SLP's byte columns and reductions before they expand into many independent
+vector shifts, shuffles and extensions. It introduces no hash-specific
+operation or arithmetic rule.
+
+The target opts in with a maximum unaligned read size. The current form
+requires a little-endian layout. The replacement loads the result's own
+type, covering exactly its bytes; normal vector legalization may split that
+load into supported pieces. Alignment comes from the original access at
+the first byte, adjusted for its byte offset. Narrow-load metadata is not
+applied to the new wider access.
+
+The source loads must be in the root's block. `load_unchanged_at()` proves
+that each source retains its bytes at the last source load's input state,
+including across proven-disjoint stores. Unknown writes and synchronization
+reject the fold. The replacement reads that input state; a join makes the
+last original load's outgoing observers wait for the replacement as well.
+Thus a shared load can still feed an aliased store without allowing that
+store to change the replacement read. Address dependencies on the source
+reads are rejected, and queries have work/depth limits. Dead reconstruction
+is removed before the type legalizer visits it.
+
 ### Reassembling an integer in vector lanes
 
 The same module supplies `R_INTEGER_SLICES`, an `InsertElement` rule in the

@@ -1425,6 +1425,14 @@ for one variable, which it does, where llc calls again.
   Byte-tree recognition happens earlier in generic MIR (see
   [Combining byte accesses](isel.md#combining-byte-accesses)), enabled for
   unaligned accesses up to eight bytes in both x86 pipeline drivers.
+  Before vector legalization, `isel/loaded_bytes.py` also recognizes exact
+  native-order byte reconstruction through vector shuffles, extensions,
+  shifts and OR reductions. x86 enables unaligned result loads up to
+  32 bytes; legalization splits them where the target lacks a native form.
+  This removes byte-column construction before its type expansion, rather
+  than selecting each intermediate shuffle independently. The generic
+  [byte reconstruction proof](isel.md#recovering-loaded-words-from-vector-byte-reconstruction)
+  retains state observers and rejects holes and reordered bytes.
   `llvm.bitreverse` uses GFNI or SSSE3 when available (doc/x86_vectors.md).
   Odd scalar widths from 1 through 63 are zero-extended to the next supported
   width (8, 16, 32 or 64) in `isel/expand.py`. Reversing that value places

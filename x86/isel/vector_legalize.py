@@ -14,6 +14,7 @@ from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import BuiltinCallProperties, CompareProperties, LLVMValueType
+from isel.loaded_bytes import combine_loaded_bytes
 from isel.masked_memory import MaskedKind, lower_masked_memory_masks, masked_kind
 from isel.permuted_reductions import R_REDUCE_WITHOUT_PERMUTATIONS
 from isel.rewrite import RewriteContext, RewriteRule, apply_rewrites, rewrites_of
@@ -1410,7 +1411,8 @@ def legalize_x86_vectors(
 ) -> bool:
     """Check vector features, then legalize the function's vectors with the
     x86 policy (doc/vector_legalization.md): whole-vector zero tests become
-    or-reductions compared with zero (x86/isel/zero_tests.py), wide
+    or-reductions compared with zero (x86/isel/zero_tests.py), complete
+    byte reconstructions become native-order loads (isel/loaded_bytes.py), wide
     integers bitcast from vectors pairs of i64, shuffle chains of constants and
     one scalar become one blend (isel/shuffle_chains.py), vector intrinsics
     expand into other vector operations first, as LLVM expands them before
@@ -1424,7 +1426,8 @@ def legalize_x86_vectors(
     require_vector_features(function, policy)
     ctx = RewriteContext(function)
     features = policy.features
-    expanded = _run_rules(ctx, *zero_test_rules(features))
+    expanded = combine_loaded_bytes(function, 32, policy.disambiguation)
+    expanded = _run_rules(ctx, *zero_test_rules(features)) or expanded
     expanded = lower_wide_integer_bitcasts(function) or expanded
     # One scan: a word product reads the shuffles composed before it, and a
     # reduction the shuffles and products before it; the calls' keys are
