@@ -84,10 +84,12 @@ from isel.mir_state import (
 )
 from llvm_ir.constants import BlockAddress as LLVMBlockAddress
 from llvm_ir.constants import Constant as LLVMConstant
+from llvm_ir.constants import ConstantFP as LLVMConstantFP
 from llvm_ir.constants import UndefValue as LLVMUndefValue
 from llvm_ir.float_format import FORMATS, FloatClass, decode
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalValue as LLVMGlobalValue
+from llvm_ir.globals import GlobalVariable as LLVMGlobalVariable
 from llvm_ir.instructions import (
     FLAG_DISJOINT,
     FLAG_EXACT,
@@ -156,7 +158,7 @@ from mir.symbol import SymbolName
 from x86 import fp80_call
 from x86.division import I_DIV64r_FAST32
 from x86.isel.abi_phases import ABIPlan, call_argument_attributes
-from x86.isel.legalize import prune_constant_pool
+from x86.isel.legalize import pool_name_prefix, prune_constant_pool
 from x86.policy import X86Policy, decide_frame_pointer
 
 from .. import vex
@@ -4195,6 +4197,40 @@ def _isel_frame_address(
     return _register_move(ctx, isel_parent(ctx, llvm_call), I_MOV64rr, entry_rbp)
 
 
+def _known_float_bits(ctx: X86ISel, value: Value) -> int | None:
+    """The encoding of a floating-point constant, or of a whole load of a
+    constant-pool entry, which scalar legalization made of a nonzero one."""
+    bits = g.float_constant_bits(value)
+    if bits is not None or not g.matches(value, generic_ops.I_Load):
+        return bits
+    load = g.operation(value)
+    access = load.props(MemoryAccessProperties)
+    entry = g.payload(load.operands[0].value)
+    if (
+        access.volatile
+        or access.ordering is not None
+        or not isinstance(entry, LLVMGlobalVariable)
+        or not entry.constant
+        or not entry.name.startswith(pool_name_prefix(ctx.function.name))
+        or not isinstance(entry.initializer, LLVMConstantFP)
+        or entry.initializer.type is not g.value_type(value)
+    ):
+        return None
+    return entry.initializer.bits
+
+
+def _float_in_gpr(
+    ctx: X86ISel, block: Block, op: MIOperationName, value: Value, bits: int
+) -> Value:
+    """The bits of a float in a general register: an immediate for a known
+    constant, which needs no memory and which allocation rematerializes
+    where a register moved from XMM would be spilled; else the move `op`."""
+    known = _known_float_bits(ctx, value)
+    if known is not None:
+        return _isel_int_constant(ctx, known, bits)
+    return _register_move(ctx, block, op, value)
+
+
 def _register_move(
     ctx: X86ISel, block: Block, op: MIOperationName, value: Value
 ) -> Value:
@@ -7931,8 +7967,9 @@ def _isel_select(ctx: X86ISel, llvm_select: Operation) -> Value:
     op = I_CMOV64rr if bits > 32 else I_CMOV32rr
     if floating:
         to_int = I_MOVPDI2DIrr if bits == 32 else I_MOVPQIto64rr
-        false_bits = _register_move(ctx, block, to_int, llvm_false)
-        true_bits = _register_move(ctx, block, to_int, llvm_true)
+        # Each arm's bits; a constant's as an immediate (doc/x86_isel.md).
+        false_bits = _float_in_gpr(ctx, block, to_int, llvm_false, bits)
+        true_bits = _float_in_gpr(ctx, block, to_int, llvm_true, bits)
     if ccode_needs_parity(ccode):
         # Move on the other flags, then once more for an unordered pair: to
         # the false value where the condition wants PF=0, to the true one

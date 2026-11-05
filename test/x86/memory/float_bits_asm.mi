@@ -194,14 +194,11 @@ func @one_constant {
 // 	movaps	%xmm0, %xmm1
 // 	mulsd	%xmm0, %xmm1
 // 	movq	%xmm1, %rax
-// 	movq	.Lconst.one_constant.f64.3ff0000000000000(%rip), %rcx
+// 	movabsq	$4607182418800017408, %rcx
 // 	cmovneq	%rax, %rcx
 // 	movq	%rcx, %xmm0
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.one_constant.f64.3ff0000000000000:
-// 	.quad	4607182418800017408
 // ```
 func @compared {
   ^entry(%0:state, %d:llvm<ptr>, %a:llvm<double>, %b:llvm<double>):
