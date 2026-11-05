@@ -197,9 +197,8 @@ func @one_constant {
 // one_constant:
 // 	.cfi_startproc
 // 	testb	$1, %dil
-// 	movaps	%xmm0, %xmm1
-// 	mulsd	%xmm0, %xmm1
-// 	movq	%xmm1, %rax
+// 	mulsd	%xmm0, %xmm0
+// 	movq	%xmm0, %rax
 // 	movabsq	$4607182418800017408, %rcx
 // 	cmovneq	%rax, %rcx
 // 	movq	%rcx, %xmm0
