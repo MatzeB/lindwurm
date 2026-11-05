@@ -60,8 +60,11 @@ from llvm_ir.types import IntegerType, VectorType, typ_i1
 from mir.mistate import input_state, optional_input_state, state_result, type_state
 
 _LOGIC = (ops.I_And, ops.I_Or, ops.I_Xor)
-# Operations of both halves together, which bounds a match's work.
+# Operations of both halves together.
 _MAX_NODES = 32
+# Pairs a match may try, counting those it gives up: trying both orders of
+# a commuted operation's operands could otherwise grow exponentially.
+_MAX_PAIRS = 128
 # State operations between two loads at different states.
 _MAX_CHAIN = 16
 
@@ -108,6 +111,7 @@ class _Match:
     # The narrow operations that the word's tree replaces, users first.
     nodes: list[Operation] = field(default_factory=list)
     loads: list[_WordLoad] = field(default_factory=list)
+    pairs: int = 0
 
     def take(self, value: Value) -> Operation | None:
         """The definition of a node that only the halves read."""
@@ -136,6 +140,9 @@ def _half_bits(value: Value) -> int | None:
 
 def _match_pair(match: _Match, low: Value, high: Value) -> _Plan | None:
     """The plan of the word whose halves are `low` and `high`."""
+    match.pairs += 1
+    if match.pairs > _MAX_PAIRS:
+        return None
     low_constant = g.int_constant(low)
     high_constant = g.int_constant(high)
     if low_constant is not None and high_constant is not None:
