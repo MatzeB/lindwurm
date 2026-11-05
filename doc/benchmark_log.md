@@ -45,6 +45,43 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-05: lifetime boundaries no longer pin physical frames
+
+Code `a9c31e3e`, branch `codex11_lifetime_shrinkwrap`, independently based
+on main `b7eb957a`. After coloring, drop lifetime addresses/readiness before
+save-point selection; preserve fresh contents-SSA definitions in address-free
+NO_CODE pseudos. Existing shrink-wrap safety checks remain. LLVM IR/MIR
+coverage, full tests and lint pass; no allocator policy changes.
+
+Genoa VM, LLVM 23.1.0, native znver4/AVX-512, DynamoRIO 11.3.0-1, CPU 4,
+sibling 5 excluded, four offsets, three repeats. Both llpc configurations
+use `--check-regalloc`. No other work during timing, zero sibling disturbance.
+Compilerbench `35483df5ae7f954d62ed015cabc9c7af53a5a505`.
+
+| Workload | Main cycles | New cycles | llc cycles | New/main |
+| --- | ---: | ---: | ---: | ---: |
+| quake2/demo | 4,845,738,478 | 4,830,362,640 | 4,853,003,828 | -0.32% |
+| quake2/demo-640 | 4,188,170,834 | 4,175,314,965 | 4,183,434,286 | -0.31% |
+
+R_DrawTriangle executes 4,868,676 / 2,219,454 fewer instructions: the frame
+sub/add no longer execute on early returns. Static size 80/330 to 79/323
+instructions/bytes. The same rule also helps __ieee754_rem_pio2f and
+RecursiveLightPoint; combined owned-function reduction is 7,497,172
+instructions across both workloads. Whole-program Ir drops 7.82M / 1.55M;
+libraries and alignment affect those totals. Cycle effects are small and
+offset ranges overlap; no per-function cycle claim follows from Ir alone.
+All six native/profile checks pass.
+
+Default-set guard: all 252 configuration checks pass and all 126 native
+executables are byte-identical. One C++ constructor differs textually in
+local block labels/order, with unchanged native bytes. The affected spirit
+entry is normally untimed; a timing-only catalog enables four offsets with
+its original build/run/check settings. All four binaries match, so main/new
+share the content-keyed 9.161G-cycle result; llc is 8.758G. This is cached
+reuse of identical binaries, not independent equal timings.
+Reports/commands/JSON/logs: `/root/bench_reports_keep/codex11_lifetime_shrinkwrap/`.
+No game sources or data added to llparse or reports.
+
 ## 2026-11-05: native packed unsigned conversions on Genoa
 
 Code `d30fc304`, branch `codex11_packed_unsigned_conv`, independently based on
