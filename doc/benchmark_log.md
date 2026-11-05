@@ -45,6 +45,45 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-05: keep FP selections and floating lanes in XMM
+
+Measured `a98fb14a` (four rule commits from `0a823c2e`) against main
+`3c0c553e` on AMD EPYC-Genoa, kernel 6.1.0-54-amd64, native znver4,
+clang/llc 23.1.0 and DynamoRIO 11.3.0-1. Compilerbench `35483df5` Quake2;
+CPU 4, sibling 5 excluded, four offsets, three repeats; no disturbed rows.
+All configurations used `--check-regalloc`. No scheduler/allocator change.
+
+| Workload | Main cycles | Candidate cycles | llc cycles | Main Ir | Candidate Ir |
+|---|---:|---:|---:|---:|---:|
+| quake2/demo | 4,826,618,041 | 4,814,499,648 | 4,833,777,249 | 11,914,121,018 | 11,905,384,348 |
+| quake2/demo-640 | 4,162,400,735 | 4,145,161,824 | 4,203,743,217 | 11,342,494,287 | 11,341,479,701 |
+
+Cycles improve 0.25%/0.41%, but offset ranges overlap: no established timing
+win. Matched function counts save 8,343,872 instructions across both runs;
+`R_EmitEdge` accounts for 4,893,204/2,446,602 and shrinks 1101 to 1067 bytes.
+Four further functions save instructions; none increases its attributed Ir.
+Whole-process Ir also includes variable outside-image work.
+
+The native default guard passed all 252 checks: 126 units, 1,837 identical
+function bodies and 31 reviewed changes. Only four default programs changed.
+Affected timing deltas: Adobe constant folding -0.023%, loop invariant
+-0.022%, Linpack +0.084%, Oscar +0.534%; all offset ranges overlap. Oscar's
+roughly 2M-cycle duration makes its small observed regression especially
+noisy. No spills or branches added in the reviewed changes. Full tests:
+10,202 passed, 658 skipped; lint clean.
+
+An independent projection assembly-interleave experiment saved only 0.225%
+(389,492,134 to 388,614,608 cycles), with the same instructions/registers.
+It did not establish the larger game scheduling benefit, so no global
+scheduler change was shipped. The pressure scheduler also emitted identical
+17-instruction code for the independent LLVM motif.
+
+Exact commands, offset spreads, per-function gaps and the four affected
+programs are in `/root/bench_reports_keep/codex11_fp_selects_shuffles/`.
+Quake wall time 577.60 s; affected-default timing 140.67 s. Generated tables
+retained; temporary state removed after reports were saved. No game source,
+data, IR or complete assembly was copied into the repository or reports.
+
 ## 2026-11-05: Floating-point constants as integer bits; miniFE regression
 
 Branch `claude_2_minife_dirichlet`, baseline main `b7eb957a`, measured
