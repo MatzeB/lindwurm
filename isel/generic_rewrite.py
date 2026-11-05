@@ -2013,12 +2013,13 @@ R_STORE_VALUE_TYPE = RewriteRule(_store_value_type, operations=(ops.I_Store,))
 def _store_float_constant_bits(
     _ctx: GenericRewriteContext, operation: Operation
 ) -> bool:
-    return store_float_constant_bits(operation)
+    # x86 stores immediates of 32 bits, sign-extended for 64-bit stores.
+    return store_float_constant_bits(operation, 32)
 
 
-# A target's choice, for a target that stores integer immediates more
-# cheaply than it loads floating-point constants from memory. No combinespec
-# family: LLVM does it in SelectionDAG (replaceStoreOfFPConstant).
+# A target's choice, x86's: a floating-point constant that one store of an
+# immediate writes, all floats and doubles like 0.0, is stored as one. No
+# combinespec family: LLVM does it in SelectionDAG (replaceStoreOfFPConstant).
 R_STORE_FLOAT_CONSTANT_BITS = RewriteRule(
     _store_float_constant_bits, operations=(ops.I_Store,)
 )

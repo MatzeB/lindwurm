@@ -72,17 +72,17 @@ func @forward_steps_f64 {
 // forward_steps_f64:
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
-// 	movabsq	$4616189618054758400, %rcx
 // 	vmovsd	.Lconst.forward_steps_f64.f64.4000000000000000(%rip), %xmm0
+// 	vmovsd	.Lconst.forward_steps_f64.f64.4010000000000000(%rip), %xmm1
 // 	.p2align	4
 // .LBB0_1:
-// 	vmovsd	32(%rdi,%rax,8), %xmm1
-// 	vmovaps	%xmm1, %xmm2
-// 	vfmadd213sd	.Lconst.forward_steps_f64.f64.3ff0000000000000(%rip), %xmm0, %xmm2
-// 	vfmadd132sd	.Lconst.forward_steps_f64.f64.3fe0000000000000(%rip), %xmm2, %xmm1
-// 	vmovsd	%xmm2, 32(%rdi,%rax,8)
-// 	movq	%rcx, 48(%rdi,%rax,8)
-// 	vmovsd	%xmm1, 64(%rdi,%rax,8)
+// 	vmovsd	32(%rdi,%rax,8), %xmm2
+// 	vmovaps	%xmm2, %xmm3
+// 	vfmadd213sd	.Lconst.forward_steps_f64.f64.3ff0000000000000(%rip), %xmm0, %xmm3
+// 	vfmadd132sd	.Lconst.forward_steps_f64.f64.3fe0000000000000(%rip), %xmm3, %xmm2
+// 	vmovsd	%xmm3, 32(%rdi,%rax,8)
+// 	vmovsd	%xmm1, 48(%rdi,%rax,8)
+// 	vmovsd	%xmm2, 64(%rdi,%rax,8)
 // 	incq	%rax
 // 	cmpq	%rdx, %rax
 // 	jb	.LBB0_1
@@ -91,6 +91,9 @@ func @forward_steps_f64 {
 // .section	.rodata
 // .Lconst.forward_steps_f64.f64.3fe0000000000000:
 // 	.quad	4602678819172646912
+// .section	.rodata
+// .Lconst.forward_steps_f64.f64.4010000000000000:
+// 	.quad	4616189618054758400
 // .section	.rodata
 // .Lconst.forward_steps_f64.f64.3ff0000000000000:
 // 	.quad	4607182418800017408
@@ -275,17 +278,17 @@ func @forward_unknown_f64 {
 // forward_unknown_f64:
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
-// 	movabsq	$4620693217682128896, %rcx
-// 	vmovsd	.Lconst.forward_unknown_f64.f64.4000000000000000(%rip), %xmm1
+// 	vmovsd	.Lconst.forward_unknown_f64.f64.4020000000000000(%rip), %xmm1
+// 	vmovsd	.Lconst.forward_unknown_f64.f64.4000000000000000(%rip), %xmm2
 // 	.p2align	4
 // .LBB3_1:
 // 	vmovsd	32(%rdi,%rax,8), %xmm0
-// 	vmovaps	%xmm0, %xmm2
-// 	vfmadd213sd	.Lconst.forward_unknown_f64.f64.3ff0000000000000(%rip), %xmm1, %xmm2
-// 	vmovsd	%xmm2, 32(%rdi,%rax,8)
-// 	movq	%rcx, (%rsi)
-// 	vmovsd	.Lconst.forward_unknown_f64.f64.3fe0000000000000(%rip), %xmm2
-// 	vfmadd213sd	32(%rdi,%rax,8), %xmm2, %xmm0
+// 	vmovaps	%xmm0, %xmm3
+// 	vfmadd213sd	.Lconst.forward_unknown_f64.f64.3ff0000000000000(%rip), %xmm2, %xmm3
+// 	vmovsd	%xmm3, 32(%rdi,%rax,8)
+// 	vmovsd	%xmm1, (%rsi)
+// 	vmovsd	.Lconst.forward_unknown_f64.f64.3fe0000000000000(%rip), %xmm3
+// 	vfmadd213sd	32(%rdi,%rax,8), %xmm3, %xmm0
 // 	vmovsd	%xmm0, 64(%rdi,%rax,8)
 // 	incq	%rax
 // 	cmpq	%rdx, %rax
@@ -295,6 +298,9 @@ func @forward_unknown_f64 {
 // .section	.rodata
 // .Lconst.forward_unknown_f64.f64.3fe0000000000000:
 // 	.quad	4602678819172646912
+// .section	.rodata
+// .Lconst.forward_unknown_f64.f64.4020000000000000:
+// 	.quad	4620693217682128896
 // .section	.rodata
 // .Lconst.forward_unknown_f64.f64.3ff0000000000000:
 // 	.quad	4607182418800017408
@@ -1139,12 +1145,14 @@ func @forward_raw_bits64 {
 // ```output
 // forward_raw_bits64:
 // 	.cfi_startproc
-// 	movabsq	$18442240474082181121, %rax
-// 	movq	%rax, (%rdi)
-// 	vmovsd	(%rdi), %xmm0
+// 	vmovsd	.Lconst.forward_raw_bits64.f64.fff0000000000001(%rip), %xmm0
+// 	vmovsd	%xmm0, (%rdi)
 // 	vmovsd	%xmm0, (%rsi)
 // 	retq
 // 	.cfi_endproc
+// .section	.rodata
+// .Lconst.forward_raw_bits64.f64.fff0000000000001:
+// 	.quad	18442240474082181121
 // ```
 func @forward_raw_bits32 {
   attributes "target-features"="+sse2,+sse4.1,+avx,+avx2,+fma"

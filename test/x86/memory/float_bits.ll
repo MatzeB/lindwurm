@@ -1,7 +1,8 @@
 ; Floating-point values that are only bits on their way
 ; (isel/float_bits.py): a select of two constants on an integer condition
 ; as an integer select of immediates, floating-point constants stored as
-; integer immediates, and stores of a bitcast's source.
+; integer immediates where one store of an immediate writes them, and stores
+; of a bitcast's source.
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 target triple = "x86_64-unknown-linux-gnu"
 
@@ -38,11 +39,6 @@ define double @scaled(i1 %c, double %x) {
   ret double %r
 }
 
-define void @store_double(ptr %p) {
-  store double 1.0, ptr %p, align 8
-  ret void
-}
-
 define void @store_float(ptr %p) {
   store float 1.0, ptr %p, align 4
   ret void
@@ -52,6 +48,7 @@ define void @store_zeros(ptr %p) {
   store double 0.0, ptr %p, align 8
   %f = getelementptr inbounds i8, ptr %p, i64 8
   store float 0.0, ptr %f, align 4
+  ; -0.0's bits need a register, and it stays a pool load.
   %n = getelementptr inbounds i8, ptr %p, i64 16
   store double -0.0, ptr %n, align 8
   ret void
@@ -64,6 +61,13 @@ define void @store_bitcast(ptr %p, i64 %v) {
 }
 
 ; These stay floating-point.
+
+; 1.0's bits need a register: as a general register, no shorter than the
+; pool load into XMM.
+define void @store_double(ptr %p) {
+  store double 1.0, ptr %p, align 8
+  ret void
+}
 
 ; One arm computed: as a branch, its computation can stay on its path.
 define double @one_constant(i1 %c, double %x) {

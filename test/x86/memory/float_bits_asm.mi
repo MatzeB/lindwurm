@@ -7,10 +7,10 @@ data {
 declare void @flags(ptr, ptr, i32, i64)
 declare void @flags_float(ptr, i32, i32)
 declare double @scaled(i1, double)
-declare void @store_double(ptr)
 declare void @store_float(ptr)
 declare void @store_zeros(ptr)
 declare void @store_bitcast(ptr, i64)
+declare void @store_double(ptr)
 declare double @one_constant(i1, double)
 declare void @compared(ptr, double, double)
 declare void @store_volatile(ptr)
@@ -106,22 +106,6 @@ func @scaled {
 // 	retq
 // 	.cfi_endproc
 // ```
-func @store_double {
-  ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<double> = g.fconst [0x1p+0]
-    %2:state = g.store [align=8] %1, %p, %0
-    g.return
-    > ^exit %2
-  ^exit(%3:state):
-}
-// ```output
-// store_double:
-// 	.cfi_startproc
-// 	movabsq	$4607182418800017408, %rax
-// 	movq	%rax, (%rdi)
-// 	retq
-// 	.cfi_endproc
-// ```
 func @store_float {
   ^entry(%0:state, %p:llvm<ptr>):
     %1:llvm<float> = g.fconst [0x1p+0]
@@ -158,10 +142,13 @@ func @store_zeros {
 // 	.cfi_startproc
 // 	movq	$0, (%rdi)
 // 	movl	$0, 8(%rdi)
-// 	movabsq	$9223372036854775808, %rax
-// 	movq	%rax, 16(%rdi)
+// 	movsd	.Lconst.store_zeros.f64.8000000000000000(%rip), %xmm0
+// 	movsd	%xmm0, 16(%rdi)
 // 	retq
 // 	.cfi_endproc
+// .section	.rodata
+// .Lconst.store_zeros.f64.8000000000000000:
+// 	.quad	9223372036854775808
 // ```
 func @store_bitcast {
   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
@@ -177,6 +164,25 @@ func @store_bitcast {
 // 	movq	%rsi, (%rdi)
 // 	retq
 // 	.cfi_endproc
+// ```
+func @store_double {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<double> = g.fconst [0x1p+0]
+    %2:state = g.store [align=8] %1, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// store_double:
+// 	.cfi_startproc
+// 	movsd	.Lconst.store_double.f64.3ff0000000000000(%rip), %xmm0
+// 	movsd	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.store_double.f64.3ff0000000000000:
+// 	.quad	4607182418800017408
 // ```
 func @one_constant {
   ^entry(%0:state, %c:llvm<i1>, %x:llvm<double>):

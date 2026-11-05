@@ -6,8 +6,8 @@ integer registers: `select c, 1.0, 0.0` becomes
 `bitcast (select c, 0x3ff0000000000000, 0)`, whose constants are integer
 immediates rather than constant-pool loads moved to integer registers.
 `store_value_type()` stores the source of a bitcast instead of its
-result, and `store_float_constant_bits()` a floating-point constant's
-bits as the integer constant they are. doc/load_store_combining.md,
+result, and `store_float_constant_bits()` a floating-point constant whose
+bits fit a store immediate as that integer. doc/load_store_combining.md,
 "Floating-point bits", has the reasoning.
 """
 
@@ -90,11 +90,14 @@ def store_value_type(operation: Operation) -> bool:
     return True
 
 
-def store_float_constant_bits(operation: Operation) -> bool:
+def store_float_constant_bits(operation: Operation, immediate_bits: int) -> bool:
     """`store FC, P` of a float or double constant as the store of the
-    integer of its bits, which needs no constant-pool load (LLVM's
-    DAGCombiner, replaceStoreOfFPConstant). The store is neither volatile
-    nor atomic."""
+    integer of its bits, where those fit a signed immediate of
+    `immediate_bits`, the widest the target stores directly: one store of an
+    immediate in place of a constant-pool load or a zeroing idiom and a
+    store (LLVM's DAGCombiner, replaceStoreOfFPConstant). Wider bits would
+    need a register of their own, a general register in place of an XMM one
+    and no shorter. The store is neither volatile nor atomic."""
     if operation.name is not ops.I_Store:
         return False
     access = operation.props(MemoryAccessProperties)
@@ -108,6 +111,8 @@ def store_float_constant_bits(operation: Operation) -> bool:
     width = 32 if typ is typ_float else 64
     if bits >> (width - 1):
         bits -= 1 << width
+    if not -(1 << (immediate_bits - 1)) <= bits < 1 << (immediate_bits - 1):
+        return False
     constant = emit(
         operation.block,
         ops.I_IConst,
