@@ -1,0 +1,161 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// The emitted code of tied_repeated_operand.ll: x * x + c overwrites its
+// multiplicand in place where it dies (vfmadd213sd %xmm1, %xmm0, %xmm0), in
+// TSVC s232's recurrence too, and the vector added to itself needs no copy.
+// square_live commutes to vfmadd231sd into the addend. The products of
+// spilled_square and product_across_call are spilled from the register of
+// their first operand, with no copy in front.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @llvm.fmuladd.f64(double, double, double)
+declare double @get()
+declare double @square_add(double, double) #0
+declare double @square_live(double, double) #0
+declare double @square_loop(ptr, ptr, double, i64) #0
+declare double @spilled_square(double)
+declare <4 x i32> @pack_self(<4 x i32>)
+declare double @product_across_call(double, double)
+attributes #0 = { "target-features"="+avx2,+fma" }
+}
+g = import generic
+func @square_add {
+  attributes "target-features"="+avx2,+fma"
+  ^entry(%0:state, %x:llvm<double>, %c:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %x, %x, %c, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// square_add:
+// 	.cfi_startproc
+// 	vfmadd213sd	%xmm1, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @square_live {
+  attributes "target-features"="+avx2,+fma"
+  ^entry(%0:state, %x:llvm<double>, %c:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %x, %x, %c, %1
+    %s:llvm<double> = g.fadd %r, %x
+    g.return
+    > ^exit %0, %s
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// square_live:
+// 	.cfi_startproc
+// 	vfmadd231sd	%xmm0, %xmm0, %xmm1
+// 	vaddsd	%xmm0, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @square_loop {
+  attributes "target-features"="+avx2,+fma"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %init:llvm<double>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [3]
+    %4:state = g.arbitrary_state
+    g.br
+    > ^loop %0, %1, %init
+  ^loop(%5:state, %i:llvm<i64>, %x:llvm<double>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %3
+    %scevgep1:llvm<ptr> = g.ptr_add %p, %lsr.shl1
+    %b:llvm<double>, %6:state = g.load %scevgep1, %5
+    %y:llvm<double>, %7:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %x, %x, %b, %4
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %q, %lsr.shl
+    %8:state = g.store %y, %scevgep, %6
+    %i.next:llvm<i64> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %i.next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %8
+    > ^loop %8, %i.next, %y
+  ^exit(%9:state):
+    g.return
+    > ^abi_exit %9, %y
+  ^abi_exit(%10:state, %11:llvm<double>):
+}
+// ```output
+// square_loop:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	.p2align	4
+// .LBB2_1:
+// 	vfmadd213sd	(%rdi,%rax,8), %xmm0, %xmm0
+// 	vmovsd	%xmm0, (%rsi,%rax,8)
+// 	incq	%rax
+// 	cmpq	%rax, %rdx
+// 	jne	.LBB2_1
+// 	retq
+// 	.cfi_endproc
+// ```
+func @spilled_square {
+  ^entry(%0:state, %x:llvm<double>):
+    %get:llvm<ptr> = g.global [@get]
+    %g:llvm<double>, %1:state = g.call [function_type=llvm<"double ()">] %get, %0
+    %sq:llvm<double> = g.fmul %x, %x
+    %r:llvm<double> = g.fadd %sq, %g
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// spilled_square:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	mulsd	%xmm0, %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	callq	get@PLT
+// 	addsd	(%rsp), %xmm0
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @pack_self {
+  ^entry(%0:state, %v:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 2, i32 0, i32 2>"]
+    %w:llvm<<4 x i32>> = g.shuffle_vector %v, %v, %1
+    %s:llvm<<4 x i32>> = g.add %w, %w
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// pack_self:
+// 	.cfi_startproc
+// 	pshufd	$136, %xmm0, %xmm0
+// 	paddd	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @product_across_call {
+  ^entry(%0:state, %x:llvm<double>, %y:llvm<double>):
+    %get:llvm<ptr> = g.global [@get]
+    %p:llvm<double> = g.fmul %x, %y
+    %g:llvm<double>, %1:state = g.call [function_type=llvm<"double ()">] %get, %0
+    %r:llvm<double> = g.fadd %p, %g
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// product_across_call:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	mulsd	%xmm1, %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	callq	get@PLT
+// 	addsd	(%rsp), %xmm0
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

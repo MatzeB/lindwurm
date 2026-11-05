@@ -401,10 +401,8 @@ func @uadd_v4i32 {
 // 	xorps	%xmm1, %xmm2
 // 	xorps	%xmm1, %xmm0
 // 	pcmpgtd	%xmm2, %xmm0
-// 	movaps	%xmm0, %xmm1
-// 	packssdw	%xmm0, %xmm1
-// 	movaps	%xmm1, %xmm0
-// 	packsswb	%xmm1, %xmm0
+// 	packssdw	%xmm0, %xmm0
+// 	packsswb	%xmm0, %xmm0
 // 	andps	.Lconst.uadd_v4i32.v128.00000000000000000000000001010101(%rip), %xmm0
 // 	movss	%xmm0, (%rsi)
 // 	retq
@@ -445,10 +443,8 @@ func @usub_v4i32 {
 // 	xorps	%xmm2, %xmm0
 // 	xorps	%xmm2, %xmm1
 // 	pcmpgtd	%xmm0, %xmm1
-// 	movaps	%xmm1, %xmm0
-// 	packssdw	%xmm1, %xmm0
-// 	movaps	%xmm0, %xmm1
-// 	packsswb	%xmm0, %xmm1
+// 	packssdw	%xmm1, %xmm1
+// 	packsswb	%xmm1, %xmm1
 // 	andps	.Lconst.usub_v4i32.v128.00000000000000000000000001010101(%rip), %xmm1
 // 	movss	%xmm1, (%rsi)
 // 	retq
@@ -489,10 +485,8 @@ func @sadd_v4i32 {
 // 	xorps	%xmm2, %xmm2
 // 	pcmpgtd	%xmm1, %xmm2
 // 	xorps	%xmm2, %xmm0
-// 	movaps	%xmm0, %xmm1
-// 	packssdw	%xmm0, %xmm1
-// 	movaps	%xmm1, %xmm0
-// 	packsswb	%xmm1, %xmm0
+// 	packssdw	%xmm0, %xmm0
+// 	packsswb	%xmm0, %xmm0
 // 	andps	.Lconst.sadd_v4i32.v128.00000000000000000000000001010101(%rip), %xmm0
 // 	movss	%xmm0, (%rsi)
 // 	retq
@@ -529,10 +523,8 @@ func @ssub_v4i32 {
 // 	xorps	%xmm2, %xmm2
 // 	pcmpgtd	%xmm2, %xmm1
 // 	xorps	%xmm1, %xmm0
-// 	movaps	%xmm0, %xmm1
-// 	packssdw	%xmm0, %xmm1
-// 	movaps	%xmm1, %xmm0
-// 	packsswb	%xmm1, %xmm0
+// 	packssdw	%xmm0, %xmm0
+// 	packsswb	%xmm0, %xmm0
 // 	andps	.Lconst.ssub_v4i32.v128.00000000000000000000000001010101(%rip), %xmm0
 // 	movss	%xmm0, (%rsi)
 // 	retq
@@ -580,10 +572,8 @@ func @umul_v4i32 {
 // 	pcmpeqd	%xmm2, %xmm0
 // 	pcmpeqd	%xmm1, %xmm1
 // 	xorps	%xmm1, %xmm0
-// 	movaps	%xmm0, %xmm1
-// 	packssdw	%xmm0, %xmm1
-// 	movaps	%xmm1, %xmm0
-// 	packsswb	%xmm1, %xmm0
+// 	packssdw	%xmm0, %xmm0
+// 	packsswb	%xmm0, %xmm0
 // 	andps	.Lconst.umul_v4i32.v128.00000000000000000000000001010101(%rip), %xmm0
 // 	movss	%xmm0, (%rsi)
 // 	retq
@@ -658,10 +648,8 @@ func @smul_v4i32 {
 // 	pcmpeqd	%xmm5, %xmm1
 // 	pcmpeqd	%xmm0, %xmm0
 // 	xorps	%xmm0, %xmm1
-// 	movaps	%xmm1, %xmm0
-// 	packssdw	%xmm1, %xmm0
-// 	movaps	%xmm0, %xmm1
-// 	packsswb	%xmm0, %xmm1
+// 	packssdw	%xmm1, %xmm1
+// 	packsswb	%xmm1, %xmm1
 // 	andps	.Lconst.smul_v4i32.v128.00000000000000000000000001010101(%rip), %xmm1
 // 	movss	%xmm1, (%rsi)
 // 	retq
@@ -699,10 +687,9 @@ func @umul_v8i16 {
 // 	pcmpeqw	%xmm1, %xmm0
 // 	pcmpeqd	%xmm1, %xmm1
 // 	xorps	%xmm1, %xmm0
-// 	movaps	%xmm0, %xmm1
-// 	packsswb	%xmm0, %xmm1
-// 	andps	.Lconst.umul_v8i16.v128.00000000000000000101010101010101(%rip), %xmm1
-// 	movsd	%xmm1, (%rsi)
+// 	packsswb	%xmm0, %xmm0
+// 	andps	.Lconst.umul_v8i16.v128.00000000000000000101010101010101(%rip), %xmm0
+// 	movsd	%xmm0, (%rsi)
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
@@ -738,10 +725,9 @@ func @smul_v8i16 {
 // 	pcmpeqw	%xmm0, %xmm2
 // 	pcmpeqd	%xmm0, %xmm0
 // 	xorps	%xmm0, %xmm2
-// 	movaps	%xmm2, %xmm0
-// 	packsswb	%xmm2, %xmm0
-// 	andps	.Lconst.smul_v8i16.v128.00000000000000000101010101010101(%rip), %xmm0
-// 	movsd	%xmm0, (%rsi)
+// 	packsswb	%xmm2, %xmm2
+// 	andps	.Lconst.smul_v8i16.v128.00000000000000000101010101010101(%rip), %xmm2
+// 	movsd	%xmm2, (%rsi)
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
@@ -781,31 +767,27 @@ func @umul_v16i8 {
 // 	movaps	%xmm0, %xmm2
 // 	psllw	$8, %xmm2
 // 	psraw	$8, %xmm2
-// 	movaps	%xmm2, %xmm3
-// 	packsswb	%xmm2, %xmm3
-// 	movaps	%xmm1, %xmm2
-// 	psllw	$8, %xmm2
-// 	psraw	$8, %xmm2
-// 	movaps	%xmm2, %xmm5
-// 	packsswb	%xmm2, %xmm5
-// 	punpcklqdq	%xmm5, %xmm3
-// 	movups	%xmm3, (%rdi)
+// 	packsswb	%xmm2, %xmm2
+// 	movaps	%xmm1, %xmm3
+// 	psllw	$8, %xmm3
+// 	psraw	$8, %xmm3
+// 	packsswb	%xmm3, %xmm3
+// 	punpcklqdq	%xmm3, %xmm2
+// 	movups	%xmm2, (%rdi)
 // 	psrlw	$8, %xmm0
 // 	psllw	$8, %xmm0
 // 	psraw	$8, %xmm0
-// 	movaps	%xmm0, %xmm2
-// 	packsswb	%xmm0, %xmm2
+// 	packsswb	%xmm0, %xmm0
 // 	psrlw	$8, %xmm1
 // 	psllw	$8, %xmm1
 // 	psraw	$8, %xmm1
-// 	movaps	%xmm1, %xmm0
-// 	packsswb	%xmm1, %xmm0
-// 	punpcklqdq	%xmm0, %xmm2
-// 	pcmpeqb	%xmm4, %xmm2
-// 	pcmpeqd	%xmm0, %xmm0
-// 	xorps	%xmm0, %xmm2
-// 	andps	.Lconst.umul_v16i8.v128.01010101010101010101010101010101(%rip), %xmm2
-// 	movups	%xmm2, (%rsi)
+// 	packsswb	%xmm1, %xmm1
+// 	punpcklqdq	%xmm1, %xmm0
+// 	pcmpeqb	%xmm4, %xmm0
+// 	pcmpeqd	%xmm1, %xmm1
+// 	xorps	%xmm1, %xmm0
+// 	andps	.Lconst.umul_v16i8.v128.01010101010101010101010101010101(%rip), %xmm0
+// 	movups	%xmm0, (%rsi)
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
@@ -852,36 +834,32 @@ func @smul_v16i8 {
 // 	movaps	%xmm1, %xmm0
 // 	psllw	$8, %xmm0
 // 	psraw	$8, %xmm0
-// 	movaps	%xmm0, %xmm2
-// 	packsswb	%xmm0, %xmm2
-// 	movaps	%xmm3, %xmm0
-// 	psllw	$8, %xmm0
-// 	psraw	$8, %xmm0
-// 	movaps	%xmm0, %xmm4
-// 	packsswb	%xmm0, %xmm4
-// 	punpcklqdq	%xmm4, %xmm2
-// 	movups	%xmm2, (%rdi)
+// 	packsswb	%xmm0, %xmm0
+// 	movaps	%xmm3, %xmm2
+// 	psllw	$8, %xmm2
+// 	psraw	$8, %xmm2
+// 	packsswb	%xmm2, %xmm2
+// 	punpcklqdq	%xmm2, %xmm0
+// 	movups	%xmm0, (%rdi)
 // 	psrlw	$8, %xmm1
 // 	psllw	$8, %xmm1
 // 	psraw	$8, %xmm1
-// 	movaps	%xmm1, %xmm0
-// 	packsswb	%xmm1, %xmm0
+// 	packsswb	%xmm1, %xmm1
 // 	psrlw	$8, %xmm3
 // 	psllw	$8, %xmm3
 // 	psraw	$8, %xmm3
-// 	movaps	%xmm3, %xmm1
-// 	packsswb	%xmm3, %xmm1
-// 	punpcklqdq	%xmm1, %xmm0
-// 	psrlw	$7, %xmm2
-// 	movups	.Lconst.smul_v16i8.v128.01010101010101010101010101010101(%rip), %xmm1
-// 	andps	%xmm1, %xmm2
-// 	xorps	%xmm1, %xmm2
-// 	psubb	%xmm1, %xmm2
-// 	pcmpeqb	%xmm2, %xmm0
-// 	pcmpeqd	%xmm2, %xmm2
+// 	packsswb	%xmm3, %xmm3
+// 	punpcklqdq	%xmm3, %xmm1
+// 	psrlw	$7, %xmm0
+// 	movups	.Lconst.smul_v16i8.v128.01010101010101010101010101010101(%rip), %xmm2
+// 	andps	%xmm2, %xmm0
 // 	xorps	%xmm2, %xmm0
-// 	andps	%xmm1, %xmm0
-// 	movups	%xmm0, (%rsi)
+// 	psubb	%xmm2, %xmm0
+// 	pcmpeqb	%xmm0, %xmm1
+// 	pcmpeqd	%xmm0, %xmm0
+// 	xorps	%xmm0, %xmm1
+// 	andps	%xmm2, %xmm1
+// 	movups	%xmm1, (%rsi)
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata

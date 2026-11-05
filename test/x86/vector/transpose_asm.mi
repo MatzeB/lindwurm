@@ -342,16 +342,15 @@ func @abs_columns_twice {
 // 	movaps	%xmm4, %xmm6
 // 	punpcklqdq	%xmm5, %xmm6
 // 	shufpd	$3, %xmm5, %xmm4
-// 	movaps	%xmm6, %xmm5
-// 	paddd	%xmm6, %xmm5
-// 	paddd	%xmm4, %xmm5
+// 	paddd	%xmm6, %xmm6
+// 	paddd	%xmm4, %xmm6
 // 	punpckhdq	%xmm1, %xmm0
 // 	punpckhdq	%xmm3, %xmm2
 // 	movaps	%xmm0, %xmm1
 // 	punpcklqdq	%xmm2, %xmm1
-// 	paddd	%xmm1, %xmm5
+// 	paddd	%xmm1, %xmm6
 // 	shufpd	$3, %xmm2, %xmm0
-// 	paddd	%xmm0, %xmm5
+// 	paddd	%xmm0, %xmm6
 // 	movups	16(%rdi), %xmm0
 // 	pabsd	%xmm0, %xmm0
 // 	movups	48(%rdi), %xmm1
@@ -362,17 +361,17 @@ func @abs_columns_twice {
 // 	pabsd	%xmm3, %xmm3
 // 	movaps	%xmm0, %xmm4
 // 	punpckldq	%xmm1, %xmm4
-// 	movaps	%xmm2, %xmm6
-// 	punpckldq	%xmm3, %xmm6
+// 	movaps	%xmm2, %xmm5
+// 	punpckldq	%xmm3, %xmm5
 // 	movaps	%xmm4, %xmm7
-// 	punpcklqdq	%xmm6, %xmm7
-// 	paddd	%xmm7, %xmm5
-// 	shufpd	$3, %xmm6, %xmm4
-// 	paddd	%xmm4, %xmm5
+// 	punpcklqdq	%xmm5, %xmm7
+// 	paddd	%xmm7, %xmm6
+// 	shufpd	$3, %xmm5, %xmm4
+// 	paddd	%xmm4, %xmm6
 // 	punpckhdq	%xmm1, %xmm0
 // 	punpckhdq	%xmm3, %xmm2
 // 	punpcklqdq	%xmm2, %xmm0
-// 	paddd	%xmm0, %xmm5
+// 	paddd	%xmm0, %xmm6
 // 	movups	128(%rdi), %xmm0
 // 	pabsd	%xmm0, %xmm0
 // 	movups	160(%rdi), %xmm1
@@ -383,21 +382,20 @@ func @abs_columns_twice {
 // 	pabsd	%xmm3, %xmm3
 // 	movaps	%xmm0, %xmm4
 // 	punpckldq	%xmm1, %xmm4
-// 	movaps	%xmm2, %xmm6
-// 	punpckldq	%xmm3, %xmm6
+// 	movaps	%xmm2, %xmm5
+// 	punpckldq	%xmm3, %xmm5
 // 	movaps	%xmm4, %xmm7
-// 	punpcklqdq	%xmm6, %xmm7
-// 	shufpd	$3, %xmm6, %xmm4
-// 	movaps	%xmm7, %xmm6
-// 	paddd	%xmm7, %xmm6
-// 	paddd	%xmm4, %xmm6
+// 	punpcklqdq	%xmm5, %xmm7
+// 	shufpd	$3, %xmm5, %xmm4
+// 	paddd	%xmm7, %xmm7
+// 	paddd	%xmm4, %xmm7
 // 	punpckhdq	%xmm1, %xmm0
 // 	punpckhdq	%xmm3, %xmm2
 // 	movaps	%xmm0, %xmm1
 // 	punpcklqdq	%xmm2, %xmm1
-// 	paddd	%xmm1, %xmm6
+// 	paddd	%xmm1, %xmm7
 // 	shufpd	$3, %xmm2, %xmm0
-// 	paddd	%xmm0, %xmm6
+// 	paddd	%xmm0, %xmm7
 // 	movups	144(%rdi), %xmm0
 // 	pabsd	%xmm0, %xmm0
 // 	movups	176(%rdi), %xmm1
@@ -408,25 +406,25 @@ func @abs_columns_twice {
 // 	pabsd	%xmm3, %xmm3
 // 	movaps	%xmm0, %xmm4
 // 	punpckldq	%xmm1, %xmm4
-// 	movaps	%xmm2, %xmm7
-// 	punpckldq	%xmm3, %xmm7
+// 	movaps	%xmm2, %xmm5
+// 	punpckldq	%xmm3, %xmm5
 // 	movaps	%xmm4, %xmm8
-// 	punpcklqdq	%xmm7, %xmm8
-// 	paddd	%xmm8, %xmm6
-// 	shufpd	$3, %xmm7, %xmm4
-// 	paddd	%xmm4, %xmm6
+// 	punpcklqdq	%xmm5, %xmm8
+// 	paddd	%xmm8, %xmm7
+// 	shufpd	$3, %xmm5, %xmm4
+// 	paddd	%xmm4, %xmm7
 // 	punpckhdq	%xmm1, %xmm0
 // 	punpckhdq	%xmm3, %xmm2
 // 	punpcklqdq	%xmm2, %xmm0
-// 	paddd	%xmm0, %xmm6
-// 	paddd	%xmm6, %xmm5
-// 	movaps	%xmm5, %xmm0
+// 	paddd	%xmm0, %xmm7
+// 	paddd	%xmm7, %xmm6
+// 	movaps	%xmm6, %xmm0
 // 	psrldq	$8, %xmm0
-// 	paddd	%xmm0, %xmm5
-// 	movaps	%xmm5, %xmm0
+// 	paddd	%xmm0, %xmm6
+// 	movaps	%xmm6, %xmm0
 // 	psrldq	$4, %xmm0
-// 	paddd	%xmm0, %xmm5
-// 	movd	%xmm5, %eax
+// 	paddd	%xmm0, %xmm6
+// 	movd	%xmm6, %eax
 // 	retq
 // ```
 func @xor_columns8 {
@@ -1173,29 +1171,24 @@ func @conversions {
 // 	punpcklqdq	%xmm1, %xmm0
 // 	pslld	$16, %xmm0
 // 	psrad	$16, %xmm0
-// 	movaps	%xmm0, %xmm1
-// 	packssdw	%xmm0, %xmm1
-// 	movsd	%xmm1, 64(%rsi)
+// 	packssdw	%xmm0, %xmm0
+// 	movsd	%xmm0, 64(%rsi)
 // 	movups	64(%rdi), %xmm0
 // 	movups	80(%rdi), %xmm1
 // 	cvttps2dq	%xmm0, %xmm0
 // 	pslld	$16, %xmm0
 // 	psrad	$16, %xmm0
-// 	movaps	%xmm0, %xmm2
-// 	packssdw	%xmm0, %xmm2
-// 	psllw	$8, %xmm2
-// 	psraw	$8, %xmm2
-// 	movaps	%xmm2, %xmm0
-// 	packsswb	%xmm2, %xmm0
+// 	packssdw	%xmm0, %xmm0
+// 	psllw	$8, %xmm0
+// 	psraw	$8, %xmm0
+// 	packsswb	%xmm0, %xmm0
 // 	cvttps2dq	%xmm1, %xmm1
 // 	pslld	$16, %xmm1
 // 	psrad	$16, %xmm1
-// 	movaps	%xmm1, %xmm2
-// 	packssdw	%xmm1, %xmm2
-// 	psllw	$8, %xmm2
-// 	psraw	$8, %xmm2
-// 	movaps	%xmm2, %xmm1
-// 	packsswb	%xmm2, %xmm1
+// 	packssdw	%xmm1, %xmm1
+// 	psllw	$8, %xmm1
+// 	psraw	$8, %xmm1
+// 	packsswb	%xmm1, %xmm1
 // 	punpckldq	%xmm1, %xmm0
 // 	movsd	%xmm0, 72(%rsi)
 // 	retq

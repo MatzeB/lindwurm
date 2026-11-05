@@ -126,21 +126,20 @@ func @calls80 {
 // 	movaps	%xmm0, %xmm2
 // 	andnps	%xmm1, %xmm2
 // 	andps	.Lconst.calls80.v128.0000000000003fff8000000000000000(%rip), %xmm0
-// 	movaps	%xmm0, %xmm1
-// 	orps	%xmm2, %xmm1
-// 	movups	%xmm1, 64(%rsp)
+// 	orps	%xmm2, %xmm0
+// 	movups	%xmm0, 64(%rsp)
 // 	callq	identity80@PLT
 // 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm0
-// 	movups	64(%rsp), %xmm1
-// 	movups	%xmm1, 16(%rsp)
-// 	fldt	16(%rsp)
+// 	movups	16(%rsp), %xmm1
+// 	movups	64(%rsp), %xmm0
 // 	movups	%xmm0, 16(%rsp)
+// 	fldt	16(%rsp)
+// 	movups	%xmm1, 16(%rsp)
 // 	fldt	16(%rsp)
 // 	faddp	%st, %st(1)
 // 	fstpt	32(%rsp)
-// 	movups	32(%rsp), %xmm0
-// 	movups	%xmm0, 16(%rsp)
+// 	movups	32(%rsp), %xmm1
+// 	movups	%xmm1, 16(%rsp)
 // 	fldt	16(%rsp)
 // 	addq	$88, %rsp
 // 	.cfi_def_cfa_offset 8

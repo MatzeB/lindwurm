@@ -64,10 +64,9 @@ func @after_call {
 // 	pmuludq	%xmm0, %xmm1
 // 	pshufd	$136, %xmm1, %xmm1
 // 	psrldq	$4, %xmm0
-// 	movaps	%xmm0, %xmm2
-// 	pmuludq	%xmm0, %xmm2
-// 	pshufd	$136, %xmm2, %xmm2
-// 	punpckldq	%xmm2, %xmm1
+// 	pmuludq	%xmm0, %xmm0
+// 	pshufd	$136, %xmm0, %xmm0
+// 	punpckldq	%xmm0, %xmm1
 // 	paddd	.Lconst.after_call.v128.00000004000000030000000200000001(%rip), %xmm1
 // 	movups	%xmm1, (%r15)
 // 	incq	%r14
@@ -137,17 +136,15 @@ func @scalar_after_call {
 // 	jmp	.LBB1_2
 // 	.p2align	4
 // .LBB1_1:
-// 	movups	%xmm1, (%rsp)
+// 	movups	%xmm0, (%rsp)
 // .LBB1_2:
 // 	callq	tick@PLT
 // 	movsd	(%r14,%r15,8), %xmm0
 // 	subsd	.Lconst.scalar_after_call.f64.4004000000000000(%rip), %xmm0
-// 	movaps	%xmm0, %xmm1
-// 	addsd	(%rsp), %xmm1
+// 	addsd	(%rsp), %xmm0
 // 	incq	%r15
 // 	cmpq	%r13, %r15
 // 	jb	.LBB1_1
-// 	movaps	%xmm1, %xmm0
 // 	addq	$16, %rsp
 // 	.cfi_def_cfa_offset 32
 // 	popq	%r13
@@ -393,9 +390,8 @@ func @join {
 // 	callq	tick@PLT
 // 	movq	(%rsp), %rax
 // 	movsd	(%rax), %xmm0
-// 	movaps	%xmm0, %xmm1
-// 	mulsd	%xmm0, %xmm1
-// 	movsd	%xmm1, (%rax)
+// 	mulsd	%xmm0, %xmm0
+// 	movsd	%xmm0, (%rax)
 // 	addq	$24, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq

@@ -33,9 +33,8 @@ func @fraction_plus_twice_integral {
 // 	movq	%rsp, %rdi
 // 	callq	modf@PLT
 // 	movsd	(%rsp), %xmm1
-// 	movaps	%xmm1, %xmm2
-// 	addsd	%xmm1, %xmm2
-// 	addsd	%xmm2, %xmm0
+// 	addsd	%xmm1, %xmm1
+// 	addsd	%xmm1, %xmm0
 // 	popq	%rax
 // 	.cfi_def_cfa_offset 8
 // 	retq

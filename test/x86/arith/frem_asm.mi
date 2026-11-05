@@ -55,9 +55,7 @@ func @frem_f64_scaled {
 // 	pushq	%rax
 // 	.cfi_def_cfa_offset 16
 // 	callq	fmod@PLT
-// 	movaps	%xmm0, %xmm1
-// 	addsd	%xmm0, %xmm1
-// 	movaps	%xmm1, %xmm0
+// 	addsd	%xmm0, %xmm0
 // 	popq	%rax
 // 	.cfi_def_cfa_offset 8
 // 	retq

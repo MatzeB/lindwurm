@@ -631,7 +631,24 @@ Misc/pi's loop counts with `sbb`, and `printf` reads the total once, in
 RSI, after the loop; copying the count into RSI and back on every round
 served that single read. The same holds for a clobber: the operand's
 register is given up only for a clobber inside the loop being allocated
-(`_loop_local_clobbers()`, above), not for the call after it.
+(`_loop_local_clobbers()`, above), not for the call after it. Nor is it
+given up for a call that clobbers every register of the class, as a SysV
+call does all XMM registers: the result is spilled whichever register it
+takes, and the copy moved it from one clobbered register to another
+(`_survivor_exists()`).
+
+A value an operation reads through its tied operand and another one, the
+multiplicand of `x * x + c` or both inputs of `paddd %xmm0, %xmm0`, dies at
+the tied operand: of the operands reading a value for the last time,
+`_compute_last_uses()` marks a tied one, not the rightmost, unless its
+result is early clobber. The operation reads all its operands before it
+writes, so the result overwrites the value in place, as LLVM's
+two-address pass does when the tied operand is a kill. The other operands
+read the register the result has just taken over (`_resolve_operands()`).
+Before, they kept the value alive past the operation and the tied operand
+took a copy: TSVC s232's recurrence `x = x * x + b[i]` copied twice per
+element, into the result and back to the carried register
+(test/x86/regalloc/tied_repeated_operand.mi).
 
 ## Reading a spilled operand from its slot
 

@@ -123,14 +123,13 @@ func @lt_ps_words_sse {
 // 	movups	(%rdi), %xmm0
 // 	xorps	%xmm1, %xmm1
 // 	cmpps	$1, %xmm1, %xmm0
-// 	movaps	%xmm0, %xmm1
-// 	packssdw	%xmm0, %xmm1
-// 	movsd	(%rsi), %xmm0
-// 	movaps	%xmm1, %xmm2
-// 	andps	%xmm0, %xmm2
-// 	movsd	(%rdx), %xmm0
-// 	andnps	%xmm0, %xmm1
-// 	orps	%xmm1, %xmm2
+// 	packssdw	%xmm0, %xmm0
+// 	movsd	(%rsi), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	andps	%xmm1, %xmm2
+// 	movsd	(%rdx), %xmm1
+// 	andnps	%xmm1, %xmm0
+// 	orps	%xmm0, %xmm2
 // 	movsd	%xmm2, (%rcx)
 // 	retq
 // ```

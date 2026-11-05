@@ -619,16 +619,53 @@ def _free_register(
 
 
 def _compute_last_uses(block: Block, live_outs: LiveValues) -> set[OpOperand]:
+    """The operands that read their value for the last time in `block`.
+
+    Of several operands of one operation reading the same value, the rightmost
+    is marked, unless one of them is tied to a result that is not early
+    clobber: then that one is, so the result may take the value's register
+    over, as `x * x + c` does with its multiplicand. The operation reads all
+    its operands before writing the result, so the others still see the value
+    (_resolve_operands()).
+    """
     seen: ValueSet = set(live_outs)
     last_uses: set[OpOperand] = set()
     for operation in reversed(block.operations):
-        # Mark rightmost operand as kill in case multiple ops use same value
+        dying: dict[Value, OpOperand] = {}
+        repeated = False
         for operand in reversed(operation.operands):
             value = operand.value
-            if value not in seen and isinstance(value, Value):
+            if value in dying:
+                repeated = True
+            elif value not in seen and isinstance(value, Value):
                 seen.add(value)
-                last_uses.add(operand)
+                dying[value] = operand
+        if repeated:
+            _prefer_tied_last_uses(operation, dying)
+        last_uses.update(dying.values())
     return last_uses
+
+
+def _prefer_tied_last_uses(operation: Operation, dying: dict[Value, OpOperand]) -> None:
+    """Move each marker in `dying` to a tied operand reading the same value."""
+    results = operation.results
+    operands = operation.operands
+    for index, constraint in enumerate(operand_constraints(operation)):
+        if not isinstance(constraint, RegisterClassOperand):
+            continue
+        tied_to = constraint.tied_to
+        if tied_to is None:
+            continue
+        operand = operands[index]
+        marked = dying.get(operand.value)
+        if marked is None or marked is operand:
+            continue
+        tied_constraint = results[tied_to].type
+        if (
+            isinstance(tied_constraint, RegisterClassResult)
+            and not tied_constraint.early_clobber
+        ):
+            dying[operand.value] = operand
 
 
 def _desired_register(state: RegAllocState, result: Value) -> Register | None:
@@ -774,7 +811,9 @@ def _tie_coalesces(
     """
     if current_register is None:
         return False
-    if _clobbered(tied_avoid_units, current_register):
+    if _clobbered(tied_avoid_units, current_register) and _survivor_exists(
+        tied_avoid_units, tied_constraint.register_class
+    ):
         return False
     if current_register not in tied_constraint.register_class:
         return False
@@ -790,6 +829,16 @@ def _tie_coalesces(
     # path never displaces one -- so copying would only pick an arbitrary
     # third register.
     return not _available(state.assigned_units, desired_register)
+
+
+def _survivor_exists(avoid_units: RegisterUnits, register_class: RegisterClass) -> bool:
+    """Whether some register of the class is outside `avoid_units`.
+
+    A result living across a call that clobbers every register of its class,
+    as SysV does all XMM registers, is spilled whichever it takes: copying it
+    out of a clobbered register into another gains nothing.
+    """
+    return any(not _clobbered(avoid_units, register) for register in register_class)
 
 
 def _avoid_units(state: RegAllocState, value: Value) -> RegisterUnits:
@@ -2171,10 +2220,37 @@ def _resolve_operands(
     them, after placing early-clobber results, which must not take them.
     """
     dying: list[tuple[Value, Register]] = []
+    # Values whose register a tied operand at its last use passed to the
+    # result, by origin: another operand reading the same value reads that
+    # register before the operation writes it.
+    handed_over: dict[Value, Value] = {}
     for index in range(num_constraints):
         operand = operands[index]
         constraint = constraints[index]
         operand_value = operand.value
+        if handed_over and isinstance(constraint, RegisterClassOperand):
+            holder = handed_over.get(_origin(state.ctx, operand_value))
+            if holder is not None and constraint.tied_to is None:
+                operand.set(holder)
+                register = get_register(holder)
+                assert register is not None
+                if register not in constraint.register_class:
+                    # A copy in front of the operation, which still reads
+                    # the register before the result overwrites it.
+                    dying.append(
+                        _copy_into_class(
+                            state,
+                            operation,
+                            operands,
+                            operand,
+                            holder,
+                            register,
+                            constraint.register_class,
+                            pinned,
+                            last_uses,
+                        )
+                    )
+                continue
         if is_arbitrary(operand_value):
             if isinstance(constraint, RegisterClassOperand) and (
                 constraint.tied_to is not None
@@ -2252,6 +2328,7 @@ def _resolve_operands(
                 )
             if operand in last_uses:
                 _free_register(state, current_value, current_register, " (last use)")
+                handed_over[_origin(state.ctx, operand_value)] = current_value
             # immediate allocate register to tied result
             _assign_register(state, tied_result, current_register)
             pinned.add(tied_result)

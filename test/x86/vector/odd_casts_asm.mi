@@ -27,16 +27,14 @@ func @trunc_5xi32_i16 {
 // 	movups	(%rdi), %xmm0
 // 	pslld	$16, %xmm0
 // 	psrad	$16, %xmm0
-// 	movaps	%xmm0, %xmm1
-// 	packssdw	%xmm0, %xmm1
-// 	movss	16(%rdi), %xmm0
-// 	pslld	$16, %xmm0
-// 	psrad	$16, %xmm0
-// 	movaps	%xmm0, %xmm2
-// 	packssdw	%xmm0, %xmm2
-// 	punpcklqdq	%xmm2, %xmm1
-// 	movsd	%xmm1, (%rsi)
-// 	pextrw	$4, %xmm1, %eax
+// 	packssdw	%xmm0, %xmm0
+// 	movss	16(%rdi), %xmm1
+// 	pslld	$16, %xmm1
+// 	psrad	$16, %xmm1
+// 	packssdw	%xmm1, %xmm1
+// 	punpcklqdq	%xmm1, %xmm0
+// 	movsd	%xmm0, (%rsi)
+// 	pextrw	$4, %xmm0, %eax
 // 	movw	%ax, 8(%rsi)
 // 	retq
 // ```
@@ -55,18 +53,16 @@ func @trunc_9xi16_i8 {
 // 	movups	(%rdi), %xmm0
 // 	psllw	$8, %xmm0
 // 	psraw	$8, %xmm0
-// 	movaps	%xmm0, %xmm1
-// 	packsswb	%xmm0, %xmm1
+// 	packsswb	%xmm0, %xmm0
 // 	movzwl	16(%rdi), %edi
-// 	movd	%edi, %xmm0
-// 	psllw	$8, %xmm0
-// 	psraw	$8, %xmm0
-// 	movaps	%xmm0, %xmm2
-// 	packsswb	%xmm0, %xmm2
-// 	punpcklqdq	%xmm2, %xmm1
-// 	movsd	%xmm1, (%rsi)
-// 	psrldq	$8, %xmm1
-// 	movd	%xmm1, %eax
+// 	movd	%edi, %xmm1
+// 	psllw	$8, %xmm1
+// 	psraw	$8, %xmm1
+// 	packsswb	%xmm1, %xmm1
+// 	punpcklqdq	%xmm1, %xmm0
+// 	movsd	%xmm0, (%rsi)
+// 	psrldq	$8, %xmm0
+// 	movd	%xmm0, %eax
 // 	movb	%al, 8(%rsi)
 // 	retq
 // ```

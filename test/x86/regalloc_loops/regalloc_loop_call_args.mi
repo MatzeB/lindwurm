@@ -73,50 +73,46 @@ func @loop_call_args scheduled {
 //     %22:state, %23:x.gr64[x.r14] = x.MOV64rm [stack.2] %11:state
 //     %24:state, %25:x.gr64[x.r15] = x.MOV64rm [stack.1] %11:state
 //     x.RET64
-//     > ^exit %21, %50, %4, %5, %6, %7, %8, %23, %25
+//     > ^exit %21, %46, %4, %5, %6, %7, %8, %23, %25
 //   ^loop(%26:state, %27:x.gr64<sub_32bit>[x.r15], %28:x.vr128[x.xmm4], %29:x.vr128[x.xmm3], %30:x.gr64<sub_32bit>[x.r14], %31:x.vr128[x.xmm0], %32:x.vr128[x.xmm1]):
 //     %33:x.vr128[x.xmm5] = x.MOVAPSrr %28:x.vr128
 //     %34:x.vr128[x.xmm5] = x.MULSDrr %33:x.vr128, %28:x.vr128
 //     %35:x.vr128[x.xmm4] = x.MULSDrr %28:x.vr128, %29:x.vr128
-//     %36:x.vr128[x.xmm6] = x.MOVAPSrr %29:x.vr128
-//     %37:x.vr128[x.xmm6] = x.MULSDrr %36:x.vr128, %29:x.vr128
-//     %38:x.vr128[x.xmm5] = x.SUBSDrr %34:x.vr128, %37:x.vr128
-//     %39:x.vr128[x.xmm3] = x.MOVAPSrr %38:x.vr128
-//     %40:x.vr128[x.xmm3] = x.ADDSDrr %39:x.vr128, %31:x.vr128
-//     %41:x.vr128[x.xmm5] = x.MOVAPSrr %35:x.vr128
-//     %42:x.vr128[x.xmm5] = x.ADDSDrr %41:x.vr128, %35:x.vr128
-//     %43:x.vr128[x.xmm4] = x.MOVAPSrr %42:x.vr128
-//     %44:x.vr128[x.xmm4] = x.ADDSDrr %43:x.vr128, %32:x.vr128
-//     %45:x.vr128[x.xmm0] = x.MOVAPSrr %40:x.vr128
-//     %46:x.vr128[x.xmm1] = x.MOVAPSrr %44:x.vr128
-//     %47:state = x.MOVUPSmr [stack.3] %11:state, %44:x.vr128
-//     %48:state = x.MOVUPSmr [stack.4] %11:state, %40:x.vr128
-//     %49:state, %50:x.xmm0 = x.CALL64pcrel32 [@hypot@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %26:state, %45:x.xmm0, %46:x.xmm1, %11:state
-//     %51:state, %52:x.vr128[x.xmm1] = x.MOVSDrm [@const.loop_call_args.f64.4010000000000000@RIPREL] %12:state
-//     %53:x.eflags = x.UCOMISDrr %52:x.vr128, %50:x.vr128
-//     x.JCC_1 [$x.float_above] %53:x.eflags
-//     > ^loop.cond.split %49
+//     %36:x.vr128[x.xmm3] = x.MULSDrr %29:x.vr128, %29:x.vr128
+//     %37:x.vr128[x.xmm5] = x.SUBSDrr %34:x.vr128, %36:x.vr128
+//     %38:x.vr128[x.xmm5] = x.ADDSDrr %37:x.vr128, %31:x.vr128
+//     %39:x.vr128[x.xmm4] = x.ADDSDrr %35:x.vr128, %35:x.vr128
+//     %40:x.vr128[x.xmm4] = x.ADDSDrr %39:x.vr128, %32:x.vr128
+//     %41:x.vr128[x.xmm0] = x.MOVAPSrr %38:x.vr128
+//     %42:x.vr128[x.xmm1] = x.MOVAPSrr %40:x.vr128
+//     %43:state = x.MOVUPSmr [stack.3] %11:state, %40:x.vr128
+//     %44:state = x.MOVUPSmr [stack.4] %11:state, %38:x.vr128
+//     %45:state, %46:x.xmm0 = x.CALL64pcrel32 [@hypot@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %26:state, %41:x.xmm0, %42:x.xmm1, %11:state
+//     %47:state, %48:x.vr128[x.xmm1] = x.MOVSDrm [@const.loop_call_args.f64.4010000000000000@RIPREL] %12:state
+//     %49:x.eflags = x.UCOMISDrr %48:x.vr128, %46:x.vr128
+//     x.JCC_1 [$x.float_above] %49:x.eflags
+//     > ^loop.cond.split %45
 //     > ^loop_exit.0
 //   ^loop_exit.0:
 //     x.JMP_1
-//     > ^exit.0 %49
-//   ^loop.cond.split(%54:state):
-//     %55:x.eflags = x.CMP32rr %27:x.gr64<sub_32bit>, %30:x.gr64<sub_32bit>
-//     x.JCC_1 [$x.below] %55:x.eflags
+//     > ^exit.0 %45
+//   ^loop.cond.split(%50:state):
+//     %51:x.eflags = x.CMP32rr %27:x.gr64<sub_32bit>, %30:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.below] %51:x.eflags
 //     > ^loop.cond.split_loop
 //     > ^loop.cond.split_exit.0
 //   ^loop.cond.split_exit.0:
 //     x.JMP_1
-//     > ^exit.0 %54
+//     > ^exit.0 %50
 //   ^loop.cond.split_loop:
-//     %56:x.gr64<sub_32bit>[x.r15] = x.LEA64_32r [1(#0)] %27:x.gr64
-//     %57:state, %58:x.vr128[x.xmm1] = x.MOVUPSrm [stack] %11:state
-//     %59:state, %60:x.vr128[x.xmm0] = x.MOVUPSrm [stack.0] %11:state
-//     %61:state, %62:x.vr128[x.xmm4] = x.MOVUPSrm [stack.4] %11:state
-//     %63:state, %64:x.vr128[x.xmm3] = x.MOVUPSrm [stack.3] %11:state
+//     %52:x.gr64<sub_32bit>[x.r15] = x.LEA64_32r [1(#0)] %27:x.gr64
+//     %53:state, %54:x.vr128[x.xmm1] = x.MOVUPSrm [stack] %11:state
+//     %55:state, %56:x.vr128[x.xmm0] = x.MOVUPSrm [stack.0] %11:state
+//     %57:state, %58:x.vr128[x.xmm4] = x.MOVUPSrm [stack.4] %11:state
+//     %59:state, %60:x.vr128[x.xmm3] = x.MOVUPSrm [stack.3] %11:state
 //     x.JMP_1
-//     > ^loop %54, %56, %62, %64, %30, %60, %58
-//   ^exit(%65:state, %66:x.xmm0, %67:x.rsp, %68:x.rbx, %69:x.rbp, %70:x.r12, %71:x.r13, %72:x.r14, %73:x.r15):
+//     > ^loop %50, %52, %58, %60, %30, %56, %54
+//   ^exit(%61:state, %62:x.xmm0, %63:x.rsp, %64:x.rbx, %65:x.rbp, %66:x.r12, %67:x.r13, %68:x.r14, %69:x.r15):
 //   frame {
 //     stack: size=16, align=16, does_not_escape=true, model=direct
 //     stack.0: size=16, align=16, does_not_escape=true, model=direct

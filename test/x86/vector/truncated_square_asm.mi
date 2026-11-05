@@ -32,10 +32,9 @@ func @square2 {
 // 	pmuludq	%xmm0, %xmm1
 // 	pshufd	$136, %xmm1, %xmm1
 // 	psrldq	$4, %xmm0
-// 	movaps	%xmm0, %xmm2
-// 	pmuludq	%xmm0, %xmm2
-// 	pshufd	$136, %xmm2, %xmm2
-// 	punpckldq	%xmm2, %xmm1
+// 	pmuludq	%xmm0, %xmm0
+// 	pshufd	$136, %xmm0, %xmm0
+// 	punpckldq	%xmm0, %xmm1
 // 	movsd	%xmm1, (%rsi)
 // 	retq
 // 	.cfi_endproc
@@ -57,9 +56,8 @@ func @square4 {
 // 	movups	(%rdi), %xmm0
 // 	movups	16(%rdi), %xmm1
 // 	shufps	$136, %xmm1, %xmm0
-// 	movaps	%xmm0, %xmm1
-// 	pmulld	%xmm0, %xmm1
-// 	movups	%xmm1, (%rsi)
+// 	pmulld	%xmm0, %xmm0
+// 	movups	%xmm0, (%rsi)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -106,10 +104,9 @@ func @square_users {
 // 	movups	(%rdi), %xmm0
 // 	movups	16(%rdi), %xmm1
 // 	shufps	$136, %xmm1, %xmm0
-// 	movaps	%xmm0, %xmm1
-// 	pmulld	%xmm0, %xmm1
-// 	movups	%xmm1, (%rsi)
-// 	movups	%xmm1, (%rdx)
+// 	pmulld	%xmm0, %xmm0
+// 	movups	%xmm0, (%rsi)
+// 	movups	%xmm0, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -136,25 +133,23 @@ func @square_full_use {
 // 	pmuludq	%xmm0, %xmm1
 // 	paddq	%xmm1, %xmm2
 // 	psllq	$32, %xmm2
-// 	movaps	%xmm0, %xmm1
-// 	pmuludq	%xmm0, %xmm1
-// 	paddq	%xmm2, %xmm1
-// 	movups	(%rdi), %xmm0
-// 	movaps	%xmm0, %xmm2
+// 	pmuludq	%xmm0, %xmm0
+// 	paddq	%xmm2, %xmm0
+// 	movups	(%rdi), %xmm1
+// 	movaps	%xmm1, %xmm2
 // 	psrlq	$32, %xmm2
-// 	movaps	%xmm0, %xmm3
+// 	movaps	%xmm1, %xmm3
 // 	pmuludq	%xmm2, %xmm3
-// 	pmuludq	%xmm0, %xmm2
+// 	pmuludq	%xmm1, %xmm2
 // 	paddq	%xmm2, %xmm3
 // 	psllq	$32, %xmm3
-// 	movaps	%xmm0, %xmm2
-// 	pmuludq	%xmm0, %xmm2
-// 	paddq	%xmm3, %xmm2
-// 	movaps	%xmm2, %xmm0
-// 	shufps	$136, %xmm1, %xmm0
-// 	movups	%xmm0, (%rsi)
-// 	movups	%xmm2, (%rdx)
-// 	movups	%xmm1, 16(%rdx)
+// 	pmuludq	%xmm1, %xmm1
+// 	paddq	%xmm3, %xmm1
+// 	movaps	%xmm1, %xmm2
+// 	shufps	$136, %xmm0, %xmm2
+// 	movups	%xmm2, (%rsi)
+// 	movups	%xmm1, (%rdx)
+// 	movups	%xmm0, 16(%rdx)
 // 	retq
 // 	.cfi_endproc
 // ```

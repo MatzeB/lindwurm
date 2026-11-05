@@ -87,13 +87,11 @@ func @fma scheduled {
 //     %11:state = x.VMOVUPSmr [stack] %10:state, %2:x.vr128
 //     %12:state = x.VMOVUPSmr [stack.0] %10:state, %1:x.vr128
 //     %13:state, %14:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %10:state
-//     %15:x.vr128[x.xmm1] = x.VMOVAPSrr %14:x.vr128
-//     %16:state, %17:x.vr128[x.xmm1] = x.VFMADD213SDm [stack] %10:state, %15:x.vr128, %14:x.vr128
-//     %18:x.vr128[x.xmm0] = x.VMOVAPSrr %17:x.vr128
-//     %19:state, %20:x.vr128[x.xmm0] = x.VFMADD132SDm [stack.0] %10:state, %18:x.vr128, %17:x.vr128
+//     %15:state, %16:x.vr128[x.xmm0] = x.VFMADD213SDm [stack] %10:state, %14:x.vr128, %14:x.vr128
+//     %17:state, %18:x.vr128[x.xmm0] = x.VFMADD132SDm [stack.0] %10:state, %16:x.vr128, %16:x.vr128
 //     x.RET64
-//     > ^exit %13, %20, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%21:state, %22:x.xmm0, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
+//     > ^exit %13, %18, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%19:state, %20:x.xmm0, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
 //   frame {
 //     stack: size=16, align=16, does_not_escape=true, model=direct
 //     stack.0: size=16, align=16, does_not_escape=true, model=direct

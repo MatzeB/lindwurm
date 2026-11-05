@@ -116,16 +116,14 @@ func @slide_sse2 {
 // 	orps	%xmm2, %xmm4
 // 	pslld	$16, %xmm3
 // 	psrad	$16, %xmm3
-// 	movaps	%xmm3, %xmm0
-// 	packssdw	%xmm3, %xmm0
+// 	packssdw	%xmm3, %xmm3
 // 	pslld	$16, %xmm4
 // 	psrad	$16, %xmm4
-// 	movaps	%xmm4, %xmm1
-// 	packssdw	%xmm4, %xmm1
-// 	punpcklqdq	%xmm1, %xmm0
-// 	movups	(%rdi), %xmm1
-// 	psubusw	%xmm0, %xmm1
-// 	movups	%xmm1, (%rdi)
+// 	packssdw	%xmm4, %xmm4
+// 	punpcklqdq	%xmm4, %xmm3
+// 	movups	(%rdi), %xmm0
+// 	psubusw	%xmm3, %xmm0
+// 	movups	%xmm0, (%rdi)
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata

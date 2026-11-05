@@ -166,10 +166,8 @@ func @sqrt_loop {
 // 	jb	.LBB3_2
 // 	sqrtsd	%xmm2, %xmm2
 // .LBB3_7:
-// 	movaps	%xmm0, %xmm3
-// 	addsd	%xmm2, %xmm3
+// 	addsd	%xmm2, %xmm0
 // 	incq	%r15
-// 	movaps	%xmm3, %xmm0
 // 	cmpq	%r15, %r13
 // 	jne	.LBB3_3
 // 	addq	$16, %rsp
