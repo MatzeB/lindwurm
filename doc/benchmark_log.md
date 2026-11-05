@@ -45,6 +45,84 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-05: free-width bitwise demotion exposes 3DES word rotates
+
+Measured against main `3c0c553e`, with the PHI-budget fix and free-width
+rewrite (now `f757871f` and `f0feff7c` after rebasing). LLVM 23.1.0 supplied
+the same clang `-O3 -march=native` IR to llpc and `llc -O3`; this is the
+AVX2 Raptor Lake laptop. Fresh state
+`~/llparse_bench_state_codex2_des3_rotates`, DynamoRIO, one offset,
+`-e ''`: instruction counts only, no timings. All three enc-3des
+configurations match the suite's committed reference.
+
+| Scope: own body instructions | Base | New | llc | New − base |
+|---|---:|---:|---:|---:|
+| enc-3des program | 10,380,746,639 | 10,296,745,439 | 9,506,568,489 | −84,001,200 (−0.809%) |
+| `des3_crypt` | 8,752,000,000 | 8,696,000,000 | 7,980,000,000 | −56,000,000 (−0.640%) |
+| `des_crypt` | 1,590,000,000 | 1,562,000,000 | 1,482,000,000 | −28,000,000 (−1.761%) |
+
+| Scope | Static instructions base → new → llc | Body bytes base → new → llc |
+|---|---|---|
+| Program | 4,197 → 4,168 → 3,605 | 20,267 → 19,507 → 15,550 |
+| `des3_crypt` | 2,188 → 2,174 → 1,995 | 9,412 → 8,927 → 7,789 |
+| `des_crypt` | 795 → 781 → 741 | 3,337 → 3,102 → 2,819 |
+
+Program raw ELF instructions are 10,380,747,737 → 10,296,746,537;
+owned alignment padding stays at 1,000 executed instructions. The body
+reduction therefore is not a padding artifact. Executed instruction bytes
+in `des3_crypt` fall from 37,648,000,000 to 35,708,000,000. These are
+instruction and byte counts, not cycle estimates.
+
+The missing rotates were a width problem: LLVM IR expresses the word
+permutations with i64 operations. `combine.bitwise.free-width` evaluates
+eligible bitwise operations and constant shifts as i32, exposing existing
+RORX selection. Meaningful high bits keep later right shifts wide, as llc
+also does. Whole-word load/store and vector-slice recognition runs before
+demotion; final cast/comparison cleanup preserves masked TEST/BT forms.
+
+Validation exposed mutually recursive PHIs resetting the last known-bit
+query depth. The separate budget fix advances through another PHI for both
+known-bit and sign-bit queries, with a cyclic-PHI regression. Final review
+also made demand queries conservative at flagged arithmetic/casts: poison
+promises can observe otherwise discarded bits. Exact authored IR oracles
+cover count bounds, high-bit counterexamples, shared wide uses, signed
+comparisons, access widths, funnels and complete-word reconstruction.
+
+The cached assembly guard compiled 319 units with no failures: 186 are
+byte-identical and 133 change. All 1,037 changed object function definitions
+pass `--check-regalloc`, and checked instruction streams match the guard.
+Their net is −201 body instructions and −5,515 body bytes. Static growth is
+recorded per function rather than hidden by that net; 25 programs contain
+at least one growing function. The costly Tramp3d baseline compilation was
+excluded from this bounded guard.
+
+**Validation boundary:** that complete guard is for measured compiler source
+`5932b01795d712f892cb9348c43053b91ceb5862b80d2325c99d021c041f2ff5`,
+before the final conservative poison-demand guard and rebase. The final
+rebased compiler's entire checked enc-3des assembly is byte-identical to the
+measured new assembly. After rebasing onto `2740c90d` and regenerating ignored tables, lint passes
+and the full suite passes: 10,235 passed, 667 skipped. All 632 MIR captures
+also pass. The full cached guard was not repeated after that final cleanup.
+
+The additional affected-program ledger selected 63 LLVM programs whose
+block instruction costs/control changed, plus neighbouring crypto and
+word-reassembly cases. It was stopped at the user's shutdown request before
+completion. **No completed corpus instruction-count aggregate or claim of
+regression-free performance is made.** The static guard and target result
+are the completed evidence.
+
+Table residency remains open and was stopped at the user's request.
+`des3_crypt` still exceeds llc by 716,000,000 body instructions (+8.97%). Its
+LEA-class counts are 1,316,000,000 versus llc's 376,000,000; the assembly
+repeatedly materializes S-box addresses. Retaining bases trades register
+pressure against callee-save setup and needs a separate allocator ledger.
+No residency policy was changed.
+
+Reports, frozen compilers, inputs and guard results are retained under
+`~/bench_reports_keep/codex2_des3_rotates/`; the concise report is
+`~/bench_reports_keep/codex2_des3_rotates.md`. The temporary state is removed
+after retaining the completed evidence.
+
 ## 2026-11-05: AVX-512VL ternary Boolean selection, partial default timing
 
 Measured `6ea8b15d` against main `3c0c553e` on AMD EPYC-Genoa,

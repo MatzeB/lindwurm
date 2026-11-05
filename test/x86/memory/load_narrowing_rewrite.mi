@@ -351,13 +351,13 @@ func @signed_truncation {
 // func @signed_truncation {
 //   ^entry(%0:state, %p:llvm<ptr>):
 //     %1:llvm<i32> = g.iconst [65535]
-//     %2:llvm<i16>, %3:state = g.load [align=4] %p, %0
-//     %m:llvm<i32> = g.zext %2
-//     %t:llvm<i16> = g.trunc %m
+//     %v:llvm<i32>, %2:state = g.load [align=4] %p, %0
+//     %t:llvm<i16> = g.trunc [flags=("nsw")] %v
 //     %z:llvm<i32> = g.zext %t
+//     %m:llvm<i32> = g.and %v, %1
 //     %r:llvm<i32> = g.add %z, %m
 //     g.return
-//     > ^exit %3, %r
-//   ^exit(%4:state, %5:llvm<i32>):
+//     > ^exit %2, %r
+//   ^exit(%3:state, %4:llvm<i32>):
 // }
 // ```

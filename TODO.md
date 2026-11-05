@@ -2854,7 +2854,7 @@ integer mechanisms; do not claim their FP/vector work as scalar coverage.
   demotion now exposes the narrow permutations and rotates. A wide right
   shift stays wide when meaningful high bits enter the observed word.
   Repeated `lea table(%rip),tmp; xor (tmp,index,8),acc` remains: llc retains
-  several table bases. Investigate the residency of already shared address
+  several table bases. Confirm sharing and investigate residency of table-address
   values against live data and callee-save setup; indexed x86 operands cannot
   also use RIP-relative addressing. This is not a stack-reload loop. Include
   the XXH constant-materialization and fast-compression countercases from

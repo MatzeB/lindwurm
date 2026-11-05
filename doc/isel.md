@@ -213,6 +213,8 @@ constant logical right shift: observing the low `d` output bits can observe
 the low `d + count` input bits, capped at the input width. Variable counts,
 out-of-range counts and unrecognized users conservatively demand every bit.
 All uses contribute, including a second use that observes the full value.
+Flagged arithmetic and casts conservatively observe every input bit: their
+poison promises can depend on discarded sign, overflow or underflow bits.
 
 With a target's `free_narrow_bits`, bitwise AND/OR/XOR and constant left and
 logical right shifts may be evaluated at that width and zero-extended back.
