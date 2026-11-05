@@ -21,6 +21,8 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from scripts import bench_cache
+
 ROOT = Path(__file__).resolve().parent.parent
 # The files every package of the flake depends on.
 FLAKE_FILES = (ROOT / "flake.nix", ROOT / "flake.lock")
@@ -128,6 +130,8 @@ def flake_package(
         return nix_build(package, None)
     link = package_link(state, package, inputs)
     if link.exists():
+        # The use of the link, for eviction; the store path is not ours.
+        bench_cache.touch(link, follow=False)
         return link.resolve()
     link.parent.mkdir(parents=True, exist_ok=True)
     nix_build(package, link)

@@ -76,42 +76,57 @@ There is no clang configuration: `clang -O3` on the optimized IR would
 optimize it a second time, which is not a baseline.
 
 Artifacts live in --state (default ~/llparse_bench_state; --build is an
-alias). Input descriptions are hashed with SHA-256; complete directories
-are published by renaming a <hash>.tmp directory under data/. The ll_files
-symlink atomically points to the last IR set used; compilations use immutable
-cache paths. Each invocation retains a private work/run-*/ directory containing
-assembly, executables, profile links and a writable runtime-data snapshot.
---work-name NAME selects another group instead of work, still with unique run-*
-children. The printed artifact path also appears in JSON as work_directory.
-Delete old run directories to reclaim space; data/ remains reusable.
-Suite IR keys include the selected sources, compiler versions, flags and
-suite commit; an LLVM suite checkout must have no staged, modified or untracked
-files. Assembly keys include compiler identity and IR contents. llpc assembly
-keys hash tracked compiler code/data and the actual x86/gen and llvm_ir/gen
-content, including transitive analysis/LLVM-printer dependencies and the
-Python interpreter.
+alias), which every run should share: entries are keyed by everything that
+decides them, so a stale hit would be a bug of a key. Each entry is one
+file, data/<hash>.<kind>, written under a .tmp-* name and renamed into
+place once complete; no lock guards them, a missing file is a miss, and
+processes making the same entry at once make the same content. A run reads
+the entries it uses through hard links in its private work/run-*/
+directory, which also holds its executables, profiles unpacked from their
+archives and a writable runtime-data snapshot. --work-name NAME selects
+another group instead of work, still with unique run-* children. The
+printed artifact path also appears in JSON as work_directory.
+IR is one entry per translation unit: suite IR keys include the unit's
+source and flags, the compiler, flags, -march and the suite commit; an LLVM
+suite checkout must have no staged, modified or untracked files. Assembly
+keys include compiler identity and IR contents. llpc assembly keys hash
+tracked compiler code/data and the actual x86/gen and llvm_ir/gen content,
+including transitive analysis/LLVM-printer dependencies and the Python
+interpreter.
 Docs/tests/scripts and checkout paths are excluded: identical code in separate
 checkouts or docs-only commits reuses assembly; generated-table content changes
 invalidate entries. Each run compiles from a snapshot of that code in the
 state, so edits during the run do not reach it. An llpc checkout with
 uncommitted changes is refused unless --allow-dirty, which snapshots the
 changes, untracked compiler files included (doc/bench.md, "Cache keys").
-Keys hash the environment variables that configure the compilers (Nix's
-wrapper flags, PATH, the interpreter settings), not the shell's session or
-the checkout it was opened in. Linking drops the `-rpath $out/lib` a Nix
-shell adds, so the same assembly links to the same bytes from any checkout.
+Keys hash the environment variables a tool reads (Nix's wrapper flags and
+PATH for clang, the interpreter settings for llpc), not the shell's session
+or the checkout it was opened in, and the harness code that makes the
+artifact (code_identity()). Linking drops the `-rpath $out/lib` a Nix shell
+adds, so the same assembly links to the same bytes from any checkout.
 Perf and profiler keys include the executable's identity (entry point,
 loaded sections with their addresses, symbols; not file layout, .comment or
 build-id), arguments, stdin, the runtime directory's name and files, the
-fixed environment benchmarks run in and tool version. Perf also includes
-the host, CPU, kernel, events and repetition count. --remeasure-perf collects
-new samples and preserves older measurements. Linking and output checks
-still run on every invocation. Only fresh perf measurements sharing a state
-serialize on perf.lock, even on different cores (shared caches/power budgets).
-Cache hits, compilation, checks, --no-run and -e ''/profiling do not take it.
-Per-entry locks protect cache publication and shared CMake/input setup; programs
-run in private snapshots. Other compilation/profiling may still disturb timing.
-Explicit instruction-database writers use a separate database lock.
+fixed environment benchmarks run in, tool version, CPU and kernel. Perf also
+includes the host, the frequency governor, turbo, SMT, events and
+repetition count, and reuses samples only if taken pinned, undisturbed by
+the core's other thread and on a quiet machine; otherwise it measures again
+and keeps both. --remeasure-perf collects new samples and preserves older
+measurements. Linking and output checks still run on every invocation. Only
+fresh perf measurements sharing a state serialize on perf.lock, even on
+different cores (shared caches/power budgets). Cache hits, compilation,
+checks, --no-run and -e ''/profiling do not take it. The CMake build of the
+test suite, the one directory entry, is configured under its own lock;
+programs run in private snapshots. Other compilation/profiling may still
+disturb timing. Explicit instruction-database writers use a separate
+database lock.
+
+A run ends with a cache summary (hits and entries made, by kind) and evicts
+entries unused for --max-age (30 days) and, the least recently used first,
+those over --max-size (200 GiB, less on a fuller disk), never one used
+within a day; --no-gc skips that. --gc evicts and exits, --gc-dry-run lists
+what would go, --state-usage prints the state's size by kind
+(doc/bench.md, "Eviction").
 
 The IR is built without hardening, since our backend refuses the attributes
 it becomes (stack protectors, zeroing used registers on return, stack
@@ -219,12 +234,14 @@ reports and saved results").
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
 import fcntl
 import functools
 import hashlib
 import html
 import importlib
+import inspect
 import json
 import math
 import os
@@ -235,9 +252,12 @@ import stat
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
+import threading
 import time
 import tomllib
+import types
 import urllib.request
 from collections import Counter
 from collections.abc import Callable, Collection, Iterator
@@ -249,7 +269,7 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from scripts import asm_summary, bolt_profile, dynamorio, toolchain
+from scripts import asm_summary, bench_cache, bolt_profile, dynamorio, toolchain
 
 normalize_mnemonic = asm_summary.normalize_mnemonic
 split_instruction = asm_summary.split_instruction
@@ -621,6 +641,96 @@ def digest(value: object) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+SCRIPTS = Path(__file__).resolve().parent
+_SIMPLE = (str, int, float, bool, bytes, type(None))
+
+
+def _simple_value(value: object) -> bool:
+    """A constant whose repr names it whole and independent of checkouts."""
+    if isinstance(value, (tuple, frozenset)):
+        return all(_simple_value(item) for item in value)
+    return isinstance(value, _SIMPLE)
+
+
+def _code_names(code: types.CodeType) -> Iterator[str]:
+    yield from code.co_names
+    for constant in code.co_consts:
+        if isinstance(constant, types.CodeType):
+            yield from _code_names(constant)
+
+
+@functools.cache
+def code_identity(*roots: Callable[..., object]) -> str:
+    """A hash of the harness code that makes an artifact: the source of
+    `roots` and of the functions, classes and constants of this file they
+    refer to, transitively, and the whole file of any other module of
+    scripts/ they reach (asm_summary, dynamorio, bolt_profile). A cache key
+    with it misses once that code changes, without a format number someone
+    has to remember to raise, and still hits after unrelated edits of this
+    file (doc/bench.md, "Cache keys"). Names are followed by the globals of
+    the function using them, attribute names included, which errs towards
+    hashing more."""
+    parts: dict[str, str] = {}
+    pending: list[object] = list(roots)
+    seen: set[int] = set()  # id-ok: the objects are module globals, alive.
+    while pending:
+        item = inspect.unwrap(pending.pop())  # ty: ignore[invalid-argument-type]
+        if id(item) in seen:  # id-ok: see above
+            continue
+        seen.add(id(item))  # id-ok: see above
+        if isinstance(item, types.ModuleType):
+            path = Path(getattr(item, "__file__", "") or "")
+            if path.resolve().parent == SCRIPTS:
+                parts[f"module {path.name}"] = file_hash(path)
+            continue
+        if not isinstance(item, (types.FunctionType, type)):
+            continue
+        module = sys.modules.get(item.__module__)
+        path = Path(getattr(module, "__file__", "") or "/").resolve()
+        if path != Path(__file__).resolve():
+            if path.parent == SCRIPTS:
+                parts[f"module {path.name}"] = file_hash(path)
+            elif path.is_relative_to(ROOT) and not path.is_relative_to(ROOT / ".venv"):
+                # Code of this repository elsewhere, such as a test's stand-in;
+                # the standard library and packages are the interpreter's.
+                with contextlib.suppress(OSError, TypeError):
+                    name = f"{item.__module__}.{item.__qualname__}"
+                    parts[name] = inspect.getsource(item)
+            continue
+        parts[item.__qualname__] = inspect.getsource(item)
+        functions = (
+            [item]
+            if isinstance(item, types.FunctionType)
+            else [
+                member
+                for member in vars(item).values()
+                if isinstance(member, types.FunctionType)
+            ]
+        )
+        for function in functions:
+            namespace = function.__globals__
+            for name in _code_names(function.__code__):
+                if name not in namespace:
+                    continue
+                value = namespace[name]
+                if callable(value) or isinstance(value, types.ModuleType):
+                    pending.append(value)
+                elif _simple_value(value):
+                    parts[f"constant {name}"] = repr(value)
+    return digest(sorted(parts.items()))
+
+
+def write_atomically(path: Path, text: str) -> None:
+    """Write `text` to `path` through a temporary file renamed into place,
+    so that a reader, a report page say, never finds it half written."""
+    temporary = bench_cache.temporary_name(path)
+    try:
+        temporary.write_text(text, encoding="utf-8")
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def file_hash(path: Path) -> str:
     with path.open("rb") as file:
         return hashlib.file_digest(file, "sha256").hexdigest()
@@ -764,7 +874,10 @@ def symlink(target: Path, alias: Path) -> None:
 
 @contextmanager
 def file_lock(path: Path) -> Iterator[None]:
-    """Serialize writers to one shared artifact or fresh timing phase."""
+    """Serialize fresh timing (perf.lock), the CMake setup of the test
+    suite, the one cache entry that is a directory, and writers of an
+    instruction database. The kernel releases it when its holder dies, so
+    it leaves no stale state; nothing else in the state takes a lock."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -779,12 +892,43 @@ def create_work_directory(state: Path, name: str) -> str:
     return str(directory.relative_to(state))
 
 
+# Cache hits and misses of this process by kind, for the summary a run ends
+# with; threads of one run add to them.
+CACHE_USES: Counter[tuple[str, bool]] = Counter()
+CACHE_USES_LOCK = threading.Lock()
+
+
+def count_use(stage: str, hit: bool) -> None:
+    with CACHE_USES_LOCK:
+        CACHE_USES[stage, hit] += 1
+
+
+def cache_use_summary() -> str | None:
+    """`cache: s 12 hit / 3 made, ...` for the kinds this process used."""
+    stages = sorted({stage for stage, _hit in CACHE_USES})
+    if not stages:
+        return None
+    return "cache: " + ", ".join(
+        f"{stage} {CACHE_USES[stage, True]} hit / {CACHE_USES[stage, False]} made"
+        for stage in stages
+    )
+
+
 @dataclass(slots=True)
 class ArtifactStore:
-    """Publish complete directories under input hashes, serialized by flock.
+    """Cache entries under `data/`, one file each, named by the hash of
+    everything that decides their content: `<hash>.<stage>`.
 
-    Failed/interrupted builds leave no reusable entry. Perf keeps immutable
-    samples and a per-request link to the latest successful measurement.
+    An entry is written under a temporary name in the same directory and
+    moved into place by `os.replace()` once complete, so neither a reader
+    nor a run that was killed half-way ever finds part of one, and no lock
+    is needed: processes that make the same entry at once make the same
+    content, and the last rename wins. A missing file is a miss. A run reads
+    an entry through a hard link in its own directory (`pin`), which
+    eviction cannot take away; every use sets the entry's modification
+    time, the last use eviction goes by. A kind whose artifact is several
+    files is one tar file (`archive()`), unpacked into each run that uses
+    it (bench_cache; doc/bench.md, "Cache keys" and "Eviction").
     """
 
     root: Path
@@ -797,42 +941,75 @@ class ArtifactStore:
         return self.data / f"{digest([stage, key])}.{stage}"
 
     @contextmanager
-    def entry(
-        self, stage: str, key: object, *, refresh: bool = False
+    def file(
+        self,
+        stage: str,
+        key: object,
+        *,
+        pin: Path | None = None,
+        refresh: bool = False,
+        valid: Callable[[Path], bool] | None = None,
     ) -> Iterator[tuple[Path, bool]]:
+        """The entry of `stage` and `key` as `(path, True)` if it exists and
+        `valid` (by default anything) accepts it; otherwise `(temporary,
+        False)`: write the entry there, and it is published when the block
+        ends without an error. With `pin`, `path` is that private link of
+        the entry, made for a miss too. `refresh` makes it again."""
         self.data.mkdir(parents=True, exist_ok=True)
         final = self.path(stage, key)
-        with final.with_suffix(f".{stage}.lock").open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            if final.exists() and not refresh:
-                if stage == "ll_files":
-                    symlink(final, self.root / stage)
-                yield final, True
+        if not refresh:
+            if pin is not None:
+                found = bench_cache.pin(final, pin)
+                path = pin
+            else:
+                found = final.exists()
+                path = final
+                bench_cache.touch(final)
+            if found and (valid is None or valid(path)):
+                count_use(stage, True)
+                yield path, True
                 return
-            temporary = final.with_suffix(".tmp")
-            if temporary.exists():
-                shutil.rmtree(temporary)
-            temporary.mkdir()
-            try:
-                (temporary / "inputs.json").write_text(
-                    json.dumps(key, sort_keys=True, indent=2) + "\n"
-                )
-                yield temporary, False
-                if stage == "perf":
-                    measured_at = time.time_ns()
-                    (temporary / "measurement.json").write_text(
-                        json.dumps({"measured_at_ns": measured_at}), encoding="utf-8"
-                    )
-                    sample = self.data / f"{digest([key, measured_at])}.perf_samples"
-                    temporary.rename(sample)
-                    symlink(sample, final)
-                else:
-                    temporary.rename(final)
-                if stage == "ll_files":
-                    symlink(final, self.root / stage)
-            finally:
-                if temporary.exists():
-                    shutil.rmtree(temporary)
+        count_use(stage, False)
+        temporary = bench_cache.temporary_name(final)
+        try:
+            yield temporary, False
+            if not temporary.is_file():
+                raise RuntimeError(f"{stage}: the entry was not written")
+            if pin is not None:
+                bench_cache.pin(temporary, pin)
+            os.replace(temporary, final)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    @contextmanager
+    def archive(
+        self, stage: str, key: object, unpacked: Path
+    ) -> Iterator[tuple[Path, bool]]:
+        """An entry of several files, kept as one tar file: `(unpacked,
+        True)` with the entry's files unpacked there, or `(unpacked, False)`
+        with `unpacked` empty, for the files to make, which are packed into
+        the entry when the block ends without an error. `unpacked` is a
+        private directory of the run; whatever was there goes."""
+        if unpacked.exists():
+            shutil.rmtree(unpacked)
+        unpacked.mkdir(parents=True)
+        final = self.path(stage, key)
+        try:
+            with tarfile.open(final) as archive:
+                archive.extractall(unpacked, filter="data")
+        except FileNotFoundError:
+            pass
+        else:
+            bench_cache.touch(final)
+            count_use(stage, True)
+            yield unpacked, True
+            return
+        with self.file(stage, key, refresh=True) as (path, _reused):
+            yield unpacked, False
+            with tarfile.open(path, "w") as archive:
+                for item in sorted(unpacked.rglob("*")):
+                    if item.is_file() and not item.is_symlink():
+                        archive.add(item, str(item.relative_to(unpacked)))
 
 
 # ------------------------------------------------------------ benchmark set
@@ -973,9 +1150,17 @@ def suite_benchmark(
 
 
 def suite_build(suite: Path) -> Path:
-    """Configure shared CMake inputs under their own short artifact lock."""
-    with file_lock(SUITE_BUILD.with_suffix(".suite_build.lock")):
-        return _configure_suite(suite)
+    """Configure shared CMake inputs under their own short artifact lock.
+
+    The one cache entry that is a directory: CMake records its own path in
+    the build, which therefore cannot be made elsewhere and renamed into
+    place. It is configured in place under the lock, and complete once
+    `.configured` exists, which is made last; a build without it is
+    configured again (doc/bench.md, "Cache keys")."""
+    with file_lock(SUITE_BUILD.with_name(SUITE_BUILD.name + ".lock")):
+        build = _configure_suite(suite)
+        bench_cache.touch(build)
+        return build
 
 
 def _configure_suite(
@@ -1689,25 +1874,30 @@ def external_source_key(units: tuple[Unit, ...], march: str) -> list[object]:
 def external_program_ir(
     build: Path, march: str, benchmark: Benchmark
 ) -> list[Path] | str:
+    """The IR of each translation unit of an external program, one cache
+    entry each, keyed by the contents of its source and of the headers
+    clang reads for it."""
     try:
-        key = {
-            "build": str(benchmark.external_build),
-            "sources": external_source_key(benchmark.units, march),
-            "compiler": tool_version(compiler(benchmark)),
-            "flags": SUITE_FLAGS,
-            "march": march,
-            "native_cpu": native_cpu(march),
-            "environment": digest(tool_environment(CLANG_ENV)),
-        }
         store = ArtifactStore(build)
-        with store.entry("external_ir", key) as (directory, reused):
-            if not reused:
-                for index, unit in enumerate(benchmark.units):
-                    _unit_ir(unit, directory / f"{index}.ll", march)
-                if external_source_key(benchmark.units, march) != key["sources"]:
-                    raise RuntimeError("external sources changed while building IR")
-        final = store.path("external_ir", key)
-        return [final / f"{index}.ll" for index in range(len(benchmark.units))]
+        result = []
+        for unit in benchmark.units:
+            key = {
+                "build": str(benchmark.external_build),
+                "sources": external_source_key((unit,), march),
+                "compiler": tool_version("clang++" if unit.is_cxx else "clang"),
+                "flags": SUITE_FLAGS,
+                "march": march,
+                "native_cpu": native_cpu(march),
+                "environment": digest(tool_environment(CLANG_ENV)),
+                "harness": code_identity(_unit_ir),
+            }
+            with store.file("ll", key) as (path, reused):
+                if not reused:
+                    _unit_ir(unit, path, march)
+                    if external_source_key((unit,), march) != key["sources"]:
+                        raise RuntimeError("external sources changed while building IR")
+            result.append(store.path("ll", key))
+        return result
     except (RuntimeError, OSError) as error:
         return str(error)
 
@@ -1865,8 +2055,10 @@ def benchmarking_inventory(suite: Path, build: Path) -> tuple[set[Path], set[Pat
     configuration is only an inventory; no benchmark executable is built.
     Both paths inherit the suite/compiler identity in SUITE_BUILD's key.
     """
-    with file_lock(build.with_suffix(".suite_build.lock")):
+    # The lock of SUITE_BUILD, which eviction takes for both builds.
+    with file_lock(build.with_name(build.name.removesuffix(".benchmarking") + ".lock")):
         _configure_suite(suite, build, benchmarking_only=True)
+        bench_cache.touch(build)
     commands = json.loads((build / "compile_commands.json").read_text())
     sources = {
         (build / entry["directory"] / entry["file"]).resolve() for entry in commands
@@ -1991,7 +2183,7 @@ def compiler(benchmark: Benchmark) -> str:
 
 
 def _unit_ir(unit: Unit, ll: Path, march: str) -> Path:
-    """Compile `unit` into a fresh staging directory."""
+    """Compile `unit` to `ll`, a fresh file of the store."""
     if unit.source.suffix == ".ll":
         ll.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(unit.source, ll)
@@ -2014,28 +2206,39 @@ def _unit_ir(unit: Unit, ll: Path, march: str) -> Path:
     return ll
 
 
-def llvm_ir(benchmark: Benchmark, build: Path, march: str) -> list[Path]:
-    """The benchmark as LLVM IR, one file per translation unit, which every
-    configuration compiles."""
-    if benchmark.is_ll:
-        return [benchmark.source]
+def ir_names(benchmark: Benchmark) -> list[str]:
+    """How the IR files of `benchmark` are named in a run's directory: the
+    first one names the program and its assembly and executable."""
     name = benchmark_directory(benchmark)
     if not benchmark.multi_units:
-        return [_unit_ir(benchmark.units[0], build / "ir" / f"{name}.ll", march)]
+        return [f"{name}.ll"]
     return [
-        _unit_ir(unit, build / "ir" / name / f"{index}_{unit.source.stem}.ll", march)
+        f"{name}/{index}_{unit.source.stem}.ll"
         for index, unit in enumerate(benchmark.units)
     ]
 
 
-def _program_ir(benchmark: Benchmark, directory: Path, march: str) -> list[str] | str:
-    """The IR files of a program relative to `directory`, or why clang
-    failed to produce them, which affects only that program."""
+def _program_ir(
+    benchmark: Benchmark, store: ArtifactStore, base: dict[str, object], march: str
+) -> list[Path] | str:
+    """The IR entries of a program's translation units, one each, or why
+    clang failed to produce them, which affects only that program."""
     try:
-        paths = llvm_ir(benchmark, directory, march)
+        result = []
+        for unit in benchmark.units:
+            key = {
+                **base,
+                "compiler": tool_version("clang++" if unit.is_cxx else "clang"),
+                "source": str(unit.source),
+                "unit_flags": unit.flags,
+            }
+            with store.file("ll", key) as (path, reused):
+                if not reused:
+                    _unit_ir(unit, path, march)
+            result.append(store.path("ll", key))
+        return result
     except RuntimeError as error:
         return str(error)
-    return [str(path.relative_to(directory)) for path in paths]
 
 
 def prepare_ir(
@@ -2044,59 +2247,64 @@ def prepare_ir(
     build: Path,
     march: str,
     jobs: int = 1,
+    links: Path | None = None,
 ) -> dict[str, list[Path] | str]:
-    """Atomically publish the selected suite translation units as one set.
+    """The IR of each translation unit of `benchmarks`, an entry of its own
+    keyed by the suite commit, the unit's source and flags, the compiler and
+    the target, so that any selection reuses the units compiled for another.
 
     A program clang fails to compile maps to its error message, and the
-    others still get their IR."""
+    others still get their IR. With `links`, the files are links there, named
+    as `ir_names()` says, so that a run names its programs, not hashes."""
     external = [b for b in benchmarks if b.external_build is not None]
     benchmarks = [b for b in benchmarks if b.external_build is None]
-    external_irs = prepare_external_ir(external, build, march, jobs)
+    result: dict[str, list[Path] | str] = dict(
+        prepare_external_ir(external, build, march, jobs)
+    )
     sources = [benchmark for benchmark in benchmarks if not benchmark.is_ll]
-    result: dict[str, list[Path] | str] = {
-        benchmark.name: [benchmark.source]
-        for benchmark in benchmarks
-        if benchmark.is_ll
-    }
-    result.update(external_irs)
-    if not sources:
-        return result
-    key = {
-        "suite": str(suite),
-        "commit": git_version(suite),
-        "compilers": {compiler(b): tool_version(compiler(b)) for b in sources},
-        "flags": SUITE_FLAGS,
-        "march": march,
-        "native_cpu": native_cpu(march),
-        "environment_sha256": digest(tool_environment(CLANG_ENV)),
-        "units": [
-            (b.name, [(str(u.source), u.flags) for u in b.units]) for b in sources
-        ],
-    }
-    store = ArtifactStore(build)
-    with store.entry("ll_files", key) as (directory, reused):
-        if not reused:
-            with ThreadPoolExecutor(jobs) as pool:
-                compiled = pool.map(
-                    functools.partial(_program_ir, directory=directory, march=march),
-                    sources,
-                )
-                manifest = {
-                    benchmark.name: files
-                    for benchmark, files in zip(sources, compiled, strict=True)
-                }
-            # Detect edits made during the build before publishing anything.
-            if git_version(suite) != key["commit"]:
-                fail(f"{suite}: commit changed while building IR")
-            (directory / "files.json").write_text(json.dumps(manifest))
-    final = store.path("ll_files", key)
-    manifest = json.loads((final / "files.json").read_text())
     result.update(
         {
-            name: paths if isinstance(paths, str) else [final / p for p in paths]
-            for name, paths in manifest.items()
+            benchmark.name: [benchmark.source]
+            for benchmark in benchmarks
+            if benchmark.is_ll
         }
     )
+    if sources:
+        commit = git_version(suite)
+        base: dict[str, object] = {
+            "suite": str(suite),
+            "commit": commit,
+            "flags": SUITE_FLAGS,
+            "march": march,
+            "native_cpu": native_cpu(march),
+            "environment_sha256": digest(tool_environment(CLANG_ENV)),
+            "harness": code_identity(_unit_ir),
+        }
+        store = ArtifactStore(build)
+        with ThreadPoolExecutor(jobs) as pool:
+            compiled = list(
+                pool.map(
+                    functools.partial(_program_ir, store=store, base=base, march=march),
+                    sources,
+                )
+            )
+        # Detect edits made during the build; the entries name the commit.
+        if git_version(suite) != commit:
+            fail(f"{suite}: commit changed while building IR")
+        result.update(zip((b.name for b in sources), compiled, strict=True))
+    if links is None:
+        return result
+    for benchmark in [*external, *sources]:
+        paths = result[benchmark.name]
+        if isinstance(paths, str):
+            continue
+        named = [links / name for name in ir_names(benchmark)]
+        for path, link in zip(paths, named, strict=True):
+            if path.parent == build / "data" and not bench_cache.pin(path, link):
+                raise RuntimeError(f"{benchmark.name}: IR entry {path.name} vanished")
+            if path.parent != build / "data":
+                symlink(path, link)  # A local .ll file, not an entry.
+        result[benchmark.name] = named
     return result
 
 
@@ -2196,13 +2404,16 @@ def checkout_dirty(root: Path) -> bool:
     )
 
 
-def snapshot_compiler(config: Config, store: ArtifactStore, allow_dirty: bool) -> None:
+def snapshot_compiler(
+    config: Config, store: ArtifactStore, allow_dirty: bool, unpacked: Path
+) -> None:
     """Copy the compiler of an llpc configuration into the store, under the
-    hash of its files, and compile from that copy: edits to the checkout
-    while the run goes on do not reach it, and every build of the run is
-    made by the same code. A checkout with uncommitted changes is refused
-    unless `allow_dirty` (--allow-dirty); its snapshot holds the changes
-    and keys the cache like any other."""
+    hash of its files, and compile from that copy, unpacked in `unpacked`,
+    a directory of the run: edits to the checkout while the run goes on do
+    not reach it, and every build of the run is made by the same code. A
+    checkout with uncommitted changes is refused unless `allow_dirty`
+    (--allow-dirty); its snapshot holds the changes and keys the cache like
+    any other."""
     dirty = checkout_dirty(config.root)
     if dirty and not allow_dirty:
         status = checked_run(
@@ -2214,7 +2425,7 @@ def snapshot_compiler(config: Config, store: ArtifactStore, allow_dirty: bool) -
         )
     files = compiler_files(config.root, dirty=dirty)
     source_sha256 = digest(sorted(files.items()))
-    with store.entry("llpc_source", source_sha256) as (path, cached):
+    with store.archive("llpc_source.tar", source_sha256, unpacked) as (path, cached):
         if not cached:
             for name in files:
                 target = path / name
@@ -2223,7 +2434,7 @@ def snapshot_compiler(config: Config, store: ArtifactStore, allow_dirty: bool) -
             for name in ("cg_test.py", "identity.py"):
                 if name not in files:
                     shutil.copyfile(config.root / name, path / name)
-    config.source = store.path("llpc_source", source_sha256)
+    config.source = unpacked
     config.source_sha256 = source_sha256
     config.dirty = dirty
 
@@ -2238,6 +2449,8 @@ def python_identity(python: Path) -> dict[str, str]:
     """The actual interpreter, without its checkout-specific executable path."""
     return {
         "binary_sha256": file_hash(python.resolve()),
+        # The installation, whose standard library the binary need not name.
+        "prefix": str(python.resolve().parent.parent),
         "version": checked_run([str(python), "--version"]),
     }
 
@@ -2250,9 +2463,12 @@ def compiler_identity(config: Config) -> dict[str, object]:
 
 
 def assembly_environment(config: Config) -> dict[str, str]:
-    """What of the environment the compiler of `config` reads."""
-    del config
-    return tool_environment(CLANG_ENV)
+    """What of the environment the compiler of `config` reads: llpc the
+    interpreter's settings, llc variables of LLVM's. Not PATH: llc is named
+    by its resolved path in the key, llpc runs no other program, and PATH
+    differs between shells that run the same compilers."""
+    prefix = "PYTHON" if config.kind == "llpc" else "LLVM_"
+    return {name: value for name, value in CLANG_ENV.items() if name.startswith(prefix)}
 
 
 def assembly_key(config: Config, ll: Path) -> dict[str, object]:
@@ -2268,6 +2484,7 @@ def assembly_key(config: Config, ll: Path) -> dict[str, object]:
         "ir": file_hash(ll),
         "environment_sha256": digest(assembly_environment(config)),
         "flags": flags,
+        "harness": code_identity(compile_assembly),
     }
 
 
@@ -2293,14 +2510,13 @@ def assembly(
     """Reuse assembly by compiler identity, options, and IR contents."""
     store = ArtifactStore(build)
     key = assembly_key(config, ll)
-    with store.entry("s_files", key) as (directory, reused):
-        if not reused:
-            compile_assembly(config, ll, directory / "output.s")
-            if assembly_key(config, ll) != key:
-                fail("compiler or IR changed while building assembly")
     name = benchmark_directory(benchmark)
     out = build / work_name / config.label / name / (ll.stem + ".s")
-    symlink(store.path("s_files", key) / "output.s", out)
+    with store.file("s", key, pin=out) as (path, reused):
+        if not reused:
+            compile_assembly(config, ll, path)
+            if assembly_key(config, ll) != key:
+                fail("compiler or IR changed while building assembly")
     return out
 
 
@@ -2346,6 +2562,7 @@ def gcc_assembly_key(unit: Unit, command: list[str], march: str) -> dict[str, ob
         "sources": gcc_sources(command, unit.source),
         "native_cpu": native_cpu(march),
         "environment_sha256": digest(tool_environment(GCC_ENV)),
+        "harness": code_identity(gcc_command),
     }
 
 
@@ -2367,10 +2584,12 @@ def gcc_assembly(
     command = gcc_command(unit, march, config)
     store = ArtifactStore(build)
     key = gcc_assembly_key(unit, command, march)
-    with store.entry("gcc_s_files", key) as (directory, reused):
+    name = benchmark_directory(benchmark)
+    out = build / work_name / config.label / name / f"{stem}.s"
+    with store.file("s", key, pin=out) as (path, reused):
         if not reused:
             result = run(
-                [*command, "-S", "-o", str(directory / "output.s"), str(unit.source)],
+                [*command, "-S", "-o", str(path), str(unit.source)],
                 env=GCC_ENV,
                 timeout=COMPILE_TIMEOUT,
             )
@@ -2378,9 +2597,6 @@ def gcc_assembly(
                 raise RuntimeError(f"gcc: {result.stderr.strip()[-300:]}")
             if gcc_assembly_key(unit, command, march) != key:
                 fail("gcc or the sources changed while building assembly")
-    name = benchmark_directory(benchmark)
-    out = build / work_name / config.label / name / f"{stem}.s"
-    symlink(store.path("gcc_s_files", key) / "output.s", out)
     return out
 
 
@@ -2830,10 +3046,12 @@ def perf_stat(
     pmu: str,
     cpu: int | None,
     repeat: int,
-) -> tuple[list[dict[str, float]], float]:
-    """Counters of `repeat` runs, and the largest share of time that another
+) -> tuple[list[dict[str, float]], float, bool]:
+    """Counters of `repeat` runs, the largest share of time that another
     hardware thread of the pinned core was busy during one of them, which
-    slows the benchmark down. Each run is its own `perf stat`, so each gets
+    slows the benchmark down, and whether that share is known: not if the
+    measurement is not pinned, or if a run of a core with siblings was too
+    short for /proc/stat to tell. Each run is its own `perf stat`, so each gets
     the whole input; `perf stat -r` would share one stdin. perf writes its
     counts to a file of their own: a program's stderr that does not end in
     a newline (PolyBench's array dump) would run into the first of them."""
@@ -2848,6 +3066,7 @@ def perf_stat(
         others = siblings(cpu) if cpu is not None else []
         runs: list[dict[str, float]] = []
         disturbed = 0.0
+        known = cpu is not None
         for _ in range(repeat):
             before = cpu_ticks(others)
             run_with_input(benchmark, command, capture=False)
@@ -2857,12 +3076,14 @@ def perf_stat(
             if after[1] - before[1] >= MIN_TICKS * max(len(others), 1):
                 share = (after[0] - before[0]) / (after[1] - before[1])
                 disturbed = max(disturbed, share)
+            elif others:
+                known = False
             output = counts.read_text() if counts.exists() else ""
             counters = parse_perf(output, events, names)
             if not counters:
-                return [], disturbed
+                return [], disturbed, known
             runs.append(counters)
-    return runs, disturbed
+    return runs, disturbed, known
 
 
 CALLGRIND_HELPER = ROOT / "scripts" / "bench_callgrind.ll"
@@ -3336,25 +3557,37 @@ def write_callgrind_disassembly(profile: Path, exe: Path, out: Path) -> None:
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def cached_callgrind_disassembly(profile: Path, exe: Path, build: Path) -> Path:
-    """Derive disassembly from existing profiles without repeating execution."""
+def cached_callgrind_disassembly(
+    profile: Path, exe: Path, build: Path, out: Path
+) -> Path:
+    """Derive disassembly from existing profiles without repeating
+    execution, as `out` in the run's directory."""
     key = {
         "profile": profile_identity(profile),
         "executable": executable_identity(exe),
         "tool": tool_version("objdump"),
-        "format": 3,
+        "harness": code_identity(write_callgrind_disassembly),
     }
     store = ArtifactStore(build)
-    with store.entry("callgrind_asm", key) as (directory, reused):
+    with store.file("asm", key, pin=out) as (path, reused):
         if not reused:
-            write_callgrind_disassembly(
-                profile, exe, directory / "profile.callgrind.asm"
-            )
-    return store.path("callgrind_asm", key) / "profile.callgrind.asm"
+            write_callgrind_disassembly(profile, exe, path)
+    return out
+
+
+def _harness_file(path: Path, exe: Path, build: Path) -> bool:
+    """Whether `path` is bench.py's: in the state, or `exe` or one of the
+    `PROGRAM.*` files and directories next to it."""
+    return path.resolve().is_relative_to(build.resolve()) or (
+        path.parent.resolve() == exe.parent.resolve()
+        and (path.name == exe.name or path.name.startswith(exe.name + "."))
+    )
 
 
 def runtime_key(benchmark: Benchmark, exe: Path, build: Path) -> dict[str, object]:
-    """Include data files a benchmark can open as well as its stdin."""
+    """Include data files a benchmark can open as well as its stdin; not the
+    executable and what bench.py leaves next to it (`PROGRAM.*`), nor the
+    state."""
     directory = benchmark.run_directory.resolve()
     files = []
     for parent, directories, names in (
@@ -3363,16 +3596,11 @@ def runtime_key(benchmark: Benchmark, exe: Path, build: Path) -> dict[str, objec
         directories[:] = sorted(
             name
             for name in directories
-            if name != ".git"
-            and not (parent / name).resolve().is_relative_to(build.resolve())
+            if name != ".git" and not _harness_file(parent / name, exe, build)
         )
         for name in sorted(names):
             path = parent / name
-            if (
-                path.is_file()
-                and path != exe
-                and not path.resolve().is_relative_to(build.resolve())
-            ):
+            if path.is_file() and not _harness_file(path, exe, build):
                 files.append((str(path.relative_to(directory)), file_hash(path)))
     environment = execution_environment(benchmark)
     if benchmark.external_build is not None and benchmark.runtime_origin:
@@ -3416,94 +3644,182 @@ class PerfUnavailableError(RuntimeError):
     """A perf invocation produced no usable counters; never cache it."""
 
 
+# The one-minute load average, before a measurement, up to which its
+# samples may be used again: the benchmark measured just before adds up to
+# one itself.
+QUIET_LOAD = 2.0
+
+
+def timing_machine(cpu: int | None) -> dict[str, str]:
+    """Settings of the machine that change cycles without changing the CPU,
+    kernel or host: the frequency governor and energy preference of `cpu`,
+    turbo, SMT and address-space randomization."""
+    core = f"/sys/devices/system/cpu/cpu{0 if cpu is None else cpu}/cpufreq"
+    files = {
+        "governor": f"{core}/scaling_governor",
+        "energy_preference": f"{core}/energy_performance_preference",
+        "no_turbo": "/sys/devices/system/cpu/intel_pstate/no_turbo",
+        "boost": "/sys/devices/system/cpu/cpufreq/boost",
+        "smt": "/sys/devices/system/cpu/smt/active",
+        "aslr": "/proc/sys/kernel/randomize_va_space",
+    }
+    result = {}
+    for name, path in files.items():
+        try:
+            result[name] = Path(path).read_text(encoding="utf-8").strip()
+        except OSError:
+            result[name] = ""
+    return result
+
+
+def load_average() -> float:
+    """The one-minute load average of the machine."""
+    return os.getloadavg()[0]
+
+
+def reusable_measurement(measurement: dict[str, Any]) -> bool:
+    """Whether samples may stand for a new measurement: taken pinned, on a
+    quiet machine, and known undisturbed by the other thread of their core
+    (doc/bench.md, "Cache keys")."""
+    return (
+        measurement.get("disturbance_known") is True
+        and measurement["disturbed"] <= DISTURBED
+        and measurement.get("load", math.inf) <= QUIET_LOAD
+    )
+
+
+def _reusable_perf(path: Path) -> bool:
+    try:
+        measurements = json.loads(path.read_text(encoding="utf-8"))["measurements"]
+    except (OSError, ValueError, KeyError):
+        return False
+    return bool(measurements) and reusable_measurement(measurements[-1])
+
+
 def cached_perf(
     benchmark: Benchmark, exe: Path, args: argparse.Namespace, pmu: str, cpu: int | None
 ) -> tuple[list[dict[str, float]], float]:
+    """Perf samples of `exe`, measured again unless the latest ones of the
+    same executable, inputs, protocol and machine may be reused. The entry
+    keeps all measurements of its key, the latest last."""
     key = {
         "runtime": runtime_key(benchmark, exe, args.build),
         "tool": tool_version("perf"),
         "cpu": cpu,
-        "controller_isolation": 1,
         "cpu_identity": cpu_identity(),
         "host": os.uname().nodename,
         "kernel": os.uname().release,
+        "machine": timing_machine(cpu),
         "events": args.events,
         "pmu": pmu,
         "repeat": args.repeat,
+        "harness": code_identity(perf_stat),
     }
     store = ArtifactStore(args.build)
-    with store.entry("perf", key, refresh=args.remeasure_perf) as (directory, reused):
+    out = exe.with_name(exe.name + ".perf.json")
+    with store.file(
+        "perf", key, pin=out, refresh=args.remeasure_perf, valid=_reusable_perf
+    ) as (path, reused):
         if not reused:
+            try:
+                history = json.loads(store.path("perf", key).read_text())
+            except (OSError, ValueError):
+                history = {"measurements": []}
             # A cache hit needs no timing lock. Serialize fresh timing across
             # cores in this state too: shared caches and power budgets couple
             # them. Compilation/checks/profiling never take this lock.
             with file_lock(args.build / "perf.lock"):
-                runs, disturbed = perf_stat(
+                load = load_average()
+                runs, disturbed, known = perf_stat(
                     benchmark, exe, args.events, pmu, cpu, args.repeat
                 )
             if not runs:
                 raise PerfUnavailableError(
                     "perf stat reported nothing; is perf_event_paranoid <= 2?"
                 )
-            (directory / "results.json").write_text(json.dumps([runs, disturbed]))
-        data = json.loads((directory / "results.json").read_text())
-    symlink(
-        store.path("perf", key) / "results.json", exe.with_name(exe.name + ".perf.json")
-    )
-    return data[0], data[1]
+            history["measurements"].append(
+                {
+                    "runs": runs,
+                    "disturbed": disturbed,
+                    "disturbance_known": known,
+                    "load": load,
+                    "measured_at_ns": time.time_ns(),
+                }
+            )
+            path.write_text(json.dumps(history), encoding="utf-8")
+        latest = json.loads(path.read_text(encoding="utf-8"))["measurements"][-1]
+    return latest["runs"], latest["disturbed"]
+
+
+def collect_dynamorio(
+    benchmark: Benchmark,
+    exe: Path,
+    directory: Path,
+    tools: dynamorio.Tools,
+    expected_returncode: int,
+) -> float:
+    """Run `exe` under DynamoRIO and leave its validated profile manifest,
+    `profile.dynamorio`, and the segments it names in `directory`."""
+    parts = directory / "segments"
+    parts.mkdir()
+    command = [
+        str(tools.runner),
+        *dynamorio.OPTIONS,
+        "-c",
+        str(tools.client),
+        "--output",
+        str(parts / "counts"),
+        "--",
+        str(exe),
+        *benchmark.args,
+    ]
+    result = run_with_input(benchmark, command, False, CALLGRIND_TIMEOUT)
+    dynamorio.check_rejections(parts)
+    if (
+        result.returncode < 0
+        or result.returncode != expected_returncode
+        or "instruction_counts:" in result.stderr
+        or "DynamoRIO internal crash" in result.stderr
+    ):
+        raise RuntimeError(
+            f"DynamoRIO exited {result.returncode}, "
+            f"expected {expected_returncode}: "
+            f"{result.stderr[-300:]}"
+        )
+    return dynamorio.manifest(parts, exe, directory / "profile.dynamorio", tools)
 
 
 def cached_dynamorio(
     benchmark: Benchmark, exe: Path, build: Path, expected_returncode: int = 0
 ) -> float:
-    """Collect a validated run with process manifests and the shared rows cache."""
+    """Collect a validated run with process manifests and the shared rows
+    cache. The profile is unpacked next to `exe`, `PROGRAM.dynamorio.d`."""
     tools = dynamorio.setup(build)
     key = {
         "expected_exit": expected_returncode,
         "runtime": runtime_key(benchmark, exe, build),
         "tool": tools.identity(),
         "cpu_identity": cpu_identity(),
+        # The vDSO the program runs is the kernel's.
+        "kernel": os.uname().release,
+        "harness": code_identity(collect_dynamorio),
     }
     store = ArtifactStore(build)
     for suffix in (".dynamorio", ".dynamorio.asm"):
         exe.with_name(exe.name + suffix).unlink(missing_ok=True)
-    with store.entry("dynamorio", key) as (directory, reused):
+    unpacked = exe.with_name(exe.name + ".dynamorio.d")
+    with store.archive("dynamorio.tar", key, unpacked) as (directory, reused):
         if not reused:
-            parts = directory / "segments"
-            parts.mkdir()
-            command = [
-                str(tools.runner),
-                *dynamorio.OPTIONS,
-                "-c",
-                str(tools.client),
-                "--output",
-                str(parts / "counts"),
-                "--",
-                str(exe),
-                *benchmark.args,
-            ]
-            result = run_with_input(benchmark, command, False, CALLGRIND_TIMEOUT)
-            dynamorio.check_rejections(parts)
-            if (
-                result.returncode < 0
-                or result.returncode != expected_returncode
-                or "instruction_counts:" in result.stderr
-                or "DynamoRIO internal crash" in result.stderr
-            ):
-                raise RuntimeError(
-                    f"DynamoRIO exited {result.returncode}, "
-                    f"expected {expected_returncode}: "
-                    f"{result.stderr[-300:]}"
-                )
-            count = dynamorio.manifest(
-                parts, exe, directory / "profile.dynamorio", tools
+            count = collect_dynamorio(
+                benchmark, exe, directory, tools, expected_returncode
             )
             (directory / "results.json").write_text(json.dumps(count))
         count = float(json.loads((directory / "results.json").read_text()))
-    profile = store.path("dynamorio", key) / "profile.dynamorio"
+    profile = unpacked / "profile.dynamorio"
     symlink(profile, exe.with_name(exe.name + ".dynamorio"))
-    annotated = cached_callgrind_disassembly(profile, exe, build)
-    symlink(annotated, exe.with_name(exe.name + ".dynamorio.asm"))
+    cached_callgrind_disassembly(
+        profile, exe, build, exe.with_name(exe.name + ".dynamorio.asm")
+    )
     return count
 
 
@@ -3543,19 +3859,23 @@ def cached_callgrind(
         "helper": file_hash(CALLGRIND_HELPER),
         "helper_compiler": tool_version("clang"),
         "cpu_identity": cpu_identity(),
+        "kernel": os.uname().release,
+        "harness": code_identity(callgrind),
     }
     store = ArtifactStore(build)
-    with store.entry("callgrind", key) as (directory, reused):
+    unpacked = exe.with_name(exe.name + ".callgrind.d")
+    with store.archive("callgrind.tar", key, unpacked) as (directory, reused):
         if not reused:
             count = callgrind(
                 benchmark, exe, directory / "profile.callgrind", expected_returncode
             )
             (directory / "results.json").write_text(json.dumps(count))
         count = float(json.loads((directory / "results.json").read_text()))
-    profile = store.path("callgrind", key) / "profile.callgrind"
+    profile = unpacked / "profile.callgrind"
     symlink(profile, exe.with_name(exe.name + ".callgrind"))
-    annotated = cached_callgrind_disassembly(profile, exe, build)
-    symlink(annotated, exe.with_name(exe.name + ".callgrind.asm"))
+    cached_callgrind_disassembly(
+        profile, exe, build, exe.with_name(exe.name + ".callgrind.asm")
+    )
     return count
 
 
@@ -3645,37 +3965,45 @@ def cached_bolt(
         "options": BOLT_OPTIONS,
         "linker": tool_version(compiler(benchmark)),
         "cpu_identity": cpu_identity(),
-        "format": 2,
+        "kernel": os.uname().release,
+        "harness": code_identity(collect_bolt, bolt_rows),
     }
     store = ArtifactStore(build)
-    with store.entry("bolt", key) as (directory, reused):
+    unpacked = exe.with_name(exe.name + ".bolt.d")
+    with store.archive("bolt.tar", key, unpacked) as (directory, reused):
         if not reused:
             relocs = link(benchmark, asms, relocations=True, gcc=gcc)
             collect_bolt(benchmark, exe, relocs, directory, expected_returncode)
-            instructions = objdump_instructions(exe)
-            profile = bolt_profile.read_profile(
-                (directory / "functions.txt").read_text(encoding="utf-8"),
-                (directory / "profile.fdata").read_text(encoding="utf-8"),
-                instructions,
-            )
-            counts = {
-                address: InstructionCost(
-                    count, *profile.branches.get(address, (None, None)), True
-                )
-                for address, count in profile.counts.items()
-            }
-            with (directory / "instructions.csv").open(
-                "w", encoding="utf-8", newline=""
-            ) as file:
-                csv.writer(file).writerows(counted_rows(instructions, counts))
-            (directory / "results.json").write_text(
-                json.dumps([sum(profile.counts.values()), profile.uncovered])
-            )
+            bolt_rows(exe, directory)
         count, uncovered = json.loads((directory / "results.json").read_text())
-    path = store.path("bolt", key)
-    symlink(path / "profile.fdata", exe.with_name(exe.name + ".bolt.fdata"))
-    symlink(path / "instructions.csv", exe.with_name(exe.name + ".instructions.csv"))
+    symlink(unpacked / "profile.fdata", exe.with_name(exe.name + ".bolt.fdata"))
+    symlink(
+        unpacked / "instructions.csv", exe.with_name(exe.name + ".instructions.csv")
+    )
     return float(count), uncovered
+
+
+def bolt_rows(exe: Path, directory: Path) -> None:
+    """The instruction rows and counts of a BOLT profile in `directory`."""
+    instructions = objdump_instructions(exe)
+    profile = bolt_profile.read_profile(
+        (directory / "functions.txt").read_text(encoding="utf-8"),
+        (directory / "profile.fdata").read_text(encoding="utf-8"),
+        instructions,
+    )
+    counts = {
+        address: InstructionCost(
+            count, *profile.branches.get(address, (None, None)), True
+        )
+        for address, count in profile.counts.items()
+    }
+    with (directory / "instructions.csv").open(
+        "w", encoding="utf-8", newline=""
+    ) as file:
+        csv.writer(file).writerows(counted_rows(instructions, counts))
+    (directory / "results.json").write_text(
+        json.dumps([sum(profile.counts.values()), profile.uncovered])
+    )
 
 
 # Instruction prefixes objdump prints as separate words before a mnemonic;
@@ -3749,22 +4077,24 @@ def counted_rows(
     return rows
 
 
-def cached_instruction_rows(profile: Path, exe: Path, build: Path) -> Path:
-    """`instruction_rows()` as a CSV file in the store, without a header."""
+def cached_instruction_rows(
+    profile: Path, exe: Path, build: Path, out: Path | None = None
+) -> Path:
+    """`instruction_rows()` as a CSV file in the store, without a header,
+    linked as `out`, by default `PROGRAM.instructions.csv` next to `exe`."""
     key = {
         "profile": profile_identity(profile),
         "executable": executable_identity(exe),
         "tool": tool_version("objdump"),
-        "format": 7,
+        "harness": code_identity(instruction_rows),
     }
+    out = out or exe.with_name(exe.name + ".instructions.csv")
     store = ArtifactStore(build)
-    with store.entry("instruction_rows", key) as (directory, reused):
+    with store.file("csv", key, pin=out) as (path, reused):
         if not reused:
-            with (directory / "instructions.csv").open(
-                "w", encoding="utf-8", newline=""
-            ) as file:
+            with path.open("w", encoding="utf-8", newline="") as file:
                 csv.writer(file).writerows(instruction_rows(profile, exe))
-    return store.path("instruction_rows", key) / "instructions.csv"
+    return out
 
 
 def import_duckdb() -> Any:
@@ -4739,7 +5069,7 @@ def write_html_report(
         inline = inline.replace("<!--", r"<\x21--")
         parts.append(f"<script>{inline}</script>")
     parts.append(f"<script>{THEME_SCRIPT}</script>")
-    path.write_text("\n".join(parts), encoding="utf-8")
+    write_atomically(path, "\n".join(parts))
 
 
 # ------------------------------------------------------------ saved results
@@ -4986,6 +5316,41 @@ def main() -> None:
         action="store_true",
         help="collect fresh perf samples even when cached results exist",
     )
+    parser.add_argument(
+        "--no-gc",
+        action="store_true",
+        help="skip the eviction of old cache entries at the end of the run",
+    )
+    parser.add_argument(
+        "--gc",
+        action="store_true",
+        help="only evict old cache entries from --state, then exit",
+    )
+    parser.add_argument(
+        "--gc-dry-run",
+        action="store_true",
+        help="with --gc: list what would be evicted, remove nothing",
+    )
+    parser.add_argument(
+        "--max-age",
+        type=bench_cache.parse_age,
+        default=bench_cache.DEFAULT_MAX_AGE,
+        metavar="AGE",
+        help="evict entries unused for AGE (30d, 12h, ...; default 30 days)",
+    )
+    parser.add_argument(
+        "--max-size",
+        type=bench_cache.parse_size,
+        metavar="SIZE",
+        help="then evict the least recently used entries until the state "
+        "fits in SIZE (200G, 500M, ...; default 200 GiB, less where that "
+        "would leave under 10%% of the file system free)",
+    )
+    parser.add_argument(
+        "--state-usage",
+        action="store_true",
+        help="print the size of --state per artifact kind, then exit",
+    )
     parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 4)
     parser.add_argument("--no-run", action="store_true", help="build and check only")
     parser.add_argument(
@@ -5083,10 +5448,18 @@ def main() -> None:
         args.callgrind = True
     args.suite = args.suite.expanduser().resolve()
     args.build = args.build.expanduser().resolve()
+    if args.state_usage or args.gc or args.gc_dry_run:
+        if args.benchmarks:
+            fail("--state-usage and --gc take no benchmark names")
+        if args.state_usage:
+            print(bench_cache.usage_report(args.build))
+        if args.gc or args.gc_dry_run:
+            print_collection(args, dry_run=args.gc_dry_run)
+        return
     if (
         not args.work_name
         or Path(args.work_name).name != args.work_name
-        or args.work_name in (".", "..", "data", "ll_files", "work.lock", "perf.lock")
+        or args.work_name in (".", "..", *bench_cache.RESERVED)
     ):
         fail(
             "--work-name must be a single directory name outside reserved state entries"
@@ -5117,7 +5490,29 @@ def main() -> None:
     configure_toolchain(args.toolchain, args.build)
     args.work_name = create_work_directory(args.build, args.work_name)
     print(f"artifacts: {args.build / args.work_name}", file=sys.stderr)
-    run_benchmarks(args)
+    try:
+        run_benchmarks(args)
+    finally:
+        # Also after failed programs, which end the run with status 1.
+        if summary := cache_use_summary():
+            print(summary, file=sys.stderr)
+        if not args.no_gc:
+            print_collection(args, dry_run=False)
+
+
+def print_collection(args: argparse.Namespace, *, dry_run: bool) -> None:
+    """Evict old entries from the state (doc/bench.md, "Eviction") and say
+    what went; a dry run lists them."""
+    collection = bench_cache.collect_garbage(
+        args.build, max_age=args.max_age, max_size=args.max_size, dry_run=dry_run
+    )
+    if dry_run:
+        for unit in collection.removed:
+            print(
+                f"{bench_cache.format_size(unit.size):>11}  {unit.kind:16} "
+                f"{unit.paths[0]}"
+            )
+    print(collection.summary(dry_run=dry_run), file=sys.stderr)
 
 
 def prepare_benchmark(
@@ -5303,7 +5698,12 @@ def run_benchmarks(args: argparse.Namespace) -> None:
         fail("configuration labels must differ; name them with LABEL=...")
     for config in configs:
         if config.kind == "llpc":
-            snapshot_compiler(config, ArtifactStore(args.build), args.allow_dirty)
+            snapshot_compiler(
+                config,
+                ArtifactStore(args.build),
+                args.allow_dirty,
+                args.build / args.work_name / "compilers" / config.label,
+            )
     if any(config.kind == "gcc" for config in configs):
         configure_gcc(args.build)
     cpu: int | None = None
@@ -5343,7 +5743,14 @@ def run_benchmarks(args: argparse.Namespace) -> None:
     # setup failure affects only that program and publishes no partial IR set.
     ready = [b for b in benchmarks if b.name not in setup_errors]
     try:
-        irs = prepare_ir(ready, args.suite, args.build, args.march, args.jobs)
+        irs = prepare_ir(
+            ready,
+            args.suite,
+            args.build,
+            args.march,
+            args.jobs,
+            links=args.build / args.work_name / "ir",
+        )
     except RuntimeError as error:
         fail(str(error))
     for name, lls in irs.items():
@@ -5520,7 +5927,6 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                     ):
                         if profiler != "bolt":
                             rows = cached_instruction_rows(stored, exe, args.build)
-                            symlink(rows, exe.with_name(exe.name + ".instructions.csv"))
                         instructions = asm_summary.read_instruction_rows(rows)
                         functions = asm_summary.summarize(instructions)
                         result.instruction_summary = asm_summary.summary_rows(functions)
@@ -5606,7 +6012,8 @@ def run_benchmarks(args: argparse.Namespace) -> None:
             else None,
         )
     if args.json:
-        args.json.write_text(
+        write_atomically(
+            args.json,
             json.dumps(
                 {
                     "command": shlex.join(sys.argv),
@@ -5636,7 +6043,7 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                     "results": [asdict(r) for r in results],
                 },
                 indent=1,
-            )
+            ),
         )
     if any(
         r.status in ("WRONG", "BUILD", "SETUP", "CALLGRIND", "DYNAMORIO")

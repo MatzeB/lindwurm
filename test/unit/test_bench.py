@@ -4,6 +4,7 @@ import ast
 import fcntl
 import importlib.util
 import json
+import os
 import platform
 import re
 import resource
@@ -33,6 +34,13 @@ def _bench() -> ModuleType:
 
 
 bench = _bench()
+
+
+@pytest.fixture(autouse=True)
+def _quiet_machine(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Perf samples are reused only if taken on a quiet machine; the tests
+    say how loaded it is."""
+    monkeypatch.setattr(bench, "load_average", lambda: 0.5)
 
 
 @pytest.fixture(autouse=True)
@@ -88,9 +96,10 @@ def test_perf_counts_apart_from_program_stderr(
 
     monkeypatch.setattr(bench, "run_with_input", run)
     benchmark = bench.Benchmark("input", tmp_path / "x.ll")
-    runs, _ = bench.perf_stat(
+    runs, _, known = bench.perf_stat(
         benchmark, tmp_path / "x", ("cycles", "branch-misses"), "cpu_core", None, 2
     )
+    assert not known  # Unpinned: another thread of its core may have run.
     assert runs == [{"cycles": 3591234567.0, "branch-misses": 7100000.0}] * 2
 
 
@@ -352,7 +361,9 @@ def test_benchmarking_inventory_uses_upstream_configuration(
     def configure(suite: Path, directory: Path, *, benchmarking_only: bool) -> Path:
         assert suite == tmp_path and benchmarking_only
         with (
-            directory.with_suffix(".suite_build.lock").open("a") as lock,
+            directory.with_name(
+                directory.name.removesuffix(".benchmarking") + ".lock"
+            ).open("a") as lock,
             pytest.raises(BlockingIOError),
         ):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -602,45 +613,134 @@ def test_singlesource_suite_settings(
 def test_store_publishes_only_complete_artifacts(tmp_path: Path) -> None:
     store = bench.ArtifactStore(tmp_path / "state")
     key = {"flags": ["-O3"], "version": "clang 23"}
-    final = store.path("ll_files", key)
+    final = store.path("ll", key)
     with (
         pytest.raises(RuntimeError),
-        store.entry("ll_files", key) as (directory, reused),
+        store.file("ll", key) as (path, reused),
     ):
         assert not reused and not final.exists()
-        (directory / "partial.ll").write_text("incomplete")
+        path.write_text("incomplete")
         raise RuntimeError("compiler failed")
-    assert not final.exists() and not list(store.data.glob("*.tmp"))
-    with store.entry("ll_files", key) as (directory, reused):
+    assert not final.exists() and not list(store.data.iterdir())
+    with pytest.raises(RuntimeError, match="not written"), store.file("ll", key):
+        pass
+    with store.file("ll", key) as (path, reused):
         assert not reused and not final.exists()
-        (directory / "complete.ll").write_text("complete")
-    assert (store.root / "ll_files").resolve() == final
-    assert json.loads((final / "inputs.json").read_text()) == key
-    with store.entry("ll_files", dict(reversed(list(key.items())))) as (
-        directory,
-        reused,
-    ):
-        assert reused and (directory / "complete.ll").read_text() == "complete"
-    assert store.path("ll_files", {**key, "flags": ["-O2"]}) != final
+        path.write_text("complete")
+    assert final.read_text() == "complete"
+    assert [p.name for p in store.data.iterdir()] == [final.name]
+    with store.file("ll", dict(reversed(list(key.items())))) as (path, reused):
+        assert reused and path == final
+    assert store.path("ll", {**key, "flags": ["-O2"]}) != final
 
 
-def test_perf_refresh_keeps_previous_samples(tmp_path: Path) -> None:
+def test_store_pins_entries_into_runs(tmp_path: Path) -> None:
+    """A run reads its own hard link of an entry, whose content stays when
+    eviction takes the entry's name away."""
+    store = bench.ArtifactStore(tmp_path / "state")
+    pinned = tmp_path / "state" / "work" / "run-1" / "output.s"
+    with store.file("s", "key", pin=pinned) as (path, reused):
+        assert not reused
+        path.write_text("assembly")
+    assert pinned.stat().st_ino == store.path("s", "key").stat().st_ino
+    store.path("s", "key").unlink()
+    assert pinned.read_text() == "assembly"
+    again = tmp_path / "state" / "work" / "run-2" / "output.s"
+    with store.file("s", "key", pin=again) as (path, reused):
+        assert not reused and path != again  # The entry is gone: a miss.
+        path.write_text("assembly")
+    with store.file("s", "key", pin=pinned) as (path, reused):
+        assert reused and path == pinned
+    assert pinned.stat().st_ino == again.stat().st_ino
+
+
+def test_concurrent_builders_publish_one_entry(tmp_path: Path) -> None:
+    """Two processes making the same entry at once, without a lock, each
+    write their own temporary; the last rename wins, and both see a whole
+    entry."""
+    store = bench.ArtifactStore(tmp_path / "state")
+    with store.file("s", "key") as (first, reused):
+        assert not reused
+        with store.file("s", "key") as (second, reused_inner):
+            assert not reused_inner and second != first
+            second.write_text("same content")
+        first.write_text("same content")
+    assert store.path("s", "key").read_text() == "same content"
+    assert [p.name for p in store.data.iterdir()] == [store.path("s", "key").name]
+
+
+def test_killed_writer_leaves_no_entry(tmp_path: Path) -> None:
+    """A builder killed half-way leaves its temporary, which no reader
+    takes for the entry; GC removes it once a day old."""
+    state = tmp_path / "state"
+    script = (
+        "import os, sys\n"
+        "sys.path.insert(0, sys.argv[2])\n"
+        "from pathlib import Path\n"
+        "import importlib.util\n"
+        "spec = importlib.util.spec_from_file_location(\n"
+        "    'bench', Path(sys.argv[2]) / 'scripts' / 'bench.py')\n"
+        "bench = importlib.util.module_from_spec(spec)\n"
+        "sys.modules['bench'] = bench\n"
+        "spec.loader.exec_module(bench)\n"
+        "store = bench.ArtifactStore(Path(sys.argv[1]))\n"
+        "with store.file('s', 'key') as (path, reused):\n"
+        "    path.write_text('part of an')\n"
+        "    os._exit(9)\n"
+    )
+    killed = subprocess.run(
+        [sys.executable, "-c", script, str(state), str(ROOT)], check=False
+    )
+    assert killed.returncode == 9
+    [leftover] = list((state / "data").iterdir())
+    assert leftover.name.startswith(".tmp-") and leftover.read_text() == "part of an"
+    store = bench.ArtifactStore(state)
+    with store.file("s", "key") as (path, reused):
+        assert not reused
+        path.write_text("whole entry")
+    assert store.path("s", "key").read_text() == "whole entry"
+    assert not bench.bench_cache.collect_garbage(state).removed
+    old = leftover.stat().st_mtime - 2 * bench.bench_cache.DAY
+    os.utime(leftover, (old, old))
+    removed = bench.bench_cache.collect_garbage(state).removed
+    assert [unit.paths for unit in removed] == [[leftover]]
+    assert store.path("s", "key").read_text() == "whole entry"
+
+
+def test_archive_entries_unpack_into_the_run(tmp_path: Path) -> None:
+    store = bench.ArtifactStore(tmp_path / "state")
+    first = tmp_path / "run-1" / "profile.d"
+    with store.archive("profile.tar", "key", first) as (directory, reused):
+        assert not reused and directory == first
+        (directory / "segments").mkdir()
+        (directory / "segments" / "a.csv").write_text("rows")
+        (directory / "results.json").write_text("3")
+    assert store.path("profile.tar", "key").is_file()
+    second = tmp_path / "run-2" / "profile.d"
+    with store.archive("profile.tar", "key", second) as (directory, reused):
+        assert reused
+        assert (directory / "segments" / "a.csv").read_text() == "rows"
+    with pytest.raises(RuntimeError), store.archive("other.tar", "key", second):
+        raise RuntimeError("profiler failed")
+    assert not store.path("other.tar", "key").exists()
+
+
+def test_perf_entry_keeps_its_measurements(tmp_path: Path) -> None:
     store = bench.ArtifactStore(tmp_path)
     key = {"exe": "abc", "events": ["cycles"]}
-    with store.entry("perf", key) as (directory, reused):
+    with store.file("perf", key) as (path, reused):
         assert not reused
-        (directory / "results.json").write_text("[1]")
-    previous = store.path("perf", key).resolve()
-    with pytest.raises(RuntimeError), store.entry("perf", key, refresh=True):
+        path.write_text("[1]")
+    with pytest.raises(RuntimeError), store.file("perf", key, refresh=True):
         raise RuntimeError("perf failed")
-    assert store.path("perf", key).resolve() == previous
-    with store.entry("perf", key, refresh=True) as (directory, reused):
+    assert store.path("perf", key).read_text() == "[1]"
+    with store.file("perf", key, valid=lambda path: path.read_text() == "[2]") as (
+        path,
+        reused,
+    ):
         assert not reused
-        (directory / "results.json").write_text("[2]")
-    assert (previous / "results.json").read_text() == "[1]"
-    assert (store.path("perf", key) / "results.json").read_text() == "[2]"
-    with store.entry("perf", key) as (directory, reused):
-        assert reused and (directory / "results.json").read_text() == "[2]"
+        path.write_text("[1, 2]")
+    assert store.path("perf", key).read_text() == "[1, 2]"
 
 
 def test_git_identity_rejects_all_uncommitted_changes(tmp_path: Path) -> None:
@@ -713,7 +813,8 @@ def test_compiler_snapshot_keys_code_not_docs(tmp_path: Path) -> None:
     _commit_all(root)
     store = bench.ArtifactStore(tmp_path / "state")
     config = bench.Config("llpc", "llpc", root)
-    bench.snapshot_compiler(config, store, allow_dirty=False)
+    unpacked = tmp_path / "state" / "work" / "run-1" / "compilers" / "llpc"
+    bench.snapshot_compiler(config, store, False, unpacked)
     first = config.source_sha256
     assert config.source is not None and not config.dirty
     assert (config.source / "x86" / "gen" / "instructions.py").read_text() == "I = 1\n"
@@ -722,20 +823,20 @@ def test_compiler_snapshot_keys_code_not_docs(tmp_path: Path) -> None:
     (root / "doc" / "x.md").write_text("more doc\n")
     (root / "isel" / "README.md").write_text("more notes\n")
     _commit_all(root)
-    bench.snapshot_compiler(config, store, allow_dirty=False)
+    bench.snapshot_compiler(config, store, False, unpacked)
     assert config.source_sha256 == first
     # Uncommitted code is refused, or with allow_dirty compiled from its
     # snapshot under a key of its own; untracked compiler files count.
     (root / "isel" / "b.py").write_text("B = 2\n")
     with pytest.raises(SystemExit, match="--allow-dirty"):
-        bench.snapshot_compiler(config, store, allow_dirty=False)
-    bench.snapshot_compiler(config, store, allow_dirty=True)
+        bench.snapshot_compiler(config, store, False, unpacked)
+    bench.snapshot_compiler(config, store, True, unpacked)
     assert config.dirty and config.source_sha256 != first
     assert (config.source / "isel" / "b.py").read_text() == "B = 2\n"
     # The generated tables are part of the compiler.
     (root / "isel" / "b.py").unlink()
     (root / "x86" / "gen" / "instructions.py").write_text("I = 2\n")
-    bench.snapshot_compiler(config, store, allow_dirty=False)
+    bench.snapshot_compiler(config, store, False, unpacked)
     assert not config.dirty and config.source_sha256 != first
 
 
@@ -757,12 +858,13 @@ def test_assembly_reuse_and_invalidation(
     monkeypatch.setattr(bench, "compile_assembly", compile_assembly)
     state = tmp_path / "state"
     first = bench.assembly(benchmark, config, ll, state)
-    original = first.resolve()
+    original = first.stat().st_ino
     config.label = "second"
-    assert bench.assembly(benchmark, config, ll, state).resolve() == original
+    second = bench.assembly(benchmark, config, ll, state)
+    assert second != first and second.stat().st_ino == original
     assert calls == ["first input"]
     ll.write_text("changed input")
-    assert bench.assembly(benchmark, config, ll, state).resolve() != original
+    assert bench.assembly(benchmark, config, ll, state).stat().st_ino != original
     version["version"] = "llc 24"
     bench.assembly(benchmark, config, ll, state)
     assert calls == ["first input", "changed input", "changed input"]
@@ -788,11 +890,21 @@ def test_ir_set_reuse_and_invalidation(
     first = bench.prepare_ir([benchmark], suite, state, "x86-64")
     assert bench.prepare_ir([benchmark], suite, state, "x86-64") == first
     assert calls == ["x86-64"]
+    # Each translation unit is an entry: another selection reuses it.
+    other = bench.suite_benchmark(suite, "BenchmarkGame/nsieve-bits.c")
+    both = bench.prepare_ir([other, benchmark], suite, state, "x86-64")
+    assert both[benchmark.name] == first[benchmark.name]
+    assert calls == ["x86-64", "x86-64"]
     assert bench.prepare_ir([benchmark], suite, state, "x86-64-v2") != first
     benchmark.flags = ("-DX",)
     assert bench.prepare_ir([benchmark], suite, state, "x86-64") != first
-    assert calls == ["x86-64", "x86-64-v2", "x86-64"]
-    assert (state / "ll_files").is_symlink()
+    assert calls == ["x86-64", "x86-64", "x86-64-v2", "x86-64"]
+    # A run names its IR after its programs, by links to the entries.
+    links = state / "work" / "run-1" / "ir"
+    named = bench.prepare_ir([benchmark], suite, state, "x86-64", links=links)
+    [ll] = named[benchmark.name]
+    assert ll.parent == links and ll.name == bench.ir_names(benchmark)[0]
+    assert ll.read_text() == str(benchmark.units[0])
 
 
 def test_runtime_inputs_invalidate_measurements(tmp_path: Path) -> None:
@@ -831,6 +943,7 @@ def test_cached_measurements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(bench, "tool_version", lambda tool: {"version": tool})
     perf_calls: list[int] = []
     profile_calls: list[int] = []
+    disturbed = [0.01]
 
     def perf_stat(
         _benchmark: object,
@@ -839,9 +952,9 @@ def test_cached_measurements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         _pmu: str,
         _cpu: int | None,
         repeat: int,
-    ) -> tuple[list[dict[str, float]], float]:
+    ) -> tuple[list[dict[str, float]], float, bool]:
         perf_calls.append(repeat)
-        return [{"cycles": float(len(perf_calls))}], 0.1
+        return [{"cycles": float(len(perf_calls))}], disturbed[0], True
 
     def callgrind(
         _benchmark: object, _exe: Path, out: Path, _expected_returncode: int = 0
@@ -853,14 +966,36 @@ def test_cached_measurements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(bench, "perf_stat", perf_stat)
     monkeypatch.setattr(bench, "callgrind", callgrind)
     monkeypatch.setattr(bench, "write_callgrind_disassembly", _fake_disassembly)
-    assert bench.cached_perf(benchmark, exe, args, "", None) == ([{"cycles": 1.0}], 0.1)
-    assert bench.cached_perf(benchmark, exe, args, "", None) == ([{"cycles": 1.0}], 0.1)
+    first = ([{"cycles": 1.0}], 0.01)
+    assert bench.cached_perf(benchmark, exe, args, "", None) == first
+    assert bench.cached_perf(benchmark, exe, args, "", None) == first
     args.remeasure_perf = True
-    assert bench.cached_perf(benchmark, exe, args, "", None) == ([{"cycles": 2.0}], 0.1)
+    assert bench.cached_perf(benchmark, exe, args, "", None) == (
+        [{"cycles": 2.0}],
+        0.01,
+    )
     args.remeasure_perf = False
     args.repeat = 5
     bench.cached_perf(benchmark, exe, args, "", None)
     assert perf_calls == [3, 3, 5]
+    # Samples that the other thread of their core disturbed, or taken on a
+    # busy machine, are measured again; the entry keeps them all.
+    disturbed[0] = 0.1
+    args.repeat = 7
+    assert bench.cached_perf(benchmark, exe, args, "", None)[1] == 0.1
+    assert bench.cached_perf(benchmark, exe, args, "", None)[1] == 0.1
+    assert perf_calls == [3, 3, 5, 7, 7]
+    disturbed[0] = 0.0
+    monkeypatch.setattr(bench, "load_average", lambda: 6.0)
+    bench.cached_perf(benchmark, exe, args, "", None)
+    bench.cached_perf(benchmark, exe, args, "", None)
+    assert perf_calls == [3, 3, 5, 7, 7, 7, 7]
+    monkeypatch.setattr(bench, "load_average", lambda: 0.5)
+    bench.cached_perf(benchmark, exe, args, "", None)
+    bench.cached_perf(benchmark, exe, args, "", None)
+    assert perf_calls == [3, 3, 5, 7, 7, 7, 7, 7]
+    measurements = json.loads(exe.with_name("exe.perf.json").read_text())
+    assert len(measurements["measurements"]) == 5
     assert bench.cached_callgrind(benchmark, exe, state) == 100.0
     assert bench.cached_callgrind(benchmark, exe, state) == 100.0
     assert profile_calls == [1]
@@ -893,11 +1028,10 @@ def test_failed_perf_is_not_cached(
     benchmark = bench.Benchmark("input", ll)
     args = Namespace(build=state, events=("cycles",), repeat=1, remeasure_perf=False)
     monkeypatch.setattr(bench, "tool_version", lambda tool: {"version": tool})
-    monkeypatch.setattr(bench, "perf_stat", lambda *_args: ([], 0.0))
+    monkeypatch.setattr(bench, "perf_stat", lambda *_args: ([], 0.0, True))
     with pytest.raises(bench.PerfUnavailableError):
         bench.cached_perf(benchmark, exe, args, "", None)
-    assert not list((state / "data").glob("*.perf"))
-    assert not list((state / "data").glob("*.tmp"))
+    assert not list((state / "data").iterdir())
 
 
 def test_identical_outputs_reuse_measurements_across_compiler_commits(
@@ -928,9 +1062,9 @@ def test_identical_outputs_reuse_measurements_across_compiler_commits(
         _pmu: str,
         _cpu: int | None,
         _repeat: int,
-    ) -> tuple[list[dict[str, float]], float]:
+    ) -> tuple[list[dict[str, float]], float, bool]:
         measurements.append("perf")
-        return [{"cycles": 100.0}], 0.0
+        return [{"cycles": 100.0}], 0.0, True
 
     def callgrind(
         _benchmark: object, _exe: Path, out: Path, _expected_returncode: int = 0
@@ -950,7 +1084,7 @@ def test_identical_outputs_reuse_measurements_across_compiler_commits(
         work_name = f"run_{label}"
         asm = bench.assembly(benchmark, config, ll, state, work_name)
         assert asm.is_relative_to(state / work_name)
-        assert asm.resolve().is_relative_to(state / "data")
+        assert asm.stat().st_nlink == 2  # The entry and its pin in this run.
         exe = asm.with_suffix("")
         # Model a linker whose output is unchanged despite the new compiler.
         exe.write_bytes(asm.read_bytes())
@@ -965,7 +1099,8 @@ def test_identical_outputs_reuse_measurements_across_compiler_commits(
     assert not (state / "s_files").exists()
     assert not (state / "callgrind_asm").exists()
     assert not (state / "perf").exists()
-    assert exe.with_name(exe.name + ".perf.json").is_symlink()
+    perf = exe.with_name(exe.name + ".perf.json")
+    assert perf.is_file() and not perf.is_symlink()
 
 
 def _fake_disassembly(_profile: Path, _exe: Path, out: Path) -> None:
@@ -1033,19 +1168,23 @@ def test_callgrind_annotation_includes_unexecuted_instructions(
     monkeypatch.setattr(bench, "run", disassemble)
     monkeypatch.setattr(bench, "tool_version", lambda _tool: {"version": "objdump 1"})
     state = tmp_path / "state"
-    out = bench.cached_callgrind_disassembly(profile, exe, state)
+    annotated = exe.with_name(exe.name + ".callgrind.asm")
+    out = bench.cached_callgrind_disassembly(profile, exe, state, annotated)
     text = out.read_text(encoding="utf-8")
     assert "1,234      1000:\txor %eax,%eax" in text
     assert "    1      1004:\tret" in text
     assert "    0      1005:\tnop" in text
     assert "<main>:" in text
     assert str(exe) not in text
-    assert bench.cached_callgrind_disassembly(profile, exe, state) == out
+    entry = out.stat().st_ino
+    assert bench.cached_callgrind_disassembly(profile, exe, state, annotated) == out
+    assert out.stat().st_ino == entry
     assert len(calls) == 1
     profile.write_text(
         profile.read_text(encoding="utf-8").replace("1234", "1235"), encoding="utf-8"
     )
-    assert bench.cached_callgrind_disassembly(profile, exe, state) != out
+    bench.cached_callgrind_disassembly(profile, exe, state, annotated)
+    assert out.stat().st_ino != entry
     assert len(calls) == 2
 
 
@@ -1382,13 +1521,12 @@ def test_clang_failure_affects_only_its_program(
 ) -> None:
     suite = _suite(tmp_path / "suite")
     good = bench.suite_benchmark(suite, "Shootout/sieve.c")
-    bad = bench.suite_benchmark(suite, "Shootout/sieve.c")
-    bad.name = "broken"
+    bad = bench.suite_benchmark(suite, "Shootout/fib2.c")
     monkeypatch.setattr(bench, "git_version", lambda _root: "commit")
     monkeypatch.setattr(bench, "tool_version", lambda _tool: {"version": "clang 23"})
 
-    def unit_ir(unit: object, out: Path, _march: str) -> Path:
-        if "broken" in str(out):
+    def unit_ir(unit: bench.Unit, out: Path, _march: str) -> Path:
+        if unit.source.name == "fib2.c":
             raise RuntimeError("clang: 7 errors generated.")
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(str(unit), encoding="utf-8")
@@ -1396,10 +1534,10 @@ def test_clang_failure_affects_only_its_program(
 
     monkeypatch.setattr(bench, "_unit_ir", unit_ir)
     irs = bench.prepare_ir([bad, good], suite, tmp_path / "state", "x86-64", 2)
-    assert irs["broken"] == "clang: 7 errors generated."
+    assert irs[bad.name] == "clang: 7 errors generated."
     good_ir = irs[good.name]
     assert isinstance(good_ir, list) and good_ir[0].exists()
-    # The failure is part of the published set and is reused with it.
+    # A failure is no entry: it is tried again, and the good IR reused.
     assert bench.prepare_ir([bad, good], suite, tmp_path / "state", "x86-64") == irs
 
 
@@ -1422,8 +1560,9 @@ def test_setup_error_does_not_stop_other_benchmarks(
         _build: Path,
         _march: str,
         _jobs: int = 1,
+        links: Path | None = None,
     ) -> dict[str, list[Path]]:
-        assert benchmarks == [good]
+        assert benchmarks == [good] and links is not None
         return {"good": [good_source]}
 
     monkeypatch.setattr(bench, "prepare_ir", ready_ir)
@@ -1483,10 +1622,11 @@ def test_callgrind_ignores_old_unverified_cache_entries(
         "options": ["--tool=callgrind", "--dump-instr=yes"],
         "cpu_identity": bench.cpu_identity(),
     }
-    store = bench.ArtifactStore(state)
-    with store.entry("callgrind", old_key) as (directory, _reused):
-        (directory / "results.json").write_text("123", encoding="utf-8")
-        (directory / "profile.callgrind").write_text("partial", encoding="utf-8")
+    # Entries were directories then, of the same naming scheme.
+    old = state / "data" / f"{bench.digest(['callgrind', old_key])}.callgrind"
+    old.mkdir(parents=True)
+    (old / "results.json").write_text("123", encoding="utf-8")
+    (old / "profile.callgrind").write_text("partial", encoding="utf-8")
     calls: list[int] = []
 
     def complete_profile(
@@ -1500,9 +1640,7 @@ def test_callgrind_ignores_old_unverified_cache_entries(
     monkeypatch.setattr(bench, "write_callgrind_disassembly", _fake_disassembly)
     assert bench.cached_callgrind(benchmark, exe, state) == 321.0
     assert calls == [0]
-    assert (store.path("callgrind", old_key) / "results.json").read_text(
-        encoding="utf-8"
-    ) == "123"
+    assert (old / "results.json").read_text(encoding="utf-8") == "123"
 
 
 def test_private_workspaces_with_same_group(tmp_path: Path) -> None:
@@ -1577,14 +1715,14 @@ def test_only_fresh_perf_holds_timing_lock(
     monkeypatch.setattr(bench, "tool_version", lambda tool: {"version": tool})
     calls = []
 
-    def perf(*_args: object) -> tuple[list[dict[str, float]], float]:
+    def perf(*_args: object) -> tuple[list[dict[str, float]], float, bool]:
         with (
             (state / "perf.lock").open("a") as lock,
             pytest.raises(BlockingIOError),
         ):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         calls.append("perf")
-        return [{"cycles": 1.0}], 0.0
+        return [{"cycles": 1.0}], 0.0, True
 
     monkeypatch.setattr(bench, "perf_stat", perf)
     bench.cached_perf(benchmark, exe, args, "", None)
@@ -1623,7 +1761,9 @@ def test_suite_configuration_has_its_own_lock(
 
     def configure(_suite: Path) -> Path:
         with (
-            directory.with_suffix(".suite_build.lock").open("a") as lock,
+            directory.with_name(
+                directory.name.removesuffix(".benchmarking") + ".lock"
+            ).open("a") as lock,
             pytest.raises(BlockingIOError),
         ):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -1933,7 +2073,13 @@ def test_keys_ignore_the_session_and_checkout(
         )
         keys.append(bench.assembly_key(bench.Config("llc", "llc"), ll))
     assert keys[0] == keys[1]
-    monkeypatch.setattr(bench, "CLANG_ENV", {**session, "NIX_LDFLAGS": "-L/other"})
+    # llc reads neither PATH (the key names it by its resolved path) nor the
+    # Nix wrapper's flags; LLVM's own variables count.
+    monkeypatch.setattr(
+        bench, "CLANG_ENV", {**session, "NIX_LDFLAGS": "-L/other", "PATH": "/x"}
+    )
+    assert bench.assembly_key(bench.Config("llc", "llc"), ll) == keys[0]
+    monkeypatch.setattr(bench, "CLANG_ENV", {**session, "LLVM_OPTION": "1"})
     assert bench.assembly_key(bench.Config("llc", "llc"), ll) != keys[0]
 
 
@@ -2285,7 +2431,9 @@ def test_untimed_inputs_are_instruction_profiled(
     benchmark = bench.Benchmark("untimed", source, timed=False)
     monkeypatch.setattr(bench, "select", lambda *_args: [benchmark])
     monkeypatch.setattr(bench, "prepare_benchmark", lambda *_args: None)
-    monkeypatch.setattr(bench, "prepare_ir", lambda *_args: {"untimed": [source]})
+    monkeypatch.setattr(
+        bench, "prepare_ir", lambda *_args, **_options: {"untimed": [source]}
+    )
     monkeypatch.setattr(bench, "assembly", lambda *_args: tmp_path / "p.s")
     monkeypatch.setattr(
         bench,
@@ -2774,3 +2922,61 @@ def test_callgrind_live_code_bytes(tmp_path: Path) -> None:
     sizes = bench.object_code_sizes(exe, padding=True)
     bench.asm_summary.count_executed(sizes, instructions, padding=True)
     assert sizes["spin"] == bench.asm_summary.CodeSize(9, 32, 17, 41)
+
+
+def _other_ticks(_cpus: list[int]) -> tuple[int, int]:
+    return 0, 0
+
+
+def test_harness_identity_follows_the_code_it_reaches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A key with the harness code that made an artifact misses once that
+    code changes, without a format number, and not for unrelated edits."""
+    bench.code_identity.cache_clear()
+    first = bench.code_identity(bench.perf_stat)
+    bench.code_identity.cache_clear()
+    assert bench.code_identity(bench.perf_stat) == first
+    monkeypatch.setattr(bench, "write_html_report", _other_ticks)
+    bench.code_identity.cache_clear()
+    assert bench.code_identity(bench.perf_stat) == first
+    monkeypatch.setattr(bench, "cpu_ticks", _other_ticks)
+    bench.code_identity.cache_clear()
+    changed = bench.code_identity(bench.perf_stat)
+    assert changed != first
+    monkeypatch.undo()
+    monkeypatch.setattr(bench, "MIN_TICKS", bench.MIN_TICKS + 1)
+    bench.code_identity.cache_clear()
+    assert bench.code_identity(bench.perf_stat) not in (first, changed)
+    monkeypatch.undo()
+    bench.code_identity.cache_clear()
+    # Modules of scripts/ count whole: the instruction rows read asm_summary.
+    parts: list[object] = []
+    monkeypatch.setattr(bench, "digest", lambda value: parts.append(value) or "")
+    bench.code_identity(bench.instruction_rows)
+    names = [name for name, _part in parts[0]]  # ty: ignore[not-iterable]
+    assert "module asm_summary.py" in names and "counted_rows" in names
+    assert "report" not in names
+    monkeypatch.undo()
+    bench.code_identity.cache_clear()
+
+
+def test_runtime_key_ignores_what_bench_leaves_next_to_the_program(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    ll = source / "program.ll"
+    ll.write_text("IR")
+    (source / "data.txt").write_text("input")
+    exe = source / "program"
+    exe.write_bytes(b"binary")
+    benchmark = bench.Benchmark("program", ll)
+    state = tmp_path / "state"
+    key = bench.runtime_key(benchmark, exe, state)
+    (source / "program.dynamorio.d").mkdir()
+    (source / "program.dynamorio.d" / "profile.dynamorio").write_text("{}")
+    (source / "program.instructions.csv").write_text("rows")
+    assert bench.runtime_key(benchmark, exe, state) == key
+    (source / "data.txt").write_text("other input")
+    assert bench.runtime_key(benchmark, exe, state) != key

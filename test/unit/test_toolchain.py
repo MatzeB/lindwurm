@@ -171,12 +171,15 @@ def test_pinned_toolchain_enters_keys_and_results(
         return store
 
     monkeypatch.setattr(toolchain, "flake_package", flake_package)
-    before = bench.assembly_environment(bench.Config("llc", "llc"))
+    ll = tmp_path / "input.ll"
+    ll.write_text("IR")
+    before = bench.assembly_key(bench.Config("llc", "llc"), ll)
     CONFIGURE("llvm23", tmp_path / "state")
     assert requests == [("bench-llvm23", tmp_path / "state")]
-    after = bench.assembly_environment(bench.Config("llc", "llc"))
-    assert after != before
-    assert after["PATH"].startswith(str(store / "bin"))
+    # The compilers run with the toolchain first on PATH; llc's key names it
+    # by its resolved path rather than by PATH.
+    assert bench.CLANG_ENV["PATH"].startswith(str(store / "bin"))
+    assert bench.assembly_key(bench.Config("llc", "llc"), ll) != before
     assert bench.tool_version("llc")["path"] == str((store / "bin/llc").resolve())
     assert {"spec": "llvm23", "store": str(store)} == bench.TOOLCHAIN
 
