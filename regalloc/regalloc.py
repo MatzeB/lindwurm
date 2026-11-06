@@ -98,12 +98,21 @@ DEBUG = False
 #   the value's later reloads cost at least the copy and the entry value's
 #   save and restore (_exchange_entry_value()); call-exchange-bytes prices
 #   both sides by their bytes instead.
+# - call-exchange-local: call-exchange counting as its benefit only the
+#   reloads after the calls in the call's own block, and the frame
+#   adjustment a spill would bring as the function's first stack slot.
 # - call-free-join: a join outside loops from which no call is reachable
 #   takes the location bundle that costs the least reconciliation, stores
 #   and restores on its edges and restores in it, rather than the bundle of
 #   the most frequent edges (_call_free_join_model()).
 REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
-    {"legacy-evict", "call-exchange", "call-exchange-bytes", "call-free-join"}
+    {
+        "legacy-evict",
+        "call-exchange",
+        "call-exchange-bytes",
+        "call-exchange-local",
+        "call-free-join",
+    }
 )
 
 type InsertionPoint = Operation
@@ -1682,11 +1691,19 @@ def _exchange_entry_value(
     ctx = state.ctx
     copy_weight = _weight(ctx, state.block)
     by_bytes = "call-exchange-bytes" in ctx.experiments
+    local = "call-exchange-local" in ctx.experiments and not (
+        {"call-exchange", "call-exchange-bytes"} & ctx.experiments
+    )
     access, move, save = (5.0, 3.0, 1.5) if by_bytes else (1.0, 1.0, 1.0)
     benefit = access * (
         _spill_store_cost(state, original)
-        + _later_call_reloads(state, original, before)
+        + _later_call_reloads(state, original, before, local=local)
     )
+    if local and not _function_of(state.block).stack_objects:
+        # The spill would be the first stack slot: the frame then needs its
+        # adjustment, `sub`/`add` or `push`/`pop %rax`, where the save
+        # lands; the push of an exchanged register makes room by itself.
+        benefit += 2.0 * _weight(ctx, _save_block(state, original))
     for register in register_class:
         if _clobbered(forbidden, register):
             continue
@@ -1729,12 +1746,15 @@ def _save_block(state: RegAllocState, victim: Value) -> Block:
     return header if above is None else above
 
 
-def _later_call_reloads(state: RegAllocState, value: Value, before: Operation) -> float:
+def _later_call_reloads(
+    state: RegAllocState, value: Value, before: Operation, *, local: bool = False
+) -> float:
     """The weights of the calls from `before` on, in its block and the blocks
-    reachable from it, after which `value` would be reloaded."""
+    reachable from it, after which `value` would be reloaded; with `local`,
+    in its block only, which every path through the call runs."""
     ctx = state.ctx
     position = ctx.call_positions[before]
-    reachable = ctx.reachable[state.block]
+    reachable = 0 if local else ctx.reachable[state.block]
     total = 0.0
     for block, index, weight in ctx.call_reloads.get(_origin(ctx, value), ()):
         if (block is state.block and index >= position) or (
@@ -1742,6 +1762,12 @@ def _later_call_reloads(state: RegAllocState, value: Value, before: Operation) -
         ):
             total += weight
     return total
+
+
+def _function_of(block: Block) -> MIFunction:
+    function = block.parent
+    assert isinstance(function, MIFunction)
+    return function
 
 
 def _call_reloads(ctx: RegAllocContext, function: MIFunction) -> None:
@@ -6079,7 +6105,11 @@ def allocate_registers(
     )
     ctx.value_order = _value_order(function)
     _prepare_loop_costs(ctx, pressure)
-    if not {"call-exchange", "call-exchange-bytes"}.isdisjoint(ctx.experiments):
+    if not {
+        "call-exchange",
+        "call-exchange-bytes",
+        "call-exchange-local",
+    }.isdisjoint(ctx.experiments):
         _call_reloads(ctx, function)
     _coalesce_spill_slots(ctx, function)
 
