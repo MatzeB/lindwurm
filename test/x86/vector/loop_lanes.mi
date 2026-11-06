@@ -1,0 +1,382 @@
+// RUN: --run-pass=x86.isel.vector_legalize.legalize_x86_vectors
+// Vector legalization of loop_lanes.ll, its cost weighted by how often the
+// blocks run: @exit_vector's exit argument stays a vector, so the lanes are
+// taken out after the loop, not on every round; @carried_sum's sum goes
+// lane by lane like the division it adds; @carried_sums keeps its four
+// vectors, sixteen lanes being more than a loop may carry apart.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @exit_vector(ptr, <2 x double>, i32) #0
+declare i64 @carried_sum(ptr, i64) #0
+declare i64 @carried_sums(ptr, i64) #0
+declare i64 @llvm.vector.reduce.add.v4i64(<4 x i64>)
+attributes #0 = { nounwind "target-cpu"="haswell" }
+}
+g = import generic
+func @exit_vector {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %p:llvm<ptr>, %step:llvm<<2 x double>>, %n:llvm<i32>):
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<<2 x double>> = g.constant [constant="<2 x double> <double 3.000000e+00, double 3.000000e+00>"]
+    %4:llvm<i32> = g.iconst [0]
+    %5:llvm<i32> = g.iconst [-1]
+    %6:llvm<<2 x double>> = g.constant [constant="<2 x double> <double 5.000000e-01, double 5.000000e-01>"]
+    %7:state = g.arbitrary_state
+    %start:llvm<<2 x double>>, %8:state = g.load [align=16] %p, %0
+    g.br
+    > ^loop %8, %n, %start
+  ^loop(%9:state, %lsr.iv:llvm<i32>, %acc:llvm<<2 x double>>):
+    %next:llvm<<2 x double>>, %10:state = g.builtin_call [callee_name="llvm.fmuladd.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %acc, %6, %step, %7
+    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %5
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %4
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %9, %next
+    > ^loop %9, %lsr.iv.next, %next
+  ^exit(%11:state, %last:llvm<<2 x double>>):
+    %rem:llvm<<2 x double>> = g.frem %last, %3
+    %r0:llvm<double> = g.extract_element %rem, %2
+    %r1:llvm<double> = g.extract_element %rem, %1
+    %l0:llvm<double> = g.extract_element %last, %2
+    %l1:llvm<double> = g.extract_element %last, %1
+    %s0:llvm<double> = g.fadd %r0, %r1
+    %s1:llvm<double> = g.fadd %l0, %l1
+    %s:llvm<double> = g.fadd %s0, %s1
+    g.return
+    > ^abi_exit %11, %s
+  ^abi_exit(%12:state, %13:llvm<double>):
+}
+// ```output
+// func @exit_vector {
+//   attributes nounwind "target-cpu"="haswell"
+//   ^entry(%0:state, %p:llvm<ptr>, %step:llvm<<2 x double>>, %n:llvm<i32>):
+//     %1:llvm<i64> = g.iconst [1]
+//     %2:llvm<i64> = g.iconst [0]
+//     %3:llvm<double> = g.fconst [0x1.8p+1]
+//     %4:llvm<double> = g.fconst [0x1.8p+1]
+//     %5:llvm<i32> = g.iconst [0]
+//     %6:llvm<i32> = g.iconst [-1]
+//     %7:llvm<<2 x double>> = g.constant [constant="<2 x double> <double 5.000000e-01, double 5.000000e-01>"]
+//     %8:state = g.arbitrary_state
+//     %start:llvm<<2 x double>>, %9:state = g.load [align=16] %p, %0
+//     g.br
+//     > ^loop %9, %n, %start
+//   ^loop(%10:state, %lsr.iv:llvm<i32>, %acc:llvm<<2 x double>>):
+//     %next:llvm<<2 x double>>, %11:state = g.builtin_call [callee_name="llvm.fmuladd.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %acc, %7, %step, %8
+//     %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %6
+//     %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %5
+//     g.br [probabilities=(0x04000000, 0x7c000000)] %done
+//     > ^exit %10, %next
+//     > ^loop %10, %lsr.iv.next, %next
+//   ^exit(%12:state, %last:llvm<<2 x double>>):
+//     %13:llvm<i32> = g.iconst [0]
+//     %14:llvm<double> = g.extract_element %last, %13
+//     %15:llvm<double> = g.frem %14, %3
+//     %16:llvm<i32> = g.iconst [1]
+//     %17:llvm<double> = g.extract_element %last, %16
+//     %18:llvm<double> = g.frem %17, %4
+//     %l0:llvm<double> = g.extract_element %last, %2
+//     %l1:llvm<double> = g.extract_element %last, %1
+//     %s0:llvm<double> = g.fadd %15, %18
+//     %s1:llvm<double> = g.fadd %l0, %l1
+//     %s:llvm<double> = g.fadd %s0, %s1
+//     g.return
+//     > ^abi_exit %12, %s
+//   ^abi_exit(%19:state, %20:llvm<double>):
+// }
+// ```
+func @carried_sum {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<<4 x i64>> = g.constant [constant="<4 x i64> zeroinitializer"]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [4]
+    %4:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 5, i64 5, i64 5, i64 5>"]
+    %5:llvm<i64> = g.iconst [3]
+    %6:state = g.arbitrary_state
+    g.br
+    > ^loop %0, %2, %1
+  ^loop(%7:state, %i:llvm<i64>, %acc:llvm<<4 x i64>>):
+    %lsr.shl:llvm<i64> = g.shl %i, %5
+    %scevgep:llvm<ptr> = g.ptr_add %a, %lsr.shl
+    %x:llvm<<4 x i64>>, %8:state = g.load [align=8] %scevgep, %7
+    %q:llvm<<4 x i64>>, %9:state = g.udiv %x, %4, %8
+    %sum:llvm<<4 x i64>> = g.add %acc, %q
+    %i.next:llvm<i64> = g.add %i, %3
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %i.next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %9
+    > ^loop %9, %i.next, %sum
+  ^exit(%10:state):
+    %r:llvm<i64>, %11:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v4i64", function_type=llvm<"i64 (<4 x i64>)">] %sum, %6
+    g.return
+    > ^abi_exit %10, %r
+  ^abi_exit(%12:state, %13:llvm<i64>):
+}
+// ```output
+// func @carried_sum {
+//   attributes nounwind "target-cpu"="haswell"
+//   ^entry(%0:state, %a:llvm<ptr>, %n:llvm<i64>):
+//     %1:llvm<i64> = g.iconst [0]
+//     %2:llvm<i64> = g.iconst [0]
+//     %3:llvm<i64> = g.iconst [0]
+//     %4:llvm<i64> = g.iconst [0]
+//     %5:llvm<i64> = g.iconst [0]
+//     %6:llvm<i64> = g.iconst [4]
+//     %7:llvm<i64> = g.iconst [5]
+//     %8:llvm<i64> = g.iconst [5]
+//     %9:llvm<i64> = g.iconst [5]
+//     %10:llvm<i64> = g.iconst [5]
+//     %11:llvm<i64> = g.iconst [3]
+//     %12:state = g.arbitrary_state
+//     g.br
+//     > ^loop %0, %5, %1, %2, %3, %4
+//   ^loop(%13:state, %i:llvm<i64>, %14:llvm<i64>, %15:llvm<i64>, %16:llvm<i64>, %17:llvm<i64>):
+//     %lsr.shl:llvm<i64> = g.shl %i, %11
+//     %scevgep:llvm<ptr> = g.ptr_add %a, %lsr.shl
+//     %18:llvm<i64>, %19:state = g.load [align=8] %scevgep, %13
+//     %20:llvm<i64> = g.iconst [8]
+//     %21:llvm<ptr> = g.ptr_add %scevgep, %20
+//     %22:llvm<i64>, %23:state = g.load [align=8] %21, %13
+//     %24:llvm<i64> = g.iconst [16]
+//     %25:llvm<ptr> = g.ptr_add %scevgep, %24
+//     %26:llvm<i64>, %27:state = g.load [align=8] %25, %13
+//     %28:llvm<i64> = g.iconst [24]
+//     %29:llvm<ptr> = g.ptr_add %scevgep, %28
+//     %30:llvm<i64>, %31:state = g.load [align=8] %29, %13
+//     %32:llvm<i64>, %33:state = g.udiv %18, %7, %44
+//     %34:llvm<i64>, %35:state = g.udiv %22, %8, %33
+//     %36:llvm<i64>, %37:state = g.udiv %26, %9, %35
+//     %38:llvm<i64>, %39:state = g.udiv %30, %10, %37
+//     %40:llvm<i64> = g.add %14, %32
+//     %41:llvm<i64> = g.add %15, %34
+//     %42:llvm<i64> = g.add %16, %36
+//     %43:llvm<i64> = g.add %17, %38
+//     %i.next:llvm<i64> = g.add %i, %6
+//     %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %i.next
+//     %44:state = g.state_join %19:state, %23:state, %27:state, %31:state
+//     g.br [probabilities=(0x04000000, 0x7c000000)] %done
+//     > ^exit %39
+//     > ^loop %39, %i.next, %40, %41, %42, %43
+//   ^exit(%45:state):
+//     %46:llvm<i64> = g.add %40, %41
+//     %47:llvm<i64> = g.add %46, %42
+//     %48:llvm<i64> = g.add %47, %43
+//     g.return
+//     > ^abi_exit %45, %48
+//   ^abi_exit(%49:state, %50:llvm<i64>):
+// }
+// ```
+func @carried_sums {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<<4 x i64>> = g.constant [constant="<4 x i64> zeroinitializer"]
+    %2:llvm<<4 x i64>> = g.constant [constant="<4 x i64> zeroinitializer"]
+    %3:llvm<<4 x i64>> = g.constant [constant="<4 x i64> zeroinitializer"]
+    %4:llvm<<4 x i64>> = g.constant [constant="<4 x i64> zeroinitializer"]
+    %5:llvm<i64> = g.iconst [0]
+    %6:llvm<i64> = g.iconst [16]
+    %7:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 5, i64 5, i64 5, i64 5>"]
+    %8:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 5, i64 5, i64 5, i64 5>"]
+    %9:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 5, i64 5, i64 5, i64 5>"]
+    %10:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 5, i64 5, i64 5, i64 5>"]
+    %11:llvm<i64> = g.iconst [-32]
+    %12:llvm<i64> = g.iconst [-64]
+    %13:llvm<i64> = g.iconst [-96]
+    %14:llvm<i64> = g.iconst [3]
+    %15:llvm<i64> = g.iconst [96]
+    %16:state = g.arbitrary_state
+    %scevgep:llvm<ptr> = g.ptr_add %a, %15
+    g.br
+    > ^loop %0, %5, %4, %3, %2, %1
+  ^loop(%17:state, %i:llvm<i64>, %acc0:llvm<<4 x i64>>, %acc1:llvm<<4 x i64>>, %acc2:llvm<<4 x i64>>, %acc3:llvm<<4 x i64>>):
+    %lsr.shl:llvm<i64> = g.shl %i, %14
+    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl
+    %scevgep2:llvm<ptr> = g.ptr_add %scevgep1, %13
+    %x0:llvm<<4 x i64>>, %18:state = g.load [align=8] %scevgep2, %17
+    %scevgep4:llvm<ptr> = g.ptr_add %scevgep1, %12
+    %x1:llvm<<4 x i64>>, %19:state = g.load [align=8] %scevgep4, %17
+    %scevgep3:llvm<ptr> = g.ptr_add %scevgep1, %11
+    %x2:llvm<<4 x i64>>, %20:state = g.load [align=8] %scevgep3, %17
+    %x3:llvm<<4 x i64>>, %21:state = g.load [align=8] %scevgep1, %17
+    %q0:llvm<<4 x i64>>, %22:state = g.udiv %x0, %10, %26
+    %q1:llvm<<4 x i64>>, %23:state = g.udiv %x1, %9, %22
+    %q2:llvm<<4 x i64>>, %24:state = g.udiv %x2, %8, %23
+    %q3:llvm<<4 x i64>>, %25:state = g.udiv %x3, %7, %24
+    %sum0:llvm<<4 x i64>> = g.add %acc0, %q0
+    %sum1:llvm<<4 x i64>> = g.add %acc1, %q1
+    %sum2:llvm<<4 x i64>> = g.add %acc2, %q2
+    %sum3:llvm<<4 x i64>> = g.add %acc3, %q3
+    %i.next:llvm<i64> = g.add %i, %6
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %i.next
+    %26:state = g.state_join %18:state, %19:state, %20:state, %21:state
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %25
+    > ^loop %25, %i.next, %sum0, %sum1, %sum2, %sum3
+  ^exit(%27:state):
+    %s01:llvm<<4 x i64>> = g.add %sum0, %sum1
+    %s23:llvm<<4 x i64>> = g.add %sum2, %sum3
+    %s:llvm<<4 x i64>> = g.add %s01, %s23
+    %r:llvm<i64>, %28:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v4i64", function_type=llvm<"i64 (<4 x i64>)">] %s, %16
+    g.return
+    > ^abi_exit %27, %r
+  ^abi_exit(%29:state, %30:llvm<i64>):
+}
+// ```output
+// func @carried_sums {
+//   attributes nounwind "target-cpu"="haswell"
+//   ^entry(%0:state, %a:llvm<ptr>, %n:llvm<i64>):
+//     %1:llvm<<4 x i64>> = g.constant [constant="<4 x i64> zeroinitializer"]
+//     %2:llvm<<4 x i64>> = g.constant [constant="<4 x i64> zeroinitializer"]
+//     %3:llvm<<4 x i64>> = g.constant [constant="<4 x i64> zeroinitializer"]
+//     %4:llvm<<4 x i64>> = g.constant [constant="<4 x i64> zeroinitializer"]
+//     %5:llvm<i64> = g.iconst [0]
+//     %6:llvm<i64> = g.iconst [16]
+//     %7:llvm<i64> = g.iconst [5]
+//     %8:llvm<i64> = g.iconst [5]
+//     %9:llvm<i64> = g.iconst [5]
+//     %10:llvm<i64> = g.iconst [5]
+//     %11:llvm<i64> = g.iconst [5]
+//     %12:llvm<i64> = g.iconst [5]
+//     %13:llvm<i64> = g.iconst [5]
+//     %14:llvm<i64> = g.iconst [5]
+//     %15:llvm<i64> = g.iconst [5]
+//     %16:llvm<i64> = g.iconst [5]
+//     %17:llvm<i64> = g.iconst [5]
+//     %18:llvm<i64> = g.iconst [5]
+//     %19:llvm<i64> = g.iconst [5]
+//     %20:llvm<i64> = g.iconst [5]
+//     %21:llvm<i64> = g.iconst [5]
+//     %22:llvm<i64> = g.iconst [5]
+//     %23:llvm<i64> = g.iconst [-32]
+//     %24:llvm<i64> = g.iconst [-64]
+//     %25:llvm<i64> = g.iconst [-96]
+//     %26:llvm<i64> = g.iconst [3]
+//     %27:llvm<i64> = g.iconst [96]
+//     %28:state = g.arbitrary_state
+//     %scevgep:llvm<ptr> = g.ptr_add %a, %27
+//     g.br
+//     > ^loop %0, %5, %4, %3, %2, %1
+//   ^loop(%29:state, %i:llvm<i64>, %acc0:llvm<<4 x i64>>, %acc1:llvm<<4 x i64>>, %acc2:llvm<<4 x i64>>, %acc3:llvm<<4 x i64>>):
+//     %lsr.shl:llvm<i64> = g.shl %i, %26
+//     %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl
+//     %scevgep2:llvm<ptr> = g.ptr_add %scevgep1, %25
+//     %30:llvm<i64>, %31:state = g.load [align=8] %scevgep2, %29
+//     %32:llvm<i64> = g.iconst [8]
+//     %33:llvm<ptr> = g.ptr_add %scevgep2, %32
+//     %34:llvm<i64>, %35:state = g.load [align=8] %33, %29
+//     %36:llvm<i64> = g.iconst [16]
+//     %37:llvm<ptr> = g.ptr_add %scevgep2, %36
+//     %38:llvm<i64>, %39:state = g.load [align=8] %37, %29
+//     %40:llvm<i64> = g.iconst [24]
+//     %41:llvm<ptr> = g.ptr_add %scevgep2, %40
+//     %42:llvm<i64>, %43:state = g.load [align=8] %41, %29
+//     %scevgep4:llvm<ptr> = g.ptr_add %scevgep1, %24
+//     %44:llvm<i64>, %45:state = g.load [align=8] %scevgep4, %29
+//     %46:llvm<i64> = g.iconst [8]
+//     %47:llvm<ptr> = g.ptr_add %scevgep4, %46
+//     %48:llvm<i64>, %49:state = g.load [align=8] %47, %29
+//     %50:llvm<i64> = g.iconst [16]
+//     %51:llvm<ptr> = g.ptr_add %scevgep4, %50
+//     %52:llvm<i64>, %53:state = g.load [align=8] %51, %29
+//     %54:llvm<i64> = g.iconst [24]
+//     %55:llvm<ptr> = g.ptr_add %scevgep4, %54
+//     %56:llvm<i64>, %57:state = g.load [align=8] %55, %29
+//     %scevgep3:llvm<ptr> = g.ptr_add %scevgep1, %23
+//     %58:llvm<i64>, %59:state = g.load [align=8] %scevgep3, %29
+//     %60:llvm<i64> = g.iconst [8]
+//     %61:llvm<ptr> = g.ptr_add %scevgep3, %60
+//     %62:llvm<i64>, %63:state = g.load [align=8] %61, %29
+//     %64:llvm<i64> = g.iconst [16]
+//     %65:llvm<ptr> = g.ptr_add %scevgep3, %64
+//     %66:llvm<i64>, %67:state = g.load [align=8] %65, %29
+//     %68:llvm<i64> = g.iconst [24]
+//     %69:llvm<ptr> = g.ptr_add %scevgep3, %68
+//     %70:llvm<i64>, %71:state = g.load [align=8] %69, %29
+//     %72:llvm<i64>, %73:state = g.load [align=8] %scevgep1, %29
+//     %74:llvm<i64> = g.iconst [8]
+//     %75:llvm<ptr> = g.ptr_add %scevgep1, %74
+//     %76:llvm<i64>, %77:state = g.load [align=8] %75, %29
+//     %78:llvm<i64> = g.iconst [16]
+//     %79:llvm<ptr> = g.ptr_add %scevgep1, %78
+//     %80:llvm<i64>, %81:state = g.load [align=8] %79, %29
+//     %82:llvm<i64> = g.iconst [24]
+//     %83:llvm<ptr> = g.ptr_add %scevgep1, %82
+//     %84:llvm<i64>, %85:state = g.load [align=8] %83, %29
+//     %86:llvm<i64>, %87:state = g.udiv %30, %19, %154
+//     %88:llvm<i64>, %89:state = g.udiv %34, %20, %87
+//     %90:llvm<i64>, %91:state = g.udiv %38, %21, %89
+//     %92:llvm<i64>, %93:state = g.udiv %42, %22, %91
+//     %94:llvm<<4 x i64>> = g.poison
+//     %95:llvm<i32> = g.iconst [0]
+//     %96:llvm<<4 x i64>> = g.insert_element %94, %86, %95
+//     %97:llvm<i32> = g.iconst [1]
+//     %98:llvm<<4 x i64>> = g.insert_element %96, %88, %97
+//     %99:llvm<i32> = g.iconst [2]
+//     %100:llvm<<4 x i64>> = g.insert_element %98, %90, %99
+//     %101:llvm<i32> = g.iconst [3]
+//     %102:llvm<<4 x i64>> = g.insert_element %100, %92, %101
+//     %103:llvm<i64>, %104:state = g.udiv %44, %15, %93
+//     %105:llvm<i64>, %106:state = g.udiv %48, %16, %104
+//     %107:llvm<i64>, %108:state = g.udiv %52, %17, %106
+//     %109:llvm<i64>, %110:state = g.udiv %56, %18, %108
+//     %111:llvm<<4 x i64>> = g.poison
+//     %112:llvm<i32> = g.iconst [0]
+//     %113:llvm<<4 x i64>> = g.insert_element %111, %103, %112
+//     %114:llvm<i32> = g.iconst [1]
+//     %115:llvm<<4 x i64>> = g.insert_element %113, %105, %114
+//     %116:llvm<i32> = g.iconst [2]
+//     %117:llvm<<4 x i64>> = g.insert_element %115, %107, %116
+//     %118:llvm<i32> = g.iconst [3]
+//     %119:llvm<<4 x i64>> = g.insert_element %117, %109, %118
+//     %120:llvm<i64>, %121:state = g.udiv %58, %11, %110
+//     %122:llvm<i64>, %123:state = g.udiv %62, %12, %121
+//     %124:llvm<i64>, %125:state = g.udiv %66, %13, %123
+//     %126:llvm<i64>, %127:state = g.udiv %70, %14, %125
+//     %128:llvm<<4 x i64>> = g.poison
+//     %129:llvm<i32> = g.iconst [0]
+//     %130:llvm<<4 x i64>> = g.insert_element %128, %120, %129
+//     %131:llvm<i32> = g.iconst [1]
+//     %132:llvm<<4 x i64>> = g.insert_element %130, %122, %131
+//     %133:llvm<i32> = g.iconst [2]
+//     %134:llvm<<4 x i64>> = g.insert_element %132, %124, %133
+//     %135:llvm<i32> = g.iconst [3]
+//     %136:llvm<<4 x i64>> = g.insert_element %134, %126, %135
+//     %137:llvm<i64>, %138:state = g.udiv %72, %7, %127
+//     %139:llvm<i64>, %140:state = g.udiv %76, %8, %138
+//     %141:llvm<i64>, %142:state = g.udiv %80, %9, %140
+//     %143:llvm<i64>, %144:state = g.udiv %84, %10, %142
+//     %145:llvm<<4 x i64>> = g.poison
+//     %146:llvm<i32> = g.iconst [0]
+//     %147:llvm<<4 x i64>> = g.insert_element %145, %137, %146
+//     %148:llvm<i32> = g.iconst [1]
+//     %149:llvm<<4 x i64>> = g.insert_element %147, %139, %148
+//     %150:llvm<i32> = g.iconst [2]
+//     %151:llvm<<4 x i64>> = g.insert_element %149, %141, %150
+//     %152:llvm<i32> = g.iconst [3]
+//     %153:llvm<<4 x i64>> = g.insert_element %151, %143, %152
+//     %sum0:llvm<<4 x i64>> = g.add %acc0, %102
+//     %sum1:llvm<<4 x i64>> = g.add %acc1, %119
+//     %sum2:llvm<<4 x i64>> = g.add %acc2, %136
+//     %sum3:llvm<<4 x i64>> = g.add %acc3, %153
+//     %i.next:llvm<i64> = g.add %i, %6
+//     %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %i.next
+//     %154:state = g.state_join %155:state, %156:state, %157:state, %158:state
+//     %155:state = g.state_join %31:state, %35:state, %39:state, %43:state
+//     %156:state = g.state_join %45:state, %49:state, %53:state, %57:state
+//     %157:state = g.state_join %59:state, %63:state, %67:state, %71:state
+//     %158:state = g.state_join %73:state, %77:state, %81:state, %85:state
+//     g.br [probabilities=(0x04000000, 0x7c000000)] %done
+//     > ^exit %144
+//     > ^loop %144, %i.next, %sum0, %sum1, %sum2, %sum3
+//   ^exit(%159:state):
+//     %s01:llvm<<4 x i64>> = g.add %sum0, %sum1
+//     %s23:llvm<<4 x i64>> = g.add %sum2, %sum3
+//     %s:llvm<<4 x i64>> = g.add %s01, %s23
+//     %r:llvm<i64>, %160:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v4i64", function_type=llvm<"i64 (<4 x i64>)">] %s, %28
+//     g.return
+//     > ^abi_exit %159, %r
+//   ^abi_exit(%161:state, %162:llvm<i64>):
+// }
+// ```

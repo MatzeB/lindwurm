@@ -23,6 +23,8 @@ from dataclasses import dataclass, field
 from enum import Enum, auto
 from math import gcd
 
+from analysis.block_frequency import compute_block_frequencies
+from graph.loops import compute_loopinfo
 from graph.min_cut import INFINITE, second_side
 from ir.ir import (
     INVALID_BLOCK,
@@ -32,6 +34,8 @@ from ir.ir import (
     OperationName,
     OpOperand,
     Value,
+    predecessor_blocks,
+    successor_blocks,
 )
 from ir.mutate import (
     invalidate_operation,
@@ -91,6 +95,7 @@ from llvm_ir.types import (
     typ_void,
 )
 from llvm_ir.values import Value as LLVMValue
+from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import MIFunction
 from mir.mistate import optional_input_state, state_result, type_state
 from mir.state_join import join_states
@@ -302,6 +307,13 @@ class VectorLegalizationPolicy:
         one out, against one for an operation on a lane or a piece."""
         return 2, 2
 
+    def carried_lanes(self, element: Type) -> int:
+        """How many lanes of type `element` the vector arguments of a loop's
+        header may take apart: those stay in registers through the loop,
+        as many as there are of their kind, while the loop needs some for
+        the rest of its values."""
+        return 8
+
     def native_saturation(self, kind: str, typ: VectorType) -> bool:
         """Whether the target has an instruction for `llvm.{kind}.sat` on
         the lanes of `typ`, `kind` one of `uadd`, `usub`, `sadd` and `ssub`
@@ -378,6 +390,16 @@ def lane_intrinsic(name: str) -> str | None:
 
 
 @dataclass(slots=True)
+class LoopFacts:
+    """How often each block runs, in whole multiples of the entry, and the
+    loops' headers: computed for a function the first time `_decide()`
+    needs them."""
+
+    weights: dict[Block, int] = field(default_factory=dict)
+    headers: set[Block] = field(default_factory=set)
+
+
+@dataclass(slots=True)
 class Context:
     function: MIFunction = field(repr=False)
     policy: VectorLegalizationPolicy
@@ -409,6 +431,9 @@ class Context:
     states: dict[Operation, list[Value]] = field(default_factory=dict, repr=False)
     # Loads whose chunks extensions load on their own (`_narrowed_load()`).
     narrowed: list[Operation] = field(default_factory=list, repr=False)
+    # How often blocks run and which head loops, shared by the function's
+    # graphs (`_block_weight()`).
+    loops: LoopFacts = field(default_factory=lambda: LoopFacts(), repr=False)
 
 
 def _piece_types(ctx: Context, typ: VectorType) -> tuple[Type, ...]:
@@ -2710,7 +2735,10 @@ def _decide(ctx: Context, component: list[Operation], arguments: list[Value]) ->
     a partition of least cost (graph/min_cut.py) with one operation per
     piece or per lane, and the policy's `lane_costs()` for each conversion.
     Constant-index extracts take the form of what they read; target
-    intrinsics and other operations without lanes stay whole. A graph with
+    intrinsics and other operations without lanes stay whole. Costs count
+    as often as their blocks run (`_block_weight()`), and a loop header
+    keeps its vector arguments whole where taking them apart would carry
+    more lanes than the policy allows (`_crowded_headers()`). A graph with
     nothing to unroll keeps its vectors and pieces."""
     if not any(_must_unroll(ctx, op) for op in component):
         return
@@ -2729,17 +2757,30 @@ def _decide(ctx: Context, component: list[Operation], arguments: list[Value]) ->
                 packed = 2 * _piece_count(ctx, node) + 1
             else:
                 packed = _piece_count(ctx, node)
-            costs.append((packed, _unrolled_cost(ctx, node)))
+            weight = _block_weight(ctx, node.block)
+            costs.append(
+                (
+                    _weighted(packed, weight),
+                    _weighted(_unrolled_cost(ctx, node), weight),
+                )
+            )
         else:
             costs.append((0, INFINITE if node.owner in abi else 0))
     pairs: list[tuple[int, int, int]] = []
     for n, node in enumerate(nodes):
+        # A conversion runs where the reader is: an operation's block, or
+        # for a block argument, the end of each block that passes it. An
+        # argument of a loop's exit taken apart into lanes would take them
+        # apart on every round.
         if isinstance(node, Operation):
-            reads = _inputs(node)
+            reads = [(value, node.block) for value in _inputs(node)]
         else:
             assert isinstance(node.owner, Block)
-            reads = [edge.operands[node.number].value for edge in node.owner.ins]
-        for value in reads:
+            reads = [
+                (edge.operands[node.number].value, edge.source)
+                for edge in node.owner.ins
+            ]
+        for value, at in reads:
             typ = g.value_type(value)
             if value.type is type_state or not isinstance(typ, VectorType):
                 continue
@@ -2755,8 +2796,9 @@ def _decide(ctx: Context, component: list[Operation], arguments: list[Value]) ->
                 extract *= typ.num_elements
             # Read whole from lanes: an insert per lane; read as lanes from
             # a whole vector: an extract per lane.
-            pairs.append((n, other, insert))
-            pairs.append((other, n, extract))
+            weight = _block_weight(ctx, at)
+            pairs.append((n, other, _weighted(insert, weight)))
+            pairs.append((other, n, _weighted(extract, weight)))
     # A constant-index extract takes one lane out where what it reads stays
     # whole.
     for op in component:
@@ -2768,9 +2810,21 @@ def _decide(ctx: Context, component: list[Operation], arguments: list[Value]) ->
             other = number.get(producer)
             if other is not None:
                 packed, unrolled = costs[other]
-                extract = ctx.policy.lane_costs(typ)[1]
+                extract = _weighted(
+                    ctx.policy.lane_costs(typ)[1], _block_weight(ctx, op.block)
+                )
                 costs[other] = (min(INFINITE, packed + extract), unrolled)
     lanes = second_side(costs, pairs)
+    crowded = _crowded_headers(ctx, nodes, lanes)
+    if crowded:
+        # Weighted by frequency, lanes that a loop's operations take
+        # without a conversion every round win easily; more of them than
+        # registers would be spilled every round instead
+        # (Adobe-C++/simple_types_constant_folding's sixteen sums). Such
+        # loops keep their arguments whole.
+        for n in crowded:
+            costs[n] = (costs[n][0], INFINITE)
+        lanes = second_side(costs, pairs)
     # An operation that can go neither way goes lane by lane, where
     # `_run()` reports why it cannot.
     lanes.update(n for n, cost in enumerate(costs) if cost[0] >= INFINITE)
@@ -2780,6 +2834,56 @@ def _decide(ctx: Context, component: list[Operation], arguments: list[Value]) ->
             ctx.unrolled.add(node)
         else:
             ctx.lane_arguments.add(node)
+
+
+def _loop_facts(ctx: Context) -> LoopFacts:
+    facts = ctx.loops
+    if not facts.weights:
+        function = ctx.function
+        loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
+        frequencies = compute_block_frequencies(loops, mir_branch_probabilities(loops))
+        for block in function.blocks:
+            facts.weights[block] = max(1, round(frequencies.bounded_weight(block)))
+            loop = loops.node2loop.get(block)
+            if loop is not None and loop.depth and loop.members[0] is block:
+                facts.headers.add(block)
+    return facts
+
+
+def _block_weight(ctx: Context, block: Block) -> int:
+    """How often `block` runs, as a whole multiple of the entry, at least
+    one: the static estimate of mir/branch_probability.py, which takes a
+    loop to run some rounds."""
+    return _loop_facts(ctx).weights.get(block, 1)
+
+
+def _crowded_headers(
+    ctx: Context, nodes: list[Operation | Value], lanes: set[int]
+) -> list[int]:
+    """The arguments of loop headers among `lanes` whose lanes of one kind
+    exceed what the policy lets a loop carry apart (`carried_lanes()`)."""
+    headers = _loop_facts(ctx).headers
+    groups: dict[tuple[Block, bool], list[tuple[int, VectorType]]] = {}
+    for n in lanes:
+        node = nodes[n]
+        if isinstance(node, Operation) or node.owner not in headers:
+            continue
+        typ = g.value_type(node)
+        assert isinstance(typ, VectorType) and isinstance(node.owner, Block)
+        key = (node.owner, is_floating_point_type(typ.element_type))
+        groups.setdefault(key, []).append((n, typ))
+    crowded: list[int] = []
+    for members in groups.values():
+        element = members[0][1].element_type
+        if sum(typ.num_elements for _, typ in members) > ctx.policy.carried_lanes(
+            element
+        ):
+            crowded.extend(n for n, _ in members)
+    return crowded
+
+
+def _weighted(cost: int, weight: int) -> int:
+    return min(INFINITE, cost * weight)
 
 
 def expand_vector_operations(
@@ -3105,9 +3209,10 @@ def legalize_vectors(
     layout = function.data_layout
     changed = expand_vector_operations(function, policy)
     operations = [op for block in function for op in block]
+    loops = LoopFacts()
     for component, arguments in _components(function):
         chosen = policy.for_component(component, layout)
-        ctx = Context(function, chosen, layout, parallel_loads)
+        ctx = Context(function, chosen, layout, parallel_loads, loops=loops)
         ctx.stacked = {
             op
             for op in component

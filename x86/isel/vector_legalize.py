@@ -50,6 +50,7 @@ from llvm_ir.types import (
     PointerType,
     Type,
     VectorType,
+    is_floating_point_type,
     typ_double,
     typ_float,
     typ_i1,
@@ -1119,6 +1120,19 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         if element_bits(typ) * typ.num_elements == 256:
             return 128 // element_bits(typ)
         return typ.num_elements
+
+    def carried_lanes(self, element: Type) -> int:
+        """Half the registers lanes of `element` take: 15 general purpose
+        ones for integers, 16 XMM registers for floating-point lanes, 32
+        where AVX-512 gives xmm16 to xmm31 (x86/evex.py)."""
+        if not is_floating_point_type(element):
+            return 15 // 2
+        if (
+            X86Feature.FeatureAVX512 in self.features
+            and X86Feature.FeatureVLX in self.features
+        ):
+            return 32 // 2
+        return 16 // 2
 
     def lane_costs(self, typ: VectorType) -> tuple[int, int]:
         """An insert is one instruction where `_cheap_insert()` says so,

@@ -292,6 +292,30 @@ into two sides of least cost, which a minimum cut finds exactly
   adds an extract where that stays whole.
 - `<N x i1>` masks that are left after the mask pass have no conversion:
   their maker and their readers take one form.
+- Every cost counts as often as its block runs, by the static block
+  frequencies of mir/branch_probability.py in whole multiples of the entry
+  (`_block_weight()`): an operation's cost and a conversion for it at the
+  operation's block, a conversion for a block argument at the end of each
+  block that passes it. A graph within one block decides as before. One
+  that crosses a loop's boundary pays for what runs on every round: the
+  values a loop leaves with, which its exit takes apart, stay vectors to
+  be taken apart after the loop, not split on the exit edge at the end of
+  every round (n-body after full LTO), and a sum of lanes a loop's
+  division makes stays lanes instead of being put together on every
+  round. LLVM's DAG combiner works on one block at a time and keeps a
+  vector phi a vector.
+
+The cut does not see registers. Weighted by frequency, lanes that a loop's
+operations take without a conversion win easily, and a loop's header
+arguments that go lane by lane occupy as many registers through the loop
+as they have lanes. Adobe-C++/simple_types_constant_folding sums sixteen
+quotients in four `<4 x i64>` vectors: as sixteen scalars they were spilled
+on every round. So where the vector arguments of one loop header that the
+cut takes apart have more lanes of one kind, integer or floating point,
+than the policy's `carried_lanes()`, the cut runs again with those
+arguments whole (`_crowded_headers()`). x86 allows half the registers the
+lanes take: seven integer lanes, eight floating-point lanes, sixteen with
+AVX-512's 32 XMM registers.
 
 Ties go to vectors, so a graph with nothing that must unroll keeps its
 vectors and pieces, and one where everything is cheaper as lanes comes out
