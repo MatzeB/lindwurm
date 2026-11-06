@@ -516,9 +516,13 @@ class Scanner:
                 self._next()
                 return token
             elif c == ".":
+                # As LLVM's lexer: a label first, such as `.L.entry:` or the
+                # `..loopexit_crit_edge.i:` of passes that prefix a dot to a
+                # name beginning with one, then `...`.
                 self._next()
+                if (label := self._maybe_scan_label_tail(".")) is not None:
+                    return label
                 if self._c != ".":
-                    # A label such as `.L.entry:`.
                     self._push_back(".")
                     result = self._scan_identifier()
                 else:
