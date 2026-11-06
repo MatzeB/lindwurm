@@ -390,6 +390,19 @@ at every position. It is a register-pressure outcome of [strength
 reduction](strength_reduction.md) and [allocation](regalloc.md), not a
 dedicated policy.
 
+After LTO (`scripts/bench.py --lto`, [bench_lto.md](bench_lto.md))
+`advance` is inlined into `main`, and the lead first turned around: llpc
+executed more instructions than llc under ThinLTO and full LTO. ThinLTO
+unrolls the force loop over all ten pairs, with more values carried than
+there are XMM registers; llpc copied velocities into the FMAs that move
+the positions and permuted the positions' registers on every back edge.
+Full LTO keeps the loops, and vector legalization took the positions the
+loop leaves with apart on every round, for the energy computed after it.
+Three allocator rules and a frequency-weighted lane decision (see the
+[benchmark log](benchmark_log.md), 2026-11-06, "n-body under LTO") remove
+both: under ThinLTO llpc's round now matches llc's, and under full LTO it
+is shorter.
+
 ### Fib2: fewer instructions, and both compilers depend on code position
 
 **Function:** `Shootout/fib2::fib`.
@@ -463,6 +476,16 @@ pass that owns each and its design document; the sections above and the
   [mason](#mason-one-preserved-register-on-the-recursive-search) and
   [sqlite3](#sqlite3-one-mechanism-in-many-small-functions); owner
   `x86/frame.py:save_point()` and [allocation](regalloc.md).
+- **Lanes or vectors decided across blocks, by how often they run.** Vector
+  legalization chooses for a whole graph of vector values, block arguments
+  included, which operations go lane by lane, by a minimum cut whose costs
+  count as often as their blocks run. A loop that sums lanes a division
+  makes keeps the sum as lanes, with no inserts on any round, while a
+  vector the loop leaves with stays whole until its exit takes it apart.
+  LLVM's DAG combiner scalarizes within one block and keeps a vector phi a
+  vector. Owner: `isel/vector_legalize.py:_decide()`
+  ([unrolling](vector_legalization.md#unrolling)); see
+  [n-body](#n-body-no-preserved-registers-in-the-force-loops-function).
 - **Small innermost loops aligned to 32 bytes.** A loop of up to eight
   instructions that is jumped to starts at a 32-byte boundary, so it never
   straddles a 64-byte line; llc aligns every loop to 16 bytes. Owner: block

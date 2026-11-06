@@ -45,6 +45,77 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-06: n-body under LTO
+
+Branch `claude_2_nbody_lto` on main `be738d36`, three commits: `103440e0`
+(allocation: carried values keep their header registers past tied FMAs),
+`c47ded5b` (wide integers: the loads of unread limbs go), `366aed48`
+(vector legalization: lanes or vectors weighted by block frequency, with a
+bound on the lanes a loop carries). LLVM 23.1.0, `-march=native` on the
+AVX2 Raptor Lake laptop, the shared default bench state, affinity 4-15.
+
+Before, n-body executed more instructions with llpc than with llc after
+LTO, the reverse of per-unit IR. `bench_diff.py dynamic` put all of it in
+`main`, into which LTO inlines `advance()`:
+
+- **ThinLTO** unrolls the force loop over the ten pairs: 22 FP values
+  carried on 16 XMM registers. llpc's round was 302 instructions to llc's
+  286: seven copies of a velocity into the 132-form FMA that moves its
+  position (the position was the dying operand, but only in its slot), and
+  thirteen moves permuting the positions' registers on the back edge,
+  because velocities that only waited for the edge's store into their
+  slots held the registers the positions' results wanted. Now 286.
+- **Full LTO** keeps the loops; the step block took the positions the
+  loop leaves with apart into lanes on every round, for the energy after
+  the loop (four `vpsrldq`, and four more values live), and the cast after
+  the loop loaded ten unused doubles. The step block was 12 instructions
+  longer than llc's; the pair loop was already one shorter.
+
+DynamoRIO executed instructions (`-e ''`) and cycles (perf, mean of four
+code offsets, five runs each; `-c base=llpc:<main> -c new=llpc -c llc`):
+
+| Mode | base | new | llc | cycles base | new | llc |
+|---|---:|---:|---:|---:|---:|---:|
+| thin | 1,510,154,402 | 1,430,154,416 | 1,430,154,417 | 568.3M | 567.8M | 570.2M |
+| full | 1,915,154,312 | 1,865,154,315 | 1,890,154,305 | 660.5M | 648.6M | 650.8M |
+| off | 2,035,154,309 | 2,035,154,309 | 2,140,154,291 | 761.2M | 761.1M | 764.7M |
+
+Cycle spreads stay within 0.5%. ThinLTO's cycles hardly move: square root
+and division latency bound the round, as for per-unit IR. Full LTO's drop
+1.8% and pass llc's.
+
+**Default set, DynamoRIO** (`-c base=llpc:<main> -c new=llpc:<branch> -c
+llc -e '' -j 8`, all 126 programs pass): 9 functions change, none longer,
+-66,463,327 instructions in all. fannkuch's `main` -39.9M (moves),
+oourafft's `cftmdl` -20.7M (stack loads and moves for leas), almabench's
+`planetpv` -5.8M; constant_folding's two dividers, linpack's `dgefa` and
+lists1 a few each. Shootout-C++ matrix's `main` loads its loop-invariant
+pointer vectors whole in a preheader: one instruction fewer and eight
+more stack accesses, run once.
+
+**Static guard**, the default set's 126 units compiled from main and the
+branch, per-unit IR and the ThinLTO and full LTO IR of the 2026-11-06
+prototype rounds: 9, 8 and 11 units differ. No function grows; the
+largest: n-body's `main` -15 (thin) and -13 (full), fdtd-2d's `main` -4
+(full), the two constant_folding dividers -4 (their single sums go lane by
+lane). salsa20 under full LTO keeps its count but its back edge block
+goes from three instructions to two.
+
+Dropped on the way: weighting only the conversions of block arguments by
+their edge, relative to the argument's block, left the loop's operations
+unweighted and split n-body's loop into lanes (+30 instructions); tying a
+single-predecessor block's argument to its incoming value without
+frequencies did the same. Frequency weighting without the carried-lanes
+bound split constant_folding's four `<4 x i64>` sums into sixteen scalars,
+spilled every round (+61 instructions per divider). Not attempted: the
+full regression ledger of doc/regalloc_ideas.md (SPEC, zstd, all sizes of
+the LLVM suite); the allocator rules change only where a tied FMA or a
+back edge's slot store is involved, and the default set and its two LTO
+variants show no loser.
+
+Reports: `~/bench_reports_keep/claude2_nbody_lto/` (`base_*`, `cmp_ir_*`,
+`cmp_cyc_*`, `default_dr.*`).
+
 ## 2026-11-06: legal successor copies for post-full-LTO IR
 
 Fix `6c0ee89f` on main `3d11c544`, branch `codex_2_lto_fix2`, LLVM 23.1.0,
