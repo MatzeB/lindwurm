@@ -84,7 +84,7 @@ func @square_loop {
 // square_loop:
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
-// 	.p2align	4
+// 	.p2align	5
 // .LBB2_1:
 // 	vfmadd213sd	(%rdi,%rax,8), %xmm0, %xmm0
 // 	vmovsd	%xmm0, (%rsi,%rax,8)

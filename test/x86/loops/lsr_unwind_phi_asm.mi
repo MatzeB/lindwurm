@@ -65,7 +65,7 @@ func @scan {
 // .Leh0_2:
 // 	movq	%rax, %rcx
 // 	movl	(%rsp), %edx
-// 	.p2align	4
+// 	.p2align	5
 // .LBB0_2:
 // 	movl	(%rcx), %esi
 // 	addq	$4, %rcx

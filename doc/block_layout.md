@@ -419,6 +419,26 @@ the branches inside a loop still land wherever they do. Whether to restrict
 it further or leave it off is open. Measurements are in
 `doc/benchmark_log.md`.
 
+A loop of a few instructions can still straddle a 64-byte line at 16-byte
+alignment: one of 17 bytes that starts 48 bytes into a line has its last
+byte in the next one. On Intel's recent cores such a loop costs a cycle
+more per iteration, as its instructions come from two lines of the decoded
+cache; yacr2's `Maze3` scans a column in a loop of six instructions and 17
+bytes, and at one of four code positions runs a quarter slower, with llc as
+much as with us. So the first block of an innermost loop gets the target's
+`small_loop_alignment` instead, 32 bytes on x86, where its padding runs at
+most once per function entry, the loop's blocks come in a row, call
+nothing (a call leaves the line anyway) and hold at most eight
+instructions (`_SMALL_LOOP_INSTRUCTIONS`, about four bytes
+each, no byte sizes being known before emission): a loop of 32 bytes or
+fewer at a 32-byte boundary never crosses a 64-byte one. The padding
+grows by up to 16 bytes in front of a block that is entered by a jump.
+The header of an inner loop aligned only for running eight times per
+fall-through keeps 16 bytes: its padding runs on every outer iteration,
+and with 32 bytes there the nops McGill's chomp, sieve and Adobe's
+functionobjects ran outweighed what the alignment saved
+(`doc/benchmark_log.md`, 2026-11-06). llc keeps 16 bytes for every CPU.
+
 The assembler pads with a few long `nop`s: the directive has no fill byte,
 since `0x90` would make it up to 15 single-byte ones, and a fall-through
 into an aligned block executes them.

@@ -87,7 +87,7 @@ func @sieve_count scheduled {
 // 	cmpq	$2, %rsi
 // 	ja	.LBB0_4
 // 	jmp	.LBB0_6
-// 	.p2align	4
+// 	.p2align	5
 // .LBB0_1:
 // 	addq	%rcx, %r8
 // 	cmpq	%rsi, %r8

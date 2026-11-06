@@ -115,7 +115,7 @@ func @nested_loop {
 // 	xorl	%ecx, %ecx
 // 	movq	%rax, %rsi
 // 	xorl	%eax, %eax
-// 	.p2align	4
+// 	.p2align	5
 // .LBB2_3:
 // 	addq	%rsi, %rax
 // 	incq	%rcx

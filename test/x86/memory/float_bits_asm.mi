@@ -50,7 +50,7 @@ func @flags {
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
 // 	movabsq	$4607182418800017408, %r8
-// 	.p2align	4
+// 	.p2align	5
 // .LBB0_1:
 // 	xorl	%r9d, %r9d
 // 	cmpl	%edx, (%rsi,%rax,4)

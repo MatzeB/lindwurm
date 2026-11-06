@@ -214,7 +214,7 @@ func @sum_huge {
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
 // 	xorl	%ecx, %ecx
-// 	.p2align	4
+// 	.p2align	5
 // .LBB4_1:
 // 	addq	8(%rsp,%rcx,8), %rax
 // 	incq	%rcx

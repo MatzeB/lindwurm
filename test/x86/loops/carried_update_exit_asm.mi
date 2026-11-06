@@ -40,7 +40,7 @@ func @post_increment_exit {
 // post_increment_exit:
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
-// 	.p2align	4
+// 	.p2align	5
 // .LBB0_1:
 // 	movq	%rax, (%rdi,%rax,8)
 // 	addq	$4, %rax
@@ -74,7 +74,7 @@ func @post_increment_exit32 {
 // post_increment_exit32:
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
-// 	.p2align	4
+// 	.p2align	5
 // .LBB1_1:
 // 	movl	%eax, (%rdi)
 // 	addl	$4, %eax
@@ -106,7 +106,7 @@ func @descending_exit {
 // ```output
 // descending_exit:
 // 	.cfi_startproc
-// 	.p2align	4
+// 	.p2align	5
 // .LBB2_1:
 // 	movq	%rsi, (%rdi)
 // 	subq	$4, %rsi
@@ -138,7 +138,7 @@ func @wrapping_exit {
 // ```output
 // wrapping_exit:
 // 	.cfi_startproc
-// 	.p2align	4
+// 	.p2align	5
 // .LBB3_1:
 // 	movb	%sil, (%rdi)
 // 	addl	$4, %esi
@@ -173,7 +173,7 @@ func @old_value_exit {
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
 // 	jmp	.LBB4_2
-// 	.p2align	4
+// 	.p2align	5
 // .LBB4_1:
 // 	movq	%rcx, %rax
 // .LBB4_2:
@@ -273,7 +273,7 @@ func @cancelled_exit {
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
 // 	jmp	.LBB7_2
-// 	.p2align	4
+// 	.p2align	5
 // .LBB7_1:
 // 	movq	%rcx, %rax
 // .LBB7_2:
@@ -308,7 +308,7 @@ func @untested_exit {
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
 // 	jmp	.LBB8_2
-// 	.p2align	4
+// 	.p2align	5
 // .LBB8_1:
 // 	addq	$4, %rax
 // .LBB8_2:

@@ -37,7 +37,7 @@ func @search_unsigned {
 // 	.cfi_startproc
 // 	movq	$-1, %rax
 // 	movq	$-1, %rcx
-// 	.p2align	4
+// 	.p2align	5
 // .LBB0_1:
 // 	cmpq	%rsi, 8(%rdi,%rcx,8)
 // 	leaq	1(%rcx), %rcx
@@ -77,7 +77,7 @@ func @search_signed {
 // 	.cfi_startproc
 // 	movq	$-1, %rax
 // 	movq	$-1, %rcx
-// 	.p2align	4
+// 	.p2align	5
 // .LBB1_1:
 // 	cmpq	%rsi, 8(%rdi,%rcx,8)
 // 	leaq	1(%rcx), %rcx

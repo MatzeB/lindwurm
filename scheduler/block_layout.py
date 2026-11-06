@@ -32,6 +32,8 @@ exit remains in the function but is not emitted.
 With `loop_alignment` above 1, blocks of hot loops that are mostly entered by
 a jump get that alignment in their `MIBlockProperties`, provided fall-through
 traffic is at most one visit per function entry; emission pads in front of them.
+The first block of an innermost loop of a few instructions takes
+`small_loop_alignment` instead where that is larger.
 
 The pass requires `SCHEDULED` and `REGISTERS_ASSIGNED`. It is a no-op when
 `BLOCKS_LAYOUTED` is already set; callers changing the CFG or block order must
@@ -341,6 +343,11 @@ def _can_fall_through(block: Block, index: int) -> bool:
 # this many times for each fall-through, which executes the padding.
 _PADDED_ITERATIONS = 8
 
+# An innermost loop of at most this many instructions, about four bytes
+# each, fits in 32 bytes: aligned to 32 rather than 16, it never straddles a
+# 64-byte line (`small_loop_alignment`).
+_SMALL_LOOP_INSTRUCTIONS = 8
+
 # A block runs less than this share of the entry or of its loop's header is
 # cold, and so is a fall-through edge carrying less than this share of the
 # block's visits (LLVM's MachineBlockPlacement::alignBlocks()).
@@ -352,6 +359,7 @@ def _align_loop_blocks(
     loops: LoopInfo[Block],
     frequencies: BlockFrequencyInfo[Block],
     alignment: int,
+    small_loop_alignment: int = 1,
 ) -> None:
     """Align the blocks in loops that are mostly entered by a jump.
 
@@ -359,7 +367,10 @@ def _align_loop_blocks(
     A nested loop's back edges can dominate its visits even when its entry
     fall-through is hot; comparing only with the target hides that cost.
     The header of an innermost loop running `_PADDED_ITERATIONS` times per
-    fall-through or more is aligned all the same.
+    fall-through or more is aligned all the same. An innermost loop of at
+    most `_SMALL_LOOP_INSTRUCTIONS`, its blocks in a row, whose first block
+    is aligned with padding that runs at most once per entry, takes
+    `small_loop_alignment` there where that is more.
     """
     for block in placed:
         if block_alignment(block) != 1:
@@ -367,6 +378,8 @@ def _align_loop_blocks(
     if alignment == 1:
         return
     entry_frequency = frequencies.bounded_weight(placed[0])
+    # The blocks whose padding runs at most once per function entry.
+    jumped_to: set[Block] = set()
     for previous, block in pairwise(placed):
         loop = loops.node2loop.get(block)
         if loop is None or loop.depth == 0:
@@ -387,12 +400,65 @@ def _align_loop_blocks(
             if edge.dest is block and _can_fall_through(previous, index)
         )
         innermost = not any(isinstance(member, Loop) for member in loop.members)
-        if fallthrough <= min(frequency * _COLD, entry_frequency) or (
+        if fallthrough <= min(frequency * _COLD, entry_frequency):
+            set_block_alignment(block, alignment)
+            jumped_to.add(block)
+        elif (
             innermost
             and header is block
             and fallthrough * _PADDED_ITERATIONS <= frequency
         ):
             set_block_alignment(block, alignment)
+    if small_loop_alignment > alignment:
+        _align_small_loops(placed, loops, jumped_to, small_loop_alignment)
+
+
+def _align_small_loops(
+    placed: list[Block],
+    loops: LoopInfo[Block],
+    jumped_to: set[Block],
+    small_loop_alignment: int,
+) -> None:
+    """Give the first block of each small innermost loop whose blocks come
+    in a row `small_loop_alignment`, where it is aligned and its padding
+    runs at most once per function entry (`jumped_to`): a loop that fits in
+    that many bytes then stays within one fetch line of twice that. A loop
+    fallen into on every outer iteration keeps the smaller padding, which
+    runs each time, and so does a loop that calls: the call leaves the
+    line anyway."""
+    position = {block: index for index, block in enumerate(placed)}
+    for block in placed:
+        if block not in jumped_to:
+            continue
+        loop = loops.node2loop.get(block)
+        if loop is None or loop.depth == 0:
+            continue
+        if any(isinstance(member, Loop) for member in loop.members):
+            continue
+        # Blocks that forwarding took out emit nothing.
+        members = [
+            member
+            for member in loop.members
+            if isinstance(member, Block) and member in position
+        ]
+        indices = sorted(position[member] for member in members)
+        if (
+            indices[0] != position[block]
+            or indices[-1] - indices[0] != len(indices) - 1
+        ):
+            continue
+        instructions = sum(
+            _passed_state(operation) is None
+            for member in members
+            for operation in member.operations
+        )
+        calls = any(
+            operation.has_trait(IS_CALL)
+            for member in members
+            for operation in member.operations
+        )
+        if instructions <= _SMALL_LOOP_INSTRUCTIONS and not calls:
+            set_block_alignment(block, small_loop_alignment)
 
 
 def _edge_weight(
@@ -792,11 +858,16 @@ def layout_blocks(
     function: MIFunction,
     loop_alignment: int = 1,
     recursive_call: Callable[[Operation], bool] | None = None,
+    small_loop_alignment: int = 1,
 ) -> None:
     """Rewrite forwarding edges and put blocks in emission order in place.
 
     `loop_alignment` is the target's preferred alignment in bytes for the
     blocks of hot loops that are mostly entered by a jump; 1 aligns nothing.
+    `small_loop_alignment` is the one for the first of those blocks where it
+    begins an innermost loop of a few instructions, so that the loop stays
+    within one line of fetched code; 1 or less than `loop_alignment` keeps
+    `loop_alignment`.
     `recursive_call` tells whether an operation calls the function itself;
     loops around such calls are not rotated.
     """
@@ -1011,7 +1082,7 @@ def layout_blocks(
     retained = set(placed) | {exit_block}
     _remove_blocks([block for block in function.blocks if block not in retained])
     function.blocks[:] = [*placed, exit_block]
-    _align_loop_blocks(placed, loops, frequencies, loop_alignment)
+    _align_loop_blocks(placed, loops, frequencies, loop_alignment, small_loop_alignment)
     function.add_property(BLOCKS_LAYOUTED)
 
 

@@ -949,7 +949,7 @@ func @invariant_guard {
 // 	vmovups	(%rdi), %ymm0
 // 	vorps	(%rsi), %ymm0, %ymm0
 // 	xorl	%eax, %eax
-// 	.p2align	4
+// 	.p2align	5
 // .LBB33_1:
 // 	movslq	%eax, %rsi
 // 	shlq	$5, %rsi

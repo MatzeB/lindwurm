@@ -74,7 +74,7 @@ func @liberties {
 // 	movl	%ecx, %esi
 // 	movl	%eax, %ecx
 // 	movl	%esi, %eax
-// 	.p2align	4
+// 	.p2align	5
 // .LBB0_4:
 // 	addl	%ecx, %eax
 // 	decl	%edx

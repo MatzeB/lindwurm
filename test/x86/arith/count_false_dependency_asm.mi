@@ -44,7 +44,7 @@ func @count_bits {
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
 // 	xorl	%ecx, %ecx
-// 	.p2align	4
+// 	.p2align	5
 // .LBB0_1:
 // 	movl	(%rdi,%rcx,4), %edx
 // 	xorl	%r8d, %r8d

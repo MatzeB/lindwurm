@@ -264,7 +264,7 @@ func @off_diagonal {
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
 // 	jmp	.LBB1_3
-// 	.p2align	4
+// 	.p2align	5
 // .LBB1_1:
 // 	vaddsd	(%rsi,%r8,8), %xmm1, %xmm1
 // 	incq	%r8

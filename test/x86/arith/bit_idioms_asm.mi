@@ -868,7 +868,7 @@ func @index_loop {
 // 	.cfi_startproc
 // 	movq	$-4, %rcx
 // 	movq	%rdi, %rax
-// 	.p2align	4
+// 	.p2align	5
 // .LBB39_1:
 // 	bsrq	%rax, %rdx
 // 	movq	%rdx, %rax

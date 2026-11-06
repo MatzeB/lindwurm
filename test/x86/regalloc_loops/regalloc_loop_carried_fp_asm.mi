@@ -34,7 +34,7 @@ func @carried_fp scheduled {
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
 // 	vmovaps	%xmm0, %xmm3
-// 	.p2align	4
+// 	.p2align	5
 // .LBB0_1:
 // 	vaddsd	%xmm1, %xmm3, %xmm0
 // 	vmovsd	(%rdi), %xmm3

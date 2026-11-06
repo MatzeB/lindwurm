@@ -147,7 +147,7 @@ func @strided {
 // 	movslq	%esi, %rsi
 // 	movslq	%edi, %rdi
 // 	leaq	data(%rip), %rax
-// 	.p2align	4
+// 	.p2align	5
 // .LBB1_2:
 // 	movsd	(%rax,%rdi,8), %xmm0
 // 	addsd	8192(%rax,%rdi,8), %xmm0

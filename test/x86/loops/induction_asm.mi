@@ -146,7 +146,7 @@ func @steps {
 // 	.cfi_startproc
 // 	addl	$3, %edi
 // 	xorl	%eax, %eax
-// 	.p2align	4
+// 	.p2align	5
 // .LBB1_1:
 // 	leal	-3(%rdi,%rax), %eax
 // 	subl	$3, %edi
@@ -183,7 +183,7 @@ func @wraps {
 // wraps:
 // 	.cfi_startproc
 // 	movl	$2147483647, %eax
-// 	.p2align	4
+// 	.p2align	5
 // .LBB2_1:
 // 	incl	%eax
 // 	cmpl	%eax, %edi
@@ -238,7 +238,7 @@ func @two_entries {
 // 	movq	%rdi, %rsi
 // .LBB3_2:
 // 	subq	$2, %rsi
-// 	.p2align	4
+// 	.p2align	5
 // .LBB3_3:
 // 	leaq	2(%rsi,%rax), %rax
 // 	addq	$2, %rsi
@@ -284,7 +284,7 @@ func @left {
 // 	subl	%esi, %edi
 // 	movl	%eax, %ecx
 // 	xorl	%eax, %eax
-// 	.p2align	4
+// 	.p2align	5
 // .LBB4_1:
 // 	movq	%rdi, %rdx
 // 	imulq	%rsi, %rdx

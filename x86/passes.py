@@ -494,6 +494,7 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
                 arguments=lambda state: (
                     state.policy.loop_alignment,
                     partial(x86_calls_itself, state.mir()),
+                    state.policy.small_loop_alignment,
                 ),
             ),
             _mir_stage(

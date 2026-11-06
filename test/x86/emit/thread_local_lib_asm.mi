@@ -152,7 +152,7 @@ func @lib_ld_zero_sum {
 // 	movq	%rax, %rsi
 // 	xorl	%eax, %eax
 // 	movq	%rsi, %rdx
-// 	.p2align	4
+// 	.p2align	5
 // .LBB1_1:
 // 	addl	(%rdx), %eax
 // 	addq	$4, %rdx

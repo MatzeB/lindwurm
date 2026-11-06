@@ -56,7 +56,7 @@ func @signed_byte_hash {
 // 	movl	%eax, %edx
 // 	xorl	%eax, %eax
 // 	movl	%edx, %ecx
-// 	.p2align	4
+// 	.p2align	5
 // .LBB0_2:
 // 	leaq	(%rax,%rax,4), %rax
 // 	movsbq	%cl, %rcx

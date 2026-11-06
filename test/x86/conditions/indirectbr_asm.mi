@@ -103,7 +103,7 @@ func @interpret {
 // 	movq	(%rcx,%rsi,8), %rsi
 // 	addq	$4, %rax
 // 	jmpq	*%rsi
-// 	.p2align	4
+// 	.p2align	5
 // .LBB0_6:
 // .LBA9_interpret_negate:
 // 	negq	%rdx

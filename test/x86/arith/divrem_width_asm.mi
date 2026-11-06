@@ -140,7 +140,7 @@ func @digit_loop {
 // 	movq	%rdx, %rcx
 // 	movq	%rdi, %rax
 // 	movq	%rdx, %rdi
-// 	.p2align	4
+// 	.p2align	5
 // .LBB4_1:
 // 	xorl	%edx, %edx
 // 	movq	%rax, %rdx

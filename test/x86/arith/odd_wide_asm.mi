@@ -235,7 +235,7 @@ func @loop65 {
 // 	.cfi_startproc
 // 	movq	%rdi, %rax
 // 	jmp	.LBB8_2
-// 	.p2align	4
+// 	.p2align	5
 // .LBB8_1:
 // 	andq	$1, %rsi
 // 	addq	$1, %rax

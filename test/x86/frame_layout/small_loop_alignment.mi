@@ -1,0 +1,129 @@
+// RUN: --run-pass=scheduler.block_layout.layout_blocks
+// Block layout of small_loop_alignment.ll: the column scan of @scan, six
+// instructions, gets align=32 at its loop block; the longer loop of @mix
+// keeps align=16 (doc/block_layout.md, "Loop alignment").
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @scan(ptr, i64, i64, i64)
+declare i32 @mix(ptr, i64)
+}
+x = import x86
+func @scan scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
+    %12:x.gr64[x.rax] = x.MOV64rr %3:x.gr64
+    %13:x.gr64[x.rax], %14:x.eflags = x.IMUL64rr %12:x.gr64, %2:x.gr64
+    %15:x.gr64[x.rdi], %16:x.eflags = x.ADD64rr %1:x.gr64, %13:x.gr64
+    %17:x.gr64[x.rax] = x.MOV64rr %3:x.gr64
+    x.JMP_1
+    > ^loop %0, %15, %17, %4, %2
+  ^loop.exit_crit_edge(%18:state):
+    x.RET64
+    > ^exit %18, %22, %5, %6, %7, %8, %9, %10, %11
+  ^next.exit_crit_edge(%19:state):
+    x.RET64
+    > ^exit %19, %28, %5, %6, %7, %8, %9, %10, %11
+  ^loop(%20:state, %21:x.gr64[x.rdi], %22:x.gr64[x.rax], %23:x.gr64[x.rcx], %24:x.gr64[x.rsi]):
+    %25:state, %26:x.eflags = x.CMP8mi [(#1), 0] %20:state, %21:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x7c000000, 0x04000000)] %26:x.eflags
+    > ^next %25
+    > ^loop.exit_crit_edge %25
+  ^next(%27:state):
+    %28:x.gr64[x.rax], %29:x.eflags = x.INC64r %22:x.gr64
+    %30:x.gr64[x.rdi], %31:x.eflags = x.ADD64rr %21:x.gr64, %24:x.gr64
+    %32:x.eflags = x.CMP64rr %28:x.gr64, %23:x.gr64
+    x.JCC_1 [$x.below_equal, probabilities=(0x7c000000, 0x04000000)] %32:x.eflags
+    > ^next_loop
+    > ^next.exit_crit_edge %27
+  ^next_loop:
+    x.JMP_1
+    > ^loop %27, %30, %28, %23, %24
+  ^exit(%33:state, %34:x.rax, %35:x.rsp, %36:x.rbx, %37:x.rbp, %38:x.r12, %39:x.r13, %40:x.r14, %41:x.r15):
+}
+// ```output
+// func @scan scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
+//     %12:x.gr64[x.rax] = x.MOV64rr %3:x.gr64
+//     %13:x.gr64[x.rax], %14:x.eflags = x.IMUL64rr %12:x.gr64, %2:x.gr64
+//     %15:x.gr64[x.rdi], %16:x.eflags = x.ADD64rr %1:x.gr64, %13:x.gr64
+//     %17:x.gr64[x.rax] = x.MOV64rr %3:x.gr64
+//     x.JMP_1
+//     > ^loop %0, %15, %17, %4, %2
+//   ^loop(%18:state, %19:x.gr64[x.rdi], %20:x.gr64[x.rax], %21:x.gr64[x.rcx], %22:x.gr64[x.rsi]) align=32:
+//     %23:state, %24:x.eflags = x.CMP8mi [(#1), 0] %18:state, %19:x.gr64
+//     x.JCC_1 [$x.equal, probabilities=(0x7c000000, 0x04000000)] %24:x.eflags
+//     > ^next %23
+//     > ^loop.exit_crit_edge %23
+//   ^next(%25:state):
+//     %26:x.gr64[x.rax], %27:x.eflags = x.INC64r %20:x.gr64
+//     %28:x.gr64[x.rdi], %29:x.eflags = x.ADD64rr %19:x.gr64, %22:x.gr64
+//     %30:x.eflags = x.CMP64rr %26:x.gr64, %21:x.gr64
+//     x.JCC_1 [$x.below_equal, probabilities=(0x7c000000, 0x04000000)] %30:x.eflags
+//     > ^loop %25, %28, %26, %21, %22
+//     > ^next.exit_crit_edge %25
+//   ^next.exit_crit_edge(%31:state):
+//     x.RET64
+//     > ^exit %31, %26, %5, %6, %7, %8, %9, %10, %11
+//   ^loop.exit_crit_edge(%32:state):
+//     x.RET64
+//     > ^exit %32, %20, %5, %6, %7, %8, %9, %10, %11
+//   ^exit(%33:state, %34:x.rax, %35:x.rsp, %36:x.rbx, %37:x.rbp, %38:x.r12, %39:x.r13, %40:x.r14, %41:x.r15):
+// }
+// ```
+func @mix scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:x.gr64<sub_32bit>[x.rax], %11:x.eflags = x.MOV32r0
+    %12:x.gr64<sub_32bit>[x.rcx] = x.MOV32ri [17]
+    x.JMP_1
+    > ^loop %0, %10, %12, %1, %2
+  ^exit.0(%13:state):
+    %14:x.gr64<sub_32bit>[x.rax] = x.MOV32rr %33:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %13, %14, %3, %4, %5, %6, %7, %8, %9
+  ^loop(%15:state, %16:x.gr64[x.rax], %17:x.gr64<sub_32bit>[x.rcx], %18:x.gr64[x.rdi], %19:x.gr64[x.rsi]):
+    %20:state, %21:x.gr64<sub_32bit>[x.rcx], %22:x.eflags = x.XOR32rm [(#2,#3,4)] %15:state, %17:x.gr64<sub_32bit>, %18:x.gr64, %16:x.gr64
+    %23:x.gr64<sub_32bit>[x.rcx], %24:x.eflags = x.IMUL32rri [16777619] %21:x.gr64<sub_32bit>
+    %25:x.gr64<sub_32bit>[x.rdx] = x.MOV32rr %23:x.gr64<sub_32bit>
+    %26:x.gr64<sub_32bit>[x.rdx], %27:x.eflags = x.SHR32ri [13] %25:x.gr64<sub_32bit>
+    %28:x.gr64<sub_32bit>[x.rcx], %29:x.eflags = x.XOR32rr %23:x.gr64<sub_32bit>, %26:x.gr64<sub_32bit>
+    %30:x.gr64<sub_32bit>[x.rdx] = x.MOV32rr %28:x.gr64<sub_32bit>
+    %31:x.gr64<sub_32bit>[x.rdx], %32:x.eflags = x.SHL32ri [5] %30:x.gr64<sub_32bit>
+    %33:x.gr64<sub_32bit>[x.rcx], %34:x.eflags = x.ADD32rr %28:x.gr64<sub_32bit>, %31:x.gr64<sub_32bit>
+    %35:x.gr64[x.rax], %36:x.eflags = x.INC64r %16:x.gr64
+    %37:x.eflags = x.CMP64rr %35:x.gr64, %19:x.gr64
+    x.JCC_1 [$x.below, probabilities=(0x7c000000, 0x04000000)] %37:x.eflags
+    > ^loop_loop
+    > ^exit.0 %20
+  ^loop_loop:
+    x.JMP_1
+    > ^loop %20, %35, %33, %18, %19
+  ^exit(%38:state, %39:x.rax, %40:x.rsp, %41:x.rbx, %42:x.rbp, %43:x.r12, %44:x.r13, %45:x.r14, %46:x.r15):
+}
+// ```output
+// func @mix scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.gr64<sub_32bit>[x.rax], %11:x.eflags = x.MOV32r0
+//     %12:x.gr64<sub_32bit>[x.rcx] = x.MOV32ri [17]
+//     x.JMP_1
+//     > ^loop %0, %10, %12, %1, %2
+//   ^loop(%13:state, %14:x.gr64[x.rax], %15:x.gr64<sub_32bit>[x.rcx], %16:x.gr64[x.rdi], %17:x.gr64[x.rsi]) align=16:
+//     %18:state, %19:x.gr64<sub_32bit>[x.rcx], %20:x.eflags = x.XOR32rm [(#2,#3,4)] %13:state, %15:x.gr64<sub_32bit>, %16:x.gr64, %14:x.gr64
+//     %21:x.gr64<sub_32bit>[x.rcx], %22:x.eflags = x.IMUL32rri [16777619] %19:x.gr64<sub_32bit>
+//     %23:x.gr64<sub_32bit>[x.rdx] = x.MOV32rr %21:x.gr64<sub_32bit>
+//     %24:x.gr64<sub_32bit>[x.rdx], %25:x.eflags = x.SHR32ri [13] %23:x.gr64<sub_32bit>
+//     %26:x.gr64<sub_32bit>[x.rcx], %27:x.eflags = x.XOR32rr %21:x.gr64<sub_32bit>, %24:x.gr64<sub_32bit>
+//     %28:x.gr64<sub_32bit>[x.rdx] = x.MOV32rr %26:x.gr64<sub_32bit>
+//     %29:x.gr64<sub_32bit>[x.rdx], %30:x.eflags = x.SHL32ri [5] %28:x.gr64<sub_32bit>
+//     %31:x.gr64<sub_32bit>[x.rcx], %32:x.eflags = x.ADD32rr %26:x.gr64<sub_32bit>, %29:x.gr64<sub_32bit>
+//     %33:x.gr64[x.rax], %34:x.eflags = x.INC64r %14:x.gr64
+//     %35:x.eflags = x.CMP64rr %33:x.gr64, %17:x.gr64
+//     x.JCC_1 [$x.below, probabilities=(0x7c000000, 0x04000000)] %35:x.eflags
+//     > ^loop %18, %33, %31, %16, %17
+//     > ^exit.0 %18
+//   ^exit.0(%36:state):
+//     %37:x.gr64<sub_32bit>[x.rax] = x.MOV32rr %31:x.gr64<sub_32bit>
+//     x.RET64
+//     > ^exit %36, %37, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%38:state, %39:x.rax, %40:x.rsp, %41:x.rbx, %42:x.rbp, %43:x.r12, %44:x.r13, %45:x.r14, %46:x.r15):
+// }
+// ```

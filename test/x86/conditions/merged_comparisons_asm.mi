@@ -48,7 +48,7 @@ func @either_list {
 // either_list:
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
-// 	.p2align	4
+// 	.p2align	5
 // .LBB0_1:
 // 	incl	%eax
 // 	movq	(%rdi), %rdi

@@ -194,7 +194,7 @@ func @sum_ie {
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
 // 	movq	ie@GOTTPOFF(%rip), %rcx
-// 	.p2align	4
+// 	.p2align	5
 // .LBB7_1:
 // 	movl	%fs:(%rcx), %edx
 // 	addl	%edx, %eax

@@ -320,7 +320,7 @@ func @floor_v2f64 {
 // ```output
 // floor_v2f64:
 // 	xorl	%eax, %eax
-// 	.p2align	4
+// 	.p2align	5
 // .LBB16_1:
 // 	roundpd	$9, (%rsi,%rax,8), %xmm0
 // 	movups	%xmm0, (%rdi,%rax,8)
@@ -359,7 +359,7 @@ func @nearbyint_v4f32 {
 // ```output
 // nearbyint_v4f32:
 // 	xorl	%eax, %eax
-// 	.p2align	4
+// 	.p2align	5
 // .LBB17_1:
 // 	roundps	$12, (%rsi,%rax,4), %xmm0
 // 	movups	%xmm0, (%rdi,%rax,4)
@@ -398,7 +398,7 @@ func @trunc_v4f64 {
 // ```output
 // trunc_v4f64:
 // 	xorl	%eax, %eax
-// 	.p2align	4
+// 	.p2align	5
 // .LBB18_1:
 // 	vroundpd	$11, (%rsi,%rax,8), %ymm0
 // 	vmovups	%ymm0, (%rdi,%rax,8)
@@ -438,7 +438,7 @@ func @roundeven_v8f32 {
 // ```output
 // roundeven_v8f32:
 // 	xorl	%eax, %eax
-// 	.p2align	4
+// 	.p2align	5
 // .LBB19_1:
 // 	vroundps	$8, (%rsi,%rax,4), %ymm0
 // 	vmovups	%ymm0, (%rdi,%rax,4)
@@ -478,7 +478,7 @@ func @ceil_v2f64 {
 // ```output
 // ceil_v2f64:
 // 	xorl	%eax, %eax
-// 	.p2align	4
+// 	.p2align	5
 // .LBB20_1:
 // 	vroundpd	$10, (%rsi,%rax,8), %xmm0
 // 	vmovups	%xmm0, (%rdi,%rax,8)
@@ -517,7 +517,7 @@ func @rint_v4f32 {
 // ```output
 // rint_v4f32:
 // 	xorl	%eax, %eax
-// 	.p2align	4
+// 	.p2align	5
 // .LBB21_1:
 // 	vroundps	$4, (%rsi,%rax,4), %xmm0
 // 	vmovups	%xmm0, (%rdi,%rax,4)

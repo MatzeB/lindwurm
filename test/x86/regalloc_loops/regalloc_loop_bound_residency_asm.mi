@@ -40,7 +40,7 @@ func @inner_bound scheduled {
 // 	movq	%rax, 8(%rsp)
 // 	xorl	%eax, %eax
 // 	movq	(%rsp), %r15
-// 	.p2align	4
+// 	.p2align	5
 // .LBB0_1:
 // 	incq	%rax
 // 	cmpq	%rax, %r15

@@ -379,7 +379,7 @@ func @ctpop_sum_haswell {
 // 	xorl	%ecx, %ecx
 // 	testq	%rsi, %rsi
 // 	je	.LBB19_3
-// 	.p2align	4
+// 	.p2align	5
 // .LBB19_1:
 // 	xorl	%edx, %edx
 // 	popcntq	(%rdi,%rcx,8), %rdx

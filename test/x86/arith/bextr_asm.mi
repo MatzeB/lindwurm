@@ -78,7 +78,7 @@ func @fields32 {
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
 // 	xorl	%ecx, %ecx
-// 	.p2align	4
+// 	.p2align	5
 // .LBB1_1:
 // 	movzbl	2(%rdi,%rcx,4), %edx
 // 	andl	$63, %edx
@@ -122,7 +122,7 @@ func @fields64 {
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
 // 	xorl	%ecx, %ecx
-// 	.p2align	4
+// 	.p2align	5
 // .LBB2_1:
 // 	movq	(%rdi,%rcx,8), %rdx
 // 	shrq	$20, %rdx
@@ -168,7 +168,7 @@ func @fields_ashr {
 // 	xorl	%eax, %eax
 // 	movl	$2051, %ecx
 // 	xorl	%edx, %edx
-// 	.p2align	4
+// 	.p2align	5
 // .LBB3_1:
 // 	bextrl	%ecx, (%rdi,%rdx,4), %r8d
 // 	addl	%r8d, %eax
@@ -225,7 +225,7 @@ func @walk {
 // 	xorl	%r9d, %r9d
 // 	testl	%ecx, %ecx
 // 	jle	.LBB4_3
-// 	.p2align	4
+// 	.p2align	5
 // .LBB4_1:
 // 	bextrl	%r8d, %esi, %r10d
 // 	movzbl	(%rdi,%r10), %r10d
@@ -272,7 +272,7 @@ func @second_byte {
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
 // 	xorl	%ecx, %ecx
-// 	.p2align	4
+// 	.p2align	5
 // .LBB5_1:
 // 	movzbl	1(%rdi,%rcx,4), %edx
 // 	addl	%edx, %eax
@@ -316,7 +316,7 @@ func @shared_shift {
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
 // 	xorl	%ecx, %ecx
-// 	.p2align	4
+// 	.p2align	5
 // .LBB6_1:
 // 	movzwl	2(%rdi,%rcx,4), %r8d
 // 	movl	%r8d, (%rdx)
@@ -361,7 +361,7 @@ func @past_the_top {
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
 // 	xorl	%ecx, %ecx
-// 	.p2align	4
+// 	.p2align	5
 // .LBB7_1:
 // 	movl	(%rdi,%rcx,4), %edx
 // 	sarl	$28, %edx
@@ -406,7 +406,7 @@ func @slow_bextr {
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
 // 	xorl	%ecx, %ecx
-// 	.p2align	4
+// 	.p2align	5
 // .LBB8_1:
 // 	movzbl	2(%rdi,%rcx,4), %edx
 // 	andl	$63, %edx

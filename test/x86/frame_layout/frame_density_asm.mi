@@ -49,7 +49,7 @@ func @density {
 // 	callq	init@PLT
 // 	xorl	%eax, %eax
 // 	movq	8(%rsp), %rcx
-// 	.p2align	4
+// 	.p2align	5
 // .LBB0_1:
 // 	movq	(%rsp), %rdx
 // 	addq	%rax, %rdx

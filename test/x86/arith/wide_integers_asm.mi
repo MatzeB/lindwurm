@@ -600,7 +600,7 @@ func @wide_loop {
 // 	movq	%rdi, %rax
 // 	movl	%edx, %ecx
 // 	movq	%rsi, %rdx
-// 	.p2align	4
+// 	.p2align	5
 // .LBB26_1:
 // 	addq	$1, %rax
 // 	adcq	$1, %rdx

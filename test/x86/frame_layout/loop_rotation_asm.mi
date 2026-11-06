@@ -128,7 +128,7 @@ func @sum_matching {
 // 	testq	%rdi, %rdi
 // 	jne	.LBB1_3
 // 	retq
-// 	.p2align	4
+// 	.p2align	5
 // .LBB1_2:
 // 	movq	(%rdi), %rdi
 // 	testq	%rdi, %rdi
@@ -201,7 +201,7 @@ func @sieve {
 // 	movl	$2, %eax
 // 	xorl	%ecx, %ecx
 // 	jmp	.LBB2_4
-// 	.p2align	4
+// 	.p2align	5
 // .LBB2_1:
 // 	movb	$0, (%rdi,%rdx)
 // 	addq	%rax, %rdx

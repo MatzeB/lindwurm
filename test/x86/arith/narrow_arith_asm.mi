@@ -172,7 +172,7 @@ func @count_i8 {
 // 	subl	$119, %edi
 // 	xorl	%eax, %eax
 // 	jmp	.LBB11_2
-// 	.p2align	4
+// 	.p2align	5
 // .LBB11_1:
 // 	movl	%ecx, %eax
 // .LBB11_2:

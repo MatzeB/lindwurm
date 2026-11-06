@@ -224,7 +224,7 @@ func @loop {
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
 // 	xorl	%ecx, %ecx
-// 	.p2align	4
+// 	.p2align	5
 // .LBB6_1:
 // 	movl	(%rdi,%rcx,4), %edx
 // 	#APP

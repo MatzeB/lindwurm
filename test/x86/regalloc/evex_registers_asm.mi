@@ -1012,7 +1012,7 @@ func @convert {
 // convert:
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
-// 	.p2align	4
+// 	.p2align	5
 // .LBB5_1:
 // 	vcvtsi2ssl	(%rsi,%rax,4), %xmm15, %xmm0
 // 	vmovss	%xmm0, (%rdi,%rax,4)
