@@ -2213,11 +2213,161 @@ def _unit_ir(unit: Unit, ll: Path, march: str) -> Path:
     return ll
 
 
-def ir_names(benchmark: Benchmark) -> list[str]:
+# What --lto runs instead of compiling each unit on its own: every unit to
+# bitcode with clang's -flto/-flto=thin, then llvm-lto2 as the linker would
+# run it, stopped before code generation (doc/bench_lto.md).
+LTO_MODES = ("off", "thin", "full")
+LTO_OPTIONS = ("-O3", "-relocation-model=pic", "-thinlto-threads=1")
+# Symbols a program's own definition must stay visible for besides `main`:
+# the C library and libstdc++ call these replacements by name.
+LTO_EXPORTED = frozenset(
+    (
+        "main",
+        "malloc",
+        "free",
+        "calloc",
+        "realloc",
+        "_Znwm",
+        "_Znam",
+        "_ZdlPv",
+        "_ZdaPv",
+        "_ZdlPvm",
+        "_ZdaPvm",
+    )
+)
+_SYMBOL_FLAGS = frozenset("DHPUWCIOTX-")
+
+
+def lto_resolutions(bitcode: list[str], cwd: Path) -> list[str]:
+    """llvm-lto2 `-r` options for linking `bitcode` into an executable: the
+    first definition of a symbol prevails and is final in the link; only
+    LTO_EXPORTED symbols stay visible to the objects outside, so that the
+    rest may be internalized; undefined ones resolve elsewhere."""
+    options: list[str] = []
+    defined: set[str] = set()
+    for path in bitcode:
+        result = run(["llvm-lto2", "dump-symtab", path], cwd=cwd)
+        if result.returncode:
+            raise RuntimeError(f"llvm-lto2 dump-symtab: {result.stderr[-300:]}")
+        for line in result.stdout.splitlines():
+            flags, _, name = line.partition(" ")
+            if len(flags) != 8 or not set(flags) <= _SYMBOL_FLAGS or not name:
+                continue
+            name = name.strip()
+            resolution = ""
+            if "U" not in flags:
+                if name not in defined:
+                    resolution = "pl"
+                    defined.add(name)
+                if name in LTO_EXPORTED:
+                    resolution += "x"
+            options.append(f"-r={path},{name},{resolution}")
+    return options
+
+
+def _lto_ir(benchmark: Benchmark, mode: str, march: str, outputs: list[Path]) -> None:
+    """Compile `benchmark`'s units for `mode` LTO and write the optimized
+    modules, before code generation, as IR to `outputs`: one per unit for
+    ThinLTO, in unit order, one for full LTO. Everything runs in a temporary
+    directory with names relative to it, so that no path of it reaches the
+    IR (llvm-dis names the module after its input file)."""
+    with tempfile.TemporaryDirectory(prefix="lto-") as name:
+        work = Path(name)
+        bitcode = []
+        for index, unit in enumerate(benchmark.units):
+            bc = work / f"{index}.bc"
+            command = [
+                "clang++" if unit.is_cxx else "clang",
+                *SUITE_FLAGS,
+                *([f"-march={march}"] if march else []),
+                *unit.flags,
+                "-flto=thin" if mode == "thin" else "-flto",
+                "-c",
+                "-o",
+                str(bc),
+                str(unit.source),
+            ]
+            result = run(command)
+            if result.returncode:
+                raise RuntimeError(f"clang: {result.stderr.strip()[-300:]}")
+            bitcode.append(bc.name)
+        command = [
+            "llvm-lto2",
+            "run",
+            *LTO_OPTIONS,
+            "-save-temps",
+            "-o",
+            "out",
+            *bitcode,
+            *lto_resolutions(bitcode, work),
+        ]
+        result = run(command, cwd=work)
+        if result.returncode:
+            raise RuntimeError(f"llvm-lto2: {result.stderr.strip()[-300:]}")
+        tasks = range(1, len(bitcode) + 1) if mode == "thin" else range(1)
+        modules = [f"out.{task}.5.precodegen.bc" for task in tasks]
+        if len(modules) != len(outputs):
+            raise RuntimeError(f"{len(modules)} LTO modules for {len(outputs)}")
+        for module, out in zip(modules, outputs, strict=True):
+            out.parent.mkdir(parents=True, exist_ok=True)
+            result = run(["llvm-dis", module, "-o", str(out)], cwd=work)
+            if result.returncode:
+                raise RuntimeError(f"llvm-dis: {result.stderr.strip()[-300:]}")
+
+
+def lto_module_count(benchmark: Benchmark, mode: str) -> int:
+    return len(benchmark.units) if mode == "thin" else 1
+
+
+def _program_lto_ir(
+    benchmark: Benchmark,
+    store: ArtifactStore,
+    base: dict[str, object],
+    march: str,
+    mode: str,
+) -> list[Path] | str:
+    """The post-LTO IR entries of a program, one per module. ThinLTO's
+    imports and full LTO's merge depend on every unit, so one key covers
+    the program; a module is published only after the whole run made it."""
+    key = {
+        **base,
+        "lto": mode,
+        "lto_options": LTO_OPTIONS,
+        "lto_exported": sorted(LTO_EXPORTED),
+        "compiler": tool_version(compiler(benchmark)),
+        "llvm-lto2": tool_version("llvm-lto2"),
+        "units": [(str(unit.source), unit.flags) for unit in benchmark.units],
+        "harness": code_identity(_lto_ir, lto_resolutions, _program_lto_ir),
+    }
+    keys = [
+        {**key, "module": index} for index in range(lto_module_count(benchmark, mode))
+    ]
+    try:
+        if not all(store.path("ll", k).exists() for k in keys):
+            with tempfile.TemporaryDirectory(prefix="lto-ir-") as name:
+                made = [Path(name) / f"{i}.ll" for i in range(len(keys))]
+                _lto_ir(benchmark, mode, march, made)
+                for k, module in zip(keys, made, strict=True):
+                    with store.file("ll", k) as (path, reused):
+                        if not reused:
+                            shutil.copyfile(module, path)
+        result = []
+        for k in keys:
+            with store.file("ll", k) as (_path, reused):
+                if not reused:
+                    raise RuntimeError("an LTO module entry vanished")
+            result.append(store.path("ll", k))
+        return result
+    except RuntimeError as error:
+        return str(error)
+
+
+def ir_names(benchmark: Benchmark, lto: str = "off") -> list[str]:
     """How the IR files of `benchmark` are named in a run's directory: the
-    first one names the program and its assembly and executable."""
+    first one names the program and its assembly and executable. Full LTO
+    makes one module of the program, ThinLTO one per unit."""
     name = benchmark_directory(benchmark)
-    if not benchmark.multi_units:
+    if lto == "full" or not benchmark.multi_units:
         return [f"{name}.ll"]
     return [
         f"{name}/{index}_{unit.source.stem}.ll"
@@ -2255,10 +2405,13 @@ def prepare_ir(
     march: str,
     jobs: int = 1,
     links: Path | None = None,
+    lto: str = "off",
 ) -> dict[str, list[Path] | str]:
     """The IR of each translation unit of `benchmarks`, an entry of its own
     keyed by the suite commit, the unit's source and flags, the compiler and
     the target, so that any selection reuses the units compiled for another.
+    With `lto` thin or full, the modules LTO optimizes them into instead,
+    keyed by the program (`_program_lto_ir()`).
 
     A program clang fails to compile maps to its error message, and the
     others still get their IR. With `links`, the files are links there, named
@@ -2288,13 +2441,16 @@ def prepare_ir(
             "harness": code_identity(_unit_ir),
         }
         store = ArtifactStore(build)
-        with ThreadPoolExecutor(jobs) as pool:
-            compiled = list(
-                pool.map(
-                    functools.partial(_program_ir, store=store, base=base, march=march),
-                    sources,
-                )
+        if lto == "off":
+            program = functools.partial(
+                _program_ir, store=store, base=base, march=march
             )
+        else:
+            program = functools.partial(
+                _program_lto_ir, store=store, base=base, march=march, mode=lto
+            )
+        with ThreadPoolExecutor(jobs) as pool:
+            compiled = list(pool.map(program, sources))
         # Detect edits made during the build; the entries name the commit.
         if git_version(suite) != commit:
             fail(f"{suite}: commit changed while building IR")
@@ -2305,7 +2461,7 @@ def prepare_ir(
         paths = result[benchmark.name]
         if isinstance(paths, str):
             continue
-        named = [links / name for name in ir_names(benchmark)]
+        named = [links / name for name in ir_names(benchmark, lto)]
         for path, link in zip(paths, named, strict=True):
             if path.parent == build / "data" and not bench_cache.pin(path, link):
                 raise RuntimeError(f"{benchmark.name}: IR entry {path.name} vanished")
@@ -5356,6 +5512,14 @@ def main() -> None:
         "(default: %(default)s)",
     )
     parser.add_argument(
+        "--lto",
+        choices=LTO_MODES,
+        default="off",
+        help="compile each program as LTO would, stopped before code "
+        "generation, and give that IR to every configuration: thin or full "
+        "(doc/bench_lto.md; default: %(default)s)",
+    )
+    parser.add_argument(
         "--march",
         default="native",
         help="-march for building the IR, '' for none (default: %(default)s)",
@@ -5821,6 +5985,14 @@ def run_benchmarks(args: argparse.Namespace) -> None:
     # The IR files of a benchmark, which every configuration compiles. A
     # setup failure affects only that program and publishes no partial IR set.
     ready = [b for b in benchmarks if b.name not in setup_errors]
+    lto = getattr(args, "lto", "off")
+    if lto != "off":
+        # The prototype covers llvm-test-suite programs compiled from source.
+        unsupported = [b.name for b in ready if b.external_build or b.is_ll]
+        if unsupported:
+            fail(f"--lto {lto} needs source programs: {', '.join(unsupported)}")
+        if any(config.kind == "gcc" for config in configs):
+            fail(f"--lto {lto} does not apply to -c gcc")
     try:
         irs = prepare_ir(
             ready,
@@ -5829,6 +6001,7 @@ def run_benchmarks(args: argparse.Namespace) -> None:
             args.march,
             args.jobs,
             links=args.build / args.work_name / "ir",
+            lto=lto,
         )
     except RuntimeError as error:
         fail(str(error))
@@ -6102,6 +6275,7 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                     "launch_affinity": sorted(os.sched_getaffinity(0)),
                     "timing_controller_affinity": sorted(timing_affinity(cpu)),
                     "march": args.march,
+                    "lto": getattr(args, "lto", "off"),
                     "toolchain": {
                         **TOOLCHAIN,
                         "clang": tool_version("clang"),

@@ -39,6 +39,9 @@ of gathers, masked memory or dependency chains; measure cycles separately.
 (`llpc:PATH` from another checkout), `llc` with `llc -O3
 -relocation-model=pic`. The flags are part of the assembly's cache key.
 `gcc` compiles the program's sources instead, with a pinned GCC (see "GCC").
+`--lto thin` or `--lto full` gives both the IR that LLVM's LTO pipeline
+makes of the whole program, stopped before code generation, instead of the
+per-unit IR (doc/bench_lto.md).
 
 - llc compiled with `-O2` before 2026-10-28; numbers in older
   `benchmark_log.md` entries are against `llc -O2`. The entry of
@@ -1098,6 +1101,7 @@ timing (see "CPU selection and interference").
 | Artifact | Entry | Key |
 |---|---|---|
 | Suite IR | `<h>.ll`, one per translation unit | suite path and commit (clean checkout), clang or clang++ (resolved path, version), the suite's flags, `-march` and, for `native`, the CPU identity, the Nix wrapper variables and PATH, the unit's source path and flags, the harness code |
+| LTO IR (`--lto`) | `<h>.ll`, one per module the LTO run makes | the suite IR's fields for every unit of the program, the mode, `llvm-lto2` (path, version) and its options, the symbols kept visible, the module's index, harness (doc/bench_lto.md) |
 | External IR | `<h>.ll`, one per unit | the build directory, the contents of the source and of every header clang reads (`clang -M`), compiler, flags, `-march`, CPU for `native`, environment, harness |
 | llpc snapshot | `<h>.llpc_source.tar` | the hashes of the compiler's files (see below) |
 | llpc assembly | `<h>.s` | compiler file hash, interpreter (binary hash, installation, version), IR contents, cg_test.py options, `PYTHON*` variables, harness |

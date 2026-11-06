@@ -1566,8 +1566,9 @@ def test_setup_error_does_not_stop_other_benchmarks(
         _march: str,
         _jobs: int = 1,
         links: Path | None = None,
+        lto: str = "off",
     ) -> dict[str, list[Path]]:
-        assert benchmarks == [good] and links is not None
+        assert benchmarks == [good] and links is not None and lto == "off"
         return {"good": [good_source]}
 
     monkeypatch.setattr(bench, "prepare_ir", ready_ir)
@@ -2985,3 +2986,51 @@ def test_runtime_key_ignores_what_bench_leaves_next_to_the_program(
     assert bench.runtime_key(benchmark, exe, state) == key
     (source / "data.txt").write_text("other input")
     assert bench.runtime_key(benchmark, exe, state) != key
+
+
+def test_lto_resolutions_prevail_once_and_export_main(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first definition of a name prevails and is final; a second one,
+    such as another unit's common symbol, gets no flags; only main and the
+    replaceable allocation functions stay visible outside LTO; undefined
+    symbols resolve elsewhere."""
+    tables = {
+        "0.bc": (
+            "version: 4\nproducer: 23.1.0\ntarget triple: x86_64-unknown-linux-gnu\n"
+            "D------X main\nDU-----X printf\nD--C---- shared\nD------X malloc\n"
+        ),
+        "1.bc": "D--C---- shared\nD------X helper\nDU-----X malloc\n",
+    }
+    seen: list[tuple[list[str], object]] = []
+
+    def run(command: list[str], **options: object) -> CompletedProcess[str]:
+        seen.append((command, options.get("cwd")))
+        return CompletedProcess(command, 0, tables[command[-1]], "")
+
+    monkeypatch.setattr(bench, "run", run)
+    assert bench.lto_resolutions(["0.bc", "1.bc"], tmp_path) == [
+        "-r=0.bc,main,plx",
+        "-r=0.bc,printf,",
+        "-r=0.bc,shared,pl",
+        "-r=0.bc,malloc,plx",
+        "-r=1.bc,shared,",
+        "-r=1.bc,helper,pl",
+        "-r=1.bc,malloc,",
+    ]
+    assert all(cwd == tmp_path for _command, cwd in seen)
+
+
+def test_lto_names_one_module_per_unit_or_program(tmp_path: Path) -> None:
+    units = (bench.Unit(tmp_path / "a.c"), bench.Unit(tmp_path / "b.c"))
+    program = bench.Benchmark(
+        name="MultiSource/Benchmarks/X/p", source=tmp_path, multi_units=units
+    )
+    directory = bench.benchmark_directory(program)
+    assert bench.ir_names(program, "thin") == [
+        f"{directory}/0_a.ll",
+        f"{directory}/1_b.ll",
+    ]
+    assert bench.ir_names(program, "full") == [f"{directory}.ll"]
+    assert bench.lto_module_count(program, "thin") == 2
+    assert bench.lto_module_count(program, "full") == 1
