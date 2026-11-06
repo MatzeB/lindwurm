@@ -410,10 +410,7 @@ and slower at the fourth. The shorter code is not slower as such: it is more
 sensitive to where it sits. The cause of the sensitivity is not isolated.
 llpc's base path (compare, taken branch, load of 1, return) puts three taken
 branches, with the call, within a few bytes; llc's spreads over more bytes.
-Two hand variants did not remove it: the base case as the fall-through, and
-no padding in front of the loop. Each moved the fast and slow positions
-without changing the spread. No fix lead survives; the next step is the
-front-end resteer and DSB events by position.
+The next step is the front-end resteer and DSB events by position.
 
 ### Treeadd and the other Olden codes: the same trade as Primes
 
@@ -1275,7 +1272,7 @@ has its extra zeroing. Over four positions llpc is slightly ahead at every
 one, by much less than the instruction difference: the program spends
 much of its time on mispredicted branches of the bit-by-bit decoding.
 
-**Fix leads:**
+**Fix lead:**
 - Let the compare and its branch fuse. With the increment first and the
   compare's displacement lowered by one entry (`lea [i + 1]`, then `cmp
   code, [table + 8 * i - 8]`, `jb`), the loop issues a fifth fewer
@@ -1285,12 +1282,6 @@ much of its time on mispredicted branches of the bit-by-bit decoding.
   ([loop-carried values](scheduling.md#loop-carried-values)). Taken: the
   adjacency pass rebases the compare onto the update ([macro
   fusion](x86_macro_fusion.md#rebasing-a-compare-past-an-increment)).
-- Append each code bit without the zeroing: the mask is a single bit, so
-  `bt` of the bit index and `adc acc, acc` would double the accumulator and
-  add the bit together. llc's `or` into the low byte also avoids it, at
-  the price of a partial-register write. Known bits would have to show the
-  mask is a power of two, or the loop would have to be rewritten to count a
-  bit index. Neither has been measured.
 
 ### McGill queens: padding in front of a loop entered once per call
 

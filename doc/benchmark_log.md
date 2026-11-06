@@ -45,6 +45,53 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-06: a compare rebased past an increment fuses with its branch
+
+Branch `claude_2_huffbench`: base `edf78223` (main), `fuse` the commit
+"schedule: rebase a compare past an increment to fuse it with its branch",
+beside `llc -O3`, LLVM 23.1.0, `-march=native` on the AVX2 Raptor Lake
+laptop, the shared default bench state. Every output check passes.
+
+huffbench, perf over four code positions, five runs each (`--offsets 4
+--all-offsets -r 5`), P-core 3 (CPU 6) with launch affinity 4–15, its
+sibling busy for at most 3.7% of a run:
+
+| huffbench cycles | 0 | 16 | 32 | 48 | Mean |
+|---|---:|---:|---:|---:|---:|
+| base | 26345M | 26451M | 26286M | 26286M | 26,353,130,238 |
+| fuse | 24995M | 24520M | 24551M | 25039M | 24,780,235,820 (−5.97%) |
+| llc | 26397M | 26831M | 26977M | 27010M | 26,763,722,649 |
+
+Instructions are the same in base and fuse (69,029,645,932 and
+69,029,910,138 by perf); llc executes 73,798,870,739. The rule produces
+the hand edit of the instruction-leaders entry below, whose program issued
+about a fifth fewer micro-operations. huffbench is now 7.4% faster than
+llc.
+
+Static guard, the 126 programs of the default set compiled with base and
+fuse: 124 programs are identical. Two functions change, with the same
+instruction count and `(%rsp)` accesses: huffbench's `compdecomp` and
+McGill chomp's `main`, each a scan loop that now increments first and
+compares at a displacement one element lower. No function grows.
+DynamoRIO (`-e ''`) over the default set: 1,190,477,826,494 executed
+instructions in both builds, equal in every program.
+
+The second lead, appending the encoder's code bits with `bt` and `adc`,
+does not apply as written: the mask is a register shifted right by one per
+bit, not `1 << n`, so neither LLVM's lowering of a single-bit `and` to `bt`
+nor ours has a bit index to test, and the doubling of the accumulator
+happens in another block. Hand edits of the fused build's assembly, the
+whole program at four positions, three runs each, cycles of the first run:
+
+| Appending the bit | 0 | 16 | 32 | 48 |
+|---|---:|---:|---:|---:|
+| `xor`, `test`, `setne`, `add` (as built) | 24962M | 25116M | 24730M | 24775M |
+| `test`, `setne` into a byte, `or` the byte | 24966M | 25069M | 24681M | 24749M |
+| `mov`, `and`, `neg`, `adc $0` | 24951M | 25083M | 25116M | 24715M |
+
+All three are within 0.3% at three positions; the `neg`/`adc` form is 1.6%
+slower at the fourth. No change is made.
+
 ## 2026-11-06: the instruction leaders versus llc
 
 Branch `claude_2_wins2`, llpc at `2c5acda3` (main; the compiler as of
