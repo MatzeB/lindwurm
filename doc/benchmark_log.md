@@ -45,6 +45,59 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-06: call-free joins and the local call exchange by default
+
+Branch `claude_3_ms_regalloc`, rebased on main `361738f6`: the experiments
+`call-free-join` (`781c841d`, narrowed in `10f546ae` and `6e5a0c1a`) and
+`call-exchange-local` (`9ead68b1`, `237cb7ab`, `0c5ba59f`), made the
+default in `3e628e7d` (opt-outs `join-vote`, `no-call-exchange`). LLVM
+23.1.0, the shared default bench state, DynamoRIO instruction counts.
+
+**Ledger of the final candidate** (`0c5ba59f` before the rebase, on main
+`ad4f7901`), configurations of one checkout: base, `cxl` (the local
+exchange alone), `both`, llc. Executed instructions summed over functions:
+
+| corpus | base | cxl | both |
+|---|---|---|---|
+| SPEC (403.gcc integrate, 445.gobmk train, 456.hmmer leng100, 462.libquantum) | 549.917G | -0.111% | -0.365% |
+| LLVM suite, `--code-size all` | 2261.977G | -0.024% | -0.028% |
+| zstd | 125.114G | -30.0K | +175.1K |
+| function kernels | 1151.430G | 0 | 0 |
+
+The call-free joins alone, from the ledger at `04aa3865`: SPEC -0.25%,
+LLVM -0.004%, zstd +205K; `both` comes to within 0.1% of the sum of the
+two. Largest gains under `both`: gobmk's `trymove` -418.7M (arend),
+`order_moves` -321.3M, hmmer's `sre_random` -282.6M, gobmk's `popgo`
+-139.9M and `is_suicide` -91.9M, life's `living::sums` -274.4M, Lambda's
+`reduce_vars` -88.8M, bh's `walksub` -37.1M, bintr's
+`memberOfBinaryTreeRecurs` -12.9M. Largest losses: gobmk's `fastlib`
++60.5M and `do_play_move` +24.8M (arend), CrystalMk's `Crystal_div` +24.0M,
+hexxagon's `addMove` +4.2M, gcc's `note_stores` +1.8M, Ptrdist's
+`get_array_num` +1.4M; doc/regalloc_ideas.md explains each kind. The
+exchange's losses in the push kind sum to a few million against its gains;
+the two narrowings of its join rule tried on the 76 most changed functions
+were dropped (the same section).
+
+Static instructions, base / cxl / both: LLVM suite 3,746,048 / -0.12% /
+-0.03%; SPEC 2,446,659 / -0.07% / +0.07%; zstd 678,924 / -0.04% / 0.
+
+403.gcc compile time in that run (four jobs in parallel): base 1667 s, cxl
+1700 s, both 1697 s, +1.8% for `_call_reloads()`.
+
+**Default set**, main `361738f6` against `3e628e7d`, 126 programs: executed
+instructions -0.006% (1067.317G to 1067.256G), 19 programs change. Gains:
+Stanford/Queens -3.96%, stepanov_container -0.46%, Shootout/matrix -0.35%,
+Treesort -0.35%, ffbench -0.27%, ReedSolomon -0.04%; the largest rise is
+evalloop +0.01% (`eval`, a call-free join), whose static size grows from 452
+to 546 instructions: its three pushes become stores of R13 to R15 in each
+case of the dispatch that calls, 93 in all.
+User-space cycles of the changed programs, median of five, CPU 4: Queens
++13.7%, Treesort -5.1%, ffbench -0.7%, evalloop -0.6%, Shootout/matrix
+-0.35%, stepanov_container -0.3%, the others within 0.1%. Queens is front-end
+bound and moves with its code position: with 0 to 48 bytes of padding in
+front of `Try`, main takes 17.9M to 23.4M cycles and the candidate 17.0M to
+21.4M, -14.5% averaged over six positions.
+
 ## 2026-11-06: n-body under LTO
 
 Branch `claude_2_nbody_lto` on main `be738d36`, three commits: `103440e0`
