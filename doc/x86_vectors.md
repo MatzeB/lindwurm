@@ -741,6 +741,20 @@ by the next, builds each half it sets in an XMM register as for 128 bits,
 from that half of the chain's first vector or from nothing, and puts it in
 place with `vinserti128` (`_insert_ymm()`).
 
+Splitting makes the first vector of such a chain a 128-bit piece widened to
+256 bits, its upper half undefined: `shufflevector %x, poison, <0, 1, 2, 3>`
+of a `<2 x i64>`, or a shuffle of undefined pieces in the upper half
+(`_widened()`). Inserts into its upper half build that half from nothing,
+lane 0 by `vmovd`/`vmovq`, and one `vinserti128 $1` puts it above the
+128-bit vector, which it reads as the YMM register around it
+(`_insert_widened()`). Taken as a 256-bit vector, the widening alone would
+cost a zeroed register and a `vinserti128` of it, and the insert a
+`vextracti128` of that zero half and a `vpinsrq` into it. A splat of a lane
+of the lower half of such a vector broadcasts it from the 128-bit vector
+(`vpbroadcastq %xmm`), with no 256-bit value made. ecbdes's `des_encrypt`
+builds the table indices of each round so; llc makes the same insert as
+`vmovq`, `vpbroadcastq` and `vpblendd`.
+
 A shuffle whose result and inputs are whole 256-bit pieces stays in YMM
 registers where each result piece reads at most two input pieces, defines
 lanes in its upper half (a reduction tree's steps, which leave it

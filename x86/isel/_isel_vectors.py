@@ -494,6 +494,9 @@ def _insert_ymm(
             break
         current = source
     undefined = g.is_undef_or_poison(source)
+    widened = None if undefined else _widened(source)
+    if widened is not None and any(i >= lanes for i in scalars):
+        return _insert_widened(ctx, block, widened, scalars, typ)
     result = constant_bits(ctx, 0, 256) if undefined else None
     for upper in (False, True):
         indices = [i for i in scalars if (i >= lanes) == upper]
@@ -534,6 +537,100 @@ def _insert_ymm(
         result = add_reg_res(operation, put.RES_dst)
     assert result is not None
     return result
+
+
+def _widened(value: Value) -> tuple[Value, Value] | None:
+    """For a shuffle that widens a 128-bit vector to 256 bits, its lanes in
+    place and the upper half undefined, that vector and the undefined one
+    the upper half reads: what a split of a wider vector makes of a 128-bit
+    piece (`shufflevector %x, poison, <0, 1, 2, 3>` of `<2 x i64>`)."""
+    if not g.matches(value, generic_ops.I_ShuffleVector):
+        return None
+    source, other = (operand.value for operand in g.operation(value).operands[:2])
+    typ = g.value_type(source)
+    if (
+        not isinstance(typ, VectorType)
+        or vector_bits(typ) != 128
+        or vector_bits(g.value_type(value)) != 256
+    ):
+        return None
+    undefined = _undefined(other)
+    if undefined is None:
+        return None
+    mask = g.vector_mask(value)
+    lanes = typ.num_elements
+    if mask is None or any(
+        lane is not None and lane != i and lane < lanes for i, lane in enumerate(mask)
+    ):
+        return None
+    if any(lane is not None and lane < lanes for lane in mask[lanes:]):
+        return None
+    return source, undefined
+
+
+def _undefined(value: Value, depth: int = 4) -> Value | None:
+    """An undef or poison vector that `value` is, or a shuffle of only such
+    vectors is, as splitting leaves of an undefined piece; None where some
+    lane may be defined."""
+    if g.is_undef_or_poison(value):
+        return value
+    if depth == 0 or not g.matches(value, generic_ops.I_ShuffleVector):
+        return None
+    mask = g.vector_mask(value)
+    operands = g.operation(value).operands
+    typ = g.value_type(operands[0].value)
+    if mask is None or not isinstance(typ, VectorType):
+        return None
+    leaf: Value | None = None
+    for lane in mask:
+        if lane is None:
+            continue
+        leaf = _undefined(operands[lane // typ.num_elements].value, depth - 1)
+        if leaf is None:
+            return None
+    return leaf if leaf is not None else _undefined(operands[0].value, depth - 1)
+
+
+def _insert_widened(
+    ctx: X86ISel,
+    block: Block,
+    widened: tuple[Value, Value],
+    scalars: dict[int, Value],
+    typ: VectorType,
+) -> Value:
+    """Inserts into a widened 128-bit vector (`_widened()`) with lanes to set
+    in the upper half: the upper half built from nothing, `vmovq` for its
+    lane 0, and put above the lower one, read as the YMM register around it
+    (`vinserti128 $1`). Neither the widening nor its undefined upper half
+    needs an instruction, as LLVM's INSERT_SUBREG into an undefined
+    register."""
+    lanes = typ.num_elements // 2
+    halves: list[Value | Forward] = list(widened)
+    outer = ctx.ymm
+    ctx.ymm = False
+    try:
+        for i in sorted(scalars):
+            upper = int(i >= lanes)
+            half = halves[upper]
+            halves[upper] = _insert_lane(
+                ctx,
+                block,
+                half.source_value if isinstance(half, Forward) else half,
+                scalars[i],
+                _half(typ),
+                i % lanes,
+            )
+    finally:
+        ctx.ymm = outer
+    low, high = (
+        half.source_value if isinstance(half, Forward) else half for half in halves
+    )
+    put = ins.I_VINSERTI128rri
+    operation = new_mi_operation(put, block, put.properties_type(src3=1))
+    _reg_op(ctx, operation, put.OP_src1, low)
+    _read_around(operation)
+    _reg_op(ctx, operation, put.OP_src2, high)
+    return add_reg_res(operation, put.RES_dst)
 
 
 def _zero_other_lanes(source: Value) -> bool:
@@ -1231,6 +1328,20 @@ def _ymm_shuffle(
         and (lane := lane_splat(mask, element_bits(typ), lanes)) is not None
     ):
         return _lane_splat(ctx, block, a, lane, typ)
+    widened = _widened(a) if b is a or _undefined(b) is not None else None
+    if result_bits == 256 and widened is not None:
+        # A lane of the lower half of a widened vector in all lanes, as
+        # a splat of that 128-bit vector.
+        narrow = g.value_type(widened[0])
+        assert isinstance(narrow, VectorType)
+        reads = [
+            None if lane is None or (lane >= lanes and b is not a) else lane % lanes
+            for lane in mask
+        ]
+        if (
+            lane := lane_splat(reads, element_bits(typ), narrow.num_elements)
+        ) is not None:
+            return _lane_splat(ctx, block, widened[0], lane, narrow)
     if source_bits == 256 and result_bits == 256:
         # Lanes of an undefined input are undefined.
         mask = tuple(

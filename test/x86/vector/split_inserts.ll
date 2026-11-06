@@ -2,7 +2,9 @@
 ; a 128-bit vector widened to the piece's width, a scalar inserted into its
 ; upper half, and shuffles of the pieces that skip or read the inserted lane.
 ; @gather_lanes is a round of ecbdes's des_encrypt: the splat of lane 0 for
-; the first piece does not wait on the insert into lane 2.
+; the first piece does not wait on the insert into lane 2, and the insert
+; builds its half from nothing (vmovq, vinserti128) rather than from a zeroed
+; upper half taken out and put back.
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 target triple = "x86_64-unknown-linux-gnu"
 
