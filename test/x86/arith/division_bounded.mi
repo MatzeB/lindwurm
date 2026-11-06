@@ -1,6 +1,6 @@
 // RUN: --run-pass=x86.isel.x86_select_instructions
 // An unsigned division by a constant whose dividend is known to be small
-// multiplies by a shorter magic number (isel/mir_bounds.py,
+// multiplies by a shorter magic number (isel/generic_analysis/bounds.py,
 // isel/magic_division.py): one IMUL by an immediate and a shift, where a
 // dividend of the full width needs the high half of a 128-bit product (MUL).
 target triple = "x86_64-unknown-linux-gnu"

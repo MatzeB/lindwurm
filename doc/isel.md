@@ -199,6 +199,17 @@ has one, but lowering makes them: a call to `memset` passes its `i8` fill
 byte as an `int`, and `zext i8 -1` would otherwise cost a `movzbl` of a
 materialized -1 instead of `movl $255`.
 
+`unsigned_upper_bound()` (`isel/generic_analysis/bounds.py`) queries scalar
+integer ranges on generic MIR for instruction selection. It follows constants,
+unsigned division/remainder, masks, shifts, extensions, nonwrapping arithmetic,
+selects and block arguments, with a path-local cycle check and a depth limit
+of 12. It remains separate from the known-bit query: an upper endpoint can be
+more precise than independent bit facts (selecting 1 or 2 is at most 2, though
+both low bits are unknown), and the queries have different operation coverage
+and PHI budgets. Bounded division uses the endpoint to choose magic constants
+from `isel/magic_division.py`; the latter only computes the constants and does
+not traverse MIR.
+
 A multiplication by a constant whose product is read only in its low `n`
 bits (`isel/generic_analysis/demanded_bits.py`: users that pass on low bits alone, up to a
 truncation, a mask or a constant shift) multiplies by the constant's `n`-bit

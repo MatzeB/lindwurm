@@ -37,6 +37,7 @@ from isel.alloca_lifetime import has_scoped_lifetime
 from isel.branch_conditions import logical_parts
 from isel.calling_convention import CallingConvention, StackBlock
 from isel.extension import ExtensionKind, KnownExtensions
+from isel.generic_analysis.bounds import unsigned_upper_bound
 from isel.generic_analysis.demanded_bits import demanded_low_bits, signed_low_bits
 from isel.generic_ops import (
     AllocaProperties,
@@ -74,7 +75,6 @@ from isel.magic_division import (
 )
 from isel.masked_memory import MaskedKind, masked_kind
 from isel.memory_disambiguate import address_difference, memory_address
-from isel.mir_bounds import unsigned_upper_bound
 from isel.mir_state import (
     contract_load_state,
     load_fold_crosses_barrier,

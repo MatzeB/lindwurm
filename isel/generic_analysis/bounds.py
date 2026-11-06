@@ -1,12 +1,22 @@
-"""Upper bounds of unsigned integer values, for cheaper code where a value
-is known to be small.
+"""Upper bounds of scalar unsigned generic MIR integers for selection.
 
 `unsigned_upper_bound(value)` returns a number no unsigned value of `value`
 exceeds, at most `2^bits - 1` for an `iN`. It looks through constants,
 `urem`, `udiv`, `and`, `lshr` by constants, `zext`, and through `add`, `mul`
-and `shl` where the bounds of their operands rule out wrapping; `select` and
-`phi` take the largest bound of their inputs. A cycle through phis, and
-anything else, is unbounded. The walk is limited in depth.
+and `shl` where the bounds of their operands rule out wrapping. A `select`
+takes the largest bound of its arms; block arguments take the largest bound
+of their incoming edge values.
+The walk consumes at most 12 levels and returns the type's full range for
+a revisited value or an unsupported operation. Arithmetic only sharpens a
+bound when the operand bounds prove that the result cannot wrap.
+
+This is a range query, separate from `known_bits()` in the same package:
+`urem x, 10` is at most 9 even though the bit query does not analyze `urem`;
+a select of 1 or 2 is at most 2, while their shared known bits allow 3.
+Known bits also accepts vector terms, tracks wraparound bits, uses depth 6,
+and gives PHI inputs its last query level rather than walking every edge
+with a remaining depth and a path-local visited set. Neither query replaces
+the other.
 
 Instruction selection divides by a constant with a shorter multiplication
 where the dividend is bounded (`isel/magic_division.py`), as LLVM uses the

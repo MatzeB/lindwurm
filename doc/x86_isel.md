@@ -1306,7 +1306,7 @@ for one variable, which it does, where llc calls again.
   truncation take the register of `x + q` as it is
   (`_zero_after_truncation()`). Nothing traps any more, so the
   operation passes its state on. A divisor of zero keeps the `div`.
-  An unsigned dividend with a known upper bound (`llvm_analysis/bounds.py`:
+  An unsigned dividend with a known upper bound (`isel/generic_analysis/bounds.py`:
   a remainder, a mask, a shift, arithmetic that cannot wrap) takes the
   smallest magic number for dividends up to it
   (`bounded_unsigned_division()`), as LLVM's `BuildUDIV` uses known leading
