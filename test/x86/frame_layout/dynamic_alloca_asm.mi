@@ -32,25 +32,22 @@ func @vla {
 // .type	vla,@function
 // vla:
 // 	.cfi_startproc
-// 	pushq	%rax
+// 	pushq	%rbp
 // 	.cfi_def_cfa_offset 16
-// 	movq	%rbp, (%rsp)
 // 	.cfi_offset %rbp, -16
-// 	leaq	(%rsp), %rbp
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
 // 	movl	%edi, %edi
 // 	leaq	15(,%rdi,8), %rdi
 // 	andq	$-16, %rdi
 // 	movq	%rsp, %rax
 // 	subq	%rdi, %rax
 // 	movq	%rax, %rsp
-// 	.cfi_def_cfa_register %rbp
 // 	movq	%rsp, %rdi
 // 	callq	use@PLT
 // 	movq	%rbp, %rsp
-// 	.cfi_def_cfa_register %rsp
-// 	movq	(%rbp), %rbp
-// 	popq	%rax
-// 	.cfi_def_cfa_offset 8
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
 // 	retq
 // .Lfunc_end0:
 // .size	vla, .Lfunc_end0-vla
@@ -84,34 +81,29 @@ func @branches {
 // .type	branches,@function
 // branches:
 // 	.cfi_startproc
-// 	pushq	%rax
+// 	pushq	%rbp
 // 	.cfi_def_cfa_offset 16
-// 	movq	%rbp, (%rsp)
 // 	.cfi_offset %rbp, -16
-// 	leaq	(%rsp), %rbp
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
 // 	movq	%rsp, %rax
 // 	testb	$1, %dil
 // 	je	.LBB1_2
 // 	subq	$16000, %rax
 // 	movq	%rax, %rsp
-// 	.cfi_def_cfa_register %rbp
 // 	movq	%rsp, %rdi
 // 	jmp	.LBB1_3
 // .LBB1_2:
-// 	.cfi_def_cfa_register %rsp
 // 	leaq	15(,%rsi,8), %rsi
 // 	andq	$-16, %rsi
 // 	subq	%rsi, %rax
 // 	movq	%rax, %rsp
-// 	.cfi_def_cfa_register %rbp
 // 	movq	%rsp, %rdi
 // .LBB1_3:
 // 	callq	use@PLT
 // 	movq	%rbp, %rsp
-// 	.cfi_def_cfa_register %rsp
-// 	movq	(%rbp), %rbp
-// 	popq	%rax
-// 	.cfi_def_cfa_offset 8
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
 // 	retq
 // .Lfunc_end1:
 // .size	branches, .Lfunc_end1-branches
@@ -134,17 +126,16 @@ func @two {
 // .type	two,@function
 // two:
 // 	.cfi_startproc
-// 	pushq	%rax
+// 	pushq	%rbp
 // 	.cfi_def_cfa_offset 16
-// 	movq	%rbp, (%rsp)
 // 	.cfi_offset %rbp, -16
-// 	leaq	(%rsp), %rbp
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
 // 	leaq	15(,%rdi,4), %rdi
 // 	andq	$-16, %rdi
 // 	movq	%rsp, %rax
 // 	subq	%rdi, %rax
 // 	movq	%rax, %rsp
-// 	.cfi_def_cfa_register %rbp
 // 	movq	%rsp, %rax
 // 	movq	%rax, %rcx
 // 	subq	%rdi, %rcx
@@ -153,10 +144,8 @@ func @two {
 // 	movq	%rax, %rdi
 // 	callq	use2@PLT
 // 	movq	%rbp, %rsp
-// 	.cfi_def_cfa_register %rsp
-// 	movq	(%rbp), %rbp
-// 	popq	%rax
-// 	.cfi_def_cfa_offset 8
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
 // 	retq
 // .Lfunc_end2:
 // .size	two, .Lfunc_end2-two
@@ -187,39 +176,37 @@ func @later_use {
 // .type	later_use,@function
 // later_use:
 // 	.cfi_startproc
-// 	subq	$24, %rsp
-// 	.cfi_def_cfa_offset 32
-// 	movq	%rbp, 16(%rsp)
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
 // 	.cfi_offset %rbp, -16
-// 	leaq	16(%rsp), %rbp
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	pushq	%rbx
+// 	.cfi_offset %rbx, -24
+// 	pushq	%rax
 // 	leaq	15(,%rdi,8), %rdi
 // 	andq	$-16, %rdi
 // 	movq	%rsp, %rax
 // 	subq	%rdi, %rax
 // 	movq	%rax, %rsp
-// 	.cfi_def_cfa %rbp, 16
 // 	leaq	15(,%rsi,8), %rsi
 // 	andq	$-16, %rsi
-// 	movq	%rbx, -16(%rbp)
-// 	.cfi_offset %rbx, -32
 // 	movq	%rsp, %rbx
 // 	movq	%rbx, %rax
 // 	subq	%rsi, %rax
 // 	movq	%rax, %rsp
 // 	movq	%rsp, %rdi
-// 	movl	%edx, -8(%rbp)
+// 	movl	%edx, -16(%rbp)
 // 	callq	use@PLT
-// 	testb	$1, -8(%rbp)
+// 	testb	$1, -16(%rbp)
 // 	je	.LBB3_2
 // 	movq	%rbx, %rdi
 // 	callq	use@PLT
 // .LBB3_2:
-// 	movq	-16(%rbp), %rbx
-// 	leaq	-16(%rbp), %rsp
-// 	.cfi_def_cfa %rsp, 32
-// 	movq	(%rbp), %rbp
-// 	addq	$24, %rsp
-// 	.cfi_def_cfa_offset 8
+// 	leaq	-8(%rbp), %rsp
+// 	popq	%rbx
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
 // 	retq
 // .Lfunc_end3:
 // .size	later_use, .Lfunc_end3-later_use

@@ -151,17 +151,17 @@ func @vla scheduled registers_assigned frame_layouted frame_lowered blocks_layou
 //     %12:state = x.MOV64mr [0(#2)] %10:state, %4:x.gr64, %11:x.gr64
 //     // cfi_rows: .cfi_offset %rbp, -16
 //     %13:x.gr64[x.rbp], %14:state = x.LEA64r [0(#0)] %11:x.gr64, %12:state
+//     // cfi_rows: .cfi_def_cfa_register %rbp
 //     %15:x.gr64[x.rdi] = x.LEA64r [15(,#0,8)] %1:x.gr64
 //     %16:x.gr64[x.rdi], %17:x.eflags = x.AND64ri32 [-16] %15:x.gr64
 //     %18:x.gr64[x.rax] = x.MOV64rr %11:x.gr64
 //     %19:x.gr64[x.rax], %20:x.eflags = x.SUB64rr %18:x.gr64, %16:x.gr64
 //     %21:x.rsp = x.MOV64rr %19:x.gr64
-//     // cfi_rows: .cfi_def_cfa_register %rbp
 //     %22:x.gr64[x.rdi] = x.MOV64rr %21:x.gr64
 //     %23:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %22:x.rdi, %14:state
 //     %24:x.gr64[x.rsp] = x.LEA64r [0(#0)] %13:x.gr64
-//     // cfi_rows: .cfi_def_cfa_register %rsp
 //     %25:state, %26:x.gr64[x.rbp] = x.MOV64rm [0(#1)] %23:state, %13:x.gr64
+//     // cfi_rows: .cfi_def_cfa_register %rsp
 //     %27:state, %28:x.gr64[x.rax], %29:x.rsp = x.POP64r %25:state, %24:x.rsp
 //     // cfi_rows: .cfi_def_cfa_offset 8
 //     x.RET64 %27:state

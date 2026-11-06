@@ -2784,10 +2784,10 @@ already, asks the same kind of liveness query about EFLAGS, and treats
 every one-slot adjustment alike, at the entry, under shrink-wrapping and
 before tail calls, while the lowering stays about where the frame goes.
 
-A function with a frame pointer whose frame is the record alone now
-starts `pushq %rax; movq %rbp, (%rsp)`; folding the store into a `pushq
-%rbp` is left for when the frame record becomes the first push (TODO.md,
-"Pushing callee-saved registers").
+Frame records are lowered directly as `pushq %rbp; movq %rsp, %rbp`,
+with `popq %rbp` at the return. They need no one-slot allocation or release,
+so this rewrite never substitutes a dummy push/pop for the record. A separate
+alignment slot below other callee saves can still take the rewrite.
 
 A shared 64-bit LEA of a base plus scaled index can fold into nearby memory
 users after allocation. Every use must be a plain address base in the same
@@ -2968,15 +2968,23 @@ LLVM also forces frame pointers for dynamic allocas and for stack
 realignment, as this backend does for both (below).
 
 With a frame pointer, layout reserves eight bytes immediately below the return
-address. The prologue stores the caller's RBP there and defines RBP to point to
-that slot, giving the usual `[rbp]` previous-frame and `[rbp+8]` return-address
-record. Local/spill and incoming-argument addresses use RBP; outgoing call
-arguments remain relative to RSP. Every return and tail call restores the
-caller's RBP before releasing the frame. The save, address calculation and
-reload are ordinary allocated instructions with register and state dependencies.
-This implements the frame record without CFI emission, which remains separate
-work. A function with a frame pointer does not push callee-saved registers
-yet: the record would have to become the first push, `push rbp; mov rsp, rbp`.
+address. The first push saves the caller's RBP, and `movq %rsp, %rbp` establishes
+the usual `[rbp]` previous-frame and `[rbp+8]` return-address record. Other
+callee-saved pushes follow, then allocation of locals and alignment padding.
+Local/spill and incoming-argument addresses use RBP; outgoing call arguments
+remain relative to the body's RSP. Pushed slots are excluded from stack coloring
+and lie below the frame record, above the locals.
+
+A fixed-stack epilogue releases locals and padding, pops the saved registers in
+reverse order, then pops RBP. A dynamic-stack epilogue discards both variable
+allocations and fixed locals with `lea -8k(%rbp), %rsp`, where `k` counts the
+other pushes, before those pops. With no other pushes, a copy of RBP into RSP
+suffices. The record is restored before a return or tail jump. The pushes,
+copy and pops are allocated operations with explicit register and state
+values; the exit edge hands on the RSP and RBP the final pop defines.
+A record-only frame has no separate stack adjustment. CFI follows these final
+instructions, using RBP as the CFA register while it holds the frame pointer
+(`doc/x86_unwind.md`).
 
 The pass sets `FRAME_LOWERED`; frame setup cannot be requested afterwards.
 Emission and costing now consume those ordinary instructions. A prologue at
@@ -2987,18 +2995,17 @@ cannot overwrite a live flags value.
 copy of RBP's entry value and marks the function `FRAME_ADDRESS_TAKEN`
 (`frame_address_taken` in MIR). `decide_frame_pointer()` then gives it a
 frame pointer, as LLVM's `setFrameAddressIsTaken()` makes `hasFP()` true,
-whatever its `"frame-pointer"` attribute says. Setting the frame up stores
-the caller's RBP below the return address and points RBP there, the record
-`push %rbp; mov %rsp, %rbp` would make, and replaces the body's reads of
-RBP's entry value with the frame pointer: the copy yields the frame
-address. The frames of callers, levels above 0, would take one load
+whatever its `"frame-pointer"` attribute says. Setting the frame up pushes
+the caller's RBP below the return address and copies RSP into RBP. It replaces
+the body's reads of RBP's entry value with the frame pointer: the copy yields
+the frame address. The frames of callers, levels above 0, would take one load
 through the records per level; selection refuses them.
 
 ### Pushing callee-saved registers
 
-Callee-saved registers are not saved by the prologue as such: the caller's
-value of each arrives as an entry argument, and the allocator spills it like
-any other value, where pressure first needs the register, and reloads it
+Apart from a required frame record, callee-saved registers are not saved
+by the prologue as such: the caller's value of each arrives as an entry
+argument, and the allocator spills it like any other value, where pressure first needs the register, and reloads it
 before the returns (doc/regalloc.md). Where a spill slot only ever holds the
 caller's value of one register, a push in the prologue and a pop in every
 epilogue do the same as those spills and reloads, and move the stack pointer
@@ -3014,9 +3021,10 @@ the greatest fixed point: every copy-like value belongs until one of its
 inputs does not. A slot all of whose stores store members is that register's
 save slot. When no other access uses the slot, frame layout
 (`_pushes()` in `x86/frame.py`) pushes the register, and places the slots
-at the top of the frame, directly below the return address, in LLVM's order
-(RBP, R15, R14, R13, R12, RBX), so that the prologue can push before it
-subtracts the rest. The rest shrinks by eight bytes per push, and a frame of
+at the top of the frame, below a frame record if present and otherwise below
+the return address, in LLVM's order (RBP, R15, R14, R13, R12, RBX). A frame
+record already saves RBP and the other saves start at R15. The prologue pushes
+before it subtracts the rest. The rest shrinks by eight bytes per push, and a frame of
 nothing but an odd number of pushes needs no SUB/ADD at all.
 
 The push goes where the frame is set up, so it saves the register on paths
@@ -3025,7 +3033,8 @@ the frame. Frame layout therefore only pushes a register if the blocks the
 allocator stored it in run at least as often, in total, as the block the
 frame is set up in. A push costs about what a store does and a pop what a
 reload does; smaller encodings alone do not justify increasing execution
-frequency. This test does not credit possible SUB/ADD elimination in advance.
+frequency. Frame-pointer functions price setup at the entry, even when an
+ordinary shrink-wrapped save point would be colder. This test does not credit possible SUB/ADD elimination in advance.
 A function that needs its frame at entry but borrows a callee-saved register
 only on a conditional path keeps that register's spills (`cold` and `half`
 in `test/x86/frame_layout/push_pop.ll`).
@@ -3048,8 +3057,8 @@ pass as an operand for the pop to replace. Otherwise the frame is set up at
 the entry, where all callee-saved registers hold their callers' values.
 
 A pushed register has one save slot from the push to the pops, whatever
-register the value happens to be in meanwhile, which is what call-frame
-information will need (TODO.md, "Unwind information").
+register the value happens to be in meanwhile. Call-frame information derives
+that location from the final push (`doc/x86_unwind.md`).
 
 ### Shrink-wrapping
 

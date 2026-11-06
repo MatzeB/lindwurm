@@ -63,7 +63,7 @@ define void @middle(i64 %s) {
   ret void
 }
 
-; A frame pointer for a dynamic alloca, saved by a store rather than a push.
+; A frame pointer for a dynamic alloca, pushed before the other callee saves.
 define void @use(ptr %buffer) {
   store volatile i64 0, ptr %buffer
   ret void

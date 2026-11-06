@@ -40,43 +40,41 @@ func @aligned {
 // .type	aligned,@function
 // aligned:
 // 	.cfi_startproc
-// 	subq	$40, %rsp
-// 	.cfi_def_cfa_offset 48
-// 	movq	%rbp, 32(%rsp)
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
 // 	.cfi_offset %rbp, -16
-// 	leaq	32(%rsp), %rbp
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	pushq	%r14
+// 	.cfi_offset %r14, -24
+// 	pushq	%rbx
+// 	.cfi_offset %rbx, -32
+// 	subq	$16, %rsp
 // 	movq	%rsp, %rax
 // 	subq	$16, %rax
 // 	andq	$-4096, %rax
 // 	movq	%rax, %rsp
-// 	.cfi_def_cfa %rbp, 16
-// 	movq	%rbx, -32(%rbp)
-// 	.cfi_offset %rbx, -48
 // 	movq	%rsp, %rbx
 // 	movq	%rbx, %rax
 // 	subq	$16, %rax
 // 	andq	$-64, %rax
 // 	movq	%rax, %rsp
-// 	movq	%r14, -24(%rbp)
-// 	.cfi_offset %r14, -40
 // 	movq	%rsp, %r14
 // 	movl	%edi, (%rbx)
-// 	movl	%edi, -16(%rbp)
+// 	movl	%edi, -32(%rbp)
 // 	movq	%rbx, %rdi
 // 	callq	use@PLT
 // 	movq	%r14, %rdi
 // 	callq	use@PLT
-// 	leaq	-16(%rbp), %rdi
+// 	leaq	-32(%rbp), %rdi
 // 	callq	use@PLT
 // 	movl	(%rbx), %eax
-// 	addl	-16(%rbp), %eax
-// 	movq	-32(%rbp), %rbx
-// 	movq	-24(%rbp), %r14
-// 	leaq	-32(%rbp), %rsp
-// 	.cfi_def_cfa %rsp, 48
-// 	movq	(%rbp), %rbp
-// 	addq	$40, %rsp
-// 	.cfi_def_cfa_offset 8
+// 	addl	-32(%rbp), %eax
+// 	leaq	-16(%rbp), %rsp
+// 	popq	%rbx
+// 	popq	%r14
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
 // 	retq
 // .Lfunc_end0:
 // .size	aligned, .Lfunc_end0-aligned
@@ -105,18 +103,18 @@ func @aligned_array {
 // .type	aligned_array,@function
 // aligned_array:
 // 	.cfi_startproc
-// 	subq	$24, %rsp
-// 	.cfi_def_cfa_offset 32
-// 	movq	%rbp, 16(%rsp)
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
 // 	.cfi_offset %rbp, -16
-// 	leaq	16(%rsp), %rbp
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	pushq	%rbx
+// 	.cfi_offset %rbx, -24
+// 	pushq	%rax
 // 	movq	%rsp, %rax
 // 	subq	$16, %rax
 // 	andq	$-4096, %rax
 // 	movq	%rax, %rsp
-// 	.cfi_def_cfa %rbp, 16
-// 	movq	%rbx, -16(%rbp)
-// 	.cfi_offset %rbx, -32
 // 	movq	%rsp, %rbx
 // 	movl	%edi, (%rbx)
 // 	addq	$15, %rsi
@@ -131,12 +129,10 @@ func @aligned_array {
 // 	movq	%rbx, %rdi
 // 	callq	use@PLT
 // 	movl	(%rbx), %eax
-// 	movq	-16(%rbp), %rbx
-// 	leaq	-16(%rbp), %rsp
-// 	.cfi_def_cfa %rsp, 32
-// 	movq	(%rbp), %rbp
-// 	addq	$24, %rsp
-// 	.cfi_def_cfa_offset 8
+// 	leaq	-8(%rbp), %rsp
+// 	popq	%rbx
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
 // 	retq
 // .Lfunc_end1:
 // .size	aligned_array, .Lfunc_end1-aligned_array
@@ -162,35 +158,32 @@ func @aligned_arguments {
 // .type	aligned_arguments,@function
 // aligned_arguments:
 // 	.cfi_startproc
-// 	subq	$24, %rsp
-// 	.cfi_def_cfa_offset 32
-// 	movq	%rbp, 16(%rsp)
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
 // 	.cfi_offset %rbp, -16
-// 	leaq	16(%rsp), %rbp
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	pushq	%r14
+// 	.cfi_offset %r14, -24
+// 	pushq	%rbx
+// 	.cfi_offset %rbx, -32
 // 	movq	%rsp, %rax
 // 	subq	$16, %rax
 // 	andq	$-256, %rax
-// 	movq	%rbx, -16(%rbp)
-// 	.cfi_offset %rbx, -32
 // 	movq	16(%rbp), %rbx
 // 	movq	24(%rbp), %rcx
 // 	movq	%rax, %rsp
-// 	.cfi_def_cfa %rbp, 16
-// 	movq	%r14, -8(%rbp)
-// 	.cfi_offset %r14, -24
 // 	movq	%rsp, %r14
 // 	movq	%rcx, (%r14)
 // 	movq	%r14, %rdi
 // 	callq	use@PLT
 // 	movq	(%r14), %r14
 // 	leaq	(%r14,%rbx), %rax
-// 	movq	-16(%rbp), %rbx
-// 	movq	-8(%rbp), %r14
 // 	leaq	-16(%rbp), %rsp
-// 	.cfi_def_cfa %rsp, 32
-// 	movq	(%rbp), %rbp
-// 	addq	$24, %rsp
-// 	.cfi_def_cfa_offset 8
+// 	popq	%rbx
+// 	popq	%r14
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
 // 	retq
 // .Lfunc_end2:
 // .size	aligned_arguments, .Lfunc_end2-aligned_arguments

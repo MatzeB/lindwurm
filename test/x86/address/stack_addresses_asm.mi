@@ -81,11 +81,12 @@ func @stack_copies_fp {
 // ```output
 // stack_copies_fp:
 // 	.cfi_startproc
-// 	subq	$88, %rsp
-// 	.cfi_def_cfa_offset 96
-// 	movq	%rbp, 80(%rsp)
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
 // 	.cfi_offset %rbp, -16
-// 	leaq	80(%rsp), %rbp
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	subq	$80, %rsp
 // 	leaq	24(%rbp), %rdi
 // 	leaq	72(%rbp), %rsi
 // 	leaq	-48(%rbp), %rdx
@@ -101,9 +102,9 @@ func @stack_copies_fp {
 // 	callq	measure_key@PLT
 // 	vmovups	-16(%rbp), %xmm1
 // 	vsubss	%xmm0, %xmm1, %xmm0
-// 	movq	(%rbp), %rbp
-// 	addq	$88, %rsp
-// 	.cfi_def_cfa_offset 8
+// 	addq	$80, %rsp
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -134,42 +135,40 @@ func @dynamic_forward {
 // ```output
 // dynamic_forward:
 // 	.cfi_startproc
-// 	subq	$24, %rsp
-// 	.cfi_def_cfa_offset 32
-// 	movq	%rbp, 16(%rsp)
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
 // 	.cfi_offset %rbp, -16
-// 	leaq	16(%rsp), %rbp
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	pushq	%rbx
+// 	.cfi_offset %rbx, -24
+// 	pushq	%rax
 // 	leaq	15(%rdi), %rax
 // 	andq	$-16, %rax
 // 	movq	%rsp, %rcx
 // 	subq	%rax, %rcx
 // 	movq	%rcx, %rsp
-// 	.cfi_def_cfa %rbp, 16
-// 	movq	%rbx, -16(%rbp)
-// 	.cfi_offset %rbx, -32
 // 	movq	%rsp, %rbx
 // 	movb	$13, (%rbx)
 // 	movb	$29, -1(%rbx,%rdi)
 // 	leaq	-32(%rsp), %rsp
 // 	vmovups	24(%rbp), %ymm0
 // 	vmovups	%ymm0, (%rsp)
-// 	movq	%rdi, -8(%rbp)
+// 	movq	%rdi, -16(%rbp)
 // 	vzeroupper
 // 	callq	measure_key@PLT
 // 	leaq	32(%rsp), %rsp
 // 	movzbl	(%rbx), %eax
-// 	movq	-8(%rbp), %rcx
+// 	movq	-16(%rbp), %rcx
 // 	movzbl	-1(%rbx,%rcx), %ebx
 // 	addl	%ebx, %eax
 // 	movzbl	%al, %eax
 // 	vcvtsi2ss	%eax, %xmm15, %xmm1
 // 	vaddss	%xmm1, %xmm0, %xmm0
-// 	movq	-16(%rbp), %rbx
-// 	leaq	-16(%rbp), %rsp
-// 	.cfi_def_cfa %rsp, 32
-// 	movq	(%rbp), %rbp
-// 	addq	$24, %rsp
-// 	.cfi_def_cfa_offset 8
+// 	leaq	-8(%rbp), %rsp
+// 	popq	%rbx
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
 // 	retq
 // 	.cfi_endproc
 // ```

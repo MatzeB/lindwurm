@@ -13,10 +13,11 @@ before the call that entered the function, and where the caller's value of
 each callee-saved register is. Forward data flows over the blocks find both.
 One follows how far RSP, and RBP where a frame pointer is set up, are from
 the CFA, through the instructions that move them; the CFA is described
-relative to RSP where its distance is known, and relative to RBP after a
-dynamic alloca, where only the frame pointer's is. The other follows which
-registers and frame slots, named by their offset from the CFA, hold each
-caller's value: what copies, stores, reloads, pushes and pops move, what
+relative to RBP while the frame pointer is established, otherwise relative
+to RSP where its distance is known. Dynamic allocas leave RBP stable.
+The other follows each caller value's register and frame-slot locations,
+named by their offsets from the CFA: what copies, stores, reloads, pushes
+and pops move, what
 writes and call clobbers destroy, a slot left below RSP lost too, and where
 paths meet, what all of them agree on.
 
@@ -463,7 +464,9 @@ def _row(
     state: _State, after: _State | None, call: bool, current: _Row, function: MIFunction
 ) -> _Row:
     frame = state.frame
-    if frame.rsp is not None:
+    if frame.rbp is not None and function_policy(function).has_frame_pointer:
+        register, offset = R_RBP, -frame.rbp
+    elif frame.rsp is not None:
         register, offset = R_RSP, -frame.rsp
     elif frame.rbp is not None:
         register, offset = R_RBP, -frame.rbp

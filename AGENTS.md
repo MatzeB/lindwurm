@@ -179,8 +179,10 @@ The surrounding passes and callee-save value model make allocation tractable:
   for one-byte displacements.
 - **Prologue/epilogue lowering** replaces `FrameSetup` with the pushes and a
   `sub rsp`, and inserts the `add rsp` and pops before returns and tail calls,
-  removing the spills and reloads they replace. Their RSP, EFLAGS, and state
-  values participate in normal MIR verification and costing.
+  removing the spills and reloads they replace. With a frame pointer, RBP is
+  pushed first and set from RSP before other saves; the final epilogue pop
+  restores it. Dynamic-stack teardown finds the pushes from RBP. Their RSP,
+  EFLAGS, and state values participate in normal MIR verification and costing.
 - **Tail duplication** (`scheduler/tail_duplication.py`, LLVM's
   TailDuplicator) copies small blocks that return into the predecessors
   that jump to them: right after critical edge splitting the joins of

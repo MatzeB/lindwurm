@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from cg_test import CGContext, cg_function
-from ir.ir import Operation
+from ir.ir import INVALID_BLOCK, Operation
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.mioperation import FixedRegisterResult
@@ -20,14 +20,12 @@ from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
 from mir.verify_registers import assigned_register
 from test.mir.fixtures import parse_mir_fragment
+from x86.combine import operand_value, result
 from x86.frame import stack_addresses, x86_layout_frame
 from x86.gen.instructions import (
-    I_LEA64r,
-    I_MOV64mr,
-    I_MOV64rm,
-    LEA64rProperties,
-    MOV64mrProperties,
-    MOV64rmProperties,
+    I_MOV64rr,
+    I_POP64r,
+    I_PUSH64r,
 )
 from x86.gen.registers import R_RBP, R_RSP
 from x86.isel.lowering import lower_to_x86
@@ -102,19 +100,13 @@ def test_policy_and_frame_record(
         for op in block.operations
         if any(assigned_register(r) is R_RBP for r in op.results)
     ]
-    assert [op.name for op in rbp_defs] == ([I_LEA64r, I_MOV64rm] if framed else [])
+    assert [op.name for op in rbp_defs] == ([I_MOV64rr, I_POP64r] if framed else [])
     if framed:
         setup, restore = rbp_defs
-        save = next(op for op in function.entry().operations if op.name is I_MOV64mr)
-        saved = save.props(MOV64mrProperties).dst.address
-        setup_address = setup.props(LEA64rProperties).src.address
-        restored = restore.props(MOV64rmProperties).src
-        assert saved is not None and saved.offset == function.frame_size - 8
-        assert setup_address is not None
-        assert setup_address.offset == function.frame_size - 8
-        assert assigned_register(save.operands[1].value) is R_RBP
-        assert restored.address is not None and restored.address.offset == 0
-        assert assigned_register(restore.operands[restored.base].value) is R_RBP
+        save = next(op for op in function.entry().operations if op.name is I_PUSH64r)
+        assert assigned_register(operand_value(save, I_PUSH64r.OP_reg)) is R_RBP
+        assert operand_value(setup, I_MOV64rr.OP_src) is result(save, I_PUSH64r.RES_RSP)
+        assert restore.name is I_POP64r
     out = StringIO()
     print_function(print_context(out), function)
     (roundtrip,) = parse_mir_fragment(StringIO(out.getvalue()))
@@ -204,6 +196,8 @@ def test_frame_addresses_and_reserved_register() -> None:
     x86_prologue_epilogue(function, policy)
     _verify(function)
     for operation, name, slot, offset in references:
+        if operation.block is INVALID_BLOCK:
+            continue  # The push/pop replaced a callee-save spill or reload.
         assert slot.offset is not None
         props = getattr(operation.properties, name)
         outgoing = slot.outgoing_offset is not None
@@ -234,7 +228,7 @@ def test_frame_pointer_with_multiple_exits() -> None:
     )
     for edge in function.exit().ins:
         value = edge.operands[rbp_arg.number].value
-        assert isinstance(value.owner, Operation) and value.owner.name is I_MOV64rm
+        assert isinstance(value.owner, Operation) and value.owner.name is I_POP64r
 
 
 def test_native_frame_chain_and_stack_arguments(tmp_path: Path) -> None:

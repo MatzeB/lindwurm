@@ -1708,11 +1708,6 @@ Spill slots that only hold the caller's value of a callee-saved register
 become pushes and pops (`doc/x86_isel.md`, "Pushing callee-saved
 registers"). Left:
 
-- Functions with a frame pointer push nothing. The frame record should
-  become the first push, `push rbp; mov rsp, rbp`, the other pushes
-  following (a record alone is now `pushq %rax; movq %rbp, (%rsp)`, see
-  `doc/x86_isel.md`, "One-slot stack adjustments"); with dynamic allocas the epilogue then restores RSP to below
-  the pushes (`lea -8k(%rbp), %rsp`) before popping.
 - The pushes share the frame's save point. When the frame is needed at the
   entry but the callee-saved registers only on a rarer path, frame layout
   keeps the spills rather than pushing on every path (`recSearch` in

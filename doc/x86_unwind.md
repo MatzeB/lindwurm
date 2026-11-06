@@ -129,8 +129,9 @@ Ours are not:
   lowering, so epilogues sit in the middle of the layout. Late combine turns
   an 8-byte adjustment into a push of an arbitrary register and a pop into
   a dead one. A dynamic alloca moves RSP by a size only known at run time;
-  such a function has a frame pointer, saved by a `mov` to the top of the
-  frame after the `sub` rather than by a push.
+  such a function first pushes RBP and establishes its frame pointer before
+  other pushes and fixed allocation. Its epilogue restores RSP below those
+  saves and pops them before restoring RBP.
 
 What stays simple: RSP is constant within the body apart from dynamic
 allocas, calls never move it (arguments are stored, not pushed), and every
@@ -266,13 +267,18 @@ definitions of RSP:
 | copy into RSP of a computed value (dynamic alloca) | unknown |
 | block argument | the edges' values agree, or unknown |
 
-The row names `RSP + -offset` (`.cfi_def_cfa_offset`) where the offset is
-known. Where it is not, after a dynamic alloca, it names RBP, which the
-frame pointer setup made `CFA - 16` (`.cfi_def_cfa %rbp, 16`), and switches
-back to RSP once the epilogue's `lea` makes its offset known again, before
-the frame pointer is restored. A function with a frame pointer but no
-dynamic allocas keeps the CFA on RSP, which is as valid as LLVM's switch to
-RBP and needs no directive.
+The row initially names `RSP + -offset` (`.cfi_def_cfa_offset`). Pushing
+RBP gives `CFA = RSP + 16` and saves the caller's RBP at `CFA - 16`. The
+following `movq %rsp, %rbp` switches the CFA register to RBP, with the same
+offset (`.cfi_def_cfa_register %rbp`), for fixed and dynamic stacks alike.
+Further pushes and local or dynamic allocations leave that rule unchanged.
+
+The epilogue pops the other saves, then RBP. Its final pop makes RBP's offset
+unknown and restores `CFA = RSP + 8` (`.cfi_def_cfa %rsp, 8`). A dynamic-stack
+epilogue first uses RBP to find RSP below the saved registers, but keeps the
+CFA on RBP until the final pop. Rows at block boundaries reconcile paths whose
+records have already been popped with paths that still have them. Functions
+without a frame pointer continue to name the known RSP offset throughout.
 
 ### Where the caller's values are
 
@@ -420,12 +426,15 @@ Darwin, would not help: our callee-saved values move in the body.
 
 - `.mi` tests print the rows next to the instructions they describe, with
   `--print-analysis=x86.unwind.cfi_rows` on the final MIR (doc/mir_tests.md,
-  "Analyses"): `cfa_rows.mi` and its successors cover the cases above, a
+  "Analyses"): `cfi_rows.mi` and its successors cover the cases above, a
   frame, a shrink-wrapped frame, an epilogue in the middle after tail
   duplication, the push and pop from late combine, a frame pointer with a
   dynamic alloca, a caller's value pushed, in another register, spilled
   without a push, and moving between them. The existing `.t` assembly tests
-  show the emitted spelling.
+  show the emitted spelling. `frame_record.mi` and `frame_record_asm.mi`
+  cover record-only frames, other pushes, alignment, dynamic teardown, tail
+  calls and cold exits; `cg.frame_record.t` unwinds through these records and
+  checks values retained across the calls.
 - `.mi` tests of allocation and of the frame show `TRAP_KEEP` keeping the
   caller's values, folded into a slot and then into a push's contents.
 - The LSDA's tables are derived at emission the same way, so an analysis

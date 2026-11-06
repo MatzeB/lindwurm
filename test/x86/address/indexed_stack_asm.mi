@@ -95,15 +95,14 @@ func @array_load_fp {
 // ```output
 // array_load_fp:
 // 	.cfi_startproc
-// 	pushq	%rax
+// 	pushq	%rbp
 // 	.cfi_def_cfa_offset 16
-// 	movq	%rbp, (%rsp)
 // 	.cfi_offset %rbp, -16
-// 	leaq	(%rsp), %rbp
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
 // 	movq	40(%rbp,%rdi,8), %rax
-// 	movq	(%rbp), %rbp
-// 	popq	%rcx
-// 	.cfi_def_cfa_offset 8
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -126,18 +125,17 @@ func @array_store_fp {
 // ```output
 // array_store_fp:
 // 	.cfi_startproc
-// 	pushq	%rax
+// 	pushq	%rbp
 // 	.cfi_def_cfa_offset 16
-// 	movq	%rbp, (%rsp)
 // 	.cfi_offset %rbp, -16
-// 	leaq	(%rsp), %rbp
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
 // 	movq	40(%rbp,%rdi,8), %rax
 // 	movq	%rsi, 40(%rbp,%rdi,8)
 // 	movq	40(%rbp,%rdi,8), %rdi
 // 	xorq	%rdi, %rax
-// 	movq	(%rbp), %rbp
-// 	popq	%rcx
-// 	.cfi_def_cfa_offset 8
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -215,38 +213,36 @@ func @dynamic_index {
 // ```output
 // dynamic_index:
 // 	.cfi_startproc
-// 	subq	$24, %rsp
-// 	.cfi_def_cfa_offset 32
-// 	movq	%rbp, 16(%rsp)
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
 // 	.cfi_offset %rbp, -16
-// 	leaq	16(%rsp), %rbp
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	pushq	%rbx
+// 	.cfi_offset %rbx, -24
+// 	pushq	%rax
 // 	leaq	48(%rdi), %rax
 // 	andq	$-16, %rax
 // 	movq	%rsp, %rcx
 // 	subq	%rax, %rcx
 // 	movq	%rcx, %rsp
-// 	.cfi_def_cfa %rbp, 16
-// 	movq	%rbx, -16(%rbp)
-// 	.cfi_offset %rbx, -32
 // 	movq	%rsp, %rbx
 // 	movb	$5, (%rbx)
 // 	leaq	33(%rdi), %rsi
-// 	movq	%rdi, -8(%rbp)
+// 	movq	%rdi, -16(%rbp)
 // 	movq	%rbx, %rdi
 // 	callq	touch_scratch@PLT
-// 	movq	-8(%rbp), %rax
+// 	movq	-16(%rbp), %rax
 // 	movq	40(%rbp,%rax,8), %rcx
 // 	movzbl	(%rbx), %edx
 // 	movzbl	32(%rbx,%rax), %ebx
 // 	addl	%ebx, %edx
 // 	movzbl	%dl, %eax
 // 	xorq	%rcx, %rax
-// 	movq	-16(%rbp), %rbx
-// 	leaq	-16(%rbp), %rsp
-// 	.cfi_def_cfa %rsp, 32
-// 	movq	(%rbp), %rbp
-// 	addq	$24, %rsp
-// 	.cfi_def_cfa_offset 8
+// 	leaq	-8(%rbp), %rsp
+// 	popq	%rbx
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
 // 	retq
 // 	.cfi_endproc
 // ```

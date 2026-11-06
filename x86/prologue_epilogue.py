@@ -8,8 +8,9 @@ torn down before every return or tail call the setup reaches, and on the edges
 leaving the blocks it dominates towards blocks that are also reached without a
 frame; such a block gets the stack pointer as a block argument.
 
-Setting up pushes the callee-saved registers frame layout chose, then
-subtracts whatever else the frame needs; tearing down adds that back and pops
+With a frame pointer, setup first pushes RBP and copies RSP into RBP.
+It then pushes the callee-saved registers frame layout chose and subtracts
+whatever else the frame needs; tearing down adds that back and pops
 them in reverse, the pops defining the values the returns and edges hand on.
 The spills and reloads the pushes and pops replace go (x86/callee_saves.py).
 PUSH/POP and SUB/ADD expose their RSP and EFLAGS results to ordinary MIR
@@ -79,8 +80,7 @@ from .frame import (
 from .gen.instructions import (
     I_ADD64ri32,
     I_LEA64r,
-    I_MOV64mr,
-    I_MOV64rm,
+    I_MOV64rr,
     I_POP64r,
     I_PUSH64r,
     I_SUB64ri32,
@@ -262,8 +262,8 @@ def _tear_down(
     keep_flags: bool = False,
 ) -> tuple[Value, Value, dict[Register, Value]]:
     """Add back what `_set_up()` subtracted and pop the pushed registers.
-    Returns the caller's stack pointer, the state after it, and the value
-    each pop restores."""
+    Returns the stack pointer above those saves, the state after it, and
+    the value each pop restores. A frame record, if present, is popped last."""
     rest = frame_size - PUSH_SIZE * len(pushes)
     if rest:
         stack_pointer, state = _adjust_stack_pointer(
@@ -281,8 +281,10 @@ def _tear_down(
 
 
 def _setup_frame_pointer(
-    before: Operation, stack_pointer: Value, state: Value, frame_size: int
-) -> tuple[Value, Value]:
+    before: Operation, stack_pointer: Value, state: Value
+) -> tuple[Value, Value, Value]:
+    """Push the caller's RBP, then make RBP point to the record, before
+    any other pushes or local allocation. Return RSP, RBP and state."""
     function = before.block.parent
     assert isinstance(function, MIFunction)
     caller_rbp = next(
@@ -292,20 +294,10 @@ def _setup_frame_pointer(
     if caller_rbp is None:
         caller_rbp = function.entry().add_argument(FixedRegisterResult(R_RBP))
     old_uses = list(caller_rbp.uses)
-    save = Operation(I_MOV64mr, INVALID_BLOCK, I_MOV64mr.properties_type())
-    add_state_op(save, I_MOV64mr.OP_state, state)
-    add_reg_op(save, I_MOV64mr.OP_src, caller_rbp)
-    add_address_op(
-        save, I_MOV64mr.OP_dst, ConstantAddress(frame_size - 8), stack_pointer, None, 0
-    )
-    state = add_state_res(save, I_MOV64mr.RES_state)
-    insert_before(before, save)
-
-    setup = Operation(I_LEA64r, INVALID_BLOCK, I_LEA64r.properties_type())
-    add_address_op(
-        setup, I_LEA64r.OP_src, ConstantAddress(frame_size - 8), stack_pointer, None, 0
-    )
-    frame_pointer = add_reg_res(setup, I_LEA64r.RES_dst)
+    stack_pointer, state = _push(before, caller_rbp, stack_pointer, state)
+    setup = Operation(I_MOV64rr, INVALID_BLOCK, I_MOV64rr.properties_type())
+    add_reg_op(setup, I_MOV64rr.OP_src, stack_pointer)
+    frame_pointer = add_reg_res(setup, I_MOV64rr.RES_dst)
     assert isinstance(frame_pointer.type, RegisterClassResult)
     frame_pointer.type._register = R_RBP
     add_mi_operand(setup, type_state, state)
@@ -313,33 +305,18 @@ def _setup_frame_pointer(
     insert_before(before, setup)
     for use in old_uses:
         use.set(frame_pointer)
-    return frame_pointer, state
-
-
-def _restore_frame_pointer(
-    before: Operation, frame_pointer: Value, state: Value
-) -> tuple[Value, Value]:
-    restore = Operation(I_MOV64rm, INVALID_BLOCK, I_MOV64rm.properties_type())
-    add_state_op(restore, I_MOV64rm.OP_state, state)
-    add_address_op(
-        restore, I_MOV64rm.OP_src, ConstantAddress(0), frame_pointer, None, 0
-    )
-    state = add_state_res(restore, I_MOV64rm.RES_state)
-    caller_rbp = add_reg_res(restore, I_MOV64rm.RES_dst)
-    assert isinstance(caller_rbp.type, RegisterClassResult)
-    caller_rbp.type._register = R_RBP
-    insert_before(before, restore)
-    return caller_rbp, state
+    return stack_pointer, frame_pointer, state
 
 
 def _stack_pointer_from_frame_pointer(
-    before: Operation, frame_pointer: Value, frame_size: int
+    before: Operation, frame_pointer: Value, pushed_size: int
 ) -> Value:
+    """Discard dynamic allocations and locals, stopping below the pushes."""
     operation = Operation(I_LEA64r, INVALID_BLOCK, I_LEA64r.properties_type())
     add_address_op(
         operation,
         I_LEA64r.OP_src,
-        ConstantAddress(-(frame_size - 8)),
+        ConstantAddress(-pushed_size),
         frame_pointer,
         None,
         0,
@@ -418,6 +395,7 @@ def _insert_epilogues(
             if state_output is not None
             else state
         )
+        teardown_size = function.frame_size
         if rbp_argument is not None:
             assert frame_pointer is not None
             rbp_index = rbp_argument.number
@@ -427,19 +405,23 @@ def _insert_epilogues(
                 else frame_pointer
             )
             if function.has_property(DYNAMIC_STACK):
-                # Dynamic allocas moved RSP; the frame pointer knows where
-                # the body's RSP was.
+                # Skip dynamic allocations and fixed locals in one step,
+                # leaving RSP just below the callee-save pushes.
+                teardown_size = PUSH_SIZE * len(pushes)
                 incoming_rsp = _stack_pointer_from_frame_pointer(
-                    terminator, incoming_rbp, function.frame_size
+                    terminator, incoming_rbp, teardown_size
                 )
-            restored_rbp, incoming_state = _restore_frame_pointer(
-                terminator, incoming_rbp, incoming_state
-            )
-            if rbp_index < len(edge.operands):
-                edge.operands[rbp_index].set(restored_rbp)
+            else:
+                teardown_size -= PUSH_SIZE
         restored_rsp, restored_state, popped = _tear_down(
-            terminator, incoming_rsp, incoming_state, pushes, function.frame_size
+            terminator, incoming_rsp, incoming_state, pushes, teardown_size
         )
+        if rbp_argument is not None:
+            restored_rbp, restored_rsp, restored_state = _pop(
+                terminator, R_RBP, restored_rsp, restored_state
+            )
+            if rbp_argument.number < len(edge.operands):
+                edge.operands[rbp_argument.number].set(restored_rbp)
         for register, value in popped.items():
             index = exit_indices.get(register)
             if index is not None and index < len(edge.operands):
@@ -679,7 +661,6 @@ def x86_prologue_epilogue(
     assert len(setups) <= 1
     assert setups or not function.frame_size, "Nonempty frame requires FrameSetup"
     pushes = _pushes(function)
-    assert not pushes or not use_frame_pointer, "pushes with a frame pointer"
     entry = function.entry()
     body_rsp = None
     if function.frame_size or stack_addresses(function):
@@ -711,16 +692,18 @@ def x86_prologue_epilogue(
                 op for op in entry.operations if not op.has_trait(UNSCHEDULED)
             )
             old_uses = list(body_rsp.uses)
+            body_rbp = None
+            allocation_size = function.frame_size
+            if use_frame_pointer:
+                body_rsp, body_rbp, state = _setup_frame_pointer(
+                    before, body_rsp, state
+                )
+                allocation_size -= PUSH_SIZE
             body_rsp, state = _set_up(
-                before, body_rsp, state, saved, function.frame_size, pushes
+                before, body_rsp, state, saved, allocation_size, pushes
             )
             for use in old_uses:
                 use.set(body_rsp)
-            body_rbp = None
-            if use_frame_pointer:
-                body_rbp, state = _setup_frame_pointer(
-                    before, body_rsp, state, function.frame_size
-                )
             replace_uses_with(setup.results[0], state)
             _resolve_frame_addresses(function, body_rsp, body_rbp)
             _insert_epilogues(function, body_rsp, state, body_rbp, pushes=pushes)

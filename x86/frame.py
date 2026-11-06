@@ -45,7 +45,7 @@ from regalloc.stack_lifetimes import LifetimeEvent, color_lifetime_regions
 
 from .callee_saves import CalleeSave, SpillSlot, callee_saves, overlaps, saved_value
 from .gen.instructions import I_MOV64mr, I_MOV64rm
-from .gen.registers import R_EFLAGS
+from .gen.registers import R_EFLAGS, R_RBP
 from .lifetime import LIFETIME_END, LIFETIME_START
 from .operands import AddressProperties, RelocationType
 from .policy import X86Policy, function_policy, has_calls
@@ -268,15 +268,23 @@ def _pushes(function: MIFunction, policy: X86Policy) -> list[CalleeSave]:
     about what the store it replaces costs: smaller encodings alone do not
     justify executing saves on additional paths.
     """
-    if policy.has_frame_pointer or function.has_property(DYNAMIC_STACK):
-        return []
     slots = spill_slots(function)
-    saves = callee_saves(function, slots)
+    saves = [
+        save
+        for save in callee_saves(function, slots)
+        if not (policy.has_frame_pointer and save.register is R_RBP)
+    ]
     if not saves:
         return []
     setup_state = frame_setup(function)
     assert isinstance(setup_state.owner, Operation)
-    at = save_point(function, setup_state.owner, saves) or function.entry()
+    # Frame-pointer functions establish their record at entry, including
+    # dynamic-stack functions. Do not price their pushes at a colder save point.
+    at = (
+        function.entry()
+        if policy.has_frame_pointer
+        else save_point(function, setup_state.owner, saves) or function.entry()
+    )
     frequencies = _block_frequencies(function)
     setup_weight = frequencies.bounded_weight(at)
     return [
@@ -396,7 +404,8 @@ def x86_layout_frame(
 
     Record each object's body-rsp-relative offset and the frame size, then set
     FRAME_LAYOUTED. The slots of pushed callee-saved registers go at the top,
-    in push order, just below the return address. Prologue/epilogue lowering
+    in push order, below the frame record when present and otherwise below
+    the return address. Prologue/epilogue lowering
     resolves the symbolic addresses. Objects go in order of access density,
     weighted by block frequency, the densest nearest the register that
     addresses them. By default, private contents-SSA objects with disjoint
@@ -504,8 +513,8 @@ def x86_layout_frame(
         if unit in unit_offsets:
             offsets[stack_object] = unit_offsets[unit]
 
-    # Pushed registers sit directly below the return address, and so does the
-    # frame record, regardless of padding: [rbp] holds the caller's rbp and
+    # The frame record is the first push; other pushed registers follow it.
+    # Its location does not depend on padding: [rbp] holds the caller's rbp and
     # [rbp+8] the return address.
     size += PUSH_SIZE * len(pushes)
     if policy.has_frame_pointer:
@@ -523,7 +532,9 @@ def x86_layout_frame(
 
     for index, push in enumerate(pushes):
         push.slot.pushed = push.register
-        offsets[push.slot] = frame_size - PUSH_SIZE * (index + 1)
+        offsets[push.slot] = frame_size - PUSH_SIZE * (
+            index + 1 + int(policy.has_frame_pointer)
+        )
     for stack_object in stack_objects:
         stack_object.offset = (
             frame_size + stack_object.incoming_offset
