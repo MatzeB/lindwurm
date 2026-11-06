@@ -19,7 +19,10 @@ whole:
 - **pieces**: values wider than the target's registers split into the
   policy's pieces (`pieces()`), lane-wise operations on them work on chunks
   that lie within one piece of every operand (`chunk_lanes()`), shuffles,
-  inserts and bitcasts rewrite piece by piece; legal values stay whole;
+  inserts and bitcasts rewrite piece by piece; legal values stay whole. A
+  bitcast of split pieces to one integer puts the lanes together in it
+  (`_scalarized_bitcast()`), floating-point lanes through an integer of
+  their width;
 - **scalar fallback**: if any operation of the graph is one the policy
   rejects (`scalarize()`), or one that splitting cannot rewrite
   (`_pieces_suffice()`), every vector value of the graph becomes lanes, legal

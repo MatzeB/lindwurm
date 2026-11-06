@@ -74,6 +74,7 @@ from llvm_ir.constants import (
     UndefValue,
 )
 from llvm_ir.data_layout import DataLayout
+from llvm_ir.float_format import float_type_bits
 from llvm_ir.gep import signed_index
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import (
@@ -84,6 +85,7 @@ from llvm_ir.types import (
     StructType,
     Type,
     VectorType,
+    is_floating_point_type,
     typ_double,
     typ_float,
     typ_void,
@@ -2180,35 +2182,52 @@ def _rewrite(ctx: Context, operation: Operation) -> None:
                     ctx, operation, _REDUCTIONS[kind], typ, [result, lane]
                 ).results[0]
     elif name is ops.I_BitCast:
-        vector = inputs[0]
-        vt = g.value_type(vector)
-        if not (
-            ctx.layout.little_endian
-            and isinstance(vt, VectorType)
-            and isinstance(vt.element_type, IntegerType)
-            and isinstance(typ, IntegerType)
-        ):
-            raise ValueError("Cannot scalarize this vector-to-scalar bitcast")
-        result = _integer(operation, 0, typ.bits)
-        for n in range(vt.num_elements):
-            part = _get_lane(ctx, operation, vector, n)
-            if vt.element_type != typ:
-                part = _emit(ctx, operation, ops.I_ZExt, typ, [part]).results[0]
-            if n:
-                part = _emit(
-                    ctx,
-                    operation,
-                    ops.I_Shl,
-                    typ,
-                    [
-                        part,
-                        _integer(operation, n * vt.element_type.bits, typ.bits),
-                    ],
-                ).results[0]
-            result = _emit(ctx, operation, ops.I_Or, typ, [result, part]).results[0]
+        result = _scalarized_bitcast(ctx, operation, inputs[0], typ)
     else:
         raise ValueError(f"Cannot legalize vector user {name.name}")
     replace_uses_with(operation.results[0], result)
+
+
+def _scalarized_bitcast(
+    ctx: Context, operation: Operation, vector: Value, typ: Type
+) -> Value:
+    """A vector bitcast to the integer `typ`, lane by lane: each lane, a
+    floating-point one through an integer of its width, zero-extended,
+    shifted to its place (lane 0 lowest, little-endian) and or-ed in.
+    Full LTO leaves `bitcast <12 x double> to i768` that a shift and a
+    truncation then take two lanes from (n-body)."""
+    vt = g.value_type(vector)
+    if not (
+        ctx.layout.little_endian
+        and isinstance(vt, VectorType)
+        and isinstance(typ, IntegerType)
+    ):
+        raise ValueError("Cannot scalarize this vector-to-scalar bitcast")
+    element = vt.element_type
+    if isinstance(element, IntegerType):
+        width = element.bits
+    elif is_floating_point_type(element):
+        width = float_type_bits(element)
+    else:
+        raise ValueError("Cannot scalarize this vector-to-scalar bitcast")
+    lane_type = IntegerType(width)
+    result = _integer(operation, 0, typ.bits)
+    for n in range(vt.num_elements):
+        part = _get_lane(ctx, operation, vector, n)
+        if not isinstance(element, IntegerType):
+            part = _emit(ctx, operation, ops.I_BitCast, lane_type, [part]).results[0]
+        if width != typ.bits:
+            part = _emit(ctx, operation, ops.I_ZExt, typ, [part]).results[0]
+        if n:
+            part = _emit(
+                ctx,
+                operation,
+                ops.I_Shl,
+                typ,
+                [part, _integer(operation, n * width, typ.bits)],
+            ).results[0]
+        result = _emit(ctx, operation, ops.I_Or, typ, [result, part]).results[0]
+    return result
 
 
 def _stack_slot(ctx: Context, typ: VectorType) -> tuple[Value, int]:

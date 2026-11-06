@@ -211,7 +211,17 @@ The IR differs from per-unit IR in ways llpc must accept:
 - **Metadata:** `!guid` attachments on every global and function;
 - **Linkage:** more `internal` symbols and `dso_local` on the rest;
 - **More inlining:** callees from other units inlined, and larger
-  functions under full LTO.
+  functions under full LTO;
+- **Dotted labels:** block names that begin with dots, such as
+  `..loopexit8_crit_edge.i`. A pass prefixes a dot to a name that
+  already has one, and LLVM prints the label unquoted. The scanner reads a
+  label before it reads `...`, as LLVM's lexer does (fftbench under
+  ThinLTO);
+- **Wide integer casts of vectors:** a vector of doubles cast to an
+  integer, which a shift and a truncation take lanes from
+  (`bitcast <12 x double> to i768`, n-body under full LTO). Vector
+  legalization casts each floating-point lane to an integer of its width
+  (doc/vector_legalization.md).
 
 `available_externally` copies of imported functions do not reach the code
 generator: the LTO backend removes them before `.5.precodegen`. The

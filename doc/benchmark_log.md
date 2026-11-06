@@ -45,6 +45,26 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-06: fftbench and n-body under LTO compile with llpc
+
+Branch `claude_2_lto_fix1` on main `6dd3c20c`: the scanner reads labels
+that begin with dots, and vector legalization casts split vectors of
+floating-point lanes to an integer. Two programs of the 2026-11-06 list
+of post-LTO failures below now build and pass their checks, and DynamoRIO
+counts these executed instructions (`-e ''`, the shared default state):
+
+| Program | Mode | llpc | llc |
+|---|---|---:|---:|
+| CoyoteBench/fftbench | thin | 1,351,926,351 | 1,401,733,709 |
+| CoyoteBench/fftbench | full | 1,351,891,251 | 1,401,436,601 |
+| BenchmarkGame/n-body | thin | 1,510,154,402 | 1,430,154,417 |
+| BenchmarkGame/n-body | full | 1,915,154,312 | 1,890,154,305 |
+
+n-body executes more instructions with llpc than with llc under both
+modes, the other way round from its per-unit IR. That is a lead for the
+force loop as LTO inlines it. The 126 default programs compiled from their
+normal IR give the same assembly before and after the change.
+
 ## 2026-11-06: llpc and llc on post-LTO IR (prototype)
 
 Branch `claude_2_lto`: bench.py's `--lto {off,thin,full}` prototype
