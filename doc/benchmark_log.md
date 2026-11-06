@@ -45,6 +45,65 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-06: push the frame-pointer record first (static guard)
+
+Implementation `6133d558` against main `83001125`, including the same small-loop
+alignment policy on both sides. LLVM test-suite `4eee8855a`; pinned clang
+23.1.0, `-O3 -march=native` on the AVX2 laptop. The guard uses bench.py's
+current default selection and unit flags, appending
+`-fno-omit-frame-pointer` when generating each unit's IR. Both backends consume
+that same IR with `--check-regalloc`. The independently configured upstream
+benchmarking-only inventory confirms the guard covers the complete default:
+126 programs and 126 units, with no missing or extra entries.
+
+The guard runs no benchmark workloads or profilers, takes no timings and
+uses no external suites. Every unit compiles and assembles before
+and after. Static counts below are from the programs' own objects via objdump,
+excluding alignment no-ops and unwind-table bytes.
+
+| Static body total | Main | Frame-record change | Delta |
+|---|---:|---:|---:|
+| Instructions | 326,160 | 319,285 | -6,875 |
+| Bytes | 1,465,211 | 1,404,149 | -61,062 |
+
+All 1,868 function definitions change, and none gains instructions. Six get
+longer in encoded bytes; these are all the increases:
+
+| Program | Function | Instruction delta | Byte delta |
+|---|---|---:|---:|
+| Linpack/linpack-pc | `main` | 0 | +67 |
+| Stanford/Oscar | `Fft` | 0 | +46 |
+| Linpack/linpack-pc | `dmxpy` | -20 | +39 |
+| Adobe-C++/stepanov_vector | `main` | -7 | +10 |
+| Shootout-C++/hash2 | `main` | -2 | +7 |
+| Adobe-C++/functionobjects | `main` | -4 | +6 |
+
+The pushed saves occupy the space immediately below RBP. Some remaining
+locals consequently need larger negative displacements, including accesses
+that cross the signed-byte boundary. Moving code also changes branch
+encodings in `stepanov_vector` and `hash2`. This can outweigh the bytes saved
+by fewer preservation instructions in the functions listed. Fixed-frame
+address-base selection was not changed to compensate, and these static
+results establish no runtime performance claim.
+
+A record-only leaf now emits `pushq %rbp; movq %rsp, %rbp; popq %rbp; retq`,
+with no separate allocation or release. Other callee saves follow the record;
+dynamic epilogues restore RSP directly below them before popping. CFI switches
+to RBP after the copy and back to `RSP + 8` after the final pop. The existing
+entry-only policy for frame-pointer setup remains; ordinary shrink-wrapping
+retains its separate save point.
+
+The authored frame-record regression checks fixed spill slots, multiple saved
+registers, alignment padding, dynamic allocations, cold exits and tail calls.
+Its LLVM-IR oracle unwinds through the frames and checks the values retained
+across calls. Existing exception-unwind and native frame-chain checks pass.
+The final MIR capture run passes all 638 captures. Lint passes, and the full
+`scripts/test.sh` regression run passes: 10,296 passed, 683 skipped. That run
+used a temporary 900-second test ceiling on the shared host; the repository's
+300-second default is unchanged. Detailed unit/function sizes, assembly
+differences and source/IR identities are retained under
+`~/bench_reports_keep/codex2_frame_record/`.
+
 ## 2026-11-06: small innermost loops aligned to 32 bytes
 
 Branch `claude_2_ms_fixes`: base `fa762426` (the two ecbdes commits
