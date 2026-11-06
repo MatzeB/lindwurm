@@ -30,6 +30,7 @@ from mir.register import Register
 from mir.traits import NO_CODE, UNSCHEDULED
 from regalloc.liveness import compute_liveness
 from scheduler.adjacency import (
+    RebaseRead,
     ShouldScheduleAdjacent,
     adjacent,
     clustered_order,
@@ -520,6 +521,7 @@ def schedule_adjacent(
     banks: tuple[PressureBank, ...],
     unspillable_registers: frozenset[Register],
     policy: ShouldScheduleAdjacent,
+    rebase: RebaseRead | None = None,
 ) -> None:
     """Cluster requested pairs after flag repair, within a pressure budget.
 
@@ -528,15 +530,20 @@ def schedule_adjacent(
     a copy on a loop edge (`_carry()`). SSA dependencies
     and physical unspillable lifetimes always take precedence. Pressure is an
     estimate before allocation, not a guarantee about fixed-register spills.
+
+    Where the clustered order fails those checks, `rebase` may let the
+    pair's first operation read the result of an instruction between them
+    instead of that instruction's input: a compare that reads a loop index
+    before its increment then moves after it without keeping both indices
+    live (doc/scheduling.md, "Loop-carried values").
     """
     liveness = compute_liveness(set(), function)
     for block in function.blocks:
         pairs = requested_pairs(block.operations, policy)
         if not pairs:
             continue
-        problem, initial = _problem(
-            block, liveness[block].live_out, banks, unspillable_registers
-        )
+        live_out = liveness[block].live_out
+        problem, initial = _problem(block, live_out, banks, unspillable_registers)
         baseline = _evaluate_order(problem, initial, block.operations)
         if baseline is None:
             raise ValueError(
@@ -553,17 +560,69 @@ def schedule_adjacent(
             if candidate is None:
                 continue
             score = _evaluate_order(problem, initial, candidate)
-            if (
-                score is None
-                or score.carried_copies > baseline.carried_copies
-                or any(
-                    peak > limit
-                    for peak, limit in zip(score.peaks, limits, strict=True)
-                )
-            ):
+            if _acceptable(score, baseline, limits):
+                assert score is not None
+                block.operations[:] = candidate
+                baseline = score
                 continue
+            if rebase is None:
+                continue
+            rebased = _rebased_order(
+                block,
+                first,
+                second,
+                rebase,
+                (live_out, banks, unspillable_registers),
+                baseline,
+                limits,
+            )
+            if rebased is not None:
+                problem, initial, baseline = rebased
+
+
+def _acceptable(
+    score: _State | None, baseline: _State, limits: tuple[int, ...]
+) -> bool:
+    return (
+        score is not None
+        and score.carried_copies <= baseline.carried_copies
+        and all(peak <= limit for peak, limit in zip(score.peaks, limits, strict=True))
+    )
+
+
+def _rebased_order(
+    block: Block,
+    first: Operation,
+    second: Operation,
+    rebase: RebaseRead,
+    context: tuple[dict[Value, None], tuple[PressureBank, ...], frozenset[Register]],
+    baseline: _State,
+    limits: tuple[int, ...],
+) -> tuple[_BlockProblem, _State, _State] | None:
+    """Try `rebase` with each instruction between `first` and `second`, and
+    cluster the pair behind it. Keep the first rewrite whose order passes
+    the checks against `baseline`, and return the block problem of that
+    order with its score; undo the others and leave the block as it was."""
+    live_out, banks, unspillable_registers = context
+    operations = list(block.operations)
+    start, end = operations.index(first), operations.index(second)
+    for mover in operations[start + 1 : end]:
+        if not emits_instruction(mover):
+            continue
+        undo = rebase(first, mover)
+        if undo is None:
+            continue
+        candidate = clustered_order(operations, first, second)
+        if candidate is not None:
             block.operations[:] = candidate
-            baseline = score
+            problem, initial = _problem(block, live_out, banks, unspillable_registers)
+            score = _evaluate_order(problem, initial, candidate)
+            if _acceptable(score, baseline, limits):
+                assert score is not None
+                return problem, initial, score
+            block.operations[:] = operations
+        undo()
+    return None
 
 
 def _evaluate_indices(
@@ -739,6 +798,7 @@ def schedule_pressure(
     *,
     should_schedule_adjacent: ShouldScheduleAdjacent | None = None,
     can_commute: CanCommute | None = None,
+    rebase_read: RebaseRead | None = None,
 ) -> PressureScheduleStatistics:
     """Improve block orders after flag normalization, with bounded search.
 
@@ -746,7 +806,9 @@ def schedule_pressure(
     oversized blocks and incomplete searches retain the input. An additional
     greedy run makes the beam experiment at least as good as that run's score.
     `can_commute` gives the operand swaps the allocator may make, so that a
-    tied input it can swap for one that dies costs no copy.
+    tied input it can swap for one that dies costs no copy. `rebase_read`
+    lets requested pairs cluster behind an instruction their first operation
+    can read the result of instead (`schedule_adjacent()`).
     """
     if not function.has_property(SCHEDULED) or function.has_property(
         REGISTERS_ASSIGNED
@@ -755,7 +817,11 @@ def schedule_pressure(
     statistics = PressureScheduleStatistics()
     if should_schedule_adjacent is not None:
         schedule_adjacent(
-            function, banks, unspillable_registers, should_schedule_adjacent
+            function,
+            banks,
+            unspillable_registers,
+            should_schedule_adjacent,
+            rebase_read,
         )
     liveness = compute_liveness(set(), function)
     for block in function.blocks:
@@ -799,6 +865,10 @@ def schedule_pressure(
         statistics.blocks_changed += 1
     if should_schedule_adjacent is not None:
         schedule_adjacent(
-            function, banks, unspillable_registers, should_schedule_adjacent
+            function,
+            banks,
+            unspillable_registers,
+            should_schedule_adjacent,
+            rebase_read,
         )
     return statistics

@@ -1,0 +1,160 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Assembly of fused_scan.ll (cg.fused_scan.t runs it): the table scans
+// increment their index first and compare the entry at displacement 0 right
+// before `jb`, so the compare and the branch fuse; @scan_no_fusion, without
+// macro fusion, compares at displacement 8 before the increment.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @scan_table(ptr, i64, i64) #0
+declare i64 @scan_stack(i64, i64) #0
+declare i64 @scan_no_fusion(ptr, i64, i64) #1
+attributes #0 = { nounwind "target-cpu"="x86-64" "target-features"="+macrofusion" }
+attributes #1 = { nounwind "target-cpu"="x86-64" "target-features"="-macrofusion" }
+}
+g = import generic
+func @scan_table {
+  attributes nounwind "target-cpu"="x86-64" "target-features"="+macrofusion"
+  ^entry(%0:state, %table:llvm<ptr>, %code:llvm<i64>, %start:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [8]
+    %3:llvm<i64> = g.iconst [3]
+    %4:llvm<i64> = g.iconst [-1]
+    %lsr.add:llvm<i64> = g.add %start, %4
+    g.br
+    > ^loop %0, %lsr.add
+  ^loop(%5:state, %lsr.iv:llvm<i64>):
+    %lsr.shl:llvm<i64> = g.shl %lsr.iv, %3
+    %scevgep:llvm<ptr> = g.ptr_add %table, %lsr.shl
+    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %2
+    %v:llvm<i64>, %6:state = g.load [align=8] %scevgep1, %5
+    %below:llvm<i1> = g.icmp [pred=$g.ult] %v, %code
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %1
+    g.br [probabilities=(0x7c000000, 0x04000000)] %below
+    > ^loop %6, %lsr.iv.next
+    > ^exit %6
+  ^exit(%7:state):
+    %equal:llvm<i1> = g.icmp [pred=$g.eq] %v, %code
+    %result:llvm<i64> = g.select %equal, %lsr.iv.next, %4
+    g.return
+    > ^abi_exit %7, %result
+  ^abi_exit(%8:state, %9:llvm<i64>):
+}
+// ```output
+// scan_table:
+// 	decq	%rdx
+// 	.p2align	5
+// .LBB0_1:
+// 	incq	%rdx
+// 	cmpq	%rsi, (%rdi,%rdx,8)
+// 	jb	.LBB0_1
+// 	movq	$-1, %rax
+// 	cmoveq	%rdx, %rax
+// 	retq
+// ```
+func @scan_stack {
+  attributes nounwind "target-cpu"="x86-64" "target-features"="+macrofusion"
+  ^entry(%0:state, %code:llvm<i64>, %start:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [8]
+    %3:llvm<i64> = g.iconst [-1]
+    %4:llvm<i64> = g.iconst [16]
+    %5:llvm<i64> = g.iconst [1]
+    %6:llvm<i64> = g.iconst [3]
+    %7:llvm<i32> = g.iconst [1]
+    %table:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[16 x i64]>] %7
+    g.br
+    > ^fill %0, %1
+  ^fill(%8:state, %k:llvm<i64>):
+    %square:llvm<i64> = g.mul %k, %k
+    %lsr.shl:llvm<i64> = g.shl %k, %6
+    %scevgep:llvm<ptr> = g.ptr_add %table, %lsr.shl
+    %9:state = g.store [align=8] %square, %scevgep, %8
+    %k.next:llvm<i64> = g.add %k, %5
+    %filled:llvm<i1> = g.icmp [pred=$g.eq] %k.next, %4
+    g.br [probabilities=(0x04000000, 0x7c000000)] %filled
+    > ^fill.loopexit %9
+    > ^fill %9, %k.next
+  ^fill.loopexit(%10:state):
+    %lsr.add:llvm<i64> = g.add %start, %3
+    g.br
+    > ^loop %10, %lsr.add
+  ^loop(%11:state, %lsr.iv:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %lsr.iv, %6
+    %scevgep1:llvm<ptr> = g.ptr_add %table, %lsr.shl1
+    %scevgep2:llvm<ptr> = g.ptr_add %scevgep1, %2
+    %v:llvm<i64>, %12:state = g.load [align=8] %scevgep2, %11
+    %below:llvm<i1> = g.icmp [pred=$g.ult] %v, %code
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %5
+    g.br [probabilities=(0x7c000000, 0x04000000)] %below
+    > ^loop %12, %lsr.iv.next
+    > ^exit %12
+  ^exit(%13:state):
+    %equal:llvm<i1> = g.icmp [pred=$g.eq] %v, %code
+    %result:llvm<i64> = g.select %equal, %lsr.iv.next, %3
+    g.return
+    > ^abi_exit %13, %result
+  ^abi_exit(%14:state, %15:llvm<i64>):
+}
+// ```output
+// scan_stack:
+// 	subq	$136, %rsp
+// 	xorl	%eax, %eax
+// 	.p2align	5
+// .LBB1_1:
+// 	movq	%rax, %rcx
+// 	imulq	%rax, %rcx
+// 	movq	%rcx, (%rsp,%rax,8)
+// 	incq	%rax
+// 	cmpq	$16, %rax
+// 	jne	.LBB1_1
+// 	decq	%rsi
+// 	.p2align	5
+// .LBB1_3:
+// 	incq	%rsi
+// 	cmpq	%rdi, (%rsp,%rsi,8)
+// 	jb	.LBB1_3
+// 	movq	$-1, %rax
+// 	cmoveq	%rsi, %rax
+// 	addq	$136, %rsp
+// 	retq
+// ```
+func @scan_no_fusion {
+  attributes nounwind "target-cpu"="x86-64" "target-features"="-macrofusion"
+  ^entry(%0:state, %table:llvm<ptr>, %code:llvm<i64>, %start:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [8]
+    %3:llvm<i64> = g.iconst [3]
+    %4:llvm<i64> = g.iconst [-1]
+    %lsr.add:llvm<i64> = g.add %start, %4
+    g.br
+    > ^loop %0, %lsr.add
+  ^loop(%5:state, %lsr.iv:llvm<i64>):
+    %lsr.shl:llvm<i64> = g.shl %lsr.iv, %3
+    %scevgep:llvm<ptr> = g.ptr_add %table, %lsr.shl
+    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %2
+    %v:llvm<i64>, %6:state = g.load [align=8] %scevgep1, %5
+    %below:llvm<i1> = g.icmp [pred=$g.ult] %v, %code
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %1
+    g.br [probabilities=(0x7c000000, 0x04000000)] %below
+    > ^loop %6, %lsr.iv.next
+    > ^exit %6
+  ^exit(%7:state):
+    %equal:llvm<i1> = g.icmp [pred=$g.eq] %v, %code
+    %result:llvm<i64> = g.select %equal, %lsr.iv.next, %4
+    g.return
+    > ^abi_exit %7, %result
+  ^abi_exit(%8:state, %9:llvm<i64>):
+}
+// ```output
+// scan_no_fusion:
+// 	decq	%rdx
+// 	.p2align	5
+// .LBB2_1:
+// 	cmpq	%rsi, 8(%rdi,%rdx,8)
+// 	leaq	1(%rdx), %rdx
+// 	jb	.LBB2_1
+// 	movq	$-1, %rax
+// 	cmoveq	%rdx, %rax
+// 	retq
+// ```

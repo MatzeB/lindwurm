@@ -2,15 +2,19 @@
 
 The pinned LLVM table uses TuningBranchFusion and TuningMacroFusion, not
 per-opcode tuning bits. Keep unsupported forms conservative, particularly
-memory-immediate and RIP-relative accesses. See doc/x86_macro_fusion.md.
+memory-immediate and RIP-relative accesses. `rebase_read()` lets a compare
+whose address reads a register before a `lea` adds a constant to it read
+the `lea`'s result instead, so the `lea` can go first and the compare stay
+next to its branch. See doc/x86_macro_fusion.md.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from typing import cast
 
-from ir.ir import Operation
+from ir.ir import Operation, Value
 from mir.mioperation import FixedRegisterResult, MIOperationName
 
 from .gen.features import X86Feature
@@ -20,6 +24,7 @@ from .operands import (
     AddressOperand,
     AddressProperties,
     ConditionProperties,
+    ConstantAddress,
     RelocationType,
 )
 
@@ -97,3 +102,117 @@ class X86MacroFusion:
         if kind == "cmp":
             return condition in _EQUALITY_SIGNED | _UNSIGNED
         return condition in _EQUALITY_SIGNED
+
+    def rebase_read(
+        self, first: Operation, mover: Operation
+    ) -> Callable[[], None] | None:
+        """Make the address of `first` read the result of `mover`, a
+        `lea` of a register plus a constant, in place of that register,
+        with the constant taken off the displacement; return the undo.
+
+        Only a plain base or index register is rebased, of an address with
+        no symbol or relative to a stack object (an indexed access is never
+        a modeled constant-offset one, so its offset may become negative),
+        never a value `first` also reads otherwise, and the displacement
+        must stay a signed 32-bit one."""
+        step_register = _lea_step(mover)
+        if step_register is None:
+            return None
+        step, register = step_register
+        found = _address(first)
+        if found is None:
+            return None
+        name, properties = found
+        if type(properties) is not AddressProperties or properties.segment:
+            return None
+        address = properties.address
+        if address is not None and not (
+            address.relocation is RelocationType.STACK_ADDRESS
+            or (
+                address.relocation is RelocationType.ABSOLUTE
+                and address.symbol_or_stackaddress is None
+            )
+        ):
+            return None
+        uses = [
+            index
+            for index, operand in enumerate(first.operands)
+            if operand.value is register
+        ]
+        if not uses or any(
+            index not in (properties.base, properties.index) for index in uses
+        ):
+            return None
+        delta = 0
+        if properties.base in uses:
+            delta += step
+        if properties.index in uses:
+            delta += step << properties.scale
+        offset = (address.offset if address is not None else 0) - delta
+        if not -(1 << 31) <= offset < 1 << 31:
+            return None
+        result = mover.results[0]
+        moved: ConstantAddress | None = None
+        if address is not None and address.relocation is not RelocationType.ABSOLUTE:
+            moved = replace(address, offset=offset)
+        elif offset:
+            moved = ConstantAddress(offset)
+        rebased = replace(properties, address=moved)
+        for index in uses:
+            first.operands[index].set(result)
+        setattr(first.properties, name, rebased)
+        return _Undo(first, uses, register, name, properties)
+
+
+@dataclass(slots=True)
+class _Undo:
+    operation: Operation
+    uses: list[int]
+    register: Value
+    name: str
+    properties: AddressProperties
+
+    def __call__(self) -> None:
+        for index in self.uses:
+            self.operation.operands[index].set(self.register)
+        setattr(self.operation.properties, self.name, self.properties)
+
+
+def _address(operation: Operation) -> tuple[str, AddressProperties] | None:
+    """The one address operand of `operation`, by property name."""
+    opcode = operation.name
+    if not isinstance(opcode, MIOperationName):
+        return None
+    found: tuple[str, AddressProperties] | None = None
+    for spec in opcode.operands_results:
+        if isinstance(spec, AddressOperand):
+            if found is not None:
+                return None
+            assert spec.name is not None
+            properties = getattr(operation.properties, spec.name)
+            assert isinstance(properties, AddressProperties)
+            found = spec.name, properties
+    return found
+
+
+def _lea_step(operation: Operation) -> tuple[int, Value] | None:
+    """The constant and the register of a 64-bit `lea` that only adds the
+    two."""
+    if operation.name.name != "LEA64r":
+        return None
+    found = _address(operation)
+    if found is None:
+        return None
+    properties = found[1]
+    address = properties.address
+    if (
+        type(properties) is not AddressProperties
+        or properties.segment is not None
+        or properties.base < 0
+        or properties.index >= 0
+        or address is None
+        or address.relocation is not RelocationType.ABSOLUTE
+        or address.symbol_or_stackaddress is not None
+    ):
+        return None
+    return address.offset, operation.operands[properties.base].value

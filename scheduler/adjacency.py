@@ -12,6 +12,12 @@ from ir.ir import Operation
 from mir.traits import NO_CODE, UNSCHEDULED
 
 type ShouldScheduleAdjacent = Callable[[Operation, Operation], bool]
+# Make the first operation of a pair read the result of `mover`, an
+# instruction between the pair, in place of the value `mover` computes it
+# from, where the target can express the same access that way (an address
+# displacement absorbing the step); return a function that undoes it, or
+# None.
+type RebaseRead = Callable[[Operation, Operation], Callable[[], None] | None]
 
 
 def emits_instruction(operation: Operation) -> bool:

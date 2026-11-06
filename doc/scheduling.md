@@ -134,7 +134,10 @@ Critical edge splitting moves the operands of a split edge onto the edge out
 of the new block, so the rule also looks at the edges of a successor that
 only this block reaches.
 LLVM's machine scheduler adds the same ordering through its CopyConstrain
-mutation.
+mutation. A flags producer read first this way can end up apart from its
+conditional branch; x86 rebases a compare's address onto the next value to
+join them again (doc/x86_macro_fusion.md, "Rebasing a compare past an
+increment").
 
 An update may reach the header through several join arguments. For an
 instruction that reads an argument of its own block, a bounded walk through

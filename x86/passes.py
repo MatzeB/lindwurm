@@ -238,6 +238,7 @@ def x86_schedule(
             UNSPILLABLE_REGISTERS | reserved,
             should_schedule_adjacent=adjacency,
             can_commute=can_commute,
+            rebase_read=fusion.rebase_read if fusion.enabled else None,
         )
         check_unspillable_register_lifetimes(
             function, UNSPILLABLE_REGISTERS, across_edges=True

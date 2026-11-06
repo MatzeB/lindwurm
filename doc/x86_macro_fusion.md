@@ -6,7 +6,8 @@ schedulers, with the target's GPR/XMM pressure banks and reserved registers.
 The code-generation driver supplies it to edge-move hoisting too. The generic
 scheduler owns legality and pressure; the policy only classifies instructions.
 A pair stays apart where joining it would cost a copy on a loop's back edge
-(doc/scheduling.md, "The pressure scheduler").
+(doc/scheduling.md, "The pressure scheduler"), unless the compare can read
+the next value instead ("Rebasing a compare past an increment" below).
 
 ## CPU and encoding policy
 
@@ -73,3 +74,49 @@ families. Alignment is between blocks; these pairs are local to one block.
 Register allocation may still insert transfers or change a folded-memory form;
 there is no final general post-allocation clustering pass. Assembly regressions
 cover the list and byte-load examples through all these stages.
+
+## Rebasing a compare past an increment
+
+A scan loop compares a table entry and advances its index:
+
+```text
+before                             after
+loop:                              loop:
+  cmp code, [table + 8 * i + 8]      i = lea [i + 1]
+  i = lea [i + 1]                    cmp code, [table + 8 * i]
+  jb loop                            jb loop
+```
+
+The scheduler reads the old index before it computes the next one, so that
+the two share a register and the back edge needs no copy (doc/scheduling.md,
+"Loop-carried values"). That puts the `lea` between the compare and its
+branch, and the pair does not fuse. Moving the compare down past the `lea`,
+as the clustering does for other instructions in between, would keep the
+old index live next to the new one and cost a copy, so the pressure check
+refuses it. The separated pair costs micro-operations: the whole huffbench
+program issued about a fifth more of them than with its decoder's pair
+fused.
+
+`X86MacroFusion.rebase_read()` removes the obstacle. When a requested pair
+cannot cluster, `schedule_adjacent()` in `scheduler/pressure.py` offers the
+policy each instruction between them. If it is a 64-bit `lea` that adds a
+constant to one register, and the compare reads that register only as the
+base or index of its address, the compare reads the `lea`'s result instead
+and its displacement drops by the constant, times the scale for an index.
+Then the clustered order passes the same pressure and copy checks as any
+other, or the rewrite is undone. The address must have no segment, be
+absolute without a symbol or relative to a stack object (an indexed access
+is never a modeled constant-offset one, so its offset may go below the
+object), and its displacement must stay within 32 bits. A compare that reads
+the register as a value too, or a `lea` with a second register, stays as it
+is. After the rewrite the `lea` precedes the compare, and late combining may
+turn it into an `inc`, whose flags the compare then overwrites.
+
+The rewrite only happens for a pair the policy requests, so the CPU tuning
+gate above applies. The address waits one more instruction for its index;
+in a scan whose loop-carried chain is the index update itself that costs
+nothing. `test/x86/schedule/fused_scan.mi` covers the rewrite and the cases
+without it, `fused_scan_asm.mi` the assembly, and `cg.fused_scan.t` runs it,
+from a stack table too. LLVM fuses this loop by unfolding the load instead,
+one instruction more: a load, an increment, a register compare and the
+branch. Measurements are in `doc/benchmark_log.md`, 2026-11-06.
