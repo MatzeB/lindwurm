@@ -45,6 +45,49 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-06: llpc and llc on post-LTO IR (prototype)
+
+Branch `claude_2_lto`: bench.py's `--lto {off,thin,full}` prototype
+(doc/bench_lto.md) at main `671097e1`'s compiler, LLVM 23.1.0 (clang,
+`llvm-lto2`, llc), `-march=native` on the AVX2 Raptor Lake laptop, the
+shared default bench state.
+
+The recipes, checked by hand on Ptrdist/ks: `llc -O2 -relocation-model=pic`
+on the `.5.precodegen.bc` modules of `llvm-lto2 run -save-temps` gives a
+disassembly identical to the objects `llvm-lto2` generates itself, for
+both ThinLTO modules and the full LTO one. Distributed ThinLTO (`clang
+-fthinlto-index=… -emit-llvm`) gives the same IR as in-process ThinLTO up
+to use-list order. ThinLTO output is the same bitcode with one or four
+threads and across reruns.
+
+DynamoRIO executed instructions (`-e ''`), every output check passing:
+
+| Program | off llpc | off llc | thin llpc | thin llc | full llpc | full llc |
+|---|---:|---:|---:|---:|---:|---:|
+| Ptrdist/ks | 4,227,432,966 | 4,396,422,601 | 4,192,250,328 | 4,432,155,415 | 4,190,913,496 | 4,467,343,104 |
+| Olden/bh | 2,699,749,498 | 2,964,032,592 | 1,750,222,973 | 2,016,549,203 | 1,683,413,821 | 1,904,432,321 |
+| Shootout/fib2 | 9,693,380,912 | 13,263,670,563 | 9,693,380,912 | 13,263,670,563 | 9,693,380,912 | 13,263,670,563 |
+| Shootout-C++/hash2 | 8,925,224,152 | 9,067,598,512 | 9,152,415,334 | 9,350,812,428 | 9,152,470,703 | 9,350,868,255 |
+| Adobe-C++/functionobjects | 7,138,654,063 | 7,941,069,775 | 5,917,845,187 | 6,354,309,141 | 6,060,965,844 | 6,132,367,547 |
+
+LTO moves both backends: bh executes a third fewer instructions under
+ThinLTO, functionobjects a sixth fewer; llpc's lead over llc narrows for
+functionobjects under full LTO (1.2% instead of 10%) and widens for ks.
+
+The default set, 126 programs, compiled with `--lto thin` and `--lto
+full` (`--no-run`): llc builds every program in both modes. llpc fails on
+one under ThinLTO and four under full LTO:
+
+- thin: CoyoteBench/fftbench, `No definition for value
+  %..loopexit8_crit_edge.i` (a block label starting with two dots);
+- full: BenchmarkGame/n-body, `Cannot scalarize this vector-to-scalar
+  bitcast`; Misc-C++/stepanov_container and Misc/oourafft, `$RDI is
+  reserved at the terminator`; Misc/himenobmtxpa, `$RAX is reserved at the
+  terminator`.
+
+The slowest llpc compiles are the Adobe C++ programs, at most 73 seconds
+(loop_unroll, ThinLTO).
+
 ## 2026-11-06: a compare rebased past an increment fuses with its branch
 
 Branch `claude_2_huffbench`: base `edf78223` (main), `fuse` the commit
