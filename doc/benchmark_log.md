@@ -45,6 +45,60 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-06: ecbdes: split shuffles past unread inserts, widened halves built anew
+
+Branch `claude_2_ms_fixes`: base `68771363` (main), `l1` the first commit
+(shuffles of split pieces read past unread inserts), `new` both commits
+(inserts into a widened 128-bit vector build the upper half anew), beside
+`llc -O3`, LLVM 23.1.0, on the AVX2 Raptor Lake laptop, the shared default
+bench state. Every output check passes in all configurations.
+
+ecbdes, perf over four code positions, five runs each (`--offsets 4
+--all-offsets -r 5`), P-core 4; the spread over positions is below 0.1%
+in every configuration:
+
+| ecbdes | Base | l1 | New | llc |
+|---|---:|---:|---:|---:|
+| Cycles | 12,007,366,163 | 11,630,919,974 (−3.13%) | 11,163,912,835 (−7.02%) | 11,327,720,666 |
+| Instructions | 11,594,771,261 | 11,594,815,194 | 11,194,831,097 (−3.45%) | 11,595,020,985 |
+
+llpc was 6.0% slower than llc in cycles at equal instructions (the
+2026-11-05 full run); it is now 1.4% faster, with 3.5% fewer
+instructions. The first commit leaves the instruction count as it is: the
+first gather of each round no longer waits for the scalar rotate and the
+insert of lane 2. The second takes two instructions off the insert of
+each of the twelve vectorized rounds of a call and the zeroed register in
+front of the loop, 25 per call of `des_encrypt`, which runs 16 million
+times (400,000,000 instructions), and makes the first piece's splat a
+`vpbroadcastq`.
+
+DynamoRIO, executed instructions (`-e ''`), base against new, of ecbdes
+and of the programs whose units the guard below found changed:
+
+| Program | New − base |
+|---|---:|
+| VersaBench/ecbdes | −400,000,000 |
+| Bullet | −6,787,497 |
+| MiBench/consumer-lame | −504,657 |
+| Polybench syr2k | −4,801 |
+| Rodinia/hotspot | −4 |
+| obsequi, sqlite3, ClamAV, telecomm-gsm, mediabench gsm/toast, CLAMR, Olden/bh, JM/lencod, consumer-typeset | 0 |
+
+None executes more instructions. Static guard over the 1643 corpus units
+(every unit of the bench state's IR, base and new compiled to assembly):
+9 units change, 11 functions, 4,882 → 4,830 instructions and 537 → 533
+`(%rsp)` accesses. One function grows: Bullet's
+`btCompoundShape::calculatePrincipalAxisTransform`, +2 instructions, +2
+stack accesses, where a shuffle of a loop-invariant vector now reads past
+an insert, is hoisted out of the loop and spilled: a reload in the loop
+in place of a `vpshufd`. The largest decreases are `des_encrypt` and
+`des_encrypt2` (−14 each) and lame's `mdct_sub48` (−10).
+
+A first version of the rule also skipped to an insert in the middle of a
+chain of inserts that stayed for other readers; JM lencod's
+`distortion8x8` then built its eight-lane vectors in two parts, +42
+instructions. The rule now keeps such a chain whole.
+
 ## 2026-11-05: queens: loop-entry homes, rare restores off the back edge, constants reused
 
 Branch `claude_2_queens`, measured as base `82fc42ff` (main) against new
