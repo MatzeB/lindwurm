@@ -10,11 +10,14 @@ execute more instructions or reverse on another host or layout.
 This note groups the original leading candidates and a follow-up audit by
 mechanism. The follow-up covers the next ten unexamined cycle-ranked entries
 from both VM halves, with functionobjects, C++ heapsort and primes added for
-the remaining leading instruction/static wins. Exact selection, ranks, counts,
-commands and artifacts are in the benchmark log: [original
-audit](benchmark_log.md#2026-10-19-llpc-versus-llc-wins-audit) and
-[follow-up](benchmark_log.md#2026-10-19-llpc-versus-llc-next-candidates). No
-compiler changes or new regression fixtures are part of these audits.
+the remaining leading instruction/static wins. A third round rechecks the
+cycle leaders of the full LLVM 23 run, and a headroom section records code
+faster than both backends. Exact selection, ranks, counts, commands and
+artifacts are in the benchmark log: [original
+audit](benchmark_log.md#2026-10-19-llpc-versus-llc-wins-audit),
+[follow-up](benchmark_log.md#2026-10-19-llpc-versus-llc-next-candidates),
+and the [third round](benchmark_log.md#2026-11-06-the-cycle-leaders-versus-llc).
+No compiler changes or new regression fixtures are part of these audits.
 
 ## What was compared
 
@@ -136,6 +139,201 @@ allocated uses permit it. The handwritten
 mechanisms. Preserve correctness and the broader spill-placement regression
 ledger when changing admission, scheduling or register homes. A cycle
 comparison still needs a separate measurement.
+
+## The cycle leaders of the full LLVM 23 run
+
+The full local run of 2026-11-05 measured one code position. Its five
+largest cycle leads over `llc -O3` that this note had not yet examined were
+rechecked at `2c9f8b0c`. The comparison uses the same optimized IR, the
+laptop's native AVX2 target and LLVM 23.1.0. The recheck timed four code
+positions with five runs each on a P-core whose sibling stayed quiet. The
+ranges and executed instructions were then compared function by function;
+the [ledger](benchmark_log.md#2026-11-06-the-cycle-leaders-versus-llc)
+holds the counts. Every workload passes its reference check.
+
+| Workload | Lead over four positions | Cause |
+|---|---|---|
+| FreeBench mason | Confirmed: separated ranges, fewer instructions | Recursive searches save one preserved register where llc saves six |
+| Rodinia pathfinder | Confirmed: separated ranges, equal instructions | The suite's `rand` replacement: the select-then-add shape of two lagged indices |
+| Shootout methcall | Not confirmed: overlapping ranges, equal instructions | One llc position with heavy branch mispredictions; no code difference |
+| PathFinder | Not confirmed: llc bimodal around llpc, fewer instructions | Frame placement saves instructions; llc's position-dependent mispredictions decide the cycles |
+| BitBench drop3 | Not confirmed: tied, overlapping ranges | See [Drop3](#drop3-small-overlapping-timing-ranges) below |
+
+### Mason: one preserved register on the recursive search
+
+**Functions:** `FreeBench/mason::mu` and `md`, two mutually recursive
+searches that pass a nine-field state by value.
+
+llc's `mu` pushes six preserved registers on entry, before the tests that
+return at once. Its `md` tests the base case first, but then still pushes
+six registers on every other entry. They hold the incoming arguments and
+the derived values that outlive the calls to `mu`. llpc's two functions
+push one register each. They store the few values that outlive a call in
+stack slots, reading them back only on the paths that reach the later
+calls; `mu` saves a second preserved register only on its recursive path.
+`md` also differs in placement. llc sign-extends the eight table indices
+for its third call before the first call and spills them as two 32-byte
+vectors. llpc extends them on the edge that leads to that call.
+
+```text
+llc md                                llpc md
+  cmp; jle return                       cmp; jle return
+  push six registers                    push one register
+  move arguments into them              store three arguments in slots
+  extend indices, spill 64 bytes        ... first call ...
+  ... first call ...                    usually return
+  usually return
+  pop six registers
+```
+
+llpc pays elsewhere: it copies the by-value fields into its own slots and
+tests the goal configuration with a chain of `sete`/`and` where llc folds
+it into `xor`/`or`, and it makes more explicit stack accesses. The saved
+pushes and pops still dominate. The cycle saving is about as large as the
+instruction saving, at every position.
+
+**Deliberate design, and it generalizes:** the [frame and stack
+placement](#frame-and-stack-placement) mechanism of `tak` below. Incoming
+callee-saved values are ordinary allocator values, so keeping a value across
+a call in a preserved register costs the save of that register's old
+value. A value read once after the call is cheaper in a slot. llc's
+shrink wrapping moves all saves to one point and cannot reach past the
+entry block of `mu`, where it computes the argument pointer in a preserved
+register. Its allocator treats a preserved register's first use as free
+(LLVM's `-regalloc-csr-first-time-cost` defaults to 0). A nonzero cost, or
+saves split per path, would close most of it. The extension sinking is
+[placement](placement.md).
+
+### Rodinia pathfinder: the rand replacement, not the kernel
+
+**Functions:** `Rodinia/pathfinder::glibc_compat_rand`, called once per
+grid cell from `main`; `pathFinderKernel` is as fast in both builds.
+
+The suite replaces libc's `rand` with a lagged additive generator over a
+table: each call loads an index `next` from memory, reads the table at
+`next - 3` and `next - 31` (wrapping around), stores their sum at `next` and
+stores the incremented index. The executed instructions are equal overall:
+llpc's `main` computes the remainder by 10 with `imul` where llc uses `add`
+and `lea`, one instruction fewer per cell, its kernel executes slightly
+fewer, and its `rand` has two more.
+
+Linking the units crosswise localizes the difference. llpc's `rand` with
+llc's `main` and kernel runs as fast as llpc's program, and llc's `rand`
+with llpc's `main` and kernel as slow as llc's. The IR forms each wrapped
+index as a select of two constants and an add. llpc selects the constant
+with a `cmov` between immediates and adds `next` afterwards. llc moves
+the add into both arms: two `lea`s, then a `cmov`.
+
+```text
+llc                                   llpc
+  lo = lea [next - 3]                   lo = -3
+  hi = lea [next + 341]                 hi = 341
+  cmp next, 3                           cmp next, 3
+  index = next >= 3 ? lo : hi           offset = next < 3 ? hi : lo
+                                        index = next + offset
+```
+
+Replacing only those instructions in llc's assembly with llpc's form
+recovers most of the difference, at each of four function alignments. Which
+resource it relieves is not established. llpc's form is longer and has the
+longer dependency chain on paper. Store-forwarding blocks and memory-ordering
+machine clears are the same in both builds. The loop-carried dependence
+runs through `next` in memory: an llc variant that computes and stores the
+new index before the table accesses is faster than both builds. Neither
+compiler schedules that store early.
+
+**Incidental:** this is a selection form llpc keeps because it does not
+perform llc's add-into-select rewrite, not a policy. It is not shown to
+generalize: other selects of constants may favor llc's form. llc could close it by
+keeping the select of constants, or both by storing the loop-carried index
+early, which is a [scheduling](scheduling.md) question. Measure several
+programs before adopting either form as a rule.
+
+### Methcall: one slow llc position
+
+**Function:** `Shootout/methcall::main`, a loop of indirect calls through
+function pointers into two small methods.
+
+Both builds execute the same instructions, to within one. Over four code
+positions llc is slow at one, with mispredictions far above those of its
+other positions; llpc has its own slow position without them. The ranges
+overlap. The single-position lead in the full run was that llc position.
+There is no code-generation advantage to explain or protect.
+
+### PathFinder: fewer instructions, cycles decided by placement
+
+**Functions:** `DOE-ProxyApps-C/Pathfinder::findNextLabel`,
+`NodePtrVec_push`.
+
+llpc executes fewer instructions. `NodePtrVec_push` appends to a growable
+array; on the common path, without `realloc`, llc pushes and pops four
+preserved registers and llpc one, saving a second one only on the `realloc`
+path. That is again [frame placement](#frame-and-stack-placement).
+`findNextLabel`, the search itself, trades llc's pushes and pops for more
+stack loads and stores and more taken branches. `Bitfield_nodeVisited`
+executes a few more copies in llpc.
+
+The cycles do not follow the instruction count. llc is bimodal over code
+positions: two positions are faster than llpc and two slower, and its
+branch mispredictions rise and fall with the cycles. llpc's positions are
+almost equal, between llc's two modes. The single-position lead was one of
+llc's slow positions. The instruction saving is real; the timing advantage
+is not established, and a branch-placement cause in `findNextLabel` would
+need isolating first.
+
+## Headroom: code faster than both compilers
+
+Some experiments behind the explanations above produce code that beats both
+llpc and llc. They show headroom that neither backend reaches yet. An entry
+names the hand change and how it was checked: the reference output, several
+code positions, and the [benchmark log](benchmark_log.md) for the counts. It
+also names the pass that could produce the change and what that pass would
+have to prove. An entry stays until a compiler change takes it, and then
+says so.
+
+### Rodinia pathfinder: store the loop-carried index first
+
+**Function:** `Rodinia/pathfinder::glibc_compat_rand`
+([above](#rodinia-pathfinder-the-rand-replacement-not-the-kernel)).
+
+Both builds store the updated `next` last, after the two table loads, their
+sum and the table store. The next call's load of `next` waits for that
+store's data. The store's value depends only on the loaded `next`: an
+increment and a wrap-around. In llpc's assembly, computing it and storing
+it right after the load, before the table accesses, makes the program
+markedly faster than llpc's own build, and faster still than llc's. The
+reference output is unchanged, and the gain holds at four function
+alignments. The same move in llc's assembly helps as much.
+
+```text
+both compilers                     headroom
+  next = [index]                     next = [index]
+  ... table loads, sum ...           [index] = wrapped next + 1
+  [table + 4 * next] = sum           ... table loads, sum ...
+  [index] = wrapped next + 1         [table + 4 * next] = sum
+  return sum >> 1                    return sum >> 1
+```
+
+**Owner:** [scheduling](scheduling.md). The state chain orders the store
+of `next` after the table loads and the table store. Moving it ahead needs
+the [alias query](memory_disambiguation.md#the-alias-query) to separate two
+distinct globals, which it can already do. The scheduler then needs a reason
+to place a store early: its value feeds a load in the next iteration, a
+loop-carried dependence through memory, like the [loop-carried
+values](scheduling.md#loop-carried-values) it already orders for registers.
+Here the iteration is a call, so the dependence crosses function
+boundaries and no loop is visible in `rand`. A heuristic would store a
+global as early as its value allows when the function also loads that
+global. Measure it on the default set before trusting it.
+
+### Yacr2: align a small hot loop to 32 bytes (taken)
+
+**Function:** `Ptrdist/yacr2::Maze3`. Both compilers left a 17-byte scan
+loop at a 16-byte boundary, and at one of four code positions it crossed a
+64-byte line, about a fifth slower. Aligning it to 32 bytes made every
+position as fast as the best one. Block layout now does this for small
+innermost loops that are jumped to (`doc/block_layout.md`, "Loop
+alignment"; the benchmark log of 2026-11-06).
 
 ## Frame and stack placement
 
@@ -810,12 +1008,20 @@ effects would need isolation.
 
 **Function:** `BitBench/drop3::drop_0xx`.
 
-Both use branchy bit packing and BMI2 shifts without hot stack traffic. llpc's
-last group has separate shift/add operations where llc uses a scaled LEA; loop
-cuts and conditional paths also differ. llpc executes more work. The original
-local lead is small and code-position ranges overlap, so no better packing
-idiom has been demonstrated. Confirm a dependency or layout cause before
-protecting this exact sequence.
+Both use branchy bit packing and BMI2 shifts without hot stack traffic. In
+the first audit llpc's last group had separate shift/add operations where
+llc used a scaled LEA; loop cuts and conditional paths also differ. llpc
+executed more work then. The original local lead is small and code-position
+ranges overlap, so no better packing idiom has been demonstrated. Confirm a
+dependency or layout cause before protecting this exact sequence.
+
+The [2026-11-06 recheck](#the-cycle-leaders-of-the-full-llvm-23-run) of
+`2c9f8b0c` no longer finds more work. Both versions use the same number
+of LEAs and shifts, and llpc executes marginally fewer instructions: it
+masks with `and` where llc zero-extends 16-bit values, with
+inverted branch conditions. The cycles over four positions are tied with
+overlapping ranges, so the larger lead of the one-position full run is
+layout noise. The earlier conclusion stands.
 
 ### Huffbench: extra packing work remains
 

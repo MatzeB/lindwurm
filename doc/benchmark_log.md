@@ -45,6 +45,85 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-06: the cycle leaders versus llc
+
+Branch `claude_2_wins`, llpc at `2c9f8b0c` (main) beside `llc -O3`, LLVM
+23.1.0, `-march=native` on the AVX2 Raptor Lake laptop, the shared default
+bench state; no compiler change. The five largest unexamined cycle leads of
+the one-position full run of 2026-11-05
+(`~/bench_reports_keep/local_all_llvm`) were rechecked:
+`--offsets 4 --all-offsets -r 5`, P-core 3 (CPU 6) with launch affinity
+4–15, its sibling busy for at most 4.4% of a run. Every output check passes.
+Explanations: `doc/llvm_comparison.md`, "The cycle leaders of the full LLVM
+23 run" and "Headroom".
+
+Cycles, mean of five runs per code position (0, 16, 32, 48 bytes), and the
+mean over positions:
+
+| Program | | 0 | 16 | 32 | 48 | Mean | llpc/llc |
+|---|---|---:|---:|---:|---:|---:|---:|
+| FreeBench/mason | llpc | 367M | 370M | 369M | 369M | 368,611,606 | −10.97% |
+| | llc | 412M | 417M | 412M | 414M | 414,033,228 | |
+| Rodinia/pathfinder | llpc | 706M | 693M | 692M | 694M | 696,213,125 | −7.90% |
+| | llc | 756M | 757M | 757M | 754M | 755,902,176 | |
+| Shootout/methcall | llpc | 8927M | 8428M | 9529M | 8356M | 8,773,732,617 | −6.37% |
+| | llc | 10936M | 9246M | 8524M | 8846M | 9,371,001,902 | |
+| PathFinder | llpc | 4308M | 4315M | 4328M | 4282M | 4,306,584,872 | −0.73% |
+| | llc | 4744M | 3996M | 4590M | 4036M | 4,338,305,797 | |
+| BitBench/drop3 | llpc | 385M | 442M | 381M | 391M | 398,613,943 | +0.20% |
+| | llc | 404M | 417M | 386M | 386M | 397,803,067 | |
+
+Branch misses per position: methcall llc 105M at position 0 and at most
+0.3M elsewhere; llpc at most 15 thousand. PathFinder llc 51M, 32M, 49M,
+33M, following its cycles; llpc 42–43M at every position.
+
+DynamoRIO executed instructions (`-e ''`), and the functions that differ
+most:
+
+| Program | llpc | llc | Largest function differences, llpc − llc |
+|---|---:|---:|---|
+| mason | 604,607,712 | 690,466,616 | `md` −46,042,716; `mu` −39,816,152 |
+| Rodinia/pathfinder | 2,672,291,945 | 2,671,691,419 | `glibc_compat_rand` +100,000,000; `main` −50,000,005; `pathFinderKernel` −49,399,508 |
+| methcall | 14,000,152,301 | 14,000,152,300 | `main` +1 |
+| PathFinder | 11,068,598,992 | 11,618,450,466 | `NodePtrVec_push` −393,534,729; `findNextLabel` −254,883,239; `Bitfield_nodeVisited` +97,565,851 |
+| drop3 | 1,890,943,997 | 1,893,147,329 | `drop_0xx` −2,203,340 |
+
+mason's pushes and pops fall from 67.2M each to 11.2M; its stack loads and
+stores rise by 37.3M in `md` and 87.4M in `mu`.
+
+Rodinia pathfinder, perf on one position: `main` 42% of llpc's cycles and
+56% of llc's, `glibc_compat_rand` 35% and 24%, `pathFinderKernel` 19% and
+18%. Sampling attributes the call's latency to the caller, so the units
+were relinked crosswise (the objects of the bench build, linked with the
+toolchain's clang outside bench.py, one run each, twice):
+
+| main, kernel | rand | Cycles |
+|---|---|---:|
+| llpc | llpc | 705M, 706M |
+| llc | llc | 744M, 747M |
+| llpc | llc | 754M, 758M |
+| llc | llpc | 698M, 701M |
+
+Hand edits of `glibc_compat_rand`, linked with llpc's `main` and kernel,
+three runs each; the four positions are the function at 0, 16, 32 and 48
+bytes past a 64-byte boundary:
+
+| `rand` | Cycles |
+|---|---:|
+| llc | 734–742M over four positions |
+| llc, wrapped indices in llpc's select-then-add form | 701–711M |
+| llpc | 689–694M |
+| llc, return value computed after the index store | 744–749M |
+| llc, 32-bit compares | 754–766M |
+| llpc, llc's form of the index update | 707–708M |
+| llc, index update stored before the table accesses | 625–631M |
+| llpc, index update stored before the table accesses | 609–616M (one run 632M) |
+
+The last two are faster than both compilers (`doc/llvm_comparison.md`,
+"Headroom"). `ld_blocks.store_forward`,
+`machine_clears.memory_ordering` and `ld_blocks.no_sr` are nearly equal
+between llpc's and llc's programs; llpc issues 2% more uops.
+
 ## 2026-11-06: push the frame-pointer record first (static guard)
 
 Implementation `6133d558` against main `83001125`, including the same small-loop
