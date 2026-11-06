@@ -1,13 +1,15 @@
-"""Allocate scheduled MIR using immutable lookahead and local spill decisions.
+"""Allocate scheduled MIR using immutable lookahead and local spill
+decisions.
 
 Requires split critical edges and repaired unspillable register lifetimes.
 Target hooks create copies and stack operations. An optional copy-register
 class hook enables preservation before spilling; boundary arguments and
-edge reconciliation make every register transfer explicit in SSA. Small if-hammock
-joins share soft register homes from the first allocated incoming path, including
-empty bypasses. Join arguments also prefer known loop-header locations on
-backedges among their available incoming registers. See doc/regalloc.md.
-"""
+edge reconciliation make every register transfer explicit in SSA. The jump
+hook isolates conflicting successor transfers after a shared branch. Small
+if-hammock joins share soft register homes from the first allocated
+incoming path, including empty bypasses. Join arguments also prefer known
+loop-header locations on backedges among their available incoming
+registers. See doc/regalloc.md."""
 
 from __future__ import annotations
 
@@ -44,8 +46,9 @@ from ir.ir import (
 from ir.mutate import remove_block_argument, replace_uses_with
 from mir.arbitrary import ARBITRARY, is_arbitrary
 from mir.branch_probability import mir_branch_probabilities
+from mir.critical_edges import split_edge
 from mir.dead_code import remove_dead_code
-from mir.mifunction import SCHEDULED, MIFunction, get_value_name
+from mir.mifunction import SCHEDULED, MIFunction, get_value_name, is_landing_pad
 from mir.mioperation import (
     IS_CALL,
     MI_CLOBBERS,
@@ -70,6 +73,7 @@ from mir.traits import AS_CHEAP_AS_MOVE, DISTINCT, REMATERIALIZABLE, UNSCHEDULED
 from .class_constraints import subclass_of
 from .flow import FlowCursor, FlowInfo, Hint, Summary, compute_flow
 from .liveness import (
+    BlockLiveness,
     LivenessInfo,
     LiveValues,
     ValueSet,
@@ -2660,10 +2664,10 @@ def reconcile_edge(
 ) -> None:
     """Emit the moves that turn `source` into `target` along one edge.
 
-    Everything goes in front of `at`, the source block's terminator. Split
-    critical edges guarantee that is a legal home: a block with several
-    predecessors only has predecessors with a single successor, so code at the
-    end of one of them belongs to this edge alone. `reserved` names registers
+    Everything goes in front of `at`, the source block's terminator. The
+    caller isolates transfers that cannot safely execute before a shared
+    branch, including edges whose destination has only one predecessor.
+    `reserved` names registers
     still read by the terminator or needed by another successor. Their aliases
     may not be borrowed either (e.g. RAX while a tail call needs AL).
 
@@ -3181,6 +3185,120 @@ def _reconcile_from(ctx: RegAllocContext, edge: BlockEdge) -> None:
             if register is not None and value not in source.register:
                 source.register[value] = register
                 source.current[value] = edge.operands[parameter.number].value
+
+
+def _can_share_restore(
+    ctx: RegAllocContext, edge: BlockEdge, value: Value, register: Register
+) -> bool:
+    """A live-through reload may precede the branch if every edge agrees.
+
+    Include homes of values not resident at the branch: two successors can
+    otherwise both fill the same previously free register with different bits.
+    """
+    if any(
+        register.register_units & reserved.register_units
+        for reserved in _reserved_registers(ctx, edge)
+    ):
+        return False
+    for other in edge.source.outs:
+        target = ctx.entry_states[other.dest]
+        for transfer in _edge_transfers(ctx, other):
+            wanted = target.register.get(transfer.target)
+            if (
+                wanted is not None
+                and register.register_units & wanted.register_units
+                and transfer.source is not value
+            ):
+                return False
+    return True
+
+
+def _edge_needs_private_block(
+    ctx: RegAllocContext, source: AllocState, target: AllocState, edge: BlockEdge
+) -> bool:
+    """Whether this edge needs transfers that cannot share its source branch.
+
+    Identity bindings and compatible live-through restores need no private
+    block. Matching registers still need a store if the target promises a
+    stack copy.
+    A rematerializable live-through value can stay without either location;
+    a displaced value without a register has an earlier spill point already.
+    Do not allocate slots merely to test whether their contents already agree.
+    """
+    for transfer in _edge_transfers(ctx, edge):
+        value, argument = transfer.source, transfer.target
+        incoming = source.register.get(value)
+        wanted = target.register.get(argument)
+        if (
+            wanted is not None
+            and wanted is not incoming
+            and not (
+                value is argument
+                and incoming is None
+                and _can_share_restore(ctx, edge, value, wanted)
+            )
+        ):
+            return True
+        if wanted is not None and argument not in target.in_memory:
+            continue
+        if value in source.in_memory and ctx.spill_leader.get(
+            value, value
+        ) is ctx.spill_leader.get(argument, argument):
+            continue
+        if value is argument and (
+            _is_rematerializable(value) or (value in ctx.displaced and incoming is None)
+        ):
+            continue
+        return True
+    return False
+
+
+def _isolate_edge_moves(
+    ctx: RegAllocContext,
+    function: MIFunction,
+    edges: list[BlockEdge],
+    make_jump: Callable[[Block], Operation],
+) -> None:
+    """Give shared-branch transfers a position after the branch.
+
+    Critical-edge splitting alone is insufficient: even a successor with one
+    predecessor can choose registers that its sibling needs for other values.
+    Keep the original edge (and its phi/checker identity), inserting an
+    argument-free block whose boundary locations are the source's snapshots.
+    Allocation is complete, so immutable lookahead need not be rebuilt; only
+    the spill-placement frequencies and the added blocks' liveness are needed.
+    """
+    changed = False
+    for edge in edges:
+        source = edge.source
+        if len(source.outs) <= 1 or is_landing_pad(edge.dest):
+            continue
+        name = source.terminator().name
+        assert isinstance(name, MIOperationName)
+        if name.control_flow is ControlFlowShape.ALWAYS and source.outs[1] is edge:
+            # The synthetic never-taken successor must remain a trap-only block.
+            continue
+        locations = ctx.exit_states[source]
+        if not _edge_needs_private_block(
+            ctx, locations, ctx.entry_states[edge.dest], edge
+        ):
+            continue
+        live = dict(ctx.liveness[edge.dest].live_in)
+        for operand in edge.operands:
+            if _tracked(ctx, operand.value) and not is_arbitrary(operand.value):
+                live[operand.value] = None
+        block = split_edge(function, edge)
+        make_jump(block)
+        ctx.entry_states[block] = _snapshot(locations)
+        ctx.exit_states[block] = _snapshot(locations)
+        ctx.liveness[block] = BlockLiveness(dict(live), dict(live))
+        ctx.allocated_blocks.add(block)
+        changed = True
+    if changed:
+        loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
+        ctx.frequencies = compute_block_frequencies(
+            loops, mir_branch_probabilities(loops)
+        )
 
 
 def _demote_argument(ctx: RegAllocContext, block: Block, argument: Value) -> None:
@@ -5121,7 +5239,7 @@ def _emit_deferred_spills(ctx: RegAllocContext, function: MIFunction) -> None:
             ctx.spill(at, representative, ctx.spill_infos[value])
 
 
-def _snapshot(state: RegAllocState) -> AllocState:
+def _snapshot(state: RegAllocState | AllocState) -> AllocState:
     """Retain both logical identities and their current SSA definitions."""
     return AllocState(
         register=dict(state.register),
@@ -5697,7 +5815,11 @@ def _coalesce_header_registers(
             break
 
 
-def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
+def allocate_registers(
+    ctx: RegAllocContext,
+    function: MIFunction,
+    make_jump: Callable[[Block], Operation],
+) -> None:
     assert function.has_property(SCHEDULED)
     if DEBUG:
         print_liveness(function, ctx.liveness)
@@ -5767,6 +5889,7 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
                 edges.append(edge)
 
     _keep_unused_loop_values_in_memory(ctx)
+    _isolate_edge_moves(ctx, function, edges, make_jump)
     for edge in edges:
         _reconcile_from(ctx, edge)
 

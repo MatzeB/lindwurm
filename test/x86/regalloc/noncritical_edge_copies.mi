@@ -1,0 +1,129 @@
+// RUN: --run-pass=x86.regalloc.x86_allocate_registers --check-regalloc
+// Noncritical edges still need private copies when their register homes conflict.
+// The first function exposed a reserved register; the second overlapping copies.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p:64:64-i64:64-n8:16:32:64-S128"
+data {
+declare i64 @edge_copy(i64, i64, i64)
+declare i64 @edge_both(i64, i64, i64, i64)
+declare i64 @edge_identity(i64, i64)
+}
+x = import x86
+func @edge_copy scheduled {
+  ^entry(%state:state, %a:x.rdi, %b:x.rsi, %take:x.rdx):
+    %flags:x.eflags = x.TEST64rr %take:x.gr64, %take:x.gr64
+    x.JCC_1 [$x.not_equal] %flags:x.eflags
+    > ^left %state, %a
+    > ^right %state, %b
+  ^left(%s1:state, %left_value:x.rsi):
+    %l:x.gr64 = x.MOV64rr %left_value:x.gr64
+    x.RET64
+    > ^exit %s1, %l
+  ^right(%s2:state, %right_value:x.rsi):
+    %r:x.gr64 = x.MOV64rr %right_value:x.gr64
+    x.RET64
+    > ^exit %s2, %r
+  ^exit(%s3:state, %result:x.rax):
+}
+// ```output
+// func @edge_copy scheduled registers_assigned {
+//   ^entry(%state:state, %a:x.rdi, %b:x.rsi, %take:x.rdx):
+//     %flags:x.eflags = x.TEST64rr %take:x.gr64, %take:x.gr64
+//     x.JCC_1 [$x.not_equal] %flags:x.eflags
+//     > ^entry_left
+//     > ^right %state, %b
+//   ^entry_left:
+//     %0:x.gr64[x.rsi] = x.MOV64rr %a:x.gr64
+//     x.JMP_1
+//     > ^left %state, %0
+//   ^left(%s1:state, %left_value:x.rsi):
+//     %l:x.gr64[x.rax] = x.MOV64rr %left_value:x.gr64
+//     x.RET64
+//     > ^exit %s1, %l
+//   ^right(%s2:state, %right_value:x.rsi):
+//     %r:x.gr64[x.rax] = x.MOV64rr %right_value:x.gr64
+//     x.RET64
+//     > ^exit %s2, %r
+//   ^exit(%s3:state, %result:x.rax):
+// }
+// ```
+
+// Both paths need different values in a register that was free at the branch.
+func @edge_both scheduled {
+  ^entry(%state:state, %a:x.rdi, %unused:x.rsi, %b:x.rdx, %take:x.rcx):
+    %flags:x.eflags = x.TEST64rr %take:x.gr64, %take:x.gr64
+    x.JCC_1 [$x.not_equal] %flags:x.eflags
+    > ^left %state, %a
+    > ^right %state, %b
+  ^left(%s1:state, %left_value:x.rsi):
+    %l:x.gr64 = x.MOV64rr %left_value:x.gr64
+    x.RET64
+    > ^exit %s1, %l
+  ^right(%s2:state, %right_value:x.rsi):
+    %r:x.gr64 = x.MOV64rr %right_value:x.gr64
+    x.RET64
+    > ^exit %s2, %r
+  ^exit(%s3:state, %result:x.rax):
+}
+// ```output
+// func @edge_both scheduled registers_assigned {
+//   ^entry(%state:state, %a:x.rdi, %unused:x.rsi<sub_32bit>, %b:x.rdx, %take:x.rcx):
+//     %flags:x.eflags = x.TEST64rr %take:x.gr64, %take:x.gr64
+//     x.JCC_1 [$x.not_equal] %flags:x.eflags
+//     > ^entry_left
+//     > ^entry_right
+//   ^entry_left:
+//     %0:x.gr64[x.rsi] = x.MOV64rr %a:x.gr64
+//     x.JMP_1
+//     > ^left %state, %0
+//   ^entry_right:
+//     %1:x.gr64[x.rsi] = x.MOV64rr %b:x.gr64
+//     x.JMP_1
+//     > ^right %state, %1
+//   ^left(%s1:state, %left_value:x.rsi):
+//     %l:x.gr64[x.rax] = x.MOV64rr %left_value:x.gr64
+//     x.RET64
+//     > ^exit %s1, %l
+//   ^right(%s2:state, %right_value:x.rsi):
+//     %r:x.gr64[x.rax] = x.MOV64rr %right_value:x.gr64
+//     x.RET64
+//     > ^exit %s2, %r
+//   ^exit(%s3:state, %result:x.rax):
+// }
+// ```
+
+// Identity bindings must not create extra edge blocks.
+func @edge_identity scheduled {
+  ^entry(%state:state, %a:x.rdi, %take:x.rsi):
+    %flags:x.eflags = x.TEST64rr %take:x.gr64, %take:x.gr64
+    x.JCC_1 [$x.not_equal] %flags:x.eflags
+    > ^left %state, %a
+    > ^right %state, %a
+  ^left(%s1:state, %left_value:x.rdi):
+    %l:x.gr64 = x.MOV64rr %left_value:x.gr64
+    x.RET64
+    > ^exit %s1, %l
+  ^right(%s2:state, %right_value:x.rdi):
+    %r:x.gr64 = x.MOV64rr %right_value:x.gr64
+    x.RET64
+    > ^exit %s2, %r
+  ^exit(%s3:state, %result:x.rax):
+}
+// ```output
+// func @edge_identity scheduled registers_assigned {
+//   ^entry(%state:state, %a:x.rdi, %take:x.rsi):
+//     %flags:x.eflags = x.TEST64rr %take:x.gr64, %take:x.gr64
+//     x.JCC_1 [$x.not_equal] %flags:x.eflags
+//     > ^left %state, %a
+//     > ^right %state, %a
+//   ^left(%s1:state, %left_value:x.rdi):
+//     %l:x.gr64[x.rax] = x.MOV64rr %left_value:x.gr64
+//     x.RET64
+//     > ^exit %s1, %l
+//   ^right(%s2:state, %right_value:x.rdi):
+//     %r:x.gr64[x.rax] = x.MOV64rr %right_value:x.gr64
+//     x.RET64
+//     > ^exit %s2, %r
+//   ^exit(%s3:state, %result:x.rax):
+// }
+// ```

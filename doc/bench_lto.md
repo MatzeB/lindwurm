@@ -221,7 +221,12 @@ The IR differs from per-unit IR in ways llpc must accept:
   integer, which a shift and a truncation take lanes from
   (`bitcast <12 x double> to i768`, n-body under full LTO). Vector
   legalization casts each floating-point lane to an integer of its width
-  (doc/vector_legalization.md).
+  (doc/vector_legalization.md);
+- **Single-predecessor PHIs:** the backend must reconcile their homes even
+  when different successors of a branch need different values in the same
+  register. The allocator isolates conflicting transfers after that branch
+  (doc/regalloc.md, "Edge reconciliation"); accepting the IR does not rely on
+  an extra PHI simplification pass.
 
 `available_externally` copies of imported functions do not reach the code
 generator: the LTO backend removes them before `.5.precodegen`. The

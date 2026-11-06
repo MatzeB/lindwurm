@@ -376,7 +376,7 @@ def x86_allocate_registers(
         allocate_two_phase(ctx, function, make_jump)
     else:
         assert allocator == "current"
-        allocate_registers(ctx, function)
+        allocate_registers(ctx, function, make_jump)
     use_vex_moves(function, policy)
     admit_extended_registers(function, policy)
     function.add_property(REGISTERS_ASSIGNED)

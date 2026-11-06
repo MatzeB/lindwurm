@@ -95,6 +95,10 @@ def _op(block: Block, opcode: MIOperationName = USE) -> Operation:
     return operation
 
 
+def _jump(block: Block) -> Operation:
+    return _op(block, JUMP)
+
+
 def _input(
     operation: Operation,
     value: Value,
@@ -172,7 +176,7 @@ def _allocate(
         carry_loop_invariants=False,
     )
     function.add_property(SCHEDULED)
-    allocate_registers(context, function)
+    allocate_registers(context, function, _jump)
     function.add_property(REGISTERS_ASSIGNED)
     verification = MIVerifyContext()
     check_function(verification, function)

@@ -938,6 +938,30 @@ require additional memory dependencies.
 
 ## Edge reconciliation
 
+Register homes are chosen before emitting edge transfers. A successor with
+only one predecessor can still choose a home occupied by a value needed on
+another successor: critical-edge splitting does not make copies before every
+shared branch safe. Two successors can also need different values in a
+register that was free at the branch. Both cases require edge-local code.
+
+After allocation, `_isolate_edge_moves()` gives such transfers an
+argument-free block with a target-provided jump. The original edge, its
+arguments and checker identity remain attached to the destination. The new
+block starts with the source's location snapshot and inherits the incoming
+values' liveness; block frequencies are rebuilt for deferred spill placement.
+Allocation's immutable lookahead is no longer queried. Register copies and
+stack transfers then run before the new block's jump, after the shared
+branch. Later edge-move hoisting can move a copy back only when physical
+liveness proves it safe.
+
+Identity bindings need no new block. A live-through restore may still be
+shared before a branch when its register does not clobber a terminator input
+or another successor's value, and every successor that wants that register
+agrees on the value. This includes homes of values not resident at the
+branch. Exception landing pads and the synthetic never-taken trap edge keep
+their required direct incoming edges; they retain the reserved-register
+checks. This changes transfer placement, not register-home or spill ranking.
+
 Block-argument placement also uses a separate clobber preference propagated
 through phi transfers. A value passed unchanged through several arguments
 can then start in a register that survives calls in its later incarnations,
