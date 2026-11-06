@@ -45,6 +45,63 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-06: small innermost loops aligned to 32 bytes
+
+Branch `claude_2_ms_fixes`: base `fa762426` (the two ecbdes commits
+below), `a32` the two layout commits after them (small innermost loops
+aligned to 32 bytes; loops that call keep 16), the shared default bench
+state, the AVX2 Raptor Lake laptop, LLVM 23.1.0. Every output check
+passes.
+
+Only 45 of the 126 default programs change code, and only in `.p2align`
+lines. Compiled with both checkouts, the assembly of the other 81 is
+identical, among them 27 of the 40 timed ones. A first timing of the
+whole set, with another agent's compilation on the sibling threads, moved
+those by up to 81% (ackermann, whose branch misses change with code
+position), so the timing below covers the 13 timed programs whose code
+changes, and yacr2. perf, four code positions, five runs each
+(`--offsets 4 --all-offsets -r 5`), on a P-core whose sibling stayed
+idle for at least 94% of each run:
+
+| Cycles | Base | a32 | Change |
+|---|---:|---:|---:|
+| Ptrdist/yacr2 | 1,192,816,745 | 1,127,343,497 | −5.49% |
+| Shootout/sieve | 5,336,536,573 | 5,235,026,963 | −1.90% |
+| CoyoteBench/huffbench | 26,870,728,190 | 26,531,597,244 | −1.26% |
+| Shootout/lists | 10,063,481,340 | 9,939,370,324 | −1.23% |
+| Dhrystone/dry | 685,697,100 | 682,470,374 | −0.47% |
+| Shootout/random | 4,868,042,523 | 4,855,590,696 | −0.26% |
+| Shootout-C++/lists | 6,850,685,626 | 6,839,259,990 | −0.17% |
+| BenchmarkGame/n-body | 761,809,251 | 761,154,513 | −0.09% |
+| Misc/richards_benchmark | 1,539,084,852 | 1,538,674,601 | −0.03% |
+| Adobe-C++/functionobjects | 8,372,931,990 | 8,371,178,420 | −0.02% |
+| BenchmarkGame/spectral-norm | 643,490,769 | 643,578,161 | +0.01% |
+| Misc-C++/stepanov_v1p2 | 12,584,763,465 | 12,585,892,700 | +0.01% |
+| Dhrystone/fldry | 804,079,928 | 804,399,044 | +0.04% |
+| Shootout-C++/lists1@3000000 | 989,048,463 | 992,666,361 | +0.37% |
+| Total | 81,563,196,814 | 80,908,202,890 | −0.80% |
+
+Worse: lists1@3000000 (+0.37%; its positions span 984–997M and
+989–998M), fldry, stepanov_v1p2 and spectral-norm (below 0.05%). yacr2's
+slow position is gone, its positions span 1120–1135M instead of
+1118–1392M: `Maze3`'s 17-byte column scan no longer starts 48 bytes into
+a 64-byte line, and the program is now as fast at all four positions as
+at its best one before (the 2026-11-05 lead report had llc slow at one
+position too).
+
+DynamoRIO over all 126 programs (`-e '' --code-bytes --include-padding`):
+151,009 more executed instructions, all of them padding `nop`s, against
+1,065 billion (McGill/misr +100,005, Adobe loop_unroll +47,995, the C++
+lists +2,995, every other program below 250), and 3,136 more code bytes
+with padding (+0.21% of 1,501,218; Adobe loop_unroll +784, hash2 +336,
+hash and stepanov_abstraction +304).
+
+A first version also gave 32 bytes to the header of an inner loop that the
+loop rule aligns for running eight times per fall-through. That padding
+runs on every outer iteration: 560 million more executed instructions over
+the set (McGill chomp +178M, functionobjects +101M, sieve +98M, Adobe
+stepanov_abstraction +70M, hash2 +63M). Such headers keep 16 bytes now.
+
 ## 2026-11-06: narrow arithmetic forms a LEA
 
 Branch `claude_3_ms_fixes`, base the remainder entry's commit below, new
