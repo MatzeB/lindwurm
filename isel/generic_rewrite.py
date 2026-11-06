@@ -81,6 +81,7 @@ from .rewrite import RewriteContext, RewriteRule, Rewrites, apply_rewrites, rewr
 from .rewrite_utils import replace_pure
 from .simplify.floating import is_fp_two
 from .store_merging import merge_constant_stores, merge_field_copies
+from .unread_loads import remove_unread_loads
 
 
 @dataclass(slots=True)
@@ -110,6 +111,9 @@ class GenericRewriteContext(RewriteContext):
     # The operations emit() made, whose results take the names of those
     # they replace.
     made: set[Operation] = field(default_factory=set)
+    # Whether a rule removed an insert, whose scalar may be a load nothing
+    # reads any more.
+    removed_inserts: bool = False
     # The loop tree, computed when a rule first asks; no rule changes the
     # CFG.
     _loops: LoopInfo[Block] | None = None
@@ -2018,6 +2022,86 @@ R_LOAD_WINDOW = RewriteRule(
 )
 
 
+def _skip_unread_inserts(ctx: GenericRewriteContext, shuffle: Operation) -> bool:
+    """A shuffle whose mask reads no lane that an `insertelement` at a
+    constant index sets reads the insert's vector instead, through a chain
+    of such inserts. The insert stays for its other readers and goes once
+    it has none, but the shuffle does not read the middle of a chain of
+    inserts that stays. Both operands the same value change together, so
+    that the shuffle keeps one source; an operand no lane reads stays as it
+    is."""
+    # An undefined mask is no constant.
+    if not g.matches(shuffle.operands[2].value, ops.I_Constant):
+        return False
+    mask = g.vector_mask(shuffle.results[0])
+    first, second = (operand.value for operand in shuffle.operands[:2])
+    typ = g.value_type(first)
+    if mask is None or not isinstance(typ, VectorType) or typ.scalable:
+        return False
+    lanes = typ.num_elements
+    reads: tuple[set[int], set[int]] = (set(), set())
+    for lane in mask:
+        if lane is not None:
+            reads[lane // lanes].add(lane % lanes)
+    if first is second:
+        groups = [((0, 1), reads[0] | reads[1])]
+    else:
+        groups = [((0,), reads[0]), ((1,), reads[1])]
+    changed = False
+    for positions, read in groups:
+        value = shuffle.operands[positions[0]].value
+        if not read:
+            continue
+        source = value
+        while g.matches(source, ops.I_InsertElement):
+            vector, _, index = g.data_inputs(g.operation(source))
+            lane = g.int_constant(index)
+            if lane is None or not 0 <= lane < lanes or lane in read:
+                break
+            source = vector
+        if source is value:
+            continue
+        # An insert that stays for other readers keeps a chain of inserts
+        # whole: reading its middle would build the chain in two parts.
+        kept = any(
+            not (isinstance(use, OpOperand) and use.owner is shuffle)
+            for use in value.uses
+        )
+        if kept and g.matches(source, ops.I_InsertElement):
+            continue
+        for position in positions:
+            shuffle.operands[position].set(source)
+        ctx.removed_inserts |= _remove_dead_inserts(value)
+        changed = True
+    return changed
+
+
+def _remove_dead_inserts(value: Value) -> bool:
+    """Remove the chain of inserts that made `value` as far as nothing
+    reads it any more; return whether one went."""
+    removed = False
+    while g.matches(value, ops.I_InsertElement):
+        operation = g.operation(value)
+        if operation.results[0].uses:
+            break
+        value = operation.operands[0].value
+        invalidate_operation(operation)
+        removed = True
+    return removed
+
+
+# combinespec: combine.demanded-elts.shuffle-mask with
+# combine.demanded-elts.insert, the base of an insertion whose lane the
+# shuffle does not demand. Unlike InstCombine this also skips an insert
+# with other readers, as TargetLowering's
+# SimplifyMultipleUseDemandedVectorElts does: the shuffle's operand changes,
+# not the insert. Splitting a vector makes such pieces: a half's splat of
+# lane 0 then waits on no insert into lane 2 (ecbdes's des_encrypt).
+R_SKIP_UNREAD_INSERTS = RewriteRule(
+    _skip_unread_inserts, operations=(ops.I_ShuffleVector,)
+)
+
+
 def _combine_halves(ctx: GenericRewriteContext, operation: Operation) -> bool:
     return combine_halves(
         operation, ctx.layout, ctx.disambiguation, ctx.combine_access_bytes
@@ -2486,6 +2570,7 @@ GENERIC_RULES: tuple[RewriteRule[GenericRewriteContext], ...] = (
     R_BSWAP,
     R_INTEGER_SLICES,
     R_LOAD_WINDOW,
+    R_SKIP_UNREAD_INSERTS,
     R_STORED_LOAD,
     R_STORE_VALUE_TYPE,
     R_COMBINE_HALVES,
@@ -2568,6 +2653,9 @@ def rewrite_generic_mir(
     changed = _merge_offset_arguments(ctx)
     changed |= _merge_congruent_arguments(ctx)
     changed |= apply_rewrites(rewrites, ctx, fixpoint=True)
+    if ctx.removed_inserts:
+        # The scalars of removed inserts, loaded and read by nothing else.
+        remove_unread_loads(function)
     if fold_pointer_offsets:
         changed |= factor_address_arguments(function)
     changed |= _scale_vector_inductions(ctx)

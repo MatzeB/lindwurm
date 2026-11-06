@@ -485,6 +485,26 @@ extracted at one lane still takes all the pieces the shuffle names, where
 LLVM's `SimplifyDemandedVectorElts()` follows the demanded lanes back
 through the operations and the shuffle to the one piece a lane comes from.
 
+One case of that, unread inserted lanes, the generic rewrites before
+selection take care of (`R_SKIP_UNREAD_INSERTS`, isel/generic_rewrite.py):
+a shuffle whose mask reads no lane that an `insertelement` at a constant
+index sets reads the insert's vector instead, through a chain of such
+inserts. Splitting makes them: ecbdes's `des_encrypt` widens a
+`<2 x i64>` to eight lanes, inserts a rotated scalar at lane 2 and shuffles
+the eight lanes `<0,0,0,0,1,1,1,2>`. The whole shuffle reads lane 2, but
+the first piece is a splat of lane 0. Before the rule that splat read the
+insert, and the first gather of each round waited for the scalar rotate
+and the insert. LLVM's `SimplifyMultipleUseDemandedVectorElts()` likewise
+looks past an insert whose lane is not demanded, even where the insert
+has other readers, as here: the shuffle's operand changes, not the insert,
+which goes once no reader is left. InstCombine leaves such an insert with
+other readers alone. Both operands the same value change together, so the
+shuffle keeps one source. An insert that stays keeps its chain whole: the
+shuffle does not skip to an insert in the middle of a chain of inserts,
+which selection would then build in two parts, as it did for a vector of
+eight lanes that JM lencod's `distortion8x8` builds, stores and reads the
+low half of.
+
 ### What went away, and what stayed
 
 The scalar `Context` mode, `_pieces_suffice()` and x86's

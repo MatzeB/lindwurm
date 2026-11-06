@@ -198,7 +198,8 @@ define void @splat_v8f32(ptr %p, ptr %q) #0 {
 
 ; ecbdes (des_encrypt): lane 0 of a vector whose lane 2 a scalar was
 ; inserted into, in all four lanes. The broadcast of an inserted scalar
-; applies only to an insert into lane 0; this one is vpermq.
+; applies only to an insert into lane 0; the splat reads past this one
+; (R_SKIP_UNREAD_INSERTS), and the scalar's load goes.
 define void @splat_after_insert_v4i64(ptr %p, ptr %q) #0 {
   %v = load <2 x i64>, ptr %p, align 8
   %a = getelementptr inbounds i8, ptr %p, i64 16
