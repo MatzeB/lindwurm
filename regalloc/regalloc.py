@@ -93,25 +93,23 @@ DEBUG = False
 #   the distance to their next use only breaking ties (_evict_register()),
 #   rather than by their store plus their restores per instruction of that
 #   distance (_two_part_cost()).
-# - call-exchange: at a call that leaves a value without a free surviving
-#   register, turn out a callee-saved register's entry value for it where
-#   the value's later reloads cost at least the copy and the entry value's
-#   save and restore (_exchange_entry_value()); call-exchange-bytes prices
-#   both sides by their bytes instead.
-# - call-exchange-local: call-exchange counting as its benefit only the
-#   reloads after the calls in the call's own block.
-# - call-free-join: a join outside loops from which neither a call nor a
-#   loop is reachable takes the location bundle that costs the least
-#   reconciliation, stores and restores on its edges and restores before
-#   the next uses, rather than the bundle of the most frequent edges
+# - call-exchange: the exchange of a caller's value for a value at a call
+#   (_exchange_entry_value()) counting as its benefit the reloads after the
+#   calls in the blocks reachable from the call, not only those in the
+#   call's own block that a register saves; call-exchange-bytes prices both
+#   sides by their bytes instead.
+# - no-call-exchange: no such exchange at all.
+# - join-vote: a join outside loops from which neither a call nor a loop is
+#   reachable takes the bundle of the most frequent edges, like every other
+#   join, rather than the one that costs the least reconciliation
 #   (_call_free_join_model()).
 REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
     {
         "legacy-evict",
         "call-exchange",
         "call-exchange-bytes",
-        "call-exchange-local",
-        "call-free-join",
+        "no-call-exchange",
+        "join-vote",
     }
 )
 
@@ -448,7 +446,7 @@ class RegAllocContext:
     filled_on_entry: ValueSet = field(default_factory=set, repr=False)
     # Names from REGALLOC_EXPERIMENTS that are enabled.
     experiments: frozenset[str] = frozenset()
-    # Under call-exchange: the calls after which each value is read before
+    # Unless no-call-exchange: the calls after which each value is read before
     # the next call, with their position in their block, their weight and
     # how often a reload for a read that needs the value in a register runs
     # after them, and the original positions of the calls (_call_reloads()).
@@ -460,7 +458,7 @@ class RegAllocContext:
     reachable: dict[Block, int] = field(default_factory=dict, repr=False)
     block_indices: dict[Block, int] = field(default_factory=dict, repr=False)
     dominators: DominatorTree[Block] | None = field(default=None, repr=False)
-    # Under call-free-join: the blocks from which a call or a loop is
+    # For joins without a call ahead: the blocks from which a call or a loop is
     # reachable, made when first asked for (_reaches_call_or_loop()).
     reaching_calls: set[Block] | None = field(default=None, repr=False)
 
@@ -1672,14 +1670,15 @@ def _exchange_entry_value(
     register_class: RegisterClass,
     forbidden: RegisterUnits,
 ) -> Register | None:
-    """Under call-exchange, a surviving register for `original` at the call
-    `before`, made by spilling the caller's value that waits in it for the
-    return (_waits_for_return()), if that is cheaper than spilling
-    `original`.
+    """A surviving register for `original` at the call `before`, made by
+    spilling the caller's value that waits in it for the return
+    (_waits_for_return()), if that is cheaper than spilling `original`.
 
     Spilling `original` costs its store and a reload after this call and
-    each later one, in this block or one reachable from it, that `original`
-    is read after before another call comes (_call_reloads()). The exchange
+    each later one in this block that `original` is read after, in a
+    register, before another call comes (_later_call_reloads()); under
+    call-exchange, after the later calls in the blocks reachable from it as
+    well, whatever reads it (_call_reloads()). The exchange
     costs the copy, the entry value's store, if it has no valid slot yet,
     and its restore on the way out, at the weight of the block the save
     lands in (_save_block()): shrink-wrapping sets the save up where the
@@ -1695,9 +1694,7 @@ def _exchange_entry_value(
     ctx = state.ctx
     copy_weight = _weight(ctx, state.block)
     by_bytes = "call-exchange-bytes" in ctx.experiments
-    local = "call-exchange-local" in ctx.experiments and not (
-        {"call-exchange", "call-exchange-bytes"} & ctx.experiments
-    )
+    local = not ({"call-exchange", "call-exchange-bytes"} & ctx.experiments)
     access, move, save = (5.0, 3.0, 1.5) if by_bytes else (1.0, 1.0, 1.0)
     benefit = access * (
         _spill_store_cost(state, original)
@@ -1771,10 +1768,10 @@ def _later_call_reloads(
 
 
 def _call_reloads(ctx: RegAllocContext, function: MIFunction) -> None:
-    """For call-exchange: record, for every value, the calls it lives across
-    and is read after before any other call, on some path, which a spilled
-    value would be reloaded after. Edge operands are reads at the end of
-    their block."""
+    """For the exchange at calls: record, for every value, the calls it
+    lives across and is read after before any other call, on some path,
+    which a spilled value would be reloaded after. Edge operands are reads
+    at the end of their block."""
     blocks = list(function.blocks)
     entries: dict[Block, tuple[set[Value], dict[Value, float]]] = {
         block: (set(), {}) for block in blocks
@@ -3542,7 +3539,7 @@ def _join_model_edge(
     keeps the hottest individual edge, as before.
     """
     voted = _voted_model_edge(ctx, block, live_ins)
-    if "call-free-join" in ctx.experiments:
+    if "join-vote" not in ctx.experiments:
         edges = [edge for edge in block.ins if edge.source in ctx.allocated_blocks]
         cheapest = _call_free_join_model(ctx, block, live_ins, edges, voted, next_uses)
         if cheapest is not None:
@@ -3614,7 +3611,7 @@ def _call_free_join_model(
     voted: BlockEdge,
     next_uses: FlowCursor,
 ) -> BlockEdge | None:
-    """Under call-free-join, the edge whose location bundle `block`, a join
+    """Unless join-vote, the edge whose location bundle `block`, a join
     outside loops from which neither a call nor a loop is reachable, had
     better take: the one that costs the least reconciliation, None to keep
     the vote's.
@@ -4040,11 +4037,12 @@ def _entry_state(
 def _exchanged_on_entry(
     ctx: RegAllocContext, block: Block, allocated: list[Block], value: Value
 ) -> bool:
-    """Under call-exchange, whether a join outside loops had better take the
-    caller's value `value` waiting for the return (_waits_for_return()) in
-    memory, since a predecessor brings it there only: an exchange at a call
-    gave its register to a value read after calls, and restoring it at the
-    join would undo that for the calls after it. The other predecessors
+    """With the exchange at calls, whether a join outside loops had better
+    take the caller's value `value` waiting for the return
+    (_waits_for_return()) in memory, since a predecessor brings it there
+    only: an exchange at a call gave its register to a value read after
+    calls, and restoring it at the join would undo that for the calls after
+    it. The other predecessors
     store it on their edges, so only where they run no more often than the
     edges bringing it in memory, which would otherwise restore it; it is
     restored at the returns. Without a call in or after the join, restoring
@@ -6201,11 +6199,7 @@ def allocate_registers(
     )
     ctx.value_order = _value_order(function)
     _prepare_loop_costs(ctx, pressure)
-    if not {
-        "call-exchange",
-        "call-exchange-bytes",
-        "call-exchange-local",
-    }.isdisjoint(ctx.experiments):
+    if "no-call-exchange" not in ctx.experiments:
         _call_reloads(ctx, function)
     _coalesce_spill_slots(ctx, function)
 

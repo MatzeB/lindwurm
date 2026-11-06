@@ -1,11 +1,11 @@
-// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc --regalloc-experiment=call-free-join
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc
 // A recursive tree search (McCat's bintr) whose return join no call or loop
 // follows. Most paths reach it after the loop, with the caller's values in
-// R13 to R15 saved; the empty tree reaches it without touching them. With
-// call-free-join the join takes the empty tree's bundle, which costs a
-// restore on each saving edge where the vote's costs a save on the empty
-// path and a restore in the join too: the frame setup moves below the null
-// test, as llc shrink-wraps it (doc/regalloc_ideas.md).
+// R13 to R15 saved; the empty tree reaches it without touching them. The
+// join takes the empty tree's bundle, which costs a restore on each saving
+// edge where the vote's (join-vote) costs a save on the empty path and a
+// restore in the join too: the frame setup moves below the null test, as
+// llc shrink-wraps it (doc/regalloc_ideas.md).
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {

@@ -594,7 +594,7 @@ Local pointer-spill reductions alone cannot justify a default change.
 
 ### The `call-exchange` experiment
 
-The first proposal is now the default-off experiment `call-exchange`
+The first proposal was measured as the experiment `call-exchange`
 (doc/regalloc.md, "Exchanging a caller's value at a call"). Unlike
 `call-preserve-exchange` it only turns out a caller's entry value, never a
 useful resident, and it prices the save where shrink-wrapping puts it. It
@@ -602,8 +602,10 @@ is not planned per region: each call decides alone, with the reloads after
 the calls reachable from it as the benefit. Three versions were measured;
 each fixed what the one before broke, and the ledger in
 `doc/benchmark_log.md` (2026-10-28, "call-exchange") lists what the last one
-still breaks. It stays off: fewer executed bytes in SPEC and the LLVM suite,
-but more instructions, and every guard above got worse again.
+still breaks. It stayed off: fewer executed bytes in SPEC and the LLVM
+suite, but more instructions, and every guard above got worse again. The
+next section's pricing replaced it as the default; `call-exchange` keeps
+this one selectable.
 
 - **A join that restores the entry value undoes the exchange.** The
   first version made every join with an exchanged predecessor take the
@@ -652,6 +654,147 @@ choosing the callee-saved registers for the region's values together, and
 leaving out a function whose fast path has no call. The bytes-priced variant
 (`call-exchange-bytes`) favours the exchange more and lost instructions in
 sqlite3 in both versions it was measured in.
+
+### The exchange by the reloads it saves, now the default
+
+The default exchange, measured as the experiment `call-exchange-local`,
+keeps call-exchange's pricing but counts as the benefit only the reloads
+after the calls of the call's own block, which every path through the call
+runs: the calls of alternative paths no longer add up as though they all
+ran. `no-call-exchange` leaves the exchange out. Its ledgers changed it
+twice:
+
+- **A frame charge that could not be priced.** A first version also
+  credited the exchange with the frame setup it avoids where the spilled
+  value would be the function's only stack slot, as at McCat's stepminB,
+  which pushes and pops RAX besides the store and the reloads. Whether the
+  slot stays the only one is not known at the call, since later spills make
+  more, and the credit went to every exchange of a function: where other
+  spills set the frame up anyway, reloads that folded into `imul` and `add`
+  became a push, a pop and a copy each. Without it stepminB and life's
+  `sums` still exchange, since a tie goes to the exchange.
+- **Reloads that the register does not save.** tak, Lua's `luaV_settable`,
+  `auxresume`, `luaH_new` and `str_sub`, Lambda's `var_node::bind`,
+  paq8p's `recordModel` and gobmk's `get_read_result` read the value after
+  the call in a comparison that folds the reload, as a call's argument or as
+  a loop's block argument: the exchange turned each reload into a copy and
+  added the push and the pop. Only a read that needs the value in a register
+  counts now, as often as the first such read on each path runs, so a read
+  on a path that seldom follows the call counts little (`luaV_settable`).
+
+The ledger of the final version, alone and together with the call-free
+joins of the next section, still lists four kinds of regression:
+
+- **A join that takes the caller's value in memory for nothing.** After an
+  exchange on one path, `_exchanged_on_entry()` takes the caller's value in
+  memory at a join with a call ahead, even where no value after the join
+  needs its register across that call: gobmk's `close_pattern_list` only
+  calls `free` before returning. The other predecessors store the value,
+  among them early exits, and once those stores run as often as the frame
+  setup, frame layout turns them into a push and a pop on every path: gcc's
+  `note_stores`, Ptrdist's `get_array_num`, Bullet's `processCollision` and
+  `collideSingleContact`, espresso's `tautology`, Lua's `subexpr`, MiBench's
+  `SearchEnv`. Static weights put the early exits, which these workloads
+  take nearly always, at a few percent. On gcc's `ggc_alloc` the stores
+  land on the hot path without a push; the call-free join gives that join
+  its hot edge's bundle, and the loss goes. Dropping the rule returns half
+  the losers to the code without the exchange, but loses larger wins:
+  gobmk's `do_find_defense` and `order_moves`, gcc's `mark_set_1` and
+  `cse_insn`, zstd's `HUF_decompress4X1`. Taking memory only where more
+  values live into the join across a call ahead than callee-saved registers
+  are spare keeps those and fixes most of the push cases, but loses SPASS's
+  `top_GetLiteralsForSplitting`, where the memory state leaves the
+  registers to a loop after the join rather than to a call; counting the
+  values that cross each call ahead fixed fewer. A version that pays needs
+  the register pressure after the join, not only the calls.
+- **A store into a slot that already holds the value.** sqlite3's
+  `sqlite3ExprDelete` and SPASS's `subst_ApplyIntern` keep a value in a
+  callee-saved register across two calls, where it was reloaded after each,
+  and the edge into a join that wants it in memory stores it back, although
+  its slot holds it from before. Edge reconciliation stores at once, where
+  deferred spill placement (`_emit_deferred_spills()`), which sees that the
+  slot is filled through the entering value of a carried argument, would
+  not. The fix belongs to reconciliation, not to the exchange.
+- **The register is wanted later by a hotter value.** Lambda's `reduce`,
+  gobmk's `matchpat_goal_anchor`, gcc's `propagate_one_insn`, Ptrdist's
+  `bc_divide`: the exchange decides at the call without seeing what wants
+  the callee-saved register afterwards. Pricing every save at least at the
+  entry's weight fixed `matchpat_goal_anchor` and `reduce`, but lost
+  `reduce_vars`, a larger win.
+- **Static weights over a loop that rarely runs.** hexxagon's `addMove`
+  exchanges at a call in a growth loop the workload almost never enters.
+
+Together with the call-free joins the two changes add up to about the sum
+of each alone: `do_find_defense` keeps most of its gain, and `ggc_alloc`'s
+loss goes.
+
+## Return joins without a call ahead, now the default
+
+McCat's bintr searches a tree recursively; its return join is reached from
+the empty tree, which never touched the callee-saved registers, and from
+the loop's exits, which saved them. The vote by edge frequency
+(`_join_model_edge()`) gave the join the exits' bundle, the caller's values
+in memory, so the empty-tree edge stored them and the frame setup could not
+move below the null test, where llc shrink-wraps it. The allocator now
+prices the bundles by the reconciliation each costs (doc/regalloc.md,
+"Joins without a call or a loop ahead"), as the experiment
+`call-free-join` did first; `join-vote` keeps the vote. Its first version, at
+every join outside loops without a call ahead, fixed bintr and shortened
+gobmk's `trymove` and `popgo`, hmmer's `sre_random` and gcc's `ggc_alloc`,
+but its ledger listed three ways the price goes wrong:
+
+- **A restore priced at the join.** A value the bundle keeps only in
+  memory was charged a restore at the join's weight. The restore runs
+  before the next use, which may be on a path most executions skip or
+  fold into a comparison: gobmk's `komaster_trymove` and `is_ko` took a
+  cold edge's bundle and restored on the hot edges, before a read most
+  paths never reach. The restore is now priced at the next use's weight.
+- **A loop ahead.** A join before a loop hands the loop the registers its
+  bundle leaves, which the price does not see: zstd's
+  `ZSTD_btGetAllMatches` and `ZSTD_RowFindBestMatch`, CrystalMk's
+  `Crystal_Cholesky`, Lua's `luaH_next`. The join must reach neither a call
+  nor a loop.
+- **A cold path's registers.** paq8p's `ContextMap::mix1` and obsequi's
+  `pack_safe` and `pack_vuln` return early when a loop does not run. The
+  static weight of that path made its bundle, with ordinary values in
+  registers, cheaper than restoring them at their uses after the loop; the
+  hot edges then restored and copied them into the early path's
+  registers, while the path itself almost never runs, and the restore it
+  replaced folded into its reader. A bundle may not keep in a register an
+  ordinary value that the vote keeps only in memory; the caller's values,
+  rematerializable values and values the hot path would store only for
+  the join (`ggc_alloc`) still may move.
+
+After these restrictions the wins above keep their code and those
+regressions compile as with the vote. The full ledger of the narrowed
+version still lists regressions of three kinds, each the price of a win;
+two further restrictions were tried on the functions involved and dropped:
+
+- **A rematerializable value moved into a register.** At gobmk's `fastlib`
+  and `do_play_move`, smg2000's `hypre_BoxArrayArrayDestroy` and sqlite3's
+  `sqlite3VdbeHalt` the join takes the bundle of an edge that has a
+  constant address or a zero in a register, and the value is then recreated
+  at the join or above a branch, on paths that never read it. Restricting
+  rematerializable values like ordinary ones gives these the vote's code
+  back, but loses `trymove`, `is_suicide` and `is_edge_vertex`, whose wins
+  are larger.
+- **One caller's value kept in its register.** zstd's `FSE_readNCount_bmi2`
+  and `ZSTD_compressStream2`, Bullet's `refreshContactPoints`, VersaBench's
+  `deleteEntry`, gcc's `bitmap_copy` and hmmer's `DigitizeSequence`: the
+  chosen edge brings one caller's value in its register while its path
+  saves the others, so the frame is set up there anyway. Its saves become
+  stores in the body rather than pushes, or the value is restored again
+  after the join. Moving a caller's value only from an edge whose path
+  saved none of them fixes these and `fastlib`, but loses `popgo`,
+  `is_suicide`, `is_edge_vertex` and `edge_clamp_moves`.
+- **Static weights at early returns.** espresso's `sf_free` and CrystalMk's
+  `Crystal_div`: the price follows the static estimate of a null test or
+  an empty-loop guard that the workload never takes, and the saves move
+  off a path that never runs.
+
+Statically the rule adds instructions: early returns get their own
+epilogues, and saves that were pushes become stores where the frame's users
+begin.
 
 ## Mandel: invariant residency and scalar spill carriers
 

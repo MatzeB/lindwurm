@@ -185,24 +185,24 @@ func @max_join_live scheduled {
 // ```output
 // max_join_live:
 // 	.cfi_startproc
+// 	testq	%rdx, %rdx
+// 	je	.LBB1_6
 // 	pushq	%rbx
 // 	.cfi_def_cfa_offset 16
 // 	.cfi_offset %rbx, -16
 // 	xorl	%eax, %eax
 // 	movl	$12, %r10d
-// 	testq	%rdx, %rdx
-// 	jne	.LBB1_2
-// 	jmp	.LBB1_4
+// 	jmp	.LBB1_3
 // 	.p2align	4
-// .LBB1_1:
+// .LBB1_2:
 // 	movl	%r11d, (%r8)
 // 	movl	%ecx, (%r9)
 // 	incq	%rax
 // 	addq	$16, %r10
 // 	movl	%r11d, %ecx
 // 	cmpq	%rdx, %rax
-// 	jae	.LBB1_4
-// .LBB1_2:
+// 	jae	.LBB1_5
+// .LBB1_3:
 // 	movl	-12(%rdi,%r10), %r11d
 // 	addl	-12(%rsi,%r10), %r11d
 // 	cmpl	%r11d, %ecx
@@ -221,12 +221,15 @@ func @max_join_live scheduled {
 // 	movl	(%rdi,%r10), %ebx
 // 	addl	(%rsi,%r10), %ebx
 // 	cmpl	%ebx, %r11d
-// 	jg	.LBB1_1
+// 	jg	.LBB1_2
 // 	movl	%ebx, %r11d
-// 	jmp	.LBB1_1
-// .LBB1_4:
+// 	jmp	.LBB1_2
+// .LBB1_5:
 // 	popq	%rbx
 // 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB1_6:
+// 	.cfi_restore %rbx
 // 	retq
 // 	.cfi_endproc
 // ```

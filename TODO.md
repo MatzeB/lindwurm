@@ -2177,6 +2177,13 @@ Register allocation (paused since 2026-10-22):
    (doc/benchmark_log.md) keeps it off. What failed and what a region
    version needs: doc/regalloc_ideas.md, "The `call-exchange`
    experiment".
+   **Status 2026-11-06:** the exchange priced by the reloads after the
+   calls of the call's own block that a register saves is the default
+   (doc/regalloc_ideas.md, "The exchange by the reloads it saves");
+   `no-call-exchange` turns it off. Left: the join rule that takes the
+   caller's value in memory where nothing after the join needs its register
+   (`close_pattern_list`, `note_stores`), and the edge store into a slot
+   that already holds the value (`sqlite3ExprDelete`).
 4. **Carried invariant spills: implemented.** Deferred spill placement
    considers the entering definition when a carried argument shares its
    slot, including enclosing carried arguments. The flops scale is stored
@@ -2193,7 +2200,8 @@ Register allocation (paused since 2026-10-22):
    `independent_restores.ll` / `.mi` isolate two calls' clobbers, with a
    runtime check that the original loaded value survives source writes.
 6. **At the return block, keep the caller's values in their registers when
-   a predecessor brings them there** (McCat/17-bintr
+   a predecessor brings them there: done 2026-11-06** (doc/regalloc.md,
+   "Joins without a call or a loop ahead"; McCat/17-bintr
    `memberOfBinaryTreeRecurs`). The null-pointer exit goes straight to the
    shared return; the loop exits reach it with R13 to R15 already stored.
    The return block is allocated after the loop and takes the stored

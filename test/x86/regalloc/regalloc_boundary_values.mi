@@ -64,10 +64,9 @@ func @boundary_join scheduled {
 //     > ^join %24, %26, %23
 //   ^fast(%27:state):
 //     %28:state, %29:x.vr128[x.xmm1] = x.MOVSDrm [@const.boundary_join.f64.4000000000000000@RIPREL] %11:state
-//     %30:state = x.MOVUPSmr [stack] %10:state, %1:x.vr128
 //     x.JMP_1
 //     > ^join %27, %29, %1
-//   ^exit(%31:state, %32:x.xmm0, %33:x.rsp, %34:x.rbx, %35:x.rbp, %36:x.r12, %37:x.r13, %38:x.r14, %39:x.r15):
+//   ^exit(%30:state, %31:x.xmm0, %32:x.rsp, %33:x.rbx, %34:x.rbp, %35:x.r12, %36:x.r13, %37:x.r14, %38:x.r15):
 //   frame {
 //     stack: size=16, align=16, does_not_escape=true, model=direct
 //   }

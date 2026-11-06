@@ -1,9 +1,10 @@
-// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc --regalloc-experiment=call-exchange-local
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc
 // McCat/12-IOtest's stepminB: a pointer read after two calls of the entry
 // block. Spilled, it makes the function's only stack slot, a push and a pop
-// of RAX with a store and two restores; under call-exchange-local the
-// pointer takes RBX, whose caller's value the push saves in that slot, and
-// no other stack access is left, as with llc (doc/regalloc_ideas.md).
+// of RAX with a store and two restores (no-call-exchange). The exchange at
+// the first call gives the pointer RBX, whose caller's value the push saves
+// in that slot, and no other stack access is left, as with llc
+// (doc/regalloc_ideas.md).
 // tak keeps the first call's result in a stack slot across the next two:
 // its one reload after them folds into the `cmp`, and the back edge copies
 // it into the loop's register, so the exchange would save no instruction

@@ -72,22 +72,25 @@ func @frem_v2f64 {
 // ```output
 // frem_v2f64:
 // 	.cfi_startproc
-// 	subq	$56, %rsp
-// 	.cfi_def_cfa_offset 64
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	subq	$32, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	movups	%xmm0, (%rsp)
+// 	movq	%rdi, %rbx
 // 	movups	%xmm1, 16(%rsp)
-// 	movq	%rdi, (%rsp)
-// 	movups	%xmm0, 32(%rsp)
 // 	callq	fmod@PLT
-// 	movq	(%rsp), %rax
-// 	movsd	%xmm0, (%rax)
-// 	movups	32(%rsp), %xmm0
+// 	movsd	%xmm0, (%rbx)
+// 	movups	(%rsp), %xmm0
 // 	psrldq	$8, %xmm0
 // 	movups	16(%rsp), %xmm1
 // 	psrldq	$8, %xmm1
 // 	callq	fmod@PLT
-// 	movq	(%rsp), %rax
-// 	movsd	%xmm0, 8(%rax)
-// 	addq	$56, %rsp
+// 	movsd	%xmm0, 8(%rbx)
+// 	addq	$32, %rsp
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbx
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
@@ -103,36 +106,37 @@ func @frem_v4f32 {
 // ```output
 // frem_v4f32:
 // 	.cfi_startproc
-// 	subq	$56, %rsp
-// 	.cfi_def_cfa_offset 64
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	subq	$32, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	movups	%xmm0, (%rsp)
+// 	movq	%rdi, %rbx
 // 	movups	%xmm1, 16(%rsp)
-// 	movq	%rdi, (%rsp)
-// 	movups	%xmm0, 32(%rsp)
 // 	callq	fmodf@PLT
-// 	movq	(%rsp), %rax
-// 	movss	%xmm0, (%rax)
-// 	movups	32(%rsp), %xmm0
+// 	movss	%xmm0, (%rbx)
+// 	movups	(%rsp), %xmm0
 // 	psrldq	$4, %xmm0
 // 	movups	16(%rsp), %xmm1
 // 	psrldq	$4, %xmm1
 // 	callq	fmodf@PLT
-// 	movq	(%rsp), %rax
-// 	movss	%xmm0, 4(%rax)
-// 	movups	32(%rsp), %xmm0
+// 	movss	%xmm0, 4(%rbx)
+// 	movups	(%rsp), %xmm0
 // 	psrldq	$8, %xmm0
 // 	movups	16(%rsp), %xmm1
 // 	psrldq	$8, %xmm1
 // 	callq	fmodf@PLT
-// 	movq	(%rsp), %rax
-// 	movss	%xmm0, 8(%rax)
-// 	movups	32(%rsp), %xmm0
+// 	movss	%xmm0, 8(%rbx)
+// 	movups	(%rsp), %xmm0
 // 	psrldq	$12, %xmm0
 // 	movups	16(%rsp), %xmm1
 // 	psrldq	$12, %xmm1
 // 	callq	fmodf@PLT
-// 	movq	(%rsp), %rax
-// 	movss	%xmm0, 12(%rax)
-// 	addq	$56, %rsp
+// 	movss	%xmm0, 12(%rbx)
+// 	addq	$32, %rsp
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbx
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc

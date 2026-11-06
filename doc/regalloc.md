@@ -836,7 +836,7 @@ value for a spill/restore of the occupant and add copies into and out of the
 borrowed register. A distant next use does not make that extra memory traffic
 free. If no compatible register is free, spill the threatened value; ordinary
 register allocation can still evict values when an instruction needs room.
-The default-off experiment of the next section is the exception at calls.
+The exchange of the next section is the exception at calls.
 
 The first preservation point records both its position and the SSA definition
 whose register held the value there. No slot or store is required yet. If
@@ -853,17 +853,24 @@ finds no free surviving register at the first call where the callee-saved
 registers all still hold the caller's values. Those values only wait for the
 return. The value is then stored before the first call and reloaded after
 each, where llc saves a callee-saved register once and keeps the value
-there. The default-off experiment `call-exchange` lets preservation turn out
-such an entry value (`_waits_for_return()`) at a call:
+there. Preservation therefore turns out such an entry value
+(`_waits_for_return()`) at a call where that pays:
 `_exchange_entry_value()` spills the entry value and copies the threatened
-value into its register.
+value into its register. The experiment `no-call-exchange` leaves it out.
 
 **What the exchange is weighed against.** Spilling the value costs its store
-and one reload after each call that it is read after before the next call
-comes, from this call on, in this block or a block reachable from it.
-`_call_reloads()` finds those calls once per function with a backward pass
-over the reads before a call, edge operands included, and records reachability
-and the dominator tree for the pricing. The exchange costs the copy at this
+and one reload after each call of this block, from this call on, that it is
+read after before the next call comes, and only the reloads that the
+register saves: a reload that folds into its reader is an operand either
+way, and one into a fixed or tied operand or an edge's destination becomes
+a copy from the callee-saved register. Each counted reload runs as often as
+the first read on each path after the call that needs the value in a
+register (target hook `folds_reload`), so a read on a path that seldom
+follows the call counts little. Calls of later blocks do not count: not
+every path through the call runs them. `_call_reloads()` finds those calls
+and reads once per function with a backward pass over the reads before a
+call, edge operands included, and records reachability and the dominator
+tree for the pricing. The exchange costs the copy at this
 block's weight, and the entry value's save and restore at the weight of the
 block the save lands in, its store only if the value has no valid slot yet.
 `_save_block()` takes that block as the nearest common dominator of this
@@ -874,12 +881,14 @@ pay, the first in the class's order goes, the order in which free registers
 are taken: on x86 that leaves RBP and R13, which need a displacement byte as
 address bases, for last. `call-exchange-bytes` prices a store or reload as
 five bytes, a copy as three and a push or pop as one and a half instead of
-one instruction each.
+one instruction each. Both experiments, and `call-exchange`, count the
+reloads after every later call reachable from this one, whatever reads the
+value, as the first version of the exchange did.
 
 **Joins.** After an exchange on one path, a join would otherwise restore the
 entry value from whichever predecessor brings it in its register, and the
-exchange would be undone before the calls after the join. Under the
-experiment `_entry_state()` takes an entry value in memory at a join outside
+exchange would be undone before the calls after the join. `_entry_state()`
+therefore takes an entry value in memory at a join outside
 loops with a call in or after it, when the edges bringing it in memory are
 at least as frequent as those bringing it in its register
 (`_exchanged_on_entry()`). The other edges then store it. Without a later
@@ -920,6 +929,27 @@ that independent per-value votes can introduce. Loop entries with unknown
 backedges retain the hottest allocated edge's memory promises and the separate
 loop-entry policy. Admission checks still reject registers lost before use.
 This is a deterministic heuristic, not a frequency-optimal join decision.
+
+**Joins without a call or a loop ahead.** The vote counts how often each
+bundle arrives, not what the others cost to reconcile to it. At a return
+join that most paths reach after saving the caller's values, they win the
+vote, and the path that never touched its callee-saved registers has to
+store them on its edge, which keeps the frame setup on that path too. The
+allocator prices the bundles instead, at a join from which neither a call
+nor a loop is reachable
+(`_call_free_join_model()`): a register in the bundle costs a restore or a
+copy on each edge that brings the value elsewhere; memory costs a store on
+each edge that brings it only in a register, and a restore at the weight
+of the value's next use, at most the join's, since the restore runs before
+that use, which may be on fewer paths or fold into its reader. The
+cheapest bundle replaces the vote's when it costs less. A loop ahead takes
+the registers the bundle leaves it at a cost the price does not see, so
+such joins keep the vote. So do bundles that would keep in a register an
+ordinary value the vote keeps only in memory: the restore on the hot edge
+pays only if the cold path runs as often as its static weight, which a
+loop guard rarely does. The caller's values and rematerializable values
+may move either way. The experiment `join-vote` keeps the vote at these
+joins too.
 
 Live-through values receive synthetic entry arguments with the selected
 register, of the original's width (`RegAllocContext.stand_in_type`, by
@@ -1483,9 +1513,12 @@ compares such variants from one checkout as configurations like
 of the assembly key (doc/bench.md). An experiment becomes the default, or
 goes, once its measurements say which. A heuristic the default replaced can
 stay selectable for comparison: `legacy-evict` ranks victims by their whole
-store and restore cost, as the allocator did before the two-part cost.
-`call-exchange` and `call-exchange-bytes` turn out a caller's value waiting
-for the return at a call ("Exchanging a caller's value at a call").
+store and restore cost, as the allocator did before the two-part cost;
+`no-call-exchange` never turns out a caller's value waiting for the return
+at a call, and `call-exchange` and `call-exchange-bytes` price that exchange
+by every later call reachable from it ("Exchanging a caller's value at a
+call"); `join-vote` takes the vote's bundle at joins that no call or loop
+follows ("Original identities and current representatives").
 
 `regalloc/loop_reads.py` measures how much a loop reads each value, for
 spill-cost heuristics that need it; the default allocator does not consult

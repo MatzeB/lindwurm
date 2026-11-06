@@ -180,14 +180,8 @@ func @main {
 // .type	main,@function
 // main:
 // 	.cfi_startproc
-// 	pushq	%rbp
-// 	.cfi_def_cfa_offset 16
-// 	.cfi_offset %rbp, -16
-// 	pushq	%rbx
-// 	.cfi_def_cfa_offset 24
-// 	.cfi_offset %rbx, -24
 // 	subq	$24, %rsp
-// 	.cfi_def_cfa_offset 48
+// 	.cfi_def_cfa_offset 32
 // 	xorl	%eax, %eax
 // 	movl	$8, %ecx
 // 	cmpl	$1, %edi
@@ -203,15 +197,19 @@ func @main {
 // 	callq	atoi@PLT
 // 	movq	%rax, %rcx
 // .LBB0_4:
-// 	movq	%r14, (%rsp)
-// 	.cfi_offset %r14, -48
+// 	movq	%r14, 16(%rsp)
+// 	.cfi_offset %r14, -16
 // 	movslq	%ecx, %rdx
 // 	leaq	(,%rdx,4), %rdi
-// 	movq	%rcx, 8(%rsp)
+// 	movq	%rcx, (%rsp)
 // 	callq	malloc@PLT
 // 	movl	$4294967295, (%rax)
-// 	movq	8(%rsp), %rcx
+// 	movq	(%rsp), %rcx
 // 	leal	-1(%rcx), %edx
+// 	movq	%rbp, 8(%rsp)
+// 	.cfi_offset %rbp, -24
+// 	movq	%rbx, (%rsp)
+// 	.cfi_offset %rbx, -32
 // 	movq	%rax, %rdi
 // 	movl	%edx, %ebx
 // 	xorl	%eax, %eax
@@ -279,15 +277,15 @@ func @main {
 // 	movq	%rbp, %rdx
 // 	xorl	%eax, %eax
 // 	callq	printf@PLT
-// 	movq	(%rsp), %r14
+// 	movq	(%rsp), %rbx
+// 	movq	8(%rsp), %rbp
+// 	movq	16(%rsp), %r14
 // .LBB0_18:
+// 	.cfi_restore %rbp
 // 	.cfi_restore %r14
+// 	.cfi_restore %rbx
 // 	xorl	%eax, %eax
 // 	addq	$24, %rsp
-// 	.cfi_def_cfa_offset 24
-// 	popq	%rbx
-// 	.cfi_def_cfa_offset 16
-// 	popq	%rbp
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // .Lfunc_end0:
