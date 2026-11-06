@@ -99,8 +99,7 @@ DEBUG = False
 #   save and restore (_exchange_entry_value()); call-exchange-bytes prices
 #   both sides by their bytes instead.
 # - call-exchange-local: call-exchange counting as its benefit only the
-#   reloads after the calls in the call's own block, and the frame
-#   adjustment a spill would bring as the function's first stack slot.
+#   reloads after the calls in the call's own block.
 # - call-free-join: a join outside loops from which neither a call nor a
 #   loop is reachable takes the location bundle that costs the least
 #   reconciliation, stores and restores on its edges and restores before
@@ -1700,11 +1699,6 @@ def _exchange_entry_value(
         _spill_store_cost(state, original)
         + _later_call_reloads(state, original, before, local=local)
     )
-    if local and not _function_of(state.block).stack_objects:
-        # The spill would be the first stack slot: the frame then needs its
-        # adjustment, `sub`/`add` or `push`/`pop %rax`, where the save
-        # lands; the push of an exchanged register makes room by itself.
-        benefit += 2.0 * _weight(ctx, _save_block(state, original))
     for register in register_class:
         if _clobbered(forbidden, register):
             continue
@@ -1763,12 +1757,6 @@ def _later_call_reloads(
         ):
             total += weight
     return total
-
-
-def _function_of(block: Block) -> MIFunction:
-    function = block.parent
-    assert isinstance(function, MIFunction)
-    return function
 
 
 def _call_reloads(ctx: RegAllocContext, function: MIFunction) -> None:
