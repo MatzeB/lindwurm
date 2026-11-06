@@ -6,6 +6,7 @@ import json
 import math
 import subprocess
 import sys
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
@@ -208,6 +209,52 @@ def test_from_json_page(tmp_path: Path) -> None:
         'new Set(["456.hmmer/train.leng100", "MultiSource/Benchmarks/Olden/bh", '
         '"SingleSource/Benchmarks/Misc/mandel"])' in text
     )
+
+
+def test_html_count_formats_keep_numeric_data(tmp_path: Path) -> None:
+    saved = bench.load_saved_results([DYNAMORIO, PERF])
+    saved.results[0].static["insts"] = 1_234_567
+    saved.results[0].instruction_summary = [
+        {"scope": "benchmark", **dict.fromkeys(bench.asm_summary.CATEGORIES, 1_234_567)}
+    ]
+    original = deepcopy(saved.results)
+    inputs = [path.read_bytes() for path in (DYNAMORIO, PERF)]
+    page = tmp_path / "report.html"
+    bench.write_html_report(
+        page,
+        saved.results,
+        saved.configs,
+        bench.saved_events(saved.results),
+        set(),
+        external=saved.external,
+    )
+    tables = bundles(page.read_text(encoding="utf-8"))
+    count_columns = {"value", "base", "other", "benchmarks", "below"}
+    for table in tables:
+        for column in table["view"]["columns"]:
+            if column["id"] in count_columns:
+                assert column["format"] == {
+                    "fnName": "integer",
+                    "options": {"locale": "en-US"},
+                }
+            elif column["id"] in {"ratio", "geomean"}:
+                assert column["format"] == {"options": {"decimals": 3}}
+        for row in table["data"]["rows"]:
+            for field in count_columns & row.keys():
+                assert isinstance(row[field], (int, float))
+    by_title = {table["title"]: table for table in tables}
+    assert "executed instruction classes (not cycles)" in by_title
+    assert any(title.startswith("code size of functions:") for title in by_title)
+    static = by_title["static: instructions / jmp / (%rsp) accesses"]
+    assert any(row["value"] == 1_234_567 for row in static["data"]["rows"])
+    axis = static["view"]["pivotColumns"][1]
+    assert [member["compute"] for member in axis["computed"]] == [
+        r"base ? (other / base).toFixed(2).replace(/^0\./, '.') : null"
+    ]
+    counters = next(table for table in tables if table["title"].startswith("counters"))
+    assert counters["view"]["columns"][0]["factor"] == 1e-6
+    assert saved.results == original
+    assert [path.read_bytes() for path in (DYNAMORIO, PERF)] == inputs
 
 
 def test_from_json_rejects_benchmarks(tmp_path: Path) -> None:

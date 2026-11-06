@@ -1278,6 +1278,11 @@ a page of Pivoette tables (`<pivoette-table>`, editable in place, with a
   `--code-bytes` and the executed instruction classes, each with the ratio
   to the first configuration, and the failures and disturbed runs.
 
+Count columns use comma thousands separators through Pivoette's integer
+formatter with the `en-US` locale. Values stay numeric for sorting and
+aggregation, and saved JSON is unchanged. Counter scaling and ratio precision
+remain the same.
+
 Each table holds the benchmarks of every suite together. A benchmark's suite
 is a column before its name: `llvm` for llvm-test-suite, an external suite's
 own name, `local` for `.ll` files. The name is the program's path in its

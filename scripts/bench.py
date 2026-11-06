@@ -4700,6 +4700,9 @@ def problem_line(result: Result) -> str:
 
 # --------------------------------------------------------------------- html
 
+# Format only count columns; leave numeric data, scaling and ratios untouched.
+HTML_COUNT_FORMAT = {"fnName": "integer", "options": {"locale": "en-US"}}
+
 
 def _embed_bundle(bundle: dict[str, object], id: str) -> str:
     """A Pivoette bundle as an editable `<pivoette-table>` with its JSON as an
@@ -4781,7 +4784,14 @@ def code_size_bundles(
             "view": {
                 "pivotRows": pivot_rows,
                 "pivotColumns": [{"field": "metric"}, axis],
-                "columns": [{"id": "value", "agg": "sum", "summaryAgg": "sum"}],
+                "columns": [
+                    {
+                        "id": "value",
+                        "agg": "sum",
+                        "summaryAgg": "sum",
+                        "format": HTML_COUNT_FORMAT,
+                    }
+                ],
                 "showSummary": True,
             },
             "display": display,
@@ -4833,7 +4843,9 @@ def code_size_bundles(
                 "view": {
                     "pivotRows": [*pivot_rows, {"field": "function", "sort": "asc"}],
                     "pivotColumns": [{"field": "metric"}, axis],
-                    "columns": [{"id": "value", "agg": "sum"}],
+                    "columns": [
+                        {"id": "value", "agg": "sum", "format": HTML_COUNT_FORMAT}
+                    ],
                 },
                 "display": display,
                 "height": 600,
@@ -4952,7 +4964,7 @@ def ratio_bundles(
                                     "id": field,
                                     "label": label,
                                     "factor": 1e-6,
-                                    "format": {"options": {"decimals": 0}},
+                                    "format": HTML_COUNT_FORMAT,
                                 }
                                 for field, label in (
                                     ("base", base),
@@ -4992,8 +5004,13 @@ def ratio_bundles(
                     "agg": "first",
                     "format": {"options": {"decimals": 3}},
                 },
-                {"id": "benchmarks", "agg": "first"},
-                {"id": "below", "label": "below 1", "agg": "first"},
+                {"id": "benchmarks", "agg": "first", "format": HTML_COUNT_FORMAT},
+                {
+                    "id": "below",
+                    "label": "below 1",
+                    "agg": "first",
+                    "format": HTML_COUNT_FORMAT,
+                },
             ],
         },
         "display": display,
@@ -5169,7 +5186,7 @@ def write_html_report(
                             "agg": "mean",
                             "summaryAgg": "sum",
                             "factor": 1e-6,
-                            "format": {"options": {"decimals": 0}},
+                            "format": HTML_COUNT_FORMAT,
                         }
                     ],
                     "showSummary": True,
@@ -5198,7 +5215,9 @@ def write_html_report(
             "view": {
                 "pivotRows": pivot_rows,
                 "pivotColumns": [{"field": "metric"}, config_axis],
-                "columns": [{"id": "value", "agg": "mean"}],
+                "columns": [
+                    {"id": "value", "agg": "mean", "format": HTML_COUNT_FORMAT}
+                ],
             },
             "display": {
                 "frameless": True,
@@ -5233,7 +5252,9 @@ def write_html_report(
                 "view": {
                     "pivotRows": pivot_rows,
                     "pivotColumns": [{"field": "metric"}, config_axis],
-                    "columns": [{"id": "value", "agg": "sum"}],
+                    "columns": [
+                        {"id": "value", "agg": "sum", "format": HTML_COUNT_FORMAT}
+                    ],
                 },
                 "height": min(600, 90 + 28 * len(benchmarks)),
             }
