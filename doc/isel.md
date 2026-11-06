@@ -204,7 +204,8 @@ bits (`isel/generic_analysis/demanded_bits.py`: users that pass on low bits alon
 truncation, a mask or a constant shift) multiplies by the constant's `n`-bit
 signed value where that is smaller, as LLVM's SimplifyDemandedBits shrinks
 constants: `trunc(x - q * 255) to i8` multiplies by -1. The wrap flags go,
-since they spoke of the bits above. `x * -1` then becomes `0 - x` and
+since they spoke of the bits above. A narrowed factor of 1 leaves `x` and
+one of 0 the constant 0. `x * -1` then becomes `0 - x` and
 `x * -2**k` `0 - (x << k)`, and `a - (0 - b)` and `a + (0 - b)` fold into
 `a + b` and `a - b`, so `x - q * 255` read as a byte is `x + q`.
 
@@ -213,8 +214,32 @@ constant logical right shift: observing the low `d` output bits can observe
 the low `d + count` input bits, capped at the input width. Variable counts,
 out-of-range counts and unrecognized users conservatively demand every bit.
 All uses contribute, including a second use that observes the full value.
-Flagged arithmetic and casts conservatively observe every input bit: their
+Flagged arithmetic and casts observe every input bit by default: their
 poison promises can depend on discarded sign, overflow or underflow bits.
+A rewrite that drops those flags may read through them instead, as LLVM's
+SimplifyDemandedBits drops the poison-generating flags of what it
+simplifies through (combinespec: combine.demanded-bits.trunc, `.add`,
+`.sub`, `.low-operands`). It passes a list to `demanded_low_bits()`,
+receives the flagged users and, if it changes the value, clears their
+flags with `drop_poison_flags()`. The multiplication above does, and so
+does narrowing a load read only through truncations. Instruction
+selection never does: it changes no other operation's flags.
+
+A remainder by a constant `c` read only in its low `n` bits, where `c`'s
+`n`-bit signed value is smaller, becomes `x - (x / c) * c` before
+selection, where a target opts in (`R_NARROW_DEMANDED_REMAINDER`, x86;
+combinespec: combine.rem.demanded-low-bits). The multiplication then
+narrows as above: clang writes `x % 255` stored as a byte as `trunc nuw
+(urem x, 255) to i8`, and it becomes `x + x / 255`, whose truncation loses
+its `nuw`. The dividend is read twice, so it is frozen unless known
+defined, reusing a freeze already there; the quotient keeps the full width
+and the original divisor, and the target divides by the constant as it
+would have for the remainder. A divisor that is a multiple of `2**n`
+agrees with the dividend in those bits: the remainder becomes the
+dividend, with no division.
+An existing quotient of the same defined dividend serves, unless it is
+`exact`, which may be poison where the remainder is defined. Otherwise
+the remainder stays: a target that expands it does so as before.
 
 With a target's `free_narrow_bits`, bitwise AND/OR/XOR and constant left and
 logical right shifts may be evaluated at that width and zero-extended back.

@@ -65,7 +65,11 @@ from .float_bits import (
     store_float_constant_bits,
     store_value_type,
 )
-from .generic_analysis.demanded_bits import demanded_low_bits, signed_low_bits
+from .generic_analysis.demanded_bits import (
+    demanded_low_bits,
+    drop_poison_flags,
+    signed_low_bits,
+)
 from .generic_analysis.known_bits import known_bits
 from .generic_analysis.loop_values import is_tested_carried_add
 from .generic_ops import LLVMSourceProperties, LLVMValueType
@@ -1115,8 +1119,13 @@ def _narrow_demanded_multiply(ctx: GenericRewriteContext, operation: Operation) 
     """A multiplication by a constant whose product is read only in its low
     n bits multiplies by the constant's n-bit signed value where that is
     smaller: `trunc(x * 255) to i8` is `trunc(x * -1)`, as LLVM's
-    SimplifyDemandedBits shrinks constants. The wrap flags go: they spoke
-    of the product above those bits."""
+    SimplifyDemandedBits shrinks constants; by 1 it is `x`, by 0 zero. The
+    wrap flags go: they spoke
+    of the product above those bits. So do the poison flags of the users
+    the demand passes through, `trunc nuw` of the remainder `x - q * 255`
+    among them: the product changes above the bits they pass on
+    (combinespec: combine.demanded-bits.low-operands for the constant,
+    combine.demanded-bits.trunc, .add and .sub for the users)."""
     if operation.name is not ops.I_Mul:
         return False
     typ = g.value_type(operation.results[0])
@@ -1129,24 +1138,137 @@ def _narrow_demanded_multiply(ctx: GenericRewriteContext, operation: Operation) 
         constant = g.int_constant(amount)
     if constant is None:
         return False
-    demanded = demanded_low_bits(operation.results[0])
+    flagged: list[Operation] = []
+    demanded = demanded_low_bits(operation.results[0], flagged=flagged)
     if demanded == 0 or demanded >= typ.bits:
         return False
     narrow = signed_low_bits(constant, demanded)
     if abs(narrow) >= abs(signed_low_bits(constant, typ.bits)):
         return False
-    product = ctx.emit(
-        operation,
-        ops.I_Mul,
-        (value, ctx.constant(operation, typ, narrow)),
-        LLVMValueType(typ),
-    )
+    drop_poison_flags(flagged)
+    if narrow == 1:
+        product = value
+    elif narrow == 0:
+        product = ctx.constant(operation, typ, 0)
+    else:
+        product = ctx.emit(
+            operation,
+            ops.I_Mul,
+            (value, ctx.constant(operation, typ, narrow)),
+            LLVMValueType(typ),
+        )
     ctx.replace(operation, product)
     return True
 
 
 R_NARROW_DEMANDED_MULTIPLY = RewriteRule(
     _narrow_demanded_multiply, operations=(ops.I_Mul,)
+)
+
+
+def _narrow_demanded_remainder(
+    ctx: GenericRewriteContext, operation: Operation
+) -> bool:
+    """A remainder by a constant `c` read only in its low n bits, where c's
+    n-bit signed value is smaller, is `x - (x / c) * c`: the multiplication
+    then narrows as above, and `x % 255` read as a byte is `x + x / 255`,
+    as LLVM's DAG expands the remainder and shrinks the factor. The poison
+    flags of the users the demand passes through go, `trunc nuw` of the
+    remainder among them, here rather than in instruction selection. A
+    multiple of 2**n leaves the dividend itself. The dividend is read
+    twice, so it is frozen unless known defined, by a freeze already there
+    if there is one. The
+    quotient keeps the full width and the original divisor; only the
+    multiplication and subtraction narrow. The division by a constant is
+    left to the target. Otherwise the remainder stays as it is. A target
+    opts in: x86, whose selection divides by a constant with a magic
+    number either way."""
+    if operation.name not in (ops.I_URem, ops.I_SRem):
+        return False
+    typ = g.value_type(operation.results[0])
+    if not isinstance(typ, IntegerType) or typ.bits > 64:
+        return False
+    value, amount = g.data_inputs(operation)
+    constant = g.int_constant(amount)
+    if constant is None:
+        return False
+    signed = operation.name is ops.I_SRem
+    divisor = (
+        signed_low_bits(constant, typ.bits)
+        if signed
+        else constant & ((1 << typ.bits) - 1)
+    )
+    if divisor in (0, 1, -1):
+        return False
+    flagged: list[Operation] = []
+    demanded = demanded_low_bits(operation.results[0], flagged=flagged)
+    if demanded == 0 or demanded >= typ.bits:
+        return False
+    low = signed_low_bits(divisor, demanded)
+    if abs(low) >= abs(divisor):
+        return False
+    drop_poison_flags(flagged)
+    if low == 0:
+        # A multiple of 2**n: the remainder agrees with the dividend in the
+        # low n bits, and no division is needed.
+        ctx.replace(operation, value)
+        return True
+    division = ops.I_SDiv if signed else ops.I_UDiv
+    states = tuple(
+        operand.value
+        for operand in operation.operands
+        if isinstance(operand.value.type, StateType)
+    )
+    quotient = None
+    if g.known_defined(value):
+        # An existing quotient of the same division serves, unless `exact`:
+        # that one may be poison where the remainder is defined.
+        quotient = next(
+            (
+                use.owner.results[0]
+                for use in value.uses
+                if isinstance(use, OpOperand)
+                and use.owner.name is division
+                and use.owner.block is operation.block
+                and use.number == 0
+                and not use.owner.props(ops.BinOpProperties).flags
+                and g.int_constant(g.data_inputs(use.owner)[1]) == constant
+                and operation.block.operations.index(use.owner)
+                < operation.block.operations.index(operation)
+            ),
+            None,
+        )
+    else:
+        # The division and the subtraction read `value` both: an undef one
+        # could be two values, so they read one freeze of it, an existing
+        # one where there is. x86 selects the freeze to nothing.
+        value = next(
+            (
+                use.owner.results[0]
+                for use in value.uses
+                if isinstance(use, OpOperand)
+                and use.owner.name is ops.I_Freeze
+                and use.owner.block is operation.block
+                and operation.block.operations.index(use.owner)
+                < operation.block.operations.index(operation)
+            ),
+            None,
+        ) or ctx.emit(operation, ops.I_Freeze, (value,), LLVMValueType(typ))
+    if quotient is None:
+        quotient = ctx.emit(
+            operation, division, (value, amount, *states), LLVMValueType(typ)
+        )
+    product = ctx.emit(operation, ops.I_Mul, (quotient, amount), LLVMValueType(typ))
+    ctx.replace(
+        operation, ctx.emit(operation, ops.I_Sub, (value, product), LLVMValueType(typ))
+    )
+    return True
+
+
+# combinespec: combine.rem.demanded-low-bits (backend, target-dependent). A target opts
+# in by registering it, as x86 does.
+R_NARROW_DEMANDED_REMAINDER = RewriteRule(
+    _narrow_demanded_remainder, operations=(ops.I_URem, ops.I_SRem)
 )
 
 
@@ -1362,7 +1484,8 @@ def _narrow_loaded_bits(ctx: GenericRewriteContext, operation: Operation) -> boo
         for use in loaded.uses
     ):
         return False
-    demanded = demanded_low_bits(loaded, depth=1)
+    flagged: list[Operation] = []
+    demanded = demanded_low_bits(loaded, depth=1, flagged=flagged)
     bits = next((n for n in (8, 16, 32) if demanded <= n < typ.bits), None)
     if bits is None or demanded == 0:
         return False
@@ -1370,13 +1493,7 @@ def _narrow_loaded_bits(ctx: GenericRewriteContext, operation: Operation) -> boo
     # truncation of an originally negative, representable value must not
     # become poison just because the restored value is now positive.
     # Dropping the truncation's wrap promises is a valid refinement.
-    for use in loaded.uses:
-        assert isinstance(use, OpOperand)
-        if use.owner.name is ops.I_Trunc:
-            properties = use.owner.props(ops.CastProperties)
-            flags = properties.flags
-            if flags & (FLAG_NSW | FLAG_NUW):
-                properties.flags = flags & ~(FLAG_NSW | FLAG_NUW)
+    drop_poison_flags(flagged)
     narrow = Operation(
         ops.I_Load,
         operation.block,

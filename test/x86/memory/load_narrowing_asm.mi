@@ -293,8 +293,7 @@ func @signed_truncation {
 // ```output
 // signed_truncation:
 // 	.cfi_startproc
-// 	movl	(%rdi), %edi
-// 	movzwl	%di, %edi
+// 	movzwl	(%rdi), %edi
 // 	leal	(%rdi,%rdi), %eax
 // 	retq
 // 	.cfi_endproc

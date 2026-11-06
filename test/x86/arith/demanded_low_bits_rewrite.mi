@@ -7,6 +7,17 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 data {
 declare i8 @times_255(i32, i32)
 declare i8 @times_254(i32, i32)
+declare i8 @times_255_flagged(i32, i32)
+declare i8 @remainder_255(i32)
+declare i32 @remainder_255_extended(i32)
+declare i16 @signed_remainder_65535(i32)
+declare i8 @remainder_7(i32)
+declare i32 @remainder_whole(i32)
+declare i8 @remainder_shares_quotient(i32 noundef, ptr)
+declare i8 @remainder_exact_quotient(i32 noundef, ptr)
+declare i8 @signed_remainder_257(i32)
+declare i8 @remainder_768(i32)
+declare i8 @remainder_frozen(i32, ptr)
 }
 g = import generic
 // Multiplications whose products are read as bytes.
@@ -56,5 +67,298 @@ func @times_254 {
 //     g.return
 //     > ^exit %0, %t
 //   ^exit(%6:state, %7:llvm<i8>):
+// }
+// ```
+// The users the demand passes through lose their poison flags: `sub nuw`
+// and `trunc nuw` held for `x - q * 255`, not for `x + q` (combinespec:
+// combine.demanded-bits.sub and combine.demanded-bits.trunc).
+func @times_255_flagged {
+  ^entry(%0:state, %x:llvm<i32>, %q:llvm<i32>):
+    %1:llvm<i32> = g.iconst [255]
+    %m:llvm<i32> = g.mul [flags=("nuw")] %q, %1
+    %s:llvm<i32> = g.sub [flags=("nuw")] %x, %m
+    %t:llvm<i8> = g.trunc [flags=("nuw")] %s
+    g.return
+    > ^exit %0, %t
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// func @times_255_flagged {
+//   ^entry(%0:state, %x:llvm<i32>, %q:llvm<i32>):
+//     %1:llvm<i32> = g.iconst [255]
+//     %2:llvm<i32> = g.iconst [-1]
+//     %3:llvm<i32> = g.iconst [0]
+//     %s:llvm<i32> = g.add %x, %q
+//     %t:llvm<i8> = g.trunc %s
+//     g.return
+//     > ^exit %0, %t
+//   ^exit(%4:state, %5:llvm<i8>):
+// }
+// ```
+// A remainder by a constant read only in low bits where the constant's
+// value there is smaller is x - (x / c) * c, the product then narrowing
+// as above (combinespec: combine.rem.demanded-low-bits): `x % 255` read as
+// a byte is `x + x / 255`. The dividend, read twice, is frozen; the
+// `trunc nuw` loses its flag, as it does with a zero extension after it.
+func @remainder_255 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [255]
+    %2:state = g.arbitrary_state
+    %r:llvm<i32> = g.urem %x, %1, %2
+    %t:llvm<i8> = g.trunc [flags=("nuw")] %r
+    g.return
+    > ^exit %0, %t
+  ^exit(%3:state, %4:llvm<i8>):
+}
+// ```output
+// func @remainder_255 {
+//   ^entry(%0:state, %x:llvm<i32>):
+//     %1:llvm<i32> = g.iconst [255]
+//     %2:state = g.arbitrary_state
+//     %3:llvm<i32> = g.freeze %x
+//     %4:llvm<i32> = g.udiv %3, %1, %2
+//     %5:llvm<i32> = g.iconst [-1]
+//     %6:llvm<i32> = g.iconst [0]
+//     %r:llvm<i32> = g.add %3, %4
+//     %t:llvm<i8> = g.trunc %r
+//     g.return
+//     > ^exit %0, %t
+//   ^exit(%7:state, %8:llvm<i8>):
+// }
+// ```
+func @remainder_255_extended {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [255]
+    %2:state = g.arbitrary_state
+    %r:llvm<i32> = g.urem %x, %1, %2
+    %t:llvm<i8> = g.trunc [flags=("nuw")] %r
+    %e:llvm<i32> = g.zext %t
+    g.return
+    > ^exit %0, %e
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// func @remainder_255_extended {
+//   ^entry(%0:state, %x:llvm<i32>):
+//     %1:llvm<i32> = g.iconst [255]
+//     %2:state = g.arbitrary_state
+//     %3:llvm<i32> = g.freeze %x
+//     %4:llvm<i32> = g.udiv %3, %1, %2
+//     %5:llvm<i32> = g.iconst [-1]
+//     %6:llvm<i32> = g.iconst [0]
+//     %r:llvm<i32> = g.add %3, %4
+//     %t:llvm<i8> = g.trunc %r
+//     %e:llvm<i32> = g.zext %t
+//     g.return
+//     > ^exit %0, %e
+//   ^exit(%7:state, %8:llvm<i32>):
+// }
+// ```
+// A signed remainder by 65535 read as a word adds the signed quotient.
+func @signed_remainder_65535 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [65535]
+    %2:state = g.arbitrary_state
+    %r:llvm<i32> = g.srem %x, %1, %2
+    %t:llvm<i16> = g.trunc %r
+    g.return
+    > ^exit %0, %t
+  ^exit(%3:state, %4:llvm<i16>):
+}
+// ```output
+// func @signed_remainder_65535 {
+//   ^entry(%0:state, %x:llvm<i32>):
+//     %1:llvm<i32> = g.iconst [65535]
+//     %2:state = g.arbitrary_state
+//     %3:llvm<i32> = g.freeze %x
+//     %4:llvm<i32> = g.sdiv %3, %1, %2
+//     %5:llvm<i32> = g.iconst [-1]
+//     %6:llvm<i32> = g.iconst [0]
+//     %r:llvm<i32> = g.add %3, %4
+//     %t:llvm<i16> = g.trunc %r
+//     g.return
+//     > ^exit %0, %t
+//   ^exit(%7:state, %8:llvm<i16>):
+// }
+// ```
+// 7 is no smaller in 8 bits, and a remainder read whole is no narrower:
+// both stay remainders.
+func @remainder_7 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [7]
+    %2:state = g.arbitrary_state
+    %r:llvm<i32> = g.urem %x, %1, %2
+    %t:llvm<i8> = g.trunc [flags=("nuw")] %r
+    g.return
+    > ^exit %0, %t
+  ^exit(%3:state, %4:llvm<i8>):
+}
+// ```output
+// func @remainder_7 {
+//   ^entry(%0:state, %x:llvm<i32>):
+//     %1:llvm<i32> = g.iconst [7]
+//     %2:state = g.arbitrary_state
+//     %r:llvm<i32> = g.urem %x, %1, %2
+//     %t:llvm<i8> = g.trunc [flags=("nuw")] %r
+//     g.return
+//     > ^exit %0, %t
+//   ^exit(%3:state, %4:llvm<i8>):
+// }
+// ```
+func @remainder_whole {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [255]
+    %2:state = g.arbitrary_state
+    %r:llvm<i32> = g.urem %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// func @remainder_whole {
+//   ^entry(%0:state, %x:llvm<i32>):
+//     %1:llvm<i32> = g.iconst [255]
+//     %2:state = g.arbitrary_state
+//     %r:llvm<i32> = g.urem %x, %1, %2
+//     g.return
+//     > ^exit %0, %r
+//   ^exit(%3:state, %4:llvm<i32>):
+// }
+// ```
+// A `noundef` dividend needs no freeze, and the quotient already there
+// serves; an `exact` one does not, since it may be poison where the
+// remainder is defined.
+func @remainder_shares_quotient {
+  ^entry(%0:state, %x:llvm<i32>, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [255]
+    %2:state = g.arbitrary_state
+    %q:llvm<i32> = g.udiv %x, %1, %2
+    %3:state = g.store %q, %p, %0
+    %r:llvm<i32> = g.urem %x, %1, %2
+    %t:llvm<i8> = g.trunc %r
+    g.return
+    > ^exit %3, %t
+  ^exit(%4:state, %5:llvm<i8>):
+}
+// ```output
+// func @remainder_shares_quotient {
+//   ^entry(%0:state, %x:llvm<i32>, %p:llvm<ptr>):
+//     %1:llvm<i32> = g.iconst [255]
+//     %2:state = g.arbitrary_state
+//     %q:llvm<i32> = g.udiv %x, %1, %2
+//     %3:state = g.store %q, %p, %0
+//     %4:llvm<i32> = g.iconst [-1]
+//     %5:llvm<i32> = g.iconst [0]
+//     %r:llvm<i32> = g.add %x, %q
+//     %t:llvm<i8> = g.trunc %r
+//     g.return
+//     > ^exit %3, %t
+//   ^exit(%6:state, %7:llvm<i8>):
+// }
+// ```
+func @remainder_exact_quotient {
+  ^entry(%0:state, %x:llvm<i32>, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [255]
+    %2:state = g.arbitrary_state
+    %q:llvm<i32> = g.udiv [flags=("exact")] %x, %1, %2
+    %3:state = g.store %q, %p, %0
+    %r:llvm<i32> = g.urem %x, %1, %2
+    %t:llvm<i8> = g.trunc %r
+    g.return
+    > ^exit %3, %t
+  ^exit(%4:state, %5:llvm<i8>):
+}
+// ```output
+// func @remainder_exact_quotient {
+//   ^entry(%0:state, %x:llvm<i32>, %p:llvm<ptr>):
+//     %1:llvm<i32> = g.iconst [255]
+//     %2:state = g.arbitrary_state
+//     %q:llvm<i32> = g.udiv [flags=("exact")] %x, %1, %2
+//     %3:state = g.store %q, %p, %0
+//     %4:llvm<i32> = g.udiv %x, %1, %2
+//     %5:llvm<i32> = g.iconst [-1]
+//     %6:llvm<i32> = g.iconst [0]
+//     %r:llvm<i32> = g.add %x, %4
+//     %t:llvm<i8> = g.trunc %r
+//     g.return
+//     > ^exit %3, %t
+//   ^exit(%7:state, %8:llvm<i8>):
+// }
+// ```
+// 257 is 1 in 8 bits: the correction subtracts the quotient. 768 is 0:
+// the remainder agrees with the dividend in its low byte, no division.
+func @signed_remainder_257 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [257]
+    %2:state = g.arbitrary_state
+    %r:llvm<i32> = g.srem %x, %1, %2
+    %t:llvm<i8> = g.trunc %r
+    g.return
+    > ^exit %0, %t
+  ^exit(%3:state, %4:llvm<i8>):
+}
+// ```output
+// func @signed_remainder_257 {
+//   ^entry(%0:state, %x:llvm<i32>):
+//     %1:llvm<i32> = g.iconst [257]
+//     %2:state = g.arbitrary_state
+//     %3:llvm<i32> = g.freeze %x
+//     %4:llvm<i32> = g.sdiv %3, %1, %2
+//     %r:llvm<i32> = g.sub %3, %4
+//     %t:llvm<i8> = g.trunc %r
+//     g.return
+//     > ^exit %0, %t
+//   ^exit(%5:state, %6:llvm<i8>):
+// }
+// ```
+func @remainder_768 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [768]
+    %2:state = g.arbitrary_state
+    %r:llvm<i32> = g.urem %x, %1, %2
+    %t:llvm<i8> = g.trunc [flags=("nuw")] %r
+    g.return
+    > ^exit %0, %t
+  ^exit(%3:state, %4:llvm<i8>):
+}
+// ```output
+// func @remainder_768 {
+//   ^entry(%0:state, %x:llvm<i32>):
+//     %1:llvm<i32> = g.iconst [768]
+//     %2:state = g.arbitrary_state
+//     %t:llvm<i8> = g.trunc %x
+//     g.return
+//     > ^exit %0, %t
+//   ^exit(%3:state, %4:llvm<i8>):
+// }
+// ```
+// A freeze of the dividend already there serves both reads.
+func @remainder_frozen {
+  ^entry(%0:state, %x:llvm<i32>, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [255]
+    %2:state = g.arbitrary_state
+    %f:llvm<i32> = g.freeze %x
+    %3:state = g.store %f, %p, %0
+    %r:llvm<i32> = g.urem %x, %1, %2
+    %t:llvm<i8> = g.trunc %r
+    g.return
+    > ^exit %3, %t
+  ^exit(%4:state, %5:llvm<i8>):
+}
+// ```output
+// func @remainder_frozen {
+//   ^entry(%0:state, %x:llvm<i32>, %p:llvm<ptr>):
+//     %1:llvm<i32> = g.iconst [255]
+//     %2:state = g.arbitrary_state
+//     %f:llvm<i32> = g.freeze %x
+//     %3:state = g.store %f, %p, %0
+//     %4:llvm<i32> = g.udiv %f, %1, %2
+//     %5:llvm<i32> = g.iconst [-1]
+//     %6:llvm<i32> = g.iconst [0]
+//     %r:llvm<i32> = g.add %f, %4
+//     %t:llvm<i8> = g.trunc %r
+//     g.return
+//     > ^exit %3, %t
+//   ^exit(%7:state, %8:llvm<i8>):
 // }
 // ```

@@ -6,11 +6,24 @@ alone, up to a mask, a truncation or a constant shift that bounds the input
 bits, as a narrow form of LLVM's SimplifyDemandedBits. Rewrites use it
 to choose cheaper operations that agree on those bits: a multiplication by
 255 of which only 8 bits are read is one by -1 (`signed_low_bits()`).
+
+A user with poison flags (`trunc nuw`, `add nsw`, `lshr exact`, `or
+disjoint`) can observe the bits above: by default it reads them all. A
+rewrite that passes a `flagged` list walks through such users as through
+unflagged ones and receives them in the list; if it then changes the
+value, it has to clear their flags with `drop_poison_flags()`, as LLVM's
+SimplifyDemandedBits drops the poison-generating flags of the instructions
+it simplifies through (combinespec: combine.demanded-bits.trunc,
+combine.demanded-bits.add, combine.demanded-bits.sub and
+combine.demanded-bits.low-operands).
 """
 
 from __future__ import annotations
 
-from ir.ir import OpOperand, Value
+from collections.abc import Iterable
+
+from ir.ir import Operation, OpOperand, Value
+from llvm_ir.instructions import FLAG_DISJOINT, FLAG_EXACT, FLAG_NSW, FLAG_NUW
 from llvm_ir.types import IntegerType
 
 from .. import generic_ops as ops
@@ -19,6 +32,9 @@ from ..generic_ops import LegalizedScalarType
 
 # How far demanded_low_bits() follows a value's users.
 DEMAND_DEPTH = 4
+
+# The integer flags that make a result poison where they do not hold.
+POISON_FLAGS = FLAG_NSW | FLAG_NUW | FLAG_EXACT | FLAG_DISJOINT
 
 # Operations whose low result bits depend on the low bits of their operands
 # alone.
@@ -42,9 +58,17 @@ def _constant(value: Value) -> int | None:
     return 0 if g.is_undef_or_poison(value) else g.int_constant(value)
 
 
-def demanded_low_bits(value: Value, depth: int = DEMAND_DEPTH) -> int:
+def demanded_low_bits(
+    value: Value, depth: int = DEMAND_DEPTH, flagged: list[Operation] | None = None
+) -> int:
     """How many low bits of integer `value` its users can tell apart, at
-    most its width. Any user but those of the module docstring reads all."""
+    most its width. Any user but those of the module docstring reads all.
+
+    Without `flagged`, a user with poison flags reads all bits too. With it,
+    such users count by their operation alone and are appended to the
+    list, which a rewrite that changes the bits above the result has to
+    pass to `drop_poison_flags()`. Its contents mean nothing when the
+    result is the full width."""
     width = value_bits(value)
     demanded = 0
     for use in value.uses:
@@ -54,15 +78,17 @@ def demanded_low_bits(value: Value, depth: int = DEMAND_DEPTH) -> int:
         name = user.name
         if (
             isinstance(user.properties, (ops.BinOpProperties, ops.CastProperties))
-            and user.properties.flags
+            and user.properties.flags & POISON_FLAGS
         ):
             # Poison promises can observe discarded bits: trunc nsw observes
             # sign-extension bits and sub nuw observes unsigned underflow.
-            return width
+            if flagged is None:
+                return width
+            flagged.append(user)
         if name is ops.I_Trunc:
             read = value_bits(user.results[0])
         elif name in LOW_BITS_OPERATIONS:
-            read = demanded_low_bits(user.results[0], depth - 1)
+            read = demanded_low_bits(user.results[0], depth - 1, flagged)
             if name is ops.I_And:
                 first, second = g.data_inputs(user)
                 mask = _constant(second if first is value else first)
@@ -72,7 +98,7 @@ def demanded_low_bits(value: Value, depth: int = DEMAND_DEPTH) -> int:
             count = _constant(g.data_inputs(user)[1])
             if count is None or not 0 <= count < width:
                 return width
-            output = demanded_low_bits(user.results[0], depth - 1)
+            output = demanded_low_bits(user.results[0], depth - 1, flagged)
             read = (
                 max(0, output - count)
                 if name is ops.I_Shl
@@ -84,6 +110,16 @@ def demanded_low_bits(value: Value, depth: int = DEMAND_DEPTH) -> int:
         if demanded >= width:
             return width
     return demanded
+
+
+def drop_poison_flags(users: Iterable[Operation]) -> None:
+    """Clear the poison flags of the users `demanded_low_bits()` walked
+    through: the value they read changes above the bits they pass on, and
+    `trunc nuw` of `x - q * 255` rewritten to `x + q` would be poison."""
+    for user in users:
+        properties = user.properties
+        assert isinstance(properties, (ops.BinOpProperties, ops.CastProperties))
+        properties.flags &= ~POISON_FLAGS
 
 
 def signed_low_bits(constant: int, bits: int) -> int:

@@ -1286,7 +1286,13 @@ for one variable, which it does, where llc calls again.
   dividend's `movsx` takes its load (`movsbl (mem)`). Where its users read only its
   low `n` bits (`demanded_low_bits()`), `d` counts as its `n`-bit signed
   value when that is smaller: `x % 255` stored as a byte is `x + q`, as
-  LLVM's demanded-bits simplification of its expanded remainder gets it. Nothing traps any more, so the
+  LLVM's demanded-bits simplification of its expanded remainder gets it.
+  The demand query here stops at users with poison flags; such a
+  remainder, `trunc nuw (urem x, 255)` as clang writes `x % 255` stored as
+  a byte, became `x + x / 255` before selection, with the flag dropped
+  (doc/isel.md): a `nuw` left on it would let a zero extension of the
+  truncation take the register of `x + q` as it is
+  (`_zero_after_truncation()`). Nothing traps any more, so the
   operation passes its state on. A divisor of zero keeps the `div`.
   An unsigned dividend with a known upper bound (`llvm_analysis/bounds.py`:
   a remainder, a mask, a shift, arithmetic that cannot wrap) takes the
