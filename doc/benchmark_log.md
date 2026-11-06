@@ -45,6 +45,37 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-06: narrow arithmetic forms a LEA
+
+Branch `claude_3_ms_fixes`, base the remainder entry's commit below, new
+the commit "x86: narrow arithmetic forms a LEA in its 32-bit carrier"
+(measured on top of the first version of that entry; the narrow LEA does
+not touch remainders), beside `llc -O3`, LLVM 23.1.0, on the
+AVX2 Raptor Lake laptop. DynamoRIO instruction counts only (`-e ''`, one
+offset), the shared default bench state. The default set, 126 programs,
+and McCat/12-IOtest. Every output check passes. Reports and JSON:
+`~/bench_reports_keep/claude3_ms_fixes/item4{,_iotest}.{log,json}`.
+
+| Set | Base | New | llc |
+|---|---:|---:|---:|
+| default set, program functions | 1,067,378,873,791 | 1,067,382,899,171 | 1,098,403,857,220 |
+| McCat/12-IOtest | 1.04G | 1.03G | 973M |
+
+In the default set 26 functions change:
+
+- 14 are one instruction shorter, a copy and an add becoming a LEA
+  (Adobe-C++ `simple_types_*` on `i8`/`i16`, `loop_unroll`).
+- Polybench `lu` and `ludcmp` main (+2.0M each), `cholesky` main (+16k)
+  and `nussinov` main (+22k) execute the same code in another block order:
+  alignment nops, and a branch whose sense flipped.
+- Linpack `dgefa` takes +3.7k in other registers.
+- 1.31G executed `shl $1` became `add %r, %r`, where the LEA's registers
+  coalesced; the count is the same.
+
+The +4.0M of the set is +3.97M executed padding. Adjacent copy-and-add
+pairs into the copy that a LEA could replace: base 18, new 2, llc 65.
+In iotest, `add` drops from three instructions to two, −8.05M.
+
 ## 2026-11-06: a remainder read in low bits narrows (iotest)
 
 Branch `claude_3_ms_fixes`, base `68771363` (main) against new, the commit
