@@ -292,8 +292,14 @@ append:                               append:
 
 On the common path llc executes five pushes (one only to keep the stack
 aligned) and four pops; llpc one push, one pop and two stack adjustments,
-six instructions fewer per call. That is again [frame
-placement](#frame-and-stack-placement). `findNextLabel`, the search itself,
+six instructions fewer per call. This is shrink wrapping per register.
+llc shrink-wraps too: its saves come after the null test. But LLVM's
+ShrinkWrap gives all preserved registers one save point, and the common path
+already keeps the count in one of them. llpc's callee-saved values are
+ordinary allocator values, so each preserved register is saved only where
+it is needed: `%rbx` on both paths, the second register only before
+`realloc`. That is the [frame placement](#frame-and-stack-placement) of
+`tak` and mason. `findNextLabel`, the search itself,
 trades llc's pushes and pops for more stack loads and stores and more taken
 branches. `Bitfield_nodeVisited` executes a few more copies in llpc.
 
