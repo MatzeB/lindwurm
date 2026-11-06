@@ -156,7 +156,7 @@ holds the counts. Every workload passes its reference check.
 | FreeBench mason | Confirmed: separated ranges, fewer instructions | Recursive searches save one preserved register where llc saves six |
 | Rodinia pathfinder | Confirmed: separated ranges, equal instructions | The suite's `rand` replacement: the select-then-add shape of two lagged indices |
 | Shootout methcall | Not confirmed: overlapping ranges, equal instructions | One llc position with heavy branch mispredictions; no code difference |
-| PathFinder | Not confirmed: llc bimodal around llpc, fewer instructions | Frame placement saves instructions; llc's position-dependent mispredictions decide the cycles |
+| PathFinder | Not confirmed: llc bimodal around llpc, fewer instructions | Frame placement saves instructions; llc's mispredictions, which depend on code position, decide the cycles |
 | BitBench drop3 | Not confirmed: tied, overlapping ranges | See [Drop3](#drop3-small-overlapping-timing-ranges) below |
 
 ### Mason: one preserved register on the recursive search
@@ -244,10 +244,10 @@ compiler schedules that store early.
 
 **Incidental:** this is a selection form llpc keeps because it does not
 perform llc's add-into-select rewrite, not a policy. It is not shown to
-generalize: other selects of constants may favor llc's form. llc could close it by
-keeping the select of constants, or both by storing the loop-carried index
-early, which is a [scheduling](scheduling.md) question. Measure several
-programs before adopting either form as a rule.
+generalize: other selects of constants may favor llc's form. llc could
+close it by keeping the select of constants, or both by storing the
+loop-carried index early, which is a [scheduling](scheduling.md) question.
+Measure several programs before adopting either form as a rule.
 
 ### Methcall: one slow llc position
 
@@ -260,18 +260,42 @@ other positions; llpc has its own slow position without them. The ranges
 overlap. The single-position lead in the full run was that llc position.
 There is no code-generation advantage to explain or protect.
 
-### PathFinder: fewer instructions, cycles decided by placement
+### PathFinder: frame placement saves instructions, not cycles
 
 **Functions:** `DOE-ProxyApps-C/Pathfinder::findNextLabel`,
 `NodePtrVec_push`.
 
-llpc executes fewer instructions. `NodePtrVec_push` appends to a growable
-array; on the common path, without `realloc`, llc pushes and pops four
-preserved registers and llpc one, saving a second one only on the `realloc`
-path. That is again [frame placement](#frame-and-stack-placement).
-`findNextLabel`, the search itself, trades llc's pushes and pops for more
-stack loads and stores and more taken branches. `Bitfield_nodeVisited`
-executes a few more copies in llpc.
+llpc executes fewer instructions, mostly in `NodePtrVec_push`, which
+appends a pointer to a growable array. The array rarely needs to grow, so
+almost every call stores the pointer and returns. llc pushes four
+preserved registers before it knows which path it takes, for the values
+the `realloc` call needs afterwards. llpc pushes one, and saves a second
+preserved register and the values it needs after the call only on the
+`realloc` path:
+
+```text
+llc                                   llpc
+  test array; je return 0               test array; je return 0
+  push four registers                   push one register; allocate slots
+  count, capacity, data = [array]       count, capacity, data = [array]
+  cmp count, capacity; jne append       cmp count, capacity; jne append
+  keep pointer, array in registers      save a register, pointer, array
+  data = realloc(data, twice the size)  data = realloc(data, twice the size)
+  ... check, update capacity ...        reload them; restore the register
+                                        ... check, update capacity ...
+append:                               append:
+  data[count] = pointer                 data[count] = pointer
+  [array] = count + 1                   [array] = count + 1
+  pop four registers                    release slots; pop one register
+  ret                                   ret
+```
+
+On the common path llc executes five pushes (one only to keep the stack
+aligned) and four pops; llpc one push, one pop and two stack adjustments,
+six instructions fewer per call. That is again [frame
+placement](#frame-and-stack-placement). `findNextLabel`, the search itself,
+trades llc's pushes and pops for more stack loads and stores and more taken
+branches. `Bitfield_nodeVisited` executes a few more copies in llpc.
 
 The cycles do not follow the instruction count. llc is bimodal over code
 positions: two positions are faster than llpc and two slower, and its
