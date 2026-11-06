@@ -13,6 +13,9 @@ declare void @gather_zen4(ptr, ptr, ptr)
 declare void @gather_avoid(ptr, ptr, ptr)
 declare void @gather_slow(ptr, ptr, ptr)
 declare void @gather_short(ptr, ptr, ptr)
+declare void @gather_short_avoid(ptr, ptr, ptr)
+declare void @gather_half(ptr, ptr, ptr)
+declare void @gather_short_masked(ptr, ptr, ptr)
 define internal void @check(i1 %ok) {
 entry:
   br i1 %ok, label %done, label %failed
@@ -25,7 +28,7 @@ failed:
 done:
   ret void
 }
-define internal void @test(ptr %callee, ptr %base) {
+define internal void @test(ptr %callee, ptr %base, i64 %lanes, i1 %partial_mask) {
 entry:
   br label %trials
 trials:
@@ -55,10 +58,15 @@ compare:
   %tp = getelementptr i32, ptr %base, i64 %wide
   %want = load volatile i32, ptr %tp
   %actual = load i32, ptr %op
-  %ok = icmp eq i32 %actual, %want
+  %odd = trunc i64 %j to i1
+  %inactive = and i1 %partial_mask, %odd
+  %small_j = trunc i64 %j to i32
+  %pass = add i32 %small_j, 71
+  %expected = select i1 %inactive, i32 %pass, i32 %want
+  %ok = icmp eq i32 %actual, %expected
   call void @check(i1 %ok)
   %next_j = add i64 %j, 1
-  %compared = icmp eq i64 %next_j, 8
+  %compared = icmp eq i64 %next_j, %lanes
   br i1 %compared, label %tested, label %compare
 tested:
   %next_trial = add i32 %trial, 1
@@ -119,19 +127,13 @@ init:
   br i1 %initialized, label %run, label %init
 run:
   %base = getelementptr i32, ptr @table, i64 32
-  call void @test(ptr @gather_zen4, ptr %base)
-  call void @test(ptr @gather_avoid, ptr %base)
-  call void @test(ptr @gather_slow, ptr %base)
-  call void @gather_short(ptr %base, ptr @indices, ptr @output)
-  %ip = getelementptr i32, ptr @indices, i64 3
-  %idx = load volatile i32, ptr %ip
-  %wide = sext i32 %idx to i64
-  %tp = getelementptr i32, ptr %base, i64 %wide
-  %want = load volatile i32, ptr %tp
-  %op = getelementptr i32, ptr @output, i64 3
-  %got = load i32, ptr %op
-  %ok = icmp eq i32 %got, %want
-  call void @check(i1 %ok)
+  call void @test(ptr @gather_zen4, ptr %base, i64 8, i1 false)
+  call void @test(ptr @gather_avoid, ptr %base, i64 8, i1 false)
+  call void @test(ptr @gather_slow, ptr %base, i64 8, i1 false)
+  call void @test(ptr @gather_short, ptr %base, i64 4, i1 false)
+  call void @test(ptr @gather_short_avoid, ptr %base, i64 4, i1 false)
+  call void @test(ptr @gather_half, ptr %base, i64 2, i1 false)
+  call void @test(ptr @gather_short_masked, ptr %base, i64 4, i1 true)
   call void @test_rows()
   %nfail = load i32, ptr @failures
   ret i32 %nfail

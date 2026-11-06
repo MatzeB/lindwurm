@@ -10,6 +10,10 @@ declare void @gather_slow(ptr, ptr, ptr) "target-cpu"="znver2" "target-features"
 declare <4 x i32> @llvm.masked.gather.v4i32.v4p0(<4 x ptr>, i32, <4 x i1>, <4 x i32>)
 declare void @gather_rows(i64, ptr) "target-cpu"="znver4" "target-features"="+fast-gather"
 declare void @gather_short(ptr, ptr, ptr) "target-cpu"="znver4"
+declare void @gather_short_avoid(ptr, ptr, ptr) "target-cpu"="znver4" "target-features"="+prefer-no-gather"
+declare <2 x i32> @llvm.masked.gather.v2i32.v2p0(<2 x ptr>, i32, <2 x i1>, <2 x i32>)
+declare void @gather_half(ptr, ptr, ptr) "target-cpu"="znver4"
+declare void @gather_short_masked(ptr, ptr, ptr) "target-cpu"="znver4"
 }
 g = import generic
 func @gather_zen4 {
@@ -179,6 +183,31 @@ func @gather_short {
 // ```output
 // gather_short:
 // 	.cfi_startproc
+// 	vmovups	(%rsi), %xmm0
+// 	vxorps	%xmm1, %xmm1, %xmm1
+// 	vpcmpeqd	%xmm2, %xmm2, %xmm2
+// 	vpgatherdd	%xmm2, (%rdi,%xmm0,4), %xmm1
+// 	vmovups	%xmm1, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @gather_short_avoid {
+  attributes "target-cpu"="znver4" "target-features"="+prefer-no-gather"
+  ^entry(%0:state, %base:llvm<ptr>, %index_ptr:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.poison
+    %2:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
+    %3:llvm<i32> = g.iconst [4]
+    %indices:llvm<<4 x i32>>, %4:state = g.load [align=1] %index_ptr, %0
+    %pointers:llvm<<4 x ptr>> = g.gep [source_element_type=llvm<i32>] %base, %indices
+    %values:llvm<<4 x i32>>, %5:state = g.builtin_call [callee_name="llvm.masked.gather.v4i32.v4p0", function_type=llvm<"<4 x i32> (<4 x ptr>, i32, <4 x i1>, <4 x i32>)">] %pointers, %3, %2, %1, %4
+    %6:state = g.store [align=1] %values, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// gather_short_avoid:
+// 	.cfi_startproc
 // 	movslq	(%rsi), %rax
 // 	movslq	12(%rsi), %rcx
 // 	movslq	8(%rsi), %r8
@@ -190,4 +219,88 @@ func @gather_short {
 // 	vmovups	%xmm0, (%rdx)
 // 	retq
 // 	.cfi_endproc
+// ```
+func @gather_half {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %base:llvm<ptr>, %index_ptr:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<2 x i32>> = g.poison
+    %2:llvm<<2 x i1>> = g.constant [constant="<2 x i1> <i1 true, i1 true>"]
+    %3:llvm<i32> = g.iconst [4]
+    %indices:llvm<<2 x i32>>, %4:state = g.load [align=1] %index_ptr, %0
+    %pointers:llvm<<2 x ptr>> = g.gep [source_element_type=llvm<i32>] %base, %indices
+    %values:llvm<<2 x i32>>, %5:state = g.builtin_call [callee_name="llvm.masked.gather.v2i32.v2p0", function_type=llvm<"<2 x i32> (<2 x ptr>, i32, <2 x i1>, <2 x i32>)">] %pointers, %3, %2, %1, %4
+    %6:state = g.store [align=1] %values, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// gather_half:
+// 	.cfi_startproc
+// 	movslq	(%rsi), %rax
+// 	movslq	4(%rsi), %rsi
+// 	vmovd	(%rdi,%rax,4), %xmm0
+// 	vpinsrd	$1, (%rdi,%rsi,4), %xmm0, %xmm0
+// 	vmovsd	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @gather_short_masked {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %base:llvm<ptr>, %index_ptr:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 71, i32 72, i32 73, i32 74>"]
+    %2:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 false, i1 true, i1 false>"]
+    %3:llvm<i32> = g.iconst [4]
+    %4:llvm<<4 x ptr>> = g.constant [constant="<4 x ptr> zeroinitializer"]
+    %5:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 false, i1 true, i1 false>"]
+    %indices:llvm<<4 x i32>>, %6:state = g.load [align=1] %index_ptr, %0
+    %pointers:llvm<<4 x ptr>> = g.gep [source_element_type=llvm<i32>] %base, %indices
+    %safe:llvm<<4 x ptr>> = g.select %5, %pointers, %4
+    %values:llvm<<4 x i32>>, %7:state = g.builtin_call [callee_name="llvm.masked.gather.v4i32.v4p0", function_type=llvm<"<4 x i32> (<4 x ptr>, i32, <4 x i1>, <4 x i32>)">] %safe, %3, %2, %1, %6
+    %8:state = g.store [align=1] %values, %out, %7
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// gather_short_masked:
+// 	.cfi_startproc
+// 	movslq	(%rsi), %rax
+// 	leaq	(%rdi,%rax,4), %rax
+// 	movl	$1, %ecx
+// 	xorl	%r8d, %r8d
+// 	testb	%cl, %cl
+// 	cmoveq	%r8, %rax
+// 	vmovq	%rax, %xmm0
+// 	testb	%r8b, %r8b
+// 	movslq	4(%rsi), %rax
+// 	leaq	(%rdi,%rax,4), %rax
+// 	cmoveq	%r8, %rax
+// 	vpinsrq	$1, %rax, %xmm0, %xmm0
+// 	testb	%cl, %cl
+// 	movslq	8(%rsi), %rax
+// 	leaq	(%rdi,%rax,4), %rax
+// 	movslq	12(%rsi), %rsi
+// 	leaq	(%rdi,%rsi,4), %rdi
+// 	cmoveq	%r8, %rax
+// 	testb	%r8b, %r8b
+// 	cmovneq	%rdi, %r8
+// 	vmovq	%rax, %xmm1
+// 	vpinsrq	$1, %r8, %xmm1, %xmm1
+// 	vinserti128	$1, %xmm1, %ymm0, %ymm0
+// 	vmovups	.Lconst.gather_short_masked.v128.00000000ffffffff00000000ffffffff(%rip), %xmm1
+// 	vmovups	.Lconst.gather_short_masked.v128.0000004a000000490000004800000047(%rip), %xmm2
+// 	vpgatherqd	%xmm1, (,%ymm0), %xmm2
+// 	vmovups	%xmm2, (%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.gather_short_masked.v128.00000000ffffffff00000000ffffffff:
+// 	.quad	4294967295
+// 	.quad	4294967295
+// .section	.rodata
+// .Lconst.gather_short_masked.v128.0000004a000000490000004800000047:
+// 	.quad	309237645383
+// 	.quad	317827579977
 // ```

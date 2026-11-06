@@ -933,8 +933,10 @@ unless its tuning prefers to avoid them (`TuningPreferNoGather`). The
 AVX-512 case does not require `TuningFastGather`, as LLVM's `supportsGather()`
 explicitly admits it. Selection uses the existing AVX2 forms on these CPUs.
 Unlike LLVM's EVEX selection, our AVX-512 exception requires at least a
-YMM register of data: smaller vectors still need fast-gather tuning to
-amortize the AVX2 forms' input packing and vector-mask setup.
+full XMM register of data. This keeps a vector table lookup in vector
+registers instead of extracting its indices and repacking its results,
+including where the next lookup depends on vector arithmetic. Less than
+an XMM of data still needs fast-gather tuning.
 The lanes must be float, double, i32, i64 or pointers, and there must be more than
 one; we also require a power of two of them. ScalarizeMaskedMemIntrin
 expands every other gather, as we do. The target answers this through the
