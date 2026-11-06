@@ -1,0 +1,120 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc --regalloc-experiment=call-free-join
+// A recursive tree search (McCat's bintr) whose return join no call or loop
+// follows. Most paths reach it after the loop, with the caller's values in
+// R13 to R15 saved; the empty tree reaches it without touching them. With
+// call-free-join the join takes the empty tree's bundle, which costs a
+// restore on each saving edge where the vote's costs a save on the empty
+// path and a restore in the join too: the frame setup moves below the null
+// test, as llc shrink-wraps it (doc/regalloc_ideas.md).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @member(ptr readonly, i32, ptr)
+}
+g = import generic
+func @member {
+  ^entry(%0:state, %node:llvm<ptr>, %key:llvm<i32>, %found:llvm<ptr>):
+    %1:llvm<ptr> = g.constant [constant="ptr null"]
+    %2:llvm<i64> = g.iconst [16]
+    %3:llvm<i32> = g.iconst [0]
+    %member:llvm<ptr> = g.global [@member]
+    %4:llvm<i64> = g.iconst [8]
+    %5:llvm<i32> = g.iconst [1]
+    %6:llvm<ptr> = g.constant [constant="ptr null"]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %node, %6
+    g.br [probabilities=(0x30000000, 0x50000000)] %empty
+    > ^done %0
+    > ^visit.preheader %0
+  ^visit.preheader(%7:state):
+    g.br
+    > ^visit %7, %node
+  ^visit(%8:state, %cur:llvm<ptr>):
+    %value:llvm<i32>, %9:state = g.load [align=8] %cur, %8
+    %hit:llvm<i1> = g.icmp [pred=$g.eq] %value, %key
+    g.br [probabilities=(0x04000000, 0x7c000000)] %hit
+    > ^mark %9
+    > ^descend %9
+  ^mark(%10:state):
+    %11:state = g.store [align=4] %5, %found, %10
+    g.br
+    > ^done %11
+  ^descend(%12:state):
+    %leftp:llvm<ptr> = g.ptr_add %cur, %4
+    %left:llvm<ptr>, %13:state = g.load [align=8] %leftp, %12
+    %14:state = g.call [function_type=llvm<"void (ptr, i32, ptr)">, tail_kind=$g.tail_call.tail] %member, %left, %key, %found, %13
+    %flag:llvm<i32>, %15:state = g.load [align=4] %found, %14
+    %none:llvm<i1> = g.icmp [pred=$g.eq] %flag, %3
+    g.br [probabilities=(0x7c000000, 0x04000000)] %none
+    > ^next %15
+    > ^visit.loopexit %15
+  ^next(%16:state):
+    %rightp:llvm<ptr> = g.ptr_add %cur, %2
+    %right:llvm<ptr>, %17:state = g.load [align=8] %rightp, %16
+    %last:llvm<i1> = g.icmp [pred=$g.eq] %right, %1
+    g.br [probabilities=(0x04000000, 0x7c000000)] %last
+    > ^visit.loopexit %17
+    > ^visit %17, %right
+  ^visit.loopexit(%18:state):
+    g.br
+    > ^done %18
+  ^done(%19:state):
+    g.return
+    > ^exit %19
+  ^exit(%20:state):
+}
+// ```output
+// member:
+// 	.cfi_startproc
+// 	testq	%rdi, %rdi
+// 	je	.LBB0_7
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r15, -16
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r14, -24
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r13, -32
+// 	movq	%rdi, %r15
+// 	movq	%rsi, %r14
+// 	movq	%rdx, %r13
+// 	jmp	.LBB0_4
+// 	.p2align	4
+// .LBB0_2:
+// 	movq	8(%r15), %rdi
+// 	movq	%r14, %rsi
+// 	movq	%r13, %rdx
+// 	callq	member@PLT
+// 	cmpl	$0, (%r13)
+// 	jne	.LBB0_6
+// 	movq	16(%r15), %r15
+// 	testq	%r15, %r15
+// 	je	.LBB0_6
+// .LBB0_4:
+// 	cmpl	%r14d, (%r15)
+// 	jne	.LBB0_2
+// 	movl	$1, (%r13)
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_6:
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_7:
+// 	.cfi_restore %r15
+// 	.cfi_restore %r14
+// 	.cfi_restore %r13
+// 	retq
+// 	.cfi_endproc
+// ```

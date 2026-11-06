@@ -1,0 +1,56 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc --regalloc-experiment=call-exchange-local
+// McCat/12-IOtest's stepminB: a pointer read after two calls of the entry
+// block. Spilled, it makes the function's only stack slot, a push and a pop
+// of RAX with a store and two restores; under call-exchange-local the
+// pointer takes RBX, whose caller's value the push saves in that slot, and
+// no other stack access is left, as with llc (doc/regalloc_ideas.md).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @getac()
+declare signext i8 @array(i64)
+declare signext i8 @min(i8 signext, i8 signext)
+declare void @setac(i64)
+declare void @stepmin(ptr)
+}
+g = import generic
+func @stepmin {
+  ^entry(%0:state, %acc:llvm<ptr>):
+    %setac:llvm<ptr> = g.global [@setac]
+    %1:llvm<i64> = g.iconst [1]
+    %min:llvm<ptr> = g.global [@min]
+    %array:llvm<ptr> = g.global [@array]
+    %getac:llvm<ptr> = g.global [@getac]
+    %index:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 ()">, tail_kind=$g.tail_call.tail] %getac, %0
+    %element:llvm<i8>, %3:state = g.call [function_type=llvm<"i8 (i64)">, return_attributes=(Attribute(name="signext", argument=null, is_string=false)), tail_kind=$g.tail_call.tail] %array, %index, %2
+    %old:llvm<i8>, %4:state = g.load [align=1] %acc, %3
+    %new:llvm<i8>, %5:state = g.call [argument_attributes=((Attribute(name="signext", argument=null, is_string=false)), (Attribute(name="signext", argument=null, is_string=false))), function_type=llvm<"i8 (i8, i8)">, return_attributes=(Attribute(name="signext", argument=null, is_string=false)), tail_kind=$g.tail_call.tail] %min, %old, %element, %4
+    %6:state = g.store [align=1] %new, %acc, %5
+    %again:llvm<i64>, %7:state = g.call [function_type=llvm<"i64 ()">, tail_kind=$g.tail_call.tail] %getac, %6
+    %next:llvm<i64> = g.add %again, %1
+    %8:state = g.call [function_type=llvm<"void (i64)">, tail_kind=$g.tail_call.tail] %setac, %next, %7
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// stepmin:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	movq	%rdi, %rbx
+// 	callq	getac@PLT
+// 	movq	%rax, %rdi
+// 	callq	array@PLT
+// 	movsbl	%al, %esi
+// 	movsbl	(%rbx), %edi
+// 	callq	min@PLT
+// 	movb	%al, (%rbx)
+// 	callq	getac@PLT
+// 	leaq	1(%rax), %rdi
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	jmp	setac@PLT
+// 	.cfi_endproc
+// ```
