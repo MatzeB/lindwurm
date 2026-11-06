@@ -3532,7 +3532,8 @@ def _voted_model_edge(
 
 def _reaches_call_or_loop(ctx: RegAllocContext, block: Block) -> bool:
     """Whether a call or a loop is reachable from the start of `block`: in
-    it or in a block after it. Tail calls count."""
+    it or in a block after it. Tail calls count; unreachable blocks, which
+    the loop forest leaves out, do not."""
     assert ctx.flow is not None
     if ctx.reaching_calls is None:
         function = block.parent
@@ -3541,9 +3542,13 @@ def _reaches_call_or_loop(ctx: RegAllocContext, block: Block) -> bool:
         reaching = {
             candidate
             for candidate in function.blocks
-            if node2loop[candidate].depth > 0
-            or any(
-                operation.name.has_trait(IS_CALL) for operation in candidate.operations
+            if (loop := node2loop.get(candidate)) is not None
+            and (
+                loop.depth > 0
+                or any(
+                    operation.name.has_trait(IS_CALL)
+                    for operation in candidate.operations
+                )
             )
         }
         work = list(reaching)
