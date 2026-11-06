@@ -101,10 +101,11 @@ DEBUG = False
 # - call-exchange-local: call-exchange counting as its benefit only the
 #   reloads after the calls in the call's own block, and the frame
 #   adjustment a spill would bring as the function's first stack slot.
-# - call-free-join: a join outside loops from which no call is reachable
-#   takes the location bundle that costs the least reconciliation, stores
-#   and restores on its edges and restores in it, rather than the bundle of
-#   the most frequent edges (_call_free_join_model()).
+# - call-free-join: a join outside loops from which neither a call nor a
+#   loop is reachable takes the location bundle that costs the least
+#   reconciliation, stores and restores on its edges and restores before
+#   the next uses, rather than the bundle of the most frequent edges
+#   (_call_free_join_model()).
 REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
     {
         "legacy-evict",
@@ -456,8 +457,8 @@ class RegAllocContext:
     reachable: dict[Block, int] = field(default_factory=dict, repr=False)
     block_indices: dict[Block, int] = field(default_factory=dict, repr=False)
     dominators: DominatorTree[Block] | None = field(default=None, repr=False)
-    # Under call-free-join: the blocks from which a call is reachable, made
-    # when first asked for (_reaches_call()).
+    # Under call-free-join: the blocks from which a call or a loop is
+    # reachable, made when first asked for (_reaches_call_or_loop()).
     reaching_calls: set[Block] | None = field(default=None, repr=False)
 
 
@@ -3486,7 +3487,7 @@ def _demote_argument(ctx: RegAllocContext, block: Block, argument: Value) -> Non
 
 
 def _join_model_edge(
-    ctx: RegAllocContext, block: Block, live_ins: list[Value]
+    ctx: RegAllocContext, block: Block, live_ins: list[Value], next_uses: FlowCursor
 ) -> BlockEdge:
     """Choose an existing complete location bundle by summed edge frequency.
 
@@ -3498,7 +3499,7 @@ def _join_model_edge(
     voted = _voted_model_edge(ctx, block, live_ins)
     if "call-free-join" in ctx.experiments:
         edges = [edge for edge in block.ins if edge.source in ctx.allocated_blocks]
-        cheapest = _call_free_join_model(ctx, block, live_ins, edges, voted)
+        cheapest = _call_free_join_model(ctx, block, live_ins, edges, voted, next_uses)
         if cheapest is not None:
             return cheapest
     return voted
@@ -3529,16 +3530,19 @@ def _voted_model_edge(
     return max(bundles.values(), key=lambda bundle: bundle[0])[1]
 
 
-def _reaches_call(ctx: RegAllocContext, block: Block) -> bool:
-    """Whether a call is reachable from the start of `block`: in it or in a
-    block after it. Tail calls count."""
+def _reaches_call_or_loop(ctx: RegAllocContext, block: Block) -> bool:
+    """Whether a call or a loop is reachable from the start of `block`: in
+    it or in a block after it. Tail calls count."""
+    assert ctx.flow is not None
     if ctx.reaching_calls is None:
         function = block.parent
         assert isinstance(function, MIFunction)
+        node2loop = ctx.flow.loops.node2loop
         reaching = {
             candidate
             for candidate in function.blocks
-            if any(
+            if node2loop[candidate].depth > 0
+            or any(
                 operation.name.has_trait(IS_CALL) for operation in candidate.operations
             )
         }
@@ -3558,61 +3562,103 @@ def _call_free_join_model(
     live_ins: list[Value],
     edges: list[BlockEdge],
     voted: BlockEdge,
+    next_uses: FlowCursor,
 ) -> BlockEdge | None:
     """Under call-free-join, the edge whose location bundle `block`, a join
-    outside loops from which no call is reachable, had better take: the one
-    that costs the least reconciliation, None to keep the vote's.
+    outside loops from which neither a call nor a loop is reachable, had
+    better take: the one that costs the least reconciliation, None to keep
+    the vote's.
 
     Without a call ahead every live value is read in a register before the
-    function returns. A bundle that keeps a value in a register costs a
-    restore or a copy on each edge that brings it elsewhere, which the
-    join would otherwise run itself; one that keeps it in memory costs a
-    store on each edge that brings it only in a register, and a restore in
-    the join. Voting by edge frequency counts neither: a return join that
-    most paths reach with the caller's values in memory made the paths
-    that never left their registers store them, and kept the frame setup
-    from moving off those paths (doc/regalloc_ideas.md).
+    function returns, or folded as a memory operand. A bundle that keeps a
+    value in a register costs a restore or a copy on each edge that brings
+    it elsewhere; one that keeps it in memory costs a store on each edge
+    that brings it only in a register, and a restore before its next use,
+    which may run on fewer paths than the join or fold into the reader
+    (gobmk's komaster_trymove and is_ko). Voting by edge frequency counts
+    neither: a return join that most paths reach with the caller's values
+    in memory made the paths that never left their registers store them,
+    and kept the frame setup from moving off those paths
+    (doc/regalloc_ideas.md). Without a loop ahead the bundle decides only
+    the join's own reconciliation: a loop after it would take the
+    registers the bundle leaves it, at a cost this one does not see (zstd's
+    ZSTD_btGetAllMatches).
+
+    A bundle may not keep in a register an ordinary value that the vote
+    keeps only in memory; the caller's values in callee-saved registers and
+    values recreated rather than restored may move either way. An ordinary
+    value's restore may fold into its reader, and restoring it on the hot
+    edges into the register the cold path left it in pays off only if the
+    cold path is taken as often as the static estimate says, which a loop
+    guard rarely is (paq8p's ContextMap::mix1, obsequi's pack_safe and
+    pack_vuln). The other way, sparing a hot path the store of a value its
+    edge brings in a register, stays open (gcc's ggc_alloc).
     """
-    assert ctx.flow is not None
     if (
         len(edges) < 2
         or len(edges) != len(block.ins)
         or not live_ins
-        or ctx.flow.loops.node2loop[block].depth > 0
-        or _reaches_call(ctx, block)
+        or _reaches_call_or_loop(ctx, block)
     ):
         return None
-    join_weight = _weight(ctx, block)
+    restores = {
+        value: min(_weight(ctx, block), next_uses.lookahead(value).use_weight)
+        for value in live_ins
+    }
     weights = {edge: _edge_weight(ctx, edge) for edge in edges}
-
-    def cost(model: BlockEdge) -> float:
-        bundle = ctx.exit_states[model.source]
-        total = 0.0
-        for value in live_ins:
-            register = bundle.register.get(value)
-            in_memory = value in bundle.in_memory
-            if register is None and in_memory:
-                total += join_weight
-            for edge in edges:
-                if edge is model:
-                    continue
-                incoming = ctx.exit_states[edge.source]
-                if (
-                    register is not None
-                    and incoming.register.get(value) is not register
-                ):
-                    total += weights[edge]
-                if (
-                    in_memory
-                    and value not in incoming.in_memory
-                    and value in incoming.register
-                ):
-                    total += weights[edge]
-        return total
-
-    costs = {edge: cost(edge) for edge in edges}
-    cheapest = min(edges, key=lambda edge: (costs[edge], -weights[edge]))
+    voted_bundle = ctx.exit_states[voted.source]
+    others = [
+        value
+        for value in live_ins
+        if not _waits_for_return(value) and not _is_rematerializable(value)
+    ]
+    candidates = [
+        edge
+        for edge in edges
+        if all(
+            value in voted_bundle.register
+            or value not in ctx.exit_states[edge.source].register
+            for value in others
+        )
+    ]
+    costs = {
+        edge: _join_bundle_cost(ctx, edge, live_ins, weights, restores)
+        for edge in candidates
+    }
+    cheapest = min(candidates, key=lambda edge: (costs[edge], -weights[edge]))
     return cheapest if costs[cheapest] < costs[voted] else None
+
+
+def _join_bundle_cost(
+    ctx: RegAllocContext,
+    model: BlockEdge,
+    live_ins: list[Value],
+    weights: dict[BlockEdge, float],
+    restores: dict[Value, float],
+) -> float:
+    """The reconciliation a join costs with `model`'s location bundle, as
+    _call_free_join_model() prices it; `restores` holds what restoring or
+    recreating a value the bundle keeps in no register costs."""
+    bundle = ctx.exit_states[model.source]
+    total = 0.0
+    for value in live_ins:
+        register = bundle.register.get(value)
+        in_memory = value in bundle.in_memory
+        if register is None:
+            total += restores[value]
+        for edge, weight in weights.items():
+            if edge is model:
+                continue
+            incoming = ctx.exit_states[edge.source]
+            if register is not None and incoming.register.get(value) is not register:
+                total += weight
+            if (
+                in_memory
+                and value not in incoming.in_memory
+                and value in incoming.register
+            ):
+                total += weight
+    return total
 
 
 def _entry_state(
@@ -3652,7 +3698,7 @@ def _entry_state(
         f"{get_value_name(block)} is allocated before any of its predecessors"
     )
     live_ins = [value for value in ctx.liveness[block].live_in if _tracked(ctx, value)]
-    model_edge = _join_model_edge(ctx, block, live_ins)
+    model_edge = _join_model_edge(ctx, block, live_ins, next_uses)
     model = ctx.exit_states[model_edge.source]
     loop_entry = len(allocated) < len(predecessors)
     for value in live_ins:
