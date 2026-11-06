@@ -426,7 +426,7 @@ func @bit_eq_masked_16 {
 // 	xorl	$994, %ecx
 // 	cmpw	%dx, %ax
 // 	cmovel	%edi, %ecx
-// 	addl	$0, %ecx
+// 	leal	(%rcx), %ecx
 // 	movzwl	%cx, %eax
 // 	retq
 // 	.cfi_endproc

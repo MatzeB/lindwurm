@@ -38,8 +38,7 @@ func @sadd16 {
 // 	movswl	%di, %eax
 // 	sarl	$15, %eax
 // 	xorl	$32767, %eax
-// 	movl	%edi, %ecx
-// 	addl	%esi, %ecx
+// 	leal	(%rdi,%rsi), %ecx
 // 	xorl	%ecx, %edi
 // 	xorl	%ecx, %esi
 // 	testw	%si, %di
@@ -136,19 +135,18 @@ func @ctpop4 {
 // ```output
 // ctpop4:
 // 	.cfi_startproc
+// 	andl	$15, %edi
 // 	movl	%edi, %eax
-// 	andl	$15, %eax
-// 	movl	%eax, %ecx
-// 	andl	$85, %ecx
-// 	shrl	$1, %eax
 // 	andl	$85, %eax
-// 	addl	%ecx, %eax
-// 	movzbl	%al, %ecx
-// 	andl	$51, %eax
-// 	shrl	$2, %ecx
+// 	shrl	$1, %edi
+// 	andl	$85, %edi
+// 	addl	%edi, %eax
+// 	movl	%eax, %ecx
 // 	andl	$51, %ecx
-// 	addl	%ecx, %eax
-// 	movzbl	%al, %ecx
+// 	shrl	$2, %eax
+// 	andl	$51, %eax
+// 	addl	%eax, %ecx
+// 	movl	%ecx, %eax
 // 	andl	$15, %eax
 // 	shrl	$4, %ecx
 // 	addl	%ecx, %eax

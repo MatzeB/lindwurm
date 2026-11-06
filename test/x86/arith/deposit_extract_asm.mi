@@ -163,12 +163,10 @@ func @pdep8_soft {
 // pdep8_soft:
 // 	movl	%esi, %eax
 // 	notl	%eax
-// 	shll	$1, %eax
-// 	movl	%eax, %ecx
-// 	shll	$1, %ecx
+// 	addl	%eax, %eax
+// 	leal	(%rax,%rax), %ecx
 // 	xorl	%eax, %ecx
-// 	movl	%ecx, %edx
-// 	shll	$2, %edx
+// 	leal	(,%rcx,4), %edx
 // 	xorl	%edx, %ecx
 // 	movl	%ecx, %edx
 // 	shll	$4, %edx
@@ -176,11 +174,9 @@ func @pdep8_soft {
 // 	movl	%ecx, %edx
 // 	notl	%edx
 // 	andl	%edx, %eax
-// 	movl	%eax, %edx
-// 	shll	$1, %edx
+// 	leal	(%rax,%rax), %edx
 // 	xorl	%eax, %edx
-// 	movl	%edx, %r8d
-// 	shll	$2, %r8d
+// 	leal	(,%rdx,4), %r8d
 // 	xorl	%r8d, %edx
 // 	movl	%edx, %r8d
 // 	shll	$4, %r8d
@@ -188,11 +184,9 @@ func @pdep8_soft {
 // 	movl	%edx, %r8d
 // 	notl	%r8d
 // 	andl	%r8d, %eax
-// 	movl	%eax, %r8d
-// 	shll	$1, %r8d
+// 	leal	(%rax,%rax), %r8d
 // 	xorl	%r8d, %eax
-// 	movl	%eax, %r8d
-// 	shll	$2, %r8d
+// 	leal	(,%rax,4), %r8d
 // 	xorl	%r8d, %eax
 // 	movl	%eax, %r8d
 // 	shll	$4, %r8d
@@ -224,7 +218,7 @@ func @pdep8_soft {
 // 	movl	%ecx, %edx
 // 	notl	%edx
 // 	andl	%eax, %edx
-// 	shll	$1, %eax
+// 	addl	%eax, %eax
 // 	andl	%ecx, %eax
 // 	orl	%edx, %eax
 // 	andl	%esi, %eax

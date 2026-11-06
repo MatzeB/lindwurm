@@ -138,18 +138,38 @@ def _operand(result: Value, index: int) -> Value | None:
     return value if isinstance(value.owner, Operation) else None
 
 
-def _scaled_index(address: AddressProperties) -> bool:
-    """Whether `address` is just a scaled index register."""
+def _lea_zero_bits(
+    known: KnownExtensions, result: Value, address: AddressProperties, width: int
+) -> int | None:
+    """Below how many bits the sum a LEA computes lies, where its terms are
+    known zero-extended and its displacement is a small nonnegative number:
+    each term is less than 2**bits of the widest, and each further term
+    can carry one bit more. A scaled index alone moves its fact up, a sum
+    of two narrow values (`lea (%rcx,%rcx)` for a narrow `x << 1`, doc/x86_isel.md)
+    gains a bit."""
     constant = address.address
-    return (
-        address.base < 0
-        and address.index >= 0
-        and address.segment is None
-        and (
-            constant is None
-            or (constant.offset == 0 and constant.symbol_or_stackaddress is None)
-        )
-    )
+    if address.segment is not None or (
+        constant is not None
+        and (constant.symbol_or_stackaddress is not None or constant.offset < 0)
+    ):
+        return None
+    terms: list[int] = []
+    if address.base >= 0:
+        bits = _zero_bits(known, _operand(result, address.base), width)
+        if bits is None:
+            return None
+        terms.append(bits)
+    if address.index >= 0:
+        bits = _zero_bits(known, _operand(result, address.index), width)
+        if bits is None:
+            return None
+        terms.append(bits + address.scale)
+    offset = constant.offset if constant is not None else 0
+    if offset:
+        terms.append(offset.bit_length())
+    if not terms:
+        return None
+    return max(terms) + len(terms) - 1
 
 
 def x86_extension_rule(result: Value, known: KnownExtensions) -> Extensions:
@@ -212,14 +232,12 @@ def x86_extension_rule(result: Value, known: KnownExtensions) -> Extensions:
         bits = _zero_bits(known, _operand(result, 0), width)
         if bits is not None and bits + count < width:
             facts.append(Extension(bits + count, ZERO))
-    elif name in (I_LEA64_32r, I_LEA64r) and _scaled_index(
-        cast(MemorySourceProperties, properties).src
-    ):
+    elif name in (I_LEA64_32r, I_LEA64r):
         address = cast(MemorySourceProperties, properties).src
         width = 32 if name is I_LEA64_32r else 64
-        bits = _zero_bits(known, _operand(result, address.index), width)
-        if bits is not None and bits + address.scale < width:
-            facts.append(Extension(bits + address.scale, ZERO))
+        bits = _lea_zero_bits(known, result, address, width)
+        if bits is not None and bits < width:
+            facts.append(Extension(bits, ZERO))
     elif (lanes := _MOVMSK_LANES.get(name)) is not None:
         facts.append(Extension(lanes, ZERO))
     elif (bits := _EXTRACT_BITS.get(name)) is not None:

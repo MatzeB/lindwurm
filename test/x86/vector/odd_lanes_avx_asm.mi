@@ -57,7 +57,7 @@ func @low_pair {
 // 	setne	%cl
 // 	setp	%dl
 // 	orl	%edx, %ecx
-// 	shll	$1, %ecx
+// 	addl	%ecx, %ecx
 // 	xorl	%edx, %edx
 // 	orl	%edx, %eax
 // 	orl	%ecx, %eax
@@ -84,17 +84,17 @@ func @high_pair {
 // 	.cfi_startproc
 // 	vpextrd	$2, %xmm0, %eax
 // 	vpextrd	$3, %xmm0, %ecx
-// 	vpextrd	$2, %xmm1, %edx
+// 	vpextrd	$3, %xmm1, %edx
 // 	xorl	%esi, %esi
-// 	cmpl	%edx, %eax
-// 	vpextrd	$3, %xmm1, %eax
+// 	cmpl	%edx, %ecx
+// 	vpextrd	$2, %xmm1, %ecx
 // 	setg	%sil
-// 	cmpl	%eax, %ecx
-// 	movl	$0, %eax
-// 	setg	%al
+// 	xorl	%edx, %edx
+// 	cmpl	%ecx, %eax
+// 	leal	(%rsi,%rsi), %eax
+// 	setg	%dl
 // 	xorl	%ecx, %ecx
-// 	orl	%esi, %ecx
-// 	shll	$1, %eax
+// 	orl	%edx, %ecx
 // 	orl	%ecx, %eax
 // 	retq
 // 	.cfi_endproc
@@ -129,7 +129,7 @@ func @nibbles {
 // 	xorl	%esi, %esi
 // 	testw	%dx, %dx
 // 	sets	%sil
-// 	shll	$1, %esi
+// 	addl	%esi, %esi
 // 	orl	%esi, %ecx
 // 	vpextrw	$2, %xmm0, %edx
 // 	xorl	%esi, %esi
@@ -152,7 +152,7 @@ func @nibbles {
 // 	xorl	%esi, %esi
 // 	testw	%dx, %dx
 // 	sets	%sil
-// 	shll	$1, %esi
+// 	addl	%esi, %esi
 // 	orl	%esi, %eax
 // 	vpextrw	$6, %xmm0, %edx
 // 	xorl	%esi, %esi

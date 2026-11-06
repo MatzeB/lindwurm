@@ -251,15 +251,15 @@ func @ctpop8 {
 // 	andl	$85, %edi
 // 	shrl	$1, %eax
 // 	andl	$85, %eax
-// 	addl	%edi, %eax
-// 	movzbl	%al, %ecx
+// 	addl	%eax, %edi
+// 	movl	%edi, %eax
 // 	andl	$51, %eax
-// 	shrl	$2, %ecx
-// 	andl	$51, %ecx
-// 	addl	%ecx, %eax
-// 	movzbl	%al, %ecx
-// 	andl	$15, %eax
-// 	shrl	$4, %ecx
+// 	shrl	$2, %edi
+// 	andl	$51, %edi
+// 	addl	%edi, %eax
+// 	movl	%eax, %ecx
+// 	andl	$15, %ecx
+// 	shrl	$4, %eax
 // 	addl	%ecx, %eax
 // 	retq
 // ```
@@ -279,20 +279,19 @@ func @ctpop16 {
 // 	shrl	$1, %eax
 // 	andl	$21845, %eax
 // 	addl	%eax, %edi
-// 	movzwl	%di, %eax
-// 	andl	$13107, %edi
-// 	shrl	$2, %eax
+// 	movl	%edi, %eax
 // 	andl	$13107, %eax
-// 	addl	%eax, %edi
-// 	movzwl	%di, %eax
-// 	andl	$3855, %edi
+// 	shrl	$2, %edi
+// 	andl	$13107, %edi
+// 	addl	%edi, %eax
+// 	movl	%eax, %ecx
+// 	andl	$3855, %ecx
 // 	shrl	$4, %eax
 // 	andl	$3855, %eax
-// 	addl	%eax, %edi
-// 	movzwl	%di, %eax
-// 	shrl	$8, %eax
-// 	movzbl	%dil, %edi
-// 	addl	%edi, %eax
+// 	addl	%eax, %ecx
+// 	movzbl	%cl, %eax
+// 	shrl	$8, %ecx
+// 	addl	%ecx, %eax
 // 	retq
 // ```
 func @ctpop32 {

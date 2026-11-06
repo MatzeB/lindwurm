@@ -121,7 +121,9 @@ made the loop's critical path longer than llc's.
   63; `movzx`/`movsx` extend from 8 or 16 bits and pass a narrower fact of
   their operand on; `setcc` leaves 0 or 1 in the low byte; `and` with a low
   mask, constants and right shifts by a constant leave the bits above them
-  defined, and `shr` moves its operand's zero extension down. `_isel_extended()`,
+  defined, and `shr` moves its operand's zero extension down, a left shift
+  and a scaled index up; a LEA summing zero-extended terms is zero above
+  the widest of them plus one bit per further term. `_isel_extended()`,
   `sext` and `zext` skip an extension that is
   already true (a `zext` then forwards its operand). A `zext` of a `trunc`
   does so too where the truncated value fits, by the `nuw` flag or the range
@@ -150,7 +152,17 @@ made the loop's critical path longer than llc's.
   defines those bits explicitly. x86 has no `add r32, m8` with implicit
   zero-extension. A genuinely wide operation on an extended narrow load is
   left wide; this rule does not analyze demanded bits through casts.
-  Narrow `add` forms no `lea` yet. Widened flags stand in for no narrow
+  This is legalization's promotion, not a choice of selection: a narrow
+  integer has a 32-bit carrier, and its `add`, `sub`, `mul` and logic
+  compute in it (`operation_bits`, doc/isel.md). So narrow arithmetic
+  forms a `lea` as 32-bit arithmetic does, where no load folds and no flag
+  is wanted: `i8` `a + b` is `leal (%rsi,%rdi), %eax`, a shift by 1 to 3
+  or a product by 3, 5 or 9 scales an index, and the terms of the address
+  expand as 32-bit ones (`_promoted_integer()` in
+  `x86/isel/_isel_address.py`); the low bits of the sum are the value.
+  The forms that read or write memory stay real byte and word
+  instructions (`addb (%rdi), %al`, `addb %sil, (%rdi)`), as do the
+  comparisons below. Widened flags stand in for no narrow
   `test`, since they describe the 32-bit result; the new narrow memory forms
   also retain separate comparisons for now.
   Comparisons of narrow values are narrow (`cmpb`, `testw`), since the high

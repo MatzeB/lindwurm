@@ -1040,13 +1040,13 @@ func @narrow {
 // ```output
 // func @narrow {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:x.gr64<sub_32bit>, %10:x.eflags = x.ADD32ri [127] %13:x.gr64<sub_32bit>
-//     %11:x.eflags = x.CMP8ri [3] %1:x.gr64<sub_8bit>
-//     %12:x.gr64<sub_8bit> = x.SETCCr [$x.greater] %11:x.eflags
-//     %13:x.gr64<sub_32bit> = x.MOVZX32rr8 %12:x.gr64<sub_8bit>
+//     %9:x.gr64<sub_32bit> = x.LEA64_32r [127(#0)] %12:x.gr64
+//     %10:x.eflags = x.CMP8ri [3] %1:x.gr64<sub_8bit>
+//     %11:x.gr64<sub_8bit> = x.SETCCr [$x.greater] %10:x.eflags
+//     %12:x.gr64<sub_32bit> = x.MOVZX32rr8 %11:x.gr64<sub_8bit>
 //     x.RET64
 //     > ^exit %0, %9, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
 // }
 // ```
 // Bounds by 0 or 1, as min/max expand to selects.

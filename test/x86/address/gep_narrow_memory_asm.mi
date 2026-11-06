@@ -18,8 +18,7 @@ func @index24_memory {
 // ```output
 // index24_memory:
 // 	.cfi_startproc
-// 	shll	$2, %esi
-// 	addl	%edi, %esi
+// 	leal	(%rdi,%rsi,4), %esi
 // 	andl	$16777215, %esi
 // 	andq	$-16777216, %rdi
 // 	movl	%gs:(%rdi,%rsi), %eax
@@ -37,8 +36,7 @@ func @index8_memory {
 // ```output
 // index8_memory:
 // 	.cfi_startproc
-// 	shll	$2, %esi
-// 	addl	%edi, %esi
+// 	leal	(%rdi,%rsi,4), %esi
 // 	movzbl	%sil, %esi
 // 	andq	$-256, %rdi
 // 	movl	%edx, %fs:(%rdi,%rsi)

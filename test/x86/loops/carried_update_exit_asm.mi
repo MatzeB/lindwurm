@@ -138,14 +138,13 @@ func @wrapping_exit {
 // ```output
 // wrapping_exit:
 // 	.cfi_startproc
-// 	movl	%esi, %eax
 // 	.p2align	4
 // .LBB3_1:
-// 	movb	%al, (%rdi)
-// 	addl	$4, %eax
-// 	cmpb	%al, %dl
+// 	movb	%sil, (%rdi)
+// 	addl	$4, %esi
+// 	cmpb	%sil, %dl
 // 	jne	.LBB3_1
-// 	incl	%eax
+// 	leal	1(%rsi), %eax
 // 	retq
 // 	.cfi_endproc
 // ```

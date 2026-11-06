@@ -6088,7 +6088,7 @@ def _isel_mul(ctx: X86ISel, llvm_mul: Operation) -> Value:
     factor = _match_immediate_simple(rhs)
     if factor is not None:
         factor &= (1 << bits) - 1
-        if factor in (2, 3, 5, 9) and fold_loads:
+        if factor in (2, 3, 5, 9) and bits in (32, 64):
             # lea (%r,%r,{1,2,4,8}): no flags, no tie, short encoding.
             lea = _isel_arithmetic_lea(ctx, llvm_mul)
             if lea is not None:
@@ -6148,8 +6148,13 @@ def _isel_mul(ctx: X86ISel, llvm_mul: Operation) -> Value:
 
 
 def _isel_arithmetic_lea(ctx: X86ISel, llvm_binop: Operation) -> Value | None:
-    bits = llvm_binop.props(generic_ops.BinOpProperties).operation_bits or _gpr_bits(
-        llvm_binop.results[0]
+    """A LEA computing `llvm_binop`, or None. An operation on a narrower
+    integer computes in its 32-bit carrier, as legalization made it
+    (doc/isel.md): the low bits of the LEA64_32r's sum are its result."""
+    bits = max(
+        32,
+        llvm_binop.props(generic_ops.BinOpProperties).operation_bits
+        or _gpr_bits(llvm_binop.results[0]),
     )
     source_value = g.result_value(llvm_binop)
     address = match_address(
@@ -6209,7 +6214,7 @@ def _isel_add_sub(
         match = _match_load_address_operand(ctx, lhs)
         if match is not None:
             lhs, rhs = rhs, lhs
-    if match is None and lea and not narrow:
+    if match is None and lea:
         address = _isel_arithmetic_lea(ctx, llvm_binop)
         if address is not None:
             return address
@@ -6376,7 +6381,6 @@ def _isel_shift(
         # combining makes it a shift again where the registers coalesce.
         if (
             op32_r_i is I_SHL32ri
-            and size == register_bits
             and 1 <= imm <= 3
             and (address := _isel_arithmetic_lea(ctx, llvm_binop)) is not None
         ):

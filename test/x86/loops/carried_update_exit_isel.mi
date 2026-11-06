@@ -163,14 +163,14 @@ func @wrapping_exit {
 //     x.RET64
 //     > ^exit %11, %14, %4, %5, %6, %7, %8, %9, %10
 //   ^loop(%12:state, %13:x.gr64):
-//     %14:x.gr64<sub_32bit>, %15:x.eflags = x.ADD32ri [1] %17:x.gr64<sub_32bit>
-//     %16:x.eflags = x.CMP8rr %3:x.gr64<sub_8bit>, %17:x.gr64<sub_8bit>
-//     %17:x.gr64<sub_32bit>, %18:x.eflags = x.ADD32ri [4] %13:x.gr64<sub_32bit>
-//     %19:state = x.MOV8mr [(#2)] %12:state, %13:x.gr64<sub_8bit>, %1:x.gr64
-//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %16:x.eflags
-//     > ^exit.0 %19
-//     > ^loop %19, %17
-//   ^exit(%20:state, %21:x.rax, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
+//     %14:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %16:x.gr64
+//     %15:x.eflags = x.CMP8rr %3:x.gr64<sub_8bit>, %16:x.gr64<sub_8bit>
+//     %16:x.gr64<sub_32bit> = x.LEA64_32r [4(#0)] %13:x.gr64
+//     %17:state = x.MOV8mr [(#2)] %12:state, %13:x.gr64<sub_8bit>, %1:x.gr64
+//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %15:x.eflags
+//     > ^exit.0 %17
+//     > ^loop %17, %16
+//   ^exit(%18:state, %19:x.rax, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
 // }
 // ```
 func @old_value_exit {

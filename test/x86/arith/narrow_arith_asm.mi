@@ -169,7 +169,7 @@ func @count_i8 {
 // ```output
 // count_i8:
 // 	.cfi_startproc
-// 	addl	$4294967177, %edi
+// 	subl	$119, %edi
 // 	xorl	%eax, %eax
 // 	jmp	.LBB11_2
 // 	.p2align	4

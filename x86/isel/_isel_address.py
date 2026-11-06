@@ -19,6 +19,7 @@ from isel import matchers as g
 from isel.address_uses import call_address_operand
 from isel.address_uses import only_addressed as _only_addressed
 from isel.generic_analysis.loop_values import is_tested_carried_add
+from isel.generic_ops import LegalizedScalarType
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import FLAG_DISJOINT
@@ -299,6 +300,22 @@ def _disjoint_or(operation: Operation) -> bool:
     )
 
 
+def _promoted_integer(value: Value, bits: int) -> bool:
+    """Whether `value` is a narrower integer that legalization computes in a
+    `bits`-wide carrier (doc/isel.md): an `i8` sum is a 32-bit sum whose
+    low 8 bits are the value, so a LEA64_32r may compute it, and the terms
+    it is made of expand as 32-bit ones. Their low bits depend on the low
+    bits of the terms alone."""
+    value_type = value.type
+    return (
+        bits == 32
+        and isinstance(value_type, LegalizedScalarType)
+        and value_type.carrier_bits == bits
+        and isinstance(value_type.source_type, IntegerType)
+        and value_type.source_type.bits < bits
+    )
+
+
 def _expand(
     value: Value,
     scale: int,
@@ -314,6 +331,7 @@ def _expand(
     if not (
         (isinstance(value_type, IntegerType) and value_type.bits == bits)
         or (isinstance(value_type, PointerType) and bits == 64)
+        or _promoted_integer(value, bits)
     ):
         return None
 

@@ -647,8 +647,7 @@ func @mask_narrow16 {
 // ```output
 // mask_narrow16:
 // 	.cfi_startproc
-// 	movl	%edi, %eax
-// 	decl	%eax
+// 	leal	-1(%rdi), %eax
 // 	xorl	%edi, %eax
 // 	retq
 // 	.cfi_endproc
