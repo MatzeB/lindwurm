@@ -45,6 +45,96 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-06: the instruction leaders versus llc
+
+Branch `claude_2_wins2`, llpc at `2c5acda3` (main; the compiler as of
+`2c9f8b0c`, documents since) beside `llc -O3`, LLVM 23.1.0,
+`-march=native` on the AVX2 Raptor Lake laptop, the shared default bench
+state; no compiler change. Programs with an executed-instruction lead in
+the full run of 2026-11-05, rechecked: `--offsets 4 --all-offsets -r 5`,
+P-core 3 (CPU 6) with launch affinity 4–15, its sibling busy for at most
+4.3% of a run. Every output check passes. Explanations:
+`doc/llvm_comparison.md`, "The instruction leaders of the full LLVM 23
+run" and "Headroom".
+
+Cycles, mean of five runs per code position (0, 16, 32, 48 bytes), and the
+mean over positions:
+
+| Program | | 0 | 16 | 32 | 48 | Mean | llpc/llc |
+|---|---|---:|---:|---:|---:|---:|---:|
+| sqlite3 | llpc | 4225M | 4434M | 4429M | 4234M | 4,330,631,849 | +3.28% |
+| | llc | 4304M | 4229M | 4147M | 4091M | 4,192,956,231 | |
+| n-body | llpc | 761M | 761M | 761M | 761M | 760,598,375 | −0.43% |
+| | llc | 764M | 764M | 764M | 764M | 763,915,196 | |
+| huffbench | llpc | 26308M | 26344M | 26223M | 26291M | 26,289,753,762 | −2.10% |
+| | llc | 26404M | 26781M | 26998M | 27262M | 26,852,807,282 | |
+| Shootout/fib2 | llpc | 4562M | 3957M | 3933M | 4188M | 4,160,345,152 | +2.07% |
+| | llc | 4314M | 3527M | 3962M | 4502M | 4,076,151,135 | |
+| Olden/treeadd | llpc | 286M | 290M | 296M | 294M | 291,370,899 | −0.48% |
+| | llc | 288M | 290M | 301M | 297M | 292,772,863 | |
+| Olden/bisort | llpc | 963M | 963M | 954M | 955M | 958,000,339 | −0.39% |
+| | llc | 968M | 965M | 957M | 962M | 961,752,076 | |
+| Olden/voronoi | llpc | 390M | 389M | 390M | 390M | 389,505,082 | −0.27% |
+| | llc | 391M | 392M | 388M | 392M | 390,575,270 | |
+| Ptrdist/ft | llpc | 2407M | 2310M | 2338M | 2631M | 2,352,023,229 | −4.21% |
+| | llc | 2562M | 2529M | 2382M | 2337M | 2,455,343,103 | |
+
+Branch misses: fib2 llpc 5.7M at position 0 and 19–21M at the others, llc
+5.8–7.6M; huffbench llpc 323M, 372M, 372M, 323M, llc 324–361M.
+
+DynamoRIO executed instructions (`-e ''`):
+
+| Program | llpc | llc | Largest function differences, llpc − llc |
+|---|---:|---:|---|
+| sqlite3 | 14,521,847,513 | 15,000,678,171 | `sqlite3MemCompare` −184,765,492; `patternCompare` −127,152,543; `sqlite3VdbeExec` +125,020,112; `sqlite3VdbeRecordCompare` −68,569,016; `sqlite3BtreeParseCellPtr` −40,306,811 |
+| n-body | 2,035,154,309 | 2,140,154,291 | `advance` −105,000,000 |
+| huffbench | 69,022,576,417 | 73,791,617,598 | `compdecomp` −4,766,541,180 |
+| fib2 | 9,693,380,912 | 13,263,670,563 | `fib` −3,570,289,651 |
+| treeadd | 1,128,527,604 | 1,153,693,415 | `TreeAlloc` −16,777,212; `TreeAdd` −8,388,606 |
+| bisort | 1,265,821,063 | 1,296,158,268 | `RandTree` −22,089,951; `Bisort` −7,602,159 |
+| voronoi | 1,030,220,727 | 1,036,952,805 | `get_points` −1,966,110; `connect_left` −1,878,509 |
+| ft | 702,144,692 | 720,677,399 | `DeleteMin` −17,999,791 |
+
+sqlite3 executes 392,730,051 fewer pushes and 337,200,618 fewer pops, and
+412,771,202 more instructions that address the stack through RSP.
+huffbench's `compdecomp`: 6,154,048,680 `inc` become `lea`, 5,846,553,925
+fewer `mov`, 1,687,504,769 more zeroing `xor`.
+
+sqlite3, perf cycles by function at position 0 (llpc 4.27G, llc 4.37G in
+that run): `patternCompare` 820M and 988M, `sqlite3VdbeExec` 850M and 814M,
+`sqlite3BtreeMoveto` 197M and 160M, `sqlite3MemCompare` below 59M and
+111M.
+
+fib2, perf counters per position of the bench builds (cycles, branch
+misses, LSD micro-operations): llpc 4571M/6M/0, 3933M/21M/1031M,
+3975M/21M/1050M, 4193M/19M/1051M; llc 4323M/6M/0, 3541M/7M/0,
+3971M/7M/0, 4504M/6M/0. Top-down fetch latency: llpc 32.5% of slots at
+position 0 and 16.2% at 16; llc 4.6% at 16 and 15.6% at 48. Hand
+variants, `fib` alone placed 0, 16, 32 and 48 bytes past a 64-byte
+boundary, the rest unchanged, the first of three runs (the other two within
+2.5%):
+
+| `fib` | 0 | 16 | 32 | 48 |
+|---|---:|---:|---:|---:|
+| llc | 4311M | 4313M | 4325M | 4314M |
+| llpc | 4191M | 4564M | 3944M | 3989M |
+| llpc, base case as the fall-through | 4074M | 4814M | 4168M | 3805M |
+| llpc, no padding in front of the loop | 4086M | 4202M | 5036M | 3963M |
+
+huffbench, the decoder scan edited in llpc's assembly (`lea` first, the
+compare's displacement 8 lower), the whole program at four positions,
+the first of three runs (the other two within 1.5%); cycles and
+micro-operations issued:
+
+| | 0 | 16 | 32 | 48 |
+|---|---:|---:|---:|---:|
+| llpc, cycles | 26318M | 26315M | 26310M | 26261M |
+| llpc, uops issued | 104,211M | 103,960M | 103,930M | 109,000M |
+| increment first, cycles | 25202M | 25275M | 25360M | 24859M |
+| increment first, uops issued | 84,779M | 84,682M | 84,631M | 90,037M |
+
+The output is the same in every variant.
+
 ## 2026-11-06: the cycle leaders versus llc
 
 Branch `claude_2_wins`, llpc at `2c9f8b0c` (main) beside `llc -O3`, LLVM

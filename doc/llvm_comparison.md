@@ -10,13 +10,16 @@ execute more instructions or reverse on another host or layout.
 This note groups the original leading candidates and a follow-up audit by
 mechanism. The follow-up covers the next ten unexamined cycle-ranked entries
 from both VM halves, with functionobjects, C++ heapsort and primes added for
-the remaining leading instruction/static wins. A third round rechecks the
-cycle leaders of the full LLVM 23 run, and a headroom section records code
-faster than both backends. Exact selection, ranks, counts, commands and
-artifacts are in the benchmark log: [original
+the remaining leading instruction/static wins. Two later rounds recheck
+the cycle leaders and the instruction leaders of the full LLVM 23 run, and
+a headroom section records code faster than both backends. Exact
+selection, ranks, counts, commands and artifacts are in the benchmark log:
+[original
 audit](benchmark_log.md#2026-10-19-llpc-versus-llc-wins-audit),
 [follow-up](benchmark_log.md#2026-10-19-llpc-versus-llc-next-candidates),
-and the [third round](benchmark_log.md#2026-11-06-the-cycle-leaders-versus-llc).
+the [cycle leaders](benchmark_log.md#2026-11-06-the-cycle-leaders-versus-llc)
+and the [instruction
+leaders](benchmark_log.md#2026-11-06-the-instruction-leaders-versus-llc).
 No compiler changes or new regression fixtures are part of these audits.
 
 ## What was compared
@@ -311,6 +314,134 @@ llc's slow positions. The instruction saving is real; the timing advantage
 is not established, and a branch-placement cause in `findNextLabel` would
 need isolating first.
 
+## The instruction leaders of the full LLVM 23 run
+
+A second round took programs by their executed-instruction lead in the same
+2026-11-05 run, rechecked at `2c9f8b0c` with the same method and target as
+the round above. The [ledger](benchmark_log.md#2026-11-06-the-instruction-leaders-versus-llc)
+holds the counts. Every workload passes its reference check. Most of these
+leads come from mechanisms documented elsewhere in this note. Fewer
+instructions turned into fewer cycles in only two of them.
+
+| Workload | Over four positions | Cause of the instruction lead |
+|---|---|---|
+| sqlite3 | Not a timing win: ranges overlap, llc ahead on average | Per-register shrink wrapping in many small functions; the interpreter loses some back |
+| n-body | Small, separated lead | No preserved registers in `advance`: one counter and offset addressing instead of llc's extra pointer and counter |
+| huffbench | Small, separated lead | The decoder's table search folds its load into the compare; see [Huffbench](#huffbench-a-shorter-search-the-packing-still-costs-more) |
+| Shootout fib2 | Not a timing win: both compilers swing a quarter with code position | The base case returns before any save, as in [Fibonacci](#fibonacci-a-strong-instruction-win-without-a-demonstrated-speed-win) |
+| Olden treeadd, bisort, voronoi | Tied | Values across calls in stack slots instead of pushed registers, as in [Primes](#primes-smaller-wrappers-around-the-same-hot-filter) and mason |
+| Ptrdist ft (in place of a fourth Olden program) | Not a timing win: overlapping ranges | `DeleteMin` folds a load into an `add` |
+
+### Sqlite3: one mechanism in many small functions
+
+**Functions:** the instruction lead is spread over more than two hundred
+functions; the largest are `sqlite3MemCompare`, `patternCompare`,
+`sqlite3VdbeRecordCompare`, `sqlite3BtreeParseCellPtr`,
+`sqlite3VdbeMemGrow`, `sqlite3PagerAcquire` and `freeP4`.
+
+One mechanism dominates. llc executes far more pushes and pops: its small
+functions save their preserved registers at entry for paths that most calls
+do not take. `sqlite3MemCompare` is the clearest case. Its integer and null
+comparisons return without a frame in llpc. llc pushes six registers and an
+alignment slot first, because its string comparison path needs them:
+
+```text
+llc                                   llpc
+  push six registers; align             flags = a.flags | b.flags
+  flags = a.flags | b.flags             test null bit; jne null path
+  test null bit; jne null path          ... integer comparisons ...
+  ... integer comparisons ...           ret
+  pop six registers                   string path:
+  ret                                   allocate slots; save one register
+                                        ...
+```
+
+That is [per-register shrink wrapping](#pathfinder-frame-placement-saves-instructions-not-cycles)
+again. More than half of the removed pushes and pops come back as stack
+loads and stores in functions where the values outlive calls, as in
+treeadd below. `patternCompare`, the `LIKE` matcher, executes fewer
+instructions for another reason: it reloads less from the stack, and its
+loop branches fall through more often ([allocation](regalloc.md),
+[layout](block_layout.md)). `sqlite3VdbeExec`, the bytecode interpreter,
+executes more instructions in llpc and stores more to the stack. It is the
+remaining allocation lead in this program.
+
+The timing does not follow. Over four positions the two compilers'
+ranges overlap and llc is ahead on average. At one position a cycle
+profile shows llpc faster in `patternCompare` and `sqlite3MemCompare`, and
+slower in `sqlite3VdbeExec`, `sqlite3BtreeMoveto` and
+`sqlite3VdbeSerialGet`. Pushes and pops are cheap on these cores, since the
+stack engine tracks RSP; removing them saves fewer cycles than
+instructions.
+
+### N-body: no preserved registers in the force loop's function
+
+**Function:** `BenchmarkGame/n-body::advance`.
+
+Both builds unroll the inner pair loop by two with the same arithmetic;
+llpc picks `vpsrldq` where llc picks `vshufpd` for the same lane swap. The
+saving is around the loop. llc keeps a pointer to body `i` and a second
+counter for the inner loop's starting index, and with them uses two
+preserved registers, pushed and popped on every call. llpc addresses body
+`i` as the base plus an offset and derives the start from the outer
+counter. It needs no preserved register and no frame. The cycles drop by much less than the
+instructions: square root and division latency bound the loop. The lead is
+small but holds at every position. It is a register-pressure outcome of
+[strength reduction](strength_reduction.md) and [allocation](regalloc.md),
+not a dedicated policy.
+
+### Fib2: fewer instructions, and both compilers depend on code position
+
+**Function:** `Shootout/fib2::fib`.
+
+The code is the C version of [Fibonacci](#fibonacci-a-strong-instruction-win-without-a-demonstrated-speed-win):
+llpc tests the base case before saving anything and returns 1 directly,
+llc pushes three registers first. Every call pays it, so a quarter of the
+instructions go.
+
+The one-position full run had llpc slower. Over four positions the two
+compilers' ranges overlap completely, and each one swings by about a
+quarter of its time with the position of the code. The swing is in fetch
+latency, the top-down front-end category; llpc's branch mispredictions
+also triple at three positions, on the base-case branch. Moving only `fib`
+within a 64-byte line, with everything else fixed, separates the two
+compilers. llc's `fib` takes the same time at all four places. llpc's is
+faster than llc's at three and slower at the fourth. The shorter code is
+not slower as such: it is more sensitive to where it sits. The cause of the
+sensitivity is not isolated. llpc's base path (compare, taken branch, load
+of 1, return) puts three taken branches, with the call, within a few
+bytes; llc's spreads over more bytes. Two hand variants did not remove it: the base case as the
+fall-through, and no padding in front of the loop. Each moved the fast and
+slow positions without changing the spread. No fix lead survives; the next
+step is the front-end resteer and DSB events by position.
+
+### Treeadd and the other Olden codes: the same trade as Primes
+
+**Functions:** `Olden/treeadd::TreeAdd`, `TreeAlloc`; bisort's `RandTree`
+and `Bisort`; voronoi's `get_points` and `connect_left`.
+
+Both compilers return from the empty-tree case before any frame work: llc
+shrink-wraps these functions too. On the recursive path llc pushes and pops
+preserved registers for the node and the left sum; llpc keeps them in
+stack slots and reloads them after each call. That saves a few
+instructions per call and moves the same memory traffic. It is the
+[Primes](#primes-smaller-wrappers-around-the-same-hot-filter) trade, not
+mason's: mason also saves on the paths that return early. Timing is tied
+over four positions in all three programs.
+
+### Ft: a load folded into an add
+
+**Function:** `Ptrdist/ft::DeleteMin`, which links equal-rank trees of a
+Fibonacci heap.
+
+When it links two trees, the function adds one rank to the other plus one.
+llc loads both ranks into registers and adds them; llpc adds the second
+from memory. That is one instruction fewer per link, an
+[x86 selection](x86_isel.md) fold that LLVM's selector usually makes too;
+why it did not here was not examined. The program is
+bound on memory latency, and over four positions the ranges overlap; the
+one-position lead does not hold.
+
 ## Headroom: code faster than both compilers
 
 Some experiments behind the explanations above produce code that beats both
@@ -355,6 +486,28 @@ Here the iteration is a call, so the dependence crosses function
 boundaries and no loop is visible in `rand`. A heuristic would store a
 global as early as its value allows when the function also loads that
 global. Measure it on the default set before trusting it.
+
+### Huffbench: increment before the compare
+
+**Function:** `CoyoteBench/huffbench::compdecomp`
+([above](#huffbench-a-shorter-search-the-packing-still-costs-more)).
+
+llpc's decoder scans with `cmp code, [table + 8 * i]`, `lea [i + 1]`,
+`jb`. Moving the `lea` first and lowering the compare's displacement by
+eight keeps the same addresses and lets the compare fuse with the branch.
+In llpc's assembly that one edit makes the program markedly faster than llpc's
+build, with a fifth fewer micro-operations issued, at each of four code
+positions. It is faster than llc's build too, which keeps a separate load
+for the same purpose. The reference output is unchanged.
+
+**Owner:** [scheduling](scheduling.md) and the [macro-fusion
+policy](x86_macro_fusion.md). The scheduler reads a loop-carried value
+before computing its next value, so the compare comes first. An address
+operand can read the next value instead, with the step subtracted from its
+displacement. When that is all that keeps a flags producer from its
+branch, the fusion policy should prefer it: the step must be a constant
+and the address must still fit. LLVM gets fusion here by unfolding the
+load, which costs an instruction.
 
 ### Yacr2: align a small hot loop to 32 bytes (taken)
 
@@ -428,8 +581,9 @@ the profile alone does not assign this entire win to that pass.
 ### Fibonacci: a strong instruction win without a demonstrated speed win
 
 **Function:** `Shootout-C++/fibo::_Z3fibm`; the supplied C `Shootout/fib2`
-results show the same instruction-ranking pattern, but that variant was not
-reprofiled here.
+results show the same instruction-ranking pattern; the [2026-11-06
+recheck](#fib2-fewer-instructions-and-both-compilers-depend-on-code-position)
+profiles and times it.
 
 The local C++ assembly again puts llpc's base return before any pushes. llc
 initializes its accumulator and saves registers before checking the base case.
@@ -1053,21 +1207,56 @@ inverted branch conditions. The cycles over four positions are tied with
 overlapping ranges, so the larger lead of the one-position full run is
 layout noise. The earlier conclusion stands.
 
-### Huffbench: extra packing work remains
+### Huffbench: a shorter search, the packing still costs more
 
 **Function:** `CoyoteBench/huffbench::compdecomp`.
 
 The encoding loop zeroes a full register, SETNEs its byte and adds that
 boolean to the accumulator; llc ORs the SETNE byte into its shifted byte
-accumulator. Decoder control flow differs too. The local trace still gives
-llpc more executed instructions. The small VM cycle lead consequently does not
-validate its longer packing sequence; proving disjoint bits and narrowing
-safely remains a candidate to measure, not a promised speedup. The byte and
-full-register sequences also have different dependencies. The local sweep
-retains a lead, with almost separated position ranges, even though llpc
-executes more work. That merits a focused dependency or layout experiment; it
-does not establish that the byte idiom itself is slower, nor justify
-dismissing the result as noise.
+accumulator. The byte and full-register sequences also have different
+dependencies. In the first audit llpc executed more instructions, and the
+local sweep retained a small lead with almost separated position ranges.
+
+The [2026-11-06 recheck](#the-instruction-leaders-of-the-full-llvm-23-run)
+of `2c9f8b0c` finds llpc executing fewer instructions, in the decoder. To
+decode a code word it scans a table of sorted codes for the first entry not
+below the code. llc loads the entry, increments the index and compares
+registers. llpc compares with the entry in memory and increments the index
+with a `lea`, which leaves the flags alone, between the compare and its
+branch:
+
+```text
+llc                                   llpc
+scan:                                 scan:
+  entry = [table + 8 * i]               cmp code, [table + 8 * i]
+  i += 1                                i = lea [i + 1]
+  cmp entry, code                       jb scan
+  jb scan
+```
+
+llpc has one instruction fewer per probe, but about as many micro-operations
+issued. The memory compare with an indexed address is split in two, and the
+`lea` keeps the compare from fusing with its branch. The packing loop still
+has its extra zeroing. Over four positions llpc is slightly ahead at every
+one, by much less than the instruction difference: the program spends
+much of its time on mispredicted branches of the bit-by-bit decoding.
+
+**Fix leads:**
+- Let the compare and its branch fuse. With the increment first and the
+  compare's displacement lowered by one entry (`lea [i + 1]`, then `cmp
+  code, [table + 8 * i - 8]`, `jb`), the loop issues a fifth fewer
+  micro-operations and runs faster than both builds; see
+  [Headroom](#huffbench-increment-before-the-compare). The scheduler orders
+  the read of the loop-carried index before its update
+  ([loop-carried values](scheduling.md#loop-carried-values)); the
+  [fusion](x86_macro_fusion.md) policy would need to fold the update into
+  the address of the reading compare, to move the update first.
+- Append each code bit without the zeroing: the mask is a single bit, so
+  `bt` of the bit index and `adc acc, acc` would double the accumulator and
+  add the bit together. llc's `or` into the low byte also avoids it, at
+  the price of a partial-register write. Known bits would have to show the
+  mask is a power of two, or the loop would have to be rewritten to count a
+  bit index. Neither has been measured.
 
 ### McGill queens: padding in front of a loop entered once per call
 
