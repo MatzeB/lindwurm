@@ -1141,6 +1141,41 @@ def constant_read(operation: Operation) -> tuple[object, int, int] | None:
     return _constant_key(operation, spec)
 
 
+def folds_reload(operation: Operation, index: int) -> bool:
+    """Whether fold_reload() has a memory form reading operand `index` of
+    `operation` from a stack slot, without building it: RELOAD_FOLDS's
+    form, a self-test's comparison with zero, or an integer comparison's
+    with its operands swapped. A LEA, whose fold depends on what dies
+    there, does not count."""
+    name = operation.name
+    if not isinstance(name, MIOperationName):
+        return False
+    value = operation.operands[index].value
+    if sum(operand.value is value for operand in operation.operands) > 1:
+        return name in _SELF_TEST_FOLDS
+    folded = next(
+        (
+            spec.name
+            for spec in name.operands_results
+            if isinstance(spec, ReadRegister) and spec.operand_index == index
+        ),
+        None,
+    )
+    if folded is None or (name, folded) not in RELOAD_FOLDS:
+        if name not in COMPARISONS:
+            return False
+        commutations = can_commute(operation)
+        return bool(commutations) and index in (
+            commutations[0].index0,
+            commutations[0].index1,
+        )
+    constraint = operand_constraints(operation)[index]
+    return not isinstance(constraint, RegisterClassOperand) or (
+        constraint.subregister_index != X86SubReg.sub_8bit_hi
+        and constraint.outer_class is None
+    )
+
+
 def _memory_form_size(operation: Operation, index: int) -> int | None:
     """The access size of the memory form RELOAD_FOLDS has for operand
     `index` of `operation`, read alone; None where there is none."""

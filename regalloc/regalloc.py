@@ -333,6 +333,9 @@ class RegAllocContext:
         [Operation, int, StackObject, frozenset[int], frozenset[Register]],
         tuple[MIOperation, dict[int, int]] | None,
     ] = field(default=lambda *_: None)
+    # Whether fold_reload has a memory form for operand `index` of an
+    # operation, without building it.
+    folds_reload: Callable[[Operation, int], bool] = field(default=lambda *_: False)
     # Read operand `index` of an operation from where the definition of a
     # rematerializable value reads it, such as the constant pool: as
     # fold_reload, None where the target has no such form.
@@ -446,9 +449,10 @@ class RegAllocContext:
     # Names from REGALLOC_EXPERIMENTS that are enabled.
     experiments: frozenset[str] = frozenset()
     # Under call-exchange: the calls after which each value is read before
-    # the next call, with their position in their block, and the original
-    # positions of the calls (_call_reloads()).
-    call_reloads: dict[Value, list[tuple[Block, int, float]]] = field(
+    # the next call, with their position in their block, their weight and
+    # how often a reload for a read that needs the value in a register runs
+    # after them, and the original positions of the calls (_call_reloads()).
+    call_reloads: dict[Value, list[tuple[Block, int, float, float]]] = field(
         default_factory=dict, repr=False
     )
     call_positions: dict[Operation, int] = field(default_factory=dict, repr=False)
@@ -1746,16 +1750,23 @@ def _later_call_reloads(
 ) -> float:
     """The weights of the calls from `before` on, in its block and the blocks
     reachable from it, after which `value` would be reloaded; with `local`,
-    in its block only, which every path through the call runs."""
+    in its block only, which every path through the call runs, and as often
+    as a read that needs the value in a register follows them: a reload that
+    folds into its reader, or one into a register that a copy from the
+    callee-saved register would fill as well, is no instruction the
+    exchange saves, nor is one on a path that seldom reads the value
+    (_reads_before_call())."""
     ctx = state.ctx
     position = ctx.call_positions[before]
     reachable = 0 if local else ctx.reachable[state.block]
     total = 0.0
-    for block, index, weight in ctx.call_reloads.get(_origin(ctx, value), ()):
+    for block, index, weight, in_register in ctx.call_reloads.get(
+        _origin(ctx, value), ()
+    ):
         if (block is state.block and index >= position) or (
             reachable >> ctx.block_indices[block] & 1
         ):
-            total += weight
+            total += in_register if local else weight
     return total
 
 
@@ -1765,16 +1776,25 @@ def _call_reloads(ctx: RegAllocContext, function: MIFunction) -> None:
     value would be reloaded after. Edge operands are reads at the end of
     their block."""
     blocks = list(function.blocks)
-    entries: dict[Block, set[Value]] = {block: set() for block in blocks}
+    entries: dict[Block, tuple[set[Value], dict[Value, float]]] = {
+        block: (set(), {}) for block in blocks
+    }
     order = list(reversed(_cfg_rpo(function.entry())))
-    changed = True
-    while changed:
+    # The weights converge only in the limit around a loop; the sets of
+    # values do not depend on them.
+    for _ in range(_CALL_RELOAD_ROUNDS):
         changed = False
         for block in order:
             reads = _reads_before_call(ctx, block, entries, None)
-            if reads != entries[block]:
-                entries[block] = reads
+            old_reads, old_weights = entries[block]
+            if reads[0] != old_reads or any(
+                abs(weight - old_weights.get(value, 0.0)) > 1e-6 * (1.0 + weight)
+                for value, weight in reads[1].items()
+            ):
                 changed = True
+            entries[block] = reads
+        if not changed:
+            break
     for block in blocks:
         _reads_before_call(ctx, block, entries, ctx.call_reloads)
     ctx.block_indices = {block: index for index, block in enumerate(blocks)}
@@ -1795,32 +1815,69 @@ def _call_reloads(ctx: RegAllocContext, function: MIFunction) -> None:
     )
 
 
+# Rounds of _call_reloads() at most, for the reload weights around loops.
+_CALL_RELOAD_ROUNDS = 16
+
+
 def _reads_before_call(
     ctx: RegAllocContext,
     block: Block,
-    entries: dict[Block, set[Value]],
-    record: dict[Value, list[tuple[Block, int, float]]] | None,
-) -> set[Value]:
+    entries: dict[Block, tuple[set[Value], dict[Value, float]]],
+    record: dict[Value, list[tuple[Block, int, float, float]]] | None,
+) -> tuple[set[Value], dict[Value, float]]:
     """The values read in `block`, or in a block after it, before any call,
-    from the block's start; with `record`, note each call's reloads."""
+    from the block's start, and for those with a read that needs the value
+    in a register, how often a reload for it would run; with `record`, note
+    each call's reloads.
+
+    A read needs the register unless it is an edge operand, a fixed-register
+    or tied operand, which take a copy where they do not take the reload,
+    or an operand the target folds a reload into (`folds_reload`). The
+    reload runs at the first such read on each path: in this block at its
+    weight, after it as often as the successors' reloads run through the
+    edges from here."""
     reads: set[Value] = set()
-    for edge in block.outs:
-        reads |= entries[edge.dest]
-        reads.update(operand.value for operand in edge.operands)
-    operations = block.operations
+    in_register: dict[Value, float] = {}
     weight = _weight(ctx, block)
+    for edge in block.outs:
+        later, later_in_register = entries[edge.dest]
+        reads |= later
+        reads.update(operand.value for operand in edge.operands)
+        dest_weight = _weight(ctx, edge.dest)
+        share = _edge_weight(ctx, edge) / dest_weight if dest_weight > 0 else 0.0
+        for value, reload_weight in later_in_register.items():
+            in_register[value] = in_register.get(value, 0.0) + reload_weight * share
+    for value, reload_weight in in_register.items():
+        in_register[value] = min(reload_weight, weight)
+    operations = block.operations
     for index in range(len(operations) - 1, -1, -1):
         operation = operations[index]
         reads.difference_update(operation.results)
+        for result in operation.results:
+            in_register.pop(result, None)
         if operation.name.has_trait(IS_CALL):
             if record is not None:
                 ctx.call_positions[operation] = index
                 for value in reads:
-                    record.setdefault(value, []).append((block, index, weight))
+                    record.setdefault(value, []).append(
+                        (block, index, weight, in_register.get(value, 0.0))
+                    )
             reads = set()
-        reads.update(operand.value for operand in operation.operands)
+            in_register = {}
+        constraints = operand_constraints(operation)
+        for operand in operation.operands:
+            reads.add(operand.value)
+            constraint = constraints[operand.number]
+            if (
+                isinstance(constraint, RegisterClassOperand)
+                and constraint.tied_to is None
+                and not ctx.folds_reload(operation, operand.number)
+            ):
+                in_register[operand.value] = weight
     reads.difference_update(block.arguments)
-    return reads
+    for argument in block.arguments:
+        in_register.pop(argument, None)
+    return reads, in_register
 
 
 def _displace_register(

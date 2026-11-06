@@ -4,6 +4,10 @@
 // of RAX with a store and two restores; under call-exchange-local the
 // pointer takes RBX, whose caller's value the push saves in that slot, and
 // no other stack access is left, as with llc (doc/regalloc_ideas.md).
+// tak keeps the first call's result in a stack slot across the next two:
+// its one reload after them folds into the `cmp`, and the back edge copies
+// it into the loop's register, so the exchange would save no instruction
+// and only add a push and a pop.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -12,6 +16,7 @@ declare signext i8 @array(i64)
 declare signext i8 @min(i8 signext, i8 signext)
 declare void @setac(i64)
 declare void @stepmin(ptr)
+declare i32 @tak(i32, i32, i32)
 }
 g = import generic
 func @stepmin {
@@ -52,5 +57,90 @@ func @stepmin {
 // 	popq	%rbx
 // 	.cfi_def_cfa_offset 8
 // 	jmp	setac@PLT
+// 	.cfi_endproc
+// ```
+func @tak {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>, %z:llvm<i32>):
+    %tak:llvm<ptr> = g.global [@tak]
+    %1:llvm<i32> = g.iconst [-1]
+    %stop:llvm<i1> = g.icmp [pred=$g.slt] %y, %x
+    g.br [probabilities=(0x40000000, 0x40000000)] %stop
+    > ^loop.preheader %0
+    > ^done %0, %z
+  ^loop.preheader(%2:state):
+    g.br
+    > ^loop %2, %x, %y, %z
+  ^loop(%3:state, %a:llvm<i32>, %b:llvm<i32>, %c:llvm<i32>):
+    %a1:llvm<i32> = g.add [flags=("nsw")] %a, %1
+    %first:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (i32, i32, i32)">, tail_kind=$g.tail_call.tail] %tak, %a1, %b, %c, %3
+    %b1:llvm<i32> = g.add [flags=("nsw")] %b, %1
+    %second:llvm<i32>, %5:state = g.call [function_type=llvm<"i32 (i32, i32, i32)">, tail_kind=$g.tail_call.tail] %tak, %b1, %c, %a, %4
+    %c1:llvm<i32> = g.add [flags=("nsw")] %c, %1
+    %third:llvm<i32>, %6:state = g.call [function_type=llvm<"i32 (i32, i32, i32)">, tail_kind=$g.tail_call.tail] %tak, %c1, %a, %b, %5
+    %again:llvm<i1> = g.icmp [pred=$g.slt] %second, %first
+    g.br [probabilities=(0x7c000000, 0x04000000)] %again
+    > ^loop %6, %first, %second, %third
+    > ^loop.loopexit %6
+  ^loop.loopexit(%7:state):
+    g.br
+    > ^done %7, %third
+  ^done(%8:state, %result:llvm<i32>):
+    g.return
+    > ^exit %8, %result
+  ^exit(%9:state, %10:llvm<i32>):
+}
+// ```output
+// tak:
+// 	.cfi_startproc
+// 	cmpl	%edi, %esi
+// 	jl	.LBB1_2
+// 	movq	%rdx, %rax
+// 	retq
+// .LBB1_2:
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r15, -16
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r14, -24
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r13, -32
+// 	subq	$16, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	movq	%rdi, %r15
+// 	movq	%rsi, %r14
+// 	movq	%rdx, %r13
+// 	jmp	.LBB1_4
+// 	.p2align	4
+// .LBB1_3:
+// 	movq	%rax, %r13
+// 	movq	(%rsp), %r15
+// .LBB1_4:
+// 	leal	-1(%r15), %edi
+// 	movq	%r14, %rsi
+// 	movq	%r13, %rdx
+// 	callq	tak@PLT
+// 	leal	-1(%r14), %edi
+// 	movq	%r13, %rsi
+// 	movq	%r15, %rdx
+// 	movq	%rax, (%rsp)
+// 	callq	tak@PLT
+// 	leal	-1(%r13), %edi
+// 	movq	%r15, %rsi
+// 	movq	%r14, %rdx
+// 	movq	%rax, %r14
+// 	callq	tak@PLT
+// 	cmpl	(%rsp), %r14d
+// 	jl	.LBB1_3
+// 	addq	$16, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
 // 	.cfi_endproc
 // ```
