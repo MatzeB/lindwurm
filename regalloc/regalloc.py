@@ -2004,6 +2004,9 @@ def _pin_fixed_and_tied(
             # simply be overwritten where this operand would need a copy.
             # Also when this operand lives on and the other is a constant in
             # no register: rebuilt in the result's register, it needs no copy.
+            # Or a value that dies here and is only in its slot: it has to be
+            # reloaded anyway, and reloaded into the result's register, it
+            # needs no copy either.
             commuted = False
             rebuilt = False
             for commutation_info in state.ctx.can_commute(operation):
@@ -2074,6 +2077,21 @@ def _pin_fixed_and_tied(
                         pinned.add(current_value)
                         rebuilt = True
                         break
+                    if (
+                        not same
+                        and not last_use
+                        and other_operand in last_uses
+                        and current_register is not None
+                        and other_current is None
+                        and not is_arbitrary(other_value)
+                        and not _is_rematerializable(_origin(state.ctx, other_value))
+                    ):
+                        commutation_info.commute(operation)
+                        last_uses.remove(other_operand)
+                        last_uses.add(operand)
+                        pinned.add(current_value)
+                        rebuilt = True
+                        break
             if commuted:
                 # No need to update `value`, `current_register`, etc. as we
                 # immediately continue.
@@ -2136,6 +2154,14 @@ def _pin_fixed_and_tied(
 
             # Grab new or desired_register register and copy into
             copy_to_register = None
+            if desired_register is not None:
+                _claim_desired(
+                    state,
+                    operation,
+                    tied_result,
+                    desired_register,
+                    pinned | {_origin(state.ctx, other.value) for other in operands},
+                )
             if desired_register is not None and _available(
                 state.assigned_units, desired_register
             ):
@@ -2431,6 +2457,109 @@ def _move_carried_value(
     return False
 
 
+def _claim_desired(
+    state: RegAllocState,
+    operation: Operation,
+    result: Value,
+    register: Register,
+    pinned: ValueSet,
+) -> None:
+    """Empty the register `result` wants where that costs nothing.
+
+    An old carried value in it moves to its own header register
+    (_move_carried_value()). Occupants with a valid slot, or that a clobber
+    evicts before their next use anyway, are displaced: their register is
+    worth more to a result that otherwise needs a copy on the back edge.
+    """
+    if _available(state.assigned_units, register):
+        return
+    _move_carried_value(state, operation, result, register)
+    occupants = _register_occupants(state, register)
+    if not occupants or not occupants.isdisjoint(pinned):
+        return
+    stored = {value for value in occupants if _only_stored_ahead(state, value)}
+    if all(
+        value in stored or value in state.in_memory or _doomed(state, value)
+        for value in occupants
+    ):
+        for value in sorted(stored, key=lambda value: state.ctx.value_order[value]):
+            # Its slot is all that is left to fill: a copy elsewhere would
+            # only take another register to the back edge.
+            _spill_value(state, value, operation, " (stored ahead)")
+        _displace_register(state, register, operation, pinned)
+
+
+def _only_stored_ahead(state: RegAllocState, value: Value) -> bool:
+    """Whether all `value` still has to do in its loop is fill a slot.
+
+    No instruction of this loop reads it any more; the back edge passes it,
+    possibly through a jump-only block, to a header argument demoted to
+    memory, into the slot it shares with the value. That store is due
+    either way: made where its register is wanted, it frees the register
+    early, while at the edge the value would hold it to the end of the
+    round. Edges that leave the loop may still read the register; they
+    reload instead, as rarely as they run.
+    """
+    ctx = state.ctx
+    flow = ctx.flow
+    if flow is None or value in state.in_memory or _is_rematerializable(value):
+        return False
+    cursor = state.next_uses
+    if cursor.lookahead(value).next_use < cursor.block.end - cursor.position:
+        return False
+    loop = flow.loops.node2loop.get(state.block)
+    if loop is None or loop.depth == 0:
+        return False
+    members = ctx.loop_members[loop]
+    stored = False
+    for edge in state.block.outs:
+        on_edge = _stored_on(ctx, edge, value, members, 1)
+        if on_edge is None:
+            return False
+        stored |= on_edge
+    return stored
+
+
+def _stored_on(
+    ctx: RegAllocContext,
+    edge: BlockEdge,
+    value: Value,
+    members: set[Block],
+    depth: int,
+) -> bool | None:
+    """Whether `edge` and the jump-only blocks after it, at most `depth`,
+    store `value` into its slot, or None if one of them needs its register.
+
+    An edge that leaves the loop of `members` needs nothing here. Within the
+    loop, `value` may only pass to header arguments demoted into its slot.
+    """
+    dest = edge.dest
+    if dest not in members:
+        return False
+    if any(operand.value is value for operand in edge.operands):
+        return None
+    leader = ctx.spill_leader.get(value, value)
+    stored = False
+    for transfer in ctx.pending_transfers.get(edge, ()):
+        if transfer.source is value:
+            if ctx.spill_leader.get(transfer.target, transfer.target) is not leader:
+                return None
+            stored = True
+    if value not in ctx.liveness[dest].live_in:
+        return stored
+    if depth == 0 or len(dest.operations) != 1:
+        return None
+    terminator = dest.operations[0]
+    if any(operand.value is value for operand in terminator.operands):
+        return None
+    for out in dest.outs:
+        on_edge = _stored_on(ctx, out, value, members, depth - 1)
+        if on_edge is None:
+            return None
+        stored |= on_edge
+    return stored
+
+
 def _assign_results(
     state: RegAllocState,
     operation: MIOperation,
@@ -2481,20 +2610,9 @@ def _assign_results(
             can_use_desired = desired_register is not None and not _clobbered(
                 _loop_local_clobbers(state, avoid_units), desired_register
             )
-            if can_use_desired and not _available(
-                state.assigned_units, desired_register
-            ):
-                _move_carried_value(state, operation, result, desired_register)
-                occupants = _register_occupants(state, desired_register)
-                if (
-                    occupants
-                    and occupants.isdisjoint(pinned)
-                    and all(
-                        value in state.in_memory or _doomed(state, value)
-                        for value in occupants
-                    )
-                ):
-                    _displace_register(state, desired_register, operation, pinned)
+            if can_use_desired:
+                assert desired_register is not None
+                _claim_desired(state, operation, result, desired_register, pinned)
             avoid_units = _fallback_clobbers(
                 state, result, result_type.register_class, avoid_units
             )

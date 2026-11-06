@@ -167,9 +167,8 @@ func @ashr127 {
 // 	sarq	$1, %rsi
 // 	movq	%rdx, %rdi
 // 	andq	$63, %rdi
-// 	movq	%rdi, %r8
-// 	negq	%r8
-// 	movl	%r8d, %ecx
+// 	movq	%rdi, %rcx
+// 	negq	%rcx
 // 	movq	%rsi, %r8
 // 	shlq	%cl, %r8
 // 	xorl	%ecx, %ecx

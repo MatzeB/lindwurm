@@ -314,6 +314,24 @@ used to copy. Every dying candidate gets the preference; one that finds the
 register still occupied takes another, as a preference never displaces a
 live value.
 
+A value whose only remaining job in the loop is to fill a slot is not live
+in that sense (`_only_stored_ahead()`): no instruction of the loop reads it
+any more, and the back edge, possibly through a jump-only split block,
+passes it to a header argument demoted to memory, into the slot the two
+share (`_coalesce_spill_slots()`). That store is due either way. At the
+edge, the value held its register to the end of the round, and a later
+result that wants the register as its header home took another and was
+copied there on the back edge. A result claiming its home therefore spills
+such an occupant where it stands, with the slot's store placed as any
+deferred spill. Edges that leave the loop may still read the value; they
+reload it, as rarely as they run. A value that no back edge stores, one
+that only the exit reads, does not count: spilling it would add a store to
+every round. n-body after ThinLTO computes new velocities, which live in
+their slots across rounds, before the positions they move; the positions'
+results took other registers while the velocities waited for the edge's
+stores, and the back edge copied them into their homes on every round
+(test/x86/regalloc_loops/carried_homes.mi, `@pull_bodies`).
+
 The recognition is deliberately bounded to eight incoming edges and 32
 blocks between the immediate dominator and join. Every path must reach the
 join without another exit or an edge back to the head. An arm may contain
@@ -633,6 +651,23 @@ where `movabs $K,%rdx; imul %rcx,%rdx` does
 (test/x86/regalloc/commute_rematerialized.mi). Last uses mark operands, so
 the constant's marker moves with it, and the value read in place is pinned
 while the result's register is chosen.
+
+The same trade serves an operand that dies here but is only in its stack
+slot, when the tied operand lives on: the value has to be reloaded anyway,
+and reloaded into the result's register, it needs no copy either. n-body's
+step after ThinLTO moves each position by `p + v * dt`, with `dt` folded as
+the memory operand of an FMA and the position spilled across the round:
+the `132` form tied to the velocity, which the back edge still passes on,
+copied it on every round, where the `231` form tied to the position's
+reload does not (test/x86/regalloc_loops/carried_homes.mi, `@move_bodies`).
+
+The register a tied result wants is claimed as an untied result's is
+(`_claim_desired()`): an old carried value in it moves to its own header
+register, and occupants with a valid slot, or that a clobber evicts before
+their next use anyway, are displaced, before the operand is copied or
+reloaded there. Before, only untied results claimed it, and a tied reload
+took whatever register was free, to be copied into the header register on
+the back edge.
 
 x86 lists the legal trades in `x86/instruction_lists.py`: integer `add`,
 `and`, `or`, `xor`, `test` and `imul` of every width, scalar `addss`/`sd`
