@@ -1,0 +1,147 @@
+// RUN: --run-pass=isel.wide_integers.lower_wide_integers
+// Wide integer lowering of @lanes_5_6 in bitcast_float_lanes.ll, n-body's
+// cast under full LTO, after vector legalization: the i768 made of twelve
+// double lanes is shifted right by 320 and truncated to i128, so only the
+// limbs of lanes 5 and 6 are read. The ten other lane loads are left
+// unread and go too (remove_unread_loads() at the end of the pass).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @lanes_5_6(ptr, ptr)
+}
+g = import generic
+func @lanes_5_6 {
+  ^entry(%0:state, %bodies:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<double>, %2:state = g.load [align=8] %bodies, %0
+    %3:llvm<i64> = g.iconst [8]
+    %4:llvm<ptr> = g.ptr_add %bodies, %3
+    %5:llvm<double>, %6:state = g.load [align=8] %4, %0
+    %7:llvm<i64> = g.iconst [16]
+    %8:llvm<ptr> = g.ptr_add %bodies, %7
+    %9:llvm<double>, %10:state = g.load [align=8] %8, %0
+    %11:llvm<i64> = g.iconst [24]
+    %12:llvm<ptr> = g.ptr_add %bodies, %11
+    %13:llvm<double>, %14:state = g.load [align=8] %12, %0
+    %15:llvm<i64> = g.iconst [32]
+    %16:llvm<ptr> = g.ptr_add %bodies, %15
+    %17:llvm<double>, %18:state = g.load [align=8] %16, %0
+    %19:llvm<i64> = g.iconst [40]
+    %20:llvm<ptr> = g.ptr_add %bodies, %19
+    %21:llvm<double>, %22:state = g.load [align=8] %20, %0
+    %23:llvm<i64> = g.iconst [48]
+    %24:llvm<ptr> = g.ptr_add %bodies, %23
+    %25:llvm<double>, %26:state = g.load [align=8] %24, %0
+    %27:llvm<i64> = g.iconst [56]
+    %28:llvm<ptr> = g.ptr_add %bodies, %27
+    %29:llvm<double>, %30:state = g.load [align=8] %28, %0
+    %31:llvm<i64> = g.iconst [64]
+    %32:llvm<ptr> = g.ptr_add %bodies, %31
+    %33:llvm<double>, %34:state = g.load [align=8] %32, %0
+    %35:llvm<i64> = g.iconst [72]
+    %36:llvm<ptr> = g.ptr_add %bodies, %35
+    %37:llvm<double>, %38:state = g.load [align=8] %36, %0
+    %39:llvm<i64> = g.iconst [80]
+    %40:llvm<ptr> = g.ptr_add %bodies, %39
+    %41:llvm<double>, %42:state = g.load [align=8] %40, %0
+    %43:llvm<i64> = g.iconst [88]
+    %44:llvm<ptr> = g.ptr_add %bodies, %43
+    %45:llvm<double>, %46:state = g.load [align=8] %44, %0
+    %47:llvm<i768> = g.iconst [0]
+    %48:llvm<i64> = g.bitcast %1
+    %49:llvm<i768> = g.zext %48
+    %50:llvm<i768> = g.or %47, %49
+    %51:llvm<i64> = g.bitcast %5
+    %52:llvm<i768> = g.zext %51
+    %53:llvm<i768> = g.iconst [64]
+    %54:llvm<i768> = g.shl %52, %53
+    %55:llvm<i768> = g.or %50, %54
+    %56:llvm<i64> = g.bitcast %9
+    %57:llvm<i768> = g.zext %56
+    %58:llvm<i768> = g.iconst [128]
+    %59:llvm<i768> = g.shl %57, %58
+    %60:llvm<i768> = g.or %55, %59
+    %61:llvm<i64> = g.bitcast %13
+    %62:llvm<i768> = g.zext %61
+    %63:llvm<i768> = g.iconst [192]
+    %64:llvm<i768> = g.shl %62, %63
+    %65:llvm<i768> = g.or %60, %64
+    %66:llvm<i64> = g.bitcast %17
+    %67:llvm<i768> = g.zext %66
+    %68:llvm<i768> = g.iconst [256]
+    %69:llvm<i768> = g.shl %67, %68
+    %70:llvm<i768> = g.or %65, %69
+    %71:llvm<i64> = g.bitcast %21
+    %72:llvm<i768> = g.zext %71
+    %73:llvm<i768> = g.iconst [320]
+    %74:llvm<i768> = g.shl %72, %73
+    %75:llvm<i768> = g.or %70, %74
+    %76:llvm<i64> = g.bitcast %25
+    %77:llvm<i768> = g.zext %76
+    %78:llvm<i768> = g.iconst [384]
+    %79:llvm<i768> = g.shl %77, %78
+    %80:llvm<i768> = g.or %75, %79
+    %81:llvm<i64> = g.bitcast %29
+    %82:llvm<i768> = g.zext %81
+    %83:llvm<i768> = g.iconst [448]
+    %84:llvm<i768> = g.shl %82, %83
+    %85:llvm<i768> = g.or %80, %84
+    %86:llvm<i64> = g.bitcast %33
+    %87:llvm<i768> = g.zext %86
+    %88:llvm<i768> = g.iconst [512]
+    %89:llvm<i768> = g.shl %87, %88
+    %90:llvm<i768> = g.or %85, %89
+    %91:llvm<i64> = g.bitcast %37
+    %92:llvm<i768> = g.zext %91
+    %93:llvm<i768> = g.iconst [576]
+    %94:llvm<i768> = g.shl %92, %93
+    %95:llvm<i768> = g.or %90, %94
+    %96:llvm<i64> = g.bitcast %41
+    %97:llvm<i768> = g.zext %96
+    %98:llvm<i768> = g.iconst [640]
+    %99:llvm<i768> = g.shl %97, %98
+    %100:llvm<i768> = g.or %95, %99
+    %101:llvm<i64> = g.bitcast %45
+    %102:llvm<i768> = g.zext %101
+    %103:llvm<i768> = g.iconst [704]
+    %104:llvm<i768> = g.shl %102, %103
+    %105:llvm<i768> = g.or %100, %104
+    %shifted:llvm<i768> = g.lshr %105, %73
+    %pair:llvm<i128> = g.trunc %shifted
+    %106:llvm<i64> = g.extract_integer [indices=(0)] %pair
+    %107:llvm<i64> = g.extract_integer [indices=(1)] %pair
+    %108:llvm<<2 x i64>> = g.insert_element %112, %106, %113
+    %109:llvm<<2 x i64>> = g.insert_element %108, %107, %114
+    %110:llvm<<2 x double>> = g.bitcast %109
+    %111:state = g.store [align=8] %110, %out, %115
+    %112:llvm<<2 x i64>> = g.poison
+    %113:llvm<i64> = g.iconst [0]
+    %114:llvm<i64> = g.iconst [1]
+    %115:state = g.state_join %2:state, %6:state, %10:state, %14:state, %18:state, %22:state, %26:state, %30:state, %34:state, %38:state, %42:state, %46:state
+    g.return
+    > ^exit %111
+  ^exit(%116:state):
+}
+// ```output
+// func @lanes_5_6 {
+//   ^entry(%0:state, %bodies:llvm<ptr>, %out:llvm<ptr>):
+//     %1:llvm<i64> = g.iconst [40]
+//     %2:llvm<ptr> = g.ptr_add %bodies, %1
+//     %3:llvm<double>, %4:state = g.load [align=8] %2, %0
+//     %5:llvm<i64> = g.iconst [48]
+//     %6:llvm<ptr> = g.ptr_add %bodies, %5
+//     %7:llvm<double>, %8:state = g.load [align=8] %6, %0
+//     %9:llvm<i64> = g.bitcast %3
+//     %10:llvm<i64> = g.bitcast %7
+//     %11:llvm<<2 x i64>> = g.insert_element %15, %9, %16
+//     %12:llvm<<2 x i64>> = g.insert_element %11, %10, %17
+//     %13:llvm<<2 x double>> = g.bitcast %12
+//     %14:state = g.store [align=8] %13, %out, %18
+//     %15:llvm<<2 x i64>> = g.poison
+//     %16:llvm<i64> = g.iconst [0]
+//     %17:llvm<i64> = g.iconst [1]
+//     %18:state = g.state_join %4:state, %8:state
+//     g.return
+//     > ^exit %14
+//   ^exit(%19:state):
+// }
+// ```

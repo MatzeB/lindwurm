@@ -19,6 +19,9 @@ every target has: with `carry_operations`, addition and subtraction chain
 g.add_carry and g.sub_borrow, which it must select; without, they compute
 each carry with unsigned comparisons.
 
+Loads left unread once the limbs nothing reads are gone are removed at the
+end, as unread-load removal does after vector legalization.
+
 Function-level layout queries require an owning MIR module.
 """
 
@@ -39,6 +42,7 @@ from isel.generic_ops import (
     MemoryAccessProperties,
 )
 from isel.rewrite_utils import as_value, emit, emit_before, replace_pure
+from isel.unread_loads import remove_unread_loads
 from llvm_ir.constants import (
     Constant,
     ConstantExpr,
@@ -901,6 +905,10 @@ def lower_wide_integers(
                     index = operation.props(ops.IndicesProperties).indices[0]
                     replace_pure(operation, value.owner.operands[index].value)
     _remove_unread(function, existing)
+    # Limbs nothing reads leave their loads unread: the lanes of a vector
+    # cast to a wide integer that a shift and a truncation take only some
+    # of (n-body under full LTO). Unread-load removal ran before.
+    remove_unread_loads(function)
 
 
 def _remove_unread(function: MIFunction, existing: set[Operation]) -> None:

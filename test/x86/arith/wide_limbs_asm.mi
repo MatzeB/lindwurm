@@ -150,105 +150,93 @@ func @shl256 {
 // 	pushq	%r14
 // 	.cfi_def_cfa_offset 24
 // 	.cfi_offset %r14, -24
-// 	pushq	%r12
-// 	.cfi_def_cfa_offset 32
-// 	.cfi_offset %r12, -32
 // 	pushq	%rbx
-// 	.cfi_def_cfa_offset 40
-// 	.cfi_offset %rbx, -40
-// 	pushq	%rax
-// 	.cfi_def_cfa_offset 48
-// 	movq	(%rdx), %rax
-// 	movzbl	%al, %eax
-// 	movl	%eax, %r8d
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %rbx, -32
+// 	movq	(%rdx), %rdx
+// 	movzbl	%dl, %edx
+// 	movl	%edx, %eax
+// 	andq	$127, %rax
+// 	movq	%rax, %r8
+// 	andq	$63, %r8
+// 	movq	%r8, %r9
+// 	negq	%r9
+// 	movq	(%rsi), %r10
+// 	movl	%r9d, %ecx
+// 	movq	%r10, %r11
+// 	shrq	%cl, %r11
+// 	xorl	%ecx, %ecx
+// 	testq	%r8, %r8
+// 	cmoveq	%rcx, %r11
+// 	movq	8(%rsi), %rbx
+// 	movq	%rax, %rcx
+// 	movq	%rbx, %r14
+// 	shlq	%cl, %r14
+// 	orq	%r11, %r14
+// 	movq	16(%rsi), %r11
+// 	movl	%r9d, %ecx
+// 	movq	%r11, %r9
+// 	shrq	%cl, %r9
+// 	xorl	%ecx, %ecx
+// 	testq	%r8, %r8
+// 	cmoveq	%rcx, %r9
+// 	movq	24(%rsi), %rsi
+// 	movq	%rax, %rcx
+// 	shlq	%cl, %rsi
+// 	orq	%r9, %rsi
+// 	movq	%rax, %rcx
+// 	negq	%rcx
+// 	movq	%rcx, %r8
 // 	andq	$127, %r8
 // 	movq	%r8, %r9
 // 	andq	$63, %r9
-// 	movq	%r9, %r10
-// 	negq	%r10
-// 	movq	(%rsi), %r11
-// 	movl	%r10d, %ecx
-// 	movq	%r11, %rbx
+// 	movq	%r9, %rcx
+// 	negq	%rcx
+// 	movq	%rbx, %r15
+// 	shlq	%cl, %r15
+// 	xorl	%ecx, %ecx
+// 	testq	%r9, %r9
+// 	cmoveq	%rcx, %r15
+// 	movq	%r8, %rcx
+// 	movq	%r10, %r9
+// 	shrq	%cl, %r9
+// 	orq	%r15, %r9
+// 	movq	%rax, %rcx
+// 	shlq	%cl, %r11
+// 	cmpq	$64, %rax
+// 	cmovaeq	%r11, %rsi
+// 	movq	%r8, %rcx
 // 	shrq	%cl, %rbx
 // 	xorl	%ecx, %ecx
-// 	testq	%r9, %r9
-// 	cmoveq	%rcx, %rbx
-// 	movq	8(%rsi), %r14
-// 	movq	%r8, %rcx
-// 	movq	%r14, %r15
-// 	shlq	%cl, %r15
-// 	orq	%rbx, %r15
-// 	movq	16(%rsi), %rbx
-// 	movl	%r10d, %ecx
-// 	movq	%rbx, %r10
-// 	shrq	%cl, %r10
-// 	xorl	%ecx, %ecx
-// 	testq	%r9, %r9
-// 	cmoveq	%rcx, %r10
-// 	movq	24(%rsi), %rsi
-// 	movq	%r8, %rcx
-// 	shlq	%cl, %rsi
-// 	orq	%r10, %rsi
-// 	movq	%r8, %rcx
-// 	negq	%rcx
-// 	movq	%rcx, %r9
-// 	andq	$127, %r9
-// 	movq	%r9, %r10
-// 	andq	$63, %r10
-// 	movq	%r10, %rcx
-// 	negq	%rcx
-// 	movq	%r14, %r12
-// 	shlq	%cl, %r12
-// 	xorl	%ecx, %ecx
-// 	testq	%r10, %r10
-// 	cmoveq	%rcx, %r12
-// 	movq	%r9, %rcx
-// 	movq	%r11, %r10
-// 	shrq	%cl, %r10
-// 	orq	%r12, %r10
-// 	movq	%r8, %rcx
-// 	shlq	%cl, %rbx
 // 	cmpq	$64, %r8
-// 	cmovaeq	%rbx, %rsi
-// 	movq	%r9, %rcx
-// 	shrq	%cl, %r14
-// 	xorl	%ecx, %ecx
-// 	cmpq	$64, %r9
-// 	cmovaeq	%r14, %r10
-// 	cmovaeq	%rcx, %r14
-// 	testq	%r8, %r8
-// 	cmoveq	%rcx, %r14
-// 	orq	%r14, %rsi
-// 	testq	%r8, %r8
-// 	cmoveq	%rcx, %r10
-// 	cmpq	$64, %r8
+// 	cmovaeq	%rbx, %r9
 // 	cmovaeq	%rcx, %rbx
-// 	orq	%r10, %rbx
-// 	movq	%r8, %rcx
-// 	shlq	%cl, %r11
-// 	cmpq	$64, %r8
-// 	cmovaeq	%r11, %r15
-// 	cmpq	$128, %rax
-// 	cmovaeq	%r15, %rsi
-// 	xorl	%ecx, %ecx
-// 	cmpq	$64, %r8
+// 	testq	%rax, %rax
+// 	cmoveq	%rcx, %rbx
+// 	orq	%rbx, %rsi
+// 	testq	%rax, %rax
+// 	cmoveq	%rcx, %r9
+// 	cmpq	$64, %rax
 // 	cmovaeq	%rcx, %r11
-// 	cmpq	$128, %rax
-// 	cmovaeq	%r11, %rbx
-// 	cmovaeq	%rcx, %r15
-// 	cmovbq	%r11, %rcx
-// 	movq	8(%rdx), %rax
-// 	movq	16(%rdx), %rax
-// 	movq	24(%rdx), %rdx
-// 	movq	%rcx, (%rdi)
-// 	movq	%r15, 8(%rdi)
-// 	movq	%rbx, 16(%rdi)
+// 	orq	%r9, %r11
+// 	movq	%rax, %rcx
+// 	shlq	%cl, %r10
+// 	cmpq	$64, %rax
+// 	cmovaeq	%r10, %r14
+// 	cmpq	$128, %rdx
+// 	cmovaeq	%r14, %rsi
+// 	cmpq	$64, %rax
+// 	movl	$0, %eax
+// 	cmovaeq	%rax, %r10
+// 	cmpq	$128, %rdx
+// 	cmovaeq	%r10, %r11
+// 	cmovaeq	%rax, %r14
+// 	cmovbq	%r10, %rax
+// 	movq	%rax, (%rdi)
+// 	movq	%r14, 8(%rdi)
+// 	movq	%r11, 16(%rdi)
 // 	movq	%rsi, 24(%rdi)
-// 	popq	%rax
-// 	.cfi_def_cfa_offset 40
 // 	popq	%rbx
-// 	.cfi_def_cfa_offset 32
-// 	popq	%r12
 // 	.cfi_def_cfa_offset 24
 // 	popq	%r14
 // 	.cfi_def_cfa_offset 16

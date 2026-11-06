@@ -482,6 +482,14 @@ reads, loses it. The interleaved loads of the loop vectorizer need this
 most: the even lanes of `<8 x i64>`, a field of 16-byte records, unroll
 into scalar compares, and the odd lanes' loads have no reader.
 
+Lowering wide integers into limbs (`lower_wide_integers()`) leaves more
+unread loads behind, so that pass ends with the same removal. A vector of
+doubles cast to an i768, of which a shift and a truncation keep two lanes
+(n-body after full LTO, `_scalarized_bitcast()`), is made of a load per
+lane; the limbs of the ten other lanes have no reader once lowered, and
+their loads went to the assembly
+(test/x86/vector/bitcast_float_lanes_limbs.mi).
+
 The pass removes what has no reader after legalization. It does not ask
 which lanes a reader needs: a vector `add` of a shuffle whose result is
 extracted at one lane still takes all the pieces the shuffle names, where
