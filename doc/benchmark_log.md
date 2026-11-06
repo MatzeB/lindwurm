@@ -45,6 +45,36 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-06: a remainder read in low bits narrows (iotest)
+
+Branch `claude_3_ms_fixes`, base `68771363` (main) against new, the commit
+"isel: narrow a remainder read in low bits before selection", beside
+`llc -O3`, LLVM 23.1.0, on the AVX2 Raptor Lake laptop. DynamoRIO
+instruction counts only (`-e ''`, one offset), the shared default bench
+state. Programs: the 23 of the llvm-test-suite run whose IR has a constant
+`urem`/`srem` read by a `trunc nuw`/`nsw`. Every output check passes in all
+three configurations. Report and JSON:
+`~/bench_reports_keep/claude3_ms_fixes/item3.{log,json}`; the lead is in
+`~/bench_reports_keep/claude3_ms_leads/report.md`.
+
+One function changes; all other 5,789 execute the same count:
+
+| Function | Base | New | llc | New − base |
+|---|---:|---:|---:|---:|
+| McCat/12-IOtest `initarray` | 69,248,502 | 59,585,922 | 49,923,348 | −9,662,580 (−14.0%) |
+
+`initarray` stores `i % 255` as bytes; the remainder's `trunc nuw` had
+kept `imull $255` and a `sub` per element since 3933f86a. The loop goes
+from 43 to 37 instructions per iteration of five elements; llc's 31 also
+share the quotient between neighbours. The 23 programs total 90.5G
+instructions in both base and new (−9.7M).
+
+The 23 programs were measured with a first version that narrowed in x86
+selection. The committed one, a rewrite before selection, executes the
+same count in every function of McCat/12-IOtest, DOE-ProxyApps-C++/CLAMR
+and MiBench/telecomm-fft, the three programs where either narrows
+anything (`item3_generic.{log,json}`).
+
 ## 2026-11-06: ecbdes: split shuffles past unread inserts, widened halves built anew
 
 Branch `claude_2_ms_fixes`: base `68771363` (main), `l1` the first commit
