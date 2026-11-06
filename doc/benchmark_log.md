@@ -45,6 +45,54 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-06: legal successor copies for post-full-LTO IR
+
+Fix `6c0ee89f` on main `3d11c544`, branch `codex_2_lto_fix2`, LLVM 23.1.0,
+`-march=native` on the AVX2 Raptor Lake laptop. The shared default bench
+state was used throughout; no `--state` and no profiling or timing.
+
+At `6dd3c20c`, full LTO failed during allocation with `$RDI is reserved at
+the terminator` in stepanov_container's deque `std::__introsort_loop` and
+Ooura FFT's `bitrv2`, and `$RAX is reserved at the terminator` in Himeno's
+`main`. Both successors of a branch required different contents in a register;
+noncritical edges, including single-predecessor PHIs, still needed private
+transfers after the branch. The reservation assertion remains enabled.
+Himeno also fails at `119319d0` (`6dd3c20c~3`) and `83001125`
+(`6133d558^`): this predates the frame-record change.
+
+Separate `bench.py --lto full` and `bench.py --lto off` runs used
+`-c llpc@--check-regalloc -c llc --no-run`: build and check the executable
+against its reference, without instruction profiling or timing. All checks
+pass:
+
+| Program | Full LTO llpc | Full LTO llc | Normal IR llpc | Normal IR llc |
+|---|---|---|---|---|
+| Misc-C++/stepanov_container | PASS | PASS | PASS | PASS |
+| Misc/oourafft | PASS | PASS | PASS | PASS |
+| Misc/himenobmtxpa | PASS | PASS | PASS | PASS |
+
+The normal-IR default-set static guard isolates the same allocation change
+on `6dd3c20c`: **126 programs/units, 1,868 functions, every assembly file
+byte-identical**, with `--check-regalloc` on both sides. No longer functions
+or other differences to classify. The branch then rebases onto `3d11c544`;
+that main adds the dotted-label scanner and wide floating-point-vector cast
+fixes, and the focused checks above use the rebased compiler. Register-home
+and spill rankings are unchanged; no wide executable benchmark round was
+needed or run.
+
+LLVM 23 llvm-reduce reduced Himeno's extracted function to 111 lines,
+accepted by llvm-as and compiled by the fix with regalloc checking. The
+from-scratch MIR regression additionally covers different values copied into
+a previously free successor home and identity bindings. Its LLVM IR runtime
+oracle checks both paths with high-bit and negative inputs. The baseline's
+previously free-home case fails register-overlap verification; no verifier
+is bypassed.
+
+Reports: `~/bench_reports_keep/codex2_lto_fix2.md` and its adjacent directory
+(`final-full.json`, `final-off.json`, reductions, diagnosis logs and
+`guard/{inventory,results,summary}.json`). The earlier full-LTO round remains
+a record of its pinned compiler's failures.
+
 ## 2026-11-06: fftbench and n-body under LTO compile with llpc
 
 Branch `claude_2_lto_fix1` on main `6dd3c20c`: the scanner reads labels
