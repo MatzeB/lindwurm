@@ -443,6 +443,16 @@ The assembler pads with a few long `nop`s: the directive has no fill byte,
 since `0x90` would make it up to 15 single-byte ones, and a fall-through
 into an aligned block executes them.
 
+SciMark's sparse multiply illustrates a remaining excluded case. Its short
+row loop can suffer a decoded-uop-cache/decoder-switch penalty at one code
+position. A manual alignment control removes that mode while preserving its
+instruction stream and the placement of the other hot kernels. The control
+moves the loop and an earlier guard, so it does not distinguish loop-boundary
+packing from the guard's boundary or cache mapping. This supports further
+padding-aware experiments, not stronger alignment for every row loop: price
+the padding that actually executes and retain the guards above. Counter and
+cycle evidence belongs in `doc/benchmark_log.md`.
+
 LLVM has two other mechanisms that we leave out. `-x86-branches-within-32B-
 boundaries` pads in the assembler so that no jump crosses or ends at a
 32-byte boundary, a workaround for a microcode update on Skylake-family

@@ -45,6 +45,186 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-07: FP counter diagnosis and pre-allocation experiments
+
+Branch `codex_2_sched_fp_counters`, parent `8fdcdd12`; compiler remains
+`4cc433ca`, source/data SHA-256
+`6391c14c8b5cfbeff655ab8d16a87e6e49049906fdbe06d4d1e50c980cd0bf17`.
+The user approved further experiments, including manual assembly orders,
+while deferring permanent latency-scheduler work. No compiler or allocator
+file, default, or test golden changed. The three findings are distinct:
+LU's extra stack/setup work, Ooura's bounded pressure-search breadth, and a
+SciMark frontend/layout mode. Only the latter two have controlled code/order
+experiments demonstrating cycle improvements here; LU has attribution.
+
+LLVM 23.1.0, native AVX2, shared default `~/llparse_bench_state`, never
+`--state`. Perf 7.2.9, kernel 7.3.0-rc2, CPU 2 P-core, controller excluded
+from CPU 2 and sibling 3. Other heavy work paused during two announced quiet
+windows. All native outputs/checksums pass. Counter groups use user-only
+`cpu_core` events, the shared timing lock and sibling-activity checks; raw
+CSV includes event running percentages. LU groups ran at least 99% of enabled
+time; maximum sibling activity 1.64%. Samples use 499 Hz cycles and precise
+conditional-mispredict events; no lost samples. Cycle samples locate regions,
+not exact instruction latencies: ordinary cycle sampling can skid.
+
+**LU: isolated extra work, not evidence for grouping loads.** Use the
+original-input common harness of the preceding entry: 100-by-100 matrix,
+16,383 calls, same driver/support units, swapping only the original LU unit.
+The matrix/pivot checksum agrees in both versions. This is an isolated
+function experiment, not a mixed-toolchain compiler benchmark total.
+DynamoRIO counts 11,224,497,849 versus 10,662,135,851 instructions in the
+harness; `LU_factor` itself is 11,058,886,716 versus 10,496,524,718.
+Cycle samples place 97.47% / 96.39% of harness cycles in LU.
+
+Five fresh samples per position, with original llpc and llc cases alternating
+order between positions; table entries are medians. The mean compares means
+of the four position medians.
+
+| Offset | llpc cycles | llc cycles | llpc vs llc |
+|---|---:|---:|---:|
+| 0 | 4,491,587,481 | 4,339,713,042 | +3.500% |
+| 16 | 4,495,278,842 | 4,344,932,337 | +3.460% |
+| 32 | 4,511,503,916 | 4,378,594,403 | +3.035% |
+| 48 | 4,504,481,876 | 4,314,071,446 | +4.414% |
+| **Mean** | **4,500,713,029** | **4,344,327,807** | **+3.600%** |
+
+The harness instruction gap is +5.274%; cycles +3.600%. Aggregate IPC is
+slightly better for llpc, not worse. The hot packed body remains 15
+instructions on both sides. Small counter groups below use three samples
+at each of offsets 0 and 16, averaging the position medians:
+
+| Counter | llpc | llc |
+|---|---:|---:|
+| `mem_inst_retired.all_loads` | 4,701,416,486 | 4,198,657,656 |
+| `mem_inst_retired.all_stores` | 1,721,183,541 | 1,595,328,550 |
+| `mem_load_retired.l1_miss` | 364,011,644 | 353,034,760 |
+| `ld_blocks.store_forward` | 113,094 | 128,501 |
+| `br_misp_retired.cond` | 43,166,648 | 41,264,074 |
+| `int_misc.recovery_cycles` | 221,208,819 | 224,520,480 |
+| `frontend_retired.dsb_miss` | 669,388 | 1,091,058 |
+| `dsb2mite_switches.penalty_cycles` | 5,496,360 | 11,183,840 |
+| `uops_dispatched.port_2_3_10` | 5,825,069,899 | 5,365,908,066 |
+| `uops_dispatched.port_4_9` | 1,779,492,735 | 1,642,108,251 |
+
+After counting each RSP RMW as both a load and a store, the known instruction
+classes predict 503,743,624 extra loads (including the small non-stack delta)
+and 126,247,398 extra stores. Hardware reports approximately 502,758,831 and
+125,854,991 extra retired loads/stores, within 0.4% of those predictions.
+Thus essentially all extra data movement is explained by the existing
+reload/spill evidence. Branch recovery and instruction-fetch events are
+no worse. Raw top-down backend fractions are about 27.1% versus 23.4%, with
+memory fractions both about 5.1%; these hardware fractions are quantized,
+not a corrected TMA cost partition. Port counts corroborate extra load/store
+work. This supports reducing row-pointer/bounds/remainder glue first;
+we have not measured a LU fix, and the earlier load grouping did not help.
+
+**Ooura: the pressure objective recognizes a spill-free order; the beam
+misses it.** Two explicit permutations of the already scheduled MIR change
+only `bb36` / `bb28`. They finish each loaded pair's sum/difference before
+loading later pairs, then finish output groups in their original store
+order. Every operation, operand and outgoing edge is retained; SSA and
+state dependencies are checked. Both permutations and a separate
+process-local `PressureScheduleOptions(beam_width=16)` experiment pass
+`--check-regalloc` and the full original Ooura output check. The latter
+runs the existing scheduler on the extracted LLVM function, without editing
+compiler source or introducing a target latency model.
+
+| cftmdl version | Hot-loop instructions | Hot-loop RSP accesses | Static instructions / bytes | Function Ir | Whole Ooura Ir |
+|---|---|---|---:|---:|---:|
+| Default llpc | 52 / 51 | 5 / 6 | 3,462 / 19,703 | 13,369,933,698 | 21,258,297,939 |
+| Manual output groups | 47 / 47 | 0 / 0 | 3,462 / 19,701 | 12,442,924,428 | 20,331,288,664 |
+| Wider beam | 47 / 47 | 0 / 0 | 3,435 / 19,406 | 12,442,624,425 | 20,330,988,690 |
+| Original llc reference | 48 / 48 | 1 / 1 | 2,017 / 10,158 | 12,593,825,937 | 21,310,941,699 |
+
+The other manual pair-first permutation has the same dynamic counts as
+manual output groups and 3,462 static instructions / 19,703 bytes; it was
+not timed separately. Manual output groups remove 923,409,234 executed RSP
+loads and 183,601,836 stores, with 11,700,117 more register moves. Its body
+instruction reduction, excluding padding, is 915,309,153; the raw reduction
+is 927,009,270. `bench_diff.py` changes only cftmdl. Wider beam saves a further
+300,003 function instructions. These counts beat the original llc function;
+no new llc cycle comparison is inferred from an older timing window.
+
+The existing `_problem`/`_evaluate_order` pressure model measures XMM peaks
+of 21 for the default order and 15 for either manual order. On `bb36`, a
+bounded-search probe with beam 4 retains peak 21 after 697 candidates;
+beam 16 finds peak 14 after 2,961, and beam 64 the same peak after 11,739.
+None exhausts the unchanged 20,000-evaluation budget. This isolates search
+breadth, not a missing cost preference. These are search-work counts, not
+whole-compiler compile-time measurements. A short over-capacity-block retry
+is a narrower follow-up than a second latency pass, but needs compile-time
+and allocation-regression ledgers before enabling it.
+
+Fresh cycles: four offsets, five repeats each; the three case orders rotate
+between positions. One initial manual-group sample group at offset 0 had
+6.15% sibling activity. The entire matched triple was repeated in reverse
+order, retaining the initial JSON and all samples. Final maximum activity
+3.13%. Both experimental versions improve every matched position; the
+whole-program gain is modest despite the larger instruction saving.
+
+| Offset | Default cycles | Manual groups cycles | Delta | Wider-beam cycles | Delta |
+|---|---:|---:|---:|---:|---:|
+| 0 | 4,758,405,175 | 4,734,279,903 | -0.507% | 4,735,658,174 | -0.478% |
+| 16 | 4,759,669,137 | 4,742,325,799 | -0.364% | 4,730,421,423 | -0.614% |
+| 32 | 4,762,624,262 | 4,715,243,423 | -0.995% | 4,728,652,715 | -0.713% |
+| 48 | 4,790,333,047 | 4,713,012,218 | -1.614% | 4,728,096,280 | -1.299% |
+| **Mean** | **4,767,757,905** | **4,726,215,336** | **-0.871%** | **4,730,707,148** | **-0.777%** |
+
+**SciMark's slow position: a frontend/layout effect in sparse multiply.**
+Weighted cycle samples at original offsets 0 / 16 estimate sparse multiply
+at 10.806G / 8.601G cycles out of whole-program 62.982G / 60.536G. SOR is
+15.980G / 15.998G, LU 4.437G / 4.346G; sampling estimates have statistical
+error and skid, but put most of the slow mode in sparse multiply, not LU.
+Both llpc and llc exhibit that sparse mode despite matching loop order.
+
+Three-sample counter groups on the original llpc program show
+`frontend_retired.dsb_miss` 425,815,104 / 18,995,523 and
+`dsb2mite_switches.penalty_cycles` 3,065,159,068 / 57,748,462 at offsets
+0 / 16. Branch-recovery cycles are 255,454,918 / 256,747,723. Separate
+memory groups have essentially equal loads/stores and only a small L1-miss
+difference (464,645,930 / 456,600,100); they reproduce the cycle mode.
+
+The profile's hot sparse body is the six-instruction, 24-byte remainder
+loop `.LBB1_7`: each instruction executes 5,242,560,000 times. The large
+unrolled `.LBB1_9` does not execute. Change only the hot loop's `.p2align 4`
+to `.p2align 5` in a private assembly copy. Native output still matches.
+All non-padding instruction streams and encoded sizes match, apart from
+relocations. Only the sparse unit's functions and negligible Stopwatch
+functions move by 16 bytes; other hot kernel addresses stay fixed. The
+selected inputs therefore support a focused alignment control, not an
+instruction-selection or scheduling change.
+
+Three fresh counter samples per case/position, alternating case order:
+
+| Offset | Original cycles | Aligned cycles | Delta | Original DSB-miss instructions | Aligned DSB-miss instructions | Original switch-penalty cycles | Aligned switch-penalty cycles |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 64,963,085,622 | 60,835,518,291 | -6.354% | 432,120,854 | 5,336,390 | 3,075,995,149 | 27,905,566 |
+| 16 | 60,700,677,357 | 60,721,512,098 | +0.034% | 26,504,448 | 4,594,871 | 81,259,163 | 15,999,534 |
+
+Maximum sibling activity 0.35%. This removes the slow mode and leaves the
+fast position essentially unchanged. The control makes the hot loop fit
+inside a 32-byte region and also moves an earlier, repeatedly not-taken
+`je` away from crossing a 64-byte boundary. It does not distinguish that
+guard's boundary from loop packing or decoded-cache mapping. No exact
+microarchitectural restriction is claimed. Baseline cycle levels vary across
+windows; only matched comparisons within each sweep are used here.
+
+The current small-loop policy excludes this frequently entered row loop to
+avoid paying extra fallthrough padding, following the chomp/sieve/
+functionobjects regressions. This control adds no body operations; global
+alignment/padding policy still needs those guards and a padding-cost ledger.
+No default alignment or scheduling policy was changed.
+
+Evidence: `~/bench_reports_keep/codex2_sched_fp_counters/` holds runners,
+frozen identity, native checks, MIR permutations/dependency proofs,
+checked assemblies, pressure scores/search probes, DynamoRIO rows/diffs,
+raw counter CSV and running/activity metadata, perf.data and weighted sample
+attribution, and every timing sample including the rejected/repeated triple.
+The private work is in the shared default state's
+`work/run-manual-fp-gyk_3kjb`. No additional default-set round or external
+suite was run. Deferred work is in TODO.md, doc/scheduling.md and
+doc/block_layout.md.
+
 ## 2026-11-07: manual FP assembly ordering experiments
 
 Follow-up to the attribution below, on branch `codex_2_sched_fp_manual`,

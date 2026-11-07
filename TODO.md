@@ -2044,12 +2044,14 @@ extension remains a separate project.
   Arithmetic counts match llc; the extra executed stack traffic
   is real work, not an equal-count latency loss. The same shape remains
   with the normal scheduler alone, so disabling pressure scheduling does
-  not resolve it. Investigate completion of output trees with allocation
-  feedback and a pressure/copy ledger rather than assuming a latency model
-  alone will remove the spills. A manual assembly reorder that completes the
-  first output stores earlier, preserving register assignments and every
-  spill, did not demonstrate a consistent cycle benefit. It does not test
-  whether scheduling before allocation can avoid those spills.
+  not resolve it. Checked pre-allocation permutations and a process-local
+  wider-beam experiment avoid the hot-loop spills and improve the measured
+  program. The existing objective correctly prefers these orders: search
+  breadth, rather than a missing latency model, is the immediate issue.
+  Investigate a bounded wider retry for short blocks whose incumbent exceeds
+  bank capacity, with compile-time and allocation-regression ledgers. No
+  scheduler option or default changed in the experiment. Reordering after
+  allocation while retaining the spills does not test this opportunity.
 - **SciMark `LU_factor`: distinguish setup from overlap.** Both schedulers
   leave the main packed loop's loads interleaved with FMAs; llc groups its
   independent loads first. The MIR already exposes those loads on parallel
@@ -2057,12 +2059,22 @@ extension remains a separate project.
   order, but an out-of-order CPU can hide the difference. Row-pointer,
   bounds and remainder setup contribute to the function's instruction gap
   and remain an independent lead. Whole-SciMark cycles include the other
-  kernels and do not prove a LU latency loss. A manual assembly test grouped
-  the independent loads in an isolated harness with the original matrix and
-  kernel call count; it did not demonstrate a consistent cycle improvement.
-  Do not infer a scheduling rule from the visual difference. A new
-  latency-aware scheduler needs a target timing/resource model and evidence
-  of a benefit beyond this order-only experiment.
+  kernels. An isolated comparison confirms the function's loss, with hardware
+  load/store deltas matching the stack reload/spill work after including RMWs.
+  Instruction-fetch and branch-recovery counters do not explain that loss;
+  grouping the loads alone did not improve it. Reduce the row-pointer,
+  bounds and remainder setup before adding a latency policy.
+- **SciMark `SparseCompRow_matmult`: frontend/layout control.** Cycle samples
+  put most of the whole-program slow-position excess in this kernel. A
+  manual alignment-only control removes that mode and nearly eliminates its
+  decoded-uop-cache/decoder-switch events, with the other hot function
+  addresses and instruction streams unchanged. It moves both the hot short
+  loop and an earlier guard, so the exact offending boundary is not isolated.
+  This loop currently falls outside the stronger alignment policy because
+  padding can run on every outer iteration. Investigate bounded padding or
+  function-placement controls; retain the chomp/sieve/functionobjects guards
+  against making row-entry padding more expensive. No alignment default
+  changed. See doc/block_layout.md and the dated counter experiment.
 
 ### Large relative gaps with a narrower starting point
 

@@ -201,8 +201,18 @@ which are estimates of allocation cost rather than the actual choice of
 which invariant remains resident. Delaying a difference alone can keep both
 of its inputs live longer; evaluate the complete output group rather than
 assuming that a later computation always lowers pressure. Follow an apparent
-improvement through allocation and inspect the executed scalar paths: large vector paths can be
-present in the static function without running on the selected workload.
+improvement through allocation and inspect the executed scalar paths: large
+vector paths can be present in the static function without running on the
+selected workload.
+
+For this butterfly, the existing pressure objective already recognizes a
+spill-free order. The narrow beam discards the needed prefixes; a wider
+experimental beam finds an order that keeps the factors resident. Explicit
+pre-allocation permutations that finish input pairs and output groups also
+avoid the hot-loop spills. This is a search-breadth issue within the pressure
+model, not a missing instruction-latency model. A bounded retry for short,
+over-capacity blocks is a possible follow-up; its compile-time and
+allocation-regression costs need a ledger before changing the default.
 
 SciMark's `LU_factor` needs a different diagnosis. The main packed update
 body interleaves loads and FMAs, while llc groups the independent loads
@@ -215,6 +225,12 @@ control: its index-load/data-load/FMA order already matches llc despite
 different FMA register ties. Use per-function and per-instruction counts to separate that setup from the update body before
 considering a latency policy.
 
+The isolated LU comparison confirms extra stack/setup work: hardware retired
+loads and stores agree with the instruction-class deltas when stack RMWs
+count as both a read and a write. Frontend and branch-recovery events do not
+explain its loss. Inspect that glue before changing an already-overlapped
+load/FMA body.
+
 Manual assembly experiments can test an order before adding a scheduling
 policy. Copy the assembly, preserve register dependencies and memory order,
 and check that instruction sizes, function and branch addresses, and dynamic
@@ -225,6 +241,14 @@ consistent cycle improvement in the measured inputs. The latter experiment
 retained every existing spill: it tests the order after allocation, not
 whether an earlier scheduling decision could keep more factors resident.
 That allocation-pressure question remains separate from equal-count latency.
+
+Code position can instead affect instruction delivery. SciMark's sparse
+multiply has a decoded-uop-cache/decoder-switch penalty in one position,
+despite an instruction order matching llc. An alignment-only control removes
+the slow mode without moving the other hot kernels. It moves the short loop
+and its preceding guard, so it does not establish which boundary or cache
+mapping is responsible. Keep this frontend/layout diagnosis separate from
+instruction scheduling; see [block_layout.md](block_layout.md).
 
 A latency-aware scheduling extension is a separate project. It needs a
 target model for operand latency and execution resources, a bounded search
