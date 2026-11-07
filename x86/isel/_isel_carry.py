@@ -12,8 +12,8 @@ read, `setb` gives it as 0 or 1, and `bt $0` puts it back into CF.
 from __future__ import annotations
 
 from ir.ir import Operation, Value
-from isel import generic_ops
 from isel import matchers as g
+from isel.generic_ext_ops import I_AddCarry, I_SubBorrow
 from isel.isel import isel_map_state, isel_map_value, isel_parent
 from mir.mioperation import new_mi_operation
 
@@ -22,7 +22,7 @@ from ..gen import instructions as insn
 from ..operands import CCODE, add_reg_op, add_reg_res, add_state_res
 from .isel_context import X86ISel
 
-CARRY_OPERATIONS = frozenset((generic_ops.I_AddCarry, generic_ops.I_SubBorrow))
+CARRY_OPERATIONS = frozenset((I_AddCarry, I_SubBorrow))
 
 # The register, memory and immediate forms, without and with a carry in.
 _FORMS = {
@@ -68,7 +68,7 @@ def _select_link(ctx: X86ISel, link: Operation) -> tuple[Value, Value]:
     if selected is not None:
         return selected
     lhs, rhs, carry = g.data_inputs(link)
-    subtract = link.name is generic_ops.I_SubBorrow
+    subtract = link.name is I_SubBorrow
     flags = _carry_in(ctx, link, carry)
     register, memory, immediate = _FORMS[subtract, flags is not None]
     if not subtract and isel._match_arithmetic_immediate(lhs) is not None:

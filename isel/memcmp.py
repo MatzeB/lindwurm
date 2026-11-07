@@ -38,6 +38,7 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import library_function
+from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import CompareProperties, LLVMValueType
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import (
@@ -221,7 +222,7 @@ class _Builder:
         if offset:
             index = IntegerType(self.layout.index_size_bits())
             address = self.op(
-                ops.I_PtrAdd,
+                I_PtrAdd,
                 g.value_type(address),
                 (address, ConstantInt(index, offset)),
             )

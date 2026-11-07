@@ -39,6 +39,16 @@ from isel.calling_convention import CallingConvention, StackBlock
 from isel.extension import ExtensionKind, KnownExtensions
 from isel.generic_analysis.bounds import unsigned_upper_bound
 from isel.generic_analysis.demanded_bits import demanded_low_bits, signed_low_bits
+from isel.generic_ext_ops import (
+    I_BitTest,
+    I_ExtractInteger,
+    I_Gather,
+    I_JumpTable,
+    I_PtrAdd,
+    I_SExtInReg,
+    I_UMulHigh,
+    I_ZExtInReg,
+)
 from isel.generic_ops import (
     AllocaProperties,
     BuiltinCallProperties,
@@ -3131,9 +3141,7 @@ def _shares_flags(comparison: Operation) -> bool:
     )
 
 
-_CARRY_ARITHMETIC = frozenset(
-    (generic_ops.I_Add, generic_ops.I_Sub, generic_ops.I_PtrAdd)
-)
+_CARRY_ARITHMETIC = frozenset((generic_ops.I_Add, generic_ops.I_Sub, I_PtrAdd))
 
 
 def _carry_term_use(use: Operand) -> bool:
@@ -3632,7 +3640,7 @@ def _isel_condition(
         )
     ):
         llvm_conv = g.input_value(llvm_conv, 0)
-    if g.matches(llvm_conv, generic_ops.I_BitTest):
+    if g.matches(llvm_conv, I_BitTest):
         return CCODE.BELOW, _isel_switch.bit_test_flags(
             ctx, g.operation(llvm_conv), block
         )
@@ -6142,7 +6150,7 @@ def _full_product_low(ctx: X86ISel, llvm_mul: Operation) -> Value | None:
             continue
         user = use.owner
         if (
-            user.name is generic_ops.I_UMulHigh
+            user.name is I_UMulHigh
             and user.block is llvm_mul.block
             and {*g.data_inputs(user)} == {lhs, rhs}
         ):
@@ -8311,7 +8319,7 @@ VALUE_RULES: dict[OperationName, ValueRule] = {
     generic_ops.I_FPToSI: _isel_fp_conversion,
     generic_ops.I_FPToUI: _isel_fp_conversion,
     generic_ops.I_VAArg: _value_vaarg,
-    generic_ops.I_PtrAdd: _isel_ptradd,
+    I_PtrAdd: _isel_ptradd,
     generic_ops.I_Alloca: _isel_alloca,
     generic_ops.I_Add: _isel_add,
     generic_ops.I_Sub: _isel_sub,
@@ -8320,7 +8328,7 @@ VALUE_RULES: dict[OperationName, ValueRule] = {
     generic_ops.I_Xor: _isel_xor,
     generic_ops.I_Mul: _isel_mul,
     generic_ops.I_Load: _isel_load_value,
-    generic_ops.I_Gather: _isel_gather_value,
+    I_Gather: _isel_gather_value,
     generic_ops.I_BuiltinCallBr: _unsupported_branch_call,
     generic_ops.I_InlineAsmCallBr: _unsupported_branch_call,
     generic_ops.I_Call: _isel_call_value,
@@ -8328,18 +8336,18 @@ VALUE_RULES: dict[OperationName, ValueRule] = {
     generic_ops.I_InlineAsmCall: _isel_call_value,
     generic_ops.I_Invoke: _value_invoke,
     generic_ops.I_ExtractValue: _isel_eh.extract_value,
-    generic_ops.I_ExtractInteger: _isel_eh.extract_value,
-    generic_ops.I_UMulHigh: _isel_umul_high,
+    I_ExtractInteger: _isel_eh.extract_value,
+    I_UMulHigh: _isel_umul_high,
     generic_ops.I_Select: _isel_select,
-    generic_ops.I_BitTest: _isel_switch.select_bit_test,
+    I_BitTest: _isel_switch.select_bit_test,
     generic_ops.I_Shl: _isel_shl,
     generic_ops.I_LShr: _isel_lshr,
     generic_ops.I_AShr: _isel_ashr,
     generic_ops.I_SExt: _isel_sext,
     generic_ops.I_ZExt: _isel_zext,
     # Vector legalization's extensions in the register are vector values only.
-    generic_ops.I_ZExtInReg: _isel_vectors.select_value,
-    generic_ops.I_SExtInReg: _isel_vectors.select_value,
+    I_ZExtInReg: _isel_vectors.select_value,
+    I_SExtInReg: _isel_vectors.select_value,
     generic_ops.I_IntToPtr: _isel_inttoptr,
     generic_ops.I_PtrToInt: _isel_ptrtoint,
     generic_ops.I_PtrToAddr: _isel_ptrtoint,
@@ -8368,11 +8376,11 @@ STATE_RULES: dict[OperationName, StateRule] = {
     generic_ops.I_AtomicCmpXchg: _isel_atomics.select_cmpxchg,
     generic_ops.I_AtomicRMW: _state_atomic_rmw,
     LOOP_INFINITE: _isel_loop_infinite,
-    generic_ops.I_JumpTable: _isel_switch.select_jump_table,
+    I_JumpTable: _isel_switch.select_jump_table,
     generic_ops.I_Return: _isel_return,
     generic_ops.I_Unreachable: _isel_unreachable,
     generic_ops.I_Load: _isel_load_state,
-    generic_ops.I_Gather: _isel_gather_state,
+    I_Gather: _isel_gather_state,
     generic_ops.I_Store: _isel_store,
 }
 

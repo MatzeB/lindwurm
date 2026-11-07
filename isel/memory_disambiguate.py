@@ -34,6 +34,7 @@ from dataclasses import dataclass, field
 from ir.ir import Block, Operation, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import BuiltinCallProperties, MemoryAccessProperties
 from isel.unread_loads import unordered_load
 from llvm_ir.alias_metadata import scopes_disjoint, tbaa_disjoint
@@ -177,11 +178,11 @@ def memory_address(
     if layout.index_size_bits(typ.address_space_id) != bits:
         return address
     budget = policy.address_work
-    while g.matches(address.base, ops.I_PtrAdd, ops.I_GetElementPtr):
+    while g.matches(address.base, I_PtrAdd, ops.I_GetElementPtr):
         operation = g.operation(address.base)
         if budget < len(operation.operands):
             return None
-        if operation.name is ops.I_PtrAdd:
+        if operation.name is I_PtrAdd:
             base, index = g.data_inputs(operation)
             terms = [(index, 1)]
         else:
@@ -454,7 +455,7 @@ def never_escapes(base: Value) -> bool:
                 continue
             if owner.name is ops.I_Store and use.number == 1:
                 continue
-            if owner.name is ops.I_PtrAdd and use.number == 0:
+            if owner.name is I_PtrAdd and use.number == 0:
                 pending.append(owner.results[0])
                 continue
             return False

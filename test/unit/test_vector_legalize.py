@@ -9,6 +9,7 @@ import pytest
 from ir.ir import Operation, OperationName, Value
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_ext_ops import I_PtrAdd
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from llvm_ir.function import Function
 from llvm_ir.types import IntegerType, VectorType, typ_double
@@ -97,7 +98,7 @@ def test_only_extracted_wide_load_reads_its_lanes() -> None:
     assert _legalize(source, function)
     (load,) = _ops(function, ops.I_Load)
     assert g.value_type(load.results[0]) == typ_double
-    (address,) = _ops(function, ops.I_PtrAdd)
+    (address,) = _ops(function, I_PtrAdd)
     assert g.int_constant(address.operands[1].value) == 104
     assert not _ops(function, ops.I_ExtractElement)
 
@@ -115,7 +116,7 @@ def test_only_demanded_wide_load_piece_is_read() -> None:
     assert _legalize(source, function)
     (load,) = _ops(function, ops.I_Load)
     assert g.value_type(load.results[0]) == VectorType(typ_double, 2)
-    (address,) = _ops(function, ops.I_PtrAdd)
+    (address,) = _ops(function, I_PtrAdd)
     assert g.int_constant(address.operands[1].value) == 96
 
 

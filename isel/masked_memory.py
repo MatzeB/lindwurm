@@ -53,6 +53,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import builtin_name, callee_properties
 from isel.gather import form_gather
+from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import BuiltinCallProperties, LLVMValueType
 from isel.rewrite import RewriteContext, RewriteRule, rewrite_calls, rewrites_of
 from isel.rewrite_utils import as_value, declare_function, emit, memory_attributes
@@ -336,7 +337,7 @@ class _Lanes:
             bits = self.layout.index_size_bits(typ.address_space_id)
             index = _constant(block, ConstantInt(IntegerType(bits), offset), before)
             address = _emit(
-                block, self.call, ops.I_PtrAdd, typ, [address, index], before=before
+                block, self.call, I_PtrAdd, typ, [address, index], before=before
             ).results[0]
         align = gcd(self.align, offset) if offset else self.align
         if self.stored is not None:

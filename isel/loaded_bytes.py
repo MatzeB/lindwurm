@@ -19,6 +19,7 @@ from math import gcd
 from ir.ir import Block, Operation, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import BuiltinCallProperties
 from isel.memory_disambiguate import (
     DisambiguationPolicy,
@@ -249,7 +250,7 @@ def _combine(
         bits = layout.index_size_bits(pointer_type.address_space_id)
         pointer = emit_before(
             operation,
-            ops.I_PtrAdd,
+            I_PtrAdd,
             pointer_type,
             (pointer, ConstantInt(IntegerType(bits), offset)),
         ).results[0]

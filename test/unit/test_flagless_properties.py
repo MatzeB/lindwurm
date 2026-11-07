@@ -8,6 +8,7 @@ import pytest
 
 from ir.ir import Block, Operation
 from isel import generic_ops as ops
+from isel.generic_ext_ops import GENERIC_EXTENSION_OPERATION_NAMES
 from isel.rewrite_utils import emit_before, set_attribute
 from llvm_ir.instructions import FLAG_NNAN, FLAG_NUW
 from llvm_ir.types import FunctionType, IntegerType
@@ -22,7 +23,9 @@ from test.mir.fixtures import parse_mir_fragment, transfer_to_mir
     "opcode",
     [
         op
-        for op in ops.GENERIC_OPERATION_NAMES.values()
+        for op in (
+            ops.GENERIC_OPERATION_NAMES | GENERIC_EXTENSION_OPERATION_NAMES
+        ).values()
         if op.properties_type is MIOperationProperties
     ],
 )

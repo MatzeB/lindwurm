@@ -11,9 +11,9 @@ from __future__ import annotations
 
 from graph.dominance import compute_dominator_tree
 from ir.ir import Block, Value, predecessor_blocks, successor_blocks, value_block
-from isel import generic_ops as ops
 from isel import matchers as g
 from isel.address_uses import only_addressed
+from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import LLVMValueType
 from isel.rewrite_utils import as_value, emit_before
 from llvm_ir.constants import ConstantInt
@@ -25,7 +25,7 @@ def _base_offset(value: Value) -> tuple[Value, int] | None:
     offset = 0
     for _ in range(32):
         operation = g.defining_op(value)
-        if operation is None or operation.name is not ops.I_PtrAdd:
+        if operation is None or operation.name is not I_PtrAdd:
             if not -(1 << 31) <= offset < 1 << 31:
                 return None
             return value, offset
@@ -81,7 +81,7 @@ def factor_address_arguments(function: MIFunction) -> bool:
                 continue
             uses = tuple(argument.uses)
             pointer = emit_before(
-                block.operations[0], ops.I_PtrAdd, typ, (base, argument)
+                block.operations[0], I_PtrAdd, typ, (base, argument)
             ).results[0]
             for use in uses:
                 use.set(pointer)

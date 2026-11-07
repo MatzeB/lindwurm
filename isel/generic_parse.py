@@ -1,5 +1,6 @@
 """Parse generic MIR types, constant payloads, and operation attributes.
 
+Core and extension operations register in the same generic dialect.
 SSA operands and edges use MIR's normal syntax. LLVM constants are quoted,
 self-contained typed literals; parsing them never evaluates Python code.
 Standalone function context is handled by x86/mir_context.py.
@@ -18,6 +19,7 @@ from ir.print import format_operation_name
 from isel import generic_ops as ops
 from isel.abi_extensions import ABIExtension, ExtensionKind
 from isel.calls import build_call_properties
+from isel.generic_ext_ops import GENERIC_EXTENSION_OPERATION_NAMES
 from isel.generic_ops import (
     DEFAULT_GLOBAL_ATTRIBUTES,
     CallProperties,
@@ -74,11 +76,7 @@ from mir.scan import (
     Token,
 )
 
-OPERATIONS = {
-    value.name: value
-    for value in vars(ops).values()
-    if isinstance(value, OperationName)
-}
+OPERATIONS = ops.GENERIC_OPERATION_NAMES | GENERIC_EXTENSION_OPERATION_NAMES
 
 
 _BASIC_TYPES = {

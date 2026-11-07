@@ -10,6 +10,7 @@ import pytest
 
 from ir.ir import Block, Operation
 from isel import generic_ops as ops
+from isel.generic_ext_ops import I_ExtractInteger
 from isel.rewrite_utils import set_attribute
 from llvm_ir.instructions import LandingPadClause
 from llvm_parse.parser import parse
@@ -141,7 +142,7 @@ def test_exception_transfer_reuses_llvm_clause_enum(function_name: str) -> None:
         (ops.I_Switch, ops.BranchProperties(True)),
         (ops.I_ExtractValue, ops.IndicesProperties((1, 0))),
         (ops.I_InsertValue, ops.IndicesProperties((1, 0))),
-        (ops.I_ExtractInteger, ops.IndicesProperties((1,))),
+        (I_ExtractInteger, ops.IndicesProperties((1,))),
         (ops.I_LandingPad, ops.LandingPadProperties((LandingPadClause.CATCH,), True)),
         (ops.I_CatchSwitch, ops.CatchSwitchProperties(True)),
     ],

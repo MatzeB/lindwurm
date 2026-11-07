@@ -44,12 +44,8 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_analysis.known_bits import num_sign_bits
-from isel.generic_ops import (
-    CastProperties,
-    GatherProperties,
-    GetElementPtrProperties,
-    LLVMValueType,
-)
+from isel.generic_ext_ops import GatherProperties, I_Gather, I_PtrAdd
+from isel.generic_ops import CastProperties, GetElementPtrProperties, LLVMValueType
 from isel.rewrite_utils import as_value
 from llvm_ir.constants import (
     Constant,
@@ -270,12 +266,12 @@ def _base(emitter: _Emitter, address: _Address, bits: int) -> Value:
     typ = g.value_type(base)
     for value, stride in address.scalars:
         offset = _scaled(emitter, _extended(emitter, value, bits), stride, bits)
-        base = emitter.emit(ops.I_PtrAdd, typ, [base, offset])
+        base = emitter.emit(I_PtrAdd, typ, [base, offset])
     if address.constant:
         offset = emitter.constant(
             ConstantInt(IntegerType(bits), signed_index(address.constant, bits))
         )
-        base = emitter.emit(ops.I_PtrAdd, typ, [base, offset])
+        base = emitter.emit(I_PtrAdd, typ, [base, offset])
     return base
 
 
@@ -408,7 +404,7 @@ def form_gather(
     index, scale = _index(emitter, address, typ.num_elements, bits)
     state = input_state(call)
     gather = Operation(
-        ops.I_Gather,
+        I_Gather,
         call.block,
         GatherProperties(scale=scale, align=align),
     )

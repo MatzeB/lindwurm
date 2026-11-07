@@ -16,7 +16,7 @@ from ir.ir import (
     Type,
     Value,
 )
-from isel import generic_ops
+from isel import generic_ext_ops, generic_ops
 from isel.generic_symbols import UNQUALIFIED_SYMBOLS
 from mir.register import Register
 
@@ -439,7 +439,9 @@ class Parser:
         if not separator:
             legacy = self.context.lookup_operation_name(spelling)
             if legacy is None and spelling.startswith("I_"):
-                candidate = getattr(generic_ops, spelling, None)
+                candidate = getattr(generic_ops, spelling, None) or getattr(
+                    generic_ext_ops, spelling, None
+                )
                 if isinstance(candidate, OperationName):
                     legacy = candidate
             if legacy is not None and legacy.namespace is not None:

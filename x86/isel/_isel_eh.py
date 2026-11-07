@@ -38,6 +38,7 @@ from dataclasses import replace
 from ir.ir import INVALID_BLOCK, Block, Operation, Value
 from isel import generic_ops
 from isel import matchers as g
+from isel.generic_ext_ops import I_JoinIntegers
 from isel.isel import isel_block, isel_map_value
 from isel.legalize import legalize_type
 from llvm_ir.globals import GlobalValue
@@ -145,7 +146,7 @@ def aggregate_parts(ctx: X86ISel, source_value: Value) -> tuple[Value, ...]:
     elif g.matches(source_value, generic_ops.I_Invoke):
         select_invoke(ctx, g.operation(source_value))
         parts = ctx.aggregate_parts[source_value]
-    elif g.matches(source_value, generic_ops.I_JoinIntegers):
+    elif g.matches(source_value, I_JoinIntegers):
         selected = []
         for operand in g.data_inputs(g.operation(source_value)):
             value = isel._isel_value_now(ctx, operand)

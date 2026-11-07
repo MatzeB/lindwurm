@@ -10,6 +10,7 @@ import pytest
 
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_ext_ops import I_PtrAdd
 from isel.loaded_bytes import combine_loaded_bytes
 from isel.memory_disambiguate import (
     DEFAULT_DISAMBIGUATION,
@@ -117,7 +118,7 @@ def test_offset_adjusts_pointer_and_alignment() -> None:
     load = loads[0]
     assert g.value_type(load.results[0]) == VectorType(IntegerType(32), 2)
     assert load.props(ops.LoadProperties).align == 1
-    assert g.matches(load.operands[0].value, ops.I_PtrAdd)
+    assert g.matches(load.operands[0].value, I_PtrAdd)
     assert g.int_constant(g.input_value(load.operands[0].value, 1)) == 1
 
 

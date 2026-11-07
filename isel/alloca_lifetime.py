@@ -10,6 +10,7 @@ Selection may then preserve this proof while keeping the boundary state chain.
 from __future__ import annotations
 
 from ir.ir import Operation, OpOperand, Value
+from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import BuiltinCallProperties
 from llvm_ir.function import Function
 from mir.mifunction import MIFunction
@@ -64,7 +65,7 @@ def _events(pointer: Value, size: int) -> dict[Operation, str] | None:
                 return None
             operation = use.owner
             name = operation.name
-            if name in (ops.I_PtrAdd, ops.I_BitCast) and use.number == 0:
+            if name in (I_PtrAdd, ops.I_BitCast) and use.number == 0:
                 result = g.result_value(operation)
                 if g.pointer_address_space(result) is None:
                     return None

@@ -19,6 +19,7 @@ from functools import partial
 from ir.ir import Operation
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_ext_ops import I_PtrAdd
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import emit_before, replace_pure
 from llvm_ir.globals import GlobalValue
@@ -90,7 +91,7 @@ def _expand(
             offset = emit_before(
                 operation, I_TLSDescriptor, IntegerType(64), (), symbol=symbol
             )
-            return emit_before(operation, ops.I_PtrAdd, typ, (base, offset))
+            return emit_before(operation, I_PtrAdd, typ, (base, offset))
         return emit_before(operation, I_TLSAddress, typ, (), symbol=symbol)
     descriptor = model is ThreadLocalMode.LOCAL_DYNAMIC and policy.tls_descriptors
     if model is ThreadLocalMode.LOCAL_DYNAMIC and not descriptor:
@@ -110,7 +111,7 @@ def _expand(
         # with an index; the call is one value CSE shares among variables.
         block = emit_before(operation, I_TLSDescriptor, i64, (), symbol=TLS_MODULE_BASE)
         offset = emit_before(operation, ops.I_Add, i64, (block, offset))
-    return emit_before(operation, ops.I_PtrAdd, typ, (base, offset))
+    return emit_before(operation, I_PtrAdd, typ, (base, offset))
 
 
 def _lower_thread_local(

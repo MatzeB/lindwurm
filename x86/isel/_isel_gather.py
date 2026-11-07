@@ -18,6 +18,7 @@ from __future__ import annotations
 from ir.ir import Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_ext_ops import GatherProperties, I_PtrAdd
 from isel.isel import (
     isel_map_state,
     isel_map_value,
@@ -138,7 +139,7 @@ def _base_match(ctx: X86ISel, base: Value) -> AddressMatch | None:
     where other gathers share the sum, as loop_unroll's gathers of a
     struct's fields do."""
     offset = 0
-    while g.matches(base, ops.I_PtrAdd):
+    while g.matches(base, I_PtrAdd):
         pointer, amount = g.data_inputs(g.operation(base))
         constant = g.int_constant(amount)
         if constant is None:
@@ -195,7 +196,7 @@ def select_gather(ctx: X86ISel, gather: Operation) -> tuple[Value, Value]:
     data_bits = _data_bits(lane_bits, index_bits, ymm)
     active = _mask_lanes(mask, lanes)
 
-    scale = gather.props(ops.GatherProperties).scale
+    scale = gather.props(GatherProperties).scale
     assert scale in (1, 2, 4, 8)
     displacement = 0
     while (peeled := _splat_addend(index, index_bits)) is not None:

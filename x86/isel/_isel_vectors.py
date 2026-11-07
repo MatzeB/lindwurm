@@ -14,6 +14,7 @@ from ir.ir import Block, Operation, OperationName, OpOperand, Value, value_block
 from isel import generic_ops
 from isel import matchers as g
 from isel.generic_analysis.known_bits import num_sign_bits
+from isel.generic_ext_ops import I_SExtInReg, I_ZExtInReg
 from isel.generic_ops import (
     BuiltinCallProperties,
     CompareProperties,
@@ -2058,8 +2059,8 @@ def _integer_cast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         return select_mask(ctx, compare)
     # An extension in the register takes the low lanes of a source with more
     # lanes; the instructions below extend the low lanes anyway.
-    in_register = instruction.name in (generic_ops.I_ZExtInReg, generic_ops.I_SExtInReg)
-    signed = instruction.name in (generic_ops.I_SExt, generic_ops.I_SExtInReg)
+    in_register = instruction.name in (I_ZExtInReg, I_SExtInReg)
+    signed = instruction.name in (generic_ops.I_SExt, I_SExtInReg)
     if (
         not isinstance(typ.element_type, IntegerType)
         or not isinstance(source_type.element_type, IntegerType)
@@ -3968,8 +3969,8 @@ def select_value(ctx: X86ISel, value: Operation) -> Value | Forward | None:
         generic_ops.I_Trunc,
         generic_ops.I_ZExt,
         generic_ops.I_SExt,
-        generic_ops.I_ZExtInReg,
-        generic_ops.I_SExtInReg,
+        I_ZExtInReg,
+        I_SExtInReg,
     ):
         return _integer_cast(ctx, value)
     if value.name in (generic_ops.I_Shl, generic_ops.I_LShr, generic_ops.I_AShr):

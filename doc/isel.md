@@ -76,14 +76,34 @@ operation whose payload is one. A thread-local variable becomes an
 `I_ThreadLocal` instead, since its address is no link-time constant but
 depends on the thread, and `llvm.threadlocal.address(@var)` is that same
 value rather than a call; targets expand it per TLS model (for x86 see
-doc/x86_isel.md). Instruction operations retain their
-original LLVM value as properties so flags, predicates, attributes, metadata
-and other details remain available to subsequent lowering.
+doc/x86_isel.md). Instruction operations retain the required flags, predicates,
+attributes and metadata in typed property records for subsequent lowering.
 LLVM types initially remain attached to SSA values. Later phases can replace
 them with legalized carrier types or fixed register constraints.
 `LLVM_TO_GENERIC` in `isel/llvm2mir.py` maps LLVM classes to these generic
 operation names explicitly. `isel/generic_ops.py` also owns the generic value
 types and properties, including retained LLVM types and source records.
+
+Target-independent lowering operations without a direct LLVM IR form live in
+`isel/generic_ext_ops.py`: `I_AddCarry`, `I_SubBorrow`, `I_UMulHigh`,
+`I_JoinIntegers`, `I_ExtractInteger`, `I_ZExtInReg`, `I_SExtInReg`,
+`I_BitTest`, `I_JumpTable`, `I_PtrAdd` and `I_Gather`. Targets opt into the lowering
+representations they support, through policies such as `WideIntegerPolicy`,
+vector legalization, switch lowering and masked-gather legality. The gather
+form uses scalar base/vector index/scale operands rather than LLVM's vector
+of pointers. `I_PtrAdd` is the prepared, unflagged byte-GEP form: the
+repository's LLVM-layer `PtrAdd` class prints as `getelementptr i8`, rather
+than naming an LLVM opcode. Its transfer mapping therefore also names the
+extension operation. LLVM intrinsics and frontend value definitions stay in
+`generic_ops.py`.
+
+Both modules define operations in the same `generic` dialect. The extension
+inventory joins the core inventory when the parser registers that dialect;
+the module boundary changes no textual spelling, properties or operand
+contract. `GatherProperties` is defined alongside `I_Gather`; extension
+operations reuse `CastProperties` and `IndicesProperties` from the core.
+`add_carry`/`sub_borrow` follow the unsigned carry/borrow semantics of
+combinespec's backend `adc`/`sbb` vocabulary, keeping their MIR names.
 
 The transfer creates a MIR block per LLVM block, an ABI exit block, entry
 arguments for LLVM parameters, and block arguments for phis. Incoming phi
@@ -97,7 +117,8 @@ does not have MIR's `SCHEDULED` property.
 
 ## Generic MIR text
 
-`isel/generic_ops.py` holds semantic types and retained attributes.
+`isel/generic_ops.py` holds LLVM-style operations, semantic types and shared
+properties; `isel/generic_ext_ops.py` holds lowering-only extension operations.
 `isel/generic_print.py` and `isel/generic_parse.py` print and parse the generic
 dialect through the MIR hooks. The target reader
 registers both generic and machine opcodes. Generic operands may be bare SSA
@@ -1309,8 +1330,8 @@ implicitly describe a piece. MIR spelling remains unchanged.
 
 ## Gather and atomic properties
 
-`gather` uses `GatherProperties`: a required address `scale` of 1, 2, 4 or 8
-and `align` (zero if unspecified). Its base, vector indices, mask, pass-through
+`gather` uses `GatherProperties` from `isel/generic_ext_ops.py`: a required
+address `scale` of 1, 2, 4 or 8 and `align` (zero if unspecified). Its base, vector indices, mask, pass-through
 value and state are SSA operands. Gather formation constructs the record
 directly and retains no intrinsic call signature or source chain. The existing
 `align=..., scale=...` MIR spelling is unchanged, including explicit scale 1.
@@ -1410,7 +1431,8 @@ as `function_type`.
 ## Cast properties
 
 Integer, floating-point and pointer casts, including `sext_in_reg` and
-`zext_in_reg`, use `CastProperties`. Read their
+`zext_in_reg` from `isel/generic_ext_ops.py`, use the shared `CastProperties`
+from `isel/generic_ops.py`. Read their
 fields through `op.props(CastProperties)`. The source and destination types
 remain on the SSA operand and result; the properties do not duplicate them.
 

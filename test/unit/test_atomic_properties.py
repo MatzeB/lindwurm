@@ -12,6 +12,7 @@ from ir.ir import Block, Operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.gather import form_gather
+from isel.generic_ext_ops import GatherProperties, I_Gather
 from isel.rewrite_utils import set_attribute
 from llvm_ir.instructions import ATOMIC_RMW_OPERATIONS, AtomicOrdering
 from llvm_ir.types import VectorType
@@ -107,13 +108,11 @@ def test_gather_formation_has_only_address_attributes() -> None:
     assert isinstance(typ, VectorType)
     form_gather(call, function.data_layout, pointers, 4, mask, passthru, typ)
     for _ in range(2):
-        gather = _op(function, ops.I_Gather)
-        assert replace(gather.props(ops.GatherProperties)) == ops.GatherProperties(
-            4, align=4
-        )
+        gather = _op(function, I_Gather)
+        assert replace(gather.props(GatherProperties)) == GatherProperties(4, align=4)
         assert (
-            gather.props(ops.GatherProperties).scale == 4
-            and gather.props(ops.GatherProperties).align == 4
+            gather.props(GatherProperties).scale == 4
+            and gather.props(GatherProperties).align == 4
         )
         assert not hasattr(gather.properties, "callee_name")
         assert not hasattr(gather.properties, "source")
@@ -123,7 +122,7 @@ def test_gather_formation_has_only_address_attributes() -> None:
 @pytest.mark.parametrize(
     "opcode,properties",
     [
-        (ops.I_Gather, ops.GatherProperties(8, align=8)),
+        (I_Gather, GatherProperties(8, align=8)),
         (
             ops.I_AtomicCmpXchg,
             ops.AtomicCmpXchgProperties(SEQ_CST, MONOTONIC, weak=True),

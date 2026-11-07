@@ -14,6 +14,7 @@ from isel.branch_conditions import (
     BranchSplitPolicy,
     split_branch_conditions,
 )
+from isel.generic_ext_ops import I_PtrAdd
 from isel.rewrite import RewriteContext, apply_rewrites, rewrites_of
 from llvm_ir.types import is_floating_point_type
 from mir.mifunction import MIFunction
@@ -25,7 +26,7 @@ _FREE = frozenset(
         ops.I_PtrToInt,
         ops.I_IntToPtr,
         ops.I_GetElementPtr,
-        ops.I_PtrAdd,
+        I_PtrAdd,
         ops.I_Freeze,
     )
 )

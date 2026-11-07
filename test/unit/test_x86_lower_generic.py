@@ -6,6 +6,7 @@ from io import StringIO
 
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_ext_ops import I_PtrAdd
 from llvm_parse.parser import parse
 from mir.mistate import input_state
 from mir.verify import MIVerifyContext, check_function
@@ -64,7 +65,7 @@ def test_nested_constant_expressions_are_lowered_before_selection() -> None:
     source = module.functions[0]
     function = llvm2mir(source)
     assert lower_x86_mir(function, x86_policy(source))
-    assert any(op.name is ops.I_PtrAdd for block in function for op in block)
+    assert any(op.name is I_PtrAdd for block in function for op in block)
     assert not lower_x86_mir(function, x86_policy(source))
     selected = lower_to_x86(source, x86_policy(source))
     context = MIVerifyContext()

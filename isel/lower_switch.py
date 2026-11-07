@@ -24,6 +24,7 @@ from ir.ir import Block, Operation, OperationName, Value
 from ir.mutate import invalidate_operation, remove_edge
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_ext_ops import I_BitTest, I_JumpTable
 from isel.rewrite_utils import as_value, emit, emit_before
 from isel.switch import (
     AffineResult,
@@ -241,7 +242,7 @@ def _bit_test(
     bits = 32 if size <= 32 else 64
     index = _cast(ctx, block, index, bits)
     return _emit(
-        ctx, block, ops.I_BitTest, typ_i1, (_constant(block, bits, mask), index)
+        ctx, block, I_BitTest, typ_i1, (_constant(block, bits, mask), index)
     ).results[0]
 
 
@@ -373,7 +374,7 @@ def _jump_table(
             masses[actions[action]] += ctx.masses.mass(_intersect(reach, value, value))
     index = _cast(ctx, block, index, 64)
     set_block_jump_table(block, MIJumpTable(tuple(slots)))
-    _emit(ctx, block, ops.I_JumpTable, typ_void, (index,))
+    _emit(ctx, block, I_JumpTable, typ_void, (index,))
     if ctx.masses is not None and len(masses) > 1:
         set_successor_probabilities(block, probabilities_from_masses(masses))
 

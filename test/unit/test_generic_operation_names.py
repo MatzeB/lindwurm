@@ -6,6 +6,21 @@ import pytest
 
 from ir.ir import KEEP, TERMINATOR, Operation
 from isel import generic_ops as g
+from isel.generic_ext_ops import (
+    GENERIC_EXTENSION_OPERATION_NAMES,
+    GatherProperties,
+    I_AddCarry,
+    I_BitTest,
+    I_ExtractInteger,
+    I_Gather,
+    I_JoinIntegers,
+    I_JumpTable,
+    I_PtrAdd,
+    I_SExtInReg,
+    I_SubBorrow,
+    I_UMulHigh,
+    I_ZExtInReg,
+)
 from isel.generic_ops import BuiltinCallProperties
 from isel.llvm2mir import LLVM_TO_GENERIC
 from llvm_ir.instructions import (
@@ -30,15 +45,17 @@ from scheduler.block_layout import layout_blocks
 from test.mir.fixtures import parse_mir_fragment
 from x86.emit import x86_emit_function
 
+ALL_GENERIC_OPERATIONS = g.GENERIC_OPERATION_NAMES | GENERIC_EXTENSION_OPERATION_NAMES
+
 
 def test_generic_operation_names_are_machine_pseudos() -> None:
-    for opcode in g.GENERIC_OPERATION_NAMES.values():
+    for opcode in ALL_GENERIC_OPERATIONS.values():
         assert isinstance(opcode, MIOperationName)
         assert opcode.asmstring is None
         assert issubclass(opcode.properties_type, MIOperationProperties)
         # Generic values still use semantic types, not register operand specs.
         assert not opcode.has_trait(MI_OPERATION)
-    assert g.I_JumpTable.traits == {TERMINATOR, JUMP_TABLE_DISPATCH}
+    assert I_JumpTable.traits == {TERMINATOR, JUMP_TABLE_DISPATCH}
     assert g.I_IndirectBr.traits == {TERMINATOR, BLOCK_ADDRESS_BRANCH}
     for opcode in (g.I_LandingPad, g.I_CatchPad, g.I_CleanupPad):
         assert opcode.traits == {KEEP}
@@ -75,7 +92,7 @@ def test_generic_properties_inherit_independent_machine_state() -> None:
         g.CatchSwitchProperties(),
         g.SelectProperties(),
         g.FNegProperties(),
-        g.GatherProperties(1),
+        GatherProperties(1),
         g.AtomicCmpXchgProperties(AtomicOrdering.MONOTONIC, AtomicOrdering.MONOTONIC),
         g.AtomicRMWProperties("add", AtomicOrdering.MONOTONIC),
         g.FenceProperties(AtomicOrdering.ACQUIRE),
@@ -98,7 +115,7 @@ def test_generic_properties_inherit_independent_machine_state() -> None:
         g.CatchSwitchProperties(),
         g.SelectProperties(),
         g.FNegProperties(),
-        g.GatherProperties(1),
+        GatherProperties(1),
         g.AtomicCmpXchgProperties(AtomicOrdering.MONOTONIC, AtomicOrdering.MONOTONIC),
         g.AtomicRMWProperties("add", AtomicOrdering.MONOTONIC),
         g.FenceProperties(AtomicOrdering.ACQUIRE),
@@ -123,12 +140,12 @@ def test_generic_operation_property_types() -> None:
         g.I_Switch: g.BranchProperties,
         g.I_ExtractValue: g.IndicesProperties,
         g.I_InsertValue: g.IndicesProperties,
-        g.I_ExtractInteger: g.IndicesProperties,
+        I_ExtractInteger: g.IndicesProperties,
         g.I_LandingPad: g.LandingPadProperties,
         g.I_CatchSwitch: g.CatchSwitchProperties,
         g.I_Select: g.SelectProperties,
         g.I_FNeg: g.FNegProperties,
-        g.I_Gather: g.GatherProperties,
+        I_Gather: GatherProperties,
         g.I_AtomicCmpXchg: g.AtomicCmpXchgProperties,
         g.I_AtomicRMW: g.AtomicRMWProperties,
         g.I_Fence: g.FenceProperties,
@@ -151,15 +168,15 @@ def test_generic_operation_property_types() -> None:
     for opcode in (
         g.I_Return,
         g.I_Unreachable,
-        g.I_JumpTable,
+        I_JumpTable,
         g.I_IndirectBr,
-        g.I_BitTest,
+        I_BitTest,
         g.I_BSwap,
-        g.I_PtrAdd,
-        g.I_JoinIntegers,
-        g.I_UMulHigh,
-        g.I_AddCarry,
-        g.I_SubBorrow,
+        I_PtrAdd,
+        I_JoinIntegers,
+        I_UMulHigh,
+        I_AddCarry,
+        I_SubBorrow,
         g.I_ExtractElement,
         g.I_InsertElement,
         g.I_ShuffleVector,
@@ -177,9 +194,9 @@ def test_generic_operation_property_types() -> None:
             special[opcode] = g.CastProperties
         elif issubclass(kind, BinOp):
             special[opcode] = g.BinOpProperties
-    special[g.I_SExtInReg] = g.CastProperties
-    special[g.I_ZExtInReg] = g.CastProperties
-    for opcode in g.GENERIC_OPERATION_NAMES.values():
+    special[I_SExtInReg] = g.CastProperties
+    special[I_ZExtInReg] = g.CastProperties
+    for opcode in ALL_GENERIC_OPERATIONS.values():
         assert opcode.properties_type is special[opcode]
 
 

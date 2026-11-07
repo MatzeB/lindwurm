@@ -23,6 +23,7 @@ from ir.ir import (
     value_block,
 )
 from isel import generic_ops as ops
+from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import (
     CallProperties,
     GetElementPtrProperties,
@@ -214,7 +215,7 @@ def constant_source(
     target = payload(source)
     if isinstance(target, Constant):
         return constant_global_address(target, layout)
-    if depth < 8 and matches(source, ops.I_PtrAdd):
+    if depth < 8 and matches(source, I_PtrAdd):
         operands = defining_op(source)
         assert operands is not None
         base, amount = (operand.value for operand in operands.operands[:2])

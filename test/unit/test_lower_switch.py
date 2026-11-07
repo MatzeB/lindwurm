@@ -11,6 +11,7 @@ from ir.ir import Block
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_analysis.bounds import unsigned_upper_bound
+from isel.generic_ext_ops import I_BitTest, I_JumpTable
 from isel.lower_switch import lower_switches
 from isel.rewrite_utils import as_value
 from llvm_ir.constants import ConstantInt
@@ -123,7 +124,7 @@ def test_dispatch_operations_have_real_successors(tables: bool) -> None:
     _verify(function)
     operations = [op for block in function for op in block]
     if tables:
-        dispatches = [op for op in operations if op.name is ops.I_JumpTable]
+        dispatches = [op for op in operations if op.name is I_JumpTable]
         assert len(dispatches) == 1
         dispatch = dispatches[0].block
         table = block_jump_table(dispatch)
@@ -133,8 +134,8 @@ def test_dispatch_operations_have_real_successors(tables: bool) -> None:
         assert set(table.entries) == set(range(4))
         assert g.value_type(dispatches[0].operands[0].value) == IntegerType(64)
     else:
-        assert any(op.name is ops.I_BitTest for op in operations)
-        assert not any(op.name is ops.I_JumpTable for op in operations)
+        assert any(op.name is I_BitTest for op in operations)
+        assert not any(op.name is I_JumpTable for op in operations)
 
 
 def test_multiple_switches_keep_closed_loops_and_drop_dead_cycles() -> None:

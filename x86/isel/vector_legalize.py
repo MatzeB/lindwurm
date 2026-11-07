@@ -13,6 +13,7 @@ from ir.ir import TERMINATOR, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_ext_ops import I_Gather
 from isel.generic_ops import BuiltinCallProperties, CompareProperties, LLVMValueType
 from isel.loaded_bytes import combine_loaded_bytes
 from isel.masked_memory import MaskedKind, lower_masked_memory_masks, masked_kind
@@ -578,7 +579,7 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
     lane-wise intrinsics, masked loads and stores, lane inserts and
     extracts)."""
     name = operation.name
-    if name in _YMM_LANEWISE or name is ops.I_Gather:
+    if name in _YMM_LANEWISE or name is I_Gather:
         return True
     if name in (ops.I_ICmp, ops.I_FCmp):
         return _mask_compare(operation, features)
@@ -917,7 +918,7 @@ class X86VectorLegalization(VectorLegalizationPolicy):
     def _unroll(self, operation: Operation, layout: DataLayout) -> bool:
         if operation.name in _CONSTANTS:
             return False
-        if operation.name is ops.I_Gather:
+        if operation.name is I_Gather:
             # A form for every chunk of legal pieces (doc/x86_vectors.md,
             # "Gathers"); its mask is a constant.
             return False

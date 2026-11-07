@@ -9,6 +9,7 @@ import pytest
 
 from ir.ir import Block, Operation
 from isel import generic_ops as ops
+from isel.generic_ext_ops import I_AddCarry, I_SubBorrow, I_UMulHigh
 from isel.generic_ops import BinOpProperties, CastProperties, LLVMValueType
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import LLVM_TO_GENERIC
@@ -92,9 +93,9 @@ def test_binop_flag_contract_matches_frontend() -> None:
     assert expected == ops.BINOP_ALLOWED_FLAGS
     assert ops.I_ICmp.properties_type is not BinOpProperties
     assert ops.I_FCmp.properties_type is not BinOpProperties
-    assert ops.I_AddCarry.properties_type is not BinOpProperties
-    assert ops.I_SubBorrow.properties_type is not BinOpProperties
-    assert ops.I_UMulHigh.properties_type is not BinOpProperties
+    assert I_AddCarry.properties_type is not BinOpProperties
+    assert I_SubBorrow.properties_type is not BinOpProperties
+    assert I_UMulHigh.properties_type is not BinOpProperties
 
 
 def test_builder_fields_are_independent_and_do_not_cross_opcodes() -> None:

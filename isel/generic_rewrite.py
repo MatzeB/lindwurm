@@ -26,6 +26,7 @@ from ir.ir import (
     value_block,
 )
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
+from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import (
     BuiltinCallProperties,
     CompareProperties,
@@ -240,15 +241,13 @@ def _rewrite_gep(ctx: GenericRewriteContext, operation: Operation) -> bool:
             value = ctx.emit(
                 operation, ops.I_Mul, (value, constant), index_type, flags=flags
             )
-        base = ctx.emit(operation, ops.I_PtrAdd, (base, value), LLVMValueType(gep.type))
+        base = ctx.emit(operation, I_PtrAdd, (base, value), LLVMValueType(gep.type))
     total &= (1 << bits) - 1
     if total >= 1 << (bits - 1):
         total -= 1 << bits
     if total:
         offset = ctx.constant(operation, plan.index_type, total)
-        base = ctx.emit(
-            operation, ops.I_PtrAdd, (base, offset), LLVMValueType(gep.type)
-        )
+        base = ctx.emit(operation, I_PtrAdd, (base, offset), LLVMValueType(gep.type))
     ctx.replace(operation, base)
     for value in peeled_indices:
         _remove_unread(value)
@@ -267,7 +266,7 @@ def _peel_ptradd_offset(ctx: GenericRewriteContext, operation: Operation) -> boo
     extension needs to be the index's alone: the original stays for its
     other readers, and the address gains an extension of `x` that others
     can share."""
-    if operation.name is not ops.I_PtrAdd:
+    if operation.name is not I_PtrAdd:
         return False
     base, index = g.data_inputs(operation)
     typ = g.value_type(index)
@@ -307,10 +306,10 @@ def _peel_ptradd_offset(ctx: GenericRewriteContext, operation: Operation) -> boo
             LLVMValueType(typ),
         )
     result_type = LLVMValueType(pointer_type)
-    result = ctx.emit(operation, ops.I_PtrAdd, (base, rest), result_type)
+    result = ctx.emit(operation, I_PtrAdd, (base, rest), result_type)
     result = ctx.emit(
         operation,
-        ops.I_PtrAdd,
+        I_PtrAdd,
         (result, ctx.constant(operation, typ, displacement)),
         result_type,
     )
@@ -321,7 +320,7 @@ def _peel_ptradd_offset(ctx: GenericRewriteContext, operation: Operation) -> boo
     return True
 
 
-R_PEEL_PTRADD_OFFSET = RewriteRule(_peel_ptradd_offset, operations=(ops.I_PtrAdd,))
+R_PEEL_PTRADD_OFFSET = RewriteRule(_peel_ptradd_offset, operations=(I_PtrAdd,))
 
 
 def _rewrite_narrow_ptradd(ctx: GenericRewriteContext, operation: Operation) -> bool:
@@ -331,7 +330,7 @@ def _rewrite_narrow_ptradd(ctx: GenericRewriteContext, operation: Operation) -> 
     It must happen before address matching can absorb a PtrAdd into a native
     full-width memory operand or LEA.
     """
-    if operation.name is not ops.I_PtrAdd:
+    if operation.name is not I_PtrAdd:
         return False
     pointer_type = g.value_type(operation.results[0])
     assert isinstance(pointer_type, PointerType)
@@ -364,7 +363,7 @@ def _rewrite_narrow_ptradd(ctx: GenericRewriteContext, operation: Operation) -> 
     return True
 
 
-R_NARROW_PTRADD = RewriteRule(_rewrite_narrow_ptradd, operations=(ops.I_PtrAdd,))
+R_NARROW_PTRADD = RewriteRule(_rewrite_narrow_ptradd, operations=(I_PtrAdd,))
 
 
 def _remove_unread(value: Value) -> None:
@@ -749,9 +748,7 @@ def _folds_shift_pair(
     if shift + width >= field_bits or scale + width > min(field_bits, 31):
         return False
     return scale not in ctx.index_scale_shifts or not all(
-        isinstance(use, OpOperand)
-        and use.owner.name is ops.I_PtrAdd
-        and use.number == 1
+        isinstance(use, OpOperand) and use.owner.name is I_PtrAdd and use.number == 1
         for use in operation.results[0].uses
     )
 
@@ -1652,7 +1649,7 @@ def _narrow_shifted_load(ctx: GenericRewriteContext, operation: Operation) -> bo
     assert isinstance(pointer, PointerType)
     index = IntegerType(ctx.layout.index_size_bits(pointer.address_space_id))
     offset = ctx.constant(load, index, count // 8)
-    moved = ctx.emit(load, ops.I_PtrAdd, (address, offset), LLVMValueType(pointer))
+    moved = ctx.emit(load, I_PtrAdd, (address, offset), LLVMValueType(pointer))
     align = load.props(MemoryAccessProperties).align or 1
     narrow = Operation(
         ops.I_Load,
@@ -1942,7 +1939,7 @@ def _only_indexes(value: Value) -> bool:
         if not isinstance(use, OpOperand):
             return False
         user = use.owner
-        if user.name is ops.I_PtrAdd and user.operands[1] is use:
+        if user.name is I_PtrAdd and user.operands[1] is use:
             continue
         if (
             user.name not in (ops.I_Mul, ops.I_Shl)

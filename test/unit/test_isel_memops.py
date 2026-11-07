@@ -14,6 +14,7 @@ from cg_test import CGContext, cg_function
 from ir.ir import Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_ext_ops import I_PtrAdd
 from isel.lower_memops import (
     SCALAR_ACCESSES,
     MemOpAccess,
@@ -122,7 +123,7 @@ def test_exact_chunks_alignment_and_state(kind: str, size: int, parallel: bool) 
         )
         if offset:
             pointer_op = g.defining_op(pointer)
-            assert pointer_op is not None and pointer_op.name is ops.I_PtrAdd
+            assert pointer_op is not None and pointer_op.name is I_PtrAdd
             assert g.int_constant(pointer_op.operands[1].value) == offset
         else:
             assert pointer is destination
@@ -268,7 +269,7 @@ def test_policy_access_width_and_non_integral_pointers() -> None:
         g.value_type(i.operands[1].value) == IntegerType(32)
         for block in function
         for i in block
-        if i.name is ops.I_PtrAdd
+        if i.name is I_PtrAdd
     )
     for policy in (
         lambda: MemoryLoweringPolicy(max_bytes=-1),
@@ -293,9 +294,7 @@ def test_metadata_alignment_and_name_collisions() -> None:
     function = llvm2mir(_function(module))
     assert lower_memory_intrinsics(function, MemoryLoweringPolicy())
     instructions = [
-        op
-        for op in function.entry()
-        if op.name in (ops.I_Load, ops.I_Store, ops.I_PtrAdd)
+        op for op in function.entry() if op.name in (ops.I_Load, ops.I_Store, I_PtrAdd)
     ]
     # Metadata stays behind in LLVM: MIR keeps what passes interpret.
     assert not any(hasattr(i.properties, "metadata") for i in instructions)
@@ -420,7 +419,7 @@ def test_x86_tail_chunks(kind: str, size: int, expected: list[tuple[int, int]]) 
             assert isinstance(typ, (IntegerType, VectorType))
             offset = 0
             pointer_op = g.defining_op(pointer)
-            if pointer_op is not None and pointer_op.name is ops.I_PtrAdd:
+            if pointer_op is not None and pointer_op.name is I_PtrAdd:
                 delta = g.int_constant(pointer_op.operands[1].value)
                 assert delta is not None
                 offset = delta

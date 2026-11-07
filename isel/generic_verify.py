@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from ir.ir import Operation
 from ir.verify import VerifyContext
+from isel.generic_ext_ops import GatherProperties, I_ExtractInteger
 from isel.generic_ops import (
     BINOP_ALLOWED_FLAGS,
     COMPARE_ALLOWED_FLAGS,
@@ -28,9 +29,7 @@ from isel.generic_ops import (
     DbgRecordProperties,
     FenceProperties,
     FNegProperties,
-    GatherProperties,
     GetElementPtrProperties,
-    I_ExtractInteger,
     IndicesProperties,
     LandingPadProperties,
     MemoryAccessProperties,

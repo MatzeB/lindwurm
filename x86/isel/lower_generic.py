@@ -38,6 +38,7 @@ from isel.expand import (
     expand_odd_bitreverse,
     expand_three_way_compare,
 )
+from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import BuiltinCallProperties, MemoryAccessProperties
 from isel.generic_rewrite import (
     FREE_WIDTH_REWRITES,
@@ -406,7 +407,7 @@ def _lower_constant(ctx: RewriteContext, operation: Operation) -> bool:
             )
         else:
             operands = tuple(_constant_operand(v) for v in constant.operands)
-        replace_pure(operation, emit_before(operation, ops.I_PtrAdd, typ, operands))
+        replace_pure(operation, emit_before(operation, I_PtrAdd, typ, operands))
         return True
     if isinstance(typ, StructType) and isinstance(
         constant, (ConstantStruct, ConstantAggregateZero)
@@ -755,7 +756,7 @@ def _piece_address(anchor: Operation, address: Value, offset: int) -> Value:
         return address
     return emit_before(
         anchor,
-        ops.I_PtrAdd,
+        I_PtrAdd,
         g.value_type(address),
         (address, ConstantInt(IntegerType(64), offset)),
     ).results[0]

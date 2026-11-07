@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from fractions import Fraction
 
 from ir.ir import Operation, OperationName, Value
+from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import (
     GetElementPtrProperties,
     I_AddrSpaceCast,
@@ -22,7 +23,6 @@ from isel.generic_ops import (
     I_FPTrunc,
     I_GetElementPtr,
     I_IntToPtr,
-    I_PtrAdd,
     I_PtrToAddr,
     I_PtrToInt,
     I_SExt,

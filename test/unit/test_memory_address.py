@@ -6,6 +6,7 @@ import pytest
 
 from ir.ir import Block, Operation, Value
 from isel import generic_ops as ops
+from isel.generic_ext_ops import I_PtrAdd
 from isel.memory_disambiguate import DEFAULT_DISAMBIGUATION as POLICY
 from isel.memory_disambiguate import pointer_difference
 from llvm_ir.data_layout import DataLayout
@@ -17,7 +18,7 @@ LAYOUT = DataLayout(b"e-p:64:64-p1:64:64:64:32")
 def _add(block: Block, pointer: Value, amount: int) -> Value:
     constant = Operation(ops.I_IConst, block, ops.IConstProperties(amount))
     offset = constant.add_result(ops.LLVMValueType(IntegerType(64)))
-    operation = Operation(ops.I_PtrAdd, block)
+    operation = Operation(I_PtrAdd, block)
     operation.add_operand(pointer)
     operation.add_operand(offset)
     return operation.add_result(pointer.type)

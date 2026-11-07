@@ -28,6 +28,7 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import builtin_name
+from isel.generic_ext_ops import I_PtrAdd
 from isel.rewrite import RewriteContext, RewriteRule, rewrite_calls, rewrites_of
 from isel.rewrite_utils import (
     as_value,
@@ -292,7 +293,7 @@ def _address(ctx: Context, base: Value, offset: int) -> Value:
     if offset == 0:
         return base
     index = _constant(ctx, ConstantInt(ctx.index_type, offset))
-    return _emit(ctx, ops.I_PtrAdd, g.value_type(base), (base, index)).results[0]
+    return _emit(ctx, I_PtrAdd, g.value_type(base), (base, index)).results[0]
 
 
 def _fill(ctx: Context, source: Value, typ: IntegerType | VectorType) -> Value:

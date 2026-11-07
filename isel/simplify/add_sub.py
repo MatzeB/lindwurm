@@ -12,12 +12,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from isel.generic_analysis.known_bits import known_bits
+from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import (
     I_Add,
     I_AddrSpaceCast,
     I_BitCast,
     I_GetElementPtr,
-    I_PtrAdd,
     I_PtrToAddr,
     I_PtrToInt,
     I_Sub,

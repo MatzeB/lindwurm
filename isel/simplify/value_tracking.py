@@ -14,6 +14,7 @@ from ir.ir import Operation, OperationName, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_analysis.known_bits import known_bits
+from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import (
     AllocaProperties,
     GetElementPtrProperties,
@@ -33,7 +34,6 @@ from isel.generic_ops import (
     I_LShr,
     I_Mul,
     I_Or,
-    I_PtrAdd,
     I_PtrToInt,
     I_SDiv,
     I_Select,

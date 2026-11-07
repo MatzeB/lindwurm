@@ -10,6 +10,7 @@ import pytest
 from ir.ir import Operation, Value
 from ir.mutate import remove_operands
 from isel import generic_ops as ops
+from isel.generic_ext_ops import I_JumpTable
 from isel.llvm2mir import llvm2mir
 from isel.lower_selects import SelectLoweringPolicy, lower_selects
 from llvm_parse.parser import parse
@@ -178,7 +179,7 @@ def test_split_moves_jump_table_with_its_dispatch_edges() -> None:
     """)
     entry = function.entry()
     dispatch = entry.terminator()
-    dispatch.name = ops.I_JumpTable
+    dispatch.name = I_JumpTable
     dispatch.properties = MIOperationProperties()
     remove_operands(dispatch, 1, len(dispatch.operands) - 1)
     table = MIJumpTable((0, 1))

@@ -9,6 +9,7 @@ from itertools import pairwise
 from ir.ir import Operation, OperationName
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_ext_ops import I_AddCarry, I_SubBorrow
 from isel.generic_simplify import simplify_context, simplify_generic_mir
 from isel.wide_integers import WideIntegerPolicy, lower_wide_integers
 from llvm_ir.data_layout import DataLayout
@@ -54,15 +55,15 @@ def test_default_policy_compares() -> None:
     """Without the policy, carries come from unsigned comparisons."""
     for opcode in ("add", "sub"):
         function = _lowered(f"%z = {opcode} i256 %x, %y", WideIntegerPolicy())
-        assert not _ops(function, ops.I_AddCarry)
-        assert not _ops(function, ops.I_SubBorrow)
+        assert not _ops(function, I_AddCarry)
+        assert not _ops(function, I_SubBorrow)
         assert _ops(function, ops.I_ICmp)
 
 
 def test_chain_of_links() -> None:
     """Each link takes the carry out of the one before; the first one a
     constant false."""
-    for opcode, name in (("add", ops.I_AddCarry), ("sub", ops.I_SubBorrow)):
+    for opcode, name in (("add", I_AddCarry), ("sub", I_SubBorrow)):
         function = _lowered(f"%z = {opcode} i256 %x, %y", CARRIES)
         links = _ops(function, name)
         assert len(links) == 4
@@ -82,14 +83,14 @@ def test_chain_stops_at_the_top_limb() -> None:
     """An i129 takes four limbs; the chain ends with the third, which holds
     the top bit."""
     function = _lowered("%z = add i129 %x, %y", CARRIES, bits=129)
-    assert len(_ops(function, ops.I_AddCarry)) == 3
+    assert len(_ops(function, I_AddCarry)) == 3
 
 
 def test_zero_limbs_before_any_carry() -> None:
     """While no carry can come in, a zero limb adds nothing: adding 2^64
     leaves the low limb alone and starts the chain at the next one."""
     function = _lowered("%z = add i256 %x, 18446744073709551616", CARRIES)
-    links = _ops(function, ops.I_AddCarry)
+    links = _ops(function, I_AddCarry)
     assert len(links) == 3
     assert g.int_constant(links[0].operands[1].value) == 1
     assert g.int_constant(links[0].operands[2].value) == 0
@@ -113,5 +114,5 @@ def test_simplify_leaves_links() -> None:
     function = _lowered("%z = add i256 %x, %y", CARRIES)
     before = _text(function)
     simplify_generic_mir(function, simplify_context(function))
-    assert len(_ops(function, ops.I_AddCarry)) == 4
+    assert len(_ops(function, I_AddCarry)) == 4
     assert _text(function) == before

@@ -9,6 +9,7 @@ import pytest
 from ir.ir import BLOCK, Block, Operation, OperationName, Type
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_rewrite import (
     GENERIC_REWRITES,
     GENERIC_RULES,
@@ -52,7 +53,7 @@ def test_gep_rewrites_to_scaled_pointer_add() -> None:
     block = function.entry()
     assert not any(op.name is ops.I_GetElementPtr for op in block)
     multiply = next(op for op in block if op.name is ops.I_Mul)
-    ptr_add = next(op for op in block if op.name is ops.I_PtrAdd)
+    ptr_add = next(op for op in block if op.name is I_PtrAdd)
     assert multiply.props(ops.BinOpProperties).flags & FLAG_NSW
     assert ptr_add.operands[1].value is multiply.results[0]
     assert block.outs[0].operands[1].value is ptr_add.results[0]
@@ -209,9 +210,9 @@ def test_relative_load_uses_current_operands_and_preserves_state(
         bases = [op for op in block if op.name is ops.I_PtrToInt]
         assert len(bases) == 2
         assert all(cast.operands[0].value is base for cast in bases)
-        assert not any(op.name is ops.I_PtrAdd for op in block)
+        assert not any(op.name is I_PtrAdd for op in block)
     else:
-        adds = [op for op in block if op.name is ops.I_PtrAdd]
+        adds = [op for op in block if op.name is I_PtrAdd]
         addresses = [op.results[0] for op in adds]
         assert all(add.operands[0].value is base for add in adds)
     load = next(op for op in block if op.name is ops.I_Load)

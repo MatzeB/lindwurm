@@ -30,6 +30,7 @@ from collections.abc import Sequence
 
 from ir.ir import TERMINATOR, Block, Operation, OperationName, Value
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
+from isel.generic_ext_ops import I_PtrAdd
 from llvm_ir.constants import Constant
 from llvm_ir.function import Function
 from mir.mifunction import MIBlockProperties, MIFunction
@@ -65,7 +66,6 @@ from .generic_ops import (
     I_LShr,
     I_Mul,
     I_Or,
-    I_PtrAdd,
     I_PtrToAddr,
     I_PtrToInt,
     I_SDiv,

@@ -35,6 +35,14 @@ from ir.ir import INVALID_BLOCK, Operation, OperationName, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_ext_ops import (
+    I_AddCarry,
+    I_ExtractInteger,
+    I_JoinIntegers,
+    I_PtrAdd,
+    I_SubBorrow,
+    I_UMulHigh,
+)
 from isel.generic_ops import (
     BuiltinCallProperties,
     CompareProperties,
@@ -162,13 +170,13 @@ def _parts(anchor: Operation, value: Value) -> list[Value]:
     """The limbs of a wide value, low first, with the bits above its width
     zero: those of a join, or extracted from a boundary value, whose upper
     bits are unspecified."""
-    if value.owner.name is ops.I_JoinIntegers:
+    if value.owner.name is I_JoinIntegers:
         assert isinstance(value.owner, Operation)
         return list(g.data_inputs(value.owner))
     typ = g.value_type(value)
     assert isinstance(typ, IntegerType) and typ.bits > 64
     words = [
-        _emit(anchor, ops.I_ExtractInteger, value, indices=(index,))
+        _emit(anchor, I_ExtractInteger, value, indices=(index,))
         for index in range(_limbs(typ))
     ]
     return _mask_top(anchor, words, typ)
@@ -210,7 +218,7 @@ def _join(anchor: Operation, words: list[Value]) -> Value:
     typ = g.value_type(anchor.results[0])
     assert isinstance(typ, IntegerType) and typ.bits > 64
     assert len(words) == _limbs(typ)
-    return _emit(anchor, ops.I_JoinIntegers, *_mask_top(anchor, words, typ), typ=typ)
+    return _emit(anchor, I_JoinIntegers, *_mask_top(anchor, words, typ), typ=typ)
 
 
 def lower_wide_integer_bitcasts(function: MIFunction) -> bool:
@@ -354,7 +362,7 @@ def _carry_chain(
     """The limbs of `left` plus or minus `right` as a chain of g.add_carry
     or g.sub_borrow. While no carry can come in, a zero limb leaves the
     other operand as it is: adding it, or taking it away, carries nothing."""
-    name = ops.I_AddCarry if add else ops.I_SubBorrow
+    name = I_AddCarry if add else I_SubBorrow
     carry: Value | None = None
     words = []
     for a, b in zip(left, right, strict=True):
@@ -384,7 +392,7 @@ def _multiply(operation: Operation, lhs: Value, rhs: Value) -> Value:
     rlo, rhi = _parts(operation, rhs)
     low = _emit(operation, ops.I_Mul, lo, rlo)
     # Only the low 128 bits matter: the high*high product falls outside.
-    high = _emit(operation, ops.I_UMulHigh, lo, rlo)
+    high = _emit(operation, I_UMulHigh, lo, rlo)
     cross1 = _emit(operation, ops.I_Mul, lo, rhi)
     cross2 = _emit(operation, ops.I_Mul, hi, rlo)
     high = _emit(operation, ops.I_Add, high, cross1)
@@ -442,7 +450,7 @@ def _shift_limbs(
 def _wide_constant(value: Value) -> int | None:
     """The value of a wide constant, or of the limbs it became."""
     constant = g.int_constant(value)
-    if constant is not None or value.owner.name is not ops.I_JoinIntegers:
+    if constant is not None or value.owner.name is not I_JoinIntegers:
         return constant
     assert isinstance(value.owner, Operation)
     result = 0
@@ -631,7 +639,7 @@ def _split_memory(
             if offset == 0
             else _emit(
                 operation,
-                ops.I_PtrAdd,
+                I_PtrAdd,
                 pointer,
                 _constant(operation, offset),
                 typ=g.value_type(pointer),
@@ -719,7 +727,7 @@ def _rewrite(
     if name in (ops.I_Load, ops.I_Store):
         _memory(operation, layout, parallel_loads)
         return
-    if name in (ops.I_JoinIntegers, ops.I_ExtractInteger):
+    if name in (I_JoinIntegers, I_ExtractInteger):
         return
     if name in (*ops.NONTERMINATING_CALLS, ops.I_Invoke, ops.I_Return):
         # The target passes the limbs as its ABI says; an intrinsic of more
@@ -843,8 +851,8 @@ _WIDE_BOUNDARIES = frozenset(
         *ops.NONTERMINATING_CALLS,
         ops.I_Invoke,
         ops.I_Return,
-        ops.I_JoinIntegers,
-        ops.I_ExtractInteger,
+        I_JoinIntegers,
+        I_ExtractInteger,
     )
 )
 
@@ -898,9 +906,9 @@ def lower_wide_integers(
     # extractions after every producer has acquired its explicit pair.
     for block in function:
         for operation in tuple(block.operations):
-            if operation.name is ops.I_ExtractInteger:
+            if operation.name is I_ExtractInteger:
                 value = operation.operands[0].value
-                if value.owner.name is ops.I_JoinIntegers:
+                if value.owner.name is I_JoinIntegers:
                     assert isinstance(value.owner, Operation)
                     index = operation.props(ops.IndicesProperties).indices[0]
                     replace_pure(operation, value.owner.operands[index].value)

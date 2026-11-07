@@ -45,6 +45,7 @@ from ir.mutate import (
 )
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_ext_ops import I_Gather, I_PtrAdd, I_SExtInReg, I_ZExtInReg
 from isel.generic_ops import (
     BuiltinCallProperties,
     CompareProperties,
@@ -541,7 +542,7 @@ def _problem(ctx: Context, operation: Operation, lanes: bool) -> str | None:
         not lanes and _piece_rewritable(ctx, operation)
     ):
         pass
-    elif lanes and name is ops.I_Gather:
+    elif lanes and name is I_Gather:
         # Its lanes are the expansion's (`rewrite_masked_memory()`).
         return "Cannot unroll a gather"
     elif lanes and name is ops.I_BuiltinCall:
@@ -617,7 +618,7 @@ def _address(ctx: Context, anchor: Operation, base: Value, offset: int) -> Value
     typ = g.value_type(base)
     assert isinstance(typ, PointerType)
     index = _integer(anchor, offset, ctx.layout.index_size_bits(typ.address_space_id))
-    return _emit(ctx, anchor, ops.I_PtrAdd, typ, [base, index]).results[0]
+    return _emit(ctx, anchor, I_PtrAdd, typ, [base, index]).results[0]
 
 
 def _alignment(ctx: Context, operation: Operation, offset: int) -> int:
@@ -842,7 +843,7 @@ def _piece(ctx: Context, value: Value, number: int, lanes: bool) -> Value:
         ).results[0]
     elif not lanes and (
         name in _LANEWISE
-        or name is ops.I_Gather
+        or name is I_Gather
         or (
             name is ops.I_BuiltinCall
             and lane_intrinsic(anchor.props(BuiltinCallProperties).callee_name)
@@ -1330,7 +1331,7 @@ def _chunked(
     inputs = g.call_arguments(anchor) if is_call else g.data_inputs(anchor)
     if (
         not is_call
-        and anchor.name is not ops.I_Gather
+        and anchor.name is not I_Gather
         and _narrow_chunk(ctx, vectors, lanes)
     ):
         extended = _extend_in_register(ctx, anchor, start, part_type, lanes)
@@ -1356,7 +1357,7 @@ def _chunked(
                 _scalar_call(ctx, anchor, name, chunk_type, operands, lanewise=True)
             )
             continue
-        if anchor.name is ops.I_Gather:
+        if anchor.name is I_Gather:
             # Each chunk reads from the gather's state, as the pieces of a
             # split load do.
             state = _load_state(ctx, anchor)
@@ -1410,7 +1411,7 @@ def _extend_in_register(
     source_lanes = lanes
     while source_lanes * bits < 32:
         source_lanes *= 2
-    name = ops.I_ZExtInReg if anchor.name is ops.I_ZExt else ops.I_SExtInReg
+    name = I_ZExtInReg if anchor.name is ops.I_ZExt else I_SExtInReg
     chunk_type = VectorType(result_type.element_type, lanes)
     firsts = range(start, start + part_type.num_elements, lanes)
     for first in firsts:
@@ -1720,9 +1721,9 @@ def _gep(
         if uniform is not None and not uniform[position + 1]:
             lanes.append(index)
             continue
-        base = _emit(ctx, anchor, ops.I_PtrAdd, typ, [base, index]).results[0]
+        base = _emit(ctx, anchor, I_PtrAdd, typ, [base, index]).results[0]
     for index in lanes:
-        base = _emit(ctx, anchor, ops.I_PtrAdd, typ, [base, index]).results[0]
+        base = _emit(ctx, anchor, I_PtrAdd, typ, [base, index]).results[0]
     return base
 
 
@@ -2342,7 +2343,7 @@ def _stack_store(
             [index, _integer(operation, size, bits)],
         ).results[0]
     address = _emit(
-        ctx, operation, ops.I_PtrAdd, g.value_type(slot), [slot, index]
+        ctx, operation, I_PtrAdd, g.value_type(slot), [slot, index]
     ).results[0]
     return slot, align, address, state
 
@@ -2546,7 +2547,7 @@ def _run(ctx: Context, component: list[Operation], arguments: list[Value]) -> bo
             outputs = ctx.states.get(operation, ())
             parallel = ctx.parallel_loads and operation.name in (
                 ops.I_Load,
-                ops.I_Gather,
+                I_Gather,
             )
             replacement = join_states(
                 operation.block,
@@ -3242,7 +3243,7 @@ _PIECE_OPERATIONS = frozenset(
         ops.I_InsertElement,
         ops.I_ShuffleVector,
         ops.I_BitCast,
-        ops.I_Gather,
+        I_Gather,
         *(_LANEWISE - {ops.I_ICmp, ops.I_FCmp, ops.I_Select}),
     )
 )

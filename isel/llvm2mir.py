@@ -24,6 +24,7 @@ from typing import Any
 
 from ir.ir import Block, Operation, OperationName, Value
 from isel.calls import build_call_properties, call_kind, callee_properties
+from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import CallProperties
 from isel.infinite_loops import end_infinite_loops
 from llvm_analysis.branch_probability import (
@@ -109,7 +110,7 @@ LLVM_TO_GENERIC: dict[type[LLVMValue], OperationName] = {
     llvm_instructions.CatchRet: ops.I_CatchRet,
     llvm_instructions.CleanupRet: ops.I_CleanupRet,
     llvm_instructions.GetElementPtr: ops.I_GetElementPtr,
-    llvm_instructions.PtrAdd: ops.I_PtrAdd,
+    llvm_instructions.PtrAdd: I_PtrAdd,
     llvm_instructions.ExtractElement: ops.I_ExtractElement,
     llvm_instructions.InsertElement: ops.I_InsertElement,
     llvm_instructions.ShuffleVector: ops.I_ShuffleVector,

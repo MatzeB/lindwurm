@@ -24,6 +24,7 @@ from ir.ir import Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import MemoryAccessProperties
 from isel.memory_disambiguate import (
     DEFAULT_DISAMBIGUATION,
@@ -70,7 +71,7 @@ def base_offset(pointer: Value, layout: DataLayout) -> tuple[Value, int]:
         typ.address_space_id
     ):
         return pointer, 0
-    while g.matches(pointer, ops.I_PtrAdd):
+    while g.matches(pointer, I_PtrAdd):
         base, amount = g.data_inputs(g.operation(pointer))
         value = g.int_constant(amount)
         if value is None:

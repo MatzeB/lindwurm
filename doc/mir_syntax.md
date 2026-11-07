@@ -107,7 +107,13 @@ quoted strings. `#` is not comment syntax.
 Operations use an imported alias and a dialect spelling: `g.iconst`,
 `g.select`, or `x.CMOV32rr`. Generic operation names are stored directly in each `OperationName`; the table
 below lists their canonical spellings. It includes generic helpers defined in
-`mir/` as well as the operations defined in `isel/generic_ops.py`.
+`mir/`, LLVM-style operations in `isel/generic_ops.py`, and lowering-only
+extensions in `isel/generic_ext_ops.py`. The latter defines `add_carry`,
+`sub_borrow`, `umul_high`, `join_integers`, `extract_integer`, `zext_in_reg`,
+`sext_in_reg`, `bit_test`, `jump_table`, the prepared byte-GEP `ptr_add`, and
+the base/index/scale `gather` form.
+They share the same `generic` dialect, aliases and property syntax; there is
+no separate extension dialect or import directive.
 
 | Generic operation |
 |---|---|
@@ -349,6 +355,7 @@ complete whole-object lifetime regions; it is independent of contents SSA.
 See [stack coloring](stack_coloring.md) for the required proof and preservation
 rules. These flags describe compiler guarantees, not optimization requests.
 
+Integer-pair and carry operations are defined in `isel/generic_ext_ops.py`.
 Integer pairs use `%pair:llvm<i128> = g.join_integers %low, %high`, with i64
 operands in low-to-high order. `g.extract_integer [indices=(0)] %pair` returns the low i64 word;
 index 1 returns the high word. `g.umul_high %a, %b` returns the upper half

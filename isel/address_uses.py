@@ -5,6 +5,7 @@ from __future__ import annotations
 from ir.ir import Operation, OpOperand, Value
 from isel import generic_ops
 from isel import matchers as g
+from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import BuiltinCallProperties
 from isel.masked_memory import masked_address_operand
 
@@ -51,7 +52,7 @@ def only_addressed(value: Value) -> bool:
             if call_address_operand(user) == use.number:
                 continue
             if (
-                user.name is generic_ops.I_PtrAdd
+                user.name is I_PtrAdd
                 and use.number == 0
                 and g.int_constant(user.operands[1].value) is not None
             ):

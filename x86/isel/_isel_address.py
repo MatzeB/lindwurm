@@ -19,6 +19,7 @@ from isel import matchers as g
 from isel.address_uses import call_address_operand
 from isel.address_uses import only_addressed as _only_addressed
 from isel.generic_analysis.loop_values import is_tested_carried_add
+from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import LegalizedScalarType
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.globals import GlobalValue
@@ -140,7 +141,7 @@ def protected_addresses(function: MIFunction) -> frozenset[Value]:
                     # it into this LEA would overlap old and next again.
                     protected.add(left)
                 continue
-            if operation.name is not generic_ops.I_PtrAdd:
+            if operation.name is not I_PtrAdd:
                 continue
             value = g.result_value(operation)
             materializing_blocks: set[Block] = set()
@@ -150,7 +151,7 @@ def protected_addresses(function: MIFunction) -> frozenset[Value]:
                     materializing_edges.add(use.owner)
                 elif isinstance(use, OpOperand):
                     user = use.owner
-                    if user.name is generic_ops.I_PtrAdd:
+                    if user.name is I_PtrAdd:
                         continue
                     if (
                         (user.name is generic_ops.I_Load and use.number == 0)
@@ -228,7 +229,7 @@ def _addressed_or_offset_locally(value: Value) -> bool:
         ):
             continue
         if not (
-            user.name is generic_ops.I_PtrAdd
+            user.name is I_PtrAdd
             and use.number == 0
             and g.int_constant(user.operands[1].value) is not None
         ):
@@ -269,7 +270,7 @@ def _scales_addresses(operation: Operation) -> bool:
             return False
         user = use.owner
         if (
-            user.name is not generic_ops.I_PtrAdd
+            user.name is not I_PtrAdd
             or use.number != 1
             or user.block is not block
             or not _only_addressed(g.result_value(user))
@@ -353,7 +354,7 @@ def _expand(
             return [(source, scale)], 0
         return None
 
-    if operation.name is generic_ops.I_PtrAdd:
+    if operation.name is I_PtrAdd:
         if (
             not (force or _single_local_use(value))
             and g.int_constant(g.input_value(value, 1)) is None

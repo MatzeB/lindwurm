@@ -1,6 +1,8 @@
-"""Operation names, value types, and properties for generic MIR.
+"""LLVM-style operation names, value types, and properties for generic MIR.
 
-The first frontend happens to map most LLVM instructions to these names.
+Frontend instructions, intrinsics, constants and globals map to these names.
+Target-independent lowering operations without an LLVM IR counterpart live in
+isel/generic_ext_ops.py and use the same generic dialect and shared properties.
 Register constraints and target instructions arrive in later phases. Semantic
 types and source records retain LLVM information required by those phases;
 SSA operands and control flow belong to MIR.
@@ -33,7 +35,6 @@ from llvm_ir.unnamed_addr import UnnamedAddr
 from llvm_ir.values import Value as LLVMValue
 from llvm_ir.visibility import Visibility
 from mir.block_address import BLOCK_ADDRESS_BRANCH
-from mir.jump_table import JUMP_TABLE_DISPATCH
 from mir.mioperation import MIOperationName, MIOperationProperties, RegisterValueType
 from mir.module_data import constant_globals
 from mir.symbol import SymbolName
@@ -231,14 +232,6 @@ class StoreProperties(MemoryAccessProperties):
     pass
 
 
-@dataclass(slots=True)
-class GatherProperties(MIOperationProperties):
-    """Lane address scale and alignment of the selected masked accesses."""
-
-    scale: int
-    align: int = 0
-
-
 @dataclass(slots=True, kw_only=True)
 class AtomicAccessProperties(MIOperationProperties):
     """The alignment, volatility and synchronization scope of an atomic access."""
@@ -339,16 +332,9 @@ I_Return = _name("return", (TERMINATOR,))
 I_Unreachable = _name("unreachable", (TERMINATOR,))
 I_Br = _name("br", (TERMINATOR,), properties_type=BranchProperties)
 I_Switch = _name("switch", (TERMINATOR,), properties_type=BranchProperties)
-# The index is in range; entries in the block's MIJumpTable name successor slots.
-I_JumpTable = _name("jump_table", (TERMINATOR, JUMP_TABLE_DISPATCH))
-# Integer bit test, returning i1. The index is taken modulo the word width.
-I_BitTest = _name("bit_test")
 # Reverse bytes within the logical integer width, independently of its carrier.
 I_BSwap = _name("bswap")
 I_Load = _name("load", properties_type=LoadProperties)
-# A masked gather the target selects as it is (isel/gather.py): lane i loads
-# from `base + sext(index[i]) * scale` where the mask is set.
-I_Gather = _name("gather", properties_type=GatherProperties)
 I_Store = _name("store", properties_type=StoreProperties)
 I_AtomicCmpXchg = _name("atomic_cmp_xchg", properties_type=AtomicCmpXchgProperties)
 I_AtomicRMW = _name("atomic_rmw", properties_type=AtomicRMWProperties)
@@ -377,7 +363,6 @@ I_CleanupPad = _name("cleanup_pad", (KEEP,))
 I_CatchRet = _name("catch_ret", (TERMINATOR,))
 I_CleanupRet = _name("cleanup_ret", (TERMINATOR,))
 I_GetElementPtr = _name("gep", properties_type=GetElementPtrProperties)
-I_PtrAdd = _name("ptr_add")
 I_ExtractElement = _name("extract_element")
 I_InsertElement = _name("insert_element")
 I_ShuffleVector = _name("shuffle_vector")
@@ -399,27 +384,9 @@ I_Freeze = _name("freeze")
 I_VAArg = _name("va_arg")
 I_ExtractValue = _name("extract_value", properties_type=IndicesProperties)
 I_InsertValue = _name("insert_value", properties_type=IndicesProperties)
-# Little-endian integer parts, retained at CFG and calling-convention boundaries.
-I_JoinIntegers = _name("join_integers")
-I_ExtractInteger = _name("extract_integer", properties_type=IndicesProperties)
-# Upper half of the unsigned product of two equal-width integer operands.
-I_UMulHigh = _name("umul_high")
-# A link of a carry chain, LLVM's UADDO_CARRY and USUBO_CARRY: `a + b +
-# carry` and `a - b - borrow` of equal-width integers, with an i1 carry or
-# borrow in as the third operand and out as the second result. Only a target
-# that selects them gets them (isel/wide_integers.py, WideIntegerPolicy).
-I_AddCarry = _name("add_carry")
-I_SubBorrow = _name("sub_borrow")
 I_Trunc = _name("trunc", properties_type=CastProperties)
 I_SExt = _name("sext", properties_type=CastProperties)
 I_ZExt = _name("zext", properties_type=CastProperties)
-# The low lanes of an integer vector extended to as many lanes of the
-# result's wider type, where the source has more lanes than the result:
-# LLVM's ZERO_EXTEND_VECTOR_INREG and SIGN_EXTEND_VECTOR_INREG, which vector
-# legalization makes of an extension whose source chunk would be narrower
-# than a register (isel/vector_legalize.py).
-I_ZExtInReg = _name("zext_in_reg", properties_type=CastProperties)
-I_SExtInReg = _name("sext_in_reg", properties_type=CastProperties)
 I_FPTrunc = _name("fptrunc", properties_type=CastProperties)
 I_FPExt = _name("fpext", properties_type=CastProperties)
 I_UIToFP = _name("uitofp", properties_type=CastProperties)

@@ -16,13 +16,13 @@ from collections.abc import Sequence
 from ir.ir import Operation
 from isel import generic_ops as ops
 from isel.generic_analysis.known_bits import known_bits
+from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import (
     GetElementPtrProperties,
     I_Add,
     I_AShr,
     I_GetElementPtr,
     I_Mul,
-    I_PtrAdd,
     I_PtrToAddr,
     I_PtrToInt,
     I_SDiv,

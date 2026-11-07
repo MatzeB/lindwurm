@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from ir.ir import Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
+from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import BuiltinCallProperties
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType, PointerType
@@ -53,7 +54,7 @@ def rewrite_relative_load(call: Operation, layout: DataLayout) -> bool:
     index_type = IntegerType(layout.index_size_bits())
     pointer_type = g.value_type(base)
     address = emit_before(
-        call, ops.I_PtrAdd, pointer_type, (base, _index(call, offset, index_type))
+        call, I_PtrAdd, pointer_type, (base, _index(call, offset, index_type))
     )
     load = emit_before(
         call,
@@ -66,7 +67,7 @@ def rewrite_relative_load(call: Operation, layout: DataLayout) -> bool:
     state = load.add_result(type_state)
     result = emit_before(
         call,
-        ops.I_PtrAdd,
+        I_PtrAdd,
         pointer_type,
         (base, _index(call, load.results[0], index_type)),
     ).results[0]
