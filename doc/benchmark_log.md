@@ -45,6 +45,64 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+
+## 2026-11-07: bit-choice registration and GHASH scaled shift pairs
+
+Baseline `b258306e`; `08e12138` moves parallel bit choice from XOR selection
+into x86's target-selected rewrite registry. Its emitted assembly is byte
+identical for the bit-choice/undefined-mask fixtures and the extracted OpenSSL
+SHA1, SHA256, SHA512, GHASH, BLAKE2b and ChaCha functions. Those compilations
+use the register-allocation checker. No instruction-count gain is claimed
+for that refactor.
+
+`0f2e2902` extends the existing scaled-field rule to equal opposite
+shifts without an intermediate AND, including the power-of-two multiply
+GEP expansion emits. Current GHASH had `(zext(byte) >> 4) * 16` as SHR+SHL;
+it now uses AND with 240. Restoring the sign bit means a moved extension
+must drop `nneg`; a hand-written runtime oracle covers that boundary.
+
+Focused measurement uses the pinned compilerbench OpenSSL sources
+`/nix/store/hywf2cn496can73wfqy9x5ipxhnl6y4d-openssl-bench-sources-4.1.0`,
+clang/llc 23.1.0, bench.py's source flags and `-march=native`. The extracted
+`gcm_ghash_4bit` and its committed `rem_4bit` table are linked with a
+hand-written LLVM harness: 5,000 calls, one fixed 16-byte block per call,
+a fixed table and accumulating output state. The baseline, candidate and
+independent llc executable print the identical final checksum
+`8532889203548676113`. DynamoRIO counts below include only the named
+function, excluding the harness and libraries; bytes are its ELF symbol
+size. These are kernel measurements, not an OpenSSL whole-suite rerun.
+
+| Compiler | GHASH instructions | GHASH bytes |
+|---|---:|---:|
+| llpc baseline | 1,955,000 | 327 |
+| llpc with equal-pair fold | 1,875,000 | 323 |
+| llc -O3 | 2,085,000 | 478 |
+
+The llpc delta is -80,000 instructions (-4.09%) and -4 bytes. This is
+16 fewer executed instructions per call. No timings or cycle measurements
+were taken; these counts do not establish a latency improvement. The
+independent exact checker also covers byte, word, dword and qword inputs,
+intervening extensions, and the restored sign-bit case.
+
+The static guard compiles 160 cached llvm-test-suite units from distinct
+program directories against the baseline; all assembly is byte identical.
+These are the smallest cached units of at most 50 KB per chosen program,
+not an audit of every unit or a new broad profiling round. The focused
+GHASH change is outside that sample; no other audited crypto body changes.
+
+Validation: `scripts/lint.sh` and the complete `scripts/test.sh` pass
+(10,470 passed, 712 skipped). LLVM 23.1.0's assembler accepts all three new
+LLVM inputs, and the focused runtime checks pass with `--check-regalloc`.
+The selector captures add the rewrite and ABI-plan stages; the raw 64-bit
+ARBITRARY capture consequently also includes existing free-width demotion.
+That stage change does not change the corresponding LLVM fixture's assembly.
+
+The wider rule survey and retained raw evidence are in
+`~/bench_reports_keep/codex2_bit_rules_survey.md` and
+`~/bench_reports_keep/codex2_bit_rules/`. Historical crypto profiles only
+rank hypotheses; old missing-BZHI and bit-choice gaps are not treated as
+unfixed current-main results. There is no allocator change or broad run.
+
 ## 2026-11-07: interpreter dispatch joins keep the stack copy
 
 Branch `claude_2_sqlite3_alloc`: `9e3387e6` lets a join argument keep the
