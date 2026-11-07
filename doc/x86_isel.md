@@ -3344,3 +3344,17 @@ Neither access may be volatile or atomic. The rule keeps the load at its
 original state position and alignment, allowing ordinary RMW selection to
 contract the whole-word load, AND and store. It runs after the narrowing
 fixpoint so that narrowing cannot immediately hide the recovered idiom.
+
+### Truncated machine-word fields
+
+`R_TRUNCATED_FIELD` exposes a dword truncated from a shifted qword as a
+contiguous qword mask after free-width demotion. This is
+`combine.bitfield.extract`: the shift has one user and the field lies wholly
+inside its source. x86 opts in only with BMI and fast-BEXTR tuning, and only
+in a call-free loop nest, retaining the selector's existing control-word
+hoisting cost gate. The selector encodes the start in the low control byte
+and the length in the next byte; arithmetic shifts are also valid when the
+truncated field contains no replicated sign bits. Extension analysis records
+BEXTR's zeroed upper bits for constant controls, including lengths clamped
+at the end of the source and out-of-range starts returning zero. This avoids
+a redundant zero-extending move after a narrow field extraction.

@@ -6,7 +6,8 @@ forms survive until selection. They do not move memory accesses in state.
 
 from __future__ import annotations
 
-from ir.ir import Operation
+from graph.loops import Loop
+from ir.ir import Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -94,3 +95,93 @@ def _widen_masked_rmw(ctx: GenericRewriteContext, store: Operation) -> bool:
 
 # Target-dependent: x86 can select the recovered whole-word AND as memory RMW.
 R_WIDEN_MASKED_RMW = RewriteRule(_widen_masked_rmw, operations=(ops.I_Store,))
+
+
+def _call_free_loop(loop: Loop[Block]) -> bool:
+    return all(
+        _call_free_loop(member)
+        if isinstance(member, Loop)
+        else not any(
+            operation.name in (ops.I_Call, ops.I_Invoke)
+            for operation in member.operations
+        )
+        for member in loop.members
+    )
+
+
+def _competing_word_mask(source: Value, block: Block) -> bool:
+    """A destructive low-word mask competing with the shifted field.
+
+    A plain shift plus free truncation does not justify a BEXTR control
+    register. With another word-sized AND, an untied extraction can instead
+    avoid preserving the source for two destructive operations. Byte/word
+    masks already have untied MOVZX forms and do not provide that saving.
+    """
+    for use in g.data_uses(source):
+        if not isinstance(use, OpOperand):
+            continue
+        operation = use.owner
+        value = source
+        if operation.name is ops.I_Trunc:
+            value = operation.results[0]
+            typ = g.value_type(value)
+            readers = g.data_uses(value)
+            if (
+                not isinstance(typ, IntegerType)
+                or typ.bits != 32
+                or len(readers) != 1
+                or not isinstance(readers[0], OpOperand)
+            ):
+                continue
+            operation = readers[0].owner
+        if operation.name is not ops.I_And or operation.block is not block:
+            continue
+        first, second = g.data_inputs(operation)
+        other = second if first is value else first
+        mask = g.int_constant(other)
+        if mask is not None and 0xFFFF < mask < 0x80000000:
+            return True
+    return False
+
+
+def _truncated_field(ctx: GenericRewriteContext, operation: Operation) -> bool:
+    """Expose the low dword of a shifted qword to the existing BEXTR selector.
+
+    combine.bitfield.extract: a contiguous field entirely inside W64, with
+    its shift used once. BMI legality and fast-BEXTR tuning gate this rule
+    at registration, separately. Selection retains its call-free loop cost
+    gate so the register control word is hoisted without call preservation.
+    """
+    typ = g.value_type(operation.results[0])
+    if not isinstance(typ, IntegerType) or typ.bits != 32:
+        return False
+    shifted = g.data_inputs(operation)[0]
+    wide = g.value_type(shifted)
+    if (
+        not isinstance(wide, IntegerType)
+        or wide.bits != 64
+        or not g.matches(shifted, ops.I_LShr, ops.I_AShr)
+        or len(g.data_uses(shifted)) != 1
+    ):
+        return False
+    source, amount = g.data_inputs(g.operation(shifted))
+    if not _competing_word_mask(source, operation.block):
+        return False
+    start = g.int_constant(amount)
+    if start is None or not 0 < start <= wide.bits - typ.bits:
+        return False
+    loop = ctx.loops().node2loop.get(operation.block)
+    if loop is None or loop.depth == 0:
+        return False
+    while loop.parent is not None and loop.parent.depth > 0:
+        loop = loop.parent
+    if not _call_free_loop(loop):
+        return False
+    mask = ctx.constant(operation, wide, (1 << typ.bits) - 1)
+    field = ctx.emit(operation, ops.I_And, (shifted, mask), LLVMValueType(wide))
+    result = ctx.emit(operation, ops.I_Trunc, (field,), LLVMValueType(typ))
+    ctx.replace(operation, result)
+    return True
+
+
+R_TRUNCATED_FIELD = RewriteRule(_truncated_field, operations=(ops.I_Trunc,))

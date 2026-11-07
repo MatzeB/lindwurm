@@ -1,0 +1,119 @@
+// RUN: --run-pass=x86.late_combine.x86_late_combine
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-p:64:64-i64:64-n8:16:32:64-S128"
+x = import x86
+func @dword_field scheduled registers_assigned {
+  ^entry(%s:state, %a:x.rdi):
+    %control:x.gr64[x.rcx] = x.MOV64ri32 [8222]
+    %field:x.gr64[x.rax], %flags:x.eflags = x.BEXTR64rr %a:x.gr64, %control:x.gr64
+    %narrow:x.gr64<sub_32bit>[x.rax] = x.MOV32rr %field:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %s, %narrow
+  ^exit(%se:state, %result:x.rax):
+}
+// ```output
+// func @dword_field scheduled registers_assigned {
+//   ^entry(%s:state, %a:x.rdi):
+//     %control:x.gr64[x.rcx] = x.MOV64ri32 [8222]
+//     %field:x.gr64[x.rax], %flags:x.eflags = x.BEXTR64rr %a:x.gr64, %control:x.gr64
+//     x.RET64
+//     > ^exit %s, %field
+//   ^exit(%se:state, %result:x.rax):
+// }
+// ```
+func @clamped_length scheduled registers_assigned {
+  ^entry(%s:state, %a:x.rdi):
+    %control:x.gr64[x.rcx] = x.MOV64ri32 [16432]
+    %field:x.gr64[x.rax], %flags:x.eflags = x.BEXTR64rr %a:x.gr64, %control:x.gr64
+    %narrow:x.gr64<sub_32bit>[x.rax] = x.MOV32rr %field:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %s, %narrow
+  ^exit(%se:state, %result:x.rax):
+}
+// ```output
+// func @clamped_length scheduled registers_assigned {
+//   ^entry(%s:state, %a:x.rdi):
+//     %control:x.gr64[x.rcx] = x.MOV64ri32 [16432]
+//     %field:x.gr64[x.rax], %flags:x.eflags = x.BEXTR64rr %a:x.gr64, %control:x.gr64
+//     x.RET64
+//     > ^exit %s, %field
+//   ^exit(%se:state, %result:x.rax):
+// }
+// ```
+func @out_of_range_start scheduled registers_assigned {
+  ^entry(%s:state, %a:x.rdi):
+    %control:x.gr64[x.rcx] = x.MOV64ri32 [4351]
+    %field:x.gr64[x.rax], %flags:x.eflags = x.BEXTR64rr %a:x.gr64, %control:x.gr64
+    %narrow:x.gr64<sub_32bit>[x.rax] = x.MOV32rr %field:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %s, %narrow
+  ^exit(%se:state, %result:x.rax):
+}
+// ```output
+// func @out_of_range_start scheduled registers_assigned {
+//   ^entry(%s:state, %a:x.rdi):
+//     %control:x.gr64[x.rcx] = x.MOV64ri32 [4351]
+//     %field:x.gr64[x.rax], %flags:x.eflags = x.BEXTR64rr %a:x.gr64, %control:x.gr64
+//     x.RET64
+//     > ^exit %s, %field
+//   ^exit(%se:state, %result:x.rax):
+// }
+// ```
+func @keep_full_width scheduled registers_assigned {
+  ^entry(%s:state, %a:x.rdi):
+    %control:x.gr64[x.rcx] = x.MOV64ri32 [16384]
+    %field:x.gr64[x.rax], %flags:x.eflags = x.BEXTR64rr %a:x.gr64, %control:x.gr64
+    %narrow:x.gr64<sub_32bit>[x.rax] = x.MOV32rr %field:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %s, %narrow
+  ^exit(%se:state, %result:x.rax):
+}
+// ```output
+// func @keep_full_width scheduled registers_assigned {
+//   ^entry(%s:state, %a:x.rdi):
+//     %control:x.gr64[x.rcx] = x.MOV64ri32 [16384]
+//     %field:x.gr64[x.rax], %flags:x.eflags = x.BEXTR64rr %a:x.gr64, %control:x.gr64
+//     %narrow:x.gr64<sub_32bit>[x.rax] = x.MOV32rr %field:x.gr64<sub_32bit>
+//     x.RET64
+//     > ^exit %s, %narrow
+//   ^exit(%se:state, %result:x.rax):
+// }
+// ```
+func @ignore_high_control scheduled registers_assigned {
+  ^entry(%s:state, %a:x.rdi):
+    %control:x.gr64[x.rcx] = x.MOV64ri32 [73758]
+    %field:x.gr64[x.rax], %flags:x.eflags = x.BEXTR64rr %a:x.gr64, %control:x.gr64
+    %narrow:x.gr64<sub_32bit>[x.rax] = x.MOV32rr %field:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %s, %narrow
+  ^exit(%se:state, %result:x.rax):
+}
+// ```output
+// func @ignore_high_control scheduled registers_assigned {
+//   ^entry(%s:state, %a:x.rdi):
+//     %control:x.gr64[x.rcx] = x.MOV64ri32 [73758]
+//     %field:x.gr64[x.rax], %flags:x.eflags = x.BEXTR64rr %a:x.gr64, %control:x.gr64
+//     x.RET64
+//     > ^exit %s, %field
+//   ^exit(%se:state, %result:x.rax):
+// }
+// ```
+func @memory_field scheduled registers_assigned {
+  ^entry(%s:state, %p:x.rdi):
+    %control:x.gr64[x.rcx] = x.MOV64ri32 [8222]
+    %sr:state, %field:x.gr64[x.rax], %flags:x.eflags = x.BEXTR64rm [(#2)] %s:state, %control:x.gr64, %p:x.gr64
+    %narrow:x.gr64<sub_32bit>[x.rax] = x.MOV32rr %field:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %sr, %narrow
+  ^exit(%se:state, %result:x.rax):
+}
+// ```output
+// func @memory_field scheduled registers_assigned {
+//   ^entry(%s:state, %p:x.rdi):
+//     %control:x.gr64[x.rcx] = x.MOV64ri32 [8222]
+//     %sr:state, %field:x.gr64[x.rax], %flags:x.eflags = x.BEXTR64rm [(#2)] %s:state, %control:x.gr64, %p:x.gr64
+//     x.RET64
+//     > ^exit %sr, %field
+//   ^exit(%se:state, %result:x.rax):
+// }
+// ```

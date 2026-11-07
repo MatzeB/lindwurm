@@ -1,0 +1,489 @@
+// RUN: --run-pass=x86.isel.lower_generic.lower_x86_mir
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-p:64:64-i64:64-n8:16:32:64-S128"
+data {
+declare void @poll()
+declare i32 @field_loop(ptr, i64, ptr) #0
+declare i32 @signed_field_loop(ptr, i64, ptr) #0
+declare i32 @keep_call_loop(ptr, i64, ptr) #0
+declare i32 @keep_shared_shift(ptr, i64, ptr) #0
+declare i32 @keep_overrun(ptr, i64, ptr) #0
+declare i32 @keep_without_bmi(ptr, i64, ptr) #1
+declare i32 @keep_outside_loop(i64) #0
+declare i32 @keep_single_shift(ptr, i64, ptr) #0
+attributes #0 = { "target-cpu"="znver4" }
+attributes #1 = { "target-cpu"="znver4" "target-features"="-bmi" }
+}
+g = import generic
+func @field_loop {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>, %out:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i32> = g.iconst [1073741823]
+    %5:llvm<i64> = g.iconst [30]
+    %6:llvm<i64> = g.iconst [3]
+    g.br
+    > ^loop %0, %2, %1
+  ^loop(%7:state, %i:llvm<i64>, %sum:llvm<i32>):
+    %lsr.shl:llvm<i64> = g.shl %i, %6
+    %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+    %v:llvm<i64>, %8:state = g.load [align=8, volatile=true] %scevgep, %7
+    %shifted:llvm<i64> = g.lshr %v, %5
+    %field:llvm<i32> = g.trunc %shifted
+    %low:llvm<i32> = g.trunc %v
+    %masked:llvm<i32> = g.and %low, %4
+    %subtotal:llvm<i32> = g.add %sum, %masked
+    %added:llvm<i32> = g.add %subtotal, %field
+    %next:llvm<i64> = g.add %i, %3
+    %again:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %again
+    > ^loop %8, %next, %added
+    > ^done %8
+  ^done(%9:state):
+    g.return
+    > ^exit %9, %added
+  ^exit(%10:state, %11:llvm<i32>):
+}
+// ```output
+// func @field_loop {
+//   attributes "target-cpu"="znver4"
+//   ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>, %out:llvm<ptr>):
+//     %1:llvm<i32> = g.iconst [0]
+//     %2:llvm<i64> = g.iconst [0]
+//     %3:llvm<i64> = g.iconst [1]
+//     %4:llvm<i32> = g.iconst [1073741823]
+//     %5:llvm<i64> = g.iconst [30]
+//     %6:llvm<i64> = g.iconst [3]
+//     g.br
+//     > ^loop %0, %2, %1
+//   ^loop(%7:state, %i:llvm<i64>, %sum:llvm<i32>):
+//     %lsr.shl:llvm<i64> = g.shl %i, %6
+//     %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+//     %v:llvm<i64>, %8:state = g.load [align=8, volatile=true] %scevgep, %7
+//     %shifted:llvm<i64> = g.lshr %v, %5
+//     %9:llvm<i64> = g.iconst [4294967295]
+//     %10:llvm<i64> = g.and %shifted, %9
+//     %field:llvm<i32> = g.trunc %10
+//     %low:llvm<i32> = g.trunc %v
+//     %masked:llvm<i32> = g.and %low, %4
+//     %subtotal:llvm<i32> = g.add %sum, %masked
+//     %added:llvm<i32> = g.add %subtotal, %field
+//     %next:llvm<i64> = g.add %i, %3
+//     %again:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+//     g.br [probabilities=(0x7c000000, 0x04000000)] %again
+//     > ^loop %8, %next, %added
+//     > ^done %8
+//   ^done(%11:state):
+//     g.return
+//     > ^exit %11, %added
+//   ^exit(%12:state, %13:llvm<i32>):
+// }
+// ```
+func @signed_field_loop {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>, %out:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i32> = g.iconst [1073741823]
+    %5:llvm<i64> = g.iconst [30]
+    %6:llvm<i64> = g.iconst [3]
+    g.br
+    > ^loop %0, %2, %1
+  ^loop(%7:state, %i:llvm<i64>, %sum:llvm<i32>):
+    %lsr.shl:llvm<i64> = g.shl %i, %6
+    %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+    %v:llvm<i64>, %8:state = g.load [align=8, volatile=true] %scevgep, %7
+    %shifted:llvm<i64> = g.ashr %v, %5
+    %field:llvm<i32> = g.trunc %shifted
+    %low:llvm<i32> = g.trunc %v
+    %masked:llvm<i32> = g.and %low, %4
+    %subtotal:llvm<i32> = g.add %sum, %masked
+    %added:llvm<i32> = g.add %subtotal, %field
+    %next:llvm<i64> = g.add %i, %3
+    %again:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %again
+    > ^loop %8, %next, %added
+    > ^done %8
+  ^done(%9:state):
+    g.return
+    > ^exit %9, %added
+  ^exit(%10:state, %11:llvm<i32>):
+}
+// ```output
+// func @signed_field_loop {
+//   attributes "target-cpu"="znver4"
+//   ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>, %out:llvm<ptr>):
+//     %1:llvm<i32> = g.iconst [0]
+//     %2:llvm<i64> = g.iconst [0]
+//     %3:llvm<i64> = g.iconst [1]
+//     %4:llvm<i32> = g.iconst [1073741823]
+//     %5:llvm<i64> = g.iconst [30]
+//     %6:llvm<i64> = g.iconst [3]
+//     g.br
+//     > ^loop %0, %2, %1
+//   ^loop(%7:state, %i:llvm<i64>, %sum:llvm<i32>):
+//     %lsr.shl:llvm<i64> = g.shl %i, %6
+//     %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+//     %v:llvm<i64>, %8:state = g.load [align=8, volatile=true] %scevgep, %7
+//     %shifted:llvm<i64> = g.ashr %v, %5
+//     %9:llvm<i64> = g.iconst [4294967295]
+//     %10:llvm<i64> = g.and %shifted, %9
+//     %field:llvm<i32> = g.trunc %10
+//     %low:llvm<i32> = g.trunc %v
+//     %masked:llvm<i32> = g.and %low, %4
+//     %subtotal:llvm<i32> = g.add %sum, %masked
+//     %added:llvm<i32> = g.add %subtotal, %field
+//     %next:llvm<i64> = g.add %i, %3
+//     %again:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+//     g.br [probabilities=(0x7c000000, 0x04000000)] %again
+//     > ^loop %8, %next, %added
+//     > ^done %8
+//   ^done(%11:state):
+//     g.return
+//     > ^exit %11, %added
+//   ^exit(%12:state, %13:llvm<i32>):
+// }
+// ```
+func @keep_call_loop {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>, %out:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [1]
+    %poll:llvm<ptr> = g.global [@poll]
+    %4:llvm<i32> = g.iconst [1073741823]
+    %5:llvm<i64> = g.iconst [30]
+    %6:llvm<i64> = g.iconst [3]
+    g.br
+    > ^loop %0, %2, %1
+  ^loop(%7:state, %i:llvm<i64>, %sum:llvm<i32>):
+    %lsr.shl:llvm<i64> = g.shl %i, %6
+    %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+    %v:llvm<i64>, %8:state = g.load [align=8, volatile=true] %scevgep, %7
+    %shifted:llvm<i64> = g.lshr %v, %5
+    %field:llvm<i32> = g.trunc %shifted
+    %low:llvm<i32> = g.trunc %v
+    %masked:llvm<i32> = g.and %low, %4
+    %subtotal:llvm<i32> = g.add %sum, %masked
+    %added:llvm<i32> = g.add %subtotal, %field
+    %9:state = g.call [function_type=llvm<"void ()">] %poll, %8
+    %next:llvm<i64> = g.add %i, %3
+    %again:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %again
+    > ^loop %9, %next, %added
+    > ^done %9
+  ^done(%10:state):
+    g.return
+    > ^exit %10, %added
+  ^exit(%11:state, %12:llvm<i32>):
+}
+// ```output
+// func @keep_call_loop {
+//   attributes "target-cpu"="znver4"
+//   ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>, %out:llvm<ptr>):
+//     %1:llvm<i32> = g.iconst [0]
+//     %2:llvm<i64> = g.iconst [0]
+//     %3:llvm<i64> = g.iconst [1]
+//     %poll:llvm<ptr> = g.global [@poll]
+//     %4:llvm<i32> = g.iconst [1073741823]
+//     %5:llvm<i64> = g.iconst [30]
+//     %6:llvm<i64> = g.iconst [3]
+//     g.br
+//     > ^loop %0, %2, %1
+//   ^loop(%7:state, %i:llvm<i64>, %sum:llvm<i32>):
+//     %lsr.shl:llvm<i64> = g.shl %i, %6
+//     %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+//     %v:llvm<i64>, %8:state = g.load [align=8, volatile=true] %scevgep, %7
+//     %shifted:llvm<i64> = g.lshr %v, %5
+//     %field:llvm<i32> = g.trunc %shifted
+//     %low:llvm<i32> = g.trunc %v
+//     %masked:llvm<i32> = g.and %low, %4
+//     %subtotal:llvm<i32> = g.add %sum, %masked
+//     %added:llvm<i32> = g.add %subtotal, %field
+//     %9:state = g.call [function_type=llvm<"void ()">] %poll, %8
+//     %next:llvm<i64> = g.add %i, %3
+//     %again:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+//     g.br [probabilities=(0x7c000000, 0x04000000)] %again
+//     > ^loop %9, %next, %added
+//     > ^done %9
+//   ^done(%10:state):
+//     g.return
+//     > ^exit %10, %added
+//   ^exit(%11:state, %12:llvm<i32>):
+// }
+// ```
+func @keep_shared_shift {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>, %out:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i32> = g.iconst [1073741823]
+    %5:llvm<i64> = g.iconst [30]
+    %6:llvm<i64> = g.iconst [3]
+    g.br
+    > ^loop %0, %2, %1
+  ^loop(%7:state, %i:llvm<i64>, %sum:llvm<i32>):
+    %lsr.shl:llvm<i64> = g.shl %i, %6
+    %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+    %v:llvm<i64>, %8:state = g.load [align=8, volatile=true] %scevgep, %7
+    %shifted:llvm<i64> = g.lshr %v, %5
+    %field:llvm<i32> = g.trunc %shifted
+    %low:llvm<i32> = g.trunc %v
+    %masked:llvm<i32> = g.and %low, %4
+    %subtotal:llvm<i32> = g.add %sum, %masked
+    %added:llvm<i32> = g.add %subtotal, %field
+    %9:state = g.store [align=8, volatile=true] %shifted, %out, %8
+    %next:llvm<i64> = g.add %i, %3
+    %again:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %again
+    > ^loop %9, %next, %added
+    > ^done %9
+  ^done(%10:state):
+    g.return
+    > ^exit %10, %added
+  ^exit(%11:state, %12:llvm<i32>):
+}
+// ```output
+// func @keep_shared_shift {
+//   attributes "target-cpu"="znver4"
+//   ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>, %out:llvm<ptr>):
+//     %1:llvm<i32> = g.iconst [0]
+//     %2:llvm<i64> = g.iconst [0]
+//     %3:llvm<i64> = g.iconst [1]
+//     %4:llvm<i32> = g.iconst [1073741823]
+//     %5:llvm<i64> = g.iconst [30]
+//     %6:llvm<i64> = g.iconst [3]
+//     g.br
+//     > ^loop %0, %2, %1
+//   ^loop(%7:state, %i:llvm<i64>, %sum:llvm<i32>):
+//     %lsr.shl:llvm<i64> = g.shl %i, %6
+//     %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+//     %v:llvm<i64>, %8:state = g.load [align=8, volatile=true] %scevgep, %7
+//     %shifted:llvm<i64> = g.lshr %v, %5
+//     %field:llvm<i32> = g.trunc %shifted
+//     %low:llvm<i32> = g.trunc %v
+//     %masked:llvm<i32> = g.and %low, %4
+//     %subtotal:llvm<i32> = g.add %sum, %masked
+//     %added:llvm<i32> = g.add %subtotal, %field
+//     %9:state = g.store [align=8, volatile=true] %shifted, %out, %8
+//     %next:llvm<i64> = g.add %i, %3
+//     %again:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+//     g.br [probabilities=(0x7c000000, 0x04000000)] %again
+//     > ^loop %9, %next, %added
+//     > ^done %9
+//   ^done(%10:state):
+//     g.return
+//     > ^exit %10, %added
+//   ^exit(%11:state, %12:llvm<i32>):
+// }
+// ```
+func @keep_overrun {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>, %out:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i32> = g.iconst [1073741823]
+    %5:llvm<i64> = g.iconst [33]
+    %6:llvm<i64> = g.iconst [3]
+    g.br
+    > ^loop %0, %2, %1
+  ^loop(%7:state, %i:llvm<i64>, %sum:llvm<i32>):
+    %lsr.shl:llvm<i64> = g.shl %i, %6
+    %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+    %v:llvm<i64>, %8:state = g.load [align=8, volatile=true] %scevgep, %7
+    %shifted:llvm<i64> = g.lshr %v, %5
+    %field:llvm<i32> = g.trunc %shifted
+    %low:llvm<i32> = g.trunc %v
+    %masked:llvm<i32> = g.and %low, %4
+    %subtotal:llvm<i32> = g.add %sum, %masked
+    %added:llvm<i32> = g.add %subtotal, %field
+    %next:llvm<i64> = g.add %i, %3
+    %again:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %again
+    > ^loop %8, %next, %added
+    > ^done %8
+  ^done(%9:state):
+    g.return
+    > ^exit %9, %added
+  ^exit(%10:state, %11:llvm<i32>):
+}
+// ```output
+// func @keep_overrun {
+//   attributes "target-cpu"="znver4"
+//   ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>, %out:llvm<ptr>):
+//     %1:llvm<i32> = g.iconst [0]
+//     %2:llvm<i64> = g.iconst [0]
+//     %3:llvm<i64> = g.iconst [1]
+//     %4:llvm<i32> = g.iconst [1073741823]
+//     %5:llvm<i64> = g.iconst [33]
+//     %6:llvm<i64> = g.iconst [3]
+//     g.br
+//     > ^loop %0, %2, %1
+//   ^loop(%7:state, %i:llvm<i64>, %sum:llvm<i32>):
+//     %lsr.shl:llvm<i64> = g.shl %i, %6
+//     %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+//     %v:llvm<i64>, %8:state = g.load [align=8, volatile=true] %scevgep, %7
+//     %shifted:llvm<i64> = g.lshr %v, %5
+//     %field:llvm<i32> = g.trunc %shifted
+//     %low:llvm<i32> = g.trunc %v
+//     %masked:llvm<i32> = g.and %low, %4
+//     %subtotal:llvm<i32> = g.add %sum, %masked
+//     %added:llvm<i32> = g.add %subtotal, %field
+//     %next:llvm<i64> = g.add %i, %3
+//     %again:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+//     g.br [probabilities=(0x7c000000, 0x04000000)] %again
+//     > ^loop %8, %next, %added
+//     > ^done %8
+//   ^done(%9:state):
+//     g.return
+//     > ^exit %9, %added
+//   ^exit(%10:state, %11:llvm<i32>):
+// }
+// ```
+func @keep_without_bmi {
+  attributes "target-cpu"="znver4" "target-features"="-bmi"
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>, %out:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i32> = g.iconst [1073741823]
+    %5:llvm<i64> = g.iconst [30]
+    %6:llvm<i64> = g.iconst [3]
+    g.br
+    > ^loop %0, %2, %1
+  ^loop(%7:state, %i:llvm<i64>, %sum:llvm<i32>):
+    %lsr.shl:llvm<i64> = g.shl %i, %6
+    %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+    %v:llvm<i64>, %8:state = g.load [align=8, volatile=true] %scevgep, %7
+    %shifted:llvm<i64> = g.lshr %v, %5
+    %field:llvm<i32> = g.trunc %shifted
+    %low:llvm<i32> = g.trunc %v
+    %masked:llvm<i32> = g.and %low, %4
+    %subtotal:llvm<i32> = g.add %sum, %masked
+    %added:llvm<i32> = g.add %subtotal, %field
+    %next:llvm<i64> = g.add %i, %3
+    %again:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %again
+    > ^loop %8, %next, %added
+    > ^done %8
+  ^done(%9:state):
+    g.return
+    > ^exit %9, %added
+  ^exit(%10:state, %11:llvm<i32>):
+}
+// ```output
+// func @keep_without_bmi {
+//   attributes "target-cpu"="znver4" "target-features"="-bmi"
+//   ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>, %out:llvm<ptr>):
+//     %1:llvm<i32> = g.iconst [0]
+//     %2:llvm<i64> = g.iconst [0]
+//     %3:llvm<i64> = g.iconst [1]
+//     %4:llvm<i32> = g.iconst [1073741823]
+//     %5:llvm<i64> = g.iconst [30]
+//     %6:llvm<i64> = g.iconst [3]
+//     g.br
+//     > ^loop %0, %2, %1
+//   ^loop(%7:state, %i:llvm<i64>, %sum:llvm<i32>):
+//     %lsr.shl:llvm<i64> = g.shl %i, %6
+//     %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+//     %v:llvm<i64>, %8:state = g.load [align=8, volatile=true] %scevgep, %7
+//     %shifted:llvm<i64> = g.lshr %v, %5
+//     %field:llvm<i32> = g.trunc %shifted
+//     %low:llvm<i32> = g.trunc %v
+//     %masked:llvm<i32> = g.and %low, %4
+//     %subtotal:llvm<i32> = g.add %sum, %masked
+//     %added:llvm<i32> = g.add %subtotal, %field
+//     %next:llvm<i64> = g.add %i, %3
+//     %again:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+//     g.br [probabilities=(0x7c000000, 0x04000000)] %again
+//     > ^loop %8, %next, %added
+//     > ^done %8
+//   ^done(%9:state):
+//     g.return
+//     > ^exit %9, %added
+//   ^exit(%10:state, %11:llvm<i32>):
+// }
+// ```
+func @keep_outside_loop {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %v:llvm<i64>):
+    %1:llvm<i64> = g.iconst [30]
+    %shifted:llvm<i64> = g.lshr %v, %1
+    %field:llvm<i32> = g.trunc %shifted
+    g.return
+    > ^exit %0, %field
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// func @keep_outside_loop {
+//   attributes "target-cpu"="znver4"
+//   ^entry(%0:state, %v:llvm<i64>):
+//     %1:llvm<i64> = g.iconst [30]
+//     %shifted:llvm<i64> = g.lshr %v, %1
+//     %field:llvm<i32> = g.trunc %shifted
+//     g.return
+//     > ^exit %0, %field
+//   ^exit(%2:state, %3:llvm<i32>):
+// }
+// ```
+func @keep_single_shift {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>, %out:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [30]
+    %5:llvm<i64> = g.iconst [3]
+    g.br
+    > ^loop %0, %2, %1
+  ^loop(%6:state, %i:llvm<i64>, %sum:llvm<i32>):
+    %lsr.shl:llvm<i64> = g.shl %i, %5
+    %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+    %v:llvm<i64>, %7:state = g.load [align=8, volatile=true] %scevgep, %6
+    %shifted:llvm<i64> = g.lshr %v, %4
+    %field:llvm<i32> = g.trunc %shifted
+    %added:llvm<i32> = g.add %sum, %field
+    %next:llvm<i64> = g.add %i, %3
+    %again:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %again
+    > ^loop %7, %next, %added
+    > ^done %7
+  ^done(%8:state):
+    g.return
+    > ^exit %8, %added
+  ^exit(%9:state, %10:llvm<i32>):
+}
+// ```output
+// func @keep_single_shift {
+//   attributes "target-cpu"="znver4"
+//   ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>, %out:llvm<ptr>):
+//     %1:llvm<i32> = g.iconst [0]
+//     %2:llvm<i64> = g.iconst [0]
+//     %3:llvm<i64> = g.iconst [1]
+//     %4:llvm<i64> = g.iconst [30]
+//     %5:llvm<i64> = g.iconst [3]
+//     g.br
+//     > ^loop %0, %2, %1
+//   ^loop(%6:state, %i:llvm<i64>, %sum:llvm<i32>):
+//     %lsr.shl:llvm<i64> = g.shl %i, %5
+//     %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+//     %v:llvm<i64>, %7:state = g.load [align=8, volatile=true] %scevgep, %6
+//     %shifted:llvm<i64> = g.lshr %v, %4
+//     %field:llvm<i32> = g.trunc %shifted
+//     %added:llvm<i32> = g.add %sum, %field
+//     %next:llvm<i64> = g.add %i, %3
+//     %again:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+//     g.br [probabilities=(0x7c000000, 0x04000000)] %again
+//     > ^loop %7, %next, %added
+//     > ^done %7
+//   ^done(%8:state):
+//     g.return
+//     > ^exit %8, %added
+//   ^exit(%9:state, %10:llvm<i32>):
+// }
+// ```

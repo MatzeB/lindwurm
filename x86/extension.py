@@ -34,6 +34,8 @@ from mir.mioperation import FixedRegisterResult, RegisterClassResult
 from .gen.instructions import (
     I_AND32ri,
     I_AND64ri32,
+    I_BEXTR64rm,
+    I_BEXTR64rr,
     I_LEA64_32r,
     I_LEA64r,
     I_MOV32ri,
@@ -206,6 +208,21 @@ def x86_extension_rule(result: Value, known: KnownExtensions) -> Extensions:
             facts.append(Extension(bits, ZERO))
         elif not conjunction and first is not None and second is not None:
             facts.append(Extension(max(first, second), ZERO))
+    elif name in (I_BEXTR64rr, I_BEXTR64rm) and result is operation.results[-2]:
+        # BMI control uses two bytes, not a modulo-width shift count.
+        control = operation.operands[1].value.owner
+        if isinstance(control, Operation) and control.name in (
+            I_MOV32ri,
+            I_MOV64ri32,
+            I_MOV64ri,
+        ):
+            value = getattr(control.properties, "src", None)
+            if isinstance(value, int):
+                start = value & 255
+                length = (value >> 8) & 255
+                bits = min(length, 64 - start) if start < 64 else 0
+                if bits < 64:
+                    facts.append(Extension(bits, ZERO))
     elif name in (I_MOV32ri, I_MOV64ri32, I_MOV64ri):
         value = getattr(properties, "src", None)
         if isinstance(value, int):
