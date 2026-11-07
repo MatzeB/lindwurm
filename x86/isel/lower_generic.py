@@ -43,6 +43,7 @@ from isel.generic_ops import BuiltinCallProperties, MemoryAccessProperties
 from isel.generic_rewrite import (
     FREE_WIDTH_REWRITES,
     GENERIC_RULES,
+    R_EQUALITY_CONJUNCTION,
     R_FOLD_CONSTANT_SELECT,
     R_LOAD_VECTOR_AS_INTEGER,
     R_NARROW_DEMANDED_REMAINDER,
@@ -1084,6 +1085,7 @@ def x86_rewrites(policy: X86Policy) -> Rewrites[GenericRewriteContext]:
         thread_local_rule(policy),
         *GENERIC_RULES,
         R_FOLD_CONSTANT_SELECT,
+        R_EQUALITY_CONJUNCTION,
         R_NARROW_DEMANDED_REMAINDER,
         R_LOAD_VECTOR_AS_INTEGER,
         R_SELECT_FLOAT_CONSTANT_BITS,

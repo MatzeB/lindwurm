@@ -1197,6 +1197,96 @@ R_ICMP_MERGE_BIT_TESTS = RewriteRule(
 )
 
 
+def _equality_conjunction(ctx: GenericRewriteContext, operation: Operation) -> bool:
+    """Join a zero test and an equality as a single zero test of XOR/OR.
+
+    This is a target choice: it replaces two separately materialized booleans
+    with word operations, allowing the zero-test consumer to use their flags.
+    """
+    logic = _logic_of_comparisons(operation)
+    if logic is None or not logic[0]:
+        return False
+    _, first, second = logic
+    if any(
+        not g.matches(value, ops.I_ICmp)
+        or len(value.uses) != 1
+        or g.operation(value).props(CompareProperties).pred is not Predicate.EQ
+        for value in (first, second)
+    ):
+        return False
+    # Keep this a local condition rewrite, not a word-residency change across
+    # blocks or calls. The source comparisons' effect-free window is small.
+    if any(
+        g.operation(value).block is not operation.block for value in (first, second)
+    ):
+        return False
+    operations = operation.block.operations
+    positions = [operations.index(g.operation(value)) for value in (first, second)]
+    positions.append(operations.index(operation))
+    start, end = min(positions), max(positions)
+    if end - start > 8 or any(
+        node.name in (ops.I_Call, ops.I_Invoke, ops.I_BuiltinCall, ops.I_InlineAsmCall)
+        or any(isinstance(operand.value.type, StateType) for operand in node.operands)
+        or any(isinstance(result.type, StateType) for result in node.results)
+        for node in operations[start:end]
+    ):
+        return False
+    for zero_test, equality in ((first, second), (second, first)):
+        zero = _compared_with_constant(zero_test)
+        if zero is None or zero[2] != 0:
+            continue
+        tested = zero[0]
+        typ = g.value_type(tested)
+        if not isinstance(typ, IntegerType) or typ.bits not in (32, 64):
+            continue
+        a, b = g.data_inputs(g.operation(equality))
+        compared_type = g.value_type(a)
+        if isinstance(compared_type, PointerType):
+            space = compared_type.address_space_id
+            if (
+                space in ctx.layout.non_integral_address_spaces
+                or ctx.layout.pointer_size_bits(space) != typ.bits
+            ):
+                continue
+            a = ctx.emit(operation, ops.I_PtrToInt, (a,), LLVMValueType(typ))
+            b = ctx.emit(operation, ops.I_PtrToInt, (b,), LLVMValueType(typ))
+        elif compared_type != typ:
+            continue
+        difference = ctx.emit(operation, ops.I_Xor, (a, b), LLVMValueType(typ))
+        if operation.name is ops.I_Select:
+            # The second comparison is ignored when the first is false.
+            # Freeze only that term before making its evaluation unconditional.
+            if equality is second:
+                difference = ctx.emit(
+                    operation, ops.I_Freeze, (difference,), LLVMValueType(typ)
+                )
+            else:
+                tested = ctx.emit(
+                    operation, ops.I_Freeze, (tested,), LLVMValueType(typ)
+                )
+        combined = ctx.emit(
+            operation, ops.I_Or, (difference, tested), LLVMValueType(typ)
+        )
+        result = ctx.emit(
+            operation,
+            ops.I_ICmp,
+            (combined, ctx.constant(operation, typ, 0)),
+            LLVMValueType(typ_i1),
+            predicate=Predicate.EQ,
+        )
+        ctx.replace(operation, result)
+        invalidate_operation(g.operation(first))
+        invalidate_operation(g.operation(second))
+        return True
+    return False
+
+
+# Target-dependent: XOR/OR is profitable when a zero-test consumer uses flags.
+R_EQUALITY_CONJUNCTION = RewriteRule(
+    _equality_conjunction, operations=(ops.I_And, ops.I_Select)
+)
+
+
 def _fold_constant_select(ctx: GenericRewriteContext, operation: Operation) -> bool:
     return fold_constant_select(ctx, operation, ctx.cheap_factors)
 

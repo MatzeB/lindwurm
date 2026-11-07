@@ -3321,3 +3321,14 @@ when the comparison and result use different precisions. A double mask's
 low dword already selects a float; a float mask is duplicated to cover the
 low qword before selecting a double. Predicate availability still controls
 the SSE/AVX fallback; scalar min/max folding still requires matching arms.
+
+### Equality conjunctions
+
+The x86 rewrite registry opts into `R_EQUALITY_CONJUNCTION`: an equality
+and an equal-width integer zero test become one zero test of the equality's
+XOR joined with the integer by OR. Integral pointers use their layout width;
+non-integral pointers and mismatched widths retain their comparisons. The
+word operations let selection use their zero flag and fold a memory operand
+without materializing both booleans. For a short-circuit select, freeze the
+term belonging to its conditional comparison before evaluating it
+unconditionally, preserving the select's poison suppression.

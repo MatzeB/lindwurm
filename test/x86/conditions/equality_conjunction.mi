@@ -1,0 +1,186 @@
+// RUN: --run-pass=x86.isel.lower_generic.lower_x86_mir
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-p:64:64-p1:64:64-i64:64-n8:16:32:64-S128-ni:1"
+data {
+declare i1 @pointer_and_zero(ptr, ptr, i64)
+declare i1 @conditional_pointer(ptr, ptr, i64)
+declare i1 @conditional_zero(i32, i32, i32)
+declare i1 @keep_nonintegral(ptr addrspace(1), ptr addrspace(1), i64)
+declare i1 @keep_different_width(i64, i64, i32)
+}
+g = import generic
+func @pointer_and_zero {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %eq:llvm<i1> = g.icmp [pred=$g.eq] %a, %b
+    %zero:llvm<i1> = g.icmp [pred=$g.eq] %n, %1
+    %both:llvm<i1> = g.and %eq, %zero
+    g.return
+    > ^exit %0, %both
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// func @pointer_and_zero {
+//   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %n:llvm<i64>):
+//     %1:llvm<i64> = g.iconst [0]
+//     %2:llvm<i64> = g.ptrtoint %a
+//     %3:llvm<i64> = g.ptrtoint %b
+//     %4:llvm<i64> = g.xor %2, %3
+//     %5:llvm<i64> = g.or %4, %n
+//     %6:llvm<i64> = g.iconst [0]
+//     %both:llvm<i1> = g.icmp [pred=$g.eq] %5, %6
+//     g.return
+//     > ^exit %0, %both
+//   ^exit(%7:state, %8:llvm<i1>):
+// }
+// ```
+func @conditional_pointer {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i1> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %zero:llvm<i1> = g.icmp [pred=$g.eq] %n, %2
+    %eq:llvm<i1> = g.icmp [pred=$g.eq] %a, %b
+    %both:llvm<i1> = g.select [probabilities=(0x30000000, 0x50000000)] %zero, %eq, %1
+    g.return
+    > ^exit %0, %both
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// func @conditional_pointer {
+//   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %n:llvm<i64>):
+//     %1:llvm<i1> = g.iconst [0]
+//     %2:llvm<i64> = g.iconst [0]
+//     %3:llvm<i64> = g.ptrtoint %a
+//     %4:llvm<i64> = g.ptrtoint %b
+//     %5:llvm<i64> = g.xor %3, %4
+//     %6:llvm<i64> = g.freeze %5
+//     %7:llvm<i64> = g.or %6, %n
+//     %8:llvm<i64> = g.iconst [0]
+//     %both:llvm<i1> = g.icmp [pred=$g.eq] %7, %8
+//     g.return
+//     > ^exit %0, %both
+//   ^exit(%9:state, %10:llvm<i1>):
+// }
+// ```
+func @conditional_zero {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>, %n:llvm<i32>):
+    %1:llvm<i1> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %eq:llvm<i1> = g.icmp [pred=$g.eq] %a, %b
+    %zero:llvm<i1> = g.icmp [pred=$g.eq] %n, %2
+    %both:llvm<i1> = g.select %eq, %zero, %1
+    g.return
+    > ^exit %0, %both
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// func @conditional_zero {
+//   ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>, %n:llvm<i32>):
+//     %1:llvm<i1> = g.iconst [0]
+//     %2:llvm<i32> = g.iconst [0]
+//     %3:llvm<i32> = g.xor %a, %b
+//     %4:llvm<i32> = g.freeze %n
+//     %5:llvm<i32> = g.or %3, %4
+//     %6:llvm<i32> = g.iconst [0]
+//     %both:llvm<i1> = g.icmp [pred=$g.eq] %5, %6
+//     g.return
+//     > ^exit %0, %both
+//   ^exit(%7:state, %8:llvm<i1>):
+// }
+// ```
+func @keep_nonintegral {
+  ^entry(%0:state, %a:llvm<ptr addrspace(1)>, %b:llvm<ptr addrspace(1)>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %eq:llvm<i1> = g.icmp [pred=$g.eq] %a, %b
+    %zero:llvm<i1> = g.icmp [pred=$g.eq] %n, %1
+    %both:llvm<i1> = g.and %eq, %zero
+    g.return
+    > ^exit %0, %both
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// func @keep_nonintegral {
+//   ^entry(%0:state, %a:llvm<ptr addrspace(1)>, %b:llvm<ptr addrspace(1)>, %n:llvm<i64>):
+//     %1:llvm<i64> = g.iconst [0]
+//     %eq:llvm<i1> = g.icmp [pred=$g.eq] %a, %b
+//     %zero:llvm<i1> = g.icmp [pred=$g.eq] %n, %1
+//     %both:llvm<i1> = g.and %eq, %zero
+//     g.return
+//     > ^exit %0, %both
+//   ^exit(%2:state, %3:llvm<i1>):
+// }
+// ```
+func @keep_different_width {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %n:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %eq:llvm<i1> = g.icmp [pred=$g.eq] %a, %b
+    %zero:llvm<i1> = g.icmp [pred=$g.eq] %n, %1
+    %both:llvm<i1> = g.and %eq, %zero
+    g.return
+    > ^exit %0, %both
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// func @keep_different_width {
+//   ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %n:llvm<i32>):
+//     %1:llvm<i32> = g.iconst [0]
+//     %eq:llvm<i1> = g.icmp [pred=$g.eq] %a, %b
+//     %zero:llvm<i1> = g.icmp [pred=$g.eq] %n, %1
+//     %both:llvm<i1> = g.and %eq, %zero
+//     g.return
+//     > ^exit %0, %both
+//   ^exit(%2:state, %3:llvm<i1>):
+// }
+// ```
+func @keep_cross_block {
+  ^entry(%s:state, %a:llvm<ptr>, %b:llvm<ptr>, %n:llvm<i64>):
+    %eq:llvm<i1> = g.icmp [pred=$g.eq] %a, %b
+    g.br
+    > ^join %s
+  ^join(%sj:state):
+    %z:llvm<i64> = g.iconst [0]
+    %zero:llvm<i1> = g.icmp [pred=$g.eq] %n, %z
+    %both:llvm<i1> = g.and %eq, %zero
+    g.return
+    > ^exit %sj, %both
+  ^exit(%se:state, %r:llvm<i1>):
+}
+// ```output
+// func @keep_cross_block {
+//   ^entry(%s:state, %a:llvm<ptr>, %b:llvm<ptr>, %n:llvm<i64>):
+//     %eq:llvm<i1> = g.icmp [pred=$g.eq] %a, %b
+//     g.br
+//     > ^join %s
+//   ^join(%sj:state):
+//     %z:llvm<i64> = g.iconst [0]
+//     %zero:llvm<i1> = g.icmp [pred=$g.eq] %n, %z
+//     %both:llvm<i1> = g.and %eq, %zero
+//     g.return
+//     > ^exit %sj, %both
+//   ^exit(%se:state, %r:llvm<i1>):
+// }
+// ```
+func @keep_effect_window {
+  ^entry(%s:state, %a:llvm<ptr>, %b:llvm<ptr>, %p:llvm<ptr>):
+    %eq:llvm<i1> = g.icmp [pred=$g.eq] %a, %b
+    %n:llvm<i64>, %sl:state = g.load [align=8] %p, %s
+    %z:llvm<i64> = g.iconst [0]
+    %zero:llvm<i1> = g.icmp [pred=$g.eq] %n, %z
+    %both:llvm<i1> = g.and %eq, %zero
+    g.return
+    > ^exit %sl, %both
+  ^exit(%se:state, %r:llvm<i1>):
+}
+// ```output
+// func @keep_effect_window {
+//   ^entry(%s:state, %a:llvm<ptr>, %b:llvm<ptr>, %p:llvm<ptr>):
+//     %eq:llvm<i1> = g.icmp [pred=$g.eq] %a, %b
+//     %n:llvm<i64>, %sl:state = g.load [align=8] %p, %s
+//     %z:llvm<i64> = g.iconst [0]
+//     %zero:llvm<i1> = g.icmp [pred=$g.eq] %n, %z
+//     %both:llvm<i1> = g.and %eq, %zero
+//     g.return
+//     > ^exit %sl, %both
+//   ^exit(%se:state, %r:llvm<i1>):
+// }
+// ```
