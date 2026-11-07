@@ -103,6 +103,10 @@ DEBUG = False
 #   reachable takes the bundle of the most frequent edges, like every other
 #   join, rather than the one that costs the least reconciliation
 #   (_call_free_join_model()).
+# - join-drops-slot: a join argument keeps the stack copy its model edge
+#   brings only where every register would be clobbered before its next
+#   use, not also where that saves a store on the back edges of the loops
+#   around it (_join_keeps_slot()).
 REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
     {
         "legacy-evict",
@@ -110,6 +114,7 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "call-exchange-bytes",
         "no-call-exchange",
         "join-vote",
+        "join-drops-slot",
     }
 )
 
@@ -3899,6 +3904,19 @@ def _entry_state(
                 _stack_object(ctx, argument)
                 state.in_memory.add(argument)
                 ctx.filled_on_entry.add(argument)
+        if (
+            carried is None
+            and not loop_entry
+            and argument not in state.in_memory
+            and isinstance(argument.type, RegisterClassResult)
+            and _join_keeps_slot(ctx, block, argument)
+        ):
+            # The edges that bring the argument in its slot outweigh those
+            # that store it there, and its bits reach that slot downstream
+            # anyway: keeping the copy saves the store where it is due.
+            _stack_object(ctx, argument)
+            state.in_memory.add(argument)
+            ctx.filled_on_entry.add(argument)
         argument_type = argument.type
         if isinstance(argument_type, FixedRegisterResult):
             # Entry and exit arguments are pinned by the calling convention.
@@ -4032,6 +4050,139 @@ def _entry_state(
         if loop_entry:
             budgets.consume(banks)
     return state
+
+
+def _join_keeps_slot(ctx: RegAllocContext, block: Block, argument: Value) -> bool:
+    """Whether a join argument should keep the stack copy that some of its
+    edges bring: the edges whose value is not in the slot then store it, and
+    so do those of the joins it feeds in the same slot, and that is cheaper
+    than the store due where its bits flow into a slot downstream
+    (_slot_needed_after()).
+
+    An interpreter's dispatch join takes the operand pointer of the last
+    round from its slot on most edges and a new one on the edge that computes
+    it; the back edge passes it on to the header argument, demoted into the
+    same slot. Without the copy the back edge stores it on every round, and
+    every case that evicts it stores it again. A store on an edge out of a
+    block that only jumps costs that jump too.
+    """
+    if "join-drops-slot" in ctx.experiments:
+        return False
+    leader = ctx.spill_leader.get(argument, argument)
+    if leader not in ctx.spill_groups:
+        return False
+    filled = unfilled = 0.0
+    for edge in block.ins:
+        if edge.source not in ctx.allocated_blocks:
+            return False
+        incoming = _origin(ctx, edge.operands[argument.number].value)
+        if is_arbitrary(incoming):
+            continue
+        weight = _edge_weight(ctx, edge)
+        if (
+            incoming in ctx.exit_states[edge.source].in_memory
+            and ctx.spill_leader.get(incoming, incoming) is leader
+        ):
+            filled += weight
+        else:
+            unfilled += _store_weight(edge, weight)
+    if filled == 0.0:
+        return False
+    need, downstream = _slot_needed_after(ctx, block, argument, leader)
+    return unfilled + downstream < need
+
+
+def _store_weight(edge: BlockEdge, weight: float) -> float:
+    """What a store on `edge` costs, by frequency. A block with only its
+    jump, as critical edge splitting leaves them, goes in layout while
+    empty; a store keeps it, and it jumps unless it falls through, in place
+    of another block."""
+    return 2 * weight if len(edge.source.operations) == 1 else weight
+
+
+def _slot_needed_after(
+    ctx: RegAllocContext, block: Block, argument: Value, leader: Value
+) -> tuple[float, float]:
+    """How often the bits of `argument` are stored into its slot on the back
+    edges of the loops around `block`: the edges that pass it, or a join
+    argument it feeds in the same slot, to a header argument demoted into
+    that slot. A store on an edge into a loop runs once per entry, no more
+    often than those into the join.
+
+    Second, what the joins it feeds on the way cost if they keep the copy
+    too, as they must for the back edge to find it in the slot: their edges
+    that bring another value store it. A chain of conditional updates, one
+    join after the other, pays that at every join for one store saved."""
+    flow = ctx.flow
+    if flow is None:
+        return 0.0, 0.0
+    demoted: dict[Value, list[BlockEdge]] = {}
+    for edge, transfers in ctx.pending_transfers.items():
+        loop = flow.loops.node2loop.get(edge.dest)
+        if (
+            loop is None
+            or loop.depth == 0
+            or loop.members[0] is not edge.dest
+            or block not in ctx.loop_members[loop]
+            or edge.source not in ctx.loop_members[loop]
+        ):
+            continue
+        for transfer in transfers:
+            if ctx.spill_leader.get(transfer.target, transfer.target) is leader:
+                demoted.setdefault(transfer.source, []).append(edge)
+    if not demoted:
+        return 0.0, 0.0
+    need = 0.0
+    chain = {argument}
+    work = [argument]
+    while work:
+        value = work.pop()
+        for edge in demoted.get(value, ()):
+            need += _edge_weight(ctx, edge)
+        for use in value.uses:
+            if not isinstance(use, BlockEdgeOperand):
+                continue
+            target = use.owner.dest.arguments[use.number]
+            if target not in chain and ctx.spill_leader.get(target, target) is leader:
+                chain.add(target)
+                work.append(target)
+    if need == 0.0:
+        return 0.0, 0.0
+    in_slot = set(ctx.demoted_arguments) | ctx.filled_on_entry
+    downstream = 0.0
+    for target in chain:
+        if target is not argument:
+            downstream += _chain_join_cost(ctx, target, chain, in_slot, leader)
+    return need, downstream
+
+
+def _chain_join_cost(
+    ctx: RegAllocContext,
+    target: Value,
+    chain: ValueSet,
+    in_slot: ValueSet,
+    leader: Value,
+) -> float:
+    """What the argument `target` of a join downstream stores on its edges
+    when it keeps the stack copy too: those that bring neither a value of
+    the chain nor one already in the slot."""
+    join = target.owner
+    assert isinstance(join, Block)
+    cost = 0.0
+    for edge in join.ins:
+        incoming = _origin(ctx, edge.operands[target.number].value)
+        if is_arbitrary(incoming) or incoming in chain:
+            continue
+        if ctx.spill_leader.get(incoming, incoming) is leader and (
+            incoming in in_slot
+            or (
+                edge.source in ctx.allocated_blocks
+                and incoming in ctx.exit_states[edge.source].in_memory
+            )
+        ):
+            continue
+        cost += _store_weight(edge, _edge_weight(ctx, edge))
+    return cost
 
 
 def _exchanged_on_entry(

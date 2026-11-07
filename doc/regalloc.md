@@ -1353,6 +1353,36 @@ points; ordinary phi transfers store into the destination's slot before any
 register moves. A shared slot needs no store only when the incoming state
 already guarantees its contents.
 
+A join argument also keeps the stack copy some of its edges bring when that
+saves a store a loop pays on every round (`_join_keeps_slot()`). An
+interpreter's dispatch join takes the operand pointer of the last round,
+which the loop header keeps in its slot, on most edges, and a new one on the
+edge of the opcodes that compute it; the cases pass it on to the latch, and
+the back edge into the header's slot. Without the copy the back edge stores
+the pointer on every round, although on most paths the slot holds it
+already, and each case that evicts its register stores it again. With the
+copy, the edges that bring a value not in the slot store it, and evictions
+and the back edge need no store. The edges that store are priced by their
+frequency, twice for an edge out of a block that only jumps: critical edge
+splitting leaves such blocks, layout removes them while they stay empty, and
+a store keeps one, with its jump unless it falls through in place of another
+(zstd's binary-tree match search lost a fall-through on one of its two
+branches this way). The joins further on that the argument feeds in the same
+slot add theirs: the back edge finds the bits in the slot only if they keep
+the copy too, so their edges that bring a value neither from this chain nor
+already in the slot store as well. A row of conditional updates, each
+joining the old value with a new one, would otherwise take the copy at every
+join, and store at every update to save one store per round (HPCCG's
+`generate_matrix` appends up to 27 matrix entries this way). That price
+stands against the back edges of the loops around the join through which the
+argument's bits reach a header argument demoted into the same slot, directly
+or through further joins (`_slot_needed_after()`). Only back edges count: a
+store on the edge into a loop runs once per entry, as rarely as the edges
+into a join before it, and counting them made a join before a loop that
+seldom repeats take the copy and lose registers to it. Loop headers are left
+to the entry rules above. The experiment `join-drops-slot` leaves the rule
+out.
+
 ## Carrying invariants through loops
 
 `regalloc/loop_invariants.py` runs right before allocation and splits chosen
@@ -1518,7 +1548,9 @@ store and restore cost, as the allocator did before the two-part cost;
 at a call, and `call-exchange` and `call-exchange-bytes` price that exchange
 by every later call reachable from it ("Exchanging a caller's value at a
 call"); `join-vote` takes the vote's bundle at joins that no call or loop
-follows ("Original identities and current representatives").
+follows ("Original identities and current representatives");
+`join-drops-slot` leaves out the stack copy a join keeps to save the stores
+of a loop's back edges ("Shared phi spill slots").
 
 `regalloc/loop_reads.py` measures how much a loop reads each value, for
 spill-cost heuristics that need it; the default allocator does not consult
