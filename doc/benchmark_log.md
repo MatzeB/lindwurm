@@ -274,6 +274,66 @@ guard hashes, counts and the HTML are in
 `~/bench_reports_keep/codex2_adaptive_beam.md`. Remaining latency/setup and
 frontend leads stay separate; no extra suite or broad round was run.
 
+## 2026-11-07 06:35 UTC: remaining OpenSSL selection gaps
+
+Genoa, LLVM 23.1.0, `--march native`, shared DEFAULT state. Base `6ed9fa04`;
+candidate `0a7ed165` (`45626c57`, `83845baf`, `0a7ed165`). Full OpenSSL,
+22 workloads; CPU 4 with sibling 5 excluded. Four offsets 0/16/32/48, median
+per offset then mean; baseline five repeats, candidate three, fresh perf,
+DynamoRIO, code bytes and profile summaries. Identical optimized IR hashes;
+all 88 before/after outcomes pass. No other build/test during native timing.
+
+| Metric | Before | After |
+|---|---:|---:|
+| Cycles geomean llpc/llc | 1.020679 | 1.015875 |
+| Sum Ir ratio | 1.043413 | 1.039674 |
+| Executed encoded-byte ratio | 1.057206 | 1.052490 |
+
+| Workload | Before cycles ratio | After cycles ratio |
+|---|---:|---:|
+| aes-128-gcm | 1.036640 | 1.007643 |
+| aes-256-gcm | 1.027806 | 1.004259 |
+| hash-sha1 | 1.068244 | 1.050322 |
+| hmac-sha1 | 1.069441 | 1.054537 |
+| x25519 | 1.060884 | 1.041284 |
+| hash-blake2b-512 | 1.105765 | 1.105072 |
+| hash-sha512 | 1.070861 | 1.071669 |
+| hash-sha256 | 1.018165 | 1.018172 |
+| ecdh | 1.023510 | 1.021002 |
+| ecdsa | 1.014545 | 1.014517 |
+
+Scalar byte serialization removes 239,039,667 body instructions across
+GHASH and GCM encrypt/decrypt per GCM workload, with exact-width stores.
+SHA-1 single-use bit-choice selection saves 31,459,280 body instructions.
+Constant-mask BZHI selection saves 13,672,448 across the two X25519 functions.
+No function increases its executed body-instruction count. These are general
+selection rules; allocator and scheduler implementations are unchanged.
+
+Independent CPU-2, four-offset, five-repeat SHA-1/HMAC-SHA-1 confirmation:
+cycles ratios 1.054651, 1.053149. All four outcomes pass. SHA-1 IPC remains about
+3.714 versus llc 4.293; backend-stalled dispatch slots about 32.8% versus
+22.8%. The choice fix does not close the remaining latency/queue-balance gap.
+BLAKE2b FP scheduler token stalls are 47.18% versus 41.53% of cycles, alongside
+54.0M extra vector-class instructions and different shuffle/width forms.
+BLAKE2b and SHA-512 hot bodies are unchanged. ECDH/ECDSA also show higher
+frontend starvation and op-cache misses; offset ranges are retained in the
+external report rather than treating a single code position as representative.
+
+PMU probes: 776 checked groups of two/three counters, three repeats per offset.
+96 used period-500,000 cycle recordings have no lost or throttled records.
+Initial period-50,000 recordings were throttled and were replaced. Counter
+encoding snapshots, commands and annotations are retained with the report.
+Harness maximum sibling-activity estimates were 5.0% / 9.09%. Of 352
+full-run offset measurements, 64 report disturbance_known=false and 288 true. No concurrent build/test ran during measurements. Startup load
+warning preceded the candidate compilation phase. Final lint passes;
+full tests: 10,350 passed, 698 skipped. No benchmark/build/check/run failure.
+
+Full report and before/after JSON/inline HTML, per-function class/opcode
+ledgers, offset ranges, scheduler captures, validation and raw PMU evidence:
+`~/bench_reports_keep/codex11_openssl2/report.md`. No allocator/default-set
+round was run; no new claim was added to llvm_comparison.md because GCM
+remains marginally slower than llc and the other improvements are catch-up.
+
 ## 2026-11-07: FP counter diagnosis and pre-allocation experiments
 
 Branch `codex_2_sched_fp_counters`, parent `8fdcdd12`; compiler remains
