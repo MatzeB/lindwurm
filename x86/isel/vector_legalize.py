@@ -1460,6 +1460,7 @@ def legalize_x86_vectors(
         _run_rules(
             ctx,
             R_COMPOSE_SHUFFLE_CHAINS,
+            R_SERIALIZED_SCALAR_BYTES,
             word_product_rule(features),
             *VECTOR_INTRINSIC_RULES,
             R_REDUCE_WITHOUT_PERMUTATIONS,
@@ -1486,6 +1487,64 @@ def legalize_x86_vectors(
         legalize_vectors(function, vectors, parallel_loads=parallel_loads) or changed
     )
     return _run_rules(ctx, R_JOIN_MOVMSK_PAIRS) or changed or expanded
+
+
+def _serialized_scalar_bytes(_ctx: RewriteContext, operation: Operation) -> bool:
+    """Recover a scalar word from its bytes before wide vector legalization.
+
+    A splat shifted by consecutive byte positions and truncated to bytes is
+    a bitcast of the scalar, byte-swapped for most-significant-byte first.
+    x86's little-endian vector bitcast fixes which order needs the swap.
+    Keep the original splat and shifts available to any other readers.
+    """
+    typ = g.value_type(operation.results[0])
+    if not (
+        isinstance(typ, VectorType)
+        and not typ.scalable
+        and typ.element_type == IntegerType(8)
+        and typ.num_elements in (2, 4, 8)
+    ):
+        return False
+    shifted = operation.operands[0].value
+    if not g.matches(shifted, ops.I_LShr):
+        return False
+    splat, counts = g.data_inputs(g.operation(shifted))
+    wide = g.value_type(splat)
+    if wide != VectorType(IntegerType(8 * typ.num_elements), typ.num_elements):
+        return False
+    constant = g.payload(counts)
+    if not isinstance(constant, ConstantVector) or not all(
+        isinstance(lane, ConstantInt) for lane in constant.operands
+    ):
+        return False
+    amounts = tuple(cast(ConstantInt, lane).value for lane in constant.operands)
+    increasing = tuple(range(0, 8 * typ.num_elements, 8))
+    if amounts not in (increasing, increasing[::-1]):
+        return False
+    if not g.matches(splat, ops.I_ShuffleVector):
+        return False
+    mask = g.vector_mask(splat)
+    if mask is None or any(lane != 0 for lane in mask):
+        return False
+    inserted = g.input_value(splat, 0)
+    if not g.matches(inserted, ops.I_InsertElement):
+        return False
+    if g.int_constant(g.input_value(inserted, 2)) != 0:
+        return False
+    scalar = g.input_value(inserted, 1)
+    scalar_type = IntegerType(8 * typ.num_elements)
+    if g.value_type(scalar) != scalar_type:
+        return False
+    replacement: Value | Operation = scalar
+    if amounts != increasing:
+        replacement = emit_before(operation, ops.I_BSwap, scalar_type, (scalar,))
+    replace_pure(operation, emit_before(operation, ops.I_BitCast, typ, (replacement,)))
+    return True
+
+
+R_SERIALIZED_SCALAR_BYTES = RewriteRule(
+    _serialized_scalar_bytes, operations=(ops.I_Trunc,)
+)
 
 
 def _run_rules(ctx: RewriteContext, *rules: RewriteRule[RewriteContext]) -> bool:

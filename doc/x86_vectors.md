@@ -585,6 +585,15 @@ register's lanes at the source width: `pmovzxwd` into an XMM register
 reads eight bytes, so the four of a `<2 x i16>` load stay a `movd` of
 their own, as in LLVM, rather than a read past the vector.
 
+Before these casts split a wide vector, scalar byte serialization is recovered
+by `_serialized_scalar_bytes()`: a splat of an integer word, shifted by each
+consecutive byte position and truncated to byte lanes, becomes a bitcast of
+the word. Most-significant-byte-first order adds a scalar `bswap`; native
+order does not. The rule requires a complete sequence of defined positions
+and a single scalar splat. Repeated bytes and other permutations retain the
+vector path, and other readers retain the original wide shifts. The final
+store keeps its original width and alignment.
+
 Load pieces are created on demand and shared among users. No retained piece
 reads outside the original access; an unused piece can be discarded. Wide
 stores cover the original byte range exactly. Piece alignment follows the
