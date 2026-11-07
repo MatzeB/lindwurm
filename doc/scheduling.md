@@ -305,6 +305,13 @@ the allocation-visible regression ledger, compile-time comparison and
 measured results belong in `doc/regalloc_ideas.md` and
 `doc/benchmark_log.md`.
 
+A changed local order can alter register homes on other paths of the
+function. An unchanged predecessor order can then need extra restores at a
+join. Inspect those transitions alongside the pressure winner, including
+paths with zero executions in the measured input. Preserving the ordinary
+schedule of a healthy block does not promise identical allocated code for
+that block after another block changes.
+
 A tied input that is still live after its instruction costs a copy: the
 allocator keeps the value and overwrites a duplicate. Its demand already
 counts that duplicate's register, but a register below capacity is free and a

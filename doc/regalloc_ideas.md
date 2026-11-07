@@ -938,7 +938,7 @@ user's approval rather than the broader corpus proposal above.
 
 | Control | Failure mechanism to check |
 |---|---|
-| Ooura `cftmdl` | Butterfly temporary overlap displaces invariant factors; a complete lower-pressure order must remove the hot spills, preserve arithmetic and pass the reference. |
+| Ooura `cftmdl` | Butterfly temporary overlap displaces invariant factors; a complete lower-pressure order must remove the hot spills, preserve arithmetic and pass the reference. Inspect coefficient restores on vector-to-scalar transitions as more factors gain scalar register homes. |
 | Isolated LU and SciMark SOR | Pointer/bounds/remainder spills, carried values and code-position frontend modes; distinguish real work from padding and layout. |
 | flops-5/6/8 and changed Misc/Polybench loops | An invariant's valid slot must not become a repeated loop store or restore. Use the fixed-work variants. |
 | TSVC `s332`, salsa20 and copy-coalescing fixtures | Loop-carried ties, exit reads and backedge permutations must not acquire copies. |

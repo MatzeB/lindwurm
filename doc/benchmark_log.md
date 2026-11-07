@@ -45,6 +45,177 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-07: adaptive pressure retry removes Ooura hot-loop spills
+
+Implementation `528da081` on branch `codex_2_adaptive_beam`, parent
+`6ed9fa04`; no allocator or latency-model change. The ordinary greedy/beam-4
+order remains the incumbent. Only short, still-over-capacity blocks without
+bank clobbers may retry at width 16, within the remaining 20,000-evaluation
+block allowance. Accept only strictly lower excess, componentwise bounded
+bank peaks, and no added predicted copies, carried copies or fusion misses.
+Healthy/large/clobbering blocks and exhausted searches retain the ordinary
+result. There is no elapsed-time cutoff or progressive wider search.
+
+Frozen source/data SHA-256:
+
+- Baseline: `f6adfb616fd653558cb5b5697882471b643f3b7f9da8cd3496ba9c7670f1b05e`.
+- Adaptive: `fd8c0e16a49a603f4441acb0248c254aeb161b39ed7587073451e008c8157881`.
+
+LLVM 23.1.0, native AVX2/Raptor Lake, ordinary non-LTO suite IR, default
+allocator and pressure scheduler. Shared `~/llparse_bench_state`, never
+`--state`. DynamoRIO instruction counts; cycles only in the coordinated
+announced quiet window, perf 7.2.9, CPU 2 P-core, sibling 3 monitored and
+controller excluded from both. No optional external-suite profiling.
+
+### Ooura: body work, padding and physical copies
+
+Both 90,000,900-iteration hot scalar butterfly loops lose their stack
+accesses: 52/51 instructions and 5/6 RSP accesses become 47/47 and zero,
+against llc's 48/48 and one stack access each. The two 48-operation MIR
+blocks drop from XMM peak 21 to 14 (GPR peak remains 6); each retry uses
+2,961 evaluations after 916 ordinary evaluations. The arithmetic, native
+reference output and branch counts remain unchanged. The whole function
+still has a frame and cold/vector stack traffic.
+
+| Scope | Baseline | Adaptive | llc | Adaptive / baseline change |
+|---|---:|---:|---:|---:|
+| Whole-program raw Ir | 21,258,297,939 | 20,331,288,669 | 21,310,941,699 | -4.361% |
+| Compiled-function body instructions | 21,207,309,188 | 20,292,000,035 | 21,277,953,097 | -4.316% |
+| cftmdl raw instructions | 13,369,933,698 | 12,442,924,428 | 12,593,825,937 | -6.934% |
+| cftmdl body instructions | 13,333,033,329 | 12,417,724,176 | 12,580,325,802 | -6.865% |
+
+Raw Ir includes other images and alignment padding; body counts are the
+compiled functions with alignment nops excluded. Of the raw reduction,
+915,309,153 instructions are body work and 11,700,117 are padding. Body
+executed bytes fall from 112,540,105,942 to 107,440,654,948. cftmdl body
+work is also below llc's; this establishes an instruction advantage, with
+no new isolated-function cycle claim against llc.
+
+The class ledger removes 923,409,234 RSP loads and 183,601,836 RSP stores,
+while adding 11,700,117 register moves. That increase is explained: one
+`vmovaps %xmm6,%xmm4` in `.LBB9_81` executes 11,700,117 times. The old
+path reads the same factor from `80(%rsp)` twice around two FMAs; keeping
+it in XMM6 needs one register copy to feed both destructive ties. This
+replaces stack reloads rather than creating a new unexplained hot copy.
+FMA forms retie, but their total arithmetic count is unchanged.
+
+cftmdl stays at 3,462 static instructions and shrinks from 19,703 to
+19,693 bytes. Including alignment nops it shrinks from 3,478 to 3,474
+instructions and from 19,798 to 19,763 bytes. The whole program stays at
+6,935 body instructions and shrinks 35,882 to 35,872 bytes. Its frame allocation falls 824 to 808 bytes. This
+fix does not close the static-size gap to llc (2,017 cftmdl instructions,
+10,158 bytes).
+
+The block ledger also records a cold-path cost: `.LBB9_111`, `.LBB9_115`
+and `.LBB9_216` gain four, one and four RSP coefficient reloads. These are
+vector-to-scalar transition tails; in the loop blocks the new reloads sit
+after the back branch, with no vector-loop-body growth. Keeping more
+factors resident on the scalar paths requires restoring more at those
+joins. All three tails execute zero times on the selected input. The hot
+blocks lose nine instructions in total, so the whole function does not
+grow. Other inputs taking these transitions have not been profiled; this
+is an explained static trade-off, not a measured cold-path speed claim.
+
+### Quiet-window cycles and the prior wider-beam diagnostic
+
+Five repetitions at each of 0/16/32/48 bytes, median per position then
+arithmetic mean over positions. Configuration order is balanced across
+positions. Every native run passes the same reference. The prior-beam
+column is the archived diagnostic that replaces only cftmdl with its
+unconditional beam-16 body, retaining the other baseline functions. The
+official baseline/adaptive/llc builds compile the complete IR unit.
+
+| Offset | Baseline cycles | Adaptive cycles | Prior cftmdl beam-16 cycles | Adaptive change |
+|---:|---:|---:|---:|---:|
+| 0 | 4,759,813,636 | 4,719,192,887 | 4,728,788,308 | -0.853% |
+| 16 | 4,753,830,157 | 4,714,950,475 | 4,730,295,961 | -0.818% |
+| 32 | 4,764,645,582 | 4,699,206,313 | 4,726,268,320 | -1.373% |
+| 48 | 4,787,825,396 | 4,703,305,121 | 4,724,799,954 | -1.765% |
+| Mean | 4,766,528,692.75 | 4,709,163,699.00 | 4,727,538,135.75 | -1.203% |
+
+Adaptive is -0.389% against the earlier beam-16 diagnostic; that
+diagnostic is -0.818% against baseline in this sweep. Its archived
+cftmdl raw count is 12,442,624,425, versus adaptive 12,442,924,428: the
+adaptive policy preserves ordinary orders outside its pressure trigger.
+The prior experimental function has 3,435 instructions / 19,406 bytes.
+Its old sweep had a 0.777% whole-program cycle reduction. The current
+adaptive result improves every measured position. Sibling disturbance is
+below 0.8% throughout (5% threshold). All samples are retained: adaptive
+offset 48 has one 5,022,939,028-cycle sample among four near 4.70G, so its
+within-group max/min spread is 7.0%; the median is 4,703,305,121. No sample
+was discarded or replaced.
+
+### Compile-time budget
+
+Fresh Python 3.14.2 processes pinned to CPU 2, alternating baseline and
+adaptive. Four rounds per case; the first of each configuration is warm-up
+and excluded, leaving three measured processes each. Parse the full large
+input unit and compile the named function through cg_test. Report CPU
+medians below; raw records also include complete subprocess wall/CPU time
+and pressure-phase time. Warm-up-only diagnostics do not enter the timed
+samples. No broad GCC/SPEC execution was performed.
+
+| Function | Parse CPU s, old / new | Total cg_test CPU s, old / new | Change | Pressure CPU s, old / new | Retry / accepted blocks |
+|---|---:|---:|---:|---:|---:|
+| sqlite-vdbe | 2.7269 / 2.7257 | 10.6321 / 10.6290 | -0.029% | 0.5279 / 0.5468 | 1 / 0 |
+| sqlite-parser | 2.7335 / 2.7241 | 18.0673 / 17.9793 | -0.487% | 0.6299 / 0.6299 | 0 / 0 |
+| gcc-recog | 1.3507 / 1.3495 | 16.7083 / 16.7436 | +0.211% | 1.6512 / 1.6859 | 1 / 0 |
+| cftmdl | 0.0233 / 0.0234 | 2.7473 / 2.8163 | +2.513% | 0.3608 / 0.4264 | 3 / 2 |
+
+SQLite Vdbe, SQLite Parser and GCC recog_16 assembly remains byte-identical.
+Complete-subprocess wall medians change +0.448%, -0.806%, +0.496%, and
++2.362% for the four rows respectively. cftmdl adds about 69 ms total CPU,
+about 66 ms in pressure search. Across these inputs the maximum actual
+ordinary-plus-retry block work is 6,542 evaluations, below 20,000; no
+budget exhaustions. cftmdl tries three blocks, accepts two; SQLite Vdbe
+and GCC each try one without acceptance, and SQLite Parser retries none.
+
+### Allocation-visible ledger and the one default-set run
+
+The 167-unit static guard has 166 byte-identical units. Only Ooura cftmdl
+changes, with zero static instruction growth and ten fewer bytes. The
+initial guard used parent 83c8e996; after rebasing onto 6ed9fa04, all 167
+baseline/adaptive assemblies are checked against those hashes using the
+actual focused/default builds. The intervening gather change is also
+disjoint from every guarded Raptor Lake / non-AVX-512 unit.
+
+The focused controls pass their native references: SciMark LU/SOR/sparse,
+huffbench, flops-5/6/8, salsa20, functionobjects, Nussinov, evalloop, Lua,
+and TSVC Searching double/float (s332). All their binaries except Ooura
+are byte-identical between configurations. The rebuilt isolated LU harness
+is byte-identical to its preserved baseline and returns checksum
+`859a2fe351e8c99b`. Thus its previously measured counts and SciMark's
+position modes are unchanged; there is no new LU/SciMark timing claim.
+Huffbench keeps its fused increment/compare/branch sequence. Frame-record
+and unwinding runtime/capture fixtures pass. All changed output is compiled
+with --check-regalloc and matches the measured assembly exactly.
+
+One final default selection run covers 126 workloads (the current
+selection, often called default-125), baseline/adaptive/llc, DynamoRIO and
+static bytes, with no timing. Every configuration passes its native
+reference. Only Ooura has changed body counts or static code; there are no
+other program or function regressions. The cold transition costs above
+are retained as an explicit allocation trade-off.
+
+| Default-set total | Baseline | Adaptive | Change |
+|---|---:|---:|---:|
+| Raw Ir | 1,190,349,105,187 | 1,189,422,095,912 | -0.078% |
+| Body instructions | 1,058,881,724,235 | 1,057,966,415,082 | -0.086% |
+| Static instructions | 312,647 | 312,647 | +0.000% |
+| Static bytes | 1,445,306 | 1,445,296 | -0.001% |
+
+Unweighted geometric-mean body ratio is 0.99964991. The final default
+Ooura raw Ir is 20,331,288,664, five below the focused run: main-image
+counts are identical, with the difference confined to other images.
+Lint passes; the full test suite passes 10,340 tests with 693 skips. New
+coverage includes deterministic retry/budget/fallback unit tests and a
+hand-written butterfly with scheduler/assembly captures and exact runtime
+oracle. No existing golden changed. Reports, raw timing/compile records,
+guard hashes, counts and the HTML are in
+`~/bench_reports_keep/codex2_adaptive_beam/`; the companion report is
+`~/bench_reports_keep/codex2_adaptive_beam.md`. Remaining latency/setup and
+frontend leads stay separate; no extra suite or broad round was run.
+
 ## 2026-11-07: FP counter diagnosis and pre-allocation experiments
 
 Branch `codex_2_sched_fp_counters`, parent `8fdcdd12`; compiler remains
