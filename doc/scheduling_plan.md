@@ -1,8 +1,8 @@
-# Experimental pressure scheduler: design and implementation
+# Pressure scheduler: design and implementation
 
 The research supporting this design is in
-[scheduling_research.md](scheduling_research.md). The experimental implementation
-is `scheduler/pressure.py`, selected with:
+[scheduling_research.md](scheduling_research.md). The implementation is
+`scheduler/pressure.py`, selected by default and explicitly with:
 
 ```sh
 uv run python cg_test.py --scheduler=pressure --register-pressure test/inputs/queens.ll
@@ -10,24 +10,25 @@ uv run python scripts/schedule_compare.py test/inputs/queens.ll test/inputs/eucl
 uv run python scripts/schedule_compare.py --regalloc=two-phase test/inputs/queens.ll
 ```
 
-The default remains `--scheduler=current`. Both allocators can consume either
-schedule. CSV comparisons run independent parses through the canonical pipeline
-and report per-bank maxima and post-allocation instruction-cost estimates.
+`--scheduler=current` keeps the normal scheduler's order. Both allocators can
+consume either schedule. CSV comparisons run independent parses through the
+canonical pipeline and report per-bank maxima and post-allocation
+instruction-cost estimates.
 Errors stay explicit; `--strict` fails on an unsuccessful comparison. This tool
 does not time generated programs or report costs as cycles.
 
 ## Scope and status
 
-The ordering engine is new: an explicit dependency DAG, live-value frontier,
+The ordering engine uses an explicit dependency DAG, live-value frontier,
 register-footprint evaluator, and deterministic bounded search. It changes
 only `Block.operations` order. It never moves an operation to another block,
 changes an operand or outgoing edge, inserts a spill, or changes a phi.
 
-The first prototype runs the existing scheduler once to obtain a valid order
+The pressure scheduler runs the normal scheduler once to obtain a valid order
 and normalize unspillable lifetimes. That resulting order is the incumbent and
 fallback. This keeps the existing flag-recomputation machinery outside search:
 all candidates contain exactly the same instructions. It also means the
-experiment measures improvements on that normalized operation set, not an
+search measures improvements on that normalized operation set, not an
 optimum over every possible flag-repair strategy. A future independent
 normalization entry point can remove the need to run the old ordering heuristic.
 
@@ -35,6 +36,10 @@ Implemented now:
 
 - Bottom-up list scheduling with actual liveness and bank demand.
 - A second, bounded beam search for small blocks.
+- An adaptive wider retry for short blocks that still exceed register-bank
+  capacity, within the remaining per-block evaluation budget. See
+  [scheduling.md](scheduling.md#adaptive-pressure-retry) for eligibility,
+  acceptance and fallback rules.
 - A componentwise peak-pressure acceptance guard and a complete-order fallback.
 - Exact dependency and unspillable-lifetime constraints, including reserved
   stack/frame pointer lifetimes.
@@ -42,8 +47,8 @@ Implemented now:
 
 Top-down/converging scheduling, source clustering, timing/resource models,
 allocation feedback and larger exact solvers are follow-up experiments. The
-initial mode is deliberately a pressure experiment; it does not claim to model
-processor cycles or globally optimal allocation.
+engine optimizes register pressure; it does not claim to model processor
+cycles or globally optimal allocation.
 
 ## Semantic dependency graph
 
@@ -224,7 +229,7 @@ In addition, every accepted candidate satisfies
 `candidate.peak_b <= incumbent.peak_b` for each bank separately. This guard
 prevents a summed score from exchanging an XMM regression for a GPR improvement.
 It is intentionally conservative: a profitable cross-bank tradeoff may be
-rejected. The first prototype prioritizes interpretable comparisons.
+rejected. The componentwise bound keeps comparisons interpretable.
 
 This ordering is a hypothesis, not a calibrated spill-cost model. It can prefer
 less ILP even below capacity, and cannot predict every allocation copy: a
@@ -240,27 +245,33 @@ the next live frontier, and cumulative objective. Start with the incumbent as a
 complete valid answer. Perform a width-one greedy run, then a beam run when the
 block is small enough. Compare their complete answers against the incumbent.
 Beam search is not guaranteed to beat greedy, which is why both answers are
-retained. The better one then gets a pass over its calls: work behind a call
+retained. Short, still-over-capacity blocks without bank clobbers can retry
+with the wider beam, within the ordinary searches' remaining work allowance.
+The better one then gets a pass over its calls: work behind a call
 that, with its predecessors behind the call, does not depend on it and in
 which an input from in front of the call dies moves in front of the call,
 kept where the cost key of the complete schedule improves
 (`_hoist_above_calls()`). Lower peaks alone do not keep a move: a value
 that lives across a call is stored and reloaded whatever the peak.
 
-The prototype's tunable `PressureScheduleOptions` defaults are:
+The tunable `PressureScheduleOptions` defaults are:
 
-| Limit | Initial value |
+| Limit | Default value |
 | --- | ---: |
 | Beam width | 4 |
 | Largest beam-search block | 48 operations |
 | Largest block searched at all | 512 operations |
 | Legal ready candidates considered per state | 32 |
-| Candidate evaluations per search run | 20,000 |
+| Wider retry beam | 16 states |
+| Candidate evaluations per ordinary search | 20,000 |
+| Ordinary searches plus wider retry, when eligible | 20,000 evaluations |
 | Orders tried per block by moving work in front of a call | 64 |
 
-These are initial engineering budgets, not empirically established best values.
-A block can run both searches, so the total evaluation budget is twice the
-per-run limit. Larger searched blocks use greedy only; oversized blocks keep
+These are engineering budgets, not empirically established best values.
+Ordinary searches retain their independent per-run limits. At the default
+small-block and beam sizes, both fit within the shared allowance; the wider
+retry receives only what remains. Custom settings that exhaust the allowance
+leave no retry work. Larger searched blocks use greedy only; oversized blocks keep
 the input order. Hitting a budget retains a complete answer, never a partial
 schedule. Compile-time decisions use work counts, not elapsed wall time, so
 machine load cannot change generated code.

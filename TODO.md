@@ -2012,7 +2012,7 @@ assigned to those pairs again. No profiles were rerun after rebasing.
 | 2 | Lua `luaV_execute` | +2,111,250,443 | +4.2% | Dispatch/handler joins and address formation: a handler returns PC through R12→R15, and addresses use separate LEAs and spills. llc keeps different homes. The shifted/masked operand offsets are done (2026-11-03, benchmark log). LEA attribution is audited (2026-11-04): dominant sites correspond to llc ADDs; the reduced conditional fold has no net gain. Dispatch residency remains the larger lead, medium/high. |
 | 3 | Misc/evalloop `eval` — implemented | +1,585,100,000 | +128.9% | The original gap above is addressed by allocated computed-goto tail duplication and safe inverse-copy elimination. The measured ledger is in doc/benchmark_log.md, "unfactor evalloop computed-goto tails after allocation". Constant-to-call moves and target-load folding remain separate follow-ups; Lua's switch joins are unchanged. |
 | 4 | Misc/salsa20 `salsa20` | +1,143,078,946 | +2.8% | The ARX loop has a four-register backedge permutation; llc keeps stable round-state homes. Both use LEA/RORX, and ours has fewer stack accesses, so this is not simply missing arithmetic selection. Unlike SOR, there is no reassociated integer exit to repair: tied results compete for established header homes under pressure. Coordinated scheduling/home assignment remains open; a local copy count alone cannot price extra spills. Loop copies/ties, medium. |
-| 6 | Ooura `cftmdl` | +772,507,725 | +6.1% | Not FMA ties: the two hottest scalar butterfly loops (90M iterations each) take 52 and 51 instructions against llc's 48, with no tie copy in either. llpc's order computes one output's difference early and keeps it, spilled, across the other three butterflies, and keeps three of the six twiddle factors in registers where llc stores each output pair as it completes it and keeps five; one spill, one reload and two more factor reloads per iteration. Scheduling under pressure, medium/high. |
+| 6 | Ooura `cftmdl` — adaptive pressure retry implemented | — | — | The existing pressure objective recognizes spill-free butterfly orders, but the narrow beam discards their prefixes. A bounded wider retry for short over-capacity blocks retains the invariant factors and removes the hot scalar-loop spills. See doc/scheduling.md and the adaptive pressure-retry entry in doc/benchmark_log.md. |
 | 7 | enc-3des `des3_crypt` — free-width narrowing implemented | — | — | `combine.bitwise.free-width` exposes the narrow permutations and existing rotate selection. Repeated SB1…SB8 address materialization remains: retaining bases competes with live data and callee-save setup. This requires a separate allocator residency ledger; the current instruction-count results are in doc/benchmark_log.md. |
 | 8 | netbench-url `find_destination` | +742,050,704 | +10.0% | Search join copies the updated position before the next lookup; llc gives it the loop home directly. Ours saves stack reads elsewhere but adds register moves. Loop-phi coalescing, medium. |
 | 9 | VersaBench/8b10b `calc` — bit equality implemented | — | — | Private native-word bit extractions compared with arbitrary words now use BT/SBB in `efa592ed`, with range-checked counts and ZF/SF recovery after clobbers. The residual gap consists of a taken join jump and extra moves; those layout/home choices are separate. See doc/benchmark_log.md, "select an extracted bit into carry for 8b10b equality". |
@@ -2027,12 +2027,12 @@ branches, lane extraction and loop-counter changes are not isolated enough
 to propose a fix. Its counts and assemblies remain in the evidence bundle.
 Do not label its RBP-relative heap accesses as frame spills.
 
-### FP scheduling follow-up: measurement only
+### FP scheduling follow-up
 
 The audit on `4cc433ca` confirms that these two leads need separate work
 (doc/scheduling.md, "Floating-point loop investigations"; dated results in
-doc/benchmark_log.md). Scheduling implementation is deferred; a latency-aware
-extension remains a separate project.
+doc/benchmark_log.md). The bounded pressure-search retry is implemented;
+a latency-aware extension remains a separate project.
 
 - **Ooura `cftmdl`: output completion and invariant residency.** The selected
   scalar loops form later output differences and FMAs before the first
@@ -2048,10 +2048,12 @@ extension remains a separate project.
   wider-beam experiment avoid the hot-loop spills and improve the measured
   program. The existing objective correctly prefers these orders: search
   breadth, rather than a missing latency model, is the immediate issue.
-  Investigate a bounded wider retry for short blocks whose incumbent exceeds
-  bank capacity, with compile-time and allocation-regression ledgers. No
-  scheduler option or default changed in the experiment. Reordering after
-  allocation while retaining the spills does not test this opportunity.
+  The adaptive wider retry now handles short blocks whose incumbent exceeds
+  bank capacity, with compile-time and allocation-regression ledgers. The
+  retry preserves the ordinary result for healthy, large or clobbering
+  blocks. Reordering after allocation while retaining the spills does not
+  test this opportunity. Cold/vector paths and total static size are not
+  optimized by this focused pressure fix.
 - **SciMark `LU_factor`: distinguish setup from overlap.** Both schedulers
   leave the main packed loop's loads interleaved with FMAs; llc groups its
   independent loads first. The MIR already exposes those loads on parallel

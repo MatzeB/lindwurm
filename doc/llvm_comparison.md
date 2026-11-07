@@ -769,6 +769,31 @@ smaller than the C++ lead. Identical hot instruction counts therefore do not
 imply identical timings: layout and the surrounding binary still matter. The
 copy reduction is confirmed independently of those effects.
 
+### Ooura: keep the butterfly factors resident
+
+**Function:** `Misc/oourafft::cftmdl`.
+
+The hot scalar butterflies compute the same floating arithmetic in both
+compilers. A pressure-search order that finishes output groups before
+opening later temporaries keeps the twiddle factors in registers. The
+executed loops avoid the stack reads that remain in llc's corresponding
+loops, and the function executes fewer instructions. The whole function
+still has a frame, cold paths and substantially larger static code.
+
+**General mechanism:** the
+[adaptive pressure retry](scheduling.md#adaptive-pressure-retry) widens the
+search for short blocks that remain over bank capacity. The existing
+pressure objective recognizes a better order; the wider frontier preserves
+prefixes the ordinary beam discards. Strict pressure/copy guards and a work
+budget keep this a bounded local search. It does not change arithmetic,
+instruction selection or allocator policy.
+
+The instruction advantage over llc is measured. The adaptive-change cycle
+comparison covers whole Ooura against the previous llpc order, so it does
+not establish a cycle advantage for this function over llc. The pinned
+compiler identities, position sweep and compile-time cost are in the
+adaptive pressure-retry entry of [the benchmark log](benchmark_log.md).
+
 ## Loop shape and strength reduction
 
 **Benchmarks:** Ackermann, KS, spectral-norm and functionobjects. Reducing
