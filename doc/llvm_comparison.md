@@ -1060,8 +1060,9 @@ investigation; neither profile isolates branch ordering as its cause.
 
 ## Scheduling and residency tradeoffs with unresolved timing causes
 
-**Benchmarks:** salsa20, enc-md5, C++ random, bmm and enc-rc4. These examples
-have concrete assembly differences but no demonstrated instruction-count
+**Benchmarks:** salsa20, enc-md5, C++ random, bmm, enc-rc4 and portable
+OpenSSL AES CBC/CTR. These examples have concrete assembly differences but
+no demonstrated instruction-count
 advantage. [Scheduling](scheduling.md), [allocation](regalloc.md) and [x86
 selection](x86_isel.md) are investigation points, not causal attributions. A
 favorable schedule can emerge incidentally from a simpler selector or
@@ -1072,6 +1073,25 @@ memory operations and flag lifetimes. Before preserving a specific sequence,
 isolate its dependencies or memory traffic with an assembly-only perturbation
 and several code positions. There is no demonstrated missing llc fold in these
 cases that warrants a new compiler rule.
+
+### Portable AES CBC/CTR: retained gathers and fewer saved registers
+
+On AVX-512 targets, a gather whose data fills an XMM register now stays in
+vector form without requiring fast-gather tuning. The portable AES table
+rounds no longer extract each index, load each lane and reconstruct the
+vector. Selection uses AVX2 gathers and vector masks, while llc uses EVEX
+gathers and opmasks. This is a general legality rule, not an AES pattern;
+[the gather policy](x86_vectors.md#gathers) describes its bounds and masks.
+
+CBC and CTR measured below llc in the Genoa position-averaged run after
+this change, with a focused CBC check agreeing. The selected AES functions
+save fewer callee-saved registers and have fewer explicit stack accesses
+than llc, but still execute more instructions. The removal of scalarization
+explains the improvement over our baseline; the remaining cycle lead does
+not isolate gather encoding, index shuffles or scheduling as its cause.
+The [OpenSSL measurement](benchmark_log.md#2026-11-07-full-xmm-gathers-close-the-portable-openssl-aes-gap)
+keeps the numbers and the remaining gaps. Retain signed-index and masked
+invalid-address checks when changing the policy.
 
 ### Salsa20: ordering and stack traffic trade against more instructions
 

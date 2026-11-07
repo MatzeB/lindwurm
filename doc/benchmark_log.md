@@ -514,6 +514,83 @@ bound and moves with its code position: with 0 to 48 bytes of padding in
 front of `Try`, main takes 17.9M to 23.4M cycles and the candidate 17.0M to
 21.4M, -14.5% averaged over six positions.
 
+## 2026-11-07: full-XMM gathers close the portable OpenSSL AES gap
+
+`codex11_openssl`, implementation `bc9b83c4`, against laptop main
+`ebc09871`. Compilerbench `35483df5`, its portable no-assembly OpenSSL
+configuration. Genoa VM, LLVM 23.1.0, `--march native`, shared DEFAULT state;
+no `--state`. Both compilers consume identical optimized IR hashes.
+`make generated` ran before measuring. No allocator or scheduler change.
+
+Both full runs use `--external-flake openssl=../compilerbench/openssl
+--offsets 4 -r 3 --profile --profiler dynamorio --code-bytes
+--profile-summary --remeasure-perf`, with JSON and embedded HTML. Perf takes
+the median of three repetitions at each offset, then the mean of offsets
+0/16/32/48. Baseline pinned CPU 2, sibling 3; candidate CPU 6, sibling 7.
+No other builds/tests ran during timing. Maximum recorded sibling activity
+was 1.55% and 1.54%, respectively. VM/frequency/cache noise remains possible.
+The within-run llpc/llc ratios matter more than raw cycles across cores.
+
+All 22 workloads passed for both compilers in both runs. Ratios are llpc/llc:
+
+| Metric | Before | After |
+|---|---:|---:|
+| Paired-workload cycles geometric mean | 1.049881 | 1.021035 |
+| Workload-summed DynamoRIO Ir | 1.155284 | 1.043408 |
+| Workload-summed own executed bytes | 1.196740 | 1.057199 |
+| llpc Ir | 171,622,611,011 | 155,002,952,404 |
+| llpc own executed bytes | 695,712,947,544 | 614,592,467,388 |
+
+The three largest absolute dynamic-instruction gaps were AES-256 GCM, CBC
+and CTR. `bench_diff.py dynamic` found the same mechanism in each:
+`AES_encrypt` and `AES_decrypt` scalarized four-lane table gathers before
+index narrowing, producing qword extensions, extraction, scalar table
+lookups and vector insertion. llc kept EVEX gathers. The legality threshold
+now admits a full XMM of data on AVX-512 targets, through the existing AVX2
+selector; explicit avoidance and sub-XMM fallback remain. Registers hold
+the indices and results, and XOR groups can use ternary logic.
+
+| Workload | Cycles before | After | llpc Ir before | After |
+|---|---:|---:|---:|---:|
+| AES-256 GCM | 1.114844 | 1.027399 | 11,874,167,712 | 8,352,806,796 |
+| AES-256 CBC | 1.117205 | 0.988809 | 7,197,224,981 | 4,039,625,825 |
+| AES-256 CTR | 1.083616 | 0.954523 | 7,653,037,076 | 4,523,033,540 |
+| AES-128 GCM | 1.107990 | 1.036910 | 9,856,899,646 | 7,414,949,579 |
+| AES-128 CBC | 1.105980 | 0.993227 | 5,388,378,637 | 3,190,247,892 |
+| AES-128 CTR | 1.061062 | 0.946964 | 5,859,963,468 | 3,689,406,972 |
+
+Across the three selected workloads, own instructions fell from
+26,685,921,024 to 16,876,957,350. Copies fell by 2,727,989,043 and explicit
+non-stack loads by 3,833,940,492. The opcode ledger removes 2,555,954,088
+`vpextrq`, 1,277,977,044 `vpmovzxdq`, 1,277,977,044 `vextracti128`, and
+958,489,803 `vpinsrd`, and adds 1,277,980,164 `vpgatherdd` with vector-mask
+setup. Explicit RSP accesses rise by 41,287,938 while pushes and pops each
+fall by 77,661,447: this is not a spill-heuristic fix. Five profiled
+function/workload pairs change; all shrink. None of the suite's functions
+increases its own executed body-instruction count.
+
+Static code changes are limited to `AES_encrypt` (-62 instructions,
+-290 bytes), `AES_decrypt` (-69, -316), `AES_set_decrypt_key` (-39, -224)
+and `blake2s_compress` (+30, +103). The latter is unexecuted by these
+workloads; no runtime benefit is claimed for it. The full ledger is kept.
+GCM retains its `gcm_ghash_4bit` gap. BLAKE2b, bignum carry, ECDSA and RSA
+hot functions remain unchanged. CBC/CTR's measured cycle leads do not
+isolate AVX2 versus EVEX latency or establish an instruction-count lead:
+the selected AES functions still execute more instructions than llc.
+
+A focused CBC run on CPU 2 before the final run confirmed cycles
+4,175,836,554.5 -> 3,690,525,561.5; its llpc/llc ratio was 0.986544.
+Lint passed; the full suite had 10,328 passes and 691 skips. Policy captures
+and the LLVM checker cover signed indices, full-XMM admission, avoidance,
+sub-XMM fallback and inactive null addresses with pass-through values.
+The AES core IR also passed `--check-regalloc`.
+
+Artifacts: `~/bench_reports_keep/codex11_openssl/report.md`, full JSON/HTML
+in `before/` and `after/`, the focused run, per-function/class/opcode diffs,
+workload and function-change ledgers, and validation logs. Raw artifacts
+remain in the shared state. Wall times include setup/build/check/profile
+work and cache reuse; they are not compiler-speed comparisons.
+
 ## 2026-11-06: n-body under LTO
 
 Branch `claude_2_nbody_lto` on main `be738d36`, three commits: `103440e0`
