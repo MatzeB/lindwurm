@@ -1,0 +1,222 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-p:64:64-i64:64-n8:16:32:64-S128"
+data {
+declare ptr @probe_slot(ptr, i64, i64, ptr)
+declare ptr @keep_carried_pointer(ptr, ptr)
+declare i64 @keep_local_materialization(ptr, i64, i64, ptr, ptr)
+declare ptr @keep_invariant_sum(ptr, i64, ptr)
+declare ptr @probe_with_perturb(ptr, i64, i64, ptr)
+}
+g = import generic
+func @probe_slot {
+  ^entry(%0:state, %base:llvm<ptr>, %mask:llvm<i64>, %seed:llvm<i64>, %needle:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<ptr> = g.constant [constant="ptr null"]
+    %3:llvm<i64> = g.iconst [16]
+    g.br
+    > ^loop %0, %seed
+  ^loop(%4:state, %position:llvm<i64>):
+    %index:llvm<i64> = g.and %position, %mask
+    %gep.prep.0:llvm<i64> = g.mul %index, %3
+    %slot:llvm<ptr> = g.ptr_add %base, %gep.prep.0
+    %key:llvm<ptr>, %5:state = g.load [align=8] %slot, %4
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %key, %2
+    g.br [probabilities=(0x04000000, 0x7c000000)] %empty
+    > ^exit %5, %slot
+    > ^check %5
+  ^check(%6:state):
+    %found:llvm<i1> = g.icmp [pred=$g.eq] %key, %needle
+    g.br [probabilities=(0x04000000, 0x7c000000)] %found
+    > ^exit %6, %slot
+    > ^again %6
+  ^again(%7:state):
+    %next:llvm<i64> = g.add %position, %1
+    g.br
+    > ^loop %7, %next
+  ^exit(%8:state, %result:llvm<ptr>):
+    g.return
+    > ^abi_exit %8, %result
+  ^abi_exit(%9:state, %10:llvm<ptr>):
+}
+// ```output
+// probe_slot:
+// 	.cfi_startproc
+// 	.p2align	4
+// .LBB0_1:
+// 	movq	%rdx, %rax
+// 	andq	%rsi, %rax
+// 	shlq	$4, %rax
+// 	leaq	(%rdi,%rax), %r8
+// 	movq	(%rdi,%rax), %rax
+// 	testq	%rax, %rax
+// 	je	.LBB0_4
+// 	incq	%rdx
+// 	cmpq	%rcx, %rax
+// 	jne	.LBB0_1
+// 	movq	%r8, %rax
+// 	retq
+// .LBB0_4:
+// 	movq	%r8, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @keep_carried_pointer {
+  ^entry(%0:state, %base:llvm<ptr>, %needle:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [16]
+    g.br
+    > ^loop %0, %base
+  ^loop(%2:state, %p:llvm<ptr>):
+    %next:llvm<ptr> = g.ptr_add %p, %1
+    %key:llvm<ptr>, %3:state = g.load [align=8] %next, %2
+    %found:llvm<i1> = g.icmp [pred=$g.eq] %key, %needle
+    g.br [probabilities=(0x04000000, 0x7c000000)] %found
+    > ^exit %3
+    > ^loop %3, %next
+  ^exit(%4:state):
+    g.return
+    > ^abi_exit %4, %next
+  ^abi_exit(%5:state, %6:llvm<ptr>):
+}
+// ```output
+// keep_carried_pointer:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	.p2align	5
+// .LBB1_1:
+// 	addq	$16, %rax
+// 	cmpq	%rsi, (%rax)
+// 	jne	.LBB1_1
+// 	retq
+// 	.cfi_endproc
+// ```
+func @keep_local_materialization {
+  ^entry(%0:state, %base:llvm<ptr>, %mask:llvm<i64>, %seed:llvm<i64>, %needle:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [16]
+    g.br
+    > ^loop %0, %seed
+  ^loop(%3:state, %position:llvm<i64>):
+    %index:llvm<i64> = g.and %position, %mask
+    %gep.prep.0:llvm<i64> = g.mul %index, %2
+    %slot:llvm<ptr> = g.ptr_add %base, %gep.prep.0
+    %bits:llvm<i64> = g.ptrtoint %slot
+    %4:state = g.store [align=8, volatile=true] %bits, %out, %3
+    %key:llvm<ptr>, %5:state = g.load [align=8] %slot, %4
+    %found:llvm<i1> = g.icmp [pred=$g.eq] %key, %needle
+    %next:llvm<i64> = g.add %position, %1
+    g.br [probabilities=(0x04000000, 0x7c000000)] %found
+    > ^exit %5
+    > ^loop %5, %next
+  ^exit(%6:state):
+    g.return
+    > ^abi_exit %6, %bits
+  ^abi_exit(%7:state, %8:llvm<i64>):
+}
+// ```output
+// keep_local_materialization:
+// 	.cfi_startproc
+// 	.p2align	5
+// .LBB2_1:
+// 	movq	%rdx, %rax
+// 	andq	%rsi, %rax
+// 	shlq	$4, %rax
+// 	addq	%rdi, %rax
+// 	movq	%rax, (%r8)
+// 	incq	%rdx
+// 	cmpq	%rcx, (%rax)
+// 	jne	.LBB2_1
+// 	retq
+// 	.cfi_endproc
+// ```
+func @keep_invariant_sum {
+  ^entry(%0:state, %base:llvm<ptr>, %index:llvm<i64>, %needle:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [16]
+    g.br
+    > ^loop %0
+  ^loop(%2:state):
+    %gep.prep.0:llvm<i64> = g.mul %index, %1
+    %slot:llvm<ptr> = g.ptr_add %base, %gep.prep.0
+    %key:llvm<ptr>, %3:state = g.load [align=8, volatile=true] %slot, %2
+    %found:llvm<i1> = g.icmp [pred=$g.eq] %key, %needle
+    g.br [probabilities=(0x04000000, 0x7c000000)] %found
+    > ^exit %3
+    > ^loop %3
+  ^exit(%4:state):
+    g.return
+    > ^abi_exit %4, %slot
+  ^abi_exit(%5:state, %6:llvm<ptr>):
+}
+// ```output
+// keep_invariant_sum:
+// 	.cfi_startproc
+// 	shlq	$4, %rsi
+// 	leaq	(%rdi,%rsi), %rax
+// 	.p2align	5
+// .LBB3_1:
+// 	cmpq	%rdx, (%rax)
+// 	jne	.LBB3_1
+// 	retq
+// 	.cfi_endproc
+// ```
+func @probe_with_perturb {
+  ^entry(%0:state, %base:llvm<ptr>, %mask:llvm<i64>, %seed:llvm<i64>, %needle:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [5]
+    %3:llvm<ptr> = g.constant [constant="ptr null"]
+    %4:llvm<i64> = g.iconst [16]
+    g.br
+    > ^loop %0, %seed, %seed
+  ^loop(%5:state, %position:llvm<i64>, %perturb:llvm<i64>):
+    %index:llvm<i64> = g.and %position, %mask
+    %gep.prep.0:llvm<i64> = g.mul %index, %4
+    %slot:llvm<ptr> = g.ptr_add %base, %gep.prep.0
+    %key:llvm<ptr>, %6:state = g.load [align=8] %slot, %5
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %key, %3
+    g.br [probabilities=(0x02000000, 0x7e000000)] %empty
+    > ^exit %6, %slot
+    > ^check %6
+  ^check(%7:state):
+    %found:llvm<i1> = g.icmp [pred=$g.eq] %key, %needle
+    g.br [probabilities=(0x02000000, 0x7e000000)] %found
+    > ^exit %7, %slot
+    > ^again %7
+  ^again(%8:state):
+    %scaled:llvm<i64> = g.mul %position, %2
+    %plus_one:llvm<i64> = g.add %scaled, %1
+    %next_position:llvm<i64> = g.add %plus_one, %perturb
+    %next_perturb:llvm<i64> = g.lshr %perturb, %2
+    g.br
+    > ^loop %8, %next_position, %next_perturb
+  ^exit(%9:state, %result:llvm<ptr>):
+    g.return
+    > ^abi_exit %9, %result
+  ^abi_exit(%10:state, %11:llvm<ptr>):
+}
+// ```output
+// probe_with_perturb:
+// 	.cfi_startproc
+// 	movq	%rdx, %rax
+// 	.p2align	4
+// .LBB4_1:
+// 	movq	%rax, %r8
+// 	andq	%rsi, %r8
+// 	shlq	$4, %r8
+// 	leaq	(%rdi,%r8), %r9
+// 	movq	(%rdi,%r8), %r8
+// 	testq	%r8, %r8
+// 	je	.LBB4_4
+// 	cmpq	%rcx, %r8
+// 	je	.LBB4_5
+// 	leaq	(%rax,%rax,4), %rax
+// 	leaq	1(%rax,%rdx), %rax
+// 	shrq	$5, %rdx
+// 	jmp	.LBB4_1
+// .LBB4_4:
+// 	movq	%r9, %rax
+// 	retq
+// .LBB4_5:
+// 	movq	%r9, %rax
+// 	retq
+// 	.cfi_endproc
+// ```

@@ -121,3 +121,22 @@ Selection could fold the single-reader vector constants itself if it knew
 where placement leaves them, the least frequent block on the dominator path
 to the reader; that would move the late vector fold into selection without
 changing the code, and is not done.
+
+### Forming a latch from a split backedge
+
+After allocation, `hoist_hot_backedge_shifts()` can move an otherwise isolated
+constant right shift from a split backedge to immediately before its
+predecessor's comparison. Ordinary block layout then forwards the jump-only
+edge and lets that comparison branch directly back to the header.
+
+The edge must be unique, target a dominator, and have probability above three
+quarters. The shift's flags must be unused, the comparison must not read its
+data register, and that register must be dead on the other successor. Explicit
+edge reads and argument definitions also prevent speculation. Edge-local
+sources stay put; block arguments are mapped to their incoming values before
+the move and newly unused arguments are removed. The comparison replaces the
+shift's arithmetic flags before the conditional branch.
+
+The other path can execute an extra shift, so this is a biased-latch choice,
+not unconditional edge motion. The pass changes neither assignments nor
+preservation choices and runs before cached physical liveness queries.

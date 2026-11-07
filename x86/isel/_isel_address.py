@@ -570,7 +570,9 @@ def match_address(
     block. The prepass's
     protected pointers stay intact even with a constant offset: unfolding them
     would keep the old base live alongside the computed pointer and can prevent
-    in-place updates. Only selection of the defining LEA can open that root.
+    in-place updates. The defining LEA, or a load with a proven loop-exit
+    materialization
+    policy, can open that root.
     Equal-width casts can always be bypassed: they need no instruction.
 
     With bits=32, arithmetic and displacements wrap modulo 2**32. Full register

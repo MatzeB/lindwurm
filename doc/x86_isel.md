@@ -3329,7 +3329,9 @@ and an equal-width integer zero test become one zero test of the equality's
 XOR joined with the integer by OR. Integral pointers use their layout width;
 non-integral pointers and mismatched widths retain their comparisons. The
 word operations let selection use their zero flag and fold a memory operand
-without materializing both booleans. For a short-circuit select, freeze the
+without materializing both booleans. The source comparisons stay within a
+small, effect-free local window so the rewrite does not carry word operands
+across blocks or calls. For a short-circuit select, freeze the
 term belonging to its conditional comparison before evaluating it
 unconditionally, preserving the select's poison suppression.
 
@@ -3352,9 +3354,23 @@ contiguous qword mask after free-width demotion. This is
 `combine.bitfield.extract`: the shift has one user and the field lies wholly
 inside its source. x86 opts in only with BMI and fast-BEXTR tuning, and only
 in a call-free loop nest, retaining the selector's existing control-word
-hoisting cost gate. The selector encodes the start in the low control byte
+hoisting cost gate. A competing destructive low-word mask must justify the
+untied result: a shift followed by a free truncation alone retains its
+single instruction instead of acquiring a control register. The selector encodes the start in the low control byte
 and the length in the next byte; arithmetic shifts are also valid when the
 truncated field contains no replicated sign bits. Extension analysis records
 BEXTR's zeroed upper bits for constant controls, including lengths clamped
 at the end of the source and out-of-range starts returning zero. This avoids
 a redundant zero-extending move after a narrow field extraction.
+
+### Indexed pointers needed only at loop exits
+
+A local load can open a shared `PtrAdd` root when its invariant base already
+stays live across iterations and every materializing use is an edge leaving
+the loop. Other local loads may share the address. Placement can then delay
+materializing the sum until an exit, while the loop's loads use the base and
+index directly. `_fold_loop_exit_address()` retains constant pointer updates,
+local register consumers, bases defined in the loop block and pointers passed
+through a backedge. A bounded local index walk must reach a genuinely updated
+loop argument; invariant sums retain their single materialized address. Those cases can require the old and updated pointers to
+remain live together, so the ordinary protected-address policy still applies.

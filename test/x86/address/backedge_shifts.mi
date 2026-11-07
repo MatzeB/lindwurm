@@ -1,0 +1,245 @@
+// RUN: --run-pass=x86.late_combine.x86_late_combine
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-p:64:64-i64:64-n8:16:32:64-S128"
+x = import x86
+g = import generic
+func @hot_shift scheduled registers_assigned {
+  ^entry(%s:state, %seed:x.rax, %a:x.rdi, %b:x.rsi):
+    x.JMP_1
+    > ^loop %s, %seed
+  ^loop(%sl:state, %p:x.gr64[x.rax]):
+    %f:x.eflags = x.CMP64rr %a:x.gr64, %b:x.gr64
+    x.JCC_1 [$x.not_equal, probabilities=(0x7e000000, 0x02000000)] %f:x.eflags
+    > ^back %sl, %p
+    > ^done %sl
+  ^back(%sb:state, %q:x.gr64[x.rax]):
+    %next:x.gr64[x.rax], %sf:x.eflags = x.SHR64ri [5] %q:x.gr64
+    x.JMP_1
+    > ^loop %sb, %next
+  ^done(%se:state):
+    %zero:x.gr64[x.rax] = x.MOV64ri32 [0]
+    x.RET64
+    > ^exit %se, %zero
+  ^exit(%sx:state, %result:x.rax):
+}
+// ```output
+// func @hot_shift scheduled registers_assigned {
+//   ^entry(%s:state, %seed:x.rax, %a:x.rdi, %b:x.rsi):
+//     x.JMP_1
+//     > ^loop %s, %seed
+//   ^loop(%sl:state, %p:x.gr64[x.rax]):
+//     %next:x.gr64[x.rax], %sf:x.eflags = x.SHR64ri [5] %p:x.gr64
+//     %f:x.eflags = x.CMP64rr %a:x.gr64, %b:x.gr64
+//     x.JCC_1 [$x.not_equal, probabilities=(0x7e000000, 0x02000000)] %f:x.eflags
+//     > ^back %sl
+//     > ^done %sl
+//   ^back(%sb:state):
+//     x.JMP_1
+//     > ^loop %sb, %next
+//   ^done(%se:state):
+//     %zero:x.gr64[x.rax] = x.MOV64ri32 [0]
+//     x.RET64
+//     > ^exit %se, %zero
+//   ^exit(%sx:state, %result:x.rax):
+// }
+// ```
+func @keep_exit_value scheduled registers_assigned {
+  ^entry(%s:state, %seed:x.rax, %a:x.rdi, %b:x.rsi):
+    x.JMP_1
+    > ^loop %s, %seed
+  ^loop(%sl:state, %p:x.gr64[x.rax]):
+    %f:x.eflags = x.CMP64rr %a:x.gr64, %b:x.gr64
+    x.JCC_1 [$x.not_equal, probabilities=(0x7e000000, 0x02000000)] %f:x.eflags
+    > ^back %sl, %p
+    > ^done %sl
+  ^back(%sb:state, %q:x.gr64[x.rax]):
+    %next:x.gr64[x.rax], %sf:x.eflags = x.SHR64ri [5] %q:x.gr64
+    x.JMP_1
+    > ^loop %sb, %next
+  ^done(%se:state):
+    x.RET64
+    > ^exit %se, %p
+  ^exit(%sx:state, %result:x.rax):
+}
+// ```output
+// func @keep_exit_value scheduled registers_assigned {
+//   ^entry(%s:state, %seed:x.rax, %a:x.rdi, %b:x.rsi):
+//     x.JMP_1
+//     > ^loop %s, %seed
+//   ^loop(%sl:state, %p:x.gr64[x.rax]):
+//     %f:x.eflags = x.CMP64rr %a:x.gr64, %b:x.gr64
+//     x.JCC_1 [$x.not_equal, probabilities=(0x7e000000, 0x02000000)] %f:x.eflags
+//     > ^back %sl, %p
+//     > ^done %sl
+//   ^back(%sb:state, %q:x.gr64[x.rax]):
+//     %next:x.gr64[x.rax], %sf:x.eflags = x.SHR64ri [5] %q:x.gr64
+//     x.JMP_1
+//     > ^loop %sb, %next
+//   ^done(%se:state):
+//     x.RET64
+//     > ^exit %se, %p
+//   ^exit(%sx:state, %result:x.rax):
+// }
+// ```
+func @keep_comparison_input scheduled registers_assigned {
+  ^entry(%s:state, %seed:x.rax, %a:x.rdi, %b:x.rsi):
+    x.JMP_1
+    > ^loop %s, %seed
+  ^loop(%sl:state, %p:x.gr64[x.rax]):
+    %f:x.eflags = x.CMP64rr %p:x.gr64, %b:x.gr64
+    x.JCC_1 [$x.not_equal, probabilities=(0x7e000000, 0x02000000)] %f:x.eflags
+    > ^back %sl, %p
+    > ^done %sl
+  ^back(%sb:state, %q:x.gr64[x.rax]):
+    %next:x.gr64[x.rax], %sf:x.eflags = x.SHR64ri [5] %q:x.gr64
+    x.JMP_1
+    > ^loop %sb, %next
+  ^done(%se:state):
+    %zero:x.gr64[x.rax] = x.MOV64ri32 [0]
+    x.RET64
+    > ^exit %se, %zero
+  ^exit(%sx:state, %result:x.rax):
+}
+// ```output
+// func @keep_comparison_input scheduled registers_assigned {
+//   ^entry(%s:state, %seed:x.rax, %a:x.rdi, %b:x.rsi):
+//     x.JMP_1
+//     > ^loop %s, %seed
+//   ^loop(%sl:state, %p:x.gr64[x.rax]):
+//     %f:x.eflags = x.CMP64rr %p:x.gr64, %b:x.gr64
+//     x.JCC_1 [$x.not_equal, probabilities=(0x7e000000, 0x02000000)] %f:x.eflags
+//     > ^back %sl, %p
+//     > ^done %sl
+//   ^back(%sb:state, %q:x.gr64[x.rax]):
+//     %next:x.gr64[x.rax], %sf:x.eflags = x.SHR64ri [5] %q:x.gr64
+//     x.JMP_1
+//     > ^loop %sb, %next
+//   ^done(%se:state):
+//     %zero:x.gr64[x.rax] = x.MOV64ri32 [0]
+//     x.RET64
+//     > ^exit %se, %zero
+//   ^exit(%sx:state, %result:x.rax):
+// }
+// ```
+func @keep_low_bias scheduled registers_assigned {
+  ^entry(%s:state, %seed:x.rax, %a:x.rdi, %b:x.rsi):
+    x.JMP_1
+    > ^loop %s, %seed
+  ^loop(%sl:state, %p:x.gr64[x.rax]):
+    %f:x.eflags = x.CMP64rr %a:x.gr64, %b:x.gr64
+    x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %f:x.eflags
+    > ^back %sl, %p
+    > ^done %sl
+  ^back(%sb:state, %q:x.gr64[x.rax]):
+    %next:x.gr64[x.rax], %sf:x.eflags = x.SHR64ri [5] %q:x.gr64
+    x.JMP_1
+    > ^loop %sb, %next
+  ^done(%se:state):
+    %zero:x.gr64[x.rax] = x.MOV64ri32 [0]
+    x.RET64
+    > ^exit %se, %zero
+  ^exit(%sx:state, %result:x.rax):
+}
+// ```output
+// func @keep_low_bias scheduled registers_assigned {
+//   ^entry(%s:state, %seed:x.rax, %a:x.rdi, %b:x.rsi):
+//     x.JMP_1
+//     > ^loop %s, %seed
+//   ^loop(%sl:state, %p:x.gr64[x.rax]):
+//     %f:x.eflags = x.CMP64rr %a:x.gr64, %b:x.gr64
+//     x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %f:x.eflags
+//     > ^back %sl, %p
+//     > ^done %sl
+//   ^back(%sb:state, %q:x.gr64[x.rax]):
+//     %next:x.gr64[x.rax], %sf:x.eflags = x.SHR64ri [5] %q:x.gr64
+//     x.JMP_1
+//     > ^loop %sb, %next
+//   ^done(%se:state):
+//     %zero:x.gr64[x.rax] = x.MOV64ri32 [0]
+//     x.RET64
+//     > ^exit %se, %zero
+//   ^exit(%sx:state, %result:x.rax):
+// }
+// ```
+func @keep_edge_argument scheduled registers_assigned {
+  ^entry(%s:state, %seed:x.rax, %a:x.rdi, %b:x.rsi):
+    x.JMP_1
+    > ^loop %s, %seed
+  ^loop(%sl:state, %p:x.gr64[x.rax]):
+    %f:x.eflags = x.CMP64rr %a:x.gr64, %b:x.gr64
+    x.JCC_1 [$x.not_equal, probabilities=(0x7e000000, 0x02000000)] %f:x.eflags
+    > ^back %sl, %p
+    > ^done %sl, %p
+  ^back(%sb:state, %q:x.gr64[x.rax]):
+    %next:x.gr64[x.rax], %sf:x.eflags = x.SHR64ri [5] %q:x.gr64
+    x.JMP_1
+    > ^loop %sb, %next
+  ^done(%se:state, %passed:x.gr64[x.rax]):
+    %zero:x.gr64[x.rax] = x.MOV64ri32 [0]
+    x.RET64
+    > ^exit %se, %zero
+  ^exit(%sx:state, %result:x.rax):
+}
+// ```output
+// func @keep_edge_argument scheduled registers_assigned {
+//   ^entry(%s:state, %seed:x.rax, %a:x.rdi, %b:x.rsi):
+//     x.JMP_1
+//     > ^loop %s, %seed
+//   ^loop(%sl:state, %p:x.gr64[x.rax]):
+//     %f:x.eflags = x.CMP64rr %a:x.gr64, %b:x.gr64
+//     x.JCC_1 [$x.not_equal, probabilities=(0x7e000000, 0x02000000)] %f:x.eflags
+//     > ^back %sl, %p
+//     > ^done %sl, %p
+//   ^back(%sb:state, %q:x.gr64[x.rax]):
+//     %next:x.gr64[x.rax], %sf:x.eflags = x.SHR64ri [5] %q:x.gr64
+//     x.JMP_1
+//     > ^loop %sb, %next
+//   ^done(%se:state, %passed:x.gr64[x.rax]):
+//     %zero:x.gr64[x.rax] = x.MOV64ri32 [0]
+//     x.RET64
+//     > ^exit %se, %zero
+//   ^exit(%sx:state, %result:x.rax):
+// }
+// ```
+func @keep_used_shift_flags scheduled registers_assigned {
+  ^entry(%s:state, %seed:x.rax, %a:x.rdi, %b:x.rsi):
+    %initial:x.eflags = x.CMP64rr %a:x.gr64, %b:x.gr64
+    x.JMP_1
+    > ^loop %s, %seed, %initial
+  ^loop(%sl:state, %p:x.gr64[x.rax], %oldflags:x.eflags):
+    %f:x.eflags = x.CMP64rr %a:x.gr64, %b:x.gr64
+    x.JCC_1 [$x.not_equal, probabilities=(0x7e000000, 0x02000000)] %f:x.eflags
+    > ^back %sl, %p
+    > ^done %sl
+  ^back(%sb:state, %q:x.gr64[x.rax]):
+    %next:x.gr64[x.rax], %sf:x.eflags = x.SHR64ri [5] %q:x.gr64
+    x.JMP_1
+    > ^loop %sb, %next, %sf
+  ^done(%se:state):
+    %zero:x.gr64[x.rax] = x.MOV64ri32 [0]
+    x.RET64
+    > ^exit %se, %zero
+  ^exit(%sx:state, %result:x.rax):
+}
+// ```output
+// func @keep_used_shift_flags scheduled registers_assigned {
+//   ^entry(%s:state, %seed:x.rax, %a:x.rdi, %b:x.rsi):
+//     %initial:x.eflags = x.CMP64rr %a:x.gr64, %b:x.gr64
+//     x.JMP_1
+//     > ^loop %s, %seed, %initial
+//   ^loop(%sl:state, %p:x.gr64[x.rax], %oldflags:x.eflags):
+//     %f:x.eflags = x.CMP64rr %a:x.gr64, %b:x.gr64
+//     x.JCC_1 [$x.not_equal, probabilities=(0x7e000000, 0x02000000)] %f:x.eflags
+//     > ^back %sl, %p
+//     > ^done %sl
+//   ^back(%sb:state, %q:x.gr64[x.rax]):
+//     %next:x.gr64[x.rax], %sf:x.eflags = x.SHR64ri [5] %q:x.gr64
+//     x.JMP_1
+//     > ^loop %sb, %next, %sf
+//   ^done(%se:state):
+//     %zero:x.gr64[x.rax] = x.MOV64ri32 [0]
+//     x.RET64
+//     > ^exit %se, %zero
+//   ^exit(%sx:state, %result:x.rax):
+// }
+// ```

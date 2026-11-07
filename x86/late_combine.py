@@ -56,6 +56,7 @@ from mir.registers import assigned_register, step_backward
 from mir.stack_model import StackContentsType
 from regalloc.post_regalloc_liveness import RegisterLivenessQuery
 
+from .backedge_shifts import hoist_hot_backedge_shifts
 from .extension import x86_extension_rule
 from .flags import reuse_surviving_comparisons, reuse_surviving_memory_comparisons
 from .gen.instructions import (
@@ -938,6 +939,7 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
         for operation in reversed(block.operations.copy()):
             if operation.block is block:
                 _fold_unchanged_private_reload(operation, reload_extensions)
+    hoist_hot_backedge_shifts(function)
     for block in function.blocks:
         for operation in block.operations.copy():
             _place_multiply_constant(operation)

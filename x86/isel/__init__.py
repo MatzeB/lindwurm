@@ -7499,11 +7499,107 @@ def _isel_parameter(ctx: X86ISel, llvm_phi: Value) -> Value:
     return value
 
 
+def _loop_contains(loop: Loop[Block], other: Loop[Block] | None) -> bool:
+    while other is not None:
+        if other is loop:
+            return True
+        other = other.parent
+    return False
+
+
+def _loop_carried_address_index(
+    index: Value, block: Block, loop: Loop[Block], loops: LoopInfo[Block]
+) -> bool:
+    """Find a genuinely updated loop argument in a small local index tree."""
+    pending = [index]
+    seen: set[Value] = set()
+    while pending and len(seen) < 16:
+        value = pending.pop()
+        if value in seen:
+            continue
+        seen.add(value)
+        owner = value.owner
+        if owner is block:
+            if any(
+                _loop_contains(loop, loops.node2loop.get(edge.source))
+                and edge.operands[value.number].value is not value
+                for edge in block.ins
+            ):
+                return True
+            continue
+        if (
+            not isinstance(owner, Operation)
+            or owner.block is not block
+            or owner.name
+            not in (
+                generic_ops.I_Add,
+                generic_ops.I_Sub,
+                generic_ops.I_Mul,
+                generic_ops.I_And,
+                generic_ops.I_Or,
+                generic_ops.I_Xor,
+                generic_ops.I_Shl,
+                generic_ops.I_ZExt,
+                generic_ops.I_SExt,
+                generic_ops.I_Trunc,
+            )
+        ):
+            continue
+        pending.extend(g.data_inputs(owner))
+    return False
+
+
+def _fold_loop_exit_address(ctx: X86ISel, load: Operation, pointer: Value) -> bool:
+    """Fold an indexed probe whose computed pointer only escapes at loop exits.
+
+    The base already stays live across iterations. Opening the local load's
+    root lets placement delay the otherwise materialized sum until an exit,
+    without carrying an additional pointer through the backedge. Retain
+    constant pointer updates, local register users and loop-carried sums.
+    """
+    if not g.matches(pointer, I_PtrAdd):
+        return False
+    addition = g.operation(pointer)
+    block = load.block
+    if addition.block is not block:
+        return False
+    base, offset = g.data_inputs(addition)
+    if g.value_block(base) is block or g.int_constant(offset) is not None:
+        return False
+    loops = _source_loops(ctx)
+    loop = loops.node2loop.get(block)
+    if loop is None or loop.depth == 0:
+        return False
+    if _loop_contains(loop, loops.node2loop.get(g.value_block(base))):
+        return False
+    if not _loop_carried_address_index(offset, block, loop, loops):
+        return False
+    exits = False
+    for use in pointer.uses:
+        if isinstance(use, OpOperand):
+            if (
+                use.owner.name is not generic_ops.I_Load
+                or use.number != 0
+                or use.owner.block is not block
+            ):
+                return False
+        elif isinstance(use, BlockEdgeOperand):
+            if _loop_contains(loop, loops.node2loop.get(use.owner.dest)):
+                return False
+            exits = True
+        else:
+            return False
+    return exits
+
+
 def _isel_load(ctx: X86ISel, llvm_load: Operation) -> tuple[Value, Value]:
     llvm_ptr = llvm_load.operands[0].value
     source_type = g.value_type(llvm_load.results[0])
     address = match_address(
-        llvm_ptr, ctx.data_layout, protected=ctx.protected_addresses
+        llvm_ptr,
+        ctx.data_layout,
+        fold_root=_fold_loop_exit_address(ctx, llvm_load, llvm_ptr),
+        protected=ctx.protected_addresses,
     )
 
     if source_type is typ_x86_fp80:
