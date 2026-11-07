@@ -45,6 +45,107 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-07 23:45 UTC: CPython selection, flags and tail frames
+
+Code `5488cbbd9737dedc8931800994190b27114eb669` against baseline
+`792322cee060c365814e9204712c540ee8a8fa40`, on Genoa/znver4, native
+AVX-512 and LLVM 23.1.0. Compilerbench CPython 3.14.10 at
+`35483df5ae7f954d62ed015cabc9c7af53a5a505`; the same 213 input modules
+have aggregate IR hash
+`4917fba1dc9023ce7737a941a5c489d9877ab81c3dcac1d4ad676fd4ebfa00ab`.
+
+Six selected workloads cover the seven non-regalloc leads. Native cycles
+use CPU 4 with sibling 5 excluded, `--offsets 4 --all-offsets -r 5`,
+median per offset then mean; no other builds/tests ran during timing.
+DynamoRIO supplies Ir and function classes; `--code-bytes --profile-summary`
+records executed instruction bytes. Shared default state, no override.
+The baseline invocation forced fresh perf measurements. The final run made
+24 candidate offset entries and refreshed five references; its other 43
+reference entries reused the cache. The table uses those final references.
+All offset entries contain five runs. Candidate disturbance is nonzero at
+five offsets, at most 2.5%; current reference maxima are 2.56% and 2.63%.
+
+Ratios below are compiler/llc; deltas compare candidate with baseline.
+Executed bytes cover the main image and exclude alignment padding.
+
+| Workload | Cycles before | Cycles after | Cycle delta | Ir before | Ir after | Ir delta | Bytes delta |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| pickle | 1.0362 | 1.0231 | -1.259% | 0.9296 | 0.9229 | -0.729% | -0.668% |
+| unpickle | 1.0105 | 0.9966 | -1.377% | 0.9968 | 0.9952 | -0.169% | -0.064% |
+| scimark-sor | 1.0365 | 1.0357 | -0.071% | 1.1240 | 1.1207 | -0.291% | -0.271% |
+| fannkuch | 1.0052 | 1.0057 | +0.056% | 1.0699 | 1.0659 | -0.376% | -0.343% |
+| json_dumps | 1.0183 | 1.0107 | -0.744% | 0.9990 | 0.9981 | -0.090% | +0.138% |
+| pidigits | 1.0055 | 1.0074 | +0.184% | 1.0134 | 0.9868 | -2.618% | -1.553% |
+
+Pickle is offset-sensitive: after/before changes from +0.89% to -3.94%,
+with another -3.53% gain and +1.74% loss. Its baseline has two offset
+clusters around 1.423–1.430B and 1.478–1.485B cycles. Scimark-sor and
+fannkuch also reverse across offsets; JSON dumps improves at three offsets.
+Pidigits cycles are effectively flat, and llc offset 32 is unusually slow.
+Unpickle improves at all offsets, but its masked-load function is unchanged.
+These means do not establish uniform cycle wins or per-function cycle gains.
+
+Exclusive function counts, including executed padding:
+
+| Function | Before M | After M | llc M | Delta M |
+| --- | ---: | ---: | ---: | ---: |
+| PyMemoTable_Set | 444.075082 | 434.969669 | 508.182867 | -9.105413 |
+| load_counted_binunicode | 635.751191 | 635.751191 | 373.242441 | +0.000000 |
+| tuple_dealloc | 367.081536 | 349.620801 | 332.159756 | -17.460735 |
+| PyObject_GC_UnTrack | 209.703186 | 187.633094 | 187.633094 | -22.070092 |
+| PyUnicodeWriter_WriteStr | 67.356226 | 48.111590 | 38.489272 | -19.244636 |
+| x_divrem | 1077.835031 | 970.993679 | 983.139294 | -106.841352 |
+| _Pickler_write_bytes | 460.725357 | 443.984799 | 440.384679 | -16.740558 |
+
+The probe fold removes a load-address ADD and the continued-collision
+unconditional branch; its profile also has 134,998 more probe-body loads,
+so the raw delta includes pointer-hash traffic. Equality combining removes
+11,640,490 SETcc executions. Wide masked RMW removes 11,035,046 loads and
+stores and reaches GC UnTrack instruction parity. Tail-frame readiness
+removes 9,622,318 Writer pushes/pops; its conditional tail-jump branch remains.
+BEXTR replaces 57,637,377 SHR executions and removes 106,980,970 register
+moves, with 19,959 extra R13 save/restore loads and stores outside the hot
+normalization loop. Pidigits timing does not demonstrate a BEXTR cycle win.
+Pickler flag/reload reuse removes 11,160,372 memory CMPs and 5,580,186 loads.
+
+General tail-frame improvements also reduce long arithmetic and dict helpers.
+JSON dumps gains 18.440M instructions in byte-identical `_Py_dict_lookup`,
+with other unchanged dictionary helpers also seeing different traffic.
+Thus whole-workload net Ir is not the sum of target savings. Native opmask
+loads remain deferred because their copy/spill/pressure integration needs
+allocator work. No allocator or scheduler source was changed.
+
+The default static compile covered 126 programs. There are 1,860 identical
+function bodies and eight changed canonical byte/relocation bodies, all
+explained by masked RMW, fast-path frames or a private reload removal.
+One final default-set DynamoRIO invocation used `-e ''` to disable perf.
+It completed 252/252 outcomes in 522.762 seconds.
+
+| Default function | Instruction delta |
+| --- | ---: |
+| Misc/richards_benchmark / `idlefn` | -19999998 |
+| Misc/richards_benchmark / `release` | 0 |
+| Shootout-C++/hash / `_ZN9__gnu_cxx8hash_mapIPKciNS_4hashIS2_EE5eqstrSaIiEED2Ev` | 0 |
+| Shootout-C++/hash2 / `_ZN9__gnu_cxx8hash_mapIPKciNS_4hashIS2_EE5eqstrSaIiEED2Ev` | 0 |
+| Shootout-C++/matrix / `_Z10freematrixiPPi` | 0 |
+| Shootout-C++/matrix / `main` | -1 |
+| Shootout/matrix / `freematrix` | 0 |
+| Stanford/Towers / `tower` | -1228800 |
+
+Five of these changed functions are unexecuted by the default inputs (release,
+the two hash destructors and the two free-matrix helpers); they have static
+coverage, not dynamic evidence of a win. Towers saves 819,200 nonpadding
+instructions plus 409,600 executed padding instructions. Richards removes
+9,999,999 loads and stores; matrix main removes one R13 reload.
+
+Default instruction guard: 0 growing main-image totals; 0 growing
+nonpadding totals. The per-function code/padding ledger and raw reports are
+under `~/bench_reports_keep/codex11_cpython_fixes/` on vultr-1. The selected
+before/after invocations took 2,943.673 and 3,387.738 seconds respectively;
+they used different configuration counts, so this is not compile-time data.
+No broader native suite was timed. Lint and full tests pass on the final
+code (10,524 passed, 712 skipped).
+
 
 ## 2026-11-07: bit-choice registration and GHASH scaled shift pairs
 
