@@ -215,6 +215,17 @@ control: its index-load/data-load/FMA order already matches llc despite
 different FMA register ties. Use per-function and per-instruction counts to separate that setup from the update body before
 considering a latency policy.
 
+Manual assembly experiments can test an order before adding a scheduling
+policy. Copy the assembly, preserve register dependencies and memory order,
+and check that instruction sizes, function and branch addresses, and dynamic
+counts remain matched. Use an isolated kernel harness when whole-program
+timing would include unrelated work. Grouping LU's independent loads and
+moving Ooura's first completed output stores earlier did not demonstrate a
+consistent cycle improvement in the measured inputs. The latter experiment
+retained every existing spill: it tests the order after allocation, not
+whether an earlier scheduling decision could keep more factors resident.
+That allocation-pressure question remains separate from equal-count latency.
+
 A latency-aware scheduling extension is a separate project. It needs a
 target model for operand latency and execution resources, a bounded search
 that accounts for loop-carried dependencies, and explicit pressure/copy

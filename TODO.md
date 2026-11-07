@@ -2046,7 +2046,10 @@ extension remains a separate project.
   with the normal scheduler alone, so disabling pressure scheduling does
   not resolve it. Investigate completion of output trees with allocation
   feedback and a pressure/copy ledger rather than assuming a latency model
-  alone will remove the spills.
+  alone will remove the spills. A manual assembly reorder that completes the
+  first output stores earlier, preserving register assignments and every
+  spill, did not demonstrate a consistent cycle benefit. It does not test
+  whether scheduling before allocation can avoid those spills.
 - **SciMark `LU_factor`: distinguish setup from overlap.** Both schedulers
   leave the main packed loop's loads interleaved with FMAs; llc groups its
   independent loads first. The MIR already exposes those loads on parallel
@@ -2054,8 +2057,12 @@ extension remains a separate project.
   order, but an out-of-order CPU can hide the difference. Row-pointer,
   bounds and remainder setup contribute to the function's instruction gap
   and remain an independent lead. Whole-SciMark cycles include the other
-  kernels and do not prove a LU latency loss. A new latency-aware scheduler
-  needs a target timing/resource model and separate function-level evidence.
+  kernels and do not prove a LU latency loss. A manual assembly test grouped
+  the independent loads in an isolated harness with the original matrix and
+  kernel call count; it did not demonstrate a consistent cycle improvement.
+  Do not infer a scheduling rule from the visual difference. A new
+  latency-aware scheduler needs a target timing/resource model and evidence
+  of a benefit beyond this order-only experiment.
 
 ### Large relative gaps with a narrower starting point
 

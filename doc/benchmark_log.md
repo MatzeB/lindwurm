@@ -45,6 +45,97 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-07: manual FP assembly ordering experiments
+
+Follow-up to the attribution below, on branch `codex_2_sched_fp_manual`,
+parent `1bec51d4`. The user requested experiments without a permanent
+scheduler change. The compiler remains `4cc433ca` with source/data SHA-256
+`6391c14c8b5cfbeff655ab8d16a87e6e49049906fdbe06d4d1e50c980cd0bf17`.
+Only private assembly copies changed; no backend, scheduler, allocator or
+test golden changed. Neither experiment establishes a consistent cycle win.
+
+**Controls and correctness.** LLVM 23.1.0, native AVX2, shared default
+`~/llparse_bench_state`, no `--state` override. Native full SciMark and Ooura
+reference checks pass with the edited assembly. For each before/after pair,
+the instruction multiset and encoded sizes, function addresses/sizes, branch
+addresses/targets and all other functions are identical. DynamoRIO and
+`bench_diff.py dynamic` confirm equal total and target-function instruction
+counts, executed bytes, branch counts and instruction classes. This is a
+measurement of manually edited assembly, not a new compiler configuration.
+
+**LU: group independent loads before the FMAs.** In `LU_factor`'s
+`.LBB2_27`, change the order from four `vmovups; vfnmadd213pd` pairs to
+four `vmovups` followed by four `vfnmadd213pd`, leaving the stores, register
+operands and loop control unchanged. The existing MIR already permits this
+order. The function remains 454 static instructions and 2,079 bytes.
+
+An external hand-written LLVM harness isolates the original 100-by-100 LU
+matrix and 16,383 kernel calls. It uses seed 101010 and advances the global
+RNG by the original 18,048 preceding draws, copies the input matrix before
+each call, and hashes every final matrix word and pivot. A common llc-built
+driver and identical llpc support units serve both cases. Their checksum,
+`859a2fe351e8c99b`, and zero status also agree with the original llc LU unit
+used solely as an independent oracle. These are isolated-kernel experiments,
+not whole-program results for a compiler mixing llpc and llc. The DynamoRIO
+`LU_factor` count exactly matches its original full-SciMark profile.
+
+**Ooura: complete the first output stores earlier.** In `cftmdl`'s two
+hottest scalar loops, `.LBB9_79` and `.LBB9_222`, move the first output
+pair's two sum instructions and two stores just after both differences have
+consumed their inputs, ahead of the later output FMAs. Register-version
+checks preserve all consumed definitions and live-outs; heap-store order and
+the order of reads relative to stores within heap/private-stack domains are
+preserved. This retains all existing spills and reloads. It tests order at
+fixed allocation, not the proposed reduction in invariant spills. The
+complete Ooura workload supplies the cycle measurement; other functions are
+unchanged. `cftmdl` remains 3,462 static instructions and 19,703 bytes.
+
+| Experiment | Program/harness instructions, both | Target-function instructions, both |
+|---|---:|---:|
+| Isolated LU load grouping | 11,224,497,849 | 11,058,886,716 |
+| Whole Ooura output completion | 21,258,297,939 | 13,369,933,698 |
+
+Those totals include shared-library instructions. `bench_diff.py`'s linked
+image sums are 11,224,304,236 and 21,248,110,974 respectively; it reports
+zero changed functions and unchanged classes in both comparisons.
+
+**Cycles.** Perf 7.2.9 on kernel 7.3.0-rc2, P-core CPU 2, controller kept
+off CPUs 2 and 3. Each position is the median of five fresh runs; the summary
+averages the four position medians. Padding is 0/16/32/48 bytes. Case order
+alternates between positions to reduce drift. Other heavy jobs were paused.
+The initial Ooura baseline at offset 48 had 6.57% sibling activity, above the
+harness's 5% threshold. Both cases at that position were repeated in reverse
+order, retaining all initial samples separately. No individual fast samples
+were selected. Final maximum sibling activity: LU 2.38%, Ooura 2.33%.
+
+| Experiment | Offset | Original cycles | Reordered cycles | Change |
+|---|---:|---:|---:|---:|
+| LU load grouping | 0 | 4,509,072,002 | 4,550,579,595 | +0.921% |
+| LU load grouping | 16 | 4,538,104,366 | 4,515,032,524 | -0.508% |
+| LU load grouping | 32 | 4,505,267,729 | 4,495,070,651 | -0.226% |
+| LU load grouping | 48 | 4,506,894,834 | 4,536,258,829 | +0.652% |
+| **LU average** | | **4,514,834,733** | **4,524,235,400** | **+0.208%** |
+| Ooura output completion | 0 | 4,755,630,263 | 4,759,553,012 | +0.082% |
+| Ooura output completion | 16 | 4,756,749,201 | 4,755,430,298 | -0.028% |
+| Ooura output completion | 32 | 4,765,852,735 | 4,757,813,006 | -0.169% |
+| Ooura output completion | 48 | 4,808,041,551 | 4,776,562,949 | -0.655% |
+| **Ooura average** | | **4,771,568,438** | **4,762,339,816** | **-0.193%** |
+
+LU changes sign across positions; Ooura's larger apparent benefit is
+concentrated in the repeated last pair. These small averages do not establish
+a robust latency improvement. The prior body-instruction gaps remain: LU's
+setup/cleanup and Ooura's spill/residency work are independent follow-ups.
+There is no evidence here for a load-grouping or store-completion policy,
+and no second scheduling pass was added. The compiler hash is unchanged,
+so no further default-set round was run.
+
+Reproduction and raw evidence:
+`~/bench_reports_keep/codex2_sched_fp_manual/` contains `manual.py`,
+`lu_driver.ll`, assembly diffs/identities, dependency/layout proofs, reference
+checks, per-instruction profiles and `bench_diff.py` output, all perf samples
+including the initial disturbed pair, and `summary.json`. The private work
+directory is `~/llparse_bench_state/work/run-manual-fp-gyk_3kjb`.
+
 ## 2026-11-07: FP loop scheduling attribution, no scheduler change
 
 Measurements collected 2026-11-06 UTC on branch `codex_2_sched_fp_loops`,
