@@ -1,0 +1,175 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-i128:128-n8:16:32:64-S128"
+data {
+declare i64 @mask33(i64) #0
+declare i64 @mask51(i64) #0
+declare i64 @mask63(i64) #0
+declare i64 @mask32(i64) #0
+declare i64 @mask_gap(i64) #0
+declare i64 @mask_no_bmi2(i64) #1
+declare i64 @mask51_load(ptr) #0
+declare i64 @mask51_shared(i64, ptr) #0
+declare i1 @mask51_zero(i64) #0
+attributes #0 = { "target-features"="+bmi2" }
+attributes #1 = { "target-features"="-bmi2" }
+}
+g = import generic
+func @mask33 {
+  attributes "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [8589934591]
+    %r:llvm<i64> = g.and %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// mask33:
+// 	.cfi_startproc
+// 	movl	$33, %eax
+// 	bzhiq	%rax, %rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask51 {
+  attributes "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [2251799813685247]
+    %r:llvm<i64> = g.and %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// mask51:
+// 	.cfi_startproc
+// 	movl	$51, %eax
+// 	bzhiq	%rax, %rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask63 {
+  attributes "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [9223372036854775807]
+    %r:llvm<i64> = g.and %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// mask63:
+// 	.cfi_startproc
+// 	movl	$63, %eax
+// 	bzhiq	%rax, %rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask32 {
+  attributes "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [4294967295]
+    %r:llvm<i64> = g.and %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// mask32:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_gap {
+  attributes "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [2251799813685245]
+    %r:llvm<i64> = g.and %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// mask_gap:
+// 	.cfi_startproc
+// 	movabsq	$2251799813685245, %rax
+// 	andq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_no_bmi2 {
+  attributes "target-features"="-bmi2"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [2251799813685247]
+    %r:llvm<i64> = g.and %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// mask_no_bmi2:
+// 	.cfi_startproc
+// 	movabsq	$2251799813685247, %rax
+// 	andq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask51_load {
+  attributes "target-features"="+bmi2"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [2251799813685247]
+    %x:llvm<i64>, %2:state = g.load [align=1, volatile=true] %p, %0
+    %r:llvm<i64> = g.and %x, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// mask51_load:
+// 	.cfi_startproc
+// 	movl	$51, %eax
+// 	bzhiq	%rax, (%rdi), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask51_shared {
+  attributes "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i64>, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [2251799813685247]
+    %r:llvm<i64> = g.and %x, %1
+    %2:state = g.store [align=1] %1, %p, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// mask51_shared:
+// 	.cfi_startproc
+// 	movabsq	$2251799813685247, %rax
+// 	movq	%rax, (%rsi)
+// 	andq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask51_zero {
+  attributes "target-features"="+bmi2"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [2251799813685247]
+    %r:llvm<i64> = g.and %x, %2
+    %zero:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    g.return
+    > ^exit %0, %zero
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// mask51_zero:
+// 	.cfi_startproc
+// 	movl	$51, %eax
+// 	bzhiq	%rax, %rdi, %rdi
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```

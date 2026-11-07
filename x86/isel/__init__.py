@@ -5353,7 +5353,11 @@ def _bmi_and_idiom(ctx: X86ISel, llvm_and: Operation, bits: int) -> bool:
         return False
     lhs, rhs = g.data_inputs(llvm_and)
     if X86Feature.FeatureBMI2 in ctx.policy.features and any(
-        _match_low_bit_mask(mask, bits) is not None and _low_bit_mask_dies(mask, bits)
+        (
+            _match_low_bit_mask(mask, bits) is not None
+            or _wide_constant_low_bit_mask(mask, bits) is not None
+        )
+        and _low_bit_mask_dies(mask, bits)
         for mask in (lhs, rhs)
     ):
         return True
@@ -5389,6 +5393,32 @@ def _bzhi_index(count: Value) -> Value:
             break
         count = source
     return count
+
+
+def _wide_constant_low_bit_mask(mask: Value, bits: int) -> int | None:
+    """The count of a qword low-bit mask that needs a register constant.
+
+    Dword masks fit AND's immediate; the qword mask of 32 low bits is a
+    zero-extending move. BZHI makes larger masks untied and replaces their
+    movabs constant with a small, shareable index.
+    """
+    if bits != 64 or (constant := _match_immediate_simple(mask)) is None:
+        return None
+    constant &= (1 << 64) - 1
+    count = constant.bit_length()
+    return count if 32 < count < 64 and constant & (constant + 1) == 0 else None
+
+
+def _bzhi_index_operand(
+    ctx: X86ISel,
+    operation: MIOperation,
+    spec: MIOperandSpec,
+    count: Value | int,
+) -> None:
+    if isinstance(count, int):
+        add_reg_op(operation, spec, _isel_int_constant(ctx, count, 32))
+    else:
+        _isel_reg_op(ctx, operation, spec, _bzhi_index(count))
 
 
 def _match_low_bit_mask(mask: Value, bits: int) -> Value | None:
@@ -5450,7 +5480,7 @@ def _bzhi(
     ctx: X86ISel,
     consumer: Operation,
     source: Value,
-    count: Value,
+    count: Value | int,
     bits: int,
     *,
     absorbed: tuple[Operation, ...] = (),
@@ -5461,13 +5491,13 @@ def _bzhi(
     once at its width, the BZHI moving to the load's state as other pure
     readers of a folded load do."""
     block = isel_parent(ctx, consumer)
-    index = _bzhi_index(count)
+    index = _bzhi_index(count) if isinstance(count, Value) else None
     match = (
         _match_load_address_operand(
             ctx,
             source,
             hoist_consumer=consumer,
-            hoist_inputs=(source, index),
+            hoist_inputs=(source, index) if index is not None else (source,),
             preserve_volatile=True,
             absorbed=absorbed,
         )
@@ -5482,14 +5512,14 @@ def _bzhi(
         op = x86_instructions.I_BZHI64rm if bits == 64 else x86_instructions.I_BZHI32rm
         operation = new_mi_operation(op, block)
         _isel_state_op(ctx, operation, op.OP_state, _state_input(ctx, llvm_load))
-        _isel_reg_op(ctx, operation, op.OP_src2, index)
+        _bzhi_index_operand(ctx, operation, op.OP_src2, count)
         _isel_address_op(ctx, operation, op.OP_src1, address)
         isel_map_state(ctx, llvm_load, add_state_res(operation, op.RES_state))
     else:
         op = x86_instructions.I_BZHI64rr if bits == 64 else x86_instructions.I_BZHI32rr
         operation = new_mi_operation(op, block)
         _isel_reg_op(ctx, operation, op.OP_src1, source)
-        _isel_reg_op(ctx, operation, op.OP_src2, index)
+        _bzhi_index_operand(ctx, operation, op.OP_src2, count)
     result = add_reg_res(operation, op.RES_dst)
     add_reg_res(operation, op.RES_EFLAGS)
     return result
@@ -5497,7 +5527,8 @@ def _bzhi(
 
 def _isel_low_bit_mask(ctx: X86ISel, llvm_and: Operation) -> Value | None:
     """`x & mask` as BZHI for a full-width scalar integer, where `mask` keeps
-    the `n` low bits (`_match_low_bit_mask()`) and dies with the ANDs.
+    the `n` low bits and dies with the ANDs. This includes qword constants
+    too large for an immediate AND, except a free zero extension.
 
     BZHI saturates rather than wrapping at the width and reads the low byte
     of its index: unlike SHLX, it must tell `n == width` from `n == 0`, so
@@ -5512,6 +5543,9 @@ def _isel_low_bit_mask(ctx: X86ISel, llvm_and: Operation) -> Value | None:
         return None
     lhs, rhs = g.data_inputs(llvm_and)
     for mask, source in ((rhs, lhs), (lhs, rhs)):
+        constant = _wide_constant_low_bit_mask(mask, bits)
+        if constant is not None and _low_bit_mask_dies(mask, bits):
+            return _bzhi(ctx, llvm_and, source, constant, bits)
         count = _match_low_bit_mask(mask, bits)
         if count is not None and _low_bit_mask_dies(mask, bits):
             return _bzhi(ctx, llvm_and, source, count, bits)

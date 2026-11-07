@@ -1572,6 +1572,11 @@ for one variable, which it does, where llc calls again.
   takes a shift amount other than `width - n` and subtracts it from the
   width itself, a `mov` and a `sub` for the shifts it saves; llc's code is
   longer for it, and we keep the shifts.
+  Constant qword masks keeping more than 32 and fewer than 64 low bits use
+  BZHI too: their register-sized mask becomes a small shared index, and the
+  result has no destination tie. Encodable immediate masks, the free
+  zero extension of a dword, noncontiguous masks, and constants with other
+  readers retain their ordinary forms (`_wide_constant_low_bit_mask()`).
   BZHI uses the low byte of its index and saturates rather than wrapping at
   the data width ([Intel instruction reference](https://cdrdv2-public.intel.com/671110/325383-sdm-vol-2abcd.pdf)).
   Consequently its original count, including any explicit mask, is retained,
