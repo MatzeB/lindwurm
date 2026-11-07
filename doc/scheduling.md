@@ -180,6 +180,51 @@ back edge loses its copy and the jump into the loop.
   same with a zero between `cmp` and `cmov`: it
   stays `movl $0` instead of `xorl`, three bytes more.
 
+## Floating-point loop investigations
+
+Separate extra work caused by an order from latency at the same instruction
+count. A butterfly can keep an output temporary live while computing other
+outputs, displacing an invariant factor and adding a spill or a reload on
+every iteration. That is a scheduling/allocation interaction, even when the
+arithmetic matches another compiler. In contrast, grouping independent loads
+before several FMAs changes available overlap without necessarily changing
+pressure or the emitted instruction count. Out-of-order execution can hide
+that difference; instruction order alone does not establish a cycle loss.
+
+Ooura's `cftmdl` illustrates the first case. Its scalar butterflies compute
+differences for later output pairs before the earlier pairs have been stored.
+Those values overlap with the twiddle factors and the remaining butterfly
+inputs. The normal scheduler visits a store's value and state definitions by
+register need; it does not give the preceding store a special completion
+priority. The pressure scheduler prices bank demand, copies and live area,
+which are estimates of allocation cost rather than the actual choice of
+which invariant remains resident. Delaying a difference alone can keep both
+of its inputs live longer; evaluate the complete output group rather than
+assuming that a later computation always lowers pressure. Follow an apparent
+improvement through allocation and inspect the executed scalar paths: large vector paths can be
+present in the static function without running on the selected workload.
+
+SciMark's `LU_factor` needs a different diagnosis. The main packed update
+body interleaves loads and FMAs, while llc groups the independent loads
+before the FMAs. Its instruction-count gap also includes row-pointer,
+bounds and remainder setup outside that body. Whole-program SciMark cycles
+cover several numerical kernels, so they cannot assign a timing difference
+to LU or prove that its load grouping is the cause. Its hot packed loop
+already advances its index in place. SciMark's sparse multiply is a useful
+control: its index-load/data-load/FMA order already matches llc despite
+different FMA register ties. Use per-function and per-instruction counts to separate that setup from the update body before
+considering a latency policy.
+
+A latency-aware scheduling extension is a separate project. It needs a
+target model for operand latency and execution resources, a bounded search
+that accounts for loop-carried dependencies, and explicit pressure/copy
+limits. Keep the current memory-state and unspillable-register dependencies,
+and preserve accepted macro-fusion pairs and frame-pointer lifetimes.
+Evaluate final allocated code at multiple code positions with repeated cycle
+measurements; pressure estimates and instruction counts alone do not predict
+latency. The dated evidence and the deferred leads are in
+`doc/benchmark_log.md` and `TODO.md`.
+
 ## The pressure scheduler
 
 `--scheduler=pressure`, the default, reorders the result of the scheduler

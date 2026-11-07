@@ -1295,6 +1295,14 @@ has its extra zeroing. Over four positions llpc is slightly ahead at every
 one, by much less than the instruction difference: the program spends
 much of its time on mispredicted branches of the bit-by-bit decoding.
 
+The decoder is a regression control for latency-aware scheduling: keeping its
+folded comparison is insufficient if an instruction is inserted between the
+compare and its branch. The FP-loop scheduling audit confirms that the
+increment/compare/branch adjacency and the whole-program instruction and
+cycle advantages survive the focused position sweep. The pinned compiler,
+per-position samples and variation are recorded under "FP loop scheduling
+attribution" in [the benchmark log](benchmark_log.md).
+
 **Fix lead:**
 - Let the compare and its branch fuse. With the increment first and the
   compare's displacement lowered by one entry (`lea [i + 1]`, then `cmp

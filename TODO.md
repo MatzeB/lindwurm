@@ -2027,6 +2027,36 @@ branches, lane extraction and loop-counter changes are not isolated enough
 to propose a fix. Its counts and assemblies remain in the evidence bundle.
 Do not label its RBP-relative heap accesses as frame spills.
 
+### FP scheduling follow-up: measurement only
+
+The audit on `4cc433ca` confirms that these two leads need separate work
+(doc/scheduling.md, "Floating-point loop investigations"; dated results in
+doc/benchmark_log.md). Scheduling implementation is deferred; a latency-aware
+extension remains a separate project.
+
+- **Ooura `cftmdl`: output completion and invariant residency.** The selected
+  scalar loops form later output differences and FMAs before the first
+  stores. Memory state joins order the input reads before the stores, but
+  do not require those later register-only computations to precede the
+  first stores. Delaying a difference alone can extend both input lifetimes,
+  so the complete output group and retained invariants need to be priced.
+  The resulting lifetimes displace twiddle factors and a temporary.
+  Arithmetic counts match llc; the extra executed stack traffic
+  is real work, not an equal-count latency loss. The same shape remains
+  with the normal scheduler alone, so disabling pressure scheduling does
+  not resolve it. Investigate completion of output trees with allocation
+  feedback and a pressure/copy ledger rather than assuming a latency model
+  alone will remove the spills.
+- **SciMark `LU_factor`: distinguish setup from overlap.** Both schedulers
+  leave the main packed loop's loads interleaved with FMAs; llc groups its
+  independent loads first. The MIR already exposes those loads on parallel
+  state edges. There is no memory-alias prerequisite to exploring the other
+  order, but an out-of-order CPU can hide the difference. Row-pointer,
+  bounds and remainder setup contribute to the function's instruction gap
+  and remain an independent lead. Whole-SciMark cycles include the other
+  kernels and do not prove a LU latency loss. A new latency-aware scheduler
+  needs a target timing/resource model and separate function-level evidence.
+
 ### Large relative gaps with a narrower starting point
 
 | Workload / function | Extra instructions | Gap | Lead and scope |

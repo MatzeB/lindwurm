@@ -45,6 +45,151 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-07: FP loop scheduling attribution, no scheduler change
+
+Measurements collected 2026-11-06 UTC on branch `codex_2_sched_fp_loops`,
+compiler main `4cc433ca`, LLVM 23.1.0, normal per-unit `clang -O3 -march=native` IR on the AVX2 laptop.
+DynamoRIO instruction counts and `bench_diff.py dynamic` use the shared
+default `~/llparse_bench_state`; no `--state` override. All three programs
+pass their reference checks in llpc and llc. Scheduling implementation is
+deferred: this is an attribution/documentation round, with no candidate.
+
+The two normally untimed FP programs were enabled through a report-local
+`--set` that changes only timing metadata, preserving suite inputs and flags.
+Perf 7.2.9 on kernel 7.3.0-rc2, CPU 2 (P-core), sibling 3 excluded from the
+controller affinity; `--offsets 4 --all-offsets -r 5`. Each position is the
+median of five fresh measurements, and the reported result averages those
+four medians. Other heavy work was paused during the timing sweep. Sibling
+activity stayed below the harness's 5% disturbed threshold (maximum 3.58%);
+the full samples and activity fractions are retained, rather than treating
+these as noiseless measurements. The initial attempt had no perf on PATH
+and produced no counters; none of that attempt's results are used below.
+
+**Program totals, DynamoRIO Ir:**
+
+| Program | llpc | llc | llpc vs llc |
+|---|---:|---:|---:|
+| Misc/oourafft | 21,258,297,939 | 21,310,941,699 | -0.247% |
+| MultiSource/Benchmarks/SciMark2-C/scimark2 | 178,956,492,729 | 180,372,138,358 | -0.785% |
+| CoyoteBench/huffbench | 69,022,576,942 | 73,791,618,118 | -6.463% |
+
+**Cycles in millions:** columns are code offsets in bytes. The last column
+compares the means, not a ratio averaged over positions.
+
+| Program / compiler | 0 | 16 | 32 | 48 | Mean | llpc vs llc |
+|---|---:|---:|---:|---:|---:|---:|
+| Misc/oourafft / llpc | 4,781.5 | 4,781.9 | 4,762.3 | 4,770.5 | 4,774.1 | -3.434% |
+| Misc/oourafft / llc | 4,939.9 | 4,941.6 | 4,962.3 | 4,931.7 | 4,943.9 | — |
+| MultiSource/Benchmarks/SciMark2-C/scimark2 / llpc | 62,760.4 | 60,708.1 | 60,684.4 | 62,727.3 | 61,720.1 | +1.471% |
+| MultiSource/Benchmarks/SciMark2-C/scimark2 / llc | 61,872.4 | 60,612.9 | 60,392.7 | 60,423.1 | 60,825.3 | — |
+| CoyoteBench/huffbench / llpc | 24,979.5 | 24,710.7 | 24,723.3 | 25,065.2 | 24,869.7 | -7.440% |
+| CoyoteBench/huffbench / llc | 26,401.1 | 26,657.9 | 27,126.4 | 27,289.0 | 26,868.6 | — |
+
+Ooura is faster with llpc at every sampled position; its position-median
+ranges are separated. Huffbench's ranges are separated too, preserving the
+fusion win. SciMark is slower with llpc at all four matched offsets, but
+its mean loss varies strongly with placement: llpc's position medians span
+60.684–62.760G cycles and llc's 60.393–61.872G, with overlapping fast/slow
+modes. Matched-position losses range from 0.157% to 3.814%. This is a modest
+whole-program loss, not proof that LU's load/FMA ordering causes it; the run
+also executes FFT, SOR, sparse multiply, Monte Carlo and the random generator.
+
+**Paired per-function instructions:** raw includes alignment no-ops; body
+excludes them, from the same instruction rows and `--code-bytes`. Delta is
+llpc minus llc relative to llc in each scope.
+
+| Function | Raw llpc | Raw llc | Body llpc | Body llc | Body gap |
+|---|---:|---:|---:|---:|---:|
+| cftmdl | 13,369,933,698 | 12,593,825,937 | 13,333,033,329 | 12,580,325,802 | +5.983% |
+| LU_factor | 11,058,886,716 | 10,496,524,718 | 10,717,972,869 | 10,246,274,393 | +4.604% |
+| FFT_transform_internal | 32,699,157,360 | 32,834,153,280 | 32,427,592,752 | 32,165,989,008 | +0.813% |
+| Random_nextDouble | 45,094,404,096 | 47,241,756,672 | 45,094,404,096 | 47,241,756,672 | -4.545% |
+| compdecomp | 68,826,531,690 | 73,593,072,870 | 65,826,519,420 | 70,593,056,790 | -6.752% |
+
+**Ooura `cftmdl`: real spill-ordering work, not equal-count latency.**
+The two hottest scalar loops execute 90,000,900 times each. Their final
+bodies contain 52 and 51 instructions versus llc's 48 and 48, with no tied
+operand copies. That accounts for 630,006,300 of the 752,707,527 extra body
+instructions; the remaining 122,701,227 are elsewhere in the function.
+Floating add/subtract, multiply and FMA execution counts match llc. The
+static function is much larger (3,462 instructions / 19,703 bytes versus
+2,017 / 10,158), but its packed-vector paths do not execute on this input.
+
+The scheduled MIR scalar blocks `bb36` and `bb28` each have 48 operations,
+including a no-code state join. In `bb28`, `%1109` is a difference retained
+until the last output pair, while the FMAs for earlier pairs are computed
+before the first store. The state join waits for the input loads, not those
+register-only FMAs: memory ordering does not require those FMA results to
+be live yet. Final allocation spills a difference and twiddle factors.
+In the first hot loop, a `vmovups %xmm13,48(%rsp)` and its later reload
+bracket the other butterflies; llc completes and stores each output pair
+as it goes, keeping more factors resident. Per-function RSP loads are
+1,481,714,817 versus 564,005,640 and stores 588,605,886 versus 419,704,197
+(llc also has 35,700,357 RSP RMW accesses). RBP-relative array accesses in
+llc are heap accesses, not frame spills, and must not be added to those
+stack counts.
+
+The normal DFS orders value/state dependencies by register need; the pressure
+reorder then prices bank demand, live area and copies, without charging the
+actual invariant-residency choices or instruction latency. The normal-only
+assembly still has 52/52-instruction scalar loops, so turning pressure
+scheduling off does not remove the loss. That switch was inspected statically
+with `--check-regalloc`, not timed or profiled. Delaying a difference alone
+can extend both parent lifetimes; a complete output-group/residency strategy
+needs its own experiment and ledger. No one-line fix has been demonstrated.
+Whole Ooura's instruction/cycle wins do not measure `cftmdl` in isolation.
+
+**SciMark `LU_factor`: setup gap plus an unproven latency hypothesis.**
+The packed main loop has 15 instructions on both sides: llpc interleaves
+four loads with four memory FMAs, llc groups the four loads before its FMAs,
+then both store the four results. In MIR `bb32`, the explicit loads and FMA
+memory operands read the same incoming state before a state join and serial
+stores; there is no alias-analysis prerequisite to grouping those loads.
+The normal-only schedule has the same interleaved form. Lower live area is
+favored by the current pressure objective; there is no latency/MLP term.
+Both compilers advance the packed loop's index in place at the bottom;
+there is no recurring induction-register copy in that body. Ooura's two hot
+scalar loops also increment their indices in place. Out-of-order execution
+may already hide LU's ordering difference.
+
+The function has 471,698,476 extra body instructions, rather than only a
+cycle discrepancy at equal work. Row-pointer/bounds/remainder setup and
+stack traffic remain separate leads: RSP loads are 1,270,583,565 versus
+758,615,675; stores 149,298,279 versus 14,859,381. The llpc body has extra
+LEAs and jumps as well as fewer moves. Its static code is 454 instructions /
+2,079 bytes versus 377 / 1,690. Whole-program cycles cannot assign these
+costs or the load grouping to LU. Isolated function timing or sampled native
+attribution is required before claiming a latency-scheduler improvement.
+
+**Related controls and earlier wins.** Sparse multiply's hot unrolled loops
+already use the same index-load/data-load/FMA order; FMA reties change
+register choice, not that order. Body counts are 51,383,379,450 versus
+51,383,379,408. FFT's apparent raw-instruction win reverses after removing
+padding: 271,564,608 padding instructions with llpc versus 668,164,272 with
+llc. Its body loses 261,603,744 instructions, with 267,894,816 extra direct
+jumps a stronger lead than an assumed arithmetic-latency loss.
+
+Huffbench's actual decoder still has adjacent `incq; cmpq memory; jb`.
+`compdecomp` saves 4,766,537,370 body instructions, and whole-program cycles
+are 7.440% lower across the positions. The frame-record assembly/runtime and
+unwinding fixtures are included in the full regression run; no frame code
+or scheduler policy changed.
+
+Compiler/data hashes match between this documentation branch and frozen
+`4cc433ca` (`compiler-identity.json`). There is no candidate/after benchmark
+and no additional default-set benchmark round for unchanged compiler code.
+No backend or test golden was modified. Deferred scheduling work is in
+TODO.md and doc/scheduling.md; a target latency/resource model is a separate
+project, not justified as the cause of these cycle differences by this audit.
+
+Evidence: `~/bench_reports_keep/codex2_sched_fp_loops/` —
+`baseline-counts.json`, `baseline-timing.json`, `cycle-summary.json`,
+`baseline-diff.{txt,json}`, extracted IR, before/after scheduling MIR,
+`scheduled-block-evidence.json`, both assemblies, and the normal-only static
+ablation. Full perf samples remain pinned in shared run `run-34cvs3aa`;
+instruction rows/profiles in `run-5vfj6lef`. Both extractions compile with
+`--check-regalloc`. No external suites, remote host or default-set scan.
+
 ## 2026-11-06: call-free joins and the local call exchange by default
 
 Branch `claude_3_ms_regalloc`, rebased on main `361738f6`: the experiments
