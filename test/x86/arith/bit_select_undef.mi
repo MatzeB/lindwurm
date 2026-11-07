@@ -1,4 +1,4 @@
-// RUN: --run-pass=x86.isel.x86_select_instructions
+// RUN: --run-pass=x86.isel.lower_generic.lower_x86_mir,x86.isel.abi_phases.plan_x86_abi,x86.isel.x86_select_instructions
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-i64:64-i128:128-n8:16:32:64-S128"
 
@@ -83,11 +83,12 @@ func @raw_undef64 {
 //   attributes "target-features"="+bmi"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:x.gr64, %11:x.eflags = x.XOR64rr %12:x.gr64, %2:x.gr64
-//     %12:x.gr64, %13:x.eflags = x.AND64ri32 [0] %14:x.gr64
-//     %14:x.gr64, %15:x.eflags = x.XOR64rr %1:x.gr64, %2:x.gr64
+//     %12:x.gr64<sub_32bit>, %13:x.eflags = x.AND32rr %14:x.gr64<sub_32bit>, %16:x.gr64<sub_32bit>
+//     %14:x.gr64<sub_32bit>, %15:x.eflags = x.XOR32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %16:x.gr64 = g.arbitrary [x.gr64]
 //     x.RET64
 //     > ^exit %0, %10, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+//   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
 // }
 // ```
 

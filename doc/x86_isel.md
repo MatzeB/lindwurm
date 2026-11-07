@@ -2285,28 +2285,31 @@ own: `smax(x, 0)` is `sar $31` and `andn`. Only `x` has a memory form, so
 a load of `x` of the operation's width folds into it, as into SHLX's
 source; `~y` stays in a register.
 
-With BMI, `_isel_bit_select()` implements combinespec's
-`combine.xor.parallel-bit-choice` by selecting `((a ^ b) & mask) ^ b` as
+With BMI, x86 opts into `R_XOR_PARALLEL_BIT_CHOICE` through
+`rewrites_of()` in `x86_rewrites()`. This implements combinespec's
+`combine.xor.parallel-bit-choice`: `((a ^ b) & mask) ^ b` becomes
 `(a & mask) | (b & ~mask)` for dwords and qwords. AND and ANDN can execute
 independently before OR, shortening the dependent XOR/AND/XOR chain without
-adding instructions. Both interior values must have only one reader and
-must not already have been selected. Constant operands retain their existing
-immediate-folding choices, and targets without BMI retain the XOR form.
-ANDN complements its first MIR source, the mask; AT&T assembly prints that
-source after the other input. Direct undef/poison and uncommitted generic
-ARBITRARY operands are immediate candidates, so this matcher declines them.
-Other masks are selected through one value-map entry shared by AND and
-ANDN. An existing freeze forwarded to ARBITRARY consequently has one
-committed instance for both reads, preserving the mask's correlation.
+adding instructions. Both interior values must have only one reader.
+Constant operands retain their immediate-folding choices, and targets
+without BMI retain the XOR form. Direct undef/poison and uncommitted
+ARBITRARY operands, and one-reader local freezes of them, stay on the
+immediate-selection path.
 
-This is a target-dependent selection pattern, not a generic rewrite in
-`rewrites_of()`. Moving it to a target-opted-in `R_*` rule would require
-the same BMI/profitability and single-use gates, one shared freeze for a
-potentially undefined mask, and a phase after normalizations that can
-reconstruct the XOR chain. Generic complement-plus-AND nodes could then
-select ANDN; a new generic ANDN opcode is not required. Selection currently
-also knows whether an interior value has already been selected, so its
-sharing/cost checks would need equivalent placement in that earlier phase.
+The representation uses ordinary generic AND/XOR/OR operations, with XOR
+of all ones for complement: no generic ANDN opcode is needed. The rewrite
+freezes a potentially undefined mask once and shares that observation
+between both arms; an existing freeze stays at its definition. It preserves
+unrelated readers and adds no poison promises. This happens before selection
+splits undefined reads, so both arms cannot choose independent mask bits.
+
+`_isel_parallel_and_or()` selects this canonical group as ANDN, AND and OR,
+in that order, keeping the untied ANDN ahead of the tied operations and
+preserving their register choices. It does not recognize the source XOR
+tree or decide whether to normalize it. ANDN complements its first MIR
+source, the mask; AT&T assembly prints that source after the other input.
+Both mask reads select through one value-map entry; a shared freeze that
+forwards to ARBITRARY becomes one committed instance.
 
 ### Branches on an and/or
 

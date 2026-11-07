@@ -481,6 +481,65 @@ def _rewrite_freeze(ctx: GenericRewriteContext, operation: Operation) -> bool:
 R_FREEZE = RewriteRule(_rewrite_freeze, operations=(ops.I_Freeze,))
 
 
+def _bit_choice_immediate(value: Value) -> bool:
+    """Keep operands that selection can choose as immediates on that path."""
+    if g.int_constant(value) is not None or g.is_undef_or_poison(value):
+        return True
+    if not g.matches(value, ops.I_Freeze) or len(value.uses) != 1:
+        return False
+    owner = g.operation(value)
+    reader = value.uses[0]
+    return (
+        isinstance(reader, OpOperand)
+        and reader.owner.block is owner.block
+        and g.is_undef_or_poison(g.data_inputs(owner)[0])
+    )
+
+
+def _parallel_bit_choice(ctx: GenericRewriteContext, operation: Operation) -> bool:
+    # combine.xor.parallel-bit-choice (backend, target-dependent).
+    typ = g.value_type(operation.results[0])
+    if not isinstance(typ, IntegerType) or typ.bits not in (32, 64):
+        return False
+    lhs, rhs = g.data_inputs(operation)
+    for masked, base in ((lhs, rhs), (rhs, lhs)):
+        if not g.matches(masked, ops.I_And) or len(g.data_uses(masked)) != 1:
+            continue
+        first, second = g.data_inputs(g.operation(masked))
+        for difference, mask in ((first, second), (second, first)):
+            if (
+                not g.matches(difference, ops.I_Xor)
+                or len(g.data_uses(difference)) != 1
+            ):
+                continue
+            a, b = g.data_inputs(g.operation(difference))
+            if a is base:
+                other = b
+            elif b is base:
+                other = a
+            else:
+                continue
+            if any(_bit_choice_immediate(value) for value in (base, other, mask)):
+                continue
+            result_type = LLVMValueType(typ)
+            if not g.known_defined(mask):
+                # One observation shared by both arms, before selection splits
+                # undefined reads. An existing freeze stays at its definition.
+                mask = ctx.emit(operation, ops.I_Freeze, (mask,), result_type)
+            ones = ctx.constant(operation, typ, -1)
+            complement = ctx.emit(operation, ops.I_Xor, (mask, ones), result_type)
+            negative = ctx.emit(operation, ops.I_And, (complement, base), result_type)
+            positive = ctx.emit(operation, ops.I_And, (other, mask), result_type)
+            result = ctx.emit(operation, ops.I_Or, (positive, negative), result_type)
+            ctx.replace(operation, result)
+            return True
+    return False
+
+
+# Opt in only with cheap AND-not; complement plus AND needs no extended opcode.
+R_XOR_PARALLEL_BIT_CHOICE = RewriteRule(_parallel_bit_choice, operations=(ops.I_Xor,))
+
+
 def _fold_constant_cast(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """An extension or truncation of an integer constant, which lowering
     creates for call arguments, is a constant of the new width."""

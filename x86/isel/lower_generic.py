@@ -47,6 +47,7 @@ from isel.generic_rewrite import (
     R_NARROW_DEMANDED_REMAINDER,
     R_SELECT_FLOAT_CONSTANT_BITS,
     R_STORE_FLOAT_CONSTANT_BITS,
+    R_XOR_PARALLEL_BIT_CHOICE,
     GenericRewriteContext,
     rewrite_generic_mir,
 )
@@ -1086,6 +1087,11 @@ def x86_rewrites(policy: X86Policy) -> Rewrites[GenericRewriteContext]:
         R_LOAD_VECTOR_AS_INTEGER,
         R_SELECT_FLOAT_CONSTANT_BITS,
         R_STORE_FLOAT_CONSTANT_BITS,
+        *(
+            (R_XOR_PARALLEL_BIT_CHOICE,)
+            if X86Feature.FeatureBMI in policy.features
+            else ()
+        ),
     )
 
 
