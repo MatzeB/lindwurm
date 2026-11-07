@@ -48,6 +48,8 @@ CanCommute = Callable[[Operation], tuple["CommutationInfo", ...]]
 class PressureScheduleOptions:
     beam_width: int = 4
     beam_max_operations: int = 48
+    # Retry short, still-over-capacity blocks; zero disables the retry.
+    retry_beam_width: int = 16
     max_operations: int = 512
     ready_limit: int = 32
     max_evaluations: int = 20_000
@@ -55,7 +57,7 @@ class PressureScheduleOptions:
     max_call_hoists: int = 64
 
     def __post_init__(self) -> None:
-        if (
+        if self.retry_beam_width < 0 or (
             min(
                 self.beam_width,
                 self.beam_max_operations,
@@ -66,7 +68,9 @@ class PressureScheduleOptions:
             )
             < 1
         ):
-            raise ValueError("pressure scheduling limits must be positive")
+            raise ValueError(
+                "pressure scheduling limits must be positive; retry width may be zero"
+            )
 
 
 @dataclass(slots=True)
@@ -76,6 +80,9 @@ class PressureScheduleStatistics:
     candidate_evaluations: int = 0
     budget_exhaustions: int = 0
     oversized_blocks: int = 0
+    blocks_retried: int = 0
+    retry_improvements: int = 0
+    retry_evaluations: int = 0
 
 
 DEFAULT_OPTIONS = PressureScheduleOptions()
@@ -742,9 +749,12 @@ def _search(
     options: PressureScheduleOptions,
     statistics: PressureScheduleStatistics,
     width: int,
+    *,
+    max_evaluations: int | None = None,
 ) -> _State:
     beam = [initial]
     evaluations = 0
+    budget = options.max_evaluations if max_evaluations is None else max_evaluations
     for _ in problem.operations:
         candidates: list[_State] = []
         for state in beam:
@@ -757,7 +767,7 @@ def _search(
             ]
             legal = 0
             for index in ready:
-                if evaluations >= options.max_evaluations:
+                if evaluations >= budget:
                     statistics.budget_exhaustions += 1
                     statistics.candidate_evaluations += evaluations
                     return baseline
@@ -790,6 +800,53 @@ def _search(
     return best if problem.final_key(best) < problem.final_key(baseline) else baseline
 
 
+def _retry_pressure(
+    problem: _BlockProblem,
+    initial: _State,
+    incumbent: _State,
+    options: PressureScheduleOptions,
+    statistics: PressureScheduleStatistics,
+    spent: int,
+) -> _State:
+    """Restart a narrow search that still exceeds capacity, within its budget.
+
+    Clobbers can force unavoidable excess. Keep those blocks and large blocks
+    on their ordinary search path. Partial schedules cannot replace a complete
+    incumbent; a failed or exhausted retry returns it unchanged.
+    """
+    budget = options.max_evaluations - spent
+    if (
+        options.retry_beam_width <= options.beam_width
+        or len(problem.operations) > options.beam_max_operations
+        or not problem._excess(incumbent)
+        or any(problem.clobbered_banks)
+        or budget <= 0
+    ):
+        return incumbent
+    statistics.blocks_retried += 1
+    before = statistics.candidate_evaluations
+    candidate = _search(
+        problem,
+        initial,
+        incumbent,
+        options,
+        statistics,
+        options.retry_beam_width,
+        max_evaluations=budget,
+    )
+    statistics.retry_evaluations += statistics.candidate_evaluations - before
+    if (
+        problem._excess(candidate) >= problem._excess(incumbent)
+        or candidate.carried_copies > incumbent.carried_copies
+        or candidate.adjacency_misses > incumbent.adjacency_misses
+        or candidate.copies + candidate.crossed.bit_count()
+        > incumbent.copies + incumbent.crossed.bit_count()
+    ):
+        return incumbent
+    statistics.retry_improvements += 1
+    return candidate
+
+
 def schedule_pressure(
     function: MIFunction,
     banks: tuple[PressureBank, ...],
@@ -805,6 +862,9 @@ def schedule_pressure(
     Input order is always a candidate. Large blocks use a width-one search;
     oversized blocks and incomplete searches retain the input. An additional
     greedy run makes the beam experiment at least as good as that run's score.
+    Short blocks still exceeding capacity retry with a wider beam, sharing
+    the ordinary searches' remaining evaluation budget. Healthy blocks and
+    blocks with bank clobbers retain their ordinary result.
     `can_commute` gives the operand swaps the allocator may make, so that a
     tied input it can swap for one that dies costs no copy. `rebase_read`
     lets requested pairs cluster behind an instruction their first operation
@@ -848,6 +908,7 @@ def schedule_pressure(
                     "pressure scheduling requires repaired unspillable lifetimes"
                 )
             baseline = next_state
+        before = statistics.candidate_evaluations
         best = _search(problem, initial, baseline, options, statistics, 1)
         if size <= options.beam_max_operations and options.beam_width > 1:
             alternative = _search(
@@ -855,6 +916,14 @@ def schedule_pressure(
             )
             if problem.final_key(alternative) < problem.final_key(best):
                 best = alternative
+        best = _retry_pressure(
+            problem,
+            initial,
+            best,
+            options,
+            statistics,
+            statistics.candidate_evaluations - before,
+        )
         best = _hoist_above_calls(problem, initial, best, options, statistics)
         if best is baseline:
             continue

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from io import StringIO
 from itertools import permutations
 from random import Random
@@ -14,6 +15,7 @@ from ir.ir import TERMINATOR, Block, Operation, Value
 from llvm_parse.parser import parse
 from mir.mifunction import SCHEDULED, MIFunction
 from mir.mioperation import (
+    MI_CLOBBERS,
     ControlFlowShape,
     FixedRegisterOperand,
     FixedRegisterResult,
@@ -24,7 +26,11 @@ from mir.mioperation import (
     mioperation_name,
 )
 from mir.register import Register, RegisterClass
-from scheduler.pressure import PressureScheduleOptions, schedule_pressure
+from scheduler.pressure import (
+    PressureScheduleOptions,
+    PressureScheduleStatistics,
+    schedule_pressure,
+)
 from x86.gen.registers import CLS_GR64, CLS_VR128, R_EFLAGS, R_RAX, R_RDX
 from x86.policy import DEFAULT_POLICY, decide_frame_pointer
 from x86.regalloc import UNSPILLABLE_REGISTERS
@@ -34,6 +40,11 @@ OP = mioperation_name("op", "", MIOperationProperties, ())
 JUMP = mioperation_name(
     "jump", "", MIOperationProperties, (TERMINATOR,), control_flow=ControlFlowShape.JUMP
 )
+
+
+@dataclass(slots=True)
+class _ClobberProperties(MIOperationProperties):
+    clobbers: int = 0
 
 
 def _block() -> tuple[MIFunction, Block]:
@@ -134,6 +145,101 @@ def test_search_budget_and_large_block_fallback_preserve_input() -> None:
         stats = schedule_pressure(fn, x86_pressure_banks(fn), options=options)
         assert block.operations == original
         assert stats.budget_exhaustions or stats.oversized_blocks
+
+
+def _retry_graph(
+    options: PressureScheduleOptions, registers: int = 3, *, clobber: bool = False
+) -> tuple[tuple[int, ...], int, PressureScheduleStatistics]:
+    # Several overlapping expression trees: the narrow beam misses an order
+    # that closes the later trees before reopening the first one's values.
+    edges = (
+        (),
+        (0,),
+        (0, 1),
+        (0,),
+        (0, 3),
+        (0,),
+        (),
+        (0, 1, 3),
+        (),
+        (6, 7, 8),
+        (),
+        (6, 7),
+        (0, 1, 4),
+        (10, 12),
+    )
+    regs = tuple(Register(f"r{i}", 1 << i, f"r{i}", {}) for i in range(registers))
+    mask = (1 << registers) - 1
+    cls = RegisterClass("retry", mask, True, registers, 64, regs)
+    bank = PressureBank("R", regs)
+    fn, block = _block()
+    ops: list[Operation] = []
+    for inputs in edges:
+        ops.append(_op(block, *(ops[i].results[0] for i in inputs), cls=cls))
+    if clobber:
+        name = mioperation_name("clobber", "", _ClobberProperties, (MI_CLOBBERS,))
+        operation = Operation(name, block, _ClobberProperties(clobbers=mask))
+        block.operations.append(operation)
+        ops.append(operation)
+    stats = schedule_pressure(fn, (bank,), options=options)
+    return (
+        tuple(ops.index(op) for op in block.operations),
+        compute_register_pressure(fn, (bank,)).maximum["R"],
+        stats,
+    )
+
+
+def test_adaptive_retry_reduces_unresolved_pressure() -> None:
+    _, narrow_peak, _ = _retry_graph(PressureScheduleOptions(retry_beam_width=0))
+    order, peak, stats = _retry_graph(PressureScheduleOptions())
+    assert peak < narrow_peak
+    assert stats.blocks_retried == stats.retry_improvements == 1
+    assert 0 < stats.retry_evaluations < stats.candidate_evaluations <= 20_000
+    assert order == _retry_graph(PressureScheduleOptions())[0]
+
+
+def test_healthy_blocks_keep_the_ordinary_order() -> None:
+    ordinary, _, _ = _retry_graph(PressureScheduleOptions(retry_beam_width=0), 8)
+    order, peak, stats = _retry_graph(PressureScheduleOptions(), 8)
+    assert peak <= 8
+    assert order == ordinary
+    assert stats.blocks_retried == stats.retry_evaluations == 0
+
+
+def test_retry_shares_the_ordinary_search_budget_and_keeps_its_incumbent() -> None:
+    ordinary, peak, normal = _retry_graph(PressureScheduleOptions(retry_beam_width=0))
+    for extra in (0, 1):
+        options = PressureScheduleOptions(
+            max_evaluations=normal.candidate_evaluations + extra
+        )
+        order, actual_peak, stats = _retry_graph(options)
+        assert order == ordinary
+        assert actual_peak == peak
+        assert stats.candidate_evaluations <= options.max_evaluations
+        assert stats.retry_evaluations == extra
+        assert stats.retry_improvements == 0
+        if extra:
+            assert stats.budget_exhaustions == 1
+
+
+def test_retry_respects_the_small_block_limit() -> None:
+    options = PressureScheduleOptions(beam_max_operations=13)
+    order, _, stats = _retry_graph(options)
+    ordinary, _, _ = _retry_graph(
+        PressureScheduleOptions(beam_max_operations=13, retry_beam_width=0)
+    )
+    assert order == ordinary
+    assert stats.blocks_retried == 0
+
+
+def test_bank_clobbers_keep_the_ordinary_search() -> None:
+    order, peak, stats = _retry_graph(PressureScheduleOptions(), clobber=True)
+    ordinary, _, _ = _retry_graph(
+        PressureScheduleOptions(retry_beam_width=0), clobber=True
+    )
+    assert peak > 3
+    assert order == ordinary
+    assert stats.blocks_retried == 0
 
 
 def test_small_dags_against_independent_exhaustive_pressure_oracle() -> None:

@@ -926,6 +926,37 @@ identities belong in the benchmark log; no cycle claim follows from
 instruction counts. Other allocator proposals retain the broader safety
 requirements above unless separately authorized.
 
+## Adaptive pressure-search retry: validation ledger
+
+Changing an order before allocation can change tied copies, loop homes,
+spill placement and frame activation even when no allocator policy changes.
+The adaptive beam retry therefore uses this allocator-visible ledger. Its
+scope is the LLVM default set and the focused controls below; no larger
+round or optional external-suite profiling is included. Large cached GCC
+units are compile-time inputs only. This task-specific boundary follows the
+user's approval rather than the broader corpus proposal above.
+
+| Control | Failure mechanism to check |
+|---|---|
+| Ooura `cftmdl` | Butterfly temporary overlap displaces invariant factors; a complete lower-pressure order must remove the hot spills, preserve arithmetic and pass the reference. |
+| Isolated LU and SciMark SOR | Pointer/bounds/remainder spills, carried values and code-position frontend modes; distinguish real work from padding and layout. |
+| flops-5/6/8 and changed Misc/Polybench loops | An invariant's valid slot must not become a repeated loop store or restore. Use the fixed-work variants. |
+| TSVC `s332`, salsa20 and copy-coalescing fixtures | Loop-carried ties, exit reads and backedge permutations must not acquire copies. |
+| functionobjects quicksort and Nussinov | Common-path guards, old induction uses and accumulator homes must survive changed order. |
+| evalloop and Lua | Indirect-dispatch homes can trade a local copy for repeated saves or reloads. |
+| huffbench | Keep the hot increment/compare/branch group adjacent. |
+| Frame-record, dynamic-alloca and unwind fixtures | Reserved RSP/RBP lifetimes, real save/restore operations, final epilogues and CFI remain valid. |
+| SQLite and GCC large units | Retry eligibility, search work, budget exhaustion, scheduling and total compile time stay bounded. |
+
+The static guard lists every changed function's instructions, bytes, moves
+and stack accesses, with checker-enabled compilation. The focused dynamic
+ledger explains every regression individually before the final candidate
+gets one default-set DynamoRIO comparison. Raw, padding and body counts
+remain separate. Quiet-window cycles cover the affected FP workloads;
+compile-time measurements alternate baseline and candidate processes.
+No unexplained regression is a default candidate. Measured snapshots,
+results and coverage limits are recorded in `doc/benchmark_log.md`.
+
 ## Combining proposals
 
 Both sets of proposals change the same few functions. Before they are

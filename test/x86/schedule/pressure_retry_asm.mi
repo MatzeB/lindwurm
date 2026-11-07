@@ -1,0 +1,192 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @llvm.fma.f64(double, double, double)
+declare void @pressure_butterfly(ptr noalias, ptr noalias readonly, i64) "target-cpu"="haswell"
+}
+g = import generic
+func @pressure_butterfly {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %data:llvm<ptr>, %coeff:llvm<ptr>, %count:llvm<i64>):
+    %1:llvm<i64> = g.iconst [64]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [-8]
+    %4:llvm<i64> = g.iconst [-16]
+    %5:llvm<i64> = g.iconst [-24]
+    %6:llvm<i64> = g.iconst [-32]
+    %7:llvm<i64> = g.iconst [-40]
+    %8:llvm<i64> = g.iconst [-48]
+    %9:llvm<i64> = g.iconst [-56]
+    %10:llvm<i64> = g.iconst [56]
+    %11:llvm<i64> = g.iconst [40]
+    %12:llvm<i64> = g.iconst [32]
+    %13:llvm<i64> = g.iconst [24]
+    %14:llvm<i64> = g.iconst [16]
+    %15:llvm<i64> = g.iconst [8]
+    %16:llvm<i64> = g.iconst [0]
+    %17:state = g.arbitrary_state
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %count, %16
+    g.br [probabilities=(0x30000000, 0x50000000)] %empty
+    > ^done %0
+    > ^setup %0
+  ^setup(%18:state):
+    %k0:llvm<double>, %19:state = g.load [align=8] %coeff, %18
+    %kp1:llvm<ptr> = g.ptr_add %coeff, %15
+    %k1:llvm<double>, %20:state = g.load [align=8] %kp1, %18
+    %kp2:llvm<ptr> = g.ptr_add %coeff, %14
+    %k2:llvm<double>, %21:state = g.load [align=8] %kp2, %18
+    %kp3:llvm<ptr> = g.ptr_add %coeff, %13
+    %k3:llvm<double>, %22:state = g.load [align=8] %kp3, %18
+    %kp4:llvm<ptr> = g.ptr_add %coeff, %12
+    %k4:llvm<double>, %23:state = g.load [align=8] %kp4, %18
+    %kp5:llvm<ptr> = g.ptr_add %coeff, %11
+    %k5:llvm<double>, %24:state = g.load [align=8] %kp5, %18
+    %scevgep:llvm<ptr> = g.ptr_add %data, %10
+    %25:state = g.state_join %19:state, %20:state, %21:state, %22:state, %23:state, %24:state
+    g.br
+    > ^loop %25, %scevgep, %16
+  ^loop(%26:state, %lsr.iv:llvm<ptr>, %i:llvm<i64>):
+    %scevgep15:llvm<ptr> = g.ptr_add %lsr.iv, %9
+    %a0:llvm<double>, %27:state = g.load [align=8] %scevgep15, %26
+    %scevgep14:llvm<ptr> = g.ptr_add %lsr.iv, %8
+    %a1:llvm<double>, %28:state = g.load [align=8] %scevgep14, %26
+    %scevgep12:llvm<ptr> = g.ptr_add %lsr.iv, %7
+    %a2:llvm<double>, %29:state = g.load [align=8] %scevgep12, %26
+    %scevgep10:llvm<ptr> = g.ptr_add %lsr.iv, %6
+    %a3:llvm<double>, %30:state = g.load [align=8] %scevgep10, %26
+    %scevgep8:llvm<ptr> = g.ptr_add %lsr.iv, %5
+    %a4:llvm<double>, %31:state = g.load [align=8] %scevgep8, %26
+    %scevgep6:llvm<ptr> = g.ptr_add %lsr.iv, %4
+    %a5:llvm<double>, %32:state = g.load [align=8] %scevgep6, %26
+    %scevgep4:llvm<ptr> = g.ptr_add %lsr.iv, %3
+    %a6:llvm<double>, %33:state = g.load [align=8] %scevgep4, %26
+    %a7:llvm<double>, %34:state = g.load [align=8] %lsr.iv, %26
+    %ar:llvm<double> = g.fsub %a0, %a4
+    %ai:llvm<double> = g.fsub %a1, %a5
+    %br:llvm<double> = g.fsub %a2, %a6
+    %bi:llvm<double> = g.fsub %a3, %a7
+    %sr0:llvm<double> = g.fadd %a0, %a4
+    %si0:llvm<double> = g.fadd %a1, %a5
+    %sr1:llvm<double> = g.fadd %a2, %a6
+    %si1:llvm<double> = g.fadd %a3, %a7
+    %o0:llvm<double> = g.fadd %sr0, %sr1
+    %o1:llvm<double> = g.fadd %si0, %si1
+    %u0:llvm<double> = g.fsub %sr0, %sr1
+    %v0:llvm<double> = g.fsub %si0, %si1
+    %u1:llvm<double> = g.fadd %ar, %bi
+    %v1:llvm<double> = g.fsub %ai, %br
+    %u2:llvm<double> = g.fsub %ar, %bi
+    %v2:llvm<double> = g.fadd %ai, %br
+    %m0a:llvm<double> = g.fmul %k1, %v0
+    %neg0:llvm<double> = g.fneg %m0a
+    %o2:llvm<double>, %35:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %k0, %u0, %neg0, %17
+    %m0b:llvm<double> = g.fmul %k1, %u0
+    %o3:llvm<double>, %36:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %k0, %v0, %m0b, %17
+    %m1a:llvm<double> = g.fmul %k3, %v1
+    %neg1:llvm<double> = g.fneg %m1a
+    %o4:llvm<double>, %37:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %k2, %u1, %neg1, %17
+    %m1b:llvm<double> = g.fmul %k3, %u1
+    %o5:llvm<double>, %38:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %k2, %v1, %m1b, %17
+    %m2a:llvm<double> = g.fmul %k5, %v2
+    %neg2:llvm<double> = g.fneg %m2a
+    %o6:llvm<double>, %39:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %k4, %u2, %neg2, %17
+    %m2b:llvm<double> = g.fmul %k5, %u2
+    %o7:llvm<double>, %40:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %k4, %v2, %m2b, %17
+    %scevgep2:llvm<ptr> = g.ptr_add %lsr.iv, %9
+    %41:state = g.store [align=8] %o0, %scevgep2, %49
+    %scevgep13:llvm<ptr> = g.ptr_add %lsr.iv, %8
+    %42:state = g.store [align=8] %o1, %scevgep13, %41
+    %scevgep11:llvm<ptr> = g.ptr_add %lsr.iv, %7
+    %43:state = g.store [align=8] %o2, %scevgep11, %42
+    %scevgep9:llvm<ptr> = g.ptr_add %lsr.iv, %6
+    %44:state = g.store [align=8] %o3, %scevgep9, %43
+    %scevgep7:llvm<ptr> = g.ptr_add %lsr.iv, %5
+    %45:state = g.store [align=8] %o4, %scevgep7, %44
+    %scevgep5:llvm<ptr> = g.ptr_add %lsr.iv, %4
+    %46:state = g.store [align=8] %o5, %scevgep5, %45
+    %scevgep3:llvm<ptr> = g.ptr_add %lsr.iv, %3
+    %47:state = g.store [align=8] %o6, %scevgep3, %46
+    %48:state = g.store [align=8] %o7, %lsr.iv, %47
+    %next:llvm<i64> = g.add %i, %2
+    %scevgep1:llvm<ptr> = g.ptr_add %lsr.iv, %1
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %next, %count
+    %49:state = g.state_join %27:state, %28:state, %29:state, %30:state, %31:state, %32:state, %33:state, %34:state
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %48, %scevgep1, %next
+    > ^loop.loopexit %48
+  ^loop.loopexit(%50:state):
+    g.br
+    > ^done %50
+  ^done(%51:state):
+    g.return
+    > ^exit %51
+  ^exit(%52:state):
+}
+// ```output
+// pressure_butterfly:
+// 	.cfi_startproc
+// 	testq	%rdx, %rdx
+// 	je	.LBB0_3
+// 	addq	$56, %rdi
+// 	vmovsd	32(%rsi), %xmm0
+// 	vmovsd	40(%rsi), %xmm1
+// 	vmovsd	(%rsi), %xmm2
+// 	vmovsd	8(%rsi), %xmm3
+// 	vmovsd	16(%rsi), %xmm4
+// 	vmovsd	24(%rsi), %xmm5
+// 	xorl	%eax, %eax
+// 	.p2align	4
+// .LBB0_2:
+// 	vmovsd	-24(%rdi), %xmm6
+// 	vmovsd	-56(%rdi), %xmm7
+// 	vsubsd	%xmm6, %xmm7, %xmm8
+// 	vaddsd	%xmm6, %xmm7, %xmm7
+// 	vmovsd	-8(%rdi), %xmm6
+// 	vmovsd	-40(%rdi), %xmm9
+// 	vsubsd	%xmm6, %xmm9, %xmm10
+// 	vaddsd	%xmm6, %xmm9, %xmm9
+// 	vsubsd	%xmm9, %xmm7, %xmm6
+// 	vaddsd	%xmm9, %xmm7, %xmm7
+// 	vmovsd	-16(%rdi), %xmm9
+// 	vmovsd	-48(%rdi), %xmm11
+// 	vsubsd	%xmm9, %xmm11, %xmm12
+// 	vaddsd	%xmm9, %xmm11, %xmm11
+// 	vmovsd	(%rdi), %xmm9
+// 	vmovsd	-32(%rdi), %xmm13
+// 	vmovsd	%xmm7, -56(%rdi)
+// 	vsubsd	%xmm9, %xmm13, %xmm7
+// 	vaddsd	%xmm9, %xmm13, %xmm13
+// 	vsubsd	%xmm13, %xmm11, %xmm9
+// 	vaddsd	%xmm13, %xmm11, %xmm11
+// 	vmovsd	%xmm11, -48(%rdi)
+// 	vmulsd	%xmm9, %xmm3, %xmm11
+// 	vfmsub231sd	%xmm2, %xmm6, %xmm11
+// 	vmovsd	%xmm11, -40(%rdi)
+// 	vmulsd	%xmm6, %xmm3, %xmm6
+// 	vfmadd213sd	%xmm6, %xmm2, %xmm9
+// 	vmovsd	%xmm9, -32(%rdi)
+// 	vaddsd	%xmm10, %xmm12, %xmm6
+// 	vsubsd	%xmm10, %xmm12, %xmm12
+// 	vsubsd	%xmm7, %xmm8, %xmm9
+// 	vaddsd	%xmm7, %xmm8, %xmm8
+// 	vmulsd	%xmm12, %xmm5, %xmm7
+// 	vfmsub231sd	%xmm4, %xmm8, %xmm7
+// 	vmovsd	%xmm7, -24(%rdi)
+// 	vmulsd	%xmm8, %xmm5, %xmm8
+// 	vfmadd213sd	%xmm8, %xmm4, %xmm12
+// 	vmovsd	%xmm12, -16(%rdi)
+// 	vmulsd	%xmm6, %xmm1, %xmm7
+// 	vfmsub231sd	%xmm0, %xmm9, %xmm7
+// 	vmovsd	%xmm7, -8(%rdi)
+// 	vmulsd	%xmm9, %xmm1, %xmm9
+// 	vfmadd213sd	%xmm9, %xmm0, %xmm6
+// 	vmovsd	%xmm6, (%rdi)
+// 	incq	%rax
+// 	addq	$64, %rdi
+// 	cmpq	%rdx, %rax
+// 	jb	.LBB0_2
+// .LBB0_3:
+// 	retq
+// 	.cfi_endproc
+// ```

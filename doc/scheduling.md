@@ -207,12 +207,10 @@ selected workload.
 
 For this butterfly, the existing pressure objective already recognizes a
 spill-free order. The narrow beam discards the needed prefixes; a wider
-experimental beam finds an order that keeps the factors resident. Explicit
+beam finds an order that keeps the factors resident. Explicit
 pre-allocation permutations that finish input pairs and output groups also
 avoid the hot-loop spills. This is a search-breadth issue within the pressure
-model, not a missing instruction-latency model. A bounded retry for short,
-over-capacity blocks is a possible follow-up; its compile-time and
-allocation-regression costs need a ledger before changing the default.
+model. The adaptive retry described below reuses that objective and graph.
 
 SciMark's `LU_factor` needs a different diagnosis. The main packed update
 body interleaves loads and FMAs, while llc groups the independent loads
@@ -270,6 +268,42 @@ reserved stack/frame pointers. See
 [scheduling_research.md](scheduling_research.md) for the literature review and
 [scheduling_plan.md](scheduling_plan.md) for the design and limitations.
 `--scheduler=current` stops after the order above.
+
+### Adaptive pressure retry
+
+The ordinary greedy search and narrow beam run first. A block whose best
+complete order fits both register banks keeps that result. For a block of
+at most `beam_max_operations` operations, still over capacity and without
+bank clobbers, the scheduler can restart from the original frontier with
+`retry_beam_width` candidates. The defaults are 48 operations and widths
+four and sixteen. `retry_beam_width=0` disables this additional search.
+Clobbering blocks keep the ordinary path: a call can force excess even when
+its order is already satisfactory.
+
+The retry uses the existing dependency graph, liveness, ties, pressure
+footprint cache and unspillable checks. It changes operation order only.
+Restarting is necessary because widening the surviving narrow beam cannot
+recover paths already pruned. The ordinary winner is the retry's complete
+incumbent and componentwise bank-peak bound. A new result must strictly
+reduce excess pressure without adding predicted copies, loop-carried copies
+or fusion separation. A lower live area alone is insufficient.
+
+Retry work is charged against `max_evaluations` after subtracting the work
+of the ordinary searches in the same block. With the default small-block
+and beam limits, these searches and the retry together have at most 20,000
+candidate evaluations. The pre-existing ordinary-search limits remain
+unchanged, including their behavior under custom tiny budgets; if they use
+the allowance, there is no retry. The bounded call-hoisting search is
+separate and unchanged. Exhaustion or an incomplete order retains the
+ordinary incumbent. Large blocks retain their existing greedy path.
+
+`PressureScheduleStatistics` reports retry blocks, accepted improvements and
+evaluations, alongside the existing counters. Decisions depend on stable
+operation indices and scores, with the input order breaking ties. A wider
+search does not prove a better physical assignment or faster execution;
+the allocation-visible regression ledger, compile-time comparison and
+measured results belong in `doc/regalloc_ideas.md` and
+`doc/benchmark_log.md`.
 
 A tied input that is still live after its instruction costs a copy: the
 allocator keeps the value and overwrites a duplicate. Its demand already
