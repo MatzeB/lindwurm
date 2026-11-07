@@ -120,3 +120,13 @@ one block, and a CSE rule is enough.
   either instruction order, both widths and swapped operands;
   `test/x86/address/lea.mi` and `isel_lea.mi` that selection keeps those
   subtractions a SUB, and `test/x86/address/lea_asm.mi` the assembly.
+
+### Surviving memory comparison flags
+
+Before SETCC pre-zeroing, late combining can share identical integer
+immediate memory CMPs within one block. These forms fold ordinary reads.
+Both comparisons must have the same address, immediate, operand views and
+input state, and the second output state must be unused. A bounded search
+stops at memory writes, side effects and EFLAGS definitions; ordinary reads
+may intervene. Sharing before SETCC repair lets pre-zeroing respect the
+longer flag lifetime rather than inserting a flag clobber between the CMPs.

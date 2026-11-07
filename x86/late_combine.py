@@ -51,12 +51,13 @@ from mir.mioperation import (
     clobbered_register_units,
     operand_constraints,
 )
-from mir.mistate import StateType
+from mir.mistate import StateType, input_state
 from mir.registers import assigned_register, step_backward
+from mir.stack_model import StackContentsType
 from regalloc.post_regalloc_liveness import RegisterLivenessQuery
 
 from .extension import x86_extension_rule
-from .flags import reuse_surviving_comparisons
+from .flags import reuse_surviving_comparisons, reuse_surviving_memory_comparisons
 from .gen.instructions import (
     I_AVX512_128_SET0,
     I_AVX512_256_SET0,
@@ -74,11 +75,15 @@ from .gen.instructions import (
     I_LEA32r,
     I_LEA64_32r,
     I_LEA64r,
+    I_MOV32mr,
     I_MOV32r0,
     I_MOV32ri,
+    I_MOV32rm,
     I_MOV32rr,
+    I_MOV64mr,
     I_MOV64ri,
     I_MOV64ri32,
+    I_MOV64rm,
     I_MOV64rr,
     I_MUL64r,
     I_NEG32r,
@@ -116,6 +121,7 @@ from .operands import (
     AddressProperties,
     ConstantAddress,
     ImmediateSource2Properties,
+    MemoryDestinationProperties,
     MemorySourceProperties,
     RelocationType,
     add_reg_op,
@@ -766,6 +772,77 @@ def _identity_copy(operation: Operation, extensions: KnownExtensions) -> bool:
     ) or extensions.is_extended(source, 32, ExtensionKind.ZERO, 64)
 
 
+def _fold_unchanged_private_reload(
+    operation: Operation, extensions: KnownExtensions
+) -> None:
+    """Remove a contents-SSA reload back into its still-unchanged register.
+
+    SETCC pre-zeroing can move a temporary out of the register whose value
+    allocation preserved with this spill/reload pair. Keep the spill: later
+    paths may still need its version. A dword reload also clears the upper
+    half, so require that fact already or only narrow readers.
+    """
+    if operation.name not in (I_MOV32rm, I_MOV64rm) or len(operation.results) != 2:
+        return
+    if (
+        sum(isinstance(operand.value.type, StateType) for operand in operation.operands)
+        != 1
+    ):
+        return  # Retain additional ABI/frame ordering dependencies.
+    versions = [
+        operand.value
+        for operand in operation.operands
+        if isinstance(operand.value.type, StackContentsType)
+    ]
+    if len(versions) != 1:
+        return
+    store = versions[0].owner
+    if (
+        not isinstance(store, Operation)
+        or store.name is not (I_MOV32mr if operation.name is I_MOV32rm else I_MOV64mr)
+        or store.block is not operation.block
+    ):
+        return
+    operations = operation.block.operations
+    distance = operations.index(operation) - operations.index(store)
+    if not 0 < distance <= 64:
+        return
+    load_address = cast(MemorySourceProperties, operation.properties).src
+    store_address = cast(MemoryDestinationProperties, store.properties).dst
+    if (
+        load_address.address != store_address.address
+        or load_address.scale != store_address.scale
+        or load_address.segment is not store_address.segment
+    ):
+        return
+    for a, b in (
+        (load_address.base, store_address.base),
+        (load_address.index, store_address.index),
+    ):
+        if (a < 0) != (b < 0) or (
+            a >= 0 and operation.operands[a].value is not store.operands[b].value
+        ):
+            return
+    source = store.operands[1].value
+    result = operation.results[1]
+    if assigned_register(source) is not assigned_register(result):
+        return
+    if not _keeps_register(source, store, operation):
+        return
+    if operation.name is I_MOV32rm and not (
+        all(
+            isinstance(use, OpOperand)
+            and operand_bits(use.owner, use.number) is not None
+            for use in result.uses
+        )
+        or extensions.is_extended(source, 32, ExtensionKind.ZERO, 64)
+    ):
+        return
+    replace_uses_with(result, source)
+    replace_uses_with(operation.results[0], input_state(operation))
+    invalidate_operation(operation)
+
+
 def _fold_round_trip_copy(operation: Operation) -> None:
     """Drop a whole-register copy back to an unchanged original register.
 
@@ -847,12 +924,20 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
         REGISTERS_ASSIGNED
     ):
         raise ValueError("Late combining requires scheduled, allocated MIR")
+    reuse_surviving_memory_comparisons(function)
     fixup_setcc(function)
     reuse_surviving_comparisons(function)
     for block in function.blocks:
         for operation in block.operations.copy():
             if operation.block is block:
                 _fold_round_trip_copy(operation)
+    # Removing a reload extends the original register's lifetime backwards.
+    # Do this before constructing cached physical-register liveness queries.
+    reload_extensions = KnownExtensions(x86_extension_rule, infer_argument_cycles=True)
+    for block in function.blocks:
+        for operation in reversed(block.operations.copy()):
+            if operation.block is block:
+                _fold_unchanged_private_reload(operation, reload_extensions)
     for block in function.blocks:
         for operation in block.operations.copy():
             _place_multiply_constant(operation)

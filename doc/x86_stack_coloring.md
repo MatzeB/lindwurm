@@ -130,3 +130,14 @@ Unknown pointers, dynamic allocas and partial extents are ignored. Old MIR
 captures with stateless markers also stay conservative. Extending reuse beyond
 the recognized pointer uses requires another complete access/escape proof;
 `does_not_escape` alone never authorizes region sharing.
+
+### Reloads made redundant by late register rewrites
+
+After SETCC repair, late combining removes a contents-SSA reload into its
+original still-unchanged register. Its version must be defined by a matching
+store in the same block, at the same address and width, within a bounded
+window. Register-unit writes and clobbers prevent reuse. A dword reload is
+kept when its upper-half clearing is still needed. The store remains because
+other paths can still read that version; the removed read forwards its state
+input. This consumes the existing allocation and contents proof without
+changing preservation or location choices.

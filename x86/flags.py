@@ -10,6 +10,7 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel.isel import make_operand_constraint
 from mir.mifunction import MIFunction
 from mir.mioperation import (
+    MI_CLOBBERS,
     AntiDependencyState,
     MIOperationName,
     ReadRegister,
@@ -46,6 +47,7 @@ from .operands import (
     add_state_res,
     adjust_register_operand,
 )
+from .traits import HAS_SIDEEFFECTS, MAY_STORE
 
 _REPEATABLE_COMPARISONS = frozenset(COMPARISON_OF_SUBTRACTION.values()) | {
     ins.I_CMP8rr,
@@ -121,6 +123,61 @@ def reuse_surviving_comparisons(function: MIFunction) -> None:
             flags = _surviving_comparison(operation, function.entry())
             if flags is not None:
                 replace_uses_with(operation.results[0], flags)
+                invalidate_operation(operation)
+
+
+_REPEATABLE_MEMORY_COMPARISONS = frozenset(
+    (ins.I_CMP8mi, ins.I_CMP16mi, ins.I_CMP32mi, ins.I_CMP64mi32)
+)
+
+
+def _surviving_memory_comparison(operation: Operation) -> Value | None:
+    """Reuse an unordered memory comparison before SETCC changes flag lifetimes.
+
+    Selection folds ordinary loads into these integer CMP forms, not volatile
+    or atomic loads. Require exactly the same input state, address, immediate
+    and operand views, and an unused second output state. Stay within one
+    block and stop at writes, side effects or EFLAGS definitions. Intervening
+    ordinary reads do not change the compared memory.
+    """
+    if len(operation.results) != 2 or operation.results[0].uses:
+        return None
+    operations = operation.block.operations
+    end = operations.index(operation)
+    for previous in reversed(operations[max(0, end - 64) : end]):
+        if (
+            previous.name is operation.name
+            and previous.properties == operation.properties
+            and operand_constraints(previous) == operand_constraints(operation)
+            and len(previous.operands) == len(operation.operands)
+            and all(
+                left.value is right.value
+                for left, right in zip(
+                    previous.operands, operation.operands, strict=True
+                )
+            )
+        ):
+            return previous.results[1]
+        if (
+            previous.has_trait(MAY_STORE)
+            or previous.has_trait(MI_CLOBBERS)
+            or previous.has_trait(HAS_SIDEEFFECTS)
+            or clobbered_register_units(previous) & R_EFLAGS.register_units
+            or any(assigned_register(value) is R_EFLAGS for value in previous.results)
+        ):
+            break
+    return None
+
+
+def reuse_surviving_memory_comparisons(function: MIFunction) -> None:
+    """Contract duplicate memory CMPs before pre-zeroing their SETCC consumers."""
+    for block in function.blocks:
+        for operation in reversed(block.operations.copy()):
+            if operation.name not in _REPEATABLE_MEMORY_COMPARISONS:
+                continue
+            flags = _surviving_memory_comparison(operation)
+            if flags is not None:
+                replace_uses_with(operation.results[1], flags)
                 invalidate_operation(operation)
 
 

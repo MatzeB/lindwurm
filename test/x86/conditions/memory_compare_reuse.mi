@@ -1,0 +1,158 @@
+// RUN: --run-pass=x86.late_combine.x86_late_combine
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-p:64:64-i64:64-n8:16:32:64-S128"
+x = import x86
+func @reuse_memory_flags scheduled registers_assigned {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %copy:x.gr64[x.rdx] = x.MOV64rr %a:x.gr64
+    %s1:state, %f:x.eflags = x.CMP64mi32 [104(#1), -1] %s:state, %a:x.gr64
+    %selected:x.gr64[x.rdx] = x.CMOV64rr [$x.not_equal] %f:x.eflags, %copy:x.gr64, %b:x.gr64
+    %s2:state, %g:x.eflags = x.CMP64mi32 [104(#1), -1] %s:state, %a:x.gr64
+    %bit:x.gr8[x.cl] = x.SETCCr [$x.equal] %g:x.eflags
+    x.RET64
+    > ^exit %s1
+  ^exit(%se:state):
+}
+// ```output
+// func @reuse_memory_flags scheduled registers_assigned {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %copy:x.gr64[x.rdx] = x.MOV64rr %a:x.gr64
+//     %s1:state, %f:x.eflags = x.CMP64mi32 [104(#1), -1] %s:state, %a:x.gr64
+//     %selected:x.gr64[x.rdx] = x.CMOV64rr [$x.not_equal] %f:x.eflags, %copy:x.gr64, %b:x.gr64
+//     %bit:x.gr8[x.cl] = x.SETCCr [$x.equal] %f:x.eflags
+//     x.RET64
+//     > ^exit %s1
+//   ^exit(%se:state):
+// }
+// ```
+func @keep_changed_address scheduled registers_assigned {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %copy:x.gr64[x.rdx] = x.MOV64rr %a:x.gr64
+    %s1:state, %f:x.eflags = x.CMP64mi32 [104(#1), -1] %s:state, %a:x.gr64
+    %selected:x.gr64[x.rdx] = x.CMOV64rr [$x.not_equal] %f:x.eflags, %copy:x.gr64, %b:x.gr64
+    %s2:state, %g:x.eflags = x.CMP64mi32 [112(#1), -1] %s:state, %a:x.gr64
+    %bit:x.gr8[x.cl] = x.SETCCr [$x.equal] %g:x.eflags
+    x.RET64
+    > ^exit %s1
+  ^exit(%se:state):
+}
+// ```output
+// func @keep_changed_address scheduled registers_assigned {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %copy:x.gr64[x.rdx] = x.MOV64rr %a:x.gr64
+//     %s1:state, %f:x.eflags = x.CMP64mi32 [104(#1), -1] %s:state, %a:x.gr64
+//     %selected:x.gr64[x.rdx] = x.CMOV64rr [$x.not_equal] %f:x.eflags, %copy:x.gr64, %b:x.gr64
+//     %s2:state, %g:x.eflags = x.CMP64mi32 [112(#1), -1] %s:state, %a:x.gr64
+//     %bit:x.gr8[x.cl] = x.SETCCr [$x.equal] %g:x.eflags
+//     x.RET64
+//     > ^exit %s1
+//   ^exit(%se:state):
+// }
+// ```
+func @keep_ordered_read scheduled registers_assigned {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %copy:x.gr64[x.rdx] = x.MOV64rr %a:x.gr64
+    %s1:state, %f:x.eflags = x.CMP64mi32 [104(#1), -1] %s:state, %a:x.gr64
+    %selected:x.gr64[x.rdx] = x.CMOV64rr [$x.not_equal] %f:x.eflags, %copy:x.gr64, %b:x.gr64
+    %s2:state, %g:x.eflags = x.CMP64mi32 [104(#1), -1] %s1:state, %a:x.gr64
+    %bit:x.gr8[x.cl] = x.SETCCr [$x.equal] %g:x.eflags
+    x.RET64
+    > ^exit %s2
+  ^exit(%se:state):
+}
+// ```output
+// func @keep_ordered_read scheduled registers_assigned {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %copy:x.gr64[x.rdx] = x.MOV64rr %a:x.gr64
+//     %s1:state, %f:x.eflags = x.CMP64mi32 [104(#1), -1] %s:state, %a:x.gr64
+//     %selected:x.gr64[x.rdx] = x.CMOV64rr [$x.not_equal] %f:x.eflags, %copy:x.gr64, %b:x.gr64
+//     %s2:state, %g:x.eflags = x.CMP64mi32 [104(#1), -1] %s1:state, %a:x.gr64
+//     %bit:x.gr8[x.cl] = x.SETCCr [$x.equal] %g:x.eflags
+//     x.RET64
+//     > ^exit %s2
+//   ^exit(%se:state):
+// }
+// ```
+func @keep_memory_write scheduled registers_assigned {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %copy:x.gr64[x.rdx] = x.MOV64rr %a:x.gr64
+    %s1:state, %f:x.eflags = x.CMP64mi32 [104(#1), -1] %s:state, %a:x.gr64
+    %selected:x.gr64[x.rdx] = x.CMOV64rr [$x.not_equal] %f:x.eflags, %copy:x.gr64, %b:x.gr64
+    %sw:state = x.MOV64mr [(#2)] %s1:state, %b:x.gr64, %a:x.gr64
+    %s2:state, %g:x.eflags = x.CMP64mi32 [104(#1), -1] %s:state, %a:x.gr64
+    %bit:x.gr8[x.cl] = x.SETCCr [$x.equal] %g:x.eflags
+    x.RET64
+    > ^exit %sw
+  ^exit(%se:state):
+}
+// ```output
+// func @keep_memory_write scheduled registers_assigned {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %copy:x.gr64[x.rdx] = x.MOV64rr %a:x.gr64
+//     %s1:state, %f:x.eflags = x.CMP64mi32 [104(#1), -1] %s:state, %a:x.gr64
+//     %selected:x.gr64[x.rdx] = x.CMOV64rr [$x.not_equal] %f:x.eflags, %copy:x.gr64, %b:x.gr64
+//     %sw:state = x.MOV64mr [(#2)] %s1:state, %b:x.gr64, %a:x.gr64
+//     %s2:state, %g:x.eflags = x.CMP64mi32 [104(#1), -1] %s:state, %a:x.gr64
+//     %bit:x.gr8[x.cl] = x.SETCCr [$x.equal] %g:x.eflags
+//     x.RET64
+//     > ^exit %sw
+//   ^exit(%se:state):
+// }
+// ```
+func @keep_flags_write scheduled registers_assigned {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %copy:x.gr64[x.rdx] = x.MOV64rr %a:x.gr64
+    %s1:state, %f:x.eflags = x.CMP64mi32 [104(#1), -1] %s:state, %a:x.gr64
+    %selected:x.gr64[x.rdx] = x.CMOV64rr [$x.not_equal] %f:x.eflags, %copy:x.gr64, %b:x.gr64
+    %v:x.gr64[x.rsi], %other:x.eflags = x.ADD64ri32 [2] %b:x.gr64
+    %s2:state, %g:x.eflags = x.CMP64mi32 [104(#1), -1] %s:state, %a:x.gr64
+    %bit:x.gr8[x.cl] = x.SETCCr [$x.equal] %g:x.eflags
+    x.RET64
+    > ^exit %s1
+  ^exit(%se:state):
+}
+// ```output
+// func @keep_flags_write scheduled registers_assigned {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %copy:x.gr64[x.rdx] = x.MOV64rr %a:x.gr64
+//     %s1:state, %f:x.eflags = x.CMP64mi32 [104(#1), -1] %s:state, %a:x.gr64
+//     %selected:x.gr64[x.rdx] = x.CMOV64rr [$x.not_equal] %f:x.eflags, %copy:x.gr64, %b:x.gr64
+//     %v:x.gr64[x.rsi], %other:x.eflags = x.ADD64ri32 [2] %b:x.gr64
+//     %s2:state, %g:x.eflags = x.CMP64mi32 [104(#1), -1] %s:state, %a:x.gr64
+//     %bit:x.gr8[x.cl] = x.SETCCr [$x.equal] %g:x.eflags
+//     x.RET64
+//     > ^exit %s1
+//   ^exit(%se:state):
+// }
+// g = import generic
+// ```
+
+g = import generic
+func @keep_call scheduled registers_assigned {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %setup:state = g.frame_setup %s:state
+    %copy:x.gr64[x.rdx] = x.MOV64rr %a:x.gr64
+    %s1:state, %f:x.eflags = x.CMP64mi32 [104(#1), -1] %setup:state, %a:x.gr64
+    %selected:x.gr64[x.rdx] = x.CMOV64rr [$x.not_equal] %f:x.eflags, %copy:x.gr64, %b:x.gr64
+    %sc:state = x.CALL64pcrel32 [@opaque@PLT, 0] %s1:state, %setup:state
+    %s2:state, %h:x.eflags = x.CMP64mi32 [104(#1), -1] %setup:state, %a:x.gr64
+    %bit:x.gr8[x.cl] = x.SETCCr [$x.equal] %h:x.eflags
+    x.RET64
+    > ^exit %sc
+  ^exit(%se:state):
+}
+// ```output
+// func @keep_call scheduled registers_assigned {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %setup:state = g.frame_setup %s:state
+//     %copy:x.gr64[x.rdx] = x.MOV64rr %a:x.gr64
+//     %s1:state, %f:x.eflags = x.CMP64mi32 [104(#1), -1] %setup:state, %a:x.gr64
+//     %selected:x.gr64[x.rdx] = x.CMOV64rr [$x.not_equal] %f:x.eflags, %copy:x.gr64, %b:x.gr64
+//     %sc:state = x.CALL64pcrel32 [@opaque@PLT, 0x0] %s1:state, %setup:state
+//     %s2:state, %h:x.eflags = x.CMP64mi32 [104(#1), -1] %setup:state, %a:x.gr64
+//     %bit:x.gr8[x.cl] = x.SETCCr [$x.equal] %h:x.eflags
+//     x.RET64
+//     > ^exit %sc
+//   ^exit(%se:state):
+// }
+// ```

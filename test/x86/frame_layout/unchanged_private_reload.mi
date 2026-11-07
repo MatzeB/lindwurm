@@ -1,0 +1,158 @@
+// RUN: --run-pass=x86.late_combine.x86_late_combine
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-p:64:64-i64:64-n8:16:32:64-S128"
+x = import x86
+g = import generic
+func @unchanged_dword scheduled registers_assigned {
+  ^entry(%s:state, %incoming:x.rax):
+    %f:state = g.frame_setup %s:state
+    %a:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [7]
+    %ss:state, %version:contents(slot) = x.MOV32mr [slot] %f:state, %a:x.gr64<sub_32bit>
+    %sl:state, %v:x.gr64<sub_32bit>[x.rax] = x.MOV32rm [slot] %f:state, %version:contents(slot)
+    x.RET64
+    > ^exit %sl, %v
+  ^exit(%se:state, %result:x.rax):
+  frame { slot: size=4, align=4, does_not_escape=true, model=ssa }
+}
+// ```output
+// func @unchanged_dword scheduled registers_assigned {
+//   ^entry(%s:state, %incoming:x.rax):
+//     %f:state = g.frame_setup %s:state
+//     %a:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [7]
+//     %ss:state, %version:contents(slot) = x.MOV32mr [slot] %f:state, %a:x.gr64<sub_32bit>
+//     x.RET64
+//     > ^exit %f, %a
+//   ^exit(%se:state, %result:x.rax):
+//   frame {
+//     slot: size=4, align=4, does_not_escape=true, model=ssa
+//   }
+// }
+// ```
+func @keep_upper_bits scheduled registers_assigned {
+  ^entry(%s:state, %incoming:x.rax):
+    %f:state = g.frame_setup %s:state
+    %ss:state, %version:contents(slot) = x.MOV32mr [slot] %f:state, %incoming:x.gr64<sub_32bit>
+    %sl:state, %v:x.gr64<sub_32bit>[x.rax] = x.MOV32rm [slot] %f:state, %version:contents(slot)
+    x.RET64
+    > ^exit %sl, %v
+  ^exit(%se:state, %result:x.rax):
+  frame { slot: size=4, align=4, does_not_escape=true, model=ssa }
+}
+// ```output
+// func @keep_upper_bits scheduled registers_assigned {
+//   ^entry(%s:state, %incoming:x.rax):
+//     %f:state = g.frame_setup %s:state
+//     %ss:state, %version:contents(slot) = x.MOV32mr [slot] %f:state, %incoming:x.gr64<sub_32bit>
+//     %sl:state, %v:x.gr64<sub_32bit>[x.rax] = x.MOV32rm [slot] %f:state, %version:contents(slot)
+//     x.RET64
+//     > ^exit %sl, %v
+//   ^exit(%se:state, %result:x.rax):
+//   frame {
+//     slot: size=4, align=4, does_not_escape=true, model=ssa
+//   }
+// }
+// ```
+func @keep_byte_clobber scheduled registers_assigned {
+  ^entry(%s:state, %incoming:x.rax):
+    %f:state = g.frame_setup %s:state
+    %a:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [7]
+    %ss:state, %version:contents(slot) = x.MOV32mr [slot] %f:state, %a:x.gr64<sub_32bit>
+    %byte:x.gr8[x.al] = x.MOV8ri [9]
+    %sl:state, %v:x.gr64<sub_32bit>[x.rax] = x.MOV32rm [slot] %f:state, %version:contents(slot)
+    x.RET64
+    > ^exit %sl, %v
+  ^exit(%se:state, %result:x.rax):
+  frame { slot: size=4, align=4, does_not_escape=true, model=ssa }
+}
+// ```output
+// func @keep_byte_clobber scheduled registers_assigned {
+//   ^entry(%s:state, %incoming:x.rax):
+//     %f:state = g.frame_setup %s:state
+//     %a:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [7]
+//     %ss:state, %version:contents(slot) = x.MOV32mr [slot] %f:state, %a:x.gr64<sub_32bit>
+//     %byte:x.gr8[x.al] = x.MOV8ri [9]
+//     %sl:state, %v:x.gr64<sub_32bit>[x.rax] = x.MOV32rm [slot] %f:state, %version:contents(slot)
+//     x.RET64
+//     > ^exit %sl, %v
+//   ^exit(%se:state, %result:x.rax):
+//   frame {
+//     slot: size=4, align=4, does_not_escape=true, model=ssa
+//   }
+// }
+// ```
+func @keep_other_register scheduled registers_assigned {
+  ^entry(%s:state, %incoming:x.rax):
+    %f:state = g.frame_setup %s:state
+    %a:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [7]
+    %ss:state, %version:contents(slot) = x.MOV32mr [slot] %f:state, %a:x.gr64<sub_32bit>
+    %sl:state, %v:x.gr64<sub_32bit>[x.rcx] = x.MOV32rm [slot] %f:state, %version:contents(slot)
+    x.RET64
+    > ^exit %sl, %v
+  ^exit(%se:state, %result:x.rcx):
+  frame { slot: size=4, align=4, does_not_escape=true, model=ssa }
+}
+// ```output
+// func @keep_other_register scheduled registers_assigned {
+//   ^entry(%s:state, %incoming:x.rax):
+//     %f:state = g.frame_setup %s:state
+//     %a:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [7]
+//     %ss:state, %version:contents(slot) = x.MOV32mr [slot] %f:state, %a:x.gr64<sub_32bit>
+//     %sl:state, %v:x.gr64<sub_32bit>[x.rcx] = x.MOV32rm [slot] %f:state, %version:contents(slot)
+//     x.RET64
+//     > ^exit %sl, %v
+//   ^exit(%se:state, %result:x.rcx):
+//   frame {
+//     slot: size=4, align=4, does_not_escape=true, model=ssa
+//   }
+// }
+// ```
+func @unchanged_qword scheduled registers_assigned {
+  ^entry(%s:state, %incoming:x.rax):
+    %f:state = g.frame_setup %s:state
+    %ss:state, %version:contents(slot) = x.MOV64mr [slot] %f:state, %incoming:x.gr64
+    %sl:state, %v:x.gr64[x.rax] = x.MOV64rm [slot] %f:state, %version:contents(slot)
+    x.RET64
+    > ^exit %sl, %v
+  ^exit(%se:state, %result:x.rax):
+  frame { slot: size=8, align=8, does_not_escape=true, model=ssa }
+}
+// ```output
+// func @unchanged_qword scheduled registers_assigned {
+//   ^entry(%s:state, %incoming:x.rax):
+//     %f:state = g.frame_setup %s:state
+//     %ss:state, %version:contents(slot) = x.MOV64mr [slot] %f:state, %incoming:x.gr64
+//     x.RET64
+//     > ^exit %f, %incoming
+//   ^exit(%se:state, %result:x.rax):
+//   frame {
+//     slot: size=8, align=8, does_not_escape=true, model=ssa
+//   }
+// }
+// ```
+
+func @keep_extra_ordering scheduled registers_assigned {
+  ^entry(%s:state, %incoming:x.rax):
+    %f:state = g.frame_setup %s:state
+    %a:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [7]
+    %ss:state, %version:contents(slot) = x.MOV32mr [slot] %f:state, %a:x.gr64<sub_32bit>
+    %sl:state, %v:x.gr64<sub_32bit>[x.rax] = x.MOV32rm [slot] %f:state, %version:contents(slot), %s:state
+    x.RET64
+    > ^exit %sl, %v
+  ^exit(%se:state, %result:x.rax):
+  frame { slot: size=4, align=4, does_not_escape=true, model=ssa }
+}
+// ```output
+// func @keep_extra_ordering scheduled registers_assigned {
+//   ^entry(%s:state, %incoming:x.rax):
+//     %f:state = g.frame_setup %s:state
+//     %a:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [7]
+//     %ss:state, %version:contents(slot) = x.MOV32mr [slot] %f:state, %a:x.gr64<sub_32bit>
+//     %sl:state, %v:x.gr64<sub_32bit>[x.rax] = x.MOV32rm [slot] %f:state, %version:contents(slot), %s:state
+//     x.RET64
+//     > ^exit %sl, %v
+//   ^exit(%se:state, %result:x.rax):
+//   frame {
+//     slot: size=4, align=4, does_not_escape=true, model=ssa
+//   }
+// }
+// ```
