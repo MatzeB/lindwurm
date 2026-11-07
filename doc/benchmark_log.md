@@ -45,6 +45,64 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-07: interpreter dispatch joins keep the stack copy
+
+Branch `claude_2_sqlite3_alloc`: `9e3387e6` lets a join argument keep the
+stack copy its edges bring where that saves back-edge stores
+(`_join_keeps_slot()`; opt-out experiment `join-drops-slot`). Measured at
+`8df86fe6` on main `4cc433ca`, the same code but for a docstring, before
+the rebase onto main `b33c40b0`. LLVM 23.1.0, the shared
+default bench state, DynamoRIO instruction counts summed over functions
+without the executed alignment nops. Evidence in
+`~/bench_reports_keep/claude2_sqlite3/` (`v2/` for this candidate).
+
+**sqlite3VdbeExec**: 4,208.1M instructions with `join-drops-slot`, 4,090.5M
+by default, llc 4,096.7M; -74.0M stack stores and -28.6M stack loads. The
+diagnosis run (main `4cc433ca`, an early candidate, llc) gave 4,214.1M,
+4,090.6M and 4,097.0M. Per opcode, through the
+jump table both compilers emit, OP_Column and the comparison opcodes'
+shared tail held the gap: the slot of `pOut` took 60M stores and 50.9M
+loads with llpc.
+
+**Ledger**, `join-drops-slot` against the default, llc beside:
+
+| corpus | base | default | change | llc | longer functions |
+|---|---|---|---|---|---|
+| LLVM suite, `--code-size all` | 2250.478G | 2249.718G | -760.6M (-0.034%) | 2300.403G | 20, +3.2M |
+| zstd | 124.872G | 124.446G | -426.3M (-0.341%) | 127.899G | 0 |
+| function kernels | 1140.867G | 1140.783G | -83.9M (-0.007%) | 1305.310G | 0 |
+| SPEC (403.gcc integrate, 445.gobmk train, 456.hmmer leng100, 462.libquantum) | 546.532G | 546.319G | -212.8M (-0.039%) | 558.356G | 43, about +10.3M |
+
+Largest gains: sim's `big_pass` -187.6M and `small_pass` -184.0M, Ooura's
+`cftmdl` -150.0M, sqlite3's `sqlite3VdbeExec` -117.6M, gobmk's
+`compute_connection_distances` -160.4M (arend), zstd's
+`ZSTD_compressBlock_lazy2_row` -102.7M (ref) and `ZSTD_compressBlock_fast`
+-47.3M, fannkuch -42.0M (ref). Largest losses: gobmk's
+`simple_ladder_defend` +4.0M and `do_find_defense` +2.5M (arend), HPCCG's
+`generate_matrix` +2.8M, lencod's `SubPelBlockMotionSearch` +241K,
+sqlite3's `sqlite3WhereBegin` +167K, SPASS's `red_RewriteRedClause` +19K;
+doc/regalloc_ideas.md explains them. The first candidate (`de76d683`,
+without the chain's price and with the saving capped at the join's
+frequency) had `generate_matrix` +7.6M and viterbi's `dec_viterbi_F` +1.3M,
+and the LLVM suite at -692.3M.
+
+Static instructions / stack accesses / jumps, base to default: LLVM suite
+3,744,381 / 481,190 / 105,810 to 3,741,059 / 478,740 / 105,555 (298
+functions differ, 24 longer); zstd 678,764 / 135,324 / 27,752 to 675,220 /
+132,692 / 27,612 (176, 20 longer); SPEC 2,448,283 / 341,306 / 80,861 to
+2,445,623 / 339,492 / 80,530 (197, 43 longer).
+
+**Default set**, main `4cc433ca` against `8df86fe6`, 126 programs, all
+checked: 1061.113G to 1060.957G instructions, -155.9M (-0.015%); llc
+1092.725G. 343 functions shorter, none longer: Ooura's `cftmdl` -138.3M,
+fannkuch -6.9M, Shootout-C++ matrix -5.8M, sphereflake -4.5M.
+
+**sqlite3 cycles**, perf on a P-core, four code offsets, five runs each:
+main 4.316G (offset means 4.236G to 4.394G), default 4.316G (4.311G to
+4.321G), llc 4.191G (4.087G to 4.303G); instructions 14.48G, 14.36G
+(-0.84%) and 14.99G. No timing change; main's samples ran partly beside a
+busy sibling thread.
+
 ## 2026-11-07: adaptive pressure retry removes Ooura hot-loop spills
 
 Implementation `528da081` on branch `codex_2_adaptive_beam`, parent

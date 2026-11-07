@@ -325,7 +325,7 @@ instructions turned into fewer cycles in only two of them.
 
 | Workload | Over four positions | Cause of the instruction lead |
 |---|---|---|
-| sqlite3 | Not a timing win: ranges overlap, llc ahead on average | Per-register shrink wrapping in many small functions; the interpreter loses some back |
+| sqlite3 | Not a timing win: ranges overlap, llc ahead on average | Per-register shrink wrapping in many small functions |
 | n-body | Small, separated lead | No preserved registers in `advance`: one counter and offset addressing instead of llc's extra pointer and counter |
 | huffbench | Small, separated lead | The decoder's table search folds its load into the compare; see [Huffbench](#huffbench-a-shorter-search-the-packing-still-costs-more) |
 | Shootout fib2 | Not a timing win: both compilers swing a quarter with code position | The base case returns before any save, as in [Fibonacci](#fibonacci-a-strong-instruction-win-without-a-demonstrated-speed-win) |
@@ -363,8 +363,12 @@ treeadd below. `patternCompare`, the `LIKE` matcher, executes fewer
 instructions for another reason: it reloads less from the stack, and its
 loop branches fall through more often ([allocation](regalloc.md),
 [layout](block_layout.md)). `sqlite3VdbeExec`, the bytecode interpreter,
-executes more instructions in llpc and stores more to the stack. It is the
-remaining allocation lead in this program.
+executed more instructions in llpc: its dispatch join took the operand
+pointers it carries in stack slots without their stack copy, so the back
+edge stored them on every round. The join now keeps that copy where its
+edges mostly bring the pointer in the slot
+([allocation](regalloc.md#shared-phi-spill-slots)), and the interpreter
+executes about as many instructions as llc's.
 
 The timing does not follow. Over four positions the two compilers'
 ranges overlap and llc is ahead on average. At one position a cycle

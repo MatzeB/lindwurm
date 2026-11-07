@@ -796,6 +796,83 @@ Statically the rule adds instructions: early returns get their own
 epilogues, and saves that were pushes become stores where the frame's users
 begin.
 
+## Interpreter dispatch: a join keeps the slot, now the default
+
+SQLite's bytecode interpreter `sqlite3VdbeExec` executed more instructions
+with llpc than with llc, all of it allocation. Attributed to its opcodes
+through the jump table both compilers emit, the dispatch itself was even;
+OP_Column and the comparison opcodes' shared tail held the difference. Their
+extra stores went into one slot: the output operand pointer `pOut`, which
+the loop carries and the header keeps in memory, since more values live
+through the loop's calls than there are callee-saved registers. The dispatch
+join in front of the jump table takes the last round's pointer, reloaded
+from that slot, on every edge but the one of the opcodes that compute a new
+one. Its argument got a register and no stack copy: `_entry_state()` kept
+the copy an edge brings only where every register would be clobbered before
+the next use. So the back edge stored the pointer on every round, and
+OP_Column and the comparisons stored it again when they took its register.
+llc keeps these pointers in memory and stores them where dispatch computes
+them.
+
+`_join_keeps_slot()` (doc/regalloc.md, "Shared phi spill slots") keeps the
+copy when the edges that would have to store, by frequency, cost less than
+the stores due on the back edges of the loops around the join through which
+the argument reaches a header argument demoted into the same slot.
+`join-drops-slot` leaves it out. Three narrowings came from measurements:
+
+- **Edges into a loop.** Counting every downstream store into the slot,
+  edges entering a loop included, made a join before a loop take the copy
+  where the store on the entry was no more frequent than those into the join
+  (sqlite3's `sqlite3WhereBegin`, whose loops run once per call). The copy
+  changed nothing there except that the value now looked cheap to evict, so
+  a mask the loop updates moved to the stack. Only back edges of loops
+  around the join count now.
+- **An edge block that only jumps.** In zstd's `ZSTD_btGetAllMatches`, the
+  binary-tree search stores the smaller or the larger child's position on
+  either branch. The rule moved one store onto an edge whose split block was
+  empty: layout had removed it, and the branch reached the latch without a
+  jump. Kept for the store, the block fell through to the latch and the
+  other branch jumped, more jumps than stores saved. A store on an edge out
+  of a block that only jumps now costs twice.
+- **A chain of joins.** HPCCG's `generate_matrix` appends the entries of a
+  27-point stencil row one neighbour at a time: each in-bounds neighbour
+  stores the value and the column, advances both pointers and counts, and a
+  join after it takes the old values or the new ones. The pointers and the
+  count live in their slots across the row loop's calls. Each join compared
+  its own stores against the back edge's and took the copy, so every append
+  stored three values to save three stores per row. The rule first capped
+  the saving at the join's frequency; now the joins further down the chain
+  add their stores to the price, those of edges that bring a value already
+  in the slot excepted, and the cap is gone, since a rare case of the
+  interpreter whose pointer reaches the latch with the others was otherwise
+  priced out (`test/x86/regalloc_loops/update_chain_slot.mi`).
+
+The ledger, `join-drops-slot` against the default with llc beside it (zstd,
+the function kernels, the SPEC subset and the LLVM suite of every size), has
+fewer instructions in every suite, with fewer stack stores the largest
+class. sqlite3's interpreter executes slightly fewer instructions than
+llc's. The other large wins, sim's `big_pass` and `small_pass`, Ooura's
+`cftmdl`, zstd's block compressors, gobmk's `compute_connection_distances`
+and fannkuch, likewise store less to the stack. Statically every suite
+shrinks too.
+
+The regressions all come from static weights, which the price follows:
+
+- **Updates that run on most rounds.** The stores move off the back edge
+  onto edges that run more often than estimated. gobmk's
+  `simple_ladder_defend` and `do_find_defense`, lencod's
+  `SubPelBlockMotionSearch`, SPASS's `red_RewriteRedClause` and HPCCG's
+  `generate_matrix` (the last two joins of its chain) store on the edges
+  that compute a new value, which the workload takes on nearly every round
+  where the estimate says half, and the back edge does not store on the last
+  round either; their loops often run one or two rounds. A handful of
+  functions in lencod, smg2000, espresso, gs and miniGMG lose a few thousand
+  stores the same way.
+- **Loops that run once per call.** sqlite3's `sqlite3WhereBegin` keeps two
+  pointers in registers through loops that the estimate repeats and the
+  workload enters for one round, and pays a reload and two increments more
+  per call.
+
 ## Mandel: invariant residency and scalar spill carriers
 
 These are proposals for default-off experiments. The Mandel follow-up changes
