@@ -2285,12 +2285,28 @@ own: `smax(x, 0)` is `sar $31` and `andn`. Only `x` has a memory form, so
 a load of `x` of the operation's width folds into it, as into SHLX's
 source; `~y` stays in a register.
 
-With BMI, `_isel_bit_select()` also selects `((a ^ b) & mask) ^ b` as
+With BMI, `_isel_bit_select()` implements combinespec's
+`combine.xor.parallel-bit-choice` by selecting `((a ^ b) & mask) ^ b` as
 `(a & mask) | (b & ~mask)` for dwords and qwords. AND and ANDN can execute
 independently before OR, shortening the dependent XOR/AND/XOR chain without
 adding instructions. Both interior values must have only one reader and
 must not already have been selected. Constant operands retain their existing
 immediate-folding choices, and targets without BMI retain the XOR form.
+ANDN complements its first MIR source, the mask; AT&T assembly prints that
+source after the other input. Direct undef/poison and uncommitted generic
+ARBITRARY operands are immediate candidates, so this matcher declines them.
+Other masks are selected through one value-map entry shared by AND and
+ANDN. An existing freeze forwarded to ARBITRARY consequently has one
+committed instance for both reads, preserving the mask's correlation.
+
+This is a target-dependent selection pattern, not a generic rewrite in
+`rewrites_of()`. Moving it to a target-opted-in `R_*` rule would require
+the same BMI/profitability and single-use gates, one shared freeze for a
+potentially undefined mask, and a phase after normalizations that can
+reconstruct the XOR chain. Generic complement-plus-AND nodes could then
+select ANDN; a new generic ANDN opcode is not required. Selection currently
+also knows whether an interior value has already been selected, so its
+sharing/cost checks would need equivalent placement in that earlier phase.
 
 ### Branches on an and/or
 

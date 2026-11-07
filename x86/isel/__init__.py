@@ -5930,6 +5930,7 @@ def _isel_or(ctx: X86ISel, llvm_or: Operation) -> Value:
 def _isel_bit_select(ctx: X86ISel, root: Operation) -> Value | None:
     """Select `((a ^ b) & mask) ^ b` with two parallel masked inputs.
 
+    Implements combine.xor.parallel-bit-choice (backend, target-dependent).
     BMI's ANDN makes `(a & mask) | (b & ~mask)` three instructions too,
     but the two ANDs are independent rather than a three-operation chain.
     Both interior values must die here so no computation is duplicated.
@@ -5969,10 +5970,15 @@ def _isel_bit_select(ctx: X86ISel, root: Operation) -> Value | None:
                 for value in (base, other, mask)
             ):
                 # Retain immediate masks and their existing folding choices.
+                # This also rejects undef/poison/ARBITRARY masks and a
+                # one-reader freeze of them, for which an immediate suffices.
                 continue
             block = isel_parent(ctx, root)
             andn = I_ANDN64rr if bits == 64 else I_ANDN32rr
             inverted = new_mi_operation(andn, block)
+            # ANDN complements src1. Both mask reads use the same value-map
+            # entry: a forwarded frozen ARBITRARY becomes one committed
+            # instance, not two independent undef observations.
             _isel_reg_op(ctx, inverted, andn.OP_src1, mask)
             _isel_reg_op(ctx, inverted, andn.OP_src2, base)
             negative = add_reg_res(inverted, andn.RES_dst)
