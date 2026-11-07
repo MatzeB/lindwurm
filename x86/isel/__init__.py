@@ -5928,7 +5928,9 @@ def _isel_parallel_and_or(ctx: X86ISel, root: Operation) -> Value | None:
     if mask is None:
         return None
     other, positive_mask = g.data_inputs(g.operation(positive))
-    if positive_mask is not mask:
+    if positive_mask is not mask or any(
+        _match_immediate_simple(value) is not None for value in (base, other, mask)
+    ):
         return None
     block = isel_parent(ctx, root)
     andn = I_ANDN64rr if bits == 64 else I_ANDN32rr

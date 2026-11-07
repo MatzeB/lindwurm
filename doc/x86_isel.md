@@ -2311,6 +2311,15 @@ source, the mask; AT&T assembly prints that source after the other input.
 Both mask reads select through one value-map entry; a shared freeze that
 forwards to ARBITRARY becomes one committed instance.
 
+GEP scaling can expose `lshr x,k` multiplied by `2**k`, including a zero
+extension between them. `R_SHIFT_SCALED_FIELD_MASK` recognizes this equal
+opposite-shift case without requiring an explicit intermediate AND
+(combinespec's `combine.shift.opposite-constant`). A single high-bit mask
+replaces both shifts; known-zero source bits trim that mask. Shared shift
+results and unequal counts do not use this extension. Fresh operations
+drop the old promises: in particular, restoring the sign bit can invalidate
+`nneg` on an intervening zero extension.
+
 ### Branches on an and/or
 
 x86 keeps the parts of an and/or together (`x86/isel/branch_conditions.py`)

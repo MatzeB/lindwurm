@@ -603,8 +603,9 @@ def _fold_shifted_mask_scale(ctx: GenericRewriteContext, operation: Operation) -
 
     Multiplication by 2**s, as GEP expansion scales an index, counts as the
     shift, and a zero extension of the masked field may lie in between: the
-    field is then rebuilt in its own width and extended. The product is
-    exactly the same integer, so a left shift keeps the flags.
+    field is then rebuilt in its own width and extended. Equal logical-right/left
+    shifts also fold without an intermediate AND, with known bits trimming
+    the high mask. Their fresh operations drop the original flags.
     """
     if operation.name not in (ops.I_Shl, ops.I_Mul):
         return False
@@ -622,6 +623,38 @@ def _fold_shifted_mask_scale(ctx: GenericRewriteContext, operation: Operation) -
     extension = _single_use_of(masked, ops.I_ZExt)
     if extension is not None:
         masked = extension.operands[0].value
+    shift_operation = _single_use_of(masked, ops.I_LShr)
+    field_type = g.value_type(masked)
+    if (
+        scale is not None
+        and isinstance(field_type, IntegerType)
+        and 0 < scale < field_type.bits
+        and shift_operation is not None
+        and g.int_constant(shift_operation.operands[1].value) == scale
+    ):
+        # combine.shift.opposite-constant: GEP's multiply is also a SHL.
+        # Equal shifts need no explicit intermediate field mask.
+        source = shift_operation.operands[0].value
+        keep = ((1 << field_type.bits) - 1) ^ ((1 << scale) - 1)
+        if (known := known_bits(source)) is not None:
+            keep &= known.maximum
+        value = ctx.emit(
+            operation,
+            ops.I_And,
+            (
+                source,
+                ctx.constant(operation, field_type, _signed(keep, field_type.bits)),
+            ),
+            LLVMValueType(field_type),
+        )
+        if extension is not None:
+            # The restored sign bit need not satisfy the old ZExt's nneg.
+            value = ctx.emit(operation, ops.I_ZExt, (value,), LLVMValueType(typ))
+        ctx.replace(operation, value)
+        if extension is not None:
+            invalidate_operation(extension)
+        invalidate_operation(shift_operation)
+        return True
     mask_operation = _single_use_of(masked, ops.I_And)
     if scale is None or mask_operation is None:
         return False
