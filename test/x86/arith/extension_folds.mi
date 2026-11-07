@@ -72,7 +72,6 @@ func @truncated_extension {
 //     > ^exit %0, %9, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%10:state, %11:x.rax, %12:x.rsp, %13:x.rbx, %14:x.rbp, %15:x.r12, %16:x.r13, %17:x.r14, %18:x.r15):
 // }
-// g = import generic
 // ```
 // Two clusters are compared one after another, as equalities and a range
 // check: the selector zero-extends, as the load does by itself.
@@ -125,37 +124,36 @@ func @tag {
 // ```output
 // func @tag {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.frame_setup %0:state
-//     %10:x.eflags = x.CMP32ri [1] %11:x.gr64<sub_32bit>
-//     %11:x.gr64<sub_32bit> = x.LEA64_32r [-3(#0)] %13:x.gr64
-//     %12:state, %13:x.gr64<sub_32bit> = x.MOVZX32rm16 [(#1)] %0:state, %1:x.gr64
-//     x.JCC_1 [$x.below_equal] %10:x.eflags
-//     > ^switch5 %12
-//     > ^switch6 %12
-//   ^x(%14:state):
-//     %15:state = x.TAILJMPd64 [@a@PLT] %14:state, %9:state
-//     > ^exit %15, %2, %3, %4, %5, %6, %7, %8
-//   ^y(%16:state):
-//     %17:state = x.TAILJMPd64 [@b@PLT] %16:state, %9:state
-//     > ^exit %17, %2, %3, %4, %5, %6, %7, %8
-//   ^d(%18:state):
-//     %19:state = x.TAILJMPd64 [@c@PLT] %18:state, %9:state
-//     > ^exit %19, %2, %3, %4, %5, %6, %7, %8
-//   ^switch5(%20:state):
+//     %9:x.eflags = x.CMP32ri [1] %10:x.gr64<sub_32bit>
+//     %10:x.gr64<sub_32bit> = x.LEA64_32r [-3(#0)] %12:x.gr64
+//     %11:state, %12:x.gr64<sub_32bit> = x.MOVZX32rm16 [(#1)] %0:state, %1:x.gr64
+//     x.JCC_1 [$x.below_equal] %9:x.eflags
+//     > ^switch5 %11
+//     > ^switch6 %11
+//   ^x(%13:state):
+//     %14:state = x.TAILJMPd64 [@a@PLT] %13:state
+//     > ^exit %14, %2, %3, %4, %5, %6, %7, %8
+//   ^y(%15:state):
+//     %16:state = x.TAILJMPd64 [@b@PLT] %15:state
+//     > ^exit %16, %2, %3, %4, %5, %6, %7, %8
+//   ^d(%17:state):
+//     %18:state = x.TAILJMPd64 [@c@PLT] %17:state
+//     > ^exit %18, %2, %3, %4, %5, %6, %7, %8
+//   ^switch5(%19:state):
 //     x.JMP_1
-//     > ^x %20
-//   ^switch7(%21:state):
+//     > ^x %19
+//   ^switch7(%20:state):
 //     x.JMP_1
-//     > ^y %21
-//   ^switch8(%22:state):
+//     > ^y %20
+//   ^switch8(%21:state):
 //     x.JMP_1
-//     > ^d %22
-//   ^switch6(%23:state):
-//     %24:x.eflags = x.CMP32ri [1] %13:x.gr64<sub_32bit>
-//     x.JCC_1 [$x.equal] %24:x.eflags
-//     > ^switch7 %23
-//     > ^switch8 %23
-//   ^exit(%25:state, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
+//     > ^d %21
+//   ^switch6(%22:state):
+//     %23:x.eflags = x.CMP32ri [1] %12:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal] %23:x.eflags
+//     > ^switch7 %22
+//     > ^switch8 %22
+//   ^exit(%24:state, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
 // }
 // ```
 // A run from negative to non-negative values needs the sign extension.
@@ -208,36 +206,35 @@ func @around_zero {
 // ```output
 // func @around_zero {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.frame_setup %0:state
-//     %10:x.eflags = x.CMP32ri [1] %11:x.gr64<sub_32bit>
-//     %11:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %13:x.gr64
-//     %12:state, %13:x.gr64<sub_32bit> = x.MOVSX32rm8 [(#1)] %0:state, %1:x.gr64
-//     x.JCC_1 [$x.below_equal] %10:x.eflags
-//     > ^switch5 %12
-//     > ^switch6 %12
-//   ^x(%14:state):
-//     %15:state = x.TAILJMPd64 [@a@PLT] %14:state, %9:state
-//     > ^exit %15, %2, %3, %4, %5, %6, %7, %8
-//   ^y(%16:state):
-//     %17:state = x.TAILJMPd64 [@b@PLT] %16:state, %9:state
-//     > ^exit %17, %2, %3, %4, %5, %6, %7, %8
-//   ^d(%18:state):
-//     %19:state = x.TAILJMPd64 [@c@PLT] %18:state, %9:state
-//     > ^exit %19, %2, %3, %4, %5, %6, %7, %8
-//   ^switch5(%20:state):
+//     %9:x.eflags = x.CMP32ri [1] %10:x.gr64<sub_32bit>
+//     %10:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %12:x.gr64
+//     %11:state, %12:x.gr64<sub_32bit> = x.MOVSX32rm8 [(#1)] %0:state, %1:x.gr64
+//     x.JCC_1 [$x.below_equal] %9:x.eflags
+//     > ^switch5 %11
+//     > ^switch6 %11
+//   ^x(%13:state):
+//     %14:state = x.TAILJMPd64 [@a@PLT] %13:state
+//     > ^exit %14, %2, %3, %4, %5, %6, %7, %8
+//   ^y(%15:state):
+//     %16:state = x.TAILJMPd64 [@b@PLT] %15:state
+//     > ^exit %16, %2, %3, %4, %5, %6, %7, %8
+//   ^d(%17:state):
+//     %18:state = x.TAILJMPd64 [@c@PLT] %17:state
+//     > ^exit %18, %2, %3, %4, %5, %6, %7, %8
+//   ^switch5(%19:state):
 //     x.JMP_1
-//     > ^x %20
-//   ^switch7(%21:state):
+//     > ^x %19
+//   ^switch7(%20:state):
 //     x.JMP_1
-//     > ^y %21
-//   ^switch8(%22:state):
+//     > ^y %20
+//   ^switch8(%21:state):
 //     x.JMP_1
-//     > ^d %22
-//   ^switch6(%23:state):
-//     %24:x.eflags = x.CMP32ri [9] %13:x.gr64<sub_32bit>
-//     x.JCC_1 [$x.equal] %24:x.eflags
-//     > ^switch7 %23
-//     > ^switch8 %23
-//   ^exit(%25:state, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
+//     > ^d %21
+//   ^switch6(%22:state):
+//     %23:x.eflags = x.CMP32ri [9] %12:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal] %23:x.eflags
+//     > ^switch7 %22
+//     > ^switch8 %22
+//   ^exit(%24:state, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
 // }
 // ```

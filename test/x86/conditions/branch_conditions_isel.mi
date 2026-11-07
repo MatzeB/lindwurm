@@ -32,22 +32,21 @@ func @keep {
 // ```output
 // func @keep {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.frame_setup %0:state
-//     %11:x.gr64<sub_8bit>, %12:x.eflags = x.AND8rr %14:x.gr64<sub_8bit>, %16:x.gr64<sub_8bit>
-//     %13:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
-//     %14:x.gr64<sub_8bit> = x.SETCCr [$x.not_equal] %13:x.eflags
-//     %15:x.eflags = x.CMP32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
-//     %16:x.gr64<sub_8bit> = x.SETCCr [$x.not_equal] %15:x.eflags
-//     x.JCC_1 [$x.not_equal] %12:x.eflags
+//     %10:x.gr64<sub_8bit>, %11:x.eflags = x.AND8rr %13:x.gr64<sub_8bit>, %15:x.gr64<sub_8bit>
+//     %12:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
+//     %13:x.gr64<sub_8bit> = x.SETCCr [$x.not_equal] %12:x.eflags
+//     %14:x.eflags = x.CMP32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %15:x.gr64<sub_8bit> = x.SETCCr [$x.not_equal] %14:x.eflags
+//     x.JCC_1 [$x.not_equal] %11:x.eflags
 //     > ^t %0
 //     > ^e %0
-//   ^t(%17:state):
-//     %18:state = x.TAILJMPd64 [@f@PLT] %17:state, %10:state
-//     > ^exit %18, %3, %4, %5, %6, %7, %8, %9
-//   ^e(%19:state):
+//   ^t(%16:state):
+//     %17:state = x.TAILJMPd64 [@f@PLT] %16:state
+//     > ^exit %17, %3, %4, %5, %6, %7, %8, %9
+//   ^e(%18:state):
 //     x.RET64
-//     > ^exit %19, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%20:state, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
+//     > ^exit %18, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%19:state, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
 // }
 // ```
 func @loop {

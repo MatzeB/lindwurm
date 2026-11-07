@@ -1,0 +1,46 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-p:64:64-i64:64-n8:16:32:64-S128"
+data {
+declare i64 @fast(i64)
+declare i64 @slow(i64)
+declare i64 @tail_without_frame(i1, i64)
+}
+g = import generic
+func @tail_without_frame {
+  ^entry(%0:state, %condition:llvm<i1>, %value:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %slow:llvm<ptr> = g.global [@slow]
+    %fast:llvm<ptr> = g.global [@fast]
+    g.br [probabilities=(0x40000000, 0x40000000)] %condition
+    > ^tail %0
+    > ^body %0
+  ^tail(%2:state):
+    %a:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 (i64)">, tail_kind=$g.tail_call.tail] %fast, %value, %2
+    g.return
+    > ^exit %3, %a
+  ^body(%4:state):
+    %b:llvm<i64>, %5:state = g.call [function_type=llvm<"i64 (i64)">] %slow, %value, %4
+    %result:llvm<i64> = g.add %b, %1
+    g.return
+    > ^exit %5, %result
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// tail_without_frame:
+// 	.cfi_startproc
+// 	testb	$1, %dil
+// 	jne	.LBB0_2
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movq	%rsi, %rdi
+// 	callq	slow@PLT
+// 	incq	%rax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_2:
+// 	movq	%rsi, %rdi
+// 	jmp	fast@PLT
+// 	.cfi_endproc
+// ```

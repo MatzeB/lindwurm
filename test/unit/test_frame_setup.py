@@ -109,7 +109,8 @@ def test_leaf_stays_frameless_until_spills_request_setup() -> None:
 
 def test_parsed_setup_is_reused() -> None:
     function = _select(
-        "declare void @callee() define void @f() { call void @callee() ret void }"
+        "declare void @callee() "
+        "define void @f() { notail call void @callee() ret void }"
     )
     output = StringIO()
     print_function(print_context(output), function)

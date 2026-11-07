@@ -74,48 +74,47 @@ func @masks {
 // ```output
 // func @masks {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.frame_setup %0:state
-//     %10:x.eflags = x.CMP32ri [7] %1:x.gr64<sub_32bit>
-//     %11:x.gr64<sub_32bit> = x.MOV32ri [3]
-//     %12:x.gr64<sub_32bit> = x.MOV32ri [244]
-//     x.JCC_1 [$x.below_equal] %10:x.eflags
+//     %9:x.eflags = x.CMP32ri [7] %1:x.gr64<sub_32bit>
+//     %10:x.gr64<sub_32bit> = x.MOV32ri [3]
+//     %11:x.gr64<sub_32bit> = x.MOV32ri [244]
+//     x.JCC_1 [$x.below_equal] %9:x.eflags
 //     > ^switch6 %0
 //     > ^switch7 %0
-//   ^three(%13:state):
-//     %14:state = x.TAILJMPd64 [@a@PLT] %13:state, %9:state
-//     > ^exit %14, %2, %3, %4, %5, %6, %7, %8
-//   ^low(%15:state):
-//     %16:state = x.TAILJMPd64 [@b@PLT] %15:state, %9:state
-//     > ^exit %16, %2, %3, %4, %5, %6, %7, %8
-//   ^high(%17:state):
-//     %18:state = x.TAILJMPd64 [@c@PLT] %17:state, %9:state
-//     > ^exit %18, %2, %3, %4, %5, %6, %7, %8
-//   ^out(%19:state):
+//   ^three(%12:state):
+//     %13:state = x.TAILJMPd64 [@a@PLT] %12:state
+//     > ^exit %13, %2, %3, %4, %5, %6, %7, %8
+//   ^low(%14:state):
+//     %15:state = x.TAILJMPd64 [@b@PLT] %14:state
+//     > ^exit %15, %2, %3, %4, %5, %6, %7, %8
+//   ^high(%16:state):
+//     %17:state = x.TAILJMPd64 [@c@PLT] %16:state
+//     > ^exit %17, %2, %3, %4, %5, %6, %7, %8
+//   ^out(%18:state):
 //     x.RET64
-//     > ^exit %19, %2, %3, %4, %5, %6, %7, %8
-//   ^switch11(%20:state):
+//     > ^exit %18, %2, %3, %4, %5, %6, %7, %8
+//   ^switch11(%19:state):
 //     x.JMP_1
-//     > ^three %20
-//   ^switch10(%21:state):
+//     > ^three %19
+//   ^switch10(%20:state):
 //     x.JMP_1
-//     > ^low %21
-//   ^switch8(%22:state):
+//     > ^low %20
+//   ^switch8(%21:state):
 //     x.JMP_1
-//     > ^high %22
-//   ^switch7(%23:state):
+//     > ^high %21
+//   ^switch7(%22:state):
 //     x.JMP_1
-//     > ^out %23
-//   ^switch9(%24:state):
-//     %25:x.eflags = x.BT32rr %11:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
-//     x.JCC_1 [$x.below] %25:x.eflags
-//     > ^switch10 %24
-//     > ^switch11 %24
-//   ^switch6(%26:state):
-//     %27:x.eflags = x.BT32rr %12:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
-//     x.JCC_1 [$x.below] %27:x.eflags
-//     > ^switch8 %26
-//     > ^switch9 %26
-//   ^exit(%28:state, %29:x.rsp, %30:x.rbx, %31:x.rbp, %32:x.r12, %33:x.r13, %34:x.r14, %35:x.r15):
+//     > ^out %22
+//   ^switch9(%23:state):
+//     %24:x.eflags = x.BT32rr %10:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.below] %24:x.eflags
+//     > ^switch10 %23
+//     > ^switch11 %23
+//   ^switch6(%25:state):
+//     %26:x.eflags = x.BT32rr %11:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.below] %26:x.eflags
+//     > ^switch8 %25
+//     > ^switch9 %25
+//   ^exit(%27:state, %28:x.rsp, %29:x.rbx, %30:x.rbp, %31:x.r12, %32:x.r13, %33:x.r14, %34:x.r15):
 // }
 // ```
 func @tree {
@@ -217,81 +216,80 @@ func @tree {
 // ```output
 // func @tree {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.frame_setup %0:state
-//     %10:x.eflags = x.CMP32ri [1000000] %1:x.gr64<sub_32bit>
-//     x.JCC_1 [$x.less] %10:x.eflags
+//     %9:x.eflags = x.CMP32ri [1000000] %1:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.less] %9:x.eflags
 //     > ^switch7 %0
 //     > ^switch8 %0
-//   ^one(%11:state):
-//     %12:state = x.TAILJMPd64 [@a@PLT] %11:state, %9:state
-//     > ^exit %12, %2, %3, %4, %5, %6, %7, %8
-//   ^two(%13:state):
-//     %14:state = x.TAILJMPd64 [@b@PLT] %13:state, %9:state
-//     > ^exit %14, %2, %3, %4, %5, %6, %7, %8
-//   ^three(%15:state):
-//     %16:state = x.TAILJMPd64 [@c@PLT] %15:state, %9:state
-//     > ^exit %16, %2, %3, %4, %5, %6, %7, %8
-//   ^four(%17:state):
-//     %18:state = x.TAILJMPd64 [@d@PLT] %17:state, %9:state
-//     > ^exit %18, %2, %3, %4, %5, %6, %7, %8
-//   ^out(%19:state):
+//   ^one(%10:state):
+//     %11:state = x.TAILJMPd64 [@a@PLT] %10:state
+//     > ^exit %11, %2, %3, %4, %5, %6, %7, %8
+//   ^two(%12:state):
+//     %13:state = x.TAILJMPd64 [@b@PLT] %12:state
+//     > ^exit %13, %2, %3, %4, %5, %6, %7, %8
+//   ^three(%14:state):
+//     %15:state = x.TAILJMPd64 [@c@PLT] %14:state
+//     > ^exit %15, %2, %3, %4, %5, %6, %7, %8
+//   ^four(%16:state):
+//     %17:state = x.TAILJMPd64 [@d@PLT] %16:state
+//     > ^exit %17, %2, %3, %4, %5, %6, %7, %8
+//   ^out(%18:state):
 //     x.RET64
-//     > ^exit %19, %2, %3, %4, %5, %6, %7, %8
-//   ^switch11(%20:state):
+//     > ^exit %18, %2, %3, %4, %5, %6, %7, %8
+//   ^switch11(%19:state):
 //     x.JMP_1
-//     > ^one %20
-//   ^switch13(%21:state):
+//     > ^one %19
+//   ^switch13(%20:state):
 //     x.JMP_1
-//     > ^two %21
-//   ^switch17(%22:state):
+//     > ^two %20
+//   ^switch17(%21:state):
 //     x.JMP_1
-//     > ^three %22
-//   ^switch19(%23:state):
+//     > ^three %21
+//   ^switch19(%22:state):
 //     x.JMP_1
-//     > ^four %23
-//   ^switch12(%24:state):
+//     > ^four %22
+//   ^switch12(%23:state):
+//     x.JMP_1
+//     > ^out %23
+//   ^switch14(%24:state):
 //     x.JMP_1
 //     > ^out %24
-//   ^switch14(%25:state):
+//   ^switch18(%25:state):
 //     x.JMP_1
 //     > ^out %25
-//   ^switch18(%26:state):
+//   ^switch20(%26:state):
 //     x.JMP_1
 //     > ^out %26
-//   ^switch20(%27:state):
-//     x.JMP_1
-//     > ^out %27
-//   ^switch9(%28:state):
-//     %29:x.eflags = x.CMP32ri [4294867296] %1:x.gr64<sub_32bit>
-//     x.JCC_1 [$x.equal] %29:x.eflags
-//     > ^switch11 %28
-//     > ^switch12 %28
-//   ^switch10(%30:state):
-//     %31:x.eflags = x.CMP32ri [7] %1:x.gr64<sub_32bit>
-//     x.JCC_1 [$x.equal] %31:x.eflags
-//     > ^switch13 %30
-//     > ^switch14 %30
-//   ^switch15(%32:state):
-//     %33:x.eflags = x.CMP32ri [1000000] %1:x.gr64<sub_32bit>
-//     x.JCC_1 [$x.equal] %33:x.eflags
-//     > ^switch17 %32
-//     > ^switch18 %32
-//   ^switch16(%34:state):
-//     %35:x.eflags = x.CMP32ri [2000000000] %1:x.gr64<sub_32bit>
-//     x.JCC_1 [$x.equal] %35:x.eflags
-//     > ^switch19 %34
-//     > ^switch20 %34
-//   ^switch7(%36:state):
-//     %37:x.eflags = x.CMP32ri [7] %1:x.gr64<sub_32bit>
-//     x.JCC_1 [$x.less] %37:x.eflags
-//     > ^switch9 %36
-//     > ^switch10 %36
-//   ^switch8(%38:state):
-//     %39:x.eflags = x.CMP32ri [2000000000] %1:x.gr64<sub_32bit>
-//     x.JCC_1 [$x.less] %39:x.eflags
-//     > ^switch15 %38
-//     > ^switch16 %38
-//   ^exit(%40:state, %41:x.rsp, %42:x.rbx, %43:x.rbp, %44:x.r12, %45:x.r13, %46:x.r14, %47:x.r15):
+//   ^switch9(%27:state):
+//     %28:x.eflags = x.CMP32ri [4294867296] %1:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal] %28:x.eflags
+//     > ^switch11 %27
+//     > ^switch12 %27
+//   ^switch10(%29:state):
+//     %30:x.eflags = x.CMP32ri [7] %1:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal] %30:x.eflags
+//     > ^switch13 %29
+//     > ^switch14 %29
+//   ^switch15(%31:state):
+//     %32:x.eflags = x.CMP32ri [1000000] %1:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal] %32:x.eflags
+//     > ^switch17 %31
+//     > ^switch18 %31
+//   ^switch16(%33:state):
+//     %34:x.eflags = x.CMP32ri [2000000000] %1:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal] %34:x.eflags
+//     > ^switch19 %33
+//     > ^switch20 %33
+//   ^switch7(%35:state):
+//     %36:x.eflags = x.CMP32ri [7] %1:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.less] %36:x.eflags
+//     > ^switch9 %35
+//     > ^switch10 %35
+//   ^switch8(%37:state):
+//     %38:x.eflags = x.CMP32ri [2000000000] %1:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.less] %38:x.eflags
+//     > ^switch15 %37
+//     > ^switch16 %37
+//   ^exit(%39:state, %40:x.rsp, %41:x.rbx, %42:x.rbp, %43:x.r12, %44:x.r13, %45:x.r14, %46:x.r15):
 // }
 // ```
 func @narrow {
@@ -355,47 +353,46 @@ func @narrow {
 // ```output
 // func @narrow {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.frame_setup %0:state
-//     %10:x.eflags = x.CMP32ri [1] %12:x.gr64<sub_32bit>
-//     %11:x.gr64<sub_32bit> = x.MOVZX32rr8 %1:x.gr64<sub_8bit>
-//     %12:x.gr64<sub_32bit> = x.LEA64_32r [-253(#0)] %11:x.gr64
-//     x.JCC_1 [$x.below_equal] %10:x.eflags
+//     %9:x.eflags = x.CMP32ri [1] %11:x.gr64<sub_32bit>
+//     %10:x.gr64<sub_32bit> = x.MOVZX32rr8 %1:x.gr64<sub_8bit>
+//     %11:x.gr64<sub_32bit> = x.LEA64_32r [-253(#0)] %10:x.gr64
+//     x.JCC_1 [$x.below_equal] %9:x.eflags
 //     > ^switch6 %0
 //     > ^switch7 %0
-//   ^one(%13:state):
-//     %14:state = x.TAILJMPd64 [@a@PLT] %13:state, %9:state
-//     > ^exit %14, %2, %3, %4, %5, %6, %7, %8
-//   ^two(%15:state):
-//     %16:state = x.TAILJMPd64 [@b@PLT] %15:state, %9:state
-//     > ^exit %16, %2, %3, %4, %5, %6, %7, %8
-//   ^three(%17:state):
-//     %18:state = x.TAILJMPd64 [@c@PLT] %17:state, %9:state
-//     > ^exit %18, %2, %3, %4, %5, %6, %7, %8
-//   ^out(%19:state):
+//   ^one(%12:state):
+//     %13:state = x.TAILJMPd64 [@a@PLT] %12:state
+//     > ^exit %13, %2, %3, %4, %5, %6, %7, %8
+//   ^two(%14:state):
+//     %15:state = x.TAILJMPd64 [@b@PLT] %14:state
+//     > ^exit %15, %2, %3, %4, %5, %6, %7, %8
+//   ^three(%16:state):
+//     %17:state = x.TAILJMPd64 [@c@PLT] %16:state
+//     > ^exit %17, %2, %3, %4, %5, %6, %7, %8
+//   ^out(%18:state):
 //     x.RET64
-//     > ^exit %19, %2, %3, %4, %5, %6, %7, %8
-//   ^switch8(%20:state):
+//     > ^exit %18, %2, %3, %4, %5, %6, %7, %8
+//   ^switch8(%19:state):
 //     x.JMP_1
-//     > ^one %20
-//   ^switch6(%21:state):
+//     > ^one %19
+//   ^switch6(%20:state):
 //     x.JMP_1
-//     > ^two %21
-//   ^switch10(%22:state):
+//     > ^two %20
+//   ^switch10(%21:state):
 //     x.JMP_1
-//     > ^three %22
-//   ^switch11(%23:state):
+//     > ^three %21
+//   ^switch11(%22:state):
 //     x.JMP_1
-//     > ^out %23
-//   ^switch7(%24:state):
-//     %25:x.eflags = x.CMP32ri [128] %11:x.gr64<sub_32bit>
-//     x.JCC_1 [$x.equal] %25:x.eflags
-//     > ^switch8 %24
-//     > ^switch9 %24
-//   ^switch9(%26:state):
-//     %27:x.eflags = x.CMP32ri [100] %11:x.gr64<sub_32bit>
-//     x.JCC_1 [$x.equal] %27:x.eflags
-//     > ^switch10 %26
-//     > ^switch11 %26
-//   ^exit(%28:state, %29:x.rsp, %30:x.rbx, %31:x.rbp, %32:x.r12, %33:x.r13, %34:x.r14, %35:x.r15):
+//     > ^out %22
+//   ^switch7(%23:state):
+//     %24:x.eflags = x.CMP32ri [128] %10:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal] %24:x.eflags
+//     > ^switch8 %23
+//     > ^switch9 %23
+//   ^switch9(%25:state):
+//     %26:x.eflags = x.CMP32ri [100] %10:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal] %26:x.eflags
+//     > ^switch10 %25
+//     > ^switch11 %25
+//   ^exit(%27:state, %28:x.rsp, %29:x.rbx, %30:x.rbp, %31:x.r12, %32:x.r13, %33:x.r14, %34:x.r15):
 // }
 // ```

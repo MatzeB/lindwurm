@@ -40,20 +40,19 @@ func @indexed_conditional_call {
 // ```output
 // func @indexed_conditional_call {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = g.frame_setup %0:state
-//     %12:x.eflags = x.CMP32rr %15:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
-//     %13:x.gr64 = x.LEA64r [(#0,#1,8)] %1:x.gr64, %2:x.gr64
-//     %14:state, %15:x.gr64<sub_32bit> = x.MOV32rm [4(#1)] %0:state, %13:x.gr64
-//     x.JCC_1 [$x.equal, probabilities=(0x40000000, 0x40000000)] %12:x.eflags
-//     > ^materialize %14
-//     > ^done %14
-//   ^materialize(%16:state):
-//     %17:state, %18:x.rax = x.TAILJMPd64 [@read_field@PLT] %16:state, %13:x.rdi, %11:state
-//     > ^exit %17, %18, %4, %5, %6, %7, %8, %9, %10
-//   ^done(%19:state):
+//     %11:x.eflags = x.CMP32rr %14:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
+//     %12:x.gr64 = x.LEA64r [(#0,#1,8)] %1:x.gr64, %2:x.gr64
+//     %13:state, %14:x.gr64<sub_32bit> = x.MOV32rm [4(#1)] %0:state, %12:x.gr64
+//     x.JCC_1 [$x.equal, probabilities=(0x40000000, 0x40000000)] %11:x.eflags
+//     > ^materialize %13
+//     > ^done %13
+//   ^materialize(%15:state):
+//     %16:state, %17:x.rax = x.TAILJMPd64 [@read_field@PLT] %15:state, %12:x.rdi
+//     > ^exit %16, %17, %4, %5, %6, %7, %8, %9, %10
+//   ^done(%18:state):
 //     x.RET64
-//     > ^exit %19, %15, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%20:state, %21:x.rax, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
+//     > ^exit %18, %14, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%19:state, %20:x.rax, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
 // }
 // ```
 func @byte_conditional_call {
@@ -78,20 +77,19 @@ func @byte_conditional_call {
 // ```output
 // func @byte_conditional_call {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = g.frame_setup %0:state
-//     %12:x.eflags = x.CMP32rr %15:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
-//     %13:x.gr64 = x.LEA64r [(#0,#1)] %1:x.gr64, %2:x.gr64
-//     %14:state, %15:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %0:state, %13:x.gr64
-//     x.JCC_1 [$x.equal, probabilities=(0x40000000, 0x40000000)] %12:x.eflags
-//     > ^materialize %14
-//     > ^done %14
-//   ^materialize(%16:state):
-//     %17:state, %18:x.rax = x.TAILJMPd64 [@read_byte@PLT] %16:state, %13:x.rdi, %11:state
-//     > ^exit %17, %18, %4, %5, %6, %7, %8, %9, %10
-//   ^done(%19:state):
+//     %11:x.eflags = x.CMP32rr %14:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
+//     %12:x.gr64 = x.LEA64r [(#0,#1)] %1:x.gr64, %2:x.gr64
+//     %13:state, %14:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %0:state, %12:x.gr64
+//     x.JCC_1 [$x.equal, probabilities=(0x40000000, 0x40000000)] %11:x.eflags
+//     > ^materialize %13
+//     > ^done %13
+//   ^materialize(%15:state):
+//     %16:state, %17:x.rax = x.TAILJMPd64 [@read_byte@PLT] %15:state, %12:x.rdi
+//     > ^exit %16, %17, %4, %5, %6, %7, %8, %9, %10
+//   ^done(%18:state):
 //     x.RET64
-//     > ^exit %19, %15, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%20:state, %21:x.rax, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
+//     > ^exit %18, %14, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%19:state, %20:x.rax, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
 // }
 // ```
 func @indexed_covered_call {
@@ -122,19 +120,18 @@ func @indexed_covered_call {
 // ```output
 // func @indexed_covered_call {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = g.frame_setup %0:state
-//     %12:state, %13:x.eflags = x.CMP32mr [4(#2)] %0:state, %3:x.gr64<sub_32bit>, %14:x.gr64
-//     %14:x.gr64 = x.LEA64r [(#0,#1,8)] %1:x.gr64, %2:x.gr64
-//     x.JCC_1 [$x.equal, probabilities=(0x40000000, 0x40000000)] %13:x.eflags
-//     > ^left %12
-//     > ^right %12
-//   ^left(%15:state):
-//     %16:state, %17:x.rax = x.TAILJMPd64 [@read_field@PLT] %15:state, %14:x.rdi, %11:state
-//     > ^exit %16, %17, %4, %5, %6, %7, %8, %9, %10
-//   ^right(%18:state):
-//     %19:state, %20:x.rax = x.TAILJMPd64 [@read_byte@PLT] %18:state, %14:x.rdi, %11:state
-//     > ^exit %19, %20, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%21:state, %22:x.rax, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
+//     %11:state, %12:x.eflags = x.CMP32mr [4(#2)] %0:state, %3:x.gr64<sub_32bit>, %13:x.gr64
+//     %13:x.gr64 = x.LEA64r [(#0,#1,8)] %1:x.gr64, %2:x.gr64
+//     x.JCC_1 [$x.equal, probabilities=(0x40000000, 0x40000000)] %12:x.eflags
+//     > ^left %11
+//     > ^right %11
+//   ^left(%14:state):
+//     %15:state, %16:x.rax = x.TAILJMPd64 [@read_field@PLT] %14:state, %13:x.rdi
+//     > ^exit %15, %16, %4, %5, %6, %7, %8, %9, %10
+//   ^right(%17:state):
+//     %18:state, %19:x.rax = x.TAILJMPd64 [@read_byte@PLT] %17:state, %13:x.rdi
+//     > ^exit %18, %19, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%20:state, %21:x.rax, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
 // }
 // ```
 func @indexed_escape {
@@ -210,19 +207,18 @@ func @cross_block_address {
 // ```output
 // func @cross_block_address {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = g.frame_setup %0:state
-//     %12:state, %13:x.eflags = x.CMP32mr [4(#2)] %0:state, %3:x.gr64<sub_32bit>, %14:x.gr64
-//     %14:x.gr64 = x.LEA64r [(#0,#1,8)] %1:x.gr64, %2:x.gr64
-//     x.JCC_1 [$x.equal, probabilities=(0x40000000, 0x40000000)] %13:x.eflags
-//     > ^materialize %12
-//     > ^other_read %12
-//   ^materialize(%15:state):
-//     %16:state, %17:x.rax = x.TAILJMPd64 [@read_field@PLT] %15:state, %14:x.rdi, %11:state
-//     > ^exit %16, %17, %4, %5, %6, %7, %8, %9, %10
-//   ^other_read(%18:state):
-//     %19:state, %20:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %18:state, %14:x.gr64
+//     %11:state, %12:x.eflags = x.CMP32mr [4(#2)] %0:state, %3:x.gr64<sub_32bit>, %13:x.gr64
+//     %13:x.gr64 = x.LEA64r [(#0,#1,8)] %1:x.gr64, %2:x.gr64
+//     x.JCC_1 [$x.equal, probabilities=(0x40000000, 0x40000000)] %12:x.eflags
+//     > ^materialize %11
+//     > ^other_read %11
+//   ^materialize(%14:state):
+//     %15:state, %16:x.rax = x.TAILJMPd64 [@read_field@PLT] %14:state, %13:x.rdi
+//     > ^exit %15, %16, %4, %5, %6, %7, %8, %9, %10
+//   ^other_read(%17:state):
+//     %18:state, %19:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %17:state, %13:x.gr64
 //     x.RET64
-//     > ^exit %19, %20, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%21:state, %22:x.rax, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
+//     > ^exit %18, %19, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%20:state, %21:x.rax, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
 // }
 // ```

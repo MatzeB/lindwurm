@@ -66,10 +66,9 @@ func @tail {
 // ```output
 // func @tail {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.frame_setup %0:state
-//     %10:state, %11:x.rax = x.TAILJMPm64 [@sink@GOTPCREL] %0:state, %1:x.rdi, %9:state
-//     > ^exit %10, %11, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+//     %9:state, %10:x.rax = x.TAILJMPm64 [@sink@GOTPCREL] %0:state, %1:x.rdi
+//     > ^exit %9, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
 // }
 // ```
 func @group_tail {
@@ -83,10 +82,9 @@ func @group_tail {
 // ```output
 // func @group_tail {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.frame_setup %0:state
-//     %10:state, %11:x.rax = x.TAILJMPm64 [@group_sink@GOTPCREL] %0:state, %1:x.rdi, %9:state
-//     > ^exit %10, %11, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+//     %9:state, %10:x.rax = x.TAILJMPm64 [@group_sink@GOTPCREL] %0:state, %1:x.rdi
+//     > ^exit %9, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
 // }
 // ```
 func @local {
@@ -100,10 +98,9 @@ func @local {
 // ```output
 // func @local {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.frame_setup %0:state
-//     %10:state, %11:x.rax = x.TAILJMPd64 [@local_sink@RIPREL] %0:state, %1:x.rdi, %9:state
-//     > ^exit %10, %11, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+//     %9:state, %10:x.rax = x.TAILJMPd64 [@local_sink@RIPREL] %0:state, %1:x.rdi
+//     > ^exit %9, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
 // }
 // ```
 func @ordinary {
@@ -117,10 +114,9 @@ func @ordinary {
 // ```output
 // func @ordinary {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.frame_setup %0:state
-//     %10:state, %11:x.rax = x.TAILJMPd64 [@plain@PLT] %0:state, %1:x.rdi, %9:state
-//     > ^exit %10, %11, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+//     %9:state, %10:x.rax = x.TAILJMPd64 [@plain@PLT] %0:state, %1:x.rdi
+//     > ^exit %9, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
 // }
 // ```
 func @string_attribute {
@@ -134,10 +130,9 @@ func @string_attribute {
 // ```output
 // func @string_attribute {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.frame_setup %0:state
-//     %10:state, %11:x.rax = x.TAILJMPd64 [@string_sink@PLT] %0:state, %1:x.rdi, %9:state
-//     > ^exit %10, %11, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+//     %9:state, %10:x.rax = x.TAILJMPd64 [@string_sink@PLT] %0:state, %1:x.rdi
+//     > ^exit %9, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
 // }
 // ```
 func @tail_frame {
@@ -157,7 +152,7 @@ func @tail_frame {
 //     %9:state = g.frame_setup %0:state
 //     %10:x.gr64 = x.LEA64r [(#0,#1)] %12:x.gr64, %1:x.gr64
 //     %11:state, %12:x.rax = x.CALL64pcrel32 [@plain@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %9:state
-//     %13:state, %14:x.rax = x.TAILJMPm64 [@sink@GOTPCREL] %11:state, %10:x.rdi, %9:state
+//     %13:state, %14:x.rax = x.TAILJMPm64 [@sink@GOTPCREL] %11:state, %10:x.rdi
 //     > ^exit %13, %14, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
 // }
@@ -173,11 +168,10 @@ func @variadic {
 // ```output
 // func @variadic {
 //   ^entry(%0:state, %1:x.rdi, %2:x.xmm0, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.frame_setup %0:state
-//     %11:x.gr64<sub_32bit> = x.MOV32ri [1]
-//     %12:state, %13:x.xmm0 = x.TAILJMPm64 [@variadic_sink@GOTPCREL] %0:state, %1:x.rdi, %2:x.xmm0, %11:x.rax<sub_8bit>, %10:state
-//     > ^exit %12, %13, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%14:state, %15:x.xmm0, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+//     %10:x.gr64<sub_32bit> = x.MOV32ri [1]
+//     %11:state, %12:x.xmm0 = x.TAILJMPm64 [@variadic_sink@GOTPCREL] %0:state, %1:x.rdi, %2:x.xmm0, %10:x.rax<sub_8bit>
+//     > ^exit %11, %12, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%13:state, %14:x.xmm0, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
 // }
 // ```
 data {
@@ -307,10 +301,9 @@ func @sine {
 // ```output
 // func @sine {
 //   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.frame_setup %0:state
-//     %10:state, %11:x.xmm0 = x.TAILJMPm64 [@sin@GOTPCREL] %0:state, %1:x.xmm0, %9:state
-//     > ^exit %10, %11, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%12:state, %13:x.xmm0, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+//     %9:state, %10:x.xmm0 = x.TAILJMPm64 [@sin@GOTPCREL] %0:state, %1:x.xmm0
+//     > ^exit %9, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.xmm0, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
 // }
 // ```
 func @explicit_sine {
@@ -324,9 +317,8 @@ func @explicit_sine {
 // ```output
 // func @explicit_sine {
 //   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.frame_setup %0:state
-//     %10:state, %11:x.xmm0 = x.TAILJMPd64 [@sin@PLT] %0:state, %1:x.xmm0, %9:state
-//     > ^exit %10, %11, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%12:state, %13:x.xmm0, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+//     %9:state, %10:x.xmm0 = x.TAILJMPd64 [@sin@PLT] %0:state, %1:x.xmm0
+//     > ^exit %9, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.xmm0, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
 // }
 // ```

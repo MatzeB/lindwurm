@@ -2453,6 +2453,10 @@ this hook.
   `sqrtf` call of `rewrite_sqrt_libcall()` jump to their callee. A
   join left with one predecessor then returns that edge's values directly,
   so that their computation sinks below the branch.
+  Only ordinary calls take the aligned-body frame-readiness operand. Tail
+  jumps use the restored incoming stack; their argument stores and stack
+  targets retain their own frame dependencies. This lets frame shrink wrapping
+  keep a fast tail path outside a frame needed by a slower ordinary call.
 
   Indirect dispatch uses LLVM's `GR64_TC` class for the target and every
   folded address register. Its allocatable members are caller-saved, so

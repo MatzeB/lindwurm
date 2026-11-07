@@ -22,12 +22,11 @@ func @unread_arguments {
 // ```output
 // func @unread_arguments {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.frame_setup %0:state
-//     %10:x.gr64 = g.arbitrary [x.gr64]
-//     %11:x.vr128 = g.arbitrary [x.vr128]
-//     %12:state = x.TAILJMPd64 [@sink@PLT] %0:state, %1:x.rdi, %10:x.rsi, %11:x.xmm0, %9:state
-//     > ^exit %12, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%13:state, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+//     %9:x.gr64 = g.arbitrary [x.gr64]
+//     %10:x.vr128 = g.arbitrary [x.vr128]
+//     %11:state = x.TAILJMPd64 [@sink@PLT] %0:state, %1:x.rdi, %9:x.rsi, %10:x.xmm0
+//     > ^exit %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
 // }
 // ```
 func @undef_on_an_edge {
@@ -78,10 +77,9 @@ func @frozen {
 // ```output
 // func @frozen {
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
-//     %8:state = g.frame_setup %0:state
-//     %9:x.gr64 = g.arbitrary [x.gr64]
-//     %10:state, %11:x.rax = x.TAILJMPd64 [@use@PLT] %0:state, %9:x.rdi, %8:state
-//     > ^exit %10, %11, %1, %2, %3, %4, %5, %6, %7
-//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+//     %8:x.gr64 = g.arbitrary [x.gr64]
+//     %9:state, %10:x.rax = x.TAILJMPd64 [@use@PLT] %0:state, %8:x.rdi
+//     > ^exit %9, %10, %1, %2, %3, %4, %5, %6, %7
+//   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
 // }
 // ```

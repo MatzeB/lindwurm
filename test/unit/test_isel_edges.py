@@ -227,8 +227,8 @@ def test_tailcall_outputs_and_callee_saves_are_on_exit_edge(
     tail = entry.terminator()
     assert tail.name is I_TAILJMPd64
     assert tail.props(TAILJMPd64Properties).dst.symbol_or_stackaddress == "callee"
-    assert len(tail.operands) == 3
-    assert tail.operands[2].value is frame_setup(function)
+    # A tail jump needs the restored incoming stack, not body alignment.
+    assert len(tail.operands) == 2
     assert tail.operands[0].value is entry.arguments[0]
     assert tail.operands[1].value is entry.arguments[1]
     assert isinstance(operand_constraints(tail)[1], FixedRegisterOperand)

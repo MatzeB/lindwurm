@@ -2466,8 +2466,12 @@ def _isel_call(
         count_constraint.subregister_index = X86SubReg.sub_8bit
         add_mi_operand(operation, count_constraint, vector_count)
 
-    # Calls need the aligned body stack even without explicit stack arguments.
-    add_mi_operand(operation, type_state, frame_setup(ctx.function))
+    # Ordinary calls need the aligned body stack even without stack arguments.
+    # Tail jumps use the caller's restored stack. Their argument stores and
+    # stack-based targets carry any frame dependencies themselves; a readiness
+    # operand here would unnecessarily pin the frame to a fast tail-call path.
+    if not tail:
+        add_mi_operand(operation, type_state, frame_setup(ctx.function))
 
     if x87_results:
         _isel_fp80._scratch_addresses(ctx, operation, op)
