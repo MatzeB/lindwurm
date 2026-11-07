@@ -586,13 +586,27 @@ reads eight bytes, so the four of a `<2 x i16>` load stay a `movd` of
 their own, as in LLVM, rather than a read past the vector.
 
 Before these casts split a wide vector, scalar byte serialization is recovered
-by `_serialized_scalar_bytes()`: a splat of an integer word, shifted by each
+by `_serialized_scalar_bytes()`, implementing combinespec's
+`combine.vector.serialize-scalar-bytes`: a splat of an integer word, shifted by each
 consecutive byte position and truncated to byte lanes, becomes a bitcast of
-the word. Most-significant-byte-first order adds a scalar `bswap`; native
-order does not. The rule requires a complete sequence of defined positions
-and a single scalar splat. Repeated bytes and other permutations retain the
-vector path, and other readers retain the original wide shifts. The final
-store keeps its original width and alignment.
+the word. Native order follows the function's DataLayout: increasing byte
+positions on little endian, decreasing positions on big endian. Reversing
+native order adds a scalar `bswap`. The value normalization handles both
+layouts before selection; x86 machine selection still requires little endian.
+The `R_SERIALIZED_SCALAR_BYTES` rule is registered through `rewrites_of()`
+in the x86 vector-legalization scan, but its normalization/backend contract
+needs no target feature or profitability policy.
+
+The fixed vector must contain exactly two, four or eight bytes covering
+the scalar word. Every shuffle lane must select that same inserted scalar;
+the inserted lane need not be zero, and either shuffle source may supply it.
+Undefined shuffle lanes or counts, repeated bytes, incomplete sequences,
+other permutations, arithmetic shifts and scalable vectors retain the
+original path. Existing freezes stay at their definitions. New casts and
+byte swaps drop source shift/truncation flags; other readers retain the
+original splat and wide shifts with their own flags. The rule replaces
+only the pure byte value. Consuming stores keep their width, alignment and
+state position; scalar store retyping is a separate memory rewrite.
 
 Load pieces are created on demand and shared among users. No retained piece
 reads outside the original access; an unused piece can be discarded. Wide

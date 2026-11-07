@@ -1489,12 +1489,13 @@ def legalize_x86_vectors(
     return _run_rules(ctx, R_JOIN_MOVMSK_PAIRS) or changed or expanded
 
 
-def _serialized_scalar_bytes(_ctx: RewriteContext, operation: Operation) -> bool:
+def _serialized_scalar_bytes(ctx: RewriteContext, operation: Operation) -> bool:
     """Recover a scalar word from its bytes before wide vector legalization.
 
     A splat shifted by consecutive byte positions and truncated to bytes is
-    a bitcast of the scalar, byte-swapped for most-significant-byte first.
-    x86's little-endian vector bitcast fixes which order needs the swap.
+    a bitcast of the scalar, byte-swapped for the reverse of native order.
+    The function's DataLayout fixes which order needs the swap, even when
+    testing this value normalization before target selection on big endian.
     Keep the original splat and shifts available to any other readers.
     """
     typ = g.value_type(operation.results[0])
@@ -1524,24 +1525,23 @@ def _serialized_scalar_bytes(_ctx: RewriteContext, operation: Operation) -> bool
     if not g.matches(splat, ops.I_ShuffleVector):
         return False
     mask = g.vector_mask(splat)
-    if mask is None or any(lane != 0 for lane in mask):
+    if mask is None or any(lane is None for lane in mask):
         return False
-    inserted = g.input_value(splat, 0)
-    if not g.matches(inserted, ops.I_InsertElement):
+    scalar = scalar_splat(splat)
+    if scalar is None:
         return False
-    if g.int_constant(g.input_value(inserted, 2)) != 0:
-        return False
-    scalar = g.input_value(inserted, 1)
     scalar_type = IntegerType(8 * typ.num_elements)
     if g.value_type(scalar) != scalar_type:
         return False
     replacement: Value | Operation = scalar
-    if amounts != increasing:
+    native = increasing if ctx.function.data_layout.little_endian else increasing[::-1]
+    if amounts != native:
         replacement = emit_before(operation, ops.I_BSwap, scalar_type, (scalar,))
     replace_pure(operation, emit_before(operation, ops.I_BitCast, typ, (replacement,)))
     return True
 
 
+# combine.vector.serialize-scalar-bytes (normalization/backend).
 R_SERIALIZED_SCALAR_BYTES = RewriteRule(
     _serialized_scalar_bytes, operations=(ops.I_Trunc,)
 )

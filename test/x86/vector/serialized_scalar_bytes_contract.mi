@@ -1,0 +1,345 @@
+// RUN: --run-pass=x86.isel.vector_legalize.legalize_x86_vectors
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-i128:128-n8:16:32:64-S128"
+data {
+declare void @serialize16_increasing(i16, ptr) #0
+declare void @serialize16_decreasing(i16, ptr) #0
+declare void @serialize32_increasing(i32, ptr) #0
+declare void @serialize32_decreasing(i32, ptr) #0
+declare void @serialize64_increasing(i64, ptr) #0
+declare void @serialize64_decreasing(i64, ptr) #0
+declare void @partial_store(i32, ptr) #0
+declare void @serialize_observed32(i32, ptr, ptr, ptr, ptr) #0
+attributes #0 = { "target-features"="+sse2,-avx,-avx2,-avx512f" }
+}
+g = import generic
+func @serialize16_increasing {
+  attributes "target-features"="+sse2,-avx,-avx2,-avx512f"
+  ^entry(%0:state, %x:llvm<i16>, %out:llvm<ptr>):
+    %1:llvm<<2 x i16>> = g.constant [constant="<2 x i16> <i16 0, i16 8>"]
+    %2:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 0>"]
+    %3:llvm<<2 x i16>> = g.poison
+    %4:llvm<i64> = g.iconst [0]
+    %5:llvm<<2 x i16>> = g.poison
+    %insert:llvm<<2 x i16>> = g.insert_element %5, %x, %4
+    %splat:llvm<<2 x i16>> = g.shuffle_vector %insert, %3, %2
+    %shift:llvm<<2 x i16>> = g.lshr %splat, %1
+    %bytes:llvm<<2 x i8>> = g.trunc %shift
+    %6:state = g.store [align=1] %bytes, %out, %0
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// func @serialize16_increasing {
+//   attributes "target-features"="+sse2,-avx,-avx2,-avx512f"
+//   ^entry(%0:state, %x:llvm<i16>, %out:llvm<ptr>):
+//     %1:llvm<i16> = g.iconst [0]
+//     %2:llvm<i16> = g.iconst [8]
+//     %3:llvm<i16> = g.poison
+//     %4:llvm<i16> = g.lshr %x, %1
+//     %5:llvm<i16> = g.lshr %x, %2
+//     %6:llvm<i8> = g.trunc %x
+//     %7:llvm<i16> = g.iconst [8]
+//     %8:llvm<i16> = g.lshr %x, %7
+//     %9:llvm<i8> = g.trunc %8
+//     %10:state = g.store [align=1] %6, %out, %0
+//     %11:llvm<i64> = g.iconst [1]
+//     %12:llvm<ptr> = g.ptr_add %out, %11
+//     %13:state = g.store [align=1] %9, %12, %10
+//     g.return
+//     > ^exit %13
+//   ^exit(%14:state):
+// }
+// ```
+func @serialize16_decreasing {
+  attributes "target-features"="+sse2,-avx,-avx2,-avx512f"
+  ^entry(%0:state, %x:llvm<i16>, %out:llvm<ptr>):
+    %1:llvm<<2 x i16>> = g.constant [constant="<2 x i16> <i16 8, i16 0>"]
+    %2:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 0>"]
+    %3:llvm<<2 x i16>> = g.poison
+    %4:llvm<i64> = g.iconst [0]
+    %5:llvm<<2 x i16>> = g.poison
+    %insert:llvm<<2 x i16>> = g.insert_element %5, %x, %4
+    %splat:llvm<<2 x i16>> = g.shuffle_vector %insert, %3, %2
+    %shift:llvm<<2 x i16>> = g.lshr %splat, %1
+    %bytes:llvm<<2 x i8>> = g.trunc %shift
+    %6:state = g.store [align=1] %bytes, %out, %0
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// func @serialize16_decreasing {
+//   attributes "target-features"="+sse2,-avx,-avx2,-avx512f"
+//   ^entry(%0:state, %x:llvm<i16>, %out:llvm<ptr>):
+//     %1:llvm<i16> = g.iconst [8]
+//     %2:llvm<i16> = g.iconst [0]
+//     %3:llvm<i16> = g.poison
+//     %4:llvm<i16> = g.lshr %x, %1
+//     %5:llvm<i16> = g.lshr %x, %2
+//     %6:llvm<i16> = g.bswap %x
+//     %7:llvm<i8> = g.trunc %6
+//     %8:llvm<i16> = g.iconst [8]
+//     %9:llvm<i16> = g.lshr %6, %8
+//     %10:llvm<i8> = g.trunc %9
+//     %11:state = g.store [align=1] %7, %out, %0
+//     %12:llvm<i64> = g.iconst [1]
+//     %13:llvm<ptr> = g.ptr_add %out, %12
+//     %14:state = g.store [align=1] %10, %13, %11
+//     g.return
+//     > ^exit %14
+//   ^exit(%15:state):
+// }
+// ```
+func @serialize32_increasing {
+  attributes "target-features"="+sse2,-avx,-avx2,-avx512f"
+  ^entry(%0:state, %x:llvm<i32>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 8, i32 16, i32 24>"]
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 0, i32 0, i32 0>"]
+    %3:llvm<<4 x i32>> = g.poison
+    %4:llvm<i64> = g.iconst [0]
+    %5:llvm<<4 x i32>> = g.poison
+    %insert:llvm<<4 x i32>> = g.insert_element %5, %x, %4
+    %splat:llvm<<4 x i32>> = g.shuffle_vector %insert, %3, %2
+    %shift:llvm<<4 x i32>> = g.lshr %splat, %1
+    %bytes:llvm<<4 x i8>> = g.trunc %shift
+    %6:state = g.store [align=1] %bytes, %out, %0
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// func @serialize32_increasing {
+//   attributes "target-features"="+sse2,-avx,-avx2,-avx512f"
+//   ^entry(%0:state, %x:llvm<i32>, %out:llvm<ptr>):
+//     %1:llvm<i32> = g.iconst [0]
+//     %2:llvm<i32> = g.iconst [8]
+//     %3:llvm<i32> = g.iconst [16]
+//     %4:llvm<i32> = g.iconst [24]
+//     %5:llvm<i32> = g.poison
+//     %6:llvm<i32> = g.poison
+//     %7:llvm<i32> = g.poison
+//     %8:llvm<i32> = g.lshr %x, %1
+//     %9:llvm<i32> = g.lshr %x, %2
+//     %10:llvm<i32> = g.lshr %x, %3
+//     %11:llvm<i32> = g.lshr %x, %4
+//     %12:llvm<<4 x i8>> = g.bitcast %x
+//     %13:state = g.store [align=1] %12, %out, %0
+//     g.return
+//     > ^exit %13
+//   ^exit(%14:state):
+// }
+// ```
+func @serialize32_decreasing {
+  attributes "target-features"="+sse2,-avx,-avx2,-avx512f"
+  ^entry(%0:state, %x:llvm<i32>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 24, i32 16, i32 8, i32 0>"]
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 0, i32 0, i32 0>"]
+    %3:llvm<<4 x i32>> = g.poison
+    %4:llvm<i64> = g.iconst [0]
+    %5:llvm<<4 x i32>> = g.poison
+    %insert:llvm<<4 x i32>> = g.insert_element %5, %x, %4
+    %splat:llvm<<4 x i32>> = g.shuffle_vector %insert, %3, %2
+    %shift:llvm<<4 x i32>> = g.lshr %splat, %1
+    %bytes:llvm<<4 x i8>> = g.trunc %shift
+    %6:state = g.store [align=1] %bytes, %out, %0
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// func @serialize32_decreasing {
+//   attributes "target-features"="+sse2,-avx,-avx2,-avx512f"
+//   ^entry(%0:state, %x:llvm<i32>, %out:llvm<ptr>):
+//     %1:llvm<i32> = g.iconst [24]
+//     %2:llvm<i32> = g.iconst [16]
+//     %3:llvm<i32> = g.iconst [8]
+//     %4:llvm<i32> = g.iconst [0]
+//     %5:llvm<i32> = g.poison
+//     %6:llvm<i32> = g.poison
+//     %7:llvm<i32> = g.poison
+//     %8:llvm<i32> = g.lshr %x, %1
+//     %9:llvm<i32> = g.lshr %x, %2
+//     %10:llvm<i32> = g.lshr %x, %3
+//     %11:llvm<i32> = g.lshr %x, %4
+//     %12:llvm<i32> = g.bswap %x
+//     %13:llvm<<4 x i8>> = g.bitcast %12
+//     %14:state = g.store [align=1] %13, %out, %0
+//     g.return
+//     > ^exit %14
+//   ^exit(%15:state):
+// }
+// ```
+func @serialize64_increasing {
+  attributes "target-features"="+sse2,-avx,-avx2,-avx512f"
+  ^entry(%0:state, %x:llvm<i64>, %out:llvm<ptr>):
+    %1:llvm<<8 x i64>> = g.constant [constant="<8 x i64> <i64 0, i64 8, i64 16, i64 24, i64 32, i64 40, i64 48, i64 56>"]
+    %2:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0>"]
+    %3:llvm<<8 x i64>> = g.poison
+    %4:llvm<i64> = g.iconst [0]
+    %5:llvm<<8 x i64>> = g.poison
+    %insert:llvm<<8 x i64>> = g.insert_element %5, %x, %4
+    %splat:llvm<<8 x i64>> = g.shuffle_vector %insert, %3, %2
+    %shift:llvm<<8 x i64>> = g.lshr %splat, %1
+    %bytes:llvm<<8 x i8>> = g.trunc %shift
+    %6:state = g.store [align=1] %bytes, %out, %0
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// func @serialize64_increasing {
+//   attributes "target-features"="+sse2,-avx,-avx2,-avx512f"
+//   ^entry(%0:state, %x:llvm<i64>, %out:llvm<ptr>):
+//     %1:llvm<<8 x i8>> = g.bitcast %x
+//     %2:state = g.store [align=1] %1, %out, %0
+//     g.return
+//     > ^exit %2
+//   ^exit(%3:state):
+// }
+// ```
+func @serialize64_decreasing {
+  attributes "target-features"="+sse2,-avx,-avx2,-avx512f"
+  ^entry(%0:state, %x:llvm<i64>, %out:llvm<ptr>):
+    %1:llvm<<8 x i64>> = g.constant [constant="<8 x i64> <i64 56, i64 48, i64 40, i64 32, i64 24, i64 16, i64 8, i64 0>"]
+    %2:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0>"]
+    %3:llvm<<8 x i64>> = g.poison
+    %4:llvm<i64> = g.iconst [0]
+    %5:llvm<<8 x i64>> = g.poison
+    %insert:llvm<<8 x i64>> = g.insert_element %5, %x, %4
+    %splat:llvm<<8 x i64>> = g.shuffle_vector %insert, %3, %2
+    %shift:llvm<<8 x i64>> = g.lshr %splat, %1
+    %bytes:llvm<<8 x i8>> = g.trunc %shift
+    %6:state = g.store [align=1] %bytes, %out, %0
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// func @serialize64_decreasing {
+//   attributes "target-features"="+sse2,-avx,-avx2,-avx512f"
+//   ^entry(%0:state, %x:llvm<i64>, %out:llvm<ptr>):
+//     %1:llvm<i64> = g.bswap %x
+//     %2:llvm<<8 x i8>> = g.bitcast %1
+//     %3:state = g.store [align=1] %2, %out, %0
+//     g.return
+//     > ^exit %3
+//   ^exit(%4:state):
+// }
+// ```
+func @partial_store {
+  attributes "target-features"="+sse2,-avx,-avx2,-avx512f"
+  ^entry(%0:state, %x:llvm<i32>, %out:llvm<ptr>):
+    %1:llvm<<3 x i32>> = g.constant [constant="<3 x i32> <i32 0, i32 8, i32 16>"]
+    %2:llvm<<3 x i32>> = g.constant [constant="<3 x i32> zeroinitializer"]
+    %3:llvm<<3 x i32>> = g.poison
+    %4:llvm<i64> = g.iconst [0]
+    %5:llvm<<3 x i32>> = g.poison
+    %i:llvm<<3 x i32>> = g.insert_element %5, %x, %4
+    %v:llvm<<3 x i32>> = g.shuffle_vector %i, %3, %2
+    %s:llvm<<3 x i32>> = g.lshr %v, %1
+    %r:llvm<<3 x i8>> = g.trunc %s
+    %6:state = g.store [align=1] %r, %out, %0
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// func @partial_store {
+//   attributes "target-features"="+sse2,-avx,-avx2,-avx512f"
+//   ^entry(%0:state, %x:llvm<i32>, %out:llvm<ptr>):
+//     %1:llvm<i32> = g.iconst [0]
+//     %2:llvm<i32> = g.iconst [8]
+//     %3:llvm<i32> = g.iconst [16]
+//     %4:llvm<i32> = g.poison
+//     %5:llvm<i32> = g.poison
+//     %6:llvm<i32> = g.lshr %x, %1
+//     %7:llvm<i32> = g.lshr %x, %2
+//     %8:llvm<i32> = g.lshr %x, %3
+//     %9:llvm<i8> = g.trunc %6
+//     %10:llvm<i8> = g.trunc %7
+//     %11:llvm<i8> = g.trunc %8
+//     %12:state = g.store [align=1] %9, %out, %0
+//     %13:llvm<i64> = g.iconst [1]
+//     %14:llvm<ptr> = g.ptr_add %out, %13
+//     %15:state = g.store [align=1] %10, %14, %12
+//     %16:llvm<i64> = g.iconst [2]
+//     %17:llvm<ptr> = g.ptr_add %out, %16
+//     %18:state = g.store [align=1] %11, %17, %15
+//     g.return
+//     > ^exit %18
+//   ^exit(%19:state):
+// }
+// ```
+func @serialize_observed32 {
+  attributes "target-features"="+sse2,-avx,-avx2,-avx512f"
+  ^entry(%0:state, %x:llvm<i32>, %bytes_out:llvm<ptr>, %chosen:llvm<ptr>, %full:llvm<ptr>, %splat_out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 8, i32 16, i32 24>"]
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 6, i32 6, i32 6, i32 6>"]
+    %3:llvm<<4 x i32>> = g.poison
+    %4:llvm<i64> = g.iconst [2]
+    %5:llvm<<4 x i32>> = g.poison
+    %f:llvm<i32> = g.freeze %x
+    g.br
+    > ^body %0
+  ^body(%6:state):
+    %i:llvm<<4 x i32>> = g.insert_element %5, %f, %4
+    %v:llvm<<4 x i32>> = g.shuffle_vector %3, %i, %2
+    %s:llvm<<4 x i32>> = g.lshr %v, %1
+    %r:llvm<<4 x i8>> = g.trunc %s
+    %7:state = g.store [align=1] %r, %bytes_out, %6
+    %8:state = g.store [align=1] %s, %full, %7
+    %9:state = g.store [align=1] %v, %splat_out, %8
+    %10:state = g.store [align=1] %f, %chosen, %9
+    g.return
+    > ^exit %10
+  ^exit(%11:state):
+}
+// ```output
+// func @serialize_observed32 {
+//   attributes "target-features"="+sse2,-avx,-avx2,-avx512f"
+//   ^entry(%0:state, %x:llvm<i32>, %bytes_out:llvm<ptr>, %chosen:llvm<ptr>, %full:llvm<ptr>, %splat_out:llvm<ptr>):
+//     %1:llvm<i32> = g.iconst [0]
+//     %2:llvm<i32> = g.iconst [8]
+//     %3:llvm<i32> = g.iconst [16]
+//     %4:llvm<i32> = g.iconst [24]
+//     %5:llvm<i32> = g.poison
+//     %6:llvm<i32> = g.poison
+//     %7:llvm<i32> = g.poison
+//     %f:llvm<i32> = g.freeze %x
+//     g.br
+//     > ^body %0
+//   ^body(%8:state):
+//     %9:llvm<i32> = g.lshr %f, %1
+//     %10:llvm<i32> = g.lshr %f, %2
+//     %11:llvm<i32> = g.lshr %f, %3
+//     %12:llvm<i32> = g.lshr %f, %4
+//     %13:llvm<<4 x i8>> = g.bitcast %f
+//     %14:state = g.store [align=1] %13, %bytes_out, %8
+//     %15:state = g.store [align=1] %9, %full, %14
+//     %16:llvm<i64> = g.iconst [4]
+//     %17:llvm<ptr> = g.ptr_add %full, %16
+//     %18:state = g.store [align=1] %10, %17, %15
+//     %19:llvm<i64> = g.iconst [8]
+//     %20:llvm<ptr> = g.ptr_add %full, %19
+//     %21:state = g.store [align=1] %11, %20, %18
+//     %22:llvm<i64> = g.iconst [12]
+//     %23:llvm<ptr> = g.ptr_add %full, %22
+//     %24:state = g.store [align=1] %12, %23, %21
+//     %25:state = g.store [align=1] %f, %splat_out, %24
+//     %26:llvm<i64> = g.iconst [4]
+//     %27:llvm<ptr> = g.ptr_add %splat_out, %26
+//     %28:state = g.store [align=1] %f, %27, %25
+//     %29:llvm<i64> = g.iconst [8]
+//     %30:llvm<ptr> = g.ptr_add %splat_out, %29
+//     %31:state = g.store [align=1] %f, %30, %28
+//     %32:llvm<i64> = g.iconst [12]
+//     %33:llvm<ptr> = g.ptr_add %splat_out, %32
+//     %34:state = g.store [align=1] %f, %33, %31
+//     %35:state = g.store [align=1] %f, %chosen, %34
+//     g.return
+//     > ^exit %35
+//   ^exit(%36:state):
+// }
+// ```
