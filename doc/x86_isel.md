@@ -3332,3 +3332,15 @@ word operations let selection use their zero flag and fold a memory operand
 without materializing both booleans. For a short-circuit select, freeze the
 term belonging to its conditional comparison before evaluating it
 unconditionally, preserving the select's poison suppression.
+
+### Recovering masked whole-word updates
+
+After free-width demotion, `R_WIDEN_MASKED_RMW` restores a zero-extended
+masked narrow load to the width written immediately back to the same address.
+The single-use value chain and sole load-to-store state edge prove that no
+intervening effect can change the bytes. The store proves that the wider
+access lies within writable storage; the mask discards the added bits.
+Neither access may be volatile or atomic. The rule keeps the load at its
+original state position and alignment, allowing ordinary RMW selection to
+contract the whole-word load, AND and store. It runs after the narrowing
+fixpoint so that narrowing cannot immediately hide the recovered idiom.

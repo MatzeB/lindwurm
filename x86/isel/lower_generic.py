@@ -109,6 +109,7 @@ from x86.generic_ops import I_FloatAbs, I_FloatNeg, I_FloatOr, I_FloatSign, I_FP
 from x86.instruction_lists import ROUNDING_IMMEDIATES
 from x86.isel._isel_dynamic_stack import lower_dynamic_allocas
 from x86.isel.thread_local import thread_local_rule
+from x86.isel.word_rewrites import R_WIDEN_MASKED_RMW
 from x86.policy import X86Policy
 
 _LIBM = frozenset(
@@ -1130,6 +1131,11 @@ def lower_x86_mir(function: MIFunction, policy: X86Policy) -> bool:
         FREE_WIDTH_REWRITES,
         GenericRewriteContext(function, function.data_layout, free_narrow_bits=32),
         fixpoint=True,
+    )
+    # Recover whole-word memory operations after the narrowing fixpoint.
+    changed |= apply_rewrites(
+        rewrites_of(R_WIDEN_MASKED_RMW),
+        GenericRewriteContext(function, function.data_layout),
     )
     return changed
 
