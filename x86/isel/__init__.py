@@ -5893,6 +5893,72 @@ def _isel_or(ctx: X86ISel, llvm_or: Operation) -> Value:
     )
 
 
+def _isel_bit_select(ctx: X86ISel, root: Operation) -> Value | None:
+    """Select `((a ^ b) & mask) ^ b` with two parallel masked inputs.
+
+    BMI's ANDN makes `(a & mask) | (b & ~mask)` three instructions too,
+    but the two ANDs are independent rather than a three-operation chain.
+    Both interior values must die here so no computation is duplicated.
+    """
+    if X86Feature.FeatureBMI not in ctx.policy.features:
+        return None
+    bits = root.props(generic_ops.BinOpProperties).operation_bits or _gpr_bits(
+        root.results[0]
+    )
+    if bits not in (32, 64):
+        return None
+    lhs, rhs = g.data_inputs(root)
+    for masked, base in ((lhs, rhs), (rhs, lhs)):
+        if (
+            not g.matches(masked, generic_ops.I_And)
+            or len(g.data_uses(masked)) != 1
+            or masked in ctx.value_map
+        ):
+            continue
+        first, second = g.data_inputs(g.operation(masked))
+        for difference, mask in ((first, second), (second, first)):
+            if (
+                not g.matches(difference, generic_ops.I_Xor)
+                or len(g.data_uses(difference)) != 1
+                or difference in ctx.value_map
+            ):
+                continue
+            a, b = g.data_inputs(g.operation(difference))
+            if a is base:
+                other = b
+            elif b is base:
+                other = a
+            else:
+                continue
+            if any(
+                _match_immediate_simple(value) is not None
+                for value in (base, other, mask)
+            ):
+                # Retain immediate masks and their existing folding choices.
+                continue
+            block = isel_parent(ctx, root)
+            andn = I_ANDN64rr if bits == 64 else I_ANDN32rr
+            inverted = new_mi_operation(andn, block)
+            _isel_reg_op(ctx, inverted, andn.OP_src1, mask)
+            _isel_reg_op(ctx, inverted, andn.OP_src2, base)
+            negative = add_reg_res(inverted, andn.RES_dst)
+            add_reg_res(inverted, andn.RES_EFLAGS)
+            and_op = I_AND64rr if bits == 64 else I_AND32rr
+            positive = new_mi_operation(and_op, block)
+            _isel_reg_op(ctx, positive, and_op.OP_src1, other)
+            _isel_reg_op(ctx, positive, and_op.OP_src2, mask)
+            selected = add_reg_res(positive, and_op.RES_dst)
+            add_reg_res(positive, and_op.RES_EFLAGS)
+            or_op = I_OR64rr if bits == 64 else I_OR32rr
+            joined = new_mi_operation(or_op, block)
+            add_reg_op(joined, or_op.OP_src1, selected)
+            add_reg_op(joined, or_op.OP_src2, negative)
+            result = add_reg_res(joined, or_op.RES_dst)
+            add_reg_res(joined, or_op.RES_EFLAGS)
+            return result
+    return None
+
+
 def _isel_xor(ctx: X86ISel, llvm_xor: Operation) -> Value:
     if (result := _isel_specialized_value(ctx, llvm_xor)) is not None:
         assert isinstance(result, Value)
@@ -5900,6 +5966,8 @@ def _isel_xor(ctx: X86ISel, llvm_xor: Operation) -> Value:
     if (result := _isel_intrinsics.select_bit_scan_index(ctx, llvm_xor)) is not None:
         return result
     if (result := _isel_mask_to_lowest_bit(ctx, llvm_xor)) is not None:
+        return result
+    if (result := _isel_bit_select(ctx, llvm_xor)) is not None:
         return result
     bits = llvm_xor.props(generic_ops.BinOpProperties).operation_bits or _gpr_bits(
         llvm_xor.results[0]

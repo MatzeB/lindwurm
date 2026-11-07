@@ -2280,6 +2280,13 @@ own: `smax(x, 0)` is `sar $31` and `andn`. Only `x` has a memory form, so
 a load of `x` of the operation's width folds into it, as into SHLX's
 source; `~y` stays in a register.
 
+With BMI, `_isel_bit_select()` also selects `((a ^ b) & mask) ^ b` as
+`(a & mask) | (b & ~mask)` for dwords and qwords. AND and ANDN can execute
+independently before OR, shortening the dependent XOR/AND/XOR chain without
+adding instructions. Both interior values must have only one reader and
+must not already have been selected. Constant operands retain their existing
+immediate-folding choices, and targets without BMI retain the XOR form.
+
 ### Branches on an and/or
 
 x86 keeps the parts of an and/or together (`x86/isel/branch_conditions.py`)
