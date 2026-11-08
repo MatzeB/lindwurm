@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from io import StringIO
 from typing import TextIO, TypeVar, cast
 
-from ir.print import format_name
 from llvm_ir.attributes import Attribute, AttributeGroup
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.calling_convention import (
@@ -168,6 +167,7 @@ from llvm_ir.metadata import (
     ValueAsMetadata,
 )
 from llvm_ir.module import Module, default_address_spaces
+from llvm_ir.names import format_name
 from llvm_ir.thread_local import ThreadLocalMode
 from llvm_ir.transform import replace_all_uses_with
 from llvm_ir.types import (

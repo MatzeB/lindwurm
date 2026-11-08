@@ -11,7 +11,6 @@ through print_context() and call the print_* functions directly.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from io import StringIO
@@ -154,6 +153,8 @@ from llvm_ir.metadata import (
     ValueAsMetadata,
 )
 from llvm_ir.module import DefaultAddressSpaces, Module, default_address_spaces
+from llvm_ir.names import format_name as format_name
+from llvm_ir.names import format_string as format_string
 from llvm_ir.thread_local import ThreadLocalMode
 from llvm_ir.transform import BlockLabelCache
 from llvm_ir.types import (
@@ -270,27 +271,6 @@ PREDICATES = {
     Predicate.FCMP_TRUE: "true",
     Predicate.FCMP_FALSE: "false",
 }
-
-
-PLAIN_NAME = re.compile(r"[-a-zA-Z$._][-a-zA-Z$._0-9]*")
-
-
-def format_string(data: bytes) -> str:
-    """`data` between quotes, with everything but plain characters escaped."""
-    chars = []
-    for byte in data:
-        if 0x20 <= byte < 0x7F and byte not in (ord('"'), ord("\\")):
-            chars.append(chr(byte))
-        else:
-            chars.append(f"\\{byte:02X}")
-    return '"' + "".join(chars) + '"'
-
-
-def format_name(name: str) -> str:
-    """A global, local, comdat or metadata name, quoted if it has to be."""
-    if PLAIN_NAME.fullmatch(name) is not None:
-        return name
-    return format_string(name.encode("utf-8", errors="surrogateescape"))
 
 
 LINKAGES = {

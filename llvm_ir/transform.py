@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from ir.print import format_name
 from llvm_ir.identity import identity_key
+from llvm_ir.names import format_name
 
 from .basic_block import BasicBlock, Instruction
 from .constants import BlockAddress, BlockLabel
