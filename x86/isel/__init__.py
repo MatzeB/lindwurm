@@ -8,7 +8,6 @@ from typing import Never, cast
 
 from graph.dfs import postorder as postorder
 from graph.loops import Loop, LoopInfo, compute_loopinfo
-from identity import identity_key
 from ir.ir import (
     INVALID_BLOCK,
     INVALID_VALUE,
@@ -3701,8 +3700,7 @@ def _source_loops(ctx: X86ISel) -> LoopInfo[Block]:
 def _loop_calls(ctx: X86ISel, loop: Loop[Block]) -> bool:
     """Whether `loop` or a loop inside it calls a function: a value live
     across it then needs a callee-saved register or a stack slot."""
-    key = identity_key(loop)
-    calls = ctx.loop_calls.get(key)
+    calls = ctx.loop_calls.get(loop)
     if calls is None:
         calls = any(
             _loop_calls(ctx, member)
@@ -3714,7 +3712,7 @@ def _loop_calls(ctx: X86ISel, loop: Loop[Block]) -> bool:
             )
             for member in loop.members
         )
-        ctx.loop_calls[key] = calls
+        ctx.loop_calls[loop] = calls
     return calls
 
 
