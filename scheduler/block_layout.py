@@ -360,6 +360,7 @@ def _align_loop_blocks(
     frequencies: BlockFrequencyInfo[Block],
     alignment: int,
     small_loop_alignment: int = 1,
+    loop_size: Callable[[Block], tuple[int, int] | None] | None = None,
 ) -> None:
     """Align the blocks in loops that are mostly entered by a jump.
 
@@ -411,6 +412,49 @@ def _align_loop_blocks(
             set_block_alignment(block, alignment)
     if small_loop_alignment > alignment:
         _align_small_loops(placed, loops, jumped_to, small_loop_alignment)
+        if loop_size is not None:
+            _align_fitting_loops(
+                placed, loops, alignment, small_loop_alignment, loop_size
+            )
+
+
+def _align_fitting_loops(
+    placed: list[Block],
+    loops: LoopInfo[Block],
+    alignment: int,
+    small_alignment: int,
+    loop_size: Callable[[Block], tuple[int, int] | None],
+) -> None:
+    """Extend alignment only to proven single-block, intermediate-size loops.
+
+    The ordinary hotness and padding-amortization gates have already run.
+    A target supplies conservative byte bounds, including later encoding
+    changes. Unknown encodings and loops already fitting the smaller boundary
+    retain their old alignment. The exit must fall through so the sole local
+    backedge is a short branch when the bound fits.
+    """
+    present = set(placed)
+    for block, following in pairwise(placed):
+        if block_alignment(block) != alignment:
+            continue
+        loop = loops.node2loop.get(block)
+        if loop is None or loop.depth == 0:
+            continue
+        members = [member for member in loop.members if member in present]
+        if any(isinstance(member, Loop) for member in loop.members):
+            continue
+        if len(members) != 1 or members[0] is not block or len(block.outs) != 2:
+            continue
+        if not any(edge.dest is block for edge in block.outs):
+            continue
+        if not any(
+            edge.dest is following and _can_fall_through(block, index)
+            for index, edge in enumerate(block.outs)
+        ):
+            continue
+        size = loop_size(block)
+        if size is not None and alignment < size[0] <= size[1] <= small_alignment:
+            set_block_alignment(block, small_alignment)
 
 
 def _align_small_loops(
@@ -859,6 +903,7 @@ def layout_blocks(
     loop_alignment: int = 1,
     recursive_call: Callable[[Operation], bool] | None = None,
     small_loop_alignment: int = 1,
+    loop_size: Callable[[Block], tuple[int, int] | None] | None = None,
 ) -> None:
     """Rewrite forwarding edges and put blocks in emission order in place.
 
@@ -1082,7 +1127,9 @@ def layout_blocks(
     retained = set(placed) | {exit_block}
     _remove_blocks([block for block in function.blocks if block not in retained])
     function.blocks[:] = [*placed, exit_block]
-    _align_loop_blocks(placed, loops, frequencies, loop_alignment, small_loop_alignment)
+    _align_loop_blocks(
+        placed, loops, frequencies, loop_alignment, small_loop_alignment, loop_size
+    )
     function.add_property(BLOCKS_LAYOUTED)
 
 

@@ -78,6 +78,7 @@ from x86.isel.lower_selects import lower_x86_selects
 from x86.isel.lower_switch import lower_x86_switches
 from x86.isel.vector_legalize import legalize_x86_vectors
 from x86.late_combine import x86_late_combine
+from x86.loop_alignment import small_loop_size
 from x86.macro_fusion import X86MacroFusion
 from x86.mutate import can_commute, fold_constant_loads, make_jump
 from x86.operands import DirectCallProperties
@@ -496,6 +497,7 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
                     state.policy.loop_alignment,
                     partial(x86_calls_itself, state.mir()),
                     state.policy.small_loop_alignment,
+                    small_loop_size,
                 ),
             ),
             _mir_stage(
