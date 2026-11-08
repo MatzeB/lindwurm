@@ -60,45 +60,6 @@ capture implicit memory effects where the instruction definition marks them.
 Calls do not include execution costs of their callees. Non-machine and
 unscheduled operations such as state and frame bookkeeping cost zero.
 
-## Comparing with llc
-
-```sh
-uv run python compare_costs.py                       # all test/*.ll inputs
-uv run python compare_costs.py test/inputs/euclid.ll test/x86/address/lea.ll
-uv run python compare_costs.py --csv > costs.csv
-```
-
-The helper runs `simpllc.sh` (PIC, with tail duplication disabled), imports its
-assembly through `asm2mir`, and applies the same x86 cost model to both pipelines.
-It uses the canonical `cg_function()` pipeline for this project and takes numeric
-snapshots before and after allocation. No human-readable reports are parsed.
-LLVM signatures supply the assembly import's return registers for void and
-scalar integer/pointer functions.
-
-Each row shows static/weighted costs from llc and from this project after
-regalloc. Add `--show-before` to include costs before regalloc in the table or
-CSV. The delta is **project after regalloc minus llc**; positive means
-more expensive. CSV preserves full precision, cap counts, and failure reasons.
-A zero llc cost has no percentage delta. Totals include only functions measured
-successfully by both pipelines, treating each function as invoked once; they do
-not estimate the execution mix of an entire program.
-
-Unsupported inputs are reported on stderr and do not stop the remaining inputs.
-Diagnostics precede the data; a final warning/error count is printed only when
-nonzero. Diagnostics and that summary stay on stderr so CSV stdout remains valid.
-An assembly syntax failure rejects that file's llc measurements; after parsing,
-import and project compilation failures are isolated per function. Missing costs
-are shown as `--`, never zero. `--strict` returns a failing exit status if any
-input fails. `--timeout SECONDS` bounds each llc invocation (default 60 seconds).
-Run `make generated` first if the generated instruction or assembly matching tables
-are missing, and make sure `llc` is on PATH.
-
-Imported assembly includes frame setup and teardown, while this project's
-snapshots precede frame and block layout. These pre-layout snapshots count all
-unconditional jumps, including any introduced to represent assembly fallthroughs.
-CFG differences also affect estimated frequencies. A `*` marks
-frequency capping; these comparisons remain heuristic rather than cycle counts.
-
 ## Cost snapshots
 
 For each block, the estimator records numeric snapshots:

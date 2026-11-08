@@ -65,8 +65,8 @@ position-independent code (`-tail-dup-placement=0 -relocation-model=pic`):
 ```
 
 With this wrapper, Euclid has static cost 10.000 and weighted cost 75.000.
-Use `uv run python compare_costs.py` to compare all `test/*.ll` inputs with
-this compiler; see [the comparison helper documentation](../analysis/README.md#comparing-with-llc).
+Compare against this compiler's costs with `cg_test.py`'s verbose cost output
+for the same input.
 
 ## Design
 

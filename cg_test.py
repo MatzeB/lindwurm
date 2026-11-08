@@ -125,9 +125,6 @@ class CGContext(X86PipelineOptions):
     pass_context: PassRunContext = field(default_factory=PassRunContext, repr=False)
     regalloc_cost_out: TextIO | None = None
     emit_cost_out: TextIO | None = None
-    # Optional numeric snapshots for tools that compare costs without parsing
-    # the human-readable report. Each entry is (before, after) allocation.
-    regalloc_costs: dict[str, tuple[FunctionCost, FunctionCost]] | None = None
     fp80_stack_regions: bool = True
     register_pressure_out: TextIO | None = None
     register_pressures: dict[str, RegisterPressure] | None = None
@@ -186,7 +183,7 @@ class CGContext(X86PipelineOptions):
         if self.check_regalloc:
             ctx.hooks_before.append(partial(before_value_flow, self))
             ctx.hooks_after.insert(1, partial(after_value_flow, self))
-        if self.regalloc_cost_out is not None or self.regalloc_costs is not None:
+        if self.regalloc_cost_out is not None:
             cost_ctx = _RegallocCostContext(self, X86CostModel())
             ctx.hooks_before.append(partial(before_regalloc, cost_ctx))
             ctx.hooks_after.append(partial(after_regalloc, cost_ctx))
@@ -321,8 +318,6 @@ def after_regalloc(
     assert isinstance(value, MIFunction)
     assert ctx.frequencies is not None and ctx.before_cost is not None
     after_cost = estimate_function_cost(value, ctx.frequencies, ctx.cost_model)
-    if ctx.codegen.regalloc_costs is not None:
-        ctx.codegen.regalloc_costs[value.name] = (ctx.before_cost, after_cost)
     if ctx.codegen.regalloc_cost_out is not None:
         print_cost_comparison(
             value.name,
