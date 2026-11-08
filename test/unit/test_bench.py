@@ -1835,7 +1835,7 @@ def test_compiler_content_identity_across_checkouts_and_doc_commits(
         (root / name).write_text("documentation/testing changes\n")
     _commit_fixture(root)
     assert bench.compiler_identity(bench.Config("llpc", "llpc", root)) == first
-    (root / "llvm_ir/identity.py").write_text("changed identity helper\n")
+    (root / "llvm_print/print.py").write_text("changed printer\n")
     _commit_fixture(root)
     helper_changed = bench.compiler_identity(bench.Config("llpc", "llpc", root))
     assert helper_changed != first
