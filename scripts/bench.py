@@ -2498,7 +2498,7 @@ COMPILER_DIRECTORIES = frozenset(
 def compiler_source_file(name: str) -> bool:
     """Tracked compiler code/data, excluding docs and embedded test trees."""
     path = Path(name)
-    return name in ("cg_test.py", "identity.py") or (
+    return name == "cg_test.py" or (
         path.parts[0] in COMPILER_DIRECTORIES
         and not {"test", "tests", "__pycache__"}.intersection(path.parts)
         and path.suffix not in (".md", ".rst")
@@ -2594,9 +2594,8 @@ def snapshot_compiler(
                 target = path / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(config.root / name, target)
-            for name in ("cg_test.py", "identity.py"):
-                if name not in files:
-                    shutil.copyfile(config.root / name, path / name)
+            if "cg_test.py" not in files:
+                shutil.copyfile(config.root / "cg_test.py", path / "cg_test.py")
     config.source = unpacked
     config.source_sha256 = source_sha256
     config.dirty = dirty

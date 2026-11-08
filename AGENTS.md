@@ -355,7 +355,7 @@ would not import. The `.t` files need bash, `cc` and grep (`grep -qw flag
   (`test/unit/test_identity.py` checks subclasses).
 - **Identity keys**: use objects directly as dict/set keys when their classes
   have identity equality and hashing. For unhashable or value-equal objects,
-  `identity_key(obj)` from `identity.py` gives a strong, hashable wrapper that
+  `identity_key(obj)` from `llvm_ir/identity.py` gives a strong, hashable wrapper that
   compares with `is`; it also works inside tuple keys. A raw `id(obj)` does not
   retain the object, so its address can be reused while a stale key survives.
   `scripts/lint.sh` runs `scripts/check_identity.py` to reject raw `id` calls,

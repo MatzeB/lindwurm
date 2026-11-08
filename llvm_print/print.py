@@ -17,7 +17,6 @@ from dataclasses import dataclass, field
 from io import StringIO
 from typing import TextIO, cast
 
-from identity import identity_key
 from llvm_ir.attributes import Attribute, AttributeGroup
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.calling_convention import CALLING_CONVENTION_NAMES, RISCV_VLS_LENGTHS
@@ -60,6 +59,7 @@ from llvm_ir.globals import (
     GlobalValue,
     GlobalVariable,
 )
+from llvm_ir.identity import identity_key
 from llvm_ir.instructions import (
     FAST_MATH_FLAGS,
     FLAG_KEYWORDS,

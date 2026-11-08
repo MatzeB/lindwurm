@@ -809,7 +809,6 @@ def test_compiler_snapshot_keys_code_not_docs(tmp_path: Path) -> None:
     (root / "doc").mkdir()
     (root / ".gitignore").write_text("x86/gen/\n")
     (root / "cg_test.py").write_text("print('compiler')\n")
-    (root / "identity.py").write_text("")
     (root / "isel" / "a.py").write_text("A = 1\n")
     (root / "isel" / "README.md").write_text("notes\n")
     (root / "doc" / "x.md").write_text("doc\n")
@@ -1804,7 +1803,6 @@ def test_compiler_content_identity_across_checkouts_and_doc_commits(
     bench.checked_run(["git", "init", "-q"], root)
     for name in (
         "cg_test.py",
-        "identity.py",
         "x86/policy.py",
         "analysis/block_frequency.py",
         "llvm_print/print.py",
@@ -1837,7 +1835,7 @@ def test_compiler_content_identity_across_checkouts_and_doc_commits(
         (root / name).write_text("documentation/testing changes\n")
     _commit_fixture(root)
     assert bench.compiler_identity(bench.Config("llpc", "llpc", root)) == first
-    (root / "identity.py").write_text("changed identity helper\n")
+    (root / "llvm_ir/identity.py").write_text("changed identity helper\n")
     _commit_fixture(root)
     helper_changed = bench.compiler_identity(bench.Config("llpc", "llpc", root))
     assert helper_changed != first

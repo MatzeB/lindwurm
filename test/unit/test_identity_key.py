@@ -4,7 +4,7 @@ import gc
 import weakref
 from dataclasses import dataclass
 
-from identity import identity_key
+from llvm_ir.identity import identity_key
 
 
 @dataclass(slots=True, weakref_slot=True)

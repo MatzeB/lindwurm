@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from identity import IdentityKey, identity_key
+from llvm_ir.identity import IdentityKey, identity_key
 
 from .float_format import float_type_bits
 from .types import (
