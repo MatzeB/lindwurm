@@ -1,6 +1,6 @@
-  $ PATH=${TESTDIR}/../..:$PATH
+  $ export PYTHONPATH=${TESTDIR}/../..
 
-  $ parser_test.py ${TESTDIR}/../inputs/abs.ll
+  $ python -m llvm_parse.parser ${TESTDIR}/../inputs/abs.ll
   define i32 @_my_abs(i32 %v) {
   0:
     %neg = sub i32 0, %v

@@ -1,8 +1,8 @@
-  $ PATH=${TESTDIR}/../..:$PATH
+  $ export PYTHONPATH=${TESTDIR}/../..
 
 The use-list order directives and the summary are read and dropped.
 
-  $ parser_test.py ${TESTDIR}/debug_records.ll
+  $ python -m llvm_parse.parser ${TESTDIR}/debug_records.ll
   @global = global i32 0
   @both = global [2 x ptr] [ptr @global, ptr @global]
   define i32 @records(i32 %x, ptr %p) !dbg !6 {

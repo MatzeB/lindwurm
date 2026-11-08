@@ -1,6 +1,6 @@
-  $ PATH=${TESTDIR}/../..:$PATH
+  $ export PYTHONPATH=${TESTDIR}/../..
 
-  $ parser_test.py ${TESTDIR}/instruction_flags.ll
+  $ python -m llvm_parse.parser ${TESTDIR}/instruction_flags.ll
   define i32 @arithmetic(i32 %a, i32 %b) {
   0:
     %add = add nuw nsw i32 %a, %b
@@ -97,7 +97,7 @@
 
 Each flag belongs to a few instructions only.
 
-  $ check() { printf '%s\n' "define void @f(i32 %a, i64 %b) {" "  %x = $1" "  ret void" "}" | parser_test.py; }
+  $ check() { printf '%s\n' "define void @f(i32 %a, i64 %b) {" "  %x = $1" "  ret void" "}" | python -m llvm_parse.parser; }
   $ check 'xor nsw i32 %a, 1'
   line 2: nsw does not apply to xor
   [1]

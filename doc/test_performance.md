@@ -35,7 +35,7 @@ starts.
   dataclass now and an instruction's class an empty subclass of it
   (`make_instruction_defs.py`), so the import takes 0.25 s.
 - **Sweeps in-process.** `test/unit/test_print_roundtrip.py` parses and
-  prints every test module itself instead of starting `parser_test.py` twice
+  prints every test module itself instead of starting `llvm_parse.parser` twice
   per module: 3 s instead of 46 s, the longest test of the suite then.
 - **Cheaper verification.** Every compile verifies after each pass, and two
   helpers cost more than the checks: the `@contextmanager` generator that

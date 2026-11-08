@@ -1,6 +1,6 @@
-  $ PATH=${TESTDIR}/../..:$PATH
+  $ export PYTHONPATH=${TESTDIR}/../..
 
-  $ parser_test.py ${TESTDIR}/instruction_types.ll
+  $ python -m llvm_parse.parser ${TESTDIR}/instruction_types.ll
   define <4 x i1> @vector_compare(<4 x i32> %a, <4 x i32> %b, <4 x float> %f) {
   0:
     %less = icmp slt <4 x i32> %a, %b
@@ -52,7 +52,7 @@
 A value has the type of its definition, whatever is written in front of a use,
 and a forward reference is checked once the definition is known.
 
-  $ check() { printf '%s\n' "define void @f(i32 %a, <2 x i32> %v, float %x) {" "$@" "  ret void" "}" | parser_test.py; }
+  $ check() { printf '%s\n' "define void @f(i32 %a, <2 x i32> %v, float %x) {" "$@" "  ret void" "}" | python -m llvm_parse.parser; }
   $ check '  %b = add i64 %a, 1'
   line 2: '%a' defined with type 'i32' but expected 'i64'
   [1]

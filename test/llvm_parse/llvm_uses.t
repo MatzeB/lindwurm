@@ -28,8 +28,8 @@ Here the defining block comes later in the file but dominates the GEP.
 The printed reference must point to the resolved definition, not a dangling
 placeholder. Reparse the printout and audit it again.
 
-  $ PATH=${TESTDIR}/../..:$PATH
-  $ parser_test.py forward.ll > printed.ll
+  $ export PYTHONPATH=${TESTDIR}/../..
+  $ python -m llvm_parse.parser forward.ll > printed.ll
   $ grep getelementptr printed.ll
     %p = getelementptr i8, ptr %base, i64 %n
   $ python3 ${TESTDIR}/check_llvm_uses.py printed.ll

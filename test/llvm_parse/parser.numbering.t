@@ -1,6 +1,6 @@
-  $ PATH=${TESTDIR}/../..:$PATH
+  $ export PYTHONPATH=${TESTDIR}/../..
 
-  $ parser_test.py ${TESTDIR}/numbering.ll
+  $ python -m llvm_parse.parser ${TESTDIR}/numbering.ll
   declare i32 @callee(i32)
   define i32 @named_arguments(i32 %a, ptr %p) {
   0:
@@ -49,7 +49,7 @@
 
 A number has to be at least the next one, and only results have names.
 
-  $ check() { printf '%s\n' "declare void @g()" "define void @f(i32 %a) {" "$@" "  ret void" "}" | parser_test.py; }
+  $ check() { printf '%s\n' "declare void @g()" "define void @f(i32 %a) {" "$@" "  ret void" "}" | python -m llvm_parse.parser; }
   $ check '  %0 = add i32 %a, 1'
   line 4: Bad value number. Expected %1 or greater, got 0
   [1]

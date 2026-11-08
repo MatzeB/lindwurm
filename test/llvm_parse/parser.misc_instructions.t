@@ -1,6 +1,6 @@
-  $ PATH=${TESTDIR}/../..:$PATH
+  $ export PYTHONPATH=${TESTDIR}/../..
 
-  $ parser_test.py ${TESTDIR}/misc_instructions.ll
+  $ python -m llvm_parse.parser ${TESTDIR}/misc_instructions.ll
   %pair = type { i32, [2 x i8] }
   define i8 @extract(%pair %agg, [3 x { i16, ptr }] %array) {
   0:
@@ -46,7 +46,7 @@
 
 Indices have to lead to a member, of the type that is inserted.
 
-  $ check() { printf '%s\n' "define void @f({ i32, [2 x i8] } %agg, i32 %x) {" "  %r = $1" "  ret void" "}" | parser_test.py; }
+  $ check() { printf '%s\n' "define void @f({ i32, [2 x i8] } %agg, i32 %x) {" "  %r = $1" "  ret void" "}" | python -m llvm_parse.parser; }
   $ check 'extractvalue { i32, [2 x i8] } %agg'
   line 2: extractvalue needs an aggregate and an index
   [1]

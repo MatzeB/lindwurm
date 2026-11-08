@@ -5,8 +5,8 @@ floating point values decimal where that is exact, `zeroinitializer` of a
 scalar is that scalar's zero, unnamed globals are renumbered -- and parses back
 to itself, which test/unit/test_print_roundtrip.py checks.
 
-  $ PATH=${TESTDIR}/../..:$PATH
-  $ parser_test.py ${TESTDIR}/globals.ll
+  $ export PYTHONPATH=${TESTDIR}/../..
+  $ python -m llvm_parse.parser ${TESTDIR}/globals.ll
   source_filename = "globals.c"
   target datalayout = "e-m:e-p270:32:32-i64:64-n8:16:32:64-S128"
   target triple = "x86_64-unknown-linux-gnu"

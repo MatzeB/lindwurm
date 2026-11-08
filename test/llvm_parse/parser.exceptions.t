@@ -1,6 +1,6 @@
-  $ PATH=${TESTDIR}/../..:$PATH
+  $ export PYTHONPATH=${TESTDIR}/../..
 
-  $ parser_test.py ${TESTDIR}/exceptions.ll
+  $ python -m llvm_parse.parser ${TESTDIR}/exceptions.ll
   declare i32 @__gxx_personality_v0(...)
   declare i32 @__CxxFrameHandler3(...)
   declare void @may_throw()
@@ -117,7 +117,7 @@
   }
   attributes #0 = { nounwind }
 
-  $ check() { printf '%s\n' "declare void @g()" "define void @f(ptr %p) personality ptr @g {" "$@" "}" | parser_test.py; }
+  $ check() { printf '%s\n' "declare void @g()" "define void @f(ptr %p) personality ptr @g {" "$@" "}" | python -m llvm_parse.parser; }
   $ check '  invoke void @g() to label %a' 'a:' '  ret void'
   line 4: Expected 'unwind', got 'a:'
   line 5: Expected 'label', got 'ret'

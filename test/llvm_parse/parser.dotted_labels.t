@@ -1,6 +1,6 @@
-  $ PATH=${TESTDIR}/../..:$PATH
+  $ export PYTHONPATH=${TESTDIR}/../..
 
-  $ parser_test.py ${TESTDIR}/dotted_labels.ll
+  $ python -m llvm_parse.parser ${TESTDIR}/dotted_labels.ll
   declare i32 @printf(ptr, ...)
   define i32 @dotted(i1 %c) {
   entry:

@@ -1,6 +1,6 @@
-  $ PATH=${TESTDIR}/../..:$PATH
+  $ export PYTHONPATH=${TESTDIR}/../..
 
-  $ parser_test.py ${TESTDIR}/vector_ops.ll
+  $ python -m llvm_parse.parser ${TESTDIR}/vector_ops.ll
   define i32 @extract(<4 x i32> %v, i64 %i) {
   0:
     %first = extractelement <4 x i32> %v, i32 0
@@ -49,7 +49,7 @@
 The operands have to fit each other, and a mask has to be a constant that picks
 elements the two inputs have.
 
-  $ check() { printf '%s\n' "define void @f(<4 x i32> %v, <2 x i32> %w, i32 %a, float %f) {" "  %x = $1" "  ret void" "}" | parser_test.py; }
+  $ check() { printf '%s\n' "define void @f(<4 x i32> %v, <2 x i32> %w, i32 %a, float %f) {" "  %x = $1" "  ret void" "}" | python -m llvm_parse.parser; }
   $ check 'extractelement i32 %a, i32 0'
   line 2: Invalid extractelement operands
   [1]

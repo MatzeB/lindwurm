@@ -88,7 +88,7 @@ def check_file(path: str) -> tuple[str, str, str]:
         return path, "SKIPPED", problem
 
     ours = subprocess.run(
-        [sys.executable, "parser_test.py", path],
+        [sys.executable, "-m", "llvm_parse.parser", path],
         capture_output=True,
         text=True,
         cwd=ROOT,

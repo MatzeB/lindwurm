@@ -1,6 +1,6 @@
 """Every LLVM module among the tests prints the same after parsing it again.
 
-This parses and prints in-process: starting `parser_test.py` twice for each
+This parses and prints in-process: starting `llvm_parse.parser` twice for each
 of hundreds of modules made the sweep the longest test of the suite.
 """
 

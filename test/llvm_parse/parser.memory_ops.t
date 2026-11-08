@@ -1,6 +1,6 @@
-  $ PATH=${TESTDIR}/../..:$PATH
+  $ export PYTHONPATH=${TESTDIR}/../..
 
-  $ parser_test.py ${TESTDIR}/memory_ops.ll
+  $ python -m llvm_parse.parser ${TESTDIR}/memory_ops.ll
   define void @allocas(i32 %n, i64 %m) {
   0:
     %plain = alloca i32
@@ -53,7 +53,7 @@
   }
   !0 = !{}
 
-  $ check() { printf '%s\n' "define void @f(ptr %p, i32 %x, i64 %y) {" "  $1" "  ret void" "}" | parser_test.py; }
+  $ check() { printf '%s\n' "define void @f(ptr %p, i32 %x, i64 %y) {" "  $1" "  ret void" "}" | python -m llvm_parse.parser; }
   $ check '%a = alloca i32, float 1.0'
   line 3: Element count must have integer type
   [1]

@@ -1,7 +1,7 @@
 Everything the parser rejects about a global variable.
 
-  $ PATH=${TESTDIR}/../..:$PATH
-  $ check() { printf '%s\n' "$@" | parser_test.py; }
+  $ export PYTHONPATH=${TESTDIR}/../..
+  $ check() { printf '%s\n' "$@" | python -m llvm_parse.parser; }
 
 Initializers are checked against the type of the global.
 

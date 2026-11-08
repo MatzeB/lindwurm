@@ -207,7 +207,7 @@ from llvm_ir.types import (
 from llvm_ir.unnamed_addr import UnnamedAddr
 from llvm_ir.values import Use, Value
 from llvm_ir.visibility import Visibility
-from llvm_print.print import print_context, print_type
+from llvm_print.print import print_context, print_module, print_type
 
 from .identifiers import (
     IDENTIFIERS,
@@ -4484,3 +4484,19 @@ def parse(
     if module is not None and llvm_intrinsic_attributes:
         assign_intrinsic_attributes(module)
     return module
+
+
+def main() -> None:
+    """Parse the file named on the command line, or stdin, and print it again."""
+    if len(sys.argv) == 2:
+        with open(sys.argv[1], encoding="utf-8") as source:
+            module = parse(source)
+    else:
+        module = parse(sys.stdin)
+    if module is None:
+        sys.exit(1)
+    print_module(print_context(sys.stdout, module), module)
+
+
+if __name__ == "__main__":
+    main()

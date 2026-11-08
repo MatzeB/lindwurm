@@ -1,8 +1,8 @@
 Syntax of an LLVM newer than the pinned one parses and prints back.
 
-  $ PATH=${TESTDIR}/../..:$PATH
+  $ export PYTHONPATH=${TESTDIR}/../..
 
-  $ parser_test.py ${TESTDIR}/newer_llvm.ll
+  $ python -m llvm_parse.parser ${TESTDIR}/newer_llvm.ll
   define ptr addrspace(1) @nonnull(ptr %p) {
   0:
     %cast = addrspacecast nonnull ptr %p to ptr addrspace(1)

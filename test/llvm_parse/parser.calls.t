@@ -1,6 +1,6 @@
-  $ PATH=${TESTDIR}/../..:$PATH
+  $ export PYTHONPATH=${TESTDIR}/../..
 
-  $ parser_test.py ${TESTDIR}/calls.ll
+  $ python -m llvm_parse.parser ${TESTDIR}/calls.ll
   declare void @plain()
   declare fastcc i32 @fast(i32)
   declare void @variadic(ptr, ...)
@@ -72,6 +72,6 @@ would share one declaration, which fits only one of them.
   $ printf '%s\n' 'define void @f(i32 %a, i64 %b) {' \
   >   '  %x = call i32 @llvm.test.overload(i32 %a)' \
   >   '  %y = call i32 @llvm.test.overload(i64 %b)' \
-  >   '  ret void' '}' | parser_test.py
+  >   '  ret void' '}' | python -m llvm_parse.parser
   Calls of 'llvm.test.overload' with different types need different declarations, but both would be 'llvm.test.overload.i32'
   [1]

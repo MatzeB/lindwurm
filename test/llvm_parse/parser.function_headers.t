@@ -1,6 +1,6 @@
-  $ PATH=${TESTDIR}/../..:$PATH
+  $ export PYTHONPATH=${TESTDIR}/../..
 
-  $ parser_test.py ${TESTDIR}/function_headers.ll
+  $ python -m llvm_parse.parser ${TESTDIR}/function_headers.ll
   $group = comdat any
   $in_own_comdat = comdat any
   declare i32 @personality_routine(...)
@@ -65,7 +65,7 @@
   !0 = !{}
   !1 = !{!"other"}
 
-  $ check() { printf '%s\n' "$@" | parser_test.py; }
+  $ check() { printf '%s\n' "$@" | python -m llvm_parse.parser; }
   $ check 'declare void @f() align 3'
   line 1: Alignment is not a power of two
   [1]

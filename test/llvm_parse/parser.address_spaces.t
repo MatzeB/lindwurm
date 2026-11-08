@@ -1,6 +1,6 @@
-  $ PATH=${TESTDIR}/../..:$PATH
+  $ export PYTHONPATH=${TESTDIR}/../..
 
-  $ parser_test.py ${TESTDIR}/address_spaces.ll
+  $ python -m llvm_parse.parser ${TESTDIR}/address_spaces.ll
   target datalayout = "e-P1-G2-A3"
   @variable = global i32 0
   @symbolic = addrspace(2) global ptr addrspace(1) @callee
@@ -26,7 +26,7 @@
   }
   declare i32 @llvm.umax.i32(i32, i32)
 
-  $ check() { printf '%s\n' 'target datalayout = "P1"' "$@" | parser_test.py; }
+  $ check() { printf '%s\n' 'target datalayout = "P1"' "$@" | python -m llvm_parse.parser; }
   $ check 'declare void @f()' '@p = global ptr @f'
   line 3: '@f' is not in the address space of the expected type
   [1]

@@ -1,6 +1,6 @@
-  $ PATH=${TESTDIR}/../..:$PATH
+  $ export PYTHONPATH=${TESTDIR}/../..
 
-  $ parser_test.py ${TESTDIR}/../inputs/unreachable.ll
+  $ python -m llvm_parse.parser ${TESTDIR}/../inputs/unreachable.ll
   declare void @abort()
   define i32 @checked(i32 %a) {
   entry:
@@ -42,7 +42,7 @@
 
 It is a terminator: whatever follows starts a new block.
 
-  $ printf '%s\n' 'define void @f() {' '  unreachable' '  ret void' '}' | parser_test.py
+  $ printf '%s\n' 'define void @f() {' '  unreachable' '  ret void' '}' | python -m llvm_parse.parser
   define void @f() {
   0:
     unreachable
@@ -53,6 +53,6 @@ It is a terminator: whatever follows starts a new block.
 
 It takes no operands.
 
-  $ printf '%s\n' 'define void @f() {' '  unreachable void' '}' | parser_test.py
+  $ printf '%s\n' 'define void @f() {' '  unreachable void' '}' | python -m llvm_parse.parser
   line 2: Expected instruction, got 'void'
   [1]
