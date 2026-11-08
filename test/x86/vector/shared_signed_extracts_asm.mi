@@ -1,0 +1,117 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @signed_pair(ptr, ptr, ptr) #0
+declare i64 @single_high(ptr) #0
+declare i64 @unsigned_pair(ptr) #0
+declare i64 @extra_lane_use(ptr, ptr) #0
+attributes #0 = { "target-features"="+avx2" }
+}
+g = import generic
+func @signed_pair {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>, %whole:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i32> = g.iconst [0]
+    %v:llvm<<2 x i32>>, %4:state = g.load [align=1] %in, %0
+    %a:llvm<i32> = g.extract_element %v, %3
+    %x:llvm<i64> = g.sext %a
+    %b:llvm<i32> = g.extract_element %v, %2
+    %y:llvm<i64> = g.sext %b
+    %5:state = g.store [align=1] %x, %out, %4
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %out, %1
+    %6:state = g.store [align=1] %y, %q, %5
+    %7:state = g.store [align=1] %v, %whole, %6
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// signed_pair:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rdi
+// 	movslq	%edi, %rax
+// 	movq	%rax, (%rsi)
+// 	movq	%rdi, %rax
+// 	sarq	$32, %rax
+// 	movq	%rax, 8(%rsi)
+// 	movq	%rdi, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @single_high {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %in:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [1]
+    %v:llvm<<2 x i32>>, %2:state = g.load [align=1] %in, %0
+    %a:llvm<i32> = g.extract_element %v, %1
+    %x:llvm<i64> = g.sext %a
+    g.return
+    > ^exit %2, %x
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// single_high:
+// 	.cfi_startproc
+// 	vmovsd	(%rdi), %xmm0
+// 	vpextrd	$1, %xmm0, %eax
+// 	movslq	%eax, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @unsigned_pair {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %in:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [1]
+    %2:llvm<i32> = g.iconst [0]
+    %v:llvm<<2 x i32>>, %3:state = g.load [align=1] %in, %0
+    %a:llvm<i32> = g.extract_element %v, %2
+    %b:llvm<i32> = g.extract_element %v, %1
+    %x:llvm<i64> = g.zext %a
+    %y:llvm<i64> = g.zext %b
+    %sum:llvm<i64> = g.add %x, %y
+    g.return
+    > ^exit %3, %sum
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// unsigned_pair:
+// 	.cfi_startproc
+// 	vmovsd	(%rdi), %xmm0
+// 	vmovd	%xmm0, %eax
+// 	vpextrd	$1, %xmm0, %ecx
+// 	addq	%rcx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @extra_lane_use {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [1]
+    %2:llvm<i32> = g.iconst [0]
+    %v:llvm<<2 x i32>>, %3:state = g.load [align=1] %in, %0
+    %a:llvm<i32> = g.extract_element %v, %2
+    %b:llvm<i32> = g.extract_element %v, %1
+    %x:llvm<i64> = g.sext %a
+    %y:llvm<i64> = g.sext %b
+    %4:state = g.store [align=1] %a, %out, %3
+    %sum:llvm<i64> = g.add %x, %y
+    g.return
+    > ^exit %4, %sum
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// extra_lane_use:
+// 	.cfi_startproc
+// 	vmovsd	(%rdi), %xmm0
+// 	vmovd	%xmm0, %eax
+// 	movl	%eax, (%rsi)
+// 	vpextrd	$1, %xmm0, %ecx
+// 	movslq	%eax, %rax
+// 	movslq	%ecx, %rcx
+// 	addq	%rcx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```

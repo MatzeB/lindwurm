@@ -108,6 +108,8 @@ from x86.gen.features import X86Feature
 from x86.generic_ops import I_FloatAbs, I_FloatNeg, I_FloatOr, I_FloatSign, I_FPToUI64
 from x86.instruction_lists import ROUNDING_IMMEDIATES
 from x86.isel._isel_dynamic_stack import lower_dynamic_allocas
+from x86.isel.packed_extracts import R_SHARED_PACKED_SIGNED_EXTRACTS
+from x86.isel.shuffle_rewrites import R_SHARED_YMM_INTERLEAVES
 from x86.isel.thread_local import thread_local_rule
 from x86.isel.word_rewrites import R_TRUNCATED_FIELD, R_WIDEN_MASKED_RMW
 from x86.policy import X86Policy
@@ -1084,6 +1086,12 @@ def x86_rewrites(policy: X86Policy) -> Rewrites[GenericRewriteContext]:
     return rewrites_of(
         *x86_lowering_rules(policy),
         thread_local_rule(policy),
+        R_SHARED_PACKED_SIGNED_EXTRACTS,
+        *(
+            (R_SHARED_YMM_INTERLEAVES,)
+            if X86Feature.FeatureAVX2 in policy.features
+            else ()
+        ),
         *GENERIC_RULES,
         R_FOLD_CONSTANT_SELECT,
         R_EQUALITY_CONJUNCTION,

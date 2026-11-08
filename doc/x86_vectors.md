@@ -1455,3 +1455,30 @@ unordered inputs, just as x86 chooses its second source in both cases.
 Ordered inclusive or unordered strict predicates retain compare/blend forms
 because their NaN and signed-zero choices differ. No fast-math assumption
 or floating-point reassociation is needed.
+
+### Sharing paired shuffles and lane reads
+
+`R_SHARED_YMM_INTERLEAVES` is opted into by `rewrites_of()` for AVX2.
+It recognizes complementary, fully defined low/high interleaves of the same
+ordered pair of 256-bit vectors in one block. Rather than optimizing each
+output separately, it exposes two common within-128-bit-lane unpacks and
+then concatenates their low or high halves. The existing YMM planner and
+selector recognize those four ordinary shuffles; placement shares their
+producers. Element widths of 8, 16, 32 and 64 bits use the same construction.
+A single output, reversed operands, undefined mask entries and cross-block
+pairs retain the independent plans. This is a joint shuffle-cost decision,
+not a new instruction or an allocator policy.
+
+`R_SHARED_PACKED_SIGNED_EXTRACTS` handles paired signed lane reads from a
+`<2 x i32>` value on little-endian x86-64. When each extraction has only its
+`sext i64` user and both extensions are in one block, it transfers the packed
+word once, sign-extends its low dword and arithmetic-shifts its high dword.
+The original vector remains available to other users. The whole-word bitcast
+uses `freeze(vector)`: poison in one lane must not contaminate a defined
+other lane through a scalar bitcast. This refinement costs no machine code.
+Zero extensions, unpaired reads and multiply used lane extractions retain
+the ordinary extraction plan.
+
+These named target rules document their exact matching conditions in
+`x86/isel/shuffle_rewrites.py` and `packed_extracts.py` for forwarding to
+combinespec. They do not claim an existing combinespec family.

@@ -25,6 +25,8 @@ or `vpshufb` within the halves, after a `vperm2i128` or before a `vpermq`.
 Vector legalization asks for a plan to decide whether a shuffle stays in
 YMM registers and what it costs (x86/isel/vector_legalize.py); selection
 emits it (`_ymm_shuffle()` in x86/isel/_isel_vectors.py).
+Complementary outputs share their within-lane producers through the earlier
+R_SHARED_YMM_INTERLEAVES rule; this per-output planner need not price a DAG.
 """
 
 from __future__ import annotations

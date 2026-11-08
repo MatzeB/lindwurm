@@ -4,6 +4,8 @@ The low bits of an XMM value hold the LLVM lanes in memory order. Unused high
 bits are unspecified. Memory accesses use exactly the LLVM size, even when the
 register is larger. Lane indices must be constants; general shuffles have a
 shift/mask fallback, with single-instruction paths for common 32/64-bit cases.
+R_SHARED_YMM_INTERLEAVES exposes paired YMM producer sharing before selection;
+these emitters still select ordinary independently recognizable shuffles.
 """
 
 from __future__ import annotations
