@@ -45,6 +45,128 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-08 03:11 UTC: shared vector plans and bounded loop alignment
+
+Measured e4bdb22e (paired shuffle/extraction rules) and d2687b1d (small-loop
+fit policy) against d2bb2b84, the report-only commit over 9eaea023. Genoa
+znver4, native AVX-512, pinned CPU 4 with sibling 5 idle; LLVM 23.1.0 clang
+and `llc -O3`, DynamoRIO instruction profiles, four offsets with
+`--all-offsets -r 5 --remeasure-perf --code-bytes --profile-summary`.
+Each offset uses the median of five repeats, followed by their arithmetic
+mean. No builds or tests ran alongside native timing. Maximum recorded
+sibling disturbance was below 0.75%.
+
+Selected only Ooura and the existing LLVM-only MonteCarlo/SparseCompRow
+kernel drivers from the preceding analysis, retaining their full-round
+input and compilation protocol. State was the shared default; no `--state`.
+Commands, JSON/HTML, instruction rows, linked-position controls and complete
+function ledgers are under
+`~/bench_reports_keep/codex11_scimark_fixes/` on vultr-1.
+
+| Workload | Before cycles G | After cycles G | llc cycles G | After/before | After/llc |
+|---|---:|---:|---:|---:|---:|
+| Ooura | 5.416727 | 5.408738 | 5.538873 | 0.99853 | 0.97651 |
+| MonteCarlo | 26.137720 | 25.428738 | 32.615777 | 0.97288 | 0.77965 |
+| SparseCompRow | 8.930898 | 8.924272 | 9.450220 | 0.99926 | 0.94435 |
+
+| Workload | Before Ir G | After Ir G | llc Ir G | Before executed bytes G | After executed bytes G | llc executed bytes G |
+|---|---:|---:|---:|---:|---:|---:|
+| Ooura | 20.568444 | 20.479794 | 18.399119 | 113.052073 | 112.657724 | 98.063922 |
+| MonteCarlo | 59.052668 | 56.905303 | 56.905291 | 259.831002 | 251.241544 | 241.578372 |
+| SparseCompRow | 52.432525 | 52.432507 | 52.432505 | 189.797343 | 189.797265 | 187.706504 |
+
+Ir above includes the libraries; executed bytes are the profiled executable
+instructions excluding alignment nops. These scopes must not be conflated.
+
+`R_SHARED_PACKED_SIGNED_EXTRACTS` removes exactly 2,147,364,624 instructions
+from MonteCarlo's `Random_nextDouble`, 45,094,657,104 to 42,947,292,480,
+matching llc's count there. Executed function bytes fall from
+199,704,910,032 to 191,115,451,536; llc uses 182,525,993,040. Each offset's
+cycle ratio is between 0.97283 and 0.97294. The remaining vector-update
+selection and scheduling differ from llc; this rule does not implement
+native mask-register lowering. The earlier private fixed-size assembly
+control was faster still; its result is not claimed for this general rule.
+
+`R_SHARED_YMM_INTERLEAVES` removes 76,800,000 body instructions from Ooura's
+`main`, 939,557,668 to 862,757,668, and 460,800,000 executed bytes. Stack
+traffic is unchanged. Other statically changed helper paths do not execute
+these pairs at this input: `cftmdl` and `cftfsub` retain their nonpadding
+instruction counts, while changed positions reduce executed nops. The
+whole-workload cycle change is neutral (offset ratios 0.99557–1.00342), not
+a claimed speedup. The llc main still executes 383,348,890 body instructions;
+its wider vector lowering remains outside this task.
+
+The Sparse six-instruction loop is 24 linked bytes. The new conservative
+bound admits 32-byte alignment for its already-hot single-block header.
+Its body remains 51,383,379,450 instructions and 189,795,352,610 executed
+bytes. Global offsets happen to sample only fast baseline positions, so
+that comparison alone cannot establish robustness. Private function-local
+prefix controls instead give:
+
+| Function prefix | Before loop mod 64 | Before cycles G | After loop mod 64 | After cycles G |
+|---:|---:|---:|---:|---:|
+| 0 | 32 | 8.932326 | 0 | 8.931939 |
+| 16 | 48 | 11.574416 | 32 | 9.311747 |
+| 32 | 0 | 8.925021 | 32 | 8.933788 |
+| 48 | 16 | 8.922997 | 0 | 9.318194 |
+
+All 40 runs pass the output check and all four grouped counters run
+without multiplexing. The previously bad position records 18.994G empty
+frontend dispatch slots, against 0.062–0.076G at fast positions; every new
+position records 0.068–0.076G. These are AMD empty dispatch slots, not stall
+cycles or Intel DSB misses. Op-cache miss counts remain around 78–193K,
+so the loss is not a large capacity-miss storm. llc keeps 16-byte alignment
+and its own offset 48 puts the loop at 48 modulo 64, explaining its slow
+mode as well.
+
+The policy removes that boundary-crossing mode but is not free: at two
+local prefixes it executes two alignment nops rather than one at each row
+entry, and costs about 4.3–4.4% against the fast baseline. Across these four
+controlled prefixes the mean improves 4.85%; worst case improves 19.49%.
+The ordinary global-offset run executes the same number of nops before and
+after. Actual linked positions and executed padding, not global prefix
+sizes, determine the result.
+
+A separate cdft experiment isolates the conjugating bit-reversal prefix,
+with one million calls and four actual loop positions. A GPR load/sign-bit
+flip/store form beats a matched temporary-home scaffold at every position,
+with cycle ratios 0.9505/0.9612/0.9580/0.9619. The original form's position
+spread is only about 1%, and its isolated empty frontend slots remain small;
+this does not reproduce all of full cdft's frontend starvation. All GPRs are
+live around that loop: the winning control temporarily homes two values.
+No compiler bank-selection or allocator change was made; route that
+lifetime/bank tradeoff to an allocator owner.
+
+The default static guard passes all 252 before/after build/output checks.
+Only four assembly files change, with ten changed functions; all other
+files are byte-identical. Nonpadding code totals 2,081,049 to 2,079,670
+bytes (-1,379); linked `.text` totals 2,188,884 to 2,187,502 (-1,382).
+
+| Default workload | Nonpadding byte delta | Linked text delta | Cause |
+|---|---:|---:|---|
+| lpbench | +7 | +16 | One aligned loop; an outer jmp/jb widen by 3/4 bytes |
+| oopack_v1p8 | -304 | -320 | Three complex interleave users |
+| Ooura | -694 | -710 | Main and three helper interleave users |
+| Oscar | -388 | -368 | Fft and inlined Oscar interleave users |
+
+The alignment-only cost is 16 linked bytes over this set. `chomp`, `sieve`
+and `functionobjects` remain byte-identical. All changed function bodies
+have equal or fewer static instructions. The ONE final default-set DynamoRIO run passes all 252 outcomes in 489.334
+seconds. No workload gains nonpadding instructions. lpbench alone gains
+3,000 total instructions, all expected alignment nops; its body count is
+unchanged. Mapped instructions fall 90,682,219: 78,835,100 body and
+11,847,119 padding. Stack accesses fall by 200 total, with no growth.
+The changed body counts are oopack c_style/oop_style -1,000,500 each,
+init -2,100, Ooura main -76,800,000, and Oscar -32,000. cftfsub/cftmdl
+padding drops 150,002/11,700,117; cdft and Fft have no body-count delta.
+All other functions have unchanged body and padding counts. The complete
+per-function ledger and bench_diff are archived with the report.
+
+Lint and the full tests pass: 10,541 passed, 716 skipped. No allocator or
+`scheduler/pressure.py` edits. The rules' exact patterns and legality gates
+are documented for forwarding to combinespec, as requested; no unavailable
+family specification was presumed.
+
 ## 2026-11-07 23:45 UTC: CPython selection, flags and tail frames
 
 Code `5488cbbd9737dedc8931800994190b27114eb669` against baseline
