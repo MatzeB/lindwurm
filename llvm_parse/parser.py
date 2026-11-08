@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from io import StringIO
 from typing import TextIO, TypeVar, cast
 
-from ir.names import format_name
+from ir.print import format_name
 from llvm_ir.attributes import Attribute, AttributeGroup
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.calling_convention import (

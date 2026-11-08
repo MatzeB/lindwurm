@@ -12,7 +12,7 @@ from ir.ir import (
     Value,
     value_block,
 )
-from ir.names import format_name
+from ir.print import format_name
 
 from .mitarget import MITarget
 

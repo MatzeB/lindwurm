@@ -4,8 +4,7 @@ from dataclasses import Field, fields, is_dataclass
 from typing import Any, TextIO
 
 from ir.ir import Operation
-from ir.names import format_name
-from ir.print import PrintContext
+from ir.print import PrintContext, format_name
 from isel.generic_print import print_attributes as print_generic_attributes
 from isel.generic_print import print_type as print_generic_type
 from mir.jump_table import MIJumpTable, jump_tables

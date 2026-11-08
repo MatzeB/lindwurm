@@ -23,7 +23,7 @@ from __future__ import annotations
 import re
 
 from ir.ir import Block, Trait
-from ir.names import format_name
+from ir.print import format_name
 from llvm_ir.constants import BlockAddress
 from llvm_ir.function import Function
 from llvm_ir.transform import BlockLabelCache

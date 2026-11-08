@@ -15,8 +15,7 @@ from io import StringIO
 from typing import TextIO
 
 from ir.ir import TERMINATOR, Block, Operation, Type, Value, value_block
-from ir.names import format_name
-from ir.print import PrintContext, print_block, print_operation
+from ir.print import PrintContext, format_name, print_block, print_operation
 from llvm_ir.globals import GlobalVariable
 from llvm_print.print import print_attributes as llvm_print_attributes
 from llvm_print.print import print_context as llvm_print_context
