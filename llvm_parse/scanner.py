@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 import string
 from collections.abc import Callable
-from sys import stderr
+from sys import stderr, stdin
 from typing import TextIO
 
 from .identifiers import IDENTIFIERS
@@ -539,3 +539,18 @@ class Scanner:
 
             if result is not None:
                 return result
+
+
+def main() -> None:
+    """Dump the token stream of the LLVM IR on stdin."""
+    scanner = Scanner(stdin)
+    scanner.begin()
+    while True:
+        token = scanner.scan()
+        print(f"{token}")
+        if token is eos:
+            break
+
+
+if __name__ == "__main__":
+    main()

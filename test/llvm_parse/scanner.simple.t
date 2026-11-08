@@ -1,6 +1,4 @@
-  $ PATH=${TESTDIR}/../..:$PATH
-
-  $ scanner_test.py < ${TESTDIR}/simple.ll
+  $ PYTHONPATH=${TESTDIR}/../.. python -m llvm_parse.scanner < ${TESTDIR}/simple.ll
   define
   i32
   @add_two

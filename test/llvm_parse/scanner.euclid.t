@@ -1,6 +1,4 @@
-  $ PATH=${TESTDIR}/../..:$PATH
-
-  $ scanner_test.py < ${TESTDIR}/../inputs/euclid.ll
+  $ PYTHONPATH=${TESTDIR}/../.. python -m llvm_parse.scanner < ${TESTDIR}/../inputs/euclid.ll
   define
   i32
   @gcd

@@ -1,6 +1,4 @@
-  $ PATH=${TESTDIR}/../..:$PATH
-
-  $ scanner_test.py < ${TESTDIR}/../inputs/minimal.ll
+  $ PYTHONPATH=${TESTDIR}/../.. python -m llvm_parse.scanner < ${TESTDIR}/../inputs/minimal.ll
   define
   i64
   @foobar

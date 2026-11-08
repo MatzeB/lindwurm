@@ -1,6 +1,4 @@
-  $ PATH=${TESTDIR}/../..:$PATH
-
-  $ scanner_test.py < ${TESTDIR}/jump.ll
+  $ PYTHONPATH=${TESTDIR}/../.. python -m llvm_parse.scanner < ${TESTDIR}/jump.ll
   define
   void
   @foobar
