@@ -45,6 +45,61 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-09 10:34 UTC: cycles and compile time of join-slot-reach as default
+
+Timing of the change in the entry "loops resumed in the middle" below, at
+d31d27db: `base=llpc@--regalloc-experiment=join-slot-whole-chain` (the old
+default), `f2=llpc` and llc. i5-1340P, `--march native`, LLVM 23.1.0 clang and
+`llc -O3`, perf `--offsets 4 --all-offsets -r 5 --remeasure-perf`, each number
+the mean over the offsets of the median of five runs. Quiet window 09:35 to
+10:29 UTC on 2026-11-09 with the other agents held: load about 1, sibling
+activity at most 2%. gobmk's test inputs and sqlite3 are `timed = false` in
+their suites; a scratch wrapper around `bench.py` set them timed, without a
+change to the repository. State was the shared default; no `--state`. JSON and
+logs are under `~/bench_reports_keep/claude2_bzip2_join/timing/`.
+
+| Workload | Base cycles | F2 cycles | llc cycles | F2/base | F2/llc |
+|---|---:|---:|---:|---:|---:|
+| bzip2/blocks | 16,150,692,328 | 16,070,530,372 | 17,502,155,388 | 0.9950 | 0.9182 |
+| bzip2/decode | 12,852,526,797 | 12,769,182,197 | 14,093,122,634 | 0.9935 | 0.9061 |
+| bzip2/low-work | 6,936,259,526 | 6,909,263,800 | 7,494,315,276 | 0.9961 | 0.9219 |
+| sqlite3 | 4,289,768,283 | 4,288,240,702 | 4,189,650,284 | 0.9996 | 1.0235 |
+| zstd/test | 2,058,278,783 | 2,057,593,045 | 2,085,461,795 | 0.9997 | 0.9866 |
+| gobmk test.capture | 188,484,880 | 188,039,804 | 185,653,894 | 0.9976 | 1.0129 |
+| gobmk test.connect | 1,805,729,798 | 1,804,169,366 | 1,774,837,052 | 0.9991 | 1.0165 |
+| gobmk test.connect_rot | 64,470,246 | 64,573,184 | 63,216,236 | 1.0016 | 1.0215 |
+| gobmk test.connection | 7,637,808,557 | 7,650,441,536 | 7,474,953,788 | 1.0017 | 1.0235 |
+| gobmk test.connection_rot | 76,634,096 | 77,570,396 | 75,902,604 | 1.0122 | 1.0220 |
+| gobmk test.cutstone | 440,277,720 | 440,281,679 | 428,562,286 | 1.0000 | 1.0273 |
+| gobmk test.dniwog | 24,479,524,409 | 24,463,440,508 | 23,768,335,551 | 0.9993 | 1.0292 |
+
+Summed, bzip2 goes from 35.94G to 35.75G cycles (-0.53%; llc 39.09G) for
+2.3 to 2.8% fewer instructions per workload, so the stack accesses it removes
+were cheap ones. gobmk's test inputs go from 34.693G to 34.689G (llc 33.771G).
+
+`test.connection_rot`, the only change above 1%, is not an effect of the code.
+The program is bimodal: a run executes about 103.6M or about 106.5M
+instructions, with each of the three compilers. Of 20 runs per configuration,
+8 of F2's and 2 of base's fell into the slow mode (llc 5). Within a mode F2 is
+slightly faster: 76.49M to 76.38M cycles in the fast mode, 78.62M to 78.54M in
+the slow one. DynamoRIO has no instruction delta in any of the workload's 2,518
+functions (`~/bench_reports_keep/claude2_bzip2_join/inputs.json`, b9ebc3b4 with
+the experiment), so there is no function behind it. Why the program is bimodal
+was not looked into.
+
+sqlite3 per function, `perf record` at a fixed period of 100,003 cycles over
+five interleaved runs of each offset-0 binary: `sqlite3VdbeExec` 888.9M to
+885.8M per run (0.9964; llc 824.7M) and `sqlite3WhereBegin` 22.40M to 22.36M.
+`lookupName` shows 5.72M to 6.04M (+5.6%), a difference of 16 samples over the
+five runs, within the sampling noise; its instruction count rises by 0.32%,
+nearly all of it executed padding (the entry below).
+
+403.gcc compile time: `cg_test.py` on its six largest units (`insn-recog`,
+`insn-attrtab`, `reload1`, `i386`, `combine`, `insn-output`), interleaved with
+the old default, three repeats on one pinned core. Wall time 192.19 s to
+192.65 s (+0.24%), CPU time 191.28 s to 191.64 s (+0.19%), medians of the sums.
+The other 149 units were not timed; 403.gcc's ref inputs were not run.
+
 ## 2026-11-09 09:08 UTC: loops resumed in the middle, join-slot-reach as default
 
 Measured b9ebc3b4 (`claude_2_bzip2_join`, over main 872661ee), `base=llpc`
