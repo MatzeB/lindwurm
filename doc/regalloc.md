@@ -1383,6 +1383,17 @@ seldom repeats take the copy and lose registers to it. Loop headers are left
 to the entry rules above. The experiment `join-drops-slot` leaves the rule
 out.
 
+The joins further on that add to the price are all those the argument feeds
+in the slot, however far that leads. A join behind the loop's exits counts
+then, though the back edge never depends on it. bzip2's decoder has a
+variable passing from the join at a resumption label to the block that saves
+all variables on return, and the many edges into that block outweigh the
+back edge (`test/x86/regalloc_loops/resume_join_slot_reach.mi`). With the
+experiment `join-slot-reach` only joins whose value reaches one of the
+priced back edges count: a reverse walk over the same phi chain from the
+values those edges pass. A back edge of an enclosing loop stays priced, and
+so do the joins on the way to it.
+
 ## Carrying invariants through loops
 
 `regalloc/loop_invariants.py` runs right before allocation and splits chosen
@@ -1550,7 +1561,9 @@ by every later call reachable from it ("Exchanging a caller's value at a
 call"); `join-vote` takes the vote's bundle at joins that no call or loop
 follows ("Original identities and current representatives");
 `join-drops-slot` leaves out the stack copy a join keeps to save the stores
-of a loop's back edges ("Shared phi spill slots").
+of a loop's back edges ("Shared phi spill slots"); `join-slot-reach` prices
+only the joins whose value reaches the back edge that the copy serves
+(same section).
 
 `regalloc/loop_reads.py` measures how much a loop reads each value, for
 spill-cost heuristics that need it; the default allocator does not consult

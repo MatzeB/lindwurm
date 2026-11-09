@@ -115,6 +115,7 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "no-call-exchange",
         "join-vote",
         "join-drops-slot",
+        "join-slot-reach",
     }
 )
 
@@ -4134,6 +4135,7 @@ def _slot_needed_after(
         return 0.0, 0.0
     need = 0.0
     chain = {argument}
+    feeders: dict[Value, list[Value]] = {}
     work = [argument]
     while work:
         value = work.pop()
@@ -4143,17 +4145,42 @@ def _slot_needed_after(
             if not isinstance(use, BlockEdgeOperand):
                 continue
             target = use.owner.dest.arguments[use.number]
-            if target not in chain and ctx.spill_leader.get(target, target) is leader:
+            if ctx.spill_leader.get(target, target) is not leader:
+                continue
+            feeders.setdefault(target, []).append(value)
+            if target not in chain:
                 chain.add(target)
                 work.append(target)
     if need == 0.0:
         return 0.0, 0.0
+    if "join-slot-reach" in ctx.experiments:
+        chain = _reaching_priced_edges(chain, demoted, feeders)
     in_slot = set(ctx.demoted_arguments) | ctx.filled_on_entry
     downstream = 0.0
     for target in chain:
         if target is not argument:
             downstream += _chain_join_cost(ctx, target, chain, in_slot, leader)
     return need, downstream
+
+
+def _reaching_priced_edges(
+    chain: ValueSet,
+    demoted: dict[Value, list[BlockEdge]],
+    feeders: dict[Value, list[Value]],
+) -> ValueSet:
+    """The members of `chain` whose bits reach an edge in `demoted`: only
+    their joins have to keep the copy for that edge to find it in the slot.
+    A join behind the loop's exits, such as a return block most paths reach
+    without this value, or one on a branch whose value never gets to a
+    priced back edge, may drop it."""
+    reaching = {value for value in chain if value in demoted}
+    work = list(reaching)
+    while work:
+        for feeder in feeders.get(work.pop(), ()):
+            if feeder not in reaching:
+                reaching.add(feeder)
+                work.append(feeder)
+    return reaching
 
 
 def _chain_join_cost(

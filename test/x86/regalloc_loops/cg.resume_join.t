@@ -6,3 +6,9 @@ function computes what llc's code does (resume_join.mi).
   $ cg_test.py ${TESTDIR}/resume_join_check.ll -o check.s
   $ cc -w join.s check.s -o check
   $ ./check
+
+With the back-edge copy priced only by the joins that reach the back edge:
+
+  $ cg_test.py --regalloc-experiment=join-slot-reach --check-regalloc ${TESTDIR}/resume_join.ll -o reach.s
+  $ cc -w reach.s check.s -o check_reach
+  $ ./check_reach
