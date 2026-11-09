@@ -1395,17 +1395,6 @@ to it. The experiment `join-slot-whole-chain` counts every join the argument
 feeds in the slot, however far that leads
 (`test/x86/regalloc_loops/resume_join_whole_chain.mi`).
 
-The experiment `join-memory-home` goes further at such a join and keeps the
-argument in memory. It applies where no instruction of the innermost loop
-around the join reads the argument, its bits reach a header argument demoted
-into the same slot, and the restores on the edges that bring it in memory
-outweigh the stores on the edges that bring it in a register alone plus a
-restore on each way out of the loop that needs it
-(`_memory_home_cheaper()`, `test/x86/regalloc_loops/resume_join_memory_home.mi`).
-The rare-use test of `_lost_before_use()` cannot say this: its weight is
-that of the hottest use anywhere ahead, and a block that saves everything on
-return runs on every call, whichever path reached it.
-
 ## Carrying invariants through loops
 
 `regalloc/loop_invariants.py` runs right before allocation and splits chosen
@@ -1573,10 +1562,9 @@ by every later call reachable from it ("Exchanging a caller's value at a
 call"); `join-vote` takes the vote's bundle at joins that no call or loop
 follows ("Original identities and current representatives");
 `join-drops-slot` leaves out the stack copy a join keeps to save the stores
-of a loop's back edges ("Shared phi spill slots"); `join-slot-whole-chain`
-prices every join the argument feeds rather than only those whose value
-reaches the back edge that the copy serves, and `join-memory-home` keeps in memory an argument the loop does not read where
-that costs less (same section).
+of a loop's back edges, and `join-slot-whole-chain` prices every join the
+argument feeds rather than only those whose value reaches the back edge that
+the copy serves (both "Shared phi spill slots").
 
 `regalloc/loop_reads.py` measures how much a loop reads each value, for
 spill-cost heuristics that need it; the default allocator does not consult

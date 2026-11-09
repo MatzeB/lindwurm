@@ -920,10 +920,10 @@ What gets worse:
   the side path that does not reach the latch pays a store and a few reloads
   more. No function of the ledger loses more than a few instructions this way.
 
-`join-memory-home`, the companion that keeps an argument its loop does not read
-in memory at such a join, stays off. On top of this change it saves next to
-nothing in bzip2 and costs instructions in `BZ2_hbMakeCodeLengths` and in
-`ZSTD_compressBlock_doubleFast`.
+An experiment that went further and kept an argument its loop does not read in
+memory at such a join is gone again. On top of this change it saved next to
+nothing in bzip2 and cost instructions in `BZ2_hbMakeCodeLengths` and in
+`ZSTD_compressBlock_doubleFast`; it is in the git history (2f59fb79).
 
 The rest of the decoder's stack traffic is another matter: most of it sits on
 header arguments of the Huffman loops, where `_join_keeps_slot()` is not
