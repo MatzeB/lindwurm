@@ -74,7 +74,7 @@ logs are under `~/bench_reports_keep/claude2_bzip2_join/timing/`.
 | gobmk test.dniwog | 24,479,524,409 | 24,463,440,508 | 23,768,335,551 | 0.9993 | 1.0292 |
 
 Summed, bzip2 goes from 35.94G to 35.75G cycles (-0.53%; llc 39.09G) for
-2.3 to 2.8% fewer instructions per workload, so the stack accesses it removes
+1.9 to 2.8% fewer instructions per workload, so the stack accesses it removes
 were cheap ones. gobmk's test inputs go from 34.693G to 34.689G (llc 33.771G).
 
 `test.connection_rot`, the only change above 1%, is not an effect of the code.
