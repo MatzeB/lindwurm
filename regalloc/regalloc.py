@@ -107,6 +107,12 @@ DEBUG = False
 #   brings only where every register would be clobbered before its next
 #   use, not also where that saves a store on the back edges of the loops
 #   around it (_join_keeps_slot()).
+# - join-slot-whole-chain: the price of that copy counts every join the
+#   argument feeds in the slot, also those behind the loop that the back edge
+#   does not depend on, not only those on the way to it (_slot_needed_after()).
+# - join-memory-home: a join argument no instruction of its loop reads stays
+#   in memory where the restores it saves pay for the stores and for the
+#   restores on the ways out of the loop (_lost_before_use()).
 REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
     {
         "legacy-evict",
@@ -115,7 +121,7 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "no-call-exchange",
         "join-vote",
         "join-drops-slot",
-        "join-slot-reach",
+        "join-slot-whole-chain",
         "join-memory-home",
     }
 )
@@ -4154,7 +4160,7 @@ def _slot_needed_after(
                 work.append(target)
     if need == 0.0:
         return 0.0, 0.0
-    if "join-slot-reach" in ctx.experiments:
+    if "join-slot-whole-chain" not in ctx.experiments:
         chain = _reaching_priced_edges(chain, demoted, feeders)
     in_slot = set(ctx.demoted_arguments) | ctx.filled_on_entry
     downstream = 0.0

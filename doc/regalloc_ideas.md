@@ -873,6 +873,64 @@ The regressions all come from static weights, which the price follows:
   workload enters for one round, and pays a reload and two increments more
   per call.
 
+## Resumed loops: only joins that reach the back edge count, now the default
+
+bzip2's `BZ2_decompress` is a state machine that can suspend and resume in the
+middle of its loops: every `case N:` of the state switch sits inside a loop, so
+such a loop has a second entry, and each decoder variable gets a phi at the
+header and another at the resumption label. The two share a spill group. A
+header argument nothing in the loop reads is demoted, as it should be. The join
+at the label then has a register only on the cold switch edge and memory on the
+hot edge of the loop itself, and took the register. `_join_keeps_slot()` exists
+for this case, and would have kept the stack copy, but
+`_slot_needed_after()` priced every join the argument feeds on its way, those
+behind the loop exit included. In this function all variables end in the
+function's return block, which saves them back to the state and has dozens of
+incoming edges at the function's full frequency, so the price always won. The
+back edge stored what the slot already held, and an eviction on the refill path
+stored it once more.
+
+`_reaching_priced_edges()` restricts the chain to joins on a path of block
+arguments to the source of a back edge that is priced: the joins "on the way",
+those of enclosing loops included, since the demoted slot can be the outer
+loop's. `join-slot-whole-chain` restores the walk over every join.
+`test/x86/regalloc_loops/resume_join.mi` holds the shapes, with
+`resume_join_whole_chain.mi` beside it; `update_chain_slot.mi` keeps the chain
+inside a loop priced as before.
+
+The ledger, `join-slot-whole-chain` against the default with llc beside
+it (bzip2, zstd, the function kernels, the SPEC subset, gobmk's and gcc's
+other inputs and the LLVM suite of every size), lowers bzip2's decoder clearly
+and moves little else, and what it saves are stack accesses.
+gobmk's `compute_primary_domains` and `attack2` gain the most of the rest. The guards of the earlier join rules (`sqlite3VdbeExec`,
+`sqlite3WhereBegin`, `generate_matrix`, `ZSTD_btGetAllMatches`,
+`komaster_trymove`, `simple_ladder_defend`, `ContextMap::mix1`,
+`SubPelBlockMotionSearch`) are unchanged or better.
+
+What gets worse:
+
+- **Padding on the path.** sqlite3's `lookupName` executes the alignment `nopl`
+  of a moved loop, which is nearly its entire increase; the allocation itself
+  adds a handful of instructions. consumer-typeset's `MinSize` has no more stack
+  accesses and fewer jumps, and rises by a few dozen instructions that no class
+  of memory or move accounts for.
+- **A join off the way to the back edge.** Its stores no longer count against
+  the copy, although they are still due (`dead_end_join` in `resume_join.mi`):
+  the latch's stores move to the cold resumption edge, which is the point, and
+  the side path that does not reach the latch pays a store and a few reloads
+  more. No function of the ledger loses more than a few instructions this way.
+
+`join-memory-home`, the companion that keeps an argument its loop does not read
+in memory at such a join, stays off. On top of this change it saves next to
+nothing in bzip2 and costs instructions in `BZ2_hbMakeCodeLengths` and in
+`ZSTD_compressBlock_doubleFast`.
+
+The rest of the decoder's stack traffic is another matter: most of it sits on
+header arguments of the Huffman loops, where `_join_keeps_slot()` is not
+consulted at all, and the block frequencies say the exchange edge between its
+phases is far colder than it is at run time. That is a question of which values
+stay resident in the loop, not of this rule.
+
 ## Mandel: invariant residency and scalar spill carriers
 
 These are proposals for default-off experiments. The Mandel follow-up changes

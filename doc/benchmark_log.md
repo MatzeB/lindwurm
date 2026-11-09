@@ -45,6 +45,56 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-09 09:08 UTC: loops resumed in the middle, join-slot-reach as default
+
+Measured b9ebc3b4 (`claude_2_bzip2_join`, over main 872661ee), `base=llpc`
+against `f2=llpc@--regalloc-experiment=join-slot-reach`, the configuration that
+became the default; llc beside them except for the other inputs. i5-1340P,
+`--march native`, LLVM 23.1.0 clang and `llc -O3`. DynamoRIO instruction counts
+only (`--offsets 1 -r 1 -e '' --core any -j 4 --code-bytes --profile-summary`):
+**cycles and 403.gcc compile time were not measured**, so nothing below says
+whether the change is faster. 403.gcc's ref inputs were not run. State was the
+shared default; no `--state`. JSON, logs and per-function ledgers are under
+`~/bench_reports_keep/claude2_bzip2_join/`.
+
+| Suite | Programs | Moved | Base Ir | With change | Delta | Worse / better functions |
+|---|---:|---:|---:|---:|---:|---:|
+| bzip2 (blocks, decode, low-work) | 3 | 3 | 69,717,281,276 | 68,055,938,951 | -1,661,342,325 (-2.4%) | 0 worse |
+| zstd | 4 | 0 | 124,670,070,083 | 124,670,070,083 | 0 | 0 / 0 |
+| function kernels | 39 | 0 | 1,151,346,318,144 | 1,151,346,318,144 | 0 | 0 / 0 |
+| SPEC subset, train | 11 | 9 | 548,318,970,814 | 548,305,537,134 | -13,433,680 | 0 / 19 |
+| LLVM suite, `--code-size all` | 290 | 6 | 2,257,108,964,313 | 2,257,108,742,836 | -221,477 | 2 / 10 |
+| gobmk test and ref, gcc test | 13 | 12 | 1,631,788,735,427 | 1,631,717,823,880 | -70,911,547 | 0 worse |
+
+The Ir columns count the instructions of the programs' own functions,
+libraries excluded. llc on bzip2 has 68,638,453,933, so bzip2 is
+now 0.8% below it where it was 1.6% above; `(%rsp)` operations are 9.20G before,
+7.57G after and 5.73G with llc. In `BZ2_decompress`, 13,315,498,196 before,
+12,581,208,392 after (-5.5%), 12,191,873,578 with llc. The change closes 723M of
+the 1,690M stack operations by which the decoder trailed llc.
+
+Other inputs: gobmk loses 95.7M stack operations over its test and ref inputs,
+`compute_primary_domains` -68.7M instructions and `attack2` -2.2M, and no
+function rises on any input. On the guards (run-q7yuj5bp) `sqlite3VdbeExec`,
+`generate_matrix`, `SubPelBlockMotionSearch`, `ContextMap::mix1`,
+`ZSTD_btGetAllMatches_noDict_3`, `komaster_trymove` and `simple_ladder_defend`
+are unchanged and `sqlite3WhereBegin` is -10,004.
+
+Worse functions, all of them: sqlite3 `lookupName` +68,539 (0.32%), of which
++68,535 are executed padding `nopl` and 4 real instructions, and
+consumer-typeset `MinSize` +88 (0.004%), no stack operations, 24 fewer jumps,
+rest not traced further. Whole-program Ir rises slightly with no function delta
+in miniFE (+93), agrep (+18) and cjpeg (+7), outside the main image's functions.
+
+Static instructions / jumps / `(%rsp)` operations: gobmk -4/0/-4, 403.gcc
++18/+1/+13, sqlite3 +1/+2/+1, clamscan -93/0/-70, ldecod -37/0/-18, lencod
+-16/+1/-8, SPASS -3/-2/+1, consumer-typeset -11/-3/-6, miniFE -1/0/-1,
+consumer-jpeg -1/-1/0, consumer-lame -1/0/-1, cjpeg -1/-1/0, oggenc +1/+1/0.
+
+`join-memory-home` stayed off: with the change it saves another 2.3M in bzip2
+and costs `BZ2_hbMakeCodeLengths` +151,736 and `ZSTD_compressBlock_doubleFast`
++135,703.
+
 ## 2026-11-08 03:11 UTC: shared vector plans and bounded loop alignment
 
 Measured e4bdb22e (paired shuffle/extraction rules) and d2687b1d (small-loop
