@@ -931,6 +931,41 @@ consulted at all, and the block frequencies say the exchange edge between its
 phases is far colder than it is at run time. That is a question of which values
 stay resident in the loop, not of this rule.
 
+## Dispatches: a value few handlers read stays out, now the default
+
+CPython's `_PyEval_EvalFrameDefault` and `sre_ucs1_match` end every handler in
+a jump to one block with hundreds of successors. That block is allocated as a
+loop entry, and the live-in values compete for its registers by nearest next
+use. Next use is the minimum over the successors, so a value that one handler
+of hundreds reads in its first instruction ranks ahead of one that most
+handlers read further in. The registers went to slots and to an address
+rematerialized by `lea` that hardly any handler needed, and each round put them
+back: the back edge of every handler restored them, and the handlers then
+mostly ignored them.
+
+`_rarely_read_after_dispatch()` measures what next use cannot, the share of the
+outgoing frequency whose successors read the value before the dispatch runs
+again. Below a quarter, a value with a stack copy or a recipe is left out; the
+few handlers that read it reload it. The block itself reading the value, a
+block with few successors, and an argument of the block without a home in
+memory all keep today's behaviour. `dispatch-keeps-rare-reads` restores the old
+filling. `test/x86/regalloc_loops/dispatch_rare.mi` holds the shape and the
+negatives, with `dispatch_keeps_rare_reads.mi` beside it.
+
+The ledger, the rule against the old filling with llc beside it
+(all CPython kernels, zstd, the function kernels, the SPEC subset and the LLVM
+suite of every size), changes the code of those two functions and of nothing
+else, in any program. Both fall on every CPython kernel. The saving is reloads
+from the frame and `lea` of the recipes; the evaluator spends some of it again
+on register moves, a constant now living in a freed register among them. The
+other interpreters of the corpus (Lua, sqlite3's `VdbeExec`) keep their code, so
+the rule is narrow, and its reach beyond CPython's dispatch has yet to be shown.
+
+What gets worse: no function whose code changed. Functions of unchanged code
+differ between the two builds by a few hundred to a few thousand instructions, the
+program's own address-dependent behaviour as far as can be told, since the two
+binaries differ in size; this was not traced further.
+
 ## Mandel: invariant residency and scalar spill carriers
 
 These are proposals for default-off experiments. The Mandel follow-up changes

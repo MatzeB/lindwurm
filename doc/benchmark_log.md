@@ -45,6 +45,45 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-09 23:17 UTC: values few handlers read stay out of a dispatch
+
+Measured d1e3ee9f (`claude_2_dispatch_rare`, over main 85517165), `base=llpc`
+against `exp=llpc@--regalloc-experiment=dispatch-rare-reads`, the configuration
+that became the default; llc beside them. i5-1340P, `--march native`, LLVM 23.1.0
+clang and `llc -O3`. DynamoRIO instruction counts only: **cycles and compile time
+were not measured**, so nothing below says whether the change is faster. State
+was the shared default; no `--state`. JSON, logs and per-function ledgers are
+under `~/bench_reports_keep/claude2_regalloc_leads/`.
+
+| Suite | Programs | Moved | Base Ir | With change | Delta |
+|---|---:|---:|---:|---:|---:|
+| CPython kernels | 26 | 26 | 197,702,309,958 | 191,634,487,875 | -6,067,822,083 (-3.07%) |
+| zstd | 4 | 0 | 124,670,070,083 | 124,670,070,083 | 0 |
+| function kernels | 39 | 0 | 1,151,346,318,144 | 1,151,346,318,144 | 0 |
+| SPEC subset, train | 11 | 0 | 548,305,537,134 | 548,305,537,134 | 0 |
+| LLVM suite, `--code-size all` | 290 | 0 | 2,257,108,742,836 | 2,257,108,742,836 | 0 |
+
+The Ir columns count the instructions of the programs' own functions, libraries
+excluded. Static instructions and bytes are identical in every program outside
+CPython. llc over the CPython kernels has 187,215,934,590: the gap falls from
+5.60% to 2.36%. Per kernel the change gives -0.06% to -5.22%; `unpack-tuple` and
+`unpack-list` are the largest and still 15.44% and 16.05% above llc.
+
+| Function, over the 26 kernels | Base | With change | llc | Static insts |
+|---|---:|---:|---:|---:|
+| `_PyEval_EvalFrameDefault` | 82,832,650,001 | 77,294,146,003 (-6.69%) | 66,010,301,903 | 21,110 to 20,365 |
+| `sre_ucs1_match` | 13,270,098,221 | 12,740,795,406 (-3.99%) | 12,472,699,591 | 5,269 to 5,118 |
+
+In the evaluator `(%rbp)` loads fall by 6.11G and `lea` by 2.02G, register moves
+rise by 0.72G; in `sre_ucs1_match` the whole change is 529M `lea`. Neither
+function rises on any kernel. Static `(%rsp)` operations are +6 per CPython
+binary.
+
+No function whose code changed gets worse. 238 function/kernel pairs of unchanged
+code rise, by +28,693 in sum and at most 4,781 (`_Py_dict_lookup`, 0.023%); the
+binaries differ in size and these functions' behaviour can depend on addresses,
+which was not traced further.
+
 ## 2026-11-09 10:34 UTC: cycles and compile time of join-slot-reach as default
 
 Timing of the change in the entry "loops resumed in the middle" below, at

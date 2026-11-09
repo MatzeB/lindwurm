@@ -457,6 +457,18 @@ victim outside the loop. Complex control flow retains conservative
 residency: a local next-use ordering cannot price every path, and the newly
 admitted value may immediately spill again.
 
+A loop entry with many successors is a dispatch: next use ranks a live-in by
+the successor that reads it soonest, however few do, so an interpreter would
+restore before every round a value that one handler in a hundred needs.
+`_rarely_read_after_dispatch()` leaves out of the registers such a block fills
+a value with a stack copy or a recipe that successors holding less than a
+quarter of the dispatch's outgoing frequency read before the dispatch runs
+again. A value the block itself reads, or an argument without a home in memory,
+is not touched, and the handlers that do read it reload it themselves
+(`test/x86/regalloc_loops/dispatch_rare.mi`). The experiment
+`dispatch-keeps-rare-reads` fills by next use alone
+(`test/x86/regalloc_loops/dispatch_keeps_rare_reads.mi`).
+
 At joins inside loops, `_lost_before_use()` first checks whether the chosen
 register is clobbered in this block before the value's first instruction
 read. Such a register cannot carry the incoming value to a use: restoring it
@@ -1564,13 +1576,8 @@ follows ("Original identities and current representatives");
 `join-drops-slot` leaves out the stack copy a join keeps to save the stores
 of a loop's back edges, and `join-slot-whole-chain` prices every join the
 argument feeds rather than only those whose value reaches the back edge that
-the copy serves (both "Shared phi spill slots"). `dispatch-rare-reads` leaves
-out of the registers of a loop entry with many successors a value with a stack
-copy or a recipe that fewer than a quarter of those successors read before the
-dispatch runs again (`_rarely_read_after_dispatch()`,
-`test/x86/regalloc_loops/dispatch_rare_reads.mi`): next use ranks a value by the
-successor that reads it soonest, however few do, so an interpreter restored it
-in front of every dispatch.
+the copy serves (both "Shared phi spill slots"). `dispatch-keeps-rare-reads` also
+fills the registers of a dispatch with values few of its successors read.
 
 `regalloc/loop_reads.py` measures how much a loop reads each value, for
 spill-cost heuristics that need it; the default allocator does not consult

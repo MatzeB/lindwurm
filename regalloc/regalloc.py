@@ -110,9 +110,10 @@ DEBUG = False
 # - join-slot-whole-chain: the price of that copy counts every join the
 #   argument feeds in the slot, also those behind the loop that the back edge
 #   does not depend on, not only those on the way to it (_slot_needed_after()).
-# - dispatch-rare-reads: a block with many successors that enters a loop leaves
-#   a value with a home in memory, or a recipe, out of the registers it fills
-#   when few of those successors read it (_rarely_read_after_dispatch()).
+# - dispatch-keeps-rare-reads: a block with many successors that enters a loop
+#   fills its registers by next use alone, not leaving out a value with a home
+#   in memory, or a recipe, that few of those successors read
+#   (_rarely_read_after_dispatch()).
 # Successors from which a block counts as a dispatch.
 DISPATCH_SUCCESSORS = 8
 
@@ -125,7 +126,7 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "join-vote",
         "join-drops-slot",
         "join-slot-whole-chain",
-        "dispatch-rare-reads",
+        "dispatch-keeps-rare-reads",
     }
 )
 
@@ -4738,8 +4739,9 @@ def _place_loop_live_in(
     other resident values arrive in (`reserved_homes`) alone: with none
     left, a resident value goes to memory rather than displacing another.
     """
-    if "dispatch-rare-reads" in ctx.experiments and _rarely_read_after_dispatch(
-        ctx, block, state, value
+    if (
+        "dispatch-keeps-rare-reads" not in ctx.experiments
+        and _rarely_read_after_dispatch(ctx, block, state, value)
     ):
         return
     # Spare registers can carry an existing value through a loop, but filling
