@@ -110,6 +110,12 @@ DEBUG = False
 # - join-slot-whole-chain: the price of that copy counts every join the
 #   argument feeds in the slot, also those behind the loop that the back edge
 #   does not depend on, not only those on the way to it (_slot_needed_after()).
+# - dispatch-rare-reads: a block with many successors that enters a loop leaves
+#   a value with a home in memory, or a recipe, out of the registers it fills
+#   when few of those successors read it (_rarely_read_after_dispatch()).
+# Successors from which a block counts as a dispatch.
+DISPATCH_SUCCESSORS = 8
+
 REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
     {
         "legacy-evict",
@@ -119,6 +125,7 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "join-vote",
         "join-drops-slot",
         "join-slot-whole-chain",
+        "dispatch-rare-reads",
     }
 )
 
@@ -453,6 +460,10 @@ class RegAllocContext:
     # Arguments defined in memory by incoming transfers, or carried arguments
     # whose shared slot was filled before the loop. No definition store needed.
     filled_on_entry: ValueSet = field(default_factory=set, repr=False)
+    # What each dispatch block's successors read, _dispatch_reads() says.
+    dispatch_reads: dict[Block, dict[Value, float]] = field(
+        default_factory=dict, repr=False
+    )
     # Names from REGALLOC_EXPERIMENTS that are enabled.
     experiments: frozenset[str] = frozenset()
     # Unless no-call-exchange: the calls after which each value is read before
@@ -4651,6 +4662,62 @@ def _incoming_home(
     return None if home is None else home[0]
 
 
+def _dispatch_reads(ctx: RegAllocContext, block: Block) -> dict[Value, float]:
+    """For each value, the share of `block`'s outgoing edges, by frequency, from
+    which a path reads it before coming back to `block`."""
+    known = ctx.dispatch_reads.get(block)
+    if known is not None:
+        return known
+    total = sum(_edge_weight(ctx, edge) for edge in block.outs)
+    shares: dict[Value, float] = {}
+    for edge in block.outs:
+        read: set[Value] = set()
+        seen = {block}
+        pending = [edge.dest]
+        while pending:
+            current = pending.pop()
+            if current in seen:
+                continue
+            seen.add(current)
+            for operation in current.operations:
+                read.update(
+                    _origin(ctx, operand.value) for operand in operation.operands
+                )
+            for out in current.outs:
+                read.update(_origin(ctx, operand.value) for operand in out.operands)
+                pending.append(out.dest)
+        share = _edge_weight(ctx, edge) / total if total else 0.0
+        for value in read:
+            shares[value] = shares.get(value, 0.0) + share
+    ctx.dispatch_reads[block] = shares
+    return shares
+
+
+def _rarely_read_after_dispatch(
+    ctx: RegAllocContext, block: Block, state: AllocState, value: Value
+) -> bool:
+    """Whether loop entry `block`, a dispatch to many successors, does better
+    without `value` in a register: it costs nothing to leave there, having
+    a stack copy or a recipe, `block` does not read it, and fewer than a
+    quarter of the successors do before the dispatch runs again.
+
+    The nearest next use is that of the handler that reads the value
+    soonest, however few of them do. Restoring such a value in front of the
+    dispatch costs every round what only those handlers need.
+    """
+    if len(block.outs) < DISPATCH_SUCCESSORS:
+        return False
+    if value not in state.in_memory and not _is_rematerializable(value):
+        return False
+    if any(
+        _origin(ctx, operand.value) is value
+        for operation in block.operations
+        for operand in operation.operands
+    ):
+        return False
+    return 4 * _dispatch_reads(ctx, block).get(value, 0.0) < 1.0
+
+
 def _place_loop_live_in(
     ctx: RegAllocContext,
     block: Block,
@@ -4671,6 +4738,10 @@ def _place_loop_live_in(
     other resident values arrive in (`reserved_homes`) alone: with none
     left, a resident value goes to memory rather than displacing another.
     """
+    if "dispatch-rare-reads" in ctx.experiments and _rarely_read_after_dispatch(
+        ctx, block, state, value
+    ):
+        return
     # Spare registers can carry an existing value through a loop, but filling
     # them for a value only needed afterwards creates entry/backedge work.
     if _next_use_distance(next_uses, value) >= LOOP_EXIT_PENALTY and not any(

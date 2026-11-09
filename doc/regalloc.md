@@ -1564,7 +1564,13 @@ follows ("Original identities and current representatives");
 `join-drops-slot` leaves out the stack copy a join keeps to save the stores
 of a loop's back edges, and `join-slot-whole-chain` prices every join the
 argument feeds rather than only those whose value reaches the back edge that
-the copy serves (both "Shared phi spill slots").
+the copy serves (both "Shared phi spill slots"). `dispatch-rare-reads` leaves
+out of the registers of a loop entry with many successors a value with a stack
+copy or a recipe that fewer than a quarter of those successors read before the
+dispatch runs again (`_rarely_read_after_dispatch()`,
+`test/x86/regalloc_loops/dispatch_rare_reads.mi`): next use ranks a value by the
+successor that reads it soonest, however few do, so an interpreter restored it
+in front of every dispatch.
 
 `regalloc/loop_reads.py` measures how much a loop reads each value, for
 spill-cost heuristics that need it; the default allocator does not consult
