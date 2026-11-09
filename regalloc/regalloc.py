@@ -116,6 +116,7 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "join-vote",
         "join-drops-slot",
         "join-slot-reach",
+        "join-memory-home",
     }
 )
 
@@ -4282,13 +4283,89 @@ def _lost_before_use(
     # regardless of how often a later block is expected to read the value.
     if _clobbered(ahead.local_before_use, register):
         return True
-    if 4 * ahead.use_weight >= _weight(ctx, block):
+    rare = 4 * ahead.use_weight < _weight(ctx, block)
+    if not rare and not (
+        "join-memory-home" in ctx.experiments
+        and _memory_home_cheaper(ctx, block, loop, value, ahead)
+    ):
         return False
     if _header_keeps(ctx, block, loop, value, register):
         return False
-    return _clobbered(ahead.may_clobber, register) or _arrives_in_memory(
-        ctx, block, value
+    return (
+        not rare
+        or _clobbered(ahead.may_clobber, register)
+        or _arrives_in_memory(ctx, block, value)
     )
+
+
+def _memory_home_cheaper(
+    ctx: RegAllocContext, block: Block, loop: Loop[Block], value: Value, ahead: Summary
+) -> bool:
+    """Whether argument `value` of join `block` had better stay in memory: no
+    instruction of the innermost `loop` around the join reads it, its bits
+    reach a header argument demoted into the same slot, and the restores a
+    register costs on the edges that bring it in memory outweigh the stores
+    on the edges that bring it only in a register and a restore on each way
+    out of the loop that needs it.
+
+    A resumption label inside a loop, such as bzip2's `case 41:`, is such a
+    join: the switch brings the decoder's variables in registers, rarely,
+    and the loop brings them in their slots on every round. Pricing by the
+    hottest use anywhere ahead cannot tell: the return block that saves
+    them all runs on every call, whichever path got there.
+    """
+    if value.owner is not block or ahead.distance < LOOP_EXIT_PENALTY:
+        return False
+    leader = ctx.spill_leader.get(value, value)
+    if leader not in ctx.spill_groups:
+        return False
+    if _slot_needed_after(ctx, block, value, leader)[0] == 0.0:
+        return False
+    restores = stores = 0.0
+    for edge in block.ins:
+        incoming_state = ctx.exit_states.get(edge.source)
+        if incoming_state is None:
+            return False
+        incoming = _origin(ctx, edge.operands[value.number].value)
+        if is_arbitrary(incoming):
+            continue
+        weight = _edge_weight(ctx, edge)
+        if incoming not in incoming_state.register:
+            restores += weight
+        if (
+            incoming not in incoming_state.in_memory
+            or ctx.spill_leader.get(incoming, incoming) is not leader
+        ):
+            stores += _store_weight(edge, weight)
+    if restores <= stores:
+        return False
+    return restores > stores + _loop_exit_restores(ctx, loop, leader)
+
+
+def _loop_exit_restores(
+    ctx: RegAllocContext, loop: Loop[Block], leader: Value
+) -> float:
+    """How often the edges out of `loop` run on which a value of the slot of
+    `leader` is still needed: an upper bound on the restores that keeping
+    it in memory costs behind the loop. Each way out counts once, however
+    many paths reach the block it leads to."""
+    group = set(ctx.spill_groups[leader])
+    members = ctx.loop_members[loop]
+    total = 0.0
+    for member in members:
+        for edge in member.outs:
+            if edge.dest in members:
+                continue
+            if (
+                not group.isdisjoint(ctx.liveness[edge.dest].live_in)
+                or any(_origin(ctx, op.value) in group for op in edge.operands)
+                or any(
+                    transfer.target in group
+                    for transfer in ctx.pending_transfers.get(edge, ())
+                )
+            ):
+                total += _edge_weight(ctx, edge)
+    return total
 
 
 def _loop_calls(ctx: RegAllocContext, loop: Loop[Block]) -> bool:

@@ -12,3 +12,9 @@ With the back-edge copy priced only by the joins that reach the back edge:
   $ cg_test.py --regalloc-experiment=join-slot-reach --check-regalloc ${TESTDIR}/resume_join.ll -o reach.s
   $ cc -w reach.s check.s -o check_reach
   $ ./check_reach
+
+With arguments the loop does not read kept in memory at the join:
+
+  $ cg_test.py --regalloc-experiment=join-memory-home --check-regalloc ${TESTDIR}/resume_join.ll -o home.s
+  $ cc -w home.s check.s -o check_home
+  $ ./check_home
