@@ -123,6 +123,10 @@ DEBUG = False
 #   block that has it, or an argument sharing its slot, in memory records
 #   that the slot is needed there and leaves the store to deferred
 #   placement, rather than storing on the edge (reconcile_edge()).
+# - folded-reads: a read the target folds a reload into is no restore in a
+#   victim's cost, nor in what a preservation copy is weighed against
+#   (_two_part_cost(), _spill_restore_cost()): the lookahead gives the next
+#   read that needs the register instead (regalloc/flow.py).
 # Successors from which a block counts as a dispatch.
 DISPATCH_SUCCESSORS = 8
 
@@ -138,6 +142,7 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "dispatch-keeps-rare-reads",
         "drop-filled-stores",
         "defer-edge-stores",
+        "folded-reads",
     }
 )
 
@@ -1455,12 +1460,14 @@ def _spill_restore_cost(state: RegAllocState, value: Value) -> float:
     A stack copy removes the store; a constant needs only rematerialization.
     Callee-save entry values participate in this calculation like any other
     value. Unlike eviction ranking, this includes the cost of spilling for
-    an imminent clobber, which a preservation copy might avoid.
+    an imminent clobber, which a preservation copy might avoid. The restore
+    is the next read that needs the register, which is the next read unless
+    folded-reads tells the lookahead what the target folds.
     """
     ahead = state.next_uses.lookahead(value)
     if _is_rematerializable(value):
         return _rematerialization_cost(state, value)
-    return 2.0 * (_spill_store_cost(state, value) + ahead.use_weight)
+    return 2.0 * (_spill_store_cost(state, value) + ahead.reload_weight)
 
 
 def _evict_register(
@@ -1552,7 +1559,12 @@ def _two_part_cost(state: RegAllocState, value: Value, distance: int) -> float:
     The distance divides without its loop exit penalties, the instructions
     alone: a use beyond a loop exit is otherwise a million instructions off,
     and every value read next in the hot loop after a cold block looks free
-    to restore there."""
+    to restore there.
+
+    Under folded-reads the restore is that of the next read that needs the
+    register, at its own distance: a read the target folds from the slot
+    costs no instruction, so a value read that way next and nowhere else
+    costs its store alone."""
     if distance < NO_NEXT_USE:
         distance %= LOOP_EXIT_PENALTY
     if _is_rematerializable(value):
@@ -1562,7 +1574,11 @@ def _two_part_cost(state: RegAllocState, value: Value, distance: int) -> float:
         store = _weight(state.ctx, value_block(value))
     else:
         store = _spill_store_cost(state, value)
-    return 2.0 * (store + ahead.use_weight / max(distance, 1))
+    if "folded-reads" in state.ctx.experiments:
+        distance = ahead.reload_distance
+        if distance < NO_NEXT_USE:
+            distance %= LOOP_EXIT_PENALTY
+    return 2.0 * (store + ahead.reload_weight / max(distance, 1))
 
 
 def _waits_for_return(value: Value) -> bool:
@@ -6494,7 +6510,12 @@ def allocate_registers(
             ctx.liveness = compute_liveness(ctx.unallocatable_modeled, function)
             pressure = compute_register_pressure(function, ctx.pressure_banks, in_loops)
     ctx.flow = compute_flow(
-        function, ctx.liveness, loop_info, ctx.frequencies, ctx.copy_register_class
+        function,
+        ctx.liveness,
+        loop_info,
+        ctx.frequencies,
+        ctx.copy_register_class,
+        ctx.folds_reload if "folded-reads" in ctx.experiments else None,
     )
     ctx.value_order = _value_order(function)
     _prepare_loop_costs(ctx, pressure)

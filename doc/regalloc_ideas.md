@@ -230,6 +230,20 @@ consumers share.
 **Measure.** Static `(%rsp)` loads per function from `bench_diff.py run`, since
 a folded load stays a stack access; the instruction counts of the ledger.
 
+**Experiment.** `folded-reads` (doc/regalloc.md, "Reading a spilled operand
+from its slot"). The lookahead carries the next read that needs a register
+beside the next use, and the victim cost and `_try_preserve()` price the
+restore from it. The risk above showed at once in
+`regalloc_loop_dormant_exchange.mi`: the entry turned out the values its
+loop reads by `XOR64rm`, and the loop's header, which decides its registers
+from the pressure count and not from this cost, reloaded them on the way
+in, a store and a reload each for nothing. Folds therefore do not count
+from an edge into the header of a loop that reads the value, which leaves
+straight-line code, last reads and values a loop passes through. Counting
+them inside loops belongs to the loop residency plan (TODO.md): the header
+would have to leave such a value in memory, and that is a decision about
+cycles as much as instructions.
+
 The default allocator also revisits adjacent single-reader local restores
 once allocation and reconciliation are complete. This proves that the
 particular reload was not shared with a later read, without changing the

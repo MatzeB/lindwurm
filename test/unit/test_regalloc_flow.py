@@ -533,3 +533,153 @@ def test_phi_clobber_preference_propagates_around_loop() -> None:
     assert ahead.may_clobber == 0
     assert ahead.local_before_use == 0
     assert ahead.affinity_clobbers == R0.register_units | R1.register_units
+
+
+@dataclass(slots=True)
+class _Folds:
+    """A target's `folds_reload` that folds every operand of `operations`."""
+
+    operations: list[Operation]
+
+    def __call__(self, operation: Operation, _index: int) -> bool:
+        return any(operation is other for other in self.operations)
+
+
+def _flow_folding(function: MIFunction, *operations: Operation) -> FlowInfo:
+    loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
+    return compute_flow(
+        function,
+        compute_liveness(set(), function),
+        loops,
+        folds_reload=_Folds(list(operations)),
+    )
+
+
+def test_reload_is_the_next_use_without_folds() -> None:
+    fn, blocks = _function({"entry": ("next",), "next": ()})
+    value = _argument(blocks["entry"])
+    _define(blocks["entry"])
+    _use(blocks["entry"], value)
+    _use(blocks["next"], value, fixed=R1)
+    for block in blocks.values():
+        ahead = _flow(fn).cursor(block).lookahead(value)
+        assert ahead.next_reload == ahead.next_use
+        assert ahead.reload_weight == ahead.use_weight
+
+
+def test_folded_read_leaves_the_reload_to_the_next_read() -> None:
+    fn, blocks = _function({"entry": ("next",), "next": ()})
+    value = _argument(blocks["entry"])
+    folded = _use(blocks["entry"], value)
+    _define(blocks["next"])
+    _use(blocks["next"], value)
+    ahead = _flow_folding(fn, folded).cursor(blocks["entry"]).lookahead(value)
+    assert ahead.distance == 0
+    # Past the fold and the branch, behind the definition of the next block.
+    assert ahead.reload_distance == 3
+    assert ahead.reload_weight == 1.0
+
+
+def test_value_only_read_by_folds_needs_no_reload() -> None:
+    fn, blocks = _function({"entry": ("next",), "next": ("last",), "last": ()})
+    value = _argument(blocks["entry"])
+    folded = _use(blocks["next"], value), _use(blocks["last"], value)
+    ahead = _flow_folding(fn, *folded).cursor(blocks["entry"]).lookahead(value)
+    assert ahead.use_weight == 1.0
+    assert ahead.reload_weight == 0.0
+    assert ahead.reload_distance > ahead.distance
+
+
+def test_loop_reading_by_folds_takes_the_register_at_its_header() -> None:
+    fn, blocks = _function({"entry": ("loop",), "loop": ("loop", "exit"), "exit": ()})
+    value, unread = _argument(blocks["entry"]), _argument(blocks["entry"])
+    folded = _use(blocks["loop"], value), _use(blocks["exit"], unread)
+    flow = _flow_folding(fn, *folded)
+    # Folds do not count for what the loop reads, from the edges into it.
+    for name in ("entry", "loop"):
+        ahead = flow.blocks[blocks[name]].at_exit[value]
+        assert ahead.next_reload == ahead.next_use
+        assert ahead.reload_weight == 1.0
+    assert flow.cursor(blocks["entry"]).lookahead(unread).reload_weight == 0.0
+
+
+def test_read_before_another_in_its_block_takes_the_reload() -> None:
+    fn, blocks = _function({"entry": ()})
+    block = blocks["entry"]
+    value = _argument(block)
+    first = _use(block, value)
+    _use(block, value)
+    ahead = _flow_folding(fn, first).cursor(block).lookahead(value)
+    assert ahead.reload_distance == 0
+    assert ahead.reload_weight == 1.0
+
+
+def test_value_read_twice_by_one_operation_does_not_fold() -> None:
+    fn, blocks = _function({"entry": ()})
+    block = blocks["entry"]
+    value = _argument(block)
+    twice = _use(block, value, value)
+    ahead = _flow_folding(fn, twice).cursor(block).lookahead(value)
+    assert ahead.reload_distance == 0
+    assert ahead.reload_weight == 1.0
+
+
+def test_fixed_read_does_not_fold() -> None:
+    fn, blocks = _function({"entry": ()})
+    block = blocks["entry"]
+    value = _argument(block)
+    fixed = _use(block, value, fixed=R1)
+    ahead = _flow_folding(fn, fixed).cursor(block).lookahead(value)
+    assert ahead.reload_distance == 0
+    assert ahead.reload_weight == 1.0
+
+
+@pytest.mark.parametrize("experiment", [False, True])
+def test_eviction_prefers_the_value_whose_next_read_folds(experiment: bool) -> None:
+    fn, blocks = _function({"entry": ()})
+    block = blocks["entry"]
+    near, far = _argument(block), _argument(block)
+    first = _define(block).owner
+    assert isinstance(first, Operation)
+    folded = _use(block, near)
+    _define(block)
+    _use(block, far)
+    ctx = _context(Trace())
+    if experiment:
+        ctx.experiments = frozenset({"folded-reads"})
+        flow = _flow_folding(fn, folded)
+    else:
+        flow = _flow(fn)
+    state = _seed_state(
+        ctx,
+        block,
+        AllocState(register={near: R0, far: R1}, in_memory={near, far}),
+        flow.cursor(block),
+    )
+    register = _evict_register(state, CLS, first, set())
+    # The nearer read wants its register back sooner, unless it reads the slot.
+    assert register is (R0 if experiment else R1)
+
+
+def test_fold_on_the_longer_way_round_a_loop_settles() -> None:
+    fn, blocks = _function(
+        {
+            "entry": ("header",),
+            "header": ("long", "short"),
+            "long": ("latch",),
+            "short": ("latch",),
+            "latch": ("header", "exit"),
+            "exit": (),
+        }
+    )
+    value = _argument(blocks["entry"])
+    for _ in range(3):
+        _define(blocks["long"])
+    folded = _use(blocks["long"], value)
+    # The back edge is nearer than the fold: what it asks of the value must
+    # not depend on how far its own answer is.
+    flow = _flow_folding(fn, folded)
+    for name in ("entry", "latch"):
+        ahead = flow.blocks[blocks[name]].at_exit[value]
+        assert ahead.next_reload == ahead.next_use
+        assert ahead.reload_weight == 1.0
