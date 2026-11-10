@@ -1,8 +1,15 @@
-; %a and %b start alike and are passed on alike around the loop, as are %a2
-; and %b2: each pair is one value at every read, which no pass before
-; register allocation finds out. test/unit/test_regalloc_check.py reads the
-; value flow check's view of them.
+; Block arguments that hold what another value holds.
+;
+; equal: %a and %b start alike and are passed on alike around the loop, as
+; are %a2 and %b2: each pair is one value at every read.
+; test/unit/test_regalloc_check.py reads the value flow check's view of
+; them.
+;
+; after_cse: %p joins two addresses computed apart, which placement's CSE
+; makes one operation; from then on every edge passes %p the same value.
+; test/x86/loops/merge_equal_arguments.mi replaces both kinds.
 declare i64 @next(i64)
+declare void @effect()
 
 define i64 @equal(i64 %x, i64 %n) {
 entry:
@@ -32,4 +39,24 @@ exit:
   %e = sub i64 %a2, %i2
   %r = xor i64 %d, %e
   ret i64 %r
+}
+
+define void @after_cse(ptr %s, i1 %c, i32 %v) {
+entry:
+  br i1 %c, label %left, label %right
+
+left:
+  %pl = getelementptr i8, ptr %s, i64 64036
+  call void @effect()
+  br label %join
+
+right:
+  %pr = getelementptr i8, ptr %s, i64 64036
+  br label %join
+
+join:
+  %p = phi ptr [ %pl, %left ], [ %pr, %right ]
+  call void @effect()
+  store i32 %v, ptr %p
+  ret void
 }

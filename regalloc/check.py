@@ -43,6 +43,7 @@ from ir.ir import (
 from ir.verify import describe_operation
 from mir.arbitrary import is_arbitrary
 from mir.dead_code import has_effect
+from mir.equal_arguments import equal_arguments
 from mir.mifunction import MIFunction, get_value_name, prepare_value_names
 from mir.mioperation import FixedRegisterResult, RegisterClassResult
 from mir.mistack import is_frame_ready
@@ -214,7 +215,7 @@ class ValueFlowSnapshot:
     # Names as printed before allocation; removed values lose theirs.
     names: dict[Value, str] = field(default_factory=dict)
     # The block arguments that always hold what another value holds, with
-    # that value: see `_equal_arguments()`.
+    # that value (mir/equal_arguments.py).
     leaders: dict[Value, Value] = field(default_factory=dict)
 
 
@@ -238,113 +239,6 @@ def _is_invariant(operation: Operation) -> bool:
         is_arbitrary(operand.value) or is_frame_ready(operand.value)
         for operand in operation.operands
     )
-
-
-class _Unvisited:
-    """What an edge passes whose source no walk has numbered yet."""
-
-    __slots__ = ()
-
-
-_UNVISITED = _Unvisited()
-
-# The walks of `_equal_arguments()` allowed beyond one per block.
-_SPARE_WALKS = 16
-
-
-def _same_register_kind(first: Value, second: Value) -> bool:
-    """Whether two values are the same bits of registers of one class, so
-    that one holding what the other holds holds all of it."""
-    a, b = first.type, second.type
-    return (
-        isinstance(a, RegisterClassResult)
-        and isinstance(b, RegisterClassResult)
-        and a.register_class is b.register_class
-        and a.subregister_index is b.subregister_index
-    )
-
-
-def _equal_arguments(
-    function: MIFunction, snapshot: ValueFlowSnapshot
-) -> dict[Value, Value]:
-    """The block arguments that hold what another value holds wherever they
-    are read, each with that value, its leader.
-
-    An argument that every edge passes the same value is that value, and
-    two arguments of one block that receive the same on every edge are one
-    value; "the same" counts the arguments found equal so far, so the
-    relation follows cycles of them: two counters of a loop nest that start
-    alike and are passed on alike. The numbering is optimistic (Simpson's
-    RPO algorithm, as in regalloc/filled_stores.py): an edge not visited yet
-    does not speak against the others, and the walk repeats until nothing
-    changes. The leader is the value passed, or the first of the arguments
-    of a block; its definition dominates those of the others, so wherever
-    one of them is read the leader's current instance is the one it took.
-
-    An argument that some edge passes an ARBITRARY value is left alone, as
-    is one of another register kind than what it would equal.
-    """
-    order = _reverse_postorder(function)
-    reachable = set(order)
-    joined: dict[Block, list[Value]] = {}
-    for block in order:
-        if not block.ins:
-            continue
-        arguments = [
-            argument
-            for argument in snapshot.arguments[block]
-            if isinstance(argument.type, RegisterClassResult)
-            and all(argument in snapshot.incoming[edge] for edge in block.ins)
-        ]
-        if arguments:
-            joined[block] = arguments
-    tracked = {argument for arguments in joined.values() for argument in arguments}
-    numbers: dict[Value, Value] = {}
-    for _ in range(len(order) + _SPARE_WALKS):
-        changed = False
-        for block, arguments in joined.items():
-            edges = [edge for edge in block.ins if edge.source in reachable]
-            joins: dict[tuple[object, ...], list[Value]] = {}
-            for argument in arguments:
-                incoming: list[object] = []
-                first: Value | None = None
-                agree = True
-                for edge in edges:
-                    value = snapshot.incoming[edge][argument]
-                    number = numbers.get(value) if value in tracked else value
-                    if number is None:
-                        incoming.append(_UNVISITED)
-                        continue
-                    incoming.append(number)
-                    if first is None:
-                        first = number
-                    elif number is not first:
-                        agree = False
-                if first is not None and agree and _same_register_kind(first, argument):
-                    leader = first
-                else:
-                    same = joins.setdefault(tuple(incoming), [])
-                    leader = next(
-                        (
-                            other
-                            for other in same
-                            if _same_register_kind(other, argument)
-                        ),
-                        argument,
-                    )
-                    if leader is argument:
-                        same.append(argument)
-                if numbers.get(argument) is not leader:
-                    numbers[argument] = leader
-                    changed = True
-        if not changed:
-            return {
-                argument: leader
-                for argument, leader in numbers.items()
-                if leader is not argument
-            }
-    # A numbering that does not settle proves nothing.
-    return {}
 
 
 def snapshot_value_flow(
@@ -420,7 +314,7 @@ def snapshot_value_flow(
                     snapshot.constant_reads.setdefault(key, set()).update(
                         result for result in results if _is_register_value(result)
                     )
-    leaders = snapshot.leaders = _equal_arguments(function, snapshot)
+    leaders = snapshot.leaders = equal_arguments(function)
     if leaders:
         # Locations hold leaders, and so the moves are looked up by them.
         moves: dict[tuple[Value, int, OperationName], list[Value]] = {}
@@ -590,7 +484,7 @@ class _Checker:
     def leader(self, value: Value) -> Value:
         """The value locations hold where they hold `value`: itself, unless
         it is a block argument equal to another value
-        (`_equal_arguments()`)."""
+        (mir/equal_arguments.py)."""
         return self.snapshot.leaders.get(value, value)
 
     def holds(self, contents: Contents, value: Value, bits: int | None) -> bool:

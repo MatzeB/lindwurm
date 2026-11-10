@@ -1191,6 +1191,13 @@ def main(argv: list[str] | None = None) -> None:
         help="enable experimental code splitting with demand placement (default: off)",
     )
     parser.add_argument(
+        "--merge-equal-arguments",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="after placement's CSE, replace block arguments that hold what "
+        "another value holds on every edge (default: off)",
+    )
+    parser.add_argument(
         "--no-place-fold",
         dest="disabled_place_folds",
         action="append",
@@ -1347,6 +1354,7 @@ def main(argv: list[str] | None = None) -> None:
             start_before=args.start_before,
             start_after=args.start_after,
             demand_placement=args.demand_placement,
+            merge_equal_arguments=args.merge_equal_arguments,
             disabled_place_folds=frozenset(args.disabled_place_folds),
             carry_loop_invariants=args.carry_loop_invariants,
             regalloc_experiments=frozenset(args.regalloc_experiment),

@@ -178,6 +178,7 @@ def x86_place_operations(
     function: MIFunction,
     demand_placement: bool = False,
     disabled_folds: frozenset[str] = frozenset(),
+    merge_arguments: bool = False,
 ) -> None:
     """Place operations (ir_transform/placement.py), then fold the vector
     constants that ended up next to their only user into it
@@ -191,6 +192,7 @@ def x86_place_operations(
         demand_placement=demand_placement,
         clone_properties=clone_properties,
         reconsider=_is_sign_extension,
+        merge_arguments=merge_arguments,
     )
     fold_constant_loads(
         function,
@@ -262,6 +264,9 @@ class X86PipelineOptions:
     """Driver overrides and execution options shared by LLVM and MIR input."""
 
     demand_placement: bool = False
+    # Replace block arguments that hold what another value holds, after
+    # placement's CSE (mir/equal_arguments.py).
+    merge_equal_arguments: bool = False
     # Folds after placement to leave out, of PLACE_FOLDS.
     disabled_place_folds: frozenset[str] = frozenset()
     carry_loop_invariants: bool = True
@@ -446,6 +451,7 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
             arguments=lambda state: (
                 state.options.demand_placement,
                 state.options.disabled_place_folds,
+                state.options.merge_equal_arguments,
             ),
         ),
         _mir_stage(

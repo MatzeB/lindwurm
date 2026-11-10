@@ -238,6 +238,41 @@ users are pinned, and otherwise the scheduler has to recompute the value for
 a user in another block, through a hook the target provides (see
 `doc/cse.md`).
 
+## Equal block arguments
+
+A block argument that every edge passes the same value is that value, and
+two arguments of one block that receive the same on every edge are one
+value. Both exist: clang leaves variables in that start alike and are
+passed on alike around a loop nest, each a phi of its own, and step 2
+makes many more. Operations computed apart and joined by a block argument
+become one operation, an address of a structure's field computed in three
+blocks for instance, and from then on every edge passes the argument the
+same value, through a chain of joins if the value is carried far. Nothing
+reads such an argument differently from its value, but every pass after
+this one sees a value of its own in each block, and the allocator gives it
+a register or slot and a transfer on every edge.
+
+With `merge_arguments` (`cg_test.py --merge-equal-arguments`, off for
+now), `merge_equal_arguments()` of `mir/equal_arguments.py` runs after
+CSE and replaces each such argument by the value it equals, its leader:
+the value passed, or the first of the equal arguments of a block. It
+numbers the arguments optimistically, so that "the same" counts arguments
+already found equal and the relation follows cycles of them: an edge not
+visited yet does not speak against the others, and the walk repeats until
+nothing changes. The leader's definition dominates the block of every
+argument it replaces, since it dominates all the edges into it. Arguments
+of the exit, which are the function's results, and of landing pads stay,
+as do those not in a register class, those some edge passes an uncommitted
+ARBITRARY value, and those of another class or width than their leader.
+
+An operation that read a replaced argument may now go further up and meet
+another, so hoisting and CSE run again when something was replaced, which
+can make more arguments equal; four times at most. What only fed a
+replaced argument is left without a use and goes in step 3.
+
+`--check-regalloc` uses the same analysis to know which original values
+are one (doc/regalloc_check.md, "Equal block arguments").
+
 ## Guarantees
 
 The MIR verifier checks that every definition dominates its uses (edge
@@ -274,9 +309,15 @@ sit where they are needed. Measurements are in `doc/benchmark_log.md`.
   constants and addresses in the entry block; it no longer has to for CSE.
 - **Consumers of unspillable registers** are pinned; they could move together
   with the operation that feeds them.
+- **Addresses read through a replaced argument.** An address that was
+  joined by a block argument could not fold into the memory operands that
+  read it; once the argument is replaced by one `lea`, it can, and the
+  `lea` with several readers stays a value of its own otherwise.
 
 ## Tests
 
+- `test/x86/loops/merge_equal_arguments.mi`: arguments equal from the
+  start around a loop, and one that CSE makes equal to an address.
 - `test/x86/loops/placement.mi`: sinking into one branch,
   a common subexpression of two branches, a loop invariant, and a guarded
   division that must stay put.

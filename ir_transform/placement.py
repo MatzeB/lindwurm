@@ -25,6 +25,7 @@ from collections.abc import Callable, Hashable, Iterator
 from copy import copy
 from dataclasses import dataclass, field, fields
 from enum import Enum
+from functools import partial
 from math import isfinite
 
 from analysis.block_frequency import (
@@ -59,7 +60,8 @@ from ir.ssa_construction import (
 from ir_transform.cse import CSEPolicy, StructuralCSE, cse_function
 from mir.arbitrary import ARBITRARY, is_arbitrary
 from mir.branch_probability import mir_branch_probabilities
-from mir.mifunction import MIFunction, get_value_name
+from mir.equal_arguments import merge_equal_arguments
+from mir.mifunction import MIFunction, get_value_name, is_landing_pad
 from mir.mioperation import (
     MI_CLOBBERS,
     FixedRegisterResult,
@@ -929,6 +931,20 @@ def _restore_order(block: Block, original: list[Operation]) -> None:
     assert len(block.operations) == len(operations)
 
 
+# How often placement hoists and merges again after replacing equal block
+# arguments.
+_MERGE_ROUNDS = 4
+
+
+def _may_merge_argument(exit_block: Block, argument: Value) -> bool:
+    """Whether `argument` may be replaced by a value it always holds: not
+    one of the function's results, which are the arguments of its exit, nor
+    of a landing pad, which the unwinder enters."""
+    block = argument.owner
+    assert isinstance(block, Block)
+    return block is not exit_block and not is_landing_pad(block)
+
+
 def place_operations(
     function: MIFunction,
     unspillable_registers: frozenset[Register] = frozenset(),
@@ -940,6 +956,7 @@ def place_operations(
     clone_properties: CloneProperties = clone_scalar_properties,
     reconsider: Callable[[Operation], bool] | None = None,
     split_constants: bool = True,
+    merge_arguments: bool = False,
 ) -> None:
     """Put every operation that is free to move into the block that suits it.
 
@@ -957,7 +974,10 @@ def place_operations(
     `reconsider` says which operations CSE offers again to those it declined
     to merge with before, once a merge has moved them (doc/cse.md); without
     it, none. `split_constants=False` keeps a single definition of each
-    constant too.
+    constant too. `merge_arguments` replaces the block arguments that hold
+    what another value holds once CSE has run, which is what makes most of
+    them equal (mir/equal_arguments.py), and hoists and merges again what
+    read them.
     """
     if not isfinite(cse_frequency_factor) or cse_frequency_factor < 1.0:
         raise ValueError("cse_frequency_factor must be finite and at least 1.0")
@@ -969,21 +989,38 @@ def place_operations(
     loops = compute_loopinfo(entry, predecessor_blocks, successor_blocks)
     probabilities = mir_branch_probabilities(loops)
     frequencies = compute_block_frequencies(loops, probabilities)
-    placement_cse = _PlacementCSE(
-        cse_policy if cse_policy is not None else StructuralCSE(),
-        tree,
-        frequencies,
-        unspillable_registers,
-        cse_frequency_factor,
-        parked=parked,
-        reconsider=reconsider,
-    )
-    cse_function(
-        function,
-        placement_cse,
-        tree,
-        placement_cse.moved if reconsider is not None else None,
-    )
+    policy = cse_policy if cse_policy is not None else StructuralCSE()
+    rounds = 0
+    while True:
+        placement_cse = _PlacementCSE(
+            policy,
+            tree,
+            frequencies,
+            unspillable_registers,
+            cse_frequency_factor,
+            parked=parked,
+            reconsider=reconsider,
+        )
+        cse_function(
+            function,
+            placement_cse,
+            tree,
+            placement_cse.moved if reconsider is not None else None,
+        )
+        # Operations merged into one make the arguments they were passed
+        # to equal, and an argument replaced by what it holds lets its
+        # readers go further up and meet others: once more then, a few
+        # times at most.
+        if not merge_arguments or rounds == _MERGE_ROUNDS:
+            break
+        exit_block = function.exit()
+        if not merge_equal_arguments(
+            function,
+            partial(_may_merge_argument, exit_block),
+        ):
+            break
+        rounds += 1
+        _hoist(function, tree, unspillable_registers, parked)
     index = (
         DemandPlacementIndex.build(loops, successor_blocks)
         if demand_placement

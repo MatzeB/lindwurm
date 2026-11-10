@@ -113,8 +113,9 @@ slot"). The readers of that slot then find the other value, rightly.
 
 The snapshot therefore records for each such argument a leader, the value
 passed or the first of the equal arguments of its block
-(`_equal_arguments()`, an optimistic numbering of the function before
-allocation, independent of the one in the pass), and the check compares
+(`equal_arguments()` of mir/equal_arguments.py, an optimistic numbering
+of the function before allocation, independent of the one in the pass),
+and the check compares
 leaders: a location holds the leader of what was put there, and a read
 expects the leader of its value. The leader's definition dominates that of
 every argument it stands for, and a use of such an argument cannot be
