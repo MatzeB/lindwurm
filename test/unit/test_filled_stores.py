@@ -228,6 +228,49 @@ def test_a_narrow_slot_holds_the_low_half_of_what_was_stored() -> None:
     assert stores == ["x"]
 
 
+def test_a_loop_argument_fed_its_own_truncation_is_numbered() -> None:
+    # Every edge passes %a 32 bits: the entry and one arm a truncation of
+    # another value, the other arm a truncation of %a itself, which is %a
+    # once %a is known to hold no more. The numbering has to settle on that
+    # rather than take %a for narrow and for whole in turns.
+    count, stores = _removed(
+        _ENTRY
+        + """\
+    %4:state = x.MOV64mr [stack] %3:state, %x:x.gr64
+    %p:x.gr64<sub_32bit>[x.rdi] = x.MOV32rr %x:x.gr64<sub_32bit>
+    x.JMP_1
+    > ^head %0, %p
+  ^head(%5:state, %a:x.gr64[x.rdi]):
+    %6:x.eflags = x.TEST64rr %y:x.gr64, %y:x.gr64
+    x.JCC_1 [$x.not_equal] %6:x.eflags
+    > ^same %5
+    > ^new %5
+  ^same(%7:state):
+    %8:state = x.MOV32mr [stack.0] %3:state, %a:x.gr64<sub_32bit>
+    %c:x.gr64<sub_32bit>[x.rdi] = x.MOV32rr %a:x.gr64<sub_32bit>
+    %9:state = x.MOV32mr [stack.0] %3:state, %c:x.gr64<sub_32bit>
+    x.JMP_1
+    > ^head %7, %c
+  ^new(%10:state):
+    %n:x.gr64[x.rcx] = x.LEA64r [1(#0)] %a:x.gr64
+    %m:x.gr64<sub_32bit>[x.rdi] = x.MOV32rr %n:x.gr64<sub_32bit>
+    %11:x.eflags = x.TEST64rr %n:x.gr64, %n:x.gr64
+    x.JCC_1 [$x.not_equal] %11:x.eflags
+    > ^new.back %10
+    > ^done %10
+  ^new.back(%12:state):
+    x.JMP_1
+    > ^head %12, %m
+  ^done(%13:state):
+    %14:state, %r:x.gr64[x.rax] = x.MOV64rm [stack] %3:state
+    x.RET64 %13:state
+    > ^exit %13, %r
+"""
+    )
+    assert count == 1
+    assert stores == ["x", "a"]
+
+
 def test_only_the_named_slots_lose_stores() -> None:
     function = _function(
         _ENTRY

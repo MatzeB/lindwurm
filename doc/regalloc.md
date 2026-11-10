@@ -1576,7 +1576,15 @@ nothing changes; a slot nothing has stored to holds a value of its own, so
 a store that only repeats itself on the next round stays. A transfer of 32
 bits leaves the low half: an 8-byte store of a 32-bit copy is not a store
 of the value it was copied from, and a 4-byte slot holds the same after
-either.
+either. A join whose edges all pass truncations holds no more bits than the
+widest of them, so truncating it again gives the join itself; a loop
+argument that one edge passes a 32-bit copy of itself is such a join. Its
+width has to hold from one walk to the next and may only grow: worked out
+anew in each walk, the argument is narrow in one walk, because the copy was
+a truncation in the walk before, and whole in the next, because the copy
+then was the argument itself, and the numbering never settles. As a guard
+against another such case the walks are counted, and far more of them than
+the function has blocks fail an assertion instead of compiling on.
 
 Removing such a store changes no byte of the frame at any point, so nothing
 else has to follow; the restore that only fed it goes with dead code, and

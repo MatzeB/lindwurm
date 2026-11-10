@@ -46,6 +46,10 @@ class _Top:
 
 _TOP = _Top()
 
+# The walks allowed beyond one per block before the numbering counts as not
+# converging.
+_SPARE_WALKS = 16
+
 # A value number: the value, slot entry or interned tuple that stands for
 # everything proven to hold the same bits. Compared by identity.
 type _Number = object
@@ -79,10 +83,12 @@ class _Numbering:
     before: dict[Operation, _Number] = field(default_factory=dict)
     written: dict[Operation, _Number] = field(default_factory=dict)
     interned: dict[tuple[object, ...], tuple[object, ...]] = field(default_factory=dict)
-    # One walk's joins by what their edges pass, and how many low bits those
-    # hold that every edge passes truncated.
+    # One walk's joins by what their edges pass.
     joins: dict[tuple[object, ...], _Number] = field(default_factory=dict)
-    narrow: dict[_Number, int] = field(default_factory=dict)
+    # How many low bits a join's number holds, None for a whole register:
+    # the most any edge passed in any walk so far. Kept from walk to walk
+    # and only ever widened, see `_join()`.
+    widths: dict[_Number, int | None] = field(default_factory=dict)
     changed: bool = False
 
 
@@ -107,7 +113,7 @@ def _bits(numbering: _Numbering, number: _Number) -> int | None:
         bits = number[1]
         assert isinstance(bits, int)
         return bits
-    return numbering.narrow.get(number)
+    return numbering.widths.get(number)
 
 
 def _low(numbering: _Numbering, number: _Number, bits: int | None) -> _Number:
@@ -138,7 +144,15 @@ def _join(
 ) -> _Number:
     """The number of what `block` receives as `incoming` on its edges: that
     of the edges if they agree, that of an earlier join of the block that
-    receives the same, or `own`."""
+    receives the same, or `own`.
+
+    A join that every edge passes truncated holds no more bits than the
+    widest of them, and a truncation of it to that many is the join itself.
+    One of the edges may pass such a truncation, around a loop: the width
+    is that of the walk before then, and it only grows, to the whole
+    register at most. Were it worked out anew in each walk, the join would
+    be narrow in one, for the truncation passed to it, and whole in the
+    next, for its own number passed instead, without end."""
     first: _Number = _TOP
     agree = True
     widest: int | None = 0
@@ -154,15 +168,19 @@ def _join(
     if first is _TOP or agree:
         return first
     number = numbering.joins.setdefault(_intern(numbering, (block, *incoming)), own)
-    if widest is not None:
-        numbering.narrow[number] = widest
+    if number in numbering.widths:
+        known = numbering.widths[number]
+        widest = None if known is None or widest is None else max(known, widest)
+        if widest == known:
+            return number
+        numbering.changed = True
+    numbering.widths[number] = widest
     return number
 
 
 def _walk(numbering: _Numbering) -> None:
     """Number every tracked value and slot once, blocks in reverse postorder."""
     numbering.joins.clear()
-    numbering.narrow.clear()
     for block in numbering.blocks:
         edges = [edge for edge in block.ins if edge.source in numbering.reachable]
         for argument in numbering.arguments.get(block, ()):
@@ -364,11 +382,16 @@ def remove_filled_stores(
         _needed_slots(blocks, reachable, events),
         tracked,
     )
+    walks = 0
     while True:
         numbering.changed = False
         _walk(numbering)
         if not numbering.changed:
             break
+        # A handful of walks is the rule; without an end to them a number
+        # is going back and forth, which is a bug here.
+        walks += 1
+        assert walks <= len(blocks) + _SPARE_WALKS, "numbering does not settle"
     removed = 0
     for operation, held in numbering.before.items():
         if held is _TOP or held is not numbering.written[operation]:
