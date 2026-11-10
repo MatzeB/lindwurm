@@ -512,19 +512,29 @@ doc/regalloc_ideas.md, "Regression safety":
 1. *Stores and homes that exist already.* (a) Stores into a slot that
    holds the value (L16 below: `hypre_CyclicReduction`, `computeSATD`;
    `ZSTD_compressBlock_lazy2_row`'s pass-through header arguments;
-   `sqlite3ExprDelete`'s edge store). Two experiments, neither with a ledger
-   yet. `defer-edge-stores` is the fix where most of them arise: an edge
-   that brings a value in its register into a block that has it in memory
-   stored at once, before deferred placement filled the same slot at a
-   point dominating the edge. `drop-filled-stores` removes what is left
-   after allocation, the slot that holds a block argument on every edge;
-   on the samples compared it adds little on top (SMG2000's cyclic
-   reduction unit: 32 stores go with the first, 3 more with both), so
-   measure both over the corpus before keeping the second. hmmer's
-   `DigitizeSequence` no longer stores back on main. (b) An incoming
-   stack argument is its own home: `--x86-stack-argument-homes`, no ledger
-   yet ("Stack-passed parameters" below; gobmk's `incremental_order_moves`,
-   `fastlib`). (c) A reload that folds into its
+   `sqlite3ExprDelete`'s edge store). Two experiments, with their ledger
+   in doc/benchmark_log.md, 2026-11-10. `defer-edge-stores` is the fix
+   where most of them arise: an edge that brings a value in its register
+   into a block that has it in memory stored at once, before deferred
+   placement filled the same slot at a point dominating the edge.
+   `drop-filled-stores` removes what is left after allocation, the slot
+   that holds a block argument on every edge, and carries half of the gain
+   or more: the two belong together. What they make worse is small: edge
+   moves hoisted on wrong static frequencies once their block has no
+   store left, and a deferred store at the definition that runs more
+   often than the edges that needed it. Before the default:
+   `GenMesh::generateHex` of PENNANT fails `--check-regalloc` with the
+   cleanup pass, which proves four block arguments equal and the check
+   cannot follow; either block arguments that receive the same on every
+   edge become one before allocation, which is the better code as well, or
+   the check learns their equality (doc/regalloc_check.md, "Limits").
+   hmmer's `DigitizeSequence` no longer stores back on main. (b) An
+   incoming stack argument is its own home: `--x86-stack-argument-homes`,
+   same ledger ("Stack-passed parameters" below): a gain on gobmk and
+   lencod, and copies on hot edges where the freed register moved other
+   values (`pack_vuln`, `matchpat_loop`, `do_dfa_matchpat`,
+   `ZSTD_btGetAllMatches_noDict_3`), which is step 3's subject; the default
+   waits for that or takes them as they are. (c) A reload that folds into its
    only reader costing no instruction in the victim cost and in
    `_try_preserve()` was tried in two forms and removed: no gain on bzip2,
    a loss on zstd (doc/regalloc_ideas.md, idea 3; doc/benchmark_log.md,
@@ -540,7 +550,9 @@ doc/regalloc_ideas.md, "Regression safety":
    corpus, the edge copies whose destination register is free across the
    source's range, weighted by frequency. That bounds the pass and tells an
    avoidable home from a real overlap for salsa20, netbench-url,
-   `matchpat_loop`, CPython's decode copies and `luaV_execute`.
+   `matchpat_loop`, CPython's decode copies and `luaV_execute`, and for
+   what stack argument homes made worse (step 1b; Obsequi's `pack_vuln`
+   executes a fifth more register copies).
 4. *The loop residency plan*, design first: a note mapping the seven
    functions above onto one plan, then a check that a static cost of an
    allocated function predicts its executed count on the ledgers' data.
@@ -620,7 +632,8 @@ Constants read from memory by allocation (doc/regalloc.md, "Reading a
 constant from memory") cover the constant pool only. Two extensions:
 
 - **Stack-passed parameters** (next steps, 1b). Behind
-  `--x86-stack-argument-homes`, off until its ledger is run:
+  `--x86-stack-argument-homes`, off (ledger in doc/benchmark_log.md,
+  2026-11-10; next steps, 1b):
   `_incoming_stack_value()` loads them on the frame-ready state, so they
   are rematerializable, as LLVM treats loads from immutable fixed stack
   objects: no store, placement puts the load where the argument is needed,

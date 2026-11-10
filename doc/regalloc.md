@@ -1596,6 +1596,16 @@ the earlier store to the later reads interferes with more slots, so frame
 offsets are shared less often. It is the experiment `drop-filled-stores`
 for now (`test/unit/test_filled_stores.py`).
 
+The numbering knows nothing of the values the function had before
+allocation, and it finds more equal than the allocator moved around: two
+block arguments of one block that receive the same on every edge, through
+a cycle of such arguments too, are two values to the allocator, each with
+a register or a slot of its own, and one number here. A store of one into
+a slot that holds the other is then removed, rightly. The value flow check
+follows each original value by itself and reports the slot's later reads
+as lost (doc/regalloc_check.md, "Limits"); such arguments are better made
+one before allocation, which also saves the allocator the second home.
+
 ## Printing the analyses
 
 `cg_test.py --print-analysis=NAME` prints what the allocator's analyses say

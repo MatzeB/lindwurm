@@ -45,6 +45,107 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-10 15:05 UTC: ledger of deferred edge stores, filled-slot stores and stack argument homes
+
+Branch `fable52`: `--regalloc-experiment defer-edge-stores` (`defer`), that
+with `--regalloc-experiment drop-filled-stores` (`both`),
+`--x86-stack-argument-homes` (`homes`) and the three together compiled with
+`--check-regalloc` (`all`), each against `base=llpc` of the same checkout
+with llc beside it: `--march native --offsets 1 -r 1 -e '' --core any`,
+DynamoRIO instruction counts, no timing, no `--state`. zlib, xz and the
+function suite were measured at 85323dc6, the others at e0ab8840, whose
+only change is a numbering of `drop-filled-stores` that settles on four
+units it did not finish on before; the assembly of `both` is the same at
+the two commits on those three suites. Executed instructions of the
+programs' own functions without alignment padding, against base (the base
+column has the padding). Data, logs and the scripts `ledger2.sh` and
+`ledger_summary.py` are under `~/bench_reports_keep/fable52_stores/`
+(`ledger_*.json`).
+
+| Suite | Runs | base | defer | both | homes | all | llc |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| bzip2 | 3 | 68,055,938,951 | -0.526% | -1.080% | +0.001% | -1.080% | +0.709% |
+| zstd | 4 | 124,670,070,083 | -0.001% | -0.439% | +0.068% | -0.358% | +2.775% |
+| zlib | 4 | 181,081,856,203 | -0.044% | -0.044% | -0.000% | -0.044% | +4.286% |
+| xz | 5 | 65,008,433,101 | +0.013% | -0.085% | -0.023% | -0.107% | +4.464% |
+| function | 39 | 1,151,346,318,144 | +0.000% | -0.168% | +0.000% | -0.168% | +14.431% |
+| SPEC 2006 (403.gcc, 445.gobmk, 456.hmmer, 462.libquantum, train) | 11 | 548,305,537,134 | -0.213% | -0.411% | -0.351% | -0.760% | +2.207% |
+| llvm-test-suite (`--code-size all`) | 288 | 2,241,309,366,393 | -0.035% | -0.071% | -0.006% | -0.077% | +2.407% |
+
+Functions that execute more or fewer instructions than under base:
+
+| Suite | both: worse | both: better | homes: worse | homes: better |
+|---|---:|---:|---:|---:|
+| bzip2 | 0 | 16, -732,510,702 | 3, +388,792 | 0 |
+| zstd | 7, +28,137 | 85, -546,910,085 | 11, +89,975,738 | 90, -5,075,750 |
+| zlib | 8, +221,116 | 11, -80,165,156 | 0 | 4, -285 |
+| xz | 7, +628,713 | 43, -55,212,949 | 2, +243,171 | 42, -14,809,381 |
+| function | 0 | 3, -1,920,000,000 | 0 | 0 |
+| SPEC 2006 | 59, +7,380,755 | 1035, -2,255,002,232 | 21, +294,934,492 | 182, -2,212,696,183 |
+| llvm-test-suite | 121, +7,914,067 | 582, -1,595,863,400 | 38, +111,284,004 | 258, -237,562,438 |
+
+`defer` and `both`:
+
+- The cleanup pass carries half of the gain or more, most where a loop's
+  block argument stays in its slot: salsa20 -1.63% (-672,399,380 in the
+  test suite, the function suite's three as well) and zstd's
+  `ZSTD_compressBlock_lazy2_row` -5.8% only with it, gobmk's
+  `compute_connection_distances` -4.0% and `propose_edge_moves` -6.5%.
+  `BZ2_decompress` -1.2% under `defer`, -2.5% under `both`.
+- Much of `defer` alone is edge blocks that became empty and are jumped
+  over: 403.gcc and gobmk execute 1.14G fewer `jmp`, zlib's `inflate_fast`
+  79.9M fewer.
+- Other gains under `both`: PAQ8p `ContextMap::mix1` -366,779,688 (-0.81%),
+  `rsenc_204` -107,520,732 (-1.03%), `Crystal_Cholesky` -96,000,000
+  (-0.71%), `hypre_CyclicReduction` -50,546,435 (-1.92%), Fhourstones `ab`
+  -34,048,610 (-2.34%), lencod's `write_significant_coefficients` -8.3%.
+- What gets worse is one or two instructions per call or iteration.
+  The largest class: an edge block that lost its stores holds only moves,
+  and `hoist_edge_moves` puts those in front of the branch where the
+  static frequencies make the edge at least a third of it. gobmk `attack3`
+  +0.45% (+3.6M: two `xor` executed 1.8M times for an edge taken 18 times),
+  `owl_update_boundary_marks` +1%, stepanov_container's
+  `_Rb_tree::_M_insert_equal_` +2.44% (+2,399,976; the edge is taken 12
+  times of 2.4M), cfrac `pfactorQ` +0.26%, Bullet
+  `CProfileManager::Start_Profile` +2.96% (+961,705). These are wrong
+  static frequencies, which a profile settles.
+- The other class: a deferred store placed at the definition runs more
+  often than the edges that needed it (403.gcc `yyparse_1`: 33.8k at the
+  definition against 16.2k on the edges; mafft `putlocalhom2` +0.92%,
+  +1,439,875). xz's `lzma_decode` is +0.04% to +0.08% under `defer` alone
+  and -0.17% to -0.19% under `both`.
+
+`homes`:
+
+- Gains where a function has stack arguments it reads rarely or in a loop:
+  gobmk `incremental_order_moves` -11.6% (402M fewer stack loads, 380M
+  fewer stores), `komaster_trymove` -14.9% (pushes and pops 411M to 103M),
+  lencod `FastFullPelBlockMotionSearch` -3.19% (-129,983,897), TSVC's
+  `dummy` -50%, Bullet's constraint solver setup -3.7%.
+- Losses are other registers for the same values, with more copies on hot
+  edges: Obsequi `pack_vuln` +3.30% (+82,520,681, register copies 378M to
+  460M), gobmk `matchpat_loop` +2.4% to +3.6% (one stack load per outer
+  iteration became four copies that exchange two values), `do_dfa_matchpat`
+  +0.8%, zstd `ZSTD_btGetAllMatches_noDict_3` +0.7% to +0.9%, lencod
+  `FullPelBlockMotionBiPred` +3.2%; and one reload that moved into an inner
+  loop, lencod `computeBiPredSAD1` +0.69% (+20,527,212), g721 `update`
+  +2.6%. `all` is `both` and `homes` added up.
+
+Failures:
+
+- PENNANT's `GenMesh::generateHex` fails `--check-regalloc` under
+  `drop-filled-stores` (`all`; `both` builds and its output is right), so
+  PENNANT is not in the totals. Four block arguments of its loops receive
+  the same on every edge and are always equal; the numbering proves that a
+  slot of one holds another and removes the stores of one into the other's
+  slot, which the check, following each original value by itself, reports
+  as lost values (doc/regalloc_check.md, "Limits"). No other function of
+  these suites fails the check.
+- sqlite3 does not set up in the test suite here (no `tclsh`), in every
+  configuration. The MultiSource programs need `ninja` on `PATH`, which
+  the `.#bench` shell lacks; the first attempt failed 214 setups and was
+  repeated.
+
 ## 2026-11-10 12:58 UTC: folded reads as free restores, tried and removed
 
 Branch `fable52`, experiment `folded-reads` in two forms, each against

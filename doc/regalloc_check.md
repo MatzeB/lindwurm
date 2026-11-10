@@ -159,6 +159,13 @@ nothing into the slot. That path is usually the missing spill.
   check holds each of its readers to `operand_bits`, independently of the
   analysis that chose it; x86 counts the base and index of a 32-bit `lea`
   as 32 bits, which is all of them that reaches its result.
+- Values are followed by identity. Two original values that are always
+  equal, such as block arguments of one block that receive the same on
+  every edge, stay two: where a location holding one is read as the other,
+  the check reports an error although the code is right. The allocator
+  does not do that; `remove_filled_stores()` does, whose numbering of the
+  allocated code finds such arguments equal (doc/regalloc.md, "Stores into
+  a filled slot").
 - Memory other than spill slots is not modeled. A target has to recognize
   the slots its spills and reloads address (`classify`).
 - An original operation may disappear only if it reads no register and is
