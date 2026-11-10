@@ -45,6 +45,53 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-10 16:55 UTC: equal block arguments replaced after placement's CSE
+
+Branch `fable52`, `--merge-equal-arguments` (default off) against
+`base=llpc` of the same checkout, which has the store changes of the entry
+below as defaults: bzip2 (3 inputs) and zstd (4), `--march native
+--offsets 1 -r 1 -e '' --core any`, DynamoRIO instruction counts, no
+timing, no `--state`. `merge` at 05d143bd; `mergefold` at 80ec00b2 adds a
+fold of an address into the memory operands that alone read it
+(`fold_address_steps()`, since removed), where `merge` is the same code
+with `--no-place-fold=address`. Both compile clean with
+`--check-regalloc`. Executed instructions of the programs' own functions
+without alignment padding, against base (the base column has the
+padding). Data and the script `merge.sh` are under
+`~/bench_reports_keep/fable52_stores/` (`merge_*.json`, `merge2_*.json`).
+
+| Suite | base | merge | mergefold | llc |
+|---|---:|---:|---:|---:|
+| bzip2 | 67,327,515,126 | -1.226% | -0.999% | +1.809% |
+| zstd | 124,105,160,653 | +0.110% | +0.110% | +3.228% |
+
+Counted before allocation over 183 cached units (bzip2, zstd, PENNANT,
+samples of 403.gcc, gobmk, lencod, Bullet and SPASS; 3,346 functions):
+1,646 of 64,004 register block arguments equal another value, in 111
+functions. 1,296 of them are in `BZ2_decompress`, 24 field addresses
+(`lea` off the state pointer) carried through 54 blocks each, which CSE
+made one operation; of the other 350, 262 equal an argument of their own
+block and 88 a value every edge passes. In the LLVM IR of the same units
+195 of 37,960 phis equal another phi of their block and none a single
+value: what CSE joins is not equal there.
+
+- bzip2: only `BZ2_decompress` changes, -2.88% to -2.94% (510M fewer stack
+  loads, 377M fewer stores, 68M more register copies). No function
+  executes more.
+- zstd: 25 functions better (-42,707,397), 13 worse (+179,588,853).
+  `ZSTD_btGetAllMatches_noDict_3` +1.20% to +1.42% and
+  `ZSTD_compressBlock_lazy2_row` +1.58% to +1.65%, each with one argument
+  replaced of 97 and 137: an argument its edges all pass one value was
+  also a place where the allocator chose a home anew, and without it the
+  choices in those two functions come out with more register copies
+  (+109M). Better: `ZSTD_compressBlock_doubleFast_extDict_generic` -0.75%,
+  `ZSTD_compressBlock_doubleFast` -0.58% to -0.63%,
+  `ZSTD_compressBlock_fast` -2.7% on one input.
+- The address fold removes the sixteen `lea` of `BZ2_decompress`'s state
+  save, which runs once per call, and the allocation of its loops comes
+  out worse with it: -2.36% to -2.39% for the function instead of -2.9%.
+  On zstd it changes 1.3M instructions. Removed.
+
 ## 2026-11-10 15:37 UTC: deferred edge stores and filled-slot removal become the default
 
 Branch `fable52`, after the ledger below: what `defer-edge-stores` and

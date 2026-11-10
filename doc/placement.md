@@ -310,11 +310,14 @@ sit where they are needed. Measurements are in `doc/benchmark_log.md`.
 - **Consumers of unspillable registers** are pinned; they could move together
   with the operation that feeds them.
 - **Selection after replaced arguments.** What read a block argument was
-  selected for a value of its own. x86 folds an address into the memory
-  operands that read it once its argument is replaced
-  (doc/x86_placement.md, "Addresses of replaced arguments"); other
-  patterns that span a replaced argument, an operation whose two operands
-  became one value for instance, are not looked for.
+  selected for a value of its own: an address that was joined by an
+  argument could not go into the memory operands that read it, and stays
+  an `lea` with one reader once the argument is replaced. Folding it
+  afterwards (a 64-bit `lea` of a register and a constant into every
+  memory operand that reads it as base, when nothing else reads it) was
+  tried and removed: it takes the instruction out of a block that runs
+  rarely and did not pay where it applied (doc/benchmark_log.md,
+  2026-11-10, "equal block arguments").
 
 ## Tests
 

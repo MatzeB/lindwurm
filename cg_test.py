@@ -1203,7 +1203,7 @@ def main(argv: list[str] | None = None) -> None:
         action="append",
         choices=PLACE_FOLDS,
         default=[],
-        help="leave out one of the folds after placement; repeatable",
+        help="leave out one of the load folds after placement; repeatable",
     )
     parser.add_argument(
         "--no-flag-reuse",

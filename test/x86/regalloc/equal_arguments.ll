@@ -8,12 +8,8 @@
 ; after_cse: %p joins two addresses computed apart, which placement's CSE
 ; makes one operation; from then on every edge passes %p the same value.
 ; test/x86/loops/merge_equal_arguments.mi replaces both kinds.
-;
-; kept_address: the same, but the address is also passed to a call, which
-; needs it in a register.
 declare i64 @next(i64)
 declare void @effect()
-declare void @take(ptr)
 
 define i64 @equal(i64 %x, i64 %n) {
 entry:
@@ -62,25 +58,5 @@ join:
   %p = phi ptr [ %pl, %left ], [ %pr, %right ]
   call void @effect()
   store i32 %v, ptr %p
-  ret void
-}
-
-define void @kept_address(ptr %s, i1 %c, i32 %v) {
-entry:
-  br i1 %c, label %left, label %right
-
-left:
-  %pl = getelementptr i8, ptr %s, i64 64036
-  call void @effect()
-  br label %join
-
-right:
-  %pr = getelementptr i8, ptr %s, i64 64036
-  br label %join
-
-join:
-  %p = phi ptr [ %pl, %left ], [ %pr, %right ]
-  store i32 %v, ptr %p
-  call void @take(ptr %p)
   ret void
 }

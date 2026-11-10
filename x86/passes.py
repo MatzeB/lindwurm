@@ -50,7 +50,6 @@ from scheduler.tail_duplication import (
     duplicate_jump_targets,
     duplicate_return_blocks,
 )
-from x86.address_fold import fold_address_steps
 from x86.cmov_conversion import x86_convert_cmovs
 from x86.combine import x86_combine
 from x86.cse import X86CSE
@@ -170,10 +169,9 @@ def _is_sign_extension(operation: Operation) -> bool:
 
 # The folds after placement that `--no-place-fold` can turn off one by one
 # (doc/x86_placement.md): a vector pool constant's sole reader in its block,
-# a scalar one's, the readers of a scalar one in loops with XMM clobbers, a
-# comparison that alone reads a load, and an address that only memory
-# operands read once its block argument is replaced.
-PLACE_FOLDS = ("vector", "scalar-local", "scalar-loop", "compare", "address")
+# a scalar one's, the readers of a scalar one in loops with XMM clobbers, and
+# a comparison that alone reads a load.
+PLACE_FOLDS = ("vector", "scalar-local", "scalar-loop", "compare")
 
 
 def x86_place_operations(
@@ -186,10 +184,7 @@ def x86_place_operations(
     constants that ended up next to their only user into it
     (`fold_constant_loads()`, doc/x86_placement.md), and the loads whose
     only reader is a comparison there (`fold_compared_loads()`).
-    `disabled_folds` names those of `PLACE_FOLDS` not to make.
-    `merge_arguments` replaces equal block arguments in placement and then
-    folds the addresses only memory operands read into them
-    (`fold_address_steps()`)."""
+    `disabled_folds` names those of `PLACE_FOLDS` not to make."""
     place_operations(
         function,
         UNSPILLABLE_REGISTERS,
@@ -199,10 +194,6 @@ def x86_place_operations(
         reconsider=_is_sign_extension,
         merge_arguments=merge_arguments,
     )
-    if merge_arguments and "address" not in disabled_folds:
-        # An address that was passed to a replaced argument has only its
-        # readers left.
-        fold_address_steps(function)
     fold_constant_loads(
         function,
         vector="vector" not in disabled_folds,
