@@ -45,6 +45,46 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-10 05:25 UTC: first --pgo runs, sqlite3 and SciMark2
+
+Measured a70fcb80 (`--pgo`, doc/bench_pgo.md) on sqlite3 and SciMark2-C.
+The setup:
+- the toolchain's LLVM 23.1.0, `--march native`;
+- DynamoRIO instruction counts only (`-e ''`), with no perf timing;
+- CPUs 0-3, `-j 4`;
+- the shared state, no `--state`.
+Data and the script are under `~/bench_reports_keep/claude3_pgo/`.
+
+What trained:
+- sqlite3 on its `SMALL_PROBLEM_SIZE` input (`smalltest.tcl`), measured on
+  `speedtest.tcl`;
+- SciMark2 on its measured input, as it has no other: its `kernel.c` tests
+  the macro.
+
+`--pgo-check-determinism` gave the same profile twice for both. The
+profile-use compiles report no hash mismatches with `--lto off`, `thin` or
+`full`, which share one profile per program.
+
+| Program | llc, plain IR | llc, PGO IR | llpc, PGO IR | llpc/llc on PGO IR |
+|---|---:|---:|---:|---:|
+| sqlite3 | 15,000,678,176 | 12,322,889,862 | 12,430,237,080 | 1.0087 |
+| SciMark2 (self-trained) | 180,372,137,844 | 168,705,513,860 | 166,009,088,777 | 0.9840 |
+
+- The first two columns are only a check that the profile reaches
+  clang. The difference is mostly the middle end's (inlining, layout
+  hints in the IR), which both backends share.
+- Static instructions on PGO IR, llpc against llc: sqlite3 179,630 against
+  154,915, SciMark2 3,979 against 3,766.
+- llpc compiled the PGO IR of sqlite3 in 274 s and of SciMark2 in 12 s.
+
+`scripts/branch_probability_compare.py` on the PGO IR:
+- SciMark2: every branching block agrees with opt.
+- sqlite3: 16,436 of 16,478 blocks agree, and so do all with `!prof`. The
+  42 that do not are static blocks (TODO.md, "Branch probabilities").
+
+So llpc honours the branch weights. What it drops, the entry counts and
+llc's `.text.hot.`/`.text.unlikely.` sections, is the next stage.
+
 ## 2026-11-10 03:16 UTC: cycles and compile time of dispatch-rare-reads as default
 
 Measured 37ea3e15 (main), `base=llpc@--regalloc-experiment=dispatch-keeps-rare-reads`
