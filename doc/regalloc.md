@@ -43,9 +43,6 @@ Summaries distinguish:
 - Clobbers anywhere in this register lifetime, which discourage choices.
 - Clobbers in the current block before the next use, which can make an early
   eviction cheaper because the register must be vacated anyway.
-- Distance to, and weight of, the next read that needs the value in a
-  register. These equal the use's unless `compute_flow()` is given the
-  target's `folds_reload` query ("Reading a spilled operand from its slot").
 
 A successor clobber union never proves an inevitable eviction before a fork.
 Ordinary phi transfers end the source register lifetime: reconciliation can
@@ -762,38 +759,6 @@ use, a tied input, or an intervening instruction keep their registers.
 No eviction-distance estimate or new register assignment is needed; the
 hook receives no dying inputs and conservatively protects assigned registers
 so it cannot turn a non-destructive operation into a destructive one.
-
-The victim cost counts a restore before the next read whether or not that
-read will fold. Under the experiment `folded-reads` the lookahead knows which
-reads fold: the target's `folds_reload(operation, index)` answers without
-building the memory form, and a read counts as folding where it is the
-operation's only operand of that value, is neither tied nor fixed, and
-nothing later in its block reads the value, the conditions `_fold_reload()`
-checks when it gets there. Such a read leaves the value in memory, so the
-summary's reload distance and weight are those of the next read that does
-not fold, on the hottest path, or none. `_two_part_cost()` and
-`_spill_restore_cost()` take from them only whether there is one: a value
-with a stack copy whose remaining reads all fold costs nothing to turn out,
-one without a copy its store, and `_try_preserve()` makes no copy to save a
-restore that will not be emitted. A value with a later read that needs the
-register keeps the restore of its next use. Pricing it by that later read
-at its distance was tried first and lost: the longer distance made such
-values the cheapest victims of a loop, turned out and brought back within a
-round (doc/benchmark_log.md).
-
-A loop's header is allocated before the loop's blocks and takes what the
-loop reads in registers where it has room, whatever folds inside. Turning
-such a value out before the loop, or in it, then buys a reload on the edge
-into the header where the cost promised none, so from an edge into the
-header of a loop that reads the value the reload fields are the use fields
-again. They are set to the use rather than to the edge so that the summary
-at the header does not depend on its own distance around the loop: with a
-shorter way round than the one through the fold, a rule comparing the two
-never settles. What is left to the experiment are reads outside loops, a
-loop's last read of a value before it leaves, and reads of values the loop
-only passes through. Joins that are not headers are not modelled: a value
-arriving in memory from this path may still be given a register by the
-others.
 
 ## Reading a constant from memory
 
@@ -1708,9 +1673,7 @@ fills the registers of a dispatch with values few of its successors read.
 `drop-filled-stores` removes the stores that write what their slot holds
 ("Stores into a filled slot"), and `defer-edge-stores` leaves the store of a
 value an edge brings in its register into a block that has it in memory to
-deferred placement ("Shared phi spill slots"). `folded-reads` charges a
-victim no restore for a read the target folds from its slot ("Reading a
-spilled operand from its slot").
+deferred placement ("Shared phi spill slots").
 
 `regalloc/loop_reads.py` measures how much a loop reads each value, for
 spill-cost heuristics that need it; the default allocator does not consult

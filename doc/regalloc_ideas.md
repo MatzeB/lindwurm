@@ -230,20 +230,33 @@ consumers share.
 **Measure.** Static `(%rsp)` loads per function from `bench_diff.py run`, since
 a folded load stays a stack access; the instruction counts of the ledger.
 
-**Experiment.** `folded-reads` (doc/regalloc.md, "Reading a spilled operand
-from its slot"). The lookahead carries the next read that needs a register
-beside the next use, and the victim cost and `_try_preserve()` drop the
-restore of a value that has none; pricing every value by that read lost
-(doc/benchmark_log.md, 2026-11-10). The risk above showed at once in
-`regalloc_loop_dormant_exchange.mi`: the entry turned out the values its
-loop reads by `XOR64rm`, and the loop's header, which decides its registers
-from the pressure count and not from this cost, reloaded them on the way
-in, a store and a reload each for nothing. Folds therefore do not count
-from an edge into the header of a loop that reads the value, which leaves
-straight-line code, last reads and values a loop passes through. Counting
-them inside loops belongs to the loop residency plan (TODO.md): the header
-would have to leave such a value in memory, and that is a decision about
-cycles as much as instructions.
+**Tried and removed** (experiment `folded-reads`, commits 0f9970c5 and
+5ec0366e; doc/benchmark_log.md, 2026-11-10). The lookahead carried, beside
+the next use, the next read that needs the value in a register: a read
+folds where it is the operation's only operand of the value, untied, and
+nothing later in its block reads the value, and the predicted folds all
+took place. What went wrong was around them:
+
+- The loop header decides its registers from the pressure count, not from
+  this cost. `regalloc_loop_dormant_exchange.mi` turned out in its entry
+  the values its loop reads by `XOR64rm`, and the header reloaded them on
+  the way in. Folds therefore could not count from an edge into the header
+  of a loop that reads the value. A rule for that which compares the reload
+  with the use feeds on its own answer around a loop with a shorter way
+  round than through the fold, and the worklist never settles; setting the
+  reload to the use there does.
+- Pricing each victim by its next read that does not fold, at that read's
+  distance, makes a value read by a fold first and by something else later
+  cheaper than its neighbours by the distance alone. Loops turned such
+  values out and brought them back within a round.
+- Dropping the restore only for values whose remaining reads all fold
+  avoids that, saves a reload per round in `dispatch_out_slot.mi`, and
+  still gained nothing measurable: the values it applies to are few, and
+  the other choices it shifts cost as much as they save.
+
+A cost that counts folds needs the loop header to share it, which is the
+loop residency plan (TODO.md), and then decides about cycles as much as
+about instructions.
 
 The default allocator also revisits adjacent single-reader local restores
 once allocation and reconciliation are complete. This proves that the

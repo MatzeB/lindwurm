@@ -13,14 +13,6 @@ Dependency-only NO_CODE operations occupy zero distance.
 Pass the target's copy-register-class hook when fixed results can move: their
 clobber summaries must cover every legal representative, not just the definition.
 
-A read the target folds a reload into (`folds_reload`) needs no register
-where nothing later in its block reads the value: the summary's reload
-fields skip it and give the next read that does, which equal the use fields
-without the hook. A loop that reads the value takes it in a register at its
-header, which was allocated before the loop's blocks, so folds do not count
-from an edge into that header: there the reload fields are the use fields
-again. Like the others they only fall while the worklist runs.
-
 Clobbers reachable on any path are preferences, never correctness proofs.
 Only clobbers in the current block before its next use are reported as local
 unavoidable hazards. The allocator's liveness and constraint checks remain
@@ -90,17 +82,10 @@ class Summary:
     affinity_clobbers: RegisterUnits = 0
     local_before_use: RegisterUnits = 0
     hints: tuple[Hint, ...] = ()
-    # The next read that needs the value in a register, and its weight.
-    next_reload: int = _NEVER
-    reload_weight: float = 0.0
 
     @property
     def distance(self) -> int:
         return self.next_use // 4
-
-    @property
-    def reload_distance(self) -> int:
-        return self.next_reload // 4
 
     @property
     def desired_register(self) -> Register | None:
@@ -129,8 +114,6 @@ def _shift(summary: Summary, distance: int) -> Summary:
             Hint(h.register, min(h.distance + distance, _NEVER), h.weight)
             for h in summary.hints
         ),
-        min(summary.next_reload + distance, _NEVER),
-        summary.reload_weight,
     )
 
 
@@ -149,8 +132,6 @@ def _merge(first: Summary, second: Summary) -> Summary:
         affinity_clobbers=first.affinity_clobbers | second.affinity_clobbers,
         # A union across successors is not an unavoidable clobber.
         hints=_hints(first.hints, second.hints),
-        next_reload=min(first.next_reload, second.next_reload),
-        reload_weight=max(first.reload_weight, second.reload_weight),
     )
 
 
@@ -168,8 +149,6 @@ class _Event:
     units: RegisterUnits = 0
     fixed: Register | None = None
     tied: Value | None = field(default=None, repr=False)
-    # A read the target can take from the value's stack slot.
-    folds: bool = False
 
 
 def _units(
@@ -204,10 +183,7 @@ class _BlockFlow:
 
 
 def _events(
-    block: Block,
-    liveness: LivenessInfo,
-    possible_units: dict[Value, RegisterUnits],
-    folds_reload: Callable[[Operation, int], bool] | None,
+    block: Block, liveness: LivenessInfo, possible_units: dict[Value, RegisterUnits]
 ) -> _BlockFlow:
     events: list[_Event] = []
     # Group live values by possible units to avoid walking GPRs for EFLAGS writes.
@@ -258,19 +234,16 @@ def _events(
             add(value)
             fixed = None
             tied = None
-            folds = False
             if isinstance(constraint, FixedRegisterOperand):
                 fixed = constraint.expected_register
                 fixed_reads.append((value, fixed))
-            elif isinstance(constraint, RegisterClassOperand):
-                if constraint.tied_to is not None:
-                    tied = operation.results[constraint.tied_to]
-                elif folds_reload is not None:
-                    folds = folds_reload(operation, operand.number)
+            elif (
+                isinstance(constraint, RegisterClassOperand)
+                and constraint.tied_to is not None
+            ):
+                tied = operation.results[constraint.tied_to]
             events.append(
-                _Event(
-                    value, position + 1, _Kind.USE, fixed=fixed, tied=tied, folds=folds
-                )
+                _Event(value, position + 1, _Kind.USE, fixed=fixed, tied=tied)
             )
         for reader, register in fixed_reads:
             clobber(position, register.register_units, reader)
@@ -326,29 +299,12 @@ class FlowInfo:
         for target, transfers in block.outgoing:
             penalty = self._penalty(block.block, target)
             incoming = self.entries[target]
-            target_loop = self.loops.node2loop.get(target, self.loops.root)
-            enters_header = target_loop.depth > 0 and target_loop.members[0] is target
             pairs = [(value, value, False) for value in self.blocks[target].live_in]
             pairs.extend(
                 (source, destination, True) for source, destination in transfers
             )
             for source, destination, is_transfer in pairs:
-                summary = incoming.get(destination, EMPTY)
-                if (
-                    enters_header
-                    and summary.next_use < summary.next_reload
-                    and summary.next_use < 4 * LOOP_EXIT_PENALTY
-                ):
-                    # Read in the loop, by a fold first: the header has its
-                    # register all the same. Taking the use for it, rather
-                    # than this edge, keeps the fields from depending on
-                    # themselves around the loop.
-                    summary = replace(
-                        summary,
-                        next_reload=summary.next_use,
-                        reload_weight=max(summary.reload_weight, summary.use_weight),
-                    )
-                summary = _shift(summary, penalty)
+                summary = _shift(incoming.get(destination, EMPTY), penalty)
                 summary = replace(summary, local_before_use=0)
                 if is_transfer:
                     # Reconciliation may change the register at a phi. A
@@ -365,8 +321,6 @@ class FlowInfo:
                             summary.hints,
                             (Hint(constraint.register, 0, self.weight(block.block)),),
                         ),
-                        next_reload=0,
-                        reload_weight=self.weight(block.block),
                     )
                 result[source] = _merge(result.get(source, EMPTY), summary)
         return result
@@ -402,26 +356,12 @@ class FlowInfo:
                     # Its DEFINE was visited earlier in this reverse walk.
                     inherited = _shift(definitions[event.tied], 2)
                     hints = _hints(hints, inherited.hints)
-                weight = self.weight(block.block)
-                # A fold leaves the value in memory, for the next read that
-                # needs a register to restore; a later read in this block
-                # takes the reload here instead (the allocator's
-                # _fold_reload()), and so does a second operand of this
-                # operation, whose event came first.
-                if event.folds and summary.next_use >= block.end - position:
-                    next_reload = summary.next_reload
-                    reload_weight = summary.reload_weight
-                else:
-                    next_reload = 0
-                    reload_weight = weight
                 summary = replace(
                     summary,
                     next_use=0,
-                    use_weight=weight,
+                    use_weight=self.weight(block.block),
                     local_before_use=0,
                     hints=hints,
-                    next_reload=next_reload,
-                    reload_weight=reload_weight,
                 )
             else:
                 assert isinstance(value.owner, Operation)
@@ -477,7 +417,6 @@ def compute_flow(
     loops: LoopInfo[Block],
     frequencies: BlockFrequencyInfo[Block] | None = None,
     copy_register_class: Callable[[Value], RegisterClass | None] | None = None,
-    folds_reload: Callable[[Operation, int], bool] | None = None,
 ) -> FlowInfo:
     # A fixed result fixes its definition, not every later representative.
     # Include the registers a preservation copy may use, so its original
@@ -492,10 +431,7 @@ def compute_flow(
         )
     }
     flow = FlowInfo(
-        {
-            block: _events(block, liveness, possible_units, folds_reload)
-            for block in function.blocks
-        },
+        {block: _events(block, liveness, possible_units) for block in function.blocks},
         {block: {} for block in function.blocks},
         loops,
         frequencies,

@@ -525,12 +525,11 @@ doc/regalloc_ideas.md, "Regression safety":
    stack argument is its own home: `--x86-stack-argument-homes`, no ledger
    yet ("Stack-passed parameters" below; gobmk's `incremental_order_moves`,
    `fastlib`). (c) A reload that folds into its
-   only reader costs no instruction in the victim cost and in
-   `_try_preserve()` (doc/regalloc_ideas.md, idea 3): the experiment
-   `folded-reads`, counted on bzip2 and zstd only. It covers values whose
-   remaining reads all fold, and leaves out folds inside a loop that reads
-   the value, whose header takes the register whatever the cost said;
-   counting those is part of step 4.
+   only reader costing no instruction in the victim cost and in
+   `_try_preserve()` was tried in two forms and removed: no gain on bzip2,
+   a loss on zstd (doc/regalloc_ideas.md, idea 3; doc/benchmark_log.md,
+   2026-11-10). What is left of it belongs to step 4, where a loop's header
+   could leave a value its loop only folds in memory.
 2. *A path probability in the lookahead:* the share of frequency from a
    point that reads the value before its loop runs again or the function
    returns, as `_dispatch_reads()` computes for one block. Consumers move

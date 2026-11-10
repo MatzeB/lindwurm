@@ -45,6 +45,49 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-10 12:58 UTC: folded reads as free restores, tried and removed
+
+Branch `fable52`, experiment `folded-reads` in two forms, each against
+`base=llpc` of the same checkout, with `both` (`defer-edge-stores` and
+`drop-filled-stores`) and `bothfold` (the three together, compiled with
+`--check-regalloc`) beside it: bzip2 (3 inputs) and zstd (4),
+`--march native --offsets 1 -r 1 -e '' --core any`, DynamoRIO instruction
+counts, no timing, no `--state`. Executed instructions of the programs' own
+functions without alignment padding, against base
+(68,055,938,951 and 124,670,070,083 with padding). Data and the script
+`fold.sh` are under `~/bench_reports_keep/fable52_stores/` (`fold_*.json`,
+the first form's as `fold_*_0f9970c5.json`).
+
+| Form | Suite | fold | both | bothfold |
+|---|---|---:|---:|---:|
+| 0f9970c5: every victim priced by its next read that does not fold | bzip2 | -0.019% | -1.080% | -1.066% |
+| | zstd | +0.836% | -0.439% | +0.617% |
+| 5ec0366e: no restore only where all remaining reads fold | bzip2 | -0.005% | -1.080% | -1.085% |
+| | zstd | +0.060% | -0.439% | -0.410% |
+
+- First form: `ZSTD_decompressSequences` +2.86% to +2.90% (+874,169,860 of
+  30,605,396,440 on the decompression input), four instructions more per
+  sequence: a table pointer reloaded once more in the block that reads the
+  three tables, and two more register copies. Also
+  `HUF_decompress4X2_usingDTable_internal` +1.87%,
+  `ZSTD_compressBlock_doubleFast` +2.2%, `ZSTD_compressBlock_fast` +1.7%,
+  bzip2's `BZ2_hbCreateDecodeTables` +1.4% to +1.6% (a zero recreated in
+  three arms of its inner loop); better
+  `ZSTD_compressBlock_doubleFast_extDict_generic` -4.0% and
+  `ZSTD_compressBlock_fast_extDict_generic` -2.1%. bzip2's decoder unit
+  lost 146 of 5,838 static instructions and 0.06% of the executed ones.
+- A check in `_fold_reload()` found no read that the lookahead called a
+  fold, met with its value in memory only, and did not fold
+  (`ZSTD_decompressSequences`: 19 of 19).
+- Second form: `ZSTD_decompressSequences` compiles as base.
+  `ZSTD_btGetAllMatches_noDict_3` +0.97% to +1.09%,
+  `ZSTD_compressBlock_fast` +1.05%,
+  `ZSTD_compressBlock_doubleFast_extDict_generic` -1.41%; bzip2 moves by
+  3 million instructions in all.
+
+Neither form pays for itself, alone or on top of `both`, so the experiment
+is removed (doc/regalloc_ideas.md, idea 3, for what it showed).
+
 ## 2026-11-10 05:25 UTC: first --pgo runs, sqlite3 and SciMark2
 
 Measured a70fcb80 (`--pgo`, doc/bench_pgo.md) on sqlite3 and SciMark2-C.
