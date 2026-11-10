@@ -139,8 +139,9 @@ Failures:
   the same on every edge and are always equal; the numbering proves that a
   slot of one holds another and removes the stores of one into the other's
   slot, which the check, following each original value by itself, reports
-  as lost values (doc/regalloc_check.md, "Limits"). No other function of
-  these suites fails the check.
+  as lost values. No other function of these suites fails the check,
+  which has known such arguments as one value since
+  (doc/regalloc_check.md, "Equal block arguments").
 - sqlite3 does not set up in the test suite here (no `tclsh`), in every
   configuration. The MultiSource programs need `ninja` on `PATH`, which
   the `.#bench` shell lacks; the first attempt failed 214 setups and was

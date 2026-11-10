@@ -98,6 +98,35 @@ name. So the definition of an original value, and the entry into the block of
 an original argument, removes that value from every location that held it.
 Values of rematerializable operations are exempt: every instance is the same.
 
+### Equal block arguments
+
+Two original values can be one: a block argument that every edge passes
+the same value, and two arguments of one block that receive the same on
+every edge, where "the same" counts arguments already found equal, so the
+relation follows cycles of them. Two counters of a loop nest that start
+alike and are passed on alike are the usual case; nothing before
+allocation makes them one value. The allocator keeps them in two homes
+and never reads one for the other, but `remove_filled_stores()` numbers
+the allocated code, where they come out equal, and removes a store of one
+into a slot holding the other (doc/regalloc.md, "Stores into a filled
+slot"). The readers of that slot then find the other value, rightly.
+
+The snapshot therefore records for each such argument a leader, the value
+passed or the first of the equal arguments of its block
+(`_equal_arguments()`, an optimistic numbering of the function before
+allocation, independent of the one in the pass), and the check compares
+leaders: a location holds the leader of what was put there, and a read
+expects the leader of its value. The leader's definition dominates that of
+every argument it stands for, and a use of such an argument cannot be
+reached from a new instance of the leader without passing the argument's
+block again; so wherever one of them is read, the leader's current
+instance is the one the argument took, and removing the leader at its own
+redefinition ("Stale instances") removes no more than is stale. An
+argument some edge passes an ARBITRARY value has no leader but itself, and
+neither has one of another register class or width than the value it
+would equal. The report of a wrong register names the value the operation
+read before allocation, with its leader.
+
 ### Optimism
 
 Loops make the dataflow a fixpoint, computed from the optimistic side: an edge
@@ -159,13 +188,10 @@ nothing into the slot. That path is usually the missing spill.
   check holds each of its readers to `operand_bits`, independently of the
   analysis that chose it; x86 counts the base and index of a 32-bit `lea`
   as 32 bits, which is all of them that reaches its result.
-- Values are followed by identity. Two original values that are always
-  equal, such as block arguments of one block that receive the same on
-  every edge, stay two: where a location holding one is read as the other,
-  the check reports an error although the code is right. The allocator
-  does not do that; `remove_filled_stores()` does, whose numbering of the
-  allocated code finds such arguments equal (doc/regalloc.md, "Stores into
-  a filled slot").
+- Values are followed by identity, apart from equal block arguments
+  (above). Two original operations that compute the same from the same,
+  or arguments equal for a reason other than what their edges pass, stay
+  two values: a location holding one read as the other is an error.
 - Memory other than spill slots is not modeled. A target has to recognize
   the slots its spills and reloads address (`classify`).
 - An original operation may disappear only if it reads no register and is

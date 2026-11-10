@@ -221,3 +221,65 @@ def test_equal_invariant_operations_stand_in_for_each_other() -> None:
         replace_uses_with(operation.results[0], keep.results[0])
         invalidate_operation(operation)
     assert check_value_flow(function, snapshot, VALUE_FLOW_HOOKS) == []
+
+
+EQUAL_ARGUMENTS = Path(__file__).parent.parent / "x86/regalloc/equal_arguments.ll"
+
+
+def _two_register_reads(
+    function: MIFunction, snapshot: ValueFlowSnapshot, equal: bool
+) -> Operation:
+    """An original operation that is not commutable and reads two values in
+    two registers, which are equal block arguments or are not."""
+    leaders = snapshot.leaders
+    for operation in _operations(function):
+        values = [v for v in snapshot.operands.get(operation, ()) if v is not None]
+        if len(values) != 2 or operation in snapshot.commutable:
+            continue
+        first, second = values
+        same = leaders.get(first, first) is leaders.get(second, second)
+        if first is not second and same is equal:
+            return operation
+    raise AssertionError("no such operation")
+
+
+def _exchange_register_operands(
+    operation: Operation, snapshot: ValueFlowSnapshot
+) -> None:
+    first, second = (
+        operand
+        for operand, value in zip(
+            operation.operands, snapshot.operands[operation], strict=False
+        )
+        if value is not None
+    )
+    a, b = first.value, second.value
+    assert a is not b
+    first.set(b)
+    second.set(a)
+
+
+def test_equal_block_arguments_stand_in_for_each_other() -> None:
+    # Two arguments of the loop header receive the same on every edge, and
+    # so do two of the latch that are passed back to them: a location that
+    # holds one of a pair holds the other. regalloc/filled_stores.py
+    # removes a store of one into the slot of the other.
+    function, snapshot = _allocated(EQUAL_ARGUMENTS, "equal")
+    leaders = snapshot.leaders
+    assert len(leaders) == 2
+    for argument, leader in leaders.items():
+        assert isinstance(argument.owner, Block)
+        assert argument.owner is leader.owner
+    assert check_value_flow(function, snapshot, VALUE_FLOW_HOOKS) == []
+    _exchange_register_operands(_two_register_reads(function, snapshot, True), snapshot)
+    assert check_value_flow(function, snapshot, VALUE_FLOW_HOOKS) == []
+
+
+def test_unequal_block_arguments_do_not() -> None:
+    function, snapshot = _allocated(EQUAL_ARGUMENTS, "equal")
+    _exchange_register_operands(
+        _two_register_reads(function, snapshot, False), snapshot
+    )
+    errors = check_value_flow(function, snapshot, VALUE_FLOW_HOOKS)
+    assert len(errors) == 2
+    assert all("expected" in error for error in errors)
