@@ -772,10 +772,14 @@ nothing later in its block reads the value, the conditions `_fold_reload()`
 checks when it gets there. Such a read leaves the value in memory, so the
 summary's reload distance and weight are those of the next read that does
 not fold, on the hottest path, or none. `_two_part_cost()` and
-`_spill_restore_cost()` price the restore from them: a value with a stack
-copy whose remaining reads fold costs nothing to turn out, one without a
-copy its store, and `_try_preserve()` makes no copy to save a restore that
-will not be emitted.
+`_spill_restore_cost()` take from them only whether there is one: a value
+with a stack copy whose remaining reads all fold costs nothing to turn out,
+one without a copy its store, and `_try_preserve()` makes no copy to save a
+restore that will not be emitted. A value with a later read that needs the
+register keeps the restore of its next use. Pricing it by that later read
+at its distance was tried first and lost: the longer distance made such
+values the cheapest victims of a loop, turned out and brought back within a
+round (doc/benchmark_log.md).
 
 A loop's header is allocated before the loop's blocks and takes what the
 loop reads in registers where it has room, whatever folds inside. Turning

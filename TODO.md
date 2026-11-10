@@ -527,9 +527,10 @@ doc/regalloc_ideas.md, "Regression safety":
    `fastlib`). (c) A reload that folds into its
    only reader costs no instruction in the victim cost and in
    `_try_preserve()` (doc/regalloc_ideas.md, idea 3): the experiment
-   `folded-reads`, no ledger yet. It leaves out folds inside a loop that
-   reads the value, whose header takes the register whatever the cost
-   said; counting those is part of step 4.
+   `folded-reads`, counted on bzip2 and zstd only. It covers values whose
+   remaining reads all fold, and leaves out folds inside a loop that reads
+   the value, whose header takes the register whatever the cost said;
+   counting those is part of step 4.
 2. *A path probability in the lookahead:* the share of frequency from a
    point that reads the value before its loop runs again or the function
    returns, as `_dispatch_reads()` computes for one block. Consumers move

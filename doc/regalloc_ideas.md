@@ -232,8 +232,9 @@ a folded load stays a stack access; the instruction counts of the ledger.
 
 **Experiment.** `folded-reads` (doc/regalloc.md, "Reading a spilled operand
 from its slot"). The lookahead carries the next read that needs a register
-beside the next use, and the victim cost and `_try_preserve()` price the
-restore from it. The risk above showed at once in
+beside the next use, and the victim cost and `_try_preserve()` drop the
+restore of a value that has none; pricing every value by that read lost
+(doc/benchmark_log.md, 2026-11-10). The risk above showed at once in
 `regalloc_loop_dormant_exchange.mi`: the entry turned out the values its
 loop reads by `XOR64rm`, and the loop's header, which decides its registers
 from the pressure count and not from this cost, reloaded them on the way
