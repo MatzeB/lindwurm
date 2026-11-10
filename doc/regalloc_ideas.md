@@ -1243,7 +1243,7 @@ combined, check:
   stack traffic, 403.gcc's `recog_16` among them, are kept in the ledger
   as ones a change must not make worse. 403.gcc's `htab_traverse` has no
   spill in its loop; its gap is address updates and is no evidence for
-  spill weights (doc/regalloc_boundary_ideas.md).
+  spill weights.
 - One ledger for the combination, with each function that either proposal
   alone made better and the combination makes worse: compare the
   combination with each of its parts, not only with the base.
@@ -1257,7 +1257,7 @@ combined, check:
   benchmark takes its thread count and dictionary from the host and
   branches on elapsed time when it rates and prints, so its counts can
   move without a code change. A change there needs repeats of the same
-  executable before it counts (doc/regalloc_boundary_ideas.md). RSBench
+  executable before it counts. RSBench
   seeds its random lookups with `time(NULL)`, and SimpleMOC its generated
   tracks, so their counts are evidence of nothing unless a fixed seed is a
   separately labelled input. Misc/flops doubles its work until

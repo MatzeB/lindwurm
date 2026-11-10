@@ -108,7 +108,7 @@ rank whole-function compiler totals. Keep allocator experiments default-off.
 | 3 | Shared extending byte loads, Shootout `hash` | Trial rejected; negative result in task-5 log | Closed load/argument promotion passes semantic checks and helps hash, but raises full-suite executed bytes through mafft/anagram regressions. Retain split lowering until representation/allocation costs can be bounded. |
 | 4 | Implicit multiply constant placement, hmmer `sre_random` | Implemented; validation in task-5 log | A bounded late rewrite retargets an existing exclusive local MOVABS to RAX, removes its variable copy and proves the original source survives. Shared/hoisted constants and allocator policies stay unchanged. |
 | 5 | Character coalescing, sqlite3 `patternCompare` | Done 2026-10-28 | Hammock homes now reach joins whose arms hold loops and win frequency ties; a dying header argument's register serves its next round (doc/regalloc.md, "Choosing locations"). Left: joins with side exits, below. |
-| 6 | Cold register demand in hot leaf prologues, `sre_random` | High / medium-large | Avoid an unconditional save/restore for a register used only by initialization, or preserve it on cold paths with complete restore/CFI coverage. Keep the initialization-loop transform out of the estimate. |
+| 6 | Cold register demand in hot leaf prologues, `sre_random` | Done 2026-11-06 | The return join is priced where no call or loop follows, so the seeding loop's saves stay on its path (doc/regalloc.md, "Joins without a call or a loop ahead"). Left: the table's address is still computed in the entry, for the seeding path alone. |
 | 7 | Branch/SETCC flag reuse, sqlite3 `sqlite3MemCompare` | Medium / medium | Pre-zeroing destroys flags and causes a duplicate CMP; SETCC+MOVZX can retain them and unlock source-load folding. Price the dependent transformations together; GCC's lower call count is inlining, not this gain. |
 | 8 | Branch-only conjunction expansion, sqlite3 `likeFunc` | Smaller / medium | GCC's optimized GIMPLE retains boolean AND, then backend expansion branches directly on each pointer comparison. Preserve effects and poison semantics; compare extra branches against SETCC/AND cost. |
 | 9 | Cleanup at acyclic clean/dirty joins, `likeFunc` | Implemented | Uniformly dirty single-successor predecessors receive cleanup when their summed frequency is lower; allocated YMM liveness must allow every site. Mixed facts, cyclic joins and intervening YMM writes remain excluded. See doc/x86_vectors.md and the focused benchmark log. |
@@ -349,8 +349,7 @@ memory operands also materialize an address register instead of using a
 folded x86 memory operand. Regressions: `test/x86/isel/inline_asm.mi`,
 `inline_asm_asm.mi` and `cg.inline_asm.t` cover the supported subset, and
 `test/x86/regalloc/cg.early_clobber.t`, `early_clobber_alloc.mi` and
-`early_clobber_asm.mi` the early-clobber outputs; the two-phase allocator
-refuses them; dedicated
+`early_clobber_asm.mi` the early-clobber outputs; dedicated
 rejection fixtures for the remaining constraints are absent. See doc/x86_isel.md,
 "Inline assembly", and leave this item paused as required by Excluded.
 
@@ -439,24 +438,125 @@ EFLAGS live at every block end once any flags value crosses a block
 boundary. Precise inter-block register-unit liveness would let it rewrite
 more.
 
+## Register allocation: direction and next steps
+
+From the review of 2026-11-09 (`~/bench_reports_keep/fable52_regalloc_review.md`:
+every open item with its evidence, the mechanisms ranked, the comparison
+with LLVM's greedy allocator and libfirm). Losses that follow a wrong static
+branch frequency wait for profile data and are no reason for a new rule.
+
+**Where it stands.** Allocation no longer keeps llpc from cycle parity with
+llc; what is left is a tail of single functions and a code size problem that
+instruction counts do not show (sqlite3 takes more cycles with fewer
+instructions). Rules added to the forward walk have become narrower: the
+two-part eviction cost moved every SPEC and zstd workload, the four defaults
+after it moved little outside the function each was written for, and each
+needed the full ledger. Cycle gains ran at a quarter to a third of the
+instruction gains. So no further join or eviction predicate goes into the
+default before the lookahead of step 2 exists.
+
+**What the design cannot express**, each behind several of the rules in
+doc/regalloc.md:
+
+- The lookahead (`regalloc/flow.py:_merge()`) keeps the nearest next use and
+  the hottest use weight, which come from different paths. The dispatch
+  rule, the hottest-first-use rule and the resumed-loop rule each repair
+  that for one shape.
+- The eviction cost prices one restore, but how many an eviction causes
+  depends on the evictions after it.
+- A join decides which values are in registers and which registers they are
+  in at once, so it takes a predecessor's whole bundle; the join rules since
+  are corrections per value on top of that.
+- A loop header is decided before its body, from a pressure count taken
+  before allocation, in seven functions with three cost bases
+  (`carry_loop_invariants()`, `LoopEntryBudget`,
+  `_exchange_dormant_live_in()`, `_place_loop_live_in()`,
+  `_displaced_live_in()`, `_keep_unused_loop_values_in_memory()`,
+  `_has_room()`).
+- Nothing changes a register once it is chosen; ten preference mechanisms
+  move single choices earlier instead.
+- The cost unit is an instruction: a folded reload costs as much as a
+  reload, a push as much as a five-byte store.
+
+**Direction.** The forward walk over SSA values stays, with its handling of
+callee-saved values, which is where llpc beats llc. Around it:
+
+1. *The allocated function as code to optimize.* It is still SSA, with
+   explicit register values and stack contents, which LLVM's result is not.
+   Passes after the walk: stores into a slot that holds the value already,
+   partially redundant reloads (a reload on every path into a join where
+   the hot path still has the register), recolouring from the walk's
+   colouring towards fewer copies, stores and reloads moved by frequency.
+   Each takes a change only when it removes weighted work, so a wrong
+   decision of the walk becomes cheap to repair instead of needing its own
+   rule.
+2. *Residency decided per region before the walk.* For a loop, and later a
+   region of calls or the phases of a dispatch: which values that live
+   through it stay in registers and which in memory, chosen among all
+   candidates at once against the region's capacity. The walk keeps the
+   temporaries, the constraints and the path-local saves.
+3. *One cost function* for both and the walk: a target hook pricing a
+   store, a reload, a folded reload, a push, a recreation and a copy.
+4. *Rules leave the walk as these take over*, one at a time with a ledger:
+   the preference mechanisms once recolouring covers them, the loop
+   residency functions once the plan does, join rules once redundant
+   reloads go by themselves.
+5. *A lazy lookahead.* Most blocks never evict; summaries only where
+   pressure can exceed a bank would pay for the passes above in compile
+   time (allocation is a quarter of llpc's, "Leads 2026-10-24 compile
+   time").
+
+**Next steps**, each a default-off experiment with the ledger of
+doc/regalloc_ideas.md, "Regression safety":
+
+1. *Stores and homes that exist already.* (a) After reconciliation, delete
+   a spill store whose slot holds the same original value on every path
+   (L16 below: `hypre_CyclicReduction`, `DigitizeSequence`, `computeSATD`;
+   `ZSTD_compressBlock_lazy2_row`'s pass-through header arguments;
+   `sqlite3ExprDelete`'s edge store). (b) An incoming stack argument is its
+   own home ("Stack-passed parameters" below; gobmk's
+   `incremental_order_moves`, `fastlib`). (c) A reload that folds into its
+   only reader costs no instruction in the victim cost and in
+   `_try_preserve()` (doc/regalloc_ideas.md, idea 3).
+2. *A path probability in the lookahead:* the share of frequency from a
+   point that reads the value before its loop runs again or the function
+   returns, as `_dispatch_reads()` computes for one block. Consumers move
+   to it one at a time: the dispatch rule (and its successor count goes),
+   the rare-use test of `_lost_before_use()`, then the restore term of
+   `_two_part_cost()` and the join prices.
+3. *Recolouring after allocation*, inventory first: over the allocated
+   corpus, the edge copies whose destination register is free across the
+   source's range, weighted by frequency. That bounds the pass and tells an
+   avoidable home from a real overlap for salsa20, netbench-url,
+   `matchpat_loop`, CPython's decode copies and `luaV_execute`.
+4. *The loop residency plan*, design first: a note mapping the seven
+   functions above onto one plan, then a check that a static cost of an
+   allocated function predicts its executed count on the ledgers' data.
+   Without that no plan can be accepted by cost; a second allocation seeded
+   from the first lost for that reason (benchmark log, 2026-10-29, "header
+   homes from back edges").
+
+Not now: planning call regions (llpc leads there and four experiments
+lost), costs in bytes before it is known which bytes cost sqlite3 its
+cycles, scalar spill carriers and xmm16 to xmm31 for block arguments (with
+the vector work).
+
+**Measurement** the ledger lacks: a target other than the laptop's
+(`FastFullPelBlockMotionSearch` and `hypre_BoomerAMGSeqRelax` change sides
+at x86-64-v3); xz, zlib, openssl and the game ports (zlib's `inflate` and
+xz's `lzma_lzma_optimum_normal` moved most under header seeds); executed
+and static bytes, slots and frame size per function; base and experiment
+run from paths of equal length with a fixed environment (CPython hashes
+both); one checked-in ledger script and a machine-readable list of the
+guard functions in place of each change's own `ledger.sh`; the weighted
+cost printed in the loop fixtures, which now pin shape only. Half of the
+gaps quoted in the leads below date from 2026-10-22 and want one refresh
+before work starts on them.
+
 ## Spilling under real pressure
 
-The experimental `--regalloc=two-phase` path separates pressure reduction from
-preference assignment. Follow-ups toward libfirm's working sets, coalesced
-spill slots, weighted matching, and unwind handling are in
-`doc/regalloc_two_phase.md`.
+Open, besides the next steps above:
 
-`test/x86/regalloc/spill.ll` and `test/x86/regalloc/spill_branch.ll` still spill inside their loops,
-where the asm2mir baseline of 2026-09-11 kept them in registers. Things to
-look at with `-d regalloc.regalloc` and `-d regalloc.flow`:
-
-- Which values are evicted and whether the doomed-victim rule and the
-  callee-saved preference (`_avoid_units()`) pick the same victims a
-  frequency-aware choice would. Both loops are hot; the cost model weights
-  a store inside them heavily.
-- `_emit_deferred_spills()` stores at the definition, at a single eviction
-  point where that runs less often, or on the edges into a boundary. The
-  cheapest block dominating several eviction points is not considered.
 - Whether rematerialisation could cover more of the pressure: constants and
   address computations that we spill today.
 - A constant live across calls takes a callee-saved register, pushed and
@@ -469,20 +569,13 @@ look at with `-d regalloc.regalloc` and `-d regalloc.flow`:
   rule standing in for an allocation policy; with rematerialization across
   calls it could select BEXTR as LLVM does, and other constants CSE shares
   across a function would gain too.
-- Extend free-register preservation to values live across block boundaries.
-  Local fixed-register displacement, call clobbers and input permutations now
-  try a compatible free register before spilling (see `doc/regalloc.md`).
-  Boundary snapshots currently export only original register locations;
-  relocated values need explicit representation through edge reconciliation.
-  Any extension that opens an occupied callee-saved register must account for
-  saving its incoming value rather than treating the destination as free.
-  Tried on branch `cross-block-preservation`: boundary snapshots and SSA
-  arguments now carry explicit preservation copies, and call preservation
-  may evict a cheaper occupant, charging its save/restore and later reachable
-  calls. Result is mixed: `sqlite3ValueText` itself improves 2.39%, but
-  whole-program SQLite instructions increase 0.055% over baseline. The cost
-  model needs to account for edge moves and preservation copies that later
-  get spilled anyway before this is a clear win; kept separate from `main`.
+- Free-register preservation covers local fixed-register displacement,
+  call clobbers and input permutations, and at a call the exchange with a
+  caller's entry value (doc/regalloc.md, "Preserving a displaced value",
+  "Exchanging a caller's value at a call"). Turning out a useful occupant
+  instead lost in each form measured (branch `cross-block-preservation`,
+  `call-preserve-exchange`, `call-region-residency`;
+  doc/regalloc_ideas.md, "Call preservation").
 
 Loop joins now keep a value in memory when the selected register is
 unavoidably clobbered in the same block before its first read, even if
@@ -514,7 +607,7 @@ pressure, not a blanket rule.
 Constants read from memory by allocation (doc/regalloc.md, "Reading a
 constant from memory") cover the constant pool only. Two extensions:
 
-- **Stack-passed parameters.** `_incoming_stack_value()` loads them in the
+- **Stack-passed parameters** (next steps, 1b). `_incoming_stack_value()` loads them in the
   entry on the ordered state chain, so an evicted one is stored to a new
   slot and reloaded, although it sits in its incoming slot already. Loaded
   on the frame-ready state they would be rematerializable, as LLVM treats
@@ -1126,7 +1219,7 @@ round, vector and media programs". Each lead below was checked by reading both
 hot loops in the annotated profiles (`*.dynamorio.asm`). Deltas are llpc − llc
 at native unless marked otherwise. Effort is a guess: S is a local rule, M a
 pass change with tests, L a design change. Leads that existing items already
-cover say so; regalloc ones are recorded only, since regalloc is paused.
+cover say so; regalloc ones were recorded without a fix.
 
 **L1. Strided transposes of wide vectors (done 2026-10-25).** lencod
 `HadamardSAD8x8` and mpeg2 `Reference_IDCT` went lane by lane. Four stages
@@ -1138,7 +1231,7 @@ column or wider, within the 128-bit halves of YMM registers and then across
 them; conversions of byte and word lanes through dwords; and reductions of
 shuffles that take every lane of one vector once, without the shuffles.
 HadamardSAD8x8 now executes about half of llc's instructions. What is left
-is recorded only, regalloc being paused: `Reference_IDCT` is still about
+is allocation: `Reference_IDCT` is still about
 16% over llc, almost all of it spill traffic. The allocator reloads a
 spilled coefficient or row value once into a register for several
 `vfmadd*pd` where llc folds the reload into each of them (165 folded stack
@@ -1249,7 +1342,7 @@ llc has `movswl mem` (also in `Reference_IDCT`). lame `fft_long`/ `fft_short`:
 `movswl`/`vcvtsi2ss`/`vinsertps` per lane, where llc uses `vpinsrw` and one
 packed conversion.
 
-**L16. Spills and stores of unchanged values (regalloc, paused).** SMG2000
+**L16. Spills and stores of unchanged values (regalloc; next steps, 1a).** SMG2000
 `hypre_CyclicReduction`: +309M (+11.8%). At each middle-loop iteration it
 reloads seven values and stores them back unchanged into their own slots
 (`mov 0x250(%rsp),%rsi` … `mov %rsi,0x250(%rsp)`). Also miniGMG `DoBufferCopy`
@@ -1458,17 +1551,21 @@ mechanism. See doc/regalloc.md
 for the implemented commutation preference and
 [Moves on control-flow edges](#moves-on-control-flow-edges-cost-a-jump-each).
 
-**15. Values across calls and repeated reloads — shelved.**
-`regalloc/regalloc.py:_try_preserve()` only considers free surviving
-registers. Preserving a value by evicting a surviving register's occupant
-needs a spill-cost model; `_fold_reload()` does not itself establish profitable
-residency across adjacent uses/calls. Coverage:
+**15. Values across calls and repeated reloads.**
+At a call, a value takes the callee-saved register of a caller's entry
+value where that saves reloads in the call's block (default since
+2026-11-06; doc/regalloc.md, "Exchanging a caller's value at a call").
+Otherwise `regalloc/regalloc.py:_try_preserve()` only considers free
+surviving registers, and `_fold_reload()` does not establish residency
+across adjacent uses and calls. Left: regions of calls whose callee-saved
+registers hold useful values, which need a plan per region rather than a
+decision per call (doc/regalloc_ideas.md, "Call preservation"). Coverage:
 `test/x86/regalloc/regalloc_fold_reload.mi`,
+`test/x86/regalloc/regalloc_call_exchange*.mi`,
 `test/x86/regalloc_loops/regalloc_loop_call_args.mi` and the call-preservation
 cases in `test/unit/test_regalloc_preservation.py`. Minimize the reported
-IRSmk `rmatmult3` and life/Perm/CrystalMk/anagram/dijkstra/g721 cases before
-changing policy.
-This is regalloc research item M3; see doc/regalloc.md. The 7zip evidence is
+IRSmk `rmatmult3` and Perm/CrystalMk/anagram/dijkstra/g721 cases before
+changing policy. The 7zip evidence is
 in the benchmark log, not a reason to reopen its stack/alloca implementation.
 
 **16. Remaining per-row guards, extensions and copies.**
@@ -1535,8 +1632,7 @@ Coverage: `test/x86/address/offset_tree.mi`, `address_arguments.mi` and
 those hot-loop reports. See doc/x86_placement.md and doc/regalloc.md.
 
 **20. Computing call arguments in their required registers.**
-`regalloc/regalloc.py:_desire()` uses next-use and edge hints; the experimental
-two-phase allocator uses `regalloc/affinities.py:affinity_costs()`. Both must
+`regalloc/regalloc.py:_desire()` uses next-use and edge hints, which must
 balance fixed call operands against other uses and clobbers. Capture 8b10b's
 `runTestbench` shift-to-RAX then copy-to-RSI case and determine why the
 preference loses before changing the policy. Coverage:
@@ -2233,85 +2329,27 @@ Fixable without register allocation:
    `t*sin*cos` across two `cos` calls, and the dividend of `vdivsd` cannot
    be a memory operand).
 
-Register allocation (paused since 2026-10-22):
+Register allocation:
 
-3. **At a call, exchange a value into a callee-saved register held by the
-   caller's entry value** (life `living::sums`, its largest gap).
-   Straight-line code with eight virtual calls reads `this`, the board and
-   the sums array after each one. They arrive in RDI, RSI and RDX;
-   `_spill_across_call()` asks `_try_preserve()` for a free surviving
-   register, and the callee-saved ones all still hold the caller's
-   values, so all three are stored and reloaded after every call. llc
-   saves RBX, R14 and R15 once and keeps them there. Proposal: let
-   preservation evict an entry value that only waits for the return when
-   the value at risk has more weighted reads before its death than the
-   entry value's save and restore (one each, at the function's entry
-   frequency), and turn its slot into a push. The bounded exchange
-   experiment `call-preserve-exchange` (codex branches, `cfefae05`, never
-   merged) did this; its guards in doc/regalloc_ideas.md (tak, gobmk's
-   `trymove`, FixAndPrintObject) still apply. Reduced case: three pointer
-   arguments, each read after each of four or five calls in one block.
-   The sqlite3/zstd call-preservation investigation in
-   `doc/regalloc_ideas.md` now supplies concrete seeds: DataSize's cursor and
-   output, ValueText's Mem pointer, ParseCellPtr's page and CellInfo, and
-   zstd's context wrappers. Trace the rejection with
-   `python -m analysis.codex11_x87.call_preservation --check-regalloc ...`.
-   Bound the exchange to a call region and price the save/restore plus
-   copies against the pointer's uses across all calls; preserve unwind exits.
-   RecordCompare and zstd's decoder/matcher have useful saved-register
-   residents instead of only entry values: investigate region residency and
-   rematerialization separately, with their existing failed-experiment guards.
-   Keep any prototype default-off and require the sqlite3/zstd/SPEC/LLVM
-   suite-wide regression ledger before proposing a default change.
-   **Status 2026-10-28:** the per-call version is the default-off
-   experiment `call-exchange` (doc/regalloc.md, "Exchanging a caller's
-   value at a call"); it fixes `living::sums`, `sqlite3BtreeMoveto` and
-   `sqlite3PagerAcquire` but costs instructions in gobmk, Lua, Pathfinder
-   and `tak`. The seed `sqlite3BtreeDataSize` keeps its spills on the hot
-   path: each pointer is reloaded after one more call there, and a copy,
-   push and pop cost more instructions than a store and a reload, so
-   llc's choice wins bytes there, not instructions. Its ledger
-   (doc/benchmark_log.md) keeps it off. What failed and what a region
-   version needs: doc/regalloc_ideas.md, "The `call-exchange`
-   experiment".
-   **Status 2026-11-06:** the exchange priced by the reloads after the
-   calls of the call's own block that a register saves is the default
-   (doc/regalloc_ideas.md, "The exchange by the reloads it saves");
-   `no-call-exchange` turns it off. Left: the join rule that takes the
-   caller's value in memory where nothing after the join needs its register
-   (`close_pattern_list`, `note_stores`), and the edge store into a slot
-   that already holds the value (`sqlite3ExprDelete`).
-4. **Carried invariant spills: implemented.** Deferred spill placement
-   considers the entering definition when a carried argument shares its
-   slot, including enclosing carried arguments. The flops scale is stored
-   before the loop. Ordinary cleanup drops store-only header arguments and
-   their backedge restores; an invariant read before eviction still needs
-   its header register or a reload at that read.
-   Loop-admission policy remains item 24 above; the handwritten
-   `invariant_polynomials.ll` / `.mi` cover the pressure and exact output.
-5. **Independent reload folding: implemented.** After allocation and edge
-   reconciliation, adjacent single-reader local restores fold through the
-   existing memory-form hook. The actual restored SSA value proves that a
-   later read did not share its register; no eviction-distance prediction
-   is needed. Shared, tied, edge-visible and nonadjacent restores stay put.
-   `independent_restores.ll` / `.mi` isolate two calls' clobbers, with a
-   runtime check that the original loaded value survives source writes.
-6. **At the return block, keep the caller's values in their registers when
-   a predecessor brings them there: done 2026-11-06** (doc/regalloc.md,
-   "Joins without a call or a loop ahead"; McCat/17-bintr
-   `memberOfBinaryTreeRecurs`). The null-pointer exit goes straight to the
-   shared return; the loop exits reach it with R13 to R15 already stored.
-   The return block is allocated after the loop and takes the stored
-   state from those predecessors, so the null exit's edge stores all three
-   (`entry_bb7`), the frame's users then cover both paths, shrink-wrapping
-   keeps the save point at the entry and the pushes run on the base case
-   too. Choosing the register state at that join costs reloads only on the
-   loop-exit edges, which the slow path pays in the join anyway, and
-   nothing on the fast path; doc/x86_isel.md, "Shrink-wrapping", assumes
-   exactly this reconciliation. Compare the two join states by edge
-   frequency for values whose only remaining use is the return. Reduced
-   case: the function itself (a search recursing on the left child,
-   looping on the right).
+3. **Values read after several calls** (life `living::sums`). Done
+   2026-11-06 for a caller's entry value that only waits for the return:
+   the exchange priced by the reloads it saves in the call's own block is
+   the default (doc/regalloc.md, "Exchanging a caller's value at a call";
+   doc/regalloc_ideas.md has what `call-exchange`,
+   `call-preserve-exchange` and `call-region-residency` lost). Left:
+   - the join rule that takes the caller's value in memory where nothing
+     after the join needs its register (`close_pattern_list`,
+     `note_stores`);
+   - the edge store into a slot that already holds the value
+     (`sqlite3ExprDelete`; next steps, 1a);
+   - regions whose callee-saved registers hold useful values rather than
+     entry values (sqlite3's `RecordCompare`, zstd's decoder and matcher):
+     trace with
+     `python -m analysis.codex11_x87.call_preservation --check-regalloc ...`.
+
+   Items 4 to 6 are done: carried invariants spill at their entering
+   definition, adjacent single-reader restores fold after allocation, and
+   a return join without a call or loop ahead is priced (doc/regalloc.md).
 7. **Give a block argument the fixed register its first use wants when it
    dies there** (Shootout-C++/lists, the two delete loops). The node
    pointer is the loop's argument, read once to load its successor and
@@ -2344,7 +2382,7 @@ jumps. The parts, by owner:
 - **Frame objects in first-use order (done 2026-10-25).** Frame layout now
   allocates by frequency-weighted access density, the densest nearest the
   addressing register (doc/x86_stack_coloring.md, "Frame layout").
-- **More spill instructions and slots (regalloc, paused).** Most of the
+- **More spill instructions and slots (regalloc).** Most of the
   growth is the allocator spilling in more places than llc: far more
   distinct executed rsp instructions, nearly twice the slots in
   `sqlite3VdbeExec`, and a frame twice the size of llc's (log). This is
@@ -2522,7 +2560,7 @@ load then does not absorb, so `movl` and `movslq` both stay.
 
 1. **Values stored on every call or every round although their slot is
    valid, or stored where a register would do** (spills; register
-   allocation, paused since 2026-10-22). About 5G over gobmk, gcc, hmmer
+   allocation; next steps, 1a and 1b). About 5G over gobmk, gcc, hmmer
    and libquantum together.
    - gobmk `incremental_order_moves` +2.37G (+22%): 11 arguments, five on
      the stack. On every call llpc copies the incoming stack arguments into
@@ -2532,8 +2570,9 @@ load then does not absorb, so `movl` and `movslq` both stay.
      stores the same value again (`mov %rcx,0x48(%rsp)` three times on one
      path). llc pushes six callee-saved registers and loads the two stack
      arguments it needs. Fixes: use an incoming stack argument's own slot as
-     its spill home (LLVM's fixed stack objects); drop a store when an
-     earlier store of the same SSA value reaches it on every path.
+     its spill home (LLVM's fixed stack objects; "Stack-passed parameters"
+     above); drop a store when an earlier store of the same SSA value
+     reaches it on every path.
    - gobmk `compute_connection_distances` +1.92G (+15%): the queue loop's
      round around the `countlib` call is 88 instructions against llc's 67,
      with 22 stack stores against 13; the inner four-direction loop keeps
@@ -2561,7 +2600,7 @@ load then does not absorb, so `movl` and `movslq` both stay.
    Effort: medium to large.
 
 5. **Loop-carried values permuted on back edges** (register assignment,
-   edge copies; paused with register allocation). gobmk `matchpat_loop`
+   edge copies; next steps, 3). gobmk `matchpat_loop`
    +535M (+10%; the innermost loop is equal at 7 instructions, the pattern
    loop around it rotates three values through a temporary,
    `mov %rbx,%rsi; mov %r15,%rbx; ...; mov %rsi,%rbx`); gcc
@@ -2573,14 +2612,6 @@ load then does not absorb, so `movl` and `movslq` both stay.
    `bitmap_operation` (5-6 copies against 2-3). Fix: assign loop-carried
    block arguments their incoming registers, and rematerialize at the cases
    that need a value rather than on the shared back edge. Effort: medium.
-
-7. **Callee-saved pushes in the entry for a loop on a cold path**
-   (shrink-wrapping). hmmer `sre_random` +283M (+13%): 40M calls; the
-   seeding loop runs once, but `push %r15; push %r14; push %rax` and the
-   pops run on every call, and the fast path copies two values
-   (`mov %rax,%r11; mov %rdx,%r10`) for the shared tail. llc's loop uses
-   only caller-saved registers (one index register for the table store
-   where llpc keeps a pointer and a down counter). Effort: medium.
 
 8. **Bit-test switch cluster against compares on the hot cases** (switch
    lowering). gcc `ggc_mark_rtx_children_1` +242M, 197M iterations of the
@@ -2746,8 +2777,8 @@ legalization workstream.
   still hold them. Entry-value exchange at calls cannot reach any of it:
   the fix is coalescing the header's argument registers with the back
   edges' (claude_2's copy/coalescing area), or keeping a pass-through
-  header argument in memory once its slot is valid (item 4 of the
-  2026-10-25 leads is the same class). The independent dispatch difference is fixed: llpc
+  header argument in memory once its slot is valid (next steps, 1a, takes
+  the stores). The independent dispatch difference is fixed: llpc
   materialized singleton bit masks for `bt` where llc compares the
   invariant selector against constants. Bit tests now need a destination
   with two comparisons, and a compare chain omits its last test when the
@@ -3138,7 +3169,8 @@ follow-up below:
   the option to start the divide early when its latency matters.
 - **Invariant eviction and reload folding: `flops-6` and `flops-8`.**
   The repeated carried-step store and adjacent independent reloads are
-  addressed by items 4 and 5 of the llvm-test-suite round above. Item 24
+  addressed: carried invariants spill at their entering definition and
+  adjacent single-reader restores fold after allocation. Item 24
   retains the header-residency question and nonadjacent or commuted folds.
   Remaining work must account for peak tie pressure and scalar upper-lane
   facts when commuting VEX arithmetic. Keep all three flops cases as guards
@@ -3276,8 +3308,7 @@ miniAMR as follow-ups after the larger, more isolated cases above.
   header's register each iteration; llc keeps the carried state in one
   register throughout. Medium-effort header/backedge coalescing around
   implicit multiply constraints, with no hot spills. Lower priority than
-  the FP and hidden C++ function gaps; record only while allocator work is
-  paused.
+  the FP and hidden C++ function gaps.
 - **Exception microbenchmark: redundant single-catch selector test.**
   `hi_function`/`lo_function` keep a selector comparison on entry to a
   landing pad with one typed catch and no cleanup; llc enters the catch
@@ -3359,7 +3390,7 @@ coverage and artifact paths. It analyzes the original measurement snapshot,
 not current main; re-reduce each lead before implementation. Signed FMA and
 floating scalar memory broadcasts, load-extension folding and shift-count
 mask selection have since landed or been measured separately. No allocator
-changes were made in this review; allocator leads below remain paused. Both
+changes were made in this review. Both
 emitted hot paths were inspected, with class totals as supporting evidence.
 
 Largest application gaps first; the log separately ranks whole-program and
@@ -3372,7 +3403,7 @@ not a commitment to replace an entire hot function.
 | High | PAQ8p `Mixer::p`, `contextModel2` | Main vector bodies match in instructions per iteration; repeated max/rounding setup, wide-factor multiplication and surrounding copies remain. | Medium |
 | High | Bullet support-point scan, stackless ray walk | Scalarized short vectors, eager FP blend chains and scalar predicates rebuilt as vector masks; packed compares/conversions survive in llc. Shares the vector/media legalization lead. | Medium/large |
 | High | Minisat `Solver::propagate` | Duplicate bit test and predicate materialization on the common watch path, consumed only on a less frequent path; end-pointer copies also differ. | Medium |
-| Paused | Life `living::sums` | Repeated input reloads around unrolled virtual calls versus callee-saved residency; exact path attribution is in the log. | Medium/large allocator work |
+| Done | Life `living::sums` | The exchange of a caller's entry value at a call keeps the inputs in callee-saved registers (2026-11-06). | - |
 | High | HACC gravity kernels | Explicit fast/contract/reciprocal permissions are not used for multiply/add contraction and reciprocal-square-root refinement; constants and accumulators add pressure. Keep strict-FP behavior separate. | Medium/large |
 | Medium | HPCCG `HPC_sparsemv` | Main multiply body matches; round-down shifts/masks, duplicate zeroing and tail/edge setup add work per row. | Small/medium |
 | Medium | tramp3d momentum/energy loops | Separate induction registers and repeated index extensions; boolean masks where predicate subtraction suffices. Preserve wrap and extension semantics. | Medium/large |
@@ -3404,7 +3435,7 @@ Additional coverage and limits:
   moves in the large finite-difference function. Reduce the cross-bank
   pressure case; the net result mixes several other improvements.
 - Ocean's initialization has the same call-survivor issue as life, with
-  lower weight and allocation-library calls. Allocator changes remain paused.
+  lower weight and allocation-library calls.
 - Employ and hbd have very low executed weight in these inputs. Their local
   percentages are supporting evidence, not high-priority timing targets.
   Kimwitu's printer/switch gap is mixed and still needs a narrow reduction.
