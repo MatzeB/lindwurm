@@ -176,7 +176,10 @@ def _reason(
     if not isinstance(definition, Operation):
         return "source is an argument"
     constraint = source.type
-    if not isinstance(constraint, RegisterClassResult) or constraint.tied_to is not None:
+    if (
+        not isinstance(constraint, RegisterClassResult)
+        or constraint.tied_to is not None
+    ):
         return "tied or fixed definition"
     if target not in constraint.register_class:
         return "class lacks the register"
@@ -192,9 +195,9 @@ def _reason(
     if home is block:
         busy = _busy_between(registers, block, definition, copy, units)
     else:
-        busy = _busy_between(
-            registers, home, definition, None, units
-        ) or _busy_between(registers, block, None, copy, units)
+        busy = _busy_between(registers, home, definition, None, units) or _busy_between(
+            registers, block, None, copy, units
+        )
         for other in blocks:
             if busy:
                 break
@@ -227,7 +230,9 @@ def copies(
             yield (
                 operation,
                 weight,
-                _reason(registers, liveness, function.blocks, operation, source, target),
+                _reason(
+                    registers, liveness, function.blocks, operation, source, target
+                ),
             )
 
 

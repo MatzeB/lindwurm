@@ -387,6 +387,43 @@ def test_register_match_also_supplies_required_stack_copy(
     assert ctx.spill_infos[target] is slot
 
 
+def test_deferred_edge_store_records_where_the_slot_is_needed() -> None:
+    # defer-edge-stores: the edge that brings a value in its register into
+    # a block that has it in memory does not store; it is one more place
+    # the slot is needed by, for deferred placement.
+    trace = Trace()
+    ctx = _context(trace)
+    ctx.experiments = frozenset({"defer-edge-stores"})
+    value = trace.value("value", R0)
+    _stack_object(ctx, value)
+    _, blocks = _function({"entry": ()})
+    terminator = blocks["entry"].terminator()
+    reconcile_edge(
+        ctx,
+        AllocState(register={value: R0}),
+        AllocState(register={value: R0}, in_memory={value}),
+        [Transfer(value, value)],
+        terminator,
+    )
+    assert not trace.emitted
+    assert value in ctx.displaced
+    assert len(ctx.displaced_edges[value]) == 1
+    assert ctx.displaced_edges[value][0].insertion_point() is terminator
+    # A block argument is another value than what the edge passes it: its
+    # slot is filled on the edge, as without the experiment.
+    argument = trace.value("argument", R0)
+    ctx.spill_leader[argument] = value
+    reconcile_edge(
+        ctx,
+        AllocState(register={value: R0}),
+        AllocState(register={argument: R0}, in_memory={argument}),
+        [Transfer(value, argument)],
+        terminator,
+    )
+    assert len(trace.emitted) == 1
+    assert trace.emitted[0].startswith("store ")
+
+
 def test_register_match_records_deferred_stack_requirement() -> None:
     trace = Trace()
     ctx = _context(trace)

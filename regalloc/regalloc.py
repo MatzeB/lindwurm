@@ -119,6 +119,10 @@ DEBUG = False
 # - drop-filled-stores: once allocation is complete, the spill stores go that
 #   write what their slot holds on every path to them
 #   (regalloc/filled_stores.py).
+# - defer-edge-stores: an edge that brings a value in its register into a
+#   block that has it in memory records that the slot is needed there and
+#   leaves the store to deferred placement, rather than storing on the edge
+#   (reconcile_edge()).
 # Successors from which a block counts as a dispatch.
 DISPATCH_SUCCESSORS = 8
 
@@ -133,6 +137,7 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "join-slot-whole-chain",
         "dispatch-keeps-rare-reads",
         "drop-filled-stores",
+        "defer-edge-stores",
     }
 )
 
@@ -2964,6 +2969,28 @@ def reconcile_edge(
                         source.representative(transfer.source),
                     )
                 )
+            return
+        if (
+            "defer-edge-stores" in ctx.experiments
+            and transfer.source is transfer.target
+            and source_register is not None
+            and transfer.source not in ctx.filled_on_entry
+        ):
+            # The value's own slot, which another path fills: an eviction
+            # there, whose store deferred placement has yet to put. A store
+            # that dominates this edge serves it as well, so the edge is one
+            # more place the slot is needed by, as for a value a boundary
+            # displaced, rather than the place of a store of its own.
+            ctx.displaced.add(transfer.source)
+            operations = at.block.operations
+            index = operations.index(at)
+            ctx.displaced_edges.setdefault(transfer.source, []).append(
+                SpillPoint(
+                    at.block,
+                    operations[index - 1] if index else None,
+                    source.representative(transfer.source),
+                )
+            )
             return
         if source_register is not None:
             stores.append(transfer)

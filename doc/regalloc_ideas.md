@@ -714,7 +714,10 @@ joins of the next section, still lists four kinds of regression:
   its slot holds it from before. Edge reconciliation stores at once, where
   deferred spill placement (`_emit_deferred_spills()`), which sees that the
   slot is filled through the entering value of a carried argument, would
-  not. The fix belongs to reconciliation, not to the exchange.
+  not. The fix belongs to reconciliation, not to the exchange: the
+  experiment `defer-edge-stores` records such an edge as a place the slot
+  is needed by and lets deferred placement put the store (doc/regalloc.md,
+  "Shared phi spill slots").
 - **The register is wanted later by a hotter value.** Lambda's `reduce`,
   gobmk's `matchpat_goal_anchor`, gcc's `propagate_one_insn`, Ptrdist's
   `bc_divide`: the exchange decides at the call without seeing what wants

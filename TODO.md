@@ -509,11 +509,19 @@ callee-saved values, which is where llpc beats llc. Around it:
 **Next steps**, each a default-off experiment with the ledger of
 doc/regalloc_ideas.md, "Regression safety":
 
-1. *Stores and homes that exist already.* (a) After reconciliation, delete
-   a spill store whose slot holds the same original value on every path
-   (L16 below: `hypre_CyclicReduction`, `DigitizeSequence`, `computeSATD`;
+1. *Stores and homes that exist already.* (a) Stores into a slot that
+   holds the value (L16 below: `hypre_CyclicReduction`, `computeSATD`;
    `ZSTD_compressBlock_lazy2_row`'s pass-through header arguments;
-   `sqlite3ExprDelete`'s edge store). (b) An incoming stack argument is its
+   `sqlite3ExprDelete`'s edge store). Two experiments, neither with a ledger
+   yet. `defer-edge-stores` is the fix where most of them arise: an edge
+   that brings a value in its register into a block that has it in memory
+   stored at once, before deferred placement filled the same slot at a
+   point dominating the edge. `drop-filled-stores` removes what is left
+   after allocation, the slot that holds a block argument on every edge;
+   on the samples compared it adds little on top (SMG2000's cyclic
+   reduction unit: 32 stores go with the first, 3 more with both), so
+   measure both over the corpus before keeping the second. hmmer's
+   `DigitizeSequence` no longer stores back on main. (b) An incoming stack argument is its
    own home ("Stack-passed parameters" below; gobmk's
    `incremental_order_moves`, `fastlib`). (c) A reload that folds into its
    only reader costs no instruction in the victim cost and in
