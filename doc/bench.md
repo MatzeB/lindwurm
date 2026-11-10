@@ -41,7 +41,12 @@ of gathers, masked memory or dependency chains; measure cycles separately.
 `gcc` compiles the program's sources instead, with a pinned GCC (see "GCC").
 `--lto thin` or `--lto full` gives both the IR that LLVM's LTO pipeline
 makes of the whole program, stopped before code generation, instead of the
-per-unit IR (doc/bench_lto.md).
+per-unit IR (doc/bench_lto.md). `--pgo train` gives both IR that clang
+optimized with a profile from a training run of the program, built
+instrumented by clang alone; `--pgo path:FILE` uses a given `.profdata`.
+Training uses a smaller input where the suite has one, else the measured
+one, which the reports flag. PGO is never on by default and implies no
+non-PGO baseline (doc/bench_pgo.md).
 
 - llc compiled with `-O2` before 2026-10-28; numbers in older
   `benchmark_log.md` entries are against `llc -O2`. The entry of
@@ -1102,6 +1107,8 @@ timing (see "CPU selection and interference").
 |---|---|---|
 | Suite IR | `<h>.ll`, one per translation unit | suite path and commit (clean checkout), clang or clang++ (resolved path, version), the suite's flags, `-march` and, for `native`, the CPU identity, the Nix wrapper variables and PATH, the unit's source path and flags, the harness code |
 | LTO IR (`--lto`) | `<h>.ll`, one per module the LTO run makes | the suite IR's fields for every unit of the program, the mode, `llvm-lto2` (path, version) and its options, the symbols kept visible, the module's index, harness (doc/bench_lto.md) |
+| Training profile (`--pgo train`) | `<h>.profdata`, one per program and training input | the suite IR's fields, the instrumentation flags, the compilers, every unit's source and flags, the libraries, the training input (kind, arguments, stdin, runtime directory name and file contents, environment), `setarch -R`, `llvm-profdata`, harness (doc/bench_pgo.md) |
+| Profile-guided IR (`--pgo`) | `<h>.ll`, one per unit or LTO module | the plain or LTO IR key's fields, the profile's SHA-256 and the profile-use flags (doc/bench_pgo.md) |
 | External IR | `<h>.ll`, one per unit | the build directory, the contents of the source and of every header clang reads (`clang -M`), compiler, flags, `-march`, CPU for `native`, environment, harness |
 | llpc snapshot | `<h>.llpc_source.tar` | the hashes of the compiler's files (see below) |
 | llpc assembly | `<h>.s` | compiler file hash, interpreter (binary hash, installation, version), IR contents, cg_test.py options, `PYTHON*` variables, harness |

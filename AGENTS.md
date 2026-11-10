@@ -81,6 +81,7 @@ shaped the way they are, and what is left:
 | `doc/false_dependencies.md` | Zeroing registers an instruction only partly writes, after LLVM's BreakFalseDeps |
 | `doc/bench.md` | Benchmark cache layout, process/thread profiles and measurement workflow |
 | `doc/bench_lto.md` | Benchmarking under LTO: the proven ThinLTO/full LTO recipes that stop before code generation, symbol resolution, `--lto` in bench.py, cache keys, the staged plan |
+| `doc/bench_pgo.md` | Benchmarking with profile-guided IR: clang-trained IR instrumentation, training inputs (`SMALL_PROBLEM_SIZE` or the measured one, flagged), `--pgo` in bench.py, cache keys, reports, what llpc reads from profiles, what is left |
 | `doc/benchmark_log.md` | Dated measurements of changes, newest first, with the benchmark setup |
 | `doc/llvm_comparison.md` | Why llpc sometimes beats llc, grouped by cause: verified code differences, timing limits and regression-guard proposals |
 | `doc/test_performance.md` | What the test suite spends its time on, what made it faster, measurements and what is left |

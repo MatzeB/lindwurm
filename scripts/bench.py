@@ -129,6 +129,14 @@ within a day; --no-gc skips that. --gc evicts and exits, --gc-dry-run lists
 what would go, --state-usage prints the state's size by kind
 (doc/bench.md, "Eviction").
 
+--pgo train builds each program instrumented with clang alone, runs it on
+its SMALL_PROBLEM_SIZE input where the suite has one that leaves the code
+alone, else on its measured input (flagged), and compiles the IR with the
+merged profile; --pgo path:FILE uses a given .profdata. The profile is an
+entry keyed by the program, its flags and the training input, the IR by
+the profile's contents. Never on by default; -c gcc is refused
+(doc/bench_pgo.md).
+
 The IR is built without hardening, since our backend refuses the attributes
 it becomes (stack protectors, zeroing used registers on return, stack
 probes); a warning says when the IR carries them anyway.
@@ -241,6 +249,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import csv
+import dataclasses
 import fcntl
 import functools
 import hashlib
@@ -576,6 +585,11 @@ class Benchmark:
     runtime_origin: str | None = None
     # Seconds the first native run took, which later limits scale with.
     reference_seconds: float | None = None
+    # The lit test of a configured program, which --pgo looks up in the
+    # SMALL_PROBLEM_SIZE configuration for a training input.
+    lit_test: Path | None = None
+    # --pgo's training input: auto, small or same (doc/bench_pgo.md).
+    pgo_train: str = "auto"
 
     @property
     def units(self) -> tuple[Unit, ...]:
@@ -1033,6 +1047,7 @@ ENTRY_KEYS = {
     "suite_settings",
     "profile_processes",
     "environment",
+    "pgo_train",
 }
 CODE_SIZES = ("small", "medium")
 
@@ -1142,6 +1157,7 @@ def suite_benchmark(
         skipped=skipped,
         layout_sensitive=layout_sensitive,
         code_size=code_size,
+        pgo_train=pgo_train_choice(relative, entry),
     )
     base = source.with_suffix("")
     input_file = base.with_name(base.name + ".reference_input")
@@ -1169,11 +1185,17 @@ def suite_build(suite: Path) -> Path:
 
 
 def _configure_suite(
-    suite: Path, build: Path | None = None, *, benchmarking_only: bool = False
+    suite: Path,
+    build: Path | None = None,
+    *,
+    benchmarking_only: bool = False,
+    small: bool = False,
 ) -> Path:
     """The test suite configured with CMake in build, with its `fpcmp`
     built: configuring writes the compilation database and a lit test per
-    program, including SingleSource entries using `suite_settings`."""
+    program, including SingleSource entries using `suite_settings`.
+    `small` configures SMALL_PROBLEM_SIZE, whose lit tests name the smaller
+    inputs --pgo trains with; its compile commands are never used."""
     build = build or SUITE_BUILD
     if not (build / ".configured").exists():
         build.mkdir(parents=True, exist_ok=True)
@@ -1189,6 +1211,7 @@ def _configure_suite(
                 "-DTEST_SUITE_COLLECT_CODE_SIZE=OFF",
                 "-DTEST_SUITE_BENCHMARKING_ONLY="
                 + ("ON" if benchmarking_only else "OFF"),
+                *(["-DSMALL_PROBLEM_SIZE=ON"] if small else []),
                 # sqlite3 generates its input with Tcl.
                 *([f"-DTCL_TCLSH={tclsh}"] if (tclsh := shutil.which("tclsh")) else []),
                 "-C",
@@ -1413,6 +1436,8 @@ def configured_benchmark(
         fpcmp_tool=fpcmp_tool,
         hash_output=hash_output,
         exit_status_only=not verified,
+        lit_test=test,
+        pgo_train=pgo_train_choice(relative, entry),
     )
 
 
@@ -1520,6 +1545,8 @@ def validate_external_entry(test: Path, entry: dict[str, object]) -> None:
         target = entry["target"]
         if not isinstance(target, str) or not target or Path(target).name != target:
             fail(f"{test}: target must be a CMake target name")
+    if "pgo_train" in entry:
+        fail(f"{test}: pgo_train is not supported for external suites yet")
 
 
 def external_benchmark(
@@ -2265,12 +2292,21 @@ def lto_resolutions(bitcode: list[str], cwd: Path) -> list[str]:
     return options
 
 
-def _lto_ir(benchmark: Benchmark, mode: str, march: str, outputs: list[Path]) -> None:
+def _lto_ir(
+    benchmark: Benchmark,
+    mode: str,
+    march: str,
+    outputs: list[Path],
+    profile: Path | None = None,
+) -> list[str]:
     """Compile `benchmark`'s units for `mode` LTO and write the optimized
     modules, before code generation, as IR to `outputs`: one per unit for
     ThinLTO, in unit order, one for full LTO. Everything runs in a temporary
     directory with names relative to it, so that no path of it reaches the
-    IR (llvm-dis names the module after its input file)."""
+    IR (llvm-dis names the module after its input file). With `profile`, a
+    .profdata file, the units are compiled with it (--pgo), and the result
+    is clang's diagnostics of each unit."""
+    diagnostics = []
     with tempfile.TemporaryDirectory(prefix="lto-") as name:
         work = Path(name)
         bitcode = []
@@ -2278,9 +2314,10 @@ def _lto_ir(benchmark: Benchmark, mode: str, march: str, outputs: list[Path]) ->
             bc = work / f"{index}.bc"
             command = [
                 "clang++" if unit.is_cxx else "clang",
-                *SUITE_FLAGS,
+                *(SUITE_FLAGS if profile is None else PGO_SUITE_FLAGS),
                 *([f"-march={march}"] if march else []),
                 *unit.flags,
+                *([] if profile is None else [f"-fprofile-use={profile}"]),
                 "-flto=thin" if mode == "thin" else "-flto",
                 "-c",
                 "-o",
@@ -2290,6 +2327,7 @@ def _lto_ir(benchmark: Benchmark, mode: str, march: str, outputs: list[Path]) ->
             result = run(command)
             if result.returncode:
                 raise RuntimeError(f"clang: {result.stderr.strip()[-300:]}")
+            diagnostics.append(result.stderr)
             bitcode.append(bc.name)
         command = [
             "llvm-lto2",
@@ -2313,6 +2351,7 @@ def _lto_ir(benchmark: Benchmark, mode: str, march: str, outputs: list[Path]) ->
             result = run(["llvm-dis", module, "-o", str(out)], cwd=work)
             if result.returncode:
                 raise RuntimeError(f"llvm-dis: {result.stderr.strip()[-300:]}")
+    return diagnostics
 
 
 def lto_module_count(benchmark: Benchmark, mode: str) -> int:
@@ -2325,10 +2364,13 @@ def _program_lto_ir(
     base: dict[str, object],
     march: str,
     mode: str,
+    profile: PgoProfile | None = None,
 ) -> list[Path] | str:
     """The post-LTO IR entries of a program, one per module. ThinLTO's
     imports and full LTO's merge depend on every unit, so one key covers
-    the program; a module is published only after the whole run made it."""
+    the program; a module is published only after the whole run made it.
+    With `profile`, the units are compiled with that profile (--pgo), which
+    the key names by its contents."""
     key = {
         **base,
         "lto": mode,
@@ -2338,6 +2380,7 @@ def _program_lto_ir(
         "llvm-lto2": tool_version("llvm-lto2"),
         "units": [(str(unit.source), unit.flags) for unit in benchmark.units],
         "harness": code_identity(_lto_ir, lto_resolutions, _program_lto_ir),
+        **({} if profile is None else pgo_ir_key(profile)),
     }
     keys = [
         {**key, "module": index} for index in range(lto_module_count(benchmark, mode))
@@ -2346,7 +2389,18 @@ def _program_lto_ir(
         if not all(store.path("ll", k).exists() for k in keys):
             with tempfile.TemporaryDirectory(prefix="lto-ir-") as name:
                 made = [Path(name) / f"{i}.ll" for i in range(len(keys))]
-                _lto_ir(benchmark, mode, march, made)
+                diagnostics = _lto_ir(
+                    benchmark,
+                    mode,
+                    march,
+                    made,
+                    None if profile is None else profile.path,
+                )
+                if profile is not None:
+                    if mode == "full":
+                        diagnostics = ["".join(diagnostics)]
+                    for module, text in zip(made, diagnostics, strict=True):
+                        pgo_annotate_ir(module, text)
                 for k, module in zip(keys, made, strict=True):
                     with store.file("ll", k) as (path, reused):
                         if not reused:
@@ -2398,6 +2452,37 @@ def _program_ir(
         return str(error)
 
 
+def suite_ir_base(suite: Path, commit: str, march: str) -> dict[str, object]:
+    """What every IR key of the test suite's programs has: the suite, its
+    commit, the flags and target, the compiler's environment."""
+    return {
+        "suite": str(suite),
+        "commit": commit,
+        "flags": SUITE_FLAGS,
+        "march": march,
+        "native_cpu": native_cpu(march),
+        "environment_sha256": digest(tool_environment(CLANG_ENV)),
+        "harness": code_identity(_unit_ir),
+    }
+
+
+def _source_program_ir(
+    benchmark: Benchmark,
+    store: ArtifactStore,
+    base: dict[str, object],
+    march: str,
+    lto: str,
+    profiles: dict[str, PgoProfile],
+) -> list[Path] | str:
+    """The IR of a test-suite program as `prepare_ir()` asks for it."""
+    profile = profiles.get(benchmark.name)
+    if lto != "off":
+        return _program_lto_ir(benchmark, store, base, march, lto, profile)
+    if profile is not None:
+        return _pgo_program_ir(benchmark, store, base, march, profile)
+    return _program_ir(benchmark, store, base, march)
+
+
 def prepare_ir(
     benchmarks: list[Benchmark],
     suite: Path,
@@ -2406,12 +2491,14 @@ def prepare_ir(
     jobs: int = 1,
     links: Path | None = None,
     lto: str = "off",
+    profiles: dict[str, PgoProfile] | None = None,
 ) -> dict[str, list[Path] | str]:
     """The IR of each translation unit of `benchmarks`, an entry of its own
     keyed by the suite commit, the unit's source and flags, the compiler and
     the target, so that any selection reuses the units compiled for another.
     With `lto` thin or full, the modules LTO optimizes them into instead,
-    keyed by the program (`_program_lto_ir()`).
+    keyed by the program (`_program_lto_ir()`). A program with a profile in
+    `profiles` (--pgo) is compiled with it (`_pgo_program_ir()`).
 
     A program clang fails to compile maps to its error message, and the
     others still get their IR. With `links`, the files are links there, named
@@ -2431,24 +2518,16 @@ def prepare_ir(
     )
     if sources:
         commit = git_version(suite)
-        base: dict[str, object] = {
-            "suite": str(suite),
-            "commit": commit,
-            "flags": SUITE_FLAGS,
-            "march": march,
-            "native_cpu": native_cpu(march),
-            "environment_sha256": digest(tool_environment(CLANG_ENV)),
-            "harness": code_identity(_unit_ir),
-        }
+        base = suite_ir_base(suite, commit, march)
         store = ArtifactStore(build)
-        if lto == "off":
-            program = functools.partial(
-                _program_ir, store=store, base=base, march=march
-            )
-        else:
-            program = functools.partial(
-                _program_lto_ir, store=store, base=base, march=march, mode=lto
-            )
+        program = functools.partial(
+            _source_program_ir,
+            store=store,
+            base=base,
+            march=march,
+            lto=lto,
+            profiles=profiles or {},
+        )
         with ThreadPoolExecutor(jobs) as pool:
             compiled = list(pool.map(program, sources))
         # Detect edits made during the build; the entries name the commit.
@@ -2469,6 +2548,513 @@ def prepare_ir(
                 symlink(path, link)  # A local .ll file, not an entry.
         result[benchmark.name] = named
     return result
+
+
+# ------------------------------------------------------------------ --pgo
+
+# Profile-guided IR (doc/bench_pgo.md): clang alone builds and runs an
+# instrumented program on a training input, and both backends compile the
+# IR clang annotates with the merged profile. IR-level instrumentation; the
+# counters are updated atomically, so threads cannot lose counts.
+PGO_INSTRUMENT = ("-fprofile-generate", "-fprofile-update=atomic")
+# The profile-use compile drops -w, which would silence the warnings that
+# tell a stale profile (hash mismatches) and functions it does not cover.
+PGO_DIAGNOSTICS = (
+    "-Wno-everything",
+    "-Wbackend-plugin",
+    "-mllvm",
+    "-pgo-warn-missing-function",
+)
+PGO_SUITE_FLAGS = (*(flag for flag in SUITE_FLAGS if flag != "-w"), *PGO_DIAGNOSTICS)
+PGO_TRAIN_CHOICES = ("auto", "small", "same")
+PGO_TRAINED = {
+    "small": "PGO profile from the SMALL_PROBLEM_SIZE input",
+    "same": "PGO profile from the measured input (no other input)",
+    "path": "PGO profile given with --pgo path:",
+}
+_PGO_MISMATCH = "function control flow change detected"
+_PGO_UNPROFILED = "no profile data available for function"
+_PGO_NOTE = re.compile(
+    r"; bench\.py --pgo: (\d+) hash mismatches, (\d+) functions without profile"
+)
+_PGO_SOURCE_SUFFIXES = frozenset(
+    (".c", ".h", ".cc", ".cpp", ".cxx", ".C", ".hh", ".hpp", ".hxx", ".inc")
+)
+
+
+@dataclass(slots=True)
+class PgoProfile:
+    """The profile a program's IR is compiled with: the merged .profdata
+    (pinned into the run), its SHA-256, which input trained it and what
+    `llvm-profdata show` says about it."""
+
+    path: Path
+    sha256: str
+    # small, same (the measured input) or path (given with --pgo path:FILE).
+    train: str
+    summary: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def train_equals_measure(self) -> bool:
+        return self.train == "same"
+
+
+def parse_pgo(spec: str) -> tuple[str, Path | None]:
+    """--pgo's value: off, train, or path:FILE of an existing profile."""
+    if spec in ("off", "train"):
+        return spec, None
+    kind, _, where = spec.partition(":")
+    if kind != "path" or not where:
+        fail(f"--pgo is off, train or path:FILE.profdata, not {spec!r}")
+    path = Path(where).expanduser().resolve()
+    if not path.is_file():
+        fail(f"--pgo {spec}: no such profile")
+    return "path", path
+
+
+def pgo_train_choice(relative: str, entry: dict[str, object]) -> str:
+    """A catalog entry's `pgo_train`: auto (the default), small or same."""
+    choice = entry.get("pgo_train", "auto")
+    if choice not in PGO_TRAIN_CHOICES:
+        fail(f"{relative}: pgo_train is one of {', '.join(PGO_TRAIN_CHOICES)}")
+    return str(choice)
+
+
+def pgo_use_counts(diagnostics: str) -> tuple[int, int]:
+    """Hash mismatches and functions without profile data among clang's
+    diagnostics of a profile-use compile."""
+    return diagnostics.count(_PGO_MISMATCH), diagnostics.count(_PGO_UNPROFILED)
+
+
+def pgo_annotate_ir(ll: Path, diagnostics: str) -> None:
+    """Put what the profile-use compile said about the profile in front of
+    `ll` as a comment, so that a cached entry still tells it."""
+    mismatches, unprofiled = pgo_use_counts(diagnostics)
+    text = ll.read_text(encoding="utf-8")
+    ll.write_text(
+        f"; bench.py --pgo: {mismatches} hash mismatches, {unprofiled} "
+        f"functions without profile\n{text}",
+        encoding="utf-8",
+    )
+
+
+def pgo_ir_counts(lls: list[Path]) -> tuple[int, int]:
+    """The hash mismatches and unprofiled functions `pgo_annotate_ir()`
+    recorded in a program's IR files."""
+    mismatches = unprofiled = 0
+    for ll in lls:
+        with ll.open(encoding="utf-8") as file:
+            match = _PGO_NOTE.match(file.readline())
+        if match:
+            mismatches += int(match[1])
+            unprofiled += int(match[2])
+    return mismatches, unprofiled
+
+
+def pgo_ir_key(profile: PgoProfile) -> dict[str, object]:
+    """What a profile adds to an IR key: its contents and the flags it is
+    used with, not where it is."""
+    return {"pgo": profile.sha256, "pgo_flags": PGO_SUITE_FLAGS}
+
+
+def _pgo_unit_ir(unit: Unit, ll: Path, march: str, profile: Path) -> None:
+    """Compile `unit` to `ll` with `profile` and note clang's view of the
+    profile in it."""
+    command = [
+        "clang++" if unit.is_cxx else "clang",
+        *PGO_SUITE_FLAGS,
+        *([f"-march={march}"] if march else []),
+        *unit.flags,
+        f"-fprofile-use={profile}",
+        "-S",
+        "-emit-llvm",
+        "-o",
+        str(ll),
+        str(unit.source),
+    ]
+    ll.parent.mkdir(parents=True, exist_ok=True)
+    result = run(command)
+    if result.returncode:
+        raise RuntimeError(f"clang: {result.stderr.strip()[-300:]}")
+    pgo_annotate_ir(ll, result.stderr)
+
+
+def _pgo_program_ir(
+    benchmark: Benchmark,
+    store: ArtifactStore,
+    base: dict[str, object],
+    march: str,
+    profile: PgoProfile,
+) -> list[Path] | str:
+    """The profile-annotated IR entries of a program's units, keyed as the
+    plain ones are and by the profile's contents."""
+    try:
+        result = []
+        for unit in benchmark.units:
+            key = {
+                **base,
+                "harness": code_identity(_pgo_unit_ir),
+                "compiler": tool_version("clang++" if unit.is_cxx else "clang"),
+                "source": str(unit.source),
+                "unit_flags": unit.flags,
+                **pgo_ir_key(profile),
+            }
+            with store.file("ll", key) as (path, reused):
+                if not reused:
+                    _pgo_unit_ir(unit, path, march, profile.path)
+            result.append(store.path("ll", key))
+        return result
+    except RuntimeError as error:
+        return str(error)
+
+
+def pgo_sources_test_small(benchmark: Benchmark) -> bool:
+    """Whether a source next to the program's units tests SMALL_PROBLEM_SIZE,
+    so that the small configuration compiles another program."""
+    directories = {unit.source.parent for unit in benchmark.units}
+    for directory in directories:
+        for path in directory.iterdir():
+            if (
+                path.suffix in _PGO_SOURCE_SUFFIXES
+                and path.is_file()
+                and b"SMALL_PROBLEM_SIZE" in path.read_bytes()
+            ):
+                return True
+    return False
+
+
+def pgo_small_test(benchmark: Benchmark, build: Path, small: Path) -> Path | None:
+    """The lit test of `benchmark` in the SMALL_PROBLEM_SIZE configuration
+    `small` of the suite `build`, if it runs the program another way there:
+    other arguments, input or reference."""
+    if benchmark.lit_test is None or not benchmark.lit_test.is_relative_to(build):
+        return None
+    test = small / benchmark.lit_test.relative_to(build)
+    if not test.is_file():
+        return None
+    if test.read_text("utf-8") == benchmark.lit_test.read_text("utf-8"):
+        return None
+    return test
+
+
+def pgo_small_build(suite: Path, state: Path) -> Path:
+    """The test suite configured with SMALL_PROBLEM_SIZE, a directory entry
+    beside the normal one, under its own lock."""
+    build = ArtifactStore(state).path(
+        "suite_build", [SUITE_BUILD.name, "SMALL_PROBLEM_SIZE=ON"]
+    )
+    with file_lock(build.with_name(build.name + ".lock")):
+        _configure_suite(suite, build, small=True)
+        bench_cache.touch(build)
+    return build
+
+
+def pgo_training(
+    benchmark: Benchmark, choice: str, suite: Path, state: Path, runtime: Path
+) -> tuple[Benchmark, str, str | None]:
+    """The program as it trains: its small input where the suite has one
+    that does not change its code, else its measured input, in a private
+    runtime copy under `runtime`; which of the two, and the reference
+    output to check the training run against."""
+    if choice not in PGO_TRAIN_CHOICES:
+        raise RuntimeError(f"no training input {choice!r}")
+    if choice in ("auto", "small"):
+        test = None
+        if benchmark.lit_test is not None and not pgo_sources_test_small(benchmark):
+            small = pgo_small_build(suite, state)
+            test = pgo_small_test(benchmark, SUITE_BUILD, small)
+        if test is not None:
+            train = configured_benchmark(
+                small,
+                benchmark.source,
+                str(test.parent.relative_to(small)),
+                {"target": test.stem},
+            )
+            train.name = benchmark.name
+            train.environment = benchmark.environment
+            # Train what is measured: the normal configuration's units.
+            train.multi_units = benchmark.multi_units
+            train.libraries = benchmark.libraries
+            expected = prepare_benchmark(train, runtime, state)
+            return train, "small", expected
+    if choice == "small":
+        raise RuntimeError("no small input that leaves the program's code alone")
+    train = dataclasses.replace(benchmark)
+    expected = prepare_benchmark(train, runtime, state)
+    return train, "same", expected
+
+
+def pgo_profile_key(
+    benchmark: Benchmark, train: Benchmark, kind: str, base: dict[str, object]
+) -> dict[str, object]:
+    """What decides a training profile: the IR key's fields for every unit,
+    the instrumentation, the libraries, the training run as a runtime key
+    names it (without the executable, which is made only on a miss), the
+    profile tools and the harness."""
+    environment = execution_environment(train)
+    return {
+        **base,
+        "harness": code_identity(_pgo_train),
+        "instrument": PGO_INSTRUMENT,
+        "compilers": [tool_version(compiler(benchmark))]
+        + [
+            tool_version("clang++" if unit.is_cxx else "clang")
+            for unit in benchmark.units
+        ],
+        "units": [(str(unit.source), unit.flags) for unit in benchmark.units],
+        "libraries": benchmark.libraries,
+        "train": kind,
+        "args": train.args,
+        "stdin": file_hash(train.stdin)
+        if train.stdin and not train.numbers
+        else hashlib.sha256(
+            _input_text(train).encode("utf-8", errors="surrogateescape")
+        ).hexdigest(),
+        "directory": Path(train.runtime_origin or train.run_directory).name,
+        "files": train.runtime_files,
+        "environment_sha256": digest(environment),
+        "setarch": "-R",
+        "llvm-profdata": tool_version("llvm-profdata"),
+    }
+
+
+def _pgo_train(
+    benchmark: Benchmark,
+    train: Benchmark,
+    expected: str | None,
+    work: Path,
+    march: str,
+    out: Path,
+) -> None:
+    """Build `benchmark` instrumented with clang alone, run it on `train`'s
+    input without address randomization, check its output, and merge the
+    raw profiles it writes into `out`."""
+    if work.exists():
+        shutil.rmtree(work)
+    raw = work / "raw"
+    raw.mkdir(parents=True)
+    objects = []
+    for index, unit in enumerate(benchmark.units):
+        obj = work / f"unit-{index}.o"
+        command = [
+            "clang++" if unit.is_cxx else "clang",
+            *SUITE_FLAGS,
+            *([f"-march={march}"] if march else []),
+            *unit.flags,
+            *PGO_INSTRUMENT,
+            "-c",
+            "-o",
+            str(obj),
+            str(unit.source),
+        ]
+        result = run(command, timeout=COMPILE_TIMEOUT)
+        if result.returncode:
+            raise RuntimeError(f"instrumented clang: {result.stderr.strip()[-300:]}")
+        objects.append(str(obj))
+    exe = work / "instrumented"
+    result = run(
+        [
+            compiler(benchmark),
+            PGO_INSTRUMENT[0],
+            "-o",
+            str(exe),
+            *objects,
+            *benchmark.libraries,
+            "-lm",
+        ]
+    )
+    if result.returncode:
+        raise RuntimeError(f"instrumented link: {result.stderr.strip()[-200:]}")
+    setarch = shutil.which("setarch")
+    if setarch is None:
+        raise RuntimeError("setarch (util-linux) is needed for PGO training")
+    # One raw profile per process (%p) and module signature (%m).
+    running = dataclasses.replace(
+        train,
+        environment=(
+            *train.environment,
+            ("LLVM_PROFILE_FILE", str(raw / "%m-%p.profraw")),
+        ),
+    )
+    output = execute(running, exe, prefix=(setarch, "-R"))
+    wrong = check_output(running, output, expected)
+    if wrong is not None:
+        raise RuntimeError(f"training run: {wrong}")
+    profiles = sorted(str(path) for path in raw.glob("*.profraw"))
+    if not profiles:
+        raise RuntimeError("the training run wrote no profile")
+    result = run(
+        ["llvm-profdata", "merge", "--num-threads=1", "-o", str(out), *profiles]
+    )
+    if result.returncode:
+        raise RuntimeError(f"llvm-profdata merge: {result.stderr.strip()[-200:]}")
+
+
+def pgo_profile_summary(profile: Path) -> dict[str, int]:
+    """`llvm-profdata show`'s totals: functions, the largest function count
+    and the sum of all counts."""
+    result = run(["llvm-profdata", "show", str(profile)])
+    if result.returncode:
+        raise RuntimeError(f"llvm-profdata show: {result.stderr.strip()[-200:]}")
+    names = {
+        "Total functions": "functions",
+        "Maximum function count": "max_function_count",
+        "Total count": "total_count",
+    }
+    summary = {}
+    for line in result.stdout.splitlines():
+        label, _, value = line.partition(":")
+        if label.strip() in names and value.strip().isdigit():
+            summary[names[label.strip()]] = int(value)
+    return summary
+
+
+def pgo_profile(
+    benchmark: Benchmark,
+    *,
+    choice: str | None,
+    suite: Path,
+    state: Path,
+    work: Path,
+    march: str,
+    check_determinism: bool = False,
+) -> PgoProfile | str:
+    """The training profile of `benchmark`, an entry of the state made on a
+    miss and pinned into the run's `work` directory, or why training failed,
+    which affects only this program. `choice` overrides the program's own
+    `pgo_train`. `check_determinism` trains twice and requires the same
+    profile."""
+    directory = work / benchmark_directory(benchmark)
+    try:
+        train, kind, expected = pgo_training(
+            benchmark,
+            choice or benchmark.pgo_train,
+            suite,
+            state,
+            directory / "runtime",
+        )
+        base = suite_ir_base(suite, git_version(suite), march)
+        key = pgo_profile_key(benchmark, train, kind, base)
+        store = ArtifactStore(state)
+        pinned = directory / "train.profdata"
+        with store.file("profdata", key, pin=pinned, refresh=check_determinism) as (
+            path,
+            reused,
+        ):
+            if not reused:
+                _pgo_train(benchmark, train, expected, directory / "build", march, path)
+                if check_determinism:
+                    again = directory / "again.profdata"
+                    _pgo_train(
+                        benchmark, train, expected, directory / "build", march, again
+                    )
+                    if file_hash(again) != file_hash(path):
+                        raise RuntimeError("two training runs gave different profiles")
+        return PgoProfile(pinned, file_hash(pinned), kind, pgo_profile_summary(pinned))
+    except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+        return f"PGO training: {error}"[:300]
+
+
+def pgo_refusal(benchmarks: list[Benchmark], configs: list[Config]) -> str | None:
+    """Why --pgo cannot run these, or None: gcc has profiles of its own, and
+    the first stage covers llvm-test-suite programs compiled from source."""
+    if any(config.kind == "gcc" for config in configs):
+        return "--pgo does not apply to -c gcc, which has profiles of its own"
+    unsupported = [b.name for b in benchmarks if b.external_build or b.is_ll]
+    if unsupported:
+        return f"--pgo needs test-suite source programs: {', '.join(unsupported)}"
+    return None
+
+
+def prepare_pgo_profiles(
+    benchmarks: list[Benchmark],
+    *,
+    mode: str,
+    path: Path | None,
+    choice: str | None,
+    suite: Path,
+    state: Path,
+    work: Path,
+    march: str,
+    jobs: int,
+    check_determinism: bool,
+) -> dict[str, PgoProfile | str]:
+    """The profile of each program for --pgo `mode`: the given file for
+    path, otherwise trained per program (`pgo_profile()`), with the
+    training input `choice` or each program's own `pgo_train`."""
+    if mode == "path":
+        assert path is not None
+        pinned = work / path.name
+        work.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, pinned)
+        profile = PgoProfile(
+            pinned, file_hash(pinned), "path", pgo_profile_summary(pinned)
+        )
+        return {benchmark.name: profile for benchmark in benchmarks}
+    train = functools.partial(
+        pgo_profile,
+        choice=choice,
+        suite=suite,
+        state=state,
+        work=work,
+        march=march,
+        check_determinism=check_determinism,
+    )
+    with ThreadPoolExecutor(jobs) as pool:
+        made = list(pool.map(train, benchmarks))
+    return dict(zip((b.name for b in benchmarks), made, strict=True))
+
+
+def pgo_json(
+    mode: str, profiles: dict[str, PgoProfile], irs: dict[str, list[Path] | str]
+) -> dict[str, Any]:
+    """The run's --pgo record: the mode, the flags, and per program the
+    training input, whether it is the measured one, the profile's hash and
+    totals, and what the profile-use compile said about it."""
+    programs: dict[str, object] = {}
+    for name, profile in profiles.items():
+        lls = irs.get(name)
+        mismatches, unprofiled = pgo_ir_counts(lls) if isinstance(lls, list) else (0, 0)
+        programs[name] = {
+            "train": profile.train,
+            "train_equals_measure": profile.train_equals_measure,
+            "profdata_sha256": profile.sha256,
+            **profile.summary,
+            "hash_mismatches": mismatches,
+            "unprofiled_functions": unprofiled,
+        }
+    return {
+        "mode": mode,
+        "instrumentation": "ir",
+        "instrument_flags": PGO_INSTRUMENT,
+        "use_flags": PGO_SUITE_FLAGS,
+        "programs": programs,
+    }
+
+
+def pgo_notes(record: dict[str, Any] | None) -> list[str]:
+    """The lines reports print about --pgo: what the IR was trained with,
+    which programs trained on their measured input, and stale profiles."""
+    if not record:
+        return []
+    programs: dict[str, dict[str, Any]] = record.get("programs", {})
+    lines = [
+        f"PGO ({record.get('mode')}): both backends compile IR clang "
+        "annotated with a profile from an instrumented clang build"
+    ]
+    same = sorted(n for n, p in programs.items() if p.get("train_equals_measure"))
+    if same:
+        lines.append(
+            "PGO trained on the measured input (no separate training input): "
+            + ", ".join(same)
+        )
+    stale = sorted(n for n, p in programs.items() if p.get("hash_mismatches"))
+    if stale:
+        lines.append(
+            "PGO profile does not match the source (hash mismatches): "
+            + ", ".join(f"{n} ({programs[n]['hash_mismatches']})" for n in stale)
+        )
+    return lines
 
 
 # Include transitive backend dependencies too: analysis feeds allocation/layout,
@@ -3087,10 +3673,11 @@ def _run_with_input(
     )
 
 
-def execute(benchmark: Benchmark, exe: Path) -> str:
+def execute(benchmark: Benchmark, exe: Path, prefix: tuple[str, ...] = ()) -> str:
     """What the test suite compares: stdout, then `exit N` on a line. For a
     MultiSource program, as the suite's timeit writes it: stdout and stderr
-    in one file, then `exit N` without a newline added before it."""
+    in one file, then `exit N` without a newline added before it. `prefix`
+    runs the program through a command, such as `setarch -R`."""
     start = time.monotonic()
     if benchmark.external_build is not None:
         for command in benchmark.verify_commands:
@@ -3112,7 +3699,7 @@ def execute(benchmark: Benchmark, exe: Path) -> str:
         ):
             try:
                 result = subprocess.run(
-                    no_core_command([str(exe), *benchmark.args]),
+                    no_core_command([*prefix, str(exe), *benchmark.args]),
                     stdin=stdin,
                     stdout=stdout,
                     stderr=subprocess.STDOUT,
@@ -3127,7 +3714,9 @@ def execute(benchmark: Benchmark, exe: Path) -> str:
         output = data.decode("utf-8", errors="surrogateescape")
         output += f"exit {result.returncode}\n"
     else:
-        result = run_with_input(benchmark, [str(exe), *benchmark.args], capture=True)
+        result = run_with_input(
+            benchmark, [*prefix, str(exe), *benchmark.args], capture=True
+        )
         output = result.stdout
         if output and not output.endswith("\n"):
             output += "\n"
@@ -5113,6 +5702,7 @@ def write_html_report(
     external: Collection[str] = (),
     pivoette: str | None = None,
     sources: list[str] | None = None,
+    pgo: dict[str, Any] | None = None,
 ) -> None:
     """The same results as report(), as an HTML page: the ratios of the
     counters to the first configuration (ratio_bundles()), one Pivoette
@@ -5120,7 +5710,8 @@ def write_html_report(
     --code-bytes, and the same failure/disturbed-run notes report() prints
     as text. With `pivoette`, the library's source, the page carries it
     instead of loading it from PIVOETTE_ELEMENT; `sources` names the saved
-    results it shows."""
+    results it shows; `pgo`, the run's --pgo record, adds the subtitle mark
+    and the note of programs trained on their measured input."""
     by = {(r.benchmark, r.config): r for r in results}
     benchmarks = list(dict.fromkeys(r.benchmark for r in results))
     base = configs[0].label
@@ -5264,6 +5855,8 @@ def write_html_report(
     subtitle = f"{len(benchmarks)} benchmark{plural} &middot; {versus}"
     if sources:
         subtitle += " &middot; from " + html.escape(", ".join(sources))
+    if pgo:
+        subtitle += f" &middot; PGO ({html.escape(str(pgo.get('mode')))})"
     # Colors are Pivoette's own tokens (from its CSS), so the page
     # and the tables it hosts read as one surface rather than two.
     parts = [
@@ -5303,6 +5896,10 @@ def write_html_report(
     note = disturbed_note(results)
     if note:
         parts.append(f'<div class="note">! {html.escape(note)}</div>')
+    if pgo:
+        parts.append('<div class="note"><strong>PGO</strong><ul>')
+        parts.extend(f"<li>{html.escape(line)}</li>" for line in pgo_notes(pgo))
+        parts.append("</ul></div>")
     problems = [r for r in results if r.status != "ok"]
     if problems:
         parts.append('<div class="note"><strong>problems</strong><ul>')
@@ -5395,6 +5992,8 @@ class SavedResults:
     # In the order of their first appearance; the first is the base.
     configs: list[Config]
     external: set[str]
+    # The --pgo records of the files, their programs merged.
+    pgo: dict[str, Any] | None = None
 
 
 def load_saved_results(paths: list[Path]) -> SavedResults:
@@ -5404,6 +6003,7 @@ def load_saved_results(paths: list[Path]) -> SavedResults:
     by: dict[tuple[str, str], Result] = {}
     configs: dict[str, Config] = {}
     external: set[str] = set()
+    pgo: dict[str, Any] | None = None
     for path in paths:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -5417,6 +6017,10 @@ def load_saved_results(paths: list[Path]) -> SavedResults:
                 Config(config["label"], config["kind"], Path(config["root"])),
             )
         external.update(data.get("external_suites", ()))
+        if isinstance(record := data.get("pgo"), dict):
+            if pgo is None:
+                pgo = {**record, "programs": {}}
+            pgo["programs"].update(record.get("programs", {}))
         external.update(command_external_suites(data.get("command", "")))
         for item in data["results"]:
             result = result_from_json(item)
@@ -5428,7 +6032,7 @@ def load_saved_results(paths: list[Path]) -> SavedResults:
                 by[key] = result
     if not by:
         fail("the saved results have no benchmarks")
-    return SavedResults(list(by.values()), list(configs.values()), external)
+    return SavedResults(list(by.values()), list(configs.values()), external, pgo)
 
 
 def saved_events(results: list[Result]) -> tuple[str, ...]:
@@ -5458,6 +6062,7 @@ def write_saved_report(
         external=saved.external,
         pivoette=pivoette_source(pivoette),
         sources=[path.name for path in paths],
+        pgo=saved.pgo,
     )
     benchmarks = len({r.benchmark for r in saved.results})
     print(
@@ -5538,6 +6143,28 @@ def main() -> None:
         help="compile each program as LTO would, stopped before code "
         "generation, and give that IR to every configuration: thin or full "
         "(doc/bench_lto.md; default: %(default)s)",
+    )
+    parser.add_argument(
+        "--pgo",
+        default="off",
+        metavar="{off,train,path:FILE}",
+        help="profile-guided IR for every configuration: train builds each "
+        "program instrumented with clang, runs it on its training input and "
+        "compiles the IR with the profile; path:FILE uses a .profdata file "
+        "(doc/bench_pgo.md; default: %(default)s)",
+    )
+    parser.add_argument(
+        "--pgo-train-input",
+        choices=PGO_TRAIN_CHOICES,
+        help="with --pgo train: the training input of every program instead "
+        "of its pgo_train setting (auto: the SMALL_PROBLEM_SIZE input where "
+        "it leaves the code alone, else the measured one)",
+    )
+    parser.add_argument(
+        "--pgo-check-determinism",
+        action="store_true",
+        help="with --pgo train: train twice, require the same profile, and "
+        "replace the cached one",
     )
     parser.add_argument(
         "--march",
@@ -5706,6 +6333,9 @@ def main() -> None:
             args.summary_top,
         )
         return
+    args.pgo, args.pgo_path = parse_pgo(args.pgo)
+    if args.pgo != "train" and (args.pgo_train_input or args.pgo_check_determinism):
+        fail("--pgo-train-input and --pgo-check-determinism need --pgo train")
     args.events = tuple(e for e in args.events.split(",") if e)
     if not args.events and not args.no_run:
         args.callgrind = True
@@ -6013,6 +6643,30 @@ def run_benchmarks(args: argparse.Namespace) -> None:
             fail(f"--lto {lto} needs source programs: {', '.join(unsupported)}")
         if any(config.kind == "gcc" for config in configs):
             fail(f"--lto {lto} does not apply to -c gcc")
+    pgo = getattr(args, "pgo", "off")
+    profiles: dict[str, PgoProfile] = {}
+    if pgo != "off":
+        if refusal := pgo_refusal(ready, configs):
+            fail(refusal)
+        trained = prepare_pgo_profiles(
+            ready,
+            mode=pgo,
+            path=getattr(args, "pgo_path", None),
+            choice=getattr(args, "pgo_train_input", None),
+            suite=args.suite,
+            state=args.build,
+            work=args.build / args.work_name / "pgo",
+            march=args.march,
+            jobs=args.jobs,
+            check_determinism=getattr(args, "pgo_check_determinism", False),
+        )
+        for name, profile in trained.items():
+            if isinstance(profile, str):
+                setup_errors[name] = profile
+            else:
+                profiles[name] = profile
+                print(f"  {name}: {PGO_TRAINED[profile.train]}", file=sys.stderr)
+        ready = [b for b in ready if b.name not in setup_errors]
     try:
         irs = prepare_ir(
             ready,
@@ -6022,6 +6676,7 @@ def run_benchmarks(args: argparse.Namespace) -> None:
             args.jobs,
             links=args.build / args.work_name / "ir",
             lto=lto,
+            **({"profiles": profiles} if profiles else {}),
         )
     except RuntimeError as error:
         fail(str(error))
@@ -6245,7 +6900,10 @@ def run_benchmarks(args: argparse.Namespace) -> None:
     events = args.events if not args.no_run else ()
     if args.callgrind and not args.no_run:
         events = (*events, "Ir")
+    pgo_record = pgo_json(pgo, profiles, irs) if pgo != "off" else None
     report(results, configs, events, untimed, top=getattr(args, "summary_top", 10))
+    for line in pgo_notes(pgo_record):
+        print(line)
     if getattr(args, "callgrind_summary", False):
         for result in results:
             if result.instruction_summary:
@@ -6282,6 +6940,7 @@ def run_benchmarks(args: argparse.Namespace) -> None:
             pivoette=pivoette_source(args.inline_pivoette)
             if getattr(args, "inline_pivoette", None)
             else None,
+            pgo=pgo_record,
         )
     if args.json:
         write_atomically(
@@ -6296,6 +6955,7 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                     "timing_controller_affinity": sorted(timing_affinity(cpu)),
                     "march": args.march,
                     "lto": getattr(args, "lto", "off"),
+                    **({"pgo": pgo_record} if pgo_record else {}),
                     "toolchain": {
                         **TOOLCHAIN,
                         "clang": tool_version("clang"),

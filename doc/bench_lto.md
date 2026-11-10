@@ -190,6 +190,9 @@ default shared state applies; no separate `--state` is needed.
    parallelism. Record compile seconds per mode and cap them like the
    other timeouts.
 
+`--pgo` composes with `--lto`: the pre-link compiles take the profile, and
+`llvm-lto2` runs unchanged (doc/bench_pgo.md).
+
 ## Determinism
 
 `llvm-lto2` with one ThinLTO thread, or with several, writes the same

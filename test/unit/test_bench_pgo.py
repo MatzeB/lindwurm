@@ -1,0 +1,299 @@
+"""bench.py --pgo: training inputs, the profile entry, profile-annotated IR
+keys and what reports say (doc/bench_pgo.md)."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _bench() -> ModuleType:
+    spec = importlib.util.spec_from_file_location(
+        "bench", ROOT / "scripts" / "bench.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["bench"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+bench = _bench()
+
+
+def _suite(root: Path) -> Path:
+    for name in ("Shootout/sieve.c", "Shootout/fib2.c"):
+        path = root / "SingleSource" / "Benchmarks" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("int main(void) { return 0; }\n")
+    return root
+
+
+def _profile(path: Path, sha256: str, train: str = "small") -> object:
+    path.write_bytes(sha256.encode())
+    return bench.PgoProfile(path, sha256, train)
+
+
+def test_parse_pgo(tmp_path: Path) -> None:
+    assert bench.parse_pgo("off") == ("off", None)
+    assert bench.parse_pgo("train") == ("train", None)
+    profile = tmp_path / "p.profdata"
+    profile.write_bytes(b"x")
+    assert bench.parse_pgo(f"path:{profile}") == ("path", profile)
+    for wrong in ("on", "path:", f"path:{tmp_path / 'missing'}"):
+        with pytest.raises(SystemExit):
+            bench.parse_pgo(wrong)
+    assert bench.pgo_train_choice("x", {}) == "auto"
+    assert bench.pgo_train_choice("x", {"pgo_train": "same"}) == "same"
+    with pytest.raises(SystemExit):
+        bench.pgo_train_choice("x", {"pgo_train": "ref"})
+
+
+def test_pgo_is_refused_for_gcc_and_other_programs(tmp_path: Path) -> None:
+    suite = _suite(tmp_path / "suite")
+    sieve = bench.suite_benchmark(suite, "Shootout/sieve.c")
+    llc = bench.Config("llc", "llc")
+    assert bench.pgo_refusal([sieve], [llc]) is None
+    refusal = bench.pgo_refusal([sieve], [llc, bench.Config("gcc", "gcc")])
+    assert refusal is not None and "-c gcc" in refusal
+    ll = tmp_path / "x.ll"
+    ll.write_text("")
+    local = bench.Benchmark("x", ll)
+    refusal = bench.pgo_refusal([sieve, local], [llc])
+    assert refusal is not None and "x" in refusal
+
+
+def test_pgo_ir_is_keyed_by_the_profile_contents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    suite = _suite(tmp_path / "suite")
+    benchmark = bench.suite_benchmark(suite, "Shootout/sieve.c")
+    state = tmp_path / "state"
+    monkeypatch.setattr(bench, "git_version", lambda _root: "commit")
+    monkeypatch.setattr(bench, "tool_version", lambda _tool: {"version": "clang 23"})
+    plain: list[object] = []
+    profiled: list[Path] = []
+
+    def unit_ir(unit: object, out: Path, _march: str) -> Path:
+        plain.append(unit)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text("plain", encoding="utf-8")
+        return out
+
+    def pgo_unit_ir(_unit: object, out: Path, _march: str, profile: Path) -> None:
+        profiled.append(profile)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(f"with {profile.read_text(encoding='utf-8')}", encoding="utf-8")
+        bench.pgo_annotate_ir(out, "")
+
+    monkeypatch.setattr(bench, "_unit_ir", unit_ir)
+    monkeypatch.setattr(bench, "_pgo_unit_ir", pgo_unit_ir)
+    first = bench.prepare_ir([benchmark], suite, state, "x86-64")
+    a = _profile(tmp_path / "a.profdata", "a")
+    with_a = bench.prepare_ir(
+        [benchmark], suite, state, "x86-64", profiles={benchmark.name: a}
+    )
+    assert with_a != first
+    assert len(plain) == 1 and len(profiled) == 1
+    # The same contents elsewhere reuse the entry; other contents do not.
+    moved = _profile(tmp_path / "moved.profdata", "a")
+    again = bench.prepare_ir(
+        [benchmark], suite, state, "x86-64", profiles={benchmark.name: moved}
+    )
+    assert again == with_a and len(profiled) == 1
+    b = _profile(tmp_path / "b.profdata", "b")
+    with_b = bench.prepare_ir(
+        [benchmark], suite, state, "x86-64", profiles={benchmark.name: b}
+    )
+    assert with_b != with_a and len(profiled) == 2
+    # Programs without a profile keep their plain entries.
+    assert bench.prepare_ir([benchmark], suite, state, "x86-64") == first
+    assert len(plain) == 1
+    [ll] = with_b[benchmark.name]
+    assert ll.read_text().endswith("with b")
+    assert bench.pgo_ir_counts([ll]) == (0, 0)
+
+
+def test_profile_use_diagnostics_are_counted_and_kept(tmp_path: Path) -> None:
+    diagnostics = (
+        "warning: a.c: function control flow change detected (hash mismatch) f "
+        "Hash = 1 up to 3 count discarded [-Wbackend-plugin]\n"
+        "warning: a.c: no profile data available for function g Hash = 2 "
+        "up to 0 count discarded [-Wbackend-plugin]\n"
+        "warning: a.c: no profile data available for function h Hash = 3 "
+        "up to 0 count discarded [-Wbackend-plugin]\n"
+    )
+    assert bench.pgo_use_counts(diagnostics) == (1, 2)
+    ll = tmp_path / "a.ll"
+    ll.write_text("; ModuleID = 'a.c'\n")
+    bench.pgo_annotate_ir(ll, diagnostics)
+    other = tmp_path / "b.ll"
+    other.write_text("; ModuleID = 'b.c'\n")
+    bench.pgo_annotate_ir(other, diagnostics)
+    assert ll.read_text().splitlines()[1] == "; ModuleID = 'a.c'"
+    assert bench.pgo_ir_counts([ll, other]) == (2, 4)
+    assert "-w" not in bench.PGO_SUITE_FLAGS
+    assert "-Wbackend-plugin" in bench.PGO_SUITE_FLAGS
+
+
+def _configured(build: Path, verify: str) -> Path:
+    directory = build / "MultiSource/Applications/prog"
+    directory.mkdir(parents=True, exist_ok=True)
+    test = directory / "prog.test"
+    test.write_text(f"RUN: cd %S ; %S/prog < commands\nVERIFY: {verify}\n")
+    return test
+
+
+def test_small_input_where_the_configuration_differs(tmp_path: Path) -> None:
+    source = tmp_path / "suite" / "MultiSource/Applications/prog"
+    source.mkdir(parents=True)
+    (source / "prog.c").write_text("int main(void) { return 0; }\n")
+    build, small = tmp_path / "build", tmp_path / "small"
+    test = _configured(build, "%b/fpcmp-target %o %S/prog.reference_output")
+    benchmark = bench.Benchmark(
+        "MultiSource/Applications/prog",
+        source,
+        multi_units=(bench.Unit(source / "prog.c"),),
+        lit_test=test,
+    )
+    assert bench.pgo_small_test(benchmark, build, small) is None
+    _configured(small, "%b/fpcmp-target %o %S/prog.reference_output")
+    assert bench.pgo_small_test(benchmark, build, small) is None
+    small_test = _configured(small, "%b/fpcmp-target %o %S/prog.reference_output.small")
+    assert bench.pgo_small_test(benchmark, build, small) == small_test
+    assert not bench.pgo_sources_test_small(benchmark)
+    (source / "CMakeLists.txt").write_text("if(SMALL_PROBLEM_SIZE)\nendif()\n")
+    assert not bench.pgo_sources_test_small(benchmark)
+    (source / "sizes.h").write_text("#ifdef SMALL_PROBLEM_SIZE\n#endif\n")
+    assert bench.pgo_sources_test_small(benchmark)
+
+
+def test_programs_without_a_small_input_train_on_the_measured_one(
+    tmp_path: Path,
+) -> None:
+    suite = _suite(tmp_path / "suite")
+    benchmark = bench.suite_benchmark(suite, "Shootout/sieve.c")
+    state = tmp_path / "state"
+    state.mkdir()
+    train, kind, expected = bench.pgo_training(
+        benchmark, "auto", suite, state, tmp_path / "runtime"
+    )
+    assert kind == "same" and expected is None
+    assert train is not benchmark and train.args == benchmark.args
+    assert train.run_directory.is_relative_to(tmp_path / "runtime")
+    with pytest.raises(RuntimeError, match="no small input"):
+        bench.pgo_training(benchmark, "small", suite, state, tmp_path / "again")
+
+
+def test_profile_keys_follow_the_training_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bench, "tool_version", lambda _tool: {"version": "23"})
+    source = tmp_path / "prog.c"
+    source.write_text("int main(void) { return 0; }\n")
+    data = tmp_path / "input"
+    data.write_text("first")
+    benchmark = bench.Benchmark(
+        "prog", source, stdin=data, multi_units=(bench.Unit(source),)
+    )
+    base = {"suite": "s", "commit": "c"}
+    first = bench.pgo_profile_key(benchmark, benchmark, "small", base)
+    assert bench.pgo_profile_key(benchmark, benchmark, "small", base) == first
+    assert bench.pgo_profile_key(benchmark, benchmark, "same", base) != first
+    data.write_text("second")
+    assert bench.pgo_profile_key(benchmark, benchmark, "small", base) != first
+    data.write_text("first")
+    benchmark.args = ("-n", "2")
+    assert bench.pgo_profile_key(benchmark, benchmark, "small", base) != first
+    benchmark.args = ()
+    benchmark.multi_units = (bench.Unit(source, ("-DX",)),)
+    assert bench.pgo_profile_key(benchmark, benchmark, "small", base) != first
+
+
+def test_training_profiles_are_cached_and_checked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    suite = _suite(tmp_path / "suite")
+    benchmark = bench.suite_benchmark(suite, "Shootout/sieve.c")
+    state = tmp_path / "state"
+    monkeypatch.setattr(bench, "git_version", lambda _root: "commit")
+    monkeypatch.setattr(bench, "tool_version", lambda _tool: {"version": "23"})
+    monkeypatch.setattr(bench, "pgo_profile_summary", lambda _path: {"functions": 1})
+    runs: list[Path] = []
+    contents = iter(("one", "one", "one", "one", "two"))
+
+    def train(
+        _benchmark: object,
+        _train: object,
+        _expected: object,
+        _work: Path,
+        _march: str,
+        out: Path,
+    ) -> None:
+        runs.append(out)
+        out.write_text(next(contents), encoding="utf-8")
+
+    monkeypatch.setattr(bench, "_pgo_train", train)
+    options = {"choice": None, "suite": suite, "state": state, "march": ""}
+    first = bench.pgo_profile(benchmark, work=tmp_path / "w1", **options)
+    assert isinstance(first, bench.PgoProfile)
+    assert first.train == "same" and first.train_equals_measure
+    assert first.summary == {"functions": 1}
+    second = bench.pgo_profile(benchmark, work=tmp_path / "w2", **options)
+    assert isinstance(second, bench.PgoProfile)
+    assert second.sha256 == first.sha256 and len(runs) == 1
+    checked = bench.pgo_profile(
+        benchmark, work=tmp_path / "w3", check_determinism=True, **options
+    )
+    assert isinstance(checked, bench.PgoProfile) and len(runs) == 3
+    failed = bench.pgo_profile(
+        benchmark, work=tmp_path / "w4", check_determinism=True, **options
+    )
+    assert isinstance(failed, str) and "different profiles" in failed
+
+
+def test_reports_mark_programs_trained_on_their_measured_input(
+    tmp_path: Path,
+) -> None:
+    ll = tmp_path / "a.ll"
+    ll.write_text("define void @f() {\n  ret void\n}\n")
+    bench.pgo_annotate_ir(ll, "function control flow change detected (hash mismatch)\n")
+    profiles = {
+        "a": bench.PgoProfile(tmp_path / "a.profdata", "aa", "same"),
+        "b": bench.PgoProfile(tmp_path / "b.profdata", "bb", "small"),
+    }
+    record = bench.pgo_json("train", profiles, {"a": [ll], "b": "clang failed"})
+    assert record["programs"]["a"]["train_equals_measure"]
+    assert record["programs"]["a"]["hash_mismatches"] == 1
+    assert not record["programs"]["b"]["train_equals_measure"]
+    notes = bench.pgo_notes(record)
+    assert any("measured input" in line and line.endswith(": a") for line in notes)
+    assert any("hash mismatches" in line and "a (1)" in line for line in notes)
+    assert bench.pgo_notes(None) == []
+    # Saved results keep the record, and the page shows it.
+    saved = tmp_path / "run.json"
+    result = bench.Result("a", "llc", counters={"Ir": 1.0})
+    saved.write_text(
+        json.dumps(
+            {
+                "configs": [{"label": "llc", "kind": "llc", "root": "."}],
+                "results": [bench.asdict(result)],
+                "pgo": record,
+            }
+        )
+    )
+    loaded = bench.load_saved_results([saved])
+    assert loaded.pgo is not None and set(loaded.pgo["programs"]) == {"a", "b"}
+    page = tmp_path / "report.html"
+    bench.write_html_report(
+        page, loaded.results, loaded.configs, ("Ir",), set(), pgo=loaded.pgo
+    )
+    text = page.read_text(encoding="utf-8")
+    assert "PGO (train)" in text and "measured input" in text

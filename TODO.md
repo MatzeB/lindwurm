@@ -920,6 +920,52 @@ places to measure first.
 - `scripts/branch_probability_compare.py` checks the IR analysis against
   opt; nothing checks MIR's probabilities against llc's machine block
   probabilities (`llc -print-after=finalize-isel` prints them).
+- On sqlite3's profile-guided IR (2026-11-09) every block with `!prof`
+  agrees with opt. 42 of 16478 static ones do not:
+  - 40 switches without weights and with a duplicate successor are one
+    numerator off, a rounding of the summed slots;
+  - two loop exits in `sqlite3BtreeRollbackStmt` get 0.2% where LLVM gives
+    3.12%.
+
+## Profile-guided IR: what llpc does with it
+
+`scripts/bench.py --pgo` (doc/bench_pgo.md) gives both backends IR clang
+optimized with a training profile. llpc already takes its `!prof` branch
+weights. The next stage, which waits for confirmation:
+
+- **Entry counts and the summary into MIR.** `!prof function_entry_count`
+  and the `ProfileSummary` module flag are dropped at llvm2mir. Hot and
+  cold thresholds as ProfileSummaryInfo computes them need both.
+- **llc's section prefixes, exactly.** `.text.hot.` and `.text.unlikely.`
+  as CodeGenPrepare chooses them. llc does this with every profile, and
+  llpc writes everything into `.text`.
+- **Cold code for size.** llc's profile-guided size optimization (PGSO)
+  shrinks cold blocks and functions: no alignment, no tail duplication,
+  smaller instruction choices. llpc treats them like hot code.
+- **The frequency cap under real counts.**
+  `BlockFrequencyInfo.bounded_weight()` caps at 10^6 visits per entry,
+  which flattens the hot loop nests of a `main`.
+- **Rules tuned on the static estimates.** Loop trip count 32 and 62.5%
+  comparisons were the only inputs so far. Allocation, layout alignment,
+  tail duplication, cmov conversion and demand placement need a ledger
+  under skewed weights.
+- **Switch peeling.** SelectionDAG peels a case above 66% before building
+  the tree. Only profiles make one that dominant, and `isel/lower_switch.py`
+  has no peeling.
+
+Beyond llc (surpass, not match):
+
+- **Function order by entry count** within the hot section: llc keeps
+  source order, so hot callers and callees can sit pages apart.
+- **Cold-block splitting** into `.text.unlikely.` parts of a function:
+  llc leaves it off by default (MachineFunctionSplitter), though profiles
+  say exactly which blocks never ran.
+- **Layout from edge counts** instead of chain heuristics: with exact
+  counts, an ExtTSP-like order is affordable. llc keeps its greedy chains
+  unless an option enables ExtTSP.
+- **Spill placement on measured frequencies across calls:** the
+  call-exchange pricing (doc/regalloc_ideas.md) guesses how often a
+  value's calls run, and a profile knows.
 
 ## Block placement against LLVM's MachineBlockPlacement
 
