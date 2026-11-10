@@ -45,6 +45,63 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-10 23:32 UTC: copy inventory by groups, what joining homes could remove
+
+Branch `fable52` on 5a5b6331, `analysis/copy_inventory.py --groups`
+(`analysis/copy_groups.py`) over the 190 units of the entry of 18:43 UTC,
+now with equal block arguments replaced: 2,290 functions with a copy
+weight, 58,402 copies. Static again, the mean over functions of each
+one's share of its own copy weight, in percent, with the number of
+copies. A group is the values that share a register today; the columns say
+whether the two groups a copy connects could share one.
+
+| Reader \ group | fixed apart | holds another value | joinable | no free register | extends | all |
+|---|---:|---:|---:|---:|---:|---:|
+| fixed operand | 32.19 (12,556) | 1.54 (863) | 4.30 (986) | 1.09 (567) | 3.03 (1,958) | 42.14 (16,930) |
+| block argument | 4.11 (3,359) | 12.14 (6,048) | 5.05 (5,985) | 4.04 (8,684) | 0.76 (1,248) | 26.11 (25,324) |
+| tied operand | 0.43 (177) | 17.97 (9,631) | 1.17 (1,169) | 1.20 (566) | 0.28 (321) | 21.05 (11,864) |
+| other | 6.41 (2,091) | 0.42 (208) | 0.80 (702) | 1.25 (851) | 1.80 (432) | 10.70 (4,284) |
+| all | 43.15 (18,183) | 32.07 (16,750) | 11.33 (8,842) | 7.58 (10,668) | 5.87 (3,959) | |
+
+- Joinable with everything else left where it is: 11.3% of a function's
+  copy weight on average, against 6.8% for single values; block arguments
+  are the largest part (5.05%, where single values had 2.27%). By
+  function: gobmk `matchpat_loop` 20% (18 edge copies; one pointer has
+  rax at one join of the loop and rsi at the next, and is copied there
+  and back each round), `do_dfa_matchpat` 15%, `propose_edge_moves` and
+  `showboard` 50%, `ZSTD_compressBlock_opt2` 28%, `BZ2_compressBlock` 34%,
+  lencod `writeMotionVector8x8` 66%; `luaV_execute` 7%,
+  `ZSTD_btGetAllMatches_noDict_3` and `ZSTD_compressBlock_lazy2_row` 4%,
+  `pack_vuln` 1%.
+- Four fifths of the weight stays whatever the homes: the two groups
+  hold different values at once (32%), a register is bound and overwritten
+  or held while the other side lives (43%, three quarters of it copies
+  into the register an operand is bound to, such as a call argument read
+  again after the call), or the copy is a zero extension (6%).
+  `pack_vuln` is all of the first kind, half in front of two-address
+  instructions and half between block arguments: its loop passes three
+  rows on by one place each round.
+- What replacing equal arguments made worse is not of the joinable kind:
+  of the copy weight of the two zstd functions, block argument copies
+  with no free register are a sixth and a quarter, and those holding
+  another value an eighth and a quarter. `propagate_string`'s loss was
+  stores and a push, not copies.
+- Choosing every home anew with any number of registers, passes and
+  copies by falling weight, leaves less than the conflicting and bound
+  copies of today in 589 functions, by 1.3% of copy weight on average:
+  giving up a pass that is free today for a heavier copy rarely pays.
+- Two-address copies with a live source, counted for a three-address
+  form: none of the 367 in front of `shl` shifts by one to three (those
+  are `lea` already), and 11 of the 1,725 in front of `and` have a mask
+  `movzx` could take. Without APX there is nothing to select.
+- Executed, estimated: the register copies of the DynamoRIO profiles of
+  the ledger of 20:06 UTC per function, times the function's static
+  shares. Copies are 8.4% to 8.8% of bzip2's executed instructions and
+  9.3% to 11.1% of zstd's. The joinable part comes to 0.8% to 1.0% of all
+  instructions on bzip2 (`BZ2_compressBlock`, `BZ2_decompress`) and 1.0%
+  to 1.4% on zstd (`ZSTD_decompressSequences`, `ZSTD_compressBlock_opt2`);
+  no free register to 1.3% to 1.8% on both.
+
 ## 2026-11-10 22:06 UTC: equal block arguments are replaced by default
 
 Branch `fable52`, after the ledger below: what `--merge-equal-arguments`

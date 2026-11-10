@@ -196,9 +196,13 @@ is there: whether its source could have had the destination's register from
 its definition on (`avoidable`), or what speaks against that. `--readers`
 splits each reason by what reads the copy: an operand or block argument in
 a fixed register, an operand its instruction overwrites, a block argument.
+`--groups` adds whether the values that share a register with the source
+and those that share one with the copy could all have had one
+(`analysis/copy_groups.py`): `joinable` where a register is free for both
+groups with all else left in place, or what keeps them apart.
 Weights are static block frequencies per function entry, so compare shares
-within a function, not sums over functions. The module docstring defines
-the reasons.
+within a function, not sums over functions. The module docstrings define
+the reasons and the outcomes.
 
 ## Static state-DAG comparisons
 

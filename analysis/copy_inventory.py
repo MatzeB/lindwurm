@@ -24,6 +24,13 @@ reason.
 operand or block argument in a fixed register, an operand its instruction
 overwrites, a block argument, another copy, or a plain operand. One line
 per function, reason and reader with the weight and the number of copies.
+
+`--groups` splits further by whether the values that share a register with
+the source and those that share one with the copy could all have had one
+(`group_outcomes()` of analysis/copy_groups.py), with the outcome in front
+of the weight. A last line per function (`ANEW`) has the weight and number
+of the copies there would be with every home chosen anew by weight, to set
+against the sum of the lines before it.
 """
 
 from __future__ import annotations
@@ -36,6 +43,7 @@ from io import StringIO
 from pathlib import Path
 
 from analysis.block_frequency import BlockFrequencyInfo, compute_block_frequencies
+from analysis.copy_groups import OUTCOMES, GroupOutcomes, group_outcomes
 from cg_test import CGContext, cg_function
 from graph.loops import compute_loopinfo
 from ir.ir import (
@@ -84,6 +92,10 @@ READERS = (
     "plain operand",
     "unread",
 )
+
+# The line of `--groups` for the copies there would be with every home
+# chosen anew.
+ANEW = ("any", "any", "chosen anew")
 
 
 @dataclass(slots=True)
@@ -311,28 +323,48 @@ class _Capture:
 
 
 def _print_readers(
-    path: Path, function: MIFunction, frequencies: BlockFrequencyInfo[Block]
+    path: Path,
+    function: MIFunction,
+    frequencies: BlockFrequencyInfo[Block],
+    groups: bool,
 ) -> None:
-    weights: dict[tuple[str, str], float] = {}
-    counts: dict[tuple[str, str], int] = {}
-    for operation, weight, reason in copies(function, frequencies):
-        key = reason, reader_kind(operation)
+    found = list(copies(function, frequencies))
+    outcomes = GroupOutcomes()
+    if groups:
+        outcomes = group_outcomes(
+            function,
+            {operation: weight for operation, weight, _ in found},
+            {block: frequencies.bounded_weight(block) for block in function.blocks},
+        )
+    weights: dict[tuple[str, ...], float] = {}
+    counts: dict[tuple[str, ...], int] = {}
+    for operation, weight, reason in found:
+        key: tuple[str, ...] = reason, reader_kind(operation)
+        if groups:
+            key = *key, outcomes.copies[operation]
         weights[key] = weights.get(key, 0.0) + weight
         counts[key] = counts.get(key, 0) + 1
-    for reason in REASONS:
-        for reader in READERS:
-            key = reason, reader
-            if key in weights:
-                print(
-                    path.name,
-                    function.name,
-                    reason,
-                    reader,
-                    f"{weights[key]:.3f}",
-                    counts[key],
-                    sep="\t",
-                )
+    for key in sorted(weights, key=_table_order):
+        print(
+            path.name, function.name, *key, f"{weights[key]:.3f}", counts[key], sep="\t"
+        )
+    if groups and found:
+        print(
+            path.name,
+            function.name,
+            *ANEW,
+            f"{outcomes.anew:.3f}",
+            outcomes.anew_count,
+            sep="\t",
+        )
     sys.stdout.flush()
+
+
+def _table_order(key: tuple[str, ...]) -> tuple[int, ...]:
+    return tuple(
+        names.index(name)
+        for names, name in zip((REASONS, READERS, OUTCOMES), key, strict=False)
+    )
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -344,8 +376,25 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="one line per function, reason and reader of the copy",
     )
+    parser.add_argument(
+        "--groups",
+        action="store_true",
+        help="as --readers, and whether the groups of values on the two "
+        "sides of the copy could share a register",
+    )
     args = parser.parse_args(argv)
-    if args.readers:
+    if args.groups:
+        print(
+            "file",
+            "function",
+            "reason",
+            "reader",
+            "group",
+            "weight",
+            "copies",
+            sep="\t",
+        )
+    elif args.readers:
         print("file", "function", "reason", "reader", "weight", "copies", sep="\t")
     else:
         print("file", "function", "weight", "copies", *REASONS, sep="\t")
@@ -357,8 +406,8 @@ def main(argv: list[str] | None = None) -> None:
             frequencies = compute_block_frequencies(
                 loops, mir_branch_probabilities(loops)
             )
-            if args.readers:
-                _print_readers(path, function, frequencies)
+            if args.readers or args.groups:
+                _print_readers(path, function, frequencies, args.groups)
                 continue
             weights = dict.fromkeys(REASONS, 0.0)
             count = 0

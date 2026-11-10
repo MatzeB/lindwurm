@@ -1,4 +1,4 @@
-"""analysis/copy_inventory.py: both of its tables count the same copies."""
+"""analysis/copy_inventory.py: its tables count the same copies."""
 
 from __future__ import annotations
 
@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from analysis.copy_inventory import READERS, REASONS, main
+from analysis.copy_groups import OUTCOMES
+from analysis.copy_inventory import ANEW, READERS, REASONS, main
 
 _INPUTS = [
     str(Path(__file__).parent.parent / "inputs" / name)
@@ -45,3 +46,42 @@ def test_readers_split_the_reasons(capsys: pytest.CaptureFixture[str]) -> None:
     for key, weight in by_reason.items():
         # Each line rounds to three places.
         assert summed.get(key, 0.0) == pytest.approx(weight, abs=0.01)
+
+
+def test_groups_split_the_readers(capsys: pytest.CaptureFixture[str]) -> None:
+    _, *readers = _rows(capsys, "--readers")
+    by_reader = {
+        (function, reason, reader): (float(weight), int(count))
+        for _, function, reason, reader, weight, count in readers
+    }
+
+    header, *split = _rows(capsys, "--groups")
+    assert header == [
+        "file",
+        "function",
+        "reason",
+        "reader",
+        "group",
+        "weight",
+        "copies",
+    ]
+    summed: dict[tuple[str, str, str], float] = {}
+    counted: dict[tuple[str, str, str], int] = {}
+    anew: dict[str, float] = {}
+    for _, function, reason, reader, outcome, weight, count in split:
+        if (reason, reader, outcome) == ANEW:
+            assert function not in anew
+            anew[function] = float(weight)
+            continue
+        assert outcome in OUTCOMES
+        key = function, reason, reader
+        summed[key] = summed.get(key, 0.0) + float(weight)
+        counted[key] = counted.get(key, 0) + int(count)
+    assert set(anew) == {"main", "gcd"}
+    assert set(summed) == set(by_reader)
+    for key, (weight, count) in by_reader.items():
+        assert counted[key] == count
+        assert summed[key] == pytest.approx(weight, abs=0.01)
+    # A function with a divisor that lives on keeps its copies whatever
+    # the homes.
+    assert anew["gcd"] > 0.0

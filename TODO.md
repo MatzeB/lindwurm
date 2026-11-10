@@ -556,27 +556,36 @@ doc/regalloc_ideas.md, "Regression safety":
    the rare-use test of `_lost_before_use()`, then the restore term of
    `_two_part_cost()` and the join prices.
 3. *Copies after allocation.* The inventory is done
-   (`analysis/copy_inventory.py`, with `--readers`; doc/benchmark_log.md,
-   2026-11-10): a pass that gives one value the register its copy moves it
-   to bounds at a fifteenth of a function's copy weight, and at a
-   fiftieth or less in `pack_vuln`, `matchpat_loop` and the two zstd
-   functions it was meant for, so that pass is not worth writing. What
-   their copies are instead, in order: (a) a copy in front of an
+   (`analysis/copy_inventory.py` with `--readers` and `--groups`;
+   doc/benchmark_log.md, 2026-11-10). Giving one value the register its
+   copy moves it to bounds at a fifteenth of a function's copy weight.
+   Joining groups, the values that share a register today, in a register
+   that is free for both bounds at a ninth, a fifth in `matchpat_loop`
+   and a quarter to a half in `ZSTD_compressBlock_opt2`,
+   `BZ2_compressBlock`, `propose_edge_moves`; estimated from the profiles
+   about one percent of the instructions bzip2 and zstd execute. That is
+   the pass to try, default off with its ledger: after allocation, take
+   the copies by falling weight, join the two groups where no value of
+   one is live with other contents while one of the other is and a
+   register the function uses is free of all else along both, rename the
+   group and drop the copy. Its open points: the transfers of an edge
+   have to stay orderable once two of them change registers; the value
+   flow check has to pass; and whether it belongs after allocation or is
+   the hint the allocator's join homes lacked (`matchpat_loop`'s pointer
+   in rax at one join and rsi at the next). What stays whatever the
+   homes, four fifths of the weight: (a) a copy in front of an
    instruction that overwrites an operand read again later, half of the
-   weight in `pack_vuln`, `matchpat_loop` and `luaV_execute`; no register
-   choice removes it, a three-address form does where x86 has one (count
-   first which `shl` could be `lea`, and what BMI's `andn`, `rorx` and
-   `bextr` would take on the laptop's target), and swapping operands does
-   for the few commutable ones whose other operand dies. (b) Copies from
-   one block argument to another and into an argument whose register is
-   busy, a quarter to a half in the same functions: homes of joins that
-   depend on each other. The inventory stops at "source is an argument";
-   to bound this it has to follow the arguments an edge copy connects as
-   one group and ask for the register that saves the most weight over the
-   group. That count comes before any pass, and it is also what tells
-   whether the two zstd losses of replacing equal arguments and gobmk's
-   `propagate_string` are of this kind. Not looked at yet: salsa20,
-   netbench-url and CPython's decode copies by function.
+   weight in `pack_vuln`, `matchpat_loop` and `luaV_execute`; x86 has no
+   three-address form left to select for them short of APX, and swapping
+   operands helps one in seventy. (b) Copies between block arguments
+   whose groups hold different values at once, a loop that passes its
+   values on by one place each round (`pack_vuln`); unrolling would
+   rename them, no allocator does. (c) A call argument read again after
+   the call. Copies with no free register, a thirteenth of the weight
+   and up to a quarter in the two zstd functions that replacing equal
+   arguments made worse, need other values to move, which is step 4's
+   subject. Not looked at yet: salsa20, netbench-url and CPython's decode
+   copies by function.
 4. *The loop residency plan*, design first: a note mapping the seven
    functions above onto one plan, then a check that a static cost of an
    allocated function predicts its executed count on the ledgers' data.
