@@ -49,11 +49,12 @@ repeatable, `label=kind` to name it) compiles that same file to assembly,
 which is linked with the system compiler. The JSON results record the
 SHA-256 of a benchmark's IR. A MultiSource program's units, their flags, its
 arguments, input and output check come from the test suite configured with
-CMake under the state directory, done on first use. Generated inputs may
-require additional tools (sqlite3 needs tclsh); a failed setup, or clang
-failing on one of its sources, reports SETUP for that program and lets the
-other benchmarks continue. Clang compiles the programs' sources in parallel
-(`-j`).
+CMake under the state directory, done on first use. Building it needs
+cmake and ninja, and sqlite3's input tclsh: the root flake's `nix develop
+.#bench` has all three, and a run missing one it needs stops before any
+work. A failed setup, or clang failing on one of its sources, reports SETUP
+for that program and lets the other benchmarks continue. Clang compiles the
+programs' sources in parallel (`-j`).
 
 - `llpc`: cg_test.py of this checkout; `llpc:PATH` uses the checkout at PATH,
   to compare branches or commits. `@ARG` suffixes pass options to cg_test.py,
@@ -1182,6 +1183,64 @@ def suite_build(suite: Path) -> Path:
         build = _configure_suite(suite)
         bench_cache.touch(build)
         return build
+
+
+# What the llvm-test-suite's build runs: CMake configures it and Ninja builds
+# fpcmp and each program's generated inputs (Benchmark.setup). The root
+# flake's bench devShell has them, from its bench-build-tools package, with
+# tclsh, which generates sqlite3's input.
+SUITE_TOOLS = ("cmake", "ninja")
+BUILD_TOOLS_HINT = (
+    "`nix develop .#bench` of the root flake has cmake, ninja and tclsh "
+    "(package bench-build-tools)"
+)
+
+
+def missing_tools(tools: Collection[str]) -> list[str]:
+    """Those of `tools` that the compilers' PATH, where configuring and
+    setup commands run, does not have."""
+    return sorted(
+        {
+            tool
+            for tool in tools
+            if shutil.which(tool, path=CLANG_ENV.get("PATH")) is None
+        }
+    )
+
+
+def require_tools(tools: Collection[str], purpose: str) -> None:
+    """Fail before any work when `tools` are missing, instead of failing
+    every program's setup one by one."""
+    if missing := missing_tools(tools):
+        names = ", ".join(missing)
+        fail(f"{names} not found on PATH, needed {purpose}; {BUILD_TOOLS_HINT}")
+
+
+def needs_tclsh(benchmark: Benchmark) -> bool:
+    """Whether the suite generates the program's input with a Tcl script, as
+    sqlite3's CMakeLists.txt does with TCL_TCLSH."""
+    if benchmark.external_build is not None or benchmark.source.suffix == ".ll":
+        return False
+    directory = (
+        benchmark.source if benchmark.source.is_dir() else benchmark.source.parent
+    )
+    lists = directory / "CMakeLists.txt"
+    return lists.is_file() and "TCL_TCLSH" in lists.read_text(
+        encoding="utf-8", errors="replace"
+    )
+
+
+def require_setup_tools(benchmarks: list[Benchmark]) -> None:
+    """The commands of the programs' setup steps, and tclsh where the suite's
+    configuration needs it (_configure_suite() passes the one on PATH)."""
+    commands = {shlex.split(b.setup)[0] for b in benchmarks if b.setup}
+    require_tools(commands, "by the setup of the selected programs")
+    tcl = sorted(b.name for b in benchmarks if needs_tclsh(b))
+    if tcl and shutil.which("tclsh") is None:
+        fail(
+            f"tclsh not found on PATH, needed to generate the input of "
+            f"{', '.join(tcl)}; {BUILD_TOOLS_HINT}"
+        )
 
 
 def _configure_suite(
@@ -6550,6 +6609,7 @@ def run_benchmarks(args: argparse.Namespace) -> None:
         any(not spec.partition(":")[0].endswith(".ll") for spec in args.benchmarks)
         or not args.benchmarks
     ):
+        require_tools(SUITE_TOOLS, "to build the llvm-test-suite")
         suite_commit = git_version(args.suite)
         global SUITE_BUILD
         SUITE_BUILD = ArtifactStore(args.build).path(
@@ -6584,6 +6644,7 @@ def run_benchmarks(args: argparse.Namespace) -> None:
         explicit=bool(args.benchmarks),
     )
     benchmarks += selected_external
+    require_setup_tools(benchmarks)
     if len({b.name for b in benchmarks}) != len(benchmarks):
         fail("benchmark names must be unique; use distinct external NAME= prefixes")
     configs = [parse_config(spec) for spec in (args.config or ["llpc", "llc"])]

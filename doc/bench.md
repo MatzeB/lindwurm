@@ -132,10 +132,11 @@ llpc, DynamoRIO or perf.
 | `packages.tablegen` (also `default`, `x86-tables`) | `make generated` | TableGen dump of X86.td (x86/llvmtables/README) |
 | `packages.bench-llvm21`, `bench-llvm23` | bench.py `--toolchain` | clang, clang++, llc, opt, objdump |
 | `packages.bench-gcc` | bench.py `-c gcc` | GCC 15.3.0, gcc and g++ with binutils |
+| `packages.bench-build-tools` | `nix develop .#bench` | CMake, Ninja and tclsh, which build the llvm-test-suite |
 | `packages.dynamorio` | bench.py's DynamoRIO profiler | runtime and client (tools/dynamorio) |
 | `packages.bolt` | `nix build .#bolt`, by hand | `llvm-bolt` for `--profiler bolt` |
 | `apps.dynamorio` | `nix run .#dynamorio -- ...` | the pinned `drrun` |
-| `devShells.bench` | `nix develop .#bench` | bench-llvm23 on PATH, for llc, `bench_diff.py compile` or `simpllc.sh` by hand |
+| `devShells.bench` | `nix develop .#bench` | bench-llvm23 and bench-build-tools on PATH, for bench.py, llc, `bench_diff.py compile` or `simpllc.sh` by hand |
 | `devShells.dynamorio` | `nix develop .#dynamorio` | DynamoRIO's SDK, CMake, Valgrind, for the client |
 
 `make generated` builds only the tables, bench.py only the compilers, GCC
@@ -143,6 +144,16 @@ and DynamoRIO. All of them come from one `flake.lock`: `nixpkgs` (unstable) for
 the tables and compilers, GCC included, `nixpkgs-dynamorio` (26.05) for DynamoRIO, which
 keeps the revision of its first build, so its store path and client, which
 profile keys hash, stay what they were.
+
+bench.py runs CMake and Ninja to configure the llvm-test-suite and to build
+each program's generated inputs, and the suite runs tclsh for sqlite3's
+input. It takes them from PATH, as the shell gives it, and stops before any
+work when one that the selected programs need is missing; `nix develop
+.#bench` has all three. They are a package of their own, not part of
+bench-llvm23: the toolchain's directory goes on the compilers' PATH, which
+IR keys hash, so a tool added there would change every key. The suite
+build's key already holds the path of tclsh, because the configuration
+records it.
 
 bench.py builds a package once per `--state`: the link
 `STATE/toolchains/PACKAGE-HASH` names the store path and keeps it from Nix's

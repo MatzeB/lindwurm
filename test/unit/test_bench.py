@@ -3032,3 +3032,52 @@ def test_lto_names_one_module_per_unit_or_program(tmp_path: Path) -> None:
     assert bench.ir_names(program, "full") == [f"{directory}.ll"]
     assert bench.lto_module_count(program, "thin") == 2
     assert bench.lto_module_count(program, "full") == 1
+
+
+def _tool_directory(directory: Path, *names: str) -> Path:
+    directory.mkdir()
+    for name in names:
+        tool = directory / name
+        tool.write_text("#!/bin/sh\n")
+        tool.chmod(0o755)
+    return directory
+
+
+def test_missing_suite_tools_fail_before_any_work(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tools = _tool_directory(tmp_path / "bin", "ninja")
+    monkeypatch.setattr(bench, "CLANG_ENV", {"PATH": str(tools)})
+    assert bench.missing_tools(bench.SUITE_TOOLS) == ["cmake"]
+    with pytest.raises(SystemExit, match=r"cmake not found on PATH.*\.#bench"):
+        bench.require_tools(bench.SUITE_TOOLS, "to build the llvm-test-suite")
+
+
+def test_setup_commands_and_tclsh_are_required(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    program = tmp_path / "MultiSource" / "sqlite3"
+    program.mkdir(parents=True)
+    (program / "CMakeLists.txt").write_text(
+        "find_package(TCL)\nadd_custom_command(COMMAND ${TCL_TCLSH} x.tcl)\n"
+    )
+    other = tmp_path / "MultiSource" / "other"
+    other.mkdir()
+    (other / "CMakeLists.txt").write_text("llvm_multisource(other)\n")
+    sqlite3 = bench.Benchmark("sqlite3", program, setup="ninja -C build t && :")
+    plain = bench.Benchmark("other", other, setup="ninja -C build u")
+    assert bench.needs_tclsh(sqlite3)
+    assert not bench.needs_tclsh(plain)
+    assert not bench.needs_tclsh(bench.Benchmark("x", tmp_path / "x.ll"))
+    monkeypatch.setattr(bench, "CLANG_ENV", {"PATH": str(tmp_path / "none")})
+    with pytest.raises(SystemExit, match="ninja not found on PATH"):
+        bench.require_setup_tools([plain])
+    tools = _tool_directory(tmp_path / "bin", "ninja")
+    monkeypatch.setattr(bench, "CLANG_ENV", {"PATH": str(tools)})
+    monkeypatch.setenv("PATH", str(tools))
+    bench.require_setup_tools([plain])
+    with pytest.raises(SystemExit, match=r"tclsh not found on PATH.*of sqlite3"):
+        bench.require_setup_tools([sqlite3, plain])
+    _tool_directory(tmp_path / "tcl", "tclsh")
+    monkeypatch.setenv("PATH", os.pathsep.join((str(tools), str(tmp_path / "tcl"))))
+    bench.require_setup_tools([sqlite3, plain])

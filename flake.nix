@@ -41,6 +41,21 @@
           paths = [ gcc ];
           passthru.gccVersion = gcc.version;
         };
+      # What `scripts/bench.py` runs to build the llvm-test-suite: CMake
+      # configures it, Ninja builds fpcmp and each program's generated
+      # inputs, and sqlite3's input generator is a Tcl script (tclsh). They
+      # stay out of the compiler packages: those are on the PATH that IR
+      # cache keys hash, so adding a tool there would change every key.
+      benchBuildTools =
+        pkgs:
+        pkgs.symlinkJoin {
+          name = "llparse-bench-build-tools";
+          paths = [
+            pkgs.cmake
+            pkgs.ninja
+            pkgs.tcl
+          ];
+        };
       dynamorio = import ./tools/dynamorio {
         pkgs = nixpkgs-dynamorio.legacyPackages.x86_64-linux;
       };
@@ -85,6 +100,7 @@
           bench-llvm23 = benchToolchain pkgs llvm;
           # GCC 15.3.0, a third reference next to llpc and llc.
           bench-gcc = benchGcc pkgs pkgs.gcc15;
+          bench-build-tools = benchBuildTools pkgs;
         }
         # The binary instrumentation of `scripts/bench.py --profiler bolt`
         # (doc/bench.md), which works on Linux ELF files only.
@@ -105,8 +121,13 @@
         {
           # The pinned compilers of bench.py's default on PATH, for running
           # llc, clang or scripts/bench_diff.py by hand; cc is the same clang.
+          # CMake, Ninja and tclsh build the llvm-test-suite, so bench.py
+          # runs from here as well.
           bench = (pkgs.mkShell.override { stdenv = pkgs.llvmPackages_23.stdenv; }) {
-            packages = [ self.packages.${system}.bench-llvm23 ];
+            packages = [
+              self.packages.${system}.bench-llvm23
+              self.packages.${system}.bench-build-tools
+            ];
           };
         }
         // pkgs.lib.optionalAttrs (system == "x86_64-linux") {
