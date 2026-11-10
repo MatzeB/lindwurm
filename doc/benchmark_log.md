@@ -45,6 +45,58 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-10 18:43 UTC: copy inventory, what recolouring single values could remove
+
+Branch `fable52` at 22c48989, `analysis/copy_inventory.py` and its
+`--readers` table over 190 cached units (bzip2, zstd, PENNANT, samples of
+403.gcc, gobmk, lencod, Bullet and SPASS, and the units of Obsequi's
+`pack_vuln`, gobmk's `matchpat_loop`, lua's `luaV_execute`, salsa20 and
+netbench-url). Static: the register copies of the allocated code, weighted
+by static block frequency per function entry; nothing runs. 2,306 functions
+have a copy, 58,798 copies in all. Two functions of 403.gcc
+(`conflict_graph_compute`, `schedule_insns`) hold more than half of the
+summed weight, so the table is the mean over functions of each one's share
+of its own copy weight, in percent, with the number of copies (2,290
+functions with a weight; the 56 copies whose source a fixed register reads
+elsewhere are only in the sums).
+
+| Reason \ reader | fixed operand | block argument | tied operand | other | all |
+|---|---:|---:|---:|---:|---:|
+| source lives on | 21.65 (8,781) | 4.21 (3,345) | 18.04 (9,833) | 1.66 (499) | 45.56 (22,458) |
+| register busy | 8.84 (3,045) | 10.99 (7,672) | 0.79 (390) | 1.66 (672) | 22.28 (11,779) |
+| source is an argument | 4.46 (2,177) | 6.35 (9,592) | 0.89 (611) | 5.37 (2,079) | 17.07 (14,459) |
+| tied or fixed definition | 3.25 (2,101) | 2.52 (2,672) | 0.91 (611) | 1.48 (732) | 8.15 (6,116) |
+| avoidable | 3.65 (788) | 2.27 (2,384) | 0.34 (405) | 0.54 (328) | 6.80 (3,905) |
+| all | 41.97 (16,935) | 26.34 (25,675) | 20.98 (11,850) | 10.71 (4,313) | |
+
+- Giving a single value the register its copy moves it to, where that
+  register is free over the value's range, bounds at 6.8% of a function's
+  copy weight on average, and at less in the functions the step was meant
+  for: `pack_vuln` 0.04%, `ZSTD_compressBlock_lazy2_row` 1.1%,
+  `matchpat_loop` 1.6%, `ZSTD_btGetAllMatches_noDict_3` 1.8%, `luaV_execute`
+  4.1%; `do_dfa_matchpat` 15%, most of it two edge copies.
+- In those functions the largest part is a copy in front of an instruction
+  that overwrites its operand while the source is read again: `pack_vuln`
+  49% (12 copies), `matchpat_loop` 59% (6), `do_dfa_matchpat` 74% (7),
+  `luaV_execute` 52% (32), `ZSTD_compressBlock_lazy2_row` 32% (68). Over
+  the corpus these 9,833 copies are in front of `shr` (27% of their
+  shares), `sub` (23%), `and` (17%), `shl` (6%), `imul` (6%), `cmov` (5%),
+  `add` (4%, nearly all with a memory operand), `sar` (3%), `neg` (3%). 54% are in
+  front of an immediate form and 10% in front of a memory form; 44% have
+  the source's other reader in the same block. A commutable instruction
+  whose other operand dies there, where swapping would save the copy, is
+  1.5% (218 copies). No register choice removes the rest; a three-address
+  form would (`lea` for the `shl` by one to three, BMI's `andn`, `rorx`,
+  `bextr`, APX), which was not counted.
+- Next is a copy between block arguments: 29% in `pack_vuln`, 34% in
+  `ZSTD_compressBlock_lazy2_row`, 22% in `matchpat_loop` come from an
+  argument and go to one (6.35% on average), and 19%, 10% and 5% go to an
+  argument whose register is busy over the source's range (10.99%). Those
+  are choices of homes for joins that depend on each other, not of one
+  value.
+- Copies into fixed registers (42%) are mostly of a source that lives on
+  (21.65%), such as a call argument that is read after the call.
+
 ## 2026-11-10 16:55 UTC: equal block arguments replaced after placement's CSE
 
 Branch `fable52`, `--merge-equal-arguments` (default off) against

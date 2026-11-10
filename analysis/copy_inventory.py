@@ -19,6 +19,11 @@ source lives on, which another order of operations might still avoid. One
 line per function with a copy, tab separated: the file, the function, the
 weight and number of all copies, of the avoidable ones, and the weight per
 reason.
+
+`--readers` splits each reason by what reads the copy (`reader_kind()`): an
+operand or block argument in a fixed register, an operand its instruction
+overwrites, a block argument, another copy, or a plain operand. One line
+per function, reason and reader with the weight and the number of copies.
 """
 
 from __future__ import annotations
@@ -67,6 +72,17 @@ REASONS = (
     "class lacks the register",
     "fixed reader",
     "register busy",
+)
+
+# What reads a copy, the most constraining reader first.
+READERS = (
+    "fixed operand",
+    "fixed argument",
+    "tied operand",
+    "block argument",
+    "copy",
+    "plain operand",
+    "unread",
 )
 
 
@@ -236,6 +252,39 @@ def copies(
             )
 
 
+def _reads(use: OpOperand | BlockEdgeOperand) -> str:
+    if isinstance(use, BlockEdgeOperand):
+        argument = use.owner.dest.arguments[use.number]
+        if isinstance(argument.type, RegisterClassResult):
+            return "block argument"
+        return "fixed argument"
+    owner = use.owner
+    if isinstance(operand_constraints(owner)[use.number], FixedRegisterOperand):
+        return "fixed operand"
+    for result in owner.results:
+        constraint = result.type
+        if (
+            isinstance(constraint, RegisterClassResult)
+            and constraint.tied_to == use.number
+        ):
+            return "tied operand"
+    if isinstance(classify_transfer(owner), Move):
+        return "copy"
+    return "plain operand"
+
+
+def reader_kind(copy: Operation) -> str:
+    """What reads the result of register copy `copy`: the first of `READERS`
+    among its readers."""
+    kinds = {
+        _reads(use)
+        for result in copy.results
+        for use in result.uses
+        if isinstance(use, OpOperand | BlockEdgeOperand)
+    }
+    return next((kind for kind in READERS if kind in kinds), "unread")
+
+
 def _allocated(path: Path, name: str | None) -> Iterator[MIFunction]:
     with path.open(encoding="utf-8") as source:
         module = parse(source)
@@ -261,12 +310,45 @@ class _Capture:
             self.captured.append(value)
 
 
-def main() -> None:
+def _print_readers(
+    path: Path, function: MIFunction, frequencies: BlockFrequencyInfo[Block]
+) -> None:
+    weights: dict[tuple[str, str], float] = {}
+    counts: dict[tuple[str, str], int] = {}
+    for operation, weight, reason in copies(function, frequencies):
+        key = reason, reader_kind(operation)
+        weights[key] = weights.get(key, 0.0) + weight
+        counts[key] = counts.get(key, 0) + 1
+    for reason in REASONS:
+        for reader in READERS:
+            key = reason, reader
+            if key in weights:
+                print(
+                    path.name,
+                    function.name,
+                    reason,
+                    reader,
+                    f"{weights[key]:.3f}",
+                    counts[key],
+                    sep="\t",
+                )
+    sys.stdout.flush()
+
+
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("inputs", type=Path, nargs="+")
     parser.add_argument("--function")
-    args = parser.parse_args()
-    print("file", "function", "weight", "copies", *REASONS, sep="\t")
+    parser.add_argument(
+        "--readers",
+        action="store_true",
+        help="one line per function, reason and reader of the copy",
+    )
+    args = parser.parse_args(argv)
+    if args.readers:
+        print("file", "function", "reason", "reader", "weight", "copies", sep="\t")
+    else:
+        print("file", "function", "weight", "copies", *REASONS, sep="\t")
     for path in args.inputs:
         for function in _allocated(path, args.function):
             loops = compute_loopinfo(
@@ -275,6 +357,9 @@ def main() -> None:
             frequencies = compute_block_frequencies(
                 loops, mir_branch_probabilities(loops)
             )
+            if args.readers:
+                _print_readers(path, function, frequencies)
+                continue
             weights = dict.fromkeys(REASONS, 0.0)
             count = 0
             for _, weight, reason in copies(function, frequencies):

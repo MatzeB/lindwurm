@@ -188,6 +188,18 @@ Costs are heuristic units and require runtime validation. The research and desig
 [doc/scheduling_research.md](../doc/scheduling_research.md) and
 [doc/scheduling_plan.md](../doc/scheduling_plan.md).
 
+## Register copies after allocation
+
+`python -m analysis.copy_inventory FILE.ll...` lists, per function, the
+weight of the register copies in the allocated code by the reason each one
+is there: whether its source could have had the destination's register from
+its definition on (`avoidable`), or what speaks against that. `--readers`
+splits each reason by what reads the copy: an operand or block argument in
+a fixed register, an operand its instruction overwrites, a block argument.
+Weights are static block frequencies per function entry, so compare shares
+within a function, not sums over functions. The module docstring defines
+the reasons.
+
 ## Static state-DAG comparisons
 
 `scripts/state_compare.py --strict INPUT.ll...` emits one CSV row per function,

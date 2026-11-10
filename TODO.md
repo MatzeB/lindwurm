@@ -545,13 +545,28 @@ doc/regalloc_ideas.md, "Regression safety":
    to it one at a time: the dispatch rule (and its successor count goes),
    the rare-use test of `_lost_before_use()`, then the restore term of
    `_two_part_cost()` and the join prices.
-3. *Recolouring after allocation*, inventory first: over the allocated
-   corpus, the edge copies whose destination register is free across the
-   source's range, weighted by frequency. That bounds the pass and tells an
-   avoidable home from a real overlap for salsa20, netbench-url,
-   `matchpat_loop`, CPython's decode copies and `luaV_execute`, and for
-   what stack argument homes made worse (step 1b; Obsequi's `pack_vuln`
-   executes a fifth more register copies).
+3. *Copies after allocation.* The inventory is done
+   (`analysis/copy_inventory.py`, with `--readers`; doc/benchmark_log.md,
+   2026-11-10): a pass that gives one value the register its copy moves it
+   to bounds at a fifteenth of a function's copy weight, and at a
+   fiftieth or less in `pack_vuln`, `matchpat_loop` and the two zstd
+   functions it was meant for, so that pass is not worth writing. What
+   their copies are instead, in order: (a) a copy in front of an
+   instruction that overwrites an operand read again later, half of the
+   weight in `pack_vuln`, `matchpat_loop` and `luaV_execute`; no register
+   choice removes it, a three-address form does where x86 has one (count
+   first which `shl` could be `lea`, and what BMI's `andn`, `rorx` and
+   `bextr` would take on the laptop's target), and swapping operands does
+   for the few commutable ones whose other operand dies. (b) Copies from
+   one block argument to another and into an argument whose register is
+   busy, a quarter to a half in the same functions: homes of joins that
+   depend on each other. The inventory stops at "source is an argument";
+   to bound this it has to follow the arguments an edge copy connects as
+   one group and ask for the register that saves the most weight over the
+   group. That count comes before any pass, and it is also what tells
+   whether `--merge-equal-arguments`' two zstd losses and gobmk's
+   `propagate_string` are of this kind. Not looked at yet: salsa20,
+   netbench-url and CPython's decode copies by function.
 4. *The loop residency plan*, design first: a note mapping the seven
    functions above onto one plan, then a check that a static cost of an
    allocated function predicts its executed count on the ledgers' data.
