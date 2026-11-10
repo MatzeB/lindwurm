@@ -45,6 +45,57 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-10 20:06 UTC: ledger of `--merge-equal-arguments`
+
+Branch `fable52` at 22c48989 (a frozen worktree), `base=llpc` against
+`merge=llpc@--merge-equal-arguments@--check-regalloc` and `llc`, `--march
+native --offsets 1 -r 1 -e '' --core any -j 6`, DynamoRIO instruction
+counts, no timing, no `--state`. bzip2 and zstd are the runs of the entry
+of 16:55 UTC at 05d143bd, whose pass is the same code. Every program
+compiles clean under the value flow check and passes. Executed instructions
+of the programs' own functions without alignment padding, against base (the
+base column has the padding); worse and better count functions per input.
+Data and `ledger3.sh` are under `~/bench_reports_keep/fable52_stores/`
+(`ledger3_*.json`).
+
+| Suite | base | merge | worse | better | llc |
+|---|---:|---:|---:|---:|---:|
+| bzip2 (3) | 67,327,515,126 | -1.226% | 0 | 3 | +1.809% |
+| zstd (4) | 124,105,160,653 | +0.110% | 13 | 25 | +3.228% |
+| zlib (4) | 180,800,105,577 | -0.311% | 0 | 4 | +4.333% |
+| xz (5) | 64,891,863,952 | -0.018% | 0 | 13 | +4.552% |
+| function (39) | 1,149,426,318,144 | 0.000% | 0 | 0 | +14.624% |
+| SPEC 2006 (11) | 546,106,331,842 | -0.002% | 16 | 114 | +2.629% |
+| llvm-test-suite (290) | 2,255,338,050,394 | -0.020% | 13 | 327 | +2.494% |
+
+Over all seven the option saves about 1.7G instructions of 4,388G, 0.04%.
+
+- zlib: `inflate` on all four inputs, -1.15% to -1.25%, 167M fewer register
+  copies. xz: `lzma_lzma_optimum_normal` -0.05%. The function suite has no
+  argument to replace and compiles to the same code.
+- SPEC: 403.gcc `ggc_alloc` -3.2%, gobmk `owl_find_lunches` -0.8% and
+  `owl_determine_life` -0.2%. Worse, 1.5M in all: gobmk `propagate_string`
+  +1.9% to +2.5% on every input, with one argument replaced (a sign
+  extension every edge passes): around its recursive calls it stores and
+  loads three times as often and has one push more per call. 403.gcc
+  `cse_insn` +0.26% (14 arguments replaced, more register copies).
+- llvm-test-suite: 8b10b `calc` -1.46% (218M fewer register copies),
+  sphereflake `main` -1.20%, stepanov_container's deque partition -7.3%,
+  minisat `Solver::pickBranchLit` -1.7%, sqlite3 `balance_nonroot` -2.5%,
+  CoMD `updateLinkCells` -19%. Worse, 3.2M in all: fhourstones3.1 `ab`
+  +0.06% (2.2M, more stack loads), lencod `ChromaPrediction4x4` +1.9% (one
+  more callee-saved register pushed, fewer copies), sqlite3
+  `sqlite3ExprCodeTarget` +2.3% (0.2M).
+- What gets worse is the same in all suites as in zstd: an argument all
+  edges pass one value was also a place where the allocator chose a home
+  anew.
+- Compile time, CPU seconds of twelve units of 403.gcc, gobmk, zstd and
+  bzip2 compiled in one process, each configuration twice: 383.0 s
+  without and 380.9 s with the option. bzip2's `decompress.c` goes from
+  9.55 s to 8.46 s, its allocation having fewer arguments to carry; every
+  other unit is within one percent either way, apart from the 1.6 s
+  `zstd_compress_superblock.c`.
+
 ## 2026-11-10 18:43 UTC: copy inventory, what recolouring single values could remove
 
 Branch `fable52` at 22c48989, `analysis/copy_inventory.py` and its

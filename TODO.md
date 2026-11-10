@@ -521,12 +521,21 @@ doc/regalloc_ideas.md, "Regression safety":
    they made worse is small: edge moves hoisted on wrong static
    frequencies once their block has no store left, and a deferred store
    at the definition that runs more often than the edges that needed it.
-   Left: block arguments that receive the same on every edge are two
-   values to the allocator, with two registers or slots and copies for
-   both (PENNANT's `GenMesh::generateHex` carries four equal counters
-   through its loop nest; test/x86/regalloc/equal_arguments.ll); the value
-   flow check knows them as one now (doc/regalloc_check.md, "Equal block
-   arguments"), and a pass before allocation should make them one.
+   Block arguments that receive the same on every edge were two values
+   to the allocator, with two registers or slots and copies for both
+   (PENNANT's `GenMesh::generateHex` carries four equal counters through
+   its loop nest, bzip2's `BZ2_decompress` 24 field addresses through 54
+   blocks; test/x86/regalloc/equal_arguments.ll). The value flow check
+   knows them as one (doc/regalloc_check.md, "Equal block arguments"), and
+   placement replaces them after its CSE with `--merge-equal-arguments`
+   (doc/placement.md, "Equal block arguments"), default off: its ledger
+   (doc/benchmark_log.md, 2026-11-10) gains on five suites of seven,
+   leaves one alone and loses on zstd, where an argument all edges pass
+   one value was also where the allocator chose a home anew (step 3b).
+   Left of it: two identical induction variables, equal only once
+   operations are numbered along with the arguments, and merging in
+   generic MIR before selection, where an address behind a merged argument
+   could still fold.
    hmmer's `DigitizeSequence` no longer stores back on main. (b) An
    incoming stack argument is its own home: `--x86-stack-argument-homes`,
    same ledger ("Stack-passed parameters" below): a gain on gobmk and
