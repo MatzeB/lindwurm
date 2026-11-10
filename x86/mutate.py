@@ -40,7 +40,7 @@ from mir.mioperation import (
     new_mi_operation,
     operand_constraints,
 )
-from mir.mistack import StackObject, frame_setup
+from mir.mistack import StackObject, frame_setup, is_frame_ready
 from mir.mistate import type_state
 from mir.register import Register, RegisterClass
 from mir.stack_model import StackModel
@@ -1110,20 +1110,76 @@ def _pool_read(load: Operation) -> tuple[ConstantAddress, int, Value] | None:
     return address, spec.size, state
 
 
+# The loads of an argument from its incoming stack slot, VEX forms included.
+_ARGUMENT_LOADS = frozenset(
+    {
+        I_MOV64rm,
+        I_MOVSSrm,
+        I_MOVSDrm,
+        I_VMOVSSrm,
+        I_VMOVSDrm,
+        I_MOVUPSrm,
+        I_VMOVUPSrm,
+    }
+)
+
+
+def _argument_read(load: Operation) -> tuple[ConstantAddress, int, Value] | None:
+    """The address, access size and frame-ready state of a load of an
+    argument from its incoming stack slot that depends on the frame alone
+    (X86Policy.stack_argument_homes); None for any other operation."""
+    name = load.name
+    if name not in _ARGUMENT_LOADS or not load.operands:
+        return None
+    # The frame-ready state, also as the state of the address.
+    if not all(is_frame_ready(operand.value) for operand in load.operands):
+        return None
+    state = load.operands[0].value
+    assert isinstance(name, MIOperationName)
+    spec = name.OP_src
+    assert isinstance(spec, AddressOperand) and spec.name is not None
+    properties = getattr(load.properties, spec.name)
+    address = properties.address
+    if (
+        not isinstance(address, ConstantAddress)
+        or address.relocation is not RelocationType.STACK_ADDRESS
+        or address.offset != 0
+        or properties.base != -1
+        or properties.index != -1
+    ):
+        return None
+    slot = address.symbol_or_stackaddress
+    if not isinstance(slot, StackObject) or slot.incoming_offset is None:
+        return None
+    return address, spec.size, state
+
+
 def _constant_key(
     operation: Operation, spec: AddressOperand
 ) -> tuple[object, int, int] | None:
     """The pool symbol, offset and access size of a memory operand that
-    reads only the constant pool, for regalloc/check.py."""
+    reads only the constant pool, for regalloc/check.py; for one that reads
+    the start of an argument's incoming stack slot, the slot, with no size:
+    a narrower read of it reads the low part of the argument."""
     assert spec.name is not None
     properties = getattr(operation.properties, spec.name)
     address = properties.address
     if (
         not isinstance(address, ConstantAddress)
-        or address.relocation is not RelocationType.RIPREL
         or properties.base != -1
         or properties.index != -1
     ):
+        return None
+    if address.relocation is RelocationType.STACK_ADDRESS:
+        slot = address.symbol_or_stackaddress
+        if (
+            isinstance(slot, StackObject)
+            and slot.incoming_offset is not None
+            and address.offset == 0
+        ):
+            return slot, 0, 0
+        return None
+    if address.relocation is not RelocationType.RIPREL:
         return None
     return address.symbol_or_stackaddress, address.offset, spec.size
 
@@ -1131,8 +1187,7 @@ def _constant_key(
 def constant_read(operation: Operation) -> tuple[object, int, int] | None:
     """What a whole load from the constant pool reads, as the key
     regalloc/check.py matches folded reads by; None for other operations."""
-    read = _pool_read(operation)
-    if read is None:
+    if _pool_read(operation) is None and _argument_read(operation) is None:
         return None
     name = operation.name
     assert isinstance(name, MIOperationName)
@@ -1176,9 +1231,13 @@ def folds_reload(operation: Operation, index: int) -> bool:
     )
 
 
-def _memory_form_size(operation: Operation, index: int) -> int | None:
+def _memory_form_size(
+    operation: Operation, index: int, low_part: bool = False
+) -> int | None:
     """The access size of the memory form RELOAD_FOLDS has for operand
-    `index` of `operation`, read alone; None where there is none."""
+    `index` of `operation`, read alone; None where there is none. With
+    `low_part`, also for an operand that reads the low part of its value,
+    which is at the start of the value's bytes."""
     name = operation.name
     if not isinstance(name, MIOperationName):
         return None
@@ -1199,7 +1258,10 @@ def _memory_form_size(operation: Operation, index: int) -> int | None:
         entry is None
         or not isinstance(constraint, RegisterClassOperand)
         or constraint.outer_class
-        or constraint.subregister_index is not None
+        or (
+            constraint.subregister_index is not None
+            and (not low_part or constraint.subregister_index == X86SubReg.sub_8bit_hi)
+        )
     ):
         return None
     return next(
@@ -1214,15 +1276,25 @@ def fold_constant(
 ) -> tuple[MIOperation, dict[int, int]] | None:
     """Read operand `index` of `operation` from the constant pool entry that
     `definition` loads, in place of rematerializing the load: the memory
-    form, as fold_reload() gives it, where it reads exactly the entry."""
+    form, as fold_reload() gives it, where it reads exactly the entry. The
+    same for an argument that `definition` loads from its incoming stack
+    slot (_argument_read()), where the form reads no more than the load: a
+    read of fewer bits reads the low part, as it does of a spill slot."""
     load = definition.owner
     if not isinstance(load, Operation):
         return None
     read = _pool_read(load)
+    if read is not None:
+        address, size, state = read
+        if _memory_form_size(operation, index) != size:
+            return None
+        return _fold_operand(operation, index, copy(address), state)
+    read = _argument_read(load)
     if read is None:
         return None
     address, size, state = read
-    if _memory_form_size(operation, index) != size:
+    form = _memory_form_size(operation, index, low_part=True)
+    if form is None or form > size:
         return None
     return _fold_operand(operation, index, copy(address), state)
 
@@ -1375,7 +1447,11 @@ def _spill_slot(operation: Operation, spec: MIOperandSpec) -> StackObject | None
     ):
         return None
     slot = address.symbol_or_stackaddress
-    return slot if isinstance(slot, StackObject) else None
+    if not isinstance(slot, StackObject) or slot.incoming_offset is not None:
+        # An argument's incoming slot is nothing the allocator stores to: a
+        # load from it recreates the argument.
+        return None
+    return slot
 
 
 def classify_transfer(operation: Operation) -> Transfer | None:

@@ -796,6 +796,22 @@ every round where there is room for it. `--check-regalloc` takes the pool
 read for the constant through `ValueFlowHooks.constant_read`
 (doc/regalloc_check.md).
 
+**Arguments on the stack.** An argument that arrives in memory is in the
+same position as a constant in the pool: its incoming slot holds it for as
+long as the function runs, since nothing writes there (no tail call passes
+stack arguments, and only a memory argument's block has its address
+taken). x86 selection loads it in the entry in the order of its memory
+state all the same, which makes it an ordinary value: evicted, it is stored
+into a slot of the function's own and reloaded from that. With
+`cg_test.py --x86-stack-argument-homes` (`X86Policy.stack_argument_homes`,
+off for now) the load depends on the frame alone, as a reload does. The
+value is then rematerializable: placement moves the load to where the
+argument is needed, the allocator recreates it from the incoming slot and
+stores it nowhere, and both folds above read it in place, x86's
+`fold_constant` also with fewer bits than the load, which reads the low
+part. LLVM gets the same from loads of immutable fixed stack objects
+(`test/x86/calls/stack_argument_homes_asm.mi`, `cg.stack_argument_homes.t`).
+
 ## Recomputing instead of copying
 
 A rematerializable value is executed again rather than reloaded, and where

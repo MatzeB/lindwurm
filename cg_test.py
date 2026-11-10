@@ -1027,6 +1027,13 @@ def main(argv: list[str] | None = None) -> None:
         help="protect pointer values from address-mode folding (default: on)",
     )
     parser.add_argument(
+        "--x86-stack-argument-homes",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="load stack arguments where they are needed, so that allocation "
+        "recreates them from their incoming slots (default: off)",
+    )
+    parser.add_argument(
         "--scheduler",
         choices=("current", "pressure"),
         default="pressure",
@@ -1356,6 +1363,7 @@ def main(argv: list[str] | None = None) -> None:
             parallel_read_calls=args.parallel_read_calls,
             select_diamonds=args.select_diamonds,
             x86_isel_am_protect=args.x86_isel_am_protect,
+            x86_stack_argument_homes=args.x86_stack_argument_homes,
             cmov_conversion=args.cmov_conversion,
             tls_descriptors=args.tls_descriptors,
             early_tail_duplication=args.early_tail_duplication,

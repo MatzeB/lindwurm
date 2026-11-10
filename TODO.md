@@ -521,9 +521,10 @@ doc/regalloc_ideas.md, "Regression safety":
    on the samples compared it adds little on top (SMG2000's cyclic
    reduction unit: 32 stores go with the first, 3 more with both), so
    measure both over the corpus before keeping the second. hmmer's
-   `DigitizeSequence` no longer stores back on main. (b) An incoming stack argument is its
-   own home ("Stack-passed parameters" below; gobmk's
-   `incremental_order_moves`, `fastlib`). (c) A reload that folds into its
+   `DigitizeSequence` no longer stores back on main. (b) An incoming
+   stack argument is its own home: `--x86-stack-argument-homes`, no ledger
+   yet ("Stack-passed parameters" below; gobmk's `incremental_order_moves`,
+   `fastlib`). (c) A reload that folds into its
    only reader costs no instruction in the victim cost and in
    `_try_preserve()` (doc/regalloc_ideas.md, idea 3).
 2. *A path probability in the lookahead:* the share of frequency from a
@@ -615,16 +616,18 @@ pressure, not a blanket rule.
 Constants read from memory by allocation (doc/regalloc.md, "Reading a
 constant from memory") cover the constant pool only. Two extensions:
 
-- **Stack-passed parameters** (next steps, 1b). `_incoming_stack_value()` loads them in the
-  entry on the ordered state chain, so an evicted one is stored to a new
-  slot and reloaded, although it sits in its incoming slot already. Loaded
-  on the frame-ready state they would be rematerializable, as LLVM treats
-  loads from immutable fixed stack objects: no store, and the fold above
-  reads them in place. Only sound where nothing writes the incoming area: a
-  tail call with stack arguments stores into it (`outgoing_offset` slots
-  become the caller's incoming area), so such functions must keep the
-  ordered loads; `fold_constant` and the checker's `constant_read` would
-  take the incoming slot as well.
+- **Stack-passed parameters** (next steps, 1b). Behind
+  `--x86-stack-argument-homes`, off until its ledger is run:
+  `_incoming_stack_value()` loads them on the frame-ready state, so they
+  are rematerializable, as LLVM treats loads from immutable fixed stack
+  objects: no store, placement puts the load where the argument is needed,
+  and the folds read them in place (doc/regalloc.md, "Reading a constant
+  from memory"). gobmk's `incremental_order_moves` goes from 418 to 396
+  instructions and from a 72-byte frame to 40. Left: fp80 arguments keep
+  the ordered load; a tail call that passed stack arguments would write the
+  incoming area, so `_match_tail_call()` must go on refusing those or
+  such functions keep the ordered loads; `llpc` does not pass the option
+  on.
 - **Tied constants.** A constant that ends up as the tied operand of a
   commutative instruction (`movsd .LC, %xmm1; mulsd %xmm0, %xmm1`) cannot
   fold after allocation, where the result's register is fixed; folding it

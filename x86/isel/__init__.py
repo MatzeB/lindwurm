@@ -1367,6 +1367,15 @@ def _incoming_stack_value(ctx: X86ISel, location: int, typ: LLVMType) -> Value:
         else I_MOV64rm
     )
     operation = new_mi_operation(op, ctx.entry)
+    if ctx.policy.stack_argument_homes and not extended:
+        # Nothing writes the slot: no tail call passes stack arguments
+        # (_match_tail_call()), and only a memory argument's block has its
+        # address taken. So the load depends on the frame alone, like a
+        # reload, and may run anywhere and again.
+        add_state_op(operation, op.OP_state, frame_setup(ctx.function))
+        add_address_op(operation, op.OP_src, _stack_address(slot), None, None, 0)
+        add_state_res(operation, op.RES_state)
+        return add_reg_res(operation, op.RES_dst)
     add_state_op(operation, op.OP_state, ctx.entry_state)
     add_address_op(operation, op.OP_src, _stack_address(slot), None, None, 0)
     if extended:

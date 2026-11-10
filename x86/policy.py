@@ -92,6 +92,10 @@ class X86Policy:
     select_diamonds: bool = True
     # Protect pointer computations needed as values from address-mode folding.
     isel_am_protect: bool = True
+    # Load an argument from its incoming stack slot wherever it is needed,
+    # rather than once in the entry in the order of its memory state: the
+    # allocator then recreates the value from that slot and stores it nowhere.
+    stack_argument_homes: bool = False
     # Turn CMOV groups of innermost loops into branches where that shortens
     # the loop's critical path (x86/cmov_conversion.py).
     cmov_conversion: bool = True
