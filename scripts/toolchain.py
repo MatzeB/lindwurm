@@ -29,6 +29,10 @@ FLAKE_FILES = (ROOT / "flake.nix", ROOT / "flake.lock")
 TOOLCHAINS = {"llvm21": "bench-llvm21", "llvm23": "bench-llvm23"}
 DEFAULT_TOOLCHAIN = "llvm23"
 GCC_PACKAGE = "bench-gcc"
+# CMake, Ninja and tclsh, which build the llvm-test-suite, and GNU Make,
+# bench.py's fallbacks for tools the shell lacks.
+BUILD_TOOLS_PACKAGE = "bench-build-tools"
+MAKE_PACKAGE = "bench-make"
 BUILD_TIMEOUT = 3600
 
 

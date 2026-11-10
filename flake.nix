@@ -101,6 +101,12 @@
           # GCC 15.3.0, a third reference next to llpc and llc.
           bench-gcc = benchGcc pkgs pkgs.gcc15;
           bench-build-tools = benchBuildTools pkgs;
+          # GNU Make, for a writable external build configured for Makefiles
+          # when the shell has none; the bench devShell has it from stdenv.
+          bench-make = pkgs.symlinkJoin {
+            name = "llparse-bench-make";
+            paths = [ pkgs.gnumake ];
+          };
         }
         # The binary instrumentation of `scripts/bench.py --profiler bolt`
         # (doc/bench.md), which works on Linux ELF files only.

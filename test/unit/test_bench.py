@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import fcntl
+import functools
 import importlib.util
 import json
 import os
@@ -3035,7 +3036,7 @@ def test_lto_names_one_module_per_unit_or_program(tmp_path: Path) -> None:
 
 
 def _tool_directory(directory: Path, *names: str) -> Path:
-    directory.mkdir()
+    directory.mkdir(parents=True)
     for name in names:
         tool = directory / name
         tool.write_text("#!/bin/sh\n")
@@ -3043,17 +3044,64 @@ def _tool_directory(directory: Path, *names: str) -> Path:
     return directory
 
 
-def test_missing_suite_tools_fail_before_any_work(
+@pytest.fixture
+def _build_tools(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(bench, "BUILD_ENV", None)
+
+
+@pytest.mark.usefixtures("_build_tools")
+def test_missing_build_tools_come_from_the_flake(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    tools = _tool_directory(tmp_path / "bin", "ninja")
-    monkeypatch.setattr(bench, "CLANG_ENV", {"PATH": str(tools)})
-    assert bench.missing_tools(bench.SUITE_TOOLS) == ["cmake"]
-    with pytest.raises(SystemExit, match=r"cmake not found on PATH.*\.#bench"):
-        bench.require_tools(bench.SUITE_TOOLS, "to build the llvm-test-suite")
+    shell = _tool_directory(tmp_path / "shell", "ninja")
+    flake = _tool_directory(tmp_path / "store" / "bin", "cmake", "ninja", "tclsh")
+    built: list[tuple[str, Path]] = []
+    monkeypatch.setattr(bench, "CLANG_ENV", {"PATH": str(shell), "X": "1"})
+    monkeypatch.setattr(
+        bench.toolchain,
+        "flake_package",
+        functools.partial(_flake_package, built, flake.parent),
+    )
+    assert bench.missing_tools(bench.SUITE_TOOLS) == ["cmake", "tclsh"]
+    bench.configure_build_tools(bench.SUITE_TOOLS, tmp_path / "state")
+    assert built == [("bench-build-tools", tmp_path / "state")]
+    # Appended: the shell's own tools win; the compilers' environment stays.
+    assert bench.build_tool("ninja") == str(shell / "ninja")
+    assert bench.build_tool("cmake") == str(flake / "cmake")
+    assert bench.build_env() == {"PATH": f"{shell}{os.pathsep}{flake}", "X": "1"}
+    assert {"PATH": str(shell), "X": "1"} == bench.CLANG_ENV
+    bench.configure_build_tools(bench.SUITE_TOOLS, tmp_path / "state")
+    assert len(built) == 1
 
 
-def test_setup_commands_and_tclsh_are_required(
+@pytest.mark.usefixtures("_build_tools")
+def test_build_tools_already_on_path_change_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shell = _tool_directory(tmp_path / "shell", "cmake", "ninja", "tclsh")
+    monkeypatch.setattr(bench, "CLANG_ENV", {"PATH": str(shell)})
+    monkeypatch.setattr(bench.toolchain, "flake_package", _unexpected_flake)
+    bench.configure_build_tools(bench.SUITE_TOOLS, tmp_path / "state")
+    assert bench.BUILD_ENV is None
+
+
+def _flake_package(
+    built: list[tuple[str, Path]], store: Path, package: str, state: Path
+) -> Path:
+    built.append((package, state))
+    return store
+
+
+def _unexpected_flake(package: str, state: Path) -> Path:
+    raise AssertionError(f"built {package} for {state}")
+
+
+def _no_nix(package: str, state: Path) -> Path:
+    raise bench.toolchain.ToolchainError(f"building {package} for {state}: no Nix")
+
+
+@pytest.mark.usefixtures("_build_tools")
+def test_setup_tools_missing_without_nix_fail_before_any_work(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     program = tmp_path / "MultiSource" / "sqlite3"
@@ -3064,20 +3112,54 @@ def test_setup_commands_and_tclsh_are_required(
     other = tmp_path / "MultiSource" / "other"
     other.mkdir()
     (other / "CMakeLists.txt").write_text("llvm_multisource(other)\n")
+    external = tmp_path / "external"
+    external.mkdir()
+    (external / "Makefile").write_text("all:\n")
     sqlite3 = bench.Benchmark("sqlite3", program, setup="ninja -C build t && :")
     plain = bench.Benchmark("other", other, setup="ninja -C build u")
-    assert bench.needs_tclsh(sqlite3)
-    assert not bench.needs_tclsh(plain)
-    assert not bench.needs_tclsh(bench.Benchmark("x", tmp_path / "x.ll"))
-    monkeypatch.setattr(bench, "CLANG_ENV", {"PATH": str(tmp_path / "none")})
-    with pytest.raises(SystemExit, match="ninja not found on PATH"):
-        bench.require_setup_tools([plain])
+    made = bench.Benchmark(
+        "made", external, setup="cmake --build x --target t", external_build=external
+    )
+    assert bench.setup_tools(sqlite3) == {"ninja", "tclsh"}
+    assert bench.setup_tools(plain) == {"ninja"}
+    assert bench.setup_tools(made) == {"cmake", "make"}
+    assert bench.setup_tools(bench.Benchmark("x", tmp_path / "x.ll")) == set()
+    monkeypatch.setattr(bench.toolchain, "flake_package", _no_nix)
     tools = _tool_directory(tmp_path / "bin", "ninja")
     monkeypatch.setattr(bench, "CLANG_ENV", {"PATH": str(tools)})
-    monkeypatch.setenv("PATH", str(tools))
-    bench.require_setup_tools([plain])
+    bench.require_setup_tools([plain], tmp_path / "state")
     with pytest.raises(SystemExit, match=r"tclsh not found on PATH.*of sqlite3"):
-        bench.require_setup_tools([sqlite3, plain])
+        bench.require_setup_tools([sqlite3, plain], tmp_path / "state")
     _tool_directory(tmp_path / "tcl", "tclsh")
-    monkeypatch.setenv("PATH", os.pathsep.join((str(tools), str(tmp_path / "tcl"))))
-    bench.require_setup_tools([sqlite3, plain])
+    path = os.pathsep.join((str(tools), str(tmp_path / "tcl")))
+    monkeypatch.setattr(bench, "CLANG_ENV", {"PATH": path})
+    bench.require_setup_tools([sqlite3, plain], tmp_path / "state")
+    with pytest.raises(SystemExit, match=r"cmake, make|cmake not found"):
+        bench.require_setup_tools([made], tmp_path / "state")
+
+
+def _run_options(**changes: object) -> Namespace:
+    values: dict[str, object] = {
+        "no_run": False,
+        "events": (),
+        "callgrind": True,
+        "profiler": "dynamorio",
+        "pgo": "off",
+    }
+    return Namespace(**(values | changes))
+
+
+def test_run_tools_follow_what_the_run_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    options = _run_options
+    assert set(bench.run_tools(options())) == {"prlimit"}
+    assert bench.run_tools(options(no_run=True, events=("cycles",))) == {}
+    timed = bench.run_tools(options(events=("cycles",), callgrind=False))
+    assert set(timed) == {"prlimit", "perf", "taskset"}
+    assert "valgrind" in bench.run_tools(options(profiler="callgrind"))
+    assert "setarch" in bench.run_tools(options(pgo="train"))
+    monkeypatch.setenv("PATH", str(_tool_directory(tmp_path / "bin", "prlimit")))
+    bench.require_run_tools(options())
+    with pytest.raises(SystemExit, match="perf not found on PATH, needed for timing"):
+        bench.require_run_tools(options(events=("cycles",)))

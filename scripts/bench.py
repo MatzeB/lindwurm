@@ -50,11 +50,11 @@ which is linked with the system compiler. The JSON results record the
 SHA-256 of a benchmark's IR. A MultiSource program's units, their flags, its
 arguments, input and output check come from the test suite configured with
 CMake under the state directory, done on first use. Building it needs
-cmake and ninja, and sqlite3's input tclsh: the root flake's `nix develop
-.#bench` has all three, and a run missing one it needs stops before any
-work. A failed setup, or clang failing on one of its sources, reports SETUP
-for that program and lets the other benchmarks continue. Clang compiles the
-programs' sources in parallel (`-j`).
+cmake and ninja, and sqlite3's input tclsh; those the shell lacks come from
+the root flake (doc/bench.md, "Toolchain"). A failed setup, or clang
+failing on one of its sources, reports SETUP for that program and lets the
+other benchmarks continue. Clang compiles the programs' sources in parallel
+(`-j`).
 
 - `llpc`: cg_test.py of this checkout; `llpc:PATH` uses the checkout at PATH,
   to compare branches or commits. `@ARG` suffixes pass options to cg_test.py,
@@ -1185,27 +1185,69 @@ def suite_build(suite: Path) -> Path:
         return build
 
 
-# What the llvm-test-suite's build runs: CMake configures it and Ninja builds
-# fpcmp and each program's generated inputs (Benchmark.setup). The root
-# flake's bench devShell has them, from its bench-build-tools package, with
-# tclsh, which generates sqlite3's input.
-SUITE_TOOLS = ("cmake", "ninja")
-BUILD_TOOLS_HINT = (
-    "`nix develop .#bench` of the root flake has cmake, ninja and tclsh "
-    "(package bench-build-tools)"
-)
+# What the llvm-test-suite's build runs: CMake configures it, Ninja builds
+# fpcmp and each program's generated inputs (Benchmark.setup), and tclsh
+# generates sqlite3's input. Make builds a writable external build that CMake
+# configured for Makefiles. Each comes from the shell's PATH where it has
+# one, else from the root flake's package named here.
+BUILD_TOOL_PACKAGES = {
+    "cmake": toolchain.BUILD_TOOLS_PACKAGE,
+    "ninja": toolchain.BUILD_TOOLS_PACKAGE,
+    "tclsh": toolchain.BUILD_TOOLS_PACKAGE,
+    "make": toolchain.MAKE_PACKAGE,
+}
+SUITE_TOOLS = ("cmake", "ninja", "tclsh")
+# The environment the build tools run in: CLANG_ENV, with the bin
+# directories of the flake packages that supply missing tools appended to
+# PATH (configure_build_tools()); None while it is CLANG_ENV itself. A tool
+# on the shell's PATH still wins, and clang is still the toolchain's. No
+# compiler runs in it, so no IR, assembly or perf key sees it.
+BUILD_ENV: dict[str, str] | None = None
+
+
+def build_env() -> dict[str, str]:
+    return CLANG_ENV if BUILD_ENV is None else BUILD_ENV
+
+
+def build_tool(tool: str) -> str | None:
+    """The path of `tool` where the build tools run, or None."""
+    return shutil.which(tool, path=build_env().get("PATH"))
 
 
 def missing_tools(tools: Collection[str]) -> list[str]:
-    """Those of `tools` that the compilers' PATH, where configuring and
-    setup commands run, does not have."""
-    return sorted(
+    return sorted({tool for tool in tools if build_tool(tool) is None})
+
+
+def configure_build_tools(tools: Collection[str], state: Path) -> None:
+    """Make `tools` available to the build: those PATH lacks come from the
+    flake packages of BUILD_TOOL_PACKAGES, built once per `state` like the
+    toolchains. Without Nix, a missing tool stays missing, and
+    require_tools() says so."""
+    global BUILD_ENV
+    packages = sorted(
         {
-            tool
-            for tool in tools
-            if shutil.which(tool, path=CLANG_ENV.get("PATH")) is None
+            BUILD_TOOL_PACKAGES[tool]
+            for tool in missing_tools(tools)
+            if tool in BUILD_TOOL_PACKAGES
         }
     )
+    directories = []
+    for package in packages:
+        try:
+            directories.append(
+                str(toolchain.flake_package(package, state=state) / "bin")
+            )
+        except toolchain.ToolchainError as error:
+            print(f"warning: {error}", file=sys.stderr)
+    if directories:
+        environment = build_env()
+        BUILD_ENV = {
+            **environment,
+            "PATH": os.pathsep.join(
+                filter(None, (environment.get("PATH"), *directories))
+            ),
+        }
+        print(f"build tools: {', '.join(packages)} of the flake", file=sys.stderr)
 
 
 def require_tools(tools: Collection[str], purpose: str) -> None:
@@ -1213,7 +1255,34 @@ def require_tools(tools: Collection[str], purpose: str) -> None:
     every program's setup one by one."""
     if missing := missing_tools(tools):
         names = ", ".join(missing)
-        fail(f"{names} not found on PATH, needed {purpose}; {BUILD_TOOLS_HINT}")
+        fail(
+            f"{names} not found on PATH, needed {purpose}, and the root "
+            f"flake did not provide them (see the warnings above)"
+        )
+
+
+def run_tools(args: argparse.Namespace) -> dict[str, str]:
+    """The system tools the run executes, by what needs each. The flake does
+    not supply them: util-linux's belong to the host, and perf has to suit
+    its kernel; perf's and valgrind's paths and versions key their entries."""
+    if args.no_run:
+        return {}
+    tools = {"prlimit": "to run the programs without core dumps (util-linux)"}
+    if args.events:
+        tools["perf"] = "for timing (--events; -e '' counts instructions only)"
+        tools["taskset"] = "to pin timed runs (util-linux)"
+    if args.callgrind and args.profiler == "callgrind":
+        tools["valgrind"] = "by --profiler callgrind"
+    if args.pgo == "train":
+        tools["setarch"] = "to train --pgo without address randomization"
+    return tools
+
+
+def require_run_tools(args: argparse.Namespace) -> None:
+    """Fail before any work when the run would need a tool PATH lacks."""
+    for tool, purpose in run_tools(args).items():
+        if shutil.which(tool) is None:
+            fail(f"{tool} not found on PATH, needed {purpose}")
 
 
 def needs_tclsh(benchmark: Benchmark) -> bool:
@@ -1230,17 +1299,24 @@ def needs_tclsh(benchmark: Benchmark) -> bool:
     )
 
 
-def require_setup_tools(benchmarks: list[Benchmark]) -> None:
-    """The commands of the programs' setup steps, and tclsh where the suite's
-    configuration needs it (_configure_suite() passes the one on PATH)."""
-    commands = {shlex.split(b.setup)[0] for b in benchmarks if b.setup}
-    require_tools(commands, "by the setup of the selected programs")
-    tcl = sorted(b.name for b in benchmarks if needs_tclsh(b))
-    if tcl and shutil.which("tclsh") is None:
-        fail(
-            f"tclsh not found on PATH, needed to generate the input of "
-            f"{', '.join(tcl)}; {BUILD_TOOLS_HINT}"
-        )
+def setup_tools(benchmark: Benchmark) -> set[str]:
+    """The tools the setup of `benchmark` runs: the first command of its
+    setup step, the generator a writable external build was configured
+    with, and tclsh where the suite's configuration needs it."""
+    tools = {shlex.split(benchmark.setup)[0]} if benchmark.setup else set()
+    build = benchmark.external_build
+    if benchmark.setup and build is not None:
+        tools.add("ninja" if (build / "build.ninja").exists() else "make")
+    if needs_tclsh(benchmark):
+        tools.add("tclsh")
+    return tools
+
+
+def require_setup_tools(benchmarks: list[Benchmark], state: Path) -> None:
+    for tool in sorted({tool for b in benchmarks for tool in setup_tools(b)}):
+        configure_build_tools((tool,), state)
+        users = sorted(b.name for b in benchmarks if tool in setup_tools(b))
+        require_tools((tool,), f"by the setup of {', '.join(users[:5])}")
 
 
 def _configure_suite(
@@ -1272,12 +1348,13 @@ def _configure_suite(
                 + ("ON" if benchmarking_only else "OFF"),
                 *(["-DSMALL_PROBLEM_SIZE=ON"] if small else []),
                 # sqlite3 generates its input with Tcl.
-                *([f"-DTCL_TCLSH={tclsh}"] if (tclsh := shutil.which("tclsh")) else []),
+                *([f"-DTCL_TCLSH={tclsh}"] if (tclsh := build_tool("tclsh")) else []),
                 "-C",
                 str(suite / "cmake" / "caches" / "O3.cmake"),
                 str(suite),
             ],
             cwd=build,
+            env=build_env(),
         )
         if result.returncode:
             fail(f"configuring the test suite: {result.stdout[-300:]}")
@@ -1285,7 +1362,11 @@ def _configure_suite(
         (build / "tools" / name).exists()
         for name in ("fpcmp-target", "HashProgramOutput.sh")
     ):
-        result = run(["ninja", "fpcmp-target", "build-HashProgramOutput.sh"], cwd=build)
+        result = run(
+            ["ninja", "fpcmp-target", "build-HashProgramOutput.sh"],
+            cwd=build,
+            env=build_env(),
+        )
         if result.returncode:
             fail(f"building fpcmp: {result.stdout[-300:]}")
     (build / ".configured").touch()
@@ -6439,6 +6520,7 @@ def main() -> None:
         args.instruction_db = args.instruction_db.expanduser().resolve()
         args.callgrind = True
 
+    require_run_tools(args)
     configure_toolchain(args.toolchain, args.build)
     args.work_name = create_work_directory(args.build, args.work_name)
     print(f"artifacts: {args.build / args.work_name}", file=sys.stderr)
@@ -6541,7 +6623,7 @@ def _prepare_benchmark(benchmark: Benchmark) -> str | None:
             shell=True,
             capture_output=True,
             text=True,
-            env=CLANG_ENV,
+            env=build_env(),
             timeout=COMPILE_TIMEOUT,
         )
         if result.returncode:
@@ -6609,7 +6691,8 @@ def run_benchmarks(args: argparse.Namespace) -> None:
         any(not spec.partition(":")[0].endswith(".ll") for spec in args.benchmarks)
         or not args.benchmarks
     ):
-        require_tools(SUITE_TOOLS, "to build the llvm-test-suite")
+        configure_build_tools(SUITE_TOOLS, args.build)
+        require_tools(("cmake", "ninja"), "to build the llvm-test-suite")
         suite_commit = git_version(args.suite)
         global SUITE_BUILD
         SUITE_BUILD = ArtifactStore(args.build).path(
@@ -6621,7 +6704,7 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                 tool_version("clang++"),
                 # Adding Tcl must select a new configuration instead of reusing
                 # a CMake cache that recorded TCL_TCLSH-NOTFOUND.
-                shutil.which("tclsh"),
+                build_tool("tclsh"),
                 "SingleSource/Benchmarks;MultiSource",
             ],
         )
@@ -6644,7 +6727,7 @@ def run_benchmarks(args: argparse.Namespace) -> None:
         explicit=bool(args.benchmarks),
     )
     benchmarks += selected_external
-    require_setup_tools(benchmarks)
+    require_setup_tools(benchmarks, args.build)
     if len({b.name for b in benchmarks}) != len(benchmarks):
         fail("benchmark names must be unique; use distinct external NAME= prefixes")
     configs = [parse_config(spec) for spec in (args.config or ["llpc", "llc"])]

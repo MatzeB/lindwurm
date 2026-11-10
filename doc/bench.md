@@ -132,7 +132,8 @@ llpc, DynamoRIO or perf.
 | `packages.tablegen` (also `default`, `x86-tables`) | `make generated` | TableGen dump of X86.td (x86/llvmtables/README) |
 | `packages.bench-llvm21`, `bench-llvm23` | bench.py `--toolchain` | clang, clang++, llc, opt, objdump |
 | `packages.bench-gcc` | bench.py `-c gcc` | GCC 15.3.0, gcc and g++ with binutils |
-| `packages.bench-build-tools` | `nix develop .#bench` | CMake, Ninja and tclsh, which build the llvm-test-suite |
+| `packages.bench-build-tools` | `nix develop .#bench`, bench.py when `PATH` lacks one | CMake, Ninja and tclsh, which build the llvm-test-suite |
+| `packages.bench-make` | bench.py when `PATH` lacks `make` | GNU Make, for writable external builds with Makefiles |
 | `packages.dynamorio` | bench.py's DynamoRIO profiler | runtime and client (tools/dynamorio) |
 | `packages.bolt` | `nix build .#bolt`, by hand | `llvm-bolt` for `--profiler bolt` |
 | `apps.dynamorio` | `nix run .#dynamorio -- ...` | the pinned `drrun` |
@@ -145,15 +146,46 @@ the tables and compilers, GCC included, `nixpkgs-dynamorio` (26.05) for DynamoRI
 keeps the revision of its first build, so its store path and client, which
 profile keys hash, stay what they were.
 
-bench.py runs CMake and Ninja to configure the llvm-test-suite and to build
-each program's generated inputs, and the suite runs tclsh for sqlite3's
-input. It takes them from PATH, as the shell gives it, and stops before any
-work when one that the selected programs need is missing; `nix develop
-.#bench` has all three. They are a package of their own, not part of
-bench-llvm23: the toolchain's directory goes on the compilers' PATH, which
-IR keys hash, so a tool added there would change every key. The suite
-build's key already holds the path of tclsh, because the configuration
-records it.
+bench.py needs no `nix develop`: from a plain shell, even `env -i` with
+only the system's `PATH`, the root flake supplies the compilers and the
+tools that build the llvm-test-suite.
+
+- **Build tools.** CMake configures the suite, Ninja builds `fpcmp` and
+  each program's generated inputs, the suite runs tclsh for sqlite3's
+  input, and Make builds a writable external build configured for
+  Makefiles. A tool the shell has is used as it is. For one it lacks,
+  `configure_build_tools()` appends the bin directory of the flake package
+  `bench-build-tools` (CMake, Ninja, Tcl) or `bench-make` to `PATH`, built
+  once per state like the toolchains. They run in an environment of their
+  own, `BUILD_ENV`: the compilers' environment with the extra directory
+  last. No compiler runs in it, so no IR, assembly or perf key sees it.
+  `nix develop .#bench` has all of them already, so it adds nothing there.
+  Without Nix, a missing tool stops the run before any work, with a
+  message naming it and the programs that need it.
+- **Not in the toolchain packages.** The toolchain's directory goes on the
+  compilers' `PATH`, which IR keys hash, so a tool added to bench-llvm23
+  would change every key.
+- **Keys.** The suite build's key holds the path of tclsh, because the
+  configuration records it: a shell without tclsh now configures with the
+  flake's, as the bench shell does. IR keys hash the whole `PATH` of the
+  compilers' environment, so runs from shells with different `PATH`s keep
+  separate IR entries, as before; the assembly and everything after are
+  keyed by the IR's contents and are shared.
+- **System tools.** The host supplies the rest, and a run that needs one
+  that `PATH` lacks stops before any work (`require_run_tools()`):
+  - `prlimit` (util-linux) for every run of a program;
+  - `perf` and `taskset` for timing; perf has to suit the running kernel,
+    and its path and version key the perf entries, so the flake does not
+    supply it, and `-e ''` counts instructions without it;
+  - `valgrind` for `--profiler callgrind`;
+  - `setarch` (util-linux) for `--pgo train`;
+  - `git` for the checkout's and the suite's commits, and `nix` for the
+    flake packages.
+- **Environment variables.** None is required. The suite is
+  `$LLVM_TEST_SUITE`, else `~/dev/llvm-test-suite`, and the state
+  `~/llparse_bench_state`, both under `HOME`. Programs run with `PATH`,
+  `HOME`, `USER`, `LOGNAME`, `LANG`, `TZ`, `LOCALE_ARCHIVE` and `LC_*` as
+  far as the shell sets them.
 
 bench.py builds a package once per `--state`: the link
 `STATE/toolchains/PACKAGE-HASH` names the store path and keeps it from Nix's
