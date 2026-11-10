@@ -961,10 +961,27 @@ on register moves, a constant now living in a freed register among them. The
 other interpreters of the corpus (Lua, sqlite3's `VdbeExec`) keep their code, so
 the rule is narrow, and its reach beyond CPython's dispatch has yet to be shown.
 
-What gets worse: no function whose code changed. Functions of unchanged code
-differ between the two builds by a few hundred to a few thousand instructions, the
-program's own address-dependent behaviour as far as can be told, since the two
-binaries differ in size; this was not traced further.
+What gets worse, every regression of the instruction ledger and of the cycle
+measurement, with what it was traced to:
+
+| Regression | Size | Cause | Verdict |
+|---|---|---|---|
+| `regex_dna` cycles | +1.0%, 2.4% fewer instructions | The hottest loop of `sre_ucs1_match`, unchanged code, starts elsewhere in the function; moving it alone by 16 to 48 bytes spans three times the change | placement |
+| `unpickle` cycles | +1.0%, same instructions | Later functions move; relinked at base's addresses it is not slower | placement |
+| `json_loads`, `scimark-fft`, `richards`, `unpack-list` cycles | +0.06% to +0.38% | Change sign with the code offset | placement |
+| Unchanged code in 238 function/kernel pairs | +28,693 instructions in sum | Different paths and environment of the two runs, which CPython hashes into dicts; one binary with one path and environment repeats exactly | input of the measurement |
+| Evaluator handler 180 | +1.6M in `richards` | Copies of the instruction pointer for a shared deoptimization exit whose register changed | accepted side effect |
+| Evaluator handler 159 | up to +1.2M per kernel | Its own spills reshuffled, three frame stores more per execution | accepted side effect |
+| Evaluator register moves | +0.72G | One `mov $1` per dispatch in place of a `lea`, beside about three frame loads fewer | not a regression |
+
+No handler group executes more reloads of any kind, so the handlers that read a
+value left out are rare at run time too. The edge shares are static, uniform
+over an indirect branch's targets, and a workload whose few hot handlers all
+read a left-out value would pay a reload in each; none of the corpus does. The
+threshold is not on an edge: the shares are at most 0.14 for the values left
+out and at least 0.82 for those kept, and 0.15 and 0.40 give the same code. Only
+these two functions, with 228 and 37 successors, change under the rule; a lower
+successor limit was not tried.
 
 ## Mandel: invariant residency and scalar spill carriers
 

@@ -45,6 +45,90 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-10 03:16 UTC: cycles and compile time of dispatch-rare-reads as default
+
+Measured 37ea3e15 (main), `base=llpc@--regalloc-experiment=dispatch-keeps-rare-reads`
+(the old filling) against `default=llpc` and llc, all 26 CPython kernels,
+`--march native --offsets 4 --all-offsets -r 5`, perf user cycles pinned to one
+performance core of the i5-1340P, other agents held for the window
+(2026-11-10 00:20 to 01:48 UTC). Timing was forced on for the suite. No
+`--state`. Data, scripts and the traces below are under
+`~/bench_reports_keep/claude2_regalloc_leads/` (`timing/`, `noise/`,
+`handlers/`, `sweep/`).
+
+| Kernel | Base cycles | Default | llc | Default vs base |
+|---|---:|---:|---:|---:|
+| chaos | 2,313,735,326 | 2,277,911,283 | 2,287,072,104 | -1.55% |
+| coroutines | 1,662,575,425 | 1,629,426,328 | 1,601,975,892 | -1.99% |
+| deltablue | 709,405,704 | 702,453,598 | 687,809,498 | -0.98% |
+| fannkuch | 2,829,532,313 | 2,743,977,732 | 2,838,248,287 | -3.02% |
+| float | 783,681,758 | 769,277,533 | 771,309,800 | -1.84% |
+| generators | 1,660,762,530 | 1,629,563,306 | 1,605,179,231 | -1.88% |
+| go | 1,448,281,361 | 1,430,405,468 | 1,389,238,839 | -1.23% |
+| hexiom | 527,453,640 | 524,894,368 | 518,633,386 | -0.49% |
+| json_dumps | 2,499,323,383 | 2,495,111,989 | 2,476,481,916 | -0.17% |
+| json_loads | 5,177,601,753 | 5,197,350,120 | 5,050,294,743 | +0.38% |
+| logging | 2,820,101,952 | 2,748,903,504 | 2,769,320,929 | -2.52% |
+| nbody | 674,373,920 | 667,739,816 | 665,972,348 | -0.98% |
+| nqueens | 1,563,063,912 | 1,524,964,260 | 1,507,757,870 | -2.44% |
+| pickle | 1,437,097,126 | 1,436,796,826 | 1,332,667,250 | -0.02% |
+| pidigits | 1,539,674,340 | 1,538,550,472 | 1,515,850,312 | -0.07% |
+| raytrace | 1,276,376,003 | 1,266,704,105 | 1,231,909,940 | -0.76% |
+| regex_dna | 5,234,588,534 | 5,288,800,410 | 5,547,759,330 | +1.04% |
+| regex_effbot | 1,476,330,114 | 1,471,133,444 | 1,586,343,660 | -0.35% |
+| richards | 1,719,819,054 | 1,721,920,918 | 1,742,650,631 | +0.12% |
+| scimark-fft | 1,139,623,924 | 1,141,081,834 | 1,165,166,849 | +0.13% |
+| scimark-montecarlo | 2,358,663,998 | 2,265,289,306 | 2,238,983,808 | -3.96% |
+| scimark-sor | 3,821,354,982 | 3,724,660,524 | 3,618,608,770 | -2.53% |
+| spectral_norm | 986,608,418 | 974,801,680 | 983,854,733 | -1.20% |
+| unpack-list | 2,812,980,934 | 2,814,603,689 | 3,200,953,146 | +0.06% |
+| unpack-tuple | 2,996,115,436 | 2,841,926,899 | 3,006,509,340 | -5.15% |
+| unpickle | 1,718,628,134 | 1,736,183,462 | 1,744,634,716 | +1.02% |
+
+Over the 26 kernels base has 53.188G cycles, the default 52.564G (-1.17%,
+geomean -1.18%) and llc 53.085G. Six kernels are slower, and all six are code
+placement:
+
+- `unpickle` +1.02% runs the same instructions. Relinking the default binary with
+  filler after the two changed functions, so that every other function sits at
+  base's address, gives 0.0% at offset 0 and -0.6% at offset 16 against base.
+- `regex_dna` +1.04% runs 2.4% fewer instructions. The cycles go to the hottest
+  loop of `sre_ucs1_match`, the scan over BRANCH alternatives, whose code is
+  byte for byte the same in both builds and starts 80 bytes earlier in the
+  default. Restoring the other functions' addresses removes half of it at
+  offset 0 and nothing at offset 16. Moving only that loop by 16, 32, 48 or
+  3472 bytes, with no instruction changed, gives -0.2% to +2.9% against the
+  default: the kernel's placement sensitivity is about three times the change.
+- `json_loads` +0.38%, `scimark-fft` +0.13%, `richards` +0.12% and `unpack-list`
+  +0.06% change sign with the offset in interleaved reruns (`unpack-list` from
+  -2.6% to +1.9%, with 4.9% fewer instructions at every offset).
+
+Compile time, 5 interleaved repeats on one pinned core, median wall:
+`73_ceval.ll` 299.78 s base, 299.48 s default; `195_sre.ll` 29.82 s and
+29.79 s. The rule's walk over the dispatch successors costs nothing measurable.
+
+The instruction ledger's rises in unchanged code (the entry of 2026-11-09
+23:17 UTC) are not run noise and not padding. Under DynamoRIO the same binary,
+path and environment executes exactly the same instructions, run after run.
+Copying each binary to the other's path makes their counts of those
+functions equal. One environment variable of 1 byte or 13 bytes moves
+`_Py_dict_lookup` by 246,075 and the main image by 873,281. The ledger ran
+base and exp from directories with names of different length and with
+different profile paths, so CPython hashed different strings.
+
+Per handler group (blocks a dispatch-table entry reaches before the next
+dispatch), no group of either function executes more frame loads, `lea` or
+GOT loads on any kernel: the handlers that read a value left out are rare in
+these workloads too. Each dispatch of the evaluator executes about 3 frame
+loads fewer and one `mov $1` in place of a `lea`, which is the rise in moves.
+Groups that get worse: handler 180 in `richards` +1,627,867 (copies of the
+instruction pointer for a shared deoptimization exit whose register changed)
+and handler 159, +4,534 to +1,204,854 per kernel (its own spills reshuffled,
+three frame stores more per execution); together about 4M against -6.07G.
+Static shares of the values the rule weighs are at most 0.14 for those left out
+and at least 0.82 for those kept, and thresholds of 0.15 and 0.40 compile both
+functions to the same assembly as 0.25.
+
 ## 2026-11-09 23:17 UTC: values few handlers read stay out of a dispatch
 
 Measured d1e3ee9f (`claude_2_dispatch_rare`, over main 85517165), `base=llpc`
@@ -80,9 +164,10 @@ function rises on any kernel. Static `(%rsp)` operations are +6 per CPython
 binary.
 
 No function whose code changed gets worse. 238 function/kernel pairs of unchanged
-code rise, by +28,693 in sum and at most 4,781 (`_Py_dict_lookup`, 0.023%); the
-binaries differ in size and these functions' behaviour can depend on addresses,
-which was not traced further.
+code rise, by +28,693 in sum and at most 4,781 (`_Py_dict_lookup`, 0.023%). The
+cause is the program's input, not its code: the two configurations ran from
+different directories, and CPython hashes the paths and the environment into
+dicts at startup (the entry of 2026-11-10 03:16 UTC traces it).
 
 ## 2026-11-09 10:34 UTC: cycles and compile time of join-slot-reach as default
 
