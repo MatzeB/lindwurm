@@ -1382,14 +1382,23 @@ evicted on the other path into the join, the edge stores at once, although
 the store of that eviction is placed later and often lands where it
 dominates the edge too: at the definition, when the eviction and the edge
 are both in a loop the value was defined in front of. The edge's store then
-writes what the slot holds, on every round. Under the experiment
-`defer-edge-stores` such an edge records where the slot is needed, as for a
-displaced value, and deferred placement puts one store for all of it:
-at the definition, at a block top that dominates the needs, or at each
-eviction point and edge that no other dominates, whichever weighs least. By
-those weights the stores never cost more than before, since the edge's own
-store was one of them; a store that moves to the definition can still set
-the frame up on a path that had none
+writes what the slot holds, on every round. The same goes for a value an
+edge passes to a block argument that is in memory and shares its slot: the
+edge stores it there, and so does every other edge and eviction of that
+value.
+
+Under the experiment `defer-edge-stores` such an edge records where the
+slot is needed, as for a displaced value, and deferred placement puts one
+store for all of it: at the definition, at a block top that dominates the
+needs, or at each eviction point and edge that no other dominates,
+whichever weighs least. That is the value's own slot in both cases, and
+nothing else is stored into it while the value lives, as the values that
+share a slot do not live together; so whatever store dominates the edge
+leaves the slot as the edge needs it. An argument with a slot of its own
+is still filled on the edge, and a rematerializable value is stored
+there, having no store elsewhere. By those weights the stores never cost
+more than before, since the edge's own store was one of them; a store that
+moves to the definition can still set the frame up on a path that had none
 (`test/x86/regalloc_loops/dispatch_out_slot_deferred.mi`).
 
 A join argument also keeps the stack copy some of its edges bring when that

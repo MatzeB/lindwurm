@@ -120,9 +120,9 @@ DEBUG = False
 #   write what their slot holds on every path to them
 #   (regalloc/filled_stores.py).
 # - defer-edge-stores: an edge that brings a value in its register into a
-#   block that has it in memory records that the slot is needed there and
-#   leaves the store to deferred placement, rather than storing on the edge
-#   (reconcile_edge()).
+#   block that has it, or an argument sharing its slot, in memory records
+#   that the slot is needed there and leaves the store to deferred
+#   placement, rather than storing on the edge (reconcile_edge()).
 # Successors from which a block counts as a dispatch.
 DISPATCH_SUCCESSORS = 8
 
@@ -2972,15 +2972,21 @@ def reconcile_edge(
             return
         if (
             "defer-edge-stores" in ctx.experiments
-            and transfer.source is transfer.target
             and source_register is not None
             and transfer.source not in ctx.filled_on_entry
+            and not _is_rematerializable(transfer.source)
+            and ctx.spill_leader.get(transfer.source, transfer.source)
+            is ctx.spill_leader.get(transfer.target, transfer.target)
         ):
-            # The value's own slot, which another path fills: an eviction
+            # The value's own slot, which it may share with the argument it
+            # is passed to, and which another path may fill: an eviction
             # there, whose store deferred placement has yet to put. A store
-            # that dominates this edge serves it as well, so the edge is one
-            # more place the slot is needed by, as for a value a boundary
+            # that dominates this edge serves it as well, since nothing else
+            # is stored into the slot while the value lives. So the edge is
+            # one more place the slot is needed by, as for a value a boundary
             # displaced, rather than the place of a store of its own.
+            _stack_object(ctx, transfer.target)
+            _stack_object(ctx, transfer.source)
             ctx.displaced.add(transfer.source)
             operations = at.block.operations
             index = operations.index(at)

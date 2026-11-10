@@ -409,15 +409,28 @@ def test_deferred_edge_store_records_where_the_slot_is_needed() -> None:
     assert value in ctx.displaced
     assert len(ctx.displaced_edges[value]) == 1
     assert ctx.displaced_edges[value][0].insertion_point() is terminator
-    # A block argument is another value than what the edge passes it: its
-    # slot is filled on the edge, as without the experiment.
-    argument = trace.value("argument", R0)
-    ctx.spill_leader[argument] = value
+    # The same for a block argument that shares the slot of what the edge
+    # passes it: the slot is the passed value's own.
+    shared = trace.value("shared", R0)
+    ctx.spill_leader[shared] = value
     reconcile_edge(
         ctx,
         AllocState(register={value: R0}),
-        AllocState(register={argument: R0}, in_memory={argument}),
-        [Transfer(value, argument)],
+        AllocState(register={shared: R0}, in_memory={shared}),
+        [Transfer(value, shared)],
+        terminator,
+    )
+    assert not trace.emitted
+    assert len(ctx.displaced_edges[value]) == 2
+    assert ctx.spill_infos[shared] is ctx.spill_infos[value]
+    # An argument with a slot of its own is filled on the edge, as without
+    # the experiment: that store moves the value into another slot.
+    other = trace.value("other", R0)
+    reconcile_edge(
+        ctx,
+        AllocState(register={value: R0}),
+        AllocState(register={other: R0}, in_memory={other}),
+        [Transfer(value, other)],
         terminator,
     )
     assert len(trace.emitted) == 1
