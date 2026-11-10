@@ -122,6 +122,26 @@ where placement leaves them, the least frequent block on the dominator path
 to the reader; that would move the late vector fold into selection without
 changing the code, and is not done.
 
+### Addresses of replaced arguments
+
+Selection puts a pointer sum into the addressing modes of its readers
+unless something needs the sum in a register (`protected_addresses()`,
+doc/x86_isel.md). A sum passed to a block argument is such a need, and what
+reads the argument reads a register. When placement replaces the argument,
+because its edges all pass one `lea` after CSE (doc/placement.md, "Equal
+block arguments"), the need is gone and selection is over: the save of a
+decoder's state at its exit stores through sixteen addresses that are each
+an `lea` off the state pointer with one reader.
+
+`fold_address_steps()` (`x86/address_fold.py`) therefore runs after
+placement whenever it replaced arguments: a 64-bit `lea` that only adds a
+constant to a register, and whose result nothing reads but memory operands
+as their base, goes into each of those operands, if the sum of the
+displacements fits, and is removed. One other reader, a call taking the
+pointer or a store of it, keeps the `lea` and all its readers as they are,
+which is selection's rule. The readers keep the register the `lea` read
+alive in its place. `--no-place-fold=address` leaves the fold out.
+
 ### Forming a latch from a split backedge
 
 After allocation, `hoist_hot_backedge_shifts()` can move an otherwise isolated

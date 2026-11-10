@@ -309,10 +309,12 @@ sit where they are needed. Measurements are in `doc/benchmark_log.md`.
   constants and addresses in the entry block; it no longer has to for CSE.
 - **Consumers of unspillable registers** are pinned; they could move together
   with the operation that feeds them.
-- **Addresses read through a replaced argument.** An address that was
-  joined by a block argument could not fold into the memory operands that
-  read it; once the argument is replaced by one `lea`, it can, and the
-  `lea` with several readers stays a value of its own otherwise.
+- **Selection after replaced arguments.** What read a block argument was
+  selected for a value of its own. x86 folds an address into the memory
+  operands that read it once its argument is replaced
+  (doc/x86_placement.md, "Addresses of replaced arguments"); other
+  patterns that span a replaced argument, an operation whose two operands
+  became one value for instance, are not looked for.
 
 ## Tests
 
