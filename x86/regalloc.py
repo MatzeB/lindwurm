@@ -362,6 +362,7 @@ def x86_allocate_registers(
         reload=moves.reload,
         swap=moves.swap,
         stand_in_type=moves.stand_in_type,
+        classify=classify_transfer,
         copy_register_class=copy_register_class,
         copy_cheaper=_copy_cheaper,
         pressure_banks=pressure_banks,

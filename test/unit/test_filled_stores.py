@@ -1,0 +1,243 @@
+"""Spill stores into a slot that holds the value already go, others stay."""
+
+from __future__ import annotations
+
+from io import StringIO
+
+from mir.mifunction import MIFunction
+from mir.mistack import StackObject
+from regalloc.check import SlotLoad, SlotStore
+from regalloc.filled_stores import remove_filled_stores
+from test.mir.fixtures import parse_mir_fragment
+from x86.mutate import classify_transfer
+
+_FRAME = """\
+  ^exit(%90:state, %91:x.rax):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=direct
+    stack.0: size=4, align=4, does_not_escape=true, model=direct
+  }
+}
+"""
+
+
+def _function(body: str) -> MIFunction:
+    (function,) = parse_mir_fragment(
+        StringIO("func @f scheduled registers_assigned {\n" + body + _FRAME)
+    )
+    return function
+
+
+def _stores(function: MIFunction) -> list[str]:
+    """The names of the values the spill stores of `function` write, in
+    order."""
+    names = []
+    for block in function.blocks:
+        for operation in block.operations:
+            transfer = classify_transfer(operation)
+            if isinstance(transfer, SlotStore):
+                value = operation.operands[transfer.operand].value
+                names.append(function.value_names.get(value, str(value.number)))
+    return names
+
+
+def _slots(function: MIFunction) -> set[StackObject]:
+    slots: set[StackObject] = set()
+    for block in function.blocks:
+        for operation in block.operations:
+            transfer = classify_transfer(operation)
+            if isinstance(transfer, (SlotStore, SlotLoad)):
+                assert isinstance(transfer.slot, StackObject)
+                slots.add(transfer.slot)
+    return slots
+
+
+def _removed(body: str) -> tuple[int, list[str]]:
+    function = _function(body)
+    count = remove_filled_stores(function, _slots(function), classify_transfer)
+    return count, _stores(function)
+
+
+_ENTRY = """\
+  ^entry(%0:state, %x:x.rdi, %y:x.rsi):
+    %3:state = g.frame_setup %0:state
+"""
+
+
+def test_a_restored_value_stored_back_in_a_loop_goes() -> None:
+    count, stores = _removed(
+        _ENTRY
+        + """\
+    %4:state = x.MOV64mr [stack] %3:state, %x:x.gr64
+    x.JMP_1
+    > ^loop %0
+  ^loop(%5:state):
+    %6:state, %r:x.gr64[x.rax] = x.MOV64rm [stack] %3:state
+    %8:state = x.MOV64mr [stack] %3:state, %r:x.gr64
+    %9:x.eflags = x.TEST64rr %r:x.gr64, %r:x.gr64
+    x.JCC_1 [$x.not_equal] %9:x.eflags
+    > ^loop %5
+    > ^done %5
+  ^done(%10:state):
+    x.RET64 %10:state
+    > ^exit %10, %r
+"""
+    )
+    assert count == 1
+    assert stores == ["x"]
+
+
+def test_a_slot_no_path_filled_before_the_loop_keeps_its_store() -> None:
+    # The first round reads what the store of that round wrote.
+    count, stores = _removed(
+        _ENTRY
+        + """\
+    x.JMP_1
+    > ^loop %0
+  ^loop(%5:state):
+    %8:state = x.MOV64mr [stack] %3:state, %x:x.gr64
+    %6:state, %r:x.gr64[x.rax] = x.MOV64rm [stack] %3:state
+    %7:state = x.MOV64mr [stack] %3:state, %y:x.gr64
+    %9:x.eflags = x.TEST64rr %r:x.gr64, %r:x.gr64
+    x.JCC_1 [$x.not_equal] %9:x.eflags
+    > ^loop %5
+    > ^done %5
+  ^done(%10:state):
+    x.RET64 %10:state
+    > ^exit %10, %r
+"""
+    )
+    assert count == 0
+    assert stores == ["x", "y"]
+
+
+_DIAMOND = """\
+    %4:state = x.MOV64mr [stack] %3:state, %x:x.gr64
+    %5:x.eflags = x.TEST64rr %y:x.gr64, %y:x.gr64
+    x.JCC_1 [$x.not_equal] %5:x.eflags
+    > ^left %0
+    > ^right %0
+  ^left(%6:state):
+    x.JMP_1
+    > ^join %6
+  ^right(%7:state):
+{right}
+    x.JMP_1
+    > ^join %7
+  ^join(%8:state):
+    %9:state = x.MOV64mr [stack] %3:state, %x:x.gr64
+    %10:state, %r:x.gr64[x.rax] = x.MOV64rm [stack] %3:state
+    x.RET64 %8:state
+    > ^exit %8, %r
+"""
+
+
+def test_a_store_goes_when_every_path_stored_the_same() -> None:
+    right = """\
+    %c:x.gr64[x.rcx] = x.MOV64rr %x:x.gr64
+    %11:state = x.MOV64mr [stack] %3:state, %c:x.gr64"""
+    count, stores = _removed(_ENTRY + _DIAMOND.format(right=right))
+    # The copy's store repeats the entry's, and the join's both.
+    assert count == 2
+    assert stores == ["x"]
+
+
+def test_a_store_stays_when_one_path_stored_another_value() -> None:
+    right = "    %11:state = x.MOV64mr [stack] %3:state, %y:x.gr64"
+    count, stores = _removed(_ENTRY + _DIAMOND.format(right=right))
+    assert count == 0
+    assert stores == ["x", "y", "x"]
+
+
+def test_a_slot_holds_a_loop_argument_its_edges_all_stored() -> None:
+    # The header's argument %a takes %x on entry and %b on the back edge;
+    # the slot is filled with %x on entry, and with the new value where one
+    # arm computes it. So it holds %b at the latch, whichever arm ran.
+    count, stores = _removed(
+        _ENTRY
+        + """\
+    %4:state = x.MOV64mr [stack] %3:state, %x:x.gr64
+    x.JMP_1
+    > ^head %0, %x
+  ^head(%5:state, %a:x.gr64[x.rdi]):
+    %6:x.eflags = x.TEST64rr %y:x.gr64, %y:x.gr64
+    x.JCC_1 [$x.not_equal] %6:x.eflags
+    > ^same %5
+    > ^new %5
+  ^same(%7:state):
+    x.JMP_1
+    > ^latch %7, %a
+  ^new(%8:state):
+    %n:x.gr64[x.rdi] = x.LEA64r [1(#0)] %a:x.gr64
+    %9:state = x.MOV64mr [stack] %3:state, %n:x.gr64
+    x.JMP_1
+    > ^latch %8, %n
+  ^latch(%10:state, %b:x.gr64[x.rdi]):
+    %11:state = x.MOV64mr [stack] %3:state, %b:x.gr64
+    %12:x.eflags = x.TEST64rr %b:x.gr64, %b:x.gr64
+    x.JCC_1 [$x.not_equal] %12:x.eflags
+    > ^head.back %10
+    > ^done %10
+  ^head.back(%13:state):
+    x.JMP_1
+    > ^head %13, %b
+  ^done(%14:state):
+    %15:state, %r:x.gr64[x.rax] = x.MOV64rm [stack] %3:state
+    x.RET64 %14:state
+    > ^exit %14, %r
+"""
+    )
+    assert count == 1
+    assert stores == ["x", "n"]
+
+
+def test_a_narrow_copy_is_not_the_whole_value() -> None:
+    # The 32-bit copy holds zeros where %x has its upper half, and the
+    # 8-byte store writes them.
+    count, stores = _removed(
+        _ENTRY
+        + """\
+    %4:state = x.MOV64mr [stack] %3:state, %x:x.gr64
+    %c:x.gr64<sub_32bit>[x.rcx] = x.MOV32rr %x:x.gr64<sub_32bit>
+    %5:state = x.MOV64mr [stack] %3:state, %c:x.gr64
+    %6:state, %r:x.gr64[x.rax] = x.MOV64rm [stack] %3:state
+    x.RET64 %0:state
+    > ^exit %0, %r
+"""
+    )
+    assert count == 0
+    assert stores == ["x", "c"]
+
+
+def test_a_narrow_slot_holds_the_low_half_of_what_was_stored() -> None:
+    # A 4-byte slot: the restored half and a 32-bit copy of the value both
+    # hold what the slot holds.
+    count, stores = _removed(
+        _ENTRY
+        + """\
+    %4:state = x.MOV32mr [stack.0] %3:state, %x:x.gr64<sub_32bit>
+    %5:state, %r:x.gr64<sub_32bit>[x.rax] = x.MOV32rm [stack.0] %3:state
+    %6:state = x.MOV32mr [stack.0] %3:state, %r:x.gr64<sub_32bit>
+    %c:x.gr64<sub_32bit>[x.rcx] = x.MOV32rr %x:x.gr64<sub_32bit>
+    %7:state = x.MOV32mr [stack.0] %3:state, %c:x.gr64<sub_32bit>
+    x.RET64 %0:state
+    > ^exit %0, %r
+"""
+    )
+    assert count == 2
+    assert stores == ["x"]
+
+
+def test_only_the_named_slots_lose_stores() -> None:
+    function = _function(
+        _ENTRY
+        + """\
+    %4:state = x.MOV64mr [stack] %3:state, %x:x.gr64
+    %5:state = x.MOV64mr [stack] %3:state, %x:x.gr64
+    %6:state, %r:x.gr64[x.rax] = x.MOV64rm [stack] %3:state
+    x.RET64 %0:state
+    > ^exit %0, %r
+"""
+    )
+    assert remove_filled_stores(function, set(), classify_transfer) == 0
+    assert remove_filled_stores(function, _slots(function), classify_transfer) == 1

@@ -70,7 +70,9 @@ from mir.register import Register, RegisterClass, RegisterUnits
 from mir.registers import assigned_register
 from mir.traits import AS_CHEAP_AS_MOVE, DISTINCT, REMATERIALIZABLE, UNSCHEDULED
 
+from .check import Transfer as ValueTransfer
 from .class_constraints import subclass_of
+from .filled_stores import remove_filled_stores
 from .flow import FlowCursor, FlowInfo, Hint, Summary, compute_flow
 from .liveness import (
     BlockLiveness,
@@ -114,6 +116,9 @@ DEBUG = False
 #   fills its registers by next use alone, not leaving out a value with a home
 #   in memory, or a recipe, that few of those successors read
 #   (_rarely_read_after_dispatch()).
+# - drop-filled-stores: once allocation is complete, the spill stores go that
+#   write what their slot holds on every path to them
+#   (regalloc/filled_stores.py).
 # Successors from which a block counts as a dispatch.
 DISPATCH_SUCCESSORS = 8
 
@@ -127,6 +132,7 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "join-drops-slot",
         "join-slot-whole-chain",
         "dispatch-keeps-rare-reads",
+        "drop-filled-stores",
     }
 )
 
@@ -357,6 +363,12 @@ class RegAllocContext:
     fold_constant: Callable[
         [Operation, int, Value], tuple[MIOperation, dict[int, int]] | None
     ] = field(default=lambda *_: None)
+    # What an operation the hooks above inserted does with values: a copy, a
+    # swap, a store into a spill slot or a load from one, as for
+    # regalloc/check.py; None for anything else.
+    classify: Callable[[Operation], ValueTransfer | None] = field(
+        default=lambda _: None
+    )
     # Registers a non-destructive copy of this value may use; None prohibits
     # preservation. In particular, a fixed incoming register is not its class.
     copy_register_class: Callable[[Value], RegisterClass | None] = field(
@@ -6501,6 +6513,10 @@ def allocate_registers(
                 assert not parameter.uses
                 remove_block_argument(parameter)
     _simplify_boundary_parameters(ctx)
+    if "drop-filled-stores" in ctx.experiments:
+        # Before the folds: a restore read once more than by the store that
+        # goes may fold into that reader.
+        remove_filled_stores(function, set(ctx.spill_infos.values()), ctx.classify)
     _fold_allocated_reloads(ctx, function)
     # Allocation leaves values nobody reads: a preservation chain a later
     # spill made unnecessary, a definition every use of which got its own

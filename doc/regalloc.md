@@ -1499,6 +1499,48 @@ goes when unread, a spill store or an ordinary load does not.
 `regalloc/check.py` accepts the removal of an operation without an effect:
 had something needed it, a read would find the wrong value.
 
+## Stores into a filled slot
+
+The walk knows per value whether its slot holds it (`in_memory`), and so
+never stores a value twice on a path where it lives straight through. A
+block argument is another value than what its edges pass, though, and the
+values of one phi web share a slot. That the slot holds the argument at the
+top of its block is, during the walk, a promise the entry state makes: every
+edge that has not filled the slot must then store, the back edges not
+allocated yet among them. So the entry state makes it only where a rule says
+it pays (carried arguments, "Shared phi spill slots"), and otherwise the
+walk forgets a fact that can turn out to hold on every edge. A later
+eviction then stores what the slot holds already: a value restored at the
+top of a loop and stored back at its end, a header argument that only
+passes through.
+
+`remove_filled_stores()` (`regalloc/filled_stores.py`) derives the fact
+after the walk, when every store, reload and edge transfer exists, and
+removes a store where the last store into its slot wrote the same bits on
+every path to it. It reads the allocated MIR alone, through the target's
+classification of copies, slot stores and slot loads that the value flow
+check uses (`RegAllocContext.classify`), not the allocator's own maps: a
+copy holds what its source holds, a reload what its slot holds, a block
+argument and a slot at the top of a block what their edges pass when those
+agree, and two of them in one block that receive the same on every edge
+hold the same. That last rule is what finds a slot holding a loop's
+argument. The numbering is optimistic around loops and repeats until
+nothing changes; a slot nothing has stored to holds a value of its own, so
+a store that only repeats itself on the next round stays. A transfer of 32
+bits leaves the low half: an 8-byte store of a 32-bit copy is not a store
+of the value it was copied from, and a 4-byte slot holds the same after
+either.
+
+Removing such a store changes no byte of the frame at any point, so nothing
+else has to follow; the restore that only fed it goes with dead code, and
+one read by a single other operation can now fold into it, which is why
+this runs before `_fold_allocated_reloads()`. Only the allocator's own
+slots are looked at, those with more than one store, and none that holds
+values in registers of different sizes. A slot whose contents now live from
+the earlier store to the later reads interferes with more slots, so frame
+offsets are shared less often. It is the experiment `drop-filled-stores`
+for now (`test/unit/test_filled_stores.py`).
+
 ## Printing the analyses
 
 `cg_test.py --print-analysis=NAME` prints what the allocator's analyses say
@@ -1573,6 +1615,8 @@ of a loop's back edges, and `join-slot-whole-chain` prices every join the
 argument feeds rather than only those whose value reaches the back edge that
 the copy serves (both "Shared phi spill slots"). `dispatch-keeps-rare-reads` also
 fills the registers of a dispatch with values few of its successors read.
+`drop-filled-stores` removes the stores that write what their slot holds
+("Stores into a filled slot").
 
 `regalloc/loop_reads.py` measures how much a loop reads each value, for
 spill-cost heuristics that need it; the default allocator does not consult
