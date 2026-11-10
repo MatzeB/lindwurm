@@ -1278,10 +1278,15 @@ def run_tools(args: argparse.Namespace) -> dict[str, str]:
     return tools
 
 
+def host_tool(tool: str) -> str | None:
+    """Where the shell's PATH has `tool`; tests replace this lookup."""
+    return shutil.which(tool)
+
+
 def require_run_tools(args: argparse.Namespace) -> None:
     """Fail before any work when the run would need a tool PATH lacks."""
     for tool, purpose in run_tools(args).items():
-        if shutil.which(tool) is None:
+        if host_tool(tool) is None:
             fail(f"{tool} not found on PATH, needed {purpose}")
 
 

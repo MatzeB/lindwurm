@@ -44,6 +44,22 @@ def _quiet_machine(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(bench, "load_average", lambda: 0.5)
 
 
+# The real lookup, for the test of the check itself.
+HOST_TOOL = bench.host_tool
+
+
+def any_host_tool(tool: str) -> str:
+    return f"/host/bin/{tool}"
+
+
+@pytest.fixture(autouse=True)
+def _host_tools(monkeypatch: pytest.MonkeyPatch) -> None:
+    """bench.main() checks that the host has perf, taskset, prlimit and the
+    other tools the run needs; the tests run on hosts with or without
+    them."""
+    monkeypatch.setattr(bench, "host_tool", any_host_tool)
+
+
 @pytest.fixture(autouse=True)
 def _toolchain_on_path(monkeypatch: pytest.MonkeyPatch) -> None:
     """bench.main() would build the pinned toolchain with Nix; these tests use
@@ -3159,6 +3175,7 @@ def test_run_tools_follow_what_the_run_does(
     assert set(timed) == {"prlimit", "perf", "taskset"}
     assert "valgrind" in bench.run_tools(options(profiler="callgrind"))
     assert "setarch" in bench.run_tools(options(pgo="train"))
+    monkeypatch.setattr(bench, "host_tool", HOST_TOOL)
     monkeypatch.setenv("PATH", str(_tool_directory(tmp_path / "bin", "prlimit")))
     bench.require_run_tools(options())
     with pytest.raises(SystemExit, match="perf not found on PATH, needed for timing"):

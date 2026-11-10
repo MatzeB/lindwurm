@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from scripts import dynamorio, toolchain
-from test.unit.test_bench import bench
+from test.unit.test_bench import any_host_tool, bench
 
 CONFIGURE = bench.configure_toolchain
 
@@ -239,6 +239,8 @@ def test_main_configures_the_toolchain_in_the_state(
 ) -> None:
     calls: list[tuple[str, Path]] = []
     monkeypatch.setattr(bench, "configure_toolchain", lambda *a: calls.append(a))
+    # Whether this host has perf and the other run tools is not the test's.
+    monkeypatch.setattr(bench, "host_tool", any_host_tool)
     captured: list[Namespace] = []
     monkeypatch.setattr(bench, "run_benchmarks", captured.append)
     monkeypatch.setattr(sys, "argv", ["bench.py", "--state", str(tmp_path), *argv])
