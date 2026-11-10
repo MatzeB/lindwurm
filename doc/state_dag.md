@@ -29,8 +29,7 @@ The `NO_CODE` trait distinguishes dependency-only operations from
 `UNSCHEDULED`. Both schedulers retain all join dependencies; joins remain in
 allocated MIR and emit nothing. Target cost, pressure-area sums, allocator
 flow/next-use distances and false-dependency distances give them zero weight.
-Peak pressure still observes registers live across the join. Two-phase spill
-selection's ordinal next-use positions retain their ordering; no register use
+Peak pressure still observes registers live across the join; no register use
 is added by a join. Search budgets still count DAG nodes, including joins.
 
 The verifier checks state operand value types as well as constraints, join

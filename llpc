@@ -96,12 +96,6 @@ def main(argv: list[str]) -> int:
     parser.add_argument("-o", metavar="FILE", help="output file")
     parser.add_argument("inputs", nargs="*", help="source files, objects, or libraries")
     parser.add_argument(
-        "--regalloc",
-        choices=("current", "two-phase"),
-        default="current",
-        help="register allocator (two-phase is experimental)",
-    )
-    parser.add_argument(
         "--stack-coloring",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -135,7 +129,6 @@ def main(argv: list[str]) -> int:
     assembly_only = object_only = False
     output: str | None = None
     forced_language: str | None = None
-    regalloc = "current"
     stack_coloring = True
     fp80_stack_regions = True
     isel_am_protect = True
@@ -149,10 +142,6 @@ def main(argv: list[str]) -> int:
             assembly_only = True
         elif arg == "-c":
             object_only = True
-        elif arg == "--regalloc" or arg.startswith("--regalloc="):
-            regalloc = arg.partition("=")[2] if "=" in arg else next(args, "")
-            if regalloc not in ("current", "two-phase"):
-                parser.error("--regalloc expects current or two-phase")
         elif arg in ("--fp80-stack-regions", "--no-fp80-stack-regions"):
             fp80_stack_regions = arg == "--fp80-stack-regions"
         elif arg in ("--stack-coloring", "--no-stack-coloring"):
@@ -264,7 +253,6 @@ def main(argv: list[str]) -> int:
                         sys.executable,
                         str(cg_test),
                         llvm_ir,
-                        *(["--regalloc", regalloc] if regalloc != "current" else []),
                         *([] if stack_coloring else ["--no-stack-coloring"]),
                         *([] if fp80_stack_regions else ["--no-fp80-stack-regions"]),
                         *([] if isel_am_protect else ["--no-x86-isel-am-protect"]),

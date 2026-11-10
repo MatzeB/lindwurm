@@ -21,7 +21,7 @@ def test_measurement_separates_state_groups_from_machine_instructions() -> None:
     for parallel in (False, True):
         module = parse(StringIO(source))
         assert module is not None
-        metrics, error = measure(module.functions[0], "current", "current", parallel)
+        metrics, error = measure(module.functions[0], "current", parallel)
         assert error == ""
         assert set(metrics) == set(METRICS)
         assert metrics["groups"] == 1
@@ -41,6 +41,6 @@ def test_failed_pipeline_does_not_publish_partial_measurements() -> None:
         )
     )
     assert module is not None
-    metrics, error = measure(module.functions[0], "pressure", "current", True)
+    metrics, error = measure(module.functions[0], "pressure", True)
     assert not metrics
     assert "NotImplementedError" in error

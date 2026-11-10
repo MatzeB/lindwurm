@@ -17,14 +17,17 @@ from typing import Literal
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from analysis.block_frequency import compute_block_frequencies
 from analysis.function_cost import FunctionCost, estimate_function_cost
 from analysis.register_pressure import RegisterPressure
 from cg_test import CGContext, cg_function
+from graph.loops import compute_loopinfo
+from ir.ir import predecessor_blocks, successor_blocks
 from llvm_ir.function import Function
 from llvm_parse.parser import parse
+from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import MIFunction
 from passes.run import PassRunContext, pass_name
-from regalloc.order import allocation_frequencies
 from x86.cost import X86CostModel
 from x86.regalloc import x86_allocate_registers
 
@@ -32,7 +35,6 @@ from x86.regalloc import x86_allocate_registers
 def _measure(
     function: Function,
     scheduler: Literal["current", "pressure"],
-    allocator: Literal["current", "two-phase"],
 ) -> tuple[dict[str, float | int], str]:
     pressures: dict[str, RegisterPressure] = {}
     costs: list[FunctionCost] = []
@@ -41,11 +43,11 @@ def _measure(
         if name != pass_name(x86_allocate_registers):
             return
         assert isinstance(value, MIFunction)
-        # The two-phase allocator may create edge blocks. This comparison
-        # needs only the post-allocation cost, with its own CFG snapshot.
-        costs.append(
-            estimate_function_cost(value, allocation_frequencies(value), X86CostModel())
-        )
+        # Allocation may create edge blocks, so the cost takes the CFG's
+        # frequencies as they are afterwards.
+        loops = compute_loopinfo(value.entry(), predecessor_blocks, successor_blocks)
+        frequencies = compute_block_frequencies(loops, mir_branch_probabilities(loops))
+        costs.append(estimate_function_cost(value, frequencies, X86CostModel()))
 
     try:
         cg_function(
@@ -53,7 +55,6 @@ def _measure(
                 StringIO(),
                 {},
                 scheduler=scheduler,
-                regalloc=allocator,
                 register_pressures=pressures,
                 pass_context=PassRunContext(hooks_after=[collect_cost]),
             ),
@@ -75,9 +76,6 @@ def _measure(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("inputs", type=Path, nargs="+")
-    parser.add_argument(
-        "--regalloc", choices=("current", "two-phase"), default="current"
-    )
     parser.add_argument(
         "--strict", action="store_true", help="fail if either pipeline fails"
     )
@@ -115,8 +113,8 @@ def main() -> None:
             if not current:
                 continue
             assert experimental is not None
-            before, first_error = _measure(current, "current", args.regalloc)
-            after, second_error = _measure(experimental, "pressure", args.regalloc)
+            before, first_error = _measure(current, "current")
+            after, second_error = _measure(experimental, "pressure")
             status = "ok"
             if first_error or second_error:
                 status = "baseline-failed" if first_error else "pressure-failed"

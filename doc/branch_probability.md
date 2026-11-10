@@ -13,15 +13,14 @@ and what we take over.
 There was a single source, `compute_branch_probabilities()` in
 `analysis/block_frequency.py`, called afresh on the current MIR CFG by every
 consumer (`ir_transform/placement.py`, `regalloc/regalloc.py`,
-`regalloc/order.py` `allocation_frequencies()`, `scheduler/block_layout.py`,
+`scheduler/block_layout.py`,
 `scheduler/edge_moves.py`, `scheduler/tail_duplication.py`, `x86/frame.py`
 `_block_frequencies()`, `x86/vzeroupper.py`, `x86/cost.py`, `cg_test.py`,
 `asm2mir/cost.py`). It gives every edge weight 1, an edge leaving the
 source's innermost loop weight 0.1, and with `target_weight=edge_target_weight`
 (`mir/mifunction.py`) an edge into a landing pad `LANDING_PAD_WEIGHT`
-(2^-20). The weights are normalized per block. `regalloc/order.py`,
-`x86/cost.py`, `cg_test.py` and `asm2mir/cost.py` leave out the landing
-pad weight.
+(2^-20). The weights are normalized per block. `x86/cost.py`,
+`cg_test.py` and `asm2mir/cost.py` leave out the landing pad weight.
 
 So a two-way branch was 50/50 unless one side leaves a loop, and a loop
 whose latch is its only exit ran 11 times per entry. A loop with an early

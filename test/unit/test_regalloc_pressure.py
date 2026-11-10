@@ -88,27 +88,22 @@ def test_xmm_pressure_does_not_spill_integer_values(
     module = parse(StringIO(source))
     assert module is not None
     function = next(function for function in module.functions if function)
-    cg_function(CGContext(StringIO(), {}, regalloc="two-phase"), function, 0)
+    cg_function(CGContext(StringIO(), {}), function, 0)
     assert slots > 0
 
 
-@pytest.mark.parametrize("allocator", ["current", "two-phase"])
-def test_demoted_arguments_can_live_through_an_inner_loop(
-    allocator: Literal["current", "two-phase"],
-) -> None:
+def test_demoted_arguments_can_live_through_an_inner_loop() -> None:
     # Removed block arguments retain allocator identities and spill slots,
     # but no longer have incoming edge operands. Loop cleanup must skip them.
     module = parse(StringIO(_rotation_source("i64", 7, nested=True)))
     assert module is not None
     function = next(function for function in module.functions if function)
-    cg_function(CGContext(StringIO(), {}, regalloc=allocator), function, 0)
+    cg_function(CGContext(StringIO(), {}), function, 0)
 
 
-@pytest.mark.parametrize("allocator", ["current", "two-phase"])
 @pytest.mark.parametrize("scheduler", ["current", "pressure"])
 def test_spilled_gpr_and_xmm_phi_permutations(
     tmp_path: Path,
-    allocator: Literal["current", "two-phase"],
     scheduler: Literal["current", "pressure"],
 ) -> None:
     cc = shutil.which("cc")
@@ -123,7 +118,7 @@ def test_spilled_gpr_and_xmm_phi_permutations(
     output = StringIO()
     for number, function in enumerate(module.functions):
         cg_function(
-            CGContext(output, {}, regalloc=allocator, scheduler=scheduler),
+            CGContext(output, {}, scheduler=scheduler),
             function,
             number,
         )

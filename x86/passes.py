@@ -264,7 +264,6 @@ class X86PipelineOptions:
     demand_placement: bool = False
     # Folds after placement to leave out, of PLACE_FOLDS.
     disabled_place_folds: frozenset[str] = frozenset()
-    regalloc: Literal["current", "two-phase"] = "current"
     carry_loop_invariants: bool = True
     # Default-off allocator alternatives (doc/regalloc_ideas.md).
     regalloc_experiments: frozenset[str] = frozenset()
@@ -465,7 +464,6 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
             x86_allocate_registers,
             arguments=lambda state: (
                 state.policy,
-                state.options.regalloc,
                 state.options.carry_loop_invariants,
                 state.options.regalloc_experiments,
             ),

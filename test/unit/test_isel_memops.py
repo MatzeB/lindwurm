@@ -552,11 +552,7 @@ _ORDERED_MOVE = """
 
 @pytest.fixture(
     scope="module",
-    params=list(
-        itertools.product(
-            (False, True), ("current", "pressure"), ("current", "two-phase")
-        )
-    ),
+    params=list(itertools.product((False, True), ("current", "pressure"))),
 )
 def inline_library(
     request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
@@ -564,7 +560,7 @@ def inline_library(
     cc = shutil.which("cc")
     if cc is None or platform.system() != "Linux" or platform.machine() != "x86_64":
         pytest.skip("requires Linux x86-64 and a C toolchain")
-    parallel, scheduler, allocator = request.param
+    parallel, scheduler = request.param
     output = StringIO()
     number = 0
     for kind in ("memcpy", "memmove", "memset"):
@@ -582,16 +578,13 @@ def inline_library(
                     {},
                     parallel_loads=parallel,
                     scheduler=scheduler,
-                    regalloc=allocator,
                 ),
                 function,
                 number,
             )
             number += 1
     cg_function(
-        CGContext(
-            output, {}, parallel_loads=parallel, scheduler=scheduler, regalloc=allocator
-        ),
+        CGContext(output, {}, parallel_loads=parallel, scheduler=scheduler),
         _function(_module(_ORDERED_MOVE)),
         number,
     )
@@ -608,7 +601,6 @@ def inline_library(
                 {},
                 parallel_loads=parallel,
                 scheduler=scheduler,
-                regalloc=allocator,
             ),
             _function(_module(source)),
             number,

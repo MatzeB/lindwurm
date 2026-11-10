@@ -348,7 +348,6 @@ def test_folded_invoke_retains_siblings_and_its_outgoing_state(
     assert call.results[0] not in _states(join)
     assert join.results[0] in _states(call)
     assert all(edge.operands[0].value is call.results[0] for edge in call.block.outs)
-    # The current allocator supports invokes; two-phase support is separate.
     cg_function(CGContext(StringIO(), {}, scheduler=scheduler), _llvm(source), 0)
 
 
@@ -637,12 +636,10 @@ EXECUTION = """
 
 
 @pytest.mark.parametrize("scheduler", ["current", "pressure"])
-@pytest.mark.parametrize("allocator", ["current", "two-phase"])
 @pytest.mark.parametrize("parallel", [False, True])
 def test_selected_groups_execute_with_aliasing_and_calls(
     tmp_path: Path,
     scheduler: Literal["current", "pressure"],
-    allocator: Literal["current", "two-phase"],
     parallel: bool,
 ) -> None:
     module = parse(StringIO(EXECUTION))
@@ -652,7 +649,6 @@ def test_selected_groups_execute_with_aliasing_and_calls(
         out,
         {},
         scheduler=scheduler,
-        regalloc=allocator,
         parallel_loads=parallel,
         check_regalloc=True,
     )

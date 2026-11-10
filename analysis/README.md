@@ -184,16 +184,14 @@ dead outputs and fixed-register requirements. The generic Python API is
 model. `scripts/schedule_compare.py FILE.ll...` compares it with the current
 scheduler and writes CSV, including post-allocation costs. It recomputes block
 frequencies after each allocation so allocator-created edge blocks are included.
-Use `--regalloc=two-phase` to compare with the other allocator; costs are heuristic
-units and require runtime validation. The research and design are in
+Costs are heuristic units and require runtime validation. The research and design are in
 [doc/scheduling_research.md](../doc/scheduling_research.md) and
 [doc/scheduling_plan.md](../doc/scheduling_plan.md).
 
 ## Static state-DAG comparisons
 
 `scripts/state_compare.py --strict INPUT.ll...` emits one CSV row per function,
-state mode, scheduler and allocator, reparsing input for every configuration.
-`--regalloc=current` or `--regalloc=two-phase` restricts the allocator. Each run
+state mode and scheduler, reparsing input for every configuration. Each run
 uses the verified canonical pipeline through assembly emission. Failed runs
 have an explicit status/error and empty metrics; matched comparisons must omit
 both sides when either fails. This tool measures no execution or compile time.

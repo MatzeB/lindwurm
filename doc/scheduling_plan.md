@@ -7,11 +7,10 @@ The research supporting this design is in
 ```sh
 uv run python cg_test.py --scheduler=pressure --register-pressure test/inputs/queens.ll
 uv run python scripts/schedule_compare.py test/inputs/queens.ll test/inputs/euclid.ll
-uv run python scripts/schedule_compare.py --regalloc=two-phase test/inputs/queens.ll
 ```
 
-`--scheduler=current` keeps the normal scheduler's order. Both allocators can
-consume either schedule. CSV comparisons run independent parses through the
+`--scheduler=current` keeps the normal scheduler's order. The allocator
+consumes either schedule. CSV comparisons run independent parses through the
 canonical pipeline and report per-bank maxima and post-allocation
 instruction-cost estimates.
 Errors stay explicit; `--strict` fails on an unsuccessful comparison. This tool

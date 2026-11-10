@@ -8,7 +8,6 @@ import shutil
 import subprocess
 from io import StringIO
 from pathlib import Path
-from typing import Literal
 
 import pytest
 
@@ -166,10 +165,8 @@ def test_loop_restores_have_serializable_ssa() -> None:
     assert not _errors(parsed[0])
 
 
-@pytest.mark.parametrize("allocator", ["current", "two-phase"])
 def test_loop_restores_execute_after_a_call_clobbers_the_original_registers(
     tmp_path: Path,
-    allocator: Literal["current", "two-phase"],
 ) -> None:
     cc = shutil.which("cc")
     if cc is None or platform.system() != "Linux" or platform.machine() != "x86_64":
@@ -178,7 +175,7 @@ def test_loop_restores_execute_after_a_call_clobbers_the_original_registers(
     assert module is not None
     out = StringIO()
     function = next(f for f in module.functions if f)
-    cg_function(CGContext(out, {}, regalloc=allocator), function, 0)
+    cg_function(CGContext(out, {}), function, 0)
     # The caller must really lose all three incoming values.
     out.write(
         "\n.text\n.globl clobber\nclobber:\n"

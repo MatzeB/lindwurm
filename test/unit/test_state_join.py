@@ -185,11 +185,9 @@ def test_parse_print_roundtrip_including_noncanonical_joins() -> None:
 
 
 @pytest.mark.parametrize("scheduler", ["current", "pressure"])
-@pytest.mark.parametrize("allocator", ["current", "two-phase"])
 def test_join_pipeline_and_execution(
     tmp_path: Path,
     scheduler: Literal["current", "pressure"],
-    allocator: Literal["current", "two-phase"],
 ) -> None:
     function = _parse()
     _check(function)
@@ -207,7 +205,7 @@ def test_join_pipeline_and_execution(
         assert entry.operations.index(load) < entry.operations.index(join)
     assert entry.operations.index(join) < entry.operations.index(store)
     assert x86_register_pressure(function).maximum["GPR"] > 0
-    x86_allocate_registers(function, allocator=allocator)
+    x86_allocate_registers(function)
     _check(function)
     for run in (
         x86_late_combine,

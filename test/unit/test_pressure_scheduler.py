@@ -295,10 +295,9 @@ def test_small_dags_against_independent_exhaustive_pressure_oracle() -> None:
 
 
 @pytest.mark.parametrize(
-    ("filename", "allocator"),
+    "filename",
     [
-        (filename, allocator)
-        for filename in (
+        *(
             "test/inputs/euclid.ll",
             "test/inputs/queens.ll",
             "test/x86/regalloc/regalloc_swap.ll",
@@ -308,18 +307,13 @@ def test_small_dags_against_independent_exhaustive_pressure_oracle() -> None:
             "test/x86/calls/invoke.ll",
             "test/x86/calls/invoke_lea_flags.ll",
         )
-        for allocator in ("current", "two-phase")
-        # Invoke support is an independent two-phase allocator limitation.
-        if allocator == "current" or "invoke" not in filename
     ],
 )
-def test_experimental_pipeline_verifies(allocator: str, filename: str) -> None:
+def test_experimental_pipeline_verifies(filename: str) -> None:
     with open(filename, encoding="utf-8") as fp:
         module = parse(fp)
     assert module is not None
     ctx = CGContext(StringIO(), {}, scheduler="pressure")
-    assert allocator in ("current", "two-phase")
-    ctx.regalloc = allocator
     for i, fn in enumerate(module.functions):
         if fn:
             cg_function(ctx, fn, i)

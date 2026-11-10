@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Literal
 
 from analysis.register_pressure import PressureBank
 from ir.ir import Block, BlockEdgeOperand, Operation, OperationName, OpOperand, Value
@@ -23,7 +22,6 @@ from regalloc.check import OperandSource, ValueFlowHooks
 from regalloc.class_constraints import constrain_operand_classes
 from regalloc.liveness import compute_liveness
 from regalloc.regalloc import RegAllocContext, allocate_registers
-from regalloc.two_phase import allocate_two_phase, check_two_phase_support
 
 from .evex import admit_extended_registers, evex_forms, widen_evex_classes
 from .extension import x86_extension_rule
@@ -316,7 +314,6 @@ def _cheaper_registers(
 def x86_allocate_registers(
     function: MIFunction,
     policy: X86Policy | None = None,
-    allocator: Literal["current", "two-phase"] = "current",
     carry_loop_invariants: bool = True,
     experiments: frozenset[str] = frozenset(),
 ) -> None:
@@ -326,8 +323,6 @@ def x86_allocate_registers(
 
     if policy is None:
         policy = function_policy(function)
-    if allocator == "two-phase":
-        check_two_phase_support(function)
     widen_evex_classes(function, policy)
     _narrow_to_use_classes(function)
     _widen_sign_extended_arguments(function)
@@ -374,11 +369,7 @@ def x86_allocate_registers(
         carry_loop_invariants=carry_loop_invariants,
         experiments=experiments,
     )
-    if allocator == "two-phase":
-        allocate_two_phase(ctx, function, make_jump)
-    else:
-        assert allocator == "current"
-        allocate_registers(ctx, function, make_jump)
+    allocate_registers(ctx, function, make_jump)
     use_vex_moves(function, policy)
     admit_extended_registers(function, policy)
     function.add_property(REGISTERS_ASSIGNED)

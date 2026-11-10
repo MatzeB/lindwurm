@@ -1021,12 +1021,6 @@ def main(argv: list[str] | None = None) -> None:
             help=f"print IR to stderr {when} this pass (repeatable)",
         )
     parser.add_argument(
-        "--regalloc",
-        choices=("current", "two-phase"),
-        default="current",
-        help="register allocator (default: current; two-phase is experimental)",
-    )
-    parser.add_argument(
         "--x86-isel-am-protect",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -1347,7 +1341,6 @@ def main(argv: list[str] | None = None) -> None:
             start_after=args.start_after,
             demand_placement=args.demand_placement,
             disabled_place_folds=frozenset(args.disabled_place_folds),
-            regalloc=args.regalloc,
             carry_loop_invariants=args.carry_loop_invariants,
             regalloc_experiments=frozenset(args.regalloc_experiment),
             fp80_stack_regions=args.fp80_stack_regions,

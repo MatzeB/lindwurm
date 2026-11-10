@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare serial/parallel state under both schedulers and allocators as CSV.
+"""Compare serial/parallel state under both schedulers as CSV.
 
 Each configuration reparses its LLVM input and runs the verified full pipeline.
 Costs are heuristic units, never cycles. See analysis/README.md for metrics.
@@ -17,20 +17,22 @@ from typing import Literal
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from analysis.block_frequency import compute_block_frequencies
 from analysis.function_cost import estimate_function_cost
 from analysis.register_pressure import RegisterPressure
 from cg_test import CGContext, cg_function
-from ir.ir import Operation
+from graph.loops import compute_loopinfo
+from ir.ir import Operation, predecessor_blocks, successor_blocks
 from isel.state import StateJoinRef, compute_state_plan
 from llvm_ir.constants import ConstantInt
 from llvm_ir.function import Function
 from llvm_ir.instructions import Alloca
 from llvm_parse.parser import parse
+from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import MIFunction
 from mir.mistack import StackObject
 from mir.state_join import STATE_JOIN
 from passes.run import PassRunContext, pass_name
-from regalloc.order import allocation_frequencies
 from x86.cost import X86CostModel
 from x86.frame import stack_addresses
 from x86.isel import x86_select_instructions
@@ -79,7 +81,6 @@ def _slots(function: MIFunction) -> set[StackObject]:
 def measure(
     function: Function,
     scheduler: Literal["current", "pressure"],
-    allocator: Literal["current", "two-phase"],
     parallel: bool,
 ) -> tuple[dict[str, float | int], str]:
     metrics: dict[str, float | int] = {}
@@ -143,7 +144,12 @@ def measure(
             )
         elif name == pass_name(x86_allocate_registers):
             assert isinstance(value, MIFunction)
-            frequencies = allocation_frequencies(value)
+            loops = compute_loopinfo(
+                value.entry(), predecessor_blocks, successor_blocks
+            )
+            frequencies = compute_block_frequencies(
+                loops, mir_branch_probabilities(loops)
+            )
             cost = estimate_function_cost(value, frequencies, model)
             operations = _operations(value)
             metrics.update(
@@ -177,7 +183,6 @@ def measure(
                 assembly,
                 {},
                 scheduler=scheduler,
-                regalloc=allocator,
                 parallel_loads=parallel,
                 register_pressures=pressures,
                 pass_context=PassRunContext(hooks_before=[before], hooks_after=[after]),
@@ -203,16 +208,12 @@ def measure(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("inputs", type=Path, nargs="+")
-    parser.add_argument(
-        "--regalloc", choices=("current", "two-phase", "both"), default="both"
-    )
     parser.add_argument("--strict", action="store_true")
     args = parser.parse_args()
     fields = [
         "source",
         "function",
         "scheduler",
-        "allocator",
         "state",
         "status",
         *METRICS,
@@ -222,45 +223,39 @@ def main() -> None:
     writer.writeheader()
     failures = 0
     for path in args.inputs:
-        for allocator in ("current", "two-phase"):
-            if args.regalloc not in ("both", allocator):
-                continue
-            for scheduler in ("current", "pressure"):
-                for parallel in (False, True):
-                    common = {
-                        "source": str(path),
-                        "allocator": allocator,
-                        "scheduler": scheduler,
-                        "state": "parallel" if parallel else "serial",
-                    }
-                    try:
-                        with path.open(encoding="utf-8") as stream:
-                            module = parse(stream)
-                        if module is None:
-                            raise ValueError("parse returned no module")
-                    except Exception as error:
-                        writer.writerow(
-                            dict(common, status="parse-failed", error=str(error))
-                        )
-                        failures += 1
+        for scheduler in ("current", "pressure"):
+            for parallel in (False, True):
+                common = {
+                    "source": str(path),
+                    "scheduler": scheduler,
+                    "state": "parallel" if parallel else "serial",
+                }
+                try:
+                    with path.open(encoding="utf-8") as stream:
+                        module = parse(stream)
+                    if module is None:
+                        raise ValueError("parse returned no module")
+                except Exception as error:
+                    writer.writerow(
+                        dict(common, status="parse-failed", error=str(error))
+                    )
+                    failures += 1
+                    continue
+                for function in module.functions:
+                    if not function:
                         continue
-                    for function in module.functions:
-                        if not function:
-                            continue
-                        metrics, error = measure(
-                            function, scheduler, allocator, parallel
+                    metrics, error = measure(function, scheduler, parallel)
+                    failures += bool(error)
+                    writer.writerow(
+                        dict(
+                            common,
+                            function=function.name,
+                            status="failed" if error else "ok",
+                            error=error,
+                            **metrics,
                         )
-                        failures += bool(error)
-                        writer.writerow(
-                            dict(
-                                common,
-                                function=function.name,
-                                status="failed" if error else "ok",
-                                error=error,
-                                **metrics,
-                            )
-                        )
-                        sys.stdout.flush()
+                    )
+                    sys.stdout.flush()
     if failures:
         print(f"{failures} configurations failed", file=sys.stderr)
         if args.strict:
