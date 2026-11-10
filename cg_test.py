@@ -1193,9 +1193,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--merge-equal-arguments",
         action=argparse.BooleanOptionalAction,
-        default=False,
+        default=True,
         help="after placement's CSE, replace block arguments that hold what "
-        "another value holds on every edge (default: off)",
+        "another value holds on every edge (default: on)",
     )
     parser.add_argument(
         "--no-place-fold",

@@ -45,6 +45,14 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-10 22:06 UTC: equal block arguments are replaced by default
+
+Branch `fable52`, after the ledger below: what `--merge-equal-arguments`
+measured there is the default of `cg_test.py` and `llpc`, and base of that
+ledger is `--no-merge-equal-arguments`. No new measurement. No test
+fixture changes its output; the two tests of the value flow check's own
+view of equal arguments compile without the replacement.
+
 ## 2026-11-10 20:06 UTC: ledger of `--merge-equal-arguments`
 
 Branch `fable52` at 22c48989 (a frozen worktree), `base=llpc` against

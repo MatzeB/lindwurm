@@ -527,11 +527,12 @@ doc/regalloc_ideas.md, "Regression safety":
    its loop nest, bzip2's `BZ2_decompress` 24 field addresses through 54
    blocks; test/x86/regalloc/equal_arguments.ll). The value flow check
    knows them as one (doc/regalloc_check.md, "Equal block arguments"), and
-   placement replaces them after its CSE with `--merge-equal-arguments`
-   (doc/placement.md, "Equal block arguments"), default off: its ledger
-   (doc/benchmark_log.md, 2026-11-10) gains on five suites of seven,
-   leaves one alone and loses on zstd, where an argument all edges pass
-   one value was also where the allocator chose a home anew (step 3b).
+   placement replaces them after its CSE (doc/placement.md, "Equal block
+   arguments"; `--no-merge-equal-arguments` is the old behaviour), the
+   default since its ledger (doc/benchmark_log.md, 2026-11-10), which
+   gains on five suites of seven, leaves one alone and loses on zstd,
+   where an argument all edges pass one value was also where the
+   allocator chose a home anew (step 3b).
    Left of it: two identical induction variables, equal only once
    operations are numbered along with the arguments, and merging in
    generic MIR before selection, where an address behind a merged argument
@@ -573,7 +574,7 @@ doc/regalloc_ideas.md, "Regression safety":
    to bound this it has to follow the arguments an edge copy connects as
    one group and ask for the register that saves the most weight over the
    group. That count comes before any pass, and it is also what tells
-   whether `--merge-equal-arguments`' two zstd losses and gobmk's
+   whether the two zstd losses of replacing equal arguments and gobmk's
    `propagate_string` are of this kind. Not looked at yet: salsa20,
    netbench-url and CPython's decode copies by function.
 4. *The loop residency plan*, design first: a note mapping the seven

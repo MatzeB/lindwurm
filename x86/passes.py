@@ -266,7 +266,7 @@ class X86PipelineOptions:
     demand_placement: bool = False
     # Replace block arguments that hold what another value holds, after
     # placement's CSE (mir/equal_arguments.py).
-    merge_equal_arguments: bool = False
+    merge_equal_arguments: bool = True
     # Folds after placement to leave out, of PLACE_FOLDS.
     disabled_place_folds: frozenset[str] = frozenset()
     carry_loop_invariants: bool = True

@@ -29,11 +29,15 @@ INDIRECTBR = Path(__file__).parent.parent / "x86/conditions/indirectbr.ll"
 
 
 def _allocated(
-    path: Path = SPILL, name: str | None = None
+    path: Path = SPILL,
+    name: str | None = None,
+    *,
+    merge_equal_arguments: bool = True,
 ) -> tuple[MIFunction, ValueFlowSnapshot]:
     """A function of `path`, by default the main of
     test/x86/regalloc/spill.ll, after allocation, and the value flow before
-    it."""
+    it. Without `merge_equal_arguments` placement leaves equal block
+    arguments for the allocator."""
     with path.open(encoding="utf-8") as source:
         module = parse(source)
     assert module is not None
@@ -51,7 +55,13 @@ def _allocated(
             allocated.append(value)
 
     run_ctx.hooks_after.append(capture)
-    ctx = CGContext(StringIO(), {}, pass_context=run_ctx, check_regalloc=True)
+    ctx = CGContext(
+        StringIO(),
+        {},
+        pass_context=run_ctx,
+        check_regalloc=True,
+        merge_equal_arguments=merge_equal_arguments,
+    )
     cg_function(ctx, module.functions[function_index], function_index)
     (function,) = allocated
     # Stopping after allocation keeps the snapshot for later passes.
@@ -263,8 +273,11 @@ def test_equal_block_arguments_stand_in_for_each_other() -> None:
     # Two arguments of the loop header receive the same on every edge, and
     # so do two of the latch that are passed back to them: a location that
     # holds one of a pair holds the other. regalloc/filled_stores.py
-    # removes a store of one into the slot of the other.
-    function, snapshot = _allocated(EQUAL_ARGUMENTS, "equal")
+    # removes a store of one into the slot of the other. Placement replaces
+    # such arguments unless told not to.
+    function, snapshot = _allocated(
+        EQUAL_ARGUMENTS, "equal", merge_equal_arguments=False
+    )
     leaders = snapshot.leaders
     assert len(leaders) == 2
     for argument, leader in leaders.items():
@@ -276,7 +289,9 @@ def test_equal_block_arguments_stand_in_for_each_other() -> None:
 
 
 def test_unequal_block_arguments_do_not() -> None:
-    function, snapshot = _allocated(EQUAL_ARGUMENTS, "equal")
+    function, snapshot = _allocated(
+        EQUAL_ARGUMENTS, "equal", merge_equal_arguments=False
+    )
     _exchange_register_operands(
         _two_register_reads(function, snapshot, False), snapshot
     )

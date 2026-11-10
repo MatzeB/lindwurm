@@ -252,9 +252,10 @@ reads such an argument differently from its value, but every pass after
 this one sees a value of its own in each block, and the allocator gives it
 a register or slot and a transfer on every edge.
 
-With `merge_arguments` (`cg_test.py --merge-equal-arguments`, off for
-now), `merge_equal_arguments()` of `mir/equal_arguments.py` runs after
-CSE and replaces each such argument by the value it equals, its leader:
+With `merge_arguments` (the default of `cg_test.py` and `llpc`;
+`--no-merge-equal-arguments` leaves it out), `merge_equal_arguments()` of
+`mir/equal_arguments.py` runs after CSE and replaces each such argument by
+the value it equals, its leader:
 the value passed, or the first of the equal arguments of a block. It
 numbers the arguments optimistically, so that "the same" counts arguments
 already found equal and the relation follows cycles of them: an edge not

@@ -104,12 +104,15 @@ Two original values can be one: a block argument that every edge passes
 the same value, and two arguments of one block that receive the same on
 every edge, where "the same" counts arguments already found equal, so the
 relation follows cycles of them. Two counters of a loop nest that start
-alike and are passed on alike are the usual case; nothing before
-allocation makes them one value. The allocator keeps them in two homes
-and never reads one for the other, but `remove_filled_stores()` numbers
-the allocated code, where they come out equal, and removes a store of one
-into a slot holding the other (doc/regalloc.md, "Stores into a filled
-slot"). The readers of that slot then find the other value, rightly.
+alike and are passed on alike are the usual case. Placement replaces such
+arguments by one value (doc/placement.md, "Equal block arguments"); what
+it leaves, the arguments of the exit block and of landing pads and all of
+them with `--no-merge-equal-arguments`, reaches the allocator as values
+apart. The allocator keeps them in two homes and never reads one for the
+other, but `remove_filled_stores()` numbers the allocated code, where they
+come out equal, and removes a store of one into a slot holding the other
+(doc/regalloc.md, "Stores into a filled slot"). The readers of that slot
+then find the other value, rightly.
 
 The snapshot therefore records for each such argument a leader, the value
 passed or the first of the equal arguments of its block
