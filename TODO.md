@@ -512,22 +512,21 @@ doc/regalloc_ideas.md, "Regression safety":
 1. *Stores and homes that exist already.* (a) Stores into a slot that
    holds the value (L16 below: `hypre_CyclicReduction`, `computeSATD`;
    `ZSTD_compressBlock_lazy2_row`'s pass-through header arguments;
-   `sqlite3ExprDelete`'s edge store). Two experiments, with their ledger
-   in doc/benchmark_log.md, 2026-11-10. `defer-edge-stores` is the fix
-   where most of them arise: an edge that brings a value in its register
-   into a block that has it in memory stored at once, before deferred
-   placement filled the same slot at a point dominating the edge.
-   `drop-filled-stores` removes what is left after allocation, the slot
-   that holds a block argument on every edge, and carries half of the gain
-   or more: the two belong together. What they make worse is small: edge
-   moves hoisted on wrong static frequencies once their block has no
-   store left, and a deferred store at the definition that runs more
-   often than the edges that needed it. Before the default:
-   `GenMesh::generateHex` of PENNANT fails `--check-regalloc` with the
-   cleanup pass, which proves four block arguments equal and the check
-   cannot follow; either block arguments that receive the same on every
-   edge become one before allocation, which is the better code as well, or
-   the check learns their equality (doc/regalloc_check.md, "Limits").
+   `sqlite3ExprDelete`'s edge store). Done, default since the ledger of
+   2026-11-10 (doc/benchmark_log.md): an edge that brings a value in its
+   register into a block that has it in memory leaves the store to
+   deferred placement, and `remove_filled_stores()` removes what is left
+   after allocation, the slot that holds a block argument on every edge
+   (`store-on-edges` and `keep-filled-stores` are the old behaviour). What
+   they made worse is small: edge moves hoisted on wrong static
+   frequencies once their block has no store left, and a deferred store
+   at the definition that runs more often than the edges that needed it.
+   Left: block arguments that receive the same on every edge are two
+   values to the allocator, with two registers or slots and copies for
+   both (PENNANT's `GenMesh::generateHex` carries four equal counters
+   through its loop nest; test/x86/regalloc/equal_arguments.ll); the value
+   flow check knows them as one now (doc/regalloc_check.md, "Equal block
+   arguments"), and a pass before allocation should make them one.
    hmmer's `DigitizeSequence` no longer stores back on main. (b) An
    incoming stack argument is its own home: `--x86-stack-argument-homes`,
    same ledger ("Stack-passed parameters" below): a gain on gobmk and

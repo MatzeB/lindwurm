@@ -243,9 +243,9 @@ func @fill scheduled {
 //     > ^a6 %79
 //     > ^j5_latch
 //   ^j5_latch:
-//     %85:state = x.MOV64mr [stack.7] %11:state, %80:x.gr64
-//     %86:state = x.MOV64mr [stack.9] %11:state, %82:x.gr64
-//     %87:state = x.MOV64mr [stack.8] %11:state, %81:x.gr64
+//     %85:state = x.MOV64mr [stack.9] %11:state, %82:x.gr64
+//     %86:state = x.MOV64mr [stack.8] %11:state, %81:x.gr64
+//     %87:state = x.MOV64mr [stack.7] %11:state, %80:x.gr64
 //     x.JMP_1
 //     > ^latch %79
 //   ^a6(%88:state):
@@ -256,9 +256,9 @@ func @fill scheduled {
 //     %94:x.gr64[x.rsi] = x.LEA64r [8(#0)] %80:x.gr64
 //     %95:x.gr64[x.r8] = x.LEA64r [4(#0)] %81:x.gr64
 //     %96:x.gr64<sub_32bit>[x.rdi] = x.LEA64_32r [1(#0)] %82:x.gr64
-//     %97:state = x.MOV64mr [stack.7] %11:state, %94:x.gr64
-//     %98:state = x.MOV64mr [stack.9] %11:state, %96:x.gr64
-//     %99:state = x.MOV64mr [stack.8] %11:state, %95:x.gr64
+//     %97:state = x.MOV64mr [stack.9] %11:state, %96:x.gr64
+//     %98:state = x.MOV64mr [stack.8] %11:state, %95:x.gr64
+//     %99:state = x.MOV64mr [stack.7] %11:state, %94:x.gr64
 //     x.JMP_1
 //     > ^latch %93
 //   ^j4(%100:state, %101:x.gr64[x.rsi], %102:x.gr64[x.r8], %103:x.gr64[x.rdi]):

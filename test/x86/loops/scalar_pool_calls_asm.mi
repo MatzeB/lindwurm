@@ -101,8 +101,8 @@ func @pool_calls {
 // .LBB0_5:
 // 	vcvtsi2sd	%r15d, %xmm15, %xmm2
 // 	vdivsd	.Lconst.pool_calls.f64.4020000000000000(%rip), %xmm2, %xmm2
-// 	vmovups	%xmm2, 32(%rsp)
 // 	vmovups	%xmm1, (%rsp)
+// 	vmovups	%xmm2, 32(%rsp)
 // 	xorl	%r14d, %r14d
 // 	jmp	.LBB0_2
 // .LBB0_6:
@@ -206,8 +206,8 @@ func @pool_calls_float {
 // .LBB1_5:
 // 	vcvtsi2ss	%r15d, %xmm15, %xmm1
 // 	vdivss	.Lconst.pool_calls_float.f32.41000000(%rip), %xmm1, %xmm1
-// 	vmovups	%xmm1, 16(%rsp)
 // 	vmovups	%xmm0, (%rsp)
+// 	vmovups	%xmm1, 16(%rsp)
 // 	xorl	%r14d, %r14d
 // 	jmp	.LBB1_2
 // .LBB1_6:
@@ -538,8 +538,8 @@ func @pool_sse {
 // 	xorps	%xmm2, %xmm2
 // 	cvtsi2sd	%r15d, %xmm2
 // 	divsd	.Lconst.pool_sse.f64.4020000000000000(%rip), %xmm2
-// 	movups	%xmm2, 32(%rsp)
 // 	movups	%xmm1, (%rsp)
+// 	movups	%xmm2, 32(%rsp)
 // 	xorl	%r14d, %r14d
 // 	jmp	.LBB6_2
 // .LBB6_6:

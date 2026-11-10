@@ -116,13 +116,13 @@ DEBUG = False
 #   fills its registers by next use alone, not leaving out a value with a home
 #   in memory, or a recipe, that few of those successors read
 #   (_rarely_read_after_dispatch()).
-# - drop-filled-stores: once allocation is complete, the spill stores go that
-#   write what their slot holds on every path to them
-#   (regalloc/filled_stores.py).
-# - defer-edge-stores: an edge that brings a value in its register into a
-#   block that has it, or an argument sharing its slot, in memory records
-#   that the slot is needed there and leaves the store to deferred
-#   placement, rather than storing on the edge (reconcile_edge()).
+# - keep-filled-stores: the spill stores stay that write what their slot
+#   holds on every path to them, which regalloc/filled_stores.py removes
+#   once allocation is complete.
+# - store-on-edges: an edge that brings a value in its register into a
+#   block that has it, or an argument sharing its slot, in memory stores it
+#   on the edge, rather than recording that the slot is needed there and
+#   leaving the store to deferred placement (reconcile_edge()).
 # Successors from which a block counts as a dispatch.
 DISPATCH_SUCCESSORS = 8
 
@@ -136,8 +136,8 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "join-drops-slot",
         "join-slot-whole-chain",
         "dispatch-keeps-rare-reads",
-        "drop-filled-stores",
-        "defer-edge-stores",
+        "keep-filled-stores",
+        "store-on-edges",
     }
 )
 
@@ -2971,7 +2971,7 @@ def reconcile_edge(
                 )
             return
         if (
-            "defer-edge-stores" in ctx.experiments
+            "store-on-edges" not in ctx.experiments
             and source_register is not None
             and transfer.source not in ctx.filled_on_entry
             and not _is_rematerializable(transfer.source)
@@ -6546,7 +6546,7 @@ def allocate_registers(
                 assert not parameter.uses
                 remove_block_argument(parameter)
     _simplify_boundary_parameters(ctx)
-    if "drop-filled-stores" in ctx.experiments:
+    if "keep-filled-stores" not in ctx.experiments:
         # Before the folds: a restore read once more than by the store that
         # goes may fold into that reader.
         remove_filled_stores(function, set(ctx.spill_infos.values()), ctx.classify)

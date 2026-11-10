@@ -1376,18 +1376,18 @@ points; ordinary phi transfers store into the destination's slot before any
 register moves. A shared slot needs no store only when the incoming state
 already guarantees its contents.
 
-An edge joins the recorded points only for a value a boundary displaced.
-For any other value that lives straight through, the usual case being one
-evicted on the other path into the join, the edge stores at once, although
-the store of that eviction is placed later and often lands where it
-dominates the edge too: at the definition, when the eviction and the edge
-are both in a loop the value was defined in front of. The edge's store then
-writes what the slot holds, on every round. The same goes for a value an
+An edge used to join the recorded points only for a value a boundary
+displaced. For any other value that lives straight through, the usual case
+being one evicted on the other path into the join, the edge stored at once,
+although the store of that eviction is placed later and often lands where
+it dominates the edge too: at the definition, when the eviction and the
+edge are both in a loop the value was defined in front of. The edge's store
+then wrote what the slot held, on every round. The same went for a value an
 edge passes to a block argument that is in memory and shares its slot: the
-edge stores it there, and so does every other edge and eviction of that
-value.
+edge stored it there, and so did every other edge and eviction of that
+value. The experiment `store-on-edges` still does.
 
-Under the experiment `defer-edge-stores` such an edge records where the
+Such an edge now records where the
 slot is needed, as for a displaced value, and deferred placement puts one
 store for all of it: at the definition, at a block top that dominates the
 needs, or at each eviction point and edge that no other dominates,
@@ -1399,7 +1399,7 @@ is still filled on the edge, and a rematerializable value is stored
 there, having no store elsewhere. By those weights the stores never cost
 more than before, since the edge's own store was one of them; a store that
 moves to the definition can still set the frame up on a path that had none
-(`test/x86/regalloc_loops/dispatch_out_slot_deferred.mi`).
+(`test/x86/regalloc_loops/dispatch_out_slot.mi`).
 
 A join argument also keeps the stack copy some of its edges bring when that
 saves a store a loop pays on every round (`_join_keeps_slot()`). An
@@ -1555,11 +1555,10 @@ eviction then stores what the slot holds already: a value restored at the
 top of a loop and stored back at its end, a header argument that only
 passes through.
 
-Most stores of this kind found so far are not that case, though, but the
-edge stores of a value that lives straight through, which
-`defer-edge-stores` avoids where they arise ("Shared phi spill slots");
-what the experiment below removes beyond those is the block argument's
-case.
+Most stores of this kind found so far were not that case, though, but the
+edge stores of a value that lives straight through, which no longer arise
+("Shared phi spill slots"); what the pass below removes beyond those is the
+block argument's case.
 
 `remove_filled_stores()` (`regalloc/filled_stores.py`) derives the fact
 after the walk, when every store, reload and edge transfer exists, and
@@ -1593,8 +1592,8 @@ this runs before `_fold_allocated_reloads()`. Only the allocator's own
 slots are looked at, those with more than one store, and none that holds
 values in registers of different sizes. A slot whose contents now live from
 the earlier store to the later reads interferes with more slots, so frame
-offsets are shared less often. It is the experiment `drop-filled-stores`
-for now (`test/unit/test_filled_stores.py`).
+offsets are shared less often. The experiment `keep-filled-stores` leaves
+the pass out (`test/unit/test_filled_stores.py`).
 
 The numbering knows nothing of the values the function had before
 allocation, and it finds more equal than the allocator moved around: two
@@ -1602,9 +1601,10 @@ block arguments of one block that receive the same on every edge, through
 a cycle of such arguments too, are two values to the allocator, each with
 a register or a slot of its own, and one number here. A store of one into
 a slot that holds the other is then removed, rightly. The value flow check
-follows each original value by itself and reports the slot's later reads
-as lost (doc/regalloc_check.md, "Limits"); such arguments are better made
-one before allocation, which also saves the allocator the second home.
+finds the same arguments equal in the function before allocation and
+accepts the slot's later reads (doc/regalloc_check.md, "Equal block
+arguments"). Such arguments are better made one before allocation, which
+saves the allocator the second home.
 
 ## Printing the analyses
 
@@ -1680,10 +1680,11 @@ of a loop's back edges, and `join-slot-whole-chain` prices every join the
 argument feeds rather than only those whose value reaches the back edge that
 the copy serves (both "Shared phi spill slots"). `dispatch-keeps-rare-reads` also
 fills the registers of a dispatch with values few of its successors read.
-`drop-filled-stores` removes the stores that write what their slot holds
-("Stores into a filled slot"), and `defer-edge-stores` leaves the store of a
-value an edge brings in its register into a block that has it in memory to
-deferred placement ("Shared phi spill slots").
+`keep-filled-stores` keeps the stores that write what their slot holds
+("Stores into a filled slot"), and `store-on-edges` stores a value an edge
+brings in its register into a block that has it in memory on that edge,
+rather than leaving the store to deferred placement ("Shared phi spill
+slots").
 
 `regalloc/loop_reads.py` measures how much a loop reads each value, for
 spill-cost heuristics that need it; the default allocator does not consult

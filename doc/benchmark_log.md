@@ -45,6 +45,20 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-10 15:37 UTC: deferred edge stores and filled-slot removal become the default
+
+Branch `fable52`, after the ledger below: what `defer-edge-stores` and
+`drop-filled-stores` did is the default, and `store-on-edges` and
+`keep-filled-stores` select the old behaviour. `--x86-stack-argument-homes`
+stays off. Not timed. The share of `remove_filled_stores()` in the CPU
+time of one `cg_test.py` process per unit, measured inside it: 1.216 s of
+143.00 s over ten units (403.gcc `combine` and `cse`, gobmk `owl` and
+`reading`, two of zstd, three of bzip2, PENNANT's `GenMesh`), 0.85%,
+between 0.36% (bzip2 `compress`) and 2.06% (bzip2 `decompress`). Deferring
+the edge stores adds no pass. With the defaults and `--check-regalloc`, 33
+units compile clean: PENNANT's 13, bzip2's 8, seven of zstd and five of
+gobmk.
+
 ## 2026-11-10 15:05 UTC: ledger of deferred edge stores, filled-slot stores and stack argument homes
 
 Branch `fable52`: `--regalloc-experiment defer-edge-stores` (`defer`), that

@@ -365,8 +365,11 @@ def test_coalesced_memory_edge_needs_no_load_or_store() -> None:
 def test_register_match_also_supplies_required_stack_copy(
     phi: bool, already_stored: bool
 ) -> None:
+    # With store-on-edges; the default leaves the store to deferred
+    # placement, the test below.
     trace = Trace()
     ctx = _context(trace)
+    ctx.experiments = frozenset({"store-on-edges"})
     value = trace.value("value", R0)
     target = trace.value("argument", R0) if phi else value
     ctx.spill_leader[target] = value
@@ -388,12 +391,11 @@ def test_register_match_also_supplies_required_stack_copy(
 
 
 def test_deferred_edge_store_records_where_the_slot_is_needed() -> None:
-    # defer-edge-stores: the edge that brings a value in its register into
-    # a block that has it in memory does not store; it is one more place
-    # the slot is needed by, for deferred placement.
+    # The edge that brings a value in its register into a block that has
+    # it in memory does not store; it is one more place the slot is needed
+    # by, for deferred placement.
     trace = Trace()
     ctx = _context(trace)
-    ctx.experiments = frozenset({"defer-edge-stores"})
     value = trace.value("value", R0)
     _stack_object(ctx, value)
     _, blocks = _function({"entry": ()})
@@ -423,8 +425,8 @@ def test_deferred_edge_store_records_where_the_slot_is_needed() -> None:
     assert not trace.emitted
     assert len(ctx.displaced_edges[value]) == 2
     assert ctx.spill_infos[shared] is ctx.spill_infos[value]
-    # An argument with a slot of its own is filled on the edge, as without
-    # the experiment: that store moves the value into another slot.
+    # An argument with a slot of its own is filled on the edge: that store
+    # moves the value into another slot.
     other = trace.value("other", R0)
     reconcile_edge(
         ctx,

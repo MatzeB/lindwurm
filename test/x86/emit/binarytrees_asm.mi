@@ -183,19 +183,17 @@ func @bottom_up_tree {
 // 	.cfi_offset %rbx, -16
 // 	subq	$16, %rsp
 // 	.cfi_def_cfa_offset 32
-// 	testl	%edi, %edi
-// 	jg	.LBB1_2
 // 	xorl	%eax, %eax
 // 	xorl	%ebx, %ebx
-// 	jmp	.LBB1_3
-// .LBB1_2:
+// 	testl	%edi, %edi
+// 	jle	.LBB1_2
 // 	leal	-1(%rdi), %ebx
 // 	movl	%ebx, %edi
 // 	callq	bottom_up_tree
 // 	movl	%ebx, %edi
 // 	movq	%rax, %rbx
 // 	callq	bottom_up_tree
-// .LBB1_3:
+// .LBB1_2:
 // 	movl	$16, %edi
 // 	movq	%rax, (%rsp)
 // 	callq	malloc@PLT
@@ -317,19 +315,16 @@ func @delete_tree {
 // 	.cfi_startproc
 // 	pushq	%rax
 // 	.cfi_def_cfa_offset 16
+// 	movq	%rdi, (%rsp)
 // 	movq	(%rdi), %rax
 // 	testq	%rax, %rax
-// 	jne	.LBB3_2
-// 	movq	%rdi, (%rsp)
-// 	jmp	.LBB3_3
-// .LBB3_2:
-// 	movq	%rdi, (%rsp)
+// 	je	.LBB3_2
 // 	movq	%rax, %rdi
 // 	callq	delete_tree
 // 	movq	(%rsp), %rax
 // 	movq	8(%rax), %rdi
 // 	callq	delete_tree
-// .LBB3_3:
+// .LBB3_2:
 // 	movq	(%rsp), %rdi
 // 	popq	%rax
 // 	.cfi_def_cfa_offset 8
