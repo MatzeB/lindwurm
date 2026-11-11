@@ -1007,6 +1007,48 @@ for the truncation. llc keeps it in the XMM register with
 the two loops after that: llpc groups the loop's divisions, which leaves
 more of them waiting for the divider.
 
+## Pressure search: what is left
+
+From the review of 2026-11-10 and the ledger after it (benchmark log,
+2026-11-11); the search is `scheduler/pressure.py`, its design
+`doc/scheduling_plan.md`. `cg_test.py --register-pressure` prints what the
+search did per function.
+
+- **Tied copies do not steer the search.** Copies in front of tied operands
+  and values that cross a call rank last among partial schedules, behind
+  peaks and live areas, and only choose among the complete ones a beam has
+  left; over the blocks the search changes their weighted count does not
+  move. The copy inventory has the copies in front of tied operands as a
+  fifth of all copy weight.
+  A pass over the ties of a finished schedule, as `_hoist_above_calls()`
+  is one over its calls, could move the other reader in front where the
+  cost key allows; ranking copies earlier in the partial key lost
+  schedules without excess when it was tried.
+- **A dead end discards the greedy run.** Where no ready operation stays
+  within the peak bound the search returns its baseline, whatever it had
+  placed. With the bound at capacity that happens half as often in short
+  blocks; stepping back one operation, or handing the block to a beam,
+  would use the rest.
+- **Losses of the retry of long blocks**, each a schedule the model
+  prefers: oourafft `cftmdl` +0.11% (the function the retry of short
+  blocks was made for), IRSmk `rmatmult3` +0.30%, smg2000
+  `hypre_SMGResidual` +0.34%; of the bound at capacity: CoMD `eamForce`
+  +0.16%, espresso `massive_count` +0.39%, rijndael `decrypt` +0.49%.
+  Compare their allocated code with the model's count. In
+  `test/x86/calls/fp80_abi_asm.mi` a vector computation moved behind a
+  call now keeps its integer input in a callee-saved register, a push and
+  a pop where a vector store and load were.
+- **Blocks with calls.** Most blocks left above capacity contain a call,
+  and wider beams change next to none of them; what crosses a call is
+  counted (`crossed`) but only weighed after the peaks.
+- **Effort by frequency.** Every block gets the same budgets. Beams of 64
+  and 256 states for short blocks moved no executed count, so more effort
+  needs a reason per block, such as its frequency times its excess.
+- **Code.** `_restore_flags()`, `_dominance_query()`,
+  `_schedule_dependencies()` and `_problem()` define inner functions, which
+  AGENTS.md asks to avoid; `schedule_adjacent()` runs before and after the
+  search with a liveness computation each.
+
 ## Remaining macro-fusion work
 
 CPU-supported flag/Jcc pairs are clustered by both schedulers, within their
@@ -3558,7 +3600,8 @@ LoopSimplify's predecessor order (2026-10-21), merged passes verified once
    blocks between loops, so reusing them needs invalidation on CFG change;
    loop objects are also modified in place by `simplify_loop()`.
 4. **Scheduling, about 12% (bounded search).** `schedule_pressure()` is a
-   beam search with up to 20,000 evaluations per block
+   beam search with up to 20,000 evaluations per ordinary search of a
+   block and 100,000 for its retries
    (`PressureScheduleOptions`); its cost is `step()` and
    `instruction_pressure()` (cached per operation and crossing set). Lower
    budgets change schedules, so that is a code-quality trade, measured

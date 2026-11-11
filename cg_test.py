@@ -80,12 +80,7 @@ from regalloc.check import (
 from regalloc.regalloc import REGALLOC_EXPERIMENTS
 from scheduler.block_layout import layout_blocks
 from scheduler.edge_moves import hoist_edge_moves
-from scheduler.pressure import (
-    SCHEDULE_EXPERIMENTS,
-    PressureScheduleStatistics,
-    experiment_options,
-    print_schedule_statistics,
-)
+from scheduler.pressure import PressureScheduleStatistics, print_schedule_statistics
 from x86.combine import x86_combine
 from x86.cost import X86CostModel, estimate_layout_cost
 from x86.emit import (
@@ -1053,16 +1048,6 @@ def main(argv: list[str] | None = None) -> None:
         "scheduler's result by register pressure; current stops there)",
     )
     parser.add_argument(
-        "--schedule-experiment",
-        action="append",
-        choices=sorted(SCHEDULE_EXPERIMENTS),
-        default=[],
-        metavar="NAME",
-        help="enable a default-off alternative of the pressure scheduler's "
-        "search (doc/scheduling_plan.md); may be repeated: "
-        + ", ".join(sorted(SCHEDULE_EXPERIMENTS)),
-    )
-    parser.add_argument(
         "--carry-loop-invariants",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -1377,7 +1362,6 @@ def main(argv: list[str] | None = None) -> None:
             regalloc_experiments=frozenset(args.regalloc_experiment),
             fp80_stack_regions=args.fp80_stack_regions,
             scheduler=args.scheduler,
-            pressure_schedule=experiment_options(args.schedule_experiment),
             parallel_loads=args.parallel_loads,
             disambiguation=DISAMBIGUATION_CHOICES[args.disambiguation],
             constant_load_state=args.constant_load_state,

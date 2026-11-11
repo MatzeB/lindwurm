@@ -244,15 +244,15 @@ func @add_i3 {
 // ```output
 // add_i3:
 // 	.cfi_startproc
-// 	vpextrd	$1, %xmm0, %eax
-// 	vpextrd	$1, %xmm1, %ecx
+// 	vmovd	%xmm0, %eax
+// 	vmovd	%xmm1, %ecx
 // 	addl	%ecx, %eax
 // 	andl	$7, %eax
-// 	shll	$8, %eax
-// 	vmovd	%xmm0, %ecx
-// 	vmovd	%xmm1, %edx
+// 	vpextrd	$1, %xmm0, %ecx
+// 	vpextrd	$1, %xmm1, %edx
 // 	addl	%edx, %ecx
 // 	andl	$7, %ecx
+// 	shll	$8, %ecx
 // 	orl	%ecx, %eax
 // 	vpextrd	$2, %xmm0, %ecx
 // 	vpextrd	$2, %xmm1, %edx
@@ -408,14 +408,14 @@ func @lshr_i48 {
 // lshr_i48:
 // 	.cfi_startproc
 // 	vmovq	%xmm0, %rax
-// 	movabsq	$281474976710655, %rcx
-// 	andq	%rcx, %rax
+// 	vpextrq	$1, %xmm0, %rcx
+// 	movabsq	$281474976710655, %rdx
+// 	andq	%rdx, %rax
+// 	andq	%rdx, %rcx
 // 	shrq	$4, %rax
-// 	vmovq	%rax, %xmm1
-// 	vpextrq	$1, %xmm0, %rax
-// 	andq	%rcx, %rax
-// 	shrq	$8, %rax
-// 	vpinsrq	$1, %rax, %xmm1, %xmm0
+// 	vmovq	%rax, %xmm0
+// 	shrq	$8, %rcx
+// 	vpinsrq	$1, %rcx, %xmm0, %xmm0
 // 	retq
 // 	.cfi_endproc
 // ```

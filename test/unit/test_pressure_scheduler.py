@@ -27,10 +27,8 @@ from mir.mioperation import (
 )
 from mir.register import Register, RegisterClass
 from scheduler.pressure import (
-    SCHEDULE_EXPERIMENTS,
     PressureScheduleOptions,
     PressureScheduleStatistics,
-    experiment_options,
     schedule_pressure,
 )
 from x86.gen.registers import CLS_GR64, CLS_VR128, R_EFLAGS, R_RAX, R_RDX
@@ -208,27 +206,15 @@ def test_healthy_blocks_keep_the_ordinary_order() -> None:
     assert stats.blocks_retried == stats.retry_evaluations == 0
 
 
-def test_retry_shares_the_ordinary_search_budget_and_keeps_its_incumbent() -> None:
-    ordinary, peak, normal = _retry_graph(PressureScheduleOptions(retry_beam_width=0))
-    for extra in (0, 1):
-        options = PressureScheduleOptions(
-            max_evaluations=normal.candidate_evaluations + extra
-        )
-        order, actual_peak, stats = _retry_graph(options)
-        assert order == ordinary
-        assert actual_peak == peak
-        assert stats.candidate_evaluations <= options.max_evaluations
-        assert stats.retry_evaluations == extra
-        assert stats.retry_improvements == 0
-        if extra:
-            assert stats.budget_exhaustions == 1
-
-
-def test_retry_respects_the_small_block_limit() -> None:
-    options = PressureScheduleOptions(beam_max_operations=13)
+def test_long_blocks_without_beams_of_their_own_keep_the_greedy_order() -> None:
+    options = PressureScheduleOptions(
+        beam_max_operations=13, large_retry_beam_widths=()
+    )
     order, _, stats = _retry_graph(options)
     ordinary, _, _ = _retry_graph(
-        PressureScheduleOptions(beam_max_operations=13, retry_beam_width=0)
+        PressureScheduleOptions(
+            beam_max_operations=13, large_retry_beam_widths=(), retry_beam_width=0
+        )
     )
     assert order == ordinary
     assert stats.blocks_retried == 0
@@ -244,18 +230,23 @@ def test_bank_clobbers_keep_the_ordinary_search() -> None:
     assert stats.blocks_retried == 0
 
 
-def test_large_blocks_retry_with_their_own_beams() -> None:
-    large = PressureScheduleOptions(beam_max_operations=13)
-    _, greedy_peak, _ = _retry_graph(large)
-    options = PressureScheduleOptions(
-        beam_max_operations=13, large_retry_beam_widths=(2, 5)
-    )
-    _, peak, stats = _retry_graph(options)
-    assert peak < greedy_peak
-    assert stats.blocks_retried == stats.retry_improvements == 1
+def test_long_blocks_retry_with_their_own_beams() -> None:
+    greedy = PressureScheduleOptions(beam_max_operations=13, large_retry_beam_widths=())
+    _, greedy_peak, _ = _retry_graph(greedy)
+    # The beam of four states fails here, the one of sixteen after it fits.
+    for widths in ((4,), (4, 16)):
+        options = PressureScheduleOptions(
+            beam_max_operations=13, large_retry_beam_widths=widths
+        )
+        _, peak, stats = _retry_graph(options)
+        assert stats.blocks_retried == 1
+        assert (
+            (peak < greedy_peak) == (stats.retry_improvements == 1) == (widths != (4,))
+        )
+    assert PressureScheduleOptions().large_retry_beam_widths == (4, 16)
 
 
-def test_retries_have_their_own_budget_where_given() -> None:
+def test_retries_have_their_own_budget() -> None:
     options = PressureScheduleOptions(retry_max_evaluations=1)
     ordinary, peak, _ = _retry_graph(PressureScheduleOptions(retry_beam_width=0))
     order, actual_peak, stats = _retry_graph(options)
@@ -281,7 +272,7 @@ def test_excess_of_the_exit_is_not_retried() -> None:
     assert stats.blocks_considered == 1 and stats.blocks_retried == 0
 
 
-def _two_bank_graph(options: PressureScheduleOptions) -> tuple[int, int]:
+def test_a_bank_with_room_takes_a_higher_peak_for_less_excess() -> None:
     # The orders that keep the first bank at one register need three of the
     # second, which has two; with two of each it fits.
     edges = ((), (0,), (0, 1), (0, 2), (1, 2), (2,), (2, 3), (1,))
@@ -298,24 +289,11 @@ def _two_bank_graph(options: PressureScheduleOptions) -> tuple[int, int]:
     for inputs, bank in zip(edges, banks_of, strict=True):
         cls = None if bank is None else classes[bank]
         ops.append(_op(block, *(ops[i].results[0] for i in inputs), cls=cls))
-    schedule_pressure(fn, banks, options=options)
-    maximum = compute_register_pressure(fn, banks).maximum
-    return maximum["A"], maximum["B"]
-
-
-def test_peak_bound_at_capacity_trades_a_fitting_bank_for_excess() -> None:
-    assert _two_bank_graph(PressureScheduleOptions()) == (1, 3)
-    options = PressureScheduleOptions(capacity_peak_bound=True)
-    assert _two_bank_graph(options) == (2, 2)
-
-
-def test_experiments_by_name() -> None:
-    assert experiment_options(()) == PressureScheduleOptions()
-    options = experiment_options(sorted(SCHEDULE_EXPERIMENTS))
-    assert options.capacity_peak_bound
-    assert options.large_retry_beam_widths == (4, 16)
-    with pytest.raises(ValueError, match="unknown"):
-        experiment_options(("nonesuch",))
+    before = compute_register_pressure(fn, banks).maximum
+    assert (before["A"], before["B"]) == (1, 3)
+    schedule_pressure(fn, banks)
+    after = compute_register_pressure(fn, banks).maximum
+    assert (after["A"], after["B"]) == (2, 2)
 
 
 def test_small_dags_against_independent_exhaustive_pressure_oracle() -> None:

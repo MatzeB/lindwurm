@@ -45,6 +45,19 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-11 06:57 UTC: the pressure search's capacity bound and long-block retry by default
+
+Branch `fable52`, after the ledger below: what `capacity-bound` and
+`large-retry` measured there together is the pressure scheduler's default,
+and `--schedule-experiment` is gone. No new measurement; four units of
+lencod, zstd and bzip2 compile to the code the two experiments gave. Six
+assembly fixtures change. `test/x86/vector/transpose_asm.mi` loses 26 of
+650 instructions and all 16 of its stack accesses;
+`test/x86/calls/fp80_abi_asm.mi` gains 4 of 552, a callee-saved register
+pushed and popped where a vector was stored and loaded around a call; the
+other four (`gather_asm`, `widen_asm`, `odd_lanes_avx_asm`, `mask_bits_asm`)
+keep their instruction counts in another order.
+
 ## 2026-11-11 06:48 UTC: pressure search, its limits and a ledger of three experiments
 
 Branch `fable52`. A review of the scheduling code counted what the pressure

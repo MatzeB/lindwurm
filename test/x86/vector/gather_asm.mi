@@ -583,10 +583,10 @@ func @expanded {
 // 	movl	(%rdi,%r8,4), %r8d
 // 	movl	(%rdi,%rcx,4), %edi
 // 	movd	%eax, %xmm1
-// 	andps	.Lconst.expanded.v128.ffffffffffffffff00000000ffffffff(%rip), %xmm0
 // 	movups	.Lconst.expanded.v128.000000000000000000000000ffffffff(%rip), %xmm2
 // 	andps	%xmm2, %xmm1
 // 	pslldq	$4, %xmm1
+// 	andps	.Lconst.expanded.v128.ffffffffffffffff00000000ffffffff(%rip), %xmm0
 // 	orps	%xmm1, %xmm0
 // 	movd	%r8d, %xmm1
 // 	andps	.Lconst.expanded.v128.ffffffff00000000ffffffffffffffff(%rip), %xmm0

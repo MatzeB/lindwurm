@@ -3,7 +3,8 @@
 Input is scheduled, unallocated SSA MIR with repaired unspillable lifetimes.
 Build a fresh dependency DAG per block, explore schedules from the bottom, and
 retain the input order unless a complete legal candidate improves the objective
-without increasing either bank's peak. No instruction, edge or block
+without raising a bank's peak above the input's and its capacity. No
+instruction, edge or block
 membership changes, and no operand but where a requested pair is rebased
 (`RebaseRead`). `PressureScheduleStatistics` says what the searches did.
 See doc/scheduling_plan.md for research and design limits.
@@ -11,8 +12,8 @@ See doc/scheduling_plan.md for research and design limits.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection
-from dataclasses import dataclass, field, replace
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from itertools import starmap
 from typing import TYPE_CHECKING, TextIO, cast
 
@@ -52,21 +53,18 @@ class PressureScheduleOptions:
     beam_max_operations: int = 48
     # Retry short, still-over-capacity blocks; zero disables the retry.
     retry_beam_width: int = 16
+    # Beams tried in turn on a still-over-capacity block of more than
+    # `beam_max_operations` operations, which the ordinary beam leaves to
+    # the greedy run; none disables that retry.
+    large_retry_beam_widths: tuple[int, ...] = (4, 16)
+    # Evaluations of a block's retries together.
+    retry_max_evaluations: int = 100_000
     max_operations: int = 512
     ready_limit: int = 32
+    # Evaluations of each ordinary search of a block.
     max_evaluations: int = 20_000
     # Orders tried per block by moving work in front of a call.
     max_call_hoists: int = 64
-    # Experiments (`SCHEDULE_EXPERIMENTS`, doc/scheduling_plan.md).
-    # A candidate's peak may exceed the incumbent's while the bank still
-    # fits; the bound stays the incumbent's peak above capacity.
-    capacity_peak_bound: bool = False
-    # Beams tried in turn on a block of more than `beam_max_operations`
-    # operations, which the ordinary beam leaves to the greedy run.
-    large_retry_beam_widths: tuple[int, ...] = ()
-    # Evaluations of a block's retries together; None leaves them what the
-    # ordinary searches did not use of `max_evaluations`.
-    retry_max_evaluations: int | None = None
 
     def __post_init__(self) -> None:
         if self.retry_beam_width < 0 or (
@@ -76,17 +74,15 @@ class PressureScheduleOptions:
                 self.max_operations,
                 self.ready_limit,
                 self.max_evaluations,
+                self.retry_max_evaluations,
                 self.max_call_hoists,
+                *self.large_retry_beam_widths,
             )
             < 1
         ):
             raise ValueError(
                 "pressure scheduling limits must be positive; retry width may be zero"
             )
-        if min((*self.large_retry_beam_widths, 1)) < 1 or (
-            self.retry_max_evaluations is not None and self.retry_max_evaluations < 1
-        ):
-            raise ValueError("retry beam widths and budgets must be positive")
 
 
 @dataclass(slots=True)
@@ -105,31 +101,6 @@ class PressureScheduleStatistics:
 
 
 DEFAULT_OPTIONS = PressureScheduleOptions()
-
-# Default-off alternatives of the search (doc/scheduling_plan.md,
-# "Experiments").
-SCHEDULE_EXPERIMENTS: frozenset[str] = frozenset(
-    {
-        # The peak bound only binds above a bank's capacity.
-        "capacity-bound",
-        # Beams for a block too long for the ordinary beam.
-        "large-retry",
-    }
-)
-
-
-def experiment_options(names: Collection[str]) -> PressureScheduleOptions:
-    """The default limits with the experiments of `names` enabled."""
-    unknown = sorted(set(names) - SCHEDULE_EXPERIMENTS)
-    if unknown:
-        raise ValueError(f"unknown schedule experiments: {', '.join(unknown)}")
-    large = "large-retry" in names
-    return replace(
-        DEFAULT_OPTIONS,
-        capacity_peak_bound="capacity-bound" in names,
-        large_retry_beam_widths=(4, 16) if large else (),
-        retry_max_evaluations=100_000 if large else None,
-    )
 
 
 def print_schedule_statistics(
@@ -816,13 +787,12 @@ def _search(
     beam = [initial]
     evaluations = 0
     budget = options.max_evaluations if max_evaluations is None else max_evaluations
-    bound = baseline.peaks
-    if options.capacity_peak_bound:
-        # A peak costs nothing while its bank fits (`final_key()`).
-        bound = tuple(
-            max(peak, len(bank.registers))
-            for peak, bank in zip(bound, problem.banks, strict=True)
-        )
+    # No bank's peak goes beyond the baseline's, but for one that fits and
+    # stays within capacity: such a peak costs nothing (`final_key()`).
+    bound = tuple(
+        max(peak, len(bank.registers))
+        for peak, bank in zip(baseline.peaks, problem.banks, strict=True)
+    )
     for _ in problem.operations:
         candidates: list[_State] = []
         for state in beam:
@@ -843,7 +813,6 @@ def _search(
                 candidate = problem.step(state, index)
                 if candidate is None:
                     continue
-                # Keep a componentwise peak guarantee relative to the input.
                 if any(a > b for a, b in zip(candidate.peaks, bound, strict=True)):
                     continue
                 candidates.append(candidate)
@@ -873,10 +842,11 @@ def _retry_pressure(
     incumbent: _State,
     options: PressureScheduleOptions,
     statistics: PressureScheduleStatistics,
-    spent: int,
 ) -> _State:
     """Restart a search that still exceeds capacity with wider beams, within
-    the retry budget.
+    the retry budget: the beam of `retry_beam_width` for a block the
+    ordinary beam searched, `large_retry_beam_widths` in turn for a longer
+    one.
 
     Clobbers can force unavoidable excess: those blocks keep their ordinary
     result, as do blocks whose excess is that of their exit already, which
@@ -890,15 +860,12 @@ def _retry_pressure(
     else:
         widths = ()
     budget = options.retry_max_evaluations
-    if budget is None:
-        budget = options.max_evaluations - spent
     # Every schedule has at least the peaks of the block's exit.
     floor = problem._excess(initial)
     if (
         not widths
         or problem._excess(incumbent) <= floor
         or any(problem.clobbered_banks)
-        or budget <= 0
     ):
         return incumbent
     statistics.blocks_retried += 1
@@ -950,11 +917,10 @@ def schedule_pressure(
     Input order is always a candidate. Large blocks use a width-one search;
     oversized blocks and incomplete searches retain the input. An additional
     greedy run makes the beam experiment at least as good as that run's score.
-    Short blocks still exceeding capacity retry with a wider beam, sharing
-    the ordinary searches' remaining evaluation budget. Healthy blocks,
-    blocks with bank clobbers and blocks whose excess their exit forces
-    retain their ordinary result. `options` holds the limits and the
-    default-off experiments (`experiment_options()`).
+    Blocks still exceeding capacity retry with wider beams, within a budget
+    of their own. Healthy blocks, blocks with bank clobbers and blocks whose
+    excess their exit forces retain their ordinary result. `options` holds
+    the limits.
     `can_commute` gives the operand swaps the allocator may make, so that a
     tied input it can swap for one that dies costs no copy. `rebase_read`
     lets requested pairs cluster behind an instruction their first operation
@@ -1000,7 +966,6 @@ def schedule_pressure(
                     "pressure scheduling requires repaired unspillable lifetimes"
                 )
             baseline = next_state
-        before = statistics.candidate_evaluations
         best = _search(problem, initial, baseline, options, statistics, 1)
         if size <= options.beam_max_operations and options.beam_width > 1:
             alternative = _search(
@@ -1008,14 +973,7 @@ def schedule_pressure(
             )
             if problem.final_key(alternative) < problem.final_key(best):
                 best = alternative
-        best = _retry_pressure(
-            problem,
-            initial,
-            best,
-            options,
-            statistics,
-            statistics.candidate_evaluations - before,
-        )
+        best = _retry_pressure(problem, initial, best, options, statistics)
         best = _hoist_above_calls(problem, initial, best, options, statistics)
         if best is baseline:
             continue

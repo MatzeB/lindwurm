@@ -108,7 +108,8 @@ comes first, then the number of split pairs, then live areas and bank peaks.
 This lets the search split even an originally adjacent pair when that reduces
 spill demand. Partial search states retain the pending producer so a state-only
 pseudo does not count as an intervening instruction. The ordinary pressure
-search retains its componentwise peak guarantee relative to its incumbent. A
+search retains its componentwise peak guarantee relative to its incumbent,
+above capacity. A
 final adjacency attempt handles opportunities exposed by a lower-pressure
 order. There are no synthetic IR operands or results.
 
@@ -278,11 +279,12 @@ at most `beam_max_operations` operations, still over capacity and without
 bank clobbers, the scheduler can restart from the original frontier with
 `retry_beam_width` candidates. The defaults are 48 operations and widths
 four and sixteen. `retry_beam_width=0` disables this additional search.
+A longer block, which the narrow beam leaves to the greedy run, restarts
+with each of `large_retry_beam_widths` in turn while excess remains, four
+and then sixteen candidates by default; none disables that.
 Clobbering blocks keep the ordinary path: a call can force excess even when
 its order is already satisfactory. So do blocks whose excess is that of
-their exit, the values that leave them: every order has it. Beams for
-longer blocks are a default-off experiment
-([scheduling_plan.md](scheduling_plan.md), "Experiments").
+their exit, the values that leave them: every order has it.
 
 The retry uses the existing dependency graph, liveness, ties, pressure
 footprint cache and unspillable checks. It changes operation order only.
@@ -292,14 +294,10 @@ incumbent and componentwise bank-peak bound. A new result must strictly
 reduce excess pressure without adding predicted copies, loop-carried copies
 or fusion separation. A lower live area alone is insufficient.
 
-Retry work is charged against `max_evaluations` after subtracting the work
-of the ordinary searches in the same block. With the default small-block
-and beam limits, these searches and the retry together have at most 20,000
-candidate evaluations. The pre-existing ordinary-search limits remain
-unchanged, including their behavior under custom tiny budgets; if they use
-the allowance, there is no retry. The bounded call-hoisting search is
-separate and unchanged. Exhaustion or an incomplete order retains the
-ordinary incumbent. Large blocks retain their existing greedy path.
+The retries of a block share `retry_max_evaluations`, 100,000 candidate
+evaluations by default, apart from the ordinary searches' own limits. The
+bounded call-hoisting search is separate. Exhaustion or an incomplete order
+retains the incumbent. Blocks beyond `max_operations` keep the input order.
 
 `PressureScheduleStatistics` reports retry blocks, accepted improvements and
 evaluations, alongside the existing counters. Decisions depend on stable
