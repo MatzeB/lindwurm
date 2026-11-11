@@ -235,7 +235,7 @@ def test_profiles_trained_with_lto_are_entries_of_their_own(
     thin = bench.pgo_profile_key(benchmark, benchmark, "same", base, "thin")
     full = bench.pgo_profile_key(benchmark, benchmark, "same", base, "full")
     assert len({str(plain), str(thin), str(full)}) == 3
-    assert thin["harness"] == bench.code_identity(bench._pgo_train_lto)
+    assert thin["harness"] == bench.code_identity(bench._pgo_train_runs)
     assert thin["lto_options"] == bench.LTO_OPTIONS
 
 
@@ -394,7 +394,7 @@ def test_training_follows_the_lto_mode(
         Path(str(args[-1])).write_text(mode, encoding="utf-8")
 
     monkeypatch.setattr(bench, "_pgo_train", plain)
-    monkeypatch.setattr(bench, "_pgo_train_lto", lto)
+    monkeypatch.setattr(bench, "_pgo_train_runs", lto)
     options = {"choice": None, "suite": suite, "state": tmp_path / "state"}
     profiles = [
         bench.pgo_profile(
@@ -517,3 +517,30 @@ def test_external_ir_base_follows_the_sources(
     bench._external_ir_base.cache_clear()
     assert bench.external_ir_base(benchmark, "x86-64-v3") != first
     bench._external_ir_base.cache_clear()
+
+
+def test_the_shared_plain_training_build_is_pgo_trains(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`_pgo_instrumented()` builds without LTO exactly as `_pgo_train()`,
+    which keeps its own copy for the keys of the test suite's profiles."""
+    units = tuple(bench.Unit(tmp_path / f"{name}.c", ("-DX",)) for name in "ab")
+    benchmark = bench.Benchmark(
+        "MultiSource/X/p", tmp_path, multi_units=units, libraries=("-lz",)
+    )
+    commands: list[list[str]] = []
+    monkeypatch.setattr(bench, "run", _lto_tools(commands, ""))
+
+    def stop(*_args: object, **_options: object) -> str:
+        raise RuntimeError("built")
+
+    monkeypatch.setattr(bench, "execute", stop)
+    monkeypatch.setattr(bench.shutil, "which", lambda _tool: "/bin/setarch")
+    work = tmp_path / "work"
+    with pytest.raises(RuntimeError, match="built"):
+        bench._pgo_train(benchmark, benchmark, None, work, "x86-64-v3", tmp_path / "p")
+    trained = list(commands)
+    commands.clear()
+    exe = bench._pgo_instrumented(benchmark, "off", "x86-64-v3", work)
+    assert exe == work / "instrumented"
+    assert commands == trained and len(trained) == 3

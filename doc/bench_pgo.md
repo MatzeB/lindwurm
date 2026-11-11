@@ -48,8 +48,13 @@ The other kinds:
 
 ### Training
 
-The training build is the build that uses the profile: with `--lto off`
-`_pgo_train()` builds it, with `--lto thin` or `full` `_pgo_train_lto()`.
+The training build is the build that uses the profile, made by
+`pgo_trainer()`'s choice: `_pgo_train()` for a test-suite program without
+LTO, `_pgo_train_runs()` for every other, which builds once without LTO or
+with `--lto thin` or `full` (`_pgo_instrumented()`) and runs every training
+run of the program with that build. The two build alike without LTO; a unit
+test holds them to the same commands, and `_pgo_train()` keeps its own copy
+only because its code keys the test suite's profiles.
 It differs from the profile-use build in two things only: it generates the
 profile (`PGO_INSTRUMENT`) where that build uses it (`-fprofile-use=`), and
 it keeps the suite's `-w`, where the profile-use compile asks for the
@@ -181,18 +186,24 @@ An external workload (doc/bench.md, "External suites") chooses with
 |---|---|
 | `auto` (default) | the training workload `pgo_train` named, else `same` |
 | `same` | the measured input itself, flagged |
-| `"NAME.test"` | a `.test` file beside the workload, its training workload; `auto` then means it |
+| `"NAME.test"` or a list of them | `.test` files beside the workload, its training workloads; `auto` then means them |
 
 A training workload is an ordinary `.test` file: its RUN line, its
 verification and its runtime directory work as for a measured workload,
 and the training run is checked against its references. It is usually
 `skipped`, so that a selection never measures it. `pgo_external_training()`
-requires that it runs the same executable, the same units. All workloads of
-an executable that name the same training workload train once
-(`pgo_training_identity()`) and share the profile and with it the IR.
-`small` is an error for an external workload, and `--pgo-train-input same`
-trains every workload on its own input. The JSON's `train` is `workload`,
-with `train_workload` naming it.
+requires that it runs the same executable, the same units, and gives each
+training workload a private runtime copy. One instrumented build runs them
+all, and their raw profiles merge into one. All workloads of an executable
+that name the same training workloads train once (`pgo_training_identity()`)
+and share the profile and with it the IR.
+
+The list may name the measured workload itself, as SPEC's train inputs do
+for their own workloads. Such a workload counts as trained on its measured
+input, as `same` does: `train_equals_measure` in the JSON and the report's
+note. `small` is an error for an external workload, and
+`--pgo-train-input same` trains every workload on its own input. The
+JSON's `train` is `workload`, with `train_workloads` naming them.
 
 What each suite trains on is in "Suites" below.
 
@@ -235,15 +246,15 @@ locks, and the shared default state. `--state` is never needed.
   - the libraries;
   - the training input: `small`, `same` or `workload`, the arguments, stdin, the
     runtime directory's name and the contents of its files, and the
-    environment it runs in;
+    environment it runs in, for each of several training runs under
+    `runs`;
   - `setarch -R`;
   - `llvm-profdata`;
-  - the harness code of `_pgo_train()`;
+  - the harness code of the trainer, `_pgo_train()` or `_pgo_train_runs()`;
   - with `--lto thin` or `full`, the LTO mode, `LTO_OPTIONS`,
-    `LTO_EXPORTED` and `llvm-lto2`, and the harness code of
-    `_pgo_train_lto()` in place of `_pgo_train()`'s. A profile trained
-    without LTO keeps the key it had before LTO builds trained their own,
-    so its entries stay valid.
+    `LTO_EXPORTED` and `llvm-lto2`. A test-suite program's profile trained
+    without LTO keeps the key it had before other builds trained, so its
+    entries stay valid.
   The instrumented executable is not an entry. It is built and run only on
   a miss, under `work/run-*/pgo/PROGRAM/`, and the profile is pinned there
   as `train.profdata`.

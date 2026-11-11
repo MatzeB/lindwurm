@@ -591,9 +591,9 @@ class Benchmark:
     lit_test: Path | None = None
     # --pgo's training input: auto, small or same (doc/bench_pgo.md).
     pgo_train: str = "auto"
-    # An external workload's training workload, a .test beside it that runs
-    # the same executable, which `auto` trains on (BENCH: pgo_train).
-    pgo_train_test: Path | None = None
+    # An external workload's training workloads, .test files beside it that
+    # run the same executable, which `auto` trains on (BENCH: pgo_train).
+    pgo_train_tests: tuple[Path, ...] = ()
 
     @property
     def units(self) -> tuple[Unit, ...]:
@@ -1711,21 +1711,26 @@ def validate_external_entry(test: Path, entry: dict[str, object]) -> None:
         external_pgo_train(test, entry["pgo_train"])
 
 
-def external_pgo_train(test: Path, value: object) -> tuple[str, Path | None]:
+def external_pgo_train(test: Path, value: object) -> tuple[str, tuple[Path, ...]]:
     """An external workload's `pgo_train`: auto, same, or the file name of
-    a .test beside it, its training workload, which `auto` then means."""
+    a .test beside it or a list of them, its training workloads, which
+    `auto` then means. The list may name the workload itself, as SPEC's
+    train inputs do, which flags it as trained on its measured input."""
     if value in ("auto", "same"):
-        return str(value), None
-    if (
-        not isinstance(value, str)
-        or Path(value).name != value
-        or not value.endswith(".test")
+        return str(value), ()
+    names = value if isinstance(value, list) else [value]
+    if not names or not all(
+        isinstance(name, str) and Path(name).name == name and name.endswith(".test")
+        for name in names
     ):
-        fail(f"{test}: pgo_train is auto, same or the name of a .test beside it")
-    training = test.parent / value
-    if training == test or not training.is_file():
-        fail(f"{test}: pgo_train names no other workload: {value}")
-    return "auto", training
+        fail(f"{test}: pgo_train is auto, same, or the names of .test files beside it")
+    trainings = tuple(test.parent / str(name) for name in names)
+    missing = [path.name for path in trainings if not path.is_file()]
+    if missing or trainings == (test,) or len(set(trainings)) != len(trainings):
+        fail(
+            f"{test}: pgo_train names no other workloads: {', '.join(map(str, names))}"
+        )
+    return "auto", trainings
 
 
 def external_benchmark(
@@ -1827,7 +1832,9 @@ def external_benchmark(
         (build / "build.ninja").exists() or (build / "Makefile").exists()
     ):
         setup = shlex.join(["cmake", "--build", str(build), "--target", target])
-    pgo_train, pgo_train_test = external_pgo_train(test, entry.get("pgo_train", "auto"))
+    pgo_train, pgo_train_tests = external_pgo_train(
+        test, entry.get("pgo_train", "auto")
+    )
     return Benchmark(
         name=name,
         source=executable.parent,
@@ -1854,7 +1861,7 @@ def external_benchmark(
         else None,
         code_size=str(entry.get("code_size", "medium")),
         pgo_train=pgo_train,
-        pgo_train_test=pgo_train_test,
+        pgo_train_tests=pgo_train_tests,
     )
 
 
@@ -2835,7 +2842,7 @@ PGO_TRAIN_CHOICES = ("auto", "small", "same")
 PGO_TRAINED = {
     "small": "PGO profile from the SMALL_PROBLEM_SIZE input",
     "same": "PGO profile from the measured input (no other input)",
-    "workload": "PGO profile from the training workload",
+    "workload": "PGO profile from the training workloads",
     "path": "PGO profile given with --pgo path:",
 }
 _PGO_MISMATCH = "function control flow change detected"
@@ -2860,8 +2867,8 @@ class PgoProfile:
     # workload) or path (given with --pgo path:FILE).
     train: str
     summary: dict[str, int] = field(default_factory=dict)
-    # The training workload's name, for train == "workload".
-    workload: str | None = None
+    # The training workloads' names, for train == "workload".
+    workloads: tuple[str, ...] = ()
 
     @property
     def train_equals_measure(self) -> bool:
@@ -3027,8 +3034,6 @@ def pgo_training(
     output to check the training run against."""
     if choice not in PGO_TRAIN_CHOICES:
         raise RuntimeError(f"no training input {choice!r}")
-    if benchmark.external_build is not None:
-        return pgo_external_training(benchmark, choice, state, runtime)
     if choice in ("auto", "small"):
         test = None
         if benchmark.lit_test is not None and not pgo_sources_test_small(benchmark):
@@ -3057,47 +3062,84 @@ def pgo_training(
 
 def pgo_external_training(
     benchmark: Benchmark, choice: str, state: Path, runtime: Path
-) -> tuple[Benchmark, str, str | None]:
+) -> tuple[list[tuple[Benchmark, str | None]], str]:
     """`pgo_training()` for an external workload: `auto` trains on the
-    training workload its `pgo_train` names, which has to run the same
-    executable, and on the measured input where it names none."""
+    training workloads its `pgo_train` names, which have to run the same
+    executable, each in a private runtime copy below `runtime`, and on the
+    measured input where it names none. The runs with their reference
+    checks, and which of the two."""
     if choice == "small":
         raise RuntimeError(
             "an external suite has no SMALL_PROBLEM_SIZE input; "
-            "its pgo_train names a training workload"
+            "its pgo_train names training workloads"
         )
-    test = benchmark.pgo_train_test
     build = benchmark.external_build
-    if choice == "auto" and test is not None and build is not None:
+    if choice == "auto" and benchmark.pgo_train_tests and build is not None:
         prefix = benchmark.name.split("/", 1)[0]
-        train = external_benchmark(build, prefix, test, {})
-        if train.units != benchmark.units:
-            raise RuntimeError(f"training workload {train.name} runs another program")
-        expected = prepare_benchmark(train, runtime, state)
-        return train, "workload", expected
+        runs = []
+        for index, test in enumerate(benchmark.pgo_train_tests):
+            train = external_benchmark(build, prefix, test, {})
+            if train.units != benchmark.units:
+                raise RuntimeError(
+                    f"training workload {train.name} runs another program"
+                )
+            expected = prepare_benchmark(train, runtime / str(index), state)
+            runs.append((train, expected))
+        return runs, "workload"
     train = dataclasses.replace(benchmark)
     expected = prepare_benchmark(train, runtime, state)
-    return train, "same", expected
+    return [(train, expected)], "same"
+
+
+def pgo_run_fields(train: Benchmark) -> dict[str, object]:
+    """A training run as a runtime key names it, without the executable."""
+    return {
+        "args": train.args,
+        "stdin": file_hash(train.stdin)
+        if train.stdin and not train.numbers
+        else hashlib.sha256(
+            _input_text(train).encode("utf-8", errors="surrogateescape")
+        ).hexdigest(),
+        "directory": Path(train.runtime_origin or train.run_directory).name,
+        "files": train.runtime_files,
+        "environment_sha256": digest(execution_environment(train)),
+    }
+
+
+def pgo_trainer(benchmark: Benchmark, lto: str) -> Callable[..., None]:
+    """What trains `benchmark`'s profile: `_pgo_train()` for a test-suite
+    program without LTO, whose profiles keep their keys from before the
+    other builds existed, `_pgo_train_runs()` for every other."""
+    if lto == "off" and benchmark.external_build is None:
+        return _pgo_train
+    return functools.partial(_pgo_train_runs, mode=lto)
 
 
 def pgo_profile_key(
     benchmark: Benchmark,
-    train: Benchmark,
+    train: Benchmark | list[Benchmark],
     kind: str,
     base: dict[str, object],
     lto: str = "off",
 ) -> dict[str, object]:
     """What decides a training profile: the IR key's fields for every unit,
-    the instrumentation, the libraries, the training run as a runtime key
-    names it (without the executable, which is made only on a miss), the
-    profile tools and the harness. A profile trained with --lto thin or full
-    adds the LTO mode and what `_program_lto_ir()` keys LTO by; one trained
-    without LTO has the key it had before LTO training existed."""
-    environment = execution_environment(train)
+    the instrumentation, the libraries, the training runs as a runtime key
+    names them (without the executable, which is made only on a miss), the
+    profile tools and the harness of `pgo_trainer()`. A profile trained with
+    --lto thin or full adds the LTO mode and what `_program_lto_ir()` keys
+    LTO by. A test-suite program's profile trained without LTO has the key
+    it had before other builds trained."""
+    trains = [train] if isinstance(train, Benchmark) else train
+    runs = (
+        pgo_run_fields(trains[0])
+        if len(trains) == 1
+        else {"runs": [pgo_run_fields(t) for t in trains]}
+    )
+    trainer = pgo_trainer(benchmark, lto)
+    harness = code_identity(_pgo_train if trainer is _pgo_train else _pgo_train_runs)
     lto_fields: dict[str, object] = {}
     if lto != "off":
         lto_fields = {
-            "harness": code_identity(_pgo_train_lto),
             "lto": lto,
             "lto_options": LTO_OPTIONS,
             "lto_exported": sorted(LTO_EXPORTED),
@@ -3105,7 +3147,7 @@ def pgo_profile_key(
         }
     return {
         **base,
-        "harness": code_identity(_pgo_train),
+        "harness": harness,
         "instrument": PGO_INSTRUMENT,
         "compilers": [tool_version(compiler(benchmark))]
         + [
@@ -3115,15 +3157,7 @@ def pgo_profile_key(
         "units": [(str(unit.source), unit.flags) for unit in benchmark.units],
         "libraries": benchmark.libraries,
         "train": kind,
-        "args": train.args,
-        "stdin": file_hash(train.stdin)
-        if train.stdin and not train.numbers
-        else hashlib.sha256(
-            _input_text(train).encode("utf-8", errors="surrogateescape")
-        ).hexdigest(),
-        "directory": Path(train.runtime_origin or train.run_directory).name,
-        "files": train.runtime_files,
-        "environment_sha256": digest(environment),
+        **runs,
         "setarch": "-R",
         "llvm-profdata": tool_version("llvm-profdata"),
         **lto_fields,
@@ -3285,48 +3319,82 @@ def _pgo_lto_instrumented(
     return exe
 
 
-def _pgo_train_lto(
+def _pgo_instrumented(benchmark: Benchmark, mode: str, march: str, work: Path) -> Path:
+    """Build `benchmark` instrumented in `work` as --lto `mode` compiles
+    it, and return the program. Without LTO, every unit with the flags of
+    its IR and `PGO_INSTRUMENT`, linked with the program's libraries, as
+    `_pgo_train()` builds it; with LTO, `_pgo_lto_instrumented()`."""
+    if mode != "off":
+        return _pgo_lto_instrumented(benchmark, mode, march, work)
+    objects = []
+    for index, unit in enumerate(benchmark.units):
+        obj = work / f"unit-{index}.o"
+        command = [
+            "clang++" if unit.is_cxx else "clang",
+            *SUITE_FLAGS,
+            *([f"-march={march}"] if march else []),
+            *unit.flags,
+            *PGO_INSTRUMENT,
+            "-c",
+            "-o",
+            str(obj),
+            str(unit.source),
+        ]
+        result = run(command, timeout=COMPILE_TIMEOUT)
+        if result.returncode:
+            raise RuntimeError(f"instrumented clang: {result.stderr.strip()[-300:]}")
+        objects.append(str(obj))
+    exe = work / "instrumented"
+    result = run(
+        [
+            compiler(benchmark),
+            PGO_INSTRUMENT[0],
+            "-o",
+            str(exe),
+            *objects,
+            *benchmark.libraries,
+            "-lm",
+        ]
+    )
+    if result.returncode:
+        raise RuntimeError(f"instrumented link: {result.stderr.strip()[-200:]}")
+    return exe
+
+
+def _pgo_train_runs(
     benchmark: Benchmark,
-    train: Benchmark,
-    expected: str | None,
+    runs: list[tuple[Benchmark, str | None]],
     work: Path,
     march: str,
     out: Path,
     *,
     mode: str,
 ) -> None:
-    """`_pgo_train()` for --lto `mode`: the program instrumented as LTO
-    builds it (`_pgo_lto_instrumented()`), then the same training run."""
+    """Build `benchmark` instrumented for --lto `mode` once
+    (`_pgo_instrumented()`), run it on each training run's input as
+    `_pgo_train()` runs its one, check each output, and merge all their raw
+    profiles into `out`."""
     if work.exists():
         shutil.rmtree(work)
     raw = work / "raw"
     raw.mkdir(parents=True)
-    exe = _pgo_lto_instrumented(benchmark, mode, march, work)
-    _pgo_run_training(train, expected, exe, raw, out)
-
-
-def _pgo_run_training(
-    train: Benchmark, expected: str | None, exe: Path, raw: Path, out: Path
-) -> None:
-    """Run the instrumented `exe` on `train`'s input, check its output and
-    merge the raw profiles in `raw` into `out`. This is the second half of
-    `_pgo_train()`, which keeps a copy of its own: its code keys the
-    profiles trained without LTO."""
+    exe = _pgo_instrumented(benchmark, mode, march, work)
     setarch = shutil.which("setarch")
     if setarch is None:
         raise RuntimeError("setarch (util-linux) is needed for PGO training")
-    # One raw profile per process (%p) and module signature (%m).
-    running = dataclasses.replace(
-        train,
-        environment=(
-            *train.environment,
-            ("LLVM_PROFILE_FILE", str(raw / "%m-%p.profraw")),
-        ),
-    )
-    output = execute(running, exe, prefix=(setarch, "-R"))
-    wrong = check_output(running, output, expected)
-    if wrong is not None:
-        raise RuntimeError(f"training run: {wrong}")
+    for train, expected in runs:
+        # One raw profile per process (%p) and module signature (%m).
+        running = dataclasses.replace(
+            train,
+            environment=(
+                *train.environment,
+                ("LLVM_PROFILE_FILE", str(raw / "%m-%p.profraw")),
+            ),
+        )
+        output = execute(running, exe, prefix=(setarch, "-R"))
+        wrong = check_output(running, output, expected)
+        if wrong is not None:
+            raise RuntimeError(f"training run {train.name}: {wrong}")
     profiles = sorted(str(path) for path in raw.glob("*.profraw"))
     if not profiles:
         raise RuntimeError("the training run wrote no profile")
@@ -3371,26 +3439,27 @@ def pgo_profile(
     miss and pinned into the run's `work` directory, or why training failed,
     which affects only this program. `choice` overrides the program's own
     `pgo_train`. `check_determinism` trains twice and requires the same
-    profile. The training build is the one --lto `lto` uses the profile in:
-    `_pgo_train()` without LTO, `_pgo_train_lto()` with it."""
+    profile. The training build is the one --lto `lto` uses the profile in
+    (`pgo_trainer()`)."""
     directory = work / benchmark_directory(benchmark)
     try:
-        train, kind, expected = pgo_training(
-            benchmark,
-            choice or benchmark.pgo_train,
-            suite,
-            state,
-            directory / "runtime",
-        )
-        base = (
-            suite_ir_base(suite, git_version(suite), march)
-            if benchmark.external_build is None
-            else external_ir_base(benchmark, march)
-        )
-        key = pgo_profile_key(benchmark, train, kind, base, lto)
-        trainer = (
-            _pgo_train if lto == "off" else functools.partial(_pgo_train_lto, mode=lto)
-        )
+        if benchmark.external_build is None:
+            train, kind, expected = pgo_training(
+                benchmark,
+                choice or benchmark.pgo_train,
+                suite,
+                state,
+                directory / "runtime",
+            )
+            runs = [(train, expected)]
+            base = suite_ir_base(suite, git_version(suite), march)
+        else:
+            runs, kind = pgo_external_training(
+                benchmark, choice or benchmark.pgo_train, state, directory / "runtime"
+            )
+            base = external_ir_base(benchmark, march)
+        key = pgo_profile_key(benchmark, [train for train, _ in runs], kind, base, lto)
+        trainer = pgo_trainer(benchmark, lto)
         store = ArtifactStore(state)
         pinned = directory / "train.profdata"
         with store.file("profdata", key, pin=pinned, refresh=check_determinism) as (
@@ -3398,20 +3467,25 @@ def pgo_profile(
             reused,
         ):
             if not reused:
-                trainer(benchmark, train, expected, directory / "build", march, path)
+                outputs = [path]
                 if check_determinism:
-                    again = directory / "again.profdata"
-                    trainer(
-                        benchmark, train, expected, directory / "build", march, again
-                    )
-                    if file_hash(again) != file_hash(path):
-                        raise RuntimeError("two training runs gave different profiles")
+                    outputs.append(directory / "again.profdata")
+                for out in outputs:
+                    if trainer is _pgo_train:
+                        ((train, expected),) = runs
+                        _pgo_train(
+                            benchmark, train, expected, directory / "build", march, out
+                        )
+                    else:
+                        trainer(benchmark, runs, directory / "build", march, out)
+                if check_determinism and file_hash(outputs[1]) != file_hash(path):
+                    raise RuntimeError("two training runs gave different profiles")
         return PgoProfile(
             pinned,
             file_hash(pinned),
             kind,
             pgo_profile_summary(pinned),
-            train.name if kind == "workload" else None,
+            tuple(train.name for train, _ in runs) if kind == "workload" else (),
         )
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
         return f"PGO training: {error}"[:300]
@@ -3480,10 +3554,10 @@ def pgo_training_identity(benchmark: Benchmark, choice: str | None) -> object:
     that name the same training workload. Any other trains on its own."""
     if (
         benchmark.external_build is not None
-        and benchmark.pgo_train_test is not None
+        and benchmark.pgo_train_tests
         and (choice or benchmark.pgo_train) == "auto"
     ):
-        return (benchmark.external_build, benchmark.units, benchmark.pgo_train_test)
+        return (benchmark.external_build, benchmark.units, benchmark.pgo_train_tests)
     return benchmark.name
 
 
@@ -3499,8 +3573,15 @@ def pgo_json(
         mismatches, unprofiled = pgo_ir_counts(lls) if isinstance(lls, list) else (0, 0)
         programs[name] = {
             "train": profile.train,
-            **({"train_workload": profile.workload} if profile.workload else {}),
-            "train_equals_measure": profile.train_equals_measure,
+            **(
+                {"train_workloads": list(profile.workloads)}
+                if profile.workloads
+                else {}
+            ),
+            # A measured workload among its own training workloads, as
+            # SPEC's train inputs are, counts as trained on its input.
+            "train_equals_measure": profile.train_equals_measure
+            or name in profile.workloads,
             "profdata_sha256": profile.sha256,
             **profile.summary,
             "hash_mismatches": mismatches,
@@ -7154,8 +7235,8 @@ def run_benchmarks(args: argparse.Namespace) -> None:
             else:
                 profiles[name] = profile
                 trained_with = PGO_TRAINED[profile.train]
-                if profile.workload:
-                    trained_with += f" {profile.workload}"
+                if profile.workloads:
+                    trained_with += f" {', '.join(profile.workloads)}"
                 print(f"  {name}: {trained_with}", file=sys.stderr)
         ready = [b for b in ready if b.name not in setup_errors]
     try:

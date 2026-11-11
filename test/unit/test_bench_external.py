@@ -618,19 +618,20 @@ def test_pgo_train_names_a_training_workload(external: Path, tmp_path: Path) -> 
     measured = {b.name: b for b in benchmarks}
     benchmark = measured["example/hello"]
     assert benchmark.pgo_train == "auto"
-    assert benchmark.pgo_train_test == external / "train.test"
+    assert benchmark.pgo_train_tests == (external / "train.test",)
     state = tmp_path / "state"
     state.mkdir()
-    train, kind, _expected = bench.pgo_external_training(
+    runs, kind = bench.pgo_external_training(
         benchmark, "auto", state, tmp_path / "runtime"
     )
-    assert kind == "workload" and train.name == "example/train"
+    assert kind == "workload" and [t.name for t, _ in runs] == ["example/train"]
+    train = runs[0][0]
     assert train.units == benchmark.units
     assert train.run_directory.is_relative_to(tmp_path / "runtime")
-    same, kind, _expected = bench.pgo_external_training(
+    runs, kind = bench.pgo_external_training(
         benchmark, "same", state, tmp_path / "runtime-same"
     )
-    assert kind == "same" and same.name == benchmark.name
+    assert kind == "same" and [t.name for t, _ in runs] == [benchmark.name]
     with pytest.raises(RuntimeError, match="SMALL_PROBLEM_SIZE"):
         bench.pgo_external_training(benchmark, "small", state, tmp_path / "r")
     again = measured["example/again"]
@@ -640,8 +641,47 @@ def test_pgo_train_names_a_training_workload(external: Path, tmp_path: Path) -> 
     assert bench.pgo_refusal([benchmark], []) is None
 
 
+def test_pgo_train_may_name_several_workloads(external: Path, tmp_path: Path) -> None:
+    """A list of training workloads trains on each; one that names itself
+    among them, as SPEC's train inputs do, is flagged as trained on its
+    measured input."""
+    hello = (external / "hello.test").read_text()
+    names = '["hello.test", "other.test"]'
+    (external / "other.test").write_text(hello)
+    (external / "hello.test").write_text(f"BENCH: pgo_train = {names}\n" + hello)
+    benchmark = selected(external)
+    assert [p.name for p in benchmark.pgo_train_tests] == ["hello.test", "other.test"]
+    state = tmp_path / "state"
+    state.mkdir()
+    runs, kind = bench.pgo_external_training(
+        benchmark, "auto", state, tmp_path / "runtime"
+    )
+    assert kind == "workload"
+    assert [t.name for t, _ in runs] == ["example/hello", "example/other"]
+    directories = {t.run_directory for t, _ in runs}
+    assert len(directories) == 2
+    profile = bench.PgoProfile(
+        tmp_path / "p", "aa", "workload", {}, ("example/hello", "example/other")
+    )
+    record = bench.pgo_json("train", {"example/hello": profile}, {})
+    program = record["programs"]["example/hello"]
+    assert program["train_equals_measure"]
+    assert program["train_workloads"] == ["example/hello", "example/other"]
+    key = bench.pgo_profile_key(benchmark, [t for t, _ in runs], kind, {})
+    assert len(key["runs"]) == 2 and "args" not in key
+
+
 @pytest.mark.parametrize(
-    "value", ['"missing.test"', '"hello.test"', '"../hello.test"', "3", '"small"']
+    "value",
+    [
+        '"missing.test"',
+        '"hello.test"',
+        '["hello.test"]',
+        '"../hello.test"',
+        "3",
+        '"small"',
+        "[]",
+    ],
 )
 def test_pgo_train_of_external_workloads_is_checked(external: Path, value: str) -> None:
     hello = external / "hello.test"

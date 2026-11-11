@@ -2952,7 +2952,7 @@ bench = importlib.util.module_from_spec(spec)
 sys.modules["bench"] = bench
 spec.loader.exec_module(bench)
 print(bench.code_identity(bench._lto_ir, bench.lto_resolutions, bench._program_lto_ir))
-print(bench.code_identity(bench._pgo_train_lto))
+print(bench.code_identity(bench._pgo_train_runs))
 """
 
 
