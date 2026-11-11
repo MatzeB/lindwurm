@@ -45,6 +45,35 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-11 19:57 UTC: doom and zstd leads on Genoa, what carries them
+
+llpc 22c48989 binaries from round 2 (current c6146024 re-timed separately),
+llc 23.1.0, native march, 4 offsets, 3 repetitions, quiet box, no PGO/LTO.
+Reports: `codex11_doom_lead/report.md`, `codex11_zstd_lead/report.md`.
+Cycles llpc/llc.
+
+- doom: demos 0.932, fullscreen 0.948 (current 0.928, 0.946); Ir 0.871,
+  0.885; the lead holds at all offsets. `xxh64`: 1.6% / 13.0% of Ir, 5.0% /
+  14.1% of cycles, loop 7 instructions against 66, cycles -9.5 points of
+  llc's. `R_DrawSpan` +3.0, `R_DrawColumn` +1.0 to 1.7, same Ir. llc
+  executable with only the checksum's byte reconstruction replaced by a
+  contiguous load: 0.903 / 0.910 of native llc, llpc then 1.033 / 1.042 of
+  it, output identical. Controls on llc, cycles against native: no-scatter
+  0.996 / 1.000, `-avx512f` 1.100 / 1.093, `+prefer-256-bit` 1.009 / 1.016.
+  Microcoded ops about equal (37 to 40M).
+- zstd: cycles decompress 0.969, ref 0.985, test 0.992, train 0.986 (historical
+  re-time 0.969, 0.980, 0.983, 0.992; geomean 0.981); Ir geomean 0.961;
+  current c6146024 0.976 and 0.960. Function shares in cycles points of
+  llc: `ZSTD_decompressSequences` -0.88, `ZSTD_compressBlock_opt2` -0.62,
+  `ZSTD_XXH64` -0.28, row match finder -0.17, `ZSTD_compressBlock_fast`
+  -0.14, `ZSTD_compressBlock_lazy2_row` +0.58, `HUF_decompress4X1` +0.12.
+  Controls against native llc: no-scatter 0.992 to 1.005, `-avx512f` 0.991
+  to 1.004; llc without `seta`/`test` (direct conditions) 0.998 to 1.001;
+  llc with the hash loop in serial lane order 0.991 to 0.999 (that function
+  0.72 of its time). llc's memory-indirect calls cost one microcoded
+  instruction and four ops each, at equal throughput in an isolated probe.
+
+
 ## 2026-11-11 18:15 UTC: 445.gobmk on Genoa, scatter and the training inputs
 
 llpc 7278f516 (compiler as a574d619), llc 23.1.0, native march, 4 offsets,

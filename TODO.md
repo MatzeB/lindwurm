@@ -3749,3 +3749,13 @@ single function exceeds 0.6 points: argument residency across a cold call
 (`approxlib`), hot edge fallthrough and loop-edge copies (`matchpat_loop`),
 stack traffic (`order_moves`, `do_play_move`), pointer update before the
 dependent load (`popgo`). Each needs a controlled toggle and a ledger.
+
+## Leads from the doom and zstd investigations (2026-11-11)
+
+- doom `R_DrawSpan`, `R_DrawColumn`: same instruction counts as llc, lower
+  IPC (extra stack loads and stores, `add` instead of `or`, an updating loop
+  test). Needs a controlled experiment before a rule.
+- zstd `ZSTD_compressBlock_lazy2_row` (+1.5 points on train: more `mov`, more
+  unconditional jumps) and `HUF_decompress4X1_usingDTable_internal`.
+- An LLVM-independent regression test for the xxh64 byte-load combine
+  (originally written IR, not from doom or zstd).

@@ -535,6 +535,50 @@ not what costs llpc there; its scatter penalty only hides other losses.
 The scalar losses are spread over `approxlib`, `matchpat_loop`,
 `order_moves` and `popgo`, each below 0.6% of the run.
 
+## Doom: the lead is the benchmark's frame checksum
+
+On Genoa llpc is about 6% faster than llc on the doom suite (cycles 0.93
+to 0.95), executing 11 to 13% fewer instructions. Most of it is one
+function, the harness's `xxh64` over each frame. Its main loop has 7
+instructions in llpc and 66 in llc: llpc's
+[byte combining](load_store_combining.md) turns the 32 adjacent byte reads
+of the four hash lanes into one wide load, while LLVM 23 keeps masked byte
+loads, extensions, unpacking, shifts, blends and `insertq`. The function
+carries -9 points of llc's cycles. A copy of llc's executable with only that
+region replaced by a contiguous load makes llc 9 to 10% faster and llpc 3
+to 4% slower, so without it llpc would trail. It is neither the scatter
+effect (`+prefer-no-scatter` does not close the gap) nor a 512-bit effect
+(the loop uses 27 ZMM instructions in all). It is an LLVM combining gap and
+an llpc combine to keep; report the checksum separately from the renderer.
+
+The renderer loses: `R_DrawSpan` (+3 points) and `R_DrawColumn` (+1 to 1.7)
+have the same instruction counts but lower IPC in llpc (extra stack loads and
+stores, `add` versus `or`, an updating loop test, scheduling). Smaller wins
+in `R_DrawPlanes` come from fewer stack accesses. No pass is isolated for
+`R_DrawSpan` yet.
+
+## zstd: fewer instructions, no single cause
+
+llpc leads llc on zstd by 1.8% in cycles with 3.9% fewer instructions
+(geomean over the four workloads; lead present at all four code offsets).
+Instruction economy is the broad cause: instructions per cycle are 2% lower.
+It is not scatter or AVX-512 (both controls leave it in place).
+
+- `ZSTD_decompressSequences` carries the largest part (-0.9 points): fewer
+  stack accesses, and no `seta`/`test` pair for conditions, though removing
+  that pair in llc's code alone changes cycles by only 0.05%.
+- `ZSTD_compressBlock_opt2` (-0.6): a multiply by 28 where llc builds it from
+  two `lea` and an add, and 312M self-`mov32` zero extensions in llc against
+  2.6M. Not isolated by ablation.
+- Verification `ZSTD_XXH64` (-0.3): the benchmark's own call from `main`.
+  llc interleaves the four hash lanes; with only the loop reordered to
+  serial lanes the function takes 0.72 of the time. A scheduling effect on
+  that function, not a library lead.
+- Offsets: `ZSTD_compressBlock_lazy2_row` loses +0.6 points (+1.5 on train;
+  more `mov` and unconditional jumps) and `HUF_decompress4X1` +0.1 to 0.4.
+- llc's `call [rsp+offset]` is microcoded (one microcoded instruction, four
+  ops per call), but costs the same as a register call in a probe.
+
 ## Headroom: code faster than both compilers
 
 Some experiments behind the explanations above produce code that beats both
