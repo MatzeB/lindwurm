@@ -191,7 +191,9 @@ default shared state applies; no separate `--state` is needed.
    other timeouts.
 
 `--pgo` composes with `--lto`: the pre-link compiles take the profile, and
-`llvm-lto2` runs unchanged (doc/bench_pgo.md).
+`llvm-lto2` runs unchanged. The profile comes from a training build in the
+same LTO mode, instrumented in the pre-link compiles and linked through
+`llvm-lto2` (doc/bench_pgo.md, "Training").
 
 ## Determinism
 

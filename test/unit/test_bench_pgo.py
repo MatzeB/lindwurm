@@ -7,6 +7,7 @@ import importlib.util
 import json
 import sys
 from pathlib import Path
+from subprocess import CompletedProcess
 from types import ModuleType
 
 import pytest
@@ -217,6 +218,121 @@ def test_profile_keys_follow_the_training_run(
     assert bench.pgo_profile_key(benchmark, benchmark, "small", base) != first
 
 
+def test_profiles_trained_with_lto_are_entries_of_their_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A profile trained without LTO keeps the key it had before LTO
+    training; thin and full each train their own."""
+    monkeypatch.setattr(bench, "tool_version", lambda _tool: {"version": "23"})
+    source = tmp_path / "prog.c"
+    source.write_text("int main(void) { return 0; }\n")
+    benchmark = bench.Benchmark("prog", source, multi_units=(bench.Unit(source),))
+    base = {"suite": "s", "commit": "c"}
+    plain = bench.pgo_profile_key(benchmark, benchmark, "same", base)
+    assert bench.pgo_profile_key(benchmark, benchmark, "same", base, "off") == plain
+    assert "lto" not in plain
+    assert plain["harness"] == bench.code_identity(bench._pgo_train)
+    thin = bench.pgo_profile_key(benchmark, benchmark, "same", base, "thin")
+    full = bench.pgo_profile_key(benchmark, benchmark, "same", base, "full")
+    assert len({str(plain), str(thin), str(full)}) == 3
+    assert thin["harness"] == bench.code_identity(bench._pgo_train_lto)
+    assert thin["lto_options"] == bench.LTO_OPTIONS
+
+
+def _lto_tools(commands: list[list[str]], symbols: str) -> object:
+    """A stand-in for bench.run that records commands and writes what
+    clang, llvm-lto2 and llvm-dis would."""
+
+    def run(command: list[str], **options: object) -> CompletedProcess[str]:
+        commands.append(command)
+        cwd = options.get("cwd")
+        assert cwd is None or isinstance(cwd, Path)
+        if command[:2] == ["llvm-lto2", "dump-symtab"]:
+            return CompletedProcess(command, 0, symbols, "")
+        if command[:2] == ["llvm-lto2", "run"]:
+            assert cwd is not None
+            units = [arg for arg in command if arg.endswith(".bc")]
+            for task in range(len(units) + 1):
+                if "-save-temps" in command:
+                    (cwd / f"out.{task}.5.precodegen.bc").write_text(
+                        "bc", encoding="utf-8"
+                    )
+                elif task:
+                    (cwd / f"out.{task}").write_text("object", encoding="utf-8")
+            return CompletedProcess(command, 0, "", "")
+        if "-o" in command:
+            Path(command[command.index("-o") + 1]).write_text("made", encoding="utf-8")
+        return CompletedProcess(command, 0, "", "")
+
+    return run
+
+
+def _profile_free(command: list[str]) -> list[str]:
+    """A compile command without its profile and diagnostic flags and with
+    only the name of its output."""
+    drop = {"-w", *bench.PGO_DIAGNOSTICS, *bench.PGO_INSTRUMENT}
+    result = [
+        arg
+        for arg in command
+        if arg not in drop and not arg.startswith("-fprofile-use=")
+    ]
+    out = result.index("-o") + 1
+    result[out] = Path(result[out]).name
+    return result
+
+
+@pytest.mark.parametrize("mode", ["thin", "full"])
+def test_lto_training_builds_as_the_profile_use_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    """The instrumented LTO build compiles every unit with the profile-use
+    build's pre-link command, generating instead of using the profile, runs
+    llvm-lto2 with the same options and resolutions through code
+    generation, the runtime's symbols kept visible, and links the objects
+    in task order."""
+    units = tuple(bench.Unit(tmp_path / f"{name}.c", ("-DX",)) for name in "ab")
+    benchmark = bench.Benchmark(
+        "MultiSource/X/p", tmp_path, multi_units=units, libraries=("-lz",)
+    )
+    symbols = "D------X main\nD-----H- __llvm_profile_raw_version\nD------- f\n"
+    use: list[list[str]] = []
+    monkeypatch.setattr(bench, "run", _lto_tools(use, symbols))
+    outputs = [
+        tmp_path / "ir" / f"{index}.ll"
+        for index in range(bench.lto_module_count(benchmark, mode))
+    ]
+    profile = tmp_path / "p.profdata"
+    bench._lto_ir(benchmark, mode, "x86-64-v3", outputs, profile)
+    training: list[list[str]] = []
+    monkeypatch.setattr(bench, "run", _lto_tools(training, symbols))
+    work = tmp_path / "work"
+    work.mkdir()
+    exe = bench._pgo_lto_instrumented(benchmark, mode, "x86-64-v3", work)
+    assert exe == work / "instrumented"
+
+    def compiles(commands: list[list[str]]) -> list[list[str]]:
+        return [c for c in commands if c[0] == "clang" and "-c" in c]
+
+    assert len(compiles(use)) == len(compiles(training)) == 2
+    for used, trained in zip(compiles(use), compiles(training), strict=True):
+        assert f"-fprofile-use={profile}" in used
+        assert ("-flto=thin" if mode == "thin" else "-flto") in trained
+        assert all(flag in trained for flag in bench.PGO_INSTRUMENT)
+        assert not any(arg.startswith("-fprofile-use") for arg in trained)
+        assert _profile_free(used) == _profile_free(trained)
+    lto_use = next(c for c in use if c[:2] == ["llvm-lto2", "run"])
+    lto_train = next(c for c in training if c[:2] == ["llvm-lto2", "run"])
+    assert [arg for arg in lto_use if arg != "-save-temps"] == [
+        arg.replace("__llvm_profile_raw_version,plx", "__llvm_profile_raw_version,pl")
+        for arg in lto_train
+    ]
+    assert "-r=0.bc,__llvm_profile_raw_version,plx" in lto_train
+    assert "-r=0.bc,f,pl" in lto_train
+    link = training[-1]
+    assert link[:4] == ["clang", "-fprofile-generate", "-o", str(exe)]
+    assert link[4:] == [str(work / "out.1"), str(work / "out.2"), "-lz", "-lm"]
+
+
 def test_training_profiles_are_cached_and_checked(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -257,6 +373,39 @@ def test_training_profiles_are_cached_and_checked(
         benchmark, work=tmp_path / "w4", check_determinism=True, **options
     )
     assert isinstance(failed, str) and "different profiles" in failed
+
+
+def test_training_follows_the_lto_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    suite = _suite(tmp_path / "suite")
+    benchmark = bench.suite_benchmark(suite, "Shootout/sieve.c")
+    monkeypatch.setattr(bench, "git_version", lambda _root: "commit")
+    monkeypatch.setattr(bench, "tool_version", lambda _tool: {"version": "23"})
+    monkeypatch.setattr(bench, "pgo_profile_summary", lambda _path: {})
+    built: list[str] = []
+
+    def plain(*args: object) -> None:
+        built.append("off")
+        Path(str(args[-1])).write_text("off", encoding="utf-8")
+
+    def lto(*args: object, mode: str) -> None:
+        built.append(mode)
+        Path(str(args[-1])).write_text(mode, encoding="utf-8")
+
+    monkeypatch.setattr(bench, "_pgo_train", plain)
+    monkeypatch.setattr(bench, "_pgo_train_lto", lto)
+    options = {"choice": None, "suite": suite, "state": tmp_path / "state"}
+    profiles = [
+        bench.pgo_profile(
+            benchmark, work=tmp_path / f"w{index}", march="", lto=mode, **options
+        )
+        for index, mode in enumerate(("off", "thin", "full", "thin"))
+    ]
+    # The second thin run reuses the first one's profile.
+    assert built == ["off", "thin", "full"]
+    hashes = [p.sha256 for p in profiles if isinstance(p, bench.PgoProfile)]
+    assert len(hashes) == 4 and len(set(hashes)) == 3 and hashes[1] == hashes[3]
 
 
 def test_reports_mark_programs_trained_on_their_measured_input(

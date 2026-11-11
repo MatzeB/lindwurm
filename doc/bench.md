@@ -43,7 +43,8 @@ of gathers, masked memory or dependency chains; measure cycles separately.
 makes of the whole program, stopped before code generation, instead of the
 per-unit IR (doc/bench_lto.md). `--pgo train` gives both IR that clang
 optimized with a profile from a training run of the program, built
-instrumented by clang alone; `--pgo path:FILE` uses a given `.profdata`.
+instrumented by clang alone, in the same `--lto` mode; `--pgo path:FILE`
+uses a given `.profdata`.
 Training uses a smaller input where the suite has one, else the measured
 one, which the reports flag. PGO is never on by default and implies no
 non-PGO baseline (doc/bench_pgo.md).

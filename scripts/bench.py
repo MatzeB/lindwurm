@@ -130,13 +130,13 @@ within a day; --no-gc skips that. --gc evicts and exits, --gc-dry-run lists
 what would go, --state-usage prints the state's size by kind
 (doc/bench.md, "Eviction").
 
---pgo train builds each program instrumented with clang alone, runs it on
-its SMALL_PROBLEM_SIZE input where the suite has one that leaves the code
-alone, else on its measured input (flagged), and compiles the IR with the
-merged profile; --pgo path:FILE uses a given .profdata. The profile is an
-entry keyed by the program, its flags and the training input, the IR by
-the profile's contents. Never on by default; -c gcc is refused
-(doc/bench_pgo.md).
+--pgo train builds each program instrumented with clang alone, as the
+--lto mode builds it, runs it on its SMALL_PROBLEM_SIZE input where the
+suite has one that leaves the code alone, else on its measured input
+(flagged), and compiles the IR with the merged profile; --pgo path:FILE uses
+a given .profdata. The profile is an entry keyed by the program, its flags,
+the LTO mode and the training input, the IR by the profile's contents.
+Never on by default; -c gcc is refused (doc/bench_pgo.md).
 
 The IR is built without hardening, since our backend refuses the attributes
 it becomes (stack protectors, zeroing used registers on return, stack
@@ -2930,13 +2930,28 @@ def pgo_training(
 
 
 def pgo_profile_key(
-    benchmark: Benchmark, train: Benchmark, kind: str, base: dict[str, object]
+    benchmark: Benchmark,
+    train: Benchmark,
+    kind: str,
+    base: dict[str, object],
+    lto: str = "off",
 ) -> dict[str, object]:
     """What decides a training profile: the IR key's fields for every unit,
     the instrumentation, the libraries, the training run as a runtime key
     names it (without the executable, which is made only on a miss), the
-    profile tools and the harness."""
+    profile tools and the harness. A profile trained with --lto thin or full
+    adds the LTO mode and what `_program_lto_ir()` keys LTO by; one trained
+    without LTO has the key it had before LTO training existed."""
     environment = execution_environment(train)
+    lto_fields: dict[str, object] = {}
+    if lto != "off":
+        lto_fields = {
+            "harness": code_identity(_pgo_train_lto),
+            "lto": lto,
+            "lto_options": LTO_OPTIONS,
+            "lto_exported": sorted(LTO_EXPORTED),
+            "llvm-lto2": tool_version("llvm-lto2"),
+        }
     return {
         **base,
         "harness": code_identity(_pgo_train),
@@ -2960,6 +2975,7 @@ def pgo_profile_key(
         "environment_sha256": digest(environment),
         "setarch": "-R",
         "llvm-profdata": tool_version("llvm-profdata"),
+        **lto_fields,
     }
 
 
@@ -3035,6 +3051,141 @@ def _pgo_train(
         raise RuntimeError(f"llvm-profdata merge: {result.stderr.strip()[-200:]}")
 
 
+# Definitions of instrumented bitcode that the profile runtime refers to,
+# which the LTO link of a training build keeps visible, as a linker does
+# for a symbol a native object references. __llvm_profile_raw_version
+# carries the IR-level flag the raw profile's header needs.
+PGO_RUNTIME_PREFIX = "__llvm_profile_"
+
+
+def pgo_lto_resolutions(bitcode: list[str], cwd: Path) -> list[str]:
+    """`lto_resolutions()` for an instrumented build: the program's own
+    definitions the profile runtime reads stay visible too."""
+    options = []
+    for option in lto_resolutions(bitcode, cwd):
+        head, _, resolution = option.rpartition(",")
+        name = head.partition(",")[2]
+        if name.startswith(PGO_RUNTIME_PREFIX) and "p" in resolution:
+            resolution = resolution.replace("x", "") + "x"
+        options.append(f"{head},{resolution}")
+    return options
+
+
+def _pgo_lto_instrumented(
+    benchmark: Benchmark, mode: str, march: str, work: Path
+) -> Path:
+    """Build `benchmark` instrumented as --lto `mode` compiles it, in
+    `work`: every unit with `_lto_ir()`'s pre-link command, the profile
+    flags in place of -fprofile-use, then llvm-lto2 with its options and
+    resolutions through code generation, and the objects it writes linked
+    as the training build without LTO links its own. Returns the program."""
+    bitcode = []
+    for index, unit in enumerate(benchmark.units):
+        bc = work / f"{index}.bc"
+        command = [
+            "clang++" if unit.is_cxx else "clang",
+            *SUITE_FLAGS,
+            *([f"-march={march}"] if march else []),
+            *unit.flags,
+            *PGO_INSTRUMENT,
+            "-flto=thin" if mode == "thin" else "-flto",
+            "-c",
+            "-o",
+            str(bc),
+            str(unit.source),
+        ]
+        result = run(command, timeout=COMPILE_TIMEOUT)
+        if result.returncode:
+            raise RuntimeError(f"instrumented clang: {result.stderr.strip()[-300:]}")
+        bitcode.append(bc.name)
+    command = [
+        "llvm-lto2",
+        "run",
+        *LTO_OPTIONS,
+        "-o",
+        "out",
+        *bitcode,
+        *pgo_lto_resolutions(bitcode, work),
+    ]
+    result = run(command, cwd=work)
+    if result.returncode:
+        raise RuntimeError(f"instrumented llvm-lto2: {result.stderr.strip()[-300:]}")
+    # out.0 is the full LTO module, out.1 to out.N the ThinLTO ones.
+    objects = sorted(
+        (path for path in work.glob("out.*") if path.suffix[1:].isdigit()),
+        key=lambda path: int(path.suffix[1:]),
+    )
+    if not objects:
+        raise RuntimeError("instrumented llvm-lto2 wrote no object")
+    exe = work / "instrumented"
+    result = run(
+        [
+            compiler(benchmark),
+            PGO_INSTRUMENT[0],
+            "-o",
+            str(exe),
+            *(str(path) for path in objects),
+            *benchmark.libraries,
+            "-lm",
+        ]
+    )
+    if result.returncode:
+        raise RuntimeError(f"instrumented link: {result.stderr.strip()[-200:]}")
+    return exe
+
+
+def _pgo_train_lto(
+    benchmark: Benchmark,
+    train: Benchmark,
+    expected: str | None,
+    work: Path,
+    march: str,
+    out: Path,
+    *,
+    mode: str,
+) -> None:
+    """`_pgo_train()` for --lto `mode`: the program instrumented as LTO
+    builds it (`_pgo_lto_instrumented()`), then the same training run."""
+    if work.exists():
+        shutil.rmtree(work)
+    raw = work / "raw"
+    raw.mkdir(parents=True)
+    exe = _pgo_lto_instrumented(benchmark, mode, march, work)
+    _pgo_run_training(train, expected, exe, raw, out)
+
+
+def _pgo_run_training(
+    train: Benchmark, expected: str | None, exe: Path, raw: Path, out: Path
+) -> None:
+    """Run the instrumented `exe` on `train`'s input, check its output and
+    merge the raw profiles in `raw` into `out`. This is the second half of
+    `_pgo_train()`, which keeps a copy of its own: its code keys the
+    profiles trained without LTO."""
+    setarch = shutil.which("setarch")
+    if setarch is None:
+        raise RuntimeError("setarch (util-linux) is needed for PGO training")
+    # One raw profile per process (%p) and module signature (%m).
+    running = dataclasses.replace(
+        train,
+        environment=(
+            *train.environment,
+            ("LLVM_PROFILE_FILE", str(raw / "%m-%p.profraw")),
+        ),
+    )
+    output = execute(running, exe, prefix=(setarch, "-R"))
+    wrong = check_output(running, output, expected)
+    if wrong is not None:
+        raise RuntimeError(f"training run: {wrong}")
+    profiles = sorted(str(path) for path in raw.glob("*.profraw"))
+    if not profiles:
+        raise RuntimeError("the training run wrote no profile")
+    result = run(
+        ["llvm-profdata", "merge", "--num-threads=1", "-o", str(out), *profiles]
+    )
+    if result.returncode:
+        raise RuntimeError(f"llvm-profdata merge: {result.stderr.strip()[-200:]}")
+
+
 def pgo_profile_summary(profile: Path) -> dict[str, int]:
     """`llvm-profdata show`'s totals: functions, the largest function count
     and the sum of all counts."""
@@ -3063,12 +3214,14 @@ def pgo_profile(
     work: Path,
     march: str,
     check_determinism: bool = False,
+    lto: str = "off",
 ) -> PgoProfile | str:
     """The training profile of `benchmark`, an entry of the state made on a
     miss and pinned into the run's `work` directory, or why training failed,
     which affects only this program. `choice` overrides the program's own
     `pgo_train`. `check_determinism` trains twice and requires the same
-    profile."""
+    profile. The training build is the one --lto `lto` uses the profile in:
+    `_pgo_train()` without LTO, `_pgo_train_lto()` with it."""
     directory = work / benchmark_directory(benchmark)
     try:
         train, kind, expected = pgo_training(
@@ -3079,7 +3232,10 @@ def pgo_profile(
             directory / "runtime",
         )
         base = suite_ir_base(suite, git_version(suite), march)
-        key = pgo_profile_key(benchmark, train, kind, base)
+        key = pgo_profile_key(benchmark, train, kind, base, lto)
+        trainer = (
+            _pgo_train if lto == "off" else functools.partial(_pgo_train_lto, mode=lto)
+        )
         store = ArtifactStore(state)
         pinned = directory / "train.profdata"
         with store.file("profdata", key, pin=pinned, refresh=check_determinism) as (
@@ -3087,10 +3243,10 @@ def pgo_profile(
             reused,
         ):
             if not reused:
-                _pgo_train(benchmark, train, expected, directory / "build", march, path)
+                trainer(benchmark, train, expected, directory / "build", march, path)
                 if check_determinism:
                     again = directory / "again.profdata"
-                    _pgo_train(
+                    trainer(
                         benchmark, train, expected, directory / "build", march, again
                     )
                     if file_hash(again) != file_hash(path):
@@ -3123,10 +3279,12 @@ def prepare_pgo_profiles(
     march: str,
     jobs: int,
     check_determinism: bool,
+    lto: str = "off",
 ) -> dict[str, PgoProfile | str]:
     """The profile of each program for --pgo `mode`: the given file for
     path, otherwise trained per program (`pgo_profile()`), with the
-    training input `choice` or each program's own `pgo_train`."""
+    training input `choice` or each program's own `pgo_train`, built for
+    --lto `lto` as the profile-use build is."""
     if mode == "path":
         assert path is not None
         pinned = work / path.name
@@ -3144,6 +3302,7 @@ def prepare_pgo_profiles(
         work=work,
         march=march,
         check_determinism=check_determinism,
+        lto=lto,
     )
     with ThreadPoolExecutor(jobs) as pool:
         made = list(pool.map(train, benchmarks))
@@ -6808,6 +6967,7 @@ def run_benchmarks(args: argparse.Namespace) -> None:
             march=args.march,
             jobs=args.jobs,
             check_determinism=getattr(args, "pgo_check_determinism", False),
+            lto=lto,
         )
         for name, profile in trained.items():
             if isinstance(profile, str):

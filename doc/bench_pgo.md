@@ -48,14 +48,33 @@ The other kinds:
 
 ### Training
 
-For each program `_pgo_train()` does the following:
+The training build is the build that uses the profile: with `--lto off`
+`_pgo_train()` builds it, with `--lto thin` or `full` `_pgo_train_lto()`.
+It differs from the profile-use build in two things only: it generates the
+profile (`PGO_INSTRUMENT`) where that build uses it (`-fprofile-use=`), and
+it keeps the suite's `-w`, where the profile-use compile asks for the
+diagnostics about the profile (see "Use"). Neither changes the code before
+instrumentation. For each program:
 
 1. Compile every unit with the flags of its IR plus `PGO_INSTRUMENT`
    (`-fprofile-generate -fprofile-update=atomic`). The flags are the
    suite's flags, `-march` and the unit's own flags, and the source path is
    the same, so the CFG hashes and the names of internal functions match
-   the profile-use compile.
-2. Link the units with `-fprofile-generate` and the program's libraries.
+   the profile-use compile. With LTO the command is `_lto_ir()`'s pre-link
+   compile to bitcode, with `-flto=thin` or `-flto`.
+2. Link:
+   - **Without LTO,** the objects with `-fprofile-generate` and the
+     program's libraries.
+   - **With LTO** (`_pgo_lto_instrumented()`), `llvm-lto2 run` with the
+     options and symbol resolutions of the profile-use build
+     (`LTO_OPTIONS`, `lto_resolutions()`), through code generation instead
+     of stopping before it. The objects it writes, `out.0` for full LTO and
+     `out.1` to `out.N` for ThinLTO, are linked as those without LTO are.
+     `pgo_lto_resolutions()` also keeps the instrumented bitcode's
+     `__llvm_profile_*` definitions visible, as a linker does for symbols
+     the profile runtime refers to: `__llvm_profile_raw_version` tells the
+     runtime that the profile is an IR-level one. The profile-use bitcode
+     has none of them, so its resolutions are the same.
 3. Run the result on its training input:
    - in a private copy of its runtime directory;
    - under `setarch -R`, so that a program hashing addresses counts the
@@ -66,6 +85,18 @@ For each program `_pgo_train()` does the following:
    measured run is checked.
 5. Merge the raw profiles in name order with `llvm-profdata merge
    --num-threads=1`.
+
+IR instrumentation runs in the pre-link pipeline before any inlining, and
+a counter inlined into another module still counts the function it came
+from, so a training build with LTO should give the profile the one without
+LTO gives. Training in the use build's mode makes that hold by
+construction instead of by this argument.
+
+The LTO link runs `llvm-lto2` rather than the clang driver with an LTO
+linker. The toolchain has neither lld nor the gold plugin, and adding one
+to bench-llvm23 would change its store path, which every IR key hashes
+through the compilers' `PATH`. `llvm-lto2` is the LTO library lld drives,
+and it gets exactly the options and resolutions of the profile-use build.
 
 Atomic counter updates keep threads from losing counts. They cost training
 time only.
@@ -79,10 +110,10 @@ time only.
   (doc/bench_lto.md); its import and inlining decisions follow the profile
   through the summaries.
 
-The profile from the plain instrumented build applies to all three modes.
+Each mode uses the profile its own training build made (see "Training").
 LLVM instruments and annotates at the same point of the per-module and the
-LTO pre-link pipelines, and the profile-use compiles report no hash
-mismatches in any mode.
+LTO pre-link pipelines, before inlining, and the profile-use compiles report
+no hash mismatches in any mode.
 
 The profile-use compile replaces the suite's `-w` with
 `-Wno-everything -Wbackend-plugin -mllvm -pgo-warn-missing-function`
@@ -179,7 +210,12 @@ locks, and the shared default state. `--state` is never needed.
     environment it runs in;
   - `setarch -R`;
   - `llvm-profdata`;
-  - the harness code of `_pgo_train()`.
+  - the harness code of `_pgo_train()`;
+  - with `--lto thin` or `full`, the LTO mode, `LTO_OPTIONS`,
+    `LTO_EXPORTED` and `llvm-lto2`, and the harness code of
+    `_pgo_train_lto()` in place of `_pgo_train()`'s. A profile trained
+    without LTO keeps the key it had before LTO builds trained their own,
+    so its entries stay valid.
   The instrumented executable is not an entry. It is built and run only on
   a miss, under `work/run-*/pgo/PROGRAM/`, and the profile is pinned there
   as `train.profdata`.
