@@ -506,9 +506,14 @@ def test_external_ir_base_follows_the_sources(
         return [bench.file_hash(source) for _unit in units]
 
     monkeypatch.setattr(bench, "external_source_key", scan)
+    bench._external_ir_base.cache_clear()
     first = bench.external_ir_base(benchmark, "x86-64-v3")
     assert first["build"] == str(tmp_path)
     assert bench.external_ir_base(benchmark, "x86-64-v3") == first
     assert bench.external_ir_base(benchmark, "znver4") != first
+    # A run scans the sources once; the next run sees the change.
     source.write_text("int main(void) { return 1; }\n", encoding="utf-8")
+    assert bench.external_ir_base(benchmark, "x86-64-v3") == first
+    bench._external_ir_base.cache_clear()
     assert bench.external_ir_base(benchmark, "x86-64-v3") != first
+    bench._external_ir_base.cache_clear()

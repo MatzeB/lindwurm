@@ -591,6 +591,9 @@ class Benchmark:
     lit_test: Path | None = None
     # --pgo's training input: auto, small or same (doc/bench_pgo.md).
     pgo_train: str = "auto"
+    # An external workload's training workload, a .test beside it that runs
+    # the same executable, which `auto` trains on (BENCH: pgo_train).
+    pgo_train_test: Path | None = None
 
     @property
     def units(self) -> tuple[Unit, ...]:
@@ -1705,7 +1708,24 @@ def validate_external_entry(test: Path, entry: dict[str, object]) -> None:
         if not isinstance(target, str) or not target or Path(target).name != target:
             fail(f"{test}: target must be a CMake target name")
     if "pgo_train" in entry:
-        fail(f"{test}: pgo_train is not supported for external suites yet")
+        external_pgo_train(test, entry["pgo_train"])
+
+
+def external_pgo_train(test: Path, value: object) -> tuple[str, Path | None]:
+    """An external workload's `pgo_train`: auto, same, or the file name of
+    a .test beside it, its training workload, which `auto` then means."""
+    if value in ("auto", "same"):
+        return str(value), None
+    if (
+        not isinstance(value, str)
+        or Path(value).name != value
+        or not value.endswith(".test")
+    ):
+        fail(f"{test}: pgo_train is auto, same or the name of a .test beside it")
+    training = test.parent / value
+    if training == test or not training.is_file():
+        fail(f"{test}: pgo_train names no other workload: {value}")
+    return "auto", training
 
 
 def external_benchmark(
@@ -1807,6 +1827,7 @@ def external_benchmark(
         (build / "build.ninja").exists() or (build / "Makefile").exists()
     ):
         setup = shlex.join(["cmake", "--build", str(build), "--target", target])
+    pgo_train, pgo_train_test = external_pgo_train(test, entry.get("pgo_train", "auto"))
     return Benchmark(
         name=name,
         source=executable.parent,
@@ -1832,6 +1853,8 @@ def external_benchmark(
         if "layout_sensitive" in entry
         else None,
         code_size=str(entry.get("code_size", "medium")),
+        pgo_train=pgo_train,
+        pgo_train_test=pgo_train_test,
     )
 
 
@@ -2097,11 +2120,19 @@ def external_ir_base(benchmark: Benchmark, march: str) -> dict[str, object]:
     """What the keys of an external program's whole-program IR start from,
     as `suite_ir_base()` does for the test suite: the build, the contents
     of every unit's source and headers (`external_source_key()`), the
-    flags, the target and the compiler's environment. LTO modules and
-    profile-guided IR depend on every unit, so one base covers them all."""
+    flags, the target and the compiler's environment. LTO modules,
+    training profiles and profile-guided IR depend on every unit, so one
+    base covers them all; a run scans the sources once per program."""
+    return _external_ir_base(benchmark.external_build, benchmark.units, march)
+
+
+@functools.cache
+def _external_ir_base(
+    build: Path | None, units: tuple[Unit, ...], march: str
+) -> dict[str, object]:
     return {
-        "build": str(benchmark.external_build),
-        "sources": external_source_key(benchmark.units, march),
+        "build": str(build),
+        "sources": external_source_key(units, march),
         "flags": SUITE_FLAGS,
         "march": march,
         "native_cpu": native_cpu(march),
@@ -2804,6 +2835,7 @@ PGO_TRAIN_CHOICES = ("auto", "small", "same")
 PGO_TRAINED = {
     "small": "PGO profile from the SMALL_PROBLEM_SIZE input",
     "same": "PGO profile from the measured input (no other input)",
+    "workload": "PGO profile from the training workload",
     "path": "PGO profile given with --pgo path:",
 }
 _PGO_MISMATCH = "function control flow change detected"
@@ -2824,9 +2856,12 @@ class PgoProfile:
 
     path: Path
     sha256: str
-    # small, same (the measured input) or path (given with --pgo path:FILE).
+    # small, same (the measured input), workload (an external training
+    # workload) or path (given with --pgo path:FILE).
     train: str
     summary: dict[str, int] = field(default_factory=dict)
+    # The training workload's name, for train == "workload".
+    workload: str | None = None
 
     @property
     def train_equals_measure(self) -> bool:
@@ -2992,6 +3027,8 @@ def pgo_training(
     output to check the training run against."""
     if choice not in PGO_TRAIN_CHOICES:
         raise RuntimeError(f"no training input {choice!r}")
+    if benchmark.external_build is not None:
+        return pgo_external_training(benchmark, choice, state, runtime)
     if choice in ("auto", "small"):
         test = None
         if benchmark.lit_test is not None and not pgo_sources_test_small(benchmark):
@@ -3013,6 +3050,31 @@ def pgo_training(
             return train, "small", expected
     if choice == "small":
         raise RuntimeError("no small input that leaves the program's code alone")
+    train = dataclasses.replace(benchmark)
+    expected = prepare_benchmark(train, runtime, state)
+    return train, "same", expected
+
+
+def pgo_external_training(
+    benchmark: Benchmark, choice: str, state: Path, runtime: Path
+) -> tuple[Benchmark, str, str | None]:
+    """`pgo_training()` for an external workload: `auto` trains on the
+    training workload its `pgo_train` names, which has to run the same
+    executable, and on the measured input where it names none."""
+    if choice == "small":
+        raise RuntimeError(
+            "an external suite has no SMALL_PROBLEM_SIZE input; "
+            "its pgo_train names a training workload"
+        )
+    test = benchmark.pgo_train_test
+    build = benchmark.external_build
+    if choice == "auto" and test is not None and build is not None:
+        prefix = benchmark.name.split("/", 1)[0]
+        train = external_benchmark(build, prefix, test, {})
+        if train.units != benchmark.units:
+            raise RuntimeError(f"training workload {train.name} runs another program")
+        expected = prepare_benchmark(train, runtime, state)
+        return train, "workload", expected
     train = dataclasses.replace(benchmark)
     expected = prepare_benchmark(train, runtime, state)
     return train, "same", expected
@@ -3320,7 +3382,11 @@ def pgo_profile(
             state,
             directory / "runtime",
         )
-        base = suite_ir_base(suite, git_version(suite), march)
+        base = (
+            suite_ir_base(suite, git_version(suite), march)
+            if benchmark.external_build is None
+            else external_ir_base(benchmark, march)
+        )
         key = pgo_profile_key(benchmark, train, kind, base, lto)
         trainer = (
             _pgo_train if lto == "off" else functools.partial(_pgo_train_lto, mode=lto)
@@ -3340,19 +3406,25 @@ def pgo_profile(
                     )
                     if file_hash(again) != file_hash(path):
                         raise RuntimeError("two training runs gave different profiles")
-        return PgoProfile(pinned, file_hash(pinned), kind, pgo_profile_summary(pinned))
+        return PgoProfile(
+            pinned,
+            file_hash(pinned),
+            kind,
+            pgo_profile_summary(pinned),
+            train.name if kind == "workload" else None,
+        )
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
         return f"PGO training: {error}"[:300]
 
 
 def pgo_refusal(benchmarks: list[Benchmark], configs: list[Config]) -> str | None:
     """Why --pgo cannot run these, or None: gcc has profiles of its own, and
-    the first stage covers llvm-test-suite programs compiled from source."""
+    a local .ll file has no sources to build the training program from."""
     if any(config.kind == "gcc" for config in configs):
         return "--pgo does not apply to -c gcc, which has profiles of its own"
-    unsupported = [b.name for b in benchmarks if b.external_build or b.is_ll]
+    unsupported = [b.name for b in benchmarks if b.is_ll]
     if unsupported:
-        return f"--pgo needs test-suite source programs: {', '.join(unsupported)}"
+        return f"--pgo needs programs built from sources: {', '.join(unsupported)}"
     return None
 
 
@@ -3393,9 +3465,26 @@ def prepare_pgo_profiles(
         check_determinism=check_determinism,
         lto=lto,
     )
+    identities = [pgo_training_identity(b, choice) for b in benchmarks]
+    unique = dict(zip(identities, benchmarks, strict=True))
     with ThreadPoolExecutor(jobs) as pool:
-        made = list(pool.map(train, benchmarks))
-    return dict(zip((b.name for b in benchmarks), made, strict=True))
+        made = dict(zip(unique, pool.map(train, unique.values()), strict=True))
+    return {
+        b.name: made[identity]
+        for b, identity in zip(benchmarks, identities, strict=True)
+    }
+
+
+def pgo_training_identity(benchmark: Benchmark, choice: str | None) -> object:
+    """Which workloads train once for all: those of one external executable
+    that name the same training workload. Any other trains on its own."""
+    if (
+        benchmark.external_build is not None
+        and benchmark.pgo_train_test is not None
+        and (choice or benchmark.pgo_train) == "auto"
+    ):
+        return (benchmark.external_build, benchmark.units, benchmark.pgo_train_test)
+    return benchmark.name
 
 
 def pgo_json(
@@ -3410,6 +3499,7 @@ def pgo_json(
         mismatches, unprofiled = pgo_ir_counts(lls) if isinstance(lls, list) else (0, 0)
         programs[name] = {
             "train": profile.train,
+            **({"train_workload": profile.workload} if profile.workload else {}),
             "train_equals_measure": profile.train_equals_measure,
             "profdata_sha256": profile.sha256,
             **profile.summary,
@@ -7063,7 +7153,10 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                 setup_errors[name] = profile
             else:
                 profiles[name] = profile
-                print(f"  {name}: {PGO_TRAINED[profile.train]}", file=sys.stderr)
+                trained_with = PGO_TRAINED[profile.train]
+                if profile.workload:
+                    trained_with += f" {profile.workload}"
+                print(f"  {name}: {trained_with}", file=sys.stderr)
         ready = [b for b in ready if b.name not in setup_errors]
     try:
         irs = prepare_ir(

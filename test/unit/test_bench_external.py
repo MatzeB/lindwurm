@@ -604,3 +604,47 @@ def test_workload_environment_survives_private_copies_and_execution(
 def test_invalid_workload_environment(value: object) -> None:
     with pytest.raises(SystemExit, match="environment is a table"):
         bench.entry_environment({"environment": value})
+
+
+def test_pgo_train_names_a_training_workload(external: Path, tmp_path: Path) -> None:
+    """BENCH: pgo_train names a .test beside the workload that runs the same
+    executable; auto trains on it, same on the measured input, and the
+    workloads naming it train once."""
+    hello = (external / "hello.test").read_text()
+    (external / "train.test").write_text('BENCH: skipped = "PGO training"\n' + hello)
+    (external / "hello.test").write_text('BENCH: pgo_train = "train.test"\n' + hello)
+    (external / "again.test").write_text('BENCH: pgo_train = "train.test"\n' + hello)
+    benchmarks, _ = bench.select_external([f"example={external}"], [], None)
+    measured = {b.name: b for b in benchmarks}
+    benchmark = measured["example/hello"]
+    assert benchmark.pgo_train == "auto"
+    assert benchmark.pgo_train_test == external / "train.test"
+    state = tmp_path / "state"
+    state.mkdir()
+    train, kind, _expected = bench.pgo_external_training(
+        benchmark, "auto", state, tmp_path / "runtime"
+    )
+    assert kind == "workload" and train.name == "example/train"
+    assert train.units == benchmark.units
+    assert train.run_directory.is_relative_to(tmp_path / "runtime")
+    same, kind, _expected = bench.pgo_external_training(
+        benchmark, "same", state, tmp_path / "runtime-same"
+    )
+    assert kind == "same" and same.name == benchmark.name
+    with pytest.raises(RuntimeError, match="SMALL_PROBLEM_SIZE"):
+        bench.pgo_external_training(benchmark, "small", state, tmp_path / "r")
+    again = measured["example/again"]
+    identity = bench.pgo_training_identity(benchmark, None)
+    assert bench.pgo_training_identity(again, None) == identity
+    assert bench.pgo_training_identity(again, "same") != identity
+    assert bench.pgo_refusal([benchmark], []) is None
+
+
+@pytest.mark.parametrize(
+    "value", ['"missing.test"', '"hello.test"', '"../hello.test"', "3", '"small"']
+)
+def test_pgo_train_of_external_workloads_is_checked(external: Path, value: str) -> None:
+    hello = external / "hello.test"
+    hello.write_text(f"BENCH: pgo_train = {value}\n" + hello.read_text())
+    with pytest.raises(SystemExit, match="pgo_train"):
+        selected(external)

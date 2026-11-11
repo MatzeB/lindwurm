@@ -171,17 +171,43 @@ Programs without a small input train on their measured input:
 The suite's own PGO mode (`TEST_SUITE_PROFILE_GENERATE`) trains on the
 measured run line as well; bench.py does not use it.
 
-External suites (doc/bench.md, "External suites") are refused for now.
-Their training inputs come with them:
+### External suites
 
-- SPEC trains on its `train` inputs and is measured on `test` by default
-  or on `ref` for the full run.
-- The compression suites train on a part of their corpus that the measured
-  workloads leave out, and keep inputs training never saw.
-- CPython trains on its own `-m test --pgo` set, vendored into its flake.
+An external workload (doc/bench.md, "External suites") chooses with
+`pgo_train` among its `.test` file's `BENCH:` lines, or in the suite's
+`bench.toml`:
 
-`pgo_train` in an external `.test` file's `BENCH:` lines is rejected until
-then.
+| Value | Training input |
+|---|---|
+| `auto` (default) | the training workload `pgo_train` named, else `same` |
+| `same` | the measured input itself, flagged |
+| `"NAME.test"` | a `.test` file beside the workload, its training workload; `auto` then means it |
+
+A training workload is an ordinary `.test` file: its RUN line, its
+verification and its runtime directory work as for a measured workload,
+and the training run is checked against its references. It is usually
+`skipped`, so that a selection never measures it. `pgo_external_training()`
+requires that it runs the same executable, the same units. All workloads of
+an executable that name the same training workload train once
+(`pgo_training_identity()`) and share the profile and with it the IR.
+`small` is an error for an external workload, and `--pgo-train-input same`
+trains every workload on its own input. The JSON's `train` is `workload`,
+with `train_workload` naming it.
+
+What each suite trains on is in "Suites" below.
+
+### Suites
+
+A suite whose workloads name no training workload trains each on its
+measured input, flagged. The plan for each suite:
+
+| Suite | Training | Measured |
+|---|---|---|
+| SPEC CPU2006 (redistributable) | its `train` inputs | `test` by default, `ref` for the full run |
+| zstd, zlib, bzip2, xz | a part of the corpus | the workloads as they are, which keep inputs training never saw |
+| OpenSSL libcrypto | other buffer sizes over part of the corpus | the workloads as they are |
+| CPython | CPython's own `-m test --pgo` set, vendored into its flake | the pyperformance kernels |
+| Doom, Quake 2 | a demo other than the measured one, where the data has one | the demos as they are |
 
 ## Options
 
@@ -201,11 +227,13 @@ locks, and the shared default state. `--state` is never needed.
 - **`<h>.profdata`**, one per program and training input
   (`pgo_profile_key()`). The key holds:
   - the suite IR key's fields (suite, commit, flags, `-march`, CPU,
-    clang's environment);
+    clang's environment), or for an external program those of
+    `external_ir_base()`: the build and the contents of every unit's
+    source and headers instead of the suite and its commit;
   - the instrumentation flags and the compilers;
   - every unit's source and flags;
   - the libraries;
-  - the training input: `small` or `same`, the arguments, stdin, the
+  - the training input: `small`, `same` or `workload`, the arguments, stdin, the
     runtime directory's name and the contents of its files, and the
     environment it runs in;
   - `setarch -R`;
@@ -287,12 +315,8 @@ The surpass-LLVM ideas beyond that are in TODO.md.
    - a look at the frequency cap of `BlockFrequencyInfo.bounded_weight()`
      under real counts;
    - the rules tuned on the static estimates.
-2. **External suites:**
-   - training builds from the compile commands;
-   - `pgo_train` for their workloads;
-   - SPEC's train/test/ref selection;
-   - the held-out training corpus of the compression suites;
-   - CPython's `--pgo` test set.
+2. **External suites:** the training workloads the table in "Suites"
+   plans, in the compilerbench flakes.
 3. **Possibly:** context-sensitive profiles (`--pgo cs-train`), and named
    variants that put programs with and without a profile in one report, as
    doc/bench_lto.md plans for LTO modes.

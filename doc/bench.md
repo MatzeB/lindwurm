@@ -583,7 +583,8 @@ forms use `ENTRY_KEYS` and the same value validation. The optional file uses the
 same `[[benchmark]]` shape as `benchmarks.toml`;
 unknown keys, invalid values, duplicate paths and nonexistent `.test` paths
 are rejected. `timed`, `skipped`, `layout_sensitive`, `code_size`,
-`profile_processes`, and `target` are supported. `args`, `stdin`, `flags`, and
+`profile_processes`, `target` and `pgo_train` (the training workload of
+`--pgo`, doc/bench_pgo.md) are supported. `args`, `stdin`, `flags`, and
 `suite_settings` are rejected for external entries: RUN and CMake already
 provide that information. A suite may copy/generate `bench.toml` during CMake
 configuration. `path` is only allowed in that file; a BENCH line cannot rename
