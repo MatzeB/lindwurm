@@ -228,7 +228,9 @@ In addition, every accepted candidate satisfies
 `candidate.peak_b <= incumbent.peak_b` for each bank separately. This guard
 prevents a summed score from exchanging an XMM regression for a GPR improvement.
 It is intentionally conservative: a profitable cross-bank tradeoff may be
-rejected. The componentwise bound keeps comparisons interpretable.
+rejected. The componentwise bound keeps comparisons interpretable. It also
+rejects a higher peak in a bank that still fits; the `capacity-bound`
+experiment ("Experiments") lifts that part.
 
 This ordering is a hypothesis, not a calibrated spill-cost model. It can prefer
 less ILP even below capacity, and cannot predict every allocation copy: a
@@ -287,7 +289,43 @@ size in the worst case even with fixed beam width. Bitsets and cached footprints
 reduce constants; the size/work caps bound pathological effort. A production
 replacement should add incremental ready sets and value-to-user updates after
 profiling shows where time goes. Reports from `schedule_pressure()` include
-changed/considered blocks, candidate evaluations and fallback counts.
+changed/considered blocks, candidate evaluations and fallback counts (dead
+ends, exhausted budgets, oversized blocks); `cg_test.py --register-pressure`
+prints them per function.
+
+## Experiments
+
+`cg_test.py --schedule-experiment NAME` (`SCHEDULE_EXPERIMENTS`,
+`experiment_options()`) enables default-off alternatives of the search; the
+option may be repeated. Each sets fields of `PressureScheduleOptions`, and
+with none the schedules are those of the defaults above. Their measurements
+are in `doc/benchmark_log.md`.
+
+- **`capacity-bound`** (`capacity_peak_bound`). The componentwise guard
+  compares a candidate's peak with `max(incumbent.peak_b, C_b)` in place of
+  `incumbent.peak_b`. The guard exists to keep one bank's improvement from
+  costing another bank spills, and a peak within capacity costs none: the
+  final key says so itself, where it ranks copies ahead of peaks. With the
+  strict guard a block whose scalar values feed vector ones cannot hold more
+  of them as vectors, whatever room the vector bank has, and a greedy run
+  that meets a single such step ends in a dead end and returns nothing.
+  Above capacity the bound is the incumbent's peak as before, so the trade
+  the guard was written against stays excluded.
+- **`wide-retry`** (`wider_retry_beam_widths`, 64 and 256 states). A short
+  block that the retry of 16 states leaves above capacity is searched again
+  with each wider beam in turn, while its excess stays above what its exit
+  forces. The acceptance rule is the retry's.
+- **`large-retry`** (`large_retry_beam_widths`, 4 and 16 states). A block
+  of more than `beam_max_operations` operations has only the greedy run;
+  one still above capacity, without bank clobbers, gets these beams under
+  the retry's acceptance rule.
+
+Both retry experiments give the retries of a block an allowance of their own
+(`retry_max_evaluations`, 100,000 evaluations together) in place of what the
+ordinary searches left of theirs. A retry that exhausts it keeps its
+incumbent. Every schedule of a block has at least the peaks of the block's
+exit, so no retry, the default one included, runs for a block whose excess
+is that of its exit already.
 
 ## Exact oracle and validation
 

@@ -169,10 +169,11 @@ back edge loses its copy and the jump into the loop.
 
 - **Shared operands.** Sethi-Ullman counts a value read by two operations
   twice, and a value from another block as one register although it is live
-  either way. A pressure-tracking list scheduler would be exact, at a price.
+  either way. The pressure scheduler, which tracks liveness, reorders this
+  result within its limits (below); a block beyond them keeps the estimate.
 - **Values used in other blocks.** Roots with results go late, but an
   operation reached from the terminator can still compute a live-out value
-  early. Last uses and first definitions could be paired more directly.
+  early. The pressure scheduler sees those lifetimes too, within its limits.
 - **Latency.** Nothing separates a load from its first use.
 - **Flag producers and `lea`.** Unsupported or pressure-blocked pairs can
   still have an edge-only value between a `cmp` and its branch. Late combine
@@ -278,7 +279,10 @@ bank clobbers, the scheduler can restart from the original frontier with
 `retry_beam_width` candidates. The defaults are 48 operations and widths
 four and sixteen. `retry_beam_width=0` disables this additional search.
 Clobbering blocks keep the ordinary path: a call can force excess even when
-its order is already satisfactory.
+its order is already satisfactory. So do blocks whose excess is that of
+their exit, the values that leave them: every order has it. Wider beams
+after this one, and beams for longer blocks, are default-off experiments
+([scheduling_plan.md](scheduling_plan.md), "Experiments").
 
 The retry uses the existing dependency graph, liveness, ties, pressure
 footprint cache and unspillable checks. It changes operation order only.

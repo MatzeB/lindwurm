@@ -28,6 +28,7 @@ from mir.mioperation import (
 )
 from mir.mistate import type_state
 from passes.run import PassRunContext, pass_name
+from scheduler.pressure import PressureScheduleStatistics
 from x86.gen.instructions import I_CDQ
 from x86.gen.registers import (
     CLS_FR32,
@@ -292,6 +293,7 @@ def test_codegen_report_at_schedule_stop_and_numeric_snapshot() -> None:
             pass_context=PassRunContext(stop_after=pass_name(x86_schedule)),
             register_pressure_out=out,
             register_pressures=snapshots,
+            schedule_statistics=PressureScheduleStatistics(),
         ),
         function,
         0,
@@ -299,3 +301,4 @@ def test_codegen_report_at_schedule_stop_and_numeric_snapshot() -> None:
     assert snapshots["f"].maximum["XMM"] == 17
     assert "Register pressure before allocation for f:" in out.getvalue()
     assert "XMM=17/16" in out.getvalue()
+    assert "Pressure scheduler for f: 1 blocks searched, " in out.getvalue()

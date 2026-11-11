@@ -40,7 +40,12 @@ from passes.run import (
 )
 from scheduler.block_layout import layout_blocks
 from scheduler.edge_moves import hoist_edge_moves
-from scheduler.pressure import schedule_pressure
+from scheduler.pressure import (
+    DEFAULT_OPTIONS,
+    PressureScheduleOptions,
+    PressureScheduleStatistics,
+    schedule_pressure,
+)
 from scheduler.schedule import (
     check_unspillable_register_lifetimes,
     schedule_function,
@@ -208,9 +213,12 @@ def x86_schedule(
     function: MIFunction,
     scheduler: Literal["current", "pressure"] = "pressure",
     policy: X86Policy | None = None,
+    options: PressureScheduleOptions = DEFAULT_OPTIONS,
+    statistics: PressureScheduleStatistics | None = None,
 ) -> None:
     """Schedule each block: libfirm's normal scheduler, then, by default, the
-    pressure scheduler on its result (doc/scheduling.md)."""
+    pressure scheduler on its result (doc/scheduling.md), with `options` as
+    its limits; what it did is added to `statistics` where given."""
     # The stack and frame pointers are not allocated: their values must not
     # overlap, as those of EFLAGS.
     if policy is None:
@@ -228,7 +236,9 @@ def x86_schedule(
         prepare_rematerialization=x86_prepare_flag_rematerialization,
         across_edges=True,
         single_registers=reserved,
-        should_schedule_adjacent=adjacency,
+        # The pressure scheduler clusters the requested pairs itself, before
+        # and after its search.
+        should_schedule_adjacent=adjacency if scheduler == "current" else None,
         pressure_banks=banks,
     )
     if scheduler == "pressure":
@@ -236,9 +246,11 @@ def x86_schedule(
             function,
             banks,
             UNSPILLABLE_REGISTERS | reserved,
+            options,
             should_schedule_adjacent=adjacency,
             can_commute=can_commute,
             rebase_read=fusion.rebase_read if fusion.enabled else None,
+            statistics=statistics,
         )
         check_unspillable_register_lifetimes(
             function, UNSPILLABLE_REGISTERS, across_edges=True
@@ -270,6 +282,9 @@ class X86PipelineOptions:
     # Default-off allocator alternatives (doc/regalloc_ideas.md).
     regalloc_experiments: frozenset[str] = frozenset()
     scheduler: Literal["current", "pressure"] = "pressure"
+    # The pressure scheduler's limits, and where it adds what it did.
+    pressure_schedule: PressureScheduleOptions = DEFAULT_OPTIONS
+    schedule_statistics: PressureScheduleStatistics | None = None
     parallel_loads: bool = True
     constant_load_state: bool = True
     pure_call_state: bool = True
@@ -456,7 +471,12 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
         ),
         _mir_stage(
             x86_schedule,
-            arguments=lambda state: (state.options.scheduler, state.policy),
+            arguments=lambda state: (
+                state.options.scheduler,
+                state.policy,
+                state.options.pressure_schedule,
+                state.options.schedule_statistics,
+            ),
         ),
         _mir_stage(widen_setcc),
         _mir_stage(

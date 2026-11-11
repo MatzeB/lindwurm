@@ -27,8 +27,10 @@ from mir.mioperation import (
 )
 from mir.register import Register, RegisterClass
 from scheduler.pressure import (
+    SCHEDULE_EXPERIMENTS,
     PressureScheduleOptions,
     PressureScheduleStatistics,
+    experiment_options,
     schedule_pressure,
 )
 from x86.gen.registers import CLS_GR64, CLS_VR128, R_EFLAGS, R_RAX, R_RDX
@@ -240,6 +242,92 @@ def test_bank_clobbers_keep_the_ordinary_search() -> None:
     assert peak > 3
     assert order == ordinary
     assert stats.blocks_retried == 0
+
+
+def test_wider_retries_follow_one_that_fails() -> None:
+    narrow = PressureScheduleOptions(beam_width=1, retry_beam_width=2)
+    _, narrow_peak, stats = _retry_graph(narrow)
+    assert stats.blocks_retried == 1 and stats.retry_improvements == 0
+    staged = PressureScheduleOptions(
+        beam_width=1, retry_beam_width=2, wider_retry_beam_widths=(5,)
+    )
+    _, peak, stats = _retry_graph(staged)
+    assert peak < narrow_peak
+    assert stats.blocks_retried == stats.retry_improvements == 1
+
+
+def test_large_blocks_retry_with_their_own_beams() -> None:
+    large = PressureScheduleOptions(beam_max_operations=13)
+    _, greedy_peak, _ = _retry_graph(large)
+    options = PressureScheduleOptions(
+        beam_max_operations=13, large_retry_beam_widths=(2, 5)
+    )
+    _, peak, stats = _retry_graph(options)
+    assert peak < greedy_peak
+    assert stats.blocks_retried == stats.retry_improvements == 1
+
+
+def test_retries_have_their_own_budget_where_given() -> None:
+    options = PressureScheduleOptions(retry_max_evaluations=1)
+    ordinary, peak, _ = _retry_graph(PressureScheduleOptions(retry_beam_width=0))
+    order, actual_peak, stats = _retry_graph(options)
+    assert (order, actual_peak) == (ordinary, peak)
+    assert stats.retry_evaluations == 1 and stats.budget_exhaustions == 1
+
+
+def test_excess_of_the_exit_is_not_retried() -> None:
+    regs = tuple(Register(f"r{i}", 1 << i, f"r{i}", {}) for i in range(2))
+    cls = RegisterClass("exit", 3, True, 2, 64, regs)
+    fn, block = _block()
+    successor = Block(parent=fn)
+    fn.blocks.append(successor)
+    jump = Operation(JUMP, block, MIOperationProperties())
+    edge = block.add_successor(successor)
+    for _ in range(3):
+        # Three values leave the block; no order has fewer at its end.
+        edge.add_operand(_op(block, cls=cls).results[0])
+        successor.add_argument(RegisterClassResult(cls))
+    block.operations.append(jump)
+    stats = schedule_pressure(fn, (PressureBank("R", regs),))
+    assert compute_register_pressure(fn, (PressureBank("R", regs),)).maximum["R"] == 3
+    assert stats.blocks_considered == 1 and stats.blocks_retried == 0
+
+
+def _two_bank_graph(options: PressureScheduleOptions) -> tuple[int, int]:
+    # The orders that keep the first bank at one register need three of the
+    # second, which has two; with two of each it fits.
+    edges = ((), (0,), (0, 1), (0, 2), (1, 2), (2,), (2, 3), (1,))
+    banks_of = (0, 1, 1, 1, 0, None, 0, None)
+    first = tuple(Register(f"a{i}", 1 << i, f"a{i}", {}) for i in range(2))
+    second = tuple(Register(f"b{i}", 4 << i, f"b{i}", {}) for i in range(2))
+    classes = (
+        RegisterClass("a", 3, True, 2, 64, first),
+        RegisterClass("b", 12, True, 2, 64, second),
+    )
+    banks = (PressureBank("A", first), PressureBank("B", second))
+    fn, block = _block()
+    ops: list[Operation] = []
+    for inputs, bank in zip(edges, banks_of, strict=True):
+        cls = None if bank is None else classes[bank]
+        ops.append(_op(block, *(ops[i].results[0] for i in inputs), cls=cls))
+    schedule_pressure(fn, banks, options=options)
+    maximum = compute_register_pressure(fn, banks).maximum
+    return maximum["A"], maximum["B"]
+
+
+def test_peak_bound_at_capacity_trades_a_fitting_bank_for_excess() -> None:
+    assert _two_bank_graph(PressureScheduleOptions()) == (1, 3)
+    options = PressureScheduleOptions(capacity_peak_bound=True)
+    assert _two_bank_graph(options) == (2, 2)
+
+
+def test_experiments_by_name() -> None:
+    assert experiment_options(()) == PressureScheduleOptions()
+    options = experiment_options(sorted(SCHEDULE_EXPERIMENTS))
+    assert options.capacity_peak_bound
+    assert options.wider_retry_beam_widths and options.large_retry_beam_widths
+    with pytest.raises(ValueError, match="unknown"):
+        experiment_options(("nonesuch",))
 
 
 def test_small_dags_against_independent_exhaustive_pressure_oracle() -> None:

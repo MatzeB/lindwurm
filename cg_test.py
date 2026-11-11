@@ -80,6 +80,12 @@ from regalloc.check import (
 from regalloc.regalloc import REGALLOC_EXPERIMENTS
 from scheduler.block_layout import layout_blocks
 from scheduler.edge_moves import hoist_edge_moves
+from scheduler.pressure import (
+    SCHEDULE_EXPERIMENTS,
+    PressureScheduleStatistics,
+    experiment_options,
+    print_schedule_statistics,
+)
 from x86.combine import x86_combine
 from x86.cost import X86CostModel, estimate_layout_cost
 from x86.emit import (
@@ -207,6 +213,12 @@ def after_schedule_pressure(
         ctx.register_pressures[value.name] = pressure
     if ctx.register_pressure_out is not None:
         print_register_pressure(value.name, pressure, ctx.register_pressure_out)
+        if ctx.schedule_statistics is not None:
+            print_schedule_statistics(
+                value.name, ctx.schedule_statistics, ctx.register_pressure_out
+            )
+            # The pass adds to it; the next function starts from zero.
+            ctx.schedule_statistics = PressureScheduleStatistics()
 
 
 def check_mir(function: MIFunction, where: str) -> None:
@@ -1041,6 +1053,16 @@ def main(argv: list[str] | None = None) -> None:
         "scheduler's result by register pressure; current stops there)",
     )
     parser.add_argument(
+        "--schedule-experiment",
+        action="append",
+        choices=sorted(SCHEDULE_EXPERIMENTS),
+        default=[],
+        metavar="NAME",
+        help="enable a default-off alternative of the pressure scheduler's "
+        "search (doc/scheduling_plan.md); may be repeated: "
+        + ", ".join(sorted(SCHEDULE_EXPERIMENTS)),
+    )
+    parser.add_argument(
         "--carry-loop-invariants",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -1066,7 +1088,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--register-pressure",
         action="store_true",
-        help="report block/function GPR and XMM pressure before allocation to stderr",
+        help="report block/function GPR and XMM pressure before allocation to "
+        "stderr, and what the pressure scheduler did",
     )
     parser.add_argument(
         "--disambiguation",
@@ -1354,6 +1377,7 @@ def main(argv: list[str] | None = None) -> None:
             regalloc_experiments=frozenset(args.regalloc_experiment),
             fp80_stack_regions=args.fp80_stack_regions,
             scheduler=args.scheduler,
+            pressure_schedule=experiment_options(args.schedule_experiment),
             parallel_loads=args.parallel_loads,
             disambiguation=DISAMBIGUATION_CHOICES[args.disambiguation],
             constant_load_state=args.constant_load_state,
@@ -1401,6 +1425,11 @@ def main(argv: list[str] | None = None) -> None:
             regalloc_cost_out=sys.stderr if args.regalloc_cost else None,
             emit_cost_out=sys.stderr if args.emit_cost else None,
             register_pressure_out=sys.stderr if args.register_pressure else None,
+            schedule_statistics=(
+                PressureScheduleStatistics()
+                if args.register_pressure and args.scheduler == "pressure"
+                else None
+            ),
             check_regalloc=args.check_regalloc,
         )
         if mir_module is not None:
