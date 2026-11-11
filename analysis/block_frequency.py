@@ -2,8 +2,10 @@
 
 The caller supplies a loop tree. Single-entry loops are summarized inside out,
 then expanded outside in; a top-level SCC containing irreducible control flow
-uses a local linear solve instead. Neither path assumes the tree's chosen
-header dominates its members. See README.md for the equations and limitations.
+uses a local linear solve instead, or, above `EXACT_IRREDUCIBLE_LIMIT` blocks,
+LLVM's approximation of its irreducible SCCs. Neither path assumes the tree's
+chosen header dominates its members. See README.md for the equations and
+limitations.
 """
 
 from __future__ import annotations
@@ -247,6 +249,106 @@ def _solve_irreducible[NodeT](
     return dict(zip(nodes, result, strict=True))
 
 
+# Irreducible control flow in a top-level SCC of at most this many blocks is
+# solved exactly; a larger one approximates as LLVM does
+# (`_summarize_entered()`), since the exact solve takes cubic time.
+EXACT_IRREDUCIBLE_LIMIT = 2000
+
+# LLVM's bound on the power iteration of an irreducible SCC: a periodic
+# chain never settles, and LLVM found the error the same at 16 iterations
+# as at 1000.
+IRREDUCIBLE_ITERATIONS = 16
+
+
+def _flattened[NodeT](
+    loop: Loop[NodeT], entered: set[Loop[NodeT]]
+) -> list[NodeT | Loop[NodeT]]:
+    """The members of `loop` with the child loops entered at more than
+    their header replaced by their members, recursively: LLVM's
+    irreducible SCC, in which only natural loops stay packaged."""
+    if loop not in entered:
+        return list(loop.members)
+    result: list[NodeT | Loop[NodeT]] = []
+    stack: list[NodeT | Loop[NodeT]] = list(reversed(loop.members))
+    while stack:
+        member = stack.pop()
+        if isinstance(member, Loop) and member in entered:
+            stack.extend(reversed(member.members))
+        else:
+            result.append(member)
+    return result
+
+
+def _summarize_entered[NodeT](
+    loop: Loop[NodeT],
+    scopes: dict[Loop[NodeT], set[NodeT]],
+    summaries: dict[Loop[NodeT], _LoopSummary[NodeT]],
+    branches: BranchProbabilityInfo[NodeT],
+    entered: set[Loop[NodeT]],
+) -> None:
+    """Summarize `loop` and the loops it packages, approximating each
+    irreducible SCC among them as LLVM's solveIrreducibleMass() does: power
+    iteration of the chain among its members, from a uniform split towards
+    its dominant eigenvector, at most `IRREDUCIBLE_ITERATIONS` times. The
+    members' visits are their shares of that vector divided by the share
+    that leaves, the SCC's scale."""
+    members = _flattened(loop, entered)
+    for member in members:
+        if isinstance(member, Loop) and member not in summaries:
+            _summarize_entered(member, scopes, summaries, branches, entered)
+    if loop not in entered:
+        summaries[loop] = _summarize(loop, scopes, summaries, branches)
+        return
+    owners: dict[NodeT, NodeT | Loop[NodeT]] = {}
+    for member in members:
+        if isinstance(member, Loop):
+            owners.update((node, member) for node in scopes[member])
+        else:
+            owners[member] = member
+    index = {member: position for position, member in enumerate(members)}
+    internal: list[tuple[int, int, float]] = []
+    exits: list[tuple[int, NodeT, float]] = []
+    for position, member in enumerate(members):
+        distribution = (
+            summaries[member].exits.items()
+            if isinstance(member, Loop)
+            else zip(
+                branches.successors[member], branches.probabilities[member], strict=True
+            )
+        )
+        for target, probability in distribution:
+            if target in owners:
+                internal.append((position, index[owners[target]], probability))
+            else:
+                exits.append((position, target, probability))
+    size = len(members)
+    shares = [1.0 / size] * size
+    for _ in range(IRREDUCIBLE_ITERATIONS):
+        following = [0.0] * size
+        for source, destination, probability in internal:
+            following[destination] += shares[source] * probability
+        total = fsum(following)
+        if total <= 0:
+            break  # Nothing circulates; keep the uniform split.
+        following = [share / total for share in following]
+        change = fsum(
+            abs(new - old) for new, old in zip(following, shares, strict=True)
+        )
+        shares = following
+        if change < 2.0**-32:
+            break
+    exit_mass: dict[NodeT, float] = {}
+    for source, target, probability in exits:
+        exit_mass[target] = exit_mass.get(target, 0.0) + shares[source] * probability
+    escape = fsum(exit_mass.values())
+    if escape <= 0:
+        raise ArithmeticError("loop exit probability underflowed")
+    summaries[loop] = _LoopSummary(
+        {member: shares[position] / escape for member, position in index.items()},
+        {target: mass / escape for target, mass in exit_mass.items()},
+    )
+
+
 def compute_block_frequencies[NodeT](
     loop_info: LoopInfo[NodeT], branches: BranchProbabilityInfo[NodeT]
 ) -> BlockFrequencyInfo[NodeT]:
@@ -269,12 +371,16 @@ def compute_block_frequencies[NodeT](
     reducible: dict[Loop[NodeT], bool] = {}
     summaries: dict[Loop[NodeT], _LoopSummary[NodeT]] = {}
     closed: set[Loop[NodeT]] = set()
+    # Loops entered at a member other than their header.
+    entered: set[Loop[NodeT]] = set()
     for loop in reversed(loops[1:]):
         scope = scopes[loop]
-        reducible[loop] = all(
+        if not all(
             node == loop.members[0] or all(pred in scope for pred in predecessors[node])
             for node in scope
-        ) and all(
+        ):
+            entered.add(loop)
+        reducible[loop] = loop not in entered and all(
             reducible[member] for member in loop.members if isinstance(member, Loop)
         )
         if not any(
@@ -312,9 +418,11 @@ def compute_block_frequencies[NodeT](
         elif member in closed:
             visits = inf if any(incoming[node] > 0 for node in nodes) else 0.0
             frequencies.update((node, visits) for node in nodes)
-        elif not reducible[member]:
+        elif not reducible[member] and len(nodes) <= EXACT_IRREDUCIBLE_LIMIT:
             frequencies.update(_solve_irreducible(nodes, branches, incoming))
         else:
+            if not reducible[member]:
+                _summarize_entered(member, scopes, summaries, branches, entered)
             worklist = [(member, fsum(incoming[node] for node in nodes))]
             while worklist:
                 loop, count = worklist.pop()

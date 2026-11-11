@@ -154,8 +154,32 @@ entries, that entire top-level SCC uses a local solve of `(I - P.T) f = input`.
 Dense Gaussian elimination with partial pivoting preserves the actual incoming
 distribution among entry nodes. It is restricted to these irreducible regions;
 the ordinary path uses DAG propagation. Loop-scope construction/inspection costs
-up to `O(depth * (V + E))`; a fallback on `n` nodes uses `O(n^3)` time and `O(n^2)`
-space. Very large irreducible regions may warrant a sparse solver later.
+up to `O(depth * (V + E))`; the solve on `n` nodes uses `O(n^3)` time and
+`O(n^2)` space.
+
+A top-level SCC of more than `EXACT_IRREDUCIBLE_LIMIT` (2,000) blocks is
+approximated instead, as LLVM's BlockFrequencyInfo does since upstream
+7a129526e98e (`solveIrreducibleMass()`). An interpreter's computed-goto
+dispatch is such a region, CPython's `_PyEval_EvalFrameDefault` for one, and
+a profile that inlines into it makes it several times larger, beyond what
+the cubic solve can do in a compile. The approximation summarizes loops inside out
+as for reducible ones. A loop entered at a block other than its header is
+flattened, with every such loop inside it, into one irreducible SCC whose
+members are its blocks and the single-entry loops in it, which stay
+packaged with their summaries: LLVM's natural loops and irreducible cycle.
+The chain among those members is iterated from a uniform split towards its
+dominant eigenvector, at most 16 times (a periodic chain never settles,
+and LLVM found more iterations no more accurate). A member's visits
+per entry are its share of that vector divided by the share that leaves the
+SCC, which is LLVM's loop scale, and the exits are distributed by their
+shares. Flow is then conserved at every block outside such SCCs, and the
+whole entering flow leaves each SCC, but inside one the frequencies are an
+approximation that ignores how the entering flow divides among its entries.
+It costs `O(16 * E)` per SCC. Below the limit nothing changed, so smaller
+functions keep their exact frequencies.
+
+Neither path reads `!irr_loop` header weights yet, with which LLVM fixes the
+members of such an SCC that a profile measured.
 
 Closed reachable SCCs have infinite expected visits under the branch model.
 They send no flow onward and do not invent an exit. Frequency queries retain

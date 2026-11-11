@@ -5,12 +5,14 @@ from math import inf
 
 import pytest
 
+from analysis import block_frequency
 from analysis.block_frequency import (
     BlockFrequencyInfo,
+    BranchProbabilityInfo,
     compute_block_frequencies,
     compute_branch_probabilities,
 )
-from graph.loops import compute_loopinfo
+from graph.loops import Loop, compute_loopinfo
 
 
 def _analyze[NodeT](
@@ -87,3 +89,144 @@ def test_invalid_exit_weight(weight: float) -> None:
     loops = compute_loopinfo("entry", lambda _: (), graph.__getitem__)
     with pytest.raises(ValueError, match="loop exit weight"):
         compute_branch_probabilities(loops, graph.__getitem__, loop_exit_weight=weight)
+
+
+def _evenly[NodeT](
+    graph: dict[NodeT, tuple[NodeT, ...]], entry: NodeT
+) -> BlockFrequencyInfo[NodeT]:
+    """Frequencies with each block's successors equally likely, unlike
+    compute_branch_probabilities(), whose loop exits depend on the headers
+    the loop tree picks in an irreducible region."""
+    predecessors: dict[NodeT, list[NodeT]] = {node: [] for node in graph}
+    for node, targets in graph.items():
+        for target in targets:
+            predecessors[target].append(node)
+    loops = compute_loopinfo(entry, predecessors.__getitem__, graph.__getitem__)
+    branches = BranchProbabilityInfo(
+        {node: graph[node] for node in loops.node2loop},
+        {
+            node: tuple(1 / len(graph[node]) for _ in graph[node])
+            for node in loops.node2loop
+        },
+    )
+    return compute_block_frequencies(loops, branches)
+
+
+def _approximated[NodeT](
+    graph: dict[NodeT, tuple[NodeT, ...]],
+    entry: NodeT,
+    monkeypatch: pytest.MonkeyPatch,
+) -> BlockFrequencyInfo[NodeT]:
+    monkeypatch.setattr(block_frequency, "EXACT_IRREDUCIBLE_LIMIT", 0)
+    return _evenly(graph, entry)
+
+
+def test_approximation_of_a_symmetric_irreducible_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Entered at both of its blocks, the loop splits its visits evenly by
+    symmetry, 4 in all with an exit probability of a quarter, as the exact
+    solution does."""
+    graph = {
+        "entry": ("a", "b"),
+        "a": ("b", "b", "b", "x"),
+        "b": ("a", "a", "a", "x"),
+        "x": (),
+    }
+    info = _approximated(graph, "entry", monkeypatch)
+    assert info.frequency("a") == pytest.approx(2)
+    assert info.frequency("b") == pytest.approx(2)
+    assert info.frequency("x") == pytest.approx(1)
+    assert _evenly(graph, "entry").frequencies == pytest.approx(info.frequencies)
+
+
+def test_approximation_flattens_nested_irreducible_loops(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The loop tree nests the dispatch below one handler's header, but the
+    SCC is one irreducible region, as LLVM sees it: every handler gets the
+    same visits, though one leaves through an inner natural loop, which
+    stays packaged, and the whole flow leaves the region."""
+    handlers = tuple(range(3, 9))
+    graph: dict[int, tuple[int, ...]] = {0: (1, 2), 1: handlers, 2: handlers}
+    for node in handlers:
+        graph[node] = (1, 2, -1)
+    graph[8] = (10,)
+    graph[10] = (10, 11)
+    graph[11] = (1, 2, -1)
+    graph[-1] = ()
+    info = _approximated(graph, 0, monkeypatch)
+    visits = [info.frequency(node) for node in handlers]
+    assert visits == pytest.approx([visits[0]] * len(handlers))
+    assert info.frequency(-1) == pytest.approx(1)
+
+
+@pytest.mark.parametrize("seed", range(200))
+def test_approximation_conserves_flow_outside_irreducible_loops(
+    seed: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Approximated, flow is conserved at every block outside the loops
+    entered at more than one block, so it leaves those loops whole."""
+    rng = random.Random(seed)  # noqa: S311
+    count = rng.randint(1, 12)
+    graph: dict[int, tuple[int, ...]] = {
+        node: tuple(rng.randrange(1, count) for _ in range(rng.randint(0, 3)))
+        if count > 1
+        else ()
+        for node in range(count)
+    }
+    info = _approximated(graph, 0, monkeypatch)
+    predecessors: dict[int, list[int]] = {node: [] for node in graph}
+    for node, targets in graph.items():
+        for target in targets:
+            predecessors[target].append(node)
+    loops = compute_loopinfo(0, predecessors.__getitem__, graph.__getitem__)
+    inside: set[int] = set()
+    for node, innermost in loops.node2loop.items():
+        loop = innermost
+        while loop.parent is not None:
+            scope = {n for n, owner in loops.node2loop.items() if _within(owner, loop)}
+            if any(
+                pred not in scope
+                for member in scope
+                if member != loop.members[0]
+                for pred in predecessors[member]
+            ):
+                inside.add(node)
+                break
+            loop = loop.parent
+    incoming = dict.fromkeys(info.frequencies, 0.0)
+    incoming[0] += 1.0
+    for node in info.frequencies:
+        for index, target in enumerate(graph[node]):
+            incoming[target] += info.edge_frequency(node, index)
+    outside = [node for node in info.frequencies if node not in inside]
+    assert [incoming[node] for node in outside] == pytest.approx(
+        [info.frequency(node) for node in outside]
+    )
+
+
+def _within(loop: Loop[int], outer: Loop[int]) -> bool:
+    current: Loop[int] | None = loop
+    while current is not None:
+        if current is outer:
+            return True
+        current = current.parent
+    return False
+
+
+def test_large_irreducible_loop() -> None:
+    """Two dispatch blocks, entered from outside at both, jump to every
+    handler, and each handler back to either, as an interpreter's computed
+    gotos do: beyond `EXACT_IRREDUCIBLE_LIMIT` the solve takes time linear
+    in the edges, and the handlers share the visits evenly."""
+    count = 3000
+    assert count > block_frequency.EXACT_IRREDUCIBLE_LIMIT
+    handlers = tuple(range(3, count + 3))
+    graph: dict[int, tuple[int, ...]] = {0: (1, 2), 1: handlers, 2: handlers, -1: ()}
+    for node in handlers:
+        graph[node] = (1, 2, -1)
+    info = _evenly(graph, 0)
+    assert info.frequency(-1) == pytest.approx(1)
+    visits = [info.frequency(node) for node in handlers]
+    assert visits == pytest.approx([visits[0]] * count)
