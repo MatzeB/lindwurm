@@ -669,14 +669,17 @@ def test_pgo_train_may_name_several_workloads(external: Path, tmp_path: Path) ->
     assert program["train_workloads"] == ["example/hello", "example/other"]
     key = bench.pgo_profile_key(benchmark, [t for t, _ in runs], kind, {})
     assert len(key["runs"]) == 2 and "args" not in key
+    # A workload may name itself alone, as SPEC's one train input does.
+    (external / "hello.test").write_text('BENCH: pgo_train = ["hello.test"]\n' + hello)
+    alone = selected(external)
+    assert alone.pgo_train_tests == (external / "hello.test",)
 
 
 @pytest.mark.parametrize(
     "value",
     [
         '"missing.test"',
-        '"hello.test"',
-        '["hello.test"]',
+        '["hello.test", "hello.test"]',
         '"../hello.test"',
         "3",
         '"small"',

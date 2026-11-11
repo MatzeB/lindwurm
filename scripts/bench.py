@@ -1714,8 +1714,9 @@ def validate_external_entry(test: Path, entry: dict[str, object]) -> None:
 def external_pgo_train(test: Path, value: object) -> tuple[str, tuple[Path, ...]]:
     """An external workload's `pgo_train`: auto, same, or the file name of
     a .test beside it or a list of them, its training workloads, which
-    `auto` then means. The list may name the workload itself, as SPEC's
-    train inputs do, which flags it as trained on its measured input."""
+    `auto` then means. They may include the workload itself, as SPEC's
+    train inputs do, even alone (403.gcc has one train input), which flags
+    it as trained on its measured input."""
     if value in ("auto", "same"):
         return str(value), ()
     names = value if isinstance(value, list) else [value]
@@ -1726,10 +1727,9 @@ def external_pgo_train(test: Path, value: object) -> tuple[str, tuple[Path, ...]
         fail(f"{test}: pgo_train is auto, same, or the names of .test files beside it")
     trainings = tuple(test.parent / str(name) for name in names)
     missing = [path.name for path in trainings if not path.is_file()]
-    if missing or trainings == (test,) or len(set(trainings)) != len(trainings):
-        fail(
-            f"{test}: pgo_train names no other workloads: {', '.join(map(str, names))}"
-        )
+    if missing or len(set(trainings)) != len(trainings):
+        listed = ", ".join(map(str, names))
+        fail(f"{test}: pgo_train names missing or repeated workloads: {listed}")
     return "auto", trainings
 
 
