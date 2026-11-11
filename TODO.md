@@ -396,6 +396,20 @@ unpaired bytes and shared intermediates retain individual inserts. Left:
   `x86/isel/vector_legalize.py`); a few graphs come out longer with YMM
   registers than with 128-bit pieces (JM/ldecod's `erc_api`, football's
   `common`). 256-bit types with AVX alone are not used.
+- Scatters are stored lane by lane on every target; llc keeps them with
+  AVX-512, and on 462.libquantum's train input executes 1.76G instructions
+  to llpc's 6.3G on EPYC Genoa (benchmark log, 2026-11-11 09:06). Gathers
+  have AVX2's forms; `vpscatter*` is not selected.
+- The lane decision in loops (`_decide()`, `_crowded_headers()`): the cut
+  prices a vector kept whole at one per piece and an extract at the
+  policy's cost, and sees neither the registers the lanes take nor what
+  folds away once lanes are scalars. Both choices came out within a tenth
+  of each other by its count where the code differed fivefold
+  (445.gobmk's `reading_cache_init`). The limit on a header's lanes
+  stands in for registers, with a counter as one lane; a counter that
+  starts from a variable takes a register per lane all the same, and one
+  selected into another vector is kept whole only because that vector
+  crowds the header (jpeg's `encode_mcu_AC_refine`).
 
 ## Switch lowering: remaining steps
 

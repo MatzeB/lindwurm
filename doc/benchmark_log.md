@@ -45,6 +45,90 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-11 09:06 UTC: counters and the lane limit of loop headers (SPEC on AVX-512)
+
+Branch `fable52`. Between codex11's full rounds on EPYC Genoa at 2c9f8b0c
+(2026-11-06) and 22c48989 (2026-11-10), `--march native`, llpc's executed
+instructions on the SPEC 2006 suite rose where llc's stayed the same
+(DynamoRIO, `workload_comparisons.csv` of both rounds):
+
+| Workload | 2c9f8b0c | 22c48989 | change |
+|---|---:|---:|---:|
+| 462.libquantum train.143_25 | 6,300,576,740 | 7,350,526,508 | +16.7% |
+| 462.libquantum test.33_5 | 165,621,761 | 190,824,767 | +15.2% |
+| 445.gobmk test.capture | 150,690,818 | 196,774,412 | +30.6% |
+| 445.gobmk test.connect_rot | 71,367,587 | 81,388,436 | +14.0% |
+| 445.gobmk test.connection_rot | 104,396,292 | 111,358,676 | +6.7% |
+| 445.gobmk test.connect | 2,465,575,604 | 2,612,965,409 | +6.0% |
+| 445.gobmk test.cutstone | 570,294,680 | 589,758,305 | +3.4% |
+| 445.gobmk train.blunder | 3,110,509,843 | 3,167,914,340 | +1.8% |
+
+The other gobmk inputs, 403.gcc and 456.hmmer moved by -1.3% to 0.0%.
+libquantum's train input also took 28% more cycles. Per function, from the
+rounds' `benchmark.json`: gobmk `reading_cache_clear` 22.5M to 65.6M and
+`reading_cache_init` 1.0M to 5.1M on test.capture (the same 4.1M more on
+every input, and `reading_cache_clear` 184M more on test.connect);
+libquantum `quantum_sigma_x` 899M to 1,577M, `quantum_toffoli` +268M,
+`quantum_cnot` +100M on the train input.
+
+Bisection over the 98 commits, by the static size of those functions in IR
+built here with `--march znver4`: one commit, 366aed48 (vector_legalize:
+weight the lane decision by block frequency).
+
+| Function | 2c9f8b0c | 22c48989 | 67cbecdb |
+|---|---:|---:|---:|
+| gobmk `reading_cache_init` | 560 | 2,680 | 560 |
+| gobmk `reading_cache_clear` | 192 | 326 | 214 |
+| libquantum `quantum_sigma_x` | 220 | 326 | 220 |
+| libquantum `quantum_cnot` | 448 | 491 | 448 |
+| libquantum `quantum_toffoli` | 493 | 496 | 489 |
+
+clang vectorizes these loops for AVX-512 with an index vector and a
+scatter. The commit's rule for loop headers with more lanes than half the
+registers kept the index vector whole, and every lane of it and of each
+vector derived from it was extracted on every round: against the fix, the
+two units have 452 more `vpextrq`, 459 `vmovq`, 302 `vextracti128`, 428
+`shlq` and 831 more stack accesses. 4f5f69a9 and 67cbecdb count such a
+counter as one lane.
+
+Executed instructions on this machine, which has no AVX-512: the znver4 IR
+with `target-cpu` set to x86-64-v3 and the AVX-512 features removed, the
+program's units linked into one module, compiled by e2d0051a, by 67cbecdb
+with `--check-regalloc` and by `llc -O3`, counted by DynamoRIO's
+`inscount`. The outputs are the references'.
+
+| Workload | e2d0051a | 67cbecdb | change | llc |
+|---|---:|---:|---:|---:|
+| 462.libquantum train.143_25 | 7,421,380,778 | 6,313,024,999 | -14.9% | 6,954,575,387 |
+| 462.libquantum test.33_5 | 192,708,669 | 165,808,054 | -14.0% | 180,835,118 |
+| 445.gobmk test.capture | 184,023,257 | 136,766,518 | -25.7% | 176,963,699 |
+
+llc scalarizes the scatters for this target too; on Genoa it keeps them and
+executes 1.76G on libquantum's train input.
+
+Ledger on this machine's own IR, `--march native`, AVX2: of 448 cached
+units with a vector phi, 13 take another lane decision, in 403.gcc, gobmk,
+mafft and the znver4 units above. `base=llpc` at e2d0051a against `fix` at
+67cbecdb with `--check-regalloc` and `llc`, `--offsets 1 -r 1 -e ''
+--core any -j 6`, DynamoRIO, no timing, no `--state`; data under
+`~/bench_reports_keep/fable52_spec/`. 403.gcc train.integrate, the eight
+gobmk train inputs, gobmk test.capture and libquantum train.143_25: 331,262
+fewer of 304,417,753,849 instructions, eight functions better and none
+worse (gobmk `redistribute_points` -15% to -24% on seven inputs, 403.gcc
+`scan_loop` -3.1%). cjpeg, consumer-jpeg and mafft pairlocalalign execute
+the same counts.
+
+- 4f5f69a9 alone left counters out of the count altogether. cjpeg's
+  `encode_mcu_AC_refine`, which selects a counter into a vector of the
+  last hit, then executed 8.7% more (451,444 instructions): the cut split
+  the counter next to the vector that stays whole. 67cbecdb keeps a
+  counter in its header's group, as one lane, and cjpeg compiles as before.
+- The same rounds have TSVC InductionVariable +4.6% (flt) and +3.0% (dbl),
+  LinearDependence +3.2% and +2.7%, and lencod +1.6% for llpc on Genoa.
+  In their znver4 IR the fix shortens twelve functions and lengthens none
+  (TSVC `s128` 371 to 289 instructions, `s111` 295 to 218, lencod
+  `writeMotionVector8x8` 1,245 to 1,082); not counted here.
+
 ## 2026-11-11 06:57 UTC: the pressure search's capacity bound and long-block retry by default
 
 Branch `fable52`, after the ledger below: what `capacity-bound` and
