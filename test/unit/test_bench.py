@@ -2945,6 +2945,39 @@ def test_callgrind_live_code_bytes(tmp_path: Path) -> None:
     assert sizes["spin"] == bench.asm_summary.CodeSize(9, 32, 17, 41)
 
 
+_IDENTITY_SCRIPT = """
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("bench", sys.argv[1])
+bench = importlib.util.module_from_spec(spec)
+sys.modules["bench"] = bench
+spec.loader.exec_module(bench)
+print(bench.code_identity(bench._lto_ir, bench.lto_resolutions, bench._program_lto_ir))
+print(bench.code_identity(bench._pgo_train_lto))
+"""
+
+
+def test_harness_identity_does_not_follow_the_hash_seed() -> None:
+    """A frozenset constant, such as LTO_EXPORTED, keys the code that reads
+    it by its items, not by the order string hashes give them."""
+    assert bench._constant_text(frozenset(("b", "a"))) == "frozenset({'a', 'b'})"
+    for value in (("x", 1), ("x",), (), "x", 1.5, None, (("a",), b"b")):
+        assert bench._constant_text(value) == repr(value)
+    assert bench._constant_text((frozenset("yx"),)) == "(frozenset({'x', 'y'}),)"
+    for value in (frozenset(), frozenset(("one",))):
+        assert bench._constant_text(value) == repr(value)
+    keys = set()
+    for seed in ("1", "2"):
+        result = subprocess.run(
+            [sys.executable, "-c", _IDENTITY_SCRIPT, str(ROOT / "scripts/bench.py")],
+            capture_output=True,
+            text=True,
+            check=True,
+            env={**os.environ, "PYTHONHASHSEED": seed},
+        )
+        keys.add(result.stdout)
+    assert len(keys) == 1
+
+
 def _other_ticks(_cpus: list[int]) -> tuple[int, int]:
     return 0, 0
 

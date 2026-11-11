@@ -672,6 +672,20 @@ def _simple_value(value: object) -> bool:
     return isinstance(value, _SIMPLE)
 
 
+def _constant_text(value: object) -> str:
+    """The repr of a `_simple_value()` constant, with the items of a
+    frozenset sorted: its own repr follows the string hashes, which differ
+    from one process to the next unless PYTHONHASHSEED fixes them. Any
+    other constant, a tuple included, is its repr."""
+    if isinstance(value, frozenset):
+        items = sorted(_constant_text(item) for item in value)
+        return f"frozenset({{{', '.join(items)}}})" if items else "frozenset()"
+    if isinstance(value, tuple):
+        items = [_constant_text(item) for item in value]
+        return f"({items[0]},)" if len(items) == 1 else f"({', '.join(items)})"
+    return repr(value)
+
+
 def _code_names(code: types.CodeType) -> Iterator[str]:
     yield from code.co_names
     for constant in code.co_consts:
@@ -736,7 +750,7 @@ def code_identity(*roots: Callable[..., object]) -> str:
                 if callable(value) or isinstance(value, types.ModuleType):
                     pending.append(value)
                 elif _simple_value(value):
-                    parts[f"constant {name}"] = repr(value)
+                    parts[f"constant {name}"] = _constant_text(value)
     return digest(sorted(parts.items()))
 
 
