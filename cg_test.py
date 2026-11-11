@@ -1041,12 +1041,6 @@ def main(argv: list[str] | None = None) -> None:
         "scheduler's result by register pressure; current stops there)",
     )
     parser.add_argument(
-        "--sethi-ullman-clobbers",
-        action="store_true",
-        help="experimental: count calls and every register result in the "
-        "normal scheduler's register need (doc/scheduling.md)",
-    )
-    parser.add_argument(
         "--carry-loop-invariants",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -1360,7 +1354,6 @@ def main(argv: list[str] | None = None) -> None:
             regalloc_experiments=frozenset(args.regalloc_experiment),
             fp80_stack_regions=args.fp80_stack_regions,
             scheduler=args.scheduler,
-            count_clobbers=args.sethi_ullman_clobbers,
             parallel_loads=args.parallel_loads,
             disambiguation=DISAMBIGUATION_CHOICES[args.disambiguation],
             constant_load_state=args.constant_load_state,

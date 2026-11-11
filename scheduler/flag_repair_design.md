@@ -18,8 +18,7 @@ changes when their state result disappears.
 
 ## Interface and ownership
 
-The optional keyword argument on `schedule_function()` and
-`schedule_block()` is:
+The optional keyword argument on `schedule_function()` is:
 
 ```python
 type PrepareRematerialization = Callable[[Value], Value | None]
@@ -88,9 +87,8 @@ values and newly exposed load results can be preserved or spilled normally.
    physical flag live range. Set `SCHEDULED` only on success. Check new inputs' availability
    when inserting copies; the surrounding pipeline runs MIR verification.
 
-Scheduling a whole function supports producer normalization in another block.
-The standalone `schedule_block()` entry retains its existing refusal of
-cross-block flag uses; whole-function repair owns those transformations.
+Scheduling works on a whole function, which supports producer normalization
+in another block; there is no entry point for a single block.
 
 ## Backward repair
 

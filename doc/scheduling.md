@@ -409,21 +409,3 @@ LLVM goes further: its flags are ordinary virtual registers that live across
 any number of edges once MachineCSE removed a comparison, and its tail
 merging then shares a single `seta; ret` among all of `mainGtU`'s exits,
 whose flags come from different comparisons.
-
-## Experiment: calls in the register need
-
-`--sethi-ullman-clobbers` (`count_clobbers`) makes the register need count what
-an operation occupies: every register result, so that `cdq`, which writes EDX
-next to its EAX, counts two (libfirm's Cltd carries one register of
-"additional pressure"), and for an operation that clobbers registers, a call,
-more than any expression, as libfirm's Call has a result per clobbered
-register. The roots of a block and the terminator's dependencies are then
-ordered by that need, the most demanding first, the flags and the terminator
-last, so a call comes before the constants only later blocks read.
-
-It is off: over the timed benchmark set it executed 1.2% more instructions
-(huffbench 7.5%). Sethi-Ullman counts an operand from another block as one
-register and does not see that it dies: putting a call first also moves
-computations behind it whose operands then live across it. Which of the two
-orders leaves fewer values live across the call is a question of liveness,
-which the pressure scheduler tracks.

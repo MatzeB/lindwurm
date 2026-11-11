@@ -10,7 +10,7 @@ from llvm_ir.types import typ_void as llvm_typ_void
 from mir.mifunction import MIFunction
 from mir.mioperation import MI_CLOBBERS, FixedRegisterResult
 from mir.register import Register
-from scheduler.schedule import schedule_block
+from scheduler.schedule import schedule_function
 from x86.calling_convention import decide_calling_conv
 from x86.gen.registers import R_EFLAGS
 
@@ -39,6 +39,13 @@ def _names(block: Block) -> list[str]:
     return [operation.name.name for operation in block.operations]
 
 
+def _schedule(block: Block) -> None:
+    """Schedule the function of `block`, as the pipeline does."""
+    function = block.parent
+    assert isinstance(function, MIFunction)
+    schedule_function(function, UNSPILLABLE)
+
+
 def test_non_clobbering_instructions_may_remain_in_live_range() -> None:
     block = _block()
     definition = _operation(block, "definition")
@@ -52,7 +59,7 @@ def test_non_clobbering_instructions_may_remain_in_live_range() -> None:
     neutral.add_operand(data)
 
     block.operations[:] = [definition, neutral, use]
-    schedule_block(block, UNSPILLABLE)
+    _schedule(block)
 
     assert _names(block) == ["definition", "neutral", "use"]
 
@@ -71,7 +78,7 @@ def test_dependent_clobber_moves_after_flag_use() -> None:
     clobber.add_result(FixedRegisterResult(FLAG))
 
     block.operations[:] = [definition, clobber, use]
-    schedule_block(block, UNSPILLABLE)
+    _schedule(block)
 
     assert _names(block) == ["definition", "use", "clobber"]
 
@@ -91,7 +98,7 @@ def test_implicit_clobber_moves_after_flag_use() -> None:
     clobber.add_operand(data)
 
     block.operations[:] = [definition, clobber, use]
-    schedule_block(block, UNSPILLABLE)
+    _schedule(block)
 
     assert _names(block) == ["definition", "use", "clobber"]
 
@@ -110,7 +117,7 @@ def test_register_unit_alias_counts_as_clobber() -> None:
     clobber.add_result(FixedRegisterResult(FLAG_ALIAS))
 
     block.operations[:] = [definition, clobber, use]
-    schedule_block(block, UNSPILLABLE)
+    _schedule(block)
 
     assert _names(block) == ["definition", "use", "alias_clobber"]
 
@@ -134,7 +141,7 @@ def test_flag_lifetime_extends_through_every_use() -> None:
     clobber.add_result(FixedRegisterResult(FLAG))
 
     block.operations[:] = [definition, use1, clobber, use2]
-    schedule_block(block, UNSPILLABLE)
+    _schedule(block)
 
     assert _names(block) == ["definition", "use1", "use2", "clobber"]
 
@@ -156,7 +163,7 @@ def test_flag_use_moves_before_dependent_flag_definition() -> None:
     use1.add_operand(flags1)
 
     block.operations[:] = [definition1, definition2, use2, use1]
-    schedule_block(block, UNSPILLABLE)
+    _schedule(block)
 
     assert _names(block) == ["definition1", "use1", "definition2", "use2"]
 
@@ -174,7 +181,7 @@ def test_flag_use_may_redefine_register() -> None:
     use.add_operand(flags2)
 
     block.operations[:] = [definition, use_and_definition, use]
-    schedule_block(block, UNSPILLABLE)
+    _schedule(block)
 
     assert _names(block) == ["definition", "use_and_definition", "use"]
 
@@ -197,10 +204,10 @@ def test_unschedulable_overlap_is_rejected() -> None:
     block.operations[:] = [definition, clobber, use]
 
     with pytest.raises(Exception, match="clobber"):
-        schedule_block(block, UNSPILLABLE)
+        _schedule(block)
 
 
-def test_cross_block_flag_use_is_rejected() -> None:
+def test_unrepeatable_cross_block_flag_use_is_rejected() -> None:
     function = MIFunction(container=None)
     definition_block = Block(parent=function)
     use_block = Block(parent=function)
@@ -214,10 +221,10 @@ def test_cross_block_flag_use_is_rejected() -> None:
     use.add_operand(flags)
     use_block.operations.append(use)
 
-    with pytest.raises(Exception, match="used by use"):
-        schedule_block(definition_block, UNSPILLABLE)
-    with pytest.raises(Exception, match="used by use"):
-        schedule_block(use_block, UNSPILLABLE)
+    # The repair restores flags read in another block at that block's
+    # start; these stub operations cannot be repeated.
+    with pytest.raises(Exception, match="cannot restore definition for use"):
+        schedule_function(function, UNSPILLABLE)
 
 
 def test_calls_clobber_eflags() -> None:
@@ -251,7 +258,7 @@ def test_operand_needing_more_registers_goes_first() -> None:
     user.add_result(Type())
 
     block.operations[:] = [leaf, left, right, combine, user]
-    schedule_block(block, UNSPILLABLE)
+    _schedule(block)
 
     # `combine` needs two registers, `leaf` one: computed first, `combine`
     # leaves one value waiting instead of two.
@@ -270,7 +277,7 @@ def test_flag_definition_goes_right_before_its_reader() -> None:
     select.add_result(Type())
 
     block.operations[:] = [compare, define, select]
-    schedule_block(block, UNSPILLABLE)
+    _schedule(block)
 
     assert _names(block) == ["define", "compare", "select"]
 
@@ -295,7 +302,7 @@ def test_old_value_is_read_before_the_next_one_is_computed() -> None:
     loop.add_successor(exit_block, (checked,))
 
     loop.operations[:] = [increment, check, branch]
-    schedule_block(loop, UNSPILLABLE)
+    _schedule(loop)
 
     # With `increment` first, the old and the next counter would both be live
     # across `check`, and the back edge would need a copy.
@@ -320,7 +327,7 @@ def test_old_value_reader_depending_on_the_next_value_keeps_its_place() -> None:
     loop.add_successor(loop, (next_counter,))
 
     loop.operations[:] = [check, increment, branch]
-    schedule_block(loop, UNSPILLABLE)
+    _schedule(loop)
 
     assert _names(loop) == ["increment", "check", "branch"]
 
@@ -348,6 +355,6 @@ def test_old_value_is_read_first_through_a_split_edge() -> None:
     back_edge.add_successor(loop, (next_counter,))
 
     loop.operations[:] = [increment, check, branch]
-    schedule_block(loop, UNSPILLABLE)
+    _schedule(loop)
 
     assert _names(loop) == ["check", "increment", "branch"]

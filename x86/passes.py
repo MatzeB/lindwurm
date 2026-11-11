@@ -208,11 +208,9 @@ def x86_schedule(
     function: MIFunction,
     scheduler: Literal["current", "pressure"] = "pressure",
     policy: X86Policy | None = None,
-    count_clobbers: bool = False,
 ) -> None:
     """Schedule each block: libfirm's normal scheduler, then, by default, the
-    pressure scheduler on its result (doc/scheduling.md). `count_clobbers` is
-    the normal scheduler's experimental need estimate."""
+    pressure scheduler on its result (doc/scheduling.md)."""
     # The stack and frame pointers are not allocated: their values must not
     # overlap, as those of EFLAGS.
     if policy is None:
@@ -230,7 +228,6 @@ def x86_schedule(
         prepare_rematerialization=x86_prepare_flag_rematerialization,
         across_edges=True,
         single_registers=reserved,
-        count_clobbers=count_clobbers,
         should_schedule_adjacent=adjacency,
         pressure_banks=banks,
     )
@@ -273,7 +270,6 @@ class X86PipelineOptions:
     # Default-off allocator alternatives (doc/regalloc_ideas.md).
     regalloc_experiments: frozenset[str] = frozenset()
     scheduler: Literal["current", "pressure"] = "pressure"
-    count_clobbers: bool = False
     parallel_loads: bool = True
     constant_load_state: bool = True
     pure_call_state: bool = True
@@ -460,11 +456,7 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
         ),
         _mir_stage(
             x86_schedule,
-            arguments=lambda state: (
-                state.options.scheduler,
-                state.policy,
-                state.options.count_clobbers,
-            ),
+            arguments=lambda state: (state.options.scheduler, state.policy),
         ),
         _mir_stage(widen_setcc),
         _mir_stage(
