@@ -2866,29 +2866,26 @@ def _crowded_headers(
     ctx: Context, nodes: list[Operation | Value], lanes: set[int]
 ) -> list[int]:
     """The arguments of loop headers among `lanes` whose lanes of one kind
-    exceed what the policy lets a loop carry apart (`carried_lanes()`).
-    Counters (`_counts_by_constant()`) are not among them."""
+    exceed what the policy lets a loop carry apart (`carried_lanes()`). A
+    counter (`_counts_by_constant()`) counts as one lane, whatever it has."""
     facts = _loop_facts(ctx)
-    groups: dict[tuple[Block, bool], list[tuple[int, VectorType]]] = {}
+    groups: dict[tuple[Block, bool], list[tuple[int, int, Type]]] = {}
     for n in lanes:
         node = nodes[n]
-        if (
-            isinstance(node, Operation)
-            or node.owner not in facts.headers
-            or _counts_by_constant(facts, node)
-        ):
+        if isinstance(node, Operation) or node.owner not in facts.headers:
             continue
         typ = g.value_type(node)
         assert isinstance(typ, VectorType) and isinstance(node.owner, Block)
+        carried = 1 if _counts_by_constant(facts, node) else typ.num_elements
         key = (node.owner, is_floating_point_type(typ.element_type))
-        groups.setdefault(key, []).append((n, typ))
+        groups.setdefault(key, []).append((n, carried, typ.element_type))
     crowded: list[int] = []
     for members in groups.values():
-        element = members[0][1].element_type
-        if sum(typ.num_elements for _, typ in members) > ctx.policy.carried_lanes(
+        element = members[0][2]
+        if sum(carried for _, carried, _ in members) > ctx.policy.carried_lanes(
             element
         ):
-            crowded.extend(n for n, _ in members)
+            crowded.extend(n for n, _, _ in members)
     return crowded
 
 
@@ -2898,10 +2895,11 @@ def _counts_by_constant(facts: LoopFacts, argument: Value) -> bool:
 
     Lane by lane those are counters that step by constants. Where they
     start from constants too, each is another one plus a constant, which
-    folds into the addresses that read it; else each costs an addition a
-    round, in a register or in its slot. Kept whole, every reader that goes
-    lane by lane, the addresses of a scatter for one, takes all the lanes
-    out of the vector on every round."""
+    folds into the addresses that read it, and one register carries them;
+    else each costs an addition a round, in a register or in its slot.
+    Kept whole, every reader that goes lane by lane, the addresses of a
+    scatter for one, takes all the lanes out of the vector on every
+    round."""
     header = argument.owner
     assert isinstance(header, Block)
     loop = facts.loop_of[header]
