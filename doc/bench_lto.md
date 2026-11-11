@@ -167,12 +167,12 @@ the pre-link command of a unit is its IR command with `-flto=thin -c` or
 share its LTO modules. What the executable links besides its own units,
 the libraries of its link step (`_link_steps()`), stays outside LTO and is
 resolved at the final link, as it is without LTO. The compilerbench suites
-(zstd, zlib, bzip2, xz, OpenSSL's libcrypto, CPython, Doom, Quake 2 and
-SPEC CPU2006's redistributable programs) compile every measured unit from
-C sources into the executable target, with no assembly units and no
-libraries of their own, so LTO sees the whole program. A suite that links
-an archive it builds itself would leave that archive out; its members
-would have to join the link as units first.
+(zstd, zlib, bzip2, xz, OpenSSL's libcrypto, CPython, the two noncommercial
+game suites and SPEC CPU2006's redistributable programs) compile every
+measured unit from C sources into the executable target, with no assembly
+units and no libraries of their own, so LTO sees the whole program. A
+suite that links an archive it builds itself would leave that archive out;
+its members would have to join the link as units first.
 
 The modules of a program are made together and published one entry each,
 only once `llvm-lto2` has produced all of them. A run killed half-way

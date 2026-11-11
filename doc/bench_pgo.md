@@ -209,16 +209,22 @@ What each suite trains on is in "Suites" below.
 
 ### Suites
 
-A suite whose workloads name no training workload trains each on its
-measured input, flagged. The plan for each suite:
+The compilerbench suites (branch `claude_3_pgo_train` there) name their
+training workloads as follows; each suite's README has the details.
 
 | Suite | Training | Measured |
 |---|---|---|
-| SPEC CPU2006 (redistributable) | its `train` inputs | `test` by default, `ref` for the full run |
-| zstd, zlib, bzip2, xz | a part of the corpus | the workloads as they are, which keep inputs training never saw |
-| OpenSSL libcrypto | other buffer sizes over part of the corpus | the workloads as they are |
-| CPython | CPython's own `-m test --pgo` set, vendored into its flake | the pyperformance kernels |
-| Doom, Quake 2 | a demo other than the measured one, where the data has one | the demos as they are |
+| SPEC CPU2006 (redistributable) | every `train` input of the program (`spec_pgo_train()`) | `test.` (quick) or `ref.` inputs, which training never sees; a `train` input is flagged |
+| zstd, zlib, bzip2, xz | `pgo-train.test`: the measured operations over the three Canterbury large files and Silesia's `ooffice`, `sao` and `xml` | the workloads as they are, which keep nine Silesia files training never sees |
+| OpenSSL libcrypto | `pgo-train-MODE.test`, one per mode that takes input, over the same part of the corpus; the fixed-work `ecdh`, `x25519` and `modexp` name themselves and are flagged | the workloads as they are |
+| CPython | `pgo-train.test`: `test.libregrtest.pgo.PGO_TESTS` through unittest in the interpreter's process (regrtest needs `subprocess`, which this static build lacks); 11 of the 43 modules import in this build | the pyperformance kernels |
+| the first noncommercial game suite | one of its three demos alone, at both measured screen sizes (a new driver option) | the demos as they are, two of them never seen |
+| the second noncommercial game suite | both workloads, since its data has one demo; both are flagged | the demos as they are |
+
+All workloads of a suite name the same training workloads, so a suite's
+executable trains once and its workloads share one profile and one IR.
+A suite or workload without `pgo_train` trains each workload on its
+measured input, flagged.
 
 ## Options
 
@@ -326,8 +332,10 @@ The surpass-LLVM ideas beyond that are in TODO.md.
    - a look at the frequency cap of `BlockFrequencyInfo.bounded_weight()`
      under real counts;
    - the rules tuned on the static estimates.
-2. **External suites:** the training workloads the table in "Suites"
-   plans, in the compilerbench flakes.
+2. **External suites:** the function suite (`compilerbench/function`), whose
+   kernels have train inputs like SPEC's, names none yet; CPython's
+   training would cover more of its PGO set with the extension modules its
+   build leaves out, which would change the measured interpreter.
 3. **Possibly:** context-sensitive profiles (`--pgo cs-train`), and named
    variants that put programs with and without a profile in one report, as
    doc/bench_lto.md plans for LTO modes.
