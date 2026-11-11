@@ -127,15 +127,16 @@ identical to LTO's own `out.0`.
 
 ### The prototype: `--lto {off,thin,full}`
 
-For llvm-test-suite programs, `prepare_ir()` hands each program to
-`_program_lto_ir()` instead of compiling its units separately. It compiles
+`prepare_ir()` hands each program to `_program_lto_ir()` instead of
+compiling its units separately: an llvm-test-suite program directly, an
+external one through `external_variant_ir()` (see "External suites"). It compiles
 the units to bitcode in a temporary directory, runs `llvm-lto2` with the
 resolutions above, and stores each `.5.precodegen` module as an `ll` entry
 of the shared state. The rest of the run is unchanged: llpc and llc compile
 those `.ll` files, and they are linked with the program's libraries, run,
 checked and timed as usual. `ir_names()` names one module per unit for
 ThinLTO and one per program for full LTO. The run's JSON records `"lto"`.
-The option refuses external suites, local `.ll` programs and `-c gcc`.
+The option refuses local `.ll` programs and `-c gcc`.
 
 ### Cache keys
 
@@ -151,6 +152,27 @@ the CPU for `native`, the compiler wrapper's environment. It adds:
 - every unit's source path and flags;
 - the module's index;
 - the harness code of `_lto_ir`, `lto_resolutions` and `_program_lto_ir`.
+
+An external program's key starts from `external_ir_base()` instead of the
+suite and its commit: the build directory and the contents of every unit's
+source and of the headers clang reads for it, as the external IR keys have
+them (doc/bench.md, "Optional metadata and cache identity").
+
+### External suites
+
+The units of an external program are those of its executable target in
+`compile_commands.json`, with the flags `_compile_commands()` keeps, so
+the pre-link command of a unit is its IR command with `-flto=thin -c` or
+`-flto -c` in place of `-S -emit-llvm`. All workloads of one executable
+share its LTO modules. What the executable links besides its own units,
+the libraries of its link step (`_link_steps()`), stays outside LTO and is
+resolved at the final link, as it is without LTO. The compilerbench suites
+(zstd, zlib, bzip2, xz, OpenSSL's libcrypto, CPython, Doom, Quake 2 and
+SPEC CPU2006's redistributable programs) compile every measured unit from
+C sources into the executable target, with no assembly units and no
+libraries of their own, so LTO sees the whole program. A suite that links
+an archive it builds itself would leave that archive out; its members
+would have to join the link as units first.
 
 The modules of a program are made together and published one entry each,
 only once `llvm-lto2` has produced all of them. A run killed half-way
@@ -177,14 +199,9 @@ default shared state applies; no separate `--state` is needed.
    unit's bitcode, its index file and the bitcode of the units it imports
    from (`.imports`). This is the same content-keyed rule the external IR
    entries use. It also runs the backends in parallel (`-j`).
-4. **External suites.** Their units come from `compile_commands.json`. The
-   bitcode command is the unit's own command with `-S -emit-llvm` replaced
-   by `-flto=thin -c`, keyed by the contents of the source and its headers
-   as external IR is. The units of the executable's link step
-   (`_link_steps()`) take part in LTO. Archives the suite builds from its
-   own sources join as their member units. Prebuilt and system libraries
-   stay outside, resolved at the final link. The compilerbench flakes
-   expose the same compile commands, so they need nothing new.
+4. **External suites** (done, see "External suites"). Left: archives a
+   suite builds from its own sources, which would join as their member
+   units; no suite has one yet.
 5. **Compile time and size limits.** Full LTO makes sqlite3 or JM lencod a
    single module. llpc then compiles one large file without per-unit
    parallelism. Record compile seconds per mode and cap them like the

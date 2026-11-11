@@ -446,3 +446,69 @@ def test_reports_mark_programs_trained_on_their_measured_input(
     )
     text = page.read_text(encoding="utf-8")
     assert "PGO (train)" in text and "measured input" in text
+
+
+def test_external_programs_take_lto_and_profiles(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """External workloads of one executable share its IR; --lto and a
+    profile route them through the whole-program IR, the plain per-unit
+    entries stay for neither."""
+    build = tmp_path / "build"
+    units = (bench.Unit(tmp_path / "a.c"), bench.Unit(tmp_path / "b.c"))
+    workloads = [
+        bench.Benchmark(f"s/w{i}", build, multi_units=units, external_build=build)
+        for i in range(3)
+    ]
+    calls: list[tuple[str, str, object]] = []
+
+    def plain(_build: Path, _march: str, benchmark: object) -> list[Path]:
+        assert isinstance(benchmark, bench.Benchmark)
+        calls.append(("plain", benchmark.name, None))
+        return [tmp_path / "plain.ll"]
+
+    def variant(
+        benchmark: object, _build: Path, _march: str, lto: str, profile: object
+    ) -> list[Path]:
+        assert isinstance(benchmark, bench.Benchmark)
+        calls.append((lto, benchmark.name, profile))
+        return [tmp_path / f"{lto}.ll"]
+
+    monkeypatch.setattr(bench, "external_program_ir", plain)
+    monkeypatch.setattr(bench, "external_variant_ir", variant)
+    plain_ir = bench.prepare_external_ir(workloads, tmp_path, "", 1)
+    assert [c[0] for c in calls] == ["plain"]
+    assert set(map(str, plain_ir.values())) == {str([tmp_path / "plain.ll"])}
+    calls.clear()
+    bench.prepare_external_ir(workloads, tmp_path, "", 1, lto="thin")
+    assert [c[0] for c in calls] == ["thin"]
+    calls.clear()
+    shared = _profile(tmp_path / "p.profdata", "aa")
+    own = _profile(tmp_path / "q.profdata", "bb")
+    profiles = {"s/w0": shared, "s/w1": shared, "s/w2": own}
+    bench.prepare_external_ir(workloads, tmp_path, "", 1, "off", profiles)
+    assert sorted((c[0], c[2] is own) for c in calls) == [
+        ("off", False),
+        ("off", True),
+    ]
+
+
+def test_external_ir_base_follows_the_sources(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "a.c"
+    source.write_text("int main(void) { return 0; }\n", encoding="utf-8")
+    benchmark = bench.Benchmark(
+        "s/w", tmp_path, multi_units=(bench.Unit(source),), external_build=tmp_path
+    )
+
+    def scan(units: tuple[object, ...], _march: str) -> list[object]:
+        return [bench.file_hash(source) for _unit in units]
+
+    monkeypatch.setattr(bench, "external_source_key", scan)
+    first = bench.external_ir_base(benchmark, "x86-64-v3")
+    assert first["build"] == str(tmp_path)
+    assert bench.external_ir_base(benchmark, "x86-64-v3") == first
+    assert bench.external_ir_base(benchmark, "znver4") != first
+    source.write_text("int main(void) { return 1; }\n", encoding="utf-8")
+    assert bench.external_ir_base(benchmark, "x86-64-v3") != first

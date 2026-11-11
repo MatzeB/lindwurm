@@ -1150,7 +1150,7 @@ timing (see "CPU selection and interference").
 | Artifact | Entry | Key |
 |---|---|---|
 | Suite IR | `<h>.ll`, one per translation unit | suite path and commit (clean checkout), clang or clang++ (resolved path, version), the suite's flags, `-march` and, for `native`, the CPU identity, the Nix wrapper variables and PATH, the unit's source path and flags, the harness code |
-| LTO IR (`--lto`) | `<h>.ll`, one per module the LTO run makes | the suite IR's fields for every unit of the program, the mode, `llvm-lto2` (path, version) and its options, the symbols kept visible, the module's index, harness (doc/bench_lto.md) |
+| LTO IR (`--lto`) | `<h>.ll`, one per module the LTO run makes | the suite IR's fields for every unit of the program (an external program's build and the contents of every unit's source and headers instead), the mode, `llvm-lto2` (path, version) and its options, the symbols kept visible, the module's index, harness (doc/bench_lto.md) |
 | Training profile (`--pgo train`) | `<h>.profdata`, one per program and training input | the suite IR's fields, the instrumentation flags, the compilers, every unit's source and flags, the libraries, the training input (kind, arguments, stdin, runtime directory name and file contents, environment), `setarch -R`, `llvm-profdata`, harness (doc/bench_pgo.md) |
 | Profile-guided IR (`--pgo`) | `<h>.ll`, one per unit or LTO module | the plain or LTO IR key's fields, the profile's SHA-256 and the profile-use flags (doc/bench_pgo.md) |
 | External IR | `<h>.ll`, one per unit | the build directory, the contents of the source and of every header clang reads (`clang -M`), compiler, flags, `-march`, CPU for `native`, environment, harness |

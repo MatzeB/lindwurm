@@ -2093,17 +2093,92 @@ def external_program_ir(
         return str(error)
 
 
+def external_ir_base(benchmark: Benchmark, march: str) -> dict[str, object]:
+    """What the keys of an external program's whole-program IR start from,
+    as `suite_ir_base()` does for the test suite: the build, the contents
+    of every unit's source and headers (`external_source_key()`), the
+    flags, the target and the compiler's environment. LTO modules and
+    profile-guided IR depend on every unit, so one base covers them all."""
+    return {
+        "build": str(benchmark.external_build),
+        "sources": external_source_key(benchmark.units, march),
+        "flags": SUITE_FLAGS,
+        "march": march,
+        "native_cpu": native_cpu(march),
+        "environment": digest(tool_environment(CLANG_ENV)),
+        "harness": code_identity(_unit_ir),
+    }
+
+
+def external_variant_ir(
+    benchmark: Benchmark,
+    build: Path,
+    march: str,
+    lto: str,
+    profile: PgoProfile | None,
+) -> list[Path] | str:
+    """The IR of an external program for --lto thin or full or with a
+    profile (--pgo): the modules LTO makes (`_program_lto_ir()`) or the
+    profile-annotated units (`_pgo_program_ir()`), keyed by
+    `external_ir_base()`."""
+    try:
+        base = external_ir_base(benchmark, march)
+    except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+        return str(error)
+    store = ArtifactStore(build)
+    if lto != "off":
+        return _program_lto_ir(benchmark, store, base, march, lto, profile)
+    assert profile is not None
+    return _pgo_program_ir(benchmark, store, base, march, profile)
+
+
+def external_identity(
+    benchmark: Benchmark, profiles: dict[str, PgoProfile]
+) -> tuple[object, ...]:
+    """What makes two external workloads share their IR: the build, the
+    units and the profile."""
+    profile = profiles.get(benchmark.name)
+    return (
+        benchmark.external_build,
+        benchmark.units,
+        profile.sha256 if profile else None,
+    )
+
+
+def _external_ir(
+    benchmark: Benchmark,
+    build: Path,
+    march: str,
+    lto: str,
+    profiles: dict[str, PgoProfile],
+) -> list[Path] | str:
+    profile = profiles.get(benchmark.name)
+    if lto == "off" and profile is None:
+        return external_program_ir(build, march, benchmark)
+    return external_variant_ir(benchmark, build, march, lto, profile)
+
+
 def prepare_external_ir(
-    benchmarks: list[Benchmark], build: Path, march: str, jobs: int
+    benchmarks: list[Benchmark],
+    build: Path,
+    march: str,
+    jobs: int,
+    lto: str = "off",
+    profiles: dict[str, PgoProfile] | None = None,
 ) -> dict[str, list[Path] | str]:
-    """Compile each executable once, sharing it among its .test workloads."""
-    unique = {(b.external_build, b.units): b for b in benchmarks}
+    """Compile each executable once, sharing it among its .test workloads,
+    and under --pgo among those with the same profile. Without --lto or a
+    profile every unit is an entry of its own (`external_program_ir()`);
+    otherwise `external_variant_ir()` makes the program's IR."""
+    profiles = profiles or {}
+    unique = {external_identity(b, profiles): b for b in benchmarks}
+    compile_program = functools.partial(
+        _external_ir, build=build, march=march, lto=lto, profiles=profiles
+    )
     with ThreadPoolExecutor(jobs) as pool:
-        values = pool.map(
-            functools.partial(external_program_ir, build, march), unique.values()
-        )
+        values = pool.map(compile_program, unique.values())
         compiled = dict(zip(unique, values, strict=True))
-    return {b.name: compiled[b.external_build, b.units] for b in benchmarks}
+    return {b.name: compiled[external_identity(b, profiles)] for b in benchmarks}
 
 
 def benchmark_entries(listing: Path | None) -> list[dict[str, object]]:
@@ -2665,7 +2740,7 @@ def prepare_ir(
     external = [b for b in benchmarks if b.external_build is not None]
     benchmarks = [b for b in benchmarks if b.external_build is None]
     result: dict[str, list[Path] | str] = dict(
-        prepare_external_ir(external, build, march, jobs)
+        prepare_external_ir(external, build, march, jobs, lto, profiles)
     )
     sources = [benchmark for benchmark in benchmarks if not benchmark.is_ll]
     result.update(
@@ -6959,8 +7034,8 @@ def run_benchmarks(args: argparse.Namespace) -> None:
     ready = [b for b in benchmarks if b.name not in setup_errors]
     lto = getattr(args, "lto", "off")
     if lto != "off":
-        # The prototype covers llvm-test-suite programs compiled from source.
-        unsupported = [b.name for b in ready if b.external_build or b.is_ll]
+        # LTO compiles sources; a local .ll file is already one module.
+        unsupported = [b.name for b in ready if b.is_ll]
         if unsupported:
             fail(f"--lto {lto} needs source programs: {', '.join(unsupported)}")
         if any(config.kind == "gcc" for config in configs):
