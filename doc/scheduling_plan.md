@@ -311,21 +311,22 @@ are in `doc/benchmark_log.md`.
   that meets a single such step ends in a dead end and returns nothing.
   Above capacity the bound is the incumbent's peak as before, so the trade
   the guard was written against stays excluded.
-- **`wide-retry`** (`wider_retry_beam_widths`, 64 and 256 states). A short
-  block that the retry of 16 states leaves above capacity is searched again
-  with each wider beam in turn, while its excess stays above what its exit
-  forces. The acceptance rule is the retry's.
 - **`large-retry`** (`large_retry_beam_widths`, 4 and 16 states). A block
   of more than `beam_max_operations` operations has only the greedy run;
-  one still above capacity, without bank clobbers, gets these beams under
-  the retry's acceptance rule.
+  one still above capacity, without bank clobbers, gets these beams in
+  turn, while its excess stays above what its exit forces, under the
+  retry's acceptance rule. The retries of a block then have an allowance
+  of their own (`retry_max_evaluations`, 100,000 evaluations together) in
+  place of what the ordinary searches left of theirs; a retry that
+  exhausts it keeps its incumbent.
 
-Both retry experiments give the retries of a block an allowance of their own
-(`retry_max_evaluations`, 100,000 evaluations together) in place of what the
-ordinary searches left of theirs. A retry that exhausts it keeps its
-incumbent. Every schedule of a block has at least the peaks of the block's
-exit, so no retry, the default one included, runs for a block whose excess
-is that of its exit already.
+Every schedule of a block has at least the peaks of the block's exit, so no
+retry, the default one included, runs for a block whose excess is that of
+its exit already.
+
+Wider beams for short blocks, 64 and 256 states after the retry's 16, were
+tried and dropped: they lower the modelled excess of a few blocks at a
+large share of the search's work, and no executed instruction count moved.
 
 ## Exact oracle and validation
 

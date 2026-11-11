@@ -280,8 +280,8 @@ bank clobbers, the scheduler can restart from the original frontier with
 four and sixteen. `retry_beam_width=0` disables this additional search.
 Clobbering blocks keep the ordinary path: a call can force excess even when
 its order is already satisfactory. So do blocks whose excess is that of
-their exit, the values that leave them: every order has it. Wider beams
-after this one, and beams for longer blocks, are default-off experiments
+their exit, the values that leave them: every order has it. Beams for
+longer blocks are a default-off experiment
 ([scheduling_plan.md](scheduling_plan.md), "Experiments").
 
 The retry uses the existing dependency graph, liveness, ties, pressure

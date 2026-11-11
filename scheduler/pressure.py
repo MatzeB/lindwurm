@@ -61,8 +61,6 @@ class PressureScheduleOptions:
     # A candidate's peak may exceed the incumbent's while the bank still
     # fits; the bound stays the incumbent's peak above capacity.
     capacity_peak_bound: bool = False
-    # Beams tried in turn after `retry_beam_width` while excess remains.
-    wider_retry_beam_widths: tuple[int, ...] = ()
     # Beams tried in turn on a block of more than `beam_max_operations`
     # operations, which the ordinary beam leaves to the greedy run.
     large_retry_beam_widths: tuple[int, ...] = ()
@@ -85,9 +83,7 @@ class PressureScheduleOptions:
             raise ValueError(
                 "pressure scheduling limits must be positive; retry width may be zero"
             )
-        if min(
-            (*self.wider_retry_beam_widths, *self.large_retry_beam_widths, 1)
-        ) < 1 or (
+        if min((*self.large_retry_beam_widths, 1)) < 1 or (
             self.retry_max_evaluations is not None and self.retry_max_evaluations < 1
         ):
             raise ValueError("retry beam widths and budgets must be positive")
@@ -116,8 +112,6 @@ SCHEDULE_EXPERIMENTS: frozenset[str] = frozenset(
     {
         # The peak bound only binds above a bank's capacity.
         "capacity-bound",
-        # Wider beams for a short block still above capacity.
-        "wide-retry",
         # Beams for a block too long for the ordinary beam.
         "large-retry",
     }
@@ -129,13 +123,12 @@ def experiment_options(names: Collection[str]) -> PressureScheduleOptions:
     unknown = sorted(set(names) - SCHEDULE_EXPERIMENTS)
     if unknown:
         raise ValueError(f"unknown schedule experiments: {', '.join(unknown)}")
-    retries = "wide-retry" in names or "large-retry" in names
+    large = "large-retry" in names
     return replace(
         DEFAULT_OPTIONS,
         capacity_peak_bound="capacity-bound" in names,
-        wider_retry_beam_widths=(64, 256) if "wide-retry" in names else (),
-        large_retry_beam_widths=(4, 16) if "large-retry" in names else (),
-        retry_max_evaluations=100_000 if retries else None,
+        large_retry_beam_widths=(4, 16) if large else (),
+        retry_max_evaluations=100_000 if large else None,
     )
 
 
@@ -892,12 +885,10 @@ def _retry_pressure(
     """
     if len(problem.operations) > options.beam_max_operations:
         widths = options.large_retry_beam_widths
+    elif options.retry_beam_width > options.beam_width:
+        widths = (options.retry_beam_width,)
     else:
-        widths = tuple(
-            width
-            for width in (options.retry_beam_width, *options.wider_retry_beam_widths)
-            if width > options.beam_width
-        )
+        widths = ()
     budget = options.retry_max_evaluations
     if budget is None:
         budget = options.max_evaluations - spent

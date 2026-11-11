@@ -244,18 +244,6 @@ def test_bank_clobbers_keep_the_ordinary_search() -> None:
     assert stats.blocks_retried == 0
 
 
-def test_wider_retries_follow_one_that_fails() -> None:
-    narrow = PressureScheduleOptions(beam_width=1, retry_beam_width=2)
-    _, narrow_peak, stats = _retry_graph(narrow)
-    assert stats.blocks_retried == 1 and stats.retry_improvements == 0
-    staged = PressureScheduleOptions(
-        beam_width=1, retry_beam_width=2, wider_retry_beam_widths=(5,)
-    )
-    _, peak, stats = _retry_graph(staged)
-    assert peak < narrow_peak
-    assert stats.blocks_retried == stats.retry_improvements == 1
-
-
 def test_large_blocks_retry_with_their_own_beams() -> None:
     large = PressureScheduleOptions(beam_max_operations=13)
     _, greedy_peak, _ = _retry_graph(large)
@@ -325,7 +313,7 @@ def test_experiments_by_name() -> None:
     assert experiment_options(()) == PressureScheduleOptions()
     options = experiment_options(sorted(SCHEDULE_EXPERIMENTS))
     assert options.capacity_peak_bound
-    assert options.wider_retry_beam_widths and options.large_retry_beam_widths
+    assert options.large_retry_beam_widths == (4, 16)
     with pytest.raises(ValueError, match="unknown"):
         experiment_options(("nonesuch",))
 

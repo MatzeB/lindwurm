@@ -45,6 +45,102 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-11 06:48 UTC: pressure search, its limits and a ledger of three experiments
+
+Branch `fable52`. A review of the scheduling code counted what the pressure
+search (`scheduler/pressure.py`) does per block, statically at f5171335 over
+190 cached units of bzip2, zstd, SPEC 2006 and the LLVM test suite, compiled
+up to the schedule pass:
+
+- 91,182 blocks have at least two operations. None has more than 512, the
+  size the search skips; 456 have 49 to 512, which get the greedy run only.
+- 1,867 blocks are above the capacity of a bank after the normal scheduler,
+  1.8% of the blocks up to 48 operations and 54% of the longer ones. The
+  search makes 189 fit, lowers the excess of 272 and the other cost terms of
+  295, and leaves 1,111 as they are, many of them with a peak at a call.
+- The greedy run ends in a dead end in 229 short blocks and 35 longer ones,
+  and returns nothing then.
+- Over the blocks the search changes, tied copies and values that cross a
+  call, weighted by block frequency, move by 0.01%; loop-carried copies
+  drop by two thirds.
+- The pressure scheduler takes 63.6 s of these compiles, the normal
+  scheduler 18.2 s.
+
+Three default-off experiments at 0999a95f (`--schedule-experiment`):
+`capacity-bound` lets a candidate's peak exceed the incumbent's while its
+bank still fits, `large-retry` retries a block of more than 48 operations
+with beams of 4 and 16 states, `wide-retry` a shorter one with 64 and 256
+states after the retry of 16. A screening of the 1,997 distinct units of
+all seven suites, run to the schedule pass with each, finds 238 blocks whose
+order `capacity-bound` changes, 260 for `large-retry` and 7 for
+`wide-retry`; none in bzip2 or the function kernels, and 104 of the LLVM
+test suite's programs.
+
+Ledger of the suites with a changed block: `base=llpc` against `all`, the
+three together with `--check-regalloc`, and `llc`, from a frozen worktree,
+`--march native --offsets 1 -r 1 -e '' --core any -j 6`, DynamoRIO
+instruction counts, no timing, no `--state`. Every program compiles clean
+under the value flow check and passes. Executed instructions of the
+programs' own functions without alignment padding, against base (the base
+column has the padding); worse and better count functions per input. Data
+and scripts are under `~/bench_reports_keep/fable52_sched/`
+(`ledger_*.json`, `attrib_*.json`).
+
+| Suite | base | all | worse | better | llc |
+|---|---:|---:|---:|---:|---:|
+| zstd (4) | 124,283,029,650 | -0.567% | 8 | 19 | +3.114% |
+| zlib (4) | 180,239,492,645 | -0.059% | 0 | 4 | +4.658% |
+| xz (5) | 64,879,382,606 | -0.019% | 0 | 3 | +4.571% |
+| SPEC 2006 (11) | 546,093,764,232 | 0.000% | 2 | 7 | +2.631% |
+| llvm-test-suite (104) | 1,213,320,046,023 | -0.092% | 32 | 71 | +1.825% |
+
+Together they save 1.93G instructions of 2,124G, 0.09%.
+
+- zstd: `HUF_decompress4X1_usingDTable_internal` -7.9% and
+  `HUF_decompress4X2_usingDTable_internal` -5.7% on every input that
+  decodes, `FSE_compress_usingCTable_generic` -11.8%. Worse: 0.1M in all,
+  `HUF_DecompressFastArgs_init` +1.5%.
+- zlib: `inflate_fast` -0.13% to -0.78%. xz: `lzma_lzma_optimum_normal`
+  -0.02% to -0.08%. SPEC: 403.gcc `constrain_operands` -2.3%; worse are
+  two functions by 2,728 instructions.
+- llvm-test-suite, 32 programs better and 18 worse: miniFE
+  `Hex8::gradients_and_invJ_and_detJ` -24.8% and `gradients_and_detJ`
+  -19.4%, paq8p `ContextMap::mix1` -1.2% (519M), TSVC `s351` -3.4%,
+  oourafft `cft1st` -2.7%, lencod `HadamardSAD8x8` -7.6% and `dct_luma`
+  -4.5%, pifft -3.5% as a program. Worse, 50M in all: oourafft `cftmdl`
+  +0.11% (13.8M), IRSmk `rmatmult3` +0.30% (12.5M), CoMD `eamForce` +0.16%
+  (9.9M), smg2000 `hypre_SMGResidual` +0.34% (5.1M).
+
+Each experiment alone, on zstd, zlib and the 16 programs of the LLVM test
+suite that moved most (`attrib_*.json`):
+
+| Experiment | zstd | zlib | 16 llvm programs |
+|---|---:|---:|---:|
+| `capacity-bound` | 0.000% | -0.056% | -0.003% |
+| `large-retry` | -0.567% | -0.003% | -0.559% |
+| `wide-retry` | 0.000% | 0.000% | 0.000% |
+
+- `large-retry` carries the gains listed above but zlib's, and the losses of
+  `cftmdl`, `rmatmult3` and `hypre_SMGResidual`.
+- `capacity-bound`: zlib `inflate_fast`, cfrac `pdivmod` -0.87%, smg2000
+  `hypre_CyclicReduction` -0.34%, lencod `SetupFastFullPelSearch` -0.06%;
+  worse are `eamForce`, espresso `massive_count` +0.39% and rijndael
+  `decrypt` +0.49%, 12.7M against 18.7M better in the 16 programs.
+- `wide-retry` changes no executed count: the four innermost loops of
+  lencod's `SetupFastFullPelSearch`, whose vector excess it lowers from 4
+  registers to 1 in the model, execute the same instructions.
+- Search work, candidate evaluations over the 190 units: `capacity-bound`
+  +4%, `large-retry` +30%, `wide-retry` +40%; over the 1,997 units the
+  three together take 1.79 times the default's.
+- Compile time, CPU seconds of ten units of 403.gcc, gobmk, zstd, bzip2
+  and lencod compiled in one process, each configuration twice: 151.80 s
+  without, 151.32 s with `capacity-bound`, 152.06 s with `large-retry`,
+  151.67 s with both; the pressure scheduler's part goes from 11.91 s to
+  12.55 s with both, most of it in zstd's `huf_decompress.c` (1.00 s to
+  1.38 s).
+
+`wide-retry` is removed with this entry.
+
 ## 2026-11-10 23:32 UTC: copy inventory by groups, what joining homes could remove
 
 Branch `fable52` on 5a5b6331, `analysis/copy_inventory.py --groups`
