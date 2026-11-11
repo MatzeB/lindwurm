@@ -45,6 +45,41 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-11 16:17 UTC: libquantum, llc's scatter lowering on Genoa
+
+Why llpc leads llc by a third in cycles on 462.libquantum while executing
+about 3.6 times the instructions (codex11, vultr-1, branch
+`codex11_libquantum_lead` f7ab2ca4; report
+`~/bench_reports_keep/codex11_libquantum_lead/report.md`). llparse
+a574d619, compilerbench 35483df, AMD EPYC Genoa VM, `--march native`, no PGO
+or LTO, four code offsets, three repetitions, perf cycles and DynamoRIO
+counts, all checks passed. Cycles are millions on train.143_25; the ratio is
+to plain llc.
+
+| Configuration | Cycles | Ratio | Ir |
+|---|---:|---:|---:|
+| llc -O3 | 2,530 | 1.000 | 1,757 |
+| llpc | 1,683 | 0.665 | 6,299 |
+| llc `+prefer-no-scatter` | 1,688 | 0.667 | 5,192 |
+| llc `-avx512f` | 1,874 | 0.741 | 6,941 |
+| llc `+prefer-256-bit` | 2,597 | 1.026 | 3,030 |
+| llc `+prefer-no-scatter,+prefer-256-bit` | 1,721 | 0.680 | 6,510 |
+
+- llc executes 142M `vpscatterqq`, about 6.8G retired microcode ops, 48 per
+  8-lane scatter; llpc and the no-scatter variant retire about 0.6M.
+  `+prefer-256-bit` gives 284M 4-lane scatters at about 27 ops each.
+- `quantum_toffoli`, `quantum_sigma_x` and `quantum_cnot` are about 93% of
+  llc's training cycles. Estimated IPC of llc in them is 0.4, of llpc 3.5.
+- Cache fills, store-forwarding conflicts and page crossings do not explain
+  it: llpc has more of the first two than llc. Code offsets move cycles by
+  under 3.5%. No frequency penalty is needed to explain the result.
+- test.33_5 gives the same picture (0.705; no-scatter 0.715).
+- LLVM 23's CPU tables set `prefer-no-scatter` only for `c86-4g-m7/m8`.
+  Not measured: any Intel CPU, write combining, 4K aliasing (the VM has no
+  IBS or memory events).
+
+See [llvm_comparison.md](llvm_comparison.md#a-win-that-is-llcs-tuning-gap-scatter-on-zen-4).
+
 ## 2026-11-11 09:06 UTC: counters and the lane limit of loop headers (SPEC on AVX-512)
 
 Branch `fable52`. Between codex11's full rounds on EPYC Genoa at 2c9f8b0c

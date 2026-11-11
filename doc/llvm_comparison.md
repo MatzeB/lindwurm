@@ -496,6 +496,34 @@ pass that owns each and its design document; the sections above and the
   layout ([loop alignment](block_layout.md)); see
   [yacr2](#yacr2-align-a-small-hot-loop-to-32-bytes-taken).
 
+## A win that is llc's tuning gap: scatter on Zen 4
+
+On an AVX-512 Genoa host, llpc finishes SPEC's 462.libquantum about a third
+faster than llc (cycles 0.66 to 0.71 of llc's) while executing about three
+times as many instructions. The cause is not an llpc rule. clang vectorizes
+the gate loops (`quantum_toffoli`, `quantum_cnot`, `quantum_sigma_x`) with
+masked 8-lane scatters into 64-bit fields spaced 16 bytes apart, and llc
+emits `vpscatterqq`. Zen 4 microcodes it at about 48 internal operations
+per scatter, so one architectural instruction hides most of the loop's
+work. llpc lowers the same masked write to a predicate test and ordinary
+scalar stores.
+
+llc has the switch for this: `prefer-no-scatter` (and `prefer-no-gather`).
+With `-mattr=+prefer-no-scatter` on the same IR llc matches llpc's time and
+keeps its 512-bit arithmetic; `+prefer-256-bit` doubles the scatters and is
+slower than plain llc. But the generated LLVM 23 tables set the two flags
+only for `c86-4g-m7` and `c86-4g-m8`, not for `znver3` to `znver5` or for the
+Intel server CPUs, so `-march=native` on Genoa never gets them.
+
+What this means for the comparison: the lead is real on Zen 4 and is an
+llc tuning omission, not something to preserve as a win. The libquantum
+cycles on a host without AVX-512 (the laptop) are a separate measurement.
+For a fair llc reference on znver4, add `+prefer-no-scatter` as an llc
+configuration. Do not copy llc's scatter lowering into llpc; if llpc ever
+selects scatters, its cost must count a scatter's microcode work. The
+evidence (counters, variants, offsets) is in the
+[benchmark log](benchmark_log.md#2026-11-11-1617-utc-libquantum-llcs-scatter-lowering-on-genoa).
+
 ## Headroom: code faster than both compilers
 
 Some experiments behind the explanations above produce code that beats both
