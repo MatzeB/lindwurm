@@ -297,6 +297,8 @@ retrains: a stale trained profile cannot be used. A profile given with
 
 A failure affects only its program, which reports `SETUP` with the reason:
 
+- an external program has a unit that is not C or C++ source, such as an
+  assembly file, which cannot be instrumented (`whole_program_refusal()`);
 - the instrumented build fails;
 - the training run fails its check, crashes or times out;
 - it writes no profile, as with `abort()`, `_exit()` or a signal;

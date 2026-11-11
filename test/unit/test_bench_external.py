@@ -691,3 +691,25 @@ def test_pgo_train_of_external_workloads_is_checked(external: Path, value: str) 
     hello.write_text(f"BENCH: pgo_train = {value}\n" + hello.read_text())
     with pytest.raises(SystemExit, match="pgo_train"):
         selected(external)
+
+
+def test_lto_and_pgo_refuse_units_they_cannot_build(tmp_path: Path) -> None:
+    """An assembly unit cannot become bitcode or be instrumented: the
+    program reports why instead of dropping the unit."""
+    units = (bench.Unit(tmp_path / "a.c"), bench.Unit(tmp_path / "fast.S"))
+    benchmark = bench.Benchmark(
+        "s/w", tmp_path, multi_units=units, external_build=tmp_path
+    )
+    reason = bench.external_variant_ir(benchmark, tmp_path, "", "thin", None)
+    assert reason == "--lto thin needs C or C++ units, not fast.S"
+    trained = bench.pgo_profile(
+        benchmark,
+        choice=None,
+        suite=tmp_path,
+        state=tmp_path / "state",
+        work=tmp_path / "work",
+        march="",
+    )
+    assert trained == "PGO training: --pgo needs C or C++ units, not fast.S"
+    benchmark.multi_units = units[:1]
+    assert bench.whole_program_refusal(benchmark, "--pgo") is None

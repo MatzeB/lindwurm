@@ -2148,6 +2148,26 @@ def _external_ir_base(
     }
 
 
+# The units --lto and --pgo build from source: clang compiles them to
+# bitcode or instruments them, which assembly or IR units do not allow.
+WHOLE_PROGRAM_SUFFIXES = frozenset((".c", ".cc", ".cpp", ".cxx", ".C"))
+
+
+def whole_program_refusal(benchmark: Benchmark, what: str) -> str | None:
+    """Why `what` (--lto or --pgo) cannot build `benchmark` as a whole, or
+    None: a unit that is not C or C++ source, such as an assembly file,
+    cannot become bitcode or be instrumented, and leaving it out would
+    measure another program."""
+    others = [
+        u.source.name
+        for u in benchmark.units
+        if u.source.suffix not in WHOLE_PROGRAM_SUFFIXES
+    ]
+    if not others:
+        return None
+    return f"{what} needs C or C++ units, not {', '.join(others[:5])}"
+
+
 def external_variant_ir(
     benchmark: Benchmark,
     build: Path,
@@ -2159,6 +2179,10 @@ def external_variant_ir(
     profile (--pgo): the modules LTO makes (`_program_lto_ir()`) or the
     profile-annotated units (`_pgo_program_ir()`), keyed by
     `external_ir_base()`."""
+    if refusal := whole_program_refusal(
+        benchmark, f"--lto {lto}" if lto != "off" else "--pgo"
+    ):
+        return refusal
     try:
         base = external_ir_base(benchmark, march)
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
@@ -3454,6 +3478,8 @@ def pgo_profile(
             runs = [(train, expected)]
             base = suite_ir_base(suite, git_version(suite), march)
         else:
+            if refusal := whole_program_refusal(benchmark, "--pgo"):
+                raise RuntimeError(refusal)
             runs, kind = pgo_external_training(
                 benchmark, choice or benchmark.pgo_train, state, directory / "runtime"
             )

@@ -172,7 +172,10 @@ game suites and SPEC CPU2006's redistributable programs) compile every
 measured unit from C sources into the executable target, with no assembly
 units and no libraries of their own, so LTO sees the whole program. A
 suite that links an archive it builds itself would leave that archive out;
-its members would have to join the link as units first.
+its members would have to join the link as units first. A program with a
+unit that is not C or C++ source, such as an assembly file, cannot become
+bitcode as a whole: `whole_program_refusal()` makes it report why, a
+`SETUP` failure of that program, rather than leave the unit out.
 
 The modules of a program are made together and published one entry each,
 only once `llvm-lto2` has produced all of them. A run killed half-way
