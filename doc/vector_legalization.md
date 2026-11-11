@@ -317,6 +317,16 @@ arguments whole (`_crowded_headers()`). x86 allows half the registers the
 lanes take: seven integer lanes, eight floating-point lanes, sixteen with
 AVX-512's 32 XMM registers.
 
+A counter stays out of that count: an argument that every edge from inside
+its loop passes plus a constant (`_counts_by_constant()`). Lane by lane it
+is counters that step by constants. Where they start from constants too,
+each is another one plus a constant and folds into the addresses that read
+it; otherwise each costs one addition a round. Kept whole, every reader
+that goes lane by lane takes all its lanes out of the vector on every
+round. That reader is the usual one for an index vector: a loop vectorized
+for AVX-512 scatters through it, and the scatter's stores go one by one
+(the gates of 462.libquantum, 445.gobmk clearing its reading cache).
+
 Ties go to vectors, so a graph with nothing that must unroll keeps its
 vectors and pieces, and one where everything is cheaper as lanes comes out
 as the old scalar fallback made it, without inserts or extracts in

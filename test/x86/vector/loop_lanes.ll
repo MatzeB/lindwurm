@@ -88,6 +88,30 @@ exit:
   ret i64 %r
 }
 
+; A counter whose lanes address the stores of a scatter, as a loop that
+; clears one field of an array of records is vectorized for AVX-512. Eight
+; lanes are more than a loop may carry apart, but each is the one before
+; plus one: a counter stays out of that count (`_counts_by_constant()`).
+; Kept whole, all its lanes would be taken out of the vector on every
+; round for the addresses.
+define void @counters(ptr %a, i64 %n) #0 {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]
+  %index = phi <8 x i64> [ <i64 0, i64 1, i64 2, i64 3, i64 4, i64 5, i64 6, i64 7>, %entry ], [ %index.next, %loop ]
+  %record = getelementptr [16 x i8], ptr %a, <8 x i64> %index
+  %field = getelementptr i8, <8 x ptr> %record, i64 4
+  call void @llvm.masked.scatter.v8i32.v8p0(<8 x i32> zeroinitializer, <8 x ptr> align 4 %field, <8 x i1> splat (i1 true))
+  %index.next = add <8 x i64> %index, splat (i64 8)
+  %i.next = add i64 %i, 8
+  %done = icmp eq i64 %i.next, %n
+  br i1 %done, label %exit, label %loop
+exit:
+  ret void
+}
+
+declare void @llvm.masked.scatter.v8i32.v8p0(<8 x i32>, <8 x ptr>, <8 x i1>)
 declare <2 x double> @llvm.fmuladd.v2f64(<2 x double>, <2 x double>, <2 x double>)
 declare i64 @llvm.vector.reduce.add.v4i64(<4 x i64>)
 

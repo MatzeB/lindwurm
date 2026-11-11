@@ -24,7 +24,7 @@ from enum import Enum, auto
 from math import gcd
 
 from analysis.block_frequency import compute_block_frequencies
-from graph.loops import compute_loopinfo
+from graph.loops import Loop, compute_loopinfo
 from graph.min_cut import INFINITE, second_side
 from ir.ir import (
     INVALID_BLOCK,
@@ -392,12 +392,13 @@ def lane_intrinsic(name: str) -> str | None:
 
 @dataclass(slots=True)
 class LoopFacts:
-    """How often each block runs, in whole multiples of the entry, and the
-    loops' headers: computed for a function the first time `_decide()`
-    needs them."""
+    """How often each block runs, in whole multiples of the entry, the
+    loops' headers and the loop each block is a direct member of: computed
+    for a function the first time `_decide()` needs them."""
 
     weights: dict[Block, int] = field(default_factory=dict)
     headers: set[Block] = field(default_factory=set)
+    loop_of: dict[Block, Loop[Block]] = field(default_factory=dict, repr=False)
 
 
 @dataclass(slots=True)
@@ -2846,7 +2847,10 @@ def _loop_facts(ctx: Context) -> LoopFacts:
         for block in function.blocks:
             facts.weights[block] = max(1, round(frequencies.bounded_weight(block)))
             loop = loops.node2loop.get(block)
-            if loop is not None and loop.depth and loop.members[0] is block:
+            if loop is None:
+                continue
+            facts.loop_of[block] = loop
+            if loop.depth and loop.members[0] is block:
                 facts.headers.add(block)
     return facts
 
@@ -2862,12 +2866,17 @@ def _crowded_headers(
     ctx: Context, nodes: list[Operation | Value], lanes: set[int]
 ) -> list[int]:
     """The arguments of loop headers among `lanes` whose lanes of one kind
-    exceed what the policy lets a loop carry apart (`carried_lanes()`)."""
-    headers = _loop_facts(ctx).headers
+    exceed what the policy lets a loop carry apart (`carried_lanes()`).
+    Counters (`_counts_by_constant()`) are not among them."""
+    facts = _loop_facts(ctx)
     groups: dict[tuple[Block, bool], list[tuple[int, VectorType]]] = {}
     for n in lanes:
         node = nodes[n]
-        if isinstance(node, Operation) or node.owner not in headers:
+        if (
+            isinstance(node, Operation)
+            or node.owner not in facts.headers
+            or _counts_by_constant(facts, node)
+        ):
             continue
         typ = g.value_type(node)
         assert isinstance(typ, VectorType) and isinstance(node.owner, Block)
@@ -2881,6 +2890,40 @@ def _crowded_headers(
         ):
             crowded.extend(n for n, _ in members)
     return crowded
+
+
+def _counts_by_constant(facts: LoopFacts, argument: Value) -> bool:
+    """Whether a loop header's argument is a counter: every edge from inside
+    its loop passes the argument plus a constant.
+
+    Lane by lane those are counters that step by constants. Where they
+    start from constants too, each is another one plus a constant, which
+    folds into the addresses that read it; else each costs an addition a
+    round, in a register or in its slot. Kept whole, every reader that goes
+    lane by lane, the addresses of a scatter for one, takes all the lanes
+    out of the vector on every round."""
+    header = argument.owner
+    assert isinstance(header, Block)
+    loop = facts.loop_of[header]
+    counts = False
+    for edge in header.ins:
+        inside: Loop[Block] | None = facts.loop_of.get(edge.source)
+        while inside is not None and inside is not loop:
+            inside = inside.parent
+        if inside is None:
+            continue
+        value = edge.operands[argument.number].value
+        if not g.matches(value, ops.I_Add):
+            return False
+        assert isinstance(value.owner, Operation)
+        left, right = (operand.value for operand in value.owner.operands)
+        if not (
+            (left is argument and g.matches(right, ops.I_Constant))
+            or (right is argument and g.matches(left, ops.I_Constant))
+        ):
+            return False
+        counts = True
+    return counts
 
 
 def _weighted(cost: int, weight: int) -> int:
