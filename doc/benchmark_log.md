@@ -45,6 +45,38 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-11 18:15 UTC: 445.gobmk on Genoa, scatter and the training inputs
+
+llpc 7278f516 (compiler as a574d619), llc 23.1.0, native march, 4 offsets,
+3 repetitions, quiet box, no PGO/LTO. Report:
+`codex11_gobmk_lead/report.md`. Cycles llpc/llc, below 1 favors llpc.
+
+- Short test inputs: capture 0.827, connect 0.920, connect_rot 0.906,
+  connection 1.023, connection_rot 0.951, cutstone 0.993, dniwog 1.048.
+  The earlier 0.79 and 0.87 were provisional (capture 0.786 standalone,
+  0.827 in batches with ASLR, 0.843 without).
+- llc with `+prefer-no-scatter` on the same IR: capture 0.871, connect
+  0.921, connect_rot 0.905, connection 0.983, connection_rot 0.943. The
+  scatters sit in `reading_cache_clear` and `reading_cache_init` (37.9% of
+  llc's capture cycles, 19.8% for llpc). `-avx512f` is close to the
+  no-scatter result.
+- Eight training inputs: cycles geomean 1.0403, Ir geomean 0.9980; against
+  no-scatter llc 1.0515. All 32 input/offset ratios exceed 1.
+- The loss is spread over hot scalar functions (sampled, percentage points
+  of llc's cycles): `approxlib` +0.53, `matchpat_loop` +0.47,
+  `order_moves` +0.46, `same_string` +0.45, `popgo` +0.35, `do_play_move`
+  +0.31. Offsetting wins: scatter-free `reading_cache_clear` -1.1,
+  `chainlinks2` -0.4.
+- Leads: `approxlib` keeps an argument on the stack across a cold assertion
+  call (llc keeps it in a register); `matchpat_loop` takes a hot edge
+  (+250M taken conditional branches over the eight inputs, 3.2x register
+  moves); `order_moves` and `do_play_move` have 26% and 54% more stack
+  accesses; `popgo` updates a pointer before the dependent load.
+- Control: replacing a dead `pop` in `same_string` by `add rsp` removes
+  its store-forwarding conflicts but changes whole-program cycles by
+  +0.02% (arb) and +0.10% (blunder): not a lead.
+
+
 ## 2026-11-11 16:17 UTC: libquantum, llc's scatter lowering on Genoa
 
 Why llpc leads llc by a third in cycles on 462.libquantum while executing

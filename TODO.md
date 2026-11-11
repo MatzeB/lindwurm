@@ -3740,3 +3740,12 @@ The Rust port's comparison listed ways our LSR output could improve
   checks what LLVM's verifier checks**: the reader keeps the text as
   written on purpose (`llvm_parse/parser.py:parse()`); neither changes
   code.
+
+## gobmk training inputs on Genoa (2026-11-11)
+
+llpc needs about 4% more cycles than llc on the eight 445.gobmk training
+inputs at equal instruction counts (benchmark_log, "445.gobmk on Genoa"). No
+single function exceeds 0.6 points: argument residency across a cold call
+(`approxlib`), hot edge fallthrough and loop-edge copies (`matchpat_loop`),
+stack traffic (`order_moves`, `do_play_move`), pointer update before the
+dependent load (`popgo`). Each needs a controlled toggle and a ledger.

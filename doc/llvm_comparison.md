@@ -524,6 +524,17 @@ selects scatters, its cost must count a scatter's microcode work. The
 evidence (counters, variants, offsets) is in the
 [benchmark log](benchmark_log.md#2026-11-11-1617-utc-libquantum-llcs-scatter-lowering-on-genoa).
 
+The same mechanism explains part of 445.gobmk's short test inputs on Genoa,
+where llpc's cycles are 0.83 to 0.95 of llc's (`reading_cache_clear` and
+`reading_cache_init` zero strided fields with `vpscatterqq` and
+`vpscatterqd`). With `+prefer-no-scatter` llc ties llpc on `connect` and
+`connect_rot`, and llpc keeps about a 5% lead on `capture`. The long
+training inputs go the other way: llpc needs about 4% more cycles for the
+same instruction count, and without scatters the gap is 5%, so scatter is
+not what costs llpc there; its scatter penalty only hides other losses.
+The scalar losses are spread over `approxlib`, `matchpat_loop`,
+`order_moves` and `popgo`, each below 0.6% of the run.
+
 ## Headroom: code faster than both compilers
 
 Some experiments behind the explanations above produce code that beats both
