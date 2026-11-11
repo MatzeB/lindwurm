@@ -3448,6 +3448,20 @@ def pgo_profile_summary(profile: Path) -> dict[str, int]:
     return summary
 
 
+def pgo_runs(
+    benchmark: Benchmark, choice: str, suite: Path, state: Path, runtime: Path
+) -> tuple[list[tuple[Benchmark, str | None]], str]:
+    """The training runs of `benchmark` with their reference checks, in
+    private runtime copies below `runtime`, and what they train on
+    (`pgo_training()`, `pgo_external_training()`)."""
+    if benchmark.external_build is None:
+        train, kind, expected = pgo_training(benchmark, choice, suite, state, runtime)
+        return [(train, expected)], kind
+    if refusal := whole_program_refusal(benchmark, "--pgo"):
+        raise RuntimeError(refusal)
+    return pgo_external_training(benchmark, choice, state, runtime)
+
+
 def pgo_profile(
     benchmark: Benchmark,
     *,
@@ -3463,26 +3477,19 @@ def pgo_profile(
     miss and pinned into the run's `work` directory, or why training failed,
     which affects only this program. `choice` overrides the program's own
     `pgo_train`. `check_determinism` trains twice and requires the same
-    profile. The training build is the one --lto `lto` uses the profile in
+    profile, the second time in fresh runtime copies at the same paths: a
+    training run may change its files, as 456.hmmer leaves the HMM file it
+    writes behind, and the next run would take another path through the
+    program. The training build is the one --lto `lto` uses the profile in
     (`pgo_trainer()`)."""
     directory = work / benchmark_directory(benchmark)
+    runtime = directory / "runtime"
+    choice = choice or benchmark.pgo_train
     try:
+        runs, kind = pgo_runs(benchmark, choice, suite, state, runtime)
         if benchmark.external_build is None:
-            train, kind, expected = pgo_training(
-                benchmark,
-                choice or benchmark.pgo_train,
-                suite,
-                state,
-                directory / "runtime",
-            )
-            runs = [(train, expected)]
             base = suite_ir_base(suite, git_version(suite), march)
         else:
-            if refusal := whole_program_refusal(benchmark, "--pgo"):
-                raise RuntimeError(refusal)
-            runs, kind = pgo_external_training(
-                benchmark, choice or benchmark.pgo_train, state, directory / "runtime"
-            )
             base = external_ir_base(benchmark, march)
         key = pgo_profile_key(benchmark, [train for train, _ in runs], kind, base, lto)
         trainer = pgo_trainer(benchmark, lto)
@@ -3496,7 +3503,10 @@ def pgo_profile(
                 outputs = [path]
                 if check_determinism:
                     outputs.append(directory / "again.profdata")
-                for out in outputs:
+                for index, out in enumerate(outputs):
+                    if index:
+                        shutil.rmtree(runtime)
+                        runs, _ = pgo_runs(benchmark, choice, suite, state, runtime)
                     if trainer is _pgo_train:
                         ((train, expected),) = runs
                         _pgo_train(

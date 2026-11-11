@@ -234,7 +234,10 @@ measured input, flagged.
 - `--pgo-train-input {auto,small,same}` overrides every program's
   `pgo_train`.
 - `--pgo-check-determinism` trains twice, fails the program if the
-  profiles differ, and replaces the cached profile.
+  profiles differ, and replaces the cached profile. The second training
+  runs in fresh runtime copies at the same paths: a run may change its
+  files, and the next would then take another path through the program.
+  456.hmmer leaves the file it writes and removes it first the next time.
 
 ## Cache keys
 

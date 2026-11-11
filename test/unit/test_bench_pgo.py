@@ -375,6 +375,46 @@ def test_training_profiles_are_cached_and_checked(
     assert isinstance(failed, str) and "different profiles" in failed
 
 
+def test_determinism_check_trains_again_in_fresh_runtime(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    suite = _suite(tmp_path / "suite")
+    benchmark = bench.suite_benchmark(suite, "Shootout/sieve.c")
+    monkeypatch.setattr(bench, "git_version", lambda _root: "commit")
+    monkeypatch.setattr(bench, "tool_version", lambda _tool: {"version": "23"})
+    monkeypatch.setattr(bench, "pgo_profile_summary", lambda _path: {"functions": 1})
+    directories: list[Path] = []
+
+    def train(
+        _benchmark: object,
+        train: bench.Benchmark,
+        _expected: object,
+        _work: Path,
+        _march: str,
+        out: Path,
+    ) -> None:
+        # Like 456.hmmer, which leaves the file it writes and removes it
+        # first in the next run.
+        assert train.workdir is not None
+        left = train.workdir / "left.new"
+        out.write_text("again" if left.exists() else "first", encoding="utf-8")
+        left.write_text("", encoding="utf-8")
+        directories.append(train.workdir)
+
+    monkeypatch.setattr(bench, "_pgo_train", train)
+    checked = bench.pgo_profile(
+        benchmark,
+        choice=None,
+        suite=suite,
+        state=tmp_path / "state",
+        work=tmp_path / "work",
+        march="",
+        check_determinism=True,
+    )
+    assert isinstance(checked, bench.PgoProfile)
+    assert len(directories) == 2 and directories[0] == directories[1]
+
+
 def test_training_follows_the_lto_mode(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
