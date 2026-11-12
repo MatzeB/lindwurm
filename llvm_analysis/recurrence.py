@@ -69,6 +69,7 @@ from dataclasses import dataclass
 from llvm_analysis.loops import LoopBlocks
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.constants import ConstantInt, ConstantPointerNull, PtrAddConstantExpr
+from llvm_ir.identity import IdentityKey, identity_key
 from llvm_ir.instructions import (
     FLAG_DISJOINT,
     FLAG_NSW,
@@ -204,6 +205,7 @@ def _all_ones(value: Value) -> bool:
 
 
 type Guards = dict[Value, tuple[int, int]]
+type _RangeKey = tuple[IdentityKey[Term], bool, IdentityKey[Guards] | None]
 
 
 def _unsigned_maximum(
@@ -718,6 +720,14 @@ class LoopRecurrences:
         self._counts: dict[BasicBlock, int | None] = {}
         self._guards: dict[BasicBlock, Guards] = {}
         self._non_integral: frozenset[int] | None = None
+        # invariant_in() by term and loop. Terms share subterms, and a
+        # product of products, as unrolled field arithmetic makes, would
+        # otherwise be walked once per path through it. Keyed by identity:
+        # hashing a term walks it too.
+        self._invariant: dict[tuple[IdentityKey[Term], BasicBlock], bool] = {}
+        # _term_range() by term, reading and guards, for the same reason.
+        # The guards of a loop are made once, so their identity names them.
+        self._ranges: dict[_RangeKey, tuple[int, int] | None] = {}
 
     def of(self, header: BasicBlock) -> Recurrences:
         analysis = self._analyses.get(header)
@@ -752,6 +762,14 @@ class LoopRecurrences:
         loop = self.loops.get(header)
         if loop is None:
             return True
+        key = (identity_key(term), header)
+        known = self._invariant.get(key)
+        if known is None:
+            known = self._invariant_in(term, header, loop)
+            self._invariant[key] = known
+        return known
+
+    def _invariant_in(self, term: Term, header: BasicBlock, loop: LoopBlocks) -> bool:
         if isinstance(term, Rec):
             return self.encloses(term.header, header)
         if isinstance(term, Quotient):
@@ -860,6 +878,20 @@ class LoopRecurrences:
         return low, high
 
     def _term_range(
+        self, term: Term, signed: bool, guards: Guards | None
+    ) -> tuple[int, int] | None:
+        key = (
+            identity_key(term),
+            signed,
+            None if guards is None else identity_key(guards),
+        )
+        if key in self._ranges:
+            return self._ranges[key]
+        known = self._compute_term_range(term, signed, guards)
+        self._ranges[key] = known
+        return known
+
+    def _compute_term_range(
         self, term: Term, signed: bool, guards: Guards | None
     ) -> tuple[int, int] | None:
         if isinstance(term, Rec):

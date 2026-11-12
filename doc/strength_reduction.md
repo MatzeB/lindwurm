@@ -214,6 +214,17 @@ value is unknown, a term of its own, as SCEV treats a value whose
 description is in progress, and what was described meanwhile is described
 again when next asked. Below the limit nothing changes.
 
+Descriptions share their subterms, as SCEV's uniqued expressions do: a
+product's factors are the forms of its operands, not copies of them. The
+unrolled field arithmetic of OpenSSL's curve25519 builds carries from
+products of masked limbs, level upon level, and each level reads the one
+below twice, so a walk along every path through such a term doubles with
+each level. Whether a term is invariant in a loop and the range of a term
+are therefore remembered per term object (`LoopRecurrences.invariant_in()`,
+`_term_range()`), keyed by identity, since hashing a term walks it too. A
+range also depends on the guards of the loop it is asked for, which are
+made once per loop, so their identity is part of the key.
+
 ### Stage 2: uses (done)
 
 `collect_uses()` is `IVUsers`: the users of the counters, found depth-first

@@ -2,18 +2,25 @@ from __future__ import annotations
 
 from io import StringIO
 
+import pytest
+
 from isel.preparation import lower_geps
-from llvm_analysis.loops import function_loops
+from llvm_analysis.loops import LoopBlocks, function_loops
 from llvm_analysis.recurrence import (
     Extended,
+    Guards,
+    Linear,
     LoopRecurrences,
     MinMax,
+    Product,
     Rec,
     Recurrences,
+    Term,
     _own_range,
     format_expression,
     format_linear,
 )
+from llvm_ir.basic_block import BasicBlock
 from llvm_ir.constants import ConstantInt
 from llvm_ir.function import Function
 from llvm_ir.values import Value
@@ -1022,3 +1029,56 @@ exit:
         "item": "-",
         "done": "-",
     }
+
+
+def test_shared_subterms_are_walked_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Unrolled field arithmetic makes products whose factors share
+    # subterms, level upon level: a walk along every path through them
+    # doubles with each level. Ranges and invariance look at each once.
+    module = parse(
+        StringIO(
+            """
+define void @f(i64 %a, i1 %c) {
+entry:
+  br label %loop
+loop:
+  br i1 %c, label %loop, label %exit
+exit:
+  ret void
+}
+"""
+        )
+    )
+    assert module is not None
+    (function,) = module.functions
+    (a, _) = function.arguments
+    (loop,) = function_loops(function)
+    manager = LoopRecurrences([loop])
+    counts = {"range": 0, "invariant": 0}
+    compute_range = LoopRecurrences._compute_term_range
+    compute_invariant = LoopRecurrences._invariant_in
+
+    def counted_range(
+        self: LoopRecurrences, term: Term, signed: bool, guards: Guards | None
+    ) -> tuple[int, int] | None:
+        counts["range"] += 1
+        return compute_range(self, term, signed, guards)
+
+    def counted_invariant(
+        self: LoopRecurrences, term: Term, header: BasicBlock, blocks: LoopBlocks
+    ) -> bool:
+        counts["invariant"] += 1
+        return compute_invariant(self, term, header, blocks)
+
+    monkeypatch.setattr(LoopRecurrences, "_compute_term_range", counted_range)
+    monkeypatch.setattr(LoopRecurrences, "_invariant_in", counted_invariant)
+    levels = 64
+    linear = Linear(64, 0, ((a, 1),))
+    for _ in range(levels):
+        # An extension keeps the walk going where the range is unknown.
+        factor = Extended(linear, False, 64)
+        linear = Linear(64, 1, ((Product(64, (factor, factor)), 1),))
+    assert manager.value_range(linear, False, loop.header) is None
+    assert manager.invariant_in(linear.terms[0][0], loop.header)
+    assert counts["range"] <= 3 * levels
+    assert counts["invariant"] <= 3 * levels

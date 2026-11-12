@@ -1874,6 +1874,15 @@ investigation in doc/benchmark_log.md.
 
 ## Smaller items
 
+- The terms of `llvm_analysis/recurrence.py` are frozen dataclasses, so
+  their hash and equality walk the whole term, along every path through
+  shared subterms. Invariance and ranges are remembered by identity
+  (doc/strength_reduction.md), but `LoopRecurrences.linear()` still keys a
+  dict by terms and the rank table by terms and forms. Deeper carry chains
+  than curve25519's would make that the next walk that doubles per level.
+  Uniquing terms on creation, as SCEV's `UniqueSCEVs` folding set does,
+  would let identity stand for equality everywhere.
+
 - A select of two floating-point constants whose result floating-point
   arithmetic reads goes through an integer CMOV and a move to XMM, or stays
   in XMM on an FCmp. LLVM's DAGCombiner
