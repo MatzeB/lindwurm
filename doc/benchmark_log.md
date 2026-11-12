@@ -45,6 +45,49 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-12 05:18 UTC: external suites under --pgo and --lto, bounded irreducible frequencies
+
+Laptop (i5-1340P), DynamoRIO instruction counts only (`-e ''`), `-j 2`,
+LLVM 23.1.0, scratch bench state. Harness: claude_3_external_pgo_lto
+(8e214bfb); PGO runs use `--pgo train --pgo-check-determinism`, and every
+one trained one profile with no hash mismatches and no unprofiled
+functions. Instructions in billions, llc / llpc.
+
+Harness verification, llpc of main 4ab6bfbc:
+
+- bzip2: base 68.69 / 66.56, PGO+ThinLTO 65.83 / 60.37, PGO+full LTO
+  62.53 / 59.58.
+- zlib: base 189.48 / 180.62, PGO+ThinLTO 180.82 / 170.43, PGO+full LTO
+  181.76 / 174.75.
+- zstd: base 129.23 / 124.68, PGO+ThinLTO 123.14 / 117.30.
+- xz: base 68.26 / 65.26, PGO+ThinLTO 67.35 / 63.65.
+- The two game-engine suites: base 26.66 / 24.54 and 24.39 / 23.68,
+  PGO+ThinLTO 23.55 / 23.32 and 22.36 / 21.93.
+- SPEC 2006 test inputs, trained on train: 403.gcc, 445.gobmk and
+  462.libquantum base 57.25 / 56.22, PGO+ThinLTO 47.54 / 47.93; 456.hmmer,
+  after determinism training moved to fresh runtime copies (c95a95fc),
+  base 13.728 / 13.901, PGO+ThinLTO 13.504 / 13.566.
+
+CPython and OpenSSL built with llpc under PGO+ThinLTO only after the
+compile-time fixes of claude_3_irreducible_bfi:
+
+- Block frequencies (d0c80234, 839f6abd), ledger without PGO, main 42ffc431
+  against the branch, llc 23.1.0: only `Python/ceval.c` changes (1 of 213
+  units), only `_PyEval_EvalFrameDefault`. Total 192.932 -> 191.285
+  (-0.85%), llc 190.219; 24 of 26 workloads gain (unpack-list -3.26%,
+  unpack-tuple -2.69%, go -1.15%, generators -1.09%, richards -1.09%),
+  pickle +0.00%, unpickle +0.06%. Static instructions 964,584 -> 964,457.
+  bench.py's compile time for the build 1627 s -> 1419 s.
+- CPython PGO+ThinLTO with 839f6abd: all 26 workloads built (before, all
+  failed with llpc's `ceval.c` beyond `COMPILE_TIMEOUT`; unlimited, that
+  unit took 7760 s, now 576 s). llc 163.588 / llpc 187.059 (+14%); llpc
+  loses most against its own non-PGO numbers on unpack-list, unpack-tuple,
+  scimark-sor, go and montecarlo.
+- OpenSSL PGO+ThinLTO with 742fd242 (term caches): built in 841 s (before,
+  `crypto/ec/curve25519.c` alone ran for hours and the build was stopped
+  after 5.6 h). Total llc 144.6 / llpc 145.8 (base 157.6 / 157.5);
+  ecdh, modexp and x25519 train on their measured input.
+
 ## 2026-11-12 01:10 UTC: zlib, xz and the doom renderer on Genoa
 
 llpc 22c48989 binaries (round 2), llc 23.1.0, native march, 4 offsets, 3
