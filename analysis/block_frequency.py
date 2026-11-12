@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import fsum, inf, isfinite
 
 from graph.loops import Loop, LoopInfo
@@ -26,6 +26,10 @@ class BranchProbabilityInfo[NodeT]:
 
     successors: dict[NodeT, tuple[NodeT, ...]]
     probabilities: dict[NodeT, tuple[float, ...]]
+    # A profile's counts of entries into irreducible loop headers
+    # (`!irr_loop`), which the approximation of large irreducible SCCs
+    # holds fixed (`_summarize_entered()`).
+    header_weights: dict[NodeT, int] = field(default_factory=dict)
 
 
 @dataclass(slots=True, frozen=True)
@@ -279,6 +283,38 @@ def _flattened[NodeT](
     return result
 
 
+def _pinned_shares(
+    weights: list[int | None], internal: list[tuple[int, int, float]]
+) -> list[float]:
+    """The shares of an irreducible SCC's members when a profile measured
+    some of them (`!irr_loop`), as LLVM's solveIrreducibleMass() finds
+    them: those members stay at their counts, and the others settle around
+    them in at most `IRREDUCIBLE_ITERATIONS` steps of the chain."""
+    size = len(weights)
+    pinned = [weight is not None for weight in weights]
+    current = [float(weight) if weight is not None else 0.0 for weight in weights]
+    total = fsum(current)
+    for _ in range(IRREDUCIBLE_ITERATIONS):
+        following = [0.0] * size
+        for source, destination, probability in internal:
+            following[destination] += current[source] * probability
+        for position in range(size):
+            if pinned[position]:
+                following[position] = current[position]
+        new_total = fsum(following)
+        if new_total <= 0:
+            break
+        ratio = new_total / total
+        change = fsum(
+            abs(new - ratio * old) for new, old in zip(following, current, strict=True)
+        )
+        current = following
+        total = new_total
+        if change < new_total * 2.0**-32:
+            break
+    return [share / total for share in current]
+
+
 def _summarize_entered[NodeT](
     loop: Loop[NodeT],
     scopes: dict[Loop[NodeT], set[NodeT]],
@@ -289,9 +325,10 @@ def _summarize_entered[NodeT](
     """Summarize `loop` and the loops it packages, approximating each
     irreducible SCC among them as LLVM's solveIrreducibleMass() does: power
     iteration of the chain among its members, from a uniform split towards
-    its dominant eigenvector, at most `IRREDUCIBLE_ITERATIONS` times. The
-    members' visits are their shares of that vector divided by the share
-    that leaves, the SCC's scale."""
+    its dominant eigenvector, at most `IRREDUCIBLE_ITERATIONS` times, or
+    around the members whose header weights a profile gives
+    (`_pinned_shares()`). The members' visits are their shares of that
+    vector divided by the share that leaves, the SCC's scale."""
     members = _flattened(loop, entered)
     for member in members:
         if isinstance(member, Loop) and member not in summaries:
@@ -321,22 +358,31 @@ def _summarize_entered[NodeT](
                 internal.append((position, index[owners[target]], probability))
             else:
                 exits.append((position, target, probability))
-    size = len(members)
-    shares = [1.0 / size] * size
-    for _ in range(IRREDUCIBLE_ITERATIONS):
-        following = [0.0] * size
-        for source, destination, probability in internal:
-            following[destination] += shares[source] * probability
-        total = fsum(following)
-        if total <= 0:
-            break  # Nothing circulates; keep the uniform split.
-        following = [share / total for share in following]
-        change = fsum(
-            abs(new - old) for new, old in zip(following, shares, strict=True)
+    weights = [
+        branches.header_weights.get(
+            member.members[0] if isinstance(member, Loop) else member
         )
-        shares = following
-        if change < 2.0**-32:
-            break
+        for member in members
+    ]
+    if any(weight for weight in weights):
+        shares = _pinned_shares(weights, internal)
+    else:
+        size = len(members)
+        shares = [1.0 / size] * size
+        for _ in range(IRREDUCIBLE_ITERATIONS):
+            following = [0.0] * size
+            for source, destination, probability in internal:
+                following[destination] += shares[source] * probability
+            total = fsum(following)
+            if total <= 0:
+                break  # Nothing circulates; keep the uniform split.
+            following = [share / total for share in following]
+            change = fsum(
+                abs(new - old) for new, old in zip(following, shares, strict=True)
+            )
+            shares = following
+            if change < 2.0**-32:
+                break
     exit_mass: dict[NodeT, float] = {}
     for source, target, probability in exits:
         exit_mass[target] = exit_mass.get(target, 0.0) + shares[source] * probability

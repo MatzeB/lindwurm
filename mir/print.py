@@ -33,6 +33,7 @@ from .mifunction import (
     get_stack_object_name,
     get_value_name,
     has_no_edge_hoist,
+    irr_loop_weight,
     is_landing_pad,
     landing_pad_actions,
     prepare_value_names,
@@ -213,7 +214,8 @@ def print_block_attributes(out: PrintContext, block: Block) -> None:
     """`align=16` after the block arguments, when layout aligned the block, and
     `landing_pad` for an unwind target, `no_edge_hoist` for deliberately
     conditional computation that edge-move hoisting must preserve, and
-    `block_address="label"` where an indirect branch lands for that label."""
+    `block_address="label"` where an indirect branch lands for that label,
+    and `irr_loop_weight=N` for a profile's irreducible loop header weight."""
     alignment = block_alignment(block)
     if alignment != 1:
         out.write(f" align={alignment}")
@@ -227,6 +229,9 @@ def print_block_attributes(out: PrintContext, block: Block) -> None:
     label = block_address(block)
     if label is not None:
         out.write(f" block_address={quote_string(label)}")
+    weight = irr_loop_weight(block)
+    if weight is not None:
+        out.write(f" irr_loop_weight={weight}")
 
 
 def print_context(out: TextIO) -> PrintContext:

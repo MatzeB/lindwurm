@@ -88,6 +88,10 @@ class MIBlockProperties:
     block_address: str | None = None
     # One numerator over 2^31 per outgoing edge slot; None if unknown.
     successor_probabilities: tuple[int, ...] | None = None
+    # How often a profile saw control enter the block as a header of an
+    # irreducible loop, from LLVM's `!irr_loop`; None if it says nothing.
+    # It stays with the block's start when the block is split.
+    irr_loop_weight: int | None = None
 
 
 def has_no_edge_hoist(block: Block) -> bool:
@@ -177,6 +181,26 @@ def set_block_address(block: Block, label: str | None) -> None:
         block.properties = properties
     assert isinstance(properties, MIBlockProperties)
     properties.block_address = label
+
+
+def irr_loop_weight(block: Block) -> int | None:
+    """The profile's count of entries into the block as a header of an
+    irreducible loop, if any (`!irr_loop`)."""
+    properties = block.properties
+    if not isinstance(properties, MIBlockProperties):
+        return None
+    return properties.irr_loop_weight
+
+
+def set_irr_loop_weight(block: Block, weight: int | None) -> None:
+    properties = block.properties
+    if properties is None:
+        if weight is None:
+            return
+        properties = MIBlockProperties()
+        block.properties = properties
+    assert isinstance(properties, MIBlockProperties)
+    properties.irr_loop_weight = weight
 
 
 def set_block_alignment(block: Block, alignment: int) -> None:

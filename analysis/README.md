@@ -178,8 +178,13 @@ approximation that ignores how the entering flow divides among its entries.
 It costs `O(16 * E)` per SCC. Below the limit nothing changed, so smaller
 functions keep their exact frequencies.
 
-Neither path reads `!irr_loop` header weights yet, with which LLVM fixes the
-members of such an SCC that a profile measured.
+A profile's `!irr_loop` header weights, the counts of entries into the
+headers of an irreducible loop, reach MIR as each block's `irr_loop_weight`
+(`BranchProbabilityInfo.header_weights`). As in LLVM, the approximation
+holds the members that carry one at their counts and lets the others settle
+around them over the same iterations; counts that are all zero fix nothing,
+and the uniform start stays. The exact solve does not read them: its system
+already determines every frequency from the branch probabilities.
 
 Closed reachable SCCs have infinite expected visits under the branch model.
 They send no flow onward and do not invent an exit. Frequency queries retain

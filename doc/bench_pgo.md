@@ -312,8 +312,10 @@ A failure affects only its program, which reports `SETUP` with the reason:
 llpc already consumes `!prof` branch weights (doc/branch_probability.md):
 the metadata heuristic comes first in the chain, and the weights become
 the blocks' successor probabilities at the transfer to MIR. The switch
-lowering and the branch split take them too. What profile-guided IR adds
-beyond that is dropped at the transfer for now:
+lowering and the branch split take them too. `!irr_loop` header weights
+become the blocks' `irr_loop_weight`, which block frequencies hold fixed in
+the large irreducible regions they approximate (analysis/README.md). What
+profile-guided IR adds beyond that is dropped at the transfer for now:
 
 - `!prof function_entry_count` on functions;
 - the `ProfileSummary` module flag.

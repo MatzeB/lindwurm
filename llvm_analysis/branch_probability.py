@@ -104,6 +104,27 @@ def branch_weights(metadata: Iterable[tuple[str, Metadata]]) -> list[int] | None
     return None
 
 
+def irr_loop_header_weight(metadata: Iterable[tuple[str, Metadata]]) -> int | None:
+    """The `!irr_loop !{!"loop_header_weight", i64 N}` among a terminator's
+    metadata attachments: how often a profile saw control enter the block
+    as a header of an irreducible loop, as LLVM's
+    BasicBlock::getIrrLoopHeaderWeight() reads it."""
+    for kind, node in metadata:
+        if kind != "irr_loop" or not isinstance(node, MDTuple):
+            continue
+        if len(node.operands) != 2:
+            continue
+        name, weight = node.operands
+        if (
+            isinstance(name, MDString)
+            and name.value == b"loop_header_weight"
+            and isinstance(weight, ValueAsMetadata)
+            and isinstance(weight.value, ConstantInt)
+        ):
+            return weight.value.value & ((1 << 64) - 1)
+    return None
+
+
 def _fold_binary(operation: ins.BinOp, left: int, right: int, bits: int) -> int | None:
     """Constant folding of the integer operations, modulo 2^bits; None
     where the result is not a plain constant."""

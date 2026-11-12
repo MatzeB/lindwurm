@@ -92,7 +92,9 @@ parameter in the function's declaration in the data, as in LLVM.
 `block_addresses ["9", "loop"]` lists the labels of the function's blocks
 that a `blockaddress` names, and `block_address="9"` after a block's
 arguments marks the block an indirect branch lands in for one of them
-(doc/x86_isel.md).
+(doc/x86_isel.md). `irr_loop_weight=300` after them, last of the block's
+attributes, is a profile's count of entries into the block as a header of
+an irreducible loop, from LLVM's `!irr_loop` (analysis/README.md).
 
 ```text
   type_infos [@_ZTIc, null]

@@ -1,0 +1,70 @@
+// RUN: --run-pass=
+// irr_loop_weight.ll right after llvm2mir: a block whose terminator carries
+// LLVM's !irr_loop keeps its loop_header_weight as irr_loop_weight=N after
+// its arguments, which the MIR parser reads back. Block frequencies hold
+// such blocks at their counts when they approximate a large irreducible
+// region (analysis/README.md).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @irreducible(i1, i32)
+}
+g = import generic
+func @irreducible {
+  ^entry(%0:state, %c:llvm<i1>, %n:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [2]
+    %3:llvm<i32> = g.iconst [1]
+    g.br [probabilities=(0x20000000, 0x60000000)] %c
+    > ^a.preheader %0
+    > ^b %0, %1
+  ^a.preheader(%4:state):
+    g.br
+    > ^a %4, %1
+  ^a(%5:state, %i:llvm<i32>) irr_loop_weight=100:
+    %i1:llvm<i32> = g.add %i, %3
+    %ca:llvm<i1> = g.icmp [pred=$g.slt] %i1, %n
+    g.br [probabilities=(0x7eb851ec, 0x0147ae14)] %ca
+    > ^b %5, %i1
+    > ^exit %5, %i1
+  ^b(%6:state, %j:llvm<i32>) irr_loop_weight=300:
+    %j1:llvm<i32> = g.add %j, %2
+    %cb:llvm<i1> = g.icmp [pred=$g.slt] %j1, %n
+    g.br [probabilities=(0x7eb851ec, 0x0147ae14)] %cb
+    > ^a %6, %j1
+    > ^exit %6, %j1
+  ^exit(%7:state, %r:llvm<i32>):
+    g.return
+    > ^abi_exit %7, %r
+  ^abi_exit(%8:state, %9:llvm<i32>):
+}
+// ```output
+// func @irreducible {
+//   ^entry(%0:state, %c:llvm<i1>, %n:llvm<i32>):
+//     %1:llvm<i32> = g.iconst [0]
+//     %2:llvm<i32> = g.iconst [2]
+//     %3:llvm<i32> = g.iconst [1]
+//     g.br [probabilities=(0x20000000, 0x60000000)] %c
+//     > ^a.preheader %0
+//     > ^b %0, %1
+//   ^a.preheader(%4:state):
+//     g.br
+//     > ^a %4, %1
+//   ^a(%5:state, %i:llvm<i32>) irr_loop_weight=100:
+//     %i1:llvm<i32> = g.add %i, %3
+//     %ca:llvm<i1> = g.icmp [pred=$g.slt] %i1, %n
+//     g.br [probabilities=(0x7eb851ec, 0x0147ae14)] %ca
+//     > ^b %5, %i1
+//     > ^exit %5, %i1
+//   ^b(%6:state, %j:llvm<i32>) irr_loop_weight=300:
+//     %j1:llvm<i32> = g.add %j, %2
+//     %cb:llvm<i1> = g.icmp [pred=$g.slt] %j1, %n
+//     g.br [probabilities=(0x7eb851ec, 0x0147ae14)] %cb
+//     > ^a %6, %j1
+//     > ^exit %6, %j1
+//   ^exit(%7:state, %r:llvm<i32>):
+//     g.return
+//     > ^abi_exit %7, %r
+//   ^abi_exit(%8:state, %9:llvm<i32>):
+// }
+// ```

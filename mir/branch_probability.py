@@ -29,7 +29,12 @@ from analysis.branch_probability import (
 from graph.loops import Loop, LoopInfo
 from ir.ir import Block
 
-from .mifunction import MIFunction, is_landing_pad, successor_probabilities
+from .mifunction import (
+    MIFunction,
+    irr_loop_weight,
+    is_landing_pad,
+    successor_probabilities,
+)
 
 _TRIP_COUNT = LBH_TAKEN_WEIGHT // LBH_NONTAKEN_WEIGHT
 
@@ -86,8 +91,12 @@ def mir_branch_probabilities(loops: LoopInfo[Block]) -> BranchProbabilityInfo[Bl
     which must describe the function's current CFG."""
     successors: dict[Block, tuple[Block, ...]] = {}
     probabilities: dict[Block, tuple[float, ...]] = {}
+    header_weights: dict[Block, int] = {}
     exit_block: Block | None = None
     for block in loops.node2loop:
+        weight = irr_loop_weight(block)
+        if weight is not None:
+            header_weights[block] = weight
         outs = block.outs
         successors[block] = tuple(edge.dest for edge in outs)
         if len(outs) < 2:
@@ -100,4 +109,4 @@ def mir_branch_probabilities(loops: LoopInfo[Block]) -> BranchProbabilityInfo[Bl
         weights = successor_weights(loops, block, exit_block)
         total = sum(weights)
         probabilities[block] = tuple(weight / total for weight in weights)
-    return BranchProbabilityInfo(successors, probabilities)
+    return BranchProbabilityInfo(successors, probabilities, header_weights)

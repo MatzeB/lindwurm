@@ -33,6 +33,7 @@ from .mifunction import (
     register_stack_object,
     set_block_address,
     set_block_alignment,
+    set_irr_loop_weight,
     set_landing_pad,
     set_no_edge_hoist,
     set_value_name,
@@ -774,6 +775,11 @@ class Parser:
         if self.maybe_name("block_address"):
             self.expect(EQUAL)
             set_block_address(block, self._quoted_text("a blockaddress label"))
+        if self.maybe_name("irr_loop_weight"):
+            self.expect(EQUAL)
+            set_irr_loop_weight(
+                block, self.expect_number("an irreducible loop header weight")
+            )
 
         if self.token is LBRACE:
             raise self.fail("block bodies no longer use braces; end the label with ':'")

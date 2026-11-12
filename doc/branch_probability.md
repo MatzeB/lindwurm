@@ -257,11 +257,11 @@ irreducible and closed cycles.
   replacing a multi-successor terminator must transfer its ordered
   probabilities when the edges stay the same, or recompute them for the
   new edges.
-- `BlockFrequencyInfoImpl`'s header weights of irreducible loops
-  (`IrrLoopHeaderWeight`, from `!irr_loop`) and its infinite-loop scale of
-  4096: our frequencies solve the system exactly up to
-  `EXACT_IRREDUCIBLE_LIMIT` blocks and approximate larger irreducible
-  regions by LLVM's power iteration (analysis/README.md), and cap at 10^6.
+- `BlockFrequencyInfoImpl`'s infinite-loop scale of 4096: our frequencies
+  solve the system exactly up to `EXACT_IRREDUCIBLE_LIMIT` blocks,
+  approximate larger irreducible regions by LLVM's power iteration, with
+  the `!irr_loop` header weights held fixed as LLVM holds them
+  (analysis/README.md), and cap at 10^6.
 - Profile data beyond `!prof` branch weights: no `function_entry_count`,
   no value profiles.
 - `MachineBlockPlacement`'s probability thresholds other than the hot edge:

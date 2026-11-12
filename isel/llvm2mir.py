@@ -28,6 +28,7 @@ from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import CallProperties
 from isel.infinite_loops import end_infinite_loops
 from llvm_analysis.branch_probability import (
+    irr_loop_header_weight,
     llvm_branch_probabilities,
     select_probabilities,
 )
@@ -67,6 +68,7 @@ from mir.arbitrary import ARBITRARY_STATE
 from mir.mifunction import (
     MIFunction,
     set_block_address,
+    set_irr_loop_weight,
     set_successor_probabilities,
     set_value_name,
 )
@@ -849,6 +851,8 @@ def llvm2mir(
         if isinstance(terminator, IndirectBr):
             probabilities = _merged_probabilities(terminator, probabilities)
         set_successor_probabilities(blocks[source], probabilities)
+    for source, block in blocks.items():
+        set_irr_loop_weight(block, irr_loop_header_weight(source.terminator().metadata))
     # What MIR keeps of each instruction is a copy of its fields, never the
     # instruction itself: the attributes the parser reads back from their
     # printed form (doc/mir_self_contained.md).

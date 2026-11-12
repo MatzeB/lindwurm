@@ -92,7 +92,9 @@ def test_invalid_exit_weight(weight: float) -> None:
 
 
 def _evenly[NodeT](
-    graph: dict[NodeT, tuple[NodeT, ...]], entry: NodeT
+    graph: dict[NodeT, tuple[NodeT, ...]],
+    entry: NodeT,
+    header_weights: dict[NodeT, int] | None = None,
 ) -> BlockFrequencyInfo[NodeT]:
     """Frequencies with each block's successors equally likely, unlike
     compute_branch_probabilities(), whose loop exits depend on the headers
@@ -108,6 +110,7 @@ def _evenly[NodeT](
             node: tuple(1 / len(graph[node]) for _ in graph[node])
             for node in loops.node2loop
         },
+        header_weights or {},
     )
     return compute_block_frequencies(loops, branches)
 
@@ -116,9 +119,10 @@ def _approximated[NodeT](
     graph: dict[NodeT, tuple[NodeT, ...]],
     entry: NodeT,
     monkeypatch: pytest.MonkeyPatch,
+    header_weights: dict[NodeT, int] | None = None,
 ) -> BlockFrequencyInfo[NodeT]:
     monkeypatch.setattr(block_frequency, "EXACT_IRREDUCIBLE_LIMIT", 0)
-    return _evenly(graph, entry)
+    return _evenly(graph, entry, header_weights)
 
 
 def test_approximation_of_a_symmetric_irreducible_loop(
@@ -138,6 +142,47 @@ def test_approximation_of_a_symmetric_irreducible_loop(
     assert info.frequency("b") == pytest.approx(2)
     assert info.frequency("x") == pytest.approx(1)
     assert _evenly(graph, "entry").frequencies == pytest.approx(info.frequencies)
+
+
+_SYMMETRIC = {
+    "entry": ("a", "b"),
+    "a": ("b", "b", "b", "x"),
+    "b": ("a", "a", "a", "x"),
+    "x": (),
+}
+
+
+def test_header_weights_fix_their_members(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With a profile's `!irr_loop` counts for both entries the visits
+    divide as the counts do, whatever the chain would settle on, as in
+    LLVM's solveIrreducibleMass(); the exact solve below the limit does
+    not read them."""
+    weights = {"a": 100, "b": 300}
+    info = _approximated(_SYMMETRIC, "entry", monkeypatch, weights)
+    assert info.frequency("a") == pytest.approx(1)
+    assert info.frequency("b") == pytest.approx(3)
+    assert info.frequency("x") == pytest.approx(1)
+    monkeypatch.undo()
+    assert _evenly(_SYMMETRIC, "entry", weights).frequency("a") == pytest.approx(2)
+
+
+def test_unweighted_members_settle_around_weighted_ones(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only `a` has a count: `b` receives what `a` sends it, three quarters
+    of `a`'s visits, and gives `a` nothing beyond its count."""
+    info = _approximated(_SYMMETRIC, "entry", monkeypatch, {"a": 100})
+    assert info.frequency("b") == pytest.approx(0.75 * info.frequency("a"))
+    assert info.frequency("x") == pytest.approx(1)
+
+
+def test_zero_header_weights_keep_the_uniform_start(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Counts that are all zero fix no scale, as in LLVM."""
+    info = _approximated(_SYMMETRIC, "entry", monkeypatch, {"a": 0, "b": 0})
+    assert info.frequency("a") == pytest.approx(2)
+    assert info.frequency("b") == pytest.approx(2)
 
 
 def test_approximation_flattens_nested_irreducible_loops(
