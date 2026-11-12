@@ -1245,24 +1245,16 @@ allocation, edge-move hoisting, frame layout, `vzeroupper` insertion and
 block layout each compute them afresh (`compute_block_frequencies()`), even
 where the CFG did not change in between. CPython's `_PyEval_EvalFrameDefault`
 (`Python/ceval.c`) dispatches by computed gotos, so most of the function is
-one irreducible SCC of about 5,000 blocks, which `_solve_irreducible()` solves
-by dense Gaussian elimination at each of the about eight computations: two
-thirds of the unit's compile time. Under `--pgo train --lto thin` the profile
-inlines far more into it and llpc needs over two hours for that unit,
-beyond bench.py's `COMPILE_TIMEOUT`, so every CPython workload fails to
-build. Retaining the frequencies until a pass changes the CFG or the branch
-probabilities removes most of this.
-
-Separately, the solve itself is cubic in the SCC's size and quadratic in
-memory on a sparse system. LLVM approximates instead: LLVM 23.1 models an
-irreducible SCC as a loop with several headers and splits the mass between
-them by the back-edge mass of one pass (`adjustLoopHeaderMass()`), and
-upstream main since 7a129526e98e (2026-08) runs at most 16 power iterations
-on the SCC's transition matrix (`solveIrreducibleMass()`). Both take a
-header's mass from `!irr_loop` weights when a profile supplies them, which
-llpc ignores. Keeping exact frequencies needs a sparse solve (a fill-reducing
-order, or an iterative relaxation over the whole function, where the entry
-mass is known); otherwise bounded power iteration, plus reading `!irr_loop`.
+one irreducible SCC of thousands of blocks, solved again at each of the
+about eight computations. Under `--pgo train --lto thin` the profile inlines
+far more into it. Exact dense elimination of such an SCC made the unit miss
+bench.py's `COMPILE_TIMEOUT`; an SCC above `EXACT_IRREDUCIBLE_LIMIT` blocks
+is now approximated by bounded power iteration as LLVM's upstream main does,
+with `!irr_loop` header weights pinned where a profile supplies them
+(doc/branch_probability.md). The approximation still runs at every
+computation, and the rest of the unit's time is spread over passes that
+recompute other analyses too. Retaining the frequencies until a pass changes
+the CFG or the branch probabilities would remove the repeats.
 
 ## Moves on control-flow edges cost a jump each
 
