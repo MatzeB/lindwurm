@@ -551,11 +551,26 @@ effect (`+prefer-no-scatter` does not close the gap) nor a 512-bit effect
 (the loop uses 27 ZMM instructions in all). It is an LLVM combining gap and
 an llpc combine to keep; report the checksum separately from the renderer.
 
-The renderer loses: `R_DrawSpan` (+3 points) and `R_DrawColumn` (+1 to 1.7)
-have the same instruction counts but lower IPC in llpc (extra stack loads and
-stores, `add` versus `or`, an updating loop test, scheduling). Smaller wins
-in `R_DrawPlanes` come from fewer stack accesses. No pass is isolated for
-`R_DrawSpan` yet.
+The renderer loses: `R_DrawSpan` (+2.3 to 2.8 points) and `R_DrawColumn`
+(+1.1 to 1.9) have the same loop instruction counts (51 and 53 per
+iteration, no stack access in the loops) but lower IPC in llpc. The cause is
+instruction order, shown by edits to copies of llpc's executable that keep
+all other bytes, with identical output at four offsets:
+
+- Column: llpc computes the next carried coordinate late through a serial
+  chain of six adds. Moving the adds earlier saves 1.7% of the whole
+  program; computing the next eight-step value from the live seven-times
+  step (7 instructions become 2) saves 2.3 to 2.4%.
+- Span: llpc loads each lookup pointer right before use. Loading the
+  independent pointers ahead of the index arithmetic saves 1.3 to 1.4%.
+- Both together: 3.7 to 3.9%. Replacing `add` by `or`, the loop test form
+  and the setup stack accesses change nothing (+-0.2%).
+
+Owner: [scheduling](scheduling.md) (latency-aware priority for independent
+loads feeding dependent lookups, within the pressure budget; no hoisting
+over possibly aliasing stores) and [strength reduction](strength_reduction.md)
+(reuse a live scaled step). Smaller wins in `R_DrawPlanes` come from fewer
+stack accesses.
 
 ## zstd: fewer instructions, no single cause
 
@@ -578,6 +593,34 @@ It is not scatter or AVX-512 (both controls leave it in place).
   more `mov` and unconditional jumps) and `HUF_decompress4X1` +0.1 to 0.4.
 - llc's `call [rsp+offset]` is microcoded (one microcoded instruction, four
   ops per call), but costs the same as a register call in a probe.
+
+## zlib and xz: instruction economy, a checksum and small switches
+
+zlib (llpc/llc cycles 0.970, instructions 0.947) and xz (0.983 / 0.961)
+lead for different reasons.
+
+- zlib: `inflate` (-1.7 points of llc's cycles, 10% fewer instructions),
+  `deflate_fast` (-0.5) and `inflate_fast` (-0.4) carry it. llc reloads
+  the state pointer in `deflate_fast` (17.5M times in one `inflate` block)
+  and passes a carried pointer through a stack slot; llpc keeps both in
+  saved registers. The harness's own `xxh64` is another -0.8 points (the
+  [Doom](#doom-the-lead-is-the-benchmarks-frame-checksum) effect); the
+  suite checksum functions `crc32_z` and `adler32_z` slightly lose.
+  `longest_match` wins on two inputs and loses on two, +0.2 net, sensitive
+  to placement. Not scatter or AVX-512.
+- xz: the largest confirmed cause is `rc_encode` (-1.7 points). llc
+  dispatches the range encoder's small switch through a bounds check, a
+  table load and an indirect jump; llpc uses a small direct-branch tree.
+  A copy of llc's executable with direct branches for cases 0 and 1 (35
+  bytes changed) is 1.45% faster on all five workloads and all offsets,
+  with 0.03 to 0.13% fewer instructions and no consistent change in
+  branch misses. This is llpc's [switch lowering](switch_lowering.md) to
+  keep, and an LLVM cost-model gap (the table load and target dependency
+  are not charged). `lzma_lzma_optimum_normal` (-0.6) executes 5% fewer
+  instructions. llc's scatter in the optimum initialization costs nothing
+  measurable (0.998 to 1.0004 with scalar stores in its place).
+- Losses: `lzma_mf_bt4_find` (+0.6 points, 10% more instructions and 300M
+  more stack accesses), `lzma_decode` (+0.4 at 10% fewer instructions).
 
 ## Headroom: code faster than both compilers
 

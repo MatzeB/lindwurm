@@ -3752,9 +3752,18 @@ dependent load (`popgo`). Each needs a controlled toggle and a ledger.
 
 ## Leads from the doom and zstd investigations (2026-11-11)
 
-- doom `R_DrawSpan`, `R_DrawColumn`: same instruction counts as llc, lower
-  IPC (extra stack loads and stores, `add` instead of `or`, an updating loop
-  test). Needs a controlled experiment before a rule.
+- doom `R_DrawColumn`: reuse the live seven-times-step to form the next
+  eight-step value instead of a serial add chain (2.3% of the program in a
+  binary copy); a latency-aware order alone gives 1.7%. `R_DrawSpan`: load
+  independent lookup pointers ahead of the index arithmetic (1.3%), within a
+  pressure budget and without moving over aliasing stores. Together 3.7 to
+  3.9%. Not `or` versus `add`, the loop test or stack traffic. Needs a
+  ledger.
+- xz `lzma_mf_bt4_find` (+0.6 points, more stack accesses and instructions),
+  zlib `longest_match` and `compress_block`: allocation and placement
+  candidates, no isolated patch.
+- Keep llpc's direct-branch trees for small switches (xz `rc_encode`, 1.45%
+  over llc's table jump); a regression test on the range-encoder switch.
 - zstd `ZSTD_compressBlock_lazy2_row` (+1.5 points on train: more `mov`, more
   unconditional jumps) and `HUF_decompress4X1_usingDTable_internal`.
 - An LLVM-independent regression test for the xxh64 byte-load combine

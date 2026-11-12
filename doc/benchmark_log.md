@@ -45,6 +45,35 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-12 01:10 UTC: zlib, xz and the doom renderer on Genoa
+
+llpc 22c48989 binaries (round 2), llc 23.1.0, native march, 4 offsets, 3
+repetitions, quiet box, no PGO/LTO. Report:
+`codex11_zlib_xz_doom/report.md`. Cycles llpc/llc. Private-copy controls are
+edits of one executable that leave every other byte in place; ratios
+against that executable, output hashes equal at every offset.
+
+- zlib 0.970 (round 2 0.970), Ir 0.947: fast 0.944, inflate 0.954, slow
+  1.005, strategies 0.976. Points of llc cycles: `inflate` -1.70,
+  `xxh64` (driver) -0.78, `deflate_fast` -0.53, `inflate_fast` -0.36,
+  `longest_match` +0.22, `compress_block` +0.15. Driver hash replaced by a
+  combined load in llc: 0.983 / 0.996 / 0.997 / 0.992.
+- xz 0.983 (round 2 0.978), Ir 0.961: containers 0.979, decode 0.998, fast
+  0.967, filters 0.987, normal 0.984. `rc_encode` -1.70, `optimum_normal`
+  -0.63, `lzma_encode` -0.19, `mf_bt4_find` +0.61, `lzma_decode` +0.44.
+  llc with direct cases 0 and 1 in `rc_encode`: 0.987 / 0.990 / 0.974 /
+  0.987 / 0.990. Scalar initialization instead of scatter: 0.9999 / 1.0004 /
+  0.9975. Driver hash: 0.998 to 1.002.
+- zlib/xz feature controls on llc: no-scatter 0.983 to 1.008, -avx512f
+  0.982 to 1.012.
+- doom renderer (demos / fullscreen): Span +2.31 / +2.78, Column +1.11 /
+  +1.89 points of llc. Controls against llpc: Column adds earlier 0.983 /
+  0.983, Column compact 0.977 / 0.976, Span pointer loads early (matched
+  to late) 0.987 / 0.986, best combination 0.963 / 0.961; Span `or`,
+  compare form and no stack 0.9997 to 1.002. Hardware instruction counts
+  match the predicted 259M / 290M saving of the compact Column.
+
+
 ## 2026-11-11 19:57 UTC: doom and zstd leads on Genoa, what carries them
 
 llpc 22c48989 binaries from round 2 (current c6146024 re-timed separately),
