@@ -297,7 +297,6 @@ def _merge(parts: list[_Store]) -> None:
         typ_void,
         (value, pointer),
         state=input_state(last),
-        before=last,
         align=first.props(MemoryAccessProperties).align,
     )
     replace_uses_with(state_result(last), state_result(merged))
@@ -523,7 +522,6 @@ def _merge_copy(
         vector_type,
         (source_load.operands[0].value,),
         state=start,
-        before=second,
         align=source_load.props(MemoryAccessProperties).align,
     )
     merged = emit(
@@ -532,7 +530,6 @@ def _merge_copy(
         typ_void,
         (copy.results[0], target_store.operands[1].value),
         state=state_result(copy),
-        before=second,
         align=target_store.props(MemoryAccessProperties).align,
     )
     replace_uses_with(state_result(second), state_result(merged))

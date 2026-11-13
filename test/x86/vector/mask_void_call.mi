@@ -41,10 +41,10 @@ func @assume_lane {
 //     %18:llvm<i64> = g.iconst [0]
 //     %19:llvm<i64> = g.iconst [0]
 //     %20:llvm<i1> = g.icmp [pred=$g.ne] %1, %16
+//     g.builtin_call [callee_name="llvm.assume", function_type=llvm<"void (i1)">] %20
 //     %21:llvm<i1> = g.icmp [pred=$g.ne] %5, %17
 //     %22:llvm<i1> = g.icmp [pred=$g.ne] %9, %18
 //     %23:llvm<i1> = g.icmp [pred=$g.ne] %13, %19
-//     g.builtin_call [callee_name="llvm.assume", function_type=llvm<"void (i1)">] %20
 //     g.return
 //     > ^exit %15
 //   ^exit(%24:state):

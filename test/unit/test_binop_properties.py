@@ -108,9 +108,7 @@ def test_builder_fields_are_independent_and_do_not_cross_opcodes() -> None:
     anchor.add_operand(right)
     anchor.add_result(LLVMValueType(IntegerType(32)))
     block.operations.append(anchor)
-    same = emit(
-        block, ops.I_Add, IntegerType(32), (left, right), before=anchor, source=anchor
-    )
+    same = emit(block, ops.I_Add, IntegerType(32), (left, right), source=anchor)
     assert same.props(BinOpProperties) == properties
     assert same.properties is not properties
     # In front of an anchor, nothing is the anchor's: not even its opcode's.

@@ -88,9 +88,7 @@ def test_builders_copy_only_same_opcode_fields_and_allow_overrides() -> None:
     anchor.add_result(LLVMValueType(IntegerType(32)))
     block.operations.append(anchor)
 
-    same = emit(
-        block, ops.I_ZExt, IntegerType(32), (value,), before=anchor, source=anchor
-    )
+    same = emit(block, ops.I_ZExt, IntegerType(32), (value,), source=anchor)
     assert same.props(CastProperties) == properties
     assert same.properties is not properties
     cleared = emit(
@@ -98,7 +96,6 @@ def test_builders_copy_only_same_opcode_fields_and_allow_overrides() -> None:
         ops.I_ZExt,
         IntegerType(32),
         (value,),
-        before=anchor,
         source=anchor,
         flags=0,
     )

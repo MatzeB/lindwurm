@@ -4,10 +4,12 @@ These are the builders that rule bodies and expansion passes call. None of
 them needs a rewrite context: an anchor or a block says where the new
 operation goes, and the function is found from there.
 
-- `emit()` makes an operation at the end of a block, `emit_before()` in
-  front of an anchor; `value_before()` is `emit_before()` for the one value
-  a pure operation computes. `constant_before()` and `splat_before()` make
-  integer constants.
+- `emit()` makes an operation in a block; `emit_before()` in that of an
+  anchor, with the callee attributes of an anchor that calls the same
+  builtin. `value_before()` is `emit_before()` for the one value a pure
+  operation computes. `constant_before()` and `splat_before()` make
+  integer constants. (The names are older than the rule that a place in
+  the list means nothing; nothing is put in front of the anchor.)
 - `replace_pure()` and `replace_call()` retire the old operation.
 
 Which rule runs on what is isel/rewrite.py's business; the queries of state
@@ -16,8 +18,8 @@ edges are in mir/mistate.py.
 Generic MIR has no schedule, and nothing here needs one: an operation is
 correct wherever it stands in its block, a dump shows the definition order
 (mir/definition_order.py), and the passes that follow an order take that
-one. The position in front of the anchor only keeps a `landing_pad` the
-first operation of its block.
+one. A new operation therefore goes to the end of its block, in front of
+the terminator, without a search for the place of what it replaces.
 
 Pure replacements forward state; replacement calls own ordinary state
 inputs/results and enter ABI planning. Builders accept MIR values,
@@ -66,8 +68,7 @@ def emit_before(
     operands: Iterable[Value | Operation | Constant],
     **attributes: Any,
 ) -> Operation:
-    """Make an operation in front of `anchor`, where what it replaces or
-    feeds stands (the module docstring says what the position is for).
+    """Make an operation in the block of `anchor`.
 
     Its properties are those `attributes` state and the defaults of its
     opcode: flags, predicate, range or alignment of an anchor that happens
@@ -81,7 +82,6 @@ def emit_before(
         name,
         typ,
         operands,
-        before=anchor,
         source=anchor if _makes_call_properties(name) else None,
         **attributes,
     )
@@ -99,17 +99,16 @@ def value_before(
 
 
 def constant_before(anchor: Operation, typ: IntegerType, value: int) -> Value:
-    """The integer `value` of type `typ`, defined in front of `anchor`."""
+    """The integer `value` of type `typ`, defined in the block of `anchor`."""
     operation = Operation(ops.I_IConst, anchor.block, ops.IConstProperties(value))
     result = operation.add_result(LLVMValueType(typ))
-    block = anchor.block
-    block.operations.insert(block.operations.index(anchor), operation)
+    _append_operation(anchor.block, operation)
     return result
 
 
 def splat_before(anchor: Operation, typ: IntegerType | VectorType, value: int) -> Value:
     """`value` in an integer type, or in every lane of an integer vector,
-    defined in front of `anchor`."""
+    defined in the block of `anchor`."""
     if isinstance(typ, IntegerType):
         return constant_before(anchor, typ, value)
     lane = typ.element_type
@@ -119,8 +118,7 @@ def splat_before(anchor: Operation, typ: IntegerType | VectorType, value: int) -
     )
     operation = Operation(ops.I_Constant, anchor.block, LLVMSourceProperties(constant))
     result = operation.add_result(LLVMValueType(typ))
-    block = anchor.block
-    block.operations.insert(block.operations.index(anchor), operation)
+    _append_operation(anchor.block, operation)
     return result
 
 
@@ -195,11 +193,10 @@ def emit(
     operands: Iterable[Value | Operation | Constant],
     *,
     state: Value | None = None,
-    before: Operation | None = None,
     source: object = None,
     **attributes: Any,
 ) -> Operation:
-    """Make an operation in `block`, in front of `before` or at the end.
+    """Make an operation in `block`.
 
     `typ` is the LLVM type of the result; `typ_void` makes none. `source`
     is an operation whose record the new one starts from where both have
@@ -224,10 +221,7 @@ def emit(
     if state is not None:
         operation.add_operand(state)
         operation.add_result(type_state)
-    if before is None:
-        _append_operation(block, operation)
-    else:
-        block.operations.insert(block.operations.index(before), operation)
+    _append_operation(block, operation)
 
     specialize_call(operation)
     return operation

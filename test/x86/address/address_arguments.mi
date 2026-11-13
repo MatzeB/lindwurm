@@ -37,9 +37,9 @@ func @field_phi {
 // func @field_phi {
 //   ^entry(%0:state, %base:llvm<ptr>, %choose:llvm<i1>):
 //     %1:llvm<i64> = g.iconst [48]
-//     %2:llvm<i64> = g.iconst [48]
-//     %a:llvm<ptr> = g.ptr_add %base, %2
-//     %3:llvm<i64> = g.iconst [72]
+//     %2:llvm<i64> = g.iconst [72]
+//     %3:llvm<i64> = g.iconst [48]
+//     %a:llvm<ptr> = g.ptr_add %base, %3
 //     %4:llvm<i64> = g.iconst [72]
 //     %b:llvm<ptr> = g.ptr_add %base, %4
 //     g.br [probabilities=(0x40000000, 0x40000000)] %choose
@@ -87,9 +87,9 @@ func @nested_field_phi {
 // func @nested_field_phi {
 //   ^entry(%0:state, %base:llvm<ptr>, %choose:llvm<i1>):
 //     %1:llvm<i64> = g.iconst [-8]
-//     %2:llvm<i64> = g.iconst [-8]
-//     %a:llvm<ptr> = g.ptr_add %base, %2
-//     %3:llvm<i64> = g.iconst [8]
+//     %2:llvm<i64> = g.iconst [8]
+//     %3:llvm<i64> = g.iconst [-8]
+//     %a:llvm<ptr> = g.ptr_add %base, %3
 //     %4:llvm<i64> = g.iconst [8]
 //     %b:llvm<ptr> = g.ptr_add %base, %4
 //     g.br [probabilities=(0x40000000, 0x40000000)] %choose
@@ -375,9 +375,9 @@ func @field_store {
 // func @field_store {
 //   ^entry(%0:state, %base:llvm<ptr>, %choose:llvm<i1>, %value:llvm<i64>):
 //     %1:llvm<i64> = g.iconst [48]
-//     %2:llvm<i64> = g.iconst [48]
-//     %a:llvm<ptr> = g.ptr_add %base, %2
-//     %3:llvm<i64> = g.iconst [72]
+//     %2:llvm<i64> = g.iconst [72]
+//     %3:llvm<i64> = g.iconst [48]
+//     %a:llvm<ptr> = g.ptr_add %base, %3
 //     %4:llvm<i64> = g.iconst [72]
 //     %b:llvm<ptr> = g.ptr_add %base, %4
 //     g.br [probabilities=(0x40000000, 0x40000000)] %choose

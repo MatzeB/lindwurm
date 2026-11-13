@@ -43,11 +43,11 @@ func @forked_reads {
 //     %5:state = g.state_join %2:state, %4:state, %2:state, %4:state
 //     %6:llvm<i64> = g.xor %1, %3
 //     %7:llvm<i64> = g.iconst [4]
-//     %8:llvm<i64> = g.iconst [4]
-//     %pa:llvm<ptr> = g.ptr_add %p, %8
+//     %8:llvm<i64> = g.iconst [32]
 //     %9:llvm<i64> = g.iconst [4]
-//     %pb:llvm<ptr> = g.ptr_add %q, %9
-//     %10:llvm<i64> = g.iconst [32]
+//     %pa:llvm<ptr> = g.ptr_add %p, %9
+//     %10:llvm<i64> = g.iconst [4]
+//     %pb:llvm<ptr> = g.ptr_add %q, %10
 //     g.return
 //     > ^exit %5, %6
 //   ^exit(%11:state, %12:llvm<i64>):
@@ -80,9 +80,9 @@ func @disjoint_store_between {
 //     %6:llvm<i1> = g.icmp [pred=$g.eq] %3, %5
 //     %7:llvm<i64> = g.iconst [8]
 //     %8:llvm<i64> = g.iconst [4]
-//     %9:llvm<i64> = g.iconst [4]
-//     %ph:llvm<ptr> = g.ptr_add %p, %9
-//     %10:llvm<i32> = g.iconst [0]
+//     %9:llvm<i32> = g.iconst [0]
+//     %10:llvm<i64> = g.iconst [4]
+//     %ph:llvm<ptr> = g.ptr_add %p, %10
 //     g.return
 //     > ^exit %4, %6
 //   ^exit(%11:state, %12:llvm<i1>):

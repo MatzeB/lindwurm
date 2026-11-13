@@ -63,15 +63,15 @@ func @low_pair {
 //     %r:llvm<i32> = g.select [probabilities=(0x30000000, 0x50000000)] %none, %28, %x
 //     %29:llvm<float> = g.fconst [0x0p+0]
 //     %30:llvm<float> = g.fconst [0x0p+0]
-//     %31:llvm<i1> = g.fcmp [pred=$g.une] %9, %29
-//     %32:llvm<i1> = g.fcmp [pred=$g.une] %13, %30
-//     %33:llvm<i2> = g.iconst [0]
-//     %34:llvm<i2> = g.zext %31
-//     %35:llvm<i2> = g.or %33, %34
-//     %36:llvm<i2> = g.zext %32
-//     %37:llvm<i2> = g.iconst [1]
-//     %38:llvm<i2> = g.shl %36, %37
-//     %39:llvm<i2> = g.or %35, %38
+//     %31:llvm<i2> = g.iconst [0]
+//     %32:llvm<i2> = g.iconst [1]
+//     %33:llvm<i1> = g.fcmp [pred=$g.une] %9, %29
+//     %34:llvm<i1> = g.fcmp [pred=$g.une] %13, %30
+//     %35:llvm<i2> = g.zext %33
+//     %36:llvm<i2> = g.or %31, %35
+//     %37:llvm<i2> = g.zext %34
+//     %38:llvm<i2> = g.shl %37, %32
+//     %39:llvm<i2> = g.or %36, %38
 //     g.return
 //     > ^exit %15, %r
 //   ^exit(%40:state, %41:llvm<i32>):
@@ -108,13 +108,13 @@ func @load_i2 {
 //     %s:llvm<i32> = g.shl %7, %8
 //     %r:llvm<i32> = g.or %3, %s
 //     %9:llvm<i8> = g.iconst [2]
-//     %10:llvm<i8> = g.lshr %v, %9
-//     %11:llvm<i2> = g.trunc %10
-//     %12:llvm<i8> = g.iconst [4]
-//     %13:llvm<i8> = g.lshr %v, %12
-//     %14:llvm<i2> = g.trunc %13
-//     %15:llvm<i32> = g.zext %11
-//     %16:llvm<i32> = g.zext %14
+//     %10:llvm<i8> = g.iconst [4]
+//     %11:llvm<i8> = g.lshr %v, %9
+//     %12:llvm<i2> = g.trunc %11
+//     %13:llvm<i32> = g.zext %12
+//     %14:llvm<i8> = g.lshr %v, %10
+//     %15:llvm<i2> = g.trunc %14
+//     %16:llvm<i32> = g.zext %15
 //     g.return
 //     > ^exit %1, %r
 //   ^exit(%17:state, %18:llvm<i32>):

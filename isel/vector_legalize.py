@@ -604,7 +604,6 @@ def _emit(
         typ,
         inputs,
         state=state,
-        before=anchor,
         source=anchor,
         **attrs,
     )

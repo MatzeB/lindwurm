@@ -56,17 +56,17 @@ func @read_be32 {
 //     %4:llvm<i32> = g.bswap %1
 //     %5:llvm<i64> = g.iconst [0]
 //     %6:llvm<i64> = g.iconst [1]
-//     %7:llvm<i64> = g.iconst [1]
-//     %p1:llvm<ptr> = g.ptr_add %p, %7
-//     %8:llvm<i64> = g.iconst [2]
-//     %9:llvm<i64> = g.iconst [2]
-//     %p2:llvm<ptr> = g.ptr_add %p, %9
-//     %10:llvm<i64> = g.iconst [3]
-//     %11:llvm<i64> = g.iconst [3]
-//     %p3:llvm<ptr> = g.ptr_add %p, %11
-//     %12:llvm<i32> = g.iconst [24]
-//     %13:llvm<i32> = g.iconst [16]
-//     %14:llvm<i32> = g.iconst [8]
+//     %7:llvm<i64> = g.iconst [2]
+//     %8:llvm<i64> = g.iconst [3]
+//     %9:llvm<i32> = g.iconst [24]
+//     %10:llvm<i32> = g.iconst [16]
+//     %11:llvm<i32> = g.iconst [8]
+//     %12:llvm<i64> = g.iconst [1]
+//     %p1:llvm<ptr> = g.ptr_add %p, %12
+//     %13:llvm<i64> = g.iconst [2]
+//     %p2:llvm<ptr> = g.ptr_add %p, %13
+//     %14:llvm<i64> = g.iconst [3]
+//     %p3:llvm<ptr> = g.ptr_add %p, %14
 //     g.return
 //     > ^exit %3, %4
 //   ^exit(%15:state, %16:llvm<i32>):
@@ -115,16 +115,16 @@ func @write_be32 {
 //     %s1:llvm<i32> = g.lshr %v, %5
 //     %b1:llvm<i8> = g.trunc %s1
 //     %6:llvm<i64> = g.iconst [1]
-//     %7:llvm<i64> = g.iconst [1]
-//     %p1:llvm<ptr> = g.ptr_add %p, %7
-//     %8:llvm<i32> = g.iconst [8]
-//     %s2:llvm<i32> = g.lshr %v, %8
+//     %7:llvm<i32> = g.iconst [8]
+//     %s2:llvm<i32> = g.lshr %v, %7
 //     %b2:llvm<i8> = g.trunc %s2
-//     %9:llvm<i64> = g.iconst [2]
-//     %10:llvm<i64> = g.iconst [2]
-//     %p2:llvm<ptr> = g.ptr_add %p, %10
+//     %8:llvm<i64> = g.iconst [2]
 //     %b3:llvm<i8> = g.trunc %v
-//     %11:llvm<i64> = g.iconst [3]
+//     %9:llvm<i64> = g.iconst [3]
+//     %10:llvm<i64> = g.iconst [1]
+//     %p1:llvm<ptr> = g.ptr_add %p, %10
+//     %11:llvm<i64> = g.iconst [2]
+//     %p2:llvm<ptr> = g.ptr_add %p, %11
 //     %12:llvm<i64> = g.iconst [3]
 //     %p3:llvm<ptr> = g.ptr_add %p, %12
 //     g.return
@@ -209,17 +209,17 @@ func @read_le32 {
 //     %3:state = g.state_join %2:state, %2:state, %2:state, %2:state
 //     %4:llvm<i64> = g.iconst [0]
 //     %5:llvm<i64> = g.iconst [1]
-//     %6:llvm<i64> = g.iconst [1]
-//     %p1:llvm<ptr> = g.ptr_add %p, %6
-//     %7:llvm<i64> = g.iconst [2]
-//     %8:llvm<i64> = g.iconst [2]
-//     %p2:llvm<ptr> = g.ptr_add %p, %8
-//     %9:llvm<i64> = g.iconst [3]
-//     %10:llvm<i64> = g.iconst [3]
-//     %p3:llvm<ptr> = g.ptr_add %p, %10
-//     %11:llvm<i32> = g.iconst [8]
-//     %12:llvm<i32> = g.iconst [16]
-//     %13:llvm<i32> = g.iconst [24]
+//     %6:llvm<i64> = g.iconst [2]
+//     %7:llvm<i64> = g.iconst [3]
+//     %8:llvm<i32> = g.iconst [8]
+//     %9:llvm<i32> = g.iconst [16]
+//     %10:llvm<i32> = g.iconst [24]
+//     %11:llvm<i64> = g.iconst [1]
+//     %p1:llvm<ptr> = g.ptr_add %p, %11
+//     %12:llvm<i64> = g.iconst [2]
+//     %p2:llvm<ptr> = g.ptr_add %p, %12
+//     %13:llvm<i64> = g.iconst [3]
+//     %p3:llvm<ptr> = g.ptr_add %p, %13
 //     g.return
 //     > ^exit %3, %1
 //   ^exit(%14:state, %15:llvm<i32>):
@@ -265,18 +265,18 @@ func @write_le32 {
 //     %s1:llvm<i32> = g.lshr %v, %3
 //     %b1:llvm<i8> = g.trunc %s1
 //     %4:llvm<i64> = g.iconst [1]
-//     %5:llvm<i64> = g.iconst [1]
-//     %p1:llvm<ptr> = g.ptr_add %p, %5
-//     %6:llvm<i32> = g.iconst [16]
-//     %s2:llvm<i32> = g.lshr %v, %6
+//     %5:llvm<i32> = g.iconst [16]
+//     %s2:llvm<i32> = g.lshr %v, %5
 //     %b2:llvm<i8> = g.trunc %s2
-//     %7:llvm<i64> = g.iconst [2]
-//     %8:llvm<i64> = g.iconst [2]
-//     %p2:llvm<ptr> = g.ptr_add %p, %8
-//     %9:llvm<i32> = g.iconst [24]
-//     %s3:llvm<i32> = g.lshr %v, %9
+//     %6:llvm<i64> = g.iconst [2]
+//     %7:llvm<i32> = g.iconst [24]
+//     %s3:llvm<i32> = g.lshr %v, %7
 //     %b3:llvm<i8> = g.trunc %s3
-//     %10:llvm<i64> = g.iconst [3]
+//     %8:llvm<i64> = g.iconst [3]
+//     %9:llvm<i64> = g.iconst [1]
+//     %p1:llvm<ptr> = g.ptr_add %p, %9
+//     %10:llvm<i64> = g.iconst [2]
+//     %p2:llvm<ptr> = g.ptr_add %p, %10
 //     %11:llvm<i64> = g.iconst [3]
 //     %p3:llvm<ptr> = g.ptr_add %p, %11
 //     g.return
@@ -352,33 +352,33 @@ func @read_be64_fallback {
 //     %4:llvm<i64> = g.bswap %1
 //     %5:llvm<i64> = g.iconst [0]
 //     %6:llvm<i64> = g.iconst [1]
-//     %7:llvm<i64> = g.iconst [1]
-//     %p1:llvm<ptr> = g.ptr_add %p, %7
-//     %8:llvm<i64> = g.iconst [2]
-//     %9:llvm<i64> = g.iconst [2]
-//     %p2:llvm<ptr> = g.ptr_add %p, %9
-//     %10:llvm<i64> = g.iconst [3]
-//     %11:llvm<i64> = g.iconst [3]
-//     %p3:llvm<ptr> = g.ptr_add %p, %11
-//     %12:llvm<i64> = g.iconst [4]
-//     %13:llvm<i64> = g.iconst [4]
-//     %p4:llvm<ptr> = g.ptr_add %p, %13
-//     %14:llvm<i64> = g.iconst [5]
-//     %15:llvm<i64> = g.iconst [5]
-//     %p5:llvm<ptr> = g.ptr_add %p, %15
-//     %16:llvm<i64> = g.iconst [6]
-//     %17:llvm<i64> = g.iconst [6]
-//     %p6:llvm<ptr> = g.ptr_add %p, %17
-//     %18:llvm<i64> = g.iconst [7]
-//     %19:llvm<i64> = g.iconst [7]
-//     %p7:llvm<ptr> = g.ptr_add %p, %19
-//     %20:llvm<i64> = g.iconst [56]
-//     %21:llvm<i64> = g.iconst [48]
-//     %22:llvm<i64> = g.iconst [40]
-//     %23:llvm<i64> = g.iconst [32]
-//     %24:llvm<i64> = g.iconst [24]
-//     %25:llvm<i64> = g.iconst [16]
-//     %26:llvm<i64> = g.iconst [8]
+//     %7:llvm<i64> = g.iconst [2]
+//     %8:llvm<i64> = g.iconst [3]
+//     %9:llvm<i64> = g.iconst [4]
+//     %10:llvm<i64> = g.iconst [5]
+//     %11:llvm<i64> = g.iconst [6]
+//     %12:llvm<i64> = g.iconst [7]
+//     %13:llvm<i64> = g.iconst [56]
+//     %14:llvm<i64> = g.iconst [48]
+//     %15:llvm<i64> = g.iconst [40]
+//     %16:llvm<i64> = g.iconst [32]
+//     %17:llvm<i64> = g.iconst [24]
+//     %18:llvm<i64> = g.iconst [16]
+//     %19:llvm<i64> = g.iconst [8]
+//     %20:llvm<i64> = g.iconst [1]
+//     %p1:llvm<ptr> = g.ptr_add %p, %20
+//     %21:llvm<i64> = g.iconst [2]
+//     %p2:llvm<ptr> = g.ptr_add %p, %21
+//     %22:llvm<i64> = g.iconst [3]
+//     %p3:llvm<ptr> = g.ptr_add %p, %22
+//     %23:llvm<i64> = g.iconst [4]
+//     %p4:llvm<ptr> = g.ptr_add %p, %23
+//     %24:llvm<i64> = g.iconst [5]
+//     %p5:llvm<ptr> = g.ptr_add %p, %24
+//     %25:llvm<i64> = g.iconst [6]
+//     %p6:llvm<ptr> = g.ptr_add %p, %25
+//     %26:llvm<i64> = g.iconst [7]
+//     %p7:llvm<ptr> = g.ptr_add %p, %26
 //     g.return
 //     > ^exit %3, %4
 //   ^exit(%27:state, %28:llvm<i64>):
@@ -415,13 +415,13 @@ func @read_le32_mixed {
 //     %3:state = g.state_join %2:state, %2:state, %2:state
 //     %4:llvm<i64> = g.zext %1
 //     %5:llvm<i64> = g.iconst [2]
-//     %6:llvm<i64> = g.iconst [2]
-//     %p2:llvm<ptr> = g.ptr_add %p, %6
-//     %7:llvm<i64> = g.iconst [3]
-//     %8:llvm<i64> = g.iconst [3]
-//     %p3:llvm<ptr> = g.ptr_add %p, %8
-//     %9:llvm<i64> = g.iconst [16]
-//     %10:llvm<i64> = g.iconst [24]
+//     %6:llvm<i64> = g.iconst [3]
+//     %7:llvm<i64> = g.iconst [16]
+//     %8:llvm<i64> = g.iconst [24]
+//     %9:llvm<i64> = g.iconst [2]
+//     %p2:llvm<ptr> = g.ptr_add %p, %9
+//     %10:llvm<i64> = g.iconst [3]
+//     %p3:llvm<ptr> = g.ptr_add %p, %10
 //     g.return
 //     > ^exit %3, %4
 //   ^exit(%11:state, %12:llvm<i64>):

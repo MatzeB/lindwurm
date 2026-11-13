@@ -298,7 +298,7 @@ def _emit(
 ) -> Value:
     """A new operation before `anchor` with only the given attributes: it
     copies no flags from an operation of its opcode."""
-    operation = emit(anchor.block, name, typ, operands, before=anchor, **attributes)
+    operation = emit(anchor.block, name, typ, operands, **attributes)
     return operation.results[0]
 
 
@@ -328,7 +328,6 @@ def _load_word(
         typ,
         (first.operands[0].value,),
         state=input_state(plan.later),
-        before=anchor,
         align=first.props(MemoryAccessProperties).align or 1,
     )
     output = state_result(load)
@@ -496,7 +495,6 @@ def load_vector_as_integer(operation: Operation, layout: DataLayout) -> bool:
         typ,
         (load.operands[0].value,),
         state=input_state(load),
-        before=load,
         align=props.align or 1,
     )
     replace_uses_with(state_result(load), state_result(word))

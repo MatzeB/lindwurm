@@ -14,6 +14,7 @@ from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from llvm_ir.function import Function
 from llvm_ir.types import IntegerType, VectorType, typ_double
 from llvm_parse.parser import parse
+from mir.definition_order import sort_into_definition_order
 from mir.mifunction import MIFunction, get_value_name
 from mir.mistate import type_state
 from mir.state_join import STATE_JOIN
@@ -46,6 +47,8 @@ def _legalize(source: Function, function: MIFunction, *, parallel: bool = True) 
     ctx = MIVerifyContext()
     check_function(ctx, function)
     assert not ctx.errors
+    # Where legalization left an operation in its list says nothing.
+    sort_into_definition_order(function.blocks)
     return changed
 
 

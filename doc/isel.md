@@ -1617,8 +1617,8 @@ whichever registry it is listed; the context reaches it as `ctx.policy`.
 
 A context holds what a run shares and nothing that builds: the builders of
 `isel/rewrite_utils.py` are plain functions of an anchor or a block.
-`emit()` makes an operation at the end of a block and `emit_before()` in
-front of an anchor; `value_before()` is `emit_before()` for the one value
+`emit()` makes an operation in a block and `emit_before()` in that of an
+anchor; `value_before()` is `emit_before()` for the one value
 of a pure operation, and `constant_before()` and `splat_before()` make
 integer constants. The type of a result is its LLVM type throughout.
 `replace_pure()` retires an operation for a value and `replace_call()` for
@@ -1645,7 +1645,7 @@ that reads its own dump back after every pass, lists and use lists made
 anew in the order of the text, has to give the same assembly. The one
 position left is the `landing_pad` of an unwind destination, the first
 operation of its block (`LEADS_BLOCK`; TODO.md, "Rewrite builders"). The
-builders still insert in front of their anchor; appending is as good now.
+builders append what they make to its block, in front of the terminator.
 
 No builder copies properties from the operation it emits in
 front of. `emit_before()` once started from the anchor's record whenever

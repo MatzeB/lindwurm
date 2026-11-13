@@ -1300,10 +1300,10 @@ func @clear_mask_bit {
 //     %889:llvm<i64> = g.shl %887, %888
 //     %890:llvm<i64> = g.or %883, %889
 //     %r:llvm<i128> = g.join_integers %444, %890
-//     %891:llvm<i64> = g.iconst [63]
-//     %892:llvm<i64> = g.lshr %2, %891
-//     %893:llvm<i1> = g.trunc %892
-//     %894:llvm<i64> = g.poison
+//     %891:llvm<i64> = g.poison
+//     %892:llvm<i64> = g.iconst [63]
+//     %893:llvm<i64> = g.lshr %2, %892
+//     %894:llvm<i1> = g.trunc %893
 //     g.return
 //     > ^exit %0, %r
 //   ^exit(%895:state, %896:llvm<i128>):

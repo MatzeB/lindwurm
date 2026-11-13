@@ -61,11 +61,10 @@ def select_float_constant_bits(operation: Operation) -> bool:
         ops.I_Select,
         integer,
         (condition, *arms),
-        before=operation,
         probabilities=hints.probabilities,
         unpredictable=hints.unpredictable,
     )
-    cast = emit(block, ops.I_BitCast, typ, (select,), before=operation)
+    cast = emit(block, ops.I_BitCast, typ, (select,))
     replace_uses_with(operation.results[0], cast.results[0])
     invalidate_operation(operation)
     return True
@@ -128,7 +127,6 @@ def store_float_constant_bits(operation: Operation, immediate_bits: int) -> bool
         ops.I_IConst,
         IntegerType(width),
         (),
-        before=operation,
         value=bits,
     )
     operation.operands[0].set(constant.results[0])

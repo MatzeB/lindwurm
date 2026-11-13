@@ -61,6 +61,7 @@ from llvm_ir.constants import (
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, Type, VectorType, typ_void
+from mir.definition_order import sort_into_definition_order
 from mir.mifunction import MIFunction
 from mir.mistate import input_state, type_state
 from mir.state_join import join_states
@@ -660,7 +661,6 @@ def _split_memory(
             operation.name,
             piece_type if load else typ_void,
             operands,
-            before=operation,
             align=gcd(alignment, offset),
             volatile=operation.props(MemoryAccessProperties).volatile,
         )
@@ -886,7 +886,11 @@ def lower_wide_integers(
 ) -> None:
     """Expand computations on integers wider than 64 bits into i64 limbs;
     leave joins of limbs for target boundaries. `parallel_loads` as for
-    llvm2mir: whether the pieces of a load read from the same state."""
+    llvm2mir: whether the pieces of a load read from the same state.
+
+    The operations are expanded in their definition order: the limbs come
+    out in the order in which the wide operations are visited."""
+    sort_into_definition_order(function.blocks)
     layout = function.data_layout
     wide = [
         operation

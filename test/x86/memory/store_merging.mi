@@ -108,14 +108,14 @@ func @four_halves {
 //     %3:llvm<i16> = g.iconst [1]
 //     %4:llvm<i16> = g.iconst [2]
 //     %5:llvm<i64> = g.iconst [2]
-//     %6:llvm<i64> = g.iconst [2]
-//     %b:llvm<ptr> = g.ptr_add %p, %6
-//     %7:llvm<i16> = g.iconst [3]
-//     %8:llvm<i64> = g.iconst [4]
-//     %9:llvm<i64> = g.iconst [4]
-//     %c:llvm<ptr> = g.ptr_add %p, %9
-//     %10:llvm<i16> = g.iconst [4]
-//     %11:llvm<i64> = g.iconst [6]
+//     %6:llvm<i16> = g.iconst [3]
+//     %7:llvm<i64> = g.iconst [4]
+//     %8:llvm<i16> = g.iconst [4]
+//     %9:llvm<i64> = g.iconst [6]
+//     %10:llvm<i64> = g.iconst [2]
+//     %b:llvm<ptr> = g.ptr_add %p, %10
+//     %11:llvm<i64> = g.iconst [4]
+//     %c:llvm<ptr> = g.ptr_add %p, %11
 //     %12:llvm<i64> = g.iconst [6]
 //     %d:llvm<ptr> = g.ptr_add %p, %12
 //     g.return

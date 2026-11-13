@@ -23,6 +23,7 @@ from llvm_ir.instructions import FLAG_NSW, Predicate
 from llvm_ir.metadata import MDTuple
 from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
+from mir.definition_order import sort_into_definition_order
 from mir.verify import MIVerifyContext, check_function
 from test.mir.fixtures import transfer_to_mir as llvm2mir
 
@@ -315,6 +316,8 @@ def _rewritten(
     ctx = MIVerifyContext()
     check_function(ctx, function)
     assert not ctx.errors
+    # Where the rules left an operation in its list says nothing.
+    sort_into_definition_order(function.blocks)
     return [
         op.name.name
         + (
@@ -471,7 +474,10 @@ def test_select_of_constants_keeps_a_shared_comparison() -> None:
     """,
         rewrites=_CONSTANT_SELECTS,
     )
-    assert operations[:2] == ["icmp SLT", "icmp SGE"]
+    assert [name for name in operations if name.startswith("icmp")] == [
+        "icmp SLT",
+        "icmp SGE",
+    ]
     assert "select" not in " ".join(operations)
 
 

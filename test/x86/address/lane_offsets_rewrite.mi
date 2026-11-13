@@ -219,9 +219,9 @@ func @column {
 //     %i.next:llvm<i64> = g.add %i, %4
 //     %c:llvm<i1> = g.icmp [pred=$g.eq] %i.next, %5
 //     %102:llvm<i64> = g.add %9, %2
-//     %103:llvm<i64> = g.iconst [3]
+//     %103:llvm<i64> = g.iconst [1]
 //     %104:llvm<i64> = g.iconst [2]
-//     %105:llvm<i64> = g.iconst [1]
+//     %105:llvm<i64> = g.iconst [3]
 //     %106:llvm<i64> = g.iconst [5]
 //     %107:llvm<i64> = g.iconst [6]
 //     %108:llvm<i64> = g.iconst [7]

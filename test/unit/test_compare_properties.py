@@ -105,9 +105,7 @@ def test_builders_copy_same_comparison_and_require_new_predicates() -> None:
     anchor.add_operand(rhs)
     anchor.add_result(LLVMValueType(IntegerType(1)))
     block.operations.append(anchor)
-    same = emit(
-        block, ops.I_ICmp, IntegerType(1), (lhs, rhs), before=anchor, source=anchor
-    )
+    same = emit(block, ops.I_ICmp, IntegerType(1), (lhs, rhs), source=anchor)
     assert (
         same.props(CompareProperties) == properties
         and same.properties is not properties
@@ -117,7 +115,6 @@ def test_builders_copy_same_comparison_and_require_new_predicates() -> None:
         ops.I_ICmp,
         IntegerType(1),
         (lhs, rhs),
-        before=anchor,
         source=anchor,
         pred=Predicate.EQ,
     )

@@ -128,9 +128,7 @@ def test_builder_copy_and_store_field_isolation() -> None:
     anchor.add_operand(pointer)
     value = anchor.add_result(ops.LLVMValueType(IntegerType(32)))
     block.operations.append(anchor)
-    copied = emit(
-        block, ops.I_Load, IntegerType(32), (pointer,), before=anchor, source=anchor
-    )
+    copied = emit(block, ops.I_Load, IntegerType(32), (pointer,), source=anchor)
     assert (
         copied.props(LoadProperties) == properties
         and copied.properties is not properties

@@ -241,7 +241,6 @@ def _emit(
     *,
     state: Value | None = None,
     align: int | None = None,
-    before: Operation | None = None,
 ) -> Operation:
     return emit(
         block,
@@ -249,7 +248,6 @@ def _emit(
         typ,
         inputs,
         state=state,
-        before=before,
         source=anchor,
         **memory_attributes(align),
     )
@@ -263,13 +261,8 @@ def _zero(typ: Type) -> Constant:
     return ConstantFP(typ, bits=0)
 
 
-def _constant(block: Block, constant: object, before: Operation | None = None) -> Value:
-    value = as_value(block, constant)  # ty: ignore[invalid-argument-type]
-    assert isinstance(value.owner, Operation)
-    if before is not None:
-        block.operations.remove(value.owner)
-        block.operations.insert(block.operations.index(before), value.owner)
-    return value
+def _constant(block: Block, constant: object) -> Value:
+    return as_value(block, constant)  # ty: ignore[invalid-argument-type]
 
 
 class _Lanes:
@@ -293,35 +286,32 @@ class _Lanes:
         # Without an alignment argument, nothing is promised.
         self.align = align or 1
 
-    def lane(
-        self, block: Block, value: Value, number: int, before: Operation | None
-    ) -> Value:
+    def lane(self, block: Block, value: Value, number: int) -> Value:
         # A constant's lane is a constant: Queens' stored ones, pass-through
         # values.
         vector_type = g.value_type(value)
         assert isinstance(vector_type, VectorType)
         element_type = vector_type.element_type
         if g.matches(value, ops.I_PoisonValue, ops.I_UndefValue):
-            return _constant(block, PoisonValue(element_type), before)
+            return _constant(block, PoisonValue(element_type))
         payload = g.payload(value) if g.matches(value, ops.I_Constant) else None
         if isinstance(payload, ConstantVector):
             element = payload.operands[number]
             assert isinstance(element, Constant)
-            return _constant(block, element, before)
+            return _constant(block, element)
         if isinstance(payload, ConstantAggregateZero):
-            return _constant(block, _zero(element_type), before)
-        index = _constant(block, ConstantInt(IntegerType(32), number), before)
+            return _constant(block, _zero(element_type))
+        index = _constant(block, ConstantInt(IntegerType(32), number))
         return _emit(
             block,
             self.call,
             ops.I_ExtractElement,
             element_type,
             [value, index],
-            before=before,
         ).results[0]
 
     def access(
-        self, block: Block, number: int, state: Value, before: Operation | None = None
+        self, block: Block, number: int, state: Value
     ) -> tuple[Value, Value | None]:
         """Lane `number`'s access in `block`: the state after it and, for a
         load, the value."""
@@ -329,19 +319,19 @@ class _Lanes:
         address = self.pointer
         if self.scattered:
             # Every lane's address has the call's alignment.
-            address = self.lane(block, self.pointer, number, before)
+            address = self.lane(block, self.pointer, number)
             offset = 0
         elif offset:
             typ = g.value_type(address)
             assert isinstance(typ, PointerType)
             bits = self.layout.index_size_bits(typ.address_space_id)
-            index = _constant(block, ConstantInt(IntegerType(bits), offset), before)
-            address = _emit(
-                block, self.call, I_PtrAdd, typ, [address, index], before=before
-            ).results[0]
+            index = _constant(block, ConstantInt(IntegerType(bits), offset))
+            address = _emit(block, self.call, I_PtrAdd, typ, [address, index]).results[
+                0
+            ]
         align = gcd(self.align, offset) if offset else self.align
         if self.stored is not None:
-            element = self.lane(block, self.stored, number, before)
+            element = self.lane(block, self.stored, number)
             store = _emit(
                 block,
                 self.call,
@@ -350,7 +340,6 @@ class _Lanes:
                 [element, address],
                 state=state,
                 align=align,
-                before=before,
             )
             return store.results[0], None
         load = _emit(
@@ -361,35 +350,32 @@ class _Lanes:
             [address],
             state=state,
             align=align,
-            before=before,
         )
         return load.results[1], load.results[0]
 
-    def skipped(self, block: Block, number: int, before: Operation | None) -> Value:
+    def skipped(self, block: Block, number: int) -> Value:
         """A load's value of a lane the mask turns off."""
         assert self.passthru is not None
-        return self.lane(block, self.passthru, number, before)
+        return self.lane(block, self.passthru, number)
 
     def vector(
         self,
         block: Block,
         lanes: list[Value],
-        before: Operation | None,
         typ: VectorType | None = None,
     ) -> Value:
         typ = typ or self.typ
-        result = _constant(block, PoisonValue(typ), before)
+        result = _constant(block, PoisonValue(typ))
         for number, lane in enumerate(lanes):
             if g.matches(lane, ops.I_PoisonValue):
                 continue
-            index = _constant(block, ConstantInt(IntegerType(32), number), before)
+            index = _constant(block, ConstantInt(IntegerType(32), number))
             result = _emit(
                 block,
                 self.call,
                 ops.I_InsertElement,
                 typ,
                 [result, lane, index],
-                before=before,
             ).results[0]
         return result
 
@@ -428,7 +414,7 @@ def _compact_load(call: Operation, lanes: _Lanes, values: list[Value]) -> bool:
     typ = g.value_type(shuffle.results[0])
     assert isinstance(typ, VectorType)
     selected = [values[i] for i in mask if i is not None]
-    vector = lanes.vector(call.block, selected, call, typ)
+    vector = lanes.vector(call.block, selected, typ)
     replace_uses_with(shuffle.results[0], vector)
     invalidate_operation(shuffle)
     return True
@@ -440,9 +426,7 @@ def _expand_constant(call: Operation, lanes: _Lanes, mask: list[bool]) -> None:
     state = state_operand(call).value
     if all(mask) and lanes.scattered and lanes.stored is None:
         # A gather of every lane: the lanes are independent of each other.
-        accesses = [
-            lanes.access(block, number, state, call) for number in range(len(mask))
-        ]
+        accesses = [lanes.access(block, number, state) for number in range(len(mask))]
         values: list[Value] = []
         for _, value in accesses:
             assert value is not None
@@ -450,7 +434,7 @@ def _expand_constant(call: Operation, lanes: _Lanes, mask: list[bool]) -> None:
         _finish(
             call,
             join_states(block, [after for after, _ in accesses], fallback=state),
-            lanes.vector(block, values, call),
+            lanes.vector(block, values),
         )
         return
     if all(mask) and not lanes.scattered:
@@ -464,7 +448,6 @@ def _expand_constant(call: Operation, lanes: _Lanes, mask: list[bool]) -> None:
             [*inputs, lanes.pointer],
             state=state,
             align=lanes.align,
-            before=call,
         )
         _finish(
             call,
@@ -475,20 +458,16 @@ def _expand_constant(call: Operation, lanes: _Lanes, mask: list[bool]) -> None:
     values: list[Value] = []
     for number, active in enumerate(mask):
         if active:
-            state, value = lanes.access(block, number, state, call)
+            state, value = lanes.access(block, number, state)
         else:
-            value = (
-                None if lanes.stored is not None else lanes.skipped(block, number, call)
-            )
+            value = None if lanes.stored is not None else lanes.skipped(block, number)
         if value is not None:
             values.append(value)
     compact = lanes.stored is None and _compact_load(call, lanes, values)
     _finish(
         call,
         state,
-        None
-        if lanes.stored is not None or compact
-        else lanes.vector(block, values, call),
+        None if lanes.stored is not None or compact else lanes.vector(block, values),
     )
 
 
@@ -507,14 +486,10 @@ def _expand_variable(call: Operation, lanes: _Lanes, blocks: BlockNames) -> None
             else None
         )
         access = blocks.new(f"masked.lane{number}")
-        bit = lanes.lane(current, lanes.mask, number, None)
+        bit = lanes.lane(current, lanes.mask, number)
         bit = _emit(current, call, ops.I_Freeze, typ_i1, [bit]).results[0]
         _emit(current, call, ops.I_Br, typ_void, [bit])
-        skipped = (
-            [lanes.skipped(current, number, current.terminator())]
-            if lanes.stored is None
-            else []
-        )
+        skipped = [lanes.skipped(current, number)] if lanes.stored is None else []
         current.add_successor(access, (state,))
         current.add_successor(join, (state, *skipped))
         lane_state, loaded = lanes.access(access, number, access.arguments[0])
@@ -529,11 +504,7 @@ def _expand_variable(call: Operation, lanes: _Lanes, blocks: BlockNames) -> None
             values.append(lane_value)
         state = join.arguments[0]
         current = join
-    result = (
-        lanes.vector(final, values, final.operations[0] if final.operations else None)
-        if lanes.stored is None
-        else None
-    )
+    result = lanes.vector(final, values) if lanes.stored is None else None
     _finish(call, final.arguments[0], result)
     position = blocks.function.blocks.index(block) + 1
     blocks.function.blocks[position:position] = new_blocks
@@ -634,7 +605,7 @@ def lower_masked_memory_masks(function: MIFunction) -> bool:
                 for active in (lanes or [False] * typ.num_elements)
             ],
         )
-        set_masked_mask(call, _constant(block, integer, call))
+        set_masked_mask(call, _constant(block, integer))
     for block in function:
         for call in list(block.operations):
             if masked_kind(call) is not MaskedKind.GATHER:

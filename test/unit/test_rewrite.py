@@ -612,9 +612,9 @@ def test_emit_before_takes_no_properties_from_the_anchor() -> None:
     inputs = g.data_inputs(add)
     plain = emit_before(add, ops.I_Add, I64, inputs)
     assert plain.props(ops.BinOpProperties).flags == 0
-    piece = emit(add.block, ops.I_Add, I64, inputs, before=add, source=add)
+    piece = emit(add.block, ops.I_Add, I64, inputs, source=add)
     assert piece.props(ops.BinOpProperties).flags == FLAG_NSW
-    stated = emit(add.block, ops.I_Add, I64, inputs, before=add, source=add, flags=0)
+    stated = emit(add.block, ops.I_Add, I64, inputs, source=add, flags=0)
     assert stated.props(ops.BinOpProperties).flags == 0
 
 
@@ -637,9 +637,8 @@ def test_builders_place_values_in_front_of_the_anchor() -> None:
     assert g.operation(difference).props(ops.BinOpProperties).flags == FLAG_NSW
     same = value_before(add, ops.I_Xor, I64, (difference, rhs))
     assert same.type == rhs.type
-    operations = add.block.operations
-    position = operations.index(add)
-    assert operations[position - 5 : position] == [
+    # New operations go to the end of the block, in front of its terminator.
+    assert add.block.operations[-6:-1] == [
         value.owner for value in (seven, lanes, scalar, difference, same)
     ]
     replace_pure(add, same)
