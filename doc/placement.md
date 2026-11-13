@@ -132,6 +132,14 @@ single definition would sit at the common dominator is considered: one
 hoisted above it, out of a loop, already runs less often than any copy
 below.
 
+A constant kept at the common dominator because a path runs two of its
+uses may lose all but one of them at allocation, which rematerializes it
+where its register was taken in between: behind a call, in a loop. What
+is left then runs on every path for the use of one edge.
+`hoist_edge_moves()` puts such a definition into the edge's block after
+allocation where that edge is rare (`_sink_constants()`,
+doc/block_layout.md).
+
 Each copy dominates its uses, so no block argument joins them, and each
 stays an operand-free definition the allocator can rematerialize. That is
 the difference from demand placement, which joins copies in block arguments

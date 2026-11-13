@@ -31,6 +31,15 @@ register no later hoisted move overwrites still holds its value at the
 branch: gobmk's `attack_move_reason_known` loads a table address into RCX
 on both edges and then replaces it with an element address.
 
+The pass first does the reverse where that test fails
+(`_sink_constants()`): a constant standing in front of the branch that
+only the edge block reads, in it or on its edge, goes into that block.
+Every other path stops computing it, and the block was too rare for its
+moves to be hoisted. Such a constant comes from placement, which keeps
+one definition at the common dominator of several uses
+(doc/placement.md, "Constants"), and from allocation, which made it again
+for the other uses.
+
 Just before layout, `x86_duplicate_return_blocks()` copies return blocks of
 at most two instructions, epilogue included, into the blocks that jump to
 them (doc/tail_duplication.md), so layout has fewer jumps to arrange. Right

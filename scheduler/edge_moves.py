@@ -30,6 +30,14 @@ rethreaded and are left in place, and so are instructions writing flags: a
 zeroing `xor` has to be a `mov` for that, so the pass runs before late
 combining turns one into the other.
 
+The other way round, a constant in front of P's branch that only B reads,
+on its edge or in it, goes into B where B fails that frequency test
+(`_sink_constants()`): placement puts a constant with several uses at
+their common dominator, and where allocation rematerialized it for the
+others, one definition is left that every path through P executes for an
+edge that is rarely taken. A recursion's `return 1` on its cold edge is
+the case (Shootout-C++ ackermann with a profile).
+
 Register liveness uses cached block transfers and a predecessor worklist.
 Each hoist refreshes the transfers of its source and destination, then solves
 from empty sets again so that cycles do not retain registers whose uses moved.
@@ -48,7 +56,9 @@ from analysis.block_frequency import (
 )
 from graph.loops import compute_loopinfo
 from ir.ir import (
+    KEEP,
     Block,
+    BlockEdgeOperand,
     Operation,
     OpOperand,
     Value,
@@ -175,6 +185,83 @@ def _movable(block: Block) -> bool:
             if assigned_register(result) is None and not is_arbitrary(result):
                 return False
     return True
+
+
+def _reads_only_in(value: Value, block: Block) -> bool:
+    """Whether every use of `value` is an operand in `block` or on one of
+    its outgoing edges."""
+    for use in value.uses:
+        if isinstance(use, OpOperand):
+            if use.owner.block is not block:
+                return False
+        elif isinstance(use, BlockEdgeOperand):
+            if use.owner.source is not block:
+                return False
+        else:
+            return False
+    return bool(value.uses)
+
+
+def _sink_constants(
+    function: MIFunction, frequencies: BlockFrequencyInfo[Block]
+) -> None:
+    """Move the constants in front of a conditional branch that only one
+    successor reads into that successor, where it ends in a jump, has no
+    other predecessor and runs too rarely for `_hoist()` to take its moves
+    back: every other path then no longer computes them."""
+    for block in function.blocks:
+        if len(block.ins) != 1 or not block.operations or has_no_edge_hoist(block):
+            continue
+        name = block.terminator().name
+        if (
+            not isinstance(name, MIOperationName)
+            or name.control_flow is not ControlFlowShape.JUMP
+        ):
+            continue
+        edge = block.ins[0]
+        predecessor = edge.source
+        branch = predecessor.terminator()
+        name = branch.name
+        if (
+            predecessor is block
+            or not isinstance(name, MIOperationName)
+            or name.control_flow is not ControlFlowShape.CONDITIONAL
+        ):
+            continue
+        others = [other for other in predecessor.outs if other is not edge]
+        if not others or any(other.dest is block for other in others):
+            continue
+        other_weight = sum(frequencies.bounded_weight(other.dest) for other in others)
+        if frequencies.bounded_weight(block) >= _MIN_SHARE * other_weight:
+            continue
+        position = 0
+        for operation in predecessor.operations[:-1]:
+            if (
+                operation.operands
+                or len(operation.results) != 1
+                or operation.has_trait(UNSCHEDULED)
+                or operation.has_trait(NO_CODE)
+                or operation.has_trait(DISTINCT)
+                or operation.has_trait(KEEP)
+                or operation.has_trait(MI_CLOBBERS)
+            ):
+                continue
+            result = operation.results[0]
+            if (
+                isinstance(result.type, StateType)
+                or assigned_register(result) is None
+                or not _reads_only_in(result, block)
+            ):
+                continue
+            predecessor.operations.remove(operation)
+            block.operations.insert(position, operation)
+            operation.block = block
+            position += 1
+            if DEBUG:
+                print(
+                    f"Sunk a constant of {get_value_name(predecessor)} "
+                    f"into {get_value_name(block)}"
+                )
 
 
 def _hoist(
@@ -386,6 +473,7 @@ def hoist_edge_moves(
         loops,
         mir_branch_probabilities(loops),
     )
+    _sink_constants(function, frequencies)
     # Keep the original one-at-a-time decisions and solve liveness afresh,
     # but only rescan the two blocks whose register effects each hoist changes.
     transfers = {block: _register_transfer(block) for block in function.blocks}

@@ -1,0 +1,104 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @next(i32, i32)
+declare i32 @count(i32, i32)
+}
+g = import generic
+func @count {
+  ^entry(%0:state, %kind:llvm<i32>, %from:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %first:llvm<i1> = g.icmp [pred=$g.eq] %from, %1
+    %2:llvm<i32> = g.iconst [1]
+    %next:llvm<ptr> = g.global [@next]
+    %3:llvm<i32> = g.iconst [-1]
+    %rounds:llvm<i32> = g.add [flags=("nsw")] %kind, %3
+    g.br [probabilities=(0x000346c7, 0x7ffcb939)] %first
+    > ^start %0, %2
+    > ^called %0
+  ^called(%4:state):
+    %lower:llvm<i32> = g.add [flags=("nsw")] %from, %3
+    %got:llvm<i32>, %5:state = g.call [function_type=llvm<"i32 (i32, i32)">, tail_kind=$g.tail_call.tail] %next, %kind, %lower, %4
+    g.br
+    > ^start %5, %got
+  ^start(%6:state, %value:llvm<i32>):
+    %none:llvm<i1> = g.icmp [pred=$g.eq] %rounds, %1
+    g.br [probabilities=(0x7ffcb939, 0x000346c7)] %none
+    > ^exit %6, %value
+    > ^loop.preheader %6
+  ^loop.preheader(%7:state):
+    g.br
+    > ^loop %7, %value, %rounds
+  ^loop(%8:state, %current:llvm<i32>, %left:llvm<i32>):
+    %zero:llvm<i1> = g.icmp [pred=$g.eq] %current, %1
+    g.br [probabilities=(0x000346c7, 0x7ffcb939)] %zero
+    > ^latch %8, %2
+    > ^again %8
+  ^again(%9:state):
+    %below:llvm<i32> = g.add [flags=("nsw")] %current, %3
+    %more:llvm<i32>, %10:state = g.call [function_type=llvm<"i32 (i32, i32)">, tail_kind=$g.tail_call.tail] %next, %left, %below, %9
+    g.br
+    > ^latch %10, %more
+  ^latch(%11:state, %joined:llvm<i32>):
+    %left.next:llvm<i32> = g.add %left, %3
+    %last:llvm<i1> = g.icmp [pred=$g.eq] %left.next, %1
+    g.br [probabilities=(0x7ffcb939, 0x000346c7)] %last
+    > ^loop.loopexit %11
+    > ^loop %11, %joined, %left.next
+  ^loop.loopexit(%12:state):
+    g.br
+    > ^exit %12, %joined
+  ^exit(%13:state, %result:llvm<i32>):
+    %plus:llvm<i32> = g.add [flags=("nsw")] %result, %2
+    g.return
+    > ^abi_exit %13, %plus
+  ^abi_exit(%14:state, %15:llvm<i32>):
+}
+// ```output
+// count:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movq	%rdi, (%rsp)
+// 	testl	%esi, %esi
+// 	je	.LBB0_4
+// 	decl	%esi
+// 	callq	next@PLT
+// .LBB0_2:
+// 	movq	(%rsp), %rcx
+// 	decl	%ecx
+// 	jne	.LBB0_5
+// 	incl	%eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_4:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$1, %eax
+// 	jmp	.LBB0_2
+// .LBB0_5:
+// 	movq	%r15, (%rsp)
+// 	.cfi_offset %r15, -16
+// 	movl	%ecx, %r15d
+// .LBB0_6:
+// 	testl	%eax, %eax
+// 	je	.LBB0_9
+// 	leal	-1(%rax), %esi
+// 	movq	%r15, %rdi
+// 	callq	next@PLT
+// .LBB0_8:
+// 	decl	%r15d
+// 	je	.LBB0_10
+// 	jmp	.LBB0_6
+// .LBB0_9:
+// 	movl	$1, %eax
+// 	jmp	.LBB0_8
+// .LBB0_10:
+// 	incl	%eax
+// 	movq	(%rsp), %r15
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
