@@ -29,11 +29,11 @@ func @gd_load {
 //   ^entry(%0:state):
 //     %1:llvm<ptr> = x.thread_pointer [segment=true]
 //     %2:llvm<i64> = x.tls_descriptor [symbol="gd"]
-//     %3:llvm<ptr> = g.ptr_add %1, %2
-//     %v:llvm<i32>, %4:state = g.load %3, %0
+//     %gd:llvm<ptr> = g.ptr_add %1, %2
+//     %v:llvm<i32>, %3:state = g.load %gd, %0
 //     g.return
-//     > ^exit %4, %v
-//   ^exit(%5:state, %6:llvm<i32>):
+//     > ^exit %3, %v
+//   ^exit(%4:state, %5:llvm<i32>):
 // }
 // ```
 func @gd_address {
@@ -48,10 +48,10 @@ func @gd_address {
 //   ^entry(%0:state):
 //     %1:llvm<ptr> = x.thread_pointer [segment=true]
 //     %2:llvm<i64> = x.tls_descriptor [symbol="gd"]
-//     %3:llvm<ptr> = g.ptr_add %1, %2
+//     %gd:llvm<ptr> = g.ptr_add %1, %2
 //     g.return
-//     > ^exit %0, %3
-//   ^exit(%4:state, %5:llvm<ptr>):
+//     > ^exit %0, %gd
+//   ^exit(%3:state, %4:llvm<ptr>):
 // }
 // ```
 func @ld_sum {
@@ -79,28 +79,28 @@ func @ld_sum {
 //     %3:llvm<i64> = x.tls_offset [model=$g.tls.local_dynamic, symbol="ld_array"]
 //     %4:llvm<i64> = x.tls_descriptor [symbol="_TLS_MODULE_BASE_"]
 //     %5:llvm<i64> = g.add %4, %3
-//     %6:llvm<ptr> = g.ptr_add %2, %5
-//     %7:llvm<i64> = g.iconst [3]
-//     %8:llvm<ptr> = x.thread_pointer [segment=true]
-//     %9:llvm<i64> = x.tls_offset [model=$g.tls.local_dynamic, symbol="ld"]
-//     %10:llvm<i64> = x.tls_descriptor [symbol="_TLS_MODULE_BASE_"]
-//     %11:llvm<i64> = g.add %10, %9
-//     %12:llvm<ptr> = g.ptr_add %8, %11
-//     %a:llvm<i64>, %13:state = g.load %12, %0
-//     %14:llvm<i32> = g.trunc %i
-//     %15:llvm<i32> = g.iconst [3]
-//     %16:llvm<i32> = g.and %14, %15
-//     %j:llvm<i64> = g.zext %16
-//     %17:llvm<i64> = g.iconst [4]
-//     %18:llvm<i64> = g.mul %j, %17
-//     %slot:llvm<ptr> = g.ptr_add %6, %18
-//     %b:llvm<i32>, %19:state = g.load %slot, %0
+//     %ld_array:llvm<ptr> = g.ptr_add %2, %5
+//     %6:llvm<i64> = g.iconst [3]
+//     %7:llvm<ptr> = x.thread_pointer [segment=true]
+//     %8:llvm<i64> = x.tls_offset [model=$g.tls.local_dynamic, symbol="ld"]
+//     %9:llvm<i64> = x.tls_descriptor [symbol="_TLS_MODULE_BASE_"]
+//     %10:llvm<i64> = g.add %9, %8
+//     %ld:llvm<ptr> = g.ptr_add %7, %10
+//     %a:llvm<i64>, %11:state = g.load %ld, %0
+//     %12:llvm<i32> = g.trunc %i
+//     %13:llvm<i32> = g.iconst [3]
+//     %14:llvm<i32> = g.and %12, %13
+//     %j:llvm<i64> = g.zext %14
+//     %15:llvm<i64> = g.iconst [4]
+//     %16:llvm<i64> = g.mul %j, %15
+//     %slot:llvm<ptr> = g.ptr_add %ld_array, %16
+//     %b:llvm<i32>, %17:state = g.load %slot, %0
 //     %b.64:llvm<i64> = g.sext %b
 //     %s:llvm<i64> = g.add %a, %b.64
-//     %20:state = g.state_join %13:state, %19:state
+//     %18:state = g.state_join %11:state, %17:state
 //     g.return
-//     > ^exit %20, %s
-//   ^exit(%21:state, %22:llvm<i64>):
+//     > ^exit %18, %s
+//   ^exit(%19:state, %20:llvm<i64>):
 // }
 // ```
 func @ie_load {
@@ -116,10 +116,10 @@ func @ie_load {
 //   ^entry(%0:state):
 //     %1:llvm<ptr> = x.thread_pointer [segment=true]
 //     %2:llvm<i64> = x.tls_offset [model=$g.tls.initial_exec, symbol="ie"]
-//     %3:llvm<ptr> = g.ptr_add %1, %2
-//     %v:llvm<i32>, %4:state = g.load %3, %0
+//     %ie:llvm<ptr> = g.ptr_add %1, %2
+//     %v:llvm<i32>, %3:state = g.load %ie, %0
 //     g.return
-//     > ^exit %4, %v
-//   ^exit(%5:state, %6:llvm<i32>):
+//     > ^exit %3, %v
+//   ^exit(%4:state, %5:llvm<i32>):
 // }
 // ```

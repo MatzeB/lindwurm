@@ -333,6 +333,25 @@ def set_value_name(value: Value | Block, name: str, *, numbered: bool = False) -
     return name_try
 
 
+def inherit_value_name(old: Value, new: Value) -> None:
+    """Hand the name of `old`, which `new` replaces, to `new` unless that
+    has a name of its own. A number is not a name: definitions are numbered
+    anew whenever the function is printed."""
+    function = _get_function(old)
+    if function is None:
+        return
+    names = function.value_names
+    numbered = function.numbered_values
+    name = names.pop(old, None)
+    if name is None or old in numbered:
+        numbered.discard(old)
+        return
+    if new in names and new not in numbered:
+        return
+    names[new] = name
+    numbered.discard(new)
+
+
 def prepare_value_names(function: MIFunction) -> None:
     """Number unnamed definitions in block order, independent of first use."""
     number = 0

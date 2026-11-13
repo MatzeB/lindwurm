@@ -94,19 +94,19 @@ func @mixed_f32 {
 //     %48:llvm<i32> = g.builtin_call [callee_name="llvm.x86.avx.movmsk.ps.256", function_type=llvm<"i32 (<8 x float>)">] %47
 //     %49:llvm<i8> = g.trunc %48
 //     %50:llvm<i32> = g.zext %49
-//     %51:llvm<i32> = g.or %50, %54
-//     %52:llvm<i32> = g.builtin_call [callee_name="llvm.cttz.i32", function_type=llvm<"i32 (i32, i1)">] %51, %56
-//     %53:llvm<i64> = g.zext %52
-//     %54:llvm<i32> = g.iconst [256]
-//     %55:llvm<ptr> = g.global [@llvm.cttz.i32]
-//     %56:llvm<i1> = g.iconst [1]
-//     %57:llvm<ptr> = g.global [@llvm.x86.avx.movmsk.ps.256]
+//     %51:llvm<i32> = g.or %50, %53
+//     %52:llvm<i32> = g.builtin_call [callee_name="llvm.cttz.i32", function_type=llvm<"i32 (i32, i1)">] %51, %55
+//     %first:llvm<i64> = g.zext %52
+//     %53:llvm<i32> = g.iconst [256]
+//     %54:llvm<ptr> = g.global [@llvm.cttz.i32]
+//     %55:llvm<i1> = g.iconst [1]
+//     %56:llvm<ptr> = g.global [@llvm.x86.avx.movmsk.ps.256]
 //     g.return
-//     > ^exit %28, %53
-//   ^absent(%58:state):
+//     > ^exit %28, %first
+//   ^absent(%57:state):
 //     g.return
-//     > ^exit %58, %1
-//   ^exit(%59:state, %60:llvm<i64>):
+//     > ^exit %57, %1
+//   ^exit(%58:state, %59:llvm<i64>):
 // }
 // data {
 // declare i32 @llvm.x86.sse2.movmsk.pd(<2 x double>)
@@ -232,18 +232,18 @@ func @mixed_f64 {
 //     %91:llvm<i8> = g.shl %89, %90
 //     %92:llvm<i8> = g.or %88, %91
 //     %93:llvm<i32> = g.zext %92
-//     %94:llvm<i32> = g.or %93, %97
-//     %95:llvm<i32> = g.builtin_call [callee_name="llvm.cttz.i32", function_type=llvm<"i32 (i32, i1)">] %94, %99
-//     %96:llvm<i64> = g.zext %95
-//     %97:llvm<i32> = g.iconst [256]
-//     %98:llvm<ptr> = g.global [@llvm.cttz.i32]
-//     %99:llvm<i1> = g.iconst [1]
+//     %94:llvm<i32> = g.or %93, %96
+//     %95:llvm<i32> = g.builtin_call [callee_name="llvm.cttz.i32", function_type=llvm<"i32 (i32, i1)">] %94, %98
+//     %first:llvm<i64> = g.zext %95
+//     %96:llvm<i32> = g.iconst [256]
+//     %97:llvm<ptr> = g.global [@llvm.cttz.i32]
+//     %98:llvm<i1> = g.iconst [1]
 //     g.return
-//     > ^exit %61, %96
-//   ^absent(%100:state):
+//     > ^exit %61, %first
+//   ^absent(%99:state):
 //     g.return
-//     > ^exit %100, %1
-//   ^exit(%101:state, %102:llvm<i64>):
+//     > ^exit %99, %1
+//   ^exit(%100:state, %101:llvm<i64>):
 // }
 // ```
 func @lane_only {
@@ -288,15 +288,15 @@ func @lane_only {
 //     %23:llvm<i32> = g.builtin_call [callee_name="llvm.x86.avx.movmsk.ps.256", function_type=llvm<"i32 (<8 x float>)">] %22
 //     %24:llvm<i8> = g.trunc %23
 //     %25:llvm<i32> = g.zext %24
-//     %26:llvm<i32> = g.or %25, %29
-//     %27:llvm<i32> = g.builtin_call [callee_name="llvm.cttz.i32", function_type=llvm<"i32 (i32, i1)">] %26, %31
-//     %28:llvm<i64> = g.zext %27
-//     %29:llvm<i32> = g.iconst [256]
-//     %30:llvm<ptr> = g.global [@llvm.cttz.i32]
-//     %31:llvm<i1> = g.iconst [1]
-//     %32:llvm<ptr> = g.global [@llvm.x86.avx.movmsk.ps.256]
+//     %26:llvm<i32> = g.or %25, %28
+//     %27:llvm<i32> = g.builtin_call [callee_name="llvm.cttz.i32", function_type=llvm<"i32 (i32, i1)">] %26, %30
+//     %first:llvm<i64> = g.zext %27
+//     %28:llvm<i32> = g.iconst [256]
+//     %29:llvm<ptr> = g.global [@llvm.cttz.i32]
+//     %30:llvm<i1> = g.iconst [1]
+//     %31:llvm<ptr> = g.global [@llvm.x86.avx.movmsk.ps.256]
 //     g.return
-//     > ^exit %2, %28
-//   ^exit(%33:state, %34:llvm<i64>):
+//     > ^exit %2, %first
+//   ^exit(%32:state, %33:llvm<i64>):
 // }
 // ```

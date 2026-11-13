@@ -112,16 +112,16 @@ func @other_use {
 // func @other_use {
 //   attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %x:llvm<double>, %y:llvm<double>, %z:llvm<double>, %out:llvm<ptr>):
-//     %1:llvm<double> = x.float_neg %x, %5
-//     %2:state = g.store [align=8] %1, %out, %0
-//     %3:llvm<double> = x.float_neg %p, %6
+//     %n:llvm<double> = x.float_neg %x, %4
+//     %1:state = g.store [align=8] %n, %out, %0
+//     %2:llvm<double> = x.float_neg %p, %5
 //     %p:llvm<double> = g.fmul %x, %y
-//     %r:llvm<double>, %4:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %3, %y, %z, %2
+//     %r:llvm<double>, %3:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %2, %y, %z, %1
+//     %4:llvm<double> = g.fconst [-0x0p+0]
 //     %5:llvm<double> = g.fconst [-0x0p+0]
-//     %6:llvm<double> = g.fconst [-0x0p+0]
 //     g.return
-//     > ^exit %4, %r
-//   ^exit(%7:state, %8:llvm<double>):
+//     > ^exit %3, %r
+//   ^exit(%6:state, %7:llvm<double>):
 // }
 // ```
 // Without FMA nothing absorbs it: the negation stays a sign flip.
@@ -137,13 +137,13 @@ func @no_fma {
 // ```output
 // func @no_fma {
 //   ^entry(%0:state, %x:llvm<double>, %y:llvm<double>, %z:llvm<double>):
-//     %1:llvm<double> = x.float_neg %x, %4
-//     %p:llvm<double> = g.fmul %1, %y
-//     %2:llvm<double> = g.fmul %p, %y
-//     %3:llvm<double> = g.fadd %2, %z
-//     %4:llvm<double> = g.fconst [-0x0p+0]
+//     %n:llvm<double> = x.float_neg %x, %2
+//     %p:llvm<double> = g.fmul %n, %y
+//     %1:llvm<double> = g.fmul %p, %y
+//     %r:llvm<double> = g.fadd %1, %z
+//     %2:llvm<double> = g.fconst [-0x0p+0]
 //     g.return
-//     > ^exit %0, %3
-//   ^exit(%5:state, %6:llvm<double>):
+//     > ^exit %0, %r
+//   ^exit(%3:state, %4:llvm<double>):
 // }
 // ```

@@ -10,9 +10,9 @@ from __future__ import annotations
 from ir.ir import Operation, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_ops import LLVMValueType
 from isel.generic_rewrite import GenericRewriteContext
 from isel.rewrite import RewriteRule
+from isel.rewrite_utils import constant_before, replace_pure, value_before
 from llvm_ir.types import IntegerType, VectorType
 
 
@@ -84,20 +84,15 @@ def _shared_packed_signed_extracts(
     block = operation.block
     anchor = min((low, high), key=block.operations.index)
     i64 = IntegerType(64)
-    frozen = ctx.emit(
-        anchor, ops.I_Freeze, (vector,), LLVMValueType(g.value_type(vector))
+    frozen = value_before(anchor, ops.I_Freeze, g.value_type(vector), (vector,))
+    word = value_before(anchor, ops.I_BitCast, i64, (frozen,))
+    narrow = value_before(anchor, ops.I_Trunc, IntegerType(32), (word,))
+    lower = value_before(anchor, ops.I_SExt, i64, (narrow,))
+    upper = value_before(
+        anchor, ops.I_AShr, i64, (word, constant_before(anchor, i64, 32))
     )
-    word = ctx.emit(anchor, ops.I_BitCast, (frozen,), LLVMValueType(i64))
-    narrow = ctx.emit(anchor, ops.I_Trunc, (word,), LLVMValueType(IntegerType(32)))
-    lower = ctx.emit(anchor, ops.I_SExt, (narrow,), LLVMValueType(i64))
-    upper = ctx.emit(
-        anchor,
-        ops.I_AShr,
-        (word, ctx.constant(anchor, i64, 32)),
-        LLVMValueType(i64),
-    )
-    ctx.replace(low, lower)
-    ctx.replace(high, upper)
+    replace_pure(low, lower)
+    replace_pure(high, upper)
     return True
 
 

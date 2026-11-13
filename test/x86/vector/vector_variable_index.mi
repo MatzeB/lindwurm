@@ -197,25 +197,25 @@ func @first_above {
 //     %33:llvm<i8> = g.trunc %32
 //     %34:llvm<i4> = g.trunc %33
 //     %35:llvm<i32> = g.zext %34
-//     %36:llvm<i32> = g.or %35, %50
-//     %37:llvm<i32> = g.builtin_call [callee_name="llvm.cttz.i32", function_type=llvm<"i32 (i32, i1)">] %36, %52
-//     %38:llvm<i64> = g.zext %37
-//     %39:state = g.store [align=16] %4, %2, %0
-//     %40:llvm<i64> = g.iconst [16]
-//     %41:llvm<ptr> = g.ptr_add %2, %40
-//     %42:state = g.store [align=16] %8, %41, %39
-//     %43:llvm<i64> = g.iconst [3]
-//     %44:llvm<i64> = g.and %38, %43
-//     %45:llvm<i64> = g.iconst [8]
-//     %46:llvm<i64> = g.mul %44, %45
-//     %47:llvm<ptr> = g.ptr_add %2, %46
-//     %48:llvm<double>, %49:state = g.load [align=8] %47, %42
-//     %50:llvm<i32> = g.iconst [16]
-//     %51:llvm<ptr> = g.global [@llvm.cttz.i32]
-//     %52:llvm<i1> = g.iconst [1]
-//     %53:state = g.state_join %5:state, %9:state
+//     %36:llvm<i32> = g.or %35, %49
+//     %37:llvm<i32> = g.builtin_call [callee_name="llvm.cttz.i32", function_type=llvm<"i32 (i32, i1)">] %36, %51
+//     %n:llvm<i64> = g.zext %37
+//     %38:state = g.store [align=16] %4, %2, %0
+//     %39:llvm<i64> = g.iconst [16]
+//     %40:llvm<ptr> = g.ptr_add %2, %39
+//     %41:state = g.store [align=16] %8, %40, %38
+//     %42:llvm<i64> = g.iconst [3]
+//     %43:llvm<i64> = g.and %n, %42
+//     %44:llvm<i64> = g.iconst [8]
+//     %45:llvm<i64> = g.mul %43, %44
+//     %46:llvm<ptr> = g.ptr_add %2, %45
+//     %47:llvm<double>, %48:state = g.load [align=8] %46, %41
+//     %49:llvm<i32> = g.iconst [16]
+//     %50:llvm<ptr> = g.global [@llvm.cttz.i32]
+//     %51:llvm<i1> = g.iconst [1]
+//     %52:state = g.state_join %5:state, %9:state
 //     g.return
-//     > ^exit %53, %48
-//   ^exit(%54:state, %55:llvm<double>):
+//     > ^exit %52, %47
+//   ^exit(%53:state, %54:llvm<double>):
 // }
 // ```

@@ -27,9 +27,7 @@ multiples.
 
 from __future__ import annotations
 
-from typing import Protocol
-
-from ir.ir import Operation, OperationName, Value
+from ir.ir import Operation, Value
 from ir.mutate import invalidate_operation
 from isel.generic_ops import CompareProperties
 from llvm_ir.instructions import Predicate
@@ -38,6 +36,7 @@ from llvm_ir.types import IntegerType, typ_i1
 from . import generic_ops as ops
 from . import matchers as g
 from .generic_ops import LLVMValueType
+from .rewrite_utils import constant_before, replace_pure, value_before
 
 # The comparison that holds exactly when the given one does not. `ult` and
 # its relatives mean unsigned for `icmp` and unordered for `fcmp`.
@@ -69,25 +68,6 @@ INVERSE_FCMP: dict[Predicate, Predicate] = {
     Predicate.ORD: Predicate.UNO,
     Predicate.UNO: Predicate.ORD,
 }
-
-
-class RewriteEmitter(Protocol):
-    """What the generic rewrite context offers its rules."""
-
-    def emit(
-        self,
-        anchor: Operation,
-        name: OperationName,
-        operands: tuple[Value, ...],
-        result_type: LLVMValueType,
-        *,
-        flags: int = 0,
-        predicate: Predicate | None = None,
-    ) -> Value: ...
-
-    def constant(self, anchor: Operation, typ: IntegerType, value: int) -> Value: ...
-
-    def replace(self, operation: Operation, result: Value) -> None: ...
 
 
 def split_factor(factor: int, cheap: tuple[int, ...]) -> tuple[int, int] | None:
@@ -132,7 +112,7 @@ def _inverse(condition: Value) -> tuple[Operation, Predicate] | None:
     return None if inverse is None else (comparison, inverse)
 
 
-def _fold_bound(ctx: RewriteEmitter, operation: Operation) -> bool:
+def _fold_bound(operation: Operation) -> bool:
     """A select that bounds a value by 0 or 1, as min/max expand to,
     without the select: `umax(x, 1)` is `x + zext(x == 0)`, `smax(x, 0)`
     is `x & ~(x >>s n-1)` and `smin(x, 0)` is `x & (x >>s n-1)`."""
@@ -151,46 +131,44 @@ def _fold_bound(ctx: RewriteEmitter, operation: Operation) -> bool:
     value = lhs
     result_type = LLVMValueType(typ)
     if predicate is Predicate.UGT and bound == 1:
-        zero = ctx.emit(
+        zero = value_before(
             operation,
             ops.I_ICmp,
-            (value, ctx.constant(operation, typ, 0)),
-            LLVMValueType(typ_i1),
-            predicate=Predicate.EQ,
+            typ_i1,
+            (value, constant_before(operation, typ, 0)),
+            pred=Predicate.EQ,
         )
-        extended = ctx.emit(operation, ops.I_ZExt, (zero,), result_type)
-        result = ctx.emit(operation, ops.I_Add, (value, extended), result_type)
+        extended = value_before(operation, ops.I_ZExt, result_type, (zero,))
+        result = value_before(operation, ops.I_Add, result_type, (value, extended))
     elif predicate in (Predicate.SGT, Predicate.SLT) and bound == 0:
-        sign = ctx.emit(
+        sign = value_before(
             operation,
             ops.I_AShr,
-            (value, ctx.constant(operation, typ, typ.bits - 1)),
             result_type,
+            (value, constant_before(operation, typ, typ.bits - 1)),
         )
         if predicate is Predicate.SGT:
-            sign = ctx.emit(
+            sign = value_before(
                 operation,
                 ops.I_Xor,
-                (sign, ctx.constant(operation, typ, -1)),
                 result_type,
+                (sign, constant_before(operation, typ, -1)),
             )
-        result = ctx.emit(operation, ops.I_And, (value, sign), result_type)
+        result = value_before(operation, ops.I_And, result_type, (value, sign))
     else:
         return False
-    ctx.replace(operation, result)
+    replace_pure(operation, result)
     if not condition.uses:
         invalidate_operation(comparison)
     return True
 
 
-def fold_constant_select(
-    ctx: RewriteEmitter, operation: Operation, cheap: tuple[int, ...]
-) -> bool:
+def fold_constant_select(operation: Operation, cheap: tuple[int, ...]) -> bool:
     """Rewrite `operation` if it selects between two integer constants in a
     form the module docstring lists, multiplying only by `cheap` factors."""
     if operation.name is not ops.I_Select:
         return False
-    if _fold_bound(ctx, operation):
+    if _fold_bound(operation):
         return True
     condition, if_true, if_false = g.data_inputs(operation)
     typ = g.value_type(operation.results[0])
@@ -218,42 +196,42 @@ def fold_constant_select(
         return False
     if inverse is not None:
         inverted, predicate = inverse
-        condition = ctx.emit(
+        condition = value_before(
             operation,
             inverted.name,
+            typ_i1,
             tuple(g.data_inputs(inverted)),
-            LLVMValueType(typ_i1),
             flags=inverted.props(CompareProperties).flags,
-            predicate=predicate,
+            pred=predicate,
         )
         base, difference = true_value, -difference
     result_type = LLVMValueType(typ)
-    term = ctx.emit(operation, ops.I_ZExt, (condition,), result_type)
+    term = value_before(operation, ops.I_ZExt, result_type, (condition,))
     magnitude = abs(difference)
     if magnitude > 1:
         if magnitude & (magnitude - 1) == 0:
-            amount = ctx.constant(operation, typ, magnitude.bit_length() - 1)
-            term = ctx.emit(operation, ops.I_Shl, (term, amount), result_type)
+            amount = constant_before(operation, typ, magnitude.bit_length() - 1)
+            term = value_before(operation, ops.I_Shl, result_type, (term, amount))
         else:
-            factor = ctx.constant(operation, typ, magnitude)
-            term = ctx.emit(operation, ops.I_Mul, (term, factor), result_type)
+            factor = constant_before(operation, typ, magnitude)
+            term = value_before(operation, ops.I_Mul, result_type, (term, factor))
     base = _signed(base, bits)
     if difference > 0:
         if base:
-            term = ctx.emit(
+            term = value_before(
                 operation,
                 ops.I_Add,
-                (term, ctx.constant(operation, typ, base)),
                 result_type,
+                (term, constant_before(operation, typ, base)),
             )
     else:
-        term = ctx.emit(
+        term = value_before(
             operation,
             ops.I_Sub,
-            (ctx.constant(operation, typ, base), term),
             result_type,
+            (constant_before(operation, typ, base), term),
         )
-    ctx.replace(operation, term)
+    replace_pure(operation, term)
     if inverted is not None and not inverted.results[0].uses:
         invalidate_operation(inverted)
     return True

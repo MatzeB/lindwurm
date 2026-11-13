@@ -50,10 +50,10 @@ func @read_pairs {
 // ```output
 // func @read_pairs {
 //   ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
-//     %1:llvm<<2 x i32>>, %2:state = g.load [align=1] %p, %0
+//     %result:llvm<<2 x i32>>, %1:state = g.load [align=1] %p, %0
 //     g.return
-//     > ^exit %2, %1
-//   ^exit(%3:state, %4:llvm<<2 x i32>>):
+//     > ^exit %1, %result
+//   ^exit(%2:state, %3:llvm<<2 x i32>>):
 // }
 // ```
 func @read_columns {
@@ -153,10 +153,10 @@ func @read_columns {
 //   ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
 //     %1:llvm<i64> = g.iconst [0]
 //     %p0:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
-//     %2:llvm<<2 x i32>>, %3:state = g.load [align=1] %p0, %0
+//     %result:llvm<<2 x i32>>, %2:state = g.load [align=1] %p0, %0
 //     g.return
-//     > ^exit %3, %2
-//   ^exit(%4:state, %5:llvm<<2 x i32>>):
+//     > ^exit %2, %result
+//   ^exit(%3:state, %4:llvm<<2 x i32>>):
 // }
 // ```
 func @read_hole {
@@ -424,10 +424,10 @@ func @read_after_disjoint_store {
 //     %2:llvm<i64> = g.iconst [9]
 //     %write_ptr:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
 //     %3:state = g.store [align=1] %1, %write_ptr, %0
-//     %4:llvm<<2 x i32>>, %5:state = g.load [align=1] %p, %3
+//     %result:llvm<<2 x i32>>, %4:state = g.load [align=1] %p, %3
 //     g.return
-//     > ^exit %5, %4
-//   ^exit(%6:state, %7:llvm<<2 x i32>>):
+//     > ^exit %4, %result
+//   ^exit(%5:state, %6:llvm<<2 x i32>>):
 // }
 // ```
 func @read_shared {
@@ -468,12 +468,12 @@ func @read_shared {
 // func @read_shared {
 //   ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
 //     %bytes:llvm<<8 x i8>>, %1:state = g.load [align=1] %p, %0
-//     %2:state = g.store [align=1] %bytes, %out, %5
-//     %3:llvm<<2 x i32>>, %4:state = g.load [align=1] %p, %0
-//     %5:state = g.state_join %1:state, %4:state
+//     %2:state = g.store [align=1] %bytes, %out, %4
+//     %result:llvm<<2 x i32>>, %3:state = g.load [align=1] %p, %0
+//     %4:state = g.state_join %1:state, %3:state
 //     g.return
-//     > ^exit %2, %3
-//   ^exit(%6:state, %7:llvm<<2 x i32>>):
+//     > ^exit %2, %result
+//   ^exit(%5:state, %6:llvm<<2 x i32>>):
 // }
 // ```
 func @read_reduction {
@@ -492,9 +492,9 @@ func @read_reduction {
 // func @read_reduction {
 //   ^entry(%0:state, %p:llvm<ptr>):
 //     %1:state = g.arbitrary_state
-//     %2:llvm<i64>, %3:state = g.load [align=1] %p, %0
+//     %result:llvm<i64>, %2:state = g.load [align=1] %p, %0
 //     g.return
-//     > ^exit %3, %2
-//   ^exit(%4:state, %5:llvm<i64>):
+//     > ^exit %2, %result
+//   ^exit(%3:state, %4:llvm<i64>):
 // }
 // ```

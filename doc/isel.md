@@ -1614,11 +1614,39 @@ limits of the combining steps around the fixpoint. A target makes one
 policy (`x86_rewrite_policy()`) and hands it to `rewrite_generic_mir()` and
 to the context of every later run, so a rule reads the same target in
 whichever registry it is listed; the context reaches it as `ctx.policy`.
-The context's own `emit()` and
-`replace()` stay beside `isel/rewrite_utils.py`'s builders: they hand the
-old value's name to the replacement.
 
-Neither kind of builder copies properties from the operation it emits in
+A context holds what a run shares and nothing that builds: the builders of
+`isel/rewrite_utils.py` are plain functions of an anchor or a block.
+`emit()` makes an operation at the end of a block and `emit_before()` in
+front of an anchor; `value_before()` is `emit_before()` for the one value
+of a pure operation, and `constant_before()` and `splat_before()` make
+integer constants. The type of the result is an LLVM type, or the value
+type of an existing value where the new one is to have exactly that.
+`replace_pure()` retires an operation for a value and `replace_call()` for
+a call. A replacement takes the name of the value it replaces unless it has
+one of its own, so a dump after lowering still says `%sum`; a number is not
+a name, as the definitions without one are numbered anew at every print.
+
+**Where a new operation stands.** Generic MIR has no schedule: the
+verifier asks for a definition in front of its uses only once a function
+is scheduled, and the state chain alone orders effects. A rule could
+append what it builds to the block and be as correct. The position in
+front of the anchor is still read, as the order the source had:
+
+- x86 selection's `previous_effects()` (isel/mir_state.py) takes the
+  effects in front of an operation from the list, deliberately
+  conservative: a return follows a tail call if the call is the last
+  effect in front of it, and a load folds into a user with nothing but
+  sibling reads between them. A replacement load or store at the end of
+  the block stands behind the call and costs the tail call.
+- The scheduler orders the roots of a block, and operands of equal need,
+  by their position.
+
+So the builders keep the position of what they replace. Making the
+position meaningless takes `previous_effects()` walking the state chain
+instead of the list first (TODO.md, "Rewrite builders").
+
+No builder copies properties from the operation it emits in
 front of. `emit_before()` once started from the anchor's record whenever
 the new operation had the anchor's opcode, which gave a reassociated `add`
 in front of an `add nsw` that flag unless the rule cleared it. Flags,

@@ -14,6 +14,7 @@ from isel import matchers as g
 from isel.generic_ops import LLVMValueType, MemoryAccessProperties
 from isel.generic_rewrite import GenericRewriteContext
 from isel.rewrite import RewriteRule
+from isel.rewrite_utils import constant_before, replace_pure, value_before
 from llvm_ir.types import IntegerType
 from mir.mistate import input_state, state_result, type_state
 
@@ -78,12 +79,8 @@ def _widen_masked_rmw(ctx: GenericRewriteContext, store: Operation) -> bool:
     result = widened.add_result(LLVMValueType(wide))
     state = widened.add_result(type_state)
     load.block.operations.insert(load.block.operations.index(load), widened)
-    ctx.made.add(widened)
-    replacement = ctx.emit(
-        store,
-        ops.I_And,
-        (result, ctx.constant(store, wide, mask)),
-        LLVMValueType(wide),
+    replacement = value_before(
+        store, ops.I_And, wide, (result, constant_before(store, wide, mask))
     )
     store.operands[0].set(replacement)
     replace_uses_with(state_result(load), state)
@@ -177,10 +174,10 @@ def _truncated_field(ctx: GenericRewriteContext, operation: Operation) -> bool:
         loop = loop.parent
     if not _call_free_loop(loop):
         return False
-    mask = ctx.constant(operation, wide, (1 << typ.bits) - 1)
-    field = ctx.emit(operation, ops.I_And, (shifted, mask), LLVMValueType(wide))
-    result = ctx.emit(operation, ops.I_Trunc, (field,), LLVMValueType(typ))
-    ctx.replace(operation, result)
+    mask = constant_before(operation, wide, (1 << typ.bits) - 1)
+    field = value_before(operation, ops.I_And, wide, (shifted, mask))
+    result = value_before(operation, ops.I_Trunc, typ, (field,))
+    replace_pure(operation, result)
     return True
 
 

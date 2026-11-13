@@ -36,9 +36,9 @@ func @ordinary {
 //     %written:state = g.store [align=4] %old, %prior, %read
 //     %packed:llvm<<4 x i32>>, %vector:state = g.load [align=4] %next, %written
 //     %shifted:llvm<<4 x i32>> = g.shuffle_vector %packed, %poison, %mask
-//     %0:llvm<<4 x i32>>, %1:state = g.load [align=4] %p, %written
-//     %last:state = g.store [align=4] %0, %out, %2
-//     %2:state = g.state_join %vector:state, %1:state
+//     %window:llvm<<4 x i32>>, %0:state = g.load [align=4] %p, %written
+//     %last:state = g.store [align=4] %window, %out, %1
+//     %1:state = g.state_join %vector:state, %0:state
 //     g.return
 //     > ^exit %last
 //   ^exit(%end:state):

@@ -15,6 +15,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel import rewrite
 from isel.calls import callee_name, direct_callee, library_function
+from isel.generic_ops import LLVMValueType
 from isel.lower_memops import memory_intrinsic_rule
 from isel.masked_memory import masked_memory_rules
 from isel.memcmp import memcmp_rules
@@ -39,17 +40,20 @@ from isel.rewrite_debug import (
 )
 from isel.rewrite_utils import (
     as_value,
+    constant_before,
     emit,
     emit_before,
     replace_call,
     replace_pure,
+    splat_before,
+    value_before,
 )
 from isel.split_block import BlockNames
 from llvm_ir.function import Function
 from llvm_ir.instructions import FLAG_NSW
-from llvm_ir.types import FunctionType, IntegerType
+from llvm_ir.types import FunctionType, IntegerType, VectorType
 from llvm_parse.parser import parse
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, get_value_name
 from mir.print import print_file
 from mir.verify import MIVerifyContext, check_function
 from test.mir.fixtures import transfer_to_mir
@@ -612,6 +616,79 @@ def test_emit_before_takes_no_properties_from_the_anchor() -> None:
     assert piece.props(ops.BinOpProperties).flags == FLAG_NSW
     stated = emit(add.block, ops.I_Add, I64, inputs, before=add, source=add, flags=0)
     assert stated.props(ops.BinOpProperties).flags == 0
+
+
+def _the_add(function: MIFunction) -> Operation:
+    (add,) = (op for block in function for op in block if op.name is ops.I_Add)
+    return add
+
+
+def test_builders_place_values_in_front_of_the_anchor() -> None:
+    function = _function(ARITHMETIC)
+    add = _the_add(function)
+    lhs, rhs = g.data_inputs(add)
+    seven = constant_before(add, I64, 7)
+    assert g.int_constant(seven) == 7
+    lanes = splat_before(add, VectorType(I64, 2), 3)
+    assert g.value_type(lanes) == VectorType(I64, 2)
+    scalar = splat_before(add, I64, 3)
+    assert g.int_constant(scalar) == 3
+    difference = value_before(add, ops.I_Sub, I64, (lhs, seven), flags=FLAG_NSW)
+    assert g.operation(difference).props(ops.BinOpProperties).flags == FLAG_NSW
+    # An existing value's type is taken as it is.
+    value_type = rhs.type
+    assert isinstance(value_type, LLVMValueType)
+    same = value_before(add, ops.I_Xor, value_type, (difference, rhs))
+    assert same.type is value_type
+    operations = add.block.operations
+    position = operations.index(add)
+    assert operations[position - 5 : position] == [
+        value.owner for value in (seven, lanes, scalar, difference, same)
+    ]
+    replace_pure(add, same)
+    _verify(function)
+
+
+def test_a_replacement_takes_the_name_of_what_it_replaces() -> None:
+    function = _function(ARITHMETIC)
+    add = _the_add(function)
+    old = add.results[0]
+    name = get_value_name(old)
+    assert old not in function.numbered_values
+    fresh = value_before(add, ops.I_Sub, I64, g.data_inputs(add))
+    replace_pure(add, fresh)
+    assert get_value_name(fresh) == name
+
+
+def test_a_replacement_with_a_name_keeps_it() -> None:
+    function = _function(ARITHMETIC)
+    add = _the_add(function)
+    argument = g.data_inputs(add)[0]
+    name = get_value_name(argument)
+    assert argument not in function.numbered_values
+    replace_pure(add, argument)
+    assert get_value_name(argument) == name
+
+
+def test_a_number_is_not_a_name_to_keep_or_to_hand_on() -> None:
+    function = _function(ARITHMETIC)
+    add = _the_add(function)
+    old = add.results[0]
+    name = get_value_name(old)
+    # Printing numbers what has no name; the number does not stand in the
+    # way of the name.
+    numbered = value_before(add, ops.I_Sub, I64, g.data_inputs(add))
+    _text(function)
+    assert numbered in function.numbered_values
+    replace_pure(add, numbered)
+    assert get_value_name(numbered) == name
+    assert numbered not in function.numbered_values
+    # And a number is not handed on.
+    sub = g.operation(numbered)
+    function.numbered_values.add(numbered)
+    other = value_before(sub, ops.I_Add, I64, g.data_inputs(sub))
+    replace_pure(sub, other)
+    assert other not in function.value_names
 
 
 R_DECLINE_SUB = RewriteRule(_keep_sub, operations=(ops.I_Sub,))

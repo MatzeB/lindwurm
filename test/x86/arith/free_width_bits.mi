@@ -604,11 +604,11 @@ func @bytes_roundtrip {
 //     %v4:llvm<<8 x i8>> = g.insert_element %v3, %b4, %4
 //     %v5:llvm<<8 x i8>> = g.insert_element %v4, %b5, %3
 //     %v6:llvm<<8 x i8>> = g.insert_element %v5, %b6, %2
-//     %26:llvm<<8 x i8>> = g.bitcast %word
-//     %result:llvm<i64> = g.bitcast %26
+//     %v7:llvm<<8 x i8>> = g.bitcast %word
+//     %result:llvm<i64> = g.bitcast %v7
 //     g.return
 //     > ^exit %0, %result
-//   ^exit(%27:state, %28:llvm<i64>):
+//   ^exit(%26:state, %27:llvm<i64>):
 // }
 // ```
 func @load_bytes {

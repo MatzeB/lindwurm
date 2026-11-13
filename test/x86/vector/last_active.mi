@@ -49,21 +49,21 @@ func @last_i32 {
 //     %18:llvm<i1> = g.icmp [pred=$g.ne] %14, %2
 //     %19:llvm<i1> = g.icmp [pred=$g.ne] %15, %3
 //     %20:llvm<i1> = g.icmp [pred=$g.ne] %16, %4
-//     %21:llvm<i32> = g.extract_element %values, %29
+//     %21:llvm<i32> = g.extract_element %values, %28
 //     %22:llvm<i32> = g.select %17, %21, %fallback
-//     %23:llvm<i32> = g.extract_element %values, %30
+//     %23:llvm<i32> = g.extract_element %values, %29
 //     %24:llvm<i32> = g.select %18, %23, %22
-//     %25:llvm<i32> = g.extract_element %values, %31
+//     %25:llvm<i32> = g.extract_element %values, %30
 //     %26:llvm<i32> = g.select %19, %25, %24
-//     %27:llvm<i32> = g.extract_element %values, %32
-//     %28:llvm<i32> = g.select %20, %27, %26
-//     %29:llvm<i64> = g.iconst [0]
-//     %30:llvm<i64> = g.iconst [1]
-//     %31:llvm<i64> = g.iconst [2]
-//     %32:llvm<i64> = g.iconst [3]
+//     %27:llvm<i32> = g.extract_element %values, %31
+//     %r:llvm<i32> = g.select %20, %27, %26
+//     %28:llvm<i64> = g.iconst [0]
+//     %29:llvm<i64> = g.iconst [1]
+//     %30:llvm<i64> = g.iconst [2]
+//     %31:llvm<i64> = g.iconst [3]
 //     g.return
-//     > ^exit %12, %28
-//   ^exit(%33:state, %34:llvm<i32>):
+//     > ^exit %12, %r
+//   ^exit(%32:state, %33:llvm<i32>):
 // }
 // ```
 func @last_f64 {
@@ -158,11 +158,11 @@ func @last_f64 {
 //     %74:llvm<double> = g.select %66, %40, %73
 //     %75:llvm<double> = g.select %67, %44, %74
 //     %76:llvm<double> = g.select %68, %48, %75
-//     %77:llvm<double> = g.select %69, %52, %76
-//     %result:llvm<i64> = g.bitcast %77
-//     %78:state = g.state_join %25:state, %29:state, %33:state, %37:state, %41:state, %45:state, %49:state, %53:state
+//     %r:llvm<double> = g.select %69, %52, %76
+//     %result:llvm<i64> = g.bitcast %r
+//     %77:state = g.state_join %25:state, %29:state, %33:state, %37:state, %41:state, %45:state, %49:state, %53:state
 //     g.return
-//     > ^exit %78, %result
-//   ^exit(%79:state, %80:llvm<i64>):
+//     > ^exit %77, %result
+//   ^exit(%78:state, %79:llvm<i64>):
 // }
 // ```

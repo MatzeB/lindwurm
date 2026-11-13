@@ -587,7 +587,7 @@ func @reduce_smax_v8i32 {
 //     %17:llvm<<4 x i32>> = g.xor %13, %16
 //     %18:llvm<<4 x i32>> = g.and %17, %12
 //     %19:llvm<<4 x i32>> = g.or %15, %18
-//     %20:llvm<<4 x i32>> = g.shuffle_vector %19, %42, %43
+//     %20:llvm<<4 x i32>> = g.shuffle_vector %19, %41, %42
 //     %21:llvm<<4 x i32>> = g.freeze %19
 //     %22:llvm<<4 x i32>> = g.freeze %20
 //     %23:llvm<<4 x i32>> = g.sext %24
@@ -597,7 +597,7 @@ func @reduce_smax_v8i32 {
 //     %27:llvm<<4 x i32>> = g.xor %23, %26
 //     %28:llvm<<4 x i32>> = g.and %27, %22
 //     %29:llvm<<4 x i32>> = g.or %25, %28
-//     %30:llvm<<4 x i32>> = g.shuffle_vector %29, %45, %46
+//     %30:llvm<<4 x i32>> = g.shuffle_vector %29, %44, %45
 //     %31:llvm<<4 x i32>> = g.freeze %29
 //     %32:llvm<<4 x i32>> = g.freeze %30
 //     %33:llvm<<4 x i32>> = g.sext %34
@@ -607,19 +607,19 @@ func @reduce_smax_v8i32 {
 //     %37:llvm<<4 x i32>> = g.xor %33, %36
 //     %38:llvm<<4 x i32>> = g.and %37, %32
 //     %39:llvm<<4 x i32>> = g.or %35, %38
-//     %40:llvm<i32> = g.extract_element %39, %48
-//     %41:llvm<ptr> = g.global [@llvm.smax.v4i32]
-//     %42:llvm<<4 x i32>> = g.poison
-//     %43:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 2, i32 3, i32 undef, i32 undef>"]
-//     %44:llvm<ptr> = g.global [@llvm.smax.v4i32]
-//     %45:llvm<<4 x i32>> = g.poison
-//     %46:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 undef, i32 undef, i32 undef>"]
-//     %47:llvm<ptr> = g.global [@llvm.smax.v4i32]
-//     %48:llvm<i64> = g.iconst [0]
-//     %49:state = g.state_join %2:state, %6:state
+//     %r:llvm<i32> = g.extract_element %39, %47
+//     %40:llvm<ptr> = g.global [@llvm.smax.v4i32]
+//     %41:llvm<<4 x i32>> = g.poison
+//     %42:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 2, i32 3, i32 undef, i32 undef>"]
+//     %43:llvm<ptr> = g.global [@llvm.smax.v4i32]
+//     %44:llvm<<4 x i32>> = g.poison
+//     %45:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 undef, i32 undef, i32 undef>"]
+//     %46:llvm<ptr> = g.global [@llvm.smax.v4i32]
+//     %47:llvm<i64> = g.iconst [0]
+//     %48:state = g.state_join %2:state, %6:state
 //     g.return
-//     > ^exit %49, %40
-//   ^exit(%50:state, %51:llvm<i32>):
+//     > ^exit %48, %r
+//   ^exit(%49:state, %50:llvm<i32>):
 // }
 // ```
 // Guard reduce_umin_v4i64: llvm.vector.reduce.umin.v4i64; preserve matching

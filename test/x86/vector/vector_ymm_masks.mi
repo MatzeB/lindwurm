@@ -51,11 +51,11 @@ func @first_clear {
 //     %24:llvm<i32> = g.shl %22, %23
 //     %25:llvm<i32> = g.builtin_call [callee_name="llvm.x86.avx2.pmovmskb", function_type=llvm<"i32 (<32 x i8>)">] %8
 //     %26:llvm<i32> = g.builtin_call [callee_name="llvm.cttz.i32", function_type=llvm<"i32 (i32, i1)">] %25, %1
-//     %27:llvm<i64> = g.zext %26
-//     %28:llvm<ptr> = g.global [@llvm.cttz.i32]
-//     %29:llvm<ptr> = g.global [@llvm.x86.avx2.pmovmskb]
+//     %r:llvm<i64> = g.zext %26
+//     %27:llvm<ptr> = g.global [@llvm.cttz.i32]
+//     %28:llvm<ptr> = g.global [@llvm.x86.avx2.pmovmskb]
 //     g.return
-//     > ^exit %2, %27
-//   ^exit(%30:state, %31:llvm<i64>):
+//     > ^exit %2, %r
+//   ^exit(%29:state, %30:llvm<i64>):
 // }
 // ```

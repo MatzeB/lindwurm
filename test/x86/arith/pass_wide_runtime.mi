@@ -109,11 +109,11 @@ func @wide_sitofp32 {
 // func @wide_sitofp32 {
 //   ^entry(%0:state, %a:llvm<i128>):
 //     %1:state = g.arbitrary_state
-//     %2:llvm<float>, %3:state = g.call [function_type=llvm<"float (i128)">, runtime_call=true] %4, %a, %1
-//     %4:llvm<ptr> = g.global [@__floattisf]
+//     %r:llvm<float>, %2:state = g.call [function_type=llvm<"float (i128)">, runtime_call=true] %3, %a, %1
+//     %3:llvm<ptr> = g.global [@__floattisf]
 //     g.return
-//     > ^exit %0, %2
-//   ^exit(%5:state, %6:llvm<float>):
+//     > ^exit %0, %r
+//   ^exit(%4:state, %5:llvm<float>):
 // }
 // data {
 // declare double @__floattidf(i128)
@@ -130,11 +130,11 @@ func @wide_sitofp64 {
 // func @wide_sitofp64 {
 //   ^entry(%0:state, %a:llvm<i128>):
 //     %1:state = g.arbitrary_state
-//     %2:llvm<double>, %3:state = g.call [function_type=llvm<"double (i128)">, runtime_call=true] %4, %a, %1
-//     %4:llvm<ptr> = g.global [@__floattidf]
+//     %r:llvm<double>, %2:state = g.call [function_type=llvm<"double (i128)">, runtime_call=true] %3, %a, %1
+//     %3:llvm<ptr> = g.global [@__floattidf]
 //     g.return
-//     > ^exit %0, %2
-//   ^exit(%5:state, %6:llvm<double>):
+//     > ^exit %0, %r
+//   ^exit(%4:state, %5:llvm<double>):
 // }
 // data {
 // declare float @__floatuntisf(i128)
@@ -151,11 +151,11 @@ func @wide_uitofp32 {
 // func @wide_uitofp32 {
 //   ^entry(%0:state, %a:llvm<i128>):
 //     %1:state = g.arbitrary_state
-//     %2:llvm<float>, %3:state = g.call [function_type=llvm<"float (i128)">, runtime_call=true] %4, %a, %1
-//     %4:llvm<ptr> = g.global [@__floatuntisf]
+//     %r:llvm<float>, %2:state = g.call [function_type=llvm<"float (i128)">, runtime_call=true] %3, %a, %1
+//     %3:llvm<ptr> = g.global [@__floatuntisf]
 //     g.return
-//     > ^exit %0, %2
-//   ^exit(%5:state, %6:llvm<float>):
+//     > ^exit %0, %r
+//   ^exit(%4:state, %5:llvm<float>):
 // }
 // data {
 // declare double @__floatuntidf(i128)
@@ -172,11 +172,11 @@ func @wide_uitofp64 {
 // func @wide_uitofp64 {
 //   ^entry(%0:state, %a:llvm<i128>):
 //     %1:state = g.arbitrary_state
-//     %2:llvm<double>, %3:state = g.call [function_type=llvm<"double (i128)">, runtime_call=true] %4, %a, %1
-//     %4:llvm<ptr> = g.global [@__floatuntidf]
+//     %r:llvm<double>, %2:state = g.call [function_type=llvm<"double (i128)">, runtime_call=true] %3, %a, %1
+//     %3:llvm<ptr> = g.global [@__floatuntidf]
 //     g.return
-//     > ^exit %0, %2
-//   ^exit(%5:state, %6:llvm<double>):
+//     > ^exit %0, %r
+//   ^exit(%4:state, %5:llvm<double>):
 // }
 // data {
 // declare i128 @__fixsfti(float)
@@ -193,11 +193,11 @@ func @wide_fptosi32 {
 // func @wide_fptosi32 {
 //   ^entry(%0:state, %a:llvm<float>):
 //     %1:state = g.arbitrary_state
-//     %2:llvm<i128>, %3:state = g.call [function_type=llvm<"i128 (float)">, runtime_call=true] %4, %a, %1
-//     %4:llvm<ptr> = g.global [@__fixsfti]
+//     %r:llvm<i128>, %2:state = g.call [function_type=llvm<"i128 (float)">, runtime_call=true] %3, %a, %1
+//     %3:llvm<ptr> = g.global [@__fixsfti]
 //     g.return
-//     > ^exit %0, %2
-//   ^exit(%5:state, %6:llvm<i128>):
+//     > ^exit %0, %r
+//   ^exit(%4:state, %5:llvm<i128>):
 // }
 // data {
 // declare i128 @__fixdfti(double)
@@ -214,11 +214,11 @@ func @wide_fptosi64 {
 // func @wide_fptosi64 {
 //   ^entry(%0:state, %a:llvm<double>):
 //     %1:state = g.arbitrary_state
-//     %2:llvm<i128>, %3:state = g.call [function_type=llvm<"i128 (double)">, runtime_call=true] %4, %a, %1
-//     %4:llvm<ptr> = g.global [@__fixdfti]
+//     %r:llvm<i128>, %2:state = g.call [function_type=llvm<"i128 (double)">, runtime_call=true] %3, %a, %1
+//     %3:llvm<ptr> = g.global [@__fixdfti]
 //     g.return
-//     > ^exit %0, %2
-//   ^exit(%5:state, %6:llvm<i128>):
+//     > ^exit %0, %r
+//   ^exit(%4:state, %5:llvm<i128>):
 // }
 // data {
 // declare i128 @__fixunssfti(float)
@@ -235,11 +235,11 @@ func @wide_fptoui32 {
 // func @wide_fptoui32 {
 //   ^entry(%0:state, %a:llvm<float>):
 //     %1:state = g.arbitrary_state
-//     %2:llvm<i128>, %3:state = g.call [function_type=llvm<"i128 (float)">, runtime_call=true] %4, %a, %1
-//     %4:llvm<ptr> = g.global [@__fixunssfti]
+//     %r:llvm<i128>, %2:state = g.call [function_type=llvm<"i128 (float)">, runtime_call=true] %3, %a, %1
+//     %3:llvm<ptr> = g.global [@__fixunssfti]
 //     g.return
-//     > ^exit %0, %2
-//   ^exit(%5:state, %6:llvm<i128>):
+//     > ^exit %0, %r
+//   ^exit(%4:state, %5:llvm<i128>):
 // }
 // data {
 // declare i128 @__fixunsdfti(double)
@@ -256,11 +256,11 @@ func @wide_fptoui64 {
 // func @wide_fptoui64 {
 //   ^entry(%0:state, %a:llvm<double>):
 //     %1:state = g.arbitrary_state
-//     %2:llvm<i128>, %3:state = g.call [function_type=llvm<"i128 (double)">, runtime_call=true] %4, %a, %1
-//     %4:llvm<ptr> = g.global [@__fixunsdfti]
+//     %r:llvm<i128>, %2:state = g.call [function_type=llvm<"i128 (double)">, runtime_call=true] %3, %a, %1
+//     %3:llvm<ptr> = g.global [@__fixunsdfti]
 //     g.return
-//     > ^exit %0, %2
-//   ^exit(%5:state, %6:llvm<i128>):
+//     > ^exit %0, %r
+//   ^exit(%4:state, %5:llvm<i128>):
 // }
 // ```
 func @wide_div_effects {

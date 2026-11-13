@@ -12,14 +12,13 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_rewrite import GenericRewriteContext
 from isel.rewrite import RewriteRule
-from isel.rewrite_utils import emit_before
+from isel.rewrite_utils import emit_before, replace_pure
 from llvm_ir.constants import ConstantInt, ConstantVector
 from llvm_ir.types import IntegerType, VectorType
 from x86.isel.vector import element_bits
 
 
 def _shuffle(
-    ctx: GenericRewriteContext,
     anchor: Operation,
     first: Value,
     second: Value,
@@ -31,11 +30,10 @@ def _shuffle(
         VectorType(i32, len(mask)), [ConstantInt(i32, i) for i in mask]
     )
     operation = emit_before(anchor, ops.I_ShuffleVector, typ, (first, second, constant))
-    ctx.made.add(operation)
     return operation.results[0]
 
 
-def _shared_ymm_interleaves(ctx: GenericRewriteContext, operation: Operation) -> bool:
+def _shared_ymm_interleaves(_ctx: GenericRewriteContext, operation: Operation) -> bool:
     """Two complementary interleaves share two in-lane unpacks.
 
     Forward to combinespec: for fixed 256-bit a/b of 8/16/32/64-bit lanes,
@@ -91,15 +89,13 @@ def _shared_ymm_interleaves(ctx: GenericRewriteContext, operation: Operation) ->
         for lane in (i, lanes + i)
     )
     unpack_high = tuple(lane + half // 2 for lane in unpack_low)
-    left = _shuffle(ctx, anchor, first, second, typ, unpack_low)
-    right = _shuffle(ctx, anchor, first, second, typ, unpack_high)
+    left = _shuffle(anchor, first, second, typ, unpack_low)
+    right = _shuffle(anchor, first, second, typ, unpack_high)
     concatenate = tuple(range(half)) + tuple(range(lanes, lanes + half))
-    lower = _shuffle(ctx, anchor, left, right, typ, concatenate)
-    upper = _shuffle(
-        ctx, anchor, left, right, typ, tuple(i + half for i in concatenate)
-    )
-    ctx.replace(low, lower)
-    ctx.replace(high, upper)
+    lower = _shuffle(anchor, left, right, typ, concatenate)
+    upper = _shuffle(anchor, left, right, typ, tuple(i + half for i in concatenate))
+    replace_pure(low, lower)
+    replace_pure(high, upper)
     return True
 
 

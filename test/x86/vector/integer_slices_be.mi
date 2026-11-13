@@ -29,9 +29,9 @@ func @high_first {
 //     %lo:llvm<i16> = g.trunc %x
 //     %poison:llvm<<2 x i16>> = g.poison
 //     %first:llvm<<2 x i16>> = g.insert_element %poison, %hi, %zero
-//     %0:llvm<<2 x i16>> = g.bitcast %x
+//     %result:llvm<<2 x i16>> = g.bitcast %x
 //     g.return
-//     > ^exit %state, %0
+//     > ^exit %state, %result
 //   ^exit(%end:state, %out:llvm<<2 x i16>>):
 // }
 // ```

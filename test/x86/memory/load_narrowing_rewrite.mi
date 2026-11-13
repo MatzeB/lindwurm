@@ -167,10 +167,10 @@ func @low32 {
 // ```output
 // func @low32 {
 //   ^entry(%0:state, %p:llvm<ptr>):
-//     %1:llvm<i32>, %2:state = g.load [align=8] %p, %0
+//     %m:llvm<i32>, %1:state = g.load [align=8] %p, %0
 //     g.return
-//     > ^exit %2, %1
-//   ^exit(%3:state, %4:llvm<i32>):
+//     > ^exit %1, %m
+//   ^exit(%2:state, %3:llvm<i32>):
 // }
 // ```
 func @two_masks {
