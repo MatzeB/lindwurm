@@ -61,6 +61,9 @@ and ask the graph where they compared list positions.
   sample lowers two selects to diamonds, in one unit, so it says little
   about that rule; test/x86/schedule/macro_fusion_asm.mi shows its
   effect.
+- eeb7f74b, in which the equality conjunction asks which calls its
+  comparisons wait for and byte combining takes its last load from the
+  state graph, also gives the same assembly for all 150 units.
 - This is a static comparison, on top of the definition order below,
   whose executed instruction counts are still due.
 
