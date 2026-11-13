@@ -45,6 +45,29 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-13 16:07 UTC: definition order, appending passes and graph queries, executed counts
+
+Laptop, DynamoRIO instruction counts, no timing (`-e ''`): the default set
+of 126 llvm-test-suite programs, `--march native`, one offset, one run,
+main d52d9477 against fable52 9751df19 (the eight commits from 2a575b74:
+dumps and passes in definition order, builders and passes that append,
+graph queries where passes read list positions). Report in
+`~/bench_reports_keep/fable52_order/ledger_default.json`.
+
+- All 252 results pass their output checks. 45 of the 126 programs
+  execute a different number of instructions; in total 1,056,721,893,203
+  -> 1,055,209,373,993 (-0.143%), geometric mean -0.155%.
+- Eight programs gain more than 0.1%: `Misc/pi` -5.00%, `Misc/flops-6`
+  -4.48%, `Misc/flops-5` and `Misc/flops-8` -4.29%, `Misc/salsa20`
+  -2.54%, `Stanford/Oscar` -1.44%, `Polybench symm` -0.19%,
+  `Linpack/linpack-pc` -0.15%.
+- Four lose more than 0.1%: `Shootout-C++/matrix` +1.72%, `Misc/perlin`
+  +1.40%, `Polybench heat-3d` +0.19%, `CoyoteBench/lpbench` +0.11%.
+- Each of the larger changes is in one hot function (`main`, `salsa20`):
+  the scheduler breaks its ties by the definition order, which the
+  static comparison of 2026-11-13 08:39 UTC found in most units. The
+  MultiSource programs and the external suites were not run.
+
 ## 2026-11-13 14:48 UTC: generic MIR passes that append (static)
 
 Laptop, no run: the assembly of the same 150 cached units, b4a272d8

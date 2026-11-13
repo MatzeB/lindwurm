@@ -2614,8 +2614,11 @@ The rule bodies build with the freestanding functions of
 "Registered rewrites"). Left:
 
 - **The definition order as tie-break of the scheduler** changed most of
-  the generated code a little (doc/benchmark_log.md, 2026-11-13); its
-  instruction counts are due in the next ledger.
+  the generated code a little. The default set executes 0.14% fewer
+  instructions (doc/benchmark_log.md, 2026-11-13); `Shootout-C++/matrix`
+  (+1.7%) and `Misc/perlin` (+1.4%) lose in their `main`, which is worth
+  a look at what the tie decides there. The MultiSource programs and
+  the external suites have no counts yet.
 - **The landing pad marker is the first operation of its block.**
   Selection takes `operations[0]` of an unwind destination as its
   `landing_pad` (x86/isel/_isel_eh.py, `landing_block_arguments()` and
