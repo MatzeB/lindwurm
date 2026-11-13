@@ -3711,11 +3711,29 @@ def _isel_condition(
     if not _zero_or_one(llvm_conv):
         shifted = _private_shifted_bit(llvm_conv)
         if shifted is not None:
-            # `trunc i1 (x >> n)` is bit n of x, which `bt` leaves in CF.
+            # `trunc i1 (x >> n)` is bit n of x: a `test` of its mask where
+            # an immediate holds that, which fuses with the branch, and
+            # `bt` otherwise, which leaves the bit in CF (LowerAndToBT).
             source, bit = shifted
-            return CCODE.BELOW, _isel_bit_test(
-                ctx, block, source, bit, g.integer_bits(source)
-            )
+            bits = g.integer_bits(source)
+            if bit < 32:
+                flags = _isel_narrow_test(
+                    ctx,
+                    block,
+                    source,
+                    1 << bit,
+                    bits,
+                    CCODE.NOT_EQUAL,
+                    fold_loads=False,
+                )
+                if flags is None and bits == 32:
+                    operands = _FlagOperands("ri", first=source, immediate=1 << bit)
+                    flags = _emit_flag_operation(
+                        ctx, block, _TEST_FORMS, bits, operands
+                    )
+                if flags is not None:
+                    return CCODE.NOT_EQUAL, flags
+            return CCODE.BELOW, _isel_bit_test(ctx, block, source, bit, bits)
         # Only bit 0 holds the boolean: a `trunc` to i1 is free and leaves
         # the bits above, as LLVM's promoted booleans do until a branch or
         # select zero-extends them in-register.

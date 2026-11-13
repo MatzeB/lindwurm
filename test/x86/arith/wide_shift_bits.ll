@@ -1,13 +1,13 @@
 ; Bits of a wide integer shifted right, as the lane tests of a packed mask
 ; leave them: a limb of the result takes the bits its neighbor carries
 ; over only where a reader tells them apart, and a branch on one shifted
-; bit is a `bt`.
+; bit is a `test` of its mask where an immediate holds it and a `bt` above.
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 target triple = "x86_64-unknown-linux-gnu"
 
 declare void @hit()
 
-; Bit 70 of the pair of limbs is bit 6 of the high one.
+; Bit 70 of the pair of limbs is bit 6 of the high one, in its low byte.
 define void @high_bit(i128 %mask) {
   %shifted = lshr i128 %mask, 70
   %bit = trunc i128 %shifted to i1
@@ -61,6 +61,20 @@ define void @later(i64 %mask, ptr %out) {
 
 next:
   br i1 %frozen, label %yes, label %no
+
+yes:
+  tail call void @hit()
+  br label %no
+
+no:
+  ret void
+}
+
+; Bit 20 of a word: a 32-bit immediate.
+define void @word_bit(i32 %mask) {
+  %shifted = lshr i32 %mask, 20
+  %bit = trunc i32 %shifted to i1
+  br i1 %bit, label %yes, label %no
 
 yes:
   tail call void @hit()

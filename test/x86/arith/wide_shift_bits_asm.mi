@@ -8,6 +8,7 @@ declare void @low_bit(i128)
 declare i64 @nibble(i128)
 declare i64 @byte(i128)
 declare void @later(i64, ptr)
+declare void @word_bit(i32)
 }
 g = import generic
 func @high_bit {
@@ -31,8 +32,8 @@ func @high_bit {
 // ```output
 // high_bit:
 // 	.cfi_startproc
-// 	btq	$6, %rsi
-// 	jb	.LBB0_2
+// 	testb	$64, %sil
+// 	jne	.LBB0_2
 // 	retq
 // .LBB0_2:
 // 	jmp	hit@PLT
@@ -134,6 +135,34 @@ func @later {
 // 	jb	.LBB4_3
 // 	retq
 // .LBB4_3:
+// 	jmp	hit@PLT
+// 	.cfi_endproc
+// ```
+func @word_bit {
+  ^entry(%0:state, %mask:llvm<i32>):
+    %1:llvm<i32> = g.iconst [20]
+    %shifted:llvm<i32> = g.lshr %mask, %1
+    %bit:llvm<i1> = g.trunc %shifted
+    %hit:llvm<ptr> = g.global [@hit]
+    g.br [probabilities=(0x40000000, 0x40000000)] %bit
+    > ^yes %0
+    > ^no %0
+  ^yes(%2:state):
+    %3:state = g.call [function_type=llvm<"void ()">, tail_kind=$g.tail_call.tail] %hit, %2
+    g.br
+    > ^no %3
+  ^no(%4:state):
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// word_bit:
+// 	.cfi_startproc
+// 	testl	$1048576, %edi
+// 	jne	.LBB5_2
+// 	retq
+// .LBB5_2:
 // 	jmp	hit@PLT
 // 	.cfi_endproc
 // ```

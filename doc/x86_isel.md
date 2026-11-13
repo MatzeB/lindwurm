@@ -2028,9 +2028,12 @@ instruction by the shape of the comparison, the first match winning:
 6. Anything else: `cmp`.
 
 A condition that is no comparison but `trunc i1 (x >> n)`, n a constant
-and x a 32- or 64-bit word, is a `bt` of bit n too
+and x a 32- or 64-bit word, tests bit n of x itself
 (`_private_shifted_bit()` in `_isel_condition()`), where otherwise the
-shift is computed and `test $1` reads its low bit. Shift and truncation
+shift is computed and `test $1` reads its low bit: with `test` and the
+bit's mask where n is below 32, in the narrowest form that holds it
+(`_isel_narrow_test()`) and fused with its branch, and with `bt` above,
+as LLVM's `LowerAndToBT` chooses. Shift and truncation
 must have no other reader; a freeze of the truncation that only the
 condition reads is looked through, and the pair may stand in a block
 before the branch, as the lane tests wide-integer lowering makes of a
