@@ -3345,9 +3345,11 @@ and an equal-width integer zero test become one zero test of the equality's
 XOR joined with the integer by OR. Integral pointers use their layout width;
 non-integral pointers and mismatched widths retain their comparisons. The
 word operations let selection use their zero flag and fold a memory operand
-without materializing both booleans. The source comparisons stay within a
-small, effect-free local window so the rewrite does not carry word operands
-across blocks or calls. For a short-circuit select, freeze the
+without materializing both booleans. The comparisons are in the block of
+the operation that joins them and wait for the same calls of it, those
+whose results or states they read: the rewrite does not carry the word
+operands of one comparison across a call that only the other one waits
+for, where a bit used to cross it. For a short-circuit select, freeze the
 term belonging to its conditional comparison before evaluating it
 unconditionally, preserving the select's poison suppression.
 

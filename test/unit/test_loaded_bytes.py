@@ -177,7 +177,7 @@ def test_gep_addresses_before_lowering(index: str) -> None:
     )
 
 
-def test_parallel_observer_does_not_inherit_another_read_order() -> None:
+def test_parallel_reads_merge_at_the_one_a_store_waits_for() -> None:
     function = _function("read_after_alias_store", parallel=False)
     operations = [op for block in function for op in block]
     reads = [op for op in operations if op.name is ops.I_Load]
@@ -185,10 +185,19 @@ def test_parallel_observer_does_not_inherit_another_read_order() -> None:
     first, last = reads
     # Keep the low-byte read ordered before the aliasing store, but let the
     # high-byte read run on an independent state branch. Joining only the
-    # high-byte read's observers would let the store overtake a merged read.
+    # high-byte read's observers would let the store overtake a merged read:
+    # the low-byte read is the frontier, and the store waits for the merged
+    # read as it waited for that one.
     state_operand(last).set(input_state(first))
     users = tuple(state_result(last).uses)
     joined = join_states(last.block, (state_result(last), state_result(store)))
     for use in users:
         use.set(joined)
-    assert not _combine(function)
+    assert _combine(function)
+    merged = next(
+        op
+        for block in function
+        for op in block
+        if op.name is ops.I_Load and op not in reads
+    )
+    assert state_operand(store).value is state_result(merged)

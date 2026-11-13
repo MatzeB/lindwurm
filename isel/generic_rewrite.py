@@ -1155,6 +1155,35 @@ R_ICMP_MERGE_BIT_TESTS = RewriteRule(
 )
 
 
+_CALLS = (ops.I_Call, ops.I_Invoke, ops.I_BuiltinCall, ops.I_InlineAsmCall)
+
+
+def _calls_waited_for(root: Operation, limit: int = 256) -> set[Operation] | None:
+    """The calls of its block that `root` waits for: those it reads a result
+    or a state of, directly or through other operations of the block. None
+    if that takes a walk over more than `limit` operations."""
+    calls: set[Operation] = set()
+    seen = {root}
+    work = [root]
+    while work:
+        operation = work.pop()
+        for operand in operation.operands:
+            definition = operand.value.owner
+            if (
+                not isinstance(definition, Operation)
+                or definition.block is not root.block
+                or definition in seen
+            ):
+                continue
+            if len(seen) >= limit:
+                return None
+            seen.add(definition)
+            work.append(definition)
+            if definition.name in _CALLS:
+                calls.add(definition)
+    return calls
+
+
 def _equality_conjunction(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """Join a zero test and an equality as a single zero test of XOR/OR.
 
@@ -1173,21 +1202,14 @@ def _equality_conjunction(ctx: GenericRewriteContext, operation: Operation) -> b
     ):
         return False
     # Keep this a local condition rewrite, not a word-residency change across
-    # blocks or calls. The source comparisons' effect-free window is small.
+    # blocks or calls: a comparison ready in front of a call the other one
+    # waits for would have its operands carried across instead of its bit.
     if any(
         g.operation(value).block is not operation.block for value in (first, second)
     ):
         return False
-    operations = operation.block.operations
-    positions = [operations.index(g.operation(value)) for value in (first, second)]
-    positions.append(operations.index(operation))
-    start, end = min(positions), max(positions)
-    if end - start > 8 or any(
-        node.name in (ops.I_Call, ops.I_Invoke, ops.I_BuiltinCall, ops.I_InlineAsmCall)
-        or any(isinstance(operand.value.type, StateType) for operand in node.operands)
-        or any(isinstance(result.type, StateType) for result in node.results)
-        for node in operations[start:end]
-    ):
+    waited = [_calls_waited_for(g.operation(value)) for value in (first, second)]
+    if waited[0] is None or waited[0] != waited[1]:
         return False
     for zero_test, equality in ((first, second), (second, first)):
         zero = _compared_with_constant(zero_test)

@@ -2124,15 +2124,19 @@ load into supported pieces. Alignment comes from the original access at
 the first byte, adjusted for its byte offset. Narrow-load metadata is not
 applied to the new wider access.
 
-The source loads must be in the root's block. `load_unchanged_at()` proves
-that each source retains its bytes at the last source load's input state,
-including across proven-disjoint stores. Unknown writes and synchronization
-reject the fold. The replacement reads that input state; a join makes the
-last original load's outgoing observers wait for the replacement as well.
+The source loads must be in the root's block. The last of them is one
+that the state graph orders behind the others: the input states of all
+source loads are among the ancestors of its own. `load_unchanged_at()`
+proves that each source retains its bytes at that input state, including
+across proven-disjoint stores. Unknown writes and synchronization reject
+the fold. The replacement reads that input state; a join makes the last
+original load's outgoing observers wait for the replacement as well.
 Every earlier source load's observer must either precede the chosen state
 frontier or already wait for that last load; a bounded state walk proves
-this separately from the byte-contents query. List order alone never proves
-that independent state branches are ordered.
+this separately from the byte-contents query. Loads of one state all
+qualify by order, and the first one that passes these proofs is taken,
+from the highest byte down; where the operations stand in their list
+plays no part.
 Thus a shared load can still feed an aliased store without allowing that
 store to change the replacement read. Address dependencies on the source
 reads are rejected, and queries have work/depth limits. Dead reconstruction

@@ -2613,15 +2613,6 @@ The rule bodies build with the freestanding functions of
 `isel/rewrite_utils.py`; a rewrite context builds nothing (doc/isel.md,
 "Registered rewrites"). Left:
 
-- **Positions still read.** Two heuristics of generic MIR passes read
-  where operations stand in a list that later builders have appended to:
-  the window between two comparisons and the logic operation joining
-  them (`_equality_conjunction()` in isel/generic_rewrite.py, at most
-  eight operations and no effect between), and the load taken as the
-  last of a group of byte loads (`combine_loaded_bytes()` in
-  isel/loaded_bytes.py, a candidate that the state graph then checks).
-  Both want a question the graph answers: whether a call stands between
-  on the state chain, which load's state has the others' as ancestors.
 - **The definition order as tie-break of the scheduler** changed most of
   the generated code a little (doc/benchmark_log.md, 2026-11-13); its
   instruction counts are due in the next ledger.

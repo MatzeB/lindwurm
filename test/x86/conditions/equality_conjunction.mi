@@ -7,6 +7,7 @@ declare i1 @conditional_pointer(ptr, ptr, i64)
 declare i1 @conditional_zero(i32, i32, i32)
 declare i1 @keep_nonintegral(ptr addrspace(1), ptr addrspace(1), i64)
 declare i1 @keep_different_width(i64, i64, i32)
+declare i64 @callee()
 }
 g = import generic
 func @pointer_and_zero {
@@ -160,7 +161,7 @@ func @keep_cross_block {
 //   ^exit(%se:state, %r:llvm<i1>):
 // }
 // ```
-func @keep_effect_window {
+func @join_across_load {
   ^entry(%s:state, %a:llvm<ptr>, %b:llvm<ptr>, %p:llvm<ptr>):
     %eq:llvm<i1> = g.icmp [pred=$g.eq] %a, %b
     %n:llvm<i64>, %sl:state = g.load [align=8] %p, %s
@@ -172,7 +173,7 @@ func @keep_effect_window {
   ^exit(%se:state, %r:llvm<i1>):
 }
 // ```output
-// func @keep_effect_window {
+// func @join_across_load {
 //   ^entry(%s:state, %a:llvm<ptr>, %b:llvm<ptr>, %p:llvm<ptr>):
 //     %n:llvm<i64>, %sl:state = g.load [align=8] %p, %s
 //     %0:llvm<i64> = g.ptrtoint %a
@@ -184,6 +185,32 @@ func @keep_effect_window {
 //     %z:llvm<i64> = g.iconst [0]
 //     g.return
 //     > ^exit %sl, %both
+//   ^exit(%se:state, %r:llvm<i1>):
+// }
+// ```
+func @keep_across_call {
+  ^entry(%s:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %eq:llvm<i1> = g.icmp [pred=$g.eq] %a, %b
+    %f:llvm<ptr> = g.global [@callee]
+    %n:llvm<i64>, %sc:state = g.call [function_type=llvm<"i64 ()">] %f, %s
+    %z:llvm<i64> = g.iconst [0]
+    %zero:llvm<i1> = g.icmp [pred=$g.eq] %n, %z
+    %both:llvm<i1> = g.and %eq, %zero
+    g.return
+    > ^exit %sc, %both
+  ^exit(%se:state, %r:llvm<i1>):
+}
+// ```output
+// func @keep_across_call {
+//   ^entry(%s:state, %a:llvm<ptr>, %b:llvm<ptr>):
+//     %f:llvm<ptr> = g.global [@callee]
+//     %n:llvm<i64>, %sc:state = g.call [function_type=llvm<"i64 ()">] %f, %s
+//     %eq:llvm<i1> = g.icmp [pred=$g.eq] %a, %b
+//     %z:llvm<i64> = g.iconst [0]
+//     %zero:llvm<i1> = g.icmp [pred=$g.eq] %n, %z
+//     %both:llvm<i1> = g.and %eq, %zero
+//     g.return
+//     > ^exit %sc, %both
 //   ^exit(%se:state, %r:llvm<i1>):
 // }
 // ```

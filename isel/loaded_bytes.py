@@ -198,7 +198,6 @@ def _bytes(operation: Operation, max_bytes: int) -> Bytes | None:
 
 def _combine(
     operation: Operation,
-    positions: dict[Operation, int],
     layout: DataLayout,
     policy: DisambiguationPolicy,
     max_bytes: int,
@@ -219,14 +218,12 @@ def _combine(
         if distance is None or distance + byte != offset + number:
             return False
     loads = {load for load, _ in loaded}
-    if any(load not in positions for load in loads):
+    if any(load.block is not operation.block for load in loads):
         return False
-    last = max(loads, key=positions.__getitem__)
+    last = _last_reader(loaded, loads, layout, policy)
+    if last is None:
+        return False
     state = input_state(last)
-    if any(not load_unchanged_at(load, state, layout, policy) for load in loads):
-        return False
-    if not _observers_ordered(loads, last, state, policy.move_work):
-        return False
     pointer = first.operands[0].value
     # Do not introduce a dependency cycle through an address computed by
     # one of the reads whose outgoing observations are being joined.
@@ -294,16 +291,44 @@ def _state_ancestors(
     return seen
 
 
+def _last_reader(
+    loaded: list[tuple[Operation, int]],
+    loads: set[Operation],
+    layout: DataLayout,
+    policy: DisambiguationPolicy,
+) -> Operation | None:
+    """The load of `loads` at whose state one read can replace them all:
+    one that the state graph orders behind the others, at which each of
+    them would read the same bytes, and whose output their observers wait
+    for. Loads of one state all qualify by order; the one of the highest
+    byte is tried first."""
+    budget = policy.move_work
+    tried: set[Operation] = set()
+    for candidate, _ in reversed(loaded):
+        if candidate in tried:
+            continue
+        tried.add(candidate)
+        state = input_state(candidate)
+        before = _state_ancestors([state], candidate.block, budget)
+        if before is None:
+            return None
+        if (
+            all(input_state(load) in before for load in loads)
+            and all(load_unchanged_at(load, state, layout, policy) for load in loads)
+            and _observers_ordered(loads, candidate, before, budget)
+        ):
+            return candidate
+    return None
+
+
 def _observers_ordered(
-    loads: set[Operation], last: Operation, state: Value, budget: int
+    loads: set[Operation], last: Operation, before: set[Value], budget: int
 ) -> bool:
-    # List order chooses a candidate frontier, not memory ordering. Earlier
-    # readers' observers must either precede that frontier (the contents
-    # proof covers intervening writes) or wait for the last reader's output,
-    # whose observers will also wait for the replacement read.
-    before = _state_ancestors([state], last.block, budget)
-    if before is None:
-        return False
+    # `last` reads behind the other loads, whose states `before` holds with
+    # their ancestors. Earlier readers' observers must either precede that
+    # frontier (the contents proof covers intervening writes) or wait for
+    # the last reader's output, whose observers will also wait for the
+    # replacement read.
     predecessors = {value.owner for value in before}
     output = state_result(last)
     remaining = budget
@@ -339,10 +364,9 @@ def combine_loaded_bytes(
         return False
     changed = False
     for block in function:
-        positions = {operation: i for i, operation in enumerate(block.operations)}
         for operation in reversed(tuple(block.operations)):
             if operation.name in (ops.I_Or, ops.I_BuiltinCall):
-                changed |= _combine(operation, positions, layout, policy, max_bytes)
+                changed |= _combine(operation, layout, policy, max_bytes)
     if changed:
         # Retire dead reconstruction before legalization expands its vectors.
         remove_unread_loads(function)
