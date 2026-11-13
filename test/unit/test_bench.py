@@ -632,6 +632,14 @@ def test_singlesource_suite_settings(
         )
 
 
+def test_a_singlesource_directory_is_no_program(tmp_path: Path) -> None:
+    """A Polybench directory names no source: it is refused rather than
+    compiled as one."""
+    suite = _suite(tmp_path)
+    with pytest.raises(SystemExit, match="name its source file"):
+        bench.suite_benchmark(suite, "Shootout")
+
+
 def test_store_publishes_only_complete_artifacts(tmp_path: Path) -> None:
     store = bench.ArtifactStore(tmp_path / "state")
     key = {"flags": ["-O3"], "version": "clang 23"}

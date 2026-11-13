@@ -1113,6 +1113,9 @@ def suite_benchmark(
     if unknown:
         fail(f"{relative}: unknown keys {', '.join(sorted(unknown))}")
     source = suite / "SingleSource" / "Benchmarks" / relative
+    if source.is_dir():
+        # Polybench keeps each program in a directory of its own.
+        fail(f"{relative}: a SingleSource directory, name its source file")
     if not source.exists():
         fail(f"no such benchmark: {source}")
     name = relative.rsplit(".", 1)[0]
@@ -2353,7 +2356,7 @@ def select(
             result.append(multisource_benchmark(suite, spec.rstrip("/"), {}))
             continue
         suite_path = suite / "SingleSource" / "Benchmarks" / spec
-        if suite_path.exists():
+        if suite_path.is_file():
             result.append(suite_benchmark(suite, spec))
             continue
         if known is None:
