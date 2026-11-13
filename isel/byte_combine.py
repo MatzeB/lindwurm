@@ -25,7 +25,7 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import BuiltinCallProperties, MemoryAccessProperties
-from isel.rewrite_utils import emit_before, replace_pure
+from isel.rewrite_utils import emit_before, replace_pure, value_before
 from isel.store_merging import base_offset
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.globals import GlobalValue
@@ -232,10 +232,10 @@ def _combine_load(root: Operation, layout: DataLayout, max_bytes: int) -> bool:
     output = load.add_result(type_state)
     value = load.results[0]
     if swapped:
-        value = emit_before(root, ops.I_BSwap, typ, (value,)).results[0]
+        value = value_before(root, ops.I_BSwap, typ, (value,))
     result_type = g.value_type(root.results[0])
     if result_type != typ:
-        value = emit_before(root, ops.I_ZExt, result_type, (value,)).results[0]
+        value = value_before(root, ops.I_ZExt, result_type, (value,))
     replace_uses_with(root.results[0], value)
     for node in nodes:
         invalidate_operation(node)
@@ -321,7 +321,7 @@ def rewrite_integer_slices(operation: Operation, layout: DataLayout) -> bool:
     replacement = (
         source
         if g.value_type(source) == typ
-        else emit_before(operation, ops.I_BitCast, typ, (source,)).results[0]
+        else value_before(operation, ops.I_BitCast, typ, (source,))
     )
     replace_pure(operation, replacement)
     return True
@@ -358,9 +358,9 @@ def _merge_stores(stores: list[Operation], layout: DataLayout) -> bool:
     anchor = stores[0]
     typ = IntegerType(8 * count)
     if g.value_type(source) != typ:
-        source = emit_before(anchor, ops.I_Trunc, typ, (source,)).results[0]
+        source = value_before(anchor, ops.I_Trunc, typ, (source,))
     if swapped:
-        source = emit_before(anchor, ops.I_BSwap, typ, (source,)).results[0]
+        source = value_before(anchor, ops.I_BSwap, typ, (source,))
     merged = emit_before(
         anchor,
         ops.I_Store,

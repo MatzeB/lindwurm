@@ -18,7 +18,7 @@ from mir.mistate import input_state, type_state
 
 from . import generic_ops as ops
 from . import matchers as g
-from .rewrite_utils import emit_before
+from .rewrite_utils import emit_before, value_before
 
 
 def _index(anchor: Operation, value: Value, index_type: IntegerType) -> Value:
@@ -27,7 +27,7 @@ def _index(anchor: Operation, value: Value, index_type: IntegerType) -> Value:
     if typ == index_type:
         return value
     name = ops.I_SExt if typ.bits < index_type.bits else ops.I_Trunc
-    return emit_before(anchor, name, index_type, (value,)).results[0]
+    return value_before(anchor, name, index_type, (value,))
 
 
 def rewrite_relative_load(call: Operation, layout: DataLayout) -> bool:
@@ -65,12 +65,12 @@ def rewrite_relative_load(call: Operation, layout: DataLayout) -> bool:
     )
     load.add_operand(input_state(call))
     state = load.add_result(type_state)
-    result = emit_before(
+    result = value_before(
         call,
         I_PtrAdd,
         pointer_type,
         (base, _index(call, load.results[0], index_type)),
-    ).results[0]
+    )
     for old in call.results:
         replace_uses_with(old, state if old.type is type_state else result)
     invalidate_operation(call)

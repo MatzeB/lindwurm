@@ -27,7 +27,7 @@ from isel.memory_disambiguate import (
     load_unchanged_at,
     memory_address,
 )
-from isel.rewrite_utils import emit_before, replace_pure
+from isel.rewrite_utils import emit_before, replace_pure, value_before
 from isel.unread_loads import remove_unread_loads, unordered_load
 from llvm_ir.constants import ConstantAggregateZero, ConstantInt, ConstantVector
 from llvm_ir.data_layout import DataLayout
@@ -248,12 +248,12 @@ def _combine(
         pointer_type = g.value_type(pointer)
         assert isinstance(pointer_type, PointerType)
         bits = layout.index_size_bits(pointer_type.address_space_id)
-        pointer = emit_before(
+        pointer = value_before(
             operation,
             I_PtrAdd,
             pointer_type,
             (pointer, ConstantInt(IntegerType(bits), offset)),
-        ).results[0]
+        )
     original = state_result(last)
     users = tuple(original.uses)
     replacement = emit_before(

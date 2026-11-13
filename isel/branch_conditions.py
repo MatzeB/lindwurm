@@ -36,7 +36,7 @@ from ir.ir import (
 from ir.mutate import invalidate_operation, set_edge_source
 from isel.generic_ops import BranchProperties, CompareProperties
 from isel.rewrite import RewriteContext, RewriteRule
-from isel.rewrite_utils import emit, emit_before
+from isel.rewrite_utils import emit, emit_before, value_before
 from llvm_ir.constants import ConstantPointerNull
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, PointerType, typ_double, typ_float, typ_void
@@ -499,7 +499,7 @@ def _frozen(block: Block, part: Value, branch: Operation) -> Value:
     if g.known_defined(part):
         return part
     if branch.block is block:
-        return emit_before(branch, ops.I_Freeze, _I1, (part,)).results[0]
+        return value_before(branch, ops.I_Freeze, _I1, (part,))
     return emit(block, ops.I_Freeze, _I1, (part,), source=branch).results[0]
 
 

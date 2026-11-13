@@ -71,6 +71,7 @@ from isel.rewrite_utils import (
     insert_before,
     replace_call,
     replace_pure,
+    value_before,
 )
 from isel.vector_legalize import constant_lane
 from llvm_ir.constants import (
@@ -759,12 +760,12 @@ def _byte_pieces(size: int) -> list[tuple[int, int]]:
 def _piece_address(anchor: Operation, address: Value, offset: int) -> Value:
     if not offset:
         return address
-    return emit_before(
+    return value_before(
         anchor,
         I_PtrAdd,
         g.value_type(address),
         (address, ConstantInt(IntegerType(64), offset)),
-    ).results[0]
+    )
 
 
 def _split_odd_memory(_ctx: RewriteContext, operation: Operation) -> bool:
