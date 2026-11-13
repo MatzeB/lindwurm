@@ -45,6 +45,30 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-13 18:40 UTC: the failures of the PGO and ThinLTO round on Genoa
+
+Laptop, correctness only, no timing: the six llvm-test-suite programs
+llpc failed on in `~/bench_reports_keep/codex11_pgo_lto` (vultr-1,
+znver4), after 74158016, 001215d3 and 69766988. Logs in
+`~/bench_reports_keep/fable52_pgo_fixes`.
+
+- `bench.py --pgo train --lto thin --no-run -c llpc` passes for
+  `Misc/ReedSolomon`, Rodinia `pathfinder`, `CoMD`, MiBench
+  `automotive-bitcount` and `tramp3d-v4`, and `oggenc` passes without
+  PGO. Of these only `CoMD` failed on the laptop before, whose native IR
+  has no AVX-512.
+- The four wrong outputs on Genoa were one fault: an AVX2 gather with its
+  destination in the index's register, an illegal instruction. The Genoa
+  assembly had 42 such gathers in `CoMD`, 6 in `pathfinder`, 4 in
+  `ReedSolomon` and 2 in `oggenc` (1 in its build without PGO); the same
+  IR compiles to 455 gathers with none of them now. Retargeted to
+  `x86-64-v3` with fast gathers, so that the laptop runs it, each of the
+  four gives its reference output. The Genoa builds themselves use EVEX
+  registers and were not run here.
+- The allocator change touches tied early-clobber results only: the 150
+  cached units and 28 C++ programs give the assembly of main dd803bc0,
+  byte for byte.
+
 ## 2026-11-13 17:42 UTC: landing pads as blocks from LLVM-to-MIR transfer (static)
 
 Laptop, no run: assembly of main 9c4a8aa2 against the commit that drops
