@@ -6294,12 +6294,15 @@ def _isel_mul(ctx: X86ISel, llvm_mul: Operation) -> Value:
 def _isel_arithmetic_lea(ctx: X86ISel, llvm_binop: Operation) -> Value | None:
     """A LEA computing `llvm_binop`, or None. An operation on a narrower
     integer computes in its 32-bit carrier, as legalization made it
-    (doc/isel.md): the low bits of the LEA64_32r's sum are its result."""
-    bits = max(
-        32,
-        llvm_binop.props(generic_ops.BinOpProperties).operation_bits
-        or _gpr_bits(llvm_binop.results[0]),
+    (doc/isel.md): the low bits of the LEA64_32r's sum are its result. One
+    of 33 to 63 bits, such as a shift of an i35 that legalization gave no
+    operation width, is asked for as 64-bit address arithmetic, whose terms
+    are 64-bit integers and pointers: its own narrower value is none, so it
+    is not folded and the caller selects the operation itself."""
+    logical = llvm_binop.props(generic_ops.BinOpProperties).operation_bits or _gpr_bits(
+        llvm_binop.results[0]
     )
+    bits = 32 if logical <= 32 else 64
     source_value = g.result_value(llvm_binop)
     address = match_address(
         source_value,

@@ -1,0 +1,72 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @shl35(i64)
+declare i64 @scaled40(i64, i64)
+declare i64 @shl63(i64)
+}
+g = import generic
+func @shl35 {
+  ^entry(%0:state, %a:llvm<i64>):
+    %x:llvm<i35> = g.trunc %a
+    %1:llvm<i35> = g.iconst [2]
+    %s:llvm<i35> = g.shl %x, %1
+    %r:llvm<i64> = g.zext %s
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// shl35:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	shlq	$2, %rax
+// 	movabsq	$34359738367, %rcx
+// 	andq	%rcx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @scaled40 {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %x:llvm<i40> = g.trunc %a
+    %1:llvm<i40> = g.iconst [3]
+    %s:llvm<i40> = g.shl %x, %1
+    %y:llvm<i40> = g.trunc %b
+    %t:llvm<i40> = g.add %s, %y
+    %r:llvm<i64> = g.zext %t
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// scaled40:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	shlq	$3, %rax
+// 	addq	%rsi, %rax
+// 	movabsq	$1099511627775, %rcx
+// 	andq	%rcx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @shl63 {
+  ^entry(%0:state, %a:llvm<i64>):
+    %x:llvm<i63> = g.trunc %a
+    %1:llvm<i63> = g.iconst [1]
+    %s:llvm<i63> = g.shl %x, %1
+    %r:llvm<i64> = g.sext %s
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// shl63:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	shlq	$1, %rax
+// 	shlq	$1, %rax
+// 	sarq	$1, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
