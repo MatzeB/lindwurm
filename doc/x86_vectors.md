@@ -1091,6 +1091,9 @@ the gather is kept or expanded:
   of `%v`, `%v + 4`, ... then share one multiplication, and their
   constants become displacements: `64000(,%ymm7)` in llc's code.
 - `(x + c1) + c2` becomes `x + (c1 + c2)` (`_combine_constant_adds()`).
+  Its scalar counterpart for a repeated variable step, `(y + m*s) + n*s`
+  to `y + (m+n)*s`, is `_combine_repeated_adds()`
+  (doc/strength_reduction.md, "Relation to the rest of the backend").
 - When a gather is expanded, vector legalization unrolls the vector
   induction variable into one loop-carried argument per lane.
   `_merge_offset_arguments()` replaces lanes that always differ from the

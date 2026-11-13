@@ -548,6 +548,15 @@ In order of expected use:
 - **Placement** hoists invariant parts out of the loop anyway, so the
   expander need not be careful about where it puts them; it does need to put
   recurrence updates where the loop carries them.
+- **Repeated steps.** An unrolled body steps its position once per copy,
+  `x1 = x + s`, `x2 = x1 + s`, and so on to the value the loop carries on.
+  Where the solver gives every other reader of `xk` a formula of its own,
+  `x + k*s` with the multiple outside the loop, the steps stay as a chain
+  that only the next round reads: as many additions in a row as the body
+  has copies. `R_COMBINE_REPEATED_ADDS` (`isel/generic_rewrite.py`) makes
+  such a chain one addition of a multiple, wherever nothing else reads
+  the sums between; LLVM's expander leaves the chain to its IV chains and
+  llc emits it.
 - **Scheduling** reads a loop-carried value before computing the next one
   (`doc/scheduling.md`), which is what makes a post-increment use pay off
   after allocation.

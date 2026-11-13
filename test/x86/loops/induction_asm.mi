@@ -188,8 +188,8 @@ func @wraps {
 // 	incl	%eax
 // 	cmpl	%eax, %edi
 // 	jne	.LBB2_1
-// 	imull	$1000, %eax, %ecx
-// 	leal	1000(%rax,%rcx), %eax
+// 	imull	$1001, %eax, %eax
+// 	addl	$1000, %eax
 // 	retq
 // 	.cfi_endproc
 // ```

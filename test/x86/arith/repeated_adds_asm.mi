@@ -1,0 +1,176 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @eight(i32, i32)
+declare i64 @seven(i64, i64)
+declare i64 @down(i64, i64)
+declare i64 @read(i64, i64, ptr)
+declare i32 @walk(ptr, i32, i32, i32)
+}
+g = import generic
+func @eight {
+  ^entry(%0:state, %x:llvm<i32>, %step:llvm<i32>):
+    %a:llvm<i32> = g.add %x, %step
+    %b:llvm<i32> = g.add %a, %step
+    %c:llvm<i32> = g.add %b, %step
+    %d:llvm<i32> = g.add %c, %step
+    %e:llvm<i32> = g.add %d, %step
+    %f:llvm<i32> = g.add %e, %step
+    %g:llvm<i32> = g.add %f, %step
+    %h:llvm<i32> = g.add %g, %step
+    g.return
+    > ^exit %0, %h
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// eight:
+// 	.cfi_startproc
+// 	leal	(%rdi,%rsi,8), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @seven {
+  ^entry(%0:state, %x:llvm<i64>, %step:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %twice:llvm<i64> = g.shl %step, %1
+    %a:llvm<i64> = g.add %twice, %x
+    %b:llvm<i64> = g.add %step, %a
+    %2:llvm<i64> = g.iconst [3]
+    %triple:llvm<i64> = g.mul %step, %2
+    %c:llvm<i64> = g.add %b, %triple
+    %d:llvm<i64> = g.add %c, %step
+    g.return
+    > ^exit %0, %d
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// seven:
+// 	.cfi_startproc
+// 	imulq	$7, %rsi, %rsi
+// 	leaq	(%rdi,%rsi), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @down {
+  ^entry(%0:state, %x:llvm<i64>, %step:llvm<i64>):
+    %a:llvm<i64> = g.sub %x, %step
+    %b:llvm<i64> = g.sub %a, %step
+    %c:llvm<i64> = g.sub %b, %step
+    g.return
+    > ^exit %0, %c
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// down:
+// 	.cfi_startproc
+// 	leaq	(%rsi,%rsi,2), %rsi
+// 	movq	%rdi, %rax
+// 	subq	%rsi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @read {
+  ^entry(%0:state, %x:llvm<i64>, %step:llvm<i64>, %out:llvm<ptr>):
+    %a:llvm<i64> = g.add %x, %step
+    %1:state = g.store [align=8] %a, %out, %0
+    %b:llvm<i64> = g.add %a, %step
+    %c:llvm<i64> = g.add %b, %step
+    g.return
+    > ^exit %1, %c
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// read:
+// 	.cfi_startproc
+// 	addq	%rsi, %rdi
+// 	movq	%rdi, (%rdx)
+// 	leaq	(%rdi,%rsi,2), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @walk {
+  ^entry(%0:state, %table:llvm<ptr>, %start:llvm<i32>, %step:llvm<i32>, %rounds:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [16]
+    %3:llvm<i32> = g.iconst [1]
+    %lsr.shl:llvm<i32> = g.shl %step, %3
+    %4:llvm<i32> = g.iconst [3]
+    %lsr.mul:llvm<i32> = g.mul %step, %4
+    %5:llvm<i32> = g.iconst [-1]
+    g.br
+    > ^loop %0, %start, %rounds, %1
+  ^loop(%6:state, %x:llvm<i32>, %left:llvm<i32>, %sum:llvm<i32>):
+    %i0:llvm<i32> = g.lshr %x, %2
+    %z0:llvm<i64> = g.zext %i0
+    %p0:llvm<ptr> = g.ptr_add %table, %z0
+    %b0:llvm<i8>, %7:state = g.load [align=1] %p0, %6
+    %x1:llvm<i32> = g.add %x, %step
+    %i1:llvm<i32> = g.lshr %x1, %2
+    %z1:llvm<i64> = g.zext %i1
+    %p1:llvm<ptr> = g.ptr_add %table, %z1
+    %b1:llvm<i8>, %8:state = g.load [align=1] %p1, %6
+    %lsr.add1:llvm<i32> = g.add %lsr.shl, %x
+    %i2:llvm<i32> = g.lshr %lsr.add1, %2
+    %z2:llvm<i64> = g.zext %i2
+    %p2:llvm<ptr> = g.ptr_add %table, %z2
+    %b2:llvm<i8>, %9:state = g.load [align=1] %p2, %6
+    %lsr.add:llvm<i32> = g.add %lsr.mul, %x
+    %i3:llvm<i32> = g.lshr %lsr.add, %2
+    %z3:llvm<i64> = g.zext %i3
+    %p3:llvm<ptr> = g.ptr_add %table, %z3
+    %b3:llvm<i8>, %10:state = g.load [align=1] %p3, %6
+    %11:state = g.state_join %7:state, %8:state, %9:state, %10:state
+    %left.next:llvm<i32> = g.add %left, %5
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %left.next, %1
+    %x2:llvm<i32> = g.add %x1, %step
+    %x3:llvm<i32> = g.add %x2, %step
+    %x4:llvm<i32> = g.add %x3, %step
+    %e0:llvm<i32> = g.zext %b0
+    %sum1:llvm<i32> = g.add %sum, %e0
+    %e1:llvm<i32> = g.zext %b1
+    %sum2:llvm<i32> = g.add %sum1, %e1
+    %e2:llvm<i32> = g.zext %b2
+    %sum3:llvm<i32> = g.add %sum2, %e2
+    %e3:llvm<i32> = g.zext %b3
+    %sum4:llvm<i32> = g.add %sum3, %e3
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %11
+    > ^loop %11, %x4, %left.next, %sum4
+  ^exit(%12:state):
+    g.return
+    > ^abi_exit %12, %sum4
+  ^abi_exit(%13:state, %14:llvm<i32>):
+}
+// ```output
+// walk:
+// 	.cfi_startproc
+// 	leal	(%rdx,%rdx), %eax
+// 	leal	(%rdx,%rdx,2), %r8d
+// 	movl	%eax, %r9d
+// 	xorl	%eax, %eax
+// 	.p2align	4
+// .LBB4_1:
+// 	movl	%esi, %r10d
+// 	shrl	$16, %r10d
+// 	movzbl	(%rdi,%r10), %r10d
+// 	leal	(%rsi,%rdx), %r11d
+// 	addl	%r10d, %eax
+// 	movl	%r11d, %r10d
+// 	shrl	$16, %r10d
+// 	movzbl	(%rdi,%r10), %r10d
+// 	addl	%r10d, %eax
+// 	leal	(%r9,%rsi), %r10d
+// 	shrl	$16, %r10d
+// 	movzbl	(%rdi,%r10), %r10d
+// 	addl	%r10d, %eax
+// 	addl	%r8d, %esi
+// 	shrl	$16, %esi
+// 	movzbl	(%rdi,%rsi), %esi
+// 	addl	%esi, %eax
+// 	leal	(%r11,%r8), %esi
+// 	decl	%ecx
+// 	jne	.LBB4_1
+// 	retq
+// 	.cfi_endproc
+// ```

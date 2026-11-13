@@ -922,6 +922,102 @@ def _combine_constant_adds(_ctx: GenericRewriteContext, operation: Operation) ->
 R_COMBINE_CONSTANT_ADDS = RewriteRule(_combine_constant_adds, operations=(ops.I_Add,))
 
 
+def _multiple(value: Value, bits: int, depth: int = 3) -> tuple[Value, int]:
+    """`(x, m)` where `value` is `x * m` through shifts and multiplications
+    by constants, `(value, 1)` otherwise."""
+    if depth and g.matches(value, ops.I_Shl, ops.I_Mul):
+        operation = g.operation(value)
+        left, right = g.data_inputs(operation)
+        constant = g.int_constant(right)
+        if constant is None and operation.name is ops.I_Mul:
+            left, right = right, left
+            constant = g.int_constant(right)
+        if constant is not None and g.int_constant(left) is None:
+            constant &= (1 << bits) - 1
+            if operation.name is ops.I_Mul:
+                factor = constant
+            elif constant < bits:
+                factor = 1 << constant
+            else:
+                return value, 1
+            base, multiple = _multiple(left, bits, depth - 1)
+            return base, multiple * factor
+    return value, 1
+
+
+def _combine_repeated_adds(_ctx: GenericRewriteContext, operation: Operation) -> bool:
+    """`(y + m*s) + n*s` is `y + (m+n)*s`, and the same of subtractions,
+    where nothing else reads the inner sum: the steps of an unrolled loop
+    that strength reduction left behind once every reader but the next step
+    took `y + k*s` from a multiple of its own. One addition instead of a
+    chain, and the multiple leaves a loop that does not change `s`. The
+    flags go."""
+    typ = g.value_type(operation.results[0])
+    if not isinstance(typ, IntegerType) or typ.bits > 64:
+        return False
+    name = operation.name
+    left, right = g.data_inputs(operation)
+    sides = ((left, right),) if name is ops.I_Sub else ((left, right), (right, left))
+    for inner_value, step in sides:
+        if not g.matches(inner_value, name) or g.int_constant(step) is not None:
+            continue
+        inner = g.operation(inner_value)
+        if inner.block is not operation.block or len(inner_value.uses) != 1:
+            continue
+        base, multiple = _multiple(step, typ.bits)
+        first, second = g.data_inputs(inner)
+        terms = (
+            ((first, second),)
+            if name is ops.I_Sub
+            else ((first, second), (second, first))
+        )
+        for rest, term in terms:
+            term_base, term_multiple = _multiple(term, typ.bits)
+            if term_base is not base:
+                continue
+            total = (multiple + term_multiple) & ((1 << typ.bits) - 1)
+            block = operation.block
+            if total == 0:
+                result = rest
+            else:
+                if total == 1:
+                    scaled = base
+                elif total & (total - 1) == 0:
+                    scaled = emit_value(
+                        block,
+                        ops.I_Shl,
+                        typ,
+                        (base, emit_iconst(block, typ, total.bit_length() - 1)),
+                    )
+                else:
+                    scaled = emit_value(
+                        block,
+                        ops.I_Mul,
+                        typ,
+                        (
+                            base,
+                            emit_iconst(block, typ, signed_low_bits(total, typ.bits)),
+                        ),
+                    )
+                result = emit_value(block, name, typ, (rest, scaled))
+            replace_pure(operation, result)
+            invalidate_operation(inner)
+            for unread in (step, term):
+                if (
+                    not unread.uses
+                    and isinstance(unread.owner, Operation)
+                    and unread.owner.name in (ops.I_Shl, ops.I_Mul)
+                ):
+                    invalidate_operation(unread.owner)
+            return True
+    return False
+
+
+R_COMBINE_REPEATED_ADDS = RewriteRule(
+    _combine_repeated_adds, operations=(ops.I_Add, ops.I_Sub)
+)
+
+
 def _integer_lanes(typ: object) -> IntegerType | None:
     """The type of an integer, or of an integer vector's lanes."""
     if isinstance(typ, VectorType):
@@ -2809,6 +2905,7 @@ GENERIC_RULES: tuple[RewriteRule[GenericRewriteContext], ...] = (
     R_EXTEND_THROUGH_ADD,
     R_FOLD_EXTENSION_CHAIN,
     R_COMBINE_CONSTANT_ADDS,
+    R_COMBINE_REPEATED_ADDS,
     R_DISTRIBUTE_MULTIPLY,
     R_MUL_CHEAP_FACTOR_SPLIT,
     R_RELATIVE_LOAD,
