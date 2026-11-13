@@ -1658,11 +1658,14 @@ does the same in another block. The builders use them, and so do the
 passes that construct an `Operation` by hand; none searches the list for
 the place of the operation it replaces.
 
-Select lowering moves what depends on a select behind its diamond, and
-the effects that stand behind the select. The definition order puts the
-state chain of a block first, so few effects stand behind a select
-without depending on it: a load that merely followed the select in the
-source stays in front of the branch (TODO.md, "Rewrite builders").
+Select lowering moves what reads a select behind its diamond, and with
+it the effects of the block that are ordered with neither side. What
+the select reads stays in front of the branch, states included, and so
+does what its readers are ordered behind, such as a call in front of a
+store of the selected value. An effect neither waits for, an
+independent load, goes behind the diamond, so that it does not sit
+between a comparison and its branch; the lists do not say on which side
+it stood.
 
 No builder copies properties from the operation a new one replaces. A
 builder that took an anchor once started from the anchor's record whenever

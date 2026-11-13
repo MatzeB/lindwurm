@@ -1,16 +1,16 @@
 """Expose conditional pure computations in unscheduled generic MIR.
 
 Target policy selects profitable exclusive arm slices. Splitting follows SSA
-users and unconditional suffix effects, forwards the state dependencies
-crossing the split, and retains outgoing edges (including loop backedges)
-on the merge.
+users and the effects ordered with neither the select nor its users,
+forwards the state dependencies crossing the split, and retains outgoing
+edges (including loop backedges) on the merge.
 Run before ABI materialization and scalar operation legalization.
 """
 
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 from ir.ir import Block, Operation, OperationName, OpOperand, Value
@@ -127,34 +127,68 @@ def _slice(select: Operation, arm: int, limit: int) -> tuple[Operation, ...]:
     return tuple(reversed(result))
 
 
-def _dependent_operations(select: Operation) -> set[Operation]:
-    """Move users and unconditional suffix effects behind the merge.
-
-    An independent load following a select must still execute on both paths,
-    but need not remain in the diamond prefix. Leaving it there can extend
-    its result's lifetime and split the comparison/branch pair. Protect all
-    inputs of the select. The suffix is what the definition order puts
-    behind the select, which the pass sorted its lists into.
-    """
-    required: set[Operation] = set()
-    work = [select]
+def _read_in_block(roots: Iterable[Operation], block: Block) -> set[Operation]:
+    """The operations of `block` that `roots` read, directly or through
+    others of the block, states included."""
+    read: set[Operation] = set()
+    work = list(roots)
     while work:
         operation = work.pop()
         for operand in operation.operands:
             definition = operand.value.owner
             if (
                 isinstance(definition, Operation)
-                and definition.block is select.block
-                and definition not in required
+                and definition.block is block
+                and definition not in read
             ):
-                required.add(definition)
+                read.add(definition)
                 work.append(definition)
-    selected = {select, select.block.terminator()}
-    suffix = select.block.operations[select.block.operations.index(select) + 1 :]
+    return read
+
+
+def _add_readers(selected: set[Operation], roots: Iterable[Operation]) -> None:
+    """Add to `selected` what reads `roots` in their block, directly or
+    through others of it."""
+    pending = list(roots)
+    while pending:
+        operation = pending.pop()
+        for result in operation.results:
+            for use in result.uses:
+                if (
+                    isinstance(use, OpOperand)
+                    and use.owner.block is operation.block
+                    and use.owner not in selected
+                ):
+                    selected.add(use.owner)
+                    pending.append(use.owner)
+
+
+def _dependent_operations(select: Operation) -> set[Operation]:
+    """What goes behind the merge: the readers of the select, and the
+    effects of its block that are ordered with neither side.
+
+    What the select reads stays in front of the branch, states included,
+    and so does what its readers are ordered behind: a call in front of a
+    store of the selected value. An effect that neither the select nor its
+    readers wait for, such as an independent load, must still execute on
+    both paths but need not remain in the diamond prefix, where it can
+    extend its result's lifetime and split the comparison/branch pair. The
+    lists say nothing about which side such an effect stood on.
+    """
+    block = select.block
+    required = _read_in_block((select,), block)
+    readers: set[Operation] = set()
+    _add_readers(readers, (select,))
+    awaited = _read_in_block(readers, block)
+    terminator = block.terminator()
     effects = [
         operation
-        for operation in suffix
-        if operation not in required
+        for operation in block.operations
+        if operation is not select
+        and operation is not terminator
+        and operation not in required
+        and operation not in readers
+        and operation not in awaited
         and not operation.has_trait(NO_CODE)
         and not operation.has_trait(UNSCHEDULED)
         and any(
@@ -165,20 +199,9 @@ def _dependent_operations(select: Operation) -> set[Operation]:
             )
         )
     ]
-    selected.update(effects)
-    pending = [select, *effects]
-    while pending:
-        operation = pending.pop()
-        for result in operation.results:
-            for use in result.uses:
-                if (
-                    isinstance(use, OpOperand)
-                    and use.owner.block is select.block
-                    and use.owner not in selected
-                ):
-                    selected.add(use.owner)
-                    pending.append(use.owner)
-    selected.remove(select)
+    selected = {terminator, *readers, *effects}
+    _add_readers(selected, effects)
+    selected.discard(select)
     return selected
 
 

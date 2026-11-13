@@ -2622,17 +2622,6 @@ The rule bodies build with the freestanding functions of
   isel/loaded_bytes.py, a candidate that the state graph then checks).
   Both want a question the graph answers: whether a call stands between
   on the state chain, which load's state has the others' as ancestors.
-- **What goes behind a lowered select.** `lower_selects` moves the
-  dependents of a select into the block behind its diamond, and the
-  effects standing behind the select in the list, so that an independent
-  load need not sit between a comparison and its branch
-  (test/x86/schedule/select_suffix_load.mi). The lists were in source
-  order when that was written. In the definition order the state chain
-  comes first and the rule moves next to nothing, which is what the
-  pipeline has done since the lists are sorted. Decide by the graph:
-  either drop the rule, or move every effect the select and its arms do
-  not need, and measure what a call moved behind the diamond costs in
-  values kept across it.
 - **The definition order as tie-break of the scheduler** changed most of
   the generated code a little (doc/benchmark_log.md, 2026-11-13); its
   instruction counts are due in the next ledger.
