@@ -366,16 +366,11 @@ TOOL_PREFIXES = (
 # Benchmarks run with these variables alone, which every checkout and shell
 # share, as lit runs the suite's tests in a small environment: the run
 # depends on nothing else, its environment's size included, which places the
-# stack, and its key hashes them.
-BENCHMARK_VARIABLES = (
-    "PATH",
-    "HOME",
-    "USER",
-    "LOGNAME",
-    "LANG",
-    "TZ",
-    "LOCALE_ARCHIVE",
-)
+# stack, and its key hashes them. Like lit, no locale variable passes, so
+# programs run in the C locale: the locale a shell names may be missing
+# from the C library the programs link (Nix's glibc on another
+# distribution), and consumer-typeset then stops with an error.
+BENCHMARK_VARIABLES = ("PATH", "HOME", "USER", "LOGNAME", "TZ")
 
 
 def tool_environment(environment: dict[str, str]) -> dict[str, str]:
@@ -392,7 +387,7 @@ def benchmark_environment(environment: dict[str, str]) -> dict[str, str]:
     return {
         name: value
         for name, value in environment.items()
-        if name in BENCHMARK_VARIABLES or name.startswith("LC_")
+        if name in BENCHMARK_VARIABLES
     }
 
 

@@ -1231,9 +1231,12 @@ takes them from the cache.
   shell's environment differs between sessions: the per-shell temporary
   directory, terminal and agent identifiers, the checkout as `PWD` and
   `out`. Benchmarks run in a fixed environment (`BENCHMARK_ENV`: PATH,
-  HOME, user, locale, time zone), as lit runs the suite's tests, and their
-  keys hash it: a program's run, where its stack starts included, depends
-  on its environment's size.
+  HOME, user, time zone), as lit runs the suite's tests, and their keys
+  hash it: a program's run, where its stack starts included, depends on
+  its environment's size. As under lit, no locale variable passes, so
+  the programs run in the C locale. A shell's locale may be missing from
+  the glibc the programs link, Nix's on another distribution, where
+  consumer-typeset's `setlocale()` fails and it stops.
 - **Runtime directory.** A program runs in a copy of its directory under the
   state, named as the original; the key names the directory and hashes its
   files, not where the original or the state is, nor the executable and

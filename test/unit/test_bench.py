@@ -2105,10 +2105,20 @@ def test_keys_ignore_the_session_and_checkout(
 
 
 def test_benchmarks_run_in_a_fixed_environment(tmp_path: Path) -> None:
+    """Like lit, no locale variable passes: the programs run in the C
+    locale, which every C library has."""
     environment = bench.benchmark_environment(
-        {"PATH": "/bin", "LANG": "C", "LC_TIME": "C", "TMPDIR": "/x", "PWD": "/y"}
+        {
+            "PATH": "/bin",
+            "TZ": "UTC",
+            "LANG": "en_US.UTF-8",
+            "LC_TIME": "C",
+            "LOCALE_ARCHIVE": "/x",
+            "TMPDIR": "/x",
+            "PWD": "/y",
+        }
     )
-    assert environment == {"PATH": "/bin", "LANG": "C", "LC_TIME": "C"}
+    assert environment == {"PATH": "/bin", "TZ": "UTC"}
     script = tmp_path / "env.sh"
     script.write_text("#!/bin/sh\nenv | sort\n")
     script.chmod(0o755)
