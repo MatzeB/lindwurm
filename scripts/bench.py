@@ -862,7 +862,9 @@ def code_identity(*roots: Callable[..., object]) -> str:
         for function in functions:
             namespace = function.__globals__
             for name in _code_names(function.__code__):
-                if name not in namespace:
+                # Module metadata such as __file__ names the checkout, which
+                # keys leave out (doc/bench.md, "Cache keys").
+                if name not in namespace or name.startswith("__"):
                     continue
                 value = namespace[name]
                 if callable(value) or isinstance(value, types.ModuleType):

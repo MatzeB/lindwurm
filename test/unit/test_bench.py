@@ -3007,6 +3007,31 @@ def test_harness_identity_does_not_follow_the_hash_seed() -> None:
     assert len(keys) == 1
 
 
+def test_harness_identity_does_not_name_the_checkout(tmp_path: Path) -> None:
+    """The same harness in another checkout keys its artifacts alike: the
+    LTO identity reaches code_identity(), whose __file__ names the file."""
+    shutil.copytree(
+        ROOT / "scripts",
+        tmp_path / "scripts",
+        ignore=shutil.ignore_patterns("__pycache__"),
+    )
+    keys = set()
+    for checkout in (ROOT, tmp_path):
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                _IDENTITY_SCRIPT,
+                str(checkout / "scripts/bench.py"),
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        keys.add(result.stdout)
+    assert len(keys) == 1
+
+
 def _other_ticks(_cpus: list[int]) -> tuple[int, int]:
     return 0, 0
 
