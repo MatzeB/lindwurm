@@ -3797,3 +3797,14 @@ dependent load (`popgo`). Each needs a controlled toggle and a ledger.
   unconditional jumps) and `HUF_decompress4X1_usingDTable_internal`.
 - An LLVM-independent regression test for the xxh64 byte-load combine
   (originally written IR, not from doom or zstd).
+
+## PGO and ThinLTO: where llpc loses more than llc (2026-11-13)
+
+Under `--pgo train --lto thin` llc gains more than llpc on CPython and Doom
+(doc/benchmark_log.md, "PGO and ThinLTO against llc on Genoa"). Leads: the
+frame loads, stores and LEAs of `_PyEval_EvalFrameDefault` after the larger
+inlining (CPython unpack-tuple, unpack-list, scimark-sor, go), Ptrdist/ks's
+float select (a cmov through integer registers; the cost should charge both
+register-bank crossings and use profile weights), ackermann's value kept
+across a recursive call, pathfinder (1.41 against 1.02 without PGO).
+Doom's reversal has no per-function study yet.

@@ -45,6 +45,44 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-13 20:09 UTC: PGO and ThinLTO against llc on Genoa, and the fixes confirmed
+
+Two rounds by codex11 on vultr-1, llpc 726930a7 and compilerbench 47e5303,
+llc 23.1.0, native march, 4 offsets, 3 repetitions, one suite at a time,
+no `--state`. Reports `codex11_pgo_lto/report.md` (pages built by
+`gen_html.py` there) and `codex11_pgo_fixes_check/report.md` (llpc
+d46be51e). llpc/llc cycles, below 1 favors llpc. PGO+Thin trains with a
+ThinLTO build of the workload; the other arm is PGO and LTO off.
+
+- Suites, off then PGO+Thin: llvm-test-suite 1.0015 then 1.0155 (282
+  programs), zstd 0.977, 0.982, zlib 0.964, 0.997, bzip2 0.968, 0.959, xz
+  0.983, 1.000, OpenSSL 1.016, 0.999, CPython 1.005, 1.096, Doom 0.940,
+  1.092, Quake 2 0.994, 1.003, SPEC redist 0.969, 0.970. Instructions
+  geomean llvm-test-suite 1.083, 1.097; CPython 1.015, 1.150.
+- Each compiler against itself, PGO+Thin over off: CPython llc 0.813, llpc
+  0.886; Doom llc 0.849, llpc 0.986; llvm-test-suite 0.899 and 0.912. llc
+  gains more.
+- Worst relative: Ptrdist/ks 0.83 to 1.68 (a float select through integer
+  registers and a cmov), fourinarow 0.99 to 1.43, ray 1.03 to 1.37,
+  ackermann 0.89 to 1.14, CPython unpack-tuple 1.04 to 1.32 (frame
+  loads and stores in `_PyEval_EvalFrameDefault`; 187.1G instructions to
+  llc's 162.5G).
+- Failures with PGO+Thin: wrong output on pathfinder, CoMD, ReedSolomon
+  (and oggenc, which also failed without PGO); build failures on
+  automotive-bitcount and tramp3d-v4; reference-check failures of both
+  compilers on Obsequi and consumer-typeset (harness, fixed in 39b51410).
+  All the llpc failures were three compiler faults (gathers, narrow
+  overflow intrinsics, an odd-width shift).
+- With d46be51e all six programs pass with both compilers, with and
+  without PGO+Thin: ReedSolomon 1.125 (plain 1.112), pathfinder 1.410
+  (1.016), CoMD 0.973 (1.022), oggenc 1.070 (1.027), automotive-bitcount
+  1.022 (0.990), tramp3d-v4 0.981 (0.978); the first four with some
+  provisional timings. The old executables return SIGILL (-4) on the four.
+  No gather in any new llpc executable has its destination in its index or
+  mask register. The full plain 290-program run: 289 ok, `consumer-typeset`
+  WRONG (the locale); no program changed status except `oggenc`, now ok.
+
+
 ## 2026-11-13 18:40 UTC: the failures of the PGO and ThinLTO round on Genoa
 
 Laptop, correctness only, no timing: the six llvm-test-suite programs
