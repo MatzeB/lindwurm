@@ -58,7 +58,6 @@ from isel.masked_memory import MaskedKind, masked_kind, masked_parts, masked_sig
 from isel.rewrite_utils import (
     as_value,
     emit,
-    insert_before,
     memory_attributes,
     replace_pure,
 )
@@ -574,9 +573,7 @@ def _problem(ctx: Context, operation: Operation, lanes: bool) -> str | None:
 
 
 def _constant(anchor: Operation, constant: Constant) -> Value:
-    value = as_value(anchor.block, constant)
-    insert_before(anchor, value)
-    return value
+    return as_value(anchor.block, constant)
 
 
 def _integer(anchor: Operation, value: int, bits: int = 32) -> Value:
@@ -3018,9 +3015,7 @@ def _packed_memory(operation: Operation) -> bool:
         return True
     uses = list(value.uses)
     value.type = LLVMValueType(integer)
-    block = operation.block
-    after = block.operations[block.operations.index(operation) + 1]
-    vector = emit(after.block, ops.I_BitCast, typ, (value,))
+    vector = emit(operation.block, ops.I_BitCast, typ, (value,))
     for use in uses:
         use.set(vector.results[0])
     return True

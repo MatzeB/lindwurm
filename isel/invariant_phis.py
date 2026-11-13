@@ -51,7 +51,7 @@ from llvm_ir.types import IntegerType
 from . import generic_ops as ops
 from . import matchers as g
 from .generic_analysis.demanded_bits import signed_low_bits
-from .rewrite_utils import as_value
+from .rewrite_utils import append_operation, as_value
 
 _DUPLICABLE = frozenset(
     (
@@ -189,7 +189,6 @@ def duplicate_over_invariant_phi(
         for value in operands:
             copy.add_operand(value)
         copied = copy.add_result(result_type)
-        terminator = source.terminator()
-        source.operations.insert(source.operations.index(terminator), copy)
+        append_operation(source, copy)
         edge.operands[argument.number].set(copied)
     return argument

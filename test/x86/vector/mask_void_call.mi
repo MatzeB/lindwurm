@@ -37,14 +37,14 @@ func @assume_lane {
 //     %13:llvm<i64>, %14:state = g.load [align=8] %12, %0
 //     %15:state = g.state_join %2:state, %6:state, %10:state, %14:state
 //     %16:llvm<i64> = g.iconst [0]
-//     %17:llvm<i64> = g.iconst [0]
+//     %17:llvm<i1> = g.icmp [pred=$g.ne] %1, %16
+//     g.builtin_call [callee_name="llvm.assume", function_type=llvm<"void (i1)">] %17
 //     %18:llvm<i64> = g.iconst [0]
-//     %19:llvm<i64> = g.iconst [0]
-//     %20:llvm<i1> = g.icmp [pred=$g.ne] %1, %16
-//     g.builtin_call [callee_name="llvm.assume", function_type=llvm<"void (i1)">] %20
-//     %21:llvm<i1> = g.icmp [pred=$g.ne] %5, %17
-//     %22:llvm<i1> = g.icmp [pred=$g.ne] %9, %18
-//     %23:llvm<i1> = g.icmp [pred=$g.ne] %13, %19
+//     %19:llvm<i1> = g.icmp [pred=$g.ne] %5, %18
+//     %20:llvm<i64> = g.iconst [0]
+//     %21:llvm<i1> = g.icmp [pred=$g.ne] %9, %20
+//     %22:llvm<i64> = g.iconst [0]
+//     %23:llvm<i1> = g.icmp [pred=$g.ne] %13, %22
 //     g.return
 //     > ^exit %15
 //   ^exit(%24:state):
@@ -82,11 +82,11 @@ func @observe_lane {
 //     %17:llvm<i1> = g.icmp [pred=$g.ne] %5, %16
 //     %18:state = g.call [function_type=llvm<"void (i1)">] %observe, %17, %15
 //     %19:llvm<i64> = g.iconst [0]
-//     %20:llvm<i64> = g.iconst [0]
+//     %20:llvm<i1> = g.icmp [pred=$g.ne] %1, %19
 //     %21:llvm<i64> = g.iconst [0]
-//     %22:llvm<i1> = g.icmp [pred=$g.ne] %1, %19
-//     %23:llvm<i1> = g.icmp [pred=$g.ne] %9, %20
-//     %24:llvm<i1> = g.icmp [pred=$g.ne] %13, %21
+//     %22:llvm<i1> = g.icmp [pred=$g.ne] %9, %21
+//     %23:llvm<i64> = g.iconst [0]
+//     %24:llvm<i1> = g.icmp [pred=$g.ne] %13, %23
 //     g.return
 //     > ^exit %18
 //   ^exit(%25:state):
@@ -124,11 +124,11 @@ func @pure_observe_lane {
 //     %17:llvm<i1> = g.icmp [pred=$g.ne] %9, %16
 //     %18:state = g.call [function_type=llvm<"void (i1)">] %pure_observe, %17, %15
 //     %19:llvm<i64> = g.iconst [0]
-//     %20:llvm<i64> = g.iconst [0]
+//     %20:llvm<i1> = g.icmp [pred=$g.ne] %1, %19
 //     %21:llvm<i64> = g.iconst [0]
-//     %22:llvm<i1> = g.icmp [pred=$g.ne] %1, %19
-//     %23:llvm<i1> = g.icmp [pred=$g.ne] %5, %20
-//     %24:llvm<i1> = g.icmp [pred=$g.ne] %13, %21
+//     %22:llvm<i1> = g.icmp [pred=$g.ne] %5, %21
+//     %23:llvm<i64> = g.iconst [0]
+//     %24:llvm<i1> = g.icmp [pred=$g.ne] %13, %23
 //     g.return
 //     > ^exit %18
 //   ^exit(%25:state):

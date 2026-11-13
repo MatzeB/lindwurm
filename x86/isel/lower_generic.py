@@ -65,11 +65,11 @@ from isel.rewrite import (
     rewrites_of,
 )
 from isel.rewrite_utils import (
+    append_operation,
     as_value,
     declare_function,
     emit,
     emit_value,
-    insert_before,
     replace_call,
     replace_pure,
 )
@@ -260,8 +260,7 @@ def _lower_minmax(ctx: RewriteContext, operation: Operation) -> bool:
             for argument in g.data_inputs(operation):
                 replacement.add_operand(argument)
             replacement.add_result(operation.results[0].type)
-            operations = operation.block.operations
-            operations.insert(operations.index(operation), replacement)
+            append_operation(operation.block, replacement)
             replace_pure(operation, replacement)
             return True
         return False
@@ -684,7 +683,6 @@ def _lower_modf(ctx: RewriteContext, operation: Operation) -> bool:
         allocated_type=typ,
         align=0,
     )
-    insert_before(entry.operations[0], slot)
     call = _emit_runtime_call(
         operation, "modf" if typ is typ_double else "modff", typ, (argument, slot)
     )
@@ -1014,9 +1012,8 @@ def _fold_subtracted_constant_divisions(function: MIFunction) -> bool:
             ):
                 continue
             negative = as_value(
-                block, ConstantFP(typ, divisor_bits ^ (1 << (fmt.bits - 1)))
+                division.block, ConstantFP(typ, divisor_bits ^ (1 << (fmt.bits - 1)))
             )
-            insert_before(division, negative)
             division.operands[1].set(negative)
             operation.name = ops.I_FAdd
             operation.operands[0].set(quotient)

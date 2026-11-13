@@ -56,13 +56,14 @@ from ir.ir import (
     OperationName,
     OpOperand,
     Value,
+    value_block,
 )
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import BuiltinCallProperties, LLVMValueType
 from isel.masked_memory import masked_kind, masked_parts, set_masked_mask
-from isel.rewrite_utils import as_value, emit, insert_before
+from isel.rewrite_utils import as_value, emit
 from isel.vector_legalize import vector_components
 from llvm_ir.constants import (
     Constant,
@@ -450,9 +451,7 @@ def _emit(
 
 
 def _constant(anchor: Operation, constant: Constant) -> Value:
-    value = as_value(anchor.block, constant)
-    insert_before(anchor, value)
-    return value
+    return as_value(anchor.block, constant)
 
 
 def _splat(anchor: Operation, lanes: int, bits: int, number: int) -> Value:
@@ -479,18 +478,11 @@ def _integer_constant(anchor: Operation, lanes: list[bool | None], bits: int) ->
     )
 
 
-def _after_definition(ctx: _Context, value: Value) -> Operation:
-    """Where to put what all readers of mask `value` share: right after its
-    integer mask is defined, whose block dominates every reader; in front of
-    the first reader, readers in blocks it does not dominate would not see
-    it."""
-    new = ctx.new[value]
-    owner = new.owner
-    if isinstance(owner, Block):
-        return owner.operations[0]
-    assert isinstance(owner, Operation)
-    operations = owner.block.operations
-    return operations[operations.index(owner) + 1]
+def _at_definition(ctx: _Context, value: Value) -> Operation:
+    """An anchor in the block for what all readers of mask `value` share:
+    the one that defines its integer mask, which dominates every reader;
+    the block of the first reader need not dominate the others."""
+    return value_block(ctx.new[value]).terminator()
 
 
 def _mask(ctx: _Context, anchor: Operation, value: Value, bits: int) -> Value:
@@ -510,7 +502,7 @@ def _mask(ctx: _Context, anchor: Operation, value: Value, bits: int) -> Value:
     # The lanes are all ones or zeros: truncation and sign extension keep that.
     # Every reader shares the conversion.
     result = _emit(
-        _after_definition(ctx, value),
+        _at_definition(ctx, value),
         ops.I_SExt if bits > width else ops.I_Trunc,
         VectorType(IntegerType(bits), typ.num_elements),
         [base],
@@ -752,9 +744,7 @@ def _read(ctx: _Context, user: Operation, value: Value) -> None:
         assert isinstance(vector, VectorType)
         bits = max(8, 1 << (vector.num_elements - 1).bit_length())
         if value not in ctx.bits:
-            ctx.bits[value] = _sign_bits(
-                ctx, _after_definition(ctx, value), value, bits
-            )
+            ctx.bits[value] = _sign_bits(ctx, _at_definition(ctx, value), value, bits)
         word = ctx.bits[value]
         index = g.int_constant(inputs[1])
         assert index is not None

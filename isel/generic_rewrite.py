@@ -87,7 +87,14 @@ from .memory_disambiguate import (
 )
 from .relative_loads import rewrite_relative_load
 from .rewrite import RewriteContext, RewriteRule, Rewrites, apply_rewrites, rewrites_of
-from .rewrite_utils import emit_iconst, emit_splat, emit_value, replace_pure
+from .rewrite_utils import (
+    append_operation,
+    emit_iconst,
+    emit_splat,
+    emit_value,
+    move_operation,
+    replace_pure,
+)
 from .simplify.floating import is_fp_two
 from .store_merging import merge_constant_stores, merge_field_copies
 from .unread_loads import remove_unread_loads
@@ -1294,6 +1301,16 @@ R_NARROW_DEMANDED_MULTIPLY = RewriteRule(
 )
 
 
+def _reads_no_other_state(operation: Operation, states: tuple[Value, ...]) -> bool:
+    """Whether `operation` is ordered behind nothing but `states`: what
+    reads those can then read its results as well, wherever it stands."""
+    return all(
+        operand.value in states
+        for operand in operation.operands
+        if isinstance(operand.value.type, StateType)
+    )
+
+
 def _narrow_demanded_remainder(
     _ctx: GenericRewriteContext, operation: Operation
 ) -> bool:
@@ -1361,8 +1378,7 @@ def _narrow_demanded_remainder(
                 and use.number == 0
                 and not use.owner.props(ops.BinOpProperties).flags
                 and g.int_constant(g.data_inputs(use.owner)[1]) == constant
-                and operation.block.operations.index(use.owner)
-                < operation.block.operations.index(operation)
+                and _reads_no_other_state(use.owner, states)
             ),
             None,
         )
@@ -1377,8 +1393,6 @@ def _narrow_demanded_remainder(
                 if isinstance(use, OpOperand)
                 and use.owner.name is ops.I_Freeze
                 and use.owner.block is operation.block
-                and operation.block.operations.index(use.owner)
-                < operation.block.operations.index(operation)
             ),
             None,
         ) or emit_value(operation.block, ops.I_Freeze, typ, (value,))
@@ -1511,10 +1525,7 @@ def _extend_load_for_its_users(
         # The merged extensions promise nothing about the sign.
         properties.flags = flags & ~FLAG_NNEG
     block = load.block
-    if operation.block is not block:
-        operation.block.operations.remove(operation)
-        operation.block = block
-        block.operations.insert(block.operations.index(load) + 1, operation)
+    move_operation(operation, block)
     for extension in equal:
         replace_uses_with(extension.results[0], operation.results[0])
         invalidate_operation(extension)
@@ -1528,10 +1539,6 @@ def _extend_load_for_its_users(
     truncated = emit_value(
         operation.block, ops.I_Trunc, narrow, (operation.results[0],)
     )
-    # Emitted in front of the extension it reads; it belongs behind it.
-    truncation = g.operation(truncated)
-    block.operations.remove(truncation)
-    block.operations.insert(block.operations.index(operation) + 1, truncation)
     for use in users:
         use.set(truncated)
     return True
@@ -1626,9 +1633,7 @@ def _narrow_loaded_bits(ctx: GenericRewriteContext, operation: Operation) -> boo
     for operand in operation.operands:
         narrow.add_operand(operand.value)
     value = narrow.add_result(LLVMValueType(IntegerType(bits)))
-    operation.block.operations.insert(
-        operation.block.operations.index(operation), narrow
-    )
+    append_operation(operation.block, narrow)
     extended = emit_value(operation.block, ops.I_ZExt, typ, (value,))
     for result in operation.results:
         replacement = (
@@ -1695,7 +1700,7 @@ def _narrow_shifted_load(ctx: GenericRewriteContext, operation: Operation) -> bo
     for operand in load.operands:
         narrow.add_operand(moved if operand.value is address else operand.value)
     value = narrow.add_result(LLVMValueType(IntegerType(bits)))
-    load.block.operations.insert(load.block.operations.index(load), narrow)
+    append_operation(load.block, narrow)
     for result in load.results:
         if isinstance(result.type, StateType):
             replace_uses_with(result, narrow.add_result(result.type))
@@ -1877,8 +1882,8 @@ def _extend_through_add(ctx: GenericRewriteContext, operation: Operation) -> boo
         ):
             return False
         operands = (
-            _extend_at_definition(source, add, wide),
-            _extend_at_definition(addend, add, wide),
+            _extend_at_definition(source, wide),
+            _extend_at_definition(addend, wide),
         )
     else:
         if _only_indexes(operation.results[0]) and any(
@@ -1886,7 +1891,7 @@ def _extend_through_add(ctx: GenericRewriteContext, operation: Operation) -> boo
             for use in total.uses
         ):
             return False
-        extended = _sign_extended(source, add, wide)
+        extended = _sign_extended(source, wide)
         if extended is None:
             return False
         operands = (
@@ -1912,7 +1917,7 @@ def _extends_for_free(
     target folds it into the load of `value`, or `value` is defined outside
     the innermost loop around `user`, so that the extension runs less often
     than `user`."""
-    if _sign_extended(value, user, wide) is not None:
+    if _sign_extended(value, wide) is not None:
         return True
     load = g.defining_op(value)
     narrow = g.value_type(value)
@@ -1938,26 +1943,14 @@ def _extends_for_free(
     return True
 
 
-def _extend_at_definition(value: Value, user: Operation, wide: IntegerType) -> Value:
-    """`value` sign-extended to `wide` where it dominates `user`: the
-    extension at hand, or a new one right behind the definition of `value`,
+def _extend_at_definition(value: Value, wide: IntegerType) -> Value:
+    """`value` sign-extended to `wide` where it dominates its readers: the
+    extension at hand, or a new one in the block that defines `value`,
     where a load folds it and from where it serves all of its loop."""
-    extended = _sign_extended(value, user, wide)
+    extended = _sign_extended(value, wide)
     if extended is not None:
         return extended
-    extended = emit_value(user.block, ops.I_SExt, wide, (value,))
-    extension = g.operation(extended)
-    user.block.operations.remove(extension)
-    owner = value.owner
-    if isinstance(owner, Block):
-        block, index = owner, 0
-    else:
-        definition = g.operation(value)
-        block = definition.block
-        index = block.operations.index(definition) + 1
-    extension.block = block
-    block.operations.insert(index, extension)
-    return extended
+    return emit_value(value_block(value), ops.I_SExt, wide, (value,))
 
 
 def _only_indexes(value: Value) -> bool:
@@ -1979,9 +1972,9 @@ def _only_indexes(value: Value) -> bool:
     return True
 
 
-def _sign_extended(source: Value, user: Operation, wide: IntegerType) -> Value | None:
+def _sign_extended(source: Value, wide: IntegerType) -> Value | None:
     """`source` sign-extended to `wide`, if computed where it dominates
-    `user`: the truncation's operand where `source` truncates a sign
+    every reader of `source`: the truncation's operand where `source` truncates a sign
     extension, or a `sext` of `source` in its own block."""
     if g.matches(source, ops.I_Trunc):
         inner = g.operation(source).operands[0].value
@@ -1997,10 +1990,6 @@ def _sign_extended(source: Value, user: Operation, wide: IntegerType) -> Value |
             extension.name is ops.I_SExt
             and extension.block is home
             and g.value_type(extension.results[0]) == wide
-            and (
-                user.block is not home
-                or home.operations.index(extension) < home.operations.index(user)
-            )
         ):
             return extension.results[0]
     return None
@@ -2525,7 +2514,7 @@ def _vector_constant(anchor: Operation, typ: VectorType, lanes: list[int]) -> Va
     )
     operation = Operation(ops.I_Constant, anchor.block, LLVMSourceProperties(constant))
     result = operation.add_result(LLVMValueType(typ))
-    anchor.block.operations.insert(anchor.block.operations.index(anchor), operation)
+    append_operation(anchor.block, operation)
     return result
 
 

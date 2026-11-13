@@ -211,9 +211,9 @@ func @first_above {
 //     %46:llvm<i64> = g.mul %44, %45
 //     %47:llvm<ptr> = g.ptr_add %9, %46
 //     %48:llvm<double>, %49:state = g.load [align=8] %47, %13
-//     %50:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
+//     %50:llvm<ptr> = g.global [@llvm.cttz.i32]
 //     %51:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
-//     %52:llvm<ptr> = g.global [@llvm.cttz.i32]
+//     %52:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
 //     g.return
 //     > ^exit %7, %48
 //   ^exit(%53:state, %54:llvm<double>):

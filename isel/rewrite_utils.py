@@ -73,7 +73,7 @@ def emit_iconst(block: Block, typ: IntegerType, value: int) -> Value:
     """The integer `value` of type `typ`, defined in `block`."""
     operation = Operation(ops.I_IConst, block, ops.IConstProperties(value))
     result = operation.add_result(LLVMValueType(typ))
-    _append_operation(block, operation)
+    append_operation(block, operation)
     return result
 
 
@@ -89,7 +89,7 @@ def emit_splat(block: Block, typ: IntegerType | VectorType, value: int) -> Value
     )
     operation = Operation(ops.I_Constant, block, LLVMSourceProperties(constant))
     result = operation.add_result(LLVMValueType(typ))
-    _append_operation(block, operation)
+    append_operation(block, operation)
     return result
 
 
@@ -153,7 +153,7 @@ def as_value(block: Block, value: Value | Operation | Constant) -> Value:
         constant_operation_name(value), block, constant_properties(value)
     )
     result = operation.add_result(LLVMValueType(value.type))
-    _append_operation(block, operation)
+    append_operation(block, operation)
     return result
 
 
@@ -195,7 +195,7 @@ def emit(
     if state is not None:
         operation.add_operand(state)
         operation.add_result(type_state)
-    _append_operation(block, operation)
+    append_operation(block, operation)
 
     specialize_call(operation)
     return operation
@@ -209,21 +209,26 @@ def set_operand(
     operation.operands[index].set(as_value(operation.block, operand))
 
 
-def insert_before(anchor: Value | Operation, new: Value | Operation) -> None:
-    anchor_op = anchor if isinstance(anchor, Operation) else g.operation(anchor)
-    new_op = new if isinstance(new, Operation) else g.operation(new)
-    new_op.block.operations.remove(new_op)
-    new_op.block = anchor_op.block
-    anchor_op.block.operations.insert(
-        anchor_op.block.operations.index(anchor_op), new_op
-    )
-
-
-def _append_operation(block: Block, operation: Operation) -> None:
-    if block.operations and block.operations[-1].has_trait(TERMINATOR):
-        block.operations.insert(len(block.operations) - 1, operation)
+def append_operation(block: Block, operation: Operation) -> None:
+    """Put `operation`, made for `block`, into its list: at the end, in
+    front of the terminator if the block has one. The list of unscheduled
+    MIR has no order besides the terminator standing last
+    (mir/definition_order.py)."""
+    operations = block.operations
+    if operations and operations[-1].has_trait(TERMINATOR):
+        operations.insert(len(operations) - 1, operation)
     else:
-        block.operations.append(operation)
+        operations.append(operation)
+
+
+def move_operation(operation: Value | Operation, block: Block) -> None:
+    """Move an operation, or the one that defines a value, to `block`."""
+    moved = operation if isinstance(operation, Operation) else g.operation(operation)
+    if moved.block is block:
+        return
+    moved.block.operations.remove(moved)
+    moved.block = block
+    append_operation(block, moved)
 
 
 def set_attribute(value: Value | Operation, name: str, item: Any) -> None:

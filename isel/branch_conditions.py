@@ -36,7 +36,7 @@ from ir.ir import (
 from ir.mutate import invalidate_operation, set_edge_source
 from isel.generic_ops import BranchProperties, CompareProperties
 from isel.rewrite import RewriteContext, RewriteRule
-from isel.rewrite_utils import emit, emit_value
+from isel.rewrite_utils import emit, emit_value, move_operation
 from llvm_ir.constants import ConstantPointerNull
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, PointerType, typ_double, typ_float, typ_void
@@ -562,9 +562,7 @@ def _split(
                 and operation.name in (ops.I_ICmp, ops.I_FCmp)
                 and all(not result.uses for result in operation.results)
             ):
-                block.operations.remove(operation)
-                operation.block = source
-                source.operations.append(operation)
+                move_operation(operation, source)
             emit(
                 source,
                 ops.I_Br,

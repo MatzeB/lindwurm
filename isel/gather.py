@@ -46,7 +46,7 @@ from isel import matchers as g
 from isel.generic_analysis.known_bits import num_sign_bits
 from isel.generic_ext_ops import GatherProperties, I_Gather, I_PtrAdd
 from isel.generic_ops import CastProperties, GetElementPtrProperties, LLVMValueType
-from isel.rewrite_utils import as_value
+from isel.rewrite_utils import append_operation, as_value
 from llvm_ir.constants import (
     Constant,
     ConstantInt,
@@ -213,17 +213,11 @@ class _Emitter:
         for value in inputs:
             operation.add_operand(value)
         result = operation.add_result(LLVMValueType(typ))
-        operations = self.block.operations
-        operations.insert(operations.index(self.call), operation)
+        append_operation(self.block, operation)
         return result
 
     def constant(self, constant: Constant) -> Value:
-        value = as_value(self.block, constant)
-        assert isinstance(value.owner, Operation)
-        operations = self.block.operations
-        operations.remove(value.owner)
-        operations.insert(operations.index(self.call), value.owner)
-        return value
+        return as_value(self.block, constant)
 
 
 def _extended(emitter: _Emitter, value: Value, bits: int) -> Value:
@@ -412,8 +406,7 @@ def form_gather(
         gather.add_operand(value)
     value = gather.add_result(LLVMValueType(typ))
     new_state = gather.add_result(type_state)
-    operations = call.block.operations
-    operations.insert(operations.index(call), gather)
+    append_operation(call.block, gather)
     replace_uses_with(call.results[0], value)
     replace_uses_with(state_result(call), new_state)
     invalidate_operation(call)

@@ -2613,21 +2613,36 @@ The rule bodies build with the freestanding functions of
 `isel/rewrite_utils.py`; a rewrite context builds nothing (doc/isel.md,
 "Registered rewrites"). Left:
 
-- **Private insertions.** About forty places in `isel/` and `x86/isel/`
-  still insert in front of an anchor themselves
-  (`operations.insert(operations.index(...))`), each a search of its
-  block for a place that means nothing; `emit()` and its relatives
-  append.
+- **Positions still read.** Two heuristics of generic MIR passes read
+  where operations stand in a list that later builders have appended to:
+  the window between two comparisons and the logic operation joining
+  them (`_equality_conjunction()` in isel/generic_rewrite.py, at most
+  eight operations and no effect between), and the load taken as the
+  last of a group of byte loads (`combine_loaded_bytes()` in
+  isel/loaded_bytes.py, a candidate that the state graph then checks).
+  Both want a question the graph answers: whether a call stands between
+  on the state chain, which load's state has the others' as ancestors.
+- **What goes behind a lowered select.** `lower_selects` moves the
+  dependents of a select into the block behind its diamond, and the
+  effects standing behind the select in the list, so that an independent
+  load need not sit between a comparison and its branch
+  (test/x86/schedule/select_suffix_load.mi). The lists were in source
+  order when that was written. In the definition order the state chain
+  comes first and the rule moves next to nothing, which is what the
+  pipeline has done since the lists are sorted. Decide by the graph:
+  either drop the rule, or move every effect the select and its arms do
+  not need, and measure what a call moved behind the diamond costs in
+  values kept across it.
 - **The definition order as tie-break of the scheduler** changed most of
   the generated code a little (doc/benchmark_log.md, 2026-11-13); its
   instruction counts are due in the next ledger.
 - **The landing pad marker is the first operation of its block.**
   Selection takes `operations[0]` of an unwind destination as its
   `landing_pad` (x86/isel/_isel_eh.py, `landing_block_arguments()` and
-  the pad made for an invoke), the one place left where a position in an
-  unscheduled list means something; a builder that inserts in front of
-  the marker breaks it, and `LEADS_BLOCK` keeps it first in the
-  definition order. Revisit the modelling: clauses and cleanup as a
+  the pad made for an invoke), besides the terminator at the end the one
+  place left where a position in an unscheduled list means something; a
+  builder that inserts in front of the marker breaks it, and
+  `LEADS_BLOCK` keeps it first in the definition order. Revisit the modelling: clauses and cleanup as a
   property of the block, as `MIBlockProperties.landing_pad` is after
   selection, with the exception values as block arguments or the result
   of an operation that can stand anywhere.
@@ -2637,9 +2652,11 @@ The rule bodies build with the freestanding functions of
   edge does at the end of a block: `sink_load_state()` could hand the
   edges the joined state as it does the operations.
 - **Other private builders.** `isel/gather.py` (`_Emitter`), the vector
-  legalizers, `isel/wide_integers.py`, `isel/masked_memory.py`,
-  `isel/lower_memops.py` and others have an `_emit` or `_constant` of
-  their own that wraps the same insertions, some with state of the pass.
+  legalizers, `isel/vector_masks.py`, `isel/wide_integers.py`,
+  `isel/masked_memory.py`, `isel/lower_memops.py` and others have an
+  `_emit` or `_constant` of their own, some with state of the pass. They
+  append as the shared builders do, and most still take an anchor
+  operation of which they read the block only.
 
 ## Leads 2026-10-24 pass merging
 

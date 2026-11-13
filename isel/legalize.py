@@ -39,6 +39,7 @@ from .rewrite import (
     rewrite_operation,
     rewrites_of,
 )
+from .rewrite_utils import append_operation
 
 
 def legalize_scalar_types(
@@ -172,7 +173,6 @@ def known_extended(value: Value, kind: ExtensionKind, width: int) -> bool:
 def _masked_value(anchor: Operation, value: Value, typ: LegalizedScalarType) -> Value:
     assert isinstance(typ.source_type, IntegerType)
     block = anchor.block
-    index = block.operations.index(anchor)
     constant = g.int_constant(value)
     if constant is not None:
         folded = Operation(
@@ -181,7 +181,7 @@ def _masked_value(anchor: Operation, value: Value, typ: LegalizedScalarType) -> 
             ops.IConstProperties(constant & ((1 << typ.source_type.bits) - 1)),
         )
         result = folded.add_result(typ)
-        block.operations.insert(index, folded)
+        append_operation(block, folded)
         return result
     mask = Operation(
         ops.I_IConst,
@@ -199,7 +199,8 @@ def _masked_value(anchor: Operation, value: Value, typ: LegalizedScalarType) -> 
     truncate.add_operand(value)
     truncate.add_operand(mask_result)
     normalized = truncate.add_result(typ)
-    block.operations[index:index] = (mask, truncate)
+    append_operation(block, mask)
+    append_operation(block, truncate)
     return normalized
 
 
@@ -218,7 +219,7 @@ def extend_before(
     extension.add_operand(value)
     # Legalization has run: the result is a carrier of its own width.
     result = extension.add_result(LegalizedScalarType(IntegerType(width), width))
-    block.operations.insert(block.operations.index(anchor), extension)
+    append_operation(block, extension)
     return result
 
 

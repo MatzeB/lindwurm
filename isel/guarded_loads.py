@@ -35,6 +35,7 @@ from isel.memory_disambiguate import (
     load_unchanged_at,
     memory_address,
 )
+from isel.rewrite_utils import move_operation
 from isel.unread_loads import unordered_load
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction
@@ -156,9 +157,7 @@ def sink_guarded_loads(function: MIFunction, policy: DisambiguationPolicy) -> bo
                     continue
                 after = state_result(load)
                 replace_uses_with(after, input_state(load))
-                source.operations.remove(load)
-                load.block = target
-                target.operations.insert(0, load)
+                move_operation(load, target)
                 state_operand(load).set(entry)
                 joined: dict[Value, Value] = {}
                 for use in frontier:

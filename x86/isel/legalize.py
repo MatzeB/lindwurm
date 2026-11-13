@@ -18,6 +18,7 @@ from isel.legalize import (
     ScalarLegalizationPolicy,
 )
 from isel.rewrite import RewriteRule
+from isel.rewrite_utils import append_operation
 from isel.wide_integers import WideIntegerPolicy
 from llvm_ir.constants import ConstantFP, ConstantInt, ConstantVector
 from llvm_ir.data_layout import DataLayout
@@ -143,8 +144,8 @@ def _legalize_float_constant(
     pointer = address.add_result(LegalizedScalarType(PointerType(0), 64))
     arbitrary = Operation(ARBITRARY_STATE, block, MIOperationProperties())
     state = arbitrary.add_result(type_state)
-    position = block.operations.index(operation)
-    block.operations[position:position] = (address, arbitrary)
+    append_operation(block, address)
+    append_operation(block, arbitrary)
     # Keep the data result identity, including its current type and uses.
     operation.name = ops.I_Load
     operation.properties = ops.LoadProperties(align=entry.alignment)

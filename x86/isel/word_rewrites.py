@@ -14,7 +14,12 @@ from isel import matchers as g
 from isel.generic_ops import LLVMValueType, MemoryAccessProperties
 from isel.generic_rewrite import GenericRewriteContext
 from isel.rewrite import RewriteRule
-from isel.rewrite_utils import emit_iconst, emit_value, replace_pure
+from isel.rewrite_utils import (
+    append_operation,
+    emit_iconst,
+    emit_value,
+    replace_pure,
+)
 from llvm_ir.types import IntegerType
 from mir.mistate import input_state, state_result, type_state
 
@@ -78,7 +83,7 @@ def _widen_masked_rmw(ctx: GenericRewriteContext, store: Operation) -> bool:
     widened.add_operand(input_state(load))
     result = widened.add_result(LLVMValueType(wide))
     state = widened.add_result(type_state)
-    load.block.operations.insert(load.block.operations.index(load), widened)
+    append_operation(load.block, widened)
     replacement = emit_value(
         store.block, ops.I_And, wide, (result, emit_iconst(store.block, wide, mask))
     )

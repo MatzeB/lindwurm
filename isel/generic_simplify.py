@@ -33,6 +33,7 @@ from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_
 from isel.generic_ext_ops import I_PtrAdd
 from llvm_ir.constants import Constant
 from llvm_ir.function import Function
+from mir.definition_order import sort_into_definition_order
 from mir.mifunction import MIBlockProperties, MIFunction
 from mir.mioperation import RegisterValueType
 from mir.mistate import type_state
@@ -339,7 +340,10 @@ def _simplify_phis(ctx: SimplifyContext, function: MIFunction, block: Block) -> 
 def simplify_generic_mir(function: MIFunction, ctx: SimplifyContext) -> bool:
     """Simplify every PHI and every operation with one data result of
     `function` until nothing changes; return whether anything did. What
-    becomes unused stays in place."""
+    becomes unused stays in place. An assumption holds for what stands
+    behind it in its block (`_valid_for_context()`), in the definition
+    order."""
+    sort_into_definition_order(function.blocks)
     changed = False
     again = True
     while again:

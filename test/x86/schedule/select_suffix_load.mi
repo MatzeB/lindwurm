@@ -55,20 +55,20 @@ func @list_sum {
 //   ^loop(%5:state, %p:llvm<ptr>, %sum:llvm<float>):
 //     %field:llvm<ptr> = g.ptr_add %p, %3
 //     %value:llvm<i64>, %6:state = g.load %field, %5
-//     %7:state = g.state_join %5:state, %6:state
+//     %next:llvm<ptr>, %7:state = g.load %p, %5
+//     %8:state = g.state_join %6:state, %7:state
 //     %matches:llvm<i1> = g.icmp [pred=$g.eq] %value, %key
-//     %8:llvm<i1> = g.freeze %matches
-//     g.br %8
-//     > ^select.true %7
-//     > ^select.end %7, %sum
-//   ^select.true(%9:state) no_edge_hoist:
+//     %9:llvm<i1> = g.freeze %matches
+//     %done:llvm<i1> = g.icmp [pred=$g.eq] %next, %1
+//     %10:state = g.state_join %6:state, %7:state
+//     g.br %9
+//     > ^select.true %8
+//     > ^select.end %8, %sum
+//   ^select.true(%11:state) no_edge_hoist:
 //     %added:llvm<float> = g.fadd %sum, %weight
 //     g.br
-//     > ^select.end %9, %added
-//   ^select.end(%10:state, %chosen:llvm<float>):
-//     %next:llvm<ptr>, %11:state = g.load %p, %10
-//     %12:state = g.state_join %10:state, %11:state
-//     %done:llvm<i1> = g.icmp [pred=$g.eq] %next, %1
+//     > ^select.end %11, %added
+//   ^select.end(%12:state, %chosen:llvm<float>):
 //     g.br %done
 //     > ^loop.loopexit %12
 //     > ^loop %12, %next, %chosen

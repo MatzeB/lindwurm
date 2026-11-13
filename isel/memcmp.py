@@ -45,7 +45,6 @@ from isel.rewrite_utils import (
     as_value,
     declare_function,
     emit,
-    insert_before,
 )
 from isel.split_block import BlockNames, split_after
 from llvm_ir.constant_bytes import constant_global_bytes
@@ -154,28 +153,19 @@ class _Side:
 
 @dataclass(slots=True)
 class _Builder:
-    """Emits in front of `anchor`, or at the end of `block` without one.
-    Loads read `state` and collect their states in `reads`."""
+    """Emits in `block`. Loads read `state` and collect their states in
+    `reads`."""
 
     call: Operation = field(repr=False)
     block: Block = field(repr=False)
-    anchor: Operation | None = field(repr=False)
     state: Value = field(repr=False)
     layout: DataLayout = field(repr=False)
     reads: list[Value] = field(default_factory=list, repr=False)
 
-    def _place(self, operation: Operation) -> Operation:
-        if self.anchor is not None:
-            insert_before(self.anchor, operation)
-        return operation
-
     def value(self, item: Value | Constant) -> Value:
         if isinstance(item, Value):
             return item
-        value = as_value(self.block, item)
-        if self.anchor is not None:
-            insert_before(self.anchor, value)
-        return value
+        return as_value(self.block, item)
 
     def op(
         self,
@@ -186,7 +176,7 @@ class _Builder:
     ) -> Value:
         values = tuple(self.value(o) for o in operands)
         operation = emit(self.block, name, typ, values, **attributes)
-        return self._place(operation).results[0]
+        return operation.results[0]
 
     def intrinsic(self, name: str, typ: Type, arguments: tuple[Value, ...]) -> Value:
         """A call of a pure intrinsic, ordered after nothing."""
@@ -208,7 +198,7 @@ class _Builder:
         assert isinstance(function, MIFunction)
         operation.add_operand(arbitrary_state(function))
         operation.add_result(type_state)
-        return self._place(operation).results[0]
+        return operation.results[0]
 
     def load(self, side: _Side, load: Load) -> Value:
         size, offset = load
@@ -239,7 +229,7 @@ class _Builder:
         operation.add_operand(self.state)
         operation.add_result(type_state)
         self.reads.append(operation.results[1])
-        return self._place(operation).results[0]
+        return operation.results[0]
 
     def joined_reads(self) -> Value:
         return join_states(self.block, self.reads, fallback=self.state)
@@ -337,7 +327,7 @@ def _expand_equality(
     call: Operation, sides: tuple[_Side, _Side], loads: list[Load], layout: DataLayout
 ) -> None:
     state = input_state(call)
-    builder = _Builder(call, call.block, call, state, layout)
+    builder = _Builder(call, call.block, state, layout)
     lhs, rhs = _difference(builder, sides, loads)
     result = call.results[0]
     differs: Value | None = None
@@ -407,7 +397,7 @@ def _expand_one_load(
 ) -> None:
     """LLVM's getMemCmpOneBlock."""
     state = input_state(call)
-    builder = _Builder(call, call.block, call, state, layout)
+    builder = _Builder(call, call.block, state, layout)
     size = load[0]
     result = call.results[0]
     if size <= 2:
@@ -464,7 +454,7 @@ def _expand_blocks(
     for index, load in enumerate(loads):
         current = blocks[index]
         builder = _Builder(
-            call, current, None, state if index == 0 else current.arguments[0], layout
+            call, current, state if index == 0 else current.arguments[0], layout
         )
         last = index == len(loads) - 1
         following = end if last else blocks[index + 1]
@@ -495,7 +485,7 @@ def _expand_blocks(
         _branch(current, equal, (following, onward), (selection, (joined, a, b)))
     first = selection.add_argument(LLVMValueType(typ))
     second = selection.add_argument(LLVMValueType(typ))
-    builder = _Builder(call, selection, None, selection.arguments[0], layout)
+    builder = _Builder(call, selection, selection.arguments[0], layout)
     less = builder.op(ops.I_ICmp, typ_i1, (first, second), pred=Predicate.ULT)
     chosen = builder.op(
         ops.I_Select, I32, (less, ConstantInt(I32, -1), ConstantInt(I32, 1))

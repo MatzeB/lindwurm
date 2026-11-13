@@ -55,7 +55,7 @@ from isel import generic_ops
 from isel import matchers as g
 from isel.generic_ops import AllocaProperties, BuiltinCallProperties
 from isel.isel import Forward, isel_map_value, isel_parent
-from isel.rewrite_utils import as_value, emit, insert_before, set_operand
+from isel.rewrite_utils import as_value, emit_value, set_operand
 from llvm_ir.constants import ConstantInt as LLVMConstantInt
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType
@@ -98,11 +98,6 @@ def _alignment(alloca: Operation, layout: DataLayout) -> int:
     return alloca.props(AllocaProperties).align or layout.abi_alignment(
         alloca.props(AllocaProperties).allocated_type
     )
-
-
-def _size_value(anchor: Operation, new: Operation) -> Value:
-    insert_before(anchor, new)
-    return new.results[0]
 
 
 def lower_dynamic_allocas(function: MIFunction) -> bool:
@@ -150,50 +145,35 @@ def lower_dynamic_allocas(function: MIFunction) -> bool:
             count_type = g.value_type(count)
             assert isinstance(count_type, IntegerType)
             if count_type.bits < 64:
-                count = _size_value(
-                    alloca,
-                    emit(alloca.block, generic_ops.I_ZExt, _I64, (count,)),
-                )
+                count = emit_value(alloca.block, generic_ops.I_ZExt, _I64, (count,))
             elif count_type.bits > 64:
-                count = _size_value(
-                    alloca,
-                    emit(alloca.block, generic_ops.I_Trunc, _I64, (count,)),
-                )
+                count = emit_value(alloca.block, generic_ops.I_Trunc, _I64, (count,))
             if element_size != 1:
-                count = _size_value(
-                    alloca,
-                    emit(
-                        alloca.block,
-                        generic_ops.I_Mul,
-                        _I64,
-                        (
-                            count,
-                            LLVMConstantInt(type=_I64, value=element_size),
-                        ),
-                    ),
-                )
-            rounded = _size_value(
-                alloca,
-                emit(
+                count = emit_value(
                     alloca.block,
-                    generic_ops.I_Add,
+                    generic_ops.I_Mul,
                     _I64,
                     (
                         count,
-                        LLVMConstantInt(type=_I64, value=STACK_ALIGNMENT - 1),
+                        LLVMConstantInt(type=_I64, value=element_size),
                     ),
+                )
+            rounded = emit_value(
+                alloca.block,
+                generic_ops.I_Add,
+                _I64,
+                (
+                    count,
+                    LLVMConstantInt(type=_I64, value=STACK_ALIGNMENT - 1),
                 ),
             )
-            size = _size_value(
-                alloca,
-                emit(
-                    alloca.block,
-                    generic_ops.I_And,
-                    _I64,
-                    (
-                        rounded,
-                        LLVMConstantInt(type=_I64, value=-STACK_ALIGNMENT),
-                    ),
+            size = emit_value(
+                alloca.block,
+                generic_ops.I_And,
+                _I64,
+                (
+                    rounded,
+                    LLVMConstantInt(type=_I64, value=-STACK_ALIGNMENT),
                 ),
             )
         set_operand(alloca, 0, size)

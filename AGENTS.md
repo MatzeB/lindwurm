@@ -517,17 +517,22 @@ would not import. The `.t` files need bash, `cc` and grep (`grep -qw flag
   boundaries. It is a `typing.NewType`, so runtime values remain strings;
   block labels, SSA names, and display text keep their existing types.
 - **Unscheduled lists have no order**: before `SCHEDULED`, where an
-  operation stands in `block.operations` means nothing, and nothing may
-  read it. A dump shows the definition order
+  operation stands in `block.operations` means nothing, with two
+  exceptions: the terminator is the last operation of its block
+  (`Block.terminator()`, checked by `ir/verify.py`), and an operation
+  with `LEADS_BLOCK`, the landing pad marker, is the first. Nothing may
+  read any other position. A dump shows the definition order
   (`mir/definition_order.py`): every operation behind what it reads,
-  effects along their state chain. A pass whose result follows the order
-  in which it visits operations calls `sort_into_definition_order()`
-  first, and one that walks a use list for more than membership sorts
-  what it finds by position: a use list holds the order its uses were
-  made in. `test/mir/test_mir_roundtrip.py` compiles every input once
-  more with the dump read back after each pass and fails if the assembly
-  differs. The one exception is an operation with `LEADS_BLOCK`, the
-  landing pad marker, which stays first in its block.
+  effects along their state chain. New operations go in with
+  `append_operation()` of `isel/rewrite_utils.py`, which the builders
+  there use: at the end, in front of the terminator. Do not search a
+  list for the place of an anchor. A pass whose result follows the order
+  in which it visits operations, or that asks what stands behind what,
+  calls `sort_into_definition_order()` first, and one that walks a use
+  list for more than membership sorts what it finds by position: a use
+  list holds the order its uses were made in.
+  `test/mir/test_mir_roundtrip.py` compiles every input once more with
+  the dump read back after each pass and fails if the assembly differs.
 - **State values order side effects**: every block also carries a leading
   argument of `StateType`, and side-effecting operations take a state operand
   and produce a state result. This chain is what keeps loads/stores/calls

@@ -19,7 +19,12 @@ from isel.loaded_bytes import combine_loaded_bytes
 from isel.masked_memory import MaskedKind, lower_masked_memory_masks, masked_kind
 from isel.permuted_reductions import R_REDUCE_WITHOUT_PERMUTATIONS
 from isel.rewrite import RewriteContext, RewriteRule, apply_rewrites, rewrites_of
-from isel.rewrite_utils import declare_function, emit, replace_pure
+from isel.rewrite_utils import (
+    append_operation,
+    declare_function,
+    emit,
+    replace_pure,
+)
 from isel.shuffle_chains import R_COMPOSE_SHUFFLE_CHAINS
 from isel.vector_intrinsics import VECTOR_INTRINSIC_RULES
 from isel.vector_legalize import (
@@ -1673,9 +1678,7 @@ def _step_casts(function: MIFunction, vectors: X86VectorLegalization) -> None:
         )
         middle.add_operand(operation.operands[0].value)
         result = middle.add_result(LLVMValueType(middle_type))
-        operation.block.operations.insert(
-            operation.block.operations.index(operation), middle
-        )
+        append_operation(operation.block, middle)
         operation.operands[0].set(result)
         pending.extend((operation, middle))
 

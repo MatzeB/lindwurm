@@ -15,8 +15,9 @@ from dataclasses import dataclass, field
 
 from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with, set_edge_source
-from isel.rewrite_utils import emit
+from isel.rewrite_utils import emit, move_operation
 from llvm_ir.types import IntegerType, VectorType, typ_i1, typ_void
+from mir.definition_order import sort_into_definition_order
 from mir.jump_table import block_jump_table, set_block_jump_table
 from mir.mifunction import (
     MIFunction,
@@ -132,7 +133,8 @@ def _dependent_operations(select: Operation) -> set[Operation]:
     An independent load following a select must still execute on both paths,
     but need not remain in the diamond prefix. Leaving it there can extend
     its result's lifetime and split the comparison/branch pair. Protect all
-    inputs of the select, including forward references in unscheduled MIR.
+    inputs of the select. The suffix is what the definition order puts
+    behind the select, which the pass sorted its lists into.
     """
     required: set[Operation] = set()
     work = [select]
@@ -180,12 +182,6 @@ def _dependent_operations(select: Operation) -> set[Operation]:
     return selected
 
 
-def _move(operation: Operation, block: Block) -> None:
-    operation.block.operations.remove(operation)
-    operation.block = block
-    block.operations.append(operation)
-
-
 def _lower(
     ctx: Context, select: Operation, slices: tuple[tuple[Operation, ...], ...]
 ) -> None:
@@ -195,7 +191,7 @@ def _lower(
     result = merge.add_argument(select.results[0].type)
     for operation in tuple(block.operations):
         if operation in moved:
-            _move(operation, merge)
+            move_operation(operation, merge)
     move_successor_probabilities(block, merge)
     for edge in tuple(block.outs):
         set_edge_source(edge, merge)
@@ -234,7 +230,7 @@ def _lower(
         arms.append(arm)
         destinations.append(arm)
         for instruction in instructions:
-            _move(instruction, arm)
+            move_operation(instruction, arm)
         _emit(arm, ops.I_Br, select, ())
         arm.add_successor(merge, (arm.arguments[0], value))
     if not g.matches(condition, ops.I_Freeze):
@@ -272,6 +268,11 @@ def lower_selects(function: MIFunction, policy: SelectLoweringPolicy) -> bool:
     remaining = policy.max_diamonds - len(joins)
     if remaining <= 0:
         return False
+    if not any(op.name is ops.I_Select for block in function for op in block):
+        return False
+    # The selects are taken while the budget lasts, and what stands behind
+    # one goes behind its diamond: both follow the definition order.
+    sort_into_definition_order(function.blocks)
     ctx = Context(function, set(function.value_names.values()))
     changed = False
     candidates = [op for block in function for op in block if op.name is ops.I_Select]

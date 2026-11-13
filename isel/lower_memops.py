@@ -33,7 +33,6 @@ from isel.rewrite import RewriteContext, RewriteRule, rewrite_calls, rewrites_of
 from isel.rewrite_utils import (
     as_value,
     emit,
-    insert_before,
     memory_attributes,
 )
 from llvm_ir.constant_bytes import constant_global_bytes
@@ -283,9 +282,7 @@ def _emit(
 
 
 def _constant(ctx: Context, constant: Constant) -> Value:
-    value = as_value(ctx.anchor.block, constant)
-    insert_before(ctx.anchor, value)
-    return value
+    return as_value(ctx.anchor.block, constant)
 
 
 def _address(ctx: Context, base: Value, offset: int) -> Value:

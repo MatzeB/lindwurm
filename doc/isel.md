@@ -1627,24 +1627,42 @@ a name, as the definitions without one are numbered anew at every print.
 
 **Where a new operation stands.** Generic MIR has no schedule: the
 verifier asks for a definition in front of its uses only once a function
-is scheduled, and the state chain alone orders effects. Nothing reads
-where in its block's list an operation stands:
+is scheduled, and the state chain alone orders effects. Two positions of
+a block's list mean something: the terminator is its last operation
+(`Block.terminator()`, which the structural verifier checks), and the
+`landing_pad` of an unwind destination its first (`LEADS_BLOCK`; TODO.md,
+"Rewrite builders"). Nothing reads where any other operation stands:
 
 - Selection takes the place of an operation from the state edges
   (doc/x86_isel.md, "Folding loads").
 - A dump shows the definition order, not the list (doc/mir_syntax.md).
 - The passes whose result follows the order in which they visit
-  operations put the lists into the definition order first
-  (`sort_into_definition_order()`): `lower_x86_mir` and
-  `legalize_scalar_operations`, whose rewrite runners scan the lists, and
-  the scheduler, for its ties.
+  operations, or that ask what stands behind what, put the lists into
+  the definition order first (`sort_into_definition_order()`):
+  `lower_x86_mir` and `legalize_scalar_operations`, whose rewrite
+  runners scan the lists, `lower_wide_integers`, select lowering, which
+  takes selects while its budget lasts, `simplify_generic_mir()`, where
+  an assumption holds for what stands behind it, and the scheduler, for
+  its ties.
+- A rule that looks for a value computed already asks the graph: any
+  pure operation of the block serves, and one that reads a state serves
+  where its readers are ordered behind that state too.
 
 `test/mir/test_mir_roundtrip.py` holds all of this together: a compilation
 that reads its own dump back after every pass, lists and use lists made
-anew in the order of the text, has to give the same assembly. The one
-position left is the `landing_pad` of an unwind destination, the first
-operation of its block (`LEADS_BLOCK`; TODO.md, "Rewrite builders"). The
-builders append what they make to its block, in front of the terminator.
+anew in the order of the text, has to give the same assembly.
+
+Whatever makes an operation appends it: `append_operation()` puts it at
+the end of its block, in front of the terminator, and `move_operation()`
+does the same in another block. The builders use them, and so do the
+passes that construct an `Operation` by hand; none searches the list for
+the place of the operation it replaces.
+
+Select lowering moves what depends on a select behind its diamond, and
+the effects that stand behind the select. The definition order puts the
+state chain of a block first, so few effects stand behind a select
+without depending on it: a load that merely followed the select in the
+source stays in front of the branch (TODO.md, "Rewrite builders").
 
 No builder copies properties from the operation a new one replaces. A
 builder that took an anchor once started from the anchor's record whenever
