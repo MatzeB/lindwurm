@@ -1,0 +1,60 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @broadcast_where(ptr, ptr, ptr, i1) #0
+declare <8 x i32> @llvm.masked.gather.v8i32.v8p0(<8 x ptr>, <8 x i1>, <8 x i32>)
+attributes #0 = { "target-features"="+avx2,+fast-gather" }
+}
+g = import generic
+func @broadcast_where {
+  attributes "target-features"="+avx2,+fast-gather"
+  ^entry(%0:state, %p:llvm<ptr>, %keys:llvm<ptr>, %out:llvm<ptr>, %go:llvm<i1>):
+    %1:llvm<<8 x ptr>> = g.poison
+    %2:llvm<i64> = g.iconst [0]
+    %ins:llvm<<8 x ptr>> = g.insert_element %1, %p, %2
+    %3:llvm<<8 x ptr>> = g.poison
+    %4:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %splat:llvm<<8 x ptr>> = g.shuffle_vector %ins, %3, %4
+    %5:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %6:llvm<<8 x i32>> = g.poison
+    %7:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    g.br [probabilities=(0x40000000, 0x40000000)] %go
+    > ^body %0
+    > ^done %0
+  ^body(%8:state):
+    %k:llvm<<8 x i32>>, %9:state = g.load [align=4] %keys, %8
+    %m:llvm<<8 x i1>> = g.icmp [pred=$g.sgt] %k, %5
+    %g:llvm<<8 x i32>>, %10:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=4, is_string=false)), (), ()), callee_name="llvm.masked.gather.v8i32.v8p0", function_type=llvm<"<8 x i32> (<8 x ptr>, <8 x i1>, <8 x i32>)">] %splat, %m, %6, %9
+    %sum:llvm<<8 x i32>> = g.add %g, %k
+    %r:llvm<<8 x i32>> = g.select %m, %sum, %7
+    %11:state = g.store [align=4] %r, %out, %10
+    g.br
+    > ^done %11
+  ^done(%12:state):
+    g.return
+    > ^exit %12
+  ^exit(%13:state):
+}
+// ```output
+// broadcast_where:
+// 	.cfi_startproc
+// 	testb	$1, %cl
+// 	jne	.LBB0_2
+// 	retq
+// .LBB0_2:
+// 	vmovups	(%rsi), %ymm0
+// 	vxorps	%ymm1, %ymm1, %ymm1
+// 	vpcmpgtd	%ymm1, %ymm0, %ymm2
+// 	vxorps	%ymm3, %ymm3, %ymm3
+// 	vmovaps	%ymm2, %ymm4
+// 	vpgatherdd	%ymm4, (%rdi,%ymm1), %ymm3
+// 	vpaddd	%ymm0, %ymm3, %ymm3
+// 	vpcmpeqd	%ymm0, %ymm0, %ymm0
+// 	vxorps	%ymm0, %ymm2, %ymm2
+// 	vorps	%ymm3, %ymm2, %ymm2
+// 	vmovups	%ymm2, (%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```

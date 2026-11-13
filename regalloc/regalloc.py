@@ -2244,12 +2244,18 @@ def _pin_fixed_and_tied(
                 # TODO: "freeze" so reg isn't displaced by other tied ops
                 continue
 
-            if current_register is None and _narrower(
-                _origin(state.ctx, operand_value), tied_constraint.register_class
+            if current_register is None and (
+                _narrower(
+                    _origin(state.ctx, operand_value), tied_constraint.register_class
+                )
+                or (tied_constraint.early_clobber and shared)
             ):
                 # The operand reads a part of the value, the XMM register
                 # inside a YMM one: restored whole first, it gives the tied
-                # register a copy of that part.
+                # register a copy of that part. Or other operands read the
+                # value too and the result is written before they are read:
+                # restored into the result's register it would be theirs as
+                # well, so it is restored for them and copied for the tie.
                 original = _origin(state.ctx, operand_value)
                 original_type = original.type
                 assert isinstance(original_type, RegisterClassResult)

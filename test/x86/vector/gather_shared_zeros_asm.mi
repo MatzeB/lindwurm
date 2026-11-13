@@ -1,0 +1,469 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @shared_zeros() #0
+declare <16 x i32> @llvm.masked.load.v16i32.p0(ptr, <16 x i1>, <16 x i32>)
+declare <16 x i32> @llvm.smin.v16i32(<16 x i32>, <16 x i32>)
+declare void @llvm.masked.store.v16i32.p0(<16 x i32>, ptr, <16 x i1>)
+declare <16 x i32> @llvm.masked.gather.v16i32.v16p0(<16 x ptr>, <16 x i1>, <16 x i32>)
+attributes #0 = { "target-features"="+avx2,+fast-gather" }
+}
+g = import generic
+func @shared_zeros {
+  attributes "target-features"="+avx2,+fast-gather"
+  ^.split.preheader(%0:state):
+    %1:llvm<<16 x i64>> = g.constant [constant="<16 x i64> zeroinitializer"]
+    %2:llvm<ptr> = g.constant [constant="ptr null"]
+    %3:llvm<<16 x i1>> = g.constant [constant="<16 x i1> zeroinitializer"]
+    %4:llvm<<16 x i32>> = g.constant [constant="<16 x i32> zeroinitializer"]
+    %5:llvm<ptr> = g.constant [constant="ptr null"]
+    %6:llvm<<16 x i1>> = g.constant [constant="<16 x i1> zeroinitializer"]
+    %7:llvm<<16 x i32>> = g.constant [constant="<16 x i32> zeroinitializer"]
+    %8:llvm<ptr> = g.constant [constant="ptr null"]
+    %9:llvm<<16 x i64>> = g.constant [constant="<16 x i64> zeroinitializer"]
+    %10:llvm<<16 x i1>> = g.constant [constant="<16 x i1> zeroinitializer"]
+    %11:llvm<<16 x i32>> = g.constant [constant="<16 x i32> zeroinitializer"]
+    %12:llvm<ptr> = g.constant [constant="ptr null"]
+    %13:llvm<<16 x i1>> = g.constant [constant="<16 x i1> zeroinitializer"]
+    %14:llvm<<16 x i32>> = g.constant [constant="<16 x i32> zeroinitializer"]
+    %15:state = g.arbitrary_state
+    %16:llvm<ptr> = g.constant [constant="ptr null"]
+    %17:llvm<<16 x ptr>> = g.constant [constant="<16 x ptr> <ptr null, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null>"]
+    %18:llvm<ptr> = g.constant [constant="ptr null"]
+    %19:llvm<i64> = g.iconst [0]
+    %broadcast.splatinsert60:llvm<<16 x ptr>> = g.insert_element %17, %18, %19
+    %20:llvm<<16 x ptr>> = g.constant [constant="<16 x ptr> <ptr null, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null>"]
+    %21:llvm<<16 x i32>> = g.constant [constant="<16 x i32> zeroinitializer"]
+    %22:llvm<<16 x i32>> = g.constant [constant="<16 x i32> zeroinitializer"]
+    %23:llvm<<16 x ptr>> = g.constant [constant="<16 x ptr> <ptr null, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null>"]
+    %24:llvm<<16 x i1>> = g.constant [constant="<16 x i1> zeroinitializer"]
+    %25:llvm<<16 x i32>> = g.constant [constant="<16 x i32> zeroinitializer"]
+    %26:llvm<<16 x i64>> = g.constant [constant="<16 x i64> zeroinitializer"]
+    %27:llvm<<16 x i32>> = g.constant [constant="<16 x i32> zeroinitializer"]
+    %28:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1>"]
+    g.br
+    > ^vector.body %0, %1
+  ^vector.body(%29:state, %vec.ind:llvm<<16 x i64>>):
+    %wide.masked.load:llvm<<16 x i32>>, %30:state = g.builtin_call [callee_name="llvm.masked.load.v16i32.p0", function_type=llvm<"<16 x i32> (ptr, <16 x i1>, <16 x i32>)">, tail_kind=$g.tail_call.tail] %2, %3, %4, %29
+    %wide.masked.load66:llvm<<16 x i32>>, %31:state = g.builtin_call [callee_name="llvm.masked.load.v16i32.p0", function_type=llvm<"<16 x i32> (ptr, <16 x i1>, <16 x i32>)">, tail_kind=$g.tail_call.tail] %5, %6, %7, %30
+    %32:llvm<<16 x i1>> = g.icmp [pred=$g.eq] %vec.ind, %9
+    %33:llvm<<16 x i1>> = g.xor %32, %10
+    %wide.masked.load67:llvm<<16 x i32>>, %34:state = g.builtin_call [callee_name="llvm.masked.load.v16i32.p0", function_type=llvm<"<16 x i32> (ptr, <16 x i1>, <16 x i32>)">, tail_kind=$g.tail_call.tail] %8, %33, %11, %31
+    %wide.masked.load68:llvm<<16 x i32>>, %35:state = g.builtin_call [callee_name="llvm.masked.load.v16i32.p0", function_type=llvm<"<16 x i32> (ptr, <16 x i1>, <16 x i32>)">, tail_kind=$g.tail_call.tail] %12, %13, %14, %34
+    %36:llvm<<16 x i32>>, %37:state = g.builtin_call [callee_name="llvm.smin.v16i32", function_type=llvm<"<16 x i32> (<16 x i32>, <16 x i32>)">, tail_kind=$g.tail_call.tail] %wide.masked.load67, %wide.masked.load68, %15
+    %38:llvm<<16 x i32>> = g.or %36, %wide.masked.load
+    %39:state = g.builtin_call [callee_name="llvm.masked.store.v16i32.p0", function_type=llvm<"void (<16 x i32>, ptr, <16 x i1>)">, tail_kind=$g.tail_call.tail] %38, %16, %33, %35
+    %broadcast.splat61:llvm<<16 x ptr>> = g.shuffle_vector %broadcast.splatinsert60, %20, %21
+    %wide.masked.gather:llvm<<16 x i32>>, %40:state = g.builtin_call [callee_name="llvm.masked.gather.v16i32.v16p0", function_type=llvm<"<16 x i32> (<16 x ptr>, <16 x i1>, <16 x i32>)">, tail_kind=$g.tail_call.tail] %broadcast.splat61, %32, %22, %39
+    %wide.masked.gather69:llvm<<16 x i32>>, %41:state = g.builtin_call [callee_name="llvm.masked.gather.v16i32.v16p0", function_type=llvm<"<16 x i32> (<16 x ptr>, <16 x i1>, <16 x i32>)">, tail_kind=$g.tail_call.tail] %23, %24, %25, %40
+    %vec.ind.next:llvm<<16 x i64>> = g.or %vec.ind, %26
+    %42:llvm<<16 x i32>>, %43:state = g.builtin_call [callee_name="llvm.smin.v16i32", function_type=llvm<"<16 x i32> (<16 x i32>, <16 x i32>)">, tail_kind=$g.tail_call.tail] %28, %27, %15
+    g.loop_infinite [probabilities=(0x7ff80000, 0x00080000)]
+    > ^vector.body %41, %vec.ind.next
+    > ^vector.body.never %41
+  ^vector.body.never(%44:state):
+    g.unreachable %44
+  ^exit(%45:state):
+}
+// ```output
+// shared_zeros:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	subq	$128, %rsp
+// 	.cfi_def_cfa_offset 144
+// 	xorl	%eax, %eax
+// 	vxorps	%ymm0, %ymm0, %ymm0
+// 	vxorps	%ymm1, %ymm1, %ymm1
+// 	vxorps	%ymm2, %ymm2, %ymm2
+// 	vxorps	%ymm3, %ymm3, %ymm3
+// 	vxorps	%ymm4, %ymm4, %ymm4
+// 	jmp	.LBB0_20
+// 	.p2align	4
+// .LBB0_1:
+// 	movl	%eax, 56(%rsp)
+// .LBB0_2:
+// 	movl	96(%rsp), %ebx
+// 	vmovd	%ebx, %xmm13
+// 	movl	(%rsp), %ebx
+// 	vpinsrd	$1, %ebx, %xmm13, %xmm13
+// 	movl	4(%rsp), %ebx
+// 	vpinsrd	$2, %ebx, %xmm13, %xmm13
+// 	movl	8(%rsp), %ebx
+// 	vpinsrd	$3, %ebx, %xmm13, %xmm13
+// 	movl	12(%rsp), %ebx
+// 	vmovd	%ebx, %xmm14
+// 	movl	16(%rsp), %ebx
+// 	vpinsrd	$1, %ebx, %xmm14, %xmm14
+// 	movl	20(%rsp), %ebx
+// 	vpinsrd	$2, %ebx, %xmm14, %xmm14
+// 	movl	24(%rsp), %ebx
+// 	vpinsrd	$3, %ebx, %xmm14, %xmm14
+// 	vmovd	%ecx, %xmm15
+// 	vpinsrd	$1, %edx, %xmm15, %xmm15
+// 	vpinsrd	$2, %esi, %xmm15, %xmm15
+// 	vpinsrd	$3, %edi, %xmm15, %xmm15
+// 	vmovd	%r8d, %xmm0
+// 	vpinsrd	$1, %r9d, %xmm0, %xmm0
+// 	vpinsrd	$2, %r10d, %xmm0, %xmm0
+// 	vpinsrd	$3, %r11d, %xmm0, %xmm0
+// 	movl	28(%rsp), %ecx
+// 	vmovups	%ymm4, 96(%rsp)
+// 	vmovd	%ecx, %xmm4
+// 	movl	32(%rsp), %ecx
+// 	vpinsrd	$1, %ecx, %xmm4, %xmm4
+// 	vinserti128	$1, %xmm14, %ymm13, %ymm13
+// 	vpminsd	%ymm13, %ymm11, %ymm11
+// 	vinserti128	$1, %xmm0, %ymm15, %ymm15
+// 	vorps	%ymm15, %ymm11, %ymm11
+// 	vpmaskmovd	%ymm11, %ymm6, 0
+// 	movl	36(%rsp), %ecx
+// 	vpinsrd	$2, %ecx, %xmm4, %xmm4
+// 	movl	40(%rsp), %ecx
+// 	vpinsrd	$3, %ecx, %xmm4, %xmm0
+// 	movl	44(%rsp), %ecx
+// 	vmovd	%ecx, %xmm4
+// 	movl	48(%rsp), %ecx
+// 	vpinsrd	$1, %ecx, %xmm4, %xmm4
+// 	movl	52(%rsp), %ecx
+// 	vpinsrd	$2, %ecx, %xmm4, %xmm4
+// 	movl	56(%rsp), %ecx
+// 	vpinsrd	$3, %ecx, %xmm4, %xmm4
+// 	vinserti128	$1, %xmm4, %ymm0, %ymm0
+// 	movl	60(%rsp), %ecx
+// 	vmovd	%ecx, %xmm4
+// 	movl	64(%rsp), %ecx
+// 	vpinsrd	$1, %ecx, %xmm4, %xmm4
+// 	movl	68(%rsp), %ecx
+// 	vpinsrd	$2, %ecx, %xmm4, %xmm4
+// 	movl	72(%rsp), %ecx
+// 	vpinsrd	$3, %ecx, %xmm4, %xmm4
+// 	vpminsd	%ymm0, %ymm12, %ymm12
+// 	movl	76(%rsp), %ecx
+// 	vmovd	%ecx, %xmm0
+// 	movl	80(%rsp), %ecx
+// 	vpinsrd	$1, %ecx, %xmm0, %xmm0
+// 	movl	84(%rsp), %ecx
+// 	vpinsrd	$2, %ecx, %xmm0, %xmm0
+// 	movl	88(%rsp), %ecx
+// 	vpinsrd	$3, %ecx, %xmm0, %xmm0
+// 	vinserti128	$1, %xmm0, %ymm4, %ymm4
+// 	vorps	%ymm4, %ymm12, %ymm12
+// 	vpmaskmovd	%ymm12, %ymm9, 32
+// 	vpackssdw	%ymm7, %ymm5, %ymm5
+// 	vpermq	$216, %ymm5, %ymm5
+// 	vxorps	%ymm0, %ymm0, %ymm0
+// 	vxorps	%ymm4, %ymm4, %ymm4
+// 	vpgatherdd	%ymm5, (,%ymm0), %ymm4
+// 	vpackssdw	%ymm10, %ymm8, %ymm8
+// 	vpermq	$216, %ymm8, %ymm8
+// 	vxorps	%ymm4, %ymm4, %ymm4
+// 	vpgatherdd	%ymm8, (,%ymm0), %ymm4
+// 	testb	%al, %al
+// 	testb	%al, %al
+// 	testb	%al, %al
+// 	testb	%al, %al
+// 	testb	%al, %al
+// 	testb	%al, %al
+// 	testb	%al, %al
+// 	testb	%al, %al
+// 	testb	%al, %al
+// 	testb	%al, %al
+// 	testb	%al, %al
+// 	testb	%al, %al
+// 	testb	%al, %al
+// 	testb	%al, %al
+// 	testb	%al, %al
+// 	testb	%al, %al
+// 	vorps	%ymm0, %ymm1, %ymm1
+// 	vorps	%ymm0, %ymm2, %ymm2
+// 	vorps	%ymm0, %ymm3, %ymm3
+// 	vmovups	96(%rsp), %ymm4
+// 	vorps	%ymm0, %ymm4, %ymm4
+// .LBB0_20:
+// 	xorl	%ecx, %ecx
+// 	testb	%al, %al
+// 	je	.LBB0_22
+// 	movl	0, %ecx
+// .LBB0_22:
+// 	xorl	%edx, %edx
+// 	testb	%al, %al
+// 	je	.LBB0_24
+// 	movl	4, %edx
+// .LBB0_24:
+// 	xorl	%esi, %esi
+// 	testb	%al, %al
+// 	je	.LBB0_26
+// 	movl	8, %esi
+// .LBB0_26:
+// 	xorl	%edi, %edi
+// 	testb	%al, %al
+// 	je	.LBB0_28
+// 	movl	12, %edi
+// .LBB0_28:
+// 	xorl	%r8d, %r8d
+// 	testb	%al, %al
+// 	je	.LBB0_30
+// 	movl	16, %r8d
+// .LBB0_30:
+// 	xorl	%r9d, %r9d
+// 	testb	%al, %al
+// 	je	.LBB0_32
+// 	movl	20, %r9d
+// .LBB0_32:
+// 	xorl	%r10d, %r10d
+// 	testb	%al, %al
+// 	je	.LBB0_34
+// 	movl	24, %r10d
+// .LBB0_34:
+// 	xorl	%r11d, %r11d
+// 	testb	%al, %al
+// 	je	.LBB0_36
+// 	movl	28, %r11d
+// .LBB0_36:
+// 	testb	%al, %al
+// 	je	.LBB0_38
+// 	movl	32, %ebx
+// 	movl	%ebx, 60(%rsp)
+// 	jmp	.LBB0_39
+// 	.p2align	4
+// .LBB0_38:
+// 	movl	%eax, 60(%rsp)
+// .LBB0_39:
+// 	testb	%al, %al
+// 	je	.LBB0_41
+// 	movl	36, %ebx
+// 	movl	%ebx, 64(%rsp)
+// 	jmp	.LBB0_42
+// 	.p2align	4
+// .LBB0_41:
+// 	movl	%eax, 64(%rsp)
+// .LBB0_42:
+// 	testb	%al, %al
+// 	je	.LBB0_44
+// 	movl	40, %ebx
+// 	movl	%ebx, 68(%rsp)
+// 	jmp	.LBB0_45
+// 	.p2align	4
+// .LBB0_44:
+// 	movl	%eax, 68(%rsp)
+// .LBB0_45:
+// 	testb	%al, %al
+// 	je	.LBB0_47
+// 	movl	44, %ebx
+// 	movl	%ebx, 72(%rsp)
+// 	jmp	.LBB0_48
+// 	.p2align	4
+// .LBB0_47:
+// 	movl	%eax, 72(%rsp)
+// .LBB0_48:
+// 	testb	%al, %al
+// 	je	.LBB0_50
+// 	movl	48, %ebx
+// 	movl	%ebx, 76(%rsp)
+// 	jmp	.LBB0_51
+// 	.p2align	4
+// .LBB0_50:
+// 	movl	%eax, 76(%rsp)
+// .LBB0_51:
+// 	testb	%al, %al
+// 	je	.LBB0_53
+// 	movl	52, %ebx
+// 	movl	%ebx, 80(%rsp)
+// 	jmp	.LBB0_54
+// 	.p2align	4
+// .LBB0_53:
+// 	movl	%eax, 80(%rsp)
+// .LBB0_54:
+// 	testb	%al, %al
+// 	je	.LBB0_56
+// 	movl	56, %ebx
+// 	movl	%ebx, 84(%rsp)
+// 	jmp	.LBB0_57
+// 	.p2align	4
+// .LBB0_56:
+// 	movl	%eax, 84(%rsp)
+// .LBB0_57:
+// 	testb	%al, %al
+// 	je	.LBB0_59
+// 	movl	60, %ebx
+// 	movl	%ebx, 88(%rsp)
+// 	jmp	.LBB0_60
+// 	.p2align	4
+// .LBB0_59:
+// 	movl	%eax, 88(%rsp)
+// .LBB0_60:
+// 	testb	%al, %al
+// 	testb	%al, %al
+// 	testb	%al, %al
+// 	testb	%al, %al
+// 	testb	%al, %al
+// 	testb	%al, %al
+// 	testb	%al, %al
+// 	testb	%al, %al
+// 	testb	%al, %al
+// 	testb	%al, %al
+// 	testb	%al, %al
+// 	testb	%al, %al
+// 	testb	%al, %al
+// 	testb	%al, %al
+// 	testb	%al, %al
+// 	testb	%al, %al
+// 	vpcmpeqq	%ymm0, %ymm1, %ymm5
+// 	vxorps	%ymm0, %ymm5, %ymm6
+// 	vpcmpeqq	%ymm0, %ymm2, %ymm7
+// 	vxorps	%ymm0, %ymm7, %ymm8
+// 	vpackssdw	%ymm8, %ymm6, %ymm6
+// 	vpermq	$216, %ymm6, %ymm6
+// 	vpcmpeqq	%ymm0, %ymm3, %ymm8
+// 	vxorps	%ymm0, %ymm8, %ymm9
+// 	vpcmpeqq	%ymm0, %ymm4, %ymm10
+// 	vxorps	%ymm0, %ymm10, %ymm11
+// 	vpackssdw	%ymm11, %ymm9, %ymm9
+// 	vpermq	$216, %ymm9, %ymm9
+// 	vpmaskmovd	0, %ymm6, %ymm11
+// 	vpmaskmovd	32, %ymm9, %ymm12
+// 	testb	%al, %al
+// 	je	.LBB0_78
+// 	movl	0, %ebx
+// 	movl	%ebx, 96(%rsp)
+// 	jmp	.LBB0_79
+// 	.p2align	4
+// .LBB0_78:
+// 	movl	%eax, 96(%rsp)
+// .LBB0_79:
+// 	testb	%al, %al
+// 	je	.LBB0_81
+// 	movl	4, %ebx
+// 	movl	%ebx, (%rsp)
+// 	jmp	.LBB0_82
+// 	.p2align	4
+// .LBB0_81:
+// 	movl	%eax, (%rsp)
+// .LBB0_82:
+// 	testb	%al, %al
+// 	je	.LBB0_84
+// 	movl	8, %ebx
+// 	movl	%ebx, 4(%rsp)
+// 	jmp	.LBB0_85
+// 	.p2align	4
+// .LBB0_84:
+// 	movl	%eax, 4(%rsp)
+// .LBB0_85:
+// 	testb	%al, %al
+// 	je	.LBB0_87
+// 	movl	12, %ebx
+// 	movl	%ebx, 8(%rsp)
+// 	jmp	.LBB0_88
+// 	.p2align	4
+// .LBB0_87:
+// 	movl	%eax, 8(%rsp)
+// .LBB0_88:
+// 	testb	%al, %al
+// 	je	.LBB0_90
+// 	movl	16, %ebx
+// 	movl	%ebx, 12(%rsp)
+// 	jmp	.LBB0_91
+// 	.p2align	4
+// .LBB0_90:
+// 	movl	%eax, 12(%rsp)
+// .LBB0_91:
+// 	testb	%al, %al
+// 	je	.LBB0_93
+// 	movl	20, %ebx
+// 	movl	%ebx, 16(%rsp)
+// 	jmp	.LBB0_94
+// 	.p2align	4
+// .LBB0_93:
+// 	movl	%eax, 16(%rsp)
+// .LBB0_94:
+// 	testb	%al, %al
+// 	je	.LBB0_96
+// 	movl	24, %ebx
+// 	movl	%ebx, 20(%rsp)
+// 	jmp	.LBB0_97
+// 	.p2align	4
+// .LBB0_96:
+// 	movl	%eax, 20(%rsp)
+// .LBB0_97:
+// 	testb	%al, %al
+// 	je	.LBB0_99
+// 	movl	28, %ebx
+// 	movl	%ebx, 24(%rsp)
+// 	jmp	.LBB0_100
+// 	.p2align	4
+// .LBB0_99:
+// 	movl	%eax, 24(%rsp)
+// .LBB0_100:
+// 	testb	%al, %al
+// 	je	.LBB0_102
+// 	movl	32, %ebx
+// 	movl	%ebx, 28(%rsp)
+// 	jmp	.LBB0_103
+// 	.p2align	4
+// .LBB0_102:
+// 	movl	%eax, 28(%rsp)
+// .LBB0_103:
+// 	testb	%al, %al
+// 	je	.LBB0_105
+// 	movl	36, %ebx
+// 	movl	%ebx, 32(%rsp)
+// 	jmp	.LBB0_106
+// 	.p2align	4
+// .LBB0_105:
+// 	movl	%eax, 32(%rsp)
+// .LBB0_106:
+// 	testb	%al, %al
+// 	je	.LBB0_108
+// 	movl	40, %ebx
+// 	movl	%ebx, 36(%rsp)
+// 	jmp	.LBB0_109
+// 	.p2align	4
+// .LBB0_108:
+// 	movl	%eax, 36(%rsp)
+// .LBB0_109:
+// 	testb	%al, %al
+// 	je	.LBB0_111
+// 	movl	44, %ebx
+// 	movl	%ebx, 40(%rsp)
+// 	jmp	.LBB0_112
+// 	.p2align	4
+// .LBB0_111:
+// 	movl	%eax, 40(%rsp)
+// .LBB0_112:
+// 	testb	%al, %al
+// 	je	.LBB0_114
+// 	movl	48, %ebx
+// 	movl	%ebx, 44(%rsp)
+// 	jmp	.LBB0_115
+// 	.p2align	4
+// .LBB0_114:
+// 	movl	%eax, 44(%rsp)
+// .LBB0_115:
+// 	testb	%al, %al
+// 	je	.LBB0_117
+// 	movl	52, %ebx
+// 	movl	%ebx, 48(%rsp)
+// 	jmp	.LBB0_118
+// 	.p2align	4
+// .LBB0_117:
+// 	movl	%eax, 48(%rsp)
+// .LBB0_118:
+// 	testb	%al, %al
+// 	je	.LBB0_120
+// 	movl	56, %ebx
+// 	movl	%ebx, 52(%rsp)
+// 	jmp	.LBB0_121
+// 	.p2align	4
+// .LBB0_120:
+// 	movl	%eax, 52(%rsp)
+// .LBB0_121:
+// 	testb	%al, %al
+// 	je	.LBB0_1
+// 	movl	60, %ebx
+// 	movl	%ebx, 56(%rsp)
+// 	jmp	.LBB0_2
+// 	.cfi_endproc
+// ```

@@ -585,11 +585,14 @@ def process_operands(data: dict[str, Instance], instance: Instance) -> OperandIn
                 early_clobbers.append(m.group("name"))
             else:
                 unsupported.append(f"unsupported constraint '{constraint}'")
-    # An early-clobbered result must not share a register with any input.
-    # The AVX2 gathers' results are tied to the pass-through value and the
-    # mask, which are live at the instruction beside the index, so they
-    # cannot, as long as selection gives the three operands different
-    # values (x86/isel/_isel_gather.py). Other early clobbers are not
+    # An early-clobbered result must not share a register with any input
+    # but the one it is tied to: the AVX2 gathers fault if the destination,
+    # the mask or the index share one. Their results are tied to the
+    # pass-through value and the mask and marked `early_clobber`, which
+    # keeps the allocator from giving either the register of the index, or
+    # of the other one, where selection or CSE made two of the three
+    # operands one value, such as the zeros of an unused pass-through and of
+    # the index of a broadcast address. Other early clobbers are not
     # modeled.
     in_args = instance["InOperandList"]["args"]
     vsib = any(arg.get("def") in VSIB_MEMORY for arg, _ in in_args)
@@ -708,6 +711,8 @@ def process_operands(data: dict[str, Instance], instance: Instance) -> OperandIn
             else:
                 tied_to = f", tied_to={tied_to_index}"
 
+        if name in early_clobbers:
+            tied_to += ", early_clobber=True"
         if is_a(arg_value, "RegisterClass"):
             opinit = (
                 f"WriteRegister({as_str(name)}, {result_index}, "

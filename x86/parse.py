@@ -573,11 +573,13 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> Any:
 
 
 def finish_operation(parse: Parser, operation: Operation) -> None:
-    """Re-tie the operands the opcode says are tied.
+    """Re-tie the operands the opcode says are tied, and mark the results
+    it writes early.
 
     `tied_to` is not printed, but it is not lost either: it comes from the
     opcode's own `WriteRegister` spec, which is where `add_reg_res_direct()`
-    takes it from when isel builds the operation in the first place.
+    takes it from when isel builds the operation in the first place. So does
+    an early clobber the opcode has, whether the text says it or not.
     """
     name = operation.name
     if not name.has_trait(MI_OPERATION):
@@ -590,7 +592,13 @@ def finish_operation(parse: Parser, operation: Operation) -> None:
         _finish_inline_asm(parse, operation)
         return
     for spec in name.operands_results:
-        if not isinstance(spec, WriteRegister) or spec.tied_to is None:
+        if not isinstance(spec, WriteRegister):
+            continue
+        if spec.early_clobber and spec.result_index < len(results):
+            early = results[spec.result_index].type
+            if isinstance(early, RegisterClassResult):
+                early.early_clobber = True
+        if spec.tied_to is None:
             continue
         if spec.result_index >= len(results) or spec.tied_to >= len(constraints):
             raise parse.fail(

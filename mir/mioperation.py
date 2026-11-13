@@ -153,6 +153,9 @@ class WriteRegister(MIOperandSpec):
     result_index: int
     constraint: Register | RegisterClass
     tied_to: int | None = None
+    # The instruction writes the result before it has read its operands:
+    # `RegisterClassResult.early_clobber` of the result.
+    early_clobber: bool = False
 
 
 class ControlFlowShape(Enum):

@@ -7,10 +7,14 @@ mask clear in the others, which the instruction then neither loads nor
 faults on.
 
 The destination is tied to the pass-through value and the mask to the
-mask the instruction clears as lanes complete: two inputs live beside the
-index, so neither result shares the index's register, which LLVM's
-early clobbers demand. Where an input is the same value as the index, it
-is copied first.
+mask the instruction clears as lanes complete. The instruction faults
+unless destination, mask and index have three registers: both results are
+early clobbers (`WriteRegister.early_clobber` of the generated
+instructions), which the allocator keeps out of the register of every
+operand but the tied one. Where an input is the same generic value as the
+index, it is copied first; where two of them become one value later, as
+the zeros of an unused pass-through and of a broadcast address's index do,
+the allocator copies the tied one.
 """
 
 from __future__ import annotations

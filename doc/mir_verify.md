@@ -177,7 +177,8 @@ The checks validate register lifetimes and constraints, not general instruction
 semantics or stack-slot contents. The MIR timing model reads inputs before
 writing outputs, so a result may take the register of an operand that dies
 at its instruction. An early-clobber result (`RegisterClassResult.early_clobber`,
-`x.gr64<early_clobber>`, inline assembly's `=&r`) is written before the
+`x.gr64<early_clobber>`, inline assembly's `=&r`, the results of the AVX2
+gathers) is written before the
 operands are read: `check_register_lifetimes()` rejects one whose register
 shares a unit with any register operand of its instruction other than the
 one tied to it, address registers of memory operands included. The

@@ -1043,10 +1043,18 @@ The form follows from the element and index width:
 
 - **Operands.** The destination is tied to the pass-through operand. The
   mask is tied to a second result, since the instruction clears it as
-  lanes complete. LLVM marks both results early-clobber. They must not
-  share a register with the index, and two tied results never do, since
-  their inputs are live alongside the index. Selection copies an input
-  that is the same value as the index.
+  lanes complete. The instruction faults unless destination, mask and
+  index have three registers, and LLVM marks both results early-clobber.
+  So do the generated instructions (`WriteRegister.early_clobber`,
+  x86/llvmtables/make_instruction_defs.py): the allocator keeps such a
+  result out of the register of every operand but its tied one and gives
+  the tied operand a copy where another operand reads the same value
+  (doc/mir_verify.md), also where the value is in no register and has to
+  be restored or made again first. The tie alone does not do that. Selection copies
+  an input that is the same generic value as the index, but two of the
+  three can become one value behind its back: the zeros of an unused
+  pass-through are the zeros of the index of a broadcast address, by
+  selection's sharing of constants or by CSE.
 - **Pass-through.** Where the pass-through is poison or undef, or the mask
   is all ones, it is a zeroing idiom (`vpxor`), as LLVM does, so that the
   destination does not depend on the register's previous value. Otherwise
