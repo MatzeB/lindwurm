@@ -162,7 +162,14 @@ entry beside the normal one, under its own lock. Two things about it:
 - the lit test differs from the normal configuration's
   (`pgo_small_test()`);
 - no source next to the program's units tests the macro
-  (`pgo_sources_test_small()`).
+  (`pgo_sources_test_small()`);
+- the small build compiles the same units with the same flags, apart from
+  the macro and the paths into its own build directory
+  (`pgo_small_units_differ()`). A `CMakeLists.txt` can add its own flags
+  under `if(SMALL_PROBLEM_SIZE)`: the Polybench programs `-DSMALL_DATASET`,
+  which shrinks their arrays, and Obsequi `-DHASHCODEBITS=15` instead of
+  23. Their small reference outputs belong to those programs, and a
+  training run of the normal build fails its check against them.
 
 Otherwise the small configuration compiles different code, whose profile
 would not match.

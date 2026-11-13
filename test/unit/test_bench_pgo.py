@@ -176,6 +176,88 @@ def test_small_input_where_the_configuration_differs(tmp_path: Path) -> None:
     assert bench.pgo_sources_test_small(benchmark)
 
 
+def _unit(source: Path, build: Path, *flags: str) -> object:
+    """A unit as a configured `build` records it, including from there."""
+    return bench.Unit(source, (*flags, f"-I{build}/include", "-DX=1"))
+
+
+def test_small_configurations_that_change_the_flags_are_another_program(
+    tmp_path: Path,
+) -> None:
+    """The small configuration's own define and paths into its build do not
+    change the program; any other flag, such as Polybench's SMALL_DATASET,
+    makes the small reference output that of another program."""
+    build, small = tmp_path / "build", tmp_path / "small"
+    source = tmp_path / "suite" / "prog.c"
+    normal = (_unit(source, build),)
+    define = "-DSMALL_PROBLEM_SIZE"
+    assert not bench.pgo_small_units_differ(
+        normal, build, (_unit(source, small, define),), small
+    )
+    assert not bench.pgo_small_units_differ(
+        normal, build, (_unit(source, small, "-D", "SMALL_PROBLEM_SIZE"),), small
+    )
+    assert bench.pgo_small_units_differ(
+        normal, build, (_unit(source, small, define, "-DSMALL_DATASET"),), small
+    )
+    other = bench.Unit(source, (define, f"-I{small}/include", "-DX=2"))
+    assert bench.pgo_small_units_differ(normal, build, (other,), small)
+    extra = bench.Unit(tmp_path / "suite" / "small.c")
+    assert bench.pgo_small_units_differ(
+        normal, build, (_unit(source, small), extra), small
+    )
+
+
+def _configured_program(build: Path, source: Path, reference: str, flags: str) -> None:
+    """A configured program `prog` with one unit, its lit test and its entry
+    in the compilation database."""
+    test = _configured(build, f"%b/fpcmp-target %o %S/{reference}")
+    objects = test.parent / "CMakeFiles" / "prog.dir"
+    (build / "compile_commands.json").write_text(
+        json.dumps(
+            [
+                {
+                    "directory": str(build),
+                    "file": str(source),
+                    "output": f"{objects}/prog.c.o",
+                    "command": f"/usr/bin/clang -O3 {flags} "
+                    f"-o {objects}/prog.c.o -c {source}",
+                }
+            ]
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    ("small_flags", "kind"),
+    [
+        ("-DSMALL_PROBLEM_SIZE -DHASHBITS=23", "small"),
+        ("-DSMALL_PROBLEM_SIZE -DHASHBITS=15", "same"),
+    ],
+)
+def test_training_input_follows_the_small_configurations_flags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, small_flags: str, kind: str
+) -> None:
+    """Obsequi's small configuration compiles a smaller hash table, whose
+    output the small reference holds: it trains on the measured input."""
+    source = tmp_path / "suite" / "MultiSource/Applications/prog" / "prog.c"
+    source.parent.mkdir(parents=True)
+    source.write_text("int main(void) { return 0; }\n")
+    build, small = tmp_path / "build", tmp_path / "small"
+    _configured_program(build, source, "prog.reference_output", "-DHASHBITS=23")
+    _configured_program(small, source, "prog.reference_output.small", small_flags)
+    monkeypatch.setattr(bench, "SUITE_BUILD", build)
+    monkeypatch.setattr(bench, "pgo_small_build", lambda _suite, _state: small)
+    monkeypatch.setattr(bench, "prepare_benchmark", lambda *_args: "reference")
+    benchmark = bench.configured_benchmark(
+        build, source.parent, "MultiSource/Applications/prog", {}
+    )
+    _train, trained, _expected = bench.pgo_training(
+        benchmark, "auto", tmp_path / "suite", tmp_path / "state", tmp_path / "rt"
+    )
+    assert trained == kind
+
+
 def test_programs_without_a_small_input_train_on_the_measured_one(
     tmp_path: Path,
 ) -> None:

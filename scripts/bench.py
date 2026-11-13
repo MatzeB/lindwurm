@@ -3018,6 +3018,38 @@ def pgo_sources_test_small(benchmark: Benchmark) -> bool:
     return False
 
 
+# What the SMALL_PROBLEM_SIZE configuration adds to every unit; whether a
+# source reads it is pgo_sources_test_small()'s question.
+_PGO_SMALL_DEFINE = "-DSMALL_PROBLEM_SIZE"
+
+
+def _unit_without_small_define(unit: Unit, build: Path) -> tuple[str, tuple[str, ...]]:
+    """`unit` as the configurations can share it: without the small define,
+    and with the paths into the configured `build` relative to it."""
+    flags: list[str] = []
+    words = iter(unit.flags)
+    for word in words:
+        if word == "-D":
+            value = next(words, "")
+            if value != _PGO_SMALL_DEFINE[2:]:
+                flags += [word, value]
+        elif word != _PGO_SMALL_DEFINE:
+            flags.append(word.replace(str(build), "<build>"))
+    return str(unit.source).replace(str(build), "<build>"), tuple(flags)
+
+
+def pgo_small_units_differ(
+    normal: tuple[Unit, ...], build: Path, small: tuple[Unit, ...], small_build: Path
+) -> bool:
+    """Whether the SMALL_PROBLEM_SIZE configuration `small_build` compiles
+    other units than `build`, or the same with other flags than its own
+    define, such as Polybench's `-DSMALL_DATASET` or Obsequi's smaller hash
+    table: the small reference output then belongs to another program."""
+    return sorted(_unit_without_small_define(unit, small_build) for unit in small) != (
+        sorted(_unit_without_small_define(unit, build) for unit in normal)
+    )
+
+
 def pgo_small_test(benchmark: Benchmark, build: Path, small: Path) -> Path | None:
     """The lit test of `benchmark` in the SMALL_PROBLEM_SIZE configuration
     `small` of the suite `build`, if it runs the program another way there:
@@ -3048,9 +3080,10 @@ def pgo_training(
     benchmark: Benchmark, choice: str, suite: Path, state: Path, runtime: Path
 ) -> tuple[Benchmark, str, str | None]:
     """The program as it trains: its small input where the suite has one
-    that does not change its code, else its measured input, in a private
-    runtime copy under `runtime`; which of the two, and the reference
-    output to check the training run against."""
+    that does not change its code, neither through the sources nor through
+    the flags the configuration gives them, else its measured input, in a
+    private runtime copy under `runtime`; which of the two, and the
+    reference output to check the training run against."""
     if choice not in PGO_TRAIN_CHOICES:
         raise RuntimeError(f"no training input {choice!r}")
     if choice in ("auto", "small"):
@@ -3058,6 +3091,7 @@ def pgo_training(
         if benchmark.lit_test is not None and not pgo_sources_test_small(benchmark):
             small = pgo_small_build(suite, state)
             test = pgo_small_test(benchmark, SUITE_BUILD, small)
+        train = None
         if test is not None:
             train = configured_benchmark(
                 small,
@@ -3065,6 +3099,9 @@ def pgo_training(
                 str(test.parent.relative_to(small)),
                 {"target": test.stem},
             )
+            if pgo_small_units_differ(benchmark.units, SUITE_BUILD, train.units, small):
+                train = None
+        if train is not None:
             train.name = benchmark.name
             train.environment = benchmark.environment
             # Train what is measured: the normal configuration's units.
