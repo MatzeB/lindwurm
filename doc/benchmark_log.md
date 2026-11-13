@@ -45,6 +45,28 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-13 06:31 UTC: rewrite builders that append instead of inserting in front of the anchor (not adopted)
+
+Laptop, no run: the assembly of 150 cached units of the benchmark IR
+(llvm-test-suite and the external suites, LLVM 23.1.0), main 16f605b0
+against the same with `emit()`, `emit_before()` and the rewrite context's
+builders appending every new operation to its block.
+
+- 14 of the 150 units differ, in 4,937 lines of 339,260; the others are
+  byte-identical.
+- Seven units lose 12 of the sample's 460 tail jumps: the replacement
+  load or store of a rule stands behind the call in the list, and
+  selection's `previous_effects()` no longer finds the call as the last
+  effect in front of the return.
+- The rest is order: the scheduler breaks ties by position, most visibly
+  in `des`, which has nine tenths of the changed lines.
+- In the test suite 9 `*_asm.mi` change, among them
+  `carry_chain_state_asm.mi`, whose 128-bit comparison moves behind a call
+  and takes a callee-saved register with it.
+
+The builders keep inserting in front of the anchor; TODO.md, "Rewrite
+builders", has what would make the position meaningless.
+
 ## 2026-11-12 05:18 UTC: external suites under --pgo and --lto, bounded irreducible frequencies
 
 Laptop (i5-1340P), DynamoRIO instruction counts only (`-e ''`), `-j 2`,

@@ -2607,19 +2607,32 @@ follow-ups:
   them with real differences. More offsets would also help, such as eight
   steps of 8 bytes.
 
-## Call representation and rewrite API follow-up
+## Rewrite builders
 
-Phase one now distinguishes ordinary calls, builtin calls, inline assembly,
-and explicit builtin/assembly branch calls in MIR. Builtin names and assembly
-text/constraints/flags are typed properties; special calls have no callee SSA
-operand. Shared call metadata now lives in `CallProperties` fields. Generic
-property dictionaries have been removed for every opcode. Invoke representation
-and existing backend support limits are retained.
+The rule bodies build with the freestanding functions of
+`isel/rewrite_utils.py`; a rewrite context builds nothing (doc/isel.md,
+"Registered rewrites"). Left:
 
-Phase two is done: callee keys are `callee_name`s, `apply_rewrites` is the
-freestanding operation runner, callee dispatch is an opcode rule, and
-callbacks read callees through `isel/calls.py` instead of a cached context
-(doc/isel.md, "Registered rewrites").
+- **The position of a new operation should not matter, and does.**
+  Appending what a rule builds, instead of inserting it in front of the
+  anchor, is as correct and saves the search for the anchor in the block.
+  Tried, it loses tail calls and reorders code, because
+  `previous_effects()` (isel/mir_state.py) reads the effects in front of an
+  operation from the list and the scheduler breaks ties by position.
+  First let `previous_effects()` follow the state chain; then appending is
+  a change of the scheduler's ties only and can be measured as one
+  (doc/benchmark_log.md, 2026-11-13).
+- **One spelling of a result type.** The builders take an LLVM type or an
+  `LLVMValueType`; the rules that came from the context's methods still
+  make `LLVMValueType(typ)` locals where the LLVM type would do.
+- **Other private builders.** `isel/gather.py` (`_Emitter`) and the
+  vector legalizers (`_emit`, `_constant`) wrap the same insertions with
+  their own state.
+- **Latent hazards.** `replace_call()` hands the data users of the old
+  call `call.results[0]`, the state result of a void call, without an
+  assertion; `replace_pure()` checks neither the number of data results
+  nor the types; `GenericRewriteContext.loops()` is cached although a rule
+  can make blocks through `names`.
 
 ## Leads 2026-10-24 pass merging
 
