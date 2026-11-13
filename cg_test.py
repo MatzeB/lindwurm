@@ -12,7 +12,8 @@ import importlib
 import re
 import shlex
 import sys
-from collections.abc import Collection
+from collections.abc import Collection, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from functools import partial
 from io import StringIO
@@ -35,6 +36,12 @@ from graph.loops import compute_loopinfo
 from ir.ir import Block, predecessor_blocks, successor_blocks
 from ir.verify import context_str, print_verify_errors
 from isel.memory_disambiguate import DISAMBIGUATION_CHOICES
+from isel.rewrite_debug import (
+    RewriteDebug,
+    print_rewrite_limits,
+    print_rewrite_statistics,
+    rewrite_debugging,
+)
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalValue
 from llvm_ir.globals import GlobalVariable as LLVMGlobalVariable
@@ -908,6 +915,28 @@ def _write_output(
         Path(args.output).write_text(output, encoding="utf-8")
 
 
+def _rewrite_limit_argument(text: str) -> tuple[str, int]:
+    name, separator, count = text.partition("=")
+    if not name or not separator or not count.isdecimal():
+        raise argparse.ArgumentTypeError(f"expected RULE=N, got {text!r}")
+    return name, int(count)
+
+
+@contextmanager
+def _watched_rewrites(args: argparse.Namespace) -> Iterator[None]:
+    """Watch the rewrite runners as the options ask, and report after a
+    compilation that came to its end."""
+    if not (args.check_rewrites or args.rewrite_statistics or args.rewrite_limit):
+        yield
+        return
+    debug = RewriteDebug(check=args.check_rewrites, limits=dict(args.rewrite_limit))
+    with rewrite_debugging(debug):
+        yield
+    if args.rewrite_statistics:
+        print_rewrite_statistics(debug, sys.stderr)
+    print_rewrite_limits(debug, sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> None:
     """Run the driver on `argv`, or on the command line without one.
 
@@ -1005,6 +1034,30 @@ def main(argv: list[str] | None = None) -> None:
         default=False,
         action="store_true",
         help="check that register allocation preserves value flow (slow)",
+    )
+    parser.add_argument(
+        "--check-rewrites",
+        default=False,
+        action="store_true",
+        help="check after every rewrite rule call that a declining rule left "
+        "the function alone and an accepting one changed it (slow: a walk of "
+        "the function per call; isel/rewrite_debug.py)",
+    )
+    parser.add_argument(
+        "--rewrite-statistics",
+        default=False,
+        action="store_true",
+        help="report the applications and calls of each rewrite rule to stderr",
+    )
+    parser.add_argument(
+        "--rewrite-limit",
+        action="append",
+        type=_rewrite_limit_argument,
+        default=[],
+        metavar="RULE=N",
+        help="let the rewrite rule RULE (an R_* constant, or a callback's "
+        "name) apply N times and skip it from then on, 0 switching it off; "
+        "reports its last application to stderr; repeat for more rules",
     )
     parser.add_argument(
         "--stop-after",
@@ -1333,7 +1386,7 @@ def main(argv: list[str] | None = None) -> None:
         asm_out = open(args.output, "w", encoding="utf-8")  # noqa: SIM115
 
     print_after = ["*"] if args.verbose else args.print_after
-    with asm_out:
+    with asm_out, _watched_rewrites(args):
         object_format = (
             recommended_object_format(llvm_module.target_triple)
             if args.object_format == "auto"

@@ -11,7 +11,9 @@ and rules that change opcodes in a cycle raise.
 
 Modules export rules as `RewriteRule` constants named `R_*`, each with its
 keys; a client builds its registry from the ones it wants with
-`rewrites_of()`, which also makes their order explicit.
+`rewrites_of()`, which also makes their order explicit and refuses a rule
+without a key and one given twice for a key. The chains hold the rules, not
+only their callbacks, so whatever watches a run can tell them apart.
 
 `apply_rewrites()` follows per-block operation snapshots, optionally
 rescanning the whole function to a fixpoint. `rewrite_calls()` takes one
@@ -20,6 +22,10 @@ snapshot of the calls: emitted calls are not revisited, even in new blocks.
 An erased operation is named INVALID and has no rules, so dispatch skips
 stale snapshot entries by itself.
 
+`set_observer()` hands every visit to something that runs the chain itself:
+statistics, limits and the check of the rule contract in
+isel/rewrite_debug.py. Without one the runners walk the chains directly.
+
 Callee names and library-call eligibility are in isel/calls.py.
 """
 
@@ -27,6 +33,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
+from typing import Any
 
 from ir.ir import Operation, OperationName
 from isel import generic_ops as ops
@@ -70,24 +78,52 @@ class RewriteRule[C: RewriteContext]:
     """A rule with the keys it applies under: operation names, exact callee
     names and callee-name prefixes. Modules export their rules as `R_*`
     constants, and a client picks the ones its situation wants and passes
-    them to `rewrites_of()` in the order rules sharing a key are tried."""
+    them to `rewrites_of()` in the order rules sharing a key are tried.
+    `name` is for a rule that no constant and no function name tells apart
+    (isel/rewrite_debug.py, `rule_name()`)."""
 
     callback: Rule[C] = field(repr=False)
     operations: tuple[OperationName, ...] = ()
     callees: tuple[str, ...] = ()
     callee_prefixes: tuple[str, ...] = ()
+    name: str = ""
+
+
+# The name of the rule that runs a call's callee chain.
+CALLEE_DISPATCH = "callee dispatch"
+
+# What takes the place of walking a chain: the context, the operation and
+# its chain, returning whether a rule handled it.
+type Observer = Callable[[Any, Operation, tuple[RewriteRule[Any], ...]], bool]
+
+_observer: Observer | None = None
+
+
+def set_observer(observer: Observer | None) -> Observer | None:
+    """Hand every visit of the runners to `observer`, or with None walk the
+    chains directly again; return what was installed before."""
+    global _observer
+    previous = _observer
+    _observer = observer
+    return previous
+
+
+def _callback_name(callback: object) -> str:
+    while isinstance(callback, partial):
+        callback = callback.func
+    return getattr(callback, "__name__", repr(callback))
 
 
 def rewrites_of[C: RewriteContext](*rules: RewriteRule[C]) -> Rewrites[C]:
-    """A registry of `rules`, tried in this order where they share a key."""
+    """A registry of `rules`, tried in this order where they share a key.
+
+    A rule without a key would never run, and a callback given twice for a
+    key would only be tried twice: both raise."""
     rewrites = Rewrites[C]()
     for rule in rules:
-        if rule.operations:
-            rewrites.on_operation(rule.operations, rule.callback)
-        if rule.callees:
-            rewrites.on_call(rule.callees, rule.callback)
-        if rule.callee_prefixes:
-            rewrites.on_call_prefix(rule.callee_prefixes, rule.callback)
+        if not (rule.operations or rule.callees or rule.callee_prefixes):
+            raise ValueError(f"Rewrite rule {_callback_name(rule.callback)} has no key")
+        rewrites.add(rule, unique=True)
     return rewrites
 
 
@@ -95,51 +131,88 @@ def rewrites_of[C: RewriteContext](*rules: RewriteRule[C]) -> Rewrites[C]:
 class Rewrites[C: RewriteContext]:
     """Ordered operation rules and non-overlapping callee rules.
 
-    A call's callee chain runs before the rest of its operation chain. Each
-    `on_*` method takes one key or a tuple of keys; repeating a key appends
-    to its chain. Registration finishes before running.
+    A call's callee chain runs before the rest of its operation chain.
+    `add()` puts a rule under each of its keys. Each `on_*` method takes a
+    callback and one key or a tuple of keys, and adds a rule of them;
+    repeating a key appends to its chain. Registration finishes before
+    running.
     """
 
-    _operations: dict[OperationName, tuple[Rule[C], ...]] = field(
+    _operations: dict[OperationName, tuple[RewriteRule[C], ...]] = field(
         default_factory=dict, init=False, repr=False
     )
-    _exact: dict[str, tuple[Rule[C], ...]] = field(
+    _exact: dict[str, tuple[RewriteRule[C], ...]] = field(
         default_factory=dict, init=False, repr=False
     )
-    _prefix: dict[str, tuple[Rule[C], ...]] = field(
+    _prefix: dict[str, tuple[RewriteRule[C], ...]] = field(
         default_factory=dict, init=False, repr=False
     )
-    _cache: dict[str, tuple[Rule[C], ...]] = field(
+    _cache: dict[str, tuple[RewriteRule[C], ...]] = field(
         default_factory=dict, init=False, repr=False
     )
+
+    def add(self, rule: RewriteRule[C], *, unique: bool = False) -> None:
+        """Append `rule` to the chain of each of its keys; with `unique`,
+        refuse a callback that a chain already holds."""
+        for name in rule.operations:
+            chain = self.rules(name)
+            if unique:
+                _check_unique(chain, rule, name.name)
+            self._operations[name] = (*chain, rule)
+        for key in rule.callees:
+            self._register(self._exact, key, rule, unique)
+        for key in rule.callee_prefixes:
+            self._register(self._prefix, key, rule, unique)
 
     def on_operation(
         self,
         names: OperationName | tuple[OperationName, ...],
         callback: Rule[C],
     ) -> None:
-        for name in names if isinstance(names, tuple) else (names,):
-            self._operations[name] = (*self.rules(name), callback)
+        self.add(
+            RewriteRule(
+                callback, operations=names if isinstance(names, tuple) else (names,)
+            )
+        )
 
     def on_call(self, callee_names: str | tuple[str, ...], callback: Rule[C]) -> None:
-        for name in (callee_names,) if isinstance(callee_names, str) else callee_names:
-            self._register(self._exact, name, callback)
+        self.add(
+            RewriteRule(
+                callback,
+                callees=(callee_names,)
+                if isinstance(callee_names, str)
+                else callee_names,
+            )
+        )
 
     def on_call_prefix(
         self, prefixes: str | tuple[str, ...], callback: Rule[C]
     ) -> None:
-        for prefix in (prefixes,) if isinstance(prefixes, str) else prefixes:
-            self._register(self._prefix, prefix, callback)
+        self.add(
+            RewriteRule(
+                callback,
+                callee_prefixes=(prefixes,) if isinstance(prefixes, str) else prefixes,
+            )
+        )
 
     def _register(
-        self, table: dict[str, tuple[Rule[C], ...]], key: str, callback: Rule[C]
+        self,
+        table: dict[str, tuple[RewriteRule[C], ...]],
+        key: str,
+        rule: RewriteRule[C],
+        unique: bool,
     ) -> None:
-        if key not in table:
+        chain = table.get(key)
+        if chain is None:
             self._check_overlap(key, prefix=table is self._prefix)
+            chain = ()
+        elif unique:
+            _check_unique(chain, rule, repr(key))
         if not self._exact and not self._prefix:
+            dispatch = RewriteRule(self._dispatch_callee, name=CALLEE_DISPATCH)
             for name in _CALLS:
-                self._operations[name] = (self._dispatch_callee, *self.rules(name))
-        table[key] = (*table.get(key, ()), callback)
+                self._operations[name] = (dispatch, *self.rules(name))
+        table[key] = (*chain, rule)
         self._cache.clear()
 
     def _check_overlap(self, key: str, *, prefix: bool) -> None:
@@ -156,11 +229,11 @@ class Rewrites[C: RewriteContext]:
         if clash is not None:
             raise ValueError(f"Callee key {key!r} overlaps {clash!r}")
 
-    def rules(self, name: OperationName) -> tuple[Rule[C], ...]:
+    def rules(self, name: OperationName) -> tuple[RewriteRule[C], ...]:
         """The chain of an operation name, its callee dispatch first."""
         return self._operations.get(name, ())
 
-    def lookup(self, callee_name: str) -> tuple[Rule[C], ...]:
+    def lookup(self, callee_name: str) -> tuple[RewriteRule[C], ...]:
         """The chain of the one key that selects `callee_name`, if any."""
         cached = self._cache.get(callee_name)
         if cached is not None:
@@ -183,10 +256,25 @@ class Rewrites[C: RewriteContext]:
         return bool(name) and _apply(ctx, operation, self.lookup(name))
 
 
+def _check_unique[C: RewriteContext](
+    chain: tuple[RewriteRule[C], ...], rule: RewriteRule[C], key: str
+) -> None:
+    if any(other.callback == rule.callback for other in chain):
+        raise ValueError(
+            f"Rewrite rule {_callback_name(rule.callback)} is given twice for {key}"
+        )
+
+
 def _apply[C: RewriteContext](
-    ctx: C, operation: Operation, rules: tuple[Rule[C], ...]
+    ctx: C, operation: Operation, rules: tuple[RewriteRule[C], ...]
 ) -> bool:
-    return any(rule(ctx, operation) for rule in rules)
+    if _observer is not None:
+        return _observer(ctx, operation, rules)
+    # A loop: the generator any() takes costs more than most chains.
+    for rule in rules:  # noqa: SIM110
+        if rule.callback(ctx, operation):
+            return True
+    return False
 
 
 def _apply_renamed[C: RewriteContext](

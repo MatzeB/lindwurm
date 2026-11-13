@@ -1524,7 +1524,10 @@ callback with its keys (`operations`, `callees`, `callee_prefixes`), and a
 client builds the registry its situation wants with `rewrites_of(*rules)`,
 whose order is the order in which rules sharing a key are tried. Rules that
 need configuration take it from the context, which is per function anyway;
-a factory returning a `RewriteRule` is for the rest.
+a factory returning a `RewriteRule` is for the rest. The chains hold the
+rules themselves, so a rule keeps its identity where it runs.
+`rewrites_of()` refuses a rule without a key, which would never run, and a
+callback given twice for one key, which would only be tried twice.
 
 Callbacks that return False must leave MIR unchanged. A registered callback
 may rely on its opcode/callee keys; it keeps the eligibility checks for
@@ -1552,6 +1555,30 @@ naming the operations whose rules still changed something, rather than
 looping on rules that undo each other. `rewrite_calls()` refuses a registry
 with rules for operations other than calls, which it would never run; a
 builtin call that branches and an invoke get no callee rules.
+
+**Watching a run.** `isel/rewrite_debug.py` can take the place of the
+runners' walk of a chain (`set_observer()`, installed for a block of code
+by `rewrite_debugging()`); without it the runners test one module variable
+per visit and nothing else. A `RewriteDebug` counts the calls and
+applications of each rule, limits how often a rule applies, and checks the
+rule contract, each on request:
+
+- `cg_test.py --rewrite-statistics` prints the counts per rule.
+- `--rewrite-limit RULE=N` lets a rule apply N times and skips it from
+  then on, zero switching it off, and reports the rule's last application:
+  first which rule a difference in the output comes from, then which
+  application. Limiting a rule that lowers what selection cannot take
+  makes the compilation fail instead.
+- `--check-rewrites` compares the function before and after every rule
+  call (blocks, edges, operations with operands, results, types and
+  properties): a rule that declines must leave it as it was, and one that
+  accepts must have changed it. That is a walk of the function per rule
+  call, so it is off unless asked for; `test/unit/test_rewrite.py` runs a
+  handful of whole compilations with it.
+
+A rule goes by its `R_*` constant there, found in the module of its
+callback, or by the callback's name where a factory made it; a
+`RewriteRule` may also state a `name`.
 
 `RewriteContext` holds the function and lazy shared `BlockNames`. Passes can
 derive contexts with layout or policy state, and bind callback parameters

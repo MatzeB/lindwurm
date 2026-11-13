@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import partial
 from io import StringIO
+from pathlib import Path
 
 import pytest
 
+import cg_test
 from ir.ir import Operation
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -20,14 +23,24 @@ from isel.rewrite import (
     RewriteContext,
     RewriteRule,
     Rewrites,
+    Rule,
     apply_rewrites,
     rewrite_calls,
     rewrite_operation,
     rewrites_of,
 )
+from isel.rewrite_debug import (
+    RewriteContractError,
+    RewriteDebug,
+    print_rewrite_limits,
+    print_rewrite_statistics,
+    rewrite_debugging,
+    rule_name,
+)
 from isel.rewrite_utils import as_value, emit_before, replace_call, replace_pure
 from isel.split_block import BlockNames
 from llvm_ir.function import Function
+from llvm_ir.instructions import FLAG_NSW
 from llvm_ir.types import FunctionType, IntegerType
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
@@ -547,14 +560,187 @@ R_BAR_PROBE = RewriteRule(Probe("bar", []).callback, callee_prefixes=("ba",))
 
 def test_rewrites_of_registers_each_rule_under_its_keys() -> None:
     rewrites = rewrites_of(R_ADD_PROBE, R_FOO_PROBE, R_BAR_PROBE)
-    assert rewrites.rules(ops.I_Add) == (_add_to_sub,)
-    assert rewrites.lookup("foo") == (R_FOO_PROBE.callback,)
-    assert rewrites.lookup("bar") == (R_BAR_PROBE.callback,)
+    assert rewrites.rules(ops.I_Add) == (R_ADD_PROBE,)
+    assert rewrites.lookup("foo") == (R_FOO_PROBE,)
+    assert rewrites.lookup("bar") == (R_BAR_PROBE,)
     assert rewrites.lookup("foo.vector") == ()
 
 
 def test_rewrites_of_keeps_the_order_of_rules_sharing_a_key() -> None:
     first = RewriteRule(_add_to_sub, operations=(ops.I_Add, ops.I_Sub))
     second = RewriteRule(_sub_to_add, operations=(ops.I_Sub,))
-    assert rewrites_of(first, second).rules(ops.I_Sub) == (_add_to_sub, _sub_to_add)
-    assert rewrites_of(second, first).rules(ops.I_Sub) == (_sub_to_add, _add_to_sub)
+    assert rewrites_of(first, second).rules(ops.I_Sub) == (first, second)
+    assert rewrites_of(second, first).rules(ops.I_Sub) == (second, first)
+
+
+def test_rewrites_of_refuses_a_rule_without_a_key() -> None:
+    with pytest.raises(ValueError, match="_add_to_sub has no key"):
+        rewrites_of(RewriteRule(_add_to_sub))
+
+
+@pytest.mark.parametrize(
+    "rules",
+    [
+        (R_ADD_PROBE, R_ADD_PROBE),
+        (R_ADD_PROBE, RewriteRule(_add_to_sub, operations=(ops.I_Sub, ops.I_Add))),
+        (RewriteRule(_add_to_sub, operations=(ops.I_Add, ops.I_Add)),),
+        (R_FOO_PROBE, R_FOO_PROBE),
+        (R_BAR_PROBE, R_BAR_PROBE),
+    ],
+)
+def test_rewrites_of_refuses_a_callback_twice_for_a_key(
+    rules: tuple[RewriteRule[RewriteContext], ...],
+) -> None:
+    with pytest.raises(ValueError, match="is given twice for"):
+        rewrites_of(*rules)
+
+
+R_DECLINE_SUB = RewriteRule(_keep_sub, operations=(ops.I_Sub,))
+
+
+def _watched(
+    debug: RewriteDebug, *rules: RewriteRule[ArithmeticContext], fixpoint: bool = True
+) -> ArithmeticContext:
+    ctx = ArithmeticContext(_function(ARITHMETIC), [])
+    with rewrite_debugging(debug):
+        apply_rewrites(rewrites_of(*rules), ctx, fixpoint=fixpoint)
+    return ctx
+
+
+def _decline_for(_ctx: RewriteContext, _operation: Operation, reason: str) -> bool:
+    return not reason
+
+
+def test_rule_names_prefer_the_constant_then_the_callback() -> None:
+    assert rule_name(R_ADD_PROBE) == "R_ADD_PROBE"
+    assert rule_name(RewriteRule(_add_to_sub, operations=(ops.I_Add,))) == "add_to_sub"
+    assert rule_name(RewriteRule(_add_to_sub, name="named")) == "named"
+    bound = RewriteRule(partial(_decline_for, reason="x"), operations=(ops.I_Sub,))
+    assert rule_name(bound) == "decline_for"
+
+
+def test_statistics_count_calls_and_applications() -> None:
+    debug = RewriteDebug()
+    _watched(debug, R_ADD_PROBE, R_DECLINE_SUB)
+    assert debug.calls == {"R_ADD_PROBE": 1, "R_DECLINE_SUB": 1}
+    assert debug.applications == {"R_ADD_PROBE": 1}
+    out = StringIO()
+    print_rewrite_statistics(debug, out)
+    assert out.getvalue().splitlines() == [
+        "rewrite rules: 1 applications",
+        "         1 of        1  R_ADD_PROBE",
+        "         0 of        1  R_DECLINE_SUB",
+    ]
+
+
+def test_callee_rules_are_counted_and_the_dispatch_is_not() -> None:
+    debug = RewriteDebug(check=True)
+    with rewrite_debugging(debug):
+        rewrite_calls(
+            rewrites_of(R_FOO_PROBE, R_BAR_PROBE), RewriteContext(_function())
+        )
+    assert debug.calls == {"R_FOO_PROBE": 1, "R_BAR_PROBE": 1}
+    assert not debug.applications
+
+
+def test_a_limit_skips_the_rule_after_its_applications() -> None:
+    debug = RewriteDebug(limits={"R_ADD_PROBE": 0, "missing": 3})
+    ctx = _watched(debug, R_ADD_PROBE, R_DECLINE_SUB)
+    assert not debug.calls
+    assert any(op.name is ops.I_Add for block in ctx.function for op in block)
+    out = StringIO()
+    print_rewrite_limits(debug, out)
+    assert out.getvalue().splitlines() == [
+        "rewrite limit: R_ADD_PROBE never applied",
+        "rewrite limit: no rule named missing was tried",
+    ]
+    debug = RewriteDebug(limits={"R_ADD_PROBE": 1})
+    _watched(debug, R_ADD_PROBE, R_DECLINE_SUB)
+    out = StringIO()
+    print_rewrite_limits(debug, out)
+    assert out.getvalue() == (
+        "rewrite limit: R_ADD_PROBE applied 1 of at most 1 times, "
+        "last to add in arithmetic\n"
+    )
+
+
+def _decline_after_emitting(_ctx: RewriteContext, operation: Operation) -> bool:
+    emit_before(operation, ops.I_Sub, I64, g.data_inputs(operation))
+    return False
+
+
+def _decline_after_changing_flags(_ctx: RewriteContext, operation: Operation) -> bool:
+    operation.props(ops.BinOpProperties).flags = FLAG_NSW
+    return False
+
+
+def _accept_without_change(_ctx: RewriteContext, _operation: Operation) -> bool:
+    return True
+
+
+@pytest.mark.parametrize(
+    ("callback", "message"),
+    [
+        (
+            _decline_after_emitting,
+            r"decline_after_emitting declined add in arithmetic but changed "
+            r"\+1 blocks and operations",
+        ),
+        (
+            _decline_after_changing_flags,
+            "decline_after_changing_flags declined add in arithmetic but "
+            "changed add: properties",
+        ),
+        (
+            _accept_without_change,
+            "accept_without_change accepted add in arithmetic without changing",
+        ),
+    ],
+)
+def test_the_check_names_a_rule_that_breaks_the_contract(
+    callback: Rule[RewriteContext], message: str
+) -> None:
+    rule = RewriteRule(callback, operations=(ops.I_Add,))
+    with pytest.raises(RewriteContractError, match=message):
+        _watched(RewriteDebug(check=True), rule, fixpoint=False)
+    # Unwatched, nothing looks.
+    apply_rewrites(rewrites_of(rule), RewriteContext(_function(ARITHMETIC)))
+
+
+def test_the_check_accepts_rules_that_keep_the_contract() -> None:
+    debug = RewriteDebug(check=True)
+    _watched(debug, R_ADD_PROBE, R_DECLINE_SUB)
+    assert debug.applications == {"R_ADD_PROBE": 1}
+
+
+def test_watching_ends_with_its_block() -> None:
+    assert rewrite.set_observer(None) is None
+    debug = RewriteDebug()
+    with pytest.raises(RuntimeError, match="did not settle"), rewrite_debugging(debug):
+        apply_rewrites(
+            rewrites_of(R_ADD_PROBE, RewriteRule(_sub_to_add, operations=(ops.I_Sub,))),
+            RewriteContext(_function(ARITHMETIC)),
+            fixpoint=True,
+        )
+    assert rewrite.set_observer(None) is None
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "inputs/queens.ll",
+        "inputs/fannkuch.ll",
+        "inputs/heapsort.ll",
+        "x86/memory/load_narrowing.ll",
+        "x86/memory/masked_memory.ll",
+        "x86/vector/loop_lanes.ll",
+        "x86/arith/free_width_bits.ll",
+    ],
+)
+def test_rules_keep_the_contract_on_whole_compilations(
+    path: str, tmp_path: Path
+) -> None:
+    """The few compilations that run with the check on: every rule of every
+    registry, call preparation to scalar legalization."""
+    source = Path(__file__).parents[1] / path
+    cg_test.main(["--check-rewrites", "-o", str(tmp_path / "out.s"), str(source)])
