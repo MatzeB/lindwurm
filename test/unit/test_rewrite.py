@@ -37,7 +37,13 @@ from isel.rewrite_debug import (
     rewrite_debugging,
     rule_name,
 )
-from isel.rewrite_utils import as_value, emit_before, replace_call, replace_pure
+from isel.rewrite_utils import (
+    as_value,
+    emit,
+    emit_before,
+    replace_call,
+    replace_pure,
+)
 from isel.split_block import BlockNames
 from llvm_ir.function import Function
 from llvm_ir.instructions import FLAG_NSW
@@ -593,6 +599,19 @@ def test_rewrites_of_refuses_a_callback_twice_for_a_key(
 ) -> None:
     with pytest.raises(ValueError, match="is given twice for"):
         rewrites_of(*rules)
+
+
+def test_emit_before_takes_no_properties_from_the_anchor() -> None:
+    function = _function(ARITHMETIC.replace("add i64", "add nsw i64"))
+    (add,) = (op for block in function for op in block if op.name is ops.I_Add)
+    assert add.props(ops.BinOpProperties).flags == FLAG_NSW
+    inputs = g.data_inputs(add)
+    plain = emit_before(add, ops.I_Add, I64, inputs)
+    assert plain.props(ops.BinOpProperties).flags == 0
+    piece = emit(add.block, ops.I_Add, I64, inputs, before=add, source=add)
+    assert piece.props(ops.BinOpProperties).flags == FLAG_NSW
+    stated = emit(add.block, ops.I_Add, I64, inputs, before=add, source=add, flags=0)
+    assert stated.props(ops.BinOpProperties).flags == 0
 
 
 R_DECLINE_SUB = RewriteRule(_keep_sub, operations=(ops.I_Sub,))

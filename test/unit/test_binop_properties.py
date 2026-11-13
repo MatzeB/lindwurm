@@ -13,7 +13,7 @@ from isel.generic_ext_ops import I_AddCarry, I_SubBorrow, I_UMulHigh
 from isel.generic_ops import BinOpProperties, CastProperties, LLVMValueType
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import LLVM_TO_GENERIC
-from isel.rewrite_utils import emit_before, set_attribute
+from isel.rewrite_utils import emit, emit_before, set_attribute
 from llvm_ir.instructions import (
     ALLOWED_FLAGS,
     FAST_MATH_FLAGS,
@@ -108,9 +108,14 @@ def test_builder_fields_are_independent_and_do_not_cross_opcodes() -> None:
     anchor.add_operand(right)
     anchor.add_result(LLVMValueType(IntegerType(32)))
     block.operations.append(anchor)
-    same = emit_before(anchor, ops.I_Add, IntegerType(32), (left, right))
+    same = emit(
+        block, ops.I_Add, IntegerType(32), (left, right), before=anchor, source=anchor
+    )
     assert same.props(BinOpProperties) == properties
     assert same.properties is not properties
+    # In front of an anchor, nothing is the anchor's: not even its opcode's.
+    plain = emit_before(anchor, ops.I_Add, IntegerType(32), (left, right))
+    assert plain.props(BinOpProperties) == BinOpProperties()
     set_attribute(same, "flags", 0)
     assert same.props(BinOpProperties).flags == 0
     assert properties.flags == FLAG_NSW

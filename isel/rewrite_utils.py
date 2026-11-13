@@ -43,14 +43,29 @@ def emit_before(
     operands: Iterable[Value | Operation | Constant],
     **attributes: Any,
 ) -> Operation:
+    """Make an operation in front of `anchor`.
+
+    Its properties are those `attributes` state and the defaults of its
+    opcode: flags, predicate, range or alignment of an anchor that happens
+    to have the same opcode are not copied, as they describe the anchor's
+    value. A caller that splits an operation into pieces of its own kind
+    passes `source` to `emit()`. Only a call keeps the callee attributes of
+    an anchor that calls the same builtin.
+    """
     return emit(
         anchor.block,
         name,
         typ,
         operands,
         before=anchor,
-        source=anchor,
+        source=anchor if _makes_call_properties(name) else None,
         **attributes,
+    )
+
+
+def _makes_call_properties(name: OperationName) -> bool:
+    return isinstance(name, MIOperationName) and issubclass(
+        name.properties_type, ops.CallProperties
     )
 
 
@@ -99,14 +114,20 @@ def emit(
     source: object = None,
     **attributes: Any,
 ) -> Operation:
+    """Make an operation in `block`, in front of `before` or at the end.
+
+    `source` is an operation whose record the new one starts from where
+    both have the same opcode, `attributes` replacing its fields: for the
+    pieces an operation is split into. Without it the record holds
+    `attributes` and its class's defaults.
+    """
     properties = (
         build_call_properties(
             name,
             attributes,
             source.properties if isinstance(source, Operation) else source,
         )
-        if isinstance(name, MIOperationName)
-        and issubclass(name.properties_type, ops.CallProperties)
+        if _makes_call_properties(name)
         else generic_properties(name, attributes, source)
     )
     operation = Operation(name, block, properties)

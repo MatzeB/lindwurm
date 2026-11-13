@@ -13,7 +13,7 @@ from isel import generic_ops as ops
 from isel.generic_ops import BinOpProperties, CompareProperties, LLVMValueType
 from isel.generic_print import implied_operation_bits
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
-from isel.rewrite_utils import emit_before
+from isel.rewrite_utils import emit, emit_before
 from llvm_ir.instructions import (
     FAST_MATH_FLAGS,
     FCMP_PREDICATES,
@@ -105,15 +105,31 @@ def test_builders_copy_same_comparison_and_require_new_predicates() -> None:
     anchor.add_operand(rhs)
     anchor.add_result(LLVMValueType(IntegerType(1)))
     block.operations.append(anchor)
-    same = emit_before(anchor, ops.I_ICmp, IntegerType(1), (lhs, rhs))
+    same = emit(
+        block, ops.I_ICmp, IntegerType(1), (lhs, rhs), before=anchor, source=anchor
+    )
     assert (
         same.props(CompareProperties) == properties
         and same.properties is not properties
     )
-    changed = emit_before(
-        anchor, ops.I_ICmp, IntegerType(1), (lhs, rhs), pred=Predicate.EQ
+    changed = emit(
+        block,
+        ops.I_ICmp,
+        IntegerType(1),
+        (lhs, rhs),
+        before=anchor,
+        source=anchor,
+        pred=Predicate.EQ,
     )
     assert changed.props(CompareProperties).pred is Predicate.EQ
+    assert changed.props(CompareProperties).flags == FLAG_SAMESIGN
+    # In front of an anchor a comparison states its own predicate and flags.
+    with pytest.raises(TypeError, match="pred"):
+        emit_before(anchor, ops.I_ICmp, IntegerType(1), (lhs, rhs))
+    stated = emit_before(
+        anchor, ops.I_ICmp, IntegerType(1), (lhs, rhs), pred=Predicate.EQ
+    )
+    assert stated.props(CompareProperties) == CompareProperties(Predicate.EQ)
     assert properties.pred is Predicate.SLT
     with pytest.raises(TypeError, match="pred"):
         ops.generic_properties(ops.I_FCmp, {}, anchor)

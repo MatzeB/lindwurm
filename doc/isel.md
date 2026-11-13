@@ -1615,9 +1615,17 @@ policy (`x86_rewrite_policy()`) and hands it to `rewrite_generic_mir()` and
 to the context of every later run, so a rule reads the same target in
 whichever registry it is listed; the context reaches it as `ctx.policy`.
 The context's own `emit()` and
-`replace()` stay: unlike `isel/rewrite_utils.py`'s builders they take no
-provenance from the anchor and hand the old value's name to the
-replacement.
+`replace()` stay beside `isel/rewrite_utils.py`'s builders: they hand the
+old value's name to the replacement.
+
+Neither kind of builder copies properties from the operation it emits in
+front of. `emit_before()` once started from the anchor's record whenever
+the new operation had the anchor's opcode, which gave a reassociated `add`
+in front of an `add nsw` that flag unless the rule cleared it. Flags,
+predicates, ranges and alignment are now what the rule states, and a pass
+that splits an operation into pieces of its own kind, as vector
+legalization does, says so with `emit(..., source=operation)`. A call still
+takes the callee attributes of an anchor that calls the same builtin.
 
 **Relation to combinespec's phases.** combinespec's phase `backend` is this
 `isel/` rewriting, and a rule marked `backend, target-dependent` is one a

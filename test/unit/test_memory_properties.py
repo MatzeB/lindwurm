@@ -14,7 +14,7 @@ from isel import matchers as g
 from isel.generic_ops import LoadProperties, MemoryAccessProperties, StoreProperties
 from isel.generic_simplify import simplify, simplify_context
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
-from isel.rewrite_utils import emit_before
+from isel.rewrite_utils import emit, emit_before
 from llvm_ir.instructions import AtomicOrdering
 from llvm_ir.types import IntegerType, PointerType
 from llvm_ir.types import Type as LLVMType
@@ -128,11 +128,16 @@ def test_builder_copy_and_store_field_isolation() -> None:
     anchor.add_operand(pointer)
     value = anchor.add_result(ops.LLVMValueType(IntegerType(32)))
     block.operations.append(anchor)
-    copied = emit_before(anchor, ops.I_Load, IntegerType(32), (pointer,))
+    copied = emit(
+        block, ops.I_Load, IntegerType(32), (pointer,), before=anchor, source=anchor
+    )
     assert (
         copied.props(LoadProperties) == properties
         and copied.properties is not properties
     )
+    # In front of an anchor, nothing is the anchor's: not even its opcode's.
+    plain = emit_before(anchor, ops.I_Load, IntegerType(32), (pointer,))
+    assert plain.props(LoadProperties) == LoadProperties()
     stored = ops.generic_properties(ops.I_Store, {}, anchor)
     assert stored == StoreProperties()
     with pytest.raises(TypeError, match="nonnull"):
