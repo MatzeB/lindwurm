@@ -133,60 +133,36 @@ llpc, DynamoRIO or perf.
 | `packages.tablegen` (also `default`, `x86-tables`) | `make generated` | TableGen dump of X86.td (x86/llvmtables/README) |
 | `packages.bench-llvm21`, `bench-llvm23` | bench.py `--toolchain` | clang, clang++, llc, opt, objdump |
 | `packages.bench-gcc` | bench.py `-c gcc` | GCC 15.3.0, gcc and g++ with binutils |
-| `packages.bench-build-tools` | `nix develop .#bench`, bench.py when `PATH` lacks one | CMake, Ninja and tclsh, which build the llvm-test-suite |
-| `packages.bench-make` | bench.py when `PATH` lacks `make` | GNU Make, for writable external builds with Makefiles |
+| `packages.bench-path` | bench.py, unless `--host-path` | the `PATH` of every process it starts (see "PATH") |
+| `packages.bench-build-tools` | `nix develop .#bench`, bench.py `--host-path` when `PATH` lacks one | CMake, Ninja and tclsh, which build the llvm-test-suite |
+| `packages.bench-make` | bench.py `--host-path` when `PATH` lacks `make` | GNU Make, for writable external builds with Makefiles |
 | `packages.dynamorio` | bench.py's DynamoRIO profiler | runtime and client (tools/dynamorio) |
-| `packages.bolt` | `nix build .#bolt`, by hand | `llvm-bolt` for `--profiler bolt` |
+| `packages.bolt` | bench.py `--profiler bolt` without `LLVM_BOLT` or `--host-path` | `llvm-bolt` |
 | `apps.dynamorio` | `nix run .#dynamorio -- ...` | the pinned `drrun` |
 | `devShells.bench` | `nix develop .#bench` | bench-llvm23 and bench-build-tools on PATH, for bench.py, llc, `bench_diff.py compile` or `simpllc.sh` by hand |
 | `devShells.dynamorio` | `nix develop .#dynamorio` | DynamoRIO's SDK, CMake, Valgrind, for the client |
 
-`make generated` builds only the tables, bench.py only the compilers, GCC
-and DynamoRIO. All of them come from one `flake.lock`: `nixpkgs` (unstable) for
+`make generated` builds only the tables, bench.py only the compilers, GCC,
+DynamoRIO, bolt and its `PATH`. All of them come from one `flake.lock`: `nixpkgs` (unstable) for
 the tables and compilers, GCC included, `nixpkgs-dynamorio` (26.05) for DynamoRIO, which
 keeps the revision of its first build, so its store path and client, which
 profile keys hash, stay what they were.
 
 bench.py needs no `nix develop`: from a plain shell, even `env -i` with
-only the system's `PATH`, the root flake supplies the compilers and the
-tools that build the llvm-test-suite.
+only the system's `PATH`, the root flake supplies the compilers and every
+tool it runs but perf, git and nix ("PATH" below).
 
-- **Build tools.** CMake configures the suite, Ninja builds `fpcmp` and
-  each program's generated inputs, the suite runs tclsh for sqlite3's
-  input, and Make builds a writable external build configured for
-  Makefiles. A tool the shell has is used as it is. For one it lacks,
-  `configure_build_tools()` appends the bin directory of the flake package
-  `bench-build-tools` (CMake, Ninja, Tcl) or `bench-make` to `PATH`, built
-  once per state like the toolchains. They run in an environment of their
-  own, `BUILD_ENV`: the compilers' environment with the extra directory
-  last. No compiler runs in it, so no IR, assembly or perf key sees it.
-  `nix develop .#bench` has all of them already, so it adds nothing there.
-  Without Nix, a missing tool stops the run before any work, with a
-  message naming it and the programs that need it.
 - **Not in the toolchain packages.** The toolchain's directory goes on the
   compilers' `PATH`, which IR keys hash, so a tool added to bench-llvm23
-  would change every key.
+  would change every key; the other tools are in bench-path, after it.
 - **Keys.** The suite build's key holds the path of tclsh, because the
-  configuration records it: a shell without tclsh now configures with the
-  flake's, as the bench shell does. IR keys hash the whole `PATH` of the
-  compilers' environment, so runs from shells with different `PATH`s keep
-  separate IR entries, as before; the assembly and everything after are
-  keyed by the IR's contents and are shared.
-- **System tools.** The host supplies the rest, and a run that needs one
-  that `PATH` lacks stops before any work (`require_run_tools()`):
-  - `prlimit` (util-linux) for every run of a program;
-  - `perf` and `taskset` for timing; perf has to suit the running kernel,
-    and its path and version key the perf entries, so the flake does not
-    supply it, and `-e ''` counts instructions without it;
-  - `valgrind` for `--profiler callgrind`;
-  - `setarch` (util-linux) for `--pgo train`;
-  - `git` for the checkout's and the suite's commits, and `nix` for the
-    flake packages.
+  configuration records it. IR keys hash the whole `PATH` of the
+  compilers' environment, which is made of store paths alone, the same on
+  every machine with the same `flake.lock`; the assembly and everything
+  after are keyed by the IR's contents.
 - **Environment variables.** None is required. The suite is
   `$LLVM_TEST_SUITE`, else `~/dev/llvm-test-suite`, and the state
-  `~/llparse_bench_state`, both under `HOME`. Programs run with `PATH`,
-  `HOME`, `USER`, `LOGNAME`, `LANG`, `TZ`, `LOCALE_ARCHIVE` and `LC_*` as
-  far as the shell sets them.
+  `~/llparse_bench_state`, both under `HOME`.
 
 bench.py builds a package once per `--state`: the link
 `STATE/toolchains/PACKAGE-HASH` names the store path and keeps it from Nix's
@@ -208,6 +184,61 @@ on bench.py defaults to LLVM 23.1.0. `--toolchain llvm21` makes the IR of
 those entries again: for sqlite3 and `fib2` its SHA-256 equals that of the
 dev shell's clang 21.1.8. An update of `nixpkgs` in `flake.lock` may move
 the releases of both toolchains.
+
+## PATH
+
+Every process bench.py starts finds its tools on a `PATH` of store paths
+alone (`configure_path()`): the compilers', the build tools', the steps
+that set up a program's inputs, the wrappers that run it and the checks of
+its output. A run is then the same on any machine with Nix and the same
+`flake.lock`, whatever the shell has, and its keys are too.
+
+- **The package.** `bench-path`, a package of the root flake built once per
+  state like the toolchains, holds the shell (`sh`, bash), coreutils,
+  diffutils, findutils, grep, sed, awk, tar and the compressors (gzip,
+  bzip2, xz, zstd), util-linux (`prlimit`, `taskset`, `setarch`), GNU Make,
+  CMake, Ninja, Tcl and Valgrind. A run fails before any work, naming the
+  tools, when the package lacks one it needs (`PATH_TOOLS`).
+- **Compilers and build tools.** Their environment is built from scratch:
+  `PATH` is the toolchain's `bin`, then bench-path's; of the shell only
+  `TMPDIR` and the `PYTHON*` and `LLVM_*` variables pass, which the
+  assembly keys of llpc and llc hash; hardening stays off, and
+  `NIX_STORE` names the store bench-path is in, as in a Nix build: Nix's
+  linker wrapper gives a program a RUNPATH entry for each library
+  directory below it, and for every directory without it, Debian's
+  `/lib/x86_64-linux-gnu` included. Nothing else of the shell reaches
+  them: `CPATH`, `LD_LIBRARY_PATH`, the Nix wrapper variables of a dev
+  shell. The setup steps run under bench-path's `sh` rather than the
+  host's `/bin/sh`.
+- **Benchmarks.** `PATH` is bench-path's `bin`, with `HOME=/dev/null` and
+  `TZ=UTC` ("Environment" under "What each key covers").
+- **Host tools.** Three stay the shell's and run in its environment, found
+  on its `PATH` and called by their paths, so they need not be on the
+  programs' `PATH`: perf, whose events and counters have to suit the
+  running kernel (a host's perf comes with its kernel, Nix's perf with
+  another release), whose path and version key the perf entries; git,
+  which reads the checkouts; and nix, which builds the flakes. Neither of
+  the last two leaves a trace in an artifact.
+- **llvm-bolt** comes from the flake's `bolt` for `--profiler bolt`, unless
+  `LLVM_BOLT` names one. DynamoRIO is the flake's already.
+- **`--host-path`** keeps the shell's `PATH` and environment for
+  everything, as runs did before 2026-11-13: for a machine without Nix or
+  where the flake cannot be built. `--toolchain path`, the shell's
+  compilers, implies it. bench.py then takes CMake, Ninja, tclsh and Make
+  from the shell, else from `bench-build-tools` and `bench-make`, and stops
+  before any work when the shell lacks one of `prlimit`, perf and
+  `taskset` (timing), `valgrind` (`--profiler callgrind`) or `setarch`
+  (`--pgo train`).
+- **What stays the host's either way.** The kernel, and the library
+  directories the clang driver searches after the store's on a
+  distribution with a multiarch layout (`/lib/x86_64-linux-gnu` on
+  Debian); the programs' loader, C library and RUNPATH are the store's.
+  The Python of llpc is the checkout's `.venv`, which its keys name.
+
+The JSON results record bench-path's store path as `tool_path`, or `host`.
+Since the IR and runtime keys hash `PATH`, the first run with the flake's
+`PATH`, and the first with `--host-path` after it, make their IR and run
+the programs again; the IR is the same, so the assembly is reused.
 
 ## LLVM workload selection
 
@@ -1237,8 +1268,9 @@ takes them from the cache.
   `out`. Benchmarks run in an environment built from scratch
   (`BENCHMARK_ENV`), as lit runs the suite's tests, and their keys hash
   it: a program's run, where its stack starts included, depends on its
-  environment's size. Only PATH comes from the shell, which finds the
-  tools in front of the program (`prlimit`, `taskset`, perf, `drrun`);
+  environment's size. `PATH` is bench-path's, which has the tools in
+  front of the program (`prlimit`, `taskset`), or with `--host-path` the
+  shell's ("PATH");
   `HOME` is `/dev/null`, so that no program reads the user's files
   (sqlite3's `~/.sqliterc`), and `TZ` is UTC on every machine. A workload
   that needs another value sets it in its `environment` table; none does.

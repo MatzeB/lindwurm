@@ -239,6 +239,7 @@ def test_main_configures_the_toolchain_in_the_state(
 ) -> None:
     calls: list[tuple[str, Path]] = []
     monkeypatch.setattr(bench, "configure_toolchain", lambda *a: calls.append(a))
+    monkeypatch.setattr(bench, "configure_path", lambda *_, **__: None)
     # Whether this host has perf and the other run tools is not the test's.
     monkeypatch.setattr(bench, "host_tool", any_host_tool)
     captured: list[Namespace] = []
@@ -275,3 +276,151 @@ def test_dynamorio_comes_from_the_flake_per_state(
     assert requests == [("dynamorio", dynamorio.INPUTS, tmp_path / "state")]
     assert tools.identity()["store"] == str(root)
     assert tools.client_hash == hashlib.sha256(b"client").hexdigest()
+
+
+@pytest.fixture
+def _restore_path(monkeypatch: pytest.MonkeyPatch, _restore: None) -> None:
+    """configure_path() sets module state; put it back afterwards."""
+    monkeypatch.setattr(bench, "BENCHMARK_ENV", dict(bench.BENCHMARK_ENV))
+    monkeypatch.setattr(bench, "TOOL_PATH", dict(bench.TOOL_PATH))
+
+
+def fake_tools(directory: Path, tools: tuple[str, ...]) -> Path:
+    directory.mkdir(parents=True)
+    for tool in tools:
+        (directory / tool).write_text(f"#!/bin/sh\necho '{tool} 1.0'\n")
+        (directory / tool).chmod(0o755)
+    return directory
+
+
+def flake_packages(
+    monkeypatch: pytest.MonkeyPatch, packages: dict[str, Path]
+) -> list[str]:
+    requests: list[str] = []
+
+    def flake_package(package: str, *_: object, **__: object) -> Path:
+        requests.append(package)
+        return packages[package]
+
+    monkeypatch.setattr(toolchain, "flake_package", flake_package)
+    return requests
+
+
+def test_flake_path_builds_the_environment_from_scratch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _restore_path: None
+) -> None:
+    """With the flake's bench-path, the compilers see PATH of store
+    directories, the variables their keys hash and TMPDIR; the benchmarks
+    PATH alone of the shell's; perf, git and nix stay the shell's."""
+    path = tmp_path / "bench-path"
+    fake_tools(path / "bin", bench.PATH_TOOLS)
+    compilers = tmp_path / "toolchain"
+    fake_toolchain(compilers / "bin")
+    shell = fake_tools(tmp_path / "shell", ("perf", "git", "prlimit"))
+    requests = flake_packages(
+        monkeypatch, {"bench-path": path, "bench-llvm23": compilers}
+    )
+    monkeypatch.setenv("PATH", str(shell))
+    for name, value in (
+        ("HOME", "/home/someone"),
+        ("CPATH", "/shell/include"),
+        ("LD_LIBRARY_PATH", "/shell/lib"),
+        ("NIX_CFLAGS_COMPILE", "-isystem /shell/include"),
+        ("PYTHONHASHSEED", "0"),
+        ("LLVM_SYMBOLIZER_PATH", "/shell/bin/llvm-symbolizer"),
+        ("TMPDIR", "/scratch"),
+    ):
+        monkeypatch.setenv(name, value)
+    for name in ("LLVM_BOLT", "PYTHONPATH", "PYTHONNOUSERSITE"):
+        monkeypatch.delenv(name, raising=False)
+    bench.configure_path(False, tmp_path / "state")
+    CONFIGURE("llvm23", tmp_path / "state")
+    assert requests == ["bench-path", "bench-llvm23"]
+    assert {
+        "PATH": f"{compilers / 'bin'}{os.pathsep}{path / 'bin'}",
+        "PYTHONHASHSEED": "0",
+        "LLVM_SYMBOLIZER_PATH": "/shell/bin/llvm-symbolizer",
+        "TMPDIR": "/scratch",
+        "NIX_STORE": str(tmp_path),
+        "NIX_ENFORCE_NO_NATIVE": "0",
+        "NIX_HARDENING_ENABLE": "",
+    } == bench.CLANG_ENV
+    assert {
+        "PATH": str(path / "bin"),
+        "HOME": "/dev/null",
+        "TZ": "UTC",
+    } == bench.BENCHMARK_ENV
+    assert {"store": str(path), "bolt": None} == bench.TOOL_PATH
+    # The wrappers in front of a program come from the flake, perf from the
+    # shell, by its path, since the program's PATH does not have it.
+    assert bench.host_tool("prlimit") == str(path / "bin/prlimit")
+    assert bench.host_tool("perf") == str(shell / "perf")
+    assert bench.host_command("perf") == str(shell / "perf")
+    assert bench.host_tool_version("perf")["version"] == "perf 1.0"
+    assert bench.host_output(["git", "--version"]) == "git 1.0"
+    bench.host_tool_version.cache_clear()
+
+
+def test_flake_path_names_the_tools_it_lacks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _restore_path: None
+) -> None:
+    path = tmp_path / "bench-path"
+    fake_tools(path / "bin", ("sh", "cmake", "ninja"))
+    flake_packages(monkeypatch, {"bench-path": path})
+    with pytest.raises(SystemExit, match=r"lacks tclsh, make, .*--host-path"):
+        bench.configure_path(False, tmp_path / "state")
+
+
+def test_flake_path_without_nix_points_to_host_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _restore_path: None
+) -> None:
+    def flake_package(*_: object, **__: object) -> Path:
+        raise toolchain.ToolchainError("nix build failed")
+
+    monkeypatch.setattr(toolchain, "flake_package", flake_package)
+    with pytest.raises(SystemExit, match="nix build failed\n--host-path"):
+        bench.configure_path(False, tmp_path / "state")
+
+
+def test_host_path_keeps_the_shell(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _restore_path: None
+) -> None:
+    flake_packages(monkeypatch, {})
+    clang, benchmark = dict(bench.CLANG_ENV), dict(bench.BENCHMARK_ENV)
+    bench.configure_path(True, tmp_path / "state")
+    assert clang == bench.CLANG_ENV and benchmark == bench.BENCHMARK_ENV
+    assert bench.TOOL_PATH == {"store": None, "bolt": None}
+    assert bench.base_environment() == dict(os.environ)
+
+
+def test_bolt_comes_from_the_flake_unless_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _restore_path: None
+) -> None:
+    path = tmp_path / "bench-path"
+    fake_tools(path / "bin", bench.PATH_TOOLS)
+    bolt = tmp_path / "bolt"
+    flake_packages(monkeypatch, {"bench-path": path, "bolt": bolt})
+    monkeypatch.delenv("LLVM_BOLT", raising=False)
+    bench.configure_path(False, tmp_path / "state", bolt=True)
+    assert bench.bolt_tool() == str(bolt / "bin/llvm-bolt")
+    monkeypatch.setenv("LLVM_BOLT", "/mine/llvm-bolt")
+    assert bench.bolt_tool() == "/mine/llvm-bolt"
+
+
+@pytest.mark.parametrize(
+    ("argv", "host"),
+    [([], False), (["--host-path"], True), (["--toolchain", "path"], True)],
+)
+def test_main_configures_the_path_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, argv: list[str], host: bool
+) -> None:
+    calls: list[tuple[bool, Path]] = []
+    monkeypatch.setattr(
+        bench, "configure_path", lambda host, state, **_: calls.append((host, state))
+    )
+    monkeypatch.setattr(bench, "configure_toolchain", lambda *_: None)
+    monkeypatch.setattr(bench, "host_tool", any_host_tool)
+    monkeypatch.setattr(bench, "run_benchmarks", lambda _args: None)
+    monkeypatch.setattr(sys, "argv", ["bench.py", "--state", str(tmp_path), *argv])
+    bench.main()
+    assert calls == [(host, tmp_path.resolve())]

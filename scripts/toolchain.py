@@ -33,6 +33,10 @@ GCC_PACKAGE = "bench-gcc"
 # bench.py's fallbacks for tools the shell lacks.
 BUILD_TOOLS_PACKAGE = "bench-build-tools"
 MAKE_PACKAGE = "bench-make"
+# Every tool bench.py runs by name but the host's perf, git and nix: the
+# PATH of the processes it starts unless --host-path.
+PATH_PACKAGE = "bench-path"
+BOLT_PACKAGE = "bolt"
 BUILD_TIMEOUT = 3600
 
 

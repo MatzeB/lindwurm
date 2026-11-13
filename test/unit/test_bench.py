@@ -67,6 +67,14 @@ def _toolchain_on_path(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(bench, "configure_toolchain", lambda *_: None)
 
 
+@pytest.fixture(autouse=True)
+def _shell_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    """bench.main() would build the flake's bench-path with Nix and run
+    everything with it; these tests keep the shell's PATH
+    (test/unit/test_toolchain.py tests the flake's)."""
+    monkeypatch.setattr(bench, "configure_path", lambda *_, **__: None)
+
+
 def test_padding_goes_in_front_of_all_code(tmp_path: Path) -> None:
     asm = tmp_path / "x.s"
     asm.write_text("\t.text\n\t.globl\tf\nf:\n\tretq\n")
@@ -3232,5 +3240,5 @@ def test_run_tools_follow_what_the_run_does(
     monkeypatch.setattr(bench, "host_tool", HOST_TOOL)
     monkeypatch.setenv("PATH", str(_tool_directory(tmp_path / "bin", "prlimit")))
     bench.require_run_tools(options())
-    with pytest.raises(SystemExit, match="perf not found on PATH, needed for timing"):
+    with pytest.raises(SystemExit, match=r"perf, needed for timing .* on the shell's"):
         bench.require_run_tools(options(events=("cycles",)))

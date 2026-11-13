@@ -74,6 +74,16 @@ DIR. A pinned toolchain goes first on PATH, without the shell's Nix compiler
 wrapper flags. The JSON results and the cache keys record its store path and
 the compilers' versions (doc/bench.md, "Toolchain").
 
+Every process bench.py starts, compilers, build steps and benchmarks alike,
+finds its tools on a PATH of store paths alone: the toolchain's, then the
+root flake's bench-path (shell, coreutils, CMake, Ninja, Tcl, Make,
+util-linux, diff, zstd, valgrind), built once per --state. The compilers
+see nothing else of the shell's environment but TMPDIR and the PYTHON* and
+LLVM_* variables their keys hash. perf, which has to suit the running
+kernel, and git and nix come from the shell's PATH. --host-path keeps the
+shell's PATH and environment for everything, as --toolchain path does
+(doc/bench.md, "PATH").
+
 There is no clang configuration: `clang -O3` on the optimized IR would
 optimize it a second time, which is not a baseline.
 
@@ -400,6 +410,108 @@ def benchmark_environment(environment: dict[str, str]) -> dict[str, str]:
 
 
 BENCHMARK_ENV = benchmark_environment(dict(os.environ))
+# The tools that stay the host's and run in the shell's environment: perf,
+# whose events and counters have to suit the running kernel, and git and
+# nix, which read the checkouts and build the flakes and leave no trace in a
+# result.
+HOST_TOOLS = frozenset(("perf", "git", "nix"))
+# What a compiler still sees of the shell with the flake's PATH: the
+# variables the assembly keys hash (PYTHON* for llpc, LLVM_* for llc) and
+# where temporary files go.
+KEPT_PREFIXES = ("PYTHON", "LLVM_")
+KEPT_VARIABLES = ("TMPDIR",)
+# The tools bench.py and the suites' steps run by name, which the flake's
+# bench-path has to have: the shell of setup steps, the build tools, the
+# wrappers in front of a program, the checks of its output and callgrind.
+PATH_TOOLS = (
+    "sh",
+    "cmake",
+    "ninja",
+    "tclsh",
+    "make",
+    "prlimit",
+    "taskset",
+    "setarch",
+    "diff",
+    "zstd",
+    "valgrind",
+)
+# Where the processes bench.py starts find their tools (configure_path()):
+# the store path of the flake's bench-path, None for the shell's PATH
+# (--host-path); and llvm-bolt's directory, from the flake's bolt.
+TOOL_PATH: dict[str, str | None] = {"store": None, "bolt": None}
+
+
+def base_environment() -> dict[str, str]:
+    """What the environment of the compilers and build tools starts from:
+    the shell's with --host-path, else built from scratch with the flake's
+    bench-path as PATH and the store it is in as NIX_STORE, keeping only
+    KEPT_PREFIXES and KEPT_VARIABLES."""
+    store = TOOL_PATH["store"]
+    if store is None:
+        return dict(os.environ)
+    kept = {
+        name: value
+        for name, value in os.environ.items()
+        if name in KEPT_VARIABLES or name.startswith(KEPT_PREFIXES)
+    }
+    # Nix's linker wrapper gives the programs a RUNPATH entry for each
+    # library directory below NIX_STORE, and without it for every one: the
+    # clang driver's /lib/x86_64-linux-gnu, say, on Debian.
+    return {
+        **kept,
+        "PATH": str(Path(store) / "bin"),
+        "NIX_STORE": str(Path(store).parent),
+    }
+
+
+def configure_path(host: bool, state: Path, bolt: bool = False) -> None:
+    """Make every process bench.py starts, but those of HOST_TOOLS, find its
+    tools on a PATH of store paths alone, the bin directory of the root
+    flake's bench-path, built once per `state` (doc/bench.md, "PATH"); and
+    llvm-bolt, for `bolt`, in the flake's bolt unless LLVM_BOLT names one.
+    With `host`, everything keeps the shell's PATH."""
+    global BENCHMARK_ENV, CLANG_ENV
+    if host:
+        TOOL_PATH.update(store=None, bolt=None)
+        return
+    try:
+        store = toolchain.flake_package(toolchain.PATH_PACKAGE, state=state)
+        if bolt and not os.environ.get("LLVM_BOLT"):
+            bolt_store = toolchain.flake_package(toolchain.BOLT_PACKAGE, state=state)
+            TOOL_PATH["bolt"] = str(bolt_store / "bin")
+    except toolchain.ToolchainError as error:
+        fail(f"{error}\n--host-path runs every tool from the shell's PATH instead")
+    if missing := [tool for tool in PATH_TOOLS if not (store / "bin" / tool).is_file()]:
+        fail(
+            f"the root flake's {toolchain.PATH_PACKAGE} ({store}) lacks "
+            f"{', '.join(missing)}; --host-path takes them from the shell's PATH"
+        )
+    TOOL_PATH["store"] = str(store)
+    BENCHMARK_ENV = {**BENCHMARK_ENV, "PATH": str(store / "bin")}
+    CLANG_ENV = {
+        **base_environment(),
+        "NIX_ENFORCE_NO_NATIVE": "0",
+        "NIX_HARDENING_ENABLE": "",
+    }
+    tool_version.cache_clear()
+    print(f"PATH: {store}/bin, the flake's {toolchain.PATH_PACKAGE}", file=sys.stderr)
+
+
+def host_output(command: list[str], cwd: Path | None = None) -> str:
+    """checked_run() for a tool of HOST_TOOLS, in the shell's environment."""
+    result = run([host_command(command[0]), *command[1:]], cwd, env=dict(os.environ))
+    if result.returncode:
+        fail(f"{shlex.join(command)}: {result.stderr.strip()[-300:]}")
+    return result.stdout.strip()
+
+
+def host_command(tool: str) -> str:
+    """`tool` of HOST_TOOLS by its path, which the shell's PATH gives: the
+    programs it starts run with the flake's PATH, which does not have it."""
+    return shutil.which(tool) or tool
+
+
 # The --toolchain of this run, with the store path of a pinned one.
 TOOLCHAIN: dict[str, str | None] = {"spec": "path", "store": None}
 
@@ -439,7 +551,7 @@ def configure_toolchain(spec: str, state: Path) -> None:
             fail(f"--toolchain {spec}: {directory} has no clang and llc")
         CLANG_ENV = without_self_rpath(
             {
-                **toolchain_environment(dict(os.environ), directory),
+                **toolchain_environment(base_environment(), directory),
                 "NIX_ENFORCE_NO_NATIVE": "0",
                 "NIX_HARDENING_ENABLE": "",
             }
@@ -474,7 +586,7 @@ def configure_gcc(state: Path) -> None:
         fail(f"-c gcc: {directory} has no gcc and g++")
     GCC_ENV = without_self_rpath(
         {
-            **toolchain_environment(dict(os.environ), directory),
+            **toolchain_environment(base_environment(), directory),
             "NIX_ENFORCE_NO_NATIVE": "0",
             "NIX_HARDENING_ENABLE": "",
         }
@@ -858,12 +970,12 @@ def checked_run(command: list[str], cwd: Path | None = None) -> str:
 
 def git_version(root: Path) -> str:
     """A commit identifies a build only when its entire checkout is clean."""
-    status = checked_run(
+    status = host_output(
         ["git", "status", "--porcelain", "--untracked-files=all"], root
     )
     if status:
         fail(f"{root}: checkout has staged, modified or untracked files:\n{status}")
-    return checked_run(["git", "rev-parse", "HEAD"], root)
+    return host_output(["git", "rev-parse", "HEAD"], root)
 
 
 @functools.cache
@@ -873,6 +985,15 @@ def tool_version(tool: str) -> dict[str, str]:
             Path(shutil.which(tool, path=CLANG_ENV.get("PATH")) or tool).resolve()
         ),
         "version": checked_run([tool, "--version"]),
+    }
+
+
+@functools.cache
+def host_tool_version(tool: str) -> dict[str, str]:
+    """tool_version() of `tool` of HOST_TOOLS, from the shell's PATH."""
+    return {
+        "path": str(Path(host_command(tool)).resolve()),
+        "version": host_output([tool, "--version"]),
     }
 
 
@@ -1302,15 +1423,30 @@ def run_tools(args: argparse.Namespace) -> dict[str, str]:
 
 
 def host_tool(tool: str) -> str | None:
-    """Where the shell's PATH has `tool`; tests replace this lookup."""
-    return shutil.which(tool)
+    """Where the run finds `tool`: on the shell's PATH for HOST_TOOLS and
+    with --host-path, else in the flake's bench-path; tests replace this
+    lookup."""
+    if tool in HOST_TOOLS or TOOL_PATH["store"] is None:
+        return shutil.which(tool)
+    return shutil.which(tool, path=str(Path(TOOL_PATH["store"]) / "bin"))
 
 
 def require_run_tools(args: argparse.Namespace) -> None:
-    """Fail before any work when the run would need a tool PATH lacks."""
-    for tool, purpose in run_tools(args).items():
-        if host_tool(tool) is None:
-            fail(f"{tool} not found on PATH, needed {purpose}")
+    """Fail before any work, naming every tool the run would need and lacks."""
+    missing = [
+        f"{tool}, needed {purpose}, on {tool_place(tool)}"
+        for tool, purpose in run_tools(args).items()
+        if host_tool(tool) is None
+    ]
+    if missing:
+        fail("not found:\n  " + "\n  ".join(missing))
+
+
+def tool_place(tool: str) -> str:
+    """Where `tool` is looked for, to say where it was missing."""
+    if tool in HOST_TOOLS or TOOL_PATH["store"] is None:
+        return "the shell's PATH"
+    return f"the flake's {toolchain.PATH_PACKAGE} ({TOOL_PATH['store']})"
 
 
 def needs_tclsh(benchmark: Benchmark) -> bool:
@@ -1909,6 +2045,7 @@ def external_flake_builds(specs: list[str]) -> list[str]:
                     f"path:{path}#{package}",
                 ],
                 timeout=COMPILE_TIMEOUT,
+                env=dict(os.environ),
             )
         except (OSError, RuntimeError) as error:
             fail(f"SETUP external flake {spec}: {error}")
@@ -3278,7 +3415,7 @@ def _pgo_train(
     )
     if result.returncode:
         raise RuntimeError(f"instrumented link: {result.stderr.strip()[-200:]}")
-    setarch = shutil.which("setarch")
+    setarch = host_tool("setarch")
     if setarch is None:
         raise RuntimeError("setarch (util-linux) is needed for PGO training")
     # One raw profile per process (%p) and module signature (%m).
@@ -3446,7 +3583,7 @@ def _pgo_train_runs(
     raw = work / "raw"
     raw.mkdir(parents=True)
     exe = _pgo_instrumented(benchmark, mode, march, work)
-    setarch = shutil.which("setarch")
+    setarch = host_tool("setarch")
     if setarch is None:
         raise RuntimeError("setarch (util-linux) is needed for PGO training")
     for train, expected in runs:
@@ -3738,7 +3875,7 @@ def compiler_source_file(name: str) -> bool:
 @functools.cache
 def tracked_compiler_hashes(root: Path, _commit: str) -> tuple[tuple[str, str], ...]:
     """A clean commit permits memoizing tracked content; commit is not the key."""
-    names = checked_run(["git", "ls-files", "-z"], root).split("\0")
+    names = host_output(["git", "ls-files", "-z"], root).split("\0")
     return tuple(
         (name, file_hash(root / name))
         for name in sorted(names)
@@ -3769,7 +3906,7 @@ def compiler_files(root: Path, *, dirty: bool) -> dict[str, str]:
     the compiler (`compiler_source_file()`), so changing them keeps the
     hash."""
     if dirty:
-        listed = checked_run(
+        listed = host_output(
             ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
             root,
         ).split("\0")
@@ -3792,7 +3929,7 @@ def compiler_source_hash(root: Path, *, dirty: bool = False) -> str:
 
 def checkout_dirty(root: Path) -> bool:
     return bool(
-        checked_run(["git", "status", "--porcelain", "--untracked-files=all"], root)
+        host_output(["git", "status", "--porcelain", "--untracked-files=all"], root)
     )
 
 
@@ -3808,7 +3945,7 @@ def snapshot_compiler(
     any other."""
     dirty = checkout_dirty(config.root)
     if dirty and not allow_dirty:
-        status = checked_run(
+        status = host_output(
             ["git", "status", "--porcelain", "--untracked-files=all"], config.root
         )
         fail(
@@ -4452,7 +4589,7 @@ def perf_stat(
     names = [f"{pmu}/{event}/u" if pmu else f"{event}:u" for event in events]
     with reserve_perf_core(cpu), tempfile.TemporaryDirectory() as scratch:
         counts = Path(scratch) / "perf.csv"
-        command = ["perf", "stat", "-x", ",", "-o", str(counts)]
+        command = [host_command("perf"), "stat", "-x", ",", "-o", str(counts)]
         command += ["-e", ",".join(names)]
         if cpu is not None:
             command += ["taskset", "-c", str(cpu)]
@@ -5098,7 +5235,7 @@ def cached_perf(
     keeps all measurements of its key, the latest last."""
     key = {
         "runtime": runtime_key(benchmark, exe, args.build),
-        "tool": tool_version("perf"),
+        "tool": host_tool_version("perf"),
         "cpu": cpu,
         "cpu_identity": cpu_identity(),
         "host": os.uname().nodename,
@@ -5292,8 +5429,13 @@ def cached_callgrind(
 
 
 def bolt_tool() -> str:
-    """llvm-bolt from LLVM_BOLT, else from PATH."""
-    return os.environ.get("LLVM_BOLT") or "llvm-bolt"
+    """llvm-bolt from LLVM_BOLT, else from the flake's bolt, or with
+    --host-path from PATH."""
+    if bolt := os.environ.get("LLVM_BOLT"):
+        return bolt
+    if TOOL_PATH["bolt"]:
+        return str(Path(TOOL_PATH["bolt"]) / "llvm-bolt")
+    return "llvm-bolt"
 
 
 def loaded_identity(path: Path) -> str:
@@ -5595,7 +5737,7 @@ def _write_instruction_db(
             program_id += 1
             config = program.config
             if config.kind == "llpc":
-                compiler = checked_run(["git", "rev-parse", "HEAD"], config.root)
+                compiler = host_output(["git", "rev-parse", "HEAD"], config.root)
                 if config.dirty:
                     compiler += f"+dirty:{config.source_sha256[:12]}"
                 compiler += "".join(f" {arg}" for arg in config.args)
@@ -6798,6 +6940,14 @@ def main() -> None:
         "(default: %(default)s)",
     )
     parser.add_argument(
+        "--host-path",
+        action="store_true",
+        help="run every tool with the shell's PATH and environment, as found "
+        "there, instead of the root flake's bench-path (built with Nix once "
+        "per --state) for all but perf, git and nix; for a machine without "
+        'Nix or the flake (doc/bench.md, "PATH"; implied by --toolchain path)',
+    )
+    parser.add_argument(
         "--lto",
         choices=LTO_MODES,
         default="off",
@@ -7041,6 +7191,15 @@ def main() -> None:
         args.instruction_db = args.instruction_db.expanduser().resolve()
         args.callgrind = True
 
+    if args.toolchain == "path" and not args.host_path:
+        # The compilers come from the shell's PATH, and with them the rest.
+        print("--toolchain path: tools from the shell's PATH", file=sys.stderr)
+        args.host_path = True
+    configure_path(
+        args.host_path,
+        args.build,
+        bolt=bool(args.callgrind and args.profiler == "bolt"),
+    )
     require_run_tools(args)
     configure_toolchain(args.toolchain, args.build)
     args.work_name = create_work_directory(args.build, args.work_name)
@@ -7142,6 +7301,10 @@ def _prepare_benchmark(benchmark: Benchmark) -> str | None:
         result = subprocess.run(  # noqa: S602
             benchmark.setup,
             shell=True,
+            # The flake's shell rather than the host's /bin/sh.
+            executable=shutil.which("sh", path=build_env().get("PATH"))
+            if TOOL_PATH["store"]
+            else None,
             capture_output=True,
             text=True,
             env=build_env(),
@@ -7625,6 +7788,7 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                     "march": args.march,
                     "lto": getattr(args, "lto", "off"),
                     **({"pgo": pgo_record} if pgo_record else {}),
+                    "tool_path": TOOL_PATH["store"] or "host",
                     "toolchain": {
                         **TOOLCHAIN,
                         "clang": tool_version("clang"),
