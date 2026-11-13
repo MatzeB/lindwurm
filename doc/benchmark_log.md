@@ -67,6 +67,17 @@ graph queries where passes read list positions). Report in
   the scheduler breaks its ties by the definition order, which the
   static comparison of 2026-11-13 08:39 UTC found in most units. The
   MultiSource programs and the external suites were not run.
+- The two larger losses come from the scheduler's sort alone: 2a575b74
+  without it gives main's instructions for both programs. The pressure
+  report has the same peaks per block before and after (`perlin`'s loop
+  XMM 34 of 16; `matrix` GPR 58 of 15 and XMM 48 of 16 in the function).
+  `perlin` loads two more vector constants from the pool per iteration
+  of its loop (10 for 8, 42.7 million iterations). `matrix` schedules
+  thirty broadcast loads of equal need in ascending instead of
+  descending order in the block around its inner loop (3 million
+  executions), where the allocator then has nine more reloads of
+  general registers, three more copies and a spill, and one more vector
+  reload inside the inner loop on 3 of its 21 million iterations.
 
 ## 2026-11-13 14:48 UTC: generic MIR passes that append (static)
 
