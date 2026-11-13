@@ -1630,12 +1630,14 @@ a name, as the definitions without one are numbered anew at every print.
 verifier asks for a definition in front of its uses only once a function
 is scheduled, and the state chain alone orders effects. A rule could
 append what it builds to the block and be as correct. Selection does not
-read the order of the list either (doc/x86_isel.md, "Folding loads";
-`test_selection_does_not_read_the_operation_lists` reorders it). What
-still reads it is the scheduler, which orders the roots of a block, and
-operands of equal need, by their position: the builders keep the position
-of what they replace so that those ties stay as the source had them
-(TODO.md, "Rewrite builders").
+read the order of the list (doc/x86_isel.md, "Folding loads";
+`test_selection_does_not_read_the_operation_lists` reorders it), and the
+order in which it makes x86 operations, whose ties the scheduler breaks
+by position, does not follow the list either. Two things remain: the
+`landing_pad` of an unwind destination is the first operation of its
+block, and single-pass tests print the list as it is. The builders
+therefore still insert in front of their anchor (TODO.md, "Rewrite
+builders").
 
 No builder copies properties from the operation it emits in
 front of. `emit_before()` once started from the anchor's record whenever

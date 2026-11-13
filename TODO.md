@@ -2614,12 +2614,23 @@ The rule bodies build with the freestanding functions of
 "Registered rewrites"). Left:
 
 - **Builders that append.** Selection no longer reads the order of the
-  operation lists, so appending what a rule builds, instead of inserting
-  it in front of the anchor, changes the scheduler's ties and nothing
-  else, and saves the search for the anchor in the block. It reorders
-  code all the same (doc/benchmark_log.md, 2026-11-13, measured when
-  selection still read the lists): take the instruction counts of the
-  ledger before switching.
+  operation lists, and with that, appending what a rule builds instead of
+  inserting it in front of the anchor changes no assembly in the sample
+  of doc/benchmark_log.md (2026-11-13). What it changes is the order
+  single-pass tests print, in many expected outputs at once. Decide the
+  order unscheduled MIR prints in first (definitions in front of uses,
+  whatever the list says); then the builders can append, lose `before`
+  and the `_before` in their names, and the private insertions below go
+  with them.
+- **The landing pad marker is the first operation of its block.**
+  Selection takes `operations[0]` of an unwind destination as its
+  `landing_pad` (x86/isel/_isel_eh.py, `landing_block_arguments()` and
+  the pad made for an invoke), the one place left where a position in an
+  unscheduled list means something; a builder that inserts in front of
+  the marker breaks it. Revisit the modelling: clauses and cleanup as a
+  property of the block, as `MIBlockProperties.landing_pad` is after
+  selection, with the exception values as block arguments or the result
+  of an operation that can stand anywhere.
 - **A comparison behind a disjoint store.** A comparison the terminator
   reads stands at the end of its block. Its load sinks there past stores
   of other bytes only if no edge reads the state at that point, which an

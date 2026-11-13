@@ -64,6 +64,11 @@ value where the load stands.
   its first reader loses folds (44 units differ, +242 instructions), and
   comparisons and selects always standing at their reader gains nothing
   over the list (15 units, +9).
+- On top of it, builders that append instead of inserting in front of the
+  anchor, and every operation list shuffled in front of selection (the
+  `landing_pad` kept first), each give the same assembly for all 150
+  units, byte for byte: the earlier differences all came through
+  selection.
 
 ## 2026-11-13 06:31 UTC: rewrite builders that append instead of inserting in front of the anchor (not adopted)
 
@@ -78,8 +83,9 @@ builders appending every new operation to its block.
   load or store of a rule stands behind the call in the list, and
   selection's `previous_effects()` no longer finds the call as the last
   effect in front of the return.
-- The rest is order: the scheduler breaks ties by position, most visibly
-  in `des`, which has nine tenths of the changed lines.
+- The rest moves with the folds: `des` has nine tenths of the changed
+  lines. (The scheduler's ties were suspected here and were not the
+  cause: see the entry above.)
 - In the test suite 9 `*_asm.mi` change, among them
   `carry_chain_state_asm.mi`, whose 128-bit comparison moves behind a call
   and takes a callee-saved register with it.

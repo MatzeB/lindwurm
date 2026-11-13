@@ -14,9 +14,10 @@ Which rule runs on what is isel/rewrite.py's business; the queries of state
 edges are in mir/mistate.py.
 
 Generic MIR has no schedule, and nothing here needs one: an operation is
-correct wherever it stands in its block, and selection does not read the
-order of the list. The position in front of the anchor only keeps the ties
-of the scheduler, which breaks them by position, as the source had them.
+correct wherever it stands in its block, and neither selection nor the
+scheduler reads the order of the list. The position in front of the anchor
+is what a dump shows, and it keeps a `landing_pad` the first operation of
+its block.
 
 Pure replacements forward state; replacement calls own ordinary state
 inputs/results and enter ABI planning. Builders accept MIR values,
