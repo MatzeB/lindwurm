@@ -1620,8 +1620,7 @@ A context holds what a run shares and nothing that builds: the builders of
 `emit()` makes an operation at the end of a block and `emit_before()` in
 front of an anchor; `value_before()` is `emit_before()` for the one value
 of a pure operation, and `constant_before()` and `splat_before()` make
-integer constants. The type of the result is an LLVM type, or the value
-type of an existing value where the new one is to have exactly that.
+integer constants. The type of a result is its LLVM type throughout.
 `replace_pure()` retires an operation for a value and `replace_call()` for
 a call. A replacement takes the name of the value it replaces unless it has
 one of its own, so a dump after lowering still says `%sum`; a number is not

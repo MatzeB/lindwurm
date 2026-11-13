@@ -11,11 +11,11 @@ import pytest
 
 import cg_test
 from ir.ir import Operation
+from ir.mutate import replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel import rewrite
 from isel.calls import callee_name, direct_callee, library_function
-from isel.generic_ops import LLVMValueType
 from isel.lower_memops import memory_intrinsic_rule
 from isel.masked_memory import masked_memory_rules
 from isel.memcmp import memcmp_rules
@@ -635,11 +635,8 @@ def test_builders_place_values_in_front_of_the_anchor() -> None:
     assert g.int_constant(scalar) == 3
     difference = value_before(add, ops.I_Sub, I64, (lhs, seven), flags=FLAG_NSW)
     assert g.operation(difference).props(ops.BinOpProperties).flags == FLAG_NSW
-    # An existing value's type is taken as it is.
-    value_type = rhs.type
-    assert isinstance(value_type, LLVMValueType)
-    same = value_before(add, ops.I_Xor, value_type, (difference, rhs))
-    assert same.type is value_type
+    same = value_before(add, ops.I_Xor, I64, (difference, rhs))
+    assert same.type == rhs.type
     operations = add.block.operations
     position = operations.index(add)
     assert operations[position - 5 : position] == [
@@ -689,6 +686,26 @@ def test_a_number_is_not_a_name_to_keep_or_to_hand_on() -> None:
     other = value_before(sub, ops.I_Add, I64, g.data_inputs(sub))
     replace_pure(sub, other)
     assert other not in function.value_names
+
+
+def test_a_read_value_is_replaced_by_one_of_its_type_only() -> None:
+    function = _function(ARITHMETIC)
+    add = _the_add(function)
+    narrow = value_before(add, ops.I_Trunc, IntegerType(32), g.data_inputs(add)[:1])
+    with pytest.raises(AssertionError):
+        replace_pure(add, narrow)
+
+
+def test_an_unread_value_retires_for_a_value_of_any_type() -> None:
+    function = _function(ARITHMETIC)
+    add = _the_add(function)
+    old = add.results[0]
+    same = value_before(add, ops.I_Sub, I64, g.data_inputs(add))
+    replace_uses_with(old, same)
+    narrow = value_before(add, ops.I_Trunc, IntegerType(32), (same,))
+    replace_pure(add, narrow)
+    assert narrow not in function.value_names
+    _verify(function)
 
 
 R_DECLINE_SUB = RewriteRule(_keep_sub, operations=(ops.I_Sub,))

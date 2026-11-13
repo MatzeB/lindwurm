@@ -2622,17 +2622,10 @@ The rule bodies build with the freestanding functions of
   First let `previous_effects()` follow the state chain; then appending is
   a change of the scheduler's ties only and can be measured as one
   (doc/benchmark_log.md, 2026-11-13).
-- **One spelling of a result type.** The builders take an LLVM type or an
-  `LLVMValueType`; the rules that came from the context's methods still
-  make `LLVMValueType(typ)` locals where the LLVM type would do.
-- **Other private builders.** `isel/gather.py` (`_Emitter`) and the
-  vector legalizers (`_emit`, `_constant`) wrap the same insertions with
-  their own state.
-- **Latent hazards.** `replace_call()` hands the data users of the old
-  call `call.results[0]`, the state result of a void call, without an
-  assertion; `replace_pure()` checks neither the number of data results
-  nor the types; `GenericRewriteContext.loops()` is cached although a rule
-  can make blocks through `names`.
+- **Other private builders.** `isel/gather.py` (`_Emitter`), the vector
+  legalizers, `isel/wide_integers.py`, `isel/masked_memory.py`,
+  `isel/lower_memops.py` and others have an `_emit` or `_constant` of
+  their own that wraps the same insertions, some with state of the pass.
 
 ## Leads 2026-10-24 pass merging
 

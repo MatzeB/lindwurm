@@ -155,15 +155,18 @@ class GenericRewriteContext(RewriteContext):
     # Whether a rule removed an insert, whose scalar may be a load nothing
     # reads any more.
     removed_inserts: bool = False
-    # The loop tree, computed when a rule first asks; no rule changes the
-    # CFG.
+    # The loop tree, computed when a rule first asks, and the number of
+    # blocks it was computed for: no rule of this run may change the CFG.
     _loops: LoopInfo[Block] | None = None
+    _loop_blocks: int = 0
 
     def loops(self) -> LoopInfo[Block]:
         if self._loops is None:
             self._loops = compute_loopinfo(
                 self.function.entry(), predecessor_blocks, successor_blocks
             )
+            self._loop_blocks = len(self.function.blocks)
+        assert self._loop_blocks == len(self.function.blocks)
         return self._loops
 
 
@@ -178,7 +181,7 @@ def _rewrite_gep(ctx: GenericRewriteContext, operation: Operation) -> bool:
         # A target may select GEP forms that the scalar byte-offset planner
         # cannot decompose, notably vector-result or scalable forms.
         return False
-    index_type = LLVMValueType(plan.index_type)
+    index_type = plan.index_type
     bits = plan.index_type.bits
     base = operation.operands[0].value
     total = plan.constant
@@ -274,12 +277,11 @@ def _peel_ptradd_offset(ctx: GenericRewriteContext, operation: Operation) -> boo
         rest = value_before(
             operation, ops.I_Mul, typ, (rest, constant_before(operation, typ, scale))
         )
-    result_type = LLVMValueType(pointer_type)
-    result = value_before(operation, I_PtrAdd, result_type, (base, rest))
+    result = value_before(operation, I_PtrAdd, pointer_type, (base, rest))
     result = value_before(
         operation,
         I_PtrAdd,
-        result_type,
+        pointer_type,
         (result, constant_before(operation, typ, displacement)),
     )
     replace_pure(operation, result)
@@ -309,8 +311,8 @@ def _rewrite_narrow_ptradd(ctx: GenericRewriteContext, operation: Operation) -> 
     if bits == pointer_bits or space in ctx.layout.non_integral_address_spaces:
         return False
     base, offset = g.data_inputs(operation)
-    index_type = LLVMValueType(IntegerType(bits))
-    integer_type = LLVMValueType(IntegerType(pointer_bits))
+    index_type = IntegerType(bits)
+    integer_type = IntegerType(pointer_bits)
     address = value_before(operation, ops.I_PtrToInt, integer_type, (base,))
     low = value_before(operation, ops.I_Trunc, index_type, (address,))
     offset_type = g.value_type(offset)
@@ -400,8 +402,7 @@ def _rewrite_abs(_ctx: GenericRewriteContext, operation: Operation) -> bool:
     ):
         return False
     input_value = arguments[0]
-    value_type = LLVMValueType(typ)
-    frozen = value_before(operation, ops.I_Freeze, value_type, (input_value,))
+    frozen = value_before(operation, ops.I_Freeze, typ, (input_value,))
     zero = constant_before(operation, typ, 0)
     negative = value_before(
         operation, ops.I_ICmp, typ_i1, (frozen, zero), pred=Predicate.SLT
@@ -409,13 +410,11 @@ def _rewrite_abs(_ctx: GenericRewriteContext, operation: Operation) -> bool:
     negated = value_before(
         operation,
         ops.I_Sub,
-        value_type,
+        typ,
         (zero, frozen),
         flags=FLAG_NSW if poison else 0,
     )
-    result = value_before(
-        operation, ops.I_Select, value_type, (negative, negated, frozen)
-    )
+    result = value_before(operation, ops.I_Select, typ, (negative, negated, frozen))
     if len(operation.results) > 1:
         assert isinstance(operation.results[-1].type, StateType)
         assert isinstance(operation.operands[-1].value.type, StateType)
@@ -480,20 +479,15 @@ def _parallel_bit_choice(_ctx: GenericRewriteContext, operation: Operation) -> b
                 continue
             if any(_bit_choice_immediate(value) for value in (base, other, mask)):
                 continue
-            result_type = LLVMValueType(typ)
             if not g.known_defined(mask):
                 # One observation shared by both arms, before selection splits
                 # undefined reads. An existing freeze stays at its definition.
-                mask = value_before(operation, ops.I_Freeze, result_type, (mask,))
+                mask = value_before(operation, ops.I_Freeze, typ, (mask,))
             ones = constant_before(operation, typ, -1)
-            complement = value_before(operation, ops.I_Xor, result_type, (mask, ones))
-            negative = value_before(
-                operation, ops.I_And, result_type, (complement, base)
-            )
-            positive = value_before(operation, ops.I_And, result_type, (other, mask))
-            result = value_before(
-                operation, ops.I_Or, result_type, (positive, negative)
-            )
+            complement = value_before(operation, ops.I_Xor, typ, (mask, ones))
+            negative = value_before(operation, ops.I_And, typ, (complement, base))
+            positive = value_before(operation, ops.I_And, typ, (other, mask))
+            result = value_before(operation, ops.I_Or, typ, (positive, negative))
             replace_pure(operation, result)
             return True
     return False
@@ -848,25 +842,24 @@ def _split_multiply(ctx: GenericRewriteContext, operation: Operation) -> bool:
     if split is None or g.int_constant(value) is not None:
         return False
     first, rest = split
-    result_type = LLVMValueType(typ)
     product = value_before(
         operation,
         ops.I_Mul,
-        result_type,
+        typ,
         (value, constant_before(operation, typ, first)),
     )
     if rest & (rest - 1) == 0:
         result = value_before(
             operation,
             ops.I_Shl,
-            result_type,
+            typ,
             (product, constant_before(operation, typ, rest.bit_length() - 1)),
         )
     else:
         result = value_before(
             operation,
             ops.I_Mul,
-            result_type,
+            typ,
             (product, constant_before(operation, typ, rest)),
         )
     replace_pure(operation, result)
@@ -975,17 +968,16 @@ def _distribute_multiply(_ctx: GenericRewriteContext, operation: Operation) -> b
     product = signed_low_bits(constant * factor, lane.bits)
     if not -(1 << 31) <= product < 1 << 31:
         return False
-    result_type = LLVMValueType(typ)
     scaled = value_before(
         operation,
         ops.I_Mul,
-        result_type,
+        typ,
         (value, splat_before(operation, typ, signed_low_bits(factor, lane.bits))),
     )
     result = value_before(
         operation,
         ops.I_Add,
-        result_type,
+        typ,
         (scaled, splat_before(operation, typ, product)),
     )
     replace_pure(operation, result)
@@ -1410,7 +1402,6 @@ def _fold_negation(_ctx: GenericRewriteContext, operation: Operation) -> bool:
     typ = g.value_type(operation.results[0])
     if not isinstance(typ, IntegerType):
         return False
-    result_type = LLVMValueType(typ)
     lhs, rhs = g.data_inputs(operation)
     if operation.name is ops.I_Mul:
         if g.int_constant(lhs) is not None:
@@ -1423,9 +1414,9 @@ def _fold_negation(_ctx: GenericRewriteContext, operation: Operation) -> bool:
             return False
         if magnitude > 1:
             amount = constant_before(operation, typ, magnitude.bit_length() - 1)
-            lhs = value_before(operation, ops.I_Shl, result_type, (lhs, amount))
+            lhs = value_before(operation, ops.I_Shl, typ, (lhs, amount))
         zero = constant_before(operation, typ, 0)
-        negation = value_before(operation, ops.I_Sub, result_type, (zero, lhs))
+        negation = value_before(operation, ops.I_Sub, typ, (zero, lhs))
         replace_pure(operation, negation)
         return True
     if operation.name is ops.I_Add and _negation_operand(rhs) is None:
@@ -1434,7 +1425,7 @@ def _fold_negation(_ctx: GenericRewriteContext, operation: Operation) -> bool:
     if negated is None:
         return False
     name = ops.I_Add if operation.name is ops.I_Sub else ops.I_Sub
-    replace_pure(operation, value_before(operation, name, result_type, (lhs, negated)))
+    replace_pure(operation, value_before(operation, name, typ, (lhs, negated)))
     if not rhs.uses:
         invalidate_operation(g.operation(rhs))
     return True
@@ -2416,12 +2407,10 @@ def _rewrite_double_fmul(_ctx: GenericRewriteContext, operation: Operation) -> b
         left, right = right, left
     if not is_fp_two(right):
         return False
-    typ = operation.results[0].type
-    assert isinstance(typ, LLVMValueType)
     result = value_before(
         operation,
         ops.I_FAdd,
-        typ,
+        g.value_type(operation.results[0]),
         (left, left),
         flags=operation.props(ops.BinOpProperties).flags,
     )
@@ -2651,7 +2640,7 @@ def _merge_offset_arguments(ctx: GenericRewriteContext) -> bool:
                 total = value_before(
                     anchor,
                     ops.I_Add,
-                    typ,
+                    typ.llvm_type,
                     (first, constant_before(anchor, typ.llvm_type, offset)),
                 )
                 updates = [edge.operands[argument.number].value for edge in block.ins]

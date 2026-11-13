@@ -65,7 +65,7 @@ from mir.mistate import input_state, type_state
 def emit_before(
     anchor: Operation,
     name: OperationName,
-    typ: Type | LLVMValueType,
+    typ: Type,
     operands: Iterable[Value | Operation | Constant],
     **attributes: Any,
 ) -> Operation:
@@ -93,7 +93,7 @@ def emit_before(
 def value_before(
     anchor: Operation,
     name: OperationName,
-    typ: Type | LLVMValueType,
+    typ: Type,
     operands: Iterable[Value | Operation | Constant],
     **attributes: Any,
 ) -> Value:
@@ -134,28 +134,47 @@ def _makes_call_properties(name: OperationName) -> bool:
 
 
 def replace_pure(operation: Operation, replacement: Value | Operation) -> None:
-    """Replace one data result and bypass any state on the old operation.
+    """Replace the one data result of `operation` by a value of its type
+    and bypass any state on the old operation.
 
     The replacement takes the name of the value it replaces unless it has
-    one of its own, so that a dump still tells what a value was.
+    one of its own, so that a dump still tells what a value was. Where
+    nothing reads the old value, the replacement may be of any type: the
+    operation is retired and its state goes on.
     """
     result = g.result_value(replacement)
     assert isinstance(result, Value)
+    replaced = 0
     for old in operation.results:
         if old.type is type_state:
             replace_uses_with(old, input_state(operation))
-        else:
+            continue
+        replaced += 1
+        if old.type == result.type or g.value_type(old) == g.value_type(result):
             replace_uses_with(old, result)
             inherit_value_name(old, result)
+        else:
+            assert not old.uses, (operation.name.name, old.type, result.type)
+    assert replaced == 1, operation.name.name
     invalidate_operation(operation)
 
 
 def replace_call(original: Operation, call: Operation) -> None:
-    """Attach a real call to the old state position, including unused results."""
+    """Attach a real call to the old state position, including unused results.
+
+    A call without a result replaces one whose result nothing reads.
+    """
+    data = [result for result in call.results if result.type is not type_state]
+    assert len(data) <= 1, call.name.name
     call.add_operand(input_state(original))
     state = call.add_result(type_state)
     for old in original.results:
-        replace_uses_with(old, state if old.type is type_state else call.results[0])
+        if old.type is type_state:
+            replace_uses_with(old, state)
+        elif data:
+            replace_uses_with(old, data[0])
+        else:
+            assert not old.uses, original.name.name
     invalidate_operation(original)
 
 
@@ -175,7 +194,7 @@ def as_value(block: Block, value: Value | Operation | Constant) -> Value:
 def emit(
     block: Block,
     name: OperationName,
-    typ: Type | LLVMValueType,
+    typ: Type,
     operands: Iterable[Value | Operation | Constant],
     *,
     state: Value | None = None,
@@ -185,12 +204,11 @@ def emit(
 ) -> Operation:
     """Make an operation in `block`, in front of `before` or at the end.
 
-    `typ` is the LLVM type of the result, or the value type of an existing
-    value where the new one is to have exactly that; `typ_void` makes no
-    result. `source` is an operation whose record the new one starts from
-    where both have the same opcode, `attributes` replacing its fields: for
-    the pieces an operation is split into. Without it the record holds
-    `attributes` and its class's defaults.
+    `typ` is the LLVM type of the result; `typ_void` makes none. `source`
+    is an operation whose record the new one starts from where both have
+    the same opcode, `attributes` replacing its fields: for the pieces an
+    operation is split into. Without it the record holds `attributes` and
+    its class's defaults.
     """
     properties = (
         build_call_properties(
@@ -204,9 +222,7 @@ def emit(
     operation = Operation(name, block, properties)
     for value in operands:
         operation.add_operand(as_value(block, value))
-    if isinstance(typ, LLVMValueType):
-        operation.add_result(typ)
-    elif typ is not typ_void:
+    if typ is not typ_void:
         operation.add_result(LLVMValueType(typ))
     if state is not None:
         operation.add_operand(state)
