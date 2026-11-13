@@ -45,6 +45,40 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-13 22:56 UTC: CPython on Genoa, leads after the PGO round (plain build)
+
+codex11 on vultr-1 (EPYC Genoa, 32 logical CPUs, hypervisor), main
+49489c05, compilerbench 35483df5, CPython 3.14.10, all 26 workloads,
+`--march native`, DynamoRIO, offsets 0/16/32/48, three runs each, no PGO or
+LTO. Report and CSVs in `~/bench_reports_keep/codex11_cpython_leads`.
+
+- Cycles llpc/llc 0.9998 (0.9975 with both compilers' executables at one
+  path, compiler order rotated), executed instructions 1.0224. Largest
+  loss scimark-sor 1.062 at every offset; deltablue, float, nqueens,
+  pickle, raytrace 1.01-1.02; gains in coroutines (0.942), regex_effbot,
+  json_loads, richards, regex_dna, unpacking.
+- The old round-2 deficit (1.0141) was mostly the regex matcher: its entry
+  at 16 against 32 bytes of alignment alone changed regex_dna by -19%
+  (old/aligned 0.808, mispredicted conditional branches 131M to 45M,
+  decoder redirects 59M to 0.8M, same instructions). Four global offsets
+  gave only two local placements. No alignment rule follows from it.
+- `_PyEval_EvalFrameDefault` executes 16-19% more instructions in llpc but
+  loses only 1-5 points of cycles; llpc has +5.3G moves, +3.0G LEAs,
+  +1.6G zeroings, +2.9G RSP loads and stores, against 6.3G fewer pushes
+  and 5.4G fewer pops (all functions). Inside the evaluator llpc has fewer
+  RBP stores and other loads on scimark-sor and nbody.
+- Controls (patched executables, same layout, 26 workloads): ADD -1 as DEC
+  at 275 carry-dead sites 0.9999; recursion-guard residency 1.0007; the
+  dispatch copy `mov r32,eax; mov rax,rsi` folded to one `mov` at 69 sites
+  0.9992 (retired instructions -1.0% on scimark-sor, cycles 0.9905 with
+  offsets 0.973-1.021, nqueens 1.0095); float spill width, pointer
+  residency, digit-load order, memo-table addressing, SipHash order,
+  GC_UnTrack load width, OR against ADD: no consistent gain. LLVM with
+  `+prefer-no-scatter` (1.0026) or `-avx512f` (1.0016) is not faster.
+- Pickle's `PyMemoTable_Set` probes 11.5M against 9.7M (llc) in the
+  profiled run, but 10.44M for both when both executables sit at one path:
+  a profile launch-context effect.
+
 ## 2026-11-13 21:24 UTC: fixes for the leads of the Genoa rounds, executed counts
 
 Laptop, DynamoRIO instruction counts only (`-e ''`), `--march native`

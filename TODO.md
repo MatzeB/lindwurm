@@ -33,6 +33,17 @@ evidence and the separate `_sre` build blocker.
   Avoid globally hoisting every constant or treating LEA as inherently worse
   than ADD; replacing one arithmetic instruction with another does not
   remove the extra executions.
+- **Dispatch copy `mov r32,eax; mov rax,rsi`, small effort.** The Genoa
+  round of the plain build (`codex11_cpython_leads`) found 69 sites in the
+  evaluator where the zero-extended opcode goes through EAX into RSI before
+  the memory-indirect jump. A patched executable with one `mov r32,esi`
+  retires 1% fewer instructions on scimark-sor and nbody, but its cycles
+  are within noise over the 26 workloads (0.9992). A compact combine
+  changes layout; check local placement before calling it a gain. Other
+  single-site controls (DEC for ADD -1, float spill width, digit-load
+  order, memo addressing) were neutral, so do not expect the evaluator's
+  extra instructions to be cycles. scimark-sor stays 6% slower at every
+  offset without a local cause found.
 - **Decode-to-dispatch copies, medium effort.** After loading the next
   opcode, llpc copies the shifted argument through one register and uses
   another temporary to exchange the argument and Python-stack-pointer
