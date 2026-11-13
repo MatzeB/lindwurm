@@ -51,6 +51,7 @@ from isel.generic_rewrite import (
     R_STORE_FLOAT_CONSTANT_BITS,
     R_XOR_PARALLEL_BIT_CHOICE,
     GenericRewriteContext,
+    GenericRewritePolicy,
     rewrite_generic_mir,
 )
 from isel.libcalls import expand_memory_intrinsic
@@ -1107,16 +1108,9 @@ def x86_rewrites(policy: X86Policy) -> Rewrites[GenericRewriteContext]:
     )
 
 
-def lower_x86_mir(function: MIFunction, policy: X86Policy) -> bool:
-    """Expose all expansion-created operations before ABI/type legalization:
-    the preparation steps, then the lowering and the generic rewrites in one
-    fixpoint, with x86's limits for the generic ones."""
-    changed = lower_dynamic_allocas(function)
-    changed |= _fold_subtracted_constant_divisions(function)
-    if X86Feature.FeatureFMA in policy.features:
-        changed |= push_negations(function)
-    changed |= rewrite_generic_mir(
-        function,
+def x86_rewrite_policy(policy: X86Policy) -> GenericRewritePolicy:
+    """x86's numbers and choices for the generic rules."""
+    return GenericRewritePolicy(
         merge_store_bytes=8,
         # Sixteen zero bytes are one store of a zeroed XMM register.
         merge_zero_vector_bytes=16,
@@ -1131,13 +1125,27 @@ def lower_x86_mir(function: MIFunction, policy: X86Policy) -> bool:
         # as cheap as masks on the CPU, a shift pair becomes shift and mask.
         shift_pair_masks=X86Feature.TuningFastScalarShiftMasks not in policy.features,
         index_scale_shifts=(1, 2, 3),
-        rewrites=x86_rewrites(policy),
         disambiguation=policy.disambiguation,
+    )
+
+
+def lower_x86_mir(function: MIFunction, policy: X86Policy) -> bool:
+    """Expose all expansion-created operations before ABI/type legalization:
+    the preparation steps, then the lowering and the generic rewrites in one
+    fixpoint, with x86's policy for the generic ones and for the two runs
+    after it."""
+    changed = lower_dynamic_allocas(function)
+    changed |= _fold_subtracted_constant_divisions(function)
+    if X86Feature.FeatureFMA in policy.features:
+        changed |= push_negations(function)
+    rewrite_policy = x86_rewrite_policy(policy)
+    changed |= rewrite_generic_mir(
+        function, rewrite_policy, rewrites=x86_rewrites(policy)
     )
     # Preserve complete word idioms before choosing their free-width parts.
     changed |= apply_rewrites(
         FREE_WIDTH_REWRITES,
-        GenericRewriteContext(function, function.data_layout, free_narrow_bits=32),
+        GenericRewriteContext(function, function.data_layout, rewrite_policy),
         fixpoint=True,
     )
     # Recover whole-word memory operations after the narrowing fixpoint.
@@ -1151,7 +1159,7 @@ def lower_x86_mir(function: MIFunction, policy: X86Policy) -> bool:
                 else ()
             ),
         ),
-        GenericRewriteContext(function, function.data_layout),
+        GenericRewriteContext(function, function.data_layout, rewrite_policy),
     )
     return changed
 

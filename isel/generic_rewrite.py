@@ -2,10 +2,12 @@
 
 Each rule recognizes a generic operation and may replace it with operations
 inserted immediately before the original. Replacements use ordinary SSA
-mutation, preserve source provenance, and leave state edges intact. Rules are
-run to a fixed point so an expansion's new operations may simplify
-immediately. Integral pointer additions with narrow indices explicitly preserve
-the upper pointer bits before address matching. This pass does not edit LLVM IR.
+mutation and state their own properties; a rule that removes or forwards a
+memory operation rejoins the state chain around it. Rules are run to a
+fixed point so an expansion's new operations may simplify immediately. What
+the rules need to know of the target is one `GenericRewritePolicy`. Integral
+pointer additions with narrow indices explicitly preserve the upper pointer
+bits before address matching. This pass does not edit LLVM IR.
 
 Function-level layout queries require an owning MIR module.
 """
@@ -89,16 +91,23 @@ from .store_merging import merge_constant_stores, merge_field_copies
 from .unread_loads import remove_unread_loads
 
 
-@dataclass(slots=True)
-class GenericRewriteContext(RewriteContext):
-    layout: DataLayout
+@dataclass(slots=True, frozen=True, kw_only=True)
+class GenericRewritePolicy:
+    """What a target tells the generic rules and the combining steps of
+    `rewrite_generic_mir()`. One policy serves every run of a function, so
+    a rule reads the same target in whichever registry it is listed."""
+
     # Width an integer register operation may be narrowed to for free: its
-    # truncation costs nothing and its result is zero-extended. Zero: none.
+    # truncation costs nothing (a register subset) and its result is
+    # zero-extended. Zero: none, which disables the rules that need it.
     free_narrow_bits: int = 0
-    # Constant factors the target multiplies by in one cheap instruction.
+    # Constant factors the target multiplies by in one cheap instruction
+    # (x86: 3, 5 and 9, by LEA); larger products of them and powers of two
+    # split into those.
     cheap_factors: tuple[int, ...] = ()
-    # Whether a load with an extension among its users becomes the
-    # extension's alone, the other users truncating it, which is free.
+    # Whether the target folds an extension into a load: a load with an
+    # extension among its users becomes the extension's alone, the other
+    # users truncating it, and an extended load costs nothing more.
     free_load_extensions: bool = False
     # The proofs and work limits of the memory queries
     # (isel/memory_disambiguate.py).
@@ -111,8 +120,31 @@ class GenericRewriteContext(RewriteContext):
     # such an index keeps its narrow mask and the scale.
     index_scale_shifts: tuple[int, ...] = ()
     # The largest access, in bytes, that may combine narrower ones, also
-    # where unaligned (isel/combined_halves.py). Zero: none.
+    # where unaligned (isel/combined_halves.py, isel/byte_combine.py).
+    # Zero: none.
     combine_access_bytes: int = 0
+    # The widest store, in bytes, that constant stores merge into after GEP
+    # expansion (isel/store_merging.py). Zero: none.
+    merge_store_bytes: int = 0
+    # The size of a zero vector store that runs of zero bytes may merge
+    # into, beyond `merge_store_bytes`.
+    merge_zero_vector_bytes: int = 0
+    # The widest vector, in bytes, that two adjacent field copies may merge
+    # into.
+    merge_copy_bytes: int = 0
+    # Whether address-only joins of one common pointer plus constant
+    # displacements become a join of offsets, for 64-bit targets that can
+    # address memory with a base and an index register.
+    fold_pointer_offsets: bool = False
+
+
+DEFAULT_REWRITE_POLICY = GenericRewritePolicy()
+
+
+@dataclass(slots=True)
+class GenericRewriteContext(RewriteContext):
+    layout: DataLayout
+    policy: GenericRewritePolicy = DEFAULT_REWRITE_POLICY
     # The operations emit() made, whose results take the names of those
     # they replace.
     made: set[Operation] = field(default_factory=set)
@@ -743,11 +775,11 @@ def _folds_shift_pair(
     becomes a right shift and a mask: the target asks for it, the field is a
     low mask that fits its width after scaling, below a 32-bit signed
     immediate, and no address absorbs the scale anyway."""
-    if not ctx.shift_pair_masks or width is None or scale == 0:
+    if not ctx.policy.shift_pair_masks or width is None or scale == 0:
         return False
     if shift + width >= field_bits or scale + width > min(field_bits, 31):
         return False
-    return scale not in ctx.index_scale_shifts or not all(
+    return scale not in ctx.policy.index_scale_shifts or not all(
         isinstance(use, OpOperand) and use.owner.name is I_PtrAdd and use.number == 1
         for use in operation.results[0].uses
     )
@@ -765,7 +797,7 @@ def _narrow_masked_shift(ctx: GenericRewriteContext, operation: Operation) -> bo
     mask. The count must be in range for the new narrow shift.
     LLVM gets there by narrowing the demanded bits; DES's S-box indices
     `(x >> 26) & 63` become one `shrl $26`."""
-    narrow = ctx.free_narrow_bits
+    narrow = ctx.policy.free_narrow_bits
     if operation.name is not ops.I_And or not narrow:
         return False
     typ = g.value_type(operation.results[0])
@@ -821,7 +853,7 @@ def _narrow_bitwise(ctx: GenericRewriteContext, operation: Operation) -> bool:
     reaches those bits. All shift counts must remain in range. New operations
     drop overflow/exact/disjoint flags.
     """
-    bits = ctx.free_narrow_bits
+    bits = ctx.policy.free_narrow_bits
     typ = g.value_type(operation.results[0])
     if not bits or not isinstance(typ, IntegerType) or typ.bits <= bits:
         return False
@@ -877,7 +909,7 @@ def _split_multiply(ctx: GenericRewriteContext, operation: Operation) -> bool:
     as in LLVM's x86 combineMul: two LEAs or a LEA and a shift beat `imul`,
     and an address scales away the shift. GEP strides such as 24 for a
     three-pointer struct become `lea (%r,%r,2)` and an index scaled by 8."""
-    if operation.name is not ops.I_Mul or not ctx.cheap_factors:
+    if operation.name is not ops.I_Mul or not ctx.policy.cheap_factors:
         return False
     value, amount = g.data_inputs(operation)
     factor = g.int_constant(amount)
@@ -887,7 +919,7 @@ def _split_multiply(ctx: GenericRewriteContext, operation: Operation) -> bool:
     typ = g.value_type(operation.results[0])
     if factor is None or not isinstance(typ, IntegerType) or factor <= 0:
         return False
-    split = split_factor(factor & ((1 << typ.bits) - 1), ctx.cheap_factors)
+    split = split_factor(factor & ((1 << typ.bits) - 1), ctx.policy.cheap_factors)
     if split is None or g.int_constant(value) is not None:
         return False
     first, rest = split
@@ -1288,7 +1320,7 @@ R_EQUALITY_CONJUNCTION = RewriteRule(
 
 
 def _fold_constant_select(ctx: GenericRewriteContext, operation: Operation) -> bool:
-    return fold_constant_select(ctx, operation, ctx.cheap_factors)
+    return fold_constant_select(ctx, operation, ctx.policy.cheap_factors)
 
 
 R_FOLD_CONSTANT_SELECT = RewriteRule(_fold_constant_select, operations=(ops.I_Select,))
@@ -1516,7 +1548,10 @@ def _extend_load_for_its_users(
     `sext`'s width: a count indexing memory and, where it is positive,
     zero-extended for a loop is one `movslq (mem)`, not a `movl` and a
     `movslq`."""
-    if not ctx.free_load_extensions or operation.name not in (ops.I_SExt, ops.I_ZExt):
+    if not ctx.policy.free_load_extensions or operation.name not in (
+        ops.I_SExt,
+        ops.I_ZExt,
+    ):
         return False
     loaded = operation.operands[0].value
     load = g.defining_op(loaded)
@@ -1977,7 +2012,7 @@ def _extends_for_free(
     load = g.defining_op(value)
     narrow = g.value_type(value)
     if (
-        ctx.free_load_extensions
+        ctx.policy.free_load_extensions
         and load is not None
         and load.name is ops.I_Load
         and isinstance(narrow, IntegerType)
@@ -2299,7 +2334,7 @@ R_INTEGER_SLICES = RewriteRule(
 
 
 def _forward_stored_load(ctx: GenericRewriteContext, operation: Operation) -> bool:
-    value = stored_load_value(operation, ctx.layout, ctx.disambiguation)
+    value = stored_load_value(operation, ctx.layout, ctx.policy.disambiguation)
     if value is None:
         return False
     replace_pure(operation, value)
@@ -2310,7 +2345,7 @@ R_STORED_LOAD = RewriteRule(_forward_stored_load, operations=(ops.I_Load,))
 
 
 def _rewrite_load_window(ctx: GenericRewriteContext, operation: Operation) -> bool:
-    return rewrite_load_window(operation, ctx.layout, ctx.disambiguation)
+    return rewrite_load_window(operation, ctx.layout, ctx.policy.disambiguation)
 
 
 R_LOAD_WINDOW = RewriteRule(
@@ -2400,7 +2435,10 @@ R_SKIP_UNREAD_INSERTS = RewriteRule(
 
 def _combine_halves(ctx: GenericRewriteContext, operation: Operation) -> bool:
     return combine_halves(
-        operation, ctx.layout, ctx.disambiguation, ctx.combine_access_bytes
+        operation,
+        ctx.layout,
+        ctx.policy.disambiguation,
+        ctx.policy.combine_access_bytes,
     )
 
 
@@ -2412,7 +2450,10 @@ R_COMBINE_HALVES = RewriteRule(_combine_halves, operations=(ops.I_Or, ops.I_Add)
 
 def _combine_half_test(ctx: GenericRewriteContext, operation: Operation) -> bool:
     return combine_half_test(
-        operation, ctx.layout, ctx.disambiguation, ctx.combine_access_bytes
+        operation,
+        ctx.layout,
+        ctx.policy.disambiguation,
+        ctx.policy.combine_access_bytes,
     )
 
 
@@ -2890,74 +2931,43 @@ FREE_WIDTH_REWRITES = rewrites_of(
 
 def rewrite_generic_mir(
     function: MIFunction,
+    policy: GenericRewritePolicy = DEFAULT_REWRITE_POLICY,
     *,
-    merge_store_bytes: int = 0,
-    merge_zero_vector_bytes: int = 0,
-    merge_copy_bytes: int = 0,
-    combine_access_bytes: int = 0,
-    free_narrow_bits: int = 0,
-    cheap_factors: tuple[int, ...] = (),
-    free_load_extensions: bool = False,
-    fold_pointer_offsets: bool = False,
-    shift_pair_masks: bool = False,
-    index_scale_shifts: tuple[int, ...] = (),
     rewrites: Rewrites[GenericRewriteContext] = GENERIC_REWRITES,
-    disambiguation: DisambiguationPolicy = DEFAULT_DISAMBIGUATION,
 ) -> bool:
     """Rewrite supported generic operations in place; return whether changed.
 
-    `free_narrow_bits` is a width to which wider integer operations narrow
-    for free (truncation is a register subset, results are zero-extended);
-    zero disables the rewrites that need it. `cheap_factors` are constants
-    the target multiplies by in one cheap instruction (x86: 3, 5 and 9, by
-    LEA); larger products of them and powers of two split into those.
-    `free_load_extensions` says that the target folds an extension into a
-    load: an extension then takes a load its other users read truncated, and
-    an extended load costs nothing more. `rewrites` are the local rules, by
-    default `GENERIC_REWRITES`; a target that wants more or fewer builds its
-    own from the `R_*` rules with `rewrites_of()`, such as
+    `policy` holds the target's numbers and choices, each described at its
+    field; the default enables nothing that needs one. `rewrites` are the
+    local rules, by default `GENERIC_REWRITES`; a target that wants more or
+    fewer builds its own from the `R_*` rules with `rewrites_of()`, such as
     `R_FOLD_CONSTANT_SELECT`, which turns selects of two constants into
     arithmetic on the condition (isel/constant_selects.py).
-    `fold_pointer_offsets` factors address-only joins of one common pointer
-    plus constant displacements into a join of offsets, for 64-bit targets
-    that can address memory with a base and an index register.
-    `disambiguation` says which proofs and work limits the rules that ask
-    memory queries use (isel/memory_disambiguate.py).
-    `shift_pair_masks` lets a field extraction scaled by less than its shift
-    become one shift and a mask, except where an address scales the index
-    by one of `index_scale_shifts` (R_SHIFT_SCALED_FIELD_MASK).
 
-    Nonzero target limits enable constant-store and byte-access combining
-    after GEP expansion. Byte combining assumes profitable unaligned accesses.
-    `merge_zero_vector_bytes` is the size of a zero vector store that runs of
-    zero bytes may merge into, beyond `merge_store_bytes` (isel/store_merging.py).
-    `merge_copy_bytes` is the widest vector that two adjacent field copies
-    may merge into.
+    Around the fixpoint of the rules run the steps over the whole function:
+    equal and offset block arguments merge before it; after it come pointer
+    offset factoring, vector induction scaling, byte access combining,
+    which assumes profitable unaligned accesses, and the merging of
+    constant stores and field copies.
     """
-    layout = function.data_layout
-    ctx = GenericRewriteContext(
-        function,
-        layout,
-        free_narrow_bits,
-        cheap_factors,
-        free_load_extensions,
-        disambiguation,
-        shift_pair_masks,
-        index_scale_shifts,
-        combine_access_bytes,
-    )
+    ctx = GenericRewriteContext(function, function.data_layout, policy)
     changed = _merge_offset_arguments(ctx)
     changed |= _merge_congruent_arguments(ctx)
     changed |= apply_rewrites(rewrites, ctx, fixpoint=True)
     if ctx.removed_inserts:
         # The scalars of removed inserts, loaded and read by nothing else.
         remove_unread_loads(function)
-    if fold_pointer_offsets:
+    if policy.fold_pointer_offsets:
         changed |= factor_address_arguments(function)
     changed |= _scale_vector_inductions(ctx)
-    changed |= combine_byte_accesses(function, combine_access_bytes)
+    changed |= combine_byte_accesses(function, policy.combine_access_bytes)
     changed |= merge_constant_stores(
-        function, merge_store_bytes, disambiguation, merge_zero_vector_bytes
+        function,
+        policy.merge_store_bytes,
+        policy.disambiguation,
+        policy.merge_zero_vector_bytes,
     )
-    changed |= merge_field_copies(function, merge_copy_bytes, disambiguation)
+    changed |= merge_field_copies(
+        function, policy.merge_copy_bytes, policy.disambiguation
+    )
     return changed

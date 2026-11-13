@@ -11,7 +11,11 @@ from ir.ir import Operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_analysis.demanded_bits import demanded_low_bits, drop_poison_flags
-from isel.generic_rewrite import R_NARROW_BITWISE, rewrite_generic_mir
+from isel.generic_rewrite import (
+    R_NARROW_BITWISE,
+    GenericRewritePolicy,
+    rewrite_generic_mir,
+)
 from isel.rewrite import rewrites_of
 from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
@@ -130,13 +134,10 @@ def test_free_width_is_a_target_choice_and_reaches_a_fixpoint(bits: int) -> None
     for source_function in module.functions:
         function = transfer_to_mir(source_function)
         rewrites = rewrites_of(R_NARROW_BITWISE)
-        changed = rewrite_generic_mir(
-            function, free_narrow_bits=bits, rewrites=rewrites
-        )
+        policy = GenericRewritePolicy(free_narrow_bits=bits)
+        changed = rewrite_generic_mir(function, policy, rewrites=rewrites)
         assert changed is bool(bits)
-        assert not rewrite_generic_mir(
-            function, free_narrow_bits=bits, rewrites=rewrites
-        )
+        assert not rewrite_generic_mir(function, policy, rewrites=rewrites)
         ctx = MIVerifyContext()
         check_function(ctx, function)
         assert not ctx.errors

@@ -1607,9 +1607,14 @@ its own with `rewrites_of()`: x86's `x86_rewrites(policy)`
 (x86/isel/lower_generic.py) puts its lowering rules first and adds
 `R_FOLD_CONSTANT_SELECT`, after `R_ICMP_MERGE_BIT_TESTS`, the other generic
 rule of `I_Select`. A rule a target may
-leave out needs no flag in the context; numbers the rules compute with,
+leave out needs no flag; numbers the rules compute with,
 such as `free_narrow_bits` and `cheap_factors`, and target facts such as
-`free_load_extensions`, stay there. The context's own `emit()` and
+`free_load_extensions`, are fields of a `GenericRewritePolicy`, as are the
+limits of the combining steps around the fixpoint. A target makes one
+policy (`x86_rewrite_policy()`) and hands it to `rewrite_generic_mir()` and
+to the context of every later run, so a rule reads the same target in
+whichever registry it is listed; the context reaches it as `ctx.policy`.
+The context's own `emit()` and
 `replace()` stay: unlike `isel/rewrite_utils.py`'s builders they take no
 provenance from the anchor and hand the old value's name to the
 replacement.
@@ -1624,7 +1629,7 @@ every current target takes, so a `target-dependent` rule in it, such as
 `R_MUL_CHEAP_FACTOR_SPLIT`, is no deviation from the specification: a
 target that prefers the other form builds a registry without it. What the
 rule needs of the target for its guard (`free_narrow_bits`,
-`cheap_factors`) is the `prefer` side and stays a number in the context.
+`cheap_factors`) is the `prefer` side and stays a number in the policy.
 The family a rule implements is named in the comment at its function.
 
 ### Call preparation

@@ -15,6 +15,7 @@ from isel.generic_rewrite import (
     GENERIC_RULES,
     R_FOLD_CONSTANT_SELECT,
     GenericRewriteContext,
+    GenericRewritePolicy,
     rewrite_generic_mir,
 )
 from isel.rewrite import Rewrites, rewrites_of
@@ -304,9 +305,11 @@ def _rewritten(
     function = llvm2mir(module.functions[0])
     rewrite_generic_mir(
         function,
-        free_narrow_bits=free_narrow_bits,
-        cheap_factors=cheap_factors,
-        free_load_extensions=free_load_extensions,
+        GenericRewritePolicy(
+            free_narrow_bits=free_narrow_bits,
+            cheap_factors=cheap_factors,
+            free_load_extensions=free_load_extensions,
+        ),
         rewrites=rewrites,
     )
     ctx = MIVerifyContext()
