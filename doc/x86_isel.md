@@ -953,6 +953,7 @@ call; `expand_round`'s vector-legalization caller enforces the same precondition
 | `_lower_resume` | `I_Resume` | explicit exception/state replacement |
 | `_lower_type_id` | `llvm.eh.typeid.for` prefix | landing-pad type table and constant type info |
 | `_lower_modf` | exact `llvm.modf.f32`, `llvm.modf.f64` | fractional/integral pair, frame slot and state chain |
+| `_widen_overflow_arithmetic` | `llvm.{s,u}{add,sub,mul}.with.overflow.` prefixes | scalar widths without an instruction whose flags report the overflow (not 8, 16, 32 or 64; `smul` of 8, `umul` of 8 and 16): the arithmetic in a wider type, overflow where extending the narrow result again differs |
 | `_lower_frem` | `I_FRem` | float, double or extended precision |
 | `_split_odd_memory` | `I_Load`, `I_Store` | odd integer accesses; volatile/atomic forms rejected |
 | `_split_struct_select` | `I_Select` | struct result |

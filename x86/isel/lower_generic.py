@@ -90,7 +90,7 @@ from llvm_ir.constants import (
 from llvm_ir.float_format import FORMATS, FloatClass, decode
 from llvm_ir.gep import decompose_gep
 from llvm_ir.globals import GlobalValue
-from llvm_ir.instructions import TailCallKind
+from llvm_ir.instructions import Predicate, TailCallKind
 from llvm_ir.types import (
     FunctionType,
     IntegerType,
@@ -677,6 +677,84 @@ def _lower_modf(ctx: RewriteContext, operation: Operation) -> bool:
 R_LOWER_MODF = RewriteRule(_lower_modf, callees=("llvm.modf.f32", "llvm.modf.f64"))
 
 
+# The widths `_with_overflow()` of x86/isel/_isel_intrinsics.py selects an
+# instruction for, whose flags say whether the result overflowed.
+_OVERFLOW_WIDTHS = {
+    "add": (8, 16, 32, 64),
+    "sub": (8, 16, 32, 64),
+    "smul": (16, 32, 64),
+    "umul": (32, 64),
+}
+_OVERFLOW_OPERATIONS = {"add": ops.I_Add, "sub": ops.I_Sub, "mul": ops.I_Mul}
+
+
+def _widen_overflow_arithmetic(_ctx: RewriteContext, operation: Operation) -> bool:
+    """`llvm.{s,u}{add,sub,mul}.with.overflow` of a width without an
+    instruction that reports the overflow in its flags, such as i4, which
+    clang makes of a switch on a narrow field, or an i8 multiplication: the
+    arithmetic in a wider type that holds every result, where it overflowed
+    if extending the narrow result again does not give the wide one."""
+    name = callee_name(operation)
+    kind = name.removeprefix("llvm.").split(".")[0]
+    signed, arithmetic = kind[0] == "s", kind[1:]
+    pair_type = g.call_properties(operation).function_type.return_type
+    if (
+        arithmetic not in _OVERFLOW_OPERATIONS
+        or not isinstance(pair_type, StructType)
+        or len(pair_type.contained_types) != 2
+    ):
+        return False
+    typ = pair_type.contained_types[0]
+    if not isinstance(typ, IntegerType):
+        return False
+    supported = _OVERFLOW_WIDTHS[kind if arithmetic == "mul" else arithmetic]
+    if typ.bits in supported:
+        return False
+    # A sum or difference needs one more bit, a product twice as many.
+    needed = 2 * typ.bits if arithmetic == "mul" else typ.bits + 1
+    bits = next((n for n in (8, 16, 32, 64) if n >= needed), None)
+    if bits is None:
+        return False
+    wide = IntegerType(bits)
+    block = operation.block
+    extend = ops.I_SExt if signed else ops.I_ZExt
+    first, second = (
+        emit_value(block, extend, wide, (argument,))
+        for argument in g.call_arguments(operation)
+    )
+    exact = emit_value(block, _OVERFLOW_OPERATIONS[arithmetic], wide, (first, second))
+    narrow = emit_value(block, ops.I_Trunc, typ, (exact,))
+    again = emit_value(block, extend, wide, (narrow,))
+    overflow = emit_value(
+        block, ops.I_ICmp, IntegerType(1), (again, exact), pred=Predicate.NE
+    )
+    pair = emit(
+        block,
+        ops.I_InsertValue,
+        pair_type,
+        (PoisonValue(pair_type), narrow),
+        indices=(0,),
+    )
+    pair = emit(block, ops.I_InsertValue, pair_type, (pair, overflow), indices=(1,))
+    for result in operation.results:
+        replace_uses_with(
+            result,
+            input_state(operation) if result.type is type_state else pair.results[0],
+        )
+    invalidate_operation(operation)
+    return True
+
+
+R_WIDEN_OVERFLOW_ARITHMETIC = RewriteRule(
+    _widen_overflow_arithmetic,
+    callee_prefixes=tuple(
+        f"llvm.{sign}{arithmetic}.with.overflow."
+        for sign in "su"
+        for arithmetic in _OVERFLOW_OPERATIONS
+    ),
+)
+
+
 def _lower_frem(ctx: RewriteContext, operation: Operation) -> bool:
     """A scalar `frem` calls libm's `fmod` (`fmodf` for float), which
     computes the same remainder, truncated toward zero with the sign of the
@@ -1035,6 +1113,7 @@ def x86_lowering_rules(policy: X86Policy) -> tuple[RewriteRule[RewriteContext], 
         R_LOWER_RESUME,
         R_LOWER_TYPE_ID,
         R_LOWER_MODF,
+        R_WIDEN_OVERFLOW_ARITHMETIC,
         R_LOWER_FREM,
         R_SPLIT_ODD_MEMORY,
         R_SPLIT_STRUCT_SELECT,
