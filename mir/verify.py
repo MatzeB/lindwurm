@@ -480,7 +480,8 @@ def _check_register_constraint(
 def _check_operand_specs(ctx: MIVerifyContext, operation: MIOperation) -> None:
     """Each operand the opcode describes, and each result it describes that
     the operation has, has a constraint of the kind described: a state, or
-    registers sharing units with its register or class. So do the base and
+    registers sharing units with its register or class, and a result the
+    opcode writes early is marked so. So do the base and
     index of an address, which its properties name. Any other operand, such
     as a call argument, is in a fixed register, a state or stack contents.
     Parsed MIR spells the constraints itself; this keeps it from giving an
@@ -512,9 +513,17 @@ def _check_operand_specs(ctx: MIVerifyContext, operation: MIOperation) -> None:
                 # MIR describes: VZEROUPPER goes without its YMM results.
                 continue
             if isinstance(spec, WriteRegister):
-                _check_register_constraint(
-                    ctx, what, results[index].type, spec.constraint
-                )
+                written = results[index].type
+                _check_register_constraint(ctx, what, written, spec.constraint)
+                if spec.early_clobber and not (
+                    isinstance(written, RegisterClassResult) and written.early_clobber
+                ):
+                    # Without the mark nothing keeps the result out of the
+                    # registers of the operands (mir/verify_registers.py).
+                    ctx.error(
+                        f"{what} is written before the operands are read: "
+                        "it must be early_clobber"
+                    )
             elif not isinstance(results[index].type, StateType):
                 ctx.error(f"{what} must be a state")
         elif spec.name is not None:

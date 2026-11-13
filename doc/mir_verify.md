@@ -184,4 +184,7 @@ shares a unit with any register operand of its instruction other than the
 one tied to it, address registers of memory operands included. The
 allocator places such results while the dying operands still hold their
 registers, before freeing those, and gives a tied operand a copy when
-another operand reads the same value.
+another operand reads the same value. An opcode that writes a result
+early says so in its `WriteRegister` (the generated AVX2 gathers do), and
+the verifier rejects such a result without the mark, so that the check
+cannot be lost with it.
