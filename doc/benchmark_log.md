@@ -45,6 +45,25 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-13 14:48 UTC: generic MIR passes that append (static)
+
+Laptop, no run: the assembly of the same 150 cached units, b4a272d8
+against 28563928 and e3079e45, in which the passes of generic MIR append
+what they build by hand instead of inserting it in front of an anchor,
+and ask the graph where they compared list positions.
+
+- 2 of the 150 units differ, in 33 lines; instructions 235,250 ->
+  235,247, tail jumps 461 -> 461. Both sign-extend the operands of an
+  add instead of its sum (`33_mv-search`, `9_searchDiagram`): an
+  extension computed already serves wherever it stands in the list.
+- e3079e45, which lets the graph say which effects go behind a lowered
+  select, gives the same assembly as 28563928 for all 150 units. The
+  sample lowers two selects to diamonds, in one unit, so it says little
+  about that rule; test/x86/schedule/macro_fusion_asm.mi shows its
+  effect.
+- This is a static comparison, on top of the definition order below,
+  whose executed instruction counts are still due.
+
 ## 2026-11-13 08:39 UTC: dumps and passes in definition order (static, counts due)
 
 Laptop, no run: the assembly of the same 150 cached units, main d52d9477
