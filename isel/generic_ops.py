@@ -132,11 +132,16 @@ class CompareProperties(MIOperationProperties):
 
 @dataclass(slots=True)
 class SelectProperties(MIOperationProperties):
-    """Fast-math flags and hints for a branch on the condition, true first."""
+    """Fast-math flags and hints for a branch on the condition, true first.
+
+    `profiled` says the probabilities are the select's own `!prof` weights
+    rather than what the static heuristics make of its condition.
+    """
 
     flags: int = 0
     probabilities: tuple[int, ...] | None = None
     unpredictable: bool = False
+    profiled: bool = False
 
 
 @dataclass(slots=True)

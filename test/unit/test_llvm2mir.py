@@ -668,6 +668,7 @@ def test_instruction_snapshot_keeps_interpreted_metadata() -> None:
     )
     assert pointer.props(ops.LoadProperties).nonnull
     assert select.props(ops.SelectProperties).unpredictable
+    assert select.props(ops.SelectProperties).profiled
     assert g.select_probabilities(select) == (1 << 29, 3 << 29)
     out = StringIO()
     print_function(print_context(out), function)

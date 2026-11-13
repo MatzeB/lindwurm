@@ -364,6 +364,8 @@ checks the count and that they sum to 1 within rounding. A block without
 them gets a structural estimate (doc/branch_probability.md). A `g.select`
 may separately carry a `probabilities` attribute for the branch its condition
 would produce; lowering transfers that estimate to the new branch's block.
+`profiled=true` beside it says the probabilities are the select's own
+`!prof` weights.
 
 The `.mi` spelling is intentionally distinct from LLVM's `.mir` extension.
 See [Single-pass MIR tests](mir_tests.md) for capture commands, pass selection,

@@ -947,6 +947,20 @@ point arithmetic may move under LLVM's default floating-point environment.
 The target prefers scalar FP recurrence updates, division, and larger arms;
 small expressions and FP comparisons keep their branchless patterns.
 
+A select its profile predicts becomes a branch whatever its arms compute,
+empty slices included, as CodeGenPrepare forms one
+(`isFormingBranchFromSelectProfitable()`): its own `!prof` weights
+(`SelectProperties.profiled`; `__builtin_expect` leaves them too) give one
+side more than `SelectLoweringPolicy.predictable_percent` of their sum,
+LLVM's `-predictable-branch-threshold` of 99. A predicted branch takes the
+selected value off the path of the condition and of the arm not taken,
+which a conditional move waits for. Probabilities the static heuristics
+made of the condition do not count, nor does a select of `i1`, which is a
+logical operation of two conditions. These selects have a budget of their
+own, `max_predictable`, 256 per function. With two empty slices the rare
+arm gets an empty block, so that the two edges of the branch do not join
+the same pair of blocks.
+
 Splitting follows SSA users. Every operation in the block that depends on the
 select result moves to a merge block, together with the original terminator
 and outgoing edges. Independent stateful operations following the select also
@@ -969,7 +983,7 @@ undefined behavior. Constant conditions, vector selects, identical arms, unused
 selects and `!unpredictable` selects do not form diamonds. Branch weights and
 debug metadata are retained as provenance without editing the LLVM graph.
 
-Every nonempty arm gets `MIBlockProperties.no_edge_hoist`. Selection copies
+Every arm that computes something gets `MIBlockProperties.no_edge_hoist`. Selection copies
 this property to x86 MIR, and the MIR reader/printer retain it. Placement can
 sink exclusive work into the arm, but edge-move hoisting must not speculate
 that work again. An empty arm branches directly to the merge, making a triangle.
@@ -1278,7 +1292,8 @@ provenance.
 ## Select and floating negation properties
 
 `select` uses `SelectProperties`: LLVM fast-math flag bits, a boolean
-`unpredictable` hint and optional `probabilities`. The probabilities describe
+`unpredictable` hint, optional `probabilities` and `profiled`, which says
+that they are the select's `!prof` weights rather than a static estimate. The probabilities describe
 a future branch on the condition, with true first and false second; they stay
 on the select until branch lowering transfers them to block metadata. They
 are two integer numerators with denominator `2^31`. The verifier checks their

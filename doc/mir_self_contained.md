@@ -143,6 +143,8 @@ meaning differs between instructions. `doc/isel.md` specifies each schema.
 Metadata interpreted by a pass is represented explicitly:
 
 - `!unpredictable` becomes a boolean property on branches and selects.
+- `!prof` branch weights on a select become its `probabilities`, marked
+  `profiled`.
 - `!nonnull` and `!range` become value facts on the relevant records.
 - `!tbaa`, `!alias.scope` and `!noalias` on loads and stores become the
   `tbaa`, `alias_scopes` and `noalias_scopes` fields of

@@ -1,0 +1,62 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare float @weigh(ptr, ptr, i64, float, float)
+declare i64 @pick(i64, i64, i64)
+}
+g = import generic
+func @weigh {
+  ^entry(%0:state, %first:llvm<ptr>, %second:llvm<ptr>, %key:llvm<i64>, %sum:llvm<float>, %weight:llvm<float>):
+    %value1:llvm<i64>, %1:state = g.load [align=8] %first, %0
+    %value2:llvm<i64>, %2:state = g.load [align=8] %second, %0
+    %3:state = g.state_join %1:state, %2:state
+    %hit2:llvm<i1> = g.icmp [pred=$g.eq] %value2, %key
+    %hit1:llvm<i1> = g.icmp [pred=$g.eq] %value1, %key
+    %added1:llvm<float> = g.fadd %sum, %weight
+    %sum1:llvm<float> = g.select [profiled=true, probabilities=(0x00106035, 0x7fef9fcb)] %hit1, %added1, %sum
+    %added2:llvm<float> = g.fadd %sum1, %weight
+    %sum2:llvm<float> = g.select [profiled=true, probabilities=(0x00106035, 0x7fef9fcb)] %hit2, %added2, %sum1
+    g.return
+    > ^exit %3, %sum2
+  ^exit(%4:state, %5:llvm<float>):
+}
+// ```output
+// weigh:
+// 	.cfi_startproc
+// 	movq	(%rsi), %rsi
+// 	cmpq	%rdx, (%rdi)
+// 	je	.LBB0_3
+// .LBB0_1:
+// 	cmpq	%rdx, %rsi
+// 	je	.LBB0_4
+// 	retq
+// .LBB0_3:
+// 	addss	%xmm1, %xmm0
+// 	jmp	.LBB0_1
+// .LBB0_4:
+// 	addss	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @pick {
+  ^entry(%0:state, %key:llvm<i64>, %a:llvm<i64>, %b:llvm<i64>):
+    %1:llvm<i64> = g.iconst [7]
+    %hit:llvm<i1> = g.icmp [pred=$g.eq] %key, %1
+    %chosen:llvm<i64> = g.select [profiled=true, probabilities=(0x00106035, 0x7fef9fcb)] %hit, %a, %b
+    g.return
+    > ^exit %0, %chosen
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// pick:
+// 	.cfi_startproc
+// 	cmpq	$7, %rdi
+// 	je	.LBB1_2
+// 	movq	%rdx, %rax
+// 	retq
+// .LBB1_2:
+// 	movq	%rsi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```

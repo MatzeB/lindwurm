@@ -319,7 +319,10 @@ A failure affects only its program, which reports `SETUP` with the reason:
 llpc already consumes `!prof` branch weights (doc/branch_probability.md):
 the metadata heuristic comes first in the chain, and the weights become
 the blocks' successor probabilities at the transfer to MIR. The switch
-lowering and the branch split take them too. `!irr_loop` header weights
+lowering and the branch split take them too. A select keeps its weights
+as probabilities marked `profiled`, and one they give more than 99% to one
+side becomes a branch (doc/isel.md, "Select diamonds"), as CodeGenPrepare
+makes one for llc. `!irr_loop` header weights
 become the blocks' `irr_loop_weight`, which block frequencies hold fixed in
 the large irreducible regions they approximate (analysis/README.md). What
 profile-guided IR adds beyond that is dropped at the transfer for now:

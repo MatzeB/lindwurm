@@ -1,0 +1,109 @@
+// RUN: --run-pass=x86.isel.lower_selects.lower_x86_selects
+// A select whose own `!prof` weights give one side more than 99% becomes a
+// branch (CodeGenPrepare's isFormingBranchFromSelectProfitable): @counted
+// with two empty arms, the rare one getting the block; @summed with the
+// addition only the rare arm reads moved into it. @kept keeps its selects:
+// one at 99% exactly, one whose probabilities are the static heuristics',
+// one marked unpredictable, and a logical `or` of two conditions.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @counted(i64, i64, i64) "target-cpu"="x86-64"
+declare float @summed(i64, float, float) "target-cpu"="x86-64"
+declare i64 @kept(i64, i64, i64, i1) "target-cpu"="x86-64"
+}
+g = import generic
+func @counted {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %key:llvm<i64>, %a:llvm<i64>, %b:llvm<i64>):
+    %1:llvm<i64> = g.iconst [7]
+    %hit:llvm<i1> = g.icmp [pred=$g.eq] %key, %1
+    %chosen:llvm<i64> = g.select [profiled=true, probabilities=(0x00100000, 0x7ff00000)] %hit, %a, %b
+    g.return
+    > ^abi_exit %0, %chosen
+  ^abi_exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// func @counted {
+//   attributes "target-cpu"="x86-64"
+//   ^entry(%0:state, %key:llvm<i64>, %a:llvm<i64>, %b:llvm<i64>):
+//     %1:llvm<i64> = g.iconst [7]
+//     %hit:llvm<i1> = g.icmp [pred=$g.eq] %key, %1
+//     %2:llvm<i1> = g.freeze %hit
+//     g.br [probabilities=(0x00100000, 0x7ff00000)] %2
+//     > ^select.true %0
+//     > ^select.end %0, %b
+//   ^select.true(%3:state):
+//     g.br
+//     > ^select.end %3, %a
+//   ^select.end(%4:state, %chosen:llvm<i64>):
+//     g.return
+//     > ^abi_exit %4, %chosen
+//   ^abi_exit(%5:state, %6:llvm<i64>):
+// }
+// ```
+func @summed {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %key:llvm<i64>, %sum:llvm<float>, %weight:llvm<float>):
+    %1:llvm<i64> = g.iconst [7]
+    %hit:llvm<i1> = g.icmp [pred=$g.eq] %key, %1
+    %added:llvm<float> = g.fadd %sum, %weight
+    %chosen:llvm<float> = g.select [profiled=true, probabilities=(0x00100000, 0x7ff00000)] %hit, %added, %sum
+    g.return
+    > ^abi_exit %0, %chosen
+  ^abi_exit(%2:state, %3:llvm<float>):
+}
+// ```output
+// func @summed {
+//   attributes "target-cpu"="x86-64"
+//   ^entry(%0:state, %key:llvm<i64>, %sum:llvm<float>, %weight:llvm<float>):
+//     %1:llvm<i64> = g.iconst [7]
+//     %hit:llvm<i1> = g.icmp [pred=$g.eq] %key, %1
+//     %2:llvm<i1> = g.freeze %hit
+//     g.br [probabilities=(0x00100000, 0x7ff00000)] %2
+//     > ^select.true %0
+//     > ^select.end %0, %sum
+//   ^select.true(%3:state) no_edge_hoist:
+//     %added:llvm<float> = g.fadd %sum, %weight
+//     g.br
+//     > ^select.end %3, %added
+//   ^select.end(%4:state, %chosen:llvm<float>):
+//     g.return
+//     > ^abi_exit %4, %chosen
+//   ^abi_exit(%5:state, %6:llvm<float>):
+// }
+// ```
+func @kept {
+  attributes "target-cpu"="x86-64"
+  ^entry(%0:state, %key:llvm<i64>, %a:llvm<i64>, %b:llvm<i64>, %other:llvm<i1>):
+    %1:llvm<i64> = g.iconst [7]
+    %hit:llvm<i1> = g.icmp [pred=$g.eq] %key, %1
+    %edge:llvm<i64> = g.select [profiled=true, probabilities=(0x0147ae15, 0x7eb851eb)] %hit, %a, %b
+    %guessed:llvm<i64> = g.select [probabilities=(0x00100000, 0x7ff00000)] %hit, %edge, %b
+    %unsure:llvm<i64> = g.select [profiled=true, unpredictable=true, probabilities=(0x00100000, 0x7ff00000)] %hit, %guessed, %a
+    %2:llvm<i1> = g.iconst [1]
+    %either:llvm<i1> = g.select [profiled=true, probabilities=(0x00100000, 0x7ff00000)] %hit, %2, %other
+    %3:llvm<i64> = g.zext %either
+    %result:llvm<i64> = g.add %unsure, %3
+    g.return
+    > ^abi_exit %0, %result
+  ^abi_exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// func @kept {
+//   attributes "target-cpu"="x86-64"
+//   ^entry(%0:state, %key:llvm<i64>, %a:llvm<i64>, %b:llvm<i64>, %other:llvm<i1>):
+//     %1:llvm<i64> = g.iconst [7]
+//     %hit:llvm<i1> = g.icmp [pred=$g.eq] %key, %1
+//     %edge:llvm<i64> = g.select [profiled=true, probabilities=(0x0147ae15, 0x7eb851eb)] %hit, %a, %b
+//     %guessed:llvm<i64> = g.select [probabilities=(0x00100000, 0x7ff00000)] %hit, %edge, %b
+//     %unsure:llvm<i64> = g.select [profiled=true, unpredictable=true, probabilities=(0x00100000, 0x7ff00000)] %hit, %guessed, %a
+//     %2:llvm<i1> = g.iconst [1]
+//     %either:llvm<i1> = g.select [profiled=true, probabilities=(0x00100000, 0x7ff00000)] %hit, %2, %other
+//     %3:llvm<i64> = g.zext %either
+//     %result:llvm<i64> = g.add %unsure, %3
+//     g.return
+//     > ^abi_exit %0, %result
+//   ^abi_exit(%4:state, %5:llvm<i64>):
+// }
+// ```

@@ -28,6 +28,7 @@ from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import CallProperties
 from isel.infinite_loops import end_infinite_loops
 from llvm_analysis.branch_probability import (
+    branch_weights,
     irr_loop_header_weight,
     llvm_branch_probabilities,
     select_probabilities,
@@ -956,6 +957,8 @@ def llvm2mir(
             # at hand.
             assert isinstance(properties, ops.SelectProperties)
             properties.probabilities = select_probabilities(instruction)
+            weights = branch_weights(instruction.metadata)
+            properties.profiled = weights is not None and len(weights) == 2
         if operation.name in ops.SPECIAL_CALLS:
             target = instruction.operands[0]
             assert isinstance(target, (Function, InlineAsm))

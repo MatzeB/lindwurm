@@ -4,6 +4,12 @@ Target policy selects profitable exclusive arm slices. Splitting follows SSA
 users and the effects ordered with neither the select nor its users,
 forwards the state dependencies crossing the split, and retains outgoing
 edges (including loop backedges) on the merge.
+
+A select whose own `!prof` weights make one side all but certain becomes a
+branch whatever its arms compute, as CodeGenPrepare makes one
+(`isFormingBranchFromSelectProfitable()`): a predicted branch takes the
+selected value off the path of the condition and of the other arm, which
+a conditional move keeps waiting for both.
 Run before ABI materialization and scalar operation legalization.
 """
 
@@ -67,6 +73,11 @@ class SelectLoweringPolicy:
     ]
     max_diamonds: int = 32
     max_slice_size: int = 32
+    # The share of its profile's weights, in percent, that one side of a
+    # select has to exceed for a branch, LLVM's
+    # `-predictable-branch-threshold`; None keeps profiled selects.
+    predictable_percent: int | None = None
+    max_predictable: int = 256
 
 
 @dataclass(slots=True)
@@ -205,9 +216,28 @@ def _dependent_operations(select: Operation) -> set[Operation]:
     return selected
 
 
+def _predictable(select: Operation, percent: int | None) -> int | None:
+    """The arm a profile all but never takes, 1 or 2, where the select's
+    own weights give the other one more than `percent` of them."""
+    properties = select.props(ops.SelectProperties)
+    probabilities = properties.probabilities
+    if percent is None or not properties.profiled or probabilities is None:
+        return None
+    total = sum(probabilities)
+    if max(probabilities) * 100 <= percent * total:
+        return None
+    return 1 if probabilities[0] < probabilities[1] else 2
+
+
 def _lower(
-    ctx: Context, select: Operation, slices: tuple[tuple[Operation, ...], ...]
+    ctx: Context,
+    select: Operation,
+    slices: tuple[tuple[Operation, ...], ...],
+    rare: int | None = None,
 ) -> None:
+    """Make the diamond of `select`, an arm for each nonempty slice. With
+    two empty ones the arm `rare` gets an empty block, so that the two
+    edges do not join the same blocks."""
     block = select.block
     moved = _dependent_operations(select)
     merge = _new_block(ctx, "end")
@@ -242,14 +272,18 @@ def _lower(
     condition, true_value, false_value = g.data_inputs(select)
     destinations: list[Block] = []
     arms: list[Block] = []
-    for suffix, instructions, value in zip(
-        ("true", "false"), slices, (true_value, false_value), strict=True
+    empty = not slices[0] and not slices[1]
+    for number, suffix, instructions, value in zip(
+        (1, 2), ("true", "false"), slices, (true_value, false_value), strict=True
     ):
-        if not instructions:
+        if not instructions and not (empty and number == rare):
             destinations.append(merge)
             continue
         arm = _new_block(ctx, suffix)
-        set_no_edge_hoist(arm)
+        if instructions:
+            # What the arm computes stays conditional; the copies of an
+            # empty one may go in front of the branch where that pays.
+            set_no_edge_hoist(arm)
         arms.append(arm)
         destinations.append(arm)
         for instruction in instructions:
@@ -288,8 +322,9 @@ def lower_selects(function: MIFunction, policy: SelectLoweringPolicy) -> bool:
         if has_no_edge_hoist(block)
         for edge in block.outs
     }
-    remaining = policy.max_diamonds - len(joins)
-    if remaining <= 0:
+    remaining = max(policy.max_diamonds - len(joins), 0)
+    predictable = policy.max_predictable if policy.predictable_percent else 0
+    if remaining <= 0 and predictable <= 0:
         return False
     if not any(op.name is ops.I_Select for block in function for op in block):
         return False
@@ -300,7 +335,7 @@ def lower_selects(function: MIFunction, policy: SelectLoweringPolicy) -> bool:
     changed = False
     candidates = [op for block in function for op in block if op.name is ops.I_Select]
     for select in candidates:
-        if not remaining:
+        if not remaining and not predictable:
             break
         assert len(select.operands) == 3 and len(select.results) == 1
         condition, true_value, false_value = g.data_inputs(select)
@@ -321,8 +356,19 @@ def lower_selects(function: MIFunction, policy: SelectLoweringPolicy) -> bool:
             continue
         true_slice = _slice(select, 1, policy.max_slice_size)
         false_slice = _slice(select, 2, policy.max_slice_size)
-        if (true_slice or false_slice) and policy.profitable(
-            select, true_slice, false_slice
+        rare = _predictable(select, policy.predictable_percent)
+        if (
+            rare is not None
+            and predictable
+            and g.value_type(select.results[0]) != IntegerType(1)
+        ):
+            _lower(ctx, select, (true_slice, false_slice), rare)
+            predictable -= 1
+            changed = True
+        elif (
+            remaining
+            and (true_slice or false_slice)
+            and policy.profitable(select, true_slice, false_slice)
         ):
             _lower(ctx, select, (true_slice, false_slice))
             remaining -= 1

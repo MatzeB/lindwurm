@@ -150,6 +150,8 @@ def check_generic_properties(ctx: VerifyContext, operation: Operation) -> bool:
             ctx.error("Select flags do not apply to this opcode")
         if type(properties.unpredictable) is not bool:
             ctx.error("Select unpredictable hint must be boolean")
+        if type(properties.profiled) is not bool:
+            ctx.error("Select profiled mark must be boolean")
         probabilities = properties.probabilities
         if probabilities is not None:
             if (

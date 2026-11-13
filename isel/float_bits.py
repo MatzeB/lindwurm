@@ -63,6 +63,7 @@ def select_float_constant_bits(operation: Operation) -> bool:
         (condition, *arms),
         probabilities=hints.probabilities,
         unpredictable=hints.unpredictable,
+        profiled=hints.profiled,
     )
     cast = emit(block, ops.I_BitCast, typ, (select,))
     replace_uses_with(operation.results[0], cast.results[0])

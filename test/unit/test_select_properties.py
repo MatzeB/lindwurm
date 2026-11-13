@@ -56,6 +56,7 @@ def test_transfer_preserves_flags_hints_and_roundtrip(typ: str) -> None:
             flags=FLAG_NNAN | FLAG_NSZ,
             probabilities=PROBABILITIES,
             unpredictable=True,
+            profiled=True,
         )
         assert g.select_probabilities(select) == PROBABILITIES
         assert select.props(ops.SelectProperties).flags == FLAG_NNAN | FLAG_NSZ

@@ -1,4 +1,5 @@
-"""Choose profitable conditional scalar FP computations in generic MIR."""
+"""Choose profitable conditional scalar FP computations in generic MIR,
+and the selects a profile predicts (LLVM's 99%)."""
 
 from __future__ import annotations
 
@@ -53,5 +54,5 @@ def _profitable(
 def lower_x86_selects(function: MIFunction, policy: X86Policy) -> bool:
     """Keep small expressions and FP-conditioned patterns branchless."""
     return policy.select_diamonds and lower_selects(
-        function, SelectLoweringPolicy(_profitable)
+        function, SelectLoweringPolicy(_profitable, predictable_percent=99)
     )
