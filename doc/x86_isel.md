@@ -2027,6 +2027,15 @@ instruction by the shape of the comparison, the first match winning:
    copy. Only its equality flags are used here.
 6. Anything else: `cmp`.
 
+A condition that is no comparison but `trunc i1 (x >> n)`, n a constant
+and x a 32- or 64-bit word, is a `bt` of bit n too
+(`_private_shifted_bit()` in `_isel_condition()`), where otherwise the
+shift is computed and `test $1` reads its low bit. Shift and truncation
+must have no other reader; a freeze of the truncation that only the
+condition reads is looked through, and the pair may stand in a block
+before the branch, as the lane tests wide-integer lowering makes of a
+packed mask do.
+
 LLVM's `LowerAndToBT`, `getBT` and `combineAddOrSubToADCOrSBB` in
 [`X86ISelLowering.cpp`](https://github.com/llvm/llvm-project/blob/f7e8e3d0bf7c9f5bfc8e7693ecad67cceda074ae/llvm/lib/Target/X86/X86ISelLowering.cpp)
 provide the corresponding bit-to-carry lowering. This equality match does

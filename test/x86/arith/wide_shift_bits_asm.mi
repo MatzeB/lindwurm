@@ -1,0 +1,139 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @hit()
+declare void @high_bit(i128)
+declare void @low_bit(i128)
+declare i64 @nibble(i128)
+declare i64 @byte(i128)
+declare void @later(i64, ptr)
+}
+g = import generic
+func @high_bit {
+  ^entry(%0:state, %mask:llvm<i128>):
+    %1:llvm<i128> = g.iconst [70]
+    %shifted:llvm<i128> = g.lshr %mask, %1
+    %bit:llvm<i1> = g.trunc %shifted
+    %hit:llvm<ptr> = g.global [@hit]
+    g.br [probabilities=(0x40000000, 0x40000000)] %bit
+    > ^yes %0
+    > ^no %0
+  ^yes(%2:state):
+    %3:state = g.call [function_type=llvm<"void ()">, tail_kind=$g.tail_call.tail] %hit, %2
+    g.br
+    > ^no %3
+  ^no(%4:state):
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// high_bit:
+// 	.cfi_startproc
+// 	btq	$6, %rsi
+// 	jb	.LBB0_2
+// 	retq
+// .LBB0_2:
+// 	jmp	hit@PLT
+// 	.cfi_endproc
+// ```
+func @low_bit {
+  ^entry(%0:state, %mask:llvm<i128>):
+    %1:llvm<i128> = g.iconst [60]
+    %shifted:llvm<i128> = g.lshr %mask, %1
+    %bit:llvm<i1> = g.trunc %shifted
+    %hit:llvm<ptr> = g.global [@hit]
+    g.br [probabilities=(0x40000000, 0x40000000)] %bit
+    > ^yes %0
+    > ^no %0
+  ^yes(%2:state):
+    %3:state = g.call [function_type=llvm<"void ()">, tail_kind=$g.tail_call.tail] %hit, %2
+    g.br
+    > ^no %3
+  ^no(%4:state):
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// low_bit:
+// 	.cfi_startproc
+// 	btq	$60, %rdi
+// 	jb	.LBB1_2
+// 	retq
+// .LBB1_2:
+// 	jmp	hit@PLT
+// 	.cfi_endproc
+// ```
+func @nibble {
+  ^entry(%0:state, %mask:llvm<i128>):
+    %1:llvm<i128> = g.iconst [60]
+    %shifted:llvm<i128> = g.lshr %mask, %1
+    %low:llvm<i4> = g.trunc %shifted
+    %wide:llvm<i64> = g.zext %low
+    g.return
+    > ^exit %0, %wide
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// nibble:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	shrq	$60, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @byte {
+  ^entry(%0:state, %mask:llvm<i128>):
+    %1:llvm<i128> = g.iconst [60]
+    %shifted:llvm<i128> = g.lshr %mask, %1
+    %low:llvm<i8> = g.trunc %shifted
+    %wide:llvm<i64> = g.zext %low
+    g.return
+    > ^exit %0, %wide
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// byte:
+// 	.cfi_startproc
+// 	shldq	$4, %rdi, %rsi
+// 	movzbl	%sil, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @later {
+  ^entry(%0:state, %mask:llvm<i64>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:state = g.store [align=8] %1, %out, %0
+    %3:llvm<i64> = g.iconst [40]
+    %shifted:llvm<i64> = g.lshr %mask, %3
+    %bit:llvm<i1> = g.trunc %shifted
+    %frozen:llvm<i1> = g.freeze %bit
+    %hit:llvm<ptr> = g.global [@hit]
+    g.br
+    > ^next %2
+  ^next(%4:state):
+    g.br [probabilities=(0x40000000, 0x40000000)] %frozen
+    > ^yes %4
+    > ^no %4
+  ^yes(%5:state):
+    %6:state = g.call [function_type=llvm<"void ()">, tail_kind=$g.tail_call.tail] %hit, %5
+    g.br
+    > ^no %6
+  ^no(%7:state):
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// later:
+// 	.cfi_startproc
+// 	movq	$0, (%rsi)
+// 	btq	$40, %rdi
+// 	jb	.LBB4_3
+// 	retq
+// .LBB4_3:
+// 	jmp	hit@PLT
+// 	.cfi_endproc
+// ```

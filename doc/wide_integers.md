@@ -77,6 +77,10 @@ join still read would have two readers and could not fold into the other.
 - Shifts by a constant move whole limbs and take the bits the rest of the
   count carries over from the neighboring limb, as LLVM's
   `ExpandShiftByConstant`; an arithmetic shift brings in copies of the sign.
+  A limb of a right shift leaves the carried bits out where they lie above
+  the low bits its readers tell apart (`demanded_low_bits()`): the test of
+  one lane of a packed mask, `trunc i1 (lshr i256 %mask, 191)`, is a shift
+  of one limb, where the pair would be selected as a double shift.
 - Shifts by a variable count expand by halves, as LLVM's
   `ExpandShiftWithUnknownAmountBit`: whether the count reaches the low half
   selects between the halves shifted by the rest of the count, each shift of

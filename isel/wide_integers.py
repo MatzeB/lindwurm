@@ -35,6 +35,7 @@ from ir.ir import INVALID_BLOCK, Operation, OperationName, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_analysis.demanded_bits import demanded_low_bits
 from isel.generic_ext_ops import (
     I_AddCarry,
     I_ExtractInteger,
@@ -464,11 +465,19 @@ def _wide_constant(value: Value) -> int | None:
 
 
 def _shift_by_constant(
-    operation: Operation, name: OperationName, words: list[Value], count: int
+    operation: Operation,
+    name: OperationName,
+    words: list[Value],
+    count: int,
+    demanded: int,
 ) -> list[Value]:
     """Shift limbs by a constant below their total width, as LLVM's
     ExpandShiftByConstant: whole limbs move, and each takes the bits the
-    rest of the count carries over from its neighbor."""
+    rest of the count carries over from its neighbor. Of a right shift
+    whose readers tell only the low `demanded` bits apart, a limb leaves
+    out the carried bits that lie above them: the test of one bit of a
+    packed mask, `trunc i1 (lshr i256 %mask, 191)`, is a shift of one limb
+    and no pair for a double shift."""
     limbs, bits = divmod(count, 64)
     zero = _constant(operation, 0)
     if name is ops.I_Shl:
@@ -497,6 +506,10 @@ def _shift_by_constant(
                 )
             else:
                 word = _emit(operation, ops.I_LShr, word, _constant(operation, bits))
+                if demanded <= 64 * index + 64 - bits:
+                    # The neighbor's bits come in above what is read.
+                    result.append(word)
+                    continue
                 carried = _emit(
                     operation, ops.I_Shl, neighbor, _constant(operation, 64 - bits)
                 )
@@ -513,8 +526,10 @@ def _shift(operation: Operation, value: Value, amount: Value) -> Value:
     if constant is not None:
         # A count beyond the width makes poison, so may do anything.
         count = constant % (64 * len(words))
+        demanded = demanded_low_bits(operation.results[0])
         return _join(
-            operation, _shift_by_constant(operation, operation.name, words, count)
+            operation,
+            _shift_by_constant(operation, operation.name, words, count, demanded),
         )
     # Counts outside the type's width make poison, so may do anything.
     count = _parts(operation, amount)[0]

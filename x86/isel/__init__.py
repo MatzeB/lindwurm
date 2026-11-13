@@ -3110,6 +3110,33 @@ def _private_extracted_bit(
     return None
 
 
+def _private_shifted_bit(condition: Value) -> tuple[Value, int] | None:
+    """`(x, n)` where the i1 `condition` is a `trunc (x >> n)` of a 32- or
+    64-bit x that nothing else reads, n a constant below the width: the
+    shift and the test of its low bit are one `bt`. The pair may stand in
+    a block before the branch, as the lane tests of a packed mask do, and
+    be selected already: nothing reads that shift then, and placement
+    removes it."""
+    if (
+        not g.matches(condition, generic_ops.I_Trunc)
+        or len(g.data_uses(condition)) != 1
+    ):
+        return None
+    shifted = g.input_value(condition, 0)
+    if not g.matches(shifted, generic_ops.I_LShr) or len(g.data_uses(shifted)) != 1:
+        return None
+    source, count = g.data_inputs(g.operation(shifted))
+    bit = _match_immediate_simple(count)
+    if (
+        bit is None
+        or not isinstance(g.value_type(source), LLVMIntegerType)
+        or g.integer_bits(source) not in (32, 64)
+        or not 0 < bit < g.integer_bits(source)
+    ):
+        return None
+    return source, bit
+
+
 def _isel_bit_equality(
     ctx: X86ISel, comparison: Operation, first: Value, second: Value, bits: int
 ) -> Value | None:
@@ -3657,6 +3684,7 @@ def _isel_condition(
         and (
             g.matches(g.input_value(llvm_conv, 0), generic_ops.I_ICmp)
             or g.matches(g.input_value(llvm_conv, 0), generic_ops.I_FCmp)
+            or _private_shifted_bit(g.input_value(llvm_conv, 0)) is not None
         )
     ):
         llvm_conv = g.input_value(llvm_conv, 0)
@@ -3681,6 +3709,13 @@ def _isel_condition(
     if g.value_type(llvm_conv) != LLVMIntegerType(1):
         raise ValueError("Expected a scalar i1 condition")
     if not _zero_or_one(llvm_conv):
+        shifted = _private_shifted_bit(llvm_conv)
+        if shifted is not None:
+            # `trunc i1 (x >> n)` is bit n of x, which `bt` leaves in CF.
+            source, bit = shifted
+            return CCODE.BELOW, _isel_bit_test(
+                ctx, block, source, bit, g.integer_bits(source)
+            )
         # Only bit 0 holds the boolean: a `trunc` to i1 is free and leaves
         # the bits above, as LLVM's promoted booleans do until a branch or
         # select zero-extends them in-register.
