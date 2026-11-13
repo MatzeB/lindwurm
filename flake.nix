@@ -56,6 +56,38 @@
             pkgs.tcl
           ];
         };
+      # The PATH of every process `scripts/bench.py` starts but the host's
+      # perf, git and nix (doc/bench.md, "PATH"): the shell and the tools
+      # the suites' build and setup steps run, util-linux's wrappers in
+      # front of each program, and the tools that check its output. The
+      # compilers come first, from their own package. Pinned here, every
+      # machine runs the same programs, and their store paths, which the
+      # runtime and IR keys hash with PATH, are the same everywhere.
+      benchPath =
+        pkgs:
+        pkgs.symlinkJoin {
+          name = "llparse-bench-path";
+          paths = [
+            pkgs.bashNonInteractive
+            pkgs.coreutils
+            pkgs.diffutils
+            pkgs.findutils
+            pkgs.gnugrep
+            pkgs.gnused
+            pkgs.gawk
+            pkgs.gnutar
+            pkgs.gzip
+            pkgs.bzip2
+            pkgs.xz
+            pkgs.zstd
+            pkgs.util-linux
+            pkgs.gnumake
+            pkgs.cmake
+            pkgs.ninja
+            pkgs.tcl
+            pkgs.valgrind
+          ];
+        };
       dynamorio = import ./tools/dynamorio {
         pkgs = nixpkgs-dynamorio.legacyPackages.x86_64-linux;
       };
@@ -110,7 +142,10 @@
         }
         # The binary instrumentation of `scripts/bench.py --profiler bolt`
         # (doc/bench.md), which works on Linux ELF files only.
-        // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux { bolt = llvm.bolt; }
+        // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+          bolt = llvm.bolt;
+          bench-path = benchPath pkgs;
+        }
         // pkgs.lib.optionalAttrs (system == "x86_64-linux") {
           # bench.py's default instruction profiler (tools/dynamorio).
           dynamorio = dynamorio.joined;
