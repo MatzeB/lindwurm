@@ -48,8 +48,12 @@ TOUCH_INTERVAL = 3600.0
 ENTRY = re.compile(r"^(?P<hash>[0-9a-f]{64})\.(?P<kind>.+)$")
 TEMPORARY = ".tmp-"
 EVICTED = ".evict-"
+# Where drrun registers the processes it runs (bench.py collect_dynamorio()).
+DYNAMORIO_CONFIG = "dynamorio"
 # Names in the state directory that are not groups of work directories.
-RESERVED = frozenset(("data", "toolchains", "ll_files", "perf.lock", "work.lock"))
+RESERVED = frozenset(
+    ("data", "toolchains", "ll_files", "perf.lock", "work.lock", DYNAMORIO_CONFIG)
+)
 
 
 def temporary_name(final: Path) -> Path:

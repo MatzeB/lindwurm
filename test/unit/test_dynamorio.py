@@ -262,6 +262,7 @@ def test_redirected_popen_rejection(
             *args,
         ],
         True,
+        env=bench.dynamorio_environment(benchmark, tmp_path / "config"),
     )
     assert result.stderr == ""
     assert result.returncode == (0 if args else 255)

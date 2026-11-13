@@ -2113,12 +2113,15 @@ def test_keys_ignore_the_session_and_checkout(
 
 
 def test_benchmarks_run_in_a_fixed_environment(tmp_path: Path) -> None:
-    """Like lit, no locale variable passes: the programs run in the C
-    locale, which every C library has."""
+    """Only PATH comes from the shell. Like lit, no locale variable passes:
+    the programs run in the C locale, which every C library has. HOME is
+    no directory and the time zone the same everywhere."""
     environment = bench.benchmark_environment(
         {
             "PATH": "/bin",
-            "TZ": "UTC",
+            "HOME": "/home/user",
+            "USER": "user",
+            "TZ": "America/Los_Angeles",
             "LANG": "en_US.UTF-8",
             "LC_TIME": "C",
             "LOCALE_ARCHIVE": "/x",
@@ -2126,7 +2129,7 @@ def test_benchmarks_run_in_a_fixed_environment(tmp_path: Path) -> None:
             "PWD": "/y",
         }
     )
-    assert environment == {"PATH": "/bin", "TZ": "UTC"}
+    assert environment == {"PATH": "/bin", "HOME": "/dev/null", "TZ": "UTC"}
     script = tmp_path / "env.sh"
     script.write_text("#!/bin/sh\nenv | sort\n")
     script.chmod(0o755)

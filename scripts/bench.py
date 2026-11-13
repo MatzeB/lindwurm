@@ -363,14 +363,19 @@ TOOL_PREFIXES = (
     "NIX_ENFORCE",
     "NIX_DONT_SET_RPATH",
 )
-# Benchmarks run with these variables alone, which every checkout and shell
-# share, as lit runs the suite's tests in a small environment: the run
-# depends on nothing else, its environment's size included, which places the
-# stack, and its key hashes them. Like lit, no locale variable passes, so
-# programs run in the C locale: the locale a shell names may be missing
-# from the C library the programs link (Nix's glibc on another
-# distribution), and consumer-typeset then stops with an error.
-BENCHMARK_VARIABLES = ("PATH", "HOME", "USER", "LOGNAME", "TZ")
+# Benchmarks run in a small environment built here, as lit runs the suite's
+# tests: the run depends on nothing else, its environment's size included,
+# which places the stack, and its key hashes it. Only PATH comes from the
+# shell, for finding the tools that run the program (prlimit, taskset,
+# perf, drrun); the programs name no tool. Like lit, no locale variable
+# passes, so programs run in the C locale: the locale a shell names may be
+# missing from the C library the programs link (Nix's glibc on another
+# distribution), and consumer-typeset then stops with an error. HOME is no
+# directory, so that no program reads the user's files (sqlite3's
+# ~/.sqliterc), and the time zone is the same on every machine. A workload
+# that needs another value sets it in its `environment` table.
+BENCHMARK_VARIABLES = ("PATH",)
+BENCHMARK_FIXED = {"HOME": "/dev/null", "TZ": "UTC"}
 
 
 def tool_environment(environment: dict[str, str]) -> dict[str, str]:
@@ -383,11 +388,14 @@ def tool_environment(environment: dict[str, str]) -> dict[str, str]:
 
 
 def benchmark_environment(environment: dict[str, str]) -> dict[str, str]:
-    """The environment a benchmark runs in, taken from `environment`."""
+    """The environment a benchmark runs in, with PATH from `environment`."""
     return {
-        name: value
-        for name, value in environment.items()
-        if name in BENCHMARK_VARIABLES
+        **{
+            name: value
+            for name, value in environment.items()
+            if name in BENCHMARK_VARIABLES
+        },
+        **BENCHMARK_FIXED,
     }
 
 
@@ -5137,15 +5145,25 @@ def cached_perf(
     return latest["runs"], latest["disturbed"]
 
 
+def dynamorio_environment(benchmark: Benchmark, config: Path) -> dict[str, str]:
+    """What `benchmark` runs in under drrun, which registers the process in
+    `config`: the benchmark's HOME is no directory. The path is the same
+    for every configuration."""
+    config.mkdir(parents=True, exist_ok=True)
+    return {**execution_environment(benchmark), "DYNAMORIO_CONFIGDIR": str(config)}
+
+
 def collect_dynamorio(
     benchmark: Benchmark,
     exe: Path,
     directory: Path,
     tools: dynamorio.Tools,
     expected_returncode: int,
+    config: Path,
 ) -> float:
     """Run `exe` under DynamoRIO and leave its validated profile manifest,
-    `profile.dynamorio`, and the segments it names in `directory`."""
+    `profile.dynamorio`, and the segments it names in `directory`, with
+    drrun's configuration directory `config`."""
     parts = directory / "segments"
     parts.mkdir()
     command = [
@@ -5159,7 +5177,10 @@ def collect_dynamorio(
         str(exe),
         *benchmark.args,
     ]
-    result = run_with_input(benchmark, command, False, CALLGRIND_TIMEOUT)
+    environment = dynamorio_environment(benchmark, config)
+    result = run_with_input(
+        benchmark, command, False, CALLGRIND_TIMEOUT, env=environment
+    )
     dynamorio.check_rejections(parts)
     if (
         result.returncode < 0
@@ -5197,7 +5218,12 @@ def cached_dynamorio(
     with store.archive("dynamorio.tar", key, unpacked) as (directory, reused):
         if not reused:
             count = collect_dynamorio(
-                benchmark, exe, directory, tools, expected_returncode
+                benchmark,
+                exe,
+                directory,
+                tools,
+                expected_returncode,
+                build / bench_cache.DYNAMORIO_CONFIG,
             )
             (directory / "results.json").write_text(json.dumps(count))
         count = float(json.loads((directory / "results.json").read_text()))

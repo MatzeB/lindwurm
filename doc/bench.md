@@ -1143,6 +1143,10 @@ Two things in the state are directories, as exceptions:
   are garbage collector roots for their store paths; Nix replaces them
   atomically. A use touches the link, not the store path.
 
+`dynamorio/` is no cache entry: `drrun` registers each process it runs
+there (`DYNAMORIO_CONFIGDIR`) and removes the file again; garbage
+collection leaves it alone.
+
 Apart from these, the only lock is `perf.lock`, which serializes fresh
 timing (see "CPU selection and interference").
 
@@ -1230,13 +1234,21 @@ takes them from the cache.
   shells running the same compilers, is not in theirs. The rest of a
   shell's environment differs between sessions: the per-shell temporary
   directory, terminal and agent identifiers, the checkout as `PWD` and
-  `out`. Benchmarks run in a fixed environment (`BENCHMARK_ENV`: PATH,
-  HOME, user, time zone), as lit runs the suite's tests, and their keys
-  hash it: a program's run, where its stack starts included, depends on
-  its environment's size. As under lit, no locale variable passes, so
-  the programs run in the C locale. A shell's locale may be missing from
-  the glibc the programs link, Nix's on another distribution, where
-  consumer-typeset's `setlocale()` fails and it stops.
+  `out`. Benchmarks run in an environment built from scratch
+  (`BENCHMARK_ENV`), as lit runs the suite's tests, and their keys hash
+  it: a program's run, where its stack starts included, depends on its
+  environment's size. Only PATH comes from the shell, which finds the
+  tools in front of the program (`prlimit`, `taskset`, perf, `drrun`);
+  `HOME` is `/dev/null`, so that no program reads the user's files
+  (sqlite3's `~/.sqliterc`), and `TZ` is UTC on every machine. A workload
+  that needs another value sets it in its `environment` table; none does.
+  As under lit, no locale variable passes, so the programs run in the C
+  locale. A shell's locale may be missing from the glibc the programs
+  link, Nix's on another distribution, where consumer-typeset's
+  `setlocale()` fails and it stops. DynamoRIO registers each process in
+  a configuration directory under `$HOME`; `drrun` gets
+  `DYNAMORIO_CONFIGDIR`, `STATE/dynamorio`, which is the same path for
+  every configuration.
 - **Runtime directory.** A program runs in a copy of its directory under the
   state, named as the original; the key names the directory and hashes its
   files, not where the original or the state is, nor the executable and
