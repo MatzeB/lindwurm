@@ -22,7 +22,7 @@ from isel.memory_disambiguate import (
     load_unchanged_at,
     memory_address,
 )
-from isel.rewrite_utils import emit_before, replace_pure
+from isel.rewrite_utils import emit, replace_pure
 from isel.unread_loads import unordered_load
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType, VectorType, typ_double, typ_float
@@ -96,8 +96,8 @@ def rewrite_load_window(
         or not load_unchanged_at(scalar_load, after, layout, policy)
     ):
         return False
-    load = emit_before(
-        operation,
+    load = emit(
+        operation.block,
         ops.I_Load,
         typ,
         (pointer,),

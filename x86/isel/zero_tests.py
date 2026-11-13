@@ -43,7 +43,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import BuiltinCallProperties, CompareProperties
 from isel.rewrite import RewriteContext, RewriteRule
-from isel.rewrite_utils import declare_function, emit_before, replace_pure, value_before
+from isel.rewrite_utils import declare_function, emit, emit_value, replace_pure
 from llvm_ir.constants import ConstantAggregateZero, ConstantInt, ConstantVector
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import FunctionType, IntegerType, Type, VectorType
@@ -324,7 +324,7 @@ def _byte_lanes(anchor: Operation, value: Value) -> Value:
     lanes = VectorType(IntegerType(8), element_bits(typ) * typ.num_elements // 8)
     if typ == lanes:
         return value
-    return value_before(anchor, ops.I_BitCast, lanes, (value,))
+    return emit_value(anchor.block, ops.I_BitCast, lanes, (value,))
 
 
 def _rewrite_as_mask(anchor: Operation, a: Value, b: Value | None, zero: bool) -> None:
@@ -343,22 +343,22 @@ def _rewrite_as_mask(anchor: Operation, a: Value, b: Value | None, zero: bool) -
         )
         mask_type = VectorType(IntegerType(1), typ.num_elements)
         masks.append(
-            value_before(
-                anchor, ops.I_ICmp, mask_type, (first, second), pred=Predicate.EQ
+            emit_value(
+                anchor.block, ops.I_ICmp, mask_type, (first, second), pred=Predicate.EQ
             )
         )
     mask = masks[0]
     for other in masks[1:]:
-        mask = value_before(anchor, ops.I_And, g.value_type(mask), (mask, other))
+        mask = emit_value(anchor.block, ops.I_And, g.value_type(mask), (mask, other))
     mask_type = g.value_type(mask)
     assert isinstance(mask_type, VectorType)
     bits = IntegerType(mask_type.num_elements)
-    test = emit_before(
-        anchor,
+    test = emit(
+        anchor.block,
         ops.I_ICmp,
         IntegerType(1),
         (
-            emit_before(anchor, ops.I_BitCast, bits, (mask,)),
+            emit(anchor.block, ops.I_BitCast, bits, (mask,)),
             ConstantInt(bits, -1),
         ),
         pred=Predicate.EQ if zero else Predicate.NE,
@@ -377,11 +377,11 @@ def _integer_lanes(anchor: Operation, value: Value) -> Value:
         bits = _mask_bits(value)
         assert bits is not None
         lanes = VectorType(IntegerType(bits), typ.num_elements)
-        return value_before(anchor, ops.I_SExt, lanes, (value,))
+        return emit_value(anchor.block, ops.I_SExt, lanes, (value,))
     if isinstance(typ.element_type, IntegerType):
         return value
     lanes = VectorType(IntegerType(64), element_bits(typ) * typ.num_elements // 64)
-    return value_before(anchor, ops.I_BitCast, lanes, (value,))
+    return emit_value(anchor.block, ops.I_BitCast, lanes, (value,))
 
 
 def _rewrite(anchor: Operation, a: Value, b: Value | None, zero: bool) -> None:
@@ -390,7 +390,7 @@ def _rewrite(anchor: Operation, a: Value, b: Value | None, zero: bool) -> None:
     if b is not None and not _is_zero(b):
         a = _integer_lanes(anchor, a)
         b = _integer_lanes(anchor, b)
-        a = value_before(anchor, ops.I_Xor, g.value_type(a), (a, b))
+        a = emit_value(anchor.block, ops.I_Xor, g.value_type(a), (a, b))
     a = _integer_lanes(anchor, a)
     typ = g.value_type(a)
     assert isinstance(typ, VectorType)
@@ -398,8 +398,8 @@ def _rewrite(anchor: Operation, a: Value, b: Value | None, zero: bool) -> None:
     assert isinstance(element, IntegerType)
     signature = FunctionType(element, (typ,), False)
     name = f"llvm.vector.reduce.or.v{typ.num_elements}i{element.bits}"
-    reduction = emit_before(
-        anchor,
+    reduction = emit(
+        anchor.block,
         ops.I_BuiltinCall,
         element,
         (declare_function(anchor, name, signature), a),
@@ -407,8 +407,8 @@ def _rewrite(anchor: Operation, a: Value, b: Value | None, zero: bool) -> None:
         num_arguments=1,
         argument_attributes=((),),
     )
-    test = emit_before(
-        anchor,
+    test = emit(
+        anchor.block,
         ops.I_ICmp,
         IntegerType(1),
         (reduction, ConstantInt(element, 0)),

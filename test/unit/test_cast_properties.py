@@ -10,7 +10,7 @@ import pytest
 from ir.ir import Block, Operation
 from isel import generic_ops as ops
 from isel.generic_ops import CastProperties, LLVMValueType
-from isel.rewrite_utils import emit, emit_before, set_attribute
+from isel.rewrite_utils import emit, set_attribute
 from llvm_ir.instructions import FLAG_NNAN, FLAG_NNEG, FLAG_NSW, FLAG_NUW
 from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
@@ -101,12 +101,12 @@ def test_builders_copy_only_same_opcode_fields_and_allow_overrides() -> None:
     )
     assert cleared.props(CastProperties).flags == 0
     assert cleared.props(CastProperties).operation_bits == 32
-    # In front of an anchor, nothing is the anchor's: not even its opcode's.
-    plain = emit_before(anchor, ops.I_ZExt, IntegerType(32), (value,))
+    # Without a source nothing is taken from an operation of the same opcode.
+    plain = emit(anchor.block, ops.I_ZExt, IntegerType(32), (value,))
     assert plain.props(CastProperties) == CastProperties()
-    different = emit_before(anchor, ops.I_SExt, IntegerType(32), (value,))
+    different = emit(anchor.block, ops.I_SExt, IntegerType(32), (value,))
     assert different.props(CastProperties) == CastProperties()
-    arithmetic = emit_before(anchor, ops.I_Add, IntegerType(8), (value, value))
+    arithmetic = emit(anchor.block, ops.I_Add, IntegerType(8), (value, value))
     assert arithmetic.props(ops.BinOpProperties).flags == 0
     assert arithmetic.props(ops.BinOpProperties).operation_bits is None
     assert properties.flags == FLAG_NNEG

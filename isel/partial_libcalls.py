@@ -60,8 +60,8 @@ from isel.rewrite_utils import (
     as_value,
     declare_function,
     emit,
+    emit_value,
     insert_before,
-    value_before,
 )
 from isel.split_block import BlockNames, split_after
 from llvm_ir.constants import ConstantFP
@@ -127,8 +127,8 @@ def _inline(call: Operation, typ: Type, intrinsic: str, names: BlockNames) -> No
     (argument,) = g.call_arguments(call)
     zero = as_value(block, ConstantFP(typ, bits=0))
     insert_before(call, zero)
-    condition = value_before(
-        call, ops.I_FCmp, typ_i1, (argument, zero), pred=Predicate.OGE
+    condition = emit_value(
+        call.block, ops.I_FCmp, typ_i1, (argument, zero), pred=Predicate.OGE
     )
 
     library = names.new("call.sqrt")

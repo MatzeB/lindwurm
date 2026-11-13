@@ -4,12 +4,9 @@ These are the builders that rule bodies and expansion passes call. None of
 them needs a rewrite context: an anchor or a block says where the new
 operation goes, and the function is found from there.
 
-- `emit()` makes an operation in a block; `emit_before()` in that of an
-  anchor, with the callee attributes of an anchor that calls the same
-  builtin. `value_before()` is `emit_before()` for the one value a pure
-  operation computes. `constant_before()` and `splat_before()` make
-  integer constants. (The names are older than the rule that a place in
-  the list means nothing; nothing is put in front of the anchor.)
+- `emit()` makes an operation in a block, `emit_value()` the one value of
+  a pure operation; `emit_iconst()` and `emit_splat()` make integer
+  constants.
 - `replace_pure()` and `replace_call()` retire the old operation.
 
 Which rule runs on what is isel/rewrite.py's business; the queries of state
@@ -61,64 +58,38 @@ from mir.mioperation import MIOperationName
 from mir.mistate import input_state, type_state
 
 
-def emit_before(
-    anchor: Operation,
-    name: OperationName,
-    typ: Type,
-    operands: Iterable[Value | Operation | Constant],
-    **attributes: Any,
-) -> Operation:
-    """Make an operation in the block of `anchor`.
-
-    Its properties are those `attributes` state and the defaults of its
-    opcode: flags, predicate, range or alignment of an anchor that happens
-    to have the same opcode are not copied, as they describe the anchor's
-    value. A caller that splits an operation into pieces of its own kind
-    passes `source` to `emit()`. Only a call keeps the callee attributes of
-    an anchor that calls the same builtin.
-    """
-    return emit(
-        anchor.block,
-        name,
-        typ,
-        operands,
-        source=anchor if _makes_call_properties(name) else None,
-        **attributes,
-    )
-
-
-def value_before(
-    anchor: Operation,
+def emit_value(
+    block: Block,
     name: OperationName,
     typ: Type,
     operands: Iterable[Value | Operation | Constant],
     **attributes: Any,
 ) -> Value:
-    """The value of a pure operation made by `emit_before()`."""
-    return emit_before(anchor, name, typ, operands, **attributes).results[0]
+    """The value of a pure operation made by `emit()`."""
+    return emit(block, name, typ, operands, **attributes).results[0]
 
 
-def constant_before(anchor: Operation, typ: IntegerType, value: int) -> Value:
-    """The integer `value` of type `typ`, defined in the block of `anchor`."""
-    operation = Operation(ops.I_IConst, anchor.block, ops.IConstProperties(value))
+def emit_iconst(block: Block, typ: IntegerType, value: int) -> Value:
+    """The integer `value` of type `typ`, defined in `block`."""
+    operation = Operation(ops.I_IConst, block, ops.IConstProperties(value))
     result = operation.add_result(LLVMValueType(typ))
-    _append_operation(anchor.block, operation)
+    _append_operation(block, operation)
     return result
 
 
-def splat_before(anchor: Operation, typ: IntegerType | VectorType, value: int) -> Value:
+def emit_splat(block: Block, typ: IntegerType | VectorType, value: int) -> Value:
     """`value` in an integer type, or in every lane of an integer vector,
-    defined in the block of `anchor`."""
+    defined in `block`."""
     if isinstance(typ, IntegerType):
-        return constant_before(anchor, typ, value)
+        return emit_iconst(block, typ, value)
     lane = typ.element_type
     assert isinstance(lane, IntegerType)
     constant = ConstantVector(
         typ, [ConstantInt(type=lane, value=value)] * typ.num_elements
     )
-    operation = Operation(ops.I_Constant, anchor.block, LLVMSourceProperties(constant))
+    operation = Operation(ops.I_Constant, block, LLVMSourceProperties(constant))
     result = operation.add_result(LLVMValueType(typ))
-    _append_operation(anchor.block, operation)
+    _append_operation(block, operation)
     return result
 
 
@@ -198,11 +169,14 @@ def emit(
 ) -> Operation:
     """Make an operation in `block`.
 
-    `typ` is the LLVM type of the result; `typ_void` makes none. `source`
-    is an operation whose record the new one starts from where both have
-    the same opcode, `attributes` replacing its fields: for the pieces an
-    operation is split into. Without it the record holds `attributes` and
-    its class's defaults.
+    `typ` is the LLVM type of the result; `typ_void` makes none. Its
+    properties are those `attributes` state and the defaults of its opcode.
+    `source` is an operation whose record the new one starts from where
+    both have the same opcode, `attributes` replacing its fields: for the
+    pieces an operation is split into, and for a call of the builtin that
+    `source` calls, which keeps the callee's attributes. Nothing is taken
+    from the operation a new one replaces or stands next to: its flags,
+    predicate, range or alignment describe its own value.
     """
     properties = (
         build_call_properties(

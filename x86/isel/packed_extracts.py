@@ -12,7 +12,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_rewrite import GenericRewriteContext
 from isel.rewrite import RewriteRule
-from isel.rewrite_utils import constant_before, replace_pure, value_before
+from isel.rewrite_utils import emit_iconst, emit_value, replace_pure
 from llvm_ir.types import IntegerType, VectorType
 
 
@@ -84,12 +84,12 @@ def _shared_packed_signed_extracts(
     block = operation.block
     anchor = min((low, high), key=block.operations.index)
     i64 = IntegerType(64)
-    frozen = value_before(anchor, ops.I_Freeze, g.value_type(vector), (vector,))
-    word = value_before(anchor, ops.I_BitCast, i64, (frozen,))
-    narrow = value_before(anchor, ops.I_Trunc, IntegerType(32), (word,))
-    lower = value_before(anchor, ops.I_SExt, i64, (narrow,))
-    upper = value_before(
-        anchor, ops.I_AShr, i64, (word, constant_before(anchor, i64, 32))
+    frozen = emit_value(anchor.block, ops.I_Freeze, g.value_type(vector), (vector,))
+    word = emit_value(anchor.block, ops.I_BitCast, i64, (frozen,))
+    narrow = emit_value(anchor.block, ops.I_Trunc, IntegerType(32), (word,))
+    lower = emit_value(anchor.block, ops.I_SExt, i64, (narrow,))
+    upper = emit_value(
+        anchor.block, ops.I_AShr, i64, (word, emit_iconst(anchor.block, i64, 32))
     )
     replace_pure(low, lower)
     replace_pure(high, upper)

@@ -15,7 +15,7 @@ from isel import matchers as g
 from isel.address_uses import only_addressed
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import LLVMValueType
-from isel.rewrite_utils import as_value, value_before
+from isel.rewrite_utils import as_value, emit_value
 from llvm_ir.constants import ConstantInt
 from llvm_ir.types import IntegerType, PointerType
 from mir.mifunction import MIFunction
@@ -80,7 +80,9 @@ def factor_address_arguments(function: MIFunction) -> bool:
             if defining is block and not isinstance(base.owner, Block):
                 continue
             uses = tuple(argument.uses)
-            pointer = value_before(block.operations[0], I_PtrAdd, typ, (base, argument))
+            pointer = emit_value(
+                (block.operations[0]).block, I_PtrAdd, typ, (base, argument)
+            )
             for use in uses:
                 use.set(pointer)
             argument.type = LLVMValueType(integer)

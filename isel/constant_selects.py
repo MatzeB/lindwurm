@@ -35,7 +35,7 @@ from llvm_ir.types import IntegerType, typ_i1
 
 from . import generic_ops as ops
 from . import matchers as g
-from .rewrite_utils import constant_before, replace_pure, value_before
+from .rewrite_utils import emit_iconst, emit_value, replace_pure
 
 # The comparison that holds exactly when the given one does not. `ult` and
 # its relatives mean unsigned for `icmp` and unordered for `fcmp`.
@@ -129,30 +129,30 @@ def _fold_bound(operation: Operation) -> bool:
         return False
     value = lhs
     if predicate is Predicate.UGT and bound == 1:
-        zero = value_before(
-            operation,
+        zero = emit_value(
+            operation.block,
             ops.I_ICmp,
             typ_i1,
-            (value, constant_before(operation, typ, 0)),
+            (value, emit_iconst(operation.block, typ, 0)),
             pred=Predicate.EQ,
         )
-        extended = value_before(operation, ops.I_ZExt, typ, (zero,))
-        result = value_before(operation, ops.I_Add, typ, (value, extended))
+        extended = emit_value(operation.block, ops.I_ZExt, typ, (zero,))
+        result = emit_value(operation.block, ops.I_Add, typ, (value, extended))
     elif predicate in (Predicate.SGT, Predicate.SLT) and bound == 0:
-        sign = value_before(
-            operation,
+        sign = emit_value(
+            operation.block,
             ops.I_AShr,
             typ,
-            (value, constant_before(operation, typ, typ.bits - 1)),
+            (value, emit_iconst(operation.block, typ, typ.bits - 1)),
         )
         if predicate is Predicate.SGT:
-            sign = value_before(
-                operation,
+            sign = emit_value(
+                operation.block,
                 ops.I_Xor,
                 typ,
-                (sign, constant_before(operation, typ, -1)),
+                (sign, emit_iconst(operation.block, typ, -1)),
             )
-        result = value_before(operation, ops.I_And, typ, (value, sign))
+        result = emit_value(operation.block, ops.I_And, typ, (value, sign))
     else:
         return False
     replace_pure(operation, result)
@@ -194,8 +194,8 @@ def fold_constant_select(operation: Operation, cheap: tuple[int, ...]) -> bool:
         return False
     if inverse is not None:
         inverted, predicate = inverse
-        condition = value_before(
-            operation,
+        condition = emit_value(
+            operation.block,
             inverted.name,
             typ_i1,
             tuple(g.data_inputs(inverted)),
@@ -203,30 +203,30 @@ def fold_constant_select(operation: Operation, cheap: tuple[int, ...]) -> bool:
             pred=predicate,
         )
         base, difference = true_value, -difference
-    term = value_before(operation, ops.I_ZExt, typ, (condition,))
+    term = emit_value(operation.block, ops.I_ZExt, typ, (condition,))
     magnitude = abs(difference)
     if magnitude > 1:
         if magnitude & (magnitude - 1) == 0:
-            amount = constant_before(operation, typ, magnitude.bit_length() - 1)
-            term = value_before(operation, ops.I_Shl, typ, (term, amount))
+            amount = emit_iconst(operation.block, typ, magnitude.bit_length() - 1)
+            term = emit_value(operation.block, ops.I_Shl, typ, (term, amount))
         else:
-            factor = constant_before(operation, typ, magnitude)
-            term = value_before(operation, ops.I_Mul, typ, (term, factor))
+            factor = emit_iconst(operation.block, typ, magnitude)
+            term = emit_value(operation.block, ops.I_Mul, typ, (term, factor))
     base = _signed(base, bits)
     if difference > 0:
         if base:
-            term = value_before(
-                operation,
+            term = emit_value(
+                operation.block,
                 ops.I_Add,
                 typ,
-                (term, constant_before(operation, typ, base)),
+                (term, emit_iconst(operation.block, typ, base)),
             )
     else:
-        term = value_before(
-            operation,
+        term = emit_value(
+            operation.block,
             ops.I_Sub,
             typ,
-            (constant_before(operation, typ, base), term),
+            (emit_iconst(operation.block, typ, base), term),
         )
     replace_pure(operation, term)
     if inverted is not None and not inverted.results[0].uses:

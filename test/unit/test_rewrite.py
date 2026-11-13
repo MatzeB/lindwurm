@@ -40,13 +40,12 @@ from isel.rewrite_debug import (
 )
 from isel.rewrite_utils import (
     as_value,
-    constant_before,
     emit,
-    emit_before,
+    emit_iconst,
+    emit_splat,
+    emit_value,
     replace_call,
     replace_pure,
-    splat_before,
-    value_before,
 )
 from isel.split_block import BlockNames
 from llvm_ir.function import Function
@@ -248,8 +247,8 @@ class Recreate:
         self.visited.append(callee_name(call))
         callee = direct_callee(call)
         assert callee is not None
-        replacement = emit_before(
-            call,
+        replacement = emit(
+            call.block,
             ops.I_Call,
             I64,
             (callee, *g.call_arguments(call)),
@@ -384,8 +383,11 @@ class ArithmeticContext(RewriteContext):
 
 def _expand_add(ctx: ArithmeticContext, operation: Operation) -> bool:
     ctx.seen.append("add")
-    replacement = emit_before(
-        operation, ops.I_Sub, I64, (operand.value for operand in operation.operands)
+    replacement = emit(
+        operation.block,
+        ops.I_Sub,
+        I64,
+        (operand.value for operand in operation.operands),
     )
     replace_pure(operation, replacement)
     return True
@@ -468,9 +470,7 @@ def test_fixpoint_refreshes_callee_after_in_place_retargeting() -> None:
 def _expand_into_later_block(ctx: ArithmeticContext, operation: Operation) -> bool:
     ctx.seen.append("add")
     later = next(op for block in ctx.function for op in block if op.name is ops.I_Sub)
-    emit_before(
-        later, ops.I_Sub, I64, (operand.value for operand in operation.operands)
-    )
+    emit(later.block, ops.I_Sub, I64, (operand.value for operand in operation.operands))
     replace_pure(operation, operation.operands[0].value)
     return True
 
@@ -492,14 +492,14 @@ def test_single_scan_snapshots_each_block_when_reached() -> None:
 
 def _add_to_sub(_ctx: RewriteContext, operation: Operation) -> bool:
     replace_pure(
-        operation, emit_before(operation, ops.I_Sub, I64, g.data_inputs(operation))
+        operation, emit(operation.block, ops.I_Sub, I64, g.data_inputs(operation))
     )
     return True
 
 
 def _sub_to_add(_ctx: RewriteContext, operation: Operation) -> bool:
     replace_pure(
-        operation, emit_before(operation, ops.I_Add, I64, g.data_inputs(operation))
+        operation, emit(operation.block, ops.I_Add, I64, g.data_inputs(operation))
     )
     return True
 
@@ -605,12 +605,12 @@ def test_rewrites_of_refuses_a_callback_twice_for_a_key(
         rewrites_of(*rules)
 
 
-def test_emit_before_takes_no_properties_from_the_anchor() -> None:
+def test_emit_takes_properties_from_a_stated_source_only() -> None:
     function = _function(ARITHMETIC.replace("add i64", "add nsw i64"))
     (add,) = (op for block in function for op in block if op.name is ops.I_Add)
     assert add.props(ops.BinOpProperties).flags == FLAG_NSW
     inputs = g.data_inputs(add)
-    plain = emit_before(add, ops.I_Add, I64, inputs)
+    plain = emit(add.block, ops.I_Add, I64, inputs)
     assert plain.props(ops.BinOpProperties).flags == 0
     piece = emit(add.block, ops.I_Add, I64, inputs, source=add)
     assert piece.props(ops.BinOpProperties).flags == FLAG_NSW
@@ -623,19 +623,19 @@ def _the_add(function: MIFunction) -> Operation:
     return add
 
 
-def test_builders_place_values_in_front_of_the_anchor() -> None:
+def test_builders_append_to_the_block() -> None:
     function = _function(ARITHMETIC)
     add = _the_add(function)
     lhs, rhs = g.data_inputs(add)
-    seven = constant_before(add, I64, 7)
+    seven = emit_iconst(add.block, I64, 7)
     assert g.int_constant(seven) == 7
-    lanes = splat_before(add, VectorType(I64, 2), 3)
+    lanes = emit_splat(add.block, VectorType(I64, 2), 3)
     assert g.value_type(lanes) == VectorType(I64, 2)
-    scalar = splat_before(add, I64, 3)
+    scalar = emit_splat(add.block, I64, 3)
     assert g.int_constant(scalar) == 3
-    difference = value_before(add, ops.I_Sub, I64, (lhs, seven), flags=FLAG_NSW)
+    difference = emit_value(add.block, ops.I_Sub, I64, (lhs, seven), flags=FLAG_NSW)
     assert g.operation(difference).props(ops.BinOpProperties).flags == FLAG_NSW
-    same = value_before(add, ops.I_Xor, I64, (difference, rhs))
+    same = emit_value(add.block, ops.I_Xor, I64, (difference, rhs))
     assert same.type == rhs.type
     # New operations go to the end of the block, in front of its terminator.
     assert add.block.operations[-6:-1] == [
@@ -651,7 +651,7 @@ def test_a_replacement_takes_the_name_of_what_it_replaces() -> None:
     old = add.results[0]
     name = get_value_name(old)
     assert old not in function.numbered_values
-    fresh = value_before(add, ops.I_Sub, I64, g.data_inputs(add))
+    fresh = emit_value(add.block, ops.I_Sub, I64, g.data_inputs(add))
     replace_pure(add, fresh)
     assert get_value_name(fresh) == name
 
@@ -673,7 +673,7 @@ def test_a_number_is_not_a_name_to_keep_or_to_hand_on() -> None:
     name = get_value_name(old)
     # Printing numbers what has no name; the number does not stand in the
     # way of the name.
-    numbered = value_before(add, ops.I_Sub, I64, g.data_inputs(add))
+    numbered = emit_value(add.block, ops.I_Sub, I64, g.data_inputs(add))
     _text(function)
     assert numbered in function.numbered_values
     replace_pure(add, numbered)
@@ -682,7 +682,7 @@ def test_a_number_is_not_a_name_to_keep_or_to_hand_on() -> None:
     # And a number is not handed on.
     sub = g.operation(numbered)
     function.numbered_values.add(numbered)
-    other = value_before(sub, ops.I_Add, I64, g.data_inputs(sub))
+    other = emit_value(sub.block, ops.I_Add, I64, g.data_inputs(sub))
     replace_pure(sub, other)
     assert other not in function.value_names
 
@@ -690,7 +690,7 @@ def test_a_number_is_not_a_name_to_keep_or_to_hand_on() -> None:
 def test_a_read_value_is_replaced_by_one_of_its_type_only() -> None:
     function = _function(ARITHMETIC)
     add = _the_add(function)
-    narrow = value_before(add, ops.I_Trunc, IntegerType(32), g.data_inputs(add)[:1])
+    narrow = emit_value(add.block, ops.I_Trunc, IntegerType(32), g.data_inputs(add)[:1])
     with pytest.raises(AssertionError):
         replace_pure(add, narrow)
 
@@ -699,9 +699,9 @@ def test_an_unread_value_retires_for_a_value_of_any_type() -> None:
     function = _function(ARITHMETIC)
     add = _the_add(function)
     old = add.results[0]
-    same = value_before(add, ops.I_Sub, I64, g.data_inputs(add))
+    same = emit_value(add.block, ops.I_Sub, I64, g.data_inputs(add))
     replace_uses_with(old, same)
-    narrow = value_before(add, ops.I_Trunc, IntegerType(32), (same,))
+    narrow = emit_value(add.block, ops.I_Trunc, IntegerType(32), (same,))
     replace_pure(add, narrow)
     assert narrow not in function.value_names
     _verify(function)
@@ -777,7 +777,7 @@ def test_a_limit_skips_the_rule_after_its_applications() -> None:
 
 
 def _decline_after_emitting(_ctx: RewriteContext, operation: Operation) -> bool:
-    emit_before(operation, ops.I_Sub, I64, g.data_inputs(operation))
+    emit(operation.block, ops.I_Sub, I64, g.data_inputs(operation))
     return False
 
 

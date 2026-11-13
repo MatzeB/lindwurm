@@ -20,7 +20,7 @@ from ir.ir import Operation, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import BuiltinCallProperties, CompareProperties
-from isel.rewrite_utils import declare_function, emit_before, replace_pure
+from isel.rewrite_utils import declare_function, emit, replace_pure
 from llvm_ir.constants import (
     Constant,
     ConstantAggregateZero,
@@ -107,8 +107,8 @@ def _call(
     state, as the other expansions make them."""
     function_type = FunctionType(typ, (typ,) * len(arguments), False)
     callee = declare_function(anchor, _intrinsic_name(stem, typ), function_type)
-    return emit_before(
-        anchor,
+    return emit(
+        anchor.block,
         ops.I_BuiltinCall,
         typ,
         (callee, *arguments),
@@ -274,7 +274,7 @@ def _narrow(operation: Operation, policy: VectorLegalizationPolicy) -> bool:
         bound = _splat(typ, min(constant & ((1 << wide_bits) - 1), limit))
     else:
         clamped = _call(operation, "umin", wide, [y, _splat(wide, limit)])
-        bound = emit_before(operation, ops.I_Trunc, typ, (clamped,), flags=0)
+        bound = emit(operation.block, ops.I_Trunc, typ, (clamped,), flags=0)
     for user in users:
         narrowed = _call(user, "usub.sat", typ, [narrow, bound])
         replace_pure(user, narrowed)
@@ -321,17 +321,17 @@ def expand_saturating_arithmetic(
     a, b = (
         argument
         if g.matches(argument, ops.I_Constant)
-        else emit_before(operation, ops.I_Freeze, typ, (argument,))
+        else emit(operation.block, ops.I_Freeze, typ, (argument,))
         for argument in g.call_arguments(operation)
     )
     if kind == "usub":
         if policy.native_minmax("umax", typ):
             maximum = _call(operation, "umax", typ, [a, b])
-            return emit_before(operation, ops.I_Sub, typ, (maximum, b))
-        difference = emit_before(operation, ops.I_Sub, typ, (a, b))
-        borrow = emit_before(operation, ops.I_ICmp, mask, (a, b), pred=Predicate.UGT)
-        return emit_before(
-            operation, ops.I_Select, typ, (borrow, difference, _splat(typ, 0))
+            return emit(operation.block, ops.I_Sub, typ, (maximum, b))
+        difference = emit(operation.block, ops.I_Sub, typ, (a, b))
+        borrow = emit(operation.block, ops.I_ICmp, mask, (a, b), pred=Predicate.UGT)
+        return emit(
+            operation.block, ops.I_Select, typ, (borrow, difference, _splat(typ, 0))
         )
     if kind == "uadd":
         if policy.native_minmax("umin", typ):
@@ -339,26 +339,24 @@ def expand_saturating_arithmetic(
             inverse = (
                 _splat(typ, ~constant)
                 if constant is not None
-                else emit_before(operation, ops.I_Xor, typ, (b, _splat(typ, -1)))
+                else emit(operation.block, ops.I_Xor, typ, (b, _splat(typ, -1)))
             )
             minimum = _call(operation, "umin", typ, [a, inverse])
-            return emit_before(operation, ops.I_Add, typ, (minimum, b))
-        total = emit_before(operation, ops.I_Add, typ, (a, b))
-        carry = emit_before(operation, ops.I_ICmp, mask, (a, total), pred=Predicate.UGT)
-        return emit_before(
-            operation, ops.I_Select, typ, (carry, _splat(typ, -1), total)
-        )
+            return emit(operation.block, ops.I_Add, typ, (minimum, b))
+        total = emit(operation.block, ops.I_Add, typ, (a, b))
+        carry = emit(operation.block, ops.I_ICmp, mask, (a, total), pred=Predicate.UGT)
+        return emit(operation.block, ops.I_Select, typ, (carry, _splat(typ, -1), total))
     add = kind == "sadd"
-    result = emit_before(operation, ops.I_Add if add else ops.I_Sub, typ, (a, b))
-    below = emit_before(operation, ops.I_ICmp, mask, (result, a), pred=Predicate.SLT)
-    side = emit_before(
-        operation,
+    result = emit(operation.block, ops.I_Add if add else ops.I_Sub, typ, (a, b))
+    below = emit(operation.block, ops.I_ICmp, mask, (result, a), pred=Predicate.SLT)
+    side = emit(
+        operation.block,
         ops.I_ICmp,
         mask,
         (b, _splat(typ, 0)),
         pred=Predicate.SLT if add else Predicate.SGT,
     )
-    overflow = emit_before(operation, ops.I_Xor, mask, (below, side))
-    sign = emit_before(operation, ops.I_AShr, typ, (result, _splat(typ, bits - 1)))
-    bound = emit_before(operation, ops.I_Xor, typ, (sign, _splat(typ, 1 << (bits - 1))))
-    return emit_before(operation, ops.I_Select, typ, (overflow, bound, result))
+    overflow = emit(operation.block, ops.I_Xor, mask, (below, side))
+    sign = emit(operation.block, ops.I_AShr, typ, (result, _splat(typ, bits - 1)))
+    bound = emit(operation.block, ops.I_Xor, typ, (sign, _splat(typ, 1 << (bits - 1))))
+    return emit(operation.block, ops.I_Select, typ, (overflow, bound, result))

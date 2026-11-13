@@ -34,7 +34,7 @@ from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.rewrite import RewriteContext, RewriteRule
-from isel.rewrite_utils import as_value, emit_before, replace_pure
+from isel.rewrite_utils import as_value, emit, replace_pure
 from isel.vector_legalize import constant_lane
 from llvm_ir.constants import (
     Constant,
@@ -83,14 +83,14 @@ def _compose(_ctx: RewriteContext, shuffle: Operation) -> bool:
         replacement: Value | Operation = as_value(shuffle.block, constant)
     else:
         index = IntegerType(32)
-        inserted = emit_before(
-            shuffle,
+        inserted = emit(
+            shuffle.block,
             ops.I_InsertElement,
             typ,
             (PoisonValue(typ), scalar, ConstantInt(IntegerType(64), 0)),
         )
-        splat = emit_before(
-            shuffle,
+        splat = emit(
+            shuffle.block,
             ops.I_ShuffleVector,
             typ,
             (
@@ -109,8 +109,8 @@ def _compose(_ctx: RewriteContext, shuffle: Operation) -> bool:
                 )
                 for n, lane in enumerate(lanes)
             ]
-            replacement = emit_before(
-                shuffle,
+            replacement = emit(
+                shuffle.block,
                 ops.I_ShuffleVector,
                 typ,
                 (

@@ -1617,9 +1617,8 @@ whichever registry it is listed; the context reaches it as `ctx.policy`.
 
 A context holds what a run shares and nothing that builds: the builders of
 `isel/rewrite_utils.py` are plain functions of an anchor or a block.
-`emit()` makes an operation in a block and `emit_before()` in that of an
-anchor; `value_before()` is `emit_before()` for the one value
-of a pure operation, and `constant_before()` and `splat_before()` make
+`emit()` makes an operation in a block, `emit_value()` the one value
+of a pure operation, and `emit_iconst()` and `emit_splat()` make
 integer constants. The type of a result is its LLVM type throughout.
 `replace_pure()` retires an operation for a value and `replace_call()` for
 a call. A replacement takes the name of the value it replaces unless it has
@@ -1647,14 +1646,15 @@ position left is the `landing_pad` of an unwind destination, the first
 operation of its block (`LEADS_BLOCK`; TODO.md, "Rewrite builders"). The
 builders append what they make to its block, in front of the terminator.
 
-No builder copies properties from the operation it emits in
-front of. `emit_before()` once started from the anchor's record whenever
+No builder copies properties from the operation a new one replaces. A
+builder that took an anchor once started from the anchor's record whenever
 the new operation had the anchor's opcode, which gave a reassociated `add`
-in front of an `add nsw` that flag unless the rule cleared it. Flags,
-predicates, ranges and alignment are now what the rule states, and a pass
+in place of an `add nsw` that flag unless the rule cleared it. Flags,
+predicates, ranges and alignment are what the rule states, and a pass
 that splits an operation into pieces of its own kind, as vector
-legalization does, says so with `emit(..., source=operation)`. A call still
-takes the callee attributes of an anchor that calls the same builtin.
+legalization does, says so with `emit(..., source=operation)`; so does a
+rule that calls the builtin another call names and wants its callee
+attributes.
 
 **Relation to combinespec's phases.** combinespec's phase `backend` is this
 `isel/` rewriting, and a rule marked `backend, target-dependent` is one a

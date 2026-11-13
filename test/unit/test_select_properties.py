@@ -10,7 +10,7 @@ import pytest
 from ir.ir import Block, Operation
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.rewrite_utils import emit_before, set_attribute
+from isel.rewrite_utils import emit, set_attribute
 from llvm_ir.instructions import FAST_MATH_FLAGS, FLAG_NNAN, FLAG_NSW, FLAG_NSZ
 from llvm_ir.types import typ_double
 from llvm_parse.parser import parse
@@ -87,7 +87,7 @@ def test_builders_copy_same_opcode_and_drop_other_sources() -> None:
     changed = ops.generic_properties(ops.I_Select, {"unpredictable": False}, select)
     assert changed == ops.SelectProperties(FLAG_NNAN, PROBABILITIES, False)
     assert properties.unpredictable is True
-    negative = emit_before(select, ops.I_FNeg, typ_double, (value,))
+    negative = emit(select.block, ops.I_FNeg, typ_double, (value,))
     assert negative.props(ops.FNegProperties) == ops.FNegProperties()
     assert not hasattr(negative.properties, "probabilities")
     assert not hasattr(negative.properties, "unpredictable")

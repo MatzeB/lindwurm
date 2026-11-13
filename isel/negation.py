@@ -30,7 +30,7 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import BuiltinCallProperties
-from isel.rewrite_utils import emit_before
+from isel.rewrite_utils import emit
 from mir.mifunction import MIFunction
 
 
@@ -94,8 +94,8 @@ def _negate_result(operation: Operation) -> Operation:
     # Redirect uses before adding the negation's own input. Do not move the
     # old FNeg's nnan/ninf promises to a product that might overflow or become
     # NaN even when the original input satisfied those promises.
-    replacement = emit_before(
-        operation,
+    replacement = emit(
+        operation.block,
         ops.I_FNeg,
         g.value_type(operation.results[0]),
         (),

@@ -25,7 +25,7 @@ from ir.mutate import invalidate_operation, remove_edge
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ext_ops import I_BitTest, I_JumpTable
-from isel.rewrite_utils import as_value, emit, emit_before
+from isel.rewrite_utils import as_value, emit
 from isel.switch import (
     AffineResult,
     BitTests,
@@ -516,7 +516,7 @@ def _zero_extend_selector(switch: Operation, bits: int, width: int) -> list[Valu
     the new case values, which only the switch reads."""
     wide = IntegerType(width)
     selector = switch.operands[0].value
-    extended = emit_before(switch, ops.I_ZExt, wide, (selector,))
+    extended = emit(switch.block, ops.I_ZExt, wide, (selector,))
     switch.operands[0].set(extended.results[0])
     cases: list[Value] = []
     for operand in switch.operands[1:]:

@@ -46,6 +46,7 @@ Function-level layout queries require an owning MIR module.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 from ir.ir import (
     INVALID_BLOCK,
@@ -61,7 +62,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import BuiltinCallProperties, LLVMValueType
 from isel.masked_memory import masked_kind, masked_parts, set_masked_mask
-from isel.rewrite_utils import as_value, emit_before, insert_before
+from isel.rewrite_utils import as_value, emit, insert_before
 from isel.vector_legalize import vector_components
 from llvm_ir.constants import (
     Constant,
@@ -426,8 +427,8 @@ def _emit(
     inputs: list[Value],
     attributes: dict[str, object] | None = None,
 ) -> Value:
-    attrs = dict(attributes or {})
-    operation = emit_before(anchor, name, typ, inputs, **attrs)
+    attrs: dict[str, Any] = dict(attributes or {})
+    operation = emit(anchor.block, name, typ, inputs, **attrs)
     properties = operation.properties
     if (
         isinstance(

@@ -17,7 +17,7 @@ from isel.generic_ops import (
     CallProperties,
     InlineAsmCallProperties,
 )
-from isel.rewrite_utils import as_value, emit_before, set_attribute
+from isel.rewrite_utils import as_value, emit, set_attribute
 from isel.simplify.constant_range import ConstantRange, annotated_range
 from isel.simplify.context import SimplifyContext
 from isel.simplify.value_tracking import is_known_nonzero, is_noalias_call
@@ -207,8 +207,8 @@ def test_builder_can_reuse_a_callee_value() -> None:
     target = as_value(anchor.block, source.functions[0])
     arguments = (target, function.entry().arguments[1])
     for _ in range(2):
-        call = emit_before(
-            anchor,
+        call = emit(
+            anchor.block,
             ops.I_Call,
             IntegerType(32),
             arguments,

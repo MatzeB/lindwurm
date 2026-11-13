@@ -2613,12 +2613,11 @@ The rule bodies build with the freestanding functions of
 `isel/rewrite_utils.py`; a rewrite context builds nothing (doc/isel.md,
 "Registered rewrites"). Left:
 
-- **Names of the builders.** They append now; `emit_before()`,
-  `value_before()`, `constant_before()` and `splat_before()` still say
-  otherwise and take an anchor where a block would do. About forty
-  private insertions in front of an anchor remain in `isel/` and
-  `x86/isel/` (`operations.insert(operations.index(...))`), each a search
-  of its block for a place that means nothing.
+- **Private insertions.** About forty places in `isel/` and `x86/isel/`
+  still insert in front of an anchor themselves
+  (`operations.insert(operations.index(...))`), each a search of its
+  block for a place that means nothing; `emit()` and its relatives
+  append.
 - **The definition order as tie-break of the scheduler** changed most of
   the generated code a little (doc/benchmark_log.md, 2026-11-13); its
   instruction counts are due in the next ledger.

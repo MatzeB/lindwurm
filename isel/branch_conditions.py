@@ -36,7 +36,7 @@ from ir.ir import (
 from ir.mutate import invalidate_operation, set_edge_source
 from isel.generic_ops import BranchProperties, CompareProperties
 from isel.rewrite import RewriteContext, RewriteRule
-from isel.rewrite_utils import emit, emit_before, value_before
+from isel.rewrite_utils import emit, emit_value
 from llvm_ir.constants import ConstantPointerNull
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, PointerType, typ_double, typ_float, typ_void
@@ -112,9 +112,7 @@ def _split_select(_ctx: RewriteContext, root: Operation) -> bool:
         if parts is None or not _single_use(condition):
             continue
         is_and, first, second = parts
-        inner = emit_before(
-            select, ops.I_Select, typ, (second, true_value, false_value)
-        )
+        inner = emit(select.block, ops.I_Select, typ, (second, true_value, false_value))
         select.operands[0].set(first)
         select.operands[1 if is_and else 2].set(inner.results[0])
         invalidate_operation(g.operation(condition))
@@ -499,7 +497,7 @@ def _frozen(block: Block, part: Value, branch: Operation) -> Value:
     if g.known_defined(part):
         return part
     if branch.block is block:
-        return value_before(branch, ops.I_Freeze, _I1, (part,))
+        return emit_value(branch.block, ops.I_Freeze, _I1, (part,))
     return emit(block, ops.I_Freeze, _I1, (part,), source=branch).results[0]
 
 

@@ -49,7 +49,7 @@ from isel.generic_ops import (
     LLVMValueType,
     MemoryAccessProperties,
 )
-from isel.rewrite_utils import as_value, emit, emit_before, replace_pure
+from isel.rewrite_utils import as_value, emit, replace_pure
 from isel.unread_loads import remove_unread_loads
 from llvm_ir.constants import (
     Constant,
@@ -122,7 +122,7 @@ def _emit(
     folded = _fold(anchor, name, inputs) if typ is I64 else None
     if folded is not None:
         return folded
-    operation = emit_before(anchor, name, typ, inputs, **attrs)
+    operation = emit(anchor.block, name, typ, inputs, **attrs)
     # A word does not inherit the wide operation's flags or value facts.
     operation.properties = ops.generic_properties(name, attrs)
     return operation.results[0]
@@ -375,7 +375,7 @@ def _carry_chain(
             continue
         if carry is None:
             carry = as_value(operation.block, ConstantInt(I1, 0))
-        link = emit_before(operation, name, I64, (a, b, carry))
+        link = emit(operation.block, name, I64, (a, b, carry))
         carry = link.add_result(LLVMValueType(I1))
         words.append(link.results[0])
     return words

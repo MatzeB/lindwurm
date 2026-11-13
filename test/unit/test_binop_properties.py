@@ -13,7 +13,7 @@ from isel.generic_ext_ops import I_AddCarry, I_SubBorrow, I_UMulHigh
 from isel.generic_ops import BinOpProperties, CastProperties, LLVMValueType
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import LLVM_TO_GENERIC
-from isel.rewrite_utils import emit, emit_before, set_attribute
+from isel.rewrite_utils import emit, set_attribute
 from llvm_ir.instructions import (
     ALLOWED_FLAGS,
     FAST_MATH_FLAGS,
@@ -111,18 +111,18 @@ def test_builder_fields_are_independent_and_do_not_cross_opcodes() -> None:
     same = emit(block, ops.I_Add, IntegerType(32), (left, right), source=anchor)
     assert same.props(BinOpProperties) == properties
     assert same.properties is not properties
-    # In front of an anchor, nothing is the anchor's: not even its opcode's.
-    plain = emit_before(anchor, ops.I_Add, IntegerType(32), (left, right))
+    # Without a source nothing is taken from an operation of the same opcode.
+    plain = emit(anchor.block, ops.I_Add, IntegerType(32), (left, right))
     assert plain.props(BinOpProperties) == BinOpProperties()
     set_attribute(same, "flags", 0)
     assert same.props(BinOpProperties).flags == 0
     assert properties.flags == FLAG_NSW
-    other = emit_before(anchor, ops.I_Sub, IntegerType(32), (left, right))
+    other = emit(anchor.block, ops.I_Sub, IntegerType(32), (left, right))
     assert other.props(BinOpProperties) == BinOpProperties()
-    cast = emit_before(anchor, ops.I_Trunc, IntegerType(8), (left,))
+    cast = emit(anchor.block, ops.I_Trunc, IntegerType(8), (left,))
     assert cast.props(CastProperties) == CastProperties()
-    comparison = emit_before(
-        anchor, ops.I_ICmp, IntegerType(1), (left, right), pred=Predicate.EQ
+    comparison = emit(
+        anchor.block, ops.I_ICmp, IntegerType(1), (left, right), pred=Predicate.EQ
     )
     assert comparison.props(ops.CompareProperties).flags == 0
     assert comparison.props(ops.CompareProperties).operation_bits is None

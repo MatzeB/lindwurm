@@ -58,7 +58,6 @@ from isel.masked_memory import MaskedKind, masked_kind, masked_parts, masked_sig
 from isel.rewrite_utils import (
     as_value,
     emit,
-    emit_before,
     insert_before,
     memory_attributes,
     replace_pure,
@@ -3014,14 +3013,14 @@ def _packed_memory(operation: Operation) -> bool:
         return False
     integer = IntegerType(typ.element_type.bits * typ.num_elements)
     if operation.name is ops.I_Store:
-        packed = emit_before(operation, ops.I_BitCast, integer, (value,))
+        packed = emit(operation.block, ops.I_BitCast, integer, (value,))
         operation.operands[0].set(packed.results[0])
         return True
     uses = list(value.uses)
     value.type = LLVMValueType(integer)
     block = operation.block
     after = block.operations[block.operations.index(operation) + 1]
-    vector = emit_before(after, ops.I_BitCast, typ, (value,))
+    vector = emit(after.block, ops.I_BitCast, typ, (value,))
     for use in uses:
         use.set(vector.results[0])
     return True
@@ -3039,15 +3038,15 @@ def _shift_abs(operation: Operation) -> Operation:
     x: Value | Operation = (
         argument
         if g.matches(argument, ops.I_Constant)
-        else emit_before(operation, ops.I_Freeze, typ, (argument,))
+        else emit(operation.block, ops.I_Freeze, typ, (argument,))
     )
     bits = typ.element_type.bits
     count = ConstantVector(
         typ, [ConstantInt(typ.element_type, bits - 1)] * typ.num_elements
     )
-    sign = emit_before(operation, ops.I_AShr, typ, (x, count))
-    flipped = emit_before(operation, ops.I_Xor, typ, (x, sign))
-    return emit_before(operation, ops.I_Sub, typ, (flipped, sign))
+    sign = emit(operation.block, ops.I_AShr, typ, (x, count))
+    flipped = emit(operation.block, ops.I_Xor, typ, (x, sign))
+    return emit(operation.block, ops.I_Sub, typ, (flipped, sign))
 
 
 _MINMAX_PREDICATES = {
@@ -3072,16 +3071,16 @@ def _compare_select_minmax(operation: Operation) -> Operation:
         if g.matches(argument, ops.I_Constant):
             inputs.append(argument)
         else:
-            inputs.append(emit_before(operation, ops.I_Freeze, typ, (argument,)))
+            inputs.append(emit(operation.block, ops.I_Freeze, typ, (argument,)))
     a, b = inputs
-    condition = emit_before(
-        operation,
+    condition = emit(
+        operation.block,
         ops.I_ICmp,
         VectorType(IntegerType(1), typ.num_elements),
         (a, b),
         pred=_MINMAX_PREDICATES[kind],
     )
-    return emit_before(operation, ops.I_Select, typ, (condition, a, b))
+    return emit(operation.block, ops.I_Select, typ, (condition, a, b))
 
 
 def _shuffle_reduction(
@@ -3108,8 +3107,8 @@ def _shuffle_reduction(
         if width == lanes // 2 and policy.type_action(typ, layout) is TypeAction.SPLIT:
             half = VectorType(typ.element_type, width)
             lower, upper = (
-                emit_before(
-                    operation,
+                emit(
+                    operation.block,
                     ops.I_ShuffleVector,
                     half,
                     (value, PoisonValue(typ), _lane_range(start, width)),
@@ -3127,8 +3126,11 @@ def _shuffle_reduction(
                     for i in range(lanes)
                 ],
             )
-            upper = emit_before(
-                operation, ops.I_ShuffleVector, typ, (value, PoisonValue(typ), mask)
+            upper = emit(
+                operation.block,
+                ops.I_ShuffleVector,
+                typ,
+                (value, PoisonValue(typ), mask),
             )
         if kind in _MINMAX_REDUCTIONS:
             assert isinstance(typ.element_type, IntegerType)
@@ -3136,8 +3138,8 @@ def _shuffle_reduction(
             target = declare_function(
                 operation, f"llvm.{kind}.v{lanes}i{typ.element_type.bits}", signature
             )
-            value = emit_before(
-                operation,
+            value = emit(
+                operation.block,
                 ops.I_BuiltinCall,
                 typ,
                 (target, value, upper),
@@ -3146,9 +3148,9 @@ def _shuffle_reduction(
                 argument_attributes=((), ()),
             )
         else:
-            value = emit_before(operation, _REDUCTIONS[kind], typ, (value, upper))
-    return emit_before(
-        operation,
+            value = emit(operation.block, _REDUCTIONS[kind], typ, (value, upper))
+    return emit(
+        operation.block,
         ops.I_ExtractElement,
         typ.element_type,
         (value, ConstantInt(IntegerType(64), 0)),

@@ -108,8 +108,9 @@ builders appending every new operation to its block.
   `carry_chain_state_asm.mi`, whose 128-bit comparison moves behind a call
   and takes a callee-saved register with it.
 
-The builders keep inserting in front of the anchor; TODO.md, "Rewrite
-builders", has what would make the position meaningless.
+The builders kept inserting in front of the anchor until selection and
+the passes stopped reading the lists (the entries above); they append
+since be247e72, with the same assembly.
 
 ## 2026-11-12 05:18 UTC: external suites under --pgo and --lto, bounded irreducible frequencies
 

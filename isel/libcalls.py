@@ -10,7 +10,7 @@ from ir.ir import Operation
 from isel import generic_ops
 from isel import matchers as g
 from isel.lower_memops import memory_intrinsic_routine
-from isel.rewrite_utils import emit_before
+from isel.rewrite_utils import emit
 from llvm_ir.instructions import TailCallKind
 from llvm_ir.types import FunctionType, IntegerType, PointerType
 
@@ -43,16 +43,16 @@ def expand_memory_intrinsic(
 
     destination, source, length = arguments[:3]
     if routine == "memset" and int_type.bits > 8:
-        source = emit_before(value, generic_ops.I_ZExt, int_type, (source,))
+        source = emit(value.block, generic_ops.I_ZExt, int_type, (source,))
 
     if length_type.bits < size_type.bits:
-        length = emit_before(value, generic_ops.I_ZExt, size_type, (length,))
+        length = emit(value.block, generic_ops.I_ZExt, size_type, (length,))
 
     parameters = (pointer_type, g.value_type(g.result_value(source)), size_type)
     function_type = FunctionType(pointer_type, parameters, False)
     function = declare_function(value, routine, function_type, pointer_type)
-    call = emit_before(
-        value,
+    call = emit(
+        value.block,
         generic_ops.I_Call,
         function_type.return_type,
         (function, destination, source, length),

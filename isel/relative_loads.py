@@ -18,7 +18,7 @@ from mir.mistate import input_state, type_state
 
 from . import generic_ops as ops
 from . import matchers as g
-from .rewrite_utils import emit_before, value_before
+from .rewrite_utils import emit, emit_value
 
 
 def _index(anchor: Operation, value: Value, index_type: IntegerType) -> Value:
@@ -27,7 +27,7 @@ def _index(anchor: Operation, value: Value, index_type: IntegerType) -> Value:
     if typ == index_type:
         return value
     name = ops.I_SExt if typ.bits < index_type.bits else ops.I_Trunc
-    return value_before(anchor, name, index_type, (value,))
+    return emit_value(anchor.block, name, index_type, (value,))
 
 
 def rewrite_relative_load(call: Operation, layout: DataLayout) -> bool:
@@ -53,11 +53,11 @@ def rewrite_relative_load(call: Operation, layout: DataLayout) -> bool:
     base, offset = arguments
     index_type = IntegerType(layout.index_size_bits())
     pointer_type = g.value_type(base)
-    address = emit_before(
-        call, I_PtrAdd, pointer_type, (base, _index(call, offset, index_type))
+    address = emit(
+        call.block, I_PtrAdd, pointer_type, (base, _index(call, offset, index_type))
     )
-    load = emit_before(
-        call,
+    load = emit(
+        call.block,
         ops.I_Load,
         IntegerType(32),
         (address.results[0],),
@@ -65,8 +65,8 @@ def rewrite_relative_load(call: Operation, layout: DataLayout) -> bool:
     )
     load.add_operand(input_state(call))
     state = load.add_result(type_state)
-    result = value_before(
-        call,
+    result = emit_value(
+        call.block,
         I_PtrAdd,
         pointer_type,
         (base, _index(call, load.results[0], index_type)),
