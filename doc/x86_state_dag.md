@@ -22,12 +22,14 @@ the high-priority value worklist free to fold loads into consumers before
 selecting them separately. Incoming block arguments use `_add_block_arguments()`
 and the effective entry state, including ABI setup, and enqueue predecessors.
 
-The APIs keep dependency and operation-list-order questions separate:
+The APIs keep dependency and placement questions separate, and none reads
+the order of the operation lists:
 
 - `_state_input()` reads an operation's explicit state operand, or returns
   ARBITRARY for stateless intrinsics.
-- `ctx.previous_effect` indexes preceding effects in the unscheduled operation
-  list for conservative pattern matching. It never supplies state dependencies.
+- `ctx.standing` holds the state each operation stands at
+  (`isel/mir_state.py:standing_states()`), for conservative pattern
+  matching. It never supplies state dependencies.
 - `_set_or_enqueue_block_end()` reads the completed state from outgoing edges;
   an edge-less terminator consumes that state directly.
 - Stateful terminators supply their own post-effect state to their edges.
@@ -40,16 +42,17 @@ argument accesses serial. `parallel_loads=False`, exposed as
 ## Folding: preserve the external dependencies
 
 `_match_load_address_operand()` permits a single-use load in its consumer's
-block which has not already been selected. Pure operations and ordinary sibling
-loads with identical input states may intervene. Serial loads, stores, calls,
-atomic/volatile reads and unknown effects remain barriers. The matched load
+block which has not already been selected. A pure consumer of a value folds
+at the load. Between the load and an effect or a comparison the terminator
+reads, ordinary sibling loads with identical input states may stand; serial
+loads, stores, calls, atomic/volatile reads and unknown effects are barriers. The matched load
 must itself be non-atomic and non-volatile. An independent immutable-memory
 read with ARBITRARY input and unused output state can also be duplicated at
 its users across blocks.
 
 `load_fold_would_cycle()` follows the consumer's other data operands through
-both data and state edges. It rejects dependencies on the folded load, including
-ones whose definitions appear later in the unscheduled operation list.
+both data and state edges. It rejects dependencies on the folded load wherever
+their definitions appear in the unscheduled operation list.
 
 For an ordinary arithmetic or comparison consumer, a fold represents the load
 effect: it consumes `input_state[load]` and supplies `output_state[load]`.

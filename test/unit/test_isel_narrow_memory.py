@@ -69,7 +69,11 @@ def test_narrow_memory_selection(opcode: str, bits: int, left: bool, case: str) 
     check_function(verify, selected)
     assert not verify.errors
     names = [op.name.name for block in selected.blocks for op in block.operations]
-    folded = case == "plain" and bits in (8, 16) and (opcode != "sub" or not left)
+    # A store between the load and the operation does not keep the
+    # operation from reading where the load stood, in front of the store.
+    folded = (
+        case in ("plain", "store") and bits in (8, 16) and (opcode != "sub" or not left)
+    )
     assert (f"{opcode.upper()}{bits}rm" in names) == folded
     # Even for odd logical widths, memory is never read by a widened binop.
     assert f"{opcode.upper()}32rm" not in names

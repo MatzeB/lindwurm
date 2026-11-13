@@ -194,8 +194,7 @@ func @loop_args {
 // 	movsd	.Lconst.loop_args.f64.3fe0000000000000(%rip), %xmm0
 // 	callq	many@PLT
 // 	leaq	16(%rsp), %rsp
-// 	movq	(%r13), %r13
-// 	addq	%r13, %rax
+// 	addq	(%r13), %rax
 // 	addq	%rax, %r14
 // 	movq	%r12, %rsp
 // 	incq	%r15

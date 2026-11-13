@@ -158,8 +158,9 @@ def test_restricted_ordered_load_memory_operand(
     ]
     address = cast(ImmediateSource2Properties, binary.properties).src2
     assert isinstance(address, AddressProperties)
-    if case == "volatile" and suffix == "SD":
-        # Scalar add retains this read at its original state position.
+    if case == "barrier" or (case == "volatile" and suffix == "SD"):
+        # The add retains this read at its original state position, in
+        # front of a store that stands between the load and the add.
         assert address.base >= 0
     else:
         assert address.base == -1

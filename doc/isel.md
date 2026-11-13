@@ -1629,21 +1629,13 @@ a name, as the definitions without one are numbered anew at every print.
 **Where a new operation stands.** Generic MIR has no schedule: the
 verifier asks for a definition in front of its uses only once a function
 is scheduled, and the state chain alone orders effects. A rule could
-append what it builds to the block and be as correct. The position in
-front of the anchor is still read, as the order the source had:
-
-- x86 selection's `previous_effects()` (isel/mir_state.py) takes the
-  effects in front of an operation from the list, deliberately
-  conservative: a return follows a tail call if the call is the last
-  effect in front of it, and a load folds into a user with nothing but
-  sibling reads between them. A replacement load or store at the end of
-  the block stands behind the call and costs the tail call.
-- The scheduler orders the roots of a block, and operands of equal need,
-  by their position.
-
-So the builders keep the position of what they replace. Making the
-position meaningless takes `previous_effects()` walking the state chain
-instead of the list first (TODO.md, "Rewrite builders").
+append what it builds to the block and be as correct. Selection does not
+read the order of the list either (doc/x86_isel.md, "Folding loads";
+`test_selection_does_not_read_the_operation_lists` reorders it). What
+still reads it is the scheduler, which orders the roots of a block, and
+operands of equal need, by their position: the builders keep the position
+of what they replace so that those ties stay as the source had them
+(TODO.md, "Rewrite builders").
 
 No builder copies properties from the operation it emits in
 front of. `emit_before()` once started from the anchor's record whenever

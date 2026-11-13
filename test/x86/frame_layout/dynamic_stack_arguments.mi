@@ -162,27 +162,26 @@ func @loop_args {
 //     %37:x.gr64, %38:x.eflags = x.SUB64rr %35:x.gr64, %45:x.gr64
 //     %39:x.rsp, %40:state = x.MOV64rr %37:x.gr64, %36:state
 //     %41:x.gr64, %42:state = x.MOV64rr %39:x.gr64, %40:state
-//     %43:x.rsp, %44:state = x.MOV64rr %35:x.gr64, %61:state
+//     %43:x.rsp, %44:state = x.MOV64rr %35:x.gr64, %50:state
 //     %45:x.gr64, %46:x.eflags = x.AND64ri32 [-16] %47:x.gr64
 //     %47:x.gr64 = x.LEA64r [23(,#0,8)] %32:x.gr64
-//     %48:x.gr64 = x.LEA64r [(#0,#1)] %33:x.gr64, %50:x.gr64
-//     %49:x.eflags = x.CMP64rr %52:x.gr64, %1:x.gr64
-//     %50:x.gr64, %51:x.eflags = x.ADD64rr %58:x.gr64, %62:x.gr64
-//     %52:x.gr64 = x.LEA64r [1(#0)] %32:x.gr64
-//     %53:x.rsp, %54:state = x.LEA64r [-16(#0)] %39:x.gr64, %63:state
-//     %55:state = x.MOV64mr [0(#2)] %54:state, %10:x.gr64, %53:x.gr64
-//     %56:state = x.MOV64mr [8(#2)] %55:state, %41:x.gr64, %53:x.gr64
-//     %57:state, %58:x.rax = x.CALL64pcrel32 [@many@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %56:state, %32:x.rdi, %11:x.rsi, %12:x.rdx, %13:x.rcx, %14:x.r8, %15:x.r9, %17:x.xmm0, %9:state
-//     %59:x.rsp, %60:state = x.LEA64r [16(#0)] %53:x.gr64, %57:state
-//     %61:state, %62:x.gr64 = x.MOV64rm [(#1)] %60:state, %41:x.gr64
-//     %63:state = x.MOV64mr [(#2)] %42:state, %32:x.gr64, %41:x.gr64
+//     %48:x.gr64 = x.LEA64r [(#0,#1)] %33:x.gr64, %51:x.gr64
+//     %49:x.eflags = x.CMP64rr %53:x.gr64, %1:x.gr64
+//     %50:state, %51:x.gr64, %52:x.eflags = x.ADD64rm [(#2)] %61:state, %59:x.gr64, %41:x.gr64
+//     %53:x.gr64 = x.LEA64r [1(#0)] %32:x.gr64
+//     %54:x.rsp, %55:state = x.LEA64r [-16(#0)] %39:x.gr64, %62:state
+//     %56:state = x.MOV64mr [0(#2)] %55:state, %10:x.gr64, %54:x.gr64
+//     %57:state = x.MOV64mr [8(#2)] %56:state, %41:x.gr64, %54:x.gr64
+//     %58:state, %59:x.rax = x.CALL64pcrel32 [@many@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %57:state, %32:x.rdi, %11:x.rsi, %12:x.rdx, %13:x.rcx, %14:x.r8, %15:x.r9, %17:x.xmm0, %9:state
+//     %60:x.rsp, %61:state = x.LEA64r [16(#0)] %54:x.gr64, %58:state
+//     %62:state = x.MOV64mr [(#2)] %42:state, %32:x.gr64, %41:x.gr64
 //     x.JCC_1 [$x.below, probabilities=(0x7c000000, 0x04000000)] %49:x.eflags
-//     > ^loop %44, %52, %48, %43
+//     > ^loop %44, %53, %48, %43
 //     > ^done %44
-//   ^done(%64:state):
+//   ^done(%63:state):
 //     x.RET64
-//     > ^exit %64, %48, %43, %3, %4, %5, %6, %7, %8
-//   ^exit(%65:state, %66:x.rax, %67:x.rsp, %68:x.rbx, %69:x.rbp, %70:x.r12, %71:x.r13, %72:x.r14, %73:x.r15):
+//     > ^exit %63, %48, %43, %3, %4, %5, %6, %7, %8
+//   ^exit(%64:state, %65:x.rax, %66:x.rsp, %67:x.rbx, %68:x.rbp, %69:x.r12, %70:x.r13, %71:x.r14, %72:x.r15):
 //   frame {
 //     fixed: size=8, align=8
 //   }

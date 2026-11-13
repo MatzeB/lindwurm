@@ -1,19 +1,26 @@
 """Read selection dependencies from generic MIR's explicit state edges.
 
-No state is inferred from operation order. The previous effect is retained
-only as a conservative filter for local folding: ordinary sibling loads may
-be crossed when their explicit input states match. Contracting a load checks
-both data and state dependencies before excluding its output from a join.
-sink_load_state() moves an ordinary load to a later state of its block when
-the shared contents query (isel/memory_disambiguate.py) shows that nothing
-in between writes its bytes, so that a fold can take it there.
+Nothing here reads the order of a block's operation list: generic MIR is
+not scheduled, and where a rewrite put an operation says nothing.
+`standing_states()` gives every operation the state it stands at instead.
+An effect stands at the state it reads. A pure operation is computed where
+it is first needed, so it stands where the earliest of its users in the
+block stands, and at the end of the block if nothing in the block reads it;
+the scheduler places operands in front of their first user the same way.
+Local folding takes this as a conservative filter: ordinary sibling loads
+may be crossed when their explicit input states match. Contracting a load
+checks both data and state dependencies before excluding its output from a
+join. sink_load_state() moves an ordinary load to a later state of its
+block when the shared contents query (isel/memory_disambiguate.py) shows
+that nothing in between writes its bytes, so that a fold can take it there.
 """
 
 from __future__ import annotations
 
 from collections.abc import Container
+from typing import cast
 
-from ir.ir import Operation, OpOperand, Value
+from ir.ir import TERMINATOR, Block, Operation, OpOperand, Value
 from isel import generic_ops
 from isel import matchers as g
 from isel.memory_disambiguate import (
@@ -28,34 +35,65 @@ from mir.mifunction import MIFunction
 from mir.mistate import optional_input_state, state_operand, state_result, type_state
 from mir.state_join import STATE_JOIN, join_states
 
+# What stands nowhere: placeholders and the joins of states.
+_NO_STANDING = (ARBITRARY, ARBITRARY_STATE, STATE_JOIN)
+
+
+def stands_with_readers(operation: Operation) -> bool:
+    """Whether `operation` has a place among the effects of its block: it
+    reads a state, ends the block, or is a comparison that the terminator
+    reads, whose flags do not keep. Any other pure operation is computed
+    wherever between its operands and its readers suits, so a load can
+    fold into it where the load stands."""
+    if _read_state(operation) is not None or operation.has_trait(TERMINATOR):
+        return True
+    return operation.name in (generic_ops.I_ICmp, generic_ops.I_FCmp) and any(
+        isinstance(use, OpOperand) and use.owner.has_trait(TERMINATOR)
+        for result in operation.results
+        for use in result.uses
+    )
+
 
 def load_fold_crosses_barrier(
-    previous_effect: dict[Operation, Operation | None],
+    standing: dict[Operation, Value | None],
     load: Operation,
     consumer: Operation,
 ) -> bool:
-    """Allow only pure operations and ordinary sibling reads before a user.
+    """Whether an effect stands between `load` and a consumer of its block
+    that has a place among the effects (stands_with_readers()).
 
-    Equal input states prove that intervening reads belong to the same
-    parallel group. Serial loads, calls, stores and unknown effects remain
-    barriers. This does not replace the data/state dependency cycle check:
-    MIR operation order is not a schedule.
+    Such a consumer has to stand at the state the load reads, or behind
+    nothing but the load and reads of that same state: equal input states
+    prove that the reads belong to one parallel group. Serial loads, calls,
+    stores and unknown effects are barriers. A consumer without a place
+    crosses nothing. This does not replace the data/state dependency cycle
+    check.
     """
+    if consumer.block is load.block and not stands_with_readers(consumer):
+        return False
     if consumer.block is not load.block:
         return True
     incoming = optional_input_state(load)
     assert incoming is not None
-    previous = previous_effect.get(consumer)
-    while previous is not load:
-        if (
-            previous is None
-            or previous.name is not generic_ops.I_Load
-            or previous.props(generic_ops.MemoryAccessProperties).ordering is not None
-            or previous.props(generic_ops.MemoryAccessProperties).volatile
-            or optional_input_state(previous) is not incoming
+    state = standing.get(consumer)
+    if state is None:
+        return True
+    pending = [state]
+    while pending:
+        value = pending.pop()
+        if value is incoming:
+            continue
+        owner = value.owner
+        if isinstance(owner, Operation) and owner.name is STATE_JOIN:
+            pending.extend(operand.value for operand in owner.operands)
+        elif (
+            not isinstance(owner, Operation)
+            or owner.name is not generic_ops.I_Load
+            or owner.props(generic_ops.MemoryAccessProperties).ordering is not None
+            or owner.props(generic_ops.MemoryAccessProperties).volatile
+            or optional_input_state(owner) is not incoming
         ):
             return True
-        previous = previous_effect.get(previous)
     return False
 
 
@@ -95,17 +133,140 @@ def load_fold_would_cycle(
     return False
 
 
-def previous_effects(graph: MIFunction) -> dict[Operation, Operation | None]:
-    """Index preceding effects for conservative matching, not state wiring."""
-    result: dict[Operation, Operation | None] = {}
-    for block in graph.blocks[:-1]:
-        previous = None
-        for operation in block.operations:
-            if operation.name in (ARBITRARY, ARBITRARY_STATE, STATE_JOIN):
+def _state_ranks(block: Block) -> dict[Value, int]:
+    """How far each state made in `block` is from the states the block
+    starts with, by the longest way: a state has a higher rank than every
+    state it comes after."""
+    ranks: dict[Value, int] = {}
+    for operation in block.operations:
+        for result in operation.results:
+            if result.type is not type_state or result in ranks:
                 continue
-            result[operation] = previous
-            if any(value.type is type_state for value in operation.results):
-                previous = operation
+            stack = [result]
+            while stack:
+                value = stack[-1]
+                owner = value.owner
+                if not isinstance(owner, Operation) or owner.block is not block:
+                    ranks[value] = 0
+                    stack.pop()
+                    continue
+                inputs = [
+                    operand.value
+                    for operand in owner.operands
+                    if operand.value.type is type_state
+                ]
+                missing = [state for state in inputs if state not in ranks]
+                if missing:
+                    stack.extend(missing)
+                    continue
+                ranks[value] = 1 + max((ranks[state] for state in inputs), default=-1)
+                stack.pop()
+    return ranks
+
+
+def _end_state(block: Block) -> Value | None:
+    """The state `block` ends with: what its terminator reads, or hands to
+    its first edge."""
+    if not block.operations:
+        return None
+    state = _read_state(block.operations[-1])
+    if state is not None:
+        return state
+    for edge in block.outs:
+        for operand in edge.operands:
+            if operand.value.type is type_state:
+                return operand.value
+    return None
+
+
+def _read_state(operation: Operation) -> Value | None:
+    """The one state `operation` reads; None for a pure operation, and for
+    one that reads an arbitrary state: it waits for nothing, as a builtin
+    call without effects does."""
+    states = [o.value for o in operation.operands if o.value.type is type_state]
+    if len(states) != 1:
+        return None
+    (state,) = states
+    if isinstance(state.owner, Operation) and state.owner.name is ARBITRARY_STATE:
+        return None
+    return state
+
+
+def _earlier(
+    first: Value | None, second: Value | None, ranks: dict[Value, int]
+) -> Value | None:
+    """The earlier of two states of a block; None is no state at all. Two
+    parallel reads of one state are both behind that state, which is then
+    the answer: neither read is in front of the other."""
+    if first is None:
+        return second
+    if second is None or first is second:
+        return first
+    difference = ranks.get(first, 0) - ranks.get(second, 0)
+    if difference:
+        return first if difference < 0 else second
+    owners = (first.owner, second.owner)
+    if all(isinstance(owner, Operation) for owner in owners):
+        read = _read_state(cast(Operation, owners[0]))
+        if read is not None and read is _read_state(cast(Operation, owners[1])):
+            return read
+    return first
+
+
+def _users_in(operation: Operation, block: Block) -> tuple[list[Operation], bool]:
+    """The operations of `block` that read a result of `operation`, and
+    whether anything else does: an edge or another block."""
+    users: list[Operation] = []
+    elsewhere = False
+    for result in operation.results:
+        for use in result.uses:
+            if isinstance(use, OpOperand) and use.owner.block is block:
+                users.append(use.owner)
+            else:
+                elsewhere = True
+    return users, elsewhere
+
+
+def standing_states(graph: MIFunction) -> dict[Operation, Value | None]:
+    """The state each operation stands at, for conservative matching; it is
+    not state wiring.
+
+    An operation that reads a state stands there. A pure operation stands
+    where the earliest of its users in the block does, and at the end of
+    the block where an edge or another block reads it or nothing does. None
+    is a block that ends without a state. The order of the operation lists
+    is not read.
+    """
+    result: dict[Operation, Value | None] = {}
+    for block in graph.blocks[:-1]:
+        ranks = _state_ranks(block)
+        end = _end_state(block)
+        for operation in block.operations:
+            if operation in result or operation.name in _NO_STANDING:
+                continue
+            stack = [operation]
+            while stack:
+                current = stack[-1]
+                if current in result:
+                    stack.pop()
+                    continue
+                state = _read_state(current)
+                if state is not None or current.has_trait(TERMINATOR):
+                    result[current] = state if state is not None else end
+                    stack.pop()
+                    continue
+                users, elsewhere = _users_in(current, block)
+                users = [user for user in users if user.name not in _NO_STANDING]
+                missing = [user for user in users if user not in result]
+                if missing:
+                    stack.extend(missing)
+                    continue
+                rest = users if elsewhere or not users else users[1:]
+                standing = end if elsewhere or not users else result[users[0]]
+                for user in rest:
+                    standing = _earlier(standing, result[user], ranks)
+                result[current] = standing
+                stack.pop()
     return result
 
 

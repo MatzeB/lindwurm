@@ -14,13 +14,9 @@ Which rule runs on what is isel/rewrite.py's business; the queries of state
 edges are in mir/mistate.py.
 
 Generic MIR has no schedule, and nothing here needs one: an operation is
-correct wherever it stands in its block. The position in front of the
-anchor is what later passes read as the order the source had. Selection's
-`previous_effects()` (isel/mir_state.py) takes the effects in front of an
-operation from the list, for tail calls and for loads folded into their
-users, and the scheduler keeps the list's order between candidates it
-rates the same. A replacement at the end of the block would stand behind a
-call that the replaced operation was in front of.
+correct wherever it stands in its block, and selection does not read the
+order of the list. The position in front of the anchor only keeps the ties
+of the scheduler, which breaks them by position, as the source had them.
 
 Pure replacements forward state; replacement calls own ordinary state
 inputs/results and enter ABI planning. Builders accept MIR values,
@@ -70,7 +66,7 @@ def emit_before(
     **attributes: Any,
 ) -> Operation:
     """Make an operation in front of `anchor`, where what it replaces or
-    feeds stands (see the module docstring for who reads the position).
+    feeds stands (the module docstring says what the position is for).
 
     Its properties are those `attributes` state and the defaults of its
     opcode: flags, predicate, range or alignment of an anchor that happens

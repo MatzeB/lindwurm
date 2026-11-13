@@ -57,8 +57,7 @@ func @sums {
 // 	movq	%r14, %rdi
 // 	movq	%rbx, %rsi
 // 	callq	step@PLT
-// 	movq	(%r15), %rax
-// 	addq	%rax, %r12
+// 	addq	(%r15), %r12
 // 	movq	%rbx, %rdi
 // 	movq	%r15, %rsi
 // 	callq	step@PLT

@@ -695,12 +695,16 @@ takes a LEA.
 `_match_load_address_operand()` lets an instruction read an operand straight
 from memory. The load must
 
-- have a single use, by an instruction in the same block. Pure operations
-  and ordinary sibling loads with the same input state may intervene. Other
-  effects in between block the fold, unless the load can read after them
-  instead (below). The consumer's other operands must not depend on the
-  load's data or state output, which would create a cycle in unscheduled
-  MIR;
+- have a single use, by an instruction in the same block. A pure consumer
+  that computes a value takes the load where the load stands: it has no
+  place of its own among the effects of the block, and the instruction
+  reads memory at the load's input state whatever comes behind it. A
+  consumer with a place (an effect, or a comparison the terminator reads,
+  whose flags do not keep) has to stand right behind the load: ordinary
+  sibling loads with the same input state may intervene, other effects
+  block the fold unless the load can read after them instead (below). The
+  consumer's other operands must not depend on the load's data or state
+  output, which would create a cycle in unscheduled MIR;
 - be non-atomic and non-volatile;
 - not be selected yet.
 
@@ -712,10 +716,15 @@ still reads it as `orq (%rsi), %rdi` (doc/isel.md, "Poison in generic
 MIR").
 
 Selection reads state inputs directly from operation operands and block ends
-from outgoing edges; it does not plan or parallelize state again. The
-`previous_effect` index records only operation-list barriers for conservative
-matching (also used by tail calls and memory updates). It never supplies a
-state dependency. Folding preserves the load's incoming state and maps its
+from outgoing edges; it does not plan or parallelize state again, and it
+does not read the order of a block's operation list, which says nothing in
+unscheduled MIR. `standing_states()` (isel/mir_state.py) gives every
+operation the state it stands at, for conservative matching: an effect
+stands at the state it reads, the terminator at the state the block ends
+with, and a pure operation where the earliest of its readers in the block
+stands, as the scheduler puts operands in front of their first reader. A
+reader of the arbitrary state, such as a builtin call without effects,
+counts as pure. It never supplies a state dependency. Folding preserves the load's incoming state and maps its
 outgoing state to the memory instruction's state result, so joins still wait
 for every read. The graph dependency check remains necessary even when list
 order permits a fold. Loads from immutable memory with ARBITRARY input state
@@ -725,9 +734,9 @@ Scalar and packed FMA selection can additionally hoist a pure computation to
 its single-use load (`hoist_consumer` in the matcher). The load and its memory
 access stay at their original state position: mapping its outgoing state to
 the FMA's outgoing state keeps intervening stores and calls after the fused
-read, including when their addresses alias. The operation-list barrier is
-therefore unnecessary for this case. The load's sole user must be exactly
-the FMA to bypass the list-order barrier. When selection absorbs an
+read, including when their addresses alias. No effect behind the load is
+a barrier for this case, as for any pure consumer of a value. The load's
+sole user must be exactly the FMA. When selection absorbs an
 intermediate negation, the block and dependency checks still examine the
 actual FMA receiving the memory operand, rather than that negation. The
 dependency walk uses the selected operands after sign absorption: a direct
@@ -739,10 +748,9 @@ hoisting would create a cycle. The aliasing cases in `fma_addends.ll` cover
 both scalar and packed addends, including a sign that also has an
 observable store outside the FMA.
 Atomic, volatile, shared and already-selected loads retain their restrictions.
-Other consumers keep the conservative list-order check.
 
-When that check finds effects between the load and its consumer, the load
-may move to read after the consumer's previous effect instead
+Where effects stand between the load and a consumer with a place, the load
+may move to read at the state the consumer stands at instead
 (`_sink_load_to_user()`, `isel/mir_state.py:sink_load_state()`). Each of the
 following refuses the move:
 - the shared contents query shows the effects in between may write the
@@ -750,11 +758,19 @@ following refuses the move:
 - one of them does not come before that point in the state graph;
 - an effect at that point is already selected and may write the bytes (a
   store selected before its value keeps the state it took);
+- an edge reads the state at that point, as it does for a comparison the
+  terminator reads behind the last effect of its block;
 - the move would close a cycle.
 
-Then the instruction reads memory where the consumer stands: after the
-store 8 bytes away in `sub_offset` of `test/x86/memory/disjoint_folds.ll`,
-`subl (%rdi), %esi`.
+Then the instruction reads memory where the consumer stands, as the
+read-modify-write of `test/x86/memory/disjoint_folds.ll` does after the
+store 8 bytes away.
+
+A returning block ends in a tail jump when its last state comes from the
+call, or when the call computes the returned value and nothing waits for
+its state, as with a libcall on the arbitrary state (`_last_call()`). A
+read-modify-write takes the load among the reads its store comes right
+after (`_rmw_read_before()`), or sinks one to the store.
 
 Scalar `fadd` additionally folds a sole volatile float/double read by moving
 the pure add to the read's original state position. The memory operand reads
@@ -1705,8 +1721,8 @@ values, so existing copies, phis and spills preserve the full representation.
 Arithmetic and conversions use custom MIR pseudos with balanced x87 sequences.
 `x86/fp80_expression.py` describes a postfix expression program, independently
 of selection, so the MIR parser and emitter share its operand model. Selection
-covers local single-use arithmetic and exact float/double extensions within
-one effect interval. Inputs load through private scratch, while intermediate
+covers local single-use arithmetic and exact float/double extensions that
+stand at the same state as the expression. Inputs load through private scratch, while intermediate
 results remain on the x87 stack. Repeated inputs already on that stack use
 `fld st(i)`; popping arithmetic consumes both operands. Truncation, signed
 integer conversion and comparison can terminate the expression directly.

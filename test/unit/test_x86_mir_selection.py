@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from io import StringIO
 from typing import cast
@@ -205,15 +206,20 @@ def test_load_fold_across_sibling_reads(parallel_loads: bool) -> None:
     )
     selected = _select(source, function)
     folded = _operations(selected, I_XOR32rm)
-    assert len(folded) == (3 if parallel_loads else 1)
-    assert len(_operations(selected, I_MOV32rm)) == (0 if parallel_loads else 2)
+    assert len(folded) == 3
+    assert not _operations(selected, I_MOV32rm)
+    state = selected.entry().arguments[0]
     if parallel_loads:
-        state = selected.entry().arguments[0]
         assert all(op.operands[0].value is state for op in folded)
         (join,) = _operations(selected, STATE_JOIN)
         assert {operand.value for operand in join.operands} == {
             op.results[0] for op in folded
         }
+    else:
+        # Serial reads fold as well, each where its load stood in the chain.
+        read = {op.operands[0].value for op in folded}
+        assert len(read) == 3
+        assert read < {state, *(op.results[0] for op in folded)}
 
 
 @pytest.mark.parametrize(
@@ -225,7 +231,7 @@ def test_load_fold_across_sibling_reads(parallel_loads: bool) -> None:
         "%v = load atomic i32, ptr %q monotonic, align 4",
     ],
 )
-def test_load_fold_does_not_cross_effects(barrier: str) -> None:
+def test_load_fold_reads_in_front_of_effects(barrier: str) -> None:
     source, function = _prepare(f"""
         declare void @effect()
         define i32 @f(ptr %p, ptr %q, i32 %seed) {{
@@ -238,9 +244,70 @@ def test_load_fold_does_not_cross_effects(barrier: str) -> None:
         }}
     """)
     selected = _select(source, function)
-    assert len(_operations(selected, I_XOR32rm)) == 1
-    # The first read remains before the barrier, including an aliasing store.
-    assert _operations(selected, I_MOV32rm)
+    folded = _operations(selected, I_XOR32rm)
+    assert len(folded) == 2
+    # The first read remains before the barrier, including an aliasing
+    # store: the xor that takes it reads the state its load read.
+    state = selected.entry().arguments[0]
+    assert sum(op.operands[0].value is state for op in folded) == 1
+
+
+UNORDERED = """
+    declare i32 @side(i32)
+    declare void @effect(ptr)
+    define i32 @f(ptr %p, ptr %q, i32 %seed) {
+    entry:
+      %a = load i32, ptr %p
+      %b = load i32, ptr %q
+      %x = xor i32 %seed, %a
+      store i32 %x, ptr %q
+      %u = add i32 %b, 1
+      store i32 %u, ptr %p
+      %c = load i32, ptr %p
+      %t = icmp eq i32 %c, 0
+      br i1 %t, label %tail, label %other
+    tail:
+      call void @effect(ptr %q)
+      %l = load i32, ptr %q
+      %r = tail call i32 @side(i32 %l)
+      ret i32 %r
+    other:
+      %m = load i32, ptr %p
+      %n = add i32 %m, %seed
+      call void @effect(ptr %p)
+      ret i32 %n
+    }
+"""
+
+
+def _selected_names(function: MIFunction) -> list[str]:
+    return sorted(op.name.name for block in function.blocks for op in block.operations)
+
+
+def _backwards(body: list[Operation]) -> list[Operation]:
+    return body[::-1]
+
+
+def _rotated(body: list[Operation]) -> list[Operation]:
+    middle = len(body) // 2
+    return body[middle:] + body[:middle]
+
+
+def _every_other_first(body: list[Operation]) -> list[Operation]:
+    return body[1::2] + body[::2]
+
+
+@pytest.mark.parametrize("reorder", [_backwards, _rotated, _every_other_first])
+def test_selection_does_not_read_the_operation_lists(
+    reorder: Callable[[list[Operation]], list[Operation]],
+) -> None:
+    source, function = _prepare(UNORDERED)
+    expected = _selected_names(_select(source, function))
+    assert "TAILJMPd64" in expected and "XOR32rm" in expected
+    source, function = _prepare(UNORDERED)
+    for block in function.blocks:
+        block.operations[:-1] = reorder(block.operations[:-1])
+    assert _selected_names(_select(source, function)) == expected
 
 
 def test_sibling_load_fold_checks_unscheduled_dependencies() -> None:

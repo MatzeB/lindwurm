@@ -200,8 +200,8 @@ func @high_store_between {
 }
 // ```output
 // high_store_between:
-// 	movq	(%rdi), %rdx
-// 	mulxq	%rsi, %rax, %rax
+// 	movq	%rsi, %rdx
+// 	mulxq	(%rdi), %rax, %rax
 // 	movq	$0, (%rdi)
 // 	retq
 // ```

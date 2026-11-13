@@ -31,10 +31,10 @@ class VarArgs:
 @dataclass(slots=True)
 class X86ISel(ISelContext):
     protected_addresses: frozenset[Value] = field(default_factory=frozenset, repr=False)
-    # List-order barriers for local patterns; state wiring follows MIR operands.
-    previous_effect: dict[Operation, Operation | None] = field(
-        default_factory=dict, repr=False
-    )
+    # The state each operation stands at, a barrier for local patterns
+    # (isel/mir_state.py, standing_states()); state wiring follows MIR
+    # operands.
+    standing: dict[Operation, Value | None] = field(default_factory=dict, repr=False)
     divrem_pairs: dict[Operation, DivisionPair] = field(
         default_factory=dict, repr=False
     )

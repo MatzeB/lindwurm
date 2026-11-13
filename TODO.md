@@ -2613,15 +2613,18 @@ The rule bodies build with the freestanding functions of
 `isel/rewrite_utils.py`; a rewrite context builds nothing (doc/isel.md,
 "Registered rewrites"). Left:
 
-- **The position of a new operation should not matter, and does.**
-  Appending what a rule builds, instead of inserting it in front of the
-  anchor, is as correct and saves the search for the anchor in the block.
-  Tried, it loses tail calls and reorders code, because
-  `previous_effects()` (isel/mir_state.py) reads the effects in front of an
-  operation from the list and the scheduler breaks ties by position.
-  First let `previous_effects()` follow the state chain; then appending is
-  a change of the scheduler's ties only and can be measured as one
-  (doc/benchmark_log.md, 2026-11-13).
+- **Builders that append.** Selection no longer reads the order of the
+  operation lists, so appending what a rule builds, instead of inserting
+  it in front of the anchor, changes the scheduler's ties and nothing
+  else, and saves the search for the anchor in the block. It reorders
+  code all the same (doc/benchmark_log.md, 2026-11-13, measured when
+  selection still read the lists): take the instruction counts of the
+  ledger before switching.
+- **A comparison behind a disjoint store.** A comparison the terminator
+  reads stands at the end of its block. Its load sinks there past stores
+  of other bytes only if no edge reads the state at that point, which an
+  edge does at the end of a block: `sink_load_state()` could hand the
+  edges the joined state as it does the operations.
 - **Other private builders.** `isel/gather.py` (`_Emitter`), the vector
   legalizers, `isel/wide_integers.py`, `isel/masked_memory.py`,
   `isel/lower_memops.py` and others have an `_emit` or `_constant` of

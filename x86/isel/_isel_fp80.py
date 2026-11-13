@@ -161,7 +161,7 @@ def _append_expression(ctx: X86ISel, expression: _Expression, value: Value) -> b
             or (
                 (len(g.data_uses(value)) == 1 or owner.name is generic_ops.I_FPExt)
                 and value not in ctx.value_map
-                and ctx.previous_effect.get(owner) is ctx.previous_effect.get(anchor)
+                and ctx.standing.get(owner) is ctx.standing.get(anchor)
             )
         )
     )

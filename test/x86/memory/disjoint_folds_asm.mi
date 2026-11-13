@@ -144,8 +144,8 @@ func @sub_offset {
 // ```output
 // sub_offset:
 // 	.cfi_startproc
-// 	movl	$7, 8(%rdi)
 // 	subl	(%rdi), %esi
+// 	movl	$7, 8(%rdi)
 // 	movl	%esi, 16(%rdi)
 // 	retq
 // 	.cfi_endproc
@@ -416,8 +416,7 @@ func @sub_same {
 // ```output
 // sub_same:
 // 	.cfi_startproc
-// 	movl	(%rdi), %eax
-// 	subl	%eax, %esi
+// 	subl	(%rdi), %esi
 // 	movl	$7, (%rdi)
 // 	movl	%esi, 16(%rdi)
 // 	retq

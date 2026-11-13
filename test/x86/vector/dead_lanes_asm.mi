@@ -223,10 +223,10 @@ func @before_store {
 }
 // ```output
 // before_store:
-// 	movq	(%rdi), %rax
-// 	movq	$0, (%rdi)
-// 	andq	%rsi, %rax
+// 	movq	%rsi, %rax
+// 	andq	(%rdi), %rax
 // 	cmpq	%rsi, %rax
+// 	movq	$0, (%rdi)
 // 	sete	%al
 // 	retq
 // ```

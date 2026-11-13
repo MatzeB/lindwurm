@@ -45,6 +45,26 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-13 07:42 UTC: selection without the order of the operation lists
+
+Laptop, no run: the assembly of the same 150 cached units, main b6883301
+against selection that takes the place of an operation from the state
+edges (`standing_states()`) and folds a load into a pure consumer of a
+value where the load stands.
+
+- 12 of the 150 units differ, in 381 lines of 339,260; instructions
+  235,423 -> 235,402, tail jumps 460 -> 461.
+- Eleven units lose instructions or keep their count: loads fold that an
+  effect behind them in the list used to keep apart from their reader
+  (`1_code` of MiBench gsm, -12, packed saturating adds).
+- One unit gains one: a comparison read by the branch, behind a store of
+  other bytes, no longer takes its load as memory operand (TODO.md,
+  "Rewrite builders").
+- Two variants were worse or no better: every pure consumer standing at
+  its first reader loses folds (44 units differ, +242 instructions), and
+  comparisons and selects always standing at their reader gains nothing
+  over the list (15 units, +9).
+
 ## 2026-11-13 06:31 UTC: rewrite builders that append instead of inserting in front of the anchor (not adopted)
 
 Laptop, no run: the assembly of 150 cached units of the benchmark IR

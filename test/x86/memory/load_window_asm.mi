@@ -835,10 +835,9 @@ func @window_ordered_use {
 // 	vmulsd	-16(%rdi,%rdx,8), %xmm0, %xmm0
 // 	vmovsd	%xmm0, -8(%rdi,%rdx,8)
 // 	vmovups	8(%rdi,%rdx,8), %ymm0
-// 	vmovups	(%rdi,%rdx,8), %ymm1
+// 	vmulpd	(%rdi,%rdx,8), %ymm0, %ymm1
 // 	vmovups	%ymm0, (%rdi,%rdx,8)
-// 	vmulpd	%ymm1, %ymm0, %ymm0
-// 	vmovups	%ymm0, (%rsi)
+// 	vmovups	%ymm1, (%rsi)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc

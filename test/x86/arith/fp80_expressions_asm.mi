@@ -229,27 +229,18 @@ func @across_call {
 // 	.cfi_startproc
 // 	subq	$72, %rsp
 // 	.cfi_def_cfa_offset 80
-// 	movups	%xmm0, (%rsp)
-// 	fldl	(%rsp)
-// 	fld	%st(0)
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm0
-// 	fld	%st(0)
-// 	movups	%xmm1, (%rsp)
-// 	fldl	(%rsp)
+// 	movups	%xmm0, 16(%rsp)
+// 	fldl	16(%rsp)
+// 	movups	%xmm1, 16(%rsp)
+// 	fldl	16(%rsp)
+// 	fld	%st(1)
 // 	faddp	%st, %st(1)
-// 	fstp	%st(1)
-// 	fld	%st(0)
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm1
+// 	fsubp	%st, %st(1)
+// 	fstpl	32(%rsp)
+// 	movups	32(%rsp), %xmm0
 // 	movups	%xmm0, (%rsp)
-// 	fldt	(%rsp)
-// 	fsubrp	%st, %st(1)
-// 	fstpl	16(%rsp)
-// 	movups	16(%rsp), %xmm0
-// 	movups	%xmm0, 48(%rsp)
 // 	callq	clobber@PLT
-// 	movups	48(%rsp), %xmm0
+// 	movups	(%rsp), %xmm0
 // 	addq	$72, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq

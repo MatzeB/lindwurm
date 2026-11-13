@@ -88,8 +88,8 @@ from isel.mir_state import (
     contract_load_state,
     load_fold_crosses_barrier,
     load_fold_would_cycle,
-    previous_effects,
     sink_load_state,
+    standing_states,
 )
 from llvm_ir.constants import BlockAddress as LLVMBlockAddress
 from llvm_ir.constants import Constant as LLVMConstant
@@ -933,7 +933,7 @@ def _match_load_address_operand(
         or load.block is not consumer.block
         or (
             user is not hoist_consumer
-            and load_fold_crosses_barrier(ctx.previous_effect, load, user)
+            and load_fold_crosses_barrier(ctx.standing, load, user)
             and not _sink_load_to_user(ctx, load, user)
         )
         or load_fold_would_cycle(load, consumer, data_inputs=hoist_inputs)
@@ -947,17 +947,18 @@ def _match_load_address_operand(
 
 
 def _sink_load_to_user(ctx: X86ISel, load: Operation, user: Operation) -> bool:
-    """Move the load to read after the user's previous effect, where the
+    """Move the load to read at the state the user stands at, where the
     instruction taking it as a memory operand stands, if the effects in
     between do not write its bytes (sink_load_state())."""
-    previous = ctx.previous_effect.get(user)
-    if previous is None or previous.block is not load.block:
-        return False
-    states = [value for value in previous.results if value.type is type_state]
-    if len(states) != 1:
+    target = ctx.standing.get(user)
+    if (
+        target is None
+        or not isinstance(target.owner, Operation)
+        or target.owner.block is not load.block
+    ):
         return False
     return sink_load_state(
-        load, states[0], ctx.data_layout, ctx.policy.disambiguation, ctx.state_map
+        load, target, ctx.data_layout, ctx.policy.disambiguation, ctx.state_map
     )
 
 
@@ -3857,12 +3858,37 @@ def _isel_indirect_br(ctx: X86ISel, llvm_indirect_br: Operation) -> None:
         _isel_reg_op(ctx, jump, I_JMP64r.OP_dst, target)
 
 
+def _last_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
+    """The call that can be the last thing a returning block does: the one
+    its last state comes from, or the one whose value it returns if nothing
+    waits for that call's state, as with a libcall on the arbitrary state.
+    The state edges say so, not the operation list."""
+    state = ctx.standing.get(llvm_return)
+    call = state.owner if state is not None else None
+    if isinstance(call, Operation) and call.name is generic_ops.I_Call:
+        return call
+    values = g.value_block(llvm_return).outs[0].operands[1:]
+    if len(values) != 1:
+        return None
+    call = values[0].value.owner
+    if (
+        isinstance(call, Operation)
+        and call.name is generic_ops.I_Call
+        and call.block is llvm_return.block
+        and not state_result(call).uses
+    ):
+        return call
+    return None
+
+
 def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
     """Recognize the return relationship before scheduling can obscure it.
 
-    The last stateful instruction must be a call. Dead pure
-    instructions may intervene, but a load, store, or trapping operation keeps
-    an ordinary call/return. The current ABI supports register arguments only;
+    The block's last state must come from a call, or a call nothing waits
+    for must compute the returned value (_last_call()). Pure
+    instructions may stand anywhere, but a load, store, or trapping
+    operation after the call keeps an ordinary call/return. The current ABI
+    supports register arguments only;
     return values must be forwarded unchanged, with matching types and no
     other uses. Frame-dependent argument conventions need separate lowering.
     Conservatively decline any function with an alloca,
@@ -3874,8 +3900,8 @@ def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
         for register in ctx.calling_convention.return_values
     ):
         return None
-    call = ctx.previous_effect.get(llvm_return)
-    if call is None or call.name is not generic_ops.I_Call:
+    call = _last_call(ctx, llvm_return)
+    if call is None:
         return None
     # A plain call is eligible too, but `notail` forbids a jump, and
     # `"disable-tail-calls"` leaves only `musttail` calls jumps, as in llc.
@@ -7850,10 +7876,10 @@ def _match_read_modify_write(
         ccode = _zero_comparison(user, value)
         if ccode is None or (not logic and ccode not in ZERO_SIGN_CONDITIONS):
             return None
-    load = ctx.previous_effect.get(llvm_store)
+    load = _rmw_read_before(ctx, llvm_store, llvm_ptr)
     # A load further back may read at the store's input instead, when the
     # effects in between do not write its bytes: it is moved there below.
-    sink = load is None or not _rmw_load(ctx, load, llvm_ptr)
+    sink = load is None
     if sink:
         load = _rmw_sunk_load(ctx, operation, llvm_store, llvm_ptr)
     if load is None or (load in ctx.state_map and llvm_store not in ctx.state_map):
@@ -7904,11 +7930,28 @@ def _rmw_load(ctx: X86ISel, load: Operation, llvm_ptr: Value) -> bool:
     )
 
 
+def _rmw_read_before(
+    ctx: X86ISel, llvm_store: Operation, llvm_ptr: Value
+) -> Operation | None:
+    """The load of the store's address that the store comes right after: one
+    of the reads whose states the store's input joins."""
+    pending = [input_state(llvm_store)]
+    while pending:
+        owner = pending.pop().owner
+        if not isinstance(owner, Operation) or owner.block is not llvm_store.block:
+            continue
+        if owner.name is STATE_JOIN:
+            pending.extend(operand.value for operand in owner.operands)
+        elif _rmw_load(ctx, owner, llvm_ptr):
+            return owner
+    return None
+
+
 def _rmw_sunk_load(
     ctx: X86ISel, operation: Operation, llvm_store: Operation, llvm_ptr: Value
 ) -> Operation | None:
-    """A load of the store's address among the operation's inputs that is
-    not the store's previous effect, in the store's block and not yet
+    """A load of the store's address among the operation's inputs that the
+    store does not come right after, in the store's block and not yet
     selected: a candidate to read at the store's input instead."""
     for value in g.data_inputs(operation):
         load = g.defining_op(value)
@@ -8570,7 +8613,7 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
     ctx.function.attributes = ir_function.attributes
     ctx.function.personality = ir_function.personality
     ctx.function.block_addresses = ir_function.block_addresses
-    ctx.previous_effect = previous_effects(graph)
+    ctx.standing = standing_states(graph)
     ctx.divrem_pairs = division_pairs(graph)
     function = _select_function(ctx)
     function.exceptions = _isel_eh.function_exceptions(ir_function)

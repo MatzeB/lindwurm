@@ -78,15 +78,14 @@ func @gather_sparse_difference {
 // 	.cfi_startproc
 // 	movzwl	(%rdi), %eax
 // 	vmovd	%eax, %xmm0
-// 	movzwl	8(%rdi), %eax
-// 	vpinsrw	$1, %eax, %xmm0, %xmm0
+// 	vpinsrw	$1, 8(%rdi), %xmm0, %xmm0
+// 	movzwl	16(%rdi), %eax
 // 	vpinsrw	$2, 24(%rdi), %xmm0, %xmm0
-// 	vpinsrw	$3, 16(%rdi), %xmm0, %xmm0
+// 	vpinsrw	$3, %eax, %xmm0, %xmm0
 // 	vpmovzxwd	%xmm0, %xmm0
 // 	movzwl	(%rsi), %eax
 // 	vmovd	%eax, %xmm1
-// 	movzwl	8(%rsi), %eax
-// 	vpinsrw	$1, %eax, %xmm1, %xmm1
+// 	vpinsrw	$1, 8(%rsi), %xmm1, %xmm1
 // 	movzwl	16(%rsi), %eax
 // 	vpinsrw	$2, 24(%rsi), %xmm1, %xmm1
 // 	vpinsrw	$3, %eax, %xmm1, %xmm1
