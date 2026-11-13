@@ -9,7 +9,6 @@ from io import StringIO
 import pytest
 
 from ir.ir import Operation
-from isel import generic_ops as ops
 from mir.definition_order import definition_order, sort_into_definition_order
 from mir.mifunction import SCHEDULED, MIFunction
 from mir.print import print_function
@@ -139,18 +138,3 @@ def test_sorting_puts_the_lists_into_the_order() -> None:
     for block in function.blocks:
         assert block.operations == order[block]
     assert definition_order(function.blocks) == order
-
-
-def test_a_landing_pad_stays_first() -> None:
-    function = _function("""func @f {
-  ^entry(%0:state, %x:llvm<i64>):
-    %lp:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
-    %y:llvm<i64> = g.add %x, %x
-    g.return
-    > ^exit %0, %y
-  ^exit(%1:state, %2:llvm<i64>):
-}
-""")
-    entry = function.entry()
-    assert entry.operations[0].name is ops.I_LandingPad
-    assert definition_order(function.blocks)[entry][0] is entry.operations[0]

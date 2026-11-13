@@ -362,8 +362,9 @@ whose wrapper restores a frame before leaving.
 
 ## The LSDA
 
-**What it needs from earlier.** Each landing pad block (one per invoke, see
-x86/isel/_isel_eh.py) records the clauses of the `landingpad` it leads to,
+**What it needs from earlier.** Each landing pad block (one per invoke,
+made by LLVM-to-MIR transfer, isel/llvm2mir.py) records the clauses of the
+`landingpad` it leads to,
 in `MIBlockProperties.actions` (mir/exceptions.py): catch type infos,
 filter lists and the cleanup flag, by symbol, null for a catch-all. MIR
 prints and parses them on the block

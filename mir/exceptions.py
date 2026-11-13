@@ -16,6 +16,7 @@ Type infos are named by their symbols; None stands for a catch-all's null.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from enum import Enum
 
@@ -48,6 +49,22 @@ class FunctionExceptions:
 
     personality: str
     type_infos: tuple[str | None, ...]
+
+
+def exception_type_ids(pads: Iterable[LandingPadActions]) -> dict[str | None, int]:
+    """The type ID of each type info that `pads` catch or filter, the
+    actions of a function's landing pads in the order of its blocks: its
+    position, from 1, in their first appearance, each pad's clauses from the
+    last, as LLVM's addLandingPadInfo() and MachineFunction::getTypeIDFor()
+    number them. `llvm.eh.typeid.for` is that number, and the type table of
+    the LSDA follows it. A catch-all clause catches null, which takes a
+    number too."""
+    ids: dict[str | None, int] = {}
+    for actions in pads:
+        for clause in reversed(actions.clauses):
+            for type_info in clause.type_infos:
+                ids.setdefault(type_info, len(ids) + 1)
+    return ids
 
 
 @dataclass(slots=True, frozen=True)

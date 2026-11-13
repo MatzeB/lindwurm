@@ -33,16 +33,18 @@ func @dispatch {
     %5:llvm<i32> = g.iconst [3]
     %__cxa_end_catch:llvm<ptr> = g.global [@__cxa_end_catch]
     %__cxa_begin_catch:llvm<ptr> = g.global [@__cxa_begin_catch]
-    %6:llvm<ptr> = g.constant [constant="ptr null"]
     %_ZTIi:llvm<ptr> = g.global [@_ZTIi]
     %_ZTI1A:llvm<ptr> = g.global [@_ZTI1A]
     %_ZTI1B:llvm<ptr> = g.global [@_ZTI1B]
     %f:llvm<ptr> = g.global [@f]
+    %pad.pad.unset:llvm<{ ptr, i32 }> = g.arbitrary [state]
     %7:state = g.invoke [function_type=llvm<"void (i32)">, probabilities=(0x7ffff800, 0x00000800)] %f, %x, %0
     > ^done %7, %3
-    > ^pad %7
-  ^pad(%8:state):
-    %lp:llvm<{ ptr, i32 }> = g.landing_pad [clauses=($g.landing_pad.catch, $g.landing_pad.catch, $g.landing_pad.catch, $g.landing_pad.catch)] %_ZTI1B, %_ZTI1A, %_ZTIi, %6
+    > ^pad.pad %7, %pad.pad.unset
+  ^pad.pad(%pad.pad.state:state, %pad.pad.exception:llvm<{ ptr, i32 }>) landing_pad(catch @_ZTI1B, catch @_ZTI1A, catch @_ZTIi, catch null):
+    g.br
+    > ^pad %pad.pad.state, %pad.pad.exception
+  ^pad(%8:state, %lp:llvm<{ ptr, i32 }>):
     %exception:llvm<ptr> = g.extract_value [indices=(0)] %lp
     %selector:llvm<i32> = g.extract_value [indices=(1)] %lp
     %b:llvm<i32>, %9:state = g.builtin_call [callee_name="llvm.eh.typeid.for.p0", function_type=llvm<"i32 (ptr)">] %_ZTI1B, %8

@@ -45,6 +45,20 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
+## 2026-11-13 17:42 UTC: landing pads as blocks from LLVM-to-MIR transfer (static)
+
+Laptop, no run: assembly of main 9c4a8aa2 against the commit that drops
+the generic `landing_pad` operation, with a landing-pad block per invoke
+made by transfer and the `landingpad` value an argument of its block.
+
+- The 150 cached units and 28 C++ programs of the default set (the
+  `Shootout-C++` ones) give the same assembly, byte for byte: 34 of the
+  178 hold landing pads, 357 of them.
+- Selecting a pad's jump with its invoke keeps the order in which
+  selection makes blocks and asks for values; with the pad's jump waiting
+  on the worklist two units place stack slots differently, at the same
+  instruction counts.
+
 ## 2026-11-13 16:07 UTC: definition order, appending passes and graph queries, executed counts
 
 Laptop, DynamoRIO instruction counts, no timing (`-e ''`): the default set

@@ -11,7 +11,6 @@ from enum import Enum
 from llvm_ir.dll_storage_class import DLLStorageClass
 from llvm_ir.instructions import (
     AtomicOrdering,
-    LandingPadClause,
     Predicate,
     TailCallKind,
 )
@@ -25,7 +24,6 @@ SYMBOL_NAMESPACES = {
     ("generic", "predicate"): (Predicate, True),
     ("generic", "ordering"): (AtomicOrdering, False),
     ("generic", "tail_call"): (TailCallKind, False),
-    ("generic", "landing_pad"): (LandingPadClause, False),
     ("generic", "linkage"): (Linkage, False),
     ("generic", "visibility"): (Visibility, False),
     ("generic", "dll_storage"): (DLLStorageClass, False),

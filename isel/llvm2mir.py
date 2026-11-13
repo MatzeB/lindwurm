@@ -40,8 +40,11 @@ from llvm_ir.constant_bytes import constant_global_address
 from llvm_ir.constants import (
     BlockAddress,
     Constant,
+    ConstantAggregateZero,
+    ConstantArray,
     ConstantFP,
     ConstantInt,
+    ConstantPointerNull,
     PoisonValue,
     UndefValue,
 )
@@ -53,22 +56,28 @@ from llvm_ir.instructions import (
     CallBase,
     IndirectBr,
     InlineAsm,
+    Invoke,
+    LandingPad,
     Load,
     MetadataAsValue,
     Phi,
     Return,
     Select,
 )
+from llvm_ir.instructions import LandingPadClause as LLVMLandingPadClause
 from llvm_ir.intrinsics import function_attributes
 from llvm_ir.metadata import MDTuple, ValueAsMetadata
 from llvm_ir.transform import block_labels
 from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_void
 from llvm_ir.values import Value as LLVMValue
-from mir.arbitrary import ARBITRARY_STATE
+from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, ArbitraryProperties
+from mir.exceptions import ClauseKind, LandingPadActions, LandingPadClause
 from mir.mifunction import (
     MIFunction,
+    get_value_name,
     set_block_address,
     set_irr_loop_weight,
+    set_landing_pad,
     set_successor_probabilities,
     set_value_name,
 )
@@ -103,7 +112,6 @@ LLVM_TO_GENERIC: dict[type[LLVMValue], OperationName] = {
     llvm_instructions.DbgRecord: ops.I_DbgRecord,
     llvm_instructions.Call: ops.I_Call,
     llvm_instructions.Invoke: ops.I_Invoke,
-    llvm_instructions.LandingPad: ops.I_LandingPad,
     llvm_instructions.Resume: ops.I_Resume,
     llvm_instructions.IndirectBr: ops.I_IndirectBr,
     llvm_instructions.CatchSwitch: ops.I_CatchSwitch,
@@ -503,6 +511,74 @@ class _Transfer:
         return result
 
 
+def _landing_pad(block: BasicBlock) -> LandingPad | None:
+    """The `landingpad` of a block that invokes unwind to."""
+    return next(
+        (instruction for instruction in block if isinstance(instruction, LandingPad)),
+        None,
+    )
+
+
+def _type_info(value: LLVMValue) -> str | None:
+    """The symbol of a type info a clause names; None for null, which
+    catches everything."""
+    if isinstance(value, ConstantPointerNull):
+        return None
+    if not isinstance(value, GlobalValue):
+        raise ValueError(f"A landingpad clause names {type(value).__name__}")
+    return value.name
+
+
+def _landing_pad_actions(landing_pad: LandingPad) -> LandingPadActions:
+    """What a `landingpad` catches, with its type infos by their symbols."""
+    clauses: list[LandingPadClause] = []
+    for kind, value in zip(landing_pad.clauses, landing_pad.operands, strict=True):
+        if kind is LLVMLandingPadClause.CATCH:
+            clauses.append(LandingPadClause(ClauseKind.CATCH, (_type_info(value),)))
+        elif isinstance(value, ConstantAggregateZero):
+            length = getattr(value.type, "num_elements", 0)
+            clauses.append(LandingPadClause(ClauseKind.FILTER, (None,) * length))
+        elif isinstance(value, ConstantArray):
+            clauses.append(
+                LandingPadClause(
+                    ClauseKind.FILTER, tuple(_type_info(v) for v in value.operands)
+                )
+            )
+        else:
+            raise ValueError(f"A landingpad filters {type(value).__name__}")
+    return LandingPadActions(landing_pad.cleanup, tuple(clauses))
+
+
+def _add_landing_pad(
+    function: MIFunction,
+    block: Block,
+    landing: Block,
+    landing_pad: LandingPad,
+    edge_values: list[Value],
+) -> None:
+    """The unwind edge of the invoke ending `block`, into a landing pad of
+    its own: where the unwinder lands, with the block's state and the
+    exception value as its arguments. The invoke's edge feeds the latter an
+    ARBITRARY value, which stands for nothing the invoke computes. The pad
+    jumps on to `landing`, the block of the `landingpad`, which several
+    invokes may unwind to, with `edge_values`, the state excepted, and the
+    exception value behind them."""
+    pad = Block(parent=function)
+    set_value_name(pad, f"{get_value_name(landing)}.pad")
+    function.blocks.insert(function.blocks.index(landing), pad)
+    set_landing_pad(pad, _landing_pad_actions(landing_pad))
+    state = pad.add_argument(type_state)
+    typ = LLVMValueType(landing_pad.type)
+    exception = pad.add_argument(typ)
+    arbitrary = Operation(ARBITRARY, block, ArbitraryProperties())
+    block.operations.insert(len(block.operations) - 1, arbitrary)
+    block.add_successor(pad, [edge_values[0], arbitrary.add_result(typ)])
+    pad.operations.append(
+        Operation(ops.I_Br, pad, ops.generic_properties(ops.I_Br, {}))
+    )
+    pad.add_successor(landing, [state, *edge_values[1:], exception])
+
+
 def _destinations(terminator: Instruction) -> list[BasicBlock]:
     """The successors of `terminator`, in order, an edge each. An
     `indirectbr` that lists a block twice still has one edge to it: the
@@ -734,8 +810,10 @@ def llvm2mir(
     for source in llvm_function.basic_blocks:
         block = blocks[source]
         block.add_argument(type_state)
+        # A landingpad is an input of its block as its phis are: the pad
+        # of each invoke that unwinds here passes on what the unwinder set.
         for instruction in source:
-            if not isinstance(instruction, Phi):
+            if not isinstance(instruction, (Phi, LandingPad)):
                 continue
             argument = block.add_argument(LLVMValueType(instruction.type))
             values[instruction] = argument
@@ -762,7 +840,7 @@ def llvm2mir(
     for source in llvm_function.basic_blocks:
         block = blocks[source]
         for instruction in source:
-            if isinstance(instruction, Phi):
+            if isinstance(instruction, (Phi, LandingPad)):
                 continue
             if _threadlocal_address(instruction):
                 assert isinstance(instruction, CallBase)
@@ -844,7 +922,14 @@ def llvm2mir(
                     edge_values.append(
                         transfer.value(_phi_input(phi, source, occurrence))
                     )
-            block.add_successor(blocks[destination], edge_values)
+            landing_pad = _landing_pad(destination)
+            if landing_pad is None:
+                block.add_successor(blocks[destination], edge_values)
+            else:
+                assert isinstance(terminator, Invoke)
+                _add_landing_pad(
+                    function, block, blocks[destination], landing_pad, edge_values
+                )
     # The successors in the order of the IR's, which the edges keep.
     for source, probabilities in llvm_branch_probabilities(llvm_function).items():
         terminator = source.terminator()

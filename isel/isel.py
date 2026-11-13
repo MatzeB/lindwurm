@@ -31,7 +31,10 @@ from mir.mifunction import (
     block_address,
     get_value_name,
     has_no_edge_hoist,
+    is_landing_pad,
+    landing_pad_actions,
     set_block_address,
+    set_landing_pad,
     set_no_edge_hoist,
     set_value_name,
 )
@@ -235,6 +238,8 @@ def isel_block(ctx: ISelContext, source_block: Block) -> Block:
             set_no_edge_hoist(block)
         if (label := block_address(source_block)) is not None:
             set_block_address(block, label)
+        if is_landing_pad(source_block):
+            set_landing_pad(block, landing_pad_actions(source_block))
         ctx.function.blocks.insert(-1, block)
         value_map[source_block] = block
     else:

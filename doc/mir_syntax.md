@@ -106,6 +106,16 @@ arguments marks the block an indirect branch lands in for one of them
 attributes, is a profile's count of entries into the block as a header of
 an irreducible loop, from LLVM's `!irr_loop` (analysis/README.md).
 
+`landing_pad` after a block's arguments marks where the unwinder lands
+when the invoke ending the only predecessor throws, and what the
+`landingpad` it stands for catches follows in parentheses, the type infos
+by their symbols: `landing_pad(cleanup, catch @_ZTIi, catch null, filter
+[@_ZTIc])`. The block's arguments are the unwinder's: in generic MIR the
+state and the exception value, `^lpad.pad(%8:state, %9:llvm<{ ptr, i32 }>)
+landing_pad(cleanup):`, after instruction selection those of a fixed
+register. The invoke's edge passes them ARBITRARY values (doc/isel.md,
+doc/x86_isel.md). There is no `landingpad` operation.
+
 ```text
   type_infos [@_ZTIc, null]
   constant_pool {
@@ -181,7 +191,6 @@ no separate extension dialect or import directive.
 | `g.invoke` |
 | `g.join_integers` |
 | `g.jump_table` |
-| `g.landing_pad` |
 | `g.load` |
 | `g.lshr` |
 | `g.metadata_as_value` |

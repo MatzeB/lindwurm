@@ -130,6 +130,7 @@ from mir.mifunction import (
     DYNAMIC_STACK,
     FRAME_ADDRESS_TAKEN,
     MIFunction,
+    is_landing_pad,
     set_successor_probabilities,
     successor_probabilities,
 )
@@ -727,6 +728,9 @@ def _isel_jumptarget(
 def _enqueue_predecessors(ctx: X86ISel, source_block: Block) -> None:
     predecessors = [edge.source for edge in source_block.ins]
     for ir_pred_block in predecessors:
+        # A landing pad follows its invoke, which asks for it (select_invoke).
+        if is_landing_pad(ir_pred_block) and ir_pred_block.ins:
+            ir_pred_block = ir_pred_block.ins[0].source
         llvm_terminator = ir_pred_block.terminator()
         isel_enqueue_terminator(ctx, llvm_terminator)
 
@@ -739,6 +743,9 @@ def _add_block_arguments(ctx: X86ISel, source_block: Block) -> Value:
             return ctx.entry_state
         return block.arguments[0]
     state_argument = block.add_argument(type_state)
+    if is_landing_pad(source_block):
+        _isel_eh.landing_pad_arguments(ctx, source_block, block)
+        return state_argument
     for argument in source_block.arguments[1:]:
         _isel_eh.parameter_block_arguments(ctx, block, argument)
     return state_argument

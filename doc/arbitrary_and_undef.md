@@ -88,7 +88,8 @@ an instance: one `freeze(undef)`.
   VEX upper lanes. An edge operand out of the instance's block is such a
   read: the block argument takes whatever its register holds. That
   includes the fixed-register arguments of a landing pad, which the
-  unwinder sets.
+  unwinder sets, and before selection the pad's exception value, whose
+  ARBITRARY need not stand in the invoke's block.
 - **Committed instance:** any other, whose bits must be the same at more
   than one read, or at one read in another block, which may run more often
   than the definition, as a read in a loop of an instance defined before

@@ -39,7 +39,7 @@ from mir.mioperation import (
     MIOperationProperties,
     mioperation_name,
 )
-from mir.traits import LEADS_BLOCK, NO_CODE
+from mir.traits import NO_CODE
 from mir.verify import MIVerifyContext, check_function
 from scheduler.block_layout import layout_blocks
 from test.mir.fixtures import parse_mir_fragment
@@ -57,7 +57,6 @@ def test_generic_operation_names_are_machine_pseudos() -> None:
         assert not opcode.has_trait(MI_OPERATION)
     assert I_JumpTable.traits == {TERMINATOR, JUMP_TABLE_DISPATCH}
     assert g.I_IndirectBr.traits == {TERMINATOR, BLOCK_ADDRESS_BRANCH}
-    assert g.I_LandingPad.traits == {KEEP, LEADS_BLOCK}
     for opcode in (g.I_CatchPad, g.I_CleanupPad):
         assert opcode.traits == {KEEP}
 
@@ -89,7 +88,6 @@ def test_generic_properties_inherit_independent_machine_state() -> None:
         g.StoreProperties(),
         g.BranchProperties(),
         g.IndicesProperties((0,)),
-        g.LandingPadProperties(()),
         g.CatchSwitchProperties(),
         g.SelectProperties(),
         g.FNegProperties(),
@@ -112,7 +110,6 @@ def test_generic_properties_inherit_independent_machine_state() -> None:
         g.StoreProperties(),
         g.BranchProperties(),
         g.IndicesProperties((0,)),
-        g.LandingPadProperties(()),
         g.CatchSwitchProperties(),
         g.SelectProperties(),
         g.FNegProperties(),
@@ -142,7 +139,6 @@ def test_generic_operation_property_types() -> None:
         g.I_ExtractValue: g.IndicesProperties,
         g.I_InsertValue: g.IndicesProperties,
         I_ExtractInteger: g.IndicesProperties,
-        g.I_LandingPad: g.LandingPadProperties,
         g.I_CatchSwitch: g.CatchSwitchProperties,
         g.I_Select: g.SelectProperties,
         g.I_FNeg: g.FNegProperties,

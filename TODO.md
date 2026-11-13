@@ -2613,16 +2613,6 @@ The rule bodies build with the freestanding functions of
 `isel/rewrite_utils.py`; a rewrite context builds nothing (doc/isel.md,
 "Registered rewrites"). Left:
 
-- **The landing pad marker is the first operation of its block.**
-  Selection takes `operations[0]` of an unwind destination as its
-  `landing_pad` (x86/isel/_isel_eh.py, `landing_block_arguments()` and
-  the pad made for an invoke), besides the terminator at the end the one
-  place left where a position in an unscheduled list means something; a
-  builder that inserts in front of the marker breaks it, and
-  `LEADS_BLOCK` keeps it first in the definition order. Revisit the modelling: clauses and cleanup as a
-  property of the block, as `MIBlockProperties.landing_pad` is after
-  selection, with the exception values as block arguments or the result
-  of an operation that can stand anywhere.
 - **A comparison behind a disjoint store.** A comparison the terminator
   reads stands at the end of its block. Its load sinks there past stores
   of other bytes only if no edge reads the state at that point, which an

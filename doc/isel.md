@@ -1231,10 +1231,38 @@ integer extraction uses exactly one limb index. Rebuilding the same opcode
 copies its path, while creating a different opcode requires an explicit path.
 The existing `indices=(...)` MIR spelling is unchanged.
 
-`landing_pad` uses `LandingPadProperties`: a required tuple of the existing
-LLVM `LandingPadClause` enum values and a boolean `cleanup` marker. Each clause
-kind pairs with one non-state SSA operand. An empty tuple still prints as
-`clauses=()`, including for cleanup-only pads. `catch_switch` uses
+A `landingpad` has no operation. Transfer gives each invoke that unwinds to
+one a landing-pad block of its own, between the invoke and the IR's landing
+block:
+
+```
+    %2:llvm<{ ptr, i32 }> = g.arbitrary [state]
+    %7:state = g.invoke [function_type=llvm<"void (i32)">] %f, %x, %0
+    > ^done %7
+    > ^lpad.pad %7, %2
+  ^lpad.pad(%8:state, %9:llvm<{ ptr, i32 }>) landing_pad(catch @_ZTIi):
+    g.br
+    > ^lpad %8, %9
+  ^lpad(%10:state, %lp:llvm<{ ptr, i32 }>):
+```
+
+The pad is where the unwinder lands. Its block property says so and holds
+what the `landingpad` catches, by symbol (`LandingPadActions` in
+mir/exceptions.py): the clauses in their order and the cleanup flag. Its
+arguments are the state and the exception value, which the unwinder sets:
+the invoke's edge passes an ARBITRARY value, which stands for nothing the
+invoke computes, and nothing may replace the argument by it. The pad jumps
+on to the landing block with the phi inputs of the invoke's edge and the
+exception value, which that block takes as arguments like any other; several
+invokes share it, each through its pad. This is the form instruction
+selection kept making until transfer took it over (doc/x86_isel.md,
+"Landing pads"), so selection maps the pad to a block with RAX and RDX as
+its fixed-register arguments and has nothing else to build. The type IDs
+that `llvm.eh.typeid.for` lowers to count the type infos of the pads in the
+order of the blocks (`exception_type_ids()`); a pad stands in front of its
+landing block, so that is the order of the `landingpad`s, as in LLVM.
+
+`catch_switch` uses
 `CatchSwitchProperties`, with a boolean `unwinds_to_caller` marker indicating
 whether its outgoing edges have no local unwind destination. False is the
 existing MIR default; the edges retain their current order and meaning.
@@ -1627,11 +1655,10 @@ a name, as the definitions without one are numbered anew at every print.
 
 **Where a new operation stands.** Generic MIR has no schedule: the
 verifier asks for a definition in front of its uses only once a function
-is scheduled, and the state chain alone orders effects. Two positions of
-a block's list mean something: the terminator is its last operation
-(`Block.terminator()`, which the structural verifier checks), and the
-`landing_pad` of an unwind destination its first (`LEADS_BLOCK`; TODO.md,
-"Rewrite builders"). Nothing reads where any other operation stands:
+is scheduled, and the state chain alone orders effects. One position of
+a block's list means something: the terminator is its last operation
+(`Block.terminator()`, which the structural verifier checks). Nothing
+reads where any other operation stands:
 
 - Selection takes the place of an operation from the state edges
   (doc/x86_isel.md, "Folding loads").

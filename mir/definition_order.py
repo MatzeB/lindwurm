@@ -17,7 +17,6 @@ instead, definitions in front of their uses:
   own block reads.
 - What nothing reaches, dead code and records without results, follows in
   the order of the list, and the terminator comes last.
-- An operation that has to lead its block (`LEADS_BLOCK`) stays first.
 
 The order depends on the operands, the edges and the order of the blocks,
 and on the list only for what nothing reads. It is the order a dump shows
@@ -36,7 +35,6 @@ from collections.abc import Iterator, Sequence
 from ir.ir import TERMINATOR, Block, Operation, Value
 
 from .mistate import StateType
-from .traits import LEADS_BLOCK
 
 
 def _read_values(operation: Operation) -> Iterator[Value]:
@@ -95,9 +93,6 @@ def definition_order(blocks: Sequence[Block]) -> dict[Block, list[Operation]]:
         for block in blocks
         if block.operations and block.operations[-1].has_trait(TERMINATOR)
     }
-    for block in blocks:
-        if block.operations and block.operations[0].has_trait(LEADS_BLOCK):
-            _walk(block.operations[0], order, seen, terminators)
     for block in blocks:
         if block.operations and block.operations[-1] in terminators:
             _walk(block.operations[-1], order, seen, terminators)

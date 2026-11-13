@@ -1,16 +1,18 @@
-"""Select `invoke` and `landingpad` for x86/isel/__init__.py, and the struct
+"""Select `invoke` and landing pads for x86/isel/__init__.py, and the struct
 values they pass around.
 
 An invoke becomes the call as terminator with the INVOKE shape
 (`I_CALL64pcrel32_INVOKE` and friends, which the instruction generator copies
-from the calls): `outs[0]` goes to the normal destination, `outs[1]` to a
-landing-pad block of its own. The unwinder lands there with the exception
-pointer in RAX and the selector in RDX: the block's arguments with those fixed
-registers, fed by ARBITRARY values on the edge, which transfer nothing. The block
-jumps on to the IR's landing block, which may be shared by several invokes,
-with the two values and the phi inputs for the invoke's edge. Each invoke
-having its own landing pad also gives each call-site entry of the exception
-table its own label, and keeps the unwind edge from being critical.
+from the calls): `outs[0]` goes to the normal destination, `outs[1]` to its
+landing pad, a block of its own that LLVM-to-MIR transfer made
+(isel/llvm2mir.py). The unwinder lands there with the exception pointer in
+RAX and the selector in RDX: the block's arguments with those fixed
+registers, the two members of the pad's exception value, fed by ARBITRARY
+values on the edge, which transfer nothing. The pad jumps on to the IR's
+landing block, which may be shared by several invokes, and which takes the
+exception value and its phi inputs as any block takes its arguments. Each
+invoke having its own landing pad also gives each call-site entry of the
+exception table its own label, and keeps the unwind edge from being critical.
 
 The invoke's result exists only on the normal edge. Where the normal
 destination has no other predecessor, the result goes through an argument of
@@ -20,7 +22,7 @@ successors. Phi copies and result spills then have a place after the call's
 clobbers. The result serves every use the normal edge dominates, not only phis.
 
 A struct value selects to one value per member (`ISelContext.aggregate_parts`):
-the landing pad's `{ptr, i32}`, phis of it, what `insertvalue` builds,
+the exception value's `{ptr, i32}`, phis of it, what `insertvalue` builds,
 constant structs, and the results of calls and invokes that return one in
 several registers (`x86/calling_convention.py`); `extractvalue` picks a member. `resume`
 is lowered earlier to `_Unwind_Resume` and unreachable by lower_x86_mir.
@@ -39,39 +41,26 @@ from ir.ir import INVALID_BLOCK, Block, Operation, Value
 from isel import generic_ops
 from isel import matchers as g
 from isel.generic_ext_ops import I_JoinIntegers
-from isel.isel import isel_block, isel_map_value
+from isel.isel import (
+    isel_block,
+    isel_enqueue_terminator,
+    isel_map_state,
+    isel_map_value,
+)
 from isel.legalize import legalize_type
 from llvm_ir.globals import GlobalValue
-from llvm_ir.instructions import LandingPadClause as LLVMClause
 from llvm_ir.types import ArrayType, IntegerType, PointerType, StructType
 from llvm_ir.types import Type as LLVMType
-from mir.exceptions import (
-    ClauseKind,
-    FunctionExceptions,
-    LandingPadActions,
-    LandingPadClause,
-)
-from mir.mifunction import (
-    MIFunction,
-    get_value_name,
-    set_landing_pad,
-    set_value_name,
-)
-from mir.mioperation import FixedRegisterResult, RegisterClassResult, new_mi_operation
-from mir.mistate import type_state
+from mir.exceptions import FunctionExceptions, exception_type_ids
+from mir.mifunction import MIFunction, landing_pads
+from mir.mioperation import FixedRegisterResult, RegisterClassResult
 
 from .. import isel
 from ..calling_convention import aggregate_members
-from ..gen import instructions as insn
-from ..gen.registers import CLS_GR64, R_RAX, R_RDX
+from ..gen.registers import R_RAX, R_RDX
 from . import _isel_atomics
 from .isel_context import X86ISel
 from .legalize import X86_SCALAR_LEGALIZATION
-from .lower_generic import (
-    clause_type_infos,
-    exception_type_ids,
-    landing_pad_clauses,
-)
 
 
 def scalar_parts(source_type: LLVMType) -> tuple[LLVMType, ...] | None:
@@ -123,11 +112,7 @@ def aggregate_parts(ctx: X86ISel, source_value: Value) -> tuple[Value, ...]:
     members = scalar_parts(g.value_type(source_value))
     if members is None:
         raise Exception(f"Not a struct of scalars: {g.value_type(source_value)}")
-    if g.matches(source_value, generic_ops.I_LandingPad):
-        parent = g.value_block(source_value)
-        assert parent is not INVALID_BLOCK
-        parts = landing_block_arguments(ctx, parent)
-    elif isinstance(source_value.owner, Block):
+    if isinstance(source_value.owner, Block):
         parent = g.value_block(source_value)
         assert parent is not INVALID_BLOCK
         isel._add_block_arguments(ctx, parent)
@@ -216,64 +201,32 @@ def edge_values(ctx: X86ISel, source_block: Block, source_dest: Block) -> list[V
     return values
 
 
-def landing_block_arguments(ctx: X86ISel, source_block: Block) -> tuple[Value, ...]:
-    """The arguments of the IR's landing block that stand for its landingpad
-    value, behind those of its phis: the exception pointer and the selector,
-    passed on by the landing pads of the invokes that unwind to it."""
-    landing_pad = source_block.operations[0]
-    if landing_pad.name is not generic_ops.I_LandingPad:
-        raise Exception("An unwind destination starts with a landingpad")
-    known = ctx.aggregate_parts.get(g.result_value(landing_pad))
-    if known is not None:
-        return known
-    isel._add_block_arguments(ctx, source_block)
-    block = isel_block(ctx, source_block)
+def landing_pad_arguments(ctx: X86ISel, source_block: Block, block: Block) -> None:
+    """The arguments the unwinder sets where it lands: the exception pointer
+    in RAX and the selector in RDX, the two members of the pad's exception
+    value if that is still read."""
     parts = (
-        block.add_argument(RegisterClassResult(CLS_GR64)),
-        block.add_argument(RegisterClassResult(CLS_GR64)),
+        block.add_argument(FixedRegisterResult(R_RAX)),
+        block.add_argument(FixedRegisterResult(R_RDX)),
     )
-    ctx.aggregate_parts[g.result_value(landing_pad)] = parts
-    return parts
-
-
-def _symbol(type_info: object) -> str | None:
-    if type_info is None:
-        return None
-    if not isinstance(type_info, GlobalValue):
-        raise Exception(f"a landing pad clause names {type_info!r}")
-    return type_info.name
-
-
-def landing_pad_actions(landing_pad: Operation) -> LandingPadActions:
-    """What a generic `landing_pad` catches, for the exception table."""
-    clauses = tuple(
-        LandingPadClause(
-            ClauseKind.CATCH if kind is LLVMClause.CATCH else ClauseKind.FILTER,
-            tuple(_symbol(info) for info in clause_type_infos(value)),
-        )
-        for kind, value in landing_pad_clauses(landing_pad)
-    )
-    return LandingPadActions(
-        landing_pad.props(generic_ops.LandingPadProperties).cleanup, clauses
-    )
+    values = source_block.arguments[1:]
+    assert len(values) <= 1, "a landing pad has its state and exception value"
+    for value in values:
+        ctx.aggregate_parts[value] = parts
 
 
 def function_exceptions(function: MIFunction) -> FunctionExceptions | None:
     """The personality and type infos of a generic function with landing
     pads, numbered as `llvm.eh.typeid.for` was (exception_type_ids()); None
     without a personality to name."""
-    if not any(
-        operation.name is generic_ops.I_LandingPad
-        for block in function
-        for operation in block.operations
-    ):
+    pads = landing_pads(function)
+    if not pads:
         return None
     personality = function.personality
     if not isinstance(personality, GlobalValue):
         return None
-    ids = exception_type_ids(function)
-    infos = sorted(ids, key=ids.__getitem__)
-    return FunctionExceptions(personality.name, tuple(_symbol(i) for i in infos))
+    ids = exception_type_ids(pads)
+    return FunctionExceptions(personality.name, tuple(sorted(ids, key=ids.__getitem__)))
 
 
 def select_invoke(ctx: X86ISel, llvm_invoke: Operation) -> Value:
@@ -331,22 +284,22 @@ def select_invoke(ctx: X86ISel, llvm_invoke: Operation) -> Value:
         elif result is not None:
             isel_map_value(ctx, llvm_invoke, result)
     isel._isel_jumptarget(ctx, source_block, normal, state=state, values=tuple(values))
-    # The landing pad: the unwinder sets RAX and RDX, then on to the IR's block.
-    pad = Block(parent=ctx.function)
-    set_value_name(pad, f"{get_value_name(unwind)}.pad")
-    ctx.function.blocks.insert(-1, pad)
-    set_landing_pad(pad, landing_pad_actions(unwind.operations[0]))
-    pad_state = pad.add_argument(type_state)
-    exception = pad.add_argument(FixedRegisterResult(R_RAX))
-    selector = pad.add_argument(FixedRegisterResult(R_RDX))
-    edge = block.add_successor(pad)
-    edge.add_operand(state)
-    for _register in (R_RAX, R_RDX):
-        edge.add_operand(_undef_value(ctx, PointerType(0), block))
-    landing_block_arguments(ctx, unwind)
-    values = [*edge_values(ctx, source_block, unwind), exception, selector]
+    # The landing pad: the unwinder sets its arguments, and the call passes
+    # them nothing.
     isel._isel_jumptarget(
-        ctx, source_block, unwind, source=pad, state=pad_state, values=tuple(values)
+        ctx,
+        source_block,
+        unwind,
+        state=state,
+        values=tuple(_undef_value(ctx, PointerType(0), block) for _ in range(2)),
     )
-    new_mi_operation(insn.I_JMP_1, pad)
+    # The pad follows its invoke: its jump on to the IR's landing block is
+    # selected here, in front of whatever else is waiting.
+    terminator = unwind.terminator()
+    if terminator not in ctx.state_map:
+        if terminator.name is generic_ops.I_Br and len(unwind.outs) == 1:
+            isel._isel_br(ctx, terminator)
+            isel_map_state(ctx, terminator, None)
+        else:
+            isel_enqueue_terminator(ctx, terminator)
     return state

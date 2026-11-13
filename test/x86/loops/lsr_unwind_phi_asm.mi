@@ -21,9 +21,10 @@ func @scan {
     %4:llvm<i64> = g.iconst [4]
     %5:llvm<i64> = g.iconst [0]
     %make:llvm<ptr> = g.global [@make]
+    %pad.pad.unset:llvm<{ ptr, i32 }> = g.arbitrary [state]
     %start:llvm<ptr>, %6:state = g.invoke [function_type=llvm<"ptr (i64)">, probabilities=(0x40000000, 0x40000000)] %make, %5, %0
     > ^pre %6
-    > ^pad %6, %1
+    > ^pad.pad %6, %pad.pad.unset
   ^pre(%7:state):
     g.br
     > ^loop %7, %start
@@ -34,13 +35,19 @@ func @scan {
     > ^exit %9
     > ^loop %9, %next
   ^exit(%10:state):
+    %pad.pad.0.unset:llvm<{ ptr, i32 }> = g.arbitrary [state]
     %11:state = g.invoke [function_type=llvm<"void (ptr)">, probabilities=(0x00000000, 0x80000000)] %throw, %3, %10
     > ^dead %11
-    > ^pad %11, %start
+    > ^pad.pad.0 %11, %pad.pad.0.unset
   ^dead(%12:state):
     g.unreachable %12
-  ^pad(%13:state, %owned:llvm<ptr>):
-    %lp:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
+  ^pad.pad(%pad.pad.state:state, %pad.pad.exception:llvm<{ ptr, i32 }>) landing_pad(cleanup):
+    g.br
+    > ^pad %pad.pad.state, %1, %pad.pad.exception
+  ^pad.pad.0(%pad.pad.0.state:state, %pad.pad.0.exception:llvm<{ ptr, i32 }>) landing_pad(cleanup):
+    g.br
+    > ^pad %pad.pad.0.state, %start, %pad.pad.0.exception
+  ^pad(%13:state, %owned:llvm<ptr>, %lp:llvm<{ ptr, i32 }>):
     %14:state = g.store [align=4] %2, %owned, %13
     g.return
     > ^abi_exit %14

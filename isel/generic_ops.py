@@ -23,7 +23,6 @@ from llvm_ir.dll_storage_class import DLLStorageClass
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import (
     AtomicOrdering,
-    LandingPadClause,
     OperandBundle,
     Predicate,
     TailCallKind,
@@ -38,7 +37,6 @@ from mir.block_address import BLOCK_ADDRESS_BRANCH
 from mir.mioperation import MIOperationName, MIOperationProperties, RegisterValueType
 from mir.module_data import constant_globals
 from mir.symbol import SymbolName
-from mir.traits import LEADS_BLOCK
 
 from .abi_extensions import ABIExtension
 
@@ -163,14 +161,6 @@ class IndicesProperties(MIOperationProperties):
     """A constant aggregate index path, or one index selecting an integer limb."""
 
     indices: tuple[int, ...]
-
-
-@dataclass(slots=True)
-class LandingPadProperties(MIOperationProperties):
-    """LLVM clause kinds paired with SSA operands, and the cleanup marker."""
-
-    clauses: tuple[LandingPadClause, ...]
-    cleanup: bool = False
 
 
 @dataclass(slots=True)
@@ -351,11 +341,6 @@ I_InlineAsmCallBr = _name(
     "inline_asm_call_br", (TERMINATOR,), properties_type=InlineAsmCallProperties
 )
 I_Invoke = _name("invoke", (TERMINATOR,), properties_type=CallProperties)
-# The pads describe their block to the unwinder, read or not; they take no
-# state, so dead code removal (mir/dead_code.py) needs to be told.
-I_LandingPad = _name(
-    "landing_pad", (KEEP, LEADS_BLOCK), properties_type=LandingPadProperties
-)
 I_Resume = _name("resume", (TERMINATOR,))
 I_IndirectBr = _name("indirect_br", (TERMINATOR, BLOCK_ADDRESS_BRANCH))
 I_CatchSwitch = _name(

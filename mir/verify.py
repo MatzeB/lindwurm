@@ -43,7 +43,7 @@ from mir.register import (
     get_recursive_sub_register,
 )
 
-from .arbitrary import ARBITRARY, is_arbitrary
+from .arbitrary import ARBITRARY, is_arbitrary, is_arbitrary_instance
 from .block_address import is_block_address_branch
 from .jump_table import JUMP_TABLE_DISPATCH, jump_table_users, jump_tables
 from .mifunction import (
@@ -685,15 +685,24 @@ def _check_successor_probabilities(ctx: MIVerifyContext, block: Block) -> None:
 
 def _check_landing_pad(ctx: MIVerifyContext, block: Block) -> None:
     """The unwinder lands here from the invoke ending the only predecessor,
-    with the fixed-register arguments already in their registers: the edge
-    feeds exactly those ARBITRARY values. Other arguments are ordinary ones,
-    such as a value the allocator keeps in a callee-saved register across the
-    call."""
+    on the second of that block's two edges, with its arguments set: after
+    instruction selection those of a fixed register, before it every one but
+    the state, the exception value. The edge feeds exactly those ARBITRARY
+    values. Other arguments are ordinary ones, such as a value the allocator
+    keeps in a callee-saved register across the call."""
     if len(block.ins) != 1:
         ctx.error("A landing pad has exactly one predecessor, its invoke")
         return
     edge = block.ins[0]
+    outs = edge.source.outs
+    if len(outs) != 2 or outs[1] is not edge:
+        ctx.error("A landing pad is entered by the second edge of its invoke")
     for argument, operand in zip(block.arguments, edge.operands, strict=False):
+        if isinstance(argument.type, RegisterValueType):
+            # Not selected yet: the value need not stand next to the invoke.
+            if not is_arbitrary_instance(operand.value):
+                ctx.error("A landing pad's exception value is set by the unwinder")
+            continue
         fixed = isinstance(argument.type, FixedRegisterResult)
         if fixed != is_arbitrary(operand.value):
             ctx.error(

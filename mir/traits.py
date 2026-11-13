@@ -24,8 +24,3 @@ REMATERIALIZABLE = Trait("rematerializable")
 # LLVM's isAsCheapAsAMove: computing the result is no dearer than copying it,
 # so recomputing it where a copy would go is free (`xor` zeroing, `mov $imm`).
 AS_CHEAP_AS_MOVE = Trait("as_cheap_as_move")
-
-# The operation has to be the first of its block, wherever a pass puts the
-# others: the landing pad of an unwind destination, which selection takes
-# from there (TODO.md, "Rewrite builders").
-LEADS_BLOCK = Trait("leads_block")

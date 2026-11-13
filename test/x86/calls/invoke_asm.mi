@@ -25,19 +25,26 @@ func @cleanup {
     %2:llvm<i32> = g.iconst [1]
     %destroy:llvm<ptr> = g.global [@destroy]
     %may_throw:llvm<ptr> = g.global [@may_throw]
+    %lpad.pad.unset:llvm<{ ptr, i32 }> = g.arbitrary [state]
     %a:llvm<i32>, %3:state = g.invoke [function_type=llvm<"i32 (i32)">, probabilities=(0x7ffff800, 0x00000800)] %may_throw, %x, %0
     > ^second %3
-    > ^lpad %3, %2
+    > ^lpad.pad %3, %lpad.pad.unset
   ^second(%4:state):
+    %lpad.pad.0.unset:llvm<{ ptr, i32 }> = g.arbitrary [state]
     %b:llvm<i32>, %5:state = g.invoke [function_type=llvm<"i32 (i32)">, probabilities=(0x7ffff800, 0x00000800)] %may_throw, %a, %4
     > ^done %5
-    > ^lpad %5, %1
+    > ^lpad.pad.0 %5, %lpad.pad.0.unset
   ^done(%6:state):
     %sum:llvm<i32> = g.add %a, %b
     g.return
     > ^exit %6, %sum
-  ^lpad(%7:state, %which:llvm<i32>):
-    %exception:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
+  ^lpad.pad(%lpad.pad.state:state, %lpad.pad.exception:llvm<{ ptr, i32 }>) landing_pad(cleanup):
+    g.br
+    > ^lpad %lpad.pad.state, %2, %lpad.pad.exception
+  ^lpad.pad.0(%lpad.pad.0.state:state, %lpad.pad.0.exception:llvm<{ ptr, i32 }>) landing_pad(cleanup):
+    g.br
+    > ^lpad %lpad.pad.0.state, %1, %lpad.pad.0.exception
+  ^lpad(%7:state, %which:llvm<i32>, %exception:llvm<{ ptr, i32 }>):
     %8:state = g.call [function_type=llvm<"void (ptr)">] %destroy, %object, %7
     %n:llvm<i32>, %9:state = g.call [function_type=llvm<"i32 (i32)">] %may_throw, %which, %8
     g.resume %exception, %9
@@ -121,14 +128,17 @@ func @shared_normal {
     > ^call %0
     > ^join %0, %2
   ^call(%3:state):
+    %lpad.pad.unset:llvm<{ ptr, i32 }> = g.arbitrary [state]
     %r:llvm<i32>, %4:state = g.invoke [function_type=llvm<"i32 (i32)">, probabilities=(0x7ffff800, 0x00000800)] %may_throw, %x, %3
     > ^join %4, %r
-    > ^lpad %4, %1
+    > ^lpad.pad %4, %lpad.pad.unset
   ^join(%5:state, %v:llvm<i32>):
     g.return
     > ^exit %5, %v
-  ^lpad(%6:state, %merged:llvm<{ ptr, i32 }>):
-    %e:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
+  ^lpad.pad(%lpad.pad.state:state, %lpad.pad.exception:llvm<{ ptr, i32 }>) landing_pad(cleanup):
+    g.br
+    > ^lpad %lpad.pad.state, %1, %lpad.pad.exception
+  ^lpad(%6:state, %merged:llvm<{ ptr, i32 }>, %e:llvm<{ ptr, i32 }>):
     g.br
     > ^rethrow %6, %e
   ^rethrow(%7:state, %p:llvm<{ ptr, i32 }>):

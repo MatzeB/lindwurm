@@ -188,7 +188,6 @@ class Parser:
                 "CC": ("x", "cc"),
                 "AtomicOrdering": ("g", "ordering"),
                 "TailCall": ("g", "tail_call"),
-                "LandingPad": ("g", "landing_pad"),
                 "Linkage": ("g", "linkage"),
                 "Visibility": ("g", "visibility"),
                 "DLLStorage": ("g", "dll_storage"),

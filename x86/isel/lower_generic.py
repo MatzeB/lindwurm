@@ -77,7 +77,6 @@ from isel.vector_legalize import constant_lane
 from llvm_ir.constants import (
     Constant,
     ConstantAggregateZero,
-    ConstantArray,
     ConstantFP,
     ConstantInt,
     ConstantPointerNull,
@@ -90,7 +89,8 @@ from llvm_ir.constants import (
 )
 from llvm_ir.float_format import FORMATS, FloatClass, decode
 from llvm_ir.gep import decompose_gep
-from llvm_ir.instructions import LandingPadClause, TailCallKind
+from llvm_ir.globals import GlobalValue
+from llvm_ir.instructions import TailCallKind
 from llvm_ir.types import (
     FunctionType,
     IntegerType,
@@ -105,7 +105,8 @@ from llvm_ir.types import (
 )
 from mir.arbitrary import arbitrary_state
 from mir.definition_order import sort_into_definition_order
-from mir.mifunction import MIFunction
+from mir.exceptions import exception_type_ids
+from mir.mifunction import MIFunction, landing_pads
 from mir.mistate import input_state, type_state
 from x86.gen.features import X86Feature
 from x86.generic_ops import I_FloatAbs, I_FloatNeg, I_FloatOr, I_FloatSign, I_FPToUI64
@@ -594,66 +595,20 @@ def _lower_resume(_ctx: RewriteContext, operation: Operation) -> bool:
 R_LOWER_RESUME = RewriteRule(_lower_resume, operations=(ops.I_Resume,))
 
 
-def clause_type_infos(value: Value) -> tuple[object, ...]:
-    """The type infos a `landingpad` clause names: a catch's one, a filter's
-    array of them, empty for `zeroinitializer` of none; None for null,
-    which scalar legalization may have made an integer 0."""
-    if g.int_constant(value) == 0:
-        return (None,)
-    info = g.payload(value)
-    if isinstance(info, ConstantArray):
-        infos: tuple[object, ...] = tuple(info.operands)
-    elif isinstance(info, ConstantAggregateZero):
-        length = getattr(info.type, "num_elements", 0)
-        infos = (None,) * length
-    else:
-        infos = (info,)
-    return tuple(
-        None if isinstance(type_info, ConstantPointerNull) else type_info
-        for type_info in infos
-    )
-
-
-def landing_pad_clauses(landing_pad: Operation) -> list[tuple[LandingPadClause, Value]]:
-    """The clause kinds of a generic `landing_pad` with their values."""
-    values = [
-        operand.value
-        for operand in landing_pad.operands
-        if operand.value.type is not type_state
-    ]
-    return list(
-        zip(landing_pad.props(ops.LandingPadProperties).clauses, values, strict=True)
-    )
-
-
-def exception_type_ids(function: MIFunction) -> dict[object, int]:
-    """The type ID of each type info the landing pads of `function` catch or
-    filter: its position, from 1, in their first appearance, the landing pads
-    in block order and each one's clauses from the last, as LLVM's
-    addLandingPadInfo() and MachineFunction::getTypeIDFor() number them. The
-    LSDA's type table follows this numbering (mir/exceptions.py), which
-    selection computes again on the same landing pads. A catch-all clause
-    catches null, which takes a number too."""
-    ids: dict[object, int] = {}
-    for block in function:
-        for operation in block.operations:
-            if operation.name is not ops.I_LandingPad:
-                continue
-            for _kind, value in reversed(landing_pad_clauses(operation)):
-                for type_info in clause_type_infos(value):
-                    ids.setdefault(type_info, len(ids) + 1)
-    return ids
-
-
 def _lower_type_id(ctx: RewriteContext, operation: Operation) -> bool:
     """`llvm.eh.typeid.for` is the constant type ID of its type info, the
-    selector value a landing pad compares the unwinder's against."""
+    selector value a landing pad compares the unwinder's against
+    (`exception_type_ids()` in mir/exceptions.py)."""
     function = ctx.function
     (argument,) = g.call_arguments(operation)
-    type_info = g.payload(argument)
-    if isinstance(type_info, ConstantPointerNull):
+    payload = g.payload(argument)
+    if isinstance(payload, ConstantPointerNull):
         type_info = None
-    ids = exception_type_ids(function)
+    elif isinstance(payload, GlobalValue):
+        type_info = payload.name
+    else:
+        raise ValueError(f"llvm.eh.typeid.for of {type(payload).__name__}")
+    ids = exception_type_ids(landing_pads(function))
     # A type info no landing pad names gets the next number, as in LLVM.
     number = ids.get(type_info, len(ids) + 1)
     block = operation.block

@@ -139,6 +139,16 @@ def landing_pad_actions(block: Block) -> LandingPadActions | None:
     return properties.actions
 
 
+def landing_pads(function: MIFunction) -> list[LandingPadActions]:
+    """What the landing pads of `function` catch, in the order of its
+    blocks."""
+    return [
+        actions
+        for block in function.blocks
+        if (actions := landing_pad_actions(block)) is not None
+    ]
+
+
 def successor_probabilities(block: Block) -> tuple[int, ...] | None:
     """The block's outgoing-edge probabilities, or None if unknown."""
     properties = block.properties

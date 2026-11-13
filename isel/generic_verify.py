@@ -31,7 +31,6 @@ from isel.generic_ops import (
     FNegProperties,
     GetElementPtrProperties,
     IndicesProperties,
-    LandingPadProperties,
     MemoryAccessProperties,
     SelectProperties,
 )
@@ -41,12 +40,10 @@ from llvm_ir.function import Argument
 from llvm_ir.instructions import (
     ATOMIC_RMW_OPERATIONS,
     AtomicOrdering,
-    LandingPadClause,
     Predicate,
 )
 from llvm_ir.types import Type as LLVMType
 from mir.mioperation import MIOperationName, MIOperationProperties
-from mir.mistate import StateType
 
 _LLVM_FUNCTION_PARTS = (Instruction, BasicBlock, Argument)
 # Constants that MIR defines by an opcode of their own, never as a payload:
@@ -189,21 +186,6 @@ def check_generic_properties(ctx: VerifyContext, operation: Operation) -> bool:
             ctx.error("Indices must be a nonempty tuple of nonnegative integers")
         elif name is I_ExtractInteger and len(indices) != 1:
             ctx.error("Integer extraction requires exactly one limb index")
-
-    if isinstance(properties, LandingPadProperties):
-        if type(properties.cleanup) is not bool:
-            ctx.error("Landing pad cleanup marker must be boolean")
-        if not isinstance(properties.clauses, tuple) or any(
-            not isinstance(clause, LandingPadClause) for clause in properties.clauses
-        ):
-            ctx.error(
-                "Landing pad clauses must be a tuple of LLVM LandingPadClause values"
-            )
-        elif len(properties.clauses) != sum(
-            not isinstance(operand.value.type, StateType)
-            for operand in operation.operands
-        ):
-            ctx.error("Landing pad requires one clause kind per clause operand")
 
     if (
         isinstance(properties, CatchSwitchProperties)

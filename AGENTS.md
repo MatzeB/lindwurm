@@ -391,8 +391,8 @@ would not import. The `.t` files need bash, `cc` and grep (`grep -qw flag
   `AtomicAccessProperties`, while fences use `FenceProperties`. Atomic
   orderings and RMW names reuse the LLVM model. Comparisons use `CompareProperties` with the existing
   LLVM `Predicate` enum. Branch hints use `BranchProperties`, aggregate/limb
-  paths use `IndicesProperties`, and exception markers use
-  `LandingPadProperties`/`CatchSwitchProperties` (with LLVM clause enums).
+  paths use `IndicesProperties`, and the funclet marker `catch_switch`
+  uses `CatchSwitchProperties`.
   Selects use `SelectProperties` for fast-math flags and branch hints;
   floating negation uses `FNegProperties`. Both reuse LLVM's flag table.
   Generic binops use `BinOpProperties`, casts use
@@ -493,13 +493,21 @@ would not import. The `.t` files need bash, `cc` and grep (`grep -qw flag
   operations. Isel maps each LLVM `Phi` to a `Block.arguments` entry, fed by
   operands on incoming block edges (see `_add_block_arguments` in
   `x86/isel/__init__.py`).
-- **Invokes and landing pads**: an `invoke` is its call as terminator with
-  the `INVOKE` shape (`outs[0]` normal, `outs[1]` landing pad). A landing-pad
-  block (`MIBlockProperties.landing_pad`) has that edge as its only in-edge,
-  and its fixed-register arguments arrive from the unwinder: the edge feeds
-  them ARBITRARY values (`mir/arbitrary.py`), and an edge operand of an
-  ARBITRARY value is never transferred. Other arguments are ordinary ones,
-  such as those the allocator adds for values kept in callee-saved registers
+- **Invokes and landing pads**: an `invoke` is its call as terminator
+  (after selection with the `INVOKE` shape): `outs[0]` normal, `outs[1]`
+  its landing pad. There is no `landingpad` operation. LLVM-to-MIR
+  transfer gives every invoke a landing-pad block of its own
+  (`MIBlockProperties.landing_pad`, with what it catches as `actions`,
+  printed `landing_pad(cleanup, catch @_ZTIi)`), which has that edge as
+  its only in-edge and jumps on to the IR's landing block; the
+  `landingpad` value is an argument of that block as its phis are. The
+  pad's arguments arrive from the unwinder: before selection the
+  exception value `{ptr, i32}` behind the state, after it the
+  fixed-register ones (RAX, RDX). The edge feeds them ARBITRARY values
+  (`mir/arbitrary.py`), and an edge operand of an ARBITRARY value is
+  never transferred; do not replace such an argument by what its edge
+  passes (`is_landing_pad()`). Other arguments are ordinary ones, such as
+  those the allocator adds for values kept in callee-saved registers
   across the call. See doc/x86_isel.md.
 - **Flag-register lifetimes must not overlap**: a flag register such as EFLAGS
   has a single physical instance and cannot reasonably be copied or spilled by
@@ -517,11 +525,10 @@ would not import. The `.t` files need bash, `cc` and grep (`grep -qw flag
   boundaries. It is a `typing.NewType`, so runtime values remain strings;
   block labels, SSA names, and display text keep their existing types.
 - **Unscheduled lists have no order**: before `SCHEDULED`, where an
-  operation stands in `block.operations` means nothing, with two
-  exceptions: the terminator is the last operation of its block
-  (`Block.terminator()`, checked by `ir/verify.py`), and an operation
-  with `LEADS_BLOCK`, the landing pad marker, is the first. Nothing may
-  read any other position. A dump shows the definition order
+  operation stands in `block.operations` means nothing, with one
+  exception: the terminator is the last operation of its block
+  (`Block.terminator()`, checked by `ir/verify.py`). Nothing may read
+  any other position. A dump shows the definition order
   (`mir/definition_order.py`): every operation behind what it reads,
   effects along their state chain. New operations go in with
   `append_operation()` of `isel/rewrite_utils.py`, which the builders

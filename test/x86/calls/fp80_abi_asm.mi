@@ -536,16 +536,16 @@ func @invoke_check80 {
     %3:llvm<i32> = g.iconst [42]
     %__cxa_end_catch:llvm<ptr> = g.global [@__cxa_end_catch]
     %__cxa_begin_catch:llvm<ptr> = g.global [@__cxa_begin_catch]
-    %_ZTIi:llvm<ptr> = g.global [@_ZTIi]
     %4:llvm<i32> = g.iconst [1]
     %5:llvm<i32> = g.iconst [0]
     %stack_empty:llvm<ptr> = g.global [@stack_empty]
     %6:llvm<x86_fp80> = g.fconst [0x1.0000000000000002p+63]
     %7:llvm<x86_fp80> = g.fconst [0x1.0000000000000002p+63]
     %maybe80:llvm<ptr> = g.global [@maybe80]
+    %caught.pad.unset:llvm<{ ptr, i32 }> = g.arbitrary [state]
     %value:llvm<x86_fp80>, %8:state = g.invoke [function_type=llvm<"x86_fp80 (i1, x86_fp80)">, probabilities=(0x7ffff800, 0x00000800)] %maybe80, %throw, %7, %0
     > ^normal %8
-    > ^caught %8
+    > ^caught.pad %8, %caught.pad.unset
   ^normal(%9:state):
     %ok:llvm<i1> = g.fcmp [pred=$g.oeq] %value, %6
     %empty:llvm<i1>, %10:state = g.call [function_type=llvm<"i1 ()">] %stack_empty, %9
@@ -553,8 +553,10 @@ func @invoke_check80 {
     %result:llvm<i32> = g.select %both, %5, %4
     g.return
     > ^exit %10, %result
-  ^caught(%11:state):
-    %pad:llvm<{ ptr, i32 }> = g.landing_pad [clauses=($g.landing_pad.catch)] %_ZTIi
+  ^caught.pad(%caught.pad.state:state, %caught.pad.exception:llvm<{ ptr, i32 }>) landing_pad(catch @_ZTIi):
+    g.br
+    > ^caught %caught.pad.state, %caught.pad.exception
+  ^caught(%11:state, %pad:llvm<{ ptr, i32 }>):
     %exception:llvm<ptr> = g.extract_value [indices=(0)] %pad
     %object:llvm<ptr>, %12:state = g.call [function_type=llvm<"ptr (ptr)">] %__cxa_begin_catch, %exception, %11
     %integer:llvm<i32>, %13:state = g.load %object, %12
@@ -665,14 +667,17 @@ func @invoke_pair80 {
   ^entry(%0:state, %x:llvm<x86_fp80>, %y:llvm<x86_fp80>):
     %1:llvm<{ x86_fp80, x86_fp80 }> = g.constant [constant="{ x86_fp80, x86_fp80 } zeroinitializer"]
     %pair80:llvm<ptr> = g.global [@pair80]
+    %caught.pad.unset:llvm<{ ptr, i32 }> = g.arbitrary [state]
     %pair:llvm<{ x86_fp80, x86_fp80 }>, %2:state = g.invoke [function_type=llvm<"{ x86_fp80, x86_fp80 } (x86_fp80, x86_fp80)">, probabilities=(0x7ffff800, 0x00000800)] %pair80, %x, %y, %0
     > ^normal %2
-    > ^caught %2
+    > ^caught.pad %2, %caught.pad.unset
   ^normal(%3:state):
     g.return
     > ^exit %3, %pair
-  ^caught(%4:state):
-    %pad:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
+  ^caught.pad(%caught.pad.state:state, %caught.pad.exception:llvm<{ ptr, i32 }>) landing_pad(cleanup):
+    g.br
+    > ^caught %caught.pad.state, %caught.pad.exception
+  ^caught(%4:state, %pad:llvm<{ ptr, i32 }>):
     g.return
     > ^exit %4, %1
   ^exit(%5:state, %6:llvm<{ x86_fp80, x86_fp80 }>):
@@ -745,14 +750,17 @@ func @invoke_phi80 {
     > ^invoke %0
     > ^join %0, %x
   ^invoke(%2:state):
+    %caught.pad.unset:llvm<{ ptr, i32 }> = g.arbitrary [state]
     %result:llvm<x86_fp80>, %3:state = g.invoke [function_type=llvm<"x86_fp80 (x86_fp80)">, probabilities=(0x7ffff800, 0x00000800)] %identity80, %x, %2
     > ^join %3, %result
-    > ^caught %3
+    > ^caught.pad %3, %caught.pad.unset
   ^join(%4:state, %value:llvm<x86_fp80>):
     g.return
     > ^exit %4, %value
-  ^caught(%5:state):
-    %pad:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
+  ^caught.pad(%caught.pad.state:state, %caught.pad.exception:llvm<{ ptr, i32 }>) landing_pad(cleanup):
+    g.br
+    > ^caught %caught.pad.state, %caught.pad.exception
+  ^caught(%5:state, %pad:llvm<{ ptr, i32 }>):
     g.return
     > ^exit %5, %1
   ^exit(%6:state, %7:llvm<x86_fp80>):

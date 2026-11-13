@@ -2574,26 +2574,31 @@ this hook.
   critical-edge splitting gives the edge a block, and the result serves
   whatever the normal edge dominates; a spill of it goes at the top of that
   block, as nothing follows the call in its own.
-- **Landing pads**: each invoke gets a block of its own, marked `landing_pad`
-  in its `MIBlockProperties`. The unwinder lands there with the exception
+- **Landing pads**: each invoke has a block of its own, marked `landing_pad`
+  in its `MIBlockProperties`, which LLVM-to-MIR transfer made (doc/isel.md):
+  its arguments there are the state and the exception value `{ptr, i32}`.
+  Selection maps it as it maps any block, but for its arguments. The
+  unwinder lands there with the exception
   pointer in `rax` and the selector in `rdx`: the block's arguments with those
-  fixed registers, fed on the edge by ARBITRARY values, which the allocator
+  fixed registers, the two members of the exception value, fed on the edge
+  by ARBITRARY values, which the allocator
   does not transfer. Register allocation may add ordinary arguments, such as
   a value it keeps in a callee-saved register across the call; only the
   fixed-register ones come from the unwinder. The block jumps on to the IR's
   landing block, which
   several invokes may share, with the two values and the phi inputs of the
-  invoke's edge. Block layout never removes a landing pad or lets the unwind
+  invoke's edge: the selection of the pad's own `g.br`. Block layout never
+  removes a landing pad or lets the unwind
   edge fall through, and treats it as taken one time in a million. The
-  landingpad's `{ptr, i32}`, phis of it, `insertvalue` and `extractvalue`
+  exception value's `{ptr, i32}`, phis of it, `insertvalue` and `extractvalue`
   select member by member; `resume` calls `_Unwind_Resume`.
   `llvm.eh.typeid.for` is the constant type ID its landing pads compare the
   selector with: the type info's position from 1 among those the function's
   landing pads name, each one's clauses counted from the last, as LLVM's
   `addLandingPadInfo()` and `getTypeIDFor()` number them
-  (`exception_type_ids()` in `x86/isel/lower_generic.py`); the LSDA's type
-  table will have to follow that numbering. No unwind information is
-  emitted yet, so no landing pad is ever reached (TODO.md).
+  (`exception_type_ids()` in `mir/exceptions.py`, over the pads in the
+  order of the blocks); the LSDA's type table follows that numbering
+  (doc/x86_unwind.md).
 - **Variadic functions**: when a function calls `llvm.va_start`, its entry
   block saves all argument registers into a register save area, and
   `va_start`, `va_copy` and a branch-free `va_arg` (three `cmov`s on the

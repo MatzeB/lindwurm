@@ -12,9 +12,15 @@ from ir.ir import Block, Operation
 from isel import generic_ops as ops
 from isel.generic_ext_ops import I_ExtractInteger
 from isel.rewrite_utils import set_attribute
-from llvm_ir.instructions import LandingPadClause
 from llvm_parse.parser import parse
-from mir.mifunction import MIFunction, successor_probabilities
+from mir.arbitrary import is_arbitrary_instance
+from mir.exceptions import ClauseKind, LandingPadActions, LandingPadClause
+from mir.mifunction import (
+    MIFunction,
+    is_landing_pad,
+    landing_pads,
+    successor_probabilities,
+)
 from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.parse import ParseError
 from mir.print import print_function
@@ -104,32 +110,49 @@ def test_aggregate_index_paths_survive_transfer_and_text() -> None:
 
 
 @pytest.mark.parametrize("function_name", ["itanium", "funclets"])
-def test_exception_transfer_reuses_llvm_clause_enum(function_name: str) -> None:
+def test_exception_transfer_describes_pads_and_catch_switches(
+    function_name: str,
+) -> None:
     source = Path(__file__).parents[1] / "llvm_parse" / "exceptions.ll"
     with source.open() as stream:
         module = parse(stream)
     assert module is not None
     llvm_function = next(f for f in module.functions if f.name == function_name)
     function = _roundtrip(transfer_to_mir(llvm_function))
-    records = [
-        op
-        for block in function
-        for op in block
-        if op.name in (ops.I_LandingPad, ops.I_CatchSwitch)
-    ]
-    assert len(records) == 2
+    records = [op for block in function for op in block if op.name is ops.I_CatchSwitch]
     if function_name == "itanium":
-        cleanup, catch = (op.props(ops.LandingPadProperties) for op in records)
-        assert cleanup.clauses == () and cleanup.cleanup is True
-        assert catch.cleanup is True
-        assert catch.clauses == (
-            LandingPadClause.CATCH,
-            LandingPadClause.CATCH,
-            LandingPadClause.FILTER,
-            LandingPadClause.FILTER,
+        # Each invoke unwinds to a pad of its own, which the unwinder enters
+        # with the exception value and which says what it catches.
+        assert not records
+        cleanup, catch = landing_pads(function)
+        assert cleanup == LandingPadActions(True, ())
+        assert catch == LandingPadActions(
+            True,
+            (
+                LandingPadClause(ClauseKind.CATCH, ("typeinfo",)),
+                LandingPadClause(ClauseKind.CATCH, (None,)),
+                LandingPadClause(ClauseKind.FILTER, ("typeinfo",)),
+                LandingPadClause(ClauseKind.FILTER, ()),
+            ),
         )
-        assert "clauses=(), cleanup=true" in _text(function)
+        text = _text(function)
+        assert " landing_pad(cleanup):" in text
+        assert (
+            " landing_pad(cleanup, catch @typeinfo, catch null, "
+            "filter [@typeinfo], filter []):"
+        ) in text
+        pads = [block for block in function if is_landing_pad(block)]
+        for pad in pads:
+            (edge,) = pad.ins
+            assert edge is edge.source.outs[1]
+            assert edge.source.terminator().name is ops.I_Invoke
+            _state, exception = pad.arguments
+            assert is_arbitrary_instance(edge.operands[exception.number].value)
+            # The pad hands the exception value on to the IR's landing block.
+            (out,) = pad.outs
+            assert out.operands[-1].value is exception
     else:
+        assert len(records) == 2
         local, caller = (op.props(ops.CatchSwitchProperties) for op in records)
         assert local.unwinds_to_caller is False
         assert caller.unwinds_to_caller is True
@@ -143,7 +166,6 @@ def test_exception_transfer_reuses_llvm_clause_enum(function_name: str) -> None:
         (ops.I_ExtractValue, ops.IndicesProperties((1, 0))),
         (ops.I_InsertValue, ops.IndicesProperties((1, 0))),
         (I_ExtractInteger, ops.IndicesProperties((1,))),
-        (ops.I_LandingPad, ops.LandingPadProperties((LandingPadClause.CATCH,), True)),
         (ops.I_CatchSwitch, ops.CatchSwitchProperties(True)),
     ],
 )
@@ -196,9 +218,6 @@ def test_parser_requires_an_index_path(opcode: str) -> None:
         ("g.extract_value [indices=(true)] %pair", "nonnegative integers"),
         ("g.extract_value [indices=0] %pair", "nonempty tuple"),
         ("g.extract_integer [indices=(0, 1)] %wide", "exactly one limb index"),
-        ('g.landing_pad [clauses=("catch")]', "LLVM LandingPadClause"),
-        ("g.landing_pad [clauses=($g.landing_pad.catch)]", "per clause operand"),
-        ("g.landing_pad [clauses=(), cleanup=1]", "cleanup marker must be boolean"),
         ("g.catch_switch [unwinds_to_caller=1]", "unwind marker must be boolean"),
     ],
 )
@@ -218,6 +237,37 @@ def test_verifier_checks_index_and_exception_property_fields(
     context = MIVerifyContext()
     check_function(context, function)
     assert any(message in error for error in context.errors), context.errors
+
+
+@pytest.mark.parametrize(
+    "passed,edges,message",
+    [
+        ("%x", "> ^done %1\n    > ^pad %1, %x", "set by the unwinder"),
+        ("%u", "> ^pad %1, %u\n    > ^done %1", "second edge of its invoke"),
+    ],
+)
+def test_verifier_checks_how_a_landing_pad_is_entered(
+    passed: str, edges: str, message: str
+) -> None:
+    (function,) = parse_mir_fragment(
+        StringIO(f"""func @bad {{
+  ^entry(%0:state, %x:llvm<{{ ptr, i32 }}>, %f:llvm<ptr>):
+    %u:llvm<{{ ptr, i32 }}> = g.arbitrary [state]
+    %1:state = g.invoke [function_type=llvm<"void ()">] %f, %0
+    {edges}
+  ^done(%2:state):
+    g.return
+    > ^exit %2
+  ^pad(%3:state, %e:llvm<{{ ptr, i32 }}>) landing_pad(cleanup):
+    g.resume %e, %3
+  ^exit(%4:state):
+}}
+""")
+    )
+    context = MIVerifyContext()
+    check_function(context, function)
+    assert any(message in error for error in context.errors), context.errors
+    assert passed
 
 
 def test_verifier_checks_branch_hint_type() -> None:

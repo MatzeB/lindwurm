@@ -137,15 +137,18 @@ func @invoke_pair {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %1:i64<ptr> = g.iconst [0]
     %pair:i64<ptr> = g.global [@pair]
+    %pad.pad.unset:llvm<{ ptr, i32 }> = g.arbitrary [state]
     %r:llvm<{ ptr, ptr }>, %2:state = g.invoke [function_type=llvm<"{ ptr, ptr } (ptr)">] %pair, %p, %0
     > ^ok %2
-    > ^pad %2
+    > ^pad.pad %2, %pad.pad.unset
   ^ok(%3:state):
     %second:i64<ptr> = g.extract_value [indices=(1)] %r
     g.return
     > ^exit %3, %second
-  ^pad(%4:state):
-    %lp:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
+  ^pad.pad(%pad.pad.state:state, %pad.pad.exception:llvm<{ ptr, i32 }>) landing_pad(cleanup):
+    g.br
+    > ^pad %pad.pad.state, %pad.pad.exception
+  ^pad(%4:state, %lp:llvm<{ ptr, i32 }>):
     g.return
     > ^exit %4, %1
   ^exit(%5:state, %6:i64<ptr>[x.rax]):

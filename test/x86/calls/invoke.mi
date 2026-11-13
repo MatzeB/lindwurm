@@ -20,19 +20,26 @@ func @cleanup {
     %2:i32 = g.iconst [1]
     %destroy:i64<ptr> = g.global [@destroy]
     %may_throw:i64<ptr> = g.global [@may_throw]
+    %lpad.pad.unset:llvm<{ ptr, i32 }> = g.arbitrary [state]
     %a:i32, %3:state = g.invoke [function_type=llvm<"i32 (i32)">] %may_throw, %x, %0
     > ^second %3
-    > ^lpad %3, %2
+    > ^lpad.pad %3, %lpad.pad.unset
   ^second(%4:state):
+    %lpad.pad.0.unset:llvm<{ ptr, i32 }> = g.arbitrary [state]
     %b:i32, %5:state = g.invoke [function_type=llvm<"i32 (i32)">] %may_throw, %a, %4
     > ^done %5
-    > ^lpad %5, %1
+    > ^lpad.pad.0 %5, %lpad.pad.0.unset
   ^done(%6:state):
     %sum:i32 = g.add %a, %b
     g.return
     > ^exit %6, %sum
-  ^lpad(%7:state, %which:i32):
-    %exception:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
+  ^lpad.pad(%lpad.pad.state:state, %lpad.pad.exception:llvm<{ ptr, i32 }>) landing_pad(cleanup):
+    g.br
+    > ^lpad %lpad.pad.state, %2, %lpad.pad.exception
+  ^lpad.pad.0(%lpad.pad.0.state:state, %lpad.pad.0.exception:llvm<{ ptr, i32 }>) landing_pad(cleanup):
+    g.br
+    > ^lpad %lpad.pad.0.state, %1, %lpad.pad.0.exception
+  ^lpad(%7:state, %which:i32, %exception:llvm<{ ptr, i32 }>):
     %8:state = g.call [function_type=llvm<"void (ptr)">] %destroy, %object:x.rdi, %7
     %n:i32[x.rax], %9:state = g.call [function_type=llvm<"i32 (i32)">] %may_throw, %which:x.rdi, %8
     %10:i64<ptr> = g.extract_value [indices=(0)] %exception
@@ -51,7 +58,7 @@ func @cleanup {
 //     %14:x.gr64 = g.arbitrary [x.gr64]
 //     %15:state, %16:x.rax = x.CALL64pcrel32_INVOKE [@may_throw@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %2:x.rdi, %10:state
 //     > ^second %15, %16
-//     > ^lpad.pad.0 %15, %11
+//     > ^lpad.pad %15, %11
 //   ^done(%17:state, %18:x.rax):
 //     %19:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %29:x.gr64, %18:x.gr64
 //     x.RET64
@@ -66,11 +73,11 @@ func @cleanup {
 //     %31:x.gr64 = g.arbitrary [x.gr64]
 //     %32:state, %33:x.rax = x.CALL64pcrel32_INVOKE [@may_throw@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %28:state, %29:x.rdi, %10:state
 //     > ^done %32, %33
-//     > ^lpad.pad %32, %30
-//   ^lpad.pad(%34:state, %35:x.rax) landing_pad(cleanup):
+//     > ^lpad.pad.0 %32, %30
+//   ^lpad.pad.0(%34:state, %35:x.rax) landing_pad(cleanup):
 //     x.JMP_1
 //     > ^lpad %34, %12, %35
-//   ^lpad.pad.0(%36:state, %37:x.rax) landing_pad(cleanup):
+//   ^lpad.pad(%36:state, %37:x.rax) landing_pad(cleanup):
 //     x.JMP_1
 //     > ^lpad %36, %13, %37
 //   ^exit(%38:state, %39:x.rax, %40:x.rsp, %41:x.rbx, %42:x.rbp, %43:x.r12, %44:x.r13, %45:x.r14, %46:x.r15):
@@ -87,14 +94,17 @@ func @shared_normal {
     > ^call %0
     > ^join %0, %2
   ^call(%3:state):
+    %lpad.pad.unset:llvm<{ ptr, i32 }> = g.arbitrary [state]
     %r:i32, %4:state = g.invoke [function_type=llvm<"i32 (i32)">] %may_throw, %x, %3
     > ^join %4, %r
-    > ^lpad %4, %1
+    > ^lpad.pad %4, %lpad.pad.unset
   ^join(%5:state, %v:i32):
     g.return
     > ^exit %5, %v
-  ^lpad(%6:state, %merged:llvm<{ ptr, i32 }>):
-    %e:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
+  ^lpad.pad(%lpad.pad.state:state, %lpad.pad.exception:llvm<{ ptr, i32 }>) landing_pad(cleanup):
+    g.br
+    > ^lpad %lpad.pad.state, %1, %lpad.pad.exception
+  ^lpad(%6:state, %merged:llvm<{ ptr, i32 }>, %e:llvm<{ ptr, i32 }>):
     g.br
     > ^rethrow %6, %e
   ^rethrow(%7:state, %p:llvm<{ ptr, i32 }>):
@@ -124,14 +134,14 @@ func @shared_normal {
 //   ^call(%19:state):
 //     %20:x.gr64 = g.arbitrary [x.gr64]
 //     %21:x.gr64 = g.arbitrary [x.gr64]
-//     %22:x.gr64 = g.arbitrary [x.gr64]
-//     %23:x.gr64 = g.arbitrary [x.gr64]
-//     %24:state, %25:x.rax = x.CALL64pcrel32_INVOKE [@may_throw@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %19:state, %2:x.rdi, %12:state
-//     > ^join %24, %25
-//     > ^lpad.pad %24, %20
-//   ^lpad.pad(%26:state, %27:x.rax) landing_pad(cleanup):
+//     %22:state, %23:x.rax = x.CALL64pcrel32_INVOKE [@may_throw@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %19:state, %2:x.rdi, %12:state
+//     > ^join %22, %23
+//     > ^lpad.pad %22, %20
+//   ^lpad.pad(%24:state, %25:x.rax) landing_pad(cleanup):
+//     %26:x.gr64 = g.arbitrary [x.gr64]
+//     %27:x.gr64 = g.arbitrary [x.gr64]
 //     x.JMP_1
-//     > ^lpad %26, %27
+//     > ^lpad %24, %25
 //   ^lpad(%28:state, %29:x.gr64):
 //     x.JMP_1
 //     > ^rethrow %28, %29
